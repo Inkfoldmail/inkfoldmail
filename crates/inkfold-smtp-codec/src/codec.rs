@@ -117,6 +117,10 @@ impl Codec {
                 self.state = State::Failed(Error::BareCr);
                 return Err(Error::BareCr);
             }
+            // The session gets the command, and the error at whatever it does next.
+            Ok(Command::Data | Command::StartTls) if !input.is_empty() => {
+                self.state = State::Failed(Error::EarlyBytes);
+            }
             Ok(Command::Data) => self.state = State::AfterData,
             Ok(Command::StartTls) => self.state = State::AfterStartTls,
             Ok(Command::Rset) => self.message.reset(),

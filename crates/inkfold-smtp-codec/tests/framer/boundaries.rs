@@ -125,6 +125,23 @@ fn a_session_that_feeds_before_it_answers_gets_an_error() {
     }
 }
 
+/// The session says that nothing is unread, but the framer saw the rest of the read.
+#[test]
+fn bytes_in_the_same_read_are_early_whatever_the_session_says() {
+    for answer in [Codec::accept, Codec::refuse] {
+        for flight in ["STARTTLS\r\nEHLO x\r\n", "DATA\r\nNOOP\r\n"] {
+            let mut codec = Codec::new(Budget::new(100));
+            let mut input = flight.as_bytes();
+            assert!(matches!(
+                codec.next(&mut input),
+                Ok(Some(Event::Command(Command::Data | Command::StartTls)))
+            ));
+            assert_eq!(answer(&mut codec, b""), Err(Error::EarlyBytes));
+            assert_eq!(error(&mut codec, input), Some(Error::EarlyBytes));
+        }
+    }
+}
+
 #[test]
 fn a_refused_data_or_starttls_goes_back_to_commands() {
     for line in ["DATA\r\n", "STARTTLS\r\n"] {

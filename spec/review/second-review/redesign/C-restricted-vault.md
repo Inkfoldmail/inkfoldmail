@@ -1,7 +1,8 @@
 # Design C: the restricted vault
 
 Status: third draft, revised after two independent attacks (`attack-C.md`, `attack-C-round-2.md`).
-Nothing here is accepted. Date: 2026-12-28.
+It was then brought in line with the revised designs A and B. Nothing here is accepted.
+Date: 2026-12-28.
 
 **The design in seven sentences.** A vault serves nobody after a start until the edge has shown it
 nothing that it signed, stored or sent and does not remember. If the edge shows such a thing, or the
@@ -143,9 +144,9 @@ runs beside this one.
 
 | | Vault CHECKING | Vault SERVING | Vault RESTRICTED | Edge NORMAL | Edge HOLDING |
 |---|---|---|---|---|---|
-| Inbound mail | Defers any delivery | Ordinary rules | Defers any delivery. Acknowledges none, refuses none for good | ADR-016 point 11 | **No report yet:** every address keeps its ordinary row, as with the vault away. **With the report:** an address on which the tables agree keeps its row, and so does one whose account the report lacks (3.4). Any other that differs: `451`. An edge with no valid snapshot, such as one just rebuilt, answers `451` for all |
+| Inbound mail | Defers any delivery | Ordinary rules | Defers any delivery. Acknowledges none, refuses none for good | ADR-016 point 11 | **No report yet:** every address keeps its ordinary row, as with the vault away. **With the report:** an address on which the tables agree keeps its row, and so does one whose account the report lacks (3.4). Any other that differs: `451`. On a rebuilt edge the owners' list counts as the snapshot in force, for reception only (design A, section 3): until the first snapshot of the epoch, and for at most 16 days from the moment the edge accepted the list. An edge with neither answers `451` for all |
 | The spool | Unchanged | Drains | Unchanged | Drains | Kept whole. The edge sends no delivery. The limits of ADR-019 point 3 go on applying |
-| The snapshot | None issued | Issued as in section 3.5 | None. Only the report | Installed as ADR-016 point 3 | None is installed. The one in force runs to its expiry, then `451` for all |
+| The snapshot | None issued | Issued as in section 3.5 | None. Only the report | Installed as ADR-016 point 3 | None is installed. The one in force, or the list that stands in for it, runs to its expiry, then `451` for all |
 | New submissions | Accepts and relays none | Ordinary rules | Accepts and relays none | ADR-018 | Relays none: no authority for the install |
 | Submissions the edge had accepted | Outcomes are not acknowledged | Ordinary rules | Outcomes are not acknowledged | Ordinary rules | It goes on trying them, keeps every id and outcome (X-31), and repeats it after the lift |
 | Submissions in the vault's queue | Untouched | Ordinary rules | Untouched. Settled at the lift, or left as it is if nothing was lost (3.6) | Not known to it | Not known to it |
@@ -242,11 +243,12 @@ installs it.
   log, and the time is that of its newest log entry.
 
 **The edge report** holds: the list behind `store_head`; the suspensions; the account ends; the
-number and hash of the snapshot in force; the newest install manifest; the hash and length of the
-hand-over list; the number of records handed over since `restored_state_time`; the hash of the list
-of submission ids; and the vault report's hash. The vault gets it over the link, with the signed
-objects and the two lists behind it, and keeps it on the vault host. While HOLDING, the edge trims
-nothing from either list, so the hash does not move while the owner reads.
+number and hash of the snapshot in force, or that there is none and the list stands in for it; the
+newest install manifest; the hash and length of the hand-over list; the number of records handed
+over since `restored_state_time`; the hash of the list of submission ids; and the vault report's
+hash. The vault gets it over the link, with the signed objects and the two lists behind it, and
+keeps it on the vault host. While HOLDING, the edge trims nothing from either list, so the hash does
+not move while the owner reads.
 
 The vault verifies every signed object it is sent. After an edge rebuild, address entries have no
 grant behind them, and the owner-signed list proves them instead (design A). If one fails, the
@@ -288,7 +290,7 @@ false file gets a lift that the edge refuses.
 | A signed object is newer on the vault: a change that never reached the edge | It stays on the vault as pending. After the lift the vault sends it, and the edge judges it as usual |
 | A device stop on one side | It holds on both. Only an AIK-signed list of a higher version clears it (ADR-018 point 7) |
 | An account end on the edge, the account alive on the vault | **The end is applied again.** The account has no login, no recovery and no address. Only what becomes of its stored mail is a choice (next table) |
-| An account end on the vault only | It is signed, so it is sent after the lift like any pending change |
+| An account end on the vault only | It is signed, so it is sent after the lift like any pending change, and the mailbox stays until the edge has acknowledged it (3.7). **If it was signed under an earlier roster, the edge refuses it, and the owners sign it again** with the next `serial` (design A, "The account end"). The tool names each such end before the lift |
 | An account on the vault in state `invited`, with no pin on the edge | Removed. The owner makes a new invite |
 | An account `active` on the vault, with no live pin on the edge | Kept, and closed until the edge has one |
 | Submissions in the restored queue | Section 3.6 |
@@ -362,7 +364,9 @@ receipt, to the vault host. The command compares the edge report with that list.
 verifies the owner client's manifest, compares its number with the edge's, and the ended accounts
 with the ends it has signed itself. If the edge holds less than the list, or an older manifest than
 the owner client, the tool refuses and says that the edge is old or lost. If an end is missing on
-the edge, the owner places it there by file and runs the command again.
+the edge, the owner places it there by file and runs the command again. If it was signed under an
+earlier roster, the owners sign it again first, because the edge would refuse it. That repeats a
+decision already made, so the rule on an older backup below does not stop it.
 
 *The receipt beside the list.* The command verifies it before it uses the list, here and for
 recovery on a closed account. It accepts only a seal key that stands in an owner-signed
@@ -431,13 +435,11 @@ number have moved on, and the old hashes match nothing.
    while the link is up and the edge has acknowledged the last one.** Changes made meanwhile go into
    the next. After a break it first sends the unacknowledged one again. If that has expired, it
    signs the next. **A refusal is an answer:** the vault alerts and signs the next, once at its
-   daily time and not at each change, so refusals cannot run the number ahead. One exception: it
-   signs one when its operator exports a snapshot by file for a new edge that has no link yet
-   (design B). That one is then the one on its way. A restricted vault exports none. The edge
-   acknowledges a repeat of the snapshot it holds. So the number is never far ahead of the edge's,
-   however many changes a member makes while the edge is away. The reviewer proposed at most one a
-   minute. One at a time needs no such number, and whether a pause is also wanted is a number to set
-   (section 7).
+   daily time and not at each change, so refusals cannot run the number ahead. No snapshot travels
+   by file (design B). The edge acknowledges a repeat of the snapshot it holds. So the number is
+   never far ahead of the edge's, however many changes a member makes while the edge is away. The
+   reviewer proposed at most one a minute. One at a time needs no such number, and whether a pause
+   is also wanted is a number to set (section 7).
 3. The edge keeps the **whole** signed install manifest. ADR-007 has it keep the number, the hash
    and the signature. The signature covers every field of the manifest, so it cannot be verified
    from those three. Design A has the owner client and the rebuild bundle carry the whole manifest
@@ -484,9 +486,10 @@ The vault goes second. It stores the lift, then writes one `intent` row for each
 the table), and works through them. Each step can be run twice with the same result. After a crash
 it goes on from the rows, still RESTRICTED. For each account it:
 
-1. adopts the newer signed objects, the stops and the decisions. An account with an end is closed
-   for good here: its devices, sessions, password record, recovery identity, wrap and queue go, and
-   its stored mail is deleted or kept as decided. The steps below are skipped;
+1. adopts the newer signed objects, the stops and the decisions. An account with an end that the
+   edge holds is closed for good here: its devices, sessions, password record, recovery identity,
+   wrap and queue go, and its stored mail is deleted or kept as decided. The steps below are
+   skipped;
 2. builds the device index from the adopted device list, less the stopped devices;
 3. deletes every session, refresh token, open invite and open device link that came from the backup;
 4. **settles the submission queue.** Every submission with no final outcome becomes "outcome
@@ -544,6 +547,16 @@ wrap and the recovery identity that belong to the reset the vault has just adopt
 already allows that change "only when it is shown that link". Until then the account works on its
 listed devices and has no recovery.
 
+*The member may not have seen the present words yet.* Design A lets a device make a reset with no
+vault in reach. The device then keeps the new wrap, the recovery identity and the new words, and the
+member keeps the old sheet. In that case nobody is asked to enter the words. When the vault serves
+and has adopted that reset, the device logs in and registers the wrap and the recovery identity that
+it holds. The vault treats them like any other: it takes them only for the reset link in its adopted
+chain, and only while no wrap is registered for that link (request 5). It confirms when they are
+stored, and only then does the device show the words. The vault cannot tell whether the member has
+seen them, and no rule here rests on it. *If the device is lost before the words are shown,* it is
+row 4, and the old sheet opens nothing: the owner ends the account.
+
 *One exception: the member does not know the password that the backup holds,* for example because it
 was changed with the reset. Recovery would replace it, but step 6 removed the recovery identity, and
 registering the present one needs a login. For this member only, the call of request 3 is open. It
@@ -591,7 +604,8 @@ the password that the backup holds, except rows 6, 7 and 10, where a new one is 
 | 7 | Account made after the backup | A listed device; the words | Closed until request 3 is met. Then as row 1 | Nothing beyond what the restore lost |
 | 8 | The same | A listed device; no words | **No way in. A real loss** | The spooled mail |
 | 9 | The same | The words; no device | No way in, as row 4 | The spooled mail |
-| 10 | Reset after the backup | A listed device; the present words; not the password that the backup holds | Closed until request 3 is met. Then the member sets a new password at the cost of a second reset, and links the other devices again | As row 1 or 2, by the keys on the device |
+| 10 | Reset after the backup | A listed device; the present words, or the device that still holds them unseen; not the password that the backup holds | Closed until request 3 is met. Then the member sets a new password at the cost of a second reset, and links the other devices again | As row 1 or 2, by the keys on the device |
+| 11 | Reset made with no vault in reach (design A, section 2, step 4) | The device that made it, which holds the new wrap and the words that the member has not seen | Logs in and registers the wrap and the recovery identity. Then it shows the words, and the member writes them down | As row 1 or 2, by the keys on the device |
 
 Whether a device keeps the old reading keys after a reset is written nowhere. Rows 1 and 2 turn on
 it, and request 2 asks for it. Rows 4, 8 and 9 stay losses. For rows 8 and 9 the tool asks the
@@ -642,8 +656,8 @@ unseen (row 4) could make a false refusal final.
 | 8 | Restore while a roster waits out its 72 hours | Nothing, if a key of the roster in force can sign: the lift goes ahead. If none can, the time until the new one is in force | "A roster is waiting" and "restricted" | 3.4, first check. The two hosts must have the same roster in force, or no lift passes on both. So the vault is provisioned after the edge reports no roster waiting, or with the roster that the edge will have in force, marked in force. In the second case the lift waits for the edge. If that roster changes between signing and placing, the lift is signed again |
 | 9 | Owner key lost with the vault | 72 hours, counted at the edge | As row 8. The edge receives as in an outage meanwhile. Members' apps can send as soon as the vault serves, because the configuration they hold still lists the unchanged edge (section 9, design B) | The sheet signs a roster, and it is placed on the edge by file. Section 5, VB-05 |
 | 10 | Owner key and sheet both lost | The install's root, and the identity key | No lift is possible | Found the install again (ADR-014 point 7) |
-| 11 | Edge lost during the restore | The spool, the hand-over list, outcomes | The command finds no edge | Design A first. The old edge report is void. The new edge has no snapshot, and a restricted vault issues none, so **no mail is taken until the lift.** Section 5, VB-08 |
-| 12 | Long restriction | *Addresses that differ:* a lift later than about 5 days after the report bounces their mail. *All addresses:* reception ends when the snapshot expires, 16 days after its issue. Then senders retry for about 5 days | "A horizon is short", then "expired" | **Residual, chosen.** The clock is not reset by the vault's return. For the 14 days a restricted vault counts as away (section 9, choice 2) |
+| 11 | Edge lost during the restore | The spool, the hand-over list, outcomes | The command finds no edge | Design A first. The old edge report is void. The new edge takes mail again for each live account from the moment it accepts the owners' list, with the vault still restricted. **It hands nothing over and nobody can send until the lift.** Mail sent between the loss and that moment bounces after about 5 days. Section 5, VB-08 |
+| 12 | Long restriction | *Addresses that differ:* a lift later than about 5 days after the report bounces their mail. *All addresses:* reception ends when the snapshot expires, 16 days after its issue, or on a rebuilt edge 16 days after it accepted the list. Then senders retry for about 5 days | "A horizon is short", then "expired" | **Residual, chosen.** The clock is not reset by the vault's return. For the 14 days a restricted vault counts as away (section 9, choice 2) |
 | 13 | Compromised vault claims a restore, or sends new reports so that no lift ever fits | Mail for addresses it makes differ is deferred. All sending stops. It could already do both | The edge's own notice. The owner sees odd differences | Residual: denial. It reaches no key and no mail |
 | 14 | Compromised vault leaves an account out of its report | The owner may choose `end`, and that account's mail bounces | The tool shows that the edge and the owner's own list both hold the account | **Residual:** an owner's mistake. The tool warns at each `end`. The comparison runs on the vault host, so a compromised vault can also leave the warning out. So the tool looks up the id in the daily list itself and shows that it is a listed account, with its name if the list has one (3.4). The owner can still choose wrongly |
 | 15 | Compromised vault hides a restore on a new host | Nothing | HOLDING, and the notice | E2: the link keys changed |
@@ -797,8 +811,10 @@ One order, edge first:
 2. The edge is rebuilt by design A, from the owner's bundle and the members' cards. It needs nothing
    from the vault. Its table is now the owners' list.
 3. The backup is restored, and the identity key is handed over. One configuration lists the edge's
-   three keys and the vault's two. It is placed on the edge with the list, then on the vault. The
-   vault's handshake names its report, and the new edge has no lift over it: HOLDING (E1).
+   three keys and the vault's two. It is placed on the edge with the list, then on the vault. **If
+   the vault is not ready, the list does not wait for it:** the edge gets it with a configuration that
+   names no vault, and a later one, signed by the threshold, adds the vault (design B). The vault's
+   handshake names its report, and the new edge has no lift over it: HOLDING (E1).
 4. The vault reports. The edge may take from the report any body whose hash its list names, as from
    any other carrier (design A). It verifies and stores that body in its pin store. The report file
    itself is never read for pins. **The deadlock ends here:** the report is the replay, and a
@@ -808,9 +824,13 @@ One order, edge first:
    list that it is compared with. The owner decides and signs. The lift does not wait for accounts
    that design A still holds. Each of those that the vault lacks is decided now, and `create empty`
    takes effect when the account becomes live.
-6. The vault applies the lift, checks, serves and issues a snapshot. **Only now does the new edge
-   take mail.** A member whose account became live can connect. A member whose account is still held
-   cannot, and only a card handed to the owner helps there.
+6. The new edge has taken mail for each live account since it accepted the list,
+   because the list stands in for the snapshot (design A, section 3). It spools that mail. Since
+   step 4 it defers the addresses on which the two tables differ. The vault now applies the lift,
+   checks, serves and issues a snapshot. **Only now is the spool handed over, and only now can
+   anyone send.** If the first snapshot does not come within 16 days of the list, reception stops
+   until it does. A member whose account became live can connect. A member whose account is still
+   held cannot, and only a card handed to the owner helps there.
 
 *If a member is found later* who was in no list and whose account the vault lacks too: a new rebuild
 of design A has a line for her. Her chain matches and she is live. The account frame creates her
@@ -820,8 +840,9 @@ held again until its card is in the new list.
 
 *Lost, and stated plainly:*
 
-- mail that senders gave up on, if the time from the loss of the edge to the first snapshot is
-  longer than about 5 days;
+- mail that senders gave up on, if the time from the loss of the edge to the moment the new edge
+  accepts the list is longer than about 5 days. For an account that is still held it runs until the
+  account is live, and for an address that differs it runs from the report to the lift;
 - all mail that the edge had accepted and not handed over. It cannot be listed;
 - all mail handed over since the backup. Without the hand-over list it cannot be listed either;
 - any stop, suspension or device stop made after both the backup and the owner's last daily list and
@@ -887,6 +908,18 @@ Tests added after the second attack:
 - A frame for a `deleted` account changes nothing.
 - A closed account whose head matches the list, with no approval from the owners, gets no wrap.
 - An ended account that is kept as ciphertext can neither log in nor recover.
+
+Tests for the seams with A and B:
+
+- A rebuilt edge that is HOLDING, with a list and no snapshot, receives for a live account, before
+  the report and after it where the tables agree. It relays no submission. When the 16 days are over
+  it answers `451` for all.
+- A device that holds a wrap from a reset made with no vault in reach registers it after the lift,
+  and shows the words only after the vault has confirmed. A different wrap for the same link is
+  then refused.
+- An end on the vault that was signed under an earlier roster is refused by the edge, and the
+  mailbox stays. Signed again under the roster in force, it is accepted, and only then does the
+  mailbox go.
 
 ### Ruling X-31 and a restored submission
 
@@ -981,6 +1014,7 @@ member's device still has the old reading keys (request 2), and what ties a wrap
 | Number | Value | Source |
 |---|---|---|
 | Life of a snapshot | 16 days from issue | ADR-016 point 1 |
+| How long the owners' list stands in for the snapshot on a rebuilt edge, for reception only | At most 16 days from the moment the edge accepted it | The life of a snapshot, ADR-016 point 1; design A, section 7 |
 | Reception after contact is lost | At least 14 days, if the last refresh was no more than 48 hours old | ADR-016 point 4 |
 | Snapshot interval | At most 24 hours, while the link is up | ADR-016 point 1 |
 | Authority to send | A snapshot issued in the last 36 hours | ADR-016 point 10 |
@@ -1025,12 +1059,16 @@ HOLDING. The tool says so when it happens.
 2. Read three things in the owner's mail app: the identity key's fingerprint, the newest backup
    number, and the date of the newest daily list. Copy that list with its receipt to a file. It goes
    to two places: the vault host and the owner device.
-3. If the edge is lost too, rebuild it first (design A), and only then go on. **The hard limit is
-   then about 5 days, from the loss of the edge to the first snapshot after the lift.** After that,
-   mail starts to bounce, the oldest first. *Where the figure comes from:* senders retry for about 5
-   days (section 7). A new edge has no snapshot and answers `451` for all (3.1), and only a serving
-   vault issues one (3.5, rule 2). So no mail is taken before that snapshot, and a message first
-   tried just after the loss is given up about 5 days later.
+3. If the edge is lost too, rebuild it first (design A), and only then go on. **You have about 5
+   days from the loss of the edge until the new edge accepts the owners' list.** After that, mail
+   starts to bounce, the oldest first. *Where the figure comes from:* senders retry for about 5 days
+   (section 7), and no edge takes mail before the list is accepted. Do not wait for the vault: the list
+   can go on the edge with a configuration that names none (design B). So a message first tried just
+   after the loss is given up about 5 days later. The restore and the lift are not in that time,
+   because from then on the list stands in for the snapshot (3.1). They have a limit of their own:
+   16 days from the moment the list was accepted, the life of a snapshot. After it the edge answers
+   `451` until the vault serves and issues its first snapshot. Mail for a member who gave no card is
+   deferred all the while.
 4. If the owner key is lost, sign a new roster with the sheet and place it on the edge. Wait 72
    hours, until the edge reports it in force. Step 5 can be done meanwhile. If the edge is lost too,
    there is nothing to wait for. In every case the vault is told the roster that the edge has in
@@ -1082,7 +1120,10 @@ this in these words.
    replaced and you could log in, nothing else changes: no new sheet, and your other devices stay
    linked. If your account was made after the backup, you also set a new password, write down new
    words, destroy the old sheet and link your other devices again.
-7. If the app says that it cannot open mail from before a date, and you still have the sheet that
+7. If you replaced your keys while the server could not be reached, the app has not shown you the
+   new words yet. It shows them after you log in. Write them down then, and keep the old sheet until
+   then.
+8. If the app says that it cannot open mail from before a date, and you still have the sheet that
    you replaced, enter those words when it asks.
 
 ## 9. Open points
@@ -1137,26 +1178,31 @@ The drill cannot pass until these are settled. As the second attack gives them:
 
 ### Seams with A and B
 
-For the CTO to reconcile once the other two drafts are revised. Each line is C's side.
+Read again on 2026-12-28, after A and B were revised for the second attack.
 
-- **XA-08, recovery on a closed account.** The vault hands out the wrap of a closed account only
-  when its chain ends in the head that the owner's daily list names **and** it has the owners'
-  signed approval for that one account; the head alone is not enough.
-- **XB-02, a vault named after none.** C needs the threshold of owner keys for a configuration that
-  names a vault where the one before it named none, as for one that changes the vault's keys;
-  whoever signed it, E2 puts the edge in HOLDING, and only a lift by the threshold ends that.
-- **The limit after a double loss.** The 5 days in section 8, row 11 and VB-08 step 6 hold only
-  while a rebuilt edge needs a snapshot from a serving vault before it takes mail. If design A
-  changes that (XA-03), those three places follow.
+| Seam | State | The sentence it matches |
+|---|---|---|
+| XA-03, reception on a rebuilt edge | **Agrees** (3.1, row 11, VB-08 step 6, section 8 step 3) | A, section 3: "The list stands in for the snapshot, for reception only." And: "*While the edge is HOLDING* it installs no snapshot (design C). The list then goes on standing in" |
+| No snapshot by file | **Agrees** (3.5, rule 2) | B, requests to C: "No vault exports a snapshot to a file." |
+| A wrap whose words the member has not seen | **Agrees** (3.6, "Getting back in", row 11). What ties a wrap to its link is still request 5, and how long a device may hold the words is A's open point 8 | A, section 2, step 4: "It keeps the new wrap, and it shows the new words only when the vault has stored that wrap." |
+| An end signed under an earlier roster | **Agrees** (3.4) | A, "The account end": "If the roster changes before the edge has acknowledged an end, the owners sign it again." |
+| XB-02, a vault named after none | **Agrees** (E2). C needs the threshold there, and E2 makes the edge HOLDING whoever signed | B, section 3.1: "It also needs the threshold if it adds a vault's link keys or an identity key where the one in force names none." |
+| XA-08, recovery on a closed account | **Agrees on the rule, open on the form** ("Open after round 2", item 1). The vault hands out the wrap only when its chain ends in the head that the daily list names **and** it has the owners' signed approval for that one account | A, "Open after round 2": "The match with the daily list stays necessary, because a mismatch proves that the words were replaced. It is no longer enough." |
+| An alias given by file on a rebuilding edge (A, event 9) | **Open** ("Open after round 2", item 3) | None found |
 
 ### Open after round 2
 
 1. *The form of the owners' approval for recovery on a closed account:* its fields, its label and
-   the file that carries it. It is a new signed statement, so it is not made up here. Until it
-   exists the path stays shut, and a member with words, no device and a closed account cannot get
-   in.
+   the file that carries it. A names two: one of the lift's signed decisions, for accounts that are
+   closed at the lift, or a separate permit with a label of its own. The choice is not made here.
+   Until it exists the path stays shut, and a member with words, no device and a closed account
+   cannot get in.
 2. *A stored mailbox kept as ciphertext after an end.* B5.10 allows it, and B5.5 has no state or mark
    for it. The change request for the schema has to name one. Until then only `delete` can be built.
+3. *An alias that the owners give by file on a rebuilding edge* (design A, event 9). While the vault
+   is restricted, the edge report shows it and the lift adopts it. If the vault is already serving,
+   no text says how it learns of the alias: the account frame carries no address grants. Until it
+   knows, its next snapshot lacks the alias.
 
 ### Choices the reviewer should press on
 
@@ -1209,16 +1255,16 @@ and no longer asked for: an honest restricted vault says so in its handshake, an
 
 A also has the three points that this draft raised after reading it: its events 4 and 7 send the
 account frame of 3.4; an account ended by a lift carries an ordinary account end; and recovery on a
-closed account has the first condition of 3.4. The second, the owners' approval, is new here. It and
-XA-03 are under "Seams with A and B".
+closed account has the first condition of 3.4. The second, the owners' approval, A now requires too.
+See "Seams with A and B".
 
 ### What this needs from design B
 
 Read as revised after its attack, on 2026-12-28. It gives what this design depends on: files placed
 on each host, the decisions beside the lift, the vault's link keys in the configuration, a restored
 host that is told the roster in force, a restore tool that clears the old one, and no block on a
-lift while another roster waits. One thing more is asked of it: XB-02, under "Seams with A and B".
-This design takes B's demand that the threshold signs the lift.
+lift while another roster waits. Since its third draft it also gives the threshold of XB-02. This
+design takes B's demand that the threshold signs the lift.
 
 **The ruling stands that a restricted vault admits no member device,** for rosters and
 configurations too. The first draft gave its cost wrongly. The right cost is this:

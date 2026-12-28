@@ -41,17 +41,19 @@ impl Budget {
         let names = parts
             .saturating_mul(count(limits.name_bytes))
             .saturating_mul(2);
-        // Each part looks at the boundaries around it, and a boundary is at most a header block.
-        let boundaries = count(limits.depth).saturating_mul(message);
+        // Each part looks at the boundaries around it.
+        let boundaries = count(limits.depth)
+            .saturating_mul(message)
+            .saturating_mul(DECODED);
         Self::new(Amounts {
             bytes: library_bytes(limits.message_bytes, limits)
                 .saturating_add(names)
                 .saturating_add(parts.saturating_mul(PART_BYTES)),
             items: parts.saturating_mul(2),
             depth: count(limits.depth),
-            // The scan of the top-level block, the library, the scan of every block, and the count of
-            // parameters.
-            steps: message.saturating_mul(4).saturating_add(boundaries),
+            // The scan of the top-level block, the library, the scan of every block, the count of
+            // parameters, and the search for a name.
+            steps: message.saturating_mul(5).saturating_add(boundaries),
         })
     }
 
@@ -97,6 +99,13 @@ impl Budget {
         Ok(())
     }
 }
+
+/// How many bytes `mail-parser` 1.1.2 can make of one byte of a parameter value. It decodes in two
+/// stages, and in each a byte becomes at most one character of three bytes:
+/// 1. it stores the value as text, with U+FFFD for each invalid byte, or decodes an encoded word;
+/// 2. it takes the bytes of that text for text in the charset of an extended parameter, as in
+///    `boundary*=tis-620''...`.
+const DECODED: u64 = 9;
 
 /// What the guard itself keeps for one part, names aside: its place in the outline and its entry in
 /// the result.

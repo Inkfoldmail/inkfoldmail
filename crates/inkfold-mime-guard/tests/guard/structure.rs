@@ -236,6 +236,42 @@ fn a_file_name_before_the_cap_is_reported() {
 }
 
 #[test]
+fn a_file_name_right_before_the_cap_is_reported() {
+    // 999 `=` in the field, the one of the name included.
+    let junk = ";a=b".repeat(998);
+    let fields = format!("Content-Disposition: attachment{junk};filename=a.pdf");
+    assert_eq!(file_name(&fields), Some(FileName::Named(b"a.pdf".to_vec())));
+}
+
+#[test]
+fn a_file_name_the_library_does_not_use_is_undetermined() {
+    for fields in [
+        "Content-Disposition: attachment; filename=evil.exe\r\nContent-Disposition: inline",
+        "Content-Type: application/x-msdownload; name=evil.exe\r\nContent-Type: text/plain",
+        "Content-Disposition: ; filename=evil.exe",
+        "Content-Disposition: filename=evil.exe",
+        "Content-Type: ; name=evil.exe",
+        "Content-Type: name=evil.exe",
+        "Content-Type: ; NAME=evil.exe",
+    ] {
+        assert_eq!(file_name(fields), Some(FileName::Undetermined), "{fields}");
+    }
+}
+
+#[test]
+fn a_file_name_in_the_last_of_two_fields_is_reported() {
+    for fields in [
+        "Content-Disposition: inline\r\nContent-Disposition: attachment; filename=evil.exe",
+        "Content-Type: text/plain\r\nContent-Type: application/x-msdownload; name=evil.exe",
+    ] {
+        assert_eq!(
+            file_name(fields),
+            Some(FileName::Named(b"evil.exe".to_vec()))
+        );
+    }
+}
+
+#[test]
 fn an_undetermined_file_name_is_not_a_refusal() {
     let long = "a".repeat(1_025);
     let junk = ";a=b".repeat(1_000 - 300);
@@ -282,6 +318,27 @@ fn damage_to_the_delimiters_is_reported() {
     ] {
         assert_eq!(damaged(body), Ok(true));
     }
+}
+
+#[test]
+fn a_repeated_field_that_decides_the_structure_is_reported_as_damage() {
+    let inner = "--b\r\n\r\nx\r\n".repeat(600) + "--b--\r\n";
+    let hidden = [
+        format!(
+            "Content-Type: multipart/mixed; boundary=b\r\nContent-Type: text/plain\r\n\r\n{inner}"
+        ),
+        format!(
+            "Content-Type: message/rfc822\r\nContent-Type: text/plain\r\n\r\n{}{inner}",
+            multipart("b")
+        ),
+        "Content-Transfer-Encoding: base64\r\nContent-Transfer-Encoding: 7bit\r\n\r\nx".into(),
+    ];
+    for message in hidden {
+        let found = guard(message).expect("within the limits");
+        assert_eq!((found.parts, found.damaged), (1, true));
+    }
+    let once = "Content-Type: a/b\r\nContent-Transfer-Encoding: 7bit\r\n\r\nx";
+    assert_eq!(guard(once).map(|found| found.damaged), Ok(false));
 }
 
 #[test]

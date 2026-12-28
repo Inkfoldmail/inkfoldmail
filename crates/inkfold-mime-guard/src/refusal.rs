@@ -20,8 +20,8 @@ pub enum Refusal {
     TooDeep,
     /// The message has more than [`crate::Limits::parts`] parts.
     TooManyParts,
-    /// A multipart has the same boundary as one that encloses it, so a delimiter line could belong to
-    /// either of them.
+    /// The boundary of a multipart shares a delimiter line with that of one around it: they are equal, or
+    /// one continues the other with a blank or `--`. Such a line could belong to either of them.
     BoundaryReused,
     /// A content type or a file name is longer than [`crate::Limits::name_bytes`].
     NameTooLong,
@@ -54,7 +54,7 @@ impl fmt::Display for Refusal {
             Self::HeaderBlockMissing => "the message has no header block",
             Self::TooDeep => "the parts are nested too deep",
             Self::TooManyParts => "the message has too many parts",
-            Self::BoundaryReused => "a multipart reuses the boundary of one around it",
+            Self::BoundaryReused => "a multipart shares a delimiter line with one around it",
             Self::NameTooLong => "a content type or a file name is too long",
             Self::StructureUnreadable => "the structure cannot be read",
             Self::BudgetSpent(Resource::Bytes) => "the budget for bytes ran out",

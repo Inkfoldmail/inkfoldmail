@@ -97,6 +97,13 @@ fn inv_5_a_header_block_is_bounded_to_the_byte() {
     };
     assert!(guard(block(93)).is_ok());
     assert_eq!(guard(block(94)), Err(Refusal::HeadersTooLarge));
+
+    // It is refused before the library runs, which is charged for every byte of the message.
+    let limits = Limits::default();
+    let mut budget = Budget::for_limits(&limits);
+    let refused = check(block(94).as_bytes(), &limits, &mut budget);
+    assert_eq!(refused, Err(Refusal::HeadersTooLarge));
+    assert!(budget.used().steps < 4_098_003);
 }
 
 #[test]
@@ -269,6 +276,55 @@ fn the_caller_sets_the_limits() {
     assert_eq!(with(nested_multiparts(2)), Err(Refusal::TooDeep));
 }
 
+/// Two inputs of the fuzz target, whose first six bytes choose the limits. In both, a leaf inside nine
+/// multiparts declares a boundary in bytes that are not valid text. The library makes three bytes of
+/// each in the first, and nine in the second, where the parameter is an extended one in `tis-620`.
+#[test]
+fn inv_5_the_budget_for_the_limits_covers_a_boundary_that_grows_in_decoding() {
+    let limits = Limits {
+        message_bytes: 4_096,
+        header_line_bytes: 255,
+        header_fields: 15,
+        depth: 11,
+        parts: 31,
+        name_bytes: 255,
+    };
+    let seeds: [&[u8]; 2] = [
+        include_bytes!("../../fuzz/seeds/mime_guard/boundary_in_invalid_bytes"),
+        include_bytes!("../../fuzz/seeds/mime_guard/extended_boundary_in_invalid_bytes"),
+    ];
+    for seed in seeds {
+        let found = check(&seed[6..], &limits, &mut Budget::for_limits(&limits));
+        assert_eq!(found.map(|found| (found.parts, found.depth)), Ok((10, 9)));
+    }
+}
+
+#[test]
+fn inv_5_a_boundary_is_charged_once_for_each_container_around_it() {
+    let steps = |kind: &str| {
+        let leaf = format!("Content-Type: {kind}/x; boundary=ccccc\r\n\r\nx\r\n");
+        let message = nested_multiparts(3).replace("\r\nhi\r\n", &leaf);
+        let limits = Limits::default();
+        let mut budget = Budget::for_limits(&limits);
+        check(message.as_bytes(), &limits, &mut budget).map(|_| budget.used().steps)
+    };
+    // The two messages differ in one letter, and only the first has a boundary to compare.
+    let without = steps("multipars").expect("within the limits");
+    assert_eq!(steps("multipart"), Ok(without + 3 * 5));
+}
+
+#[test]
+fn messages_beyond_the_defaults_of_the_library_and_within_ours_are_accepted() {
+    // 70,000 fields; the library stops at 65,536 by itself.
+    let part = format!("--b\r\n{}\r\nx\r\n", "Date: a\r\n".repeat(1_000));
+    let fields = multipart("b") + &part.repeat(70) + "--b--\r\n";
+    assert_eq!(guard(fields).map(|found| found.parts), Ok(71));
+    // 300,000 parameters before the last header block; the library stops at 262,144 by itself.
+    let crowded = format!("Content-Type: a/b{}\r\n", ";a=b".repeat(1_000)).repeat(300);
+    let values = crowded + &multipart("b") + "--b\r\n\r\nx\r\n--b--\r\n";
+    assert_eq!(guard(values).map(|found| found.parts), Ok(2));
+}
+
 #[test]
 fn inv_5_every_byte_is_charged_as_work() {
     let steps = |message: &str| {
@@ -278,6 +334,8 @@ fn inv_5_every_byte_is_charged_as_work() {
     };
     // 14 bytes of headers before the library runs, all 19 for the library, and the 14 again.
     assert_eq!(steps("Subject: x\r\n\r\nhello"), Ok(14 + 19 + 14));
-    // The value ` a/b\r\n` is read once more for its parameters.
-    assert_eq!(steps("Content-Type: a/b\r\n\r\n"), Ok(3 * 21 + 6));
+    // The value ` a/b\r\n` is read once more for its parameters, and again for the word `name`.
+    assert_eq!(steps("Content-Type: a/b\r\n\r\n"), Ok(3 * 21 + 2 * 6));
+    // With a file name there is nothing to look for: the value ` a/b;name=c\r\n` is read once more.
+    assert_eq!(steps("Content-Type: a/b;name=c\r\n\r\n"), Ok(3 * 28 + 13));
 }

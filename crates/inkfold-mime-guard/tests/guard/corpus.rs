@@ -143,6 +143,8 @@ fn a_boundary_whose_delimiter_lines_also_fit_one_around_it_is_refused() {
         ("b--", "b"),
         ("b", "b--1"),
         ("b", "\"b 1\""),
+        ("b", "\"b\t1\""),
+        ("\"b\t\"", "\"b x\""),
     ] {
         assert_eq!(nested(outer, inner), Err(Refusal::BoundaryReused));
     }

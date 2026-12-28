@@ -21,8 +21,9 @@ pub struct Structure {
     pub parts: usize,
     /// The greatest number of containers around a part; see [`Limits::depth`].
     pub depth: usize,
-    /// Whether a delimiter line is missing, or was found only in the middle of a line. Another reader
-    /// may divide such a message differently.
+    /// Whether a delimiter line is missing, or was found only in the middle of a line, or a part has more
+    /// than one `Content-Type` or more than one `Content-Transfer-Encoding` field. Another reader may
+    /// divide such a message differently.
     pub damaged: bool,
     /// The parts that hold no other part, in the order of the message.
     pub leaves: Vec<Leaf>,
@@ -31,7 +32,8 @@ pub struct Structure {
 /// A part that holds no other part.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Leaf {
-    /// Content of any type.
+    /// Content of any type. A `message/*` part other than `message/rfc822` and `message/global`, such as
+    /// `message/news`, is content too: it is not opened, and another reader may find parts in it.
     Content(Part),
     /// A message inside the message that is base64 or quoted-printable encoded, and that the guard
     /// did not open. **Nothing inside it has been checked.** Whoever decodes it must pass the decoded
@@ -51,11 +53,15 @@ pub enum Leaf {
 /// reported.
 #[derive(Clone, PartialEq, Eq)]
 pub enum FileName {
-    /// The part has no file name.
+    /// The part has no file name, and none of its `Content-Type` and `Content-Disposition` fields holds
+    /// the word `name`.
     Absent,
-    /// The guard cannot tell whether there is a file name, or whether it is whole. The library drops
-    /// the parameters of a field after the 1,000th without saying so, and a field of this part may
-    /// have that many. Treat it as a name that could be anything.
+    /// The guard cannot tell whether there is a file name, or whether it is whole. Treat it as a name
+    /// that could be anything. There are two causes:
+    /// - The library drops the parameters of a field after the 1,000th without saying so, and a field of
+    ///   this part may have that many.
+    /// - The library gives no name, and yet a field holds the word `name`. It uses the last field of a
+    ///   kind only, and none that has parameters but no type.
     Undetermined,
     /// The name. The library has decoded it, and has put U+FFFD in place of bytes that are not valid
     /// text.
@@ -172,7 +178,7 @@ pub(crate) fn read(
         found.depth = found.depth.max(place.depth);
         found.damaged |= part.flags().intersects(
             PartFlags::FALLBACK_DELIMITER | PartFlags::MISSING_DELIMITER | PartFlags::UNTERMINATED,
-        );
+        ) || repeats_a_deciding_field(part);
         if part.nested().is_none() && part.children().len() == 0 {
             found.leaves.push(leaf(part, limits, budget)?);
         }
@@ -225,9 +231,16 @@ fn refuse_what_was_cut_off(
     Ok(())
 }
 
+/// The library uses the last of several fields of a kind, and another reader may use the first.
+fn repeats_a_deciding_field(part: &MessagePart<'_>) -> bool {
+    [HeaderName::ContentType, HeaderName::ContentTransferEncoding]
+        .into_iter()
+        .any(|name| part.headers().all(name).nth(1).is_some())
+}
+
 /// Compares the boundary that `part` declares with those of the multiparts around it, by
-/// [`share_a_delimiter`]. A part that the
-/// library could not open as a multipart counts too, because another reader may open it.
+/// [`share_a_delimiter`]. A part that the library could not open as a multipart counts too, because
+/// another reader may open it.
 fn refuse_a_reused_boundary(
     part: &MessagePart<'_>,
     place: &Place,
@@ -256,6 +269,9 @@ fn refuse_a_reused_boundary(
 
 /// Whether one line can be a delimiter of both boundaries. The library takes `--` and the boundary for
 /// a delimiter if the line ends there, or if a blank or `--` follows, whatever comes after that.
+///
+/// The library does not trim. The blanks at the end are left out for the readers that strip them from a
+/// boundary, for which `"b "` and `b` are the same. So `"b "` around `"b x"` is refused as well.
 fn share_a_delimiter(one: &str, other: &str) -> bool {
     let trim = |boundary: &'_ str| boundary.trim_end_matches([' ', '\t']).len();
     let (one, other) = (
@@ -294,6 +310,7 @@ fn leaf(part: &MessagePart<'_>, limits: &Limits, budget: &mut Budget) -> Result<
     let file_name = match part.attachment_name() {
         _ if parameters_may_be_missing => FileName::Undetermined,
         Some(name) => FileName::Named(keep(&[name])?),
+        None if mentions_a_name(part, budget)? => FileName::Undetermined,
         None => FileName::Absent,
     };
     let described = Part {
@@ -341,6 +358,28 @@ const LIBRARY_PARAMETERS: usize = 1_000;
 /// So it never counts more than there are `=` and `'` in the field. There can be fewer, and then a
 /// name that was read in full is called undetermined.
 fn parameters_may_be_missing(part: &MessagePart<'_>, budget: &mut Budget) -> Result<bool, Refusal> {
+    any_naming_field(part, budget, |value| {
+        let marks = value.iter().filter(|byte| matches!(byte, b'=' | b'\''));
+        marks.count() >= LIBRARY_PARAMETERS
+    })
+}
+
+/// Whether a field of `part` that can hold a file name holds the word `name`, which ends `filename` too.
+fn mentions_a_name(part: &MessagePart<'_>, budget: &mut Budget) -> Result<bool, Refusal> {
+    any_naming_field(part, budget, |value| {
+        value
+            .windows(4)
+            .any(|word| word.eq_ignore_ascii_case(b"name"))
+    })
+}
+
+/// Whether `test` holds for a `Content-Type` or a `Content-Disposition` value of `part`, every one of
+/// them included, not only the one that the library uses.
+fn any_naming_field(
+    part: &MessagePart<'_>,
+    budget: &mut Budget,
+    test: impl Fn(&[u8]) -> bool,
+) -> Result<bool, Refusal> {
     let headers = part.headers();
     let fields = headers
         .all(HeaderName::ContentType)
@@ -348,11 +387,7 @@ fn parameters_may_be_missing(part: &MessagePart<'_>, budget: &mut Budget) -> Res
     for field in fields {
         let value = field.raw_value();
         budget.work(value.len())?;
-        let most = value
-            .iter()
-            .filter(|byte| matches!(byte, b'=' | b'\''))
-            .count();
-        if most >= LIBRARY_PARAMETERS {
+        if test(value) {
             return Ok(true);
         }
     }

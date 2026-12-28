@@ -6,6 +6,7 @@ use std::marker::PhantomData;
 
 use super::{
     Error, LoginState, RECORD_LEN, ServerSetup, SessionKey, key_stretching, registration_finish,
+    secret,
 };
 use opaque_ke::argon2::{Algorithm, Argon2, Version};
 use opaque_ke::errors::ProtocolError;
@@ -557,6 +558,13 @@ fn damaged_storage_is_refused() {
     let ke1 = vector("C.1.1").remove("KE1").unwrap();
     let login = ServerSetup::generate().login_start(USER, Some(&[0; RECORD_LEN]), &ke1);
     assert_eq!(login.err(), Some(Error::InvalidStoredData));
+}
+
+#[test]
+fn the_buffer_a_secret_came_from_is_wiped() {
+    let mut buffer = [7; 4];
+    assert_eq!(*secret::<4>(&mut buffer).unwrap(), [7; 4]);
+    assert_eq!(buffer, [0; 4]);
 }
 
 /// Picks `true` for a type with `Debug`, and falls back to the trait's `false` for one without.

@@ -33,6 +33,8 @@ pub const KE1_LEN: usize = 96;
 pub const KE2_LEN: usize = 320;
 pub const KE3_LEN: usize = 64;
 pub const SESSION_KEY_LEN: usize = 64;
+/// The session key and the KE3 the server expects.
+const LOGIN_STATE_LEN: usize = 128;
 
 struct Suite;
 
@@ -78,33 +80,38 @@ pub fn key_stretching() -> Result<Argon2<'static>, Error> {
     Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
 }
 
-/// The server's long-term secrets. The library wipes them on drop. No `Debug`, on purpose: the
-/// library's own prints them.
-pub struct ServerSetup(opaque_ke::ServerSetup<Suite>);
+/// The server's long-term secrets, in the library's stored form. No `Debug`, on purpose.
+pub struct ServerSetup(Zeroizing<[u8; SETUP_LEN]>);
 
 impl ServerSetup {
     /// Makes the setup of a new install. Replacing it makes every stored record useless.
-    #[must_use]
-    pub fn generate() -> Self {
-        Self(opaque_ke::ServerSetup::new(&mut OsRng))
+    ///
+    /// # Errors
+    /// `Internal` if the library's format had another length.
+    pub fn generate() -> Result<Self, Error> {
+        let setup = opaque_ke::ServerSetup::<Suite>::new(&mut OsRng);
+        secret(&mut setup.serialize()).map(Self)
     }
 
-    /// Restores a setup from `to_bytes`.
+    /// Restores a setup from the bytes of `as_bytes`.
     ///
     /// # Errors
     /// `InvalidStoredData` if the bytes are not a setup.
     pub fn from_bytes(bytes: &[u8; SETUP_LEN]) -> Result<Self, Error> {
-        opaque_ke::ServerSetup::deserialize(bytes)
-            .map(Self)
-            .map_err(|_| Error::InvalidStoredData)
+        let setup = Self(Zeroizing::new(*bytes));
+        setup.decode()?;
+        Ok(setup)
     }
 
     /// The setup in the clear. The caller seals it before it is stored.
-    ///
-    /// # Errors
-    /// `Internal` if the library's format had another length.
-    pub fn to_bytes(&self) -> Result<Zeroizing<[u8; SETUP_LEN]>, Error> {
-        secret(&mut self.0.serialize())
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; SETUP_LEN] {
+        &self.0
+    }
+
+    /// The library's own type, which wipes itself on drop.
+    fn decode(&self) -> Result<opaque_ke::ServerSetup<Suite>, Error> {
+        opaque_ke::ServerSetup::deserialize(self.as_bytes()).map_err(|_| Error::InvalidStoredData)
     }
 
     /// Answers a registration request with the registration response.
@@ -119,7 +126,7 @@ impl ServerSetup {
         let request = received::<REGISTRATION_REQUEST_LEN>(request)?;
         let request =
             RegistrationRequest::deserialize(request).map_err(|_| Error::InvalidMessage)?;
-        let started = ServerRegistration::<Suite>::start(&self.0, request, user)
+        let started = ServerRegistration::<Suite>::start(&self.decode()?, request, user)
             .map_err(|_| Error::Internal)?;
         array(&started.message.serialize())
     }
@@ -138,18 +145,20 @@ impl ServerSetup {
         let ke1 = received::<KE1_LEN>(ke1)?;
         let ke1 = CredentialRequest::deserialize(ke1).map_err(|_| Error::InvalidMessage)?;
 
+        let setup = self.decode()?;
+
         // Decoding a record takes time, so for an unknown user a stand-in is decoded and dropped. It
         // needs a valid public key; the server's own will do. Never answer from it: anyone could
         // unmask an answer made with its zero masking key, and so tell that the user is unknown.
         let mut stand_in = [0; RECORD_LEN];
-        let public_key = self.0.keypair().public().serialize();
+        let public_key = setup.keypair().public().serialize();
         stand_in[..public_key.len()].copy_from_slice(&public_key);
         let decoded = ServerRegistration::<Suite>::deserialize(record.unwrap_or(&stand_in))
             .map_err(|_| Error::InvalidStoredData)?;
 
         let started = ServerLogin::start(
             &mut OsRng,
-            &self.0,
+            &setup,
             record.map(|_| decoded),
             ke1,
             user,
@@ -157,7 +166,7 @@ impl ServerSetup {
         )
         .map_err(|_| Error::Internal)?;
         Ok((
-            LoginState(started.state),
+            LoginState(secret(&mut started.state.serialize())?),
             array(&started.message.serialize())?,
         ))
     }
@@ -174,8 +183,8 @@ pub fn registration_finish(upload: &[u8]) -> Result<[u8; RECORD_LEN], Error> {
     array(&ServerRegistration::finish(upload).serialize())
 }
 
-/// What the server keeps between KE2 and KE3. The library wipes it on drop. No `Debug`, on purpose.
-pub struct LoginState(ServerLogin<Suite>);
+/// What the server keeps between KE2 and KE3, in the library's stored form. No `Debug`, on purpose.
+pub struct LoginState(Zeroizing<[u8; LOGIN_STATE_LEN]>);
 
 impl LoginState {
     /// Checks KE3 and gives the session key.
@@ -185,8 +194,8 @@ impl LoginState {
     pub fn finish(self, ke3: &[u8]) -> Result<SessionKey, Error> {
         let ke3 = received::<KE3_LEN>(ke3)?;
         let ke3 = CredentialFinalization::deserialize(ke3).map_err(|_| Error::InvalidMessage)?;
-        let mut finished = self
-            .0
+        let state = ServerLogin::<Suite>::deserialize(&*self.0).map_err(|_| Error::Internal)?;
+        let mut finished = state
             .finish(ke3, login_parameters())
             .map_err(|_| Error::LoginFailed)?;
         secret(&mut finished.session_key).map(SessionKey)

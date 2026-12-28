@@ -337,7 +337,7 @@ const WRONG_LOGIN: Result<(), Refusal> = Err(Refusal::Client(ProtocolError::Inva
 #[test]
 fn a_user_logs_in_with_the_products_settings_and_nobody_else_does() {
     let stretching = key_stretching().unwrap();
-    let setup = ServerSetup::generate();
+    let setup = ServerSetup::generate().unwrap();
     let record = register(&setup, Some(&stretching), &untouched).unwrap();
     let login = |record, password, context| {
         Login {
@@ -384,7 +384,7 @@ fn key_stretching_is_argon2id_with_64_mib_3_passes_and_1_lane() {
 #[test]
 fn a_client_without_the_settings_fails_on_a_proper_record_but_not_on_its_own() {
     let stretching = key_stretching().unwrap();
-    let setup = ServerSetup::generate();
+    let setup = ServerSetup::generate().unwrap();
     let login_without = |record| {
         Login::<Stretching> {
             setup: &setup,
@@ -405,7 +405,7 @@ fn a_client_without_the_settings_fails_on_a_proper_record_but_not_on_its_own() {
 // The server never learns how the client stretched, so the tests below leave stretching out to be fast.
 
 fn fast_exchange(tamper: Tamper) -> Result<(), Refusal> {
-    let setup = ServerSetup::generate();
+    let setup = ServerSetup::generate().unwrap();
     let record = register::<Identity>(&setup, None, tamper)?;
     Login::<Identity> {
         setup: &setup,
@@ -485,7 +485,7 @@ fn the_server_refuses_a_message_of_the_wrong_length() {
 
 #[test]
 fn an_unknown_user_is_answered_like_a_known_one() {
-    let setup = ServerSetup::generate();
+    let setup = ServerSetup::generate().unwrap();
     let record = register::<Identity>(&setup, None, &untouched).unwrap();
     let ke1 = ClientLogin::<Client<Identity>>::start(&mut OsRng, PASSWORD)
         .unwrap()
@@ -520,7 +520,7 @@ fn unmasked_with_zeros(ke2: &[u8]) -> Vec<u8> {
 #[test]
 fn an_unknown_users_answer_is_not_masked_with_a_known_key() {
     let vector = vector("C.1.1");
-    let setup = ServerSetup::generate();
+    let setup = ServerSetup::generate().unwrap();
     let server_key = &setup
         .registration_start(USER, &vector["registration_request"])
         .unwrap()[32..];
@@ -535,11 +535,9 @@ fn an_unknown_users_answer_is_not_masked_with_a_known_key() {
 
 #[test]
 fn a_setup_survives_storage() {
-    let setup = ServerSetup::generate();
+    let setup = ServerSetup::generate().unwrap();
     let record = register::<Identity>(&setup, None, &untouched).unwrap();
-    let stored = setup.to_bytes().unwrap();
-    let restored = ServerSetup::from_bytes(&stored).unwrap();
-    assert_eq!(*restored.to_bytes().unwrap(), *stored);
+    let restored = ServerSetup::from_bytes(setup.as_bytes()).unwrap();
     let login = Login::<Identity> {
         setup: &restored,
         record: Some(&record),
@@ -556,7 +554,9 @@ fn damaged_storage_is_refused() {
     let zeros = ServerSetup::from_bytes(&[0; 128]);
     assert_eq!(zeros.err(), Some(Error::InvalidStoredData));
     let ke1 = vector("C.1.1").remove("KE1").unwrap();
-    let login = ServerSetup::generate().login_start(USER, Some(&[0; RECORD_LEN]), &ke1);
+    let login = ServerSetup::generate()
+        .unwrap()
+        .login_start(USER, Some(&[0; RECORD_LEN]), &ke1);
     assert_eq!(login.err(), Some(Error::InvalidStoredData));
 }
 

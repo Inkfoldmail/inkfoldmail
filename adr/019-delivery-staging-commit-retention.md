@@ -5,12 +5,19 @@
 - Resolves: findings AF-02, AF-03, AF-10, AF-11, R-07, R-12. Related: ADR-008, ADR-015, ADR-016.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RT-04, SG-15, ST-01, ST-03, ST-04,
   ST-05, ST-06, ST-07, ST-08, ST-11, ST-12, ST-13, ST-15, ST-19, RS-07, RS-09, FX-22, FX-23,
-  FX-26, FX-28, FX-35, FX-48. Amended after the review of the fixes: VB-01, VB-02, VB-07.
+  FX-26, FX-28, FX-35, FX-48. Amended after the review of the fixes: VB-01, VB-02, VB-07. Points 5, 6, 7, 8
+  and 10 amended on 2026-12-28 from designs A and C in `spec/review/second-review/redesign/`.
 
-> **Not sound yet (2026-12-28).** An independent review after the fixes
-> (`spec/review/second-review/fix-review-storage.md`, findings VB-03 to VB-06 and VB-08 to VB-11) found
-> that the rules for a restored vault before the lift cannot be followed to the end. Those rules are
-> being designed again. Do not build on them.
+> **Still open (2026-12-28).** The rules for a restored vault are rewritten from design C and no longer stand
+> in the way. What is open in this record:
+> - **where the hand-over list lives and when it is written (VB-12).** This blocks the restore drill;
+> - point 5's exception for records kept after damage: **awaits the CEO (X-32)**. The notice that cannot be sent
+>   after a TPM loss: **awaits the CEO (H41)**;
+> - the table of the vault's refusals (VB-20), and a mailbox that is flagged full when contact is lost (VB-17);
+> - what a loss or a rollback of the spool filesystem alone does (VB-21);
+> - findings on limits that have no ruling yet: VB-15, VB-16, VB-19, VB-22 to VB-24, VB-26, VB-28, VB-29, VB-36.
+>
+> Points 1, 2 and 4, and the two reasons for leaving the spool in point 7, can be read as they stand.
 
 ## Context
 
@@ -77,16 +84,18 @@ accepted for the non-sensitive pilot only.
    - The commit record carries a hash. A commit record under a temporary name does not exist. One
      under its final name that fails its hash is damage, and nothing is removed because of it. The
      edge keeps every sealed record that no valid commit record lists, writes the damage to the edge
-     audit chain, alerts the operator, and delivers those records. Each carries its own delivery id,
-     account and hash (B5.3). A record delivered this way whose sender never had `250` is a
-     duplicate at worst.
+     audit chain and alerts the operator. Each carries its own delivery id, account and hash (B5.3).
+     Whether the edge also delivers them is point 5.
    - The commit record is removed only after every record it lists has left the spool. Each departure is
      recorded durably first, so a listed record that is absent without that mark is reported as lost and
      never assumed delivered.
    - A message counts as accepted once its commit record is durable. A crash after that and before `250`
      can therefore deliver a message that the sender then sends again.
-5. **Delivery workers read only committed work,** and the sealed records that point 4 keeps when a
-   commit record is damaged.
+5. **Delivery workers read only committed work.** This is the CEO's rule of 2026-12-28.
+   - *Awaits the CEO (X-32):* one exception, for the sealed records that point 4 keeps when a commit record is
+     damaged. On a "yes", the edge delivers those records too. One whose sender never had `250` is a duplicate at
+     worst. On a "no", the workers do not touch them: they stay on the spool, kept, audited and alerted, and what
+     then becomes of them is not designed.
 6. **No duplicates after a lost acknowledgement.** Each committed record has an id that stays the same
    across every attempt to deliver it, one per account (AF-09). If the vault's acknowledgement is lost,
    the edge sends the same id again and the vault recognises it. The vault keeps each delivery id with
@@ -94,28 +103,57 @@ accepted for the non-sensitive pilot only.
    of B5.3 goes, through `scr/004`. A recognised id is answered with `Ack`, before any quota check, and
    stores nothing. An id outlives its message, so this store grows by one id for every message ever
    received, 50,000 a day at the size B0.3 is tested to. How long an id must be kept is a number still to
-   set, before primary mail. Until then no id is removed.
+   set, before primary mail. Until then no id is removed. Whatever the number is, the vault keeps an id at
+   least as long as the edge keeps it on the hand-over list (point 7). Otherwise the start-up check of
+   ADR-007 point 8 (c) would restrict a vault that was never rolled back.
 7. **Accepted mail is never deleted because of its age.** Fourteen days bounds how long the edge
    receives without the vault (ADR-016). It is not an expiry on stored mail. A record leaves the spool in
    two ways only: the vault acknowledges that it is durably stored, or delivery fails for good.
    - *Durably stored* means committed and synced on the vault's own storage. Mail that the vault
-     acknowledged after its last backup is lost if the vault is restored from that backup, and the restore
-     reports the span of time affected (ADR-007 point 8). The threat model states this loss. It is
+     acknowledged after its last backup is lost if the vault is restored from that backup. The lift names the
+     count, and each member then sees their own missing messages, by hour (ADR-007 point 8 (l)). The threat
+     model states this loss (CTO decision H38). It is
      accepted for the non-sensitive pilot. Before primary mail, a rule is designed under which the edge
      keeps a record until a signed backup covers it.
-   - *A list of what was handed over.* So that a restore can list what is missing, the edge keeps the id,
-     account and time of every record it handed over. For how long is a number still to set.
+   - *The hand-over list.* The edge keeps the id, account and time of every record it handed over. For how long
+     is a number still to set. The list has two uses: at each handshake the edge shows the newest id of each
+     account that has not ended, and a vault that lacks one is restricted; and after a lift each member's list of
+     missing mail is made from it. While the edge is HOLDING the list neither grows nor is trimmed, and that time
+     does not count toward its age. **Open (VB-12):** which volume holds it, and whether the entry and the
+     departure mark of point 4 are one synced write. Until that is settled, a crash between the two, or the loss
+     of that volume, hides a rollback, and nobody is told of the mail that was lost.
    - *Fails for good* has two cases: the account no longer exists, or the record is damaged on the edge's
      disk. A record never fails for good because of its age, because a mailbox is full or because an
-     account is suspended. While a restored vault is restricted, no refusal is final (ADR-007 point 8).
-     The name of the `Nack` code is fixed in `spec/evp.md`.
-   - *What follows a final failure.* A failure notice is sent, unless the return path is null or can no
-     longer be opened (ADR-015 point 7). Either way the removal is written to the edge audit chain.
+     account is suspended. The name of the `Nack` code is fixed in `spec/evp.md`.
+   - *"The account no longer exists"* is not decided by the vault's answer alone. The edge treats that refusal as
+     final if it holds the account's end. If it holds a pin or a line for the account and no end, or while the
+     install is *rebuilding* (design A), a refusal without an end is a deferral and an alert. The designs differ on
+     one case, an account of which the edge holds neither: see "Open".
+   - *The account end* is the owner-signed record of design A, section 3:
+     `{install_id, account_uuid, chain_head, serial}`, signed by the threshold of the roster in force. An
+     offboarding goes in this order (design C, 3.7):
+     1. the vault revokes the devices, suspends the account and stops its addresses. An admin may do this;
+     2. the owners sign the end. Until they do, the mailbox is kept, and mail already in the spool is delivered
+        to it;
+     3. the vault sends the end to the edge, and the edge acknowledges it;
+     4. only then does the vault delete the mailbox and set `deleted`. From here a refusal is final.
+   - *Until the end record is in the contracts,* the vault's answer stays final in ordinary running, and the rule
+     above applies only while the edge is HOLDING or rebuilding. The cost of that interim: a vault that was rolled
+     back unseen could make a false refusal final.
+   - *A vault that is CHECKING or RESTRICTED* defers every delivery, acknowledges none and refuses none for good.
+     A HOLDING edge hands nothing over, and its spool stays whole (ADR-007 point 8). The limits of point 3 go on
+     applying.
+   - *What follows a final failure.* A failure notice is sent, unless the return path is null. Either way the
+     removal is written to the edge audit chain.
+     *Awaits the CEO (H41):* a second reason for sending none, a return path that can no longer be opened because
+     the edge's TPM was lost (ADR-015 point 7). It is an exception to the CEO's rule on return-path data. On a
+     "yes" it is accepted for the pilot, and the removal is audited without a notice. On a "no" the sealing format
+     has to change now, so that the return path outlives the TPM, and no design for that exists.
    - An address that is moving to another account waits only for the records of its previous account
      (ADR-016 point 8). These two ways out are what ends that wait.
 8. **Failure notices.** Each spooled record keeps the sender's return path, sealed to an edge key, so
    that `edge-out` can send a notice if delivery fails for good, for example because the account was
-   deleted. The notice contains no message content. No notice is sent to a null return path.
+   ended. The notice contains no message content. No notice is sent to a null return path.
    - The key is a return-path key in `edge-keyd`, kept while any spooled record is sealed to it. The
      address given at `RCPT` is kept beside the return path, sealed to the same key, because a notice must
      name the recipient that failed.
@@ -147,7 +185,8 @@ accepted for the non-sensitive pilot only.
      that a failure notice can still be sent after a TPM loss (ADR-015 point 7).
 10. **EVP carries a record in bounded pieces:** a header frame, body chunks of at most 256 KiB and an end
     frame with the hash (AF-03). No frame is larger than 1 MiB. The vault accepts or refuses a record at
-    its header frame, before any body chunk. A refusal delays only that account's records. At most 4
+    its header frame, before any body chunk. A refusal delays only that account's records. Which refusals
+    exist beside "over quota" and "no such account", and what the edge does after each, is open (VB-20). At most 4
     records are in flight, and at most one of them for any one account.
 
 ### Numbers still to set
@@ -194,10 +233,12 @@ measurement.
   commit boundary. Demonstration 5 tests point 3: one full mailbox and slow, large messages do not stop
   the other account. It takes two measurements for the other account, each against a stated baseline: the
   time from the end of `DATA` to `250`, and the time until the message is in the mailbox.
+- An admin who is not an owner cannot finish a deletion alone (point 7).
+- While a vault is restricted the spool goes on filling, because nothing is taken before the lift.
 - For demonstration 1, "account for every accepted message" means that each one was delivered, is still
   spooled, was bounced, or was removed with an audit entry and no notice (point 7). The count is made
   against the list of what the edge handed over and the edge audit chain, because a commit record is
-  removed once its records have left.
+  removed once its records have left. VB-12 finds nothing independent to count against, and is open.
 - Tests:
   - *Staging:* the INV-1 scan also searches every disk, journal and core path for each staging key used in
     the run; a kill during `DATA` leaves staged files that are gone after the restart; staged files are
@@ -214,18 +255,110 @@ measurement.
     removed at restart; a listed record that is absent without its mark is reported as lost.
   - *Damaged commit record:* a message for A and B is committed and answered `250` with the vault
     away, its commit record is then damaged under its final name, and the edge restarts. Both sealed
-    records are kept and delivered, the damage is in the audit chain, and the operator is alerted.
+    records are kept, the damage is in the audit chain, and the operator is alerted. If the CEO says "yes" to
+    X-32, both are also delivered.
   - *Duplicates:* a lost `Ack` followed by an outage longer than 30 days stores the message once; a
     recognised id gets `Ack` when the mailbox is full, and after the message was deleted.
-  - *Leaving the spool:* a full mailbox, a suspended account and an old record never fail for good; a
-    deleted account and a damaged record do; each removal is in the audit chain, with a null return path
+  - *Leaving the spool:* a full mailbox, a suspended account and an old record never fail for good; an
+    ended account and a damaged record do; each removal is in the audit chain, with a null return path
     and with one that cannot be opened.
+  - *No such account:* a vault that says so for an account with a live pin and no end is answered with a deferral
+    and an alert, and the record stays; with the end on the edge it is final and each sender gets a notice; an
+    offboarding whose end the edge has not acknowledged keeps its mailbox.
+  - *Restore:* with a restricted vault no record leaves the spool, and a wrong backup that is replaced by the right
+    one before the lift loses none of it; the hand-over list is not trimmed while the edge is HOLDING.
   - *Notices:* a notice names the failed recipient; at the limit further notices to one return path wait.
   - *Delivery:* an over-quota record is refused at its header frame, and the other account's records are
     not delayed; a frame over 1 MiB is refused.
   - *Primary mail, before it is allowed:* stop the second store and see `451`; destroy the edge volume
     after `250` with the vault away, start a new edge, and see both recipients of every acknowledged
     message delivered once.
+
+## Open
+
+- **VB-12.** The smallest fix that the review proposes: the list is kept beside the commit records on the spool
+  filesystem, the departure mark is the list entry in one synced write, the audit chain takes an entry when a commit
+  becomes durable, and the `250` names the commit. It is not ruled. Design C says that the one synced write would
+  remove its crash case.
+- **A refusal "no such account" for an account of which the edge holds neither a pin nor a line, in ordinary
+  running.** Design C, 3.7: final. Design A, section 3, "The account end": "Without it the refusal is a deferral", and
+  its table of records says "final only with an account end". The designs disagree, and this record does not choose.
+- **ZC-02.** When the edge was rebuilt after an end, an account frame proves the end by the owners' list, and the
+  mailbox is deleted with no choice of `keep as ciphertext` (ADR-007, "Open").
+- **VB-17.** Its fix must read "while the vault is unreachable or restricted" (design C, section 5). Point 3 still has
+  the old rule: the flag is cleared only by a snapshot or an `Ack`, and neither comes in an outage.
+- **VB-20.** A restricted vault gives one answer, defer. The table for ordinary running is missing.
+- **VB-21.** The loss, or an older state, of the spool filesystem alone is not detected, and with it the hand-over list
+  is gone. After a restore the tool must then show "unknown" and not zero.
+- **Opened by X-30:** when the space that was counted at `RCPT` is freed if the transaction is dropped.
+- **Opened by X-32:** when a damaged commit record is finally removed; which operator notice the alert is; and that the
+  gate on moving an address (ADR-016 point 8) does not mention the records kept this way.
+- **VB-15, VB-16, VB-19, VB-22, VB-23, VB-24, VB-28, VB-29, VB-36:** no ruling yet. The review's smallest fix for each is
+  in `spec/review/second-review/fix-review-storage.md`. None is applied here.
+
+## Findings against this record
+
+| Finding or ruling | State |
+|---|---|
+| VB-01 | Answered here, point 3, "Per account", by ruling X-30 |
+| VB-02 | Answered in ADR-006 points 4 and 8, by ruling X-31; repeated here in point 9 |
+| VB-03 | Answered here, point 7, and ADR-007 point 8 (d) |
+| VB-06 | Answered here, point 7, and ADR-007 point 8 (g). Until the end record is in the contracts, only while HOLDING or rebuilding |
+| VB-07 | Answered here, point 4. Delivery of the kept records awaits the CEO (X-32) |
+| VB-04, VB-05, VB-08 to VB-11 (named in the earlier banner) | Answered in ADR-007 point 8 and design C, as its table says |
+| VB-12 | **Open.** Above. It blocks the restore drill |
+| VB-15, VB-16 | **Open.** Point 3, "Fit". No ruling |
+| VB-17 | **Open.** Above |
+| VB-19 | **Open.** Point 9: after a restart the edge cannot know what each sender network holds |
+| VB-20 | **Open** in part. Above |
+| VB-21 | **Open.** Above |
+| VB-22 | **Open.** Point 1: a key held in `edge-smtpd` against the letter of INV-2 |
+| VB-23 | **Open.** One edge is assumed |
+| VB-24 | **Open.** Point 3, "Staging", and the load of demonstration 5 |
+| VB-26 | **Open** for this table: the figures that the review wants listed here belong to ADR-006, ADR-008 and ADR-016 |
+| VB-28 | **Open.** Points 4, 7 and 8 |
+| VB-29 | **Open.** Point 7: whether "time" is the hour. Design C says that hours are enough for it |
+| VB-31 | **Open,** in ADR-020 |
+| VB-36 | **Open,** in ADR-008; the share is in this record's table |
+| VB-37, the caps on signatures and DNS queries | **Open.** Point 3, with card T10 (FX-25) |
+| WC-03, XA-03, YA-05 | Answered in designs A and C; here only in that the limits of point 3 go on applying |
+| WC-04 | Answered in ADR-007 point 8 (c), only as far as VB-12 is |
+| WC-05, XA-07, YA-04 | Answered here, point 7, and design A, "The account end" |
+| WC-15 | Answered in design C, 3.1 and 3.4 |
+| ZC-02 | **Open.** Above |
+| X-5, X-28 points 1 to 3 | Applied, points 3 and 6, Consequences |
+| X-13 points 1 to 5 | Applied, points 6, 7 and 9 |
+| X-15 point 6 | Applied, point 7 |
+| X-15 point 9 | Applied in ADR-016 point 8; point 7 refers to it |
+| X-16 point 6 (H41) | Awaits the CEO. Point 7 |
+| X-16 point 7 | Applied; the second store is not designed (point 9) |
+| X-26 points 1 and 4 | Applied, points 8 and 9 |
+| X-30 | Applied, point 3. One question open, above |
+| X-31 | Applied, point 9 |
+| X-32 | Applied in point 4. The exception in point 5 awaits the CEO |
+
+## Spec changes owed (SCR)
+
+| Section | Words of the spec | Proposed |
+|---|---|---|
+| B1.2, INV-1 | "Plaintext message bytes MUST never reach any filesystem or swap on the edge" | The words stay. Add the reading of point 1: "Ciphertext whose key exists only in locked memory is not plaintext at rest." |
+| B1.2, INV-2 | "Its own keys (TLS, DKIM, edge-seal, weekly submission) live only in `edge-keyd`" | Open (VB-22). If the staging key stays in `edge-smtpd`, add: "A key made for one message and held only in locked memory is not one of them." |
+| B3.3 | "keep spooling up to the spool limit or 14 days, then reply `452 4.3.1`" | "keep spooling up to the spool limit, for as long as reception is authorised (ADR-016). Accepted mail is never removed because of its age." |
+| B5.2, step 1 | "`M = Authentication-Results header ‖ received message` (dot-unstuffed)." | "`M = received message` (dot-unstuffed). The authentication results travel in the envelope." |
+| B5.3, Write order | "write to `tmp` → `fsync` → rename to `ready` → `fsync` the directory → only then reply `250`" | "write and sync every recipient's record this way, then write and sync one commit record that lists them, and only then reply `250`" |
+| B5.3, Spool limits | "8 GB by default, configurable (E-8), or 14 days. Beyond either, reply `452 4.3.1`." | Drop "or 14 days". The size is ADR-008's |
+| B5.3, EVP | "`u32 len (≤ 72 MiB) \| u8 type \| body`" and "one record per frame" | Frames of at most 1 MiB: a header frame, body chunks of at most 256 KiB, an end frame with the hash (point 10) |
+| B5.3, Semantics | "the vault deduplicates on `(delivery_id, account)` for 30 days" | "the vault deduplicates on `(delivery_id, account)`; an id has no age limit until ADR-019 sets one" |
+| B5.3, Semantics | "during a migration the vault withholds `Ack`, so the edge keeps the mail" | Add: "So does a vault that is CHECKING or RESTRICTED." |
+| B5.5, `ingest_dedupe` | "`CREATE TABLE ingest_dedupe(delivery_id BLOB PRIMARY KEY, at INTEGER NOT NULL) WITHOUT ROWID`" | Add a mark for *missing* (ADR-007 point 8 (i), step 5) |
+| B5.5, Export and delete | "Delete: set state `deleted` → remove addresses → delete the account directory → keep an audit entry." | "Delete: state `offboarding`, addresses stopped → the owners sign the account end → the edge acknowledges it → delete the account directory → set state `deleted` → keep an audit entry." |
+| B5.10, Offboarding | "`Account/offboard` \| ✔ \| ✔ \| ✗" | An admin may start it. It is complete when the edge has acknowledged an account end signed by the threshold of owner keys |
+
+## History
+
+- 2026-12-28: point 7 no longer has the vault's refusal alone decide that an account is gone, and no longer says that
+  a restored vault may acknowledge deliveries. Design C, 3.1 and 3.7, replaced both.
+- 2026-12-28: point 5 had stated the exception for damaged commit records as a rule. It waits for the CEO.
 
 ## Revisit trigger
 

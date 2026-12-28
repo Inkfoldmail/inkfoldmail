@@ -6,12 +6,19 @@
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RT-01, RC-01, RC-02, RC-05, RC-06,
   RC-11, RC-12, RC-13, RC-14, RC-17, RC-19, RC-20, RC-21, SG-01, SG-04, SG-06, SG-07, RS-02.
   After the fixes: FX-03, FX-14, FX-15, FX-16, FX-30, FX-34, FX-40, FX-42, FX-45, FX-46,
-  FX-52, FX-55.
+  FX-52, FX-55. Points 2, 3, 4, 6 and 8 amended on 2026-12-28 from designs A, B and C in
+  `spec/review/second-review/redesign/`.
 
-> **Not sound yet (2026-12-28).** An independent review of this record after its fixes
-> (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
-> an edge rebuild, for a delayed roster and for first setup do not hold. Those rules are being designed
-> again. Do not build on them; the rules for normal running stand.
+> **Still open (2026-12-28).** Points 1 to 3, 5, 7 and 9, and points 4, 6 and 8 for normal running, can be read as they
+> stand. Not to be built on yet:
+> - a reset made with no vault in reach, when its words are shown, and what a device holds while a reset waits
+>   (YC-01, XA-06, ZA-01 to ZA-03, ZC-01, VA-19). Not settled; point 6 leaves it out;
+> - whether a reset replaces the account key and the reading keys, and how long a device keeps the old ones (design C,
+>   requests 1 and 2; WC-02), and how a member with a device but not the restored password gets in (request 3; XC-02).
+>   **These block the restore drill;**
+> - recovery on a closed account, shut until the owners' approval has a form (XA-08);
+> - four residuals that VA-10, VA-11 and VA-13 ask to be worded or limited, with no ruling yet;
+> - WA-10 and WC-11 await the CEO.
 
 ## Context
 
@@ -36,13 +43,20 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
    - *A device link* needs a password login before the call that adds the device (point 5).
    - *Recovery* needs the words only. The recovered device then sets a new password. The vault refuses
      recovery while it holds no acknowledgement from the edge younger than 36 hours (ADR-016), because
-     recovery adds a device and may be followed by a reset, and the edge must record both.
+     recovery adds a device and may be followed by a reset, and the edge must record both. While the edge is
+     lost or rebuilding, a healthy vault that serves allows it (ADR-009 point 2). A closed account runs none
+     (ADR-009 point 9).
    - *A forgotten password* is replaced only with the recovery secret. An administrator cannot reset it.
      For a member who has a device but has lost the words, nothing replaces it. The device keeps working,
      and no new device can be added. The remedy is a new account.
    - *A release* of an address (point 8) needs the password. The client asks for it before it signs, and
      the vault relays a release only on a connection that has completed a password login.
    - *Passkeys* are out of V1, both to log in and to unlock mail.
+   - *No login at all* is possible while the vault is CHECKING or RESTRICTED (ADR-007 point 8). *Awaits the CEO
+     (WC-11):* on a "no" to serving without the edge, that includes every restart until the vault has reached the edge.
+     On a "yes", it would hold for a RESTRICTED vault only.
+   - *After a restore* the password that the backup holds is the valid one again. It still opens nothing without a
+     registered device key. The member is told to change it again.
 3. **The recovery secret.** The member's first device generates 24 words and shows them once. No server
    and no device stores them. Three things are derived from them, each under its own label:
    - a key that wraps the ARK (`inkfoldmail/v1/recovery/wrap`); the wrapped ARK is stored on the vault;
@@ -56,7 +70,18 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 
    *The trust anchor.* The wrap of the ARK also carries, inside the authenticated plaintext, the roster
    fingerprint and the install identity key that the first device pinned. A recovering app pins those. The
-   recovery sheet also carries the account id and the host.
+   recovery sheet also carries the account id and the host. The wrap may hold an older roster than the one in force.
+   The app then verifies the chain from there and counts the 72 hours itself, or the member sets the roster by hand with
+   the owner present (ADR-009 point 9; design B, section 3.2).
+
+   *The words check at an edge rebuild.* To bring an account into a rebuilt edge, the member hands the owner a card (design
+   A, section 2). The app writes one only after the member enters the current words. It derives the member recovery key from
+   them and compares it with the recovery key at the head of its own pin chain, where a reset that the edge has not
+   acknowledged counts as the head. If they differ, the app says "this device is out of date, or these are not your
+   current words" and writes no card. The check protects an honest member from an old device. It stops no thief, whose own
+   program need not ask. A member who has lost the words can hand over a card marked "words not checked". The tool takes it
+   only when its code was compared, the owner has confirmed the loss with the member, and the owner has asked for a card from
+   every device the member has.
 
    *No replacement of lost words in V1.* A member's recovery secret is replaced only by a reset (point
    6), which needs the old words. A member who has lost the words while devices remain moves to a new
@@ -75,6 +100,12 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
      being honest, and the sure remedy is a new account (point 6);
    - after new words are made, for a stolen device or after the install is founded again, every other
      device of the account must be linked again (point 6);
+   - if the server is restored from a backup made before your account, you need your device and your words to get back in;
+     with the device alone, the account is lost;
+   - after the server restarts, nobody can read mail until it has reached the edge (awaits the CEO, WC-11: this line falls
+     away on a "yes" to serving without the edge);
+   - whoever signs for the owners and runs the edge can, by rebuilding it, receive your new mail and send as you. They cannot
+     read the mail that is already stored (awaits the CEO, WA-10, part 1);
    - someone who has a member's unlocked device and also an owner key can give that member's address away,
      and making new words does not bring it back. That is why the app asks for the password before it
      hands over an address (point 8);
@@ -101,37 +132,63 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
    `inkfoldmail/v1/sig/pin-reset`. It names a new AIK and a new `recovery_pub`, so the member gets new
    words with it. After a loss, recovery is followed by a reset while the words are in memory. After a
    reset the device list starts again under the new AIK, and the old AIK's bundles and device lists are
-   refused. The steps for replacing the keys and re-wrapping stored mail keys belong in `spec/crypto.md`.
+   refused. The steps for replacing the keys and re-wrapping stored mail keys belong in `spec/crypto.md`, and so does the
+   question which keys a reset replaces ("Open", requests 1 and 2).
    - *What a revocation alone does.* It holds against a device that is lost, locked or honest. It holds
      against any device while the vault is honest. A device whose keys were copied, working with a
      compromised vault, can sign a device list that lists itself or a new device as active, and the edge
      accepts it. It can also sign a rotation. Only a reset ends that.
    - *Revoking a device as stolen* therefore asks for the recovery words, and the client makes a reset
-     in the same step. If the edge is out of reach, the vault's stop applies at once and the reset
-     waits. The client shows it as pending, and keeps what it needs to sign it again over a newer link.
-     A member who has no words is told that the revocation then depends on the vault being honest, and
-     that the sure remedy is a new account.
+     in the same step. If the edge is out of reach, the vault's stop applies at once, and the client shows the
+     reset as pending until the edge has acknowledged it. A member who has no words is told that the
+     revocation then depends on the vault being honest, and that the sure remedy is a new account.
    - *A reset is complete* when the edge has acknowledged it. After any reset, every other device of the
      account is linked again from the device that made the reset, because the device list starts again
      under the new AIK. That is a cost, and the onboarding text says so.
+   - *A reset in front of the owner,* at an edge rebuild (design A, section 2). It is asked for when the chain in a member's
+     card does not contain the head that the newest receipt names, or when two compared cards for one account fork. Another
+     device is asked for first. The member then makes the reset with the current words, through a vault that serves, and hands
+     over a second card. The owner's tool takes it if its chain is the first card's chain plus one reset, signed by the
+     recovery key that the chain named. A replaced AIK or a replaced sheet can add nothing after it. A member without the
+     words cannot make it, and the account is then ended.
+   - *A reset with no vault in reach; when the new words are shown; what a device holds while a reset waits; what waiting costs
+     the member; and whether an old daily list alone asks for a reset.* Not settled; see design A, section 9. This point is
+     not rewritten.
+   - *After a restore* the vault adopts a reset that the backup lacks. The words that it replaced recover nothing, and the old
+     wrap is set aside (ADR-007 point 8 (i), step 6). How the member then gets back in: Not settled; see design A, section 9.
+     This point is not rewritten.
    - *After the install is founded again* (ADR-014 point 7) the wrap of the ARK still holds the old
      root, and a vault can always serve an old wrap. So the re-anchor is followed by a reset: the client
      asks for the words and makes new ones, and the member destroys the old sheet. The other devices are
-     linked again, as after any reset. At the re-anchor the client also shows which addresses the
+     linked again, as after any reset. That the members are carried over at all awaits the CEO (WA-10, part 2; ADR-009
+     point 1). At the re-anchor the client also shows which addresses the
      account holds in the new install, and which it held before and no longer holds. A member without
-     the words has no working recovery afterwards, is told so, and must not use an old sheet if it turns
-     up.
+     the words is carried over by a card without them, has no working recovery afterwards, is told so, and must
+     not use an old sheet if it turns up.
 7. **No organisation recovery in V1.** No organisation recovery key is created, no member key is wrapped
    to an owner or admin, and the related table, label and policy setting are left out of the V1
    contracts.
 8. **What an admin or an owner may do to an account:** suspend it; revoke its devices, which only denies
    access (ADR-003); and, for an owner, reassign its addresses to another account, which affects new mail
-   only and is visible to the member (ADR-013). Neither an administrator nor an owner key alone can read
-   its stored mail, unwrap a key, add a device, reset its keys, reset its password or send as its member.
+   only and is visible to the member (ADR-013). The owners, by the threshold of their keys, may also end it. Neither an
+   administrator nor an owner key alone can read its stored mail, unwrap a key, add a device, reset its keys, reset its
+   password or send as its member.
+   - *Awaits the CEO (WA-10), part 1.* On a "yes", three of these have an exception, and the sentence reads: neither can add a
+     device, reset its keys or send as its member "except through the list that the owners sign at an edge rebuild". Whoever
+     holds the threshold and can place a file on the edge can name a key of their own there. They then receive the
+     member's new mail and can send as the member. They read no stored mail and obtain none of the member's keys. The app shows
+     a foreign key at its next check, unless the receipts are forged too. On a "no", the sentence stands without the exception,
+     and an edge that loses its volume cannot be rebuilt for existing accounts.
+   - *In a household* one person holds the owner key, is the threshold and runs both hosts. That person can do the same with root
+     on the edge, and it leaves no trace. No rule here prevents it. What the other member keeps is their stored mail and
+     their keys.
+   - *Ending an account* takes a record that the owners sign, the account end (ADR-019 point 7). An admin can revoke the
+     devices, suspend the account and stop its addresses, and cannot finish the deletion alone. An end cannot be undone. The
+     account then has no login and no recovery, and its addresses can only receive, in another account.
    - *Suspending* blocks the account's sessions on the vault and its submissions on the edge. It does not
      change routing: mail for the account's addresses is still accepted, sealed to the member's keys and
      stored. To refuse mail for an address, the separate stop flag exists (ADR-013). Lifting a
-     suspension restores the same state. The member's devices show it.
+     suspension restores the same state, except for submissions that failed at the queue's time limit meanwhile. The member's devices show it.
      - It travels to the edge as a device stop does: in its own frame at once, and in every snapshot. It
        ends only by an explicit lift. A snapshot that omits it does not lift it.
      - Submissions of the account still queued on the edge are held, neither sent nor failed, and go out
@@ -160,11 +217,10 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
      receive mail. It can never send again in V1.
    - *Sending as another member* means sending from an address whose holder is another account, or whose
      `send_holder` is another account.
-   - *After a restore,* the vault serves no account to any device until the restriction is lifted. It
-     takes the device lists and stops the edge holds before it admits any device, so a device revoked
-     after the backup stays out (ADR-007 point 8). The edge sends back the suspensions it holds too. Until
-     the lift, an account stays suspended if either side holds it suspended, and the owner's tool shows
-     the difference.
+   - *After a restore or a rollback* the vault serves no account to any device until the owners' lift and the check after it
+     (ADR-007 point 8). A device stop on either side holds on both, and the owner has no choice there. An account that only one
+     side holds suspended is a difference that the owner decides, `suspended` or `released`, and both hosts store the answer.
+     An end is applied again. An owner can by none of these admit a device, replace a pin or give permission to send.
    - *The residual.* An owner key together with control of the vault can list a seal key of its own, and
      with it forge receipts and read outgoing mail that a member's device seals to a false submission key
      (ADR-014 point 8). The threat model states this.
@@ -195,6 +251,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   incoming mail.
 - **A device signs a replacement for lost recovery words.** Rejected (CTO decision H34). A stolen device
   could then take the reset key.
+- **The words check as proof of a fresh card.** It is none: old words typed into an old device pass. The code that the owner and
+  the member compare, and the number of resets that the app shows, stand beside it (design A, rows 9 and 10).
 - **An administrator resets a forgotten password.** Rejected (CTO decision H36).
 - **A web client in V1.** Rejected (CTO decision H40). The pilot uses the command-line client.
 
@@ -206,7 +264,11 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   8 asks for (CTO decision H42). The onboarding text and the operator guide say so. They also say to hand
   over an address with a release while the one who can sign it still can.
 - **Recovery needs the edge.** A member cannot recover while the edge has been out of reach for 36 hours
-  (point 2).
+  (point 2), except from a healthy vault while the edge is lost or rebuilding.
+- **A restore can cost a member the account.** One whose account was made after the backup and who has no words, or no device,
+  has no way in (design C, 3.6, rows 8 and 9). The owner's tool asks about both before `create empty` is chosen.
+- **A removed owner key with the vault** can keep a recovering app on an old roster until somebody compares the fingerprint
+  (design B, row 8).
 - **A stolen device whose keys were copied is cut off only by a reset,** and a reset needs the words (point
   6, CTO decision H43). After it, every other device of the account is linked again.
 - **The web client is not in V1** (ADR-020). The pilot uses the command-line client. A browser would be a
@@ -219,20 +281,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   by the owner key or a TPM". The owner key is no longer on the vault (ADR-014), and what unlocks this
   secret instead is not decided. With login separate from decryption, a stolen copy lets an attacker
   guess passwords offline, which yields logins and no mail keys. Owner: `scr/007`.
-- The spec text changes through `scr/001` (INV-3, INV-4, INV-12), `scr/007` (B5.7, B6.1) and `scr/009`
-  (B5.10). Removing the password wrap, the passkey wrap and organisation recovery also changes the text
-  below. `scr/001` and `scr/007` carry the full list.
-  - FR-6 (passkey authentication) and FR-19 (the organisation recovery key);
-  - B0.2, "Admin access to mail without a disclosed organisation recovery key";
-  - B0.6, "four ways to unwrap the ARK";
-  - B2.3, the row for the organisation recovery key, and the words "useless without a factor";
-  - B5.4, where auto-hold requires "passkey re-authentication";
-  - B5.5, the `org_recovery` table, and the rules in B11 and `CLAUDE.md` about reading it;
-  - B5.7, `ServerSetup` "unlocked by the owner key", and "An admin can reset authentication factors";
-  - B6.2, the labels `ark-wrap/opaque`, `ark-wrap/prf` and `ark-wrap/org`;
-  - B6.7, the optional Shamir split;
-  - B8, the rows for passkey unlock and the organisation recovery key;
-  - task cards T22 and T36, work stream WS13, and H10 in B12.
+- The spec text changes through `scr/001` (INV-12), `scr/007` (B5.7, B6) and `scr/009` (B5.10). The full list is under "Spec
+  changes owed".
 - Demonstration 3 of the CEO's five covers point 8: an administrator cannot authorise a submission as
   another member. It is run with a receive-only alias, a catch-all, a revoked device, an administrator
   holding the widest delegation, and an owner key attempting to move an address and then send from it.
@@ -258,13 +308,128 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 - Tests for point 8: a suspended account has no session and no submission, and mail for it is still
   accepted and stored; lifting the suspension restores the same state; a snapshot that omits a
   suspension does not lift it; queued submissions of a suspended account are held, and go out after the
-  lift; after a restore an account that only one side holds suspended stays suspended until the
-  restriction is lifted; a device revoked by the server comes back only through a link or recovery; a
+  lift; after a lift an account that only one side held suspended is as the owner decided, on both
+  hosts; an admin who is not an owner cannot finish a deletion; a device revoked by the server comes back only through a link or recovery; a
   reassignment signed under a delegation is refused; a moved address with `may_send` true and no release
   from its `send_holder` is refused, also in a second owner-signed grant, and also when that
   `send_holder` only ever received on the address; a release on a connection without a password login is
   not relayed; after a restore from a backup older than a revocation, the revoked device gets no
   session.
+- Tests for the words check: words that do not fit the head of the app's own chain write no card; a card without the words is
+  refused until the owner has confirmed the loss, and refused when its chain does not contain the head of the newest receipt; a
+  second card is taken only if it is the first chain plus one reset under the recovery key that the chain named.
+
+## Open
+
+- **Not settled: a reset with no vault in reach** (XA-06, YC-01, ZA-01 to ZA-03, ZC-01). Design A, section 9, with its three
+  questions. Point 6 names what is left out.
+- **VA-19.** The time limit for what a device holds while a reset waits, and when the member may destroy the old sheet. The answer
+  belongs in point 6.
+- **Request 1 of design C,** to `spec/crypto.md` and point 6. Does a reset replace the account key and the reading keys, or only the
+  AIK and the words? The records lean to "replaced" (ADR-002 point 6), and design C calls that the expected case.
+- **Request 2.** How long the device that made a reset keeps the earlier reading keys, and whether a device that is linked again gets
+  them too. Design C asks for 35 days, the life of a backup (B5.5). That is asked for and not decided. Without it, a restore
+  makes all mail stored before the reset unreadable.
+- **Request 3,** with ADR-009 points 2 and 9. It would be the one exception to "a forgotten password is replaced only with the
+  recovery secret" in form: a listed device sends a reset made with the present words, and then a new password.
+- **Recovery on a closed account:** the form of the owners' approval (XA-08).
+- **VA-10.** The review asks for four sentences to be corrected. Point 8 now has the household. Still as they were: that a
+  reassignment "is visible to the member", although an owner key with the vault can forge the receipt; that such a pair also
+  reads new incoming mail; and that "only a reset ends" a copied device, although a reset reaches the edge through that vault.
+- **VA-11.** A compromised vault can skip the password check before a release. The delay that the review proposes is not ruled.
+  Design A shows `send_holder` in the receipt and gives a release an epoch.
+- **VA-13.** A member with a device and neither words nor password cannot release an address, so a new account can never send from
+  it. Point 4 does not say so for this case. No ruling.
+- **WA-10 and WC-11,** as marked in points 2, 4, 6 and 8. **`ServerSetup`,** in the Consequences.
+
+## Numbers to set
+
+- How long a device keeps the old reading keys after a reset (request 2).
+- How long a device may hold the new words of a reset that no vault has taken (design A, open point 8; VA-19).
+- The 16 devices of point 9 are a judgment with no measurement behind them (VA-23).
+
+## Findings against this record
+
+| Finding or ruling | State |
+|---|---|
+| VA-01 | Answered in design A (section 3, events 1 to 5; section 5). The residual is stated here in point 8 and awaits the CEO (WA-10) |
+| VA-02 | Answered in design A, section 5; the words check here, point 3 |
+| VA-04 | Answered in design B, sections 3.1 to 3.4; the recovering app here, point 3 |
+| VA-10 | **Open** in part. Above |
+| VA-11 | **Open** in part. Above |
+| VA-13 | **Open.** Above |
+| VA-19 | **Open.** Point 6 leaves the old text out |
+| VA-23 | **Open.** "Numbers to set" |
+| VB-06 | Answered in ADR-007 point 8 (g) and ADR-019 point 7 |
+| VB-11 | Answered here, point 8, and ADR-007 point 8 (g) |
+| VB-34, lifting a suspension | Answered here, point 8, in the reviewer's words |
+| WA-01 | Answered here, point 3. Residual: old words typed into an old device, or a card without the words |
+| WA-02, WA-08, XA-05 | Answered in design A, section 2, and here, point 6, for a vault that serves. The rule of XA-05 for a stale list is left out here, because the third question of "Not settled" asks about it |
+| WA-10 | Awaits the CEO. Points 4, 6 and 8 |
+| WB-01, XB-01 | Answered in design B, 3.2; point 3 here refers to it |
+| WC-02 | **Open:** requests 1, 2 and 3 |
+| WC-05, XA-07 | Answered in ADR-019 point 7; point 8 here |
+| WC-11 | Awaits the CEO. Points 2 and 4 |
+| XA-02 | Answered here, point 3, "words not checked" |
+| XA-06, YC-01 | **Not settled.** Design A, section 9 |
+| XA-08 | **Open:** the form of the approval |
+| XC-02 | **Open:** request 3 |
+| YC-03 | Answered in design C, section 9; the cost is in WC-11 |
+| ZA-01 to ZA-03, ZC-01 | **Not settled.** Design A, section 9 |
+| X-1 (H32), X-17 (H42) | Applied, point 8 |
+| X-6 (H33), X-25 point 3 | Applied, point 8 |
+| X-7 points 2 to 4 (H34) | Applied, points 3 and 6 |
+| X-10 (H36, H18) | Applied, points 2, 3 and 5 |
+| X-15 points 2 and 3, X-25 point 4 | Replaced by point 8, "After a restore or a rollback" |
+| X-22 (H43) | Applied, point 6 |
+| X-24 point 3 | Applied, point 2, except while the edge is lost or rebuilding |
+| X-27 point 8 | Applied, points 3 and 4 |
+| X-28 points 6 and 7 | Applied, points 4 and 6 |
+| X-29 points 2, 10, 12 and 17 | Applied, points 4, 6 and 8 |
+| X-29 point 4 | Applied, point 6, except what the client keeps to sign a waiting reset again (VA-19) |
+
+## Spec changes owed (SCR)
+
+| Section | Words of the spec | Proposed |
+|---|---|---|
+| B0.2 | "Admin access to mail without a disclosed organisation recovery key (B5.10)." | "Admin access to mail." |
+| B0.6 | "four ways to unwrap the ARK" | "two places for the ARK: the member's trusted devices and the member's recovery words" |
+| B1.1, FR-6 | "OPAQUE plus passkey (PRF) authentication, invite enrolment and a signed device list." | "OPAQUE authentication, invite enrolment and a signed device list." |
+| B1.1, FR-19 | "an optional organisation recovery key, off by default." | Removed from V1 |
+| B1.2, INV-11 | "No member or admin can read, enumerate or modify another account's mail, keys, devices or metadata" | Awaits the CEO (WA-10). On a "yes", a written exception for the edge rebuild and for founding an install again, and for nothing else. On a "no", unchanged |
+| B1.2, INV-12 | "Without an enabled and disclosed ORK, no role can obtain another account's ARK. When enabled, the ORK is shown permanently to every member, and each use is audited and notified" | "No role can obtain another account's ARK." |
+| B2.1, A9 | "with host root: availability, and routing new mail to a successor (audited); never past mail (E-13)" | Awaits the CEO (WA-10). On a "yes", add: "and, through the list signed at an edge rebuild, receiving and sending as a member; never past mail" |
+| B2.3 | "Wrapped ARKs, OPAQUE records \| vault database \| account life \| useless without a factor" | "The wrapped ARK is useless without the member's recovery words. An OPAQUE record yields a login at most, and no key" |
+| B2.3 | "ORK private key \| split 2-of-3 across owners and paper" | Row removed |
+| B5.4 | "require passkey re-authentication" | "require a password login" |
+| B5.5, `system.db` | "`CREATE TABLE org_recovery(`" | Table removed, with the rules in B11 on reading it |
+| B5.7, OPAQUE | "`ServerSetup` is sealed under a key that is unlocked by the owner key or a TPM." | Open: what unlocks it instead is not decided |
+| B5.7, OPAQUE | "A password change is a re-registration plus an ARK re-wrap, done in one client transaction, because the OPAQUE export key changes." | "A password change is a re-registration. No key is wrapped under the password." |
+| B5.7, WebAuthn | "`webauthn-rs`. PRF salt = `SHA-256("inkfoldmail/v1/prf-salt" ‖ account_uuid)`." | Removed from V1 |
+| B5.7, Recovery | "An admin can reset authentication factors but can never read data, unless the organisation recovery key is enabled (B5.10)." | "Only the member's recovery words replace a forgotten password. An admin can never read data." |
+| B5.10, Roles | "admins, the ORK, install settings" | "admins, install settings" |
+| B5.10, Admin methods | "`OrgRecovery/get\|set`" | Row removed |
+| B5.10, Offboarding, step 3 | "Without an ORK, the admin can only retain the ciphertext (legal hold) or delete it." | "The ciphertext is retained or deleted, as the owners choose when they sign the account end." |
+| B5.10, Offboarding, step 4 | "With an ORK, an owner runs `inkfoldmail-admin recover --account` on an owner device and transfers the ARK to the successor's client." | Removed |
+| B5.10 | "**Organisation recovery key (ORK).** Off by default." and the list after it | Removed from V1 |
+| B6.1 | "Factors: the OPAQUE export key, a passkey PRF output, the recovery key, the device keychain, and optionally the ORK (an HPKE wrap, B5.10)." | "Factors: the recovery key and the device keychain." |
+| B6.2 | "`inkfoldmail/v1/ark-wrap/{opaque,prf,recovery,device,org}`" | "`inkfoldmail/v1/ark-wrap/device`" and the four labels `inkfoldmail/v1/recovery/{wrap,tls,sig,reset}`. `inkfoldmail/v1/prf-salt` goes |
+| B6.7 | "Optional Shamir 2-of-3." | Removed from V1 |
+| B6.9 | "recovery, Shamir and the ORK ceremony" | "recovery" |
+| B8 | "Passkey-PRF unlock" and "Organisation recovery key" | Both rows leave V1 |
+| B11, WS13; T22; T36 | "admin, roles, ORK"; "WebAuthn PRF, device list, tokens, DPoP"; "ORK ceremony and wrap" | Without the ORK and WebAuthn PRF; T36 removed |
+| B12, H10 | "off; `optin` and `required` available, always disclosed" | Out of V1 |
+
+## History
+
+- 2026-12-28: point 6 no longer has the client keep "what it needs to sign it again over a newer link", and says nothing about a reset
+  made without the vault. Both wait for design A, section 9.
+- 2026-12-28: point 8 had an account stay suspended after a restore if either side said so. The owner now decides, and the answer is
+  stored (design C).
+- 2026-12-28: the confirmation that a device signed after an edge rebuild is gone (design A). An account goes live when its chain ends in
+  the head that the owners' list names.
+- 2026-12-28: cut from V1 by the designs: the words-only path of a rebuild and `recovery_hash` (a member with the words and no device
+  recovers in a fresh app first), and supplements to the owners' list. Organisation recovery stays out (point 7).
 
 ## Revisit trigger
 

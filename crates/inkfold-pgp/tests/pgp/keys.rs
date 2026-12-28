@@ -154,6 +154,10 @@ fn the_input_is_exactly_one_key_of_the_right_kind() {
         certificate(&public[..public.len() - 1]),
         Err(Error::Damaged)
     );
+    let with_marker = [&public[..], MARKER].concat();
+    assert_eq!(certificate(&with_marker), Err(Error::UnexpectedPacket));
+    // A key packet that ends before its algorithm.
+    assert_eq!(certificate(&[0xC6, 2, 6, 0]), Err(Error::Damaged));
     let twice = [&public[..], &public].concat();
     assert_eq!(certificate(&twice), Err(Error::UnexpectedPacket));
     let after_marker = [MARKER, &public].concat();
@@ -193,4 +197,45 @@ fn inv_5_the_budget_holds_for_keys() {
 #[test]
 fn a_secret_key_prints_no_key_material() {
     assert_eq!(format!("{:?}", secret(account())), "SecretKey(..)");
+}
+
+/// Found by the fuzz target `pgp_import`: a DSA key whose numbers do not fit together makes the
+/// library panic while it parses.
+const DSA_THAT_PANICS: &[u8] = &[
+    0x9B, 0x06, 0xFF, 0x30, 0xA0, 0xA3, 0x11, 0xD4, 0x96, 0xDC, 0xE2, 0x01, 0xD4, 0x96, 0xDC, 0x1F,
+    0x00, 0x10, 0xA0, 0x0B, 0x00, 0x0A, 0x00, 0x3A, 0xF6, 0x16, 0x00, 0x22, 0x01, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x28, 0x00, 0x10, 0x0B, 0x00, 0x0A, 0x00, 0x3A, 0xF6, 0x16, 0x00, 0x22, 0x01,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x28, 0x00, 0x10, 0xA0, 0x0B, 0xA0, 0x0B, 0x00, 0x0A, 0x00,
+    0x30, 0xA0, 0xA3, 0x11, 0xD4, 0x96, 0xDC, 0x1F, 0x00, 0xD4, 0x96, 0xDC, 0x8B, 0x02, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x3A, 0xF6, 0x16, 0x00, 0x22, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x28, 0x00, 0x10, 0xA0, 0x0B, 0x00, 0x0A, 0x00, 0x3A, 0x00, 0x16, 0x00, 0x22, 0x01, 0x3A, 0x00,
+    0x16, 0x00, 0x22, 0x01, 0x00, 0x00, 0x00, 0x00, 0x90,
+];
+
+#[test]
+fn a_key_of_another_algorithm_or_version_is_refused_before_it_is_parsed() {
+    let certificate = |bytes: &[u8]| Certificate::from_bytes(bytes, &mut budget()).map(|_| ());
+    assert_eq!(certificate(DSA_THAT_PANICS), Err(Error::KeyAlgorithm));
+
+    // The same packet as a subkey: the tag is 14 instead of 6.
+    let mut subkey = account().to_public_key().to_bytes().unwrap();
+    subkey.push(0xBB);
+    subkey.extend(&DSA_THAT_PANICS[1..]);
+    assert_eq!(certificate(&subkey), Err(Error::KeyAlgorithm));
+
+    let mut version_4 = account().to_public_key().to_bytes().unwrap();
+    assert_eq!(version_4[2], 6);
+    version_4[2] = 4;
+    assert_eq!(certificate(&version_4), Err(Error::KeyVersion));
+
+    for tag in [5, 7] {
+        let secret_dsa = [&[0x83 | tag << 2], &DSA_THAT_PANICS[1..]].concat();
+        let bytes = if tag == 5 {
+            secret_dsa
+        } else {
+            [account().to_bytes().unwrap(), secret_dsa].concat()
+        };
+        let refused = SecretKey::from_bytes(&bytes, &mut budget()).unwrap_err();
+        assert_eq!(refused, Error::KeyAlgorithm);
+    }
 }

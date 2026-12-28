@@ -36,6 +36,10 @@ pub enum Error {
     Cipher,
     /// An encrypted body with another mode than OCB.
     Mode,
+    /// A key packet that is not version 6.
+    KeyVersion,
+    /// A key packet for another algorithm than Ed25519 and the two of [`Subkey`].
+    KeyAlgorithm,
     /// A signature in the certificate does not verify, or the certificate is revoked.
     Certificate,
     /// The certificate has no usable encryption subkey of this kind.
@@ -61,6 +65,8 @@ impl fmt::Display for Error {
             Self::BodyVersion => "the encrypted body is not version 2",
             Self::Cipher => "the encrypted body does not use AES-256",
             Self::Mode => "the encrypted body does not use OCB",
+            Self::KeyVersion => "a key packet is not version 6",
+            Self::KeyAlgorithm => "a key packet uses a refused algorithm",
             Self::Certificate => "the certificate is revoked or a signature in it is not valid",
             Self::NoSubkey(Subkey::MlKem768X25519) => {
                 "the certificate has no usable ML-KEM-768+X25519 subkey"

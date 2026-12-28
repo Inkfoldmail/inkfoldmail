@@ -38,7 +38,8 @@ The evidence, from the review of pull request 8:
 - **RUSTSEC-2026-0387.** The crate is compiled and never called. For ristretto255, `voprf` uses only the
   `hash2curve` expander of `elliptic-curve`, which does not use `crypto-bigint`. The test binary on aarch64
   macOS holds no function defined in `crypto_bigint`. The same check on x86-64 Linux was not made. **This
-  answer changes when a NIST-curve crate such as `p256` enters `Cargo.lock`.**
+  answer changes when a curve crate on the `elliptic-curve` 0.13 line, such as `p256` 0.13, enters
+  `Cargo.lock`.** A curve crate on the 0.14 line uses `crypto-bigint` 0.7 and does not change it.
 
 - **Before**: no exception, and the gate failed.
 - **Proposed**, one of:

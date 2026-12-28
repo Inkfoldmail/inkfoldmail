@@ -138,8 +138,9 @@ impl ServerSetup {
         let ke1 = received::<KE1_LEN>(ke1)?;
         let ke1 = CredentialRequest::deserialize(ke1).map_err(|_| Error::InvalidMessage)?;
 
-        // Decoding a record takes time, so an unknown user gets a stand-in decoded and dropped. It
-        // needs a valid public key; the server's own will do.
+        // Decoding a record takes time, so for an unknown user a stand-in is decoded and dropped. It
+        // needs a valid public key; the server's own will do. Never answer from it: anyone could
+        // unmask an answer made with its zero masking key, and so tell that the user is unknown.
         let mut stand_in = [0; RECORD_LEN];
         let public_key = self.0.keypair().public().serialize();
         stand_in[..public_key.len()].copy_from_slice(&public_key);

@@ -17,7 +17,7 @@ use opaque_ke::{
     TripleDh,
 };
 use rand_core::{CryptoRng, OsRng, RngCore};
-use sha2::Sha512;
+use sha2::{Digest, Sha512};
 
 /// The client's side of the suite, written out again so that a change to the module's own is caught.
 struct Client<K>(PhantomData<K>);
@@ -499,6 +499,37 @@ fn an_unknown_user_is_answered_like_a_known_one() {
     // An honest client stops at KE2 in both cases. A client that guesses KE3 learns nothing either.
     assert_eq!(known.finish(&[0; 64]).err(), Some(Error::LoginFailed));
     assert_eq!(unknown.finish(&[0; 64]).err(), Some(Error::LoginFailed));
+}
+
+/// The server key inside KE2, unmasked with a masking key of zeros (RFC 9807, section 6.3.2.2: the
+/// first block of HKDF-Expand, which is one HMAC-SHA512).
+fn unmasked_with_zeros(ke2: &[u8]) -> Vec<u8> {
+    let inner = Sha512::new()
+        .chain_update([0x36; 128])
+        .chain_update(&ke2[32..64])
+        .chain_update(b"CredentialResponsePad\x01")
+        .finalize();
+    let pad = Sha512::new()
+        .chain_update([0x5c; 128])
+        .chain_update(inner)
+        .finalize();
+    ke2[64..96].iter().zip(pad).map(|(a, b)| a ^ b).collect()
+}
+
+#[test]
+fn an_unknown_users_answer_is_not_masked_with_a_known_key() {
+    let vector = vector("C.1.1");
+    let setup = ServerSetup::generate();
+    let server_key = &setup
+        .registration_start(USER, &vector["registration_request"])
+        .unwrap()[32..];
+    let answer = |record| setup.login_start(USER, record, &vector["KE1"]).unwrap().1;
+
+    // First that the helper works: a record whose masking key is zeros gives the server key away.
+    let mut zeros = [0; RECORD_LEN];
+    zeros[..32].copy_from_slice(server_key);
+    assert_eq!(unmasked_with_zeros(&answer(Some(&zeros))), server_key);
+    assert_ne!(unmasked_with_zeros(&answer(None)), server_key);
 }
 
 #[test]

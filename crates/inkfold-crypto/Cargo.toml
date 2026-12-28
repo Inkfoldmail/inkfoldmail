@@ -4,5 +4,14 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+hpke-rs = { version = "0.8.3", features = ["libcrux"] }
+hpke-rs-crypto = "0.8.1"
+zeroize = "1.8.2"
+
+# Not called directly: it gives the library's system randomness a source in the browser.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4.4", features = ["wasm_js"] }
+
 [lints]
 workspace = true

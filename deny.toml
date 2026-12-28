@@ -5,6 +5,12 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+ignore = [
+    # awaits the CEO's yes (asked 2026-12-28)
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.4 has the fix (negate_lazy, 32p) and builds the AVX-512 backend on nightly only; we pin stable. opaque-ke 4.0.1 needs ^4. Re-check by 2027-01-31, and remove once the database lists 4.1.4 as patched" },
+    # awaits the CEO's yes (asked 2026-12-28)
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 is compiled through elliptic-curve 0.13.8 and never called: ristretto255 uses only its hash2curve expander. Re-check by 2027-01-31, and before p256 or any other elliptic-curve 0.13 curve crate enters Cargo.lock" },
+]
 
 [bans]
 multiple-versions = "deny"
@@ -12,13 +18,30 @@ wildcards = "deny"
 # First-party crates depend on each other by path, without a version.
 allow-wildcard-paths = true
 skip = [
-    { crate = "syn@2.0.119", reason = "build-time only: zeroize_derive and curve25519-dalek-derive use syn 2, the other derive macros syn 3" },
+    { crate = "syn@2", reason = "build time only: zeroize_derive still needs syn 2, serde_derive and libcrux-macros need syn 3" },
+    # hax-lib 0.3.7 comes in only under `cfg(hax)`, the verification toolchain's switch. It is in
+    # Cargo.lock, but absent from the native, wasm32 and iOS build graphs, and no version choice of
+    # ours removes it. Allowed by the CTO on 2026-12-28.
+    { crate = "hax-lib@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
+    { crate = "hax-lib-macros@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
+    { crate = "hax-lib-macros-types@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
+    # Allowed by the CTO on 2026-12-28, in the review of T21.
+    { crate = "rand_core@0.6.4", reason = "opaque-ke 4.0.1 fixes this line; the rest of the workspace uses 0.10" },
+    { crate = "rand@0.8.8", reason = "opaque-ke 4.0.1 fixes this line; the rest of the workspace uses 0.10" },
+    { crate = "getrandom@0.2.17", reason = "opaque-ke 4.0.1 fixes this line, through rand_core 0.6; the rest of the workspace uses 0.4" },
+    { crate = "cpufeatures@0.2.17", reason = "opaque-ke 4.0.1 fixes this line, through argon2 0.5, sha2 0.10 and curve25519-dalek 4; the rest of the workspace uses 0.3" },
 ]
 
 [licenses]
 # Only what the current dependencies need. A new licence comes with the crate that needs it.
-allow = ["BSD-3-Clause", "MIT", "Unicode-3.0"]
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
 unused-allowed-license = "deny"
+# The CEO allowed MPL-2.0 for these three crates by name on 2026-12-28 (decision H1), and for no other.
+exceptions = [
+    { crate = "hpke-rs", allow = ["MPL-2.0"] },
+    { crate = "hpke-rs-crypto", allow = ["MPL-2.0"] },
+    { crate = "hpke-rs-libcrux", allow = ["MPL-2.0"] },
+]
 
 [licenses.private]
 # First-party crates have no licence yet (decision H1). They are never published.

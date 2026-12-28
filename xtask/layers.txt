@@ -11,6 +11,9 @@
 
 allow inkfold-wire serde serde_json
 allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-dalek zeroize
+# Not in B4: task card T04. hpke-rs-crypto holds the provider trait that generates a key pair;
+# getrandom is for wasm32 only.
+allow inkfold-crypto hpke-rs-crypto getrandom
 allow inkfold-envelope inkfold-crypto inkfold-wire
 allow inkfold-pgp pgp
 allow inkfold-keybundle inkfold-crypto inkfold-wire

@@ -9,7 +9,7 @@ use opaque_ke::{
     RegistrationUpload, Ristretto255, ServerLogin, ServerLoginParameters, ServerRegistration,
     TripleDh,
 };
-use rand_core::OsRng;
+use rand_core::{OsRng, RngCore};
 use sha2::Sha512;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -52,7 +52,7 @@ pub enum Error {
     InvalidStoredData,
     /// The wrong password or an unknown user: the two look the same.
     LoginFailed,
-    /// The library failed on valid input.
+    /// The system gives no randomness, or the library failed on valid input.
     Internal,
 }
 
@@ -87,8 +87,9 @@ impl ServerSetup {
     /// Makes the setup of a new install. Replacing it makes every stored record useless.
     ///
     /// # Errors
-    /// `Internal` if the library's format had another length.
+    /// `Internal` if the system gives no randomness.
     pub fn generate() -> Result<Self, Error> {
+        check_randomness()?;
         let setup = opaque_ke::ServerSetup::<Suite>::new(&mut OsRng);
         secret(&mut setup.serialize()).map(Self)
     }
@@ -135,7 +136,8 @@ impl ServerSetup {
     /// and the login fails like one with a wrong password.
     ///
     /// # Errors
-    /// `InvalidMessage` if KE1 is malformed, `InvalidStoredData` if the record is damaged.
+    /// `InvalidMessage` if KE1 is malformed, `InvalidStoredData` if the record is damaged, `Internal`
+    /// if the system gives no randomness.
     pub fn login_start(
         &self,
         user: &[u8],
@@ -150,12 +152,14 @@ impl ServerSetup {
         // Decoding a record takes time, so for an unknown user a stand-in is decoded and dropped. It
         // needs a valid public key; the server's own will do. Never answer from it: anyone could
         // unmask an answer made with its zero masking key, and so tell that the user is unknown.
+        // No test can cover "the same work on both paths": without this decode, all of them pass.
         let mut stand_in = [0; RECORD_LEN];
         let public_key = setup.keypair().public().serialize();
         stand_in[..public_key.len()].copy_from_slice(&public_key);
         let decoded = ServerRegistration::<Suite>::deserialize(record.unwrap_or(&stand_in))
             .map_err(|_| Error::InvalidStoredData)?;
 
+        check_randomness()?;
         let started = ServerLogin::start(
             &mut OsRng,
             &setup,
@@ -212,6 +216,14 @@ impl SessionKey {
     }
 }
 
+/// The library draws from `OsRng` in a way that panics when the system gives no randomness, so ask
+/// first. The panic remains the backstop for a failure that starts in the middle of a call.
+fn check_randomness() -> Result<(), Error> {
+    OsRng
+        .try_fill_bytes(&mut [0; 1])
+        .map_err(|_| Error::Internal)
+}
+
 fn login_parameters() -> ServerLoginParameters<'static, 'static> {
     ServerLoginParameters {
         context: Some(CONTEXT),
@@ -230,7 +242,11 @@ fn array<const N: usize>(bytes: &[u8]) -> Result<[u8; N], Error> {
 
 /// Moves a secret out of a plain buffer and wipes the buffer.
 fn secret<const N: usize>(bytes: &mut [u8]) -> Result<Zeroizing<[u8; N]>, Error> {
-    let kept = array(bytes).map(Zeroizing::new);
+    let mut kept = Zeroizing::new([0; N]);
+    let fits = bytes.len() == N;
+    if fits {
+        kept.copy_from_slice(bytes);
+    }
     bytes.zeroize();
-    kept
+    fits.then_some(kept).ok_or(Error::Internal)
 }

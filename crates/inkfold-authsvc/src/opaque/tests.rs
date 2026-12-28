@@ -141,6 +141,7 @@ fn real_vector(section: &str) {
         .finish(&mut rng, password, server.message, settings)
         .unwrap();
     assert_eq!(client.export_key[..], *get("export_key"));
+    assert!(rng.0.is_empty());
     let record = ServerRegistration::finish(client.message);
     assert_eq!(record.serialize()[..], *get("registration_upload"));
 
@@ -150,6 +151,7 @@ fn real_vector(section: &str) {
         get("client_nonce"),
     ]);
     let client = ClientLogin::<Suite>::start(&mut rng, password).unwrap();
+    assert!(rng.0.is_empty());
     assert_eq!(client.message.serialize()[..], *get("KE1"));
     let mut rng = Script::new(&[
         // The dummy record's masking key, drawn even when there is a record.
@@ -171,6 +173,7 @@ fn real_vector(section: &str) {
         settings.clone(),
     )
     .unwrap();
+    assert!(rng.0.is_empty());
     assert_eq!(server.message.serialize()[..], *get("KE2"));
     let client_settings =
         ClientLoginFinishParameters::new(Some(get("Context")), identities(&vector), None);
@@ -202,7 +205,7 @@ fn rfc_9807_c_1_2_real_vector() {
 }
 
 /// The library with the vector's own settings, as in `real_vector`. A fake vector's only output is KE2.
-/// C.2.2 is not here: its key exchange runs on curve25519 (scr/016).
+/// C.2.2 is not here: its key exchange runs on curve25519, which the suite does not use (scr/016).
 #[test]
 fn rfc_9807_c_2_1_fake_vector() {
     let vector = vector("C.2.1");
@@ -232,6 +235,7 @@ fn rfc_9807_c_2_1_fake_vector() {
         },
     )
     .unwrap();
+    assert!(rng.0.is_empty());
     assert_eq!(server.message.serialize()[..], *get("KE2"));
 }
 
@@ -565,6 +569,10 @@ fn the_buffer_a_secret_came_from_is_wiped() {
     let mut buffer = [7; 4];
     assert_eq!(*secret::<4>(&mut buffer).unwrap(), [7; 4]);
     assert_eq!(buffer, [0; 4]);
+
+    let mut too_short = [7; 3];
+    assert_eq!(secret::<4>(&mut too_short).err(), Some(Error::Internal));
+    assert_eq!(too_short, [0; 3]);
 }
 
 /// Picks `true` for a type with `Debug`, and falls back to the trait's `false` for one without.

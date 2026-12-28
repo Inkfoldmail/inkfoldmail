@@ -79,6 +79,7 @@ pub enum DmarcResult {
     Pass,
     Fail,
     TempError,
+    /// The policy record has an invalid `p` and names no report address, or the header is unreadable.
     PermError,
     /// Not exactly one `From` field with exactly one address. That is not "no policy".
     RefusedFrom,

@@ -4,6 +4,7 @@ mod caps;
 mod dkim;
 mod dmarc;
 mod failures;
+mod fixtures;
 mod header;
 mod properties;
 mod seam;
@@ -30,7 +31,7 @@ pub(crate) const RFC_8463: &str =
 pub(crate) const NOW: u64 = 1_800_000_000;
 
 /// What the fake says to one question.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 pub(crate) enum Reply {
     Txt(Vec<u8>),
     Mx(u16, String),
@@ -42,11 +43,8 @@ pub(crate) enum Reply {
     Empty,
     /// An error code from the resolver, for any type.
     Code(ResponseCode),
-    /// The same, for one type.
-    CodeFor(&'static str, ResponseCode),
-    /// No answer within the limit, for any type.
+    /// No answer within the limit.
     Silent,
-    SilentFor(&'static str),
 }
 
 pub(crate) const SERVFAIL: Reply = Reply::Code(ResponseCode::ServFail);
@@ -101,8 +99,6 @@ impl FakeDns {
         for reply in self.at(name) {
             match reply.clone() {
                 Reply::Code(rcode) => return code(rcode),
-                Reply::CodeFor(only, rcode) if only == kind => return code(rcode),
-                Reply::SilentFor(only) if only == kind => return Answer::NoAnswer,
                 Reply::Txt(record) => txt.push(record),
                 Reply::Mx(preference, host) => mx.push((preference, host)),
                 Reply::A(address) => a.push(address.parse().unwrap()),
@@ -183,14 +179,11 @@ fn reverse(address: IpAddr) -> String {
             format!("{d}.{c}.{b}.{a}.in-addr.arpa.")
         }
         IpAddr::V6(address) => {
-            let digits: Vec<char> = format!("{:032x}", u128::from(address))
+            let digits = format!("{:032x}", u128::from(address));
+            digits
                 .chars()
                 .rev()
-                .collect();
-            digits
-                .iter()
-                .map(|digit| format!("{digit}."))
-                .collect::<String>()
+                .fold(String::new(), |name, digit| name + &format!("{digit}."))
                 + "ip6.arpa."
         }
     }
@@ -274,7 +267,7 @@ pub(crate) fn header(results: &Results) -> String {
 fn rfc_lines<'a>(from: &str, to: &str) -> Vec<&'a str> {
     RFC_8463
         .lines()
-        .skip_while(|line| !line.contains(from))
+        .skip_while(|line| !line.trim_start().starts_with(from) || line.contains(" . ."))
         .skip(1)
         .take_while(|line| !line.contains(to))
         .collect()
@@ -286,7 +279,7 @@ pub(crate) fn decode(text: &str) -> Vec<u8> {
 
 /// The RSA key printed in RFC 8463, A.1. It is public and protects nothing.
 fn rsa_key() -> RsaKey<Sha256> {
-    let der = decode(&rfc_lines("BEGIN RSA PRIVATE KEY", "END RSA PRIVATE KEY").concat());
+    let der = decode(&rfc_lines("-----BEGIN RSA PRIVATE KEY", "END RSA PRIVATE KEY").concat());
     RsaKey::from_key_der(der.as_slice().try_into().unwrap()).unwrap()
 }
 
@@ -301,8 +294,7 @@ pub(crate) const ED25519_RECORD: &str =
     "v=DKIM1; k=ed25519; p=11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=";
 
 pub(crate) fn rsa_record() -> String {
-    use base64_text as encode;
-    format!("v=DKIM1; k=rsa; p={}", encode(&rsa_key().public_key()))
+    format!("v=DKIM1; k=rsa; p={}", base64_text(&rsa_key().public_key()))
 }
 
 fn base64_text(bytes: &[u8]) -> String {

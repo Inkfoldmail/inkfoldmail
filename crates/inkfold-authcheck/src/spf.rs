@@ -46,9 +46,6 @@ fn term_is_valid(term: &[u8]) -> bool {
         .position(|byte| b":/=".contains(byte))
         .unwrap_or(term.len());
     let (name, rest) = term.split_at(end);
-    if rest.first() == Some(&b'=') {
-        return true; // A modifier.
-    }
     match name.to_ascii_lowercase().as_slice() {
         b"ip4" => network_is_valid(rest, 32),
         b"ip6" => network_is_valid(rest, 128),

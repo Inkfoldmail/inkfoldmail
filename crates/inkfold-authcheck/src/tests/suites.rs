@@ -223,7 +223,7 @@ fn arc_cases_that_must_never_pass() {
 
 /// The message of RFC 8463, A.3, as the README says to read it.
 pub(crate) fn rfc_8463_message() -> String {
-    let lines = rfc_lines("A.3.  Signed Message", "Authors' Addresses");
+    let lines = rfc_lines("A.3.  Signed Message", "Author's Address");
     let start = lines
         .iter()
         .position(|line| line.starts_with("   DKIM-Signature:"))
@@ -284,5 +284,24 @@ fn rfc_8463_message_passes_with_both_keys() {
             .dkim
             .iter()
             .all(|dkim| dkim.domain.as_str() == "football.example.com")
+    );
+}
+
+/// A valid chain of one set, with its key at `dummy._domainkey.example.org`.
+pub(crate) fn arc_chain() -> (FakeDns, String) {
+    let mut cases = cases(ARC_SUITE).into_iter();
+    let (dns, case) = cases
+        .find(|(_, case)| case["name"] == "cv_pass_i1_1")
+        .unwrap();
+    (dns, case["message"].as_str().unwrap().replace('\n', "\r\n"))
+}
+
+#[test]
+fn a_changed_body_breaks_an_arc_chain() {
+    let (dns, message) = arc_chain();
+    assert_eq!(check(&dns, message.as_bytes()).arc, crate::Arc::Pass);
+    assert_eq!(
+        check(&dns, (message + "more\r\n").as_bytes()).arc,
+        crate::Arc::Fail
     );
 }

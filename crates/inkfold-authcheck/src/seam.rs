@@ -275,6 +275,12 @@ impl<'a> Seam<'a> {
         }
     }
 
+    /// Whether a DMARC record was read, whatever its policy.
+    pub(crate) fn read_dmarc(&self) -> bool {
+        let is_dmarc = |record: &TxtRecord| matches!(record, TxtRecord::Dmarc(_));
+        self.parsed.borrow().values().any(is_dmarc)
+    }
+
     fn txt_record(&self, name: &str) -> TxtRecord {
         // The library also asks for report addresses and third-party signers. The spec wants neither
         // (OP-21), and "not found" can add no pass.

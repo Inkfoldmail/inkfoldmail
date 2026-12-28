@@ -475,9 +475,10 @@ impl<R: Resolver, C: Clock> Checker<R, C> {
                     self.library
                         .verify_dmarc(Parameters::new(parameters).with_cache(seam)),
                 )
+                .map(|output| (output, seam.read_dmarc()))
             })
             .await;
-        let (output, failed) = match checked {
+        let ((output, read_record), failed) = match checked {
             Ok(checked) => checked,
             Err(stop) => return without_record(DmarcResult::Stopped(stop)),
         };
@@ -492,10 +493,13 @@ impl<R: Resolver, C: Clock> Checker<R, C> {
         let result = if let Some(stop) = first_stop(&failed) {
             // A walk, or the existence lookup of `np`. It outweighs an aligned pass.
             DmarcResult::Stopped(stop)
-        } else if failed.is_empty() {
-            dmarc_result(&output, stopped_spf, stopped_dkim, more_dkim)
-        } else {
+        } else if !failed.is_empty() {
             DmarcResult::TempError
+        } else if read_record && output.record().is_none() {
+            // Its `p` is invalid and it names no report address. The library calls that "no record".
+            DmarcResult::PermError
+        } else {
+            dmarc_result(&output, stopped_spf, stopped_dkim, more_dkim)
         };
         let record = output.record();
         Dmarc {

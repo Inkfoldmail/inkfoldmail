@@ -1,5 +1,9 @@
 # SHA-256 of every contract file (spec B11.4). Written by `cargo xtask contract-hash --update`.
 # A change here needs an accepted SCR (scr/README.md).
+2a7df2d4f122cd9bab2402de0ead794102e804de2b4d5eb4aa8f981683fbd846  vectors/third-party/hpke/README.md
+bc41e38cc20446557f197a82775f6cf723be7bd7e1d828e806bf2c1a135aa4e4  vectors/third-party/hpke/hpke-pq-05-A5.txt
+f21ec6156ccbb7865296c9cd32c21d8b608a53421065efb6e6fdbd7b363fe01b  vectors/third-party/hpke/rfc9180-A2-1.txt
+d824b04445f31edfe3fa26eda96441c4f317a7c5bfe46e017dfca76dfd475a70  vectors/third-party/hpke/xwing-11-appendix-C.txt
 8e2ee3da9093890c9883fdf85d6d84cb40b9540afecbfc2381c395e1bcddfdbc  vectors/third-party/pgp/README.md
 d8284bd918b97f31ff558301d72dfe4fc29200af4e3d10623534b3841c04a587  vectors/third-party/pgp/a1-1-secret-key.asc
 7af19502d0377f26a0cca5bc8182b441c06c2367029ef73df54f4b88e97feaee  vectors/third-party/pgp/a1-2-public-key.asc

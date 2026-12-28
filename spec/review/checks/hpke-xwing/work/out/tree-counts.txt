@@ -1,0 +1,4 @@
+wasm32-unknown-unknown: 37 crates in the dependency tree (normal, build and proc-macro)
+aarch64-apple-ios: 37 crates in the dependency tree (normal, build and proc-macro)
+aarch64-apple-darwin: 37 crates in the dependency tree (normal, build and proc-macro)
+x86_64-unknown-linux-musl: 37 crates in the dependency tree (normal, build and proc-macro)

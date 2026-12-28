@@ -1,0 +1,18 @@
+[package]
+name = "harness"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[features]
+# Turns on the library's `draft-ietf-hpke-pq` feature, to see if any result depends on it.
+pq = ["hpke-rs/draft-ietf-hpke-pq"]
+# The deprecated older-draft feature; cannot be combined with `pq`.
+connolly = ["hpke-rs/draft-connolly-cfrg-hpke-mlkem"]
+
+[dependencies]
+hpke-rs = { version = "=0.8.3", features = ["libcrux", "std", "hazmat", "hpke-test"] }
+hpke-rs-libcrux = { version = "=0.8.3", default-features = false }
+hpke-rs-crypto = { version = "=0.8.1", default-features = false }

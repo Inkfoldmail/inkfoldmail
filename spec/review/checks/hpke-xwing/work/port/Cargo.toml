@@ -1,0 +1,21 @@
+[package]
+name = "port"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[features]
+sysrng = ["hpke-rs/libcrux"]
+# Only the provider crate's own default features, as if it were named without default-features = false.
+providerdefault = ["hpke-rs-libcrux/default"]
+# As sysrng, plus the browser random source for getrandom on wasm32.
+wasmjs = ["sysrng", "dep:getrandom", "getrandom/wasm_js"]
+
+[dependencies]
+hpke-rs = { version = "=0.8.3", default-features = false, features = ["libcrux-no-sys-rng"] }
+hpke-rs-libcrux = { version = "=0.8.3", default-features = false }
+
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4", optional = true }

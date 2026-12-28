@@ -7,7 +7,8 @@
 //!
 //! One format is written and read: version 6 session-key packets for ML-KEM-768+X25519 or X25519, and
 //! a version 2 body with AES-256 and OCB. Anything else is an [`Error`]. Signatures inside a message
-//! are skipped, **not verified**.
+//! are skipped, **not verified**. Packet headers of the legacy form are accepted as well as the current
+//! one, in messages and in keys.
 //!
 //! # Randomness
 //!

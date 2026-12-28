@@ -39,7 +39,12 @@ impl Subkey {
 pub struct Certificate(SignedPublicKey);
 
 impl Certificate {
-    /// Parses one certificate and verifies every signature in it.
+    /// Parses one certificate and verifies the signatures that the library kept.
+    ///
+    /// Before that, the library drops what it cannot use: a subkey it cannot parse, a subkey without a
+    /// signature, and a signature of an unknown version. None of it is reported here. A dropped subkey is
+    /// never sealed to: without another one of its kind, sealing gives [`Error::NoSubkey`]. A dropped
+    /// revocation has no effect, as if it had been taken out of the certificate.
     ///
     /// # Errors
     /// [`Error::Certificate`] for a bad signature or a revoked certificate; otherwise what the bytes or

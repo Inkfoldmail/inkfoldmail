@@ -27,6 +27,9 @@ const CHUNK: ChunkSize = ChunkSize::C64KiB;
 /// Encrypts `plaintext` to the ML-KEM-768+X25519 subkey of `certificate`, and with `compat_x25519` also
 /// to its X25519 subkey. Writes the encrypted body to `seipd` and returns the session-key packets.
 ///
+/// **This does not check whether the key has expired. The caller must, before the call** (B5.2, INV-6).
+/// This crate has no clock. Which expiry counts is open (SCR-019).
+///
 /// # Errors
 /// On any error, throw away what was written to `seipd`.
 pub fn seal_message(
@@ -101,7 +104,7 @@ pub fn split_pkesk<'m>(
         while let Some(mut packet) = next_packet(&mut source, &mut budget.packets)? {
             if packet.packet_header().tag() == Tag::PublicKeyEncryptedSessionKey {
                 read_session_key(packet)?;
-                at = message.len() - source.source.len();
+                at = message.len().saturating_sub(source.source.len());
                 continue;
             }
             read_body_header(&mut packet)?;
@@ -126,8 +129,11 @@ pub fn split_pkesk<'m>(
 /// Holds about two encryption chunks. Messages of this crate have chunks of 64 KiB; the format lets
 /// another sender choose up to 4 MiB.
 ///
-/// A change to the packet of another recipient is not noticed: `OpenPGP` does not authenticate the
-/// session-key packets together.
+/// **Only the body is authenticated.** A session-key packet that was changed, added or removed is not
+/// noticed while another one opens the message. The edge seal signature covers `pkesk` (B5.2, step 7),
+/// and checking it is up to the caller.
+///
+/// Signatures inside the message are skipped, **not verified**.
 ///
 /// # Errors
 /// **On any error, do not use what was written to `plaintext`.** The end of the message is checked

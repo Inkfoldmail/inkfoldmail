@@ -31,7 +31,7 @@ impl<R: BufRead> BufRead for Metered<'_, R> {
             self.cause.set(Some(Error::BytesSpent));
             return Err(io::Error::other(Error::BytesSpent));
         }
-        Ok(&buffer[..allowed])
+        Ok(buffer.get(..allowed).unwrap_or_default())
     }
 
     fn consume(&mut self, amount: usize) {

@@ -19,8 +19,8 @@
 > - *Point 4, the exception for one absent member,* is **not in force**. It awaits the CEO (WA-10, part
 >   3, and WB-09).
 > - *Whether V1 has delegations and catch-alls* is the CEO's (points 3, 4, 6 and 9).
-> - *Smaller:* VA-10, VA-11, VA-12, VA-22 and VA-24 in part, VA-13, VA-23, the label of the account
->   end, and the list under "Open".
+> - *Smaller:* VA-10, VA-11, VA-12, VA-22 and VA-24 in part, VA-13, VA-21, VA-23, ZC-02, the
+>   label of the account end, and the list under "Open".
 >
 > The rules for normal running stand.
 
@@ -557,19 +557,27 @@ reported to the owner.
 | VA-13 | Open: not ruled |
 | VA-14 | Answered here in point 6 and in ADR-014 point 6; awaits the CEO (WB-09) |
 | VA-15 | Answered here in point 9: what is refused is listed |
+| VA-21 | Open, and not in this file: rows H32 and H42 of `adr/000-decisions.md` still say "last sender". Point 4 here has the rule that holds |
 | VA-22 | Partly. The confirmation of a grant is gone, and reply codes are ADR-016's. Open: items 6 and 7 above, and `mailer-daemon` with `may_send`, which only ADR-018 forbids |
 | VA-23 | Open: not ruled. Here the 1,000, the 90 days and the 64 senders are judgments |
 | VA-24 | Partly. The epoch bounds a release. Open: item 1 above, and the withdrawal of a release |
 | VB-06, WC-05, XA-07 | Answered here in point 4, "The account end" |
+| VB-08 | Answered in ADR-001 point 7 and ADR-014 point 5: the edge first, from the list. Rests on WA-10 and WB-09 |
 | VB-11 | Answered in design C, sections 3.4 and 3.6: a stop on one side is decided at the lift and stored on both |
 | VB-27 | Its remaining cell of ADR-016's table is not this record's. The domain's state is in the list (point 9) |
+| VB-37 | Its item on suspensions after a rebuild is answered in ADR-001 point 7. The rest is not about this record |
 | WA-03, WA-05 | Answered here in point 9, with the residuals stated |
-| WA-09 | Answered here in point 4 and in ADR-001 point 7 |
+| WA-04, WA-13 | Answered in ADR-001 point 7 |
+| WA-07 | Answered here in point 4 (the account end) and in ADR-014 point 3, for a threshold above 1 |
+| WA-09, WC-16 | Answered here in point 4 and in ADR-001 point 7 |
 | WA-10, YA-03 | Awaits the CEO |
 | WA-11 | Answered here in points 1 and 9: a serial only. That serial awaits the CEO (WA-10, part 4) |
 | WA-14 | Answered here in points 4 and 9 |
+| WC-06, XC-07, YC-02 | Answered in design C, section 3.4, "The account frame". ZC-02, on the same frame, is open there |
+| WC-20 | Not about this record's rules: design C |
 | XA-01, YA-01 | Answered here in point 9 (a), (b), (d) and (e), with the residual |
 | XA-04, YA-02, YB-02 | Awaits the CEO (WA-10 and WB-09). Written only in the marked paragraph of point 4 |
+| YA-05, YA-06 | Answered in ADR-001 point 7 and ADR-016 |
 | YA-04 | Answered here in point 4. Open: `roster_serial` in the end |
 | WB-09 | Awaits the CEO |
 | X-1, X-17, X-29 points 2, 12 and 17 | Answered here in point 4 |
@@ -578,6 +586,7 @@ reported to the owner.
 | X-6 | Answered here in point 4 |
 | X-9, X-20, X-24 point 2, X-29 points 3, 11 and 16 | Replaced by design A; answered here in point 9 |
 | X-12 | Answered here in points 5 and 8 |
+| X-14, X-27 | Answered here in points 1 and 4. Open: the label of the account end (item 2 above) |
 | X-15 point 3 | Replaced by design C; ADR-007 point 8. Its points 8 and 9 are answered here in points 1 and 10 |
 | X-16 | Point 1 replaced by design A. Point 8: "for the life of the install, rebuilt after a loss" stands in point 5 |
 | X-19 | Answered here in point 11, with more fields |
@@ -592,10 +601,14 @@ reported to the owner.
 | "The critical rule" (before B0) | "The vault signs routing, never keys." | "The vault carries routing and signs neither routes nor keys: owners and members sign grants, and the edge verifies them." |
 | Terms | "**Directory:** the vault-signed routing table pushed to the edge. It holds no keys." | "**Routing snapshot:** the vault-signed carrier of grants, pins and KeyBundles. It does not decide where mail goes." |
 | B5.1 | "An unknown or killed alias → `550 5.1.1` at `RCPT`, never after `DATA`, which avoids backscatter." | "An unknown, killed or stopped address, or one whose account has ended → `550 5.1.1` at `RCPT`, never after `DATA`. On a rebuilt edge, an address of a held account, or one that is not in the owners' list while any account is held, → `451`." |
+| B5.1 | "The edge looks up `HMAC-SHA256(dir_key, normalised address)` in the Directory." | "The edge looks the address up in its own route table, under a lookup key that only `edge-keyd` holds." |
+| B5.1 | `expires_at (≤ 7 days ahead)` and `dir_key` in the Directory | The routing snapshot expires 16 days after issue (point 8) and carries no lookup key |
 | B5.1 | "**Directory (vault-signed, routing only)** (M-2), a postcard structure", with `entries: { hmac_addr → { account_uuid, kind, state, allowlist_hmac } }` | Routes come from grants, each with a commitment, a serial and a `seal_epoch`, and the edge keeps the address entry of point 5 |
 | B5.10 | "`Address/get\|set` (alias, catch-all, reassign)", with a tick for owner, one for admin and "own aliases" for member | The call asks; the grant decides. A reassignment and a catch-all need an owner key's signature |
+| B5.10 | "`Domain/get\|set`", with a tick for owner and one for admin; "`Invite/set`", with a tick for owner and "members only" for admin | `Domain/set` needs a grant signed by an owner key. An invite needs an `account` grant: by an owner key, or by an admin under a delegation if V1 has them |
 | B5.10 | "`Account/offboard`", with a tick for owner and one for admin | "An admin may start it. It is complete when the edge has acknowledged the account end, signed by the threshold of owner keys." |
 | B5.10, offboarding step 2 | "reassign it to a successor (new mail only, audited, and the successor is told)" | Add: "by an owner key. The address is receive-only there unless the earlier holder signs a release" |
+| B2, row A9 | "with host root: availability, and routing new mail to a successor (audited); never past mail (E-13)" | "with host root: availability. Routing new mail to a successor needs an owner key; never past mail" |
 | B2.5 | "rerouting of new mail by someone with vault root (E-13)" | "rerouting of new mail by the threshold of owner keys, through a grant or through the list at an edge rebuild". The last part only on a "yes" to WA-10 |
 | Appendix E, E-13 | "The review accepts this as a residual risk." | "Closed by ADR-013: the edge accepts a route only with a grant it can verify without trusting the vault." |
 

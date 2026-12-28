@@ -151,11 +151,13 @@ root needs:
    else, and the tool reads each host back.
 
    *At an app.* It takes a link or a cancellation from the vault, or as a file or a code that the owner
-   hands over. While a link waits it shows "the owners of this install are changing", with the time left,
-   and goes on under the old roster. If a fresh receipt of an edge it trusts shows the link neither in
-   force nor waiting, or no fresh receipt comes, it says that the server has not been told and that the
-   member should speak to an owner. That is a warning and never a gate. A member can also set the roster by
-   hand, with the owner present (ADR-001 point 1).
+   hands over. While a link waits it shows "the owners of this install are changing", with the time
+   left, and goes on under the old roster. If its configuration does not list the present edge, it shows
+   new mail as "not verified yet" and sends nothing until the wait is over and a newer configuration has
+   come. If a fresh receipt of an edge it trusts shows the link neither in force nor waiting, or no
+   fresh receipt comes, it says that the server has not been told and that the member should speak to an
+   owner. That is a warning and never a gate. A member can also set the roster by hand, with the owner
+   present (ADR-001 point 1).
 
    *Forks.* Two verifiers can end up on different branches, and nothing merges them. An app is then set by
    hand, a vault is wiped and restored, and an edge is wiped and rebuilt with a card from every member. So
@@ -505,13 +507,17 @@ The 72 hours, the 1,000 and the default thresholds are judgments (VA-23).
 | VA-04, VA-17 | Answered here in points 4 and 5: each party counts alone, and no receipt shows a roster in force. For facts that only the edge made, ADR-013's Consequences |
 | VA-05, VB-05, VB-08, VB-09 | Answered here in points 5 and 6 and in ADR-007; all rest on WB-09 |
 | VA-10 | Partly. Items 1 and 2 are stated in point 8 and the Consequences. Open: the table in the threat model that the reviewer asks for |
+| VA-11 | Its item on when a member sees a move is settled as "within a day" (Consequences). The rest is ADR-013's |
 | VA-12 | Partly. Founding again uses a list with every old address (point 7). Open: item 9 above |
 | VA-14 | Answered here in point 6; awaits the CEO (WB-09) |
+| VA-15 | Answered in ADR-001 point 7 and ADR-013 point 9 |
 | VA-22 | Partly. Open: item 4 above |
 | VA-23 | Open: not ruled. The judgments are marked under "Numbers still to set" |
 | VA-24 | Answered here for its two items on this record: a version that is lower, or equal with another hash (point 3), and `roster_serial` as the roster in force (point 6) |
 | VA-25 | Its item on the stolen sheet is answered here in point 5: a waiting roster is cancelled or handed over as waiting, and stops nothing. Its other items belong to ADR-001, ADR-006 and ADR-018 |
 | VB-23 | Open: a second edge is not designed |
+| VB-06, WA-09, WC-05, WC-16, XA-07 | Answered in ADR-013 point 4. The threshold for the account end is in point 3 here |
+| WC-14, WC-17 | Answered in design C, and in ADR-001 points 4 and 7 for the whole install manifest |
 | WA-07 | Answered here in point 3, for a threshold above 1 |
 | WA-10, YA-03 | Awaits the CEO |
 | WB-01, WB-10, XB-01 | Answered here in points 4 and 5 and in ADR-001 point 1. Residual: a member talked into scanning a false code |
@@ -529,6 +535,8 @@ The 72 hours, the 1,000 and the default thresholds are judgments (VA-23).
 | X-5 | Answered here in point 3 (1,000) |
 | X-8 | Points 2 and 4 replaced by design B; points 2 and 4 here. Points 1, 3 and 5 to 7 stand |
 | X-14, X-27 | Answered here in points 2 to 4. Open: item 1 above |
+| X-15 | Replaced by design C where it deals with the lift; ADR-007 point 8 |
+| X-16 points 3 and 8 | The key confirmation stands in point 5. Of point 8, that the sheet holds two keys stands in point 4; the rest is ADR-013's |
 | X-16 point 5, X-20 point 5, X-23, X-29 points 1 and 15 | Replaced by design B; answered here in points 4 to 6 |
 | X-21 | Points 1 and 3 stand. Point 2, "one roster waits at a time", gives way to design B's table (see "History"). In point 4 the veto stands (H35), and the part that blocks seal epochs and lifts is gone |
 | X-25 point 1 | Replaced by design C; ADR-007 point 8. The lift needs the threshold (point 3) |

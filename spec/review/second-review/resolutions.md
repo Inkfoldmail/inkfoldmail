@@ -13,8 +13,8 @@ that the spec change requests are not written from records with known holes.
 problems: RC-01 and SG-01 are the same one, which the routing reviewer also found and rated high
 (RT-01). The other three are in restore (RS-01 to RS-03).
 
-**Found while fixing.** Applying the fixes turned up 57 more problems: 1 critical, 14 high,
-27 medium and 15 low (FX-01 to FX-57). The critical one was that the fix for RC-01 could not be
+**Found while fixing.** Applying the fixes turned up 60 more problems: 1 critical, 15 high,
+28 medium and 16 low (FX-01 to FX-60). The critical one was that the fix for RC-01 could not be
 enforced as first ruled. They are listed after the five tables, and rulings X-17 to X-29 settle them.
 
 **How to read the table.** Each finding has one of four outcomes.
@@ -44,7 +44,9 @@ Three reviewers found the same hole independently. It is the one critical findin
 1. Only an owner key may give an address to an account other than the last one that held it. A
    delegation cannot cover it. ADR-017 point 8 stands; ADR-013 points 4 and 6 and the last line of
    ADR-002's Consequences give way.
-2. Such a grant carries `may_send` false. The edge refuses it otherwise.
+2. Such a grant carries `may_send` false. The edge refuses it otherwise. *Amended after the fixes
+   (FX-60):* unless the grant carries a release, or returns the address to its `send_holder` (X-29
+   point 17).
 3. **CTO decision (H32).** In V1 the edge accepts `may_send` true on an address
    whose last holder was another account only if that last holder's AIK also signed the grant. Without
    that signature the address stays receive-only in its new account. Rejected: letting an owner key
@@ -190,9 +192,11 @@ to disturb or divert a member's incoming mail.
    `recovery_pub` or `recovery_enc_pub`, take effect 72 hours after the edge first receives them. The
    edge counts the 72 hours once, writes the moment to its audit chain, and reports it in every
    `PinReceipt` (`pending_roster`, `effective_at`). Clients and the vault take `effective_at` from the
-   receipt. The roster's own `created` field is never used as a clock. A delayed roster that already
-   has a successor in the chain is accepted on replay with no delay, so a rebuilt edge or a restored
-   vault does not wait again (RS-08).
+   receipt. The roster's own `created` field is never used as a clock. A delayed roster that a receipt
+   of the current edge shows as in force is accepted on replay with no delay, so a restored vault
+   does not wait again (RS-08). *Amended after the fixes (FX-58):* this first said "that already has
+   a successor in the chain", which a thief with the sheet could arrange (X-29 point 15). A rebuilt
+   edge follows X-29 point 1.
 3. A cancellation is `{label, sha256(roster), serial}` under `inkfoldmail/v1/sig/roster-cancel`, and it
    is a link in the roster chain, so a replay meets it. An owner key of the current roster may cancel a
    recovery-signed roster. The owner recovery key may cancel an owner-signed roster that changes the
@@ -530,10 +534,11 @@ looked normal. That reopened the critical finding.
    `(addr_commit, salt, account_uuid, serial, state, stop, may_send, send_holder)`. This widens X-9
    point 6. Stops on routes therefore survive a rebuild without the vault's help.
 5. At a re-key, the roster that the owner's tool hands over directly (X-9 point 2) is in force at
-   once. The edge has no earlier state to protect, and the direct check is the anchor. If the last
-   receipt showed a roster still waiting out its 72 hours, the re-key waits until that roster's
-   `effective_at` (X-16 point 5). A cancellation signed in that time is part of the chain the tool
-   hands over. Senders' servers defer mail while the edge is down, as in any outage.
+   once. The edge has no earlier state to protect, and the direct check is the anchor. This holds for
+   a roster signed by owner keys that leaves the recovery keys alone, and for a delayed roster that a
+   receipt already showed as in force. Every other delayed roster waits again at the rebuilt edge:
+   X-29 point 1, which replaced a sentence here that counted from the lost edge's `effective_at`.
+   Senders' servers defer mail while the edge is down, as in any outage.
 
 ### X-21. The roster chain (FX-13)
 
@@ -593,7 +598,8 @@ change request.
 1. X-3 is split in two. The edge has *authority for the install* when it has installed and
    acknowledged a snapshot issued in the last 36 hours, is not in a rebuild, and the vault has not
    declared itself restricted. It has *authority for an account* when it has that and also holds an
-   unexpired KeyBundle for the account. Sending needs authority for the account. Enrolling a new
+   unexpired KeyBundle for the account. During a rebuild, "is not in a rebuild" is read for each
+   account as "this account has been released" (X-29 point 16). Sending needs authority for the account. Enrolling a new
    account, a device link and recovery need authority for the install only.
 2. During a rebuild there is one exception, X-9 point 5: a grant signed by an owner key is accepted.
    *Widened by X-29 point 11 (FX-54):* the edge also accepts what the rebuild itself consists of.
@@ -706,15 +712,19 @@ change request.
    will set it" in ADR-019's table of numbers; plain `451` where no ruling gives an enhanced code,
    since the spec has one only for `451 4.7.0`.
 
-### X-29. After the second pass (FX-41 to FX-57)
+### X-29. After the second and third passes (FX-41 to FX-60)
 
-The second pass of the fixing agents found seventeen more problems. These rulings settle them.
+The second and third passes of the fixing agents found twenty more problems. These rulings settle
+them. The agents also listed design gaps that no ruling answers yet; those are in their reports under
+`fix-reports/` and go to the review of the fixes.
 
 1. *A delayed roster always waits somewhere (FX-41).* X-20 point 5 covers a roster signed by owner
-   keys that leaves the recovery keys alone, and a delayed roster whose `effective_at` a receipt
-   already showed as passed. A delayed roster that no receipt shows as in force, because the edge was
-   lost while it waited or because it was signed after the edge was lost, waits 72 hours at the
-   rebuilt edge, counted from the hand-over, and the edge serves only after that. An honest vault
+   keys that leaves the recovery keys alone, and a delayed roster that a receipt already showed as in
+   force. A delayed roster that no receipt shows as in force waits 72 hours at the rebuilt edge,
+   counted from the hand-over, and the edge serves only after that. This is one rule for three cases:
+   the edge was lost while the roster waited; its time ran out after the last receipt; or it was
+   signed after the edge was lost. The lost edge's `effective_at` is not used, so the first two cases
+   wait again. A cancellation signed meanwhile is part of the chain. An honest vault
    passes the waiting roster to clients meanwhile, so that an owner key can cancel it. So a stolen
    sheet with access to the edge's console gains no shortcut, and a sole owner who lost every device
    and the edge waits the 72 hours that ADR-014 point 7 states.
@@ -725,7 +735,8 @@ The second pass of the fixing agents found seventeen more problems. These ruling
    key can sign, each with its serial and its state, ended ones included. Besides the holder records
    that is, for each domain: whether it is served or retired, the catch-all's account and serial if it
    has one, and whether it ever had one; and each delegation, in force or ended. A replayed grant
-   whose serial is not above the list's serial for the same record is refused. So an old catch-all
+   whose serial is below the list's serial for the same record is refused; one with the same serial
+   is the grant the list describes, and is installed; one above it is newer (X-9 point 4). So an old catch-all
    grant or an ended delegation cannot be brought back, and a domain's catch-all history cannot be
    hidden. "Not in the list" then means made after the list. `store_head` covers these too. Suspensions are not in the list: the vault's word sets and lifts
    one (X-25 point 3), so the vault sends them again after a rebuild.
@@ -776,13 +787,26 @@ The second pass of the fixing agents found seventeen more problems. These ruling
     device holds the AIK, so an unlocked device in the wrong hands, together with an owner key, can
     release and move that member's address, and a later reset does not undo it. Two things limit
     this. The client asks for the password before it signs a release, and the vault relays a release
-    only on a connection that has completed a password login, as for a device link (X-10 point 1).
-    And the member's other devices warn at once (X-19). The residual is stated.
+    only on a connection that has completed a password login, as for a device link (X-10 point 1); a
+    compromised vault can skip that check. And the member's other devices warn at their next receipt
+    check (X-19). The residual is stated.
 13. *A `Submit` with no answer (FX-56).* For X-26 point 1, a `Submit` that the vault sent and got no
     answer to counts as accepted by the edge. Treating it as never accepted could send a message
     twice.
 14. *KeyBundle and device list (FX-57).* X-27 point 1 gives both an `install_id` field that the spec's
     field lists do not have. The change request for the wire formats carries it.
+15. *No shortcut through a successor (FX-58).* X-8 point 2 accepted a delayed roster without waiting
+    if it already had a successor. A thief with the sheet could sign roster n+1 and then n+2 with the
+    owner key that n+1 lists, and so skip the wait. The exception goes. A delayed roster is in force
+    when a receipt of an edge the verifier already trusts shows it in force, and in no other way.
+16. *When a rebuild ends (FX-59).* The install is in a rebuild from the re-key until the window of X-9
+    point 5 ends: every account in the owner's list has completed a receipt check, or 7 days have
+    passed. During it, authority is judged for each account: an account that has been released (its
+    chain confirmed, and its KeyBundle served under X-16 point 2) can send and be served, and the
+    others cannot yet. New claims by members wait for the end of the rebuild.
+17. *A move and a release in one grant (FX-60).* The grant that moves an address may carry `may_send`
+    true if it carries the release, or if it returns the address to its `send_holder`. Otherwise it
+    carries `may_send` false, and the edge refuses it if it does not.
 
 ## Every finding
 
@@ -904,11 +928,11 @@ Severity is the reviewer's. C is critical, H high, M medium, L low.
 | RS-16 | M | Loss of the volume and loss of the TPM are folded into one | Fixed, ruling X-16 point 4 | 001, 015 |
 | RS-17 | L | Wording: "two checks", two meanings of re-key, the sheet's two keys | Fixed, ruling X-16 point 8 | 001, 013, 014 |
 
-### Found while fixing (57: 1 critical, 14 high, 27 medium, 15 low)
+### Found while fixing (60: 1 critical, 15 high, 28 medium, 16 low)
 
 These came from the five agents that applied the fixes, and one (FX-38) from the CTO. No reviewer
-raised them. The severities are the CTO's. FX-01 to FX-40 came from the first pass, FX-41 to FX-57
-from the second.
+raised them. The severities are the CTO's. FX-01 to FX-40 came from the first pass, FX-41 to FX-60
+from the second and third.
 
 | Id | Severity | What | Outcome |
 |---|---|---|---|
@@ -969,6 +993,9 @@ from the second.
 | FX-55 | medium | A release is signed with the AIK, which a stolen device holds; with an owner key it moves a member's address for good | **Fixed**: a password login is required and the residual is stated, ruling X-29 point 12 |
 | FX-56 | medium | The vault cannot tell whether the edge accepted a `Submit` it got no answer to | **Fixed**, ruling X-29 point 13 |
 | FX-57 | low | KeyBundle and device list gain `install_id`, which the spec's field lists lack | **Later document**: the change request for the wire formats, ruling X-29 point 14 |
+| FX-58 | high | A delayed roster that already has a successor was accepted without waiting, so a thief with the sheet could sign two rosters and skip the 72 hours | **Fixed**, ruling X-29 point 15; X-8 point 2 corrected in place |
+| FX-59 | medium | No record says when a rebuild ends, and authority for the install needs "not in a rebuild", so a released account could not send | **Fixed**, ruling X-29 point 16 |
+| FX-60 | low | It was not said whether the grant that moves an address may carry a release and `may_send` true | **Fixed**, ruling X-29 point 17 |
 
 ## Open questions carried forward
 

@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-1. Related: ADR-003, ADR-009, ADR-012, ADR-013, ADR-014.
-- Date: 2026-12-28. Amended the same day after the independent review (R-04, R-05, R-17, R-18, R-35). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RT-02, RT-09, RT-15, RC-03, RC-05, RC-06, RC-07, RC-10, RC-13, RC-17, RC-21, SG-01, SG-05, SG-06, SG-07, SG-11, SG-18, SG-19, RS-03, RS-04, RS-06, RS-08, RS-10, RS-11, RS-16, RS-17. Then for what was found while fixing: FX-01, FX-02, FX-03, FX-06, FX-07, FX-08, FX-09, FX-12, FX-13, FX-14, FX-18, FX-19, FX-34, FX-37, FX-38, FX-40.
+- Date: 2026-12-28. Amended the same day after the independent review (R-04, R-05, R-17, R-18, R-35). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RT-02, RT-09, RT-15, RC-03, RC-05, RC-06, RC-07, RC-10, RC-13, RC-17, RC-21, SG-01, SG-05, SG-06, SG-07, SG-11, SG-18, SG-19, RS-03, RS-04, RS-06, RS-08, RS-10, RS-11, RS-16, RS-17. Then for what was found while fixing: FX-01, FX-02, FX-03, FX-06, FX-07, FX-08, FX-09, FX-12, FX-13, FX-14, FX-18, FX-19, FX-34, FX-37, FX-38, FX-40, FX-41, FX-42, FX-43, FX-44, FX-45, FX-46, FX-52, FX-53, FX-54, FX-55.
 
 ## Context
 
@@ -60,7 +60,8 @@ The step-0 review found two more:
    this rule: it is a new install, with a new `install_id` and an empty pin store. It uses a re-anchor
    invite. The invite names the existing account. The client signs a new binding with its existing
    `aik_pub` and `recovery_pub`, so the re-anchor itself keeps every key, and it tells the member that
-   the install's root is changing.
+   the install's root is changing. It also shows which addresses the account holds in the new install,
+   and which it held before and no longer holds.
 
    The wrap under the recovery secret still holds the old root (ADR-009 point 9), and a vault can
    always serve an old wrap. So the re-anchor is followed by a reset (point 8): the client asks for the
@@ -114,8 +115,9 @@ The step-0 review found two more:
    the label `inkfoldmail/v1/sig/aik-rotation`. This replaces a healthy key. It does not recover from a
    stolen one, because the thief can sign a rotation too. Revoking a lost or stolen device ends with a
    reset signed by the member recovery key (point 8, and ADR-017 point 6). When a member revokes a
-   device as stolen, the client asks for the words and makes the reset in the same step (ADR-003 point
-   4, decision H43).
+   device as stolen, the client asks for the words and makes the reset in the same step. If the edge is
+   out of reach, the vault's stop applies at once and the reset is pending (ADR-003 point 4, decision
+   H43).
 6. **Persistence and the pin chain.** Pins, the highest snapshot and KeyBundle versions, each account's
    device list and device stops, the roster pin and roster chain of point 1, and the route table of
    ADR-013 live in one *pin store* on a persistent volume (`/var/lib/inkfoldmail`), next to the
@@ -133,14 +135,19 @@ The step-0 review found two more:
    and the vault cannot forge a link in it.
 
    *The holder record.* For every address the route table keeps a holder record. One of its fields is
-   `send_holder`: the account that last held the address with `may_send` true, or none. It changes only
-   when the edge accepts a grant that sets `may_send` to true, and it then becomes that grant's
-   account. The edge accepts `may_send` true for an account only if `send_holder` is none, or is that
-   account, or the grant carries a release from the account that is `send_holder`. A release is
-   `{label, install_id, addr_commit, from_account, to_account, serial}` under the label
-   `inkfoldmail/v1/sig/send-release`, signed by the AIK at the head of `from_account`'s pin chain as
-   the edge holds it. `serial` is the serial of the grant the release travels in, so one release serves
-   one grant. An address that returns to its `send_holder` needs no release (ADR-013 point 4).
+   `send_holder`: the account that holds the say over sending from the address. It is the first account
+   the address was given to, whether or not that account may send. It changes only when the edge
+   accepts a grant that carries a release, and it then becomes that grant's account. Moving the
+   address, changing `may_send`, killing it and reviving it leave it as it is. The edge accepts
+   `may_send` true for an account only if that account is `send_holder`, or the grant carries a release
+   from the account that is `send_holder`. The grant that moves an address back to its `send_holder`
+   needs no release and may itself carry `may_send` true (ADR-013 point 4).
+
+   *The release* is `{label, install_id, addr_commit, from_account, to_account, serial}` under the
+   label `inkfoldmail/v1/sig/send-release`, signed by the AIK at the head of `from_account`'s pin chain
+   as the edge holds it. `serial` is the serial of the grant the release travels in, so one release
+   serves one grant. The client asks for the password before it signs a release, and the vault relays a
+   release only on a connection that has completed a password login.
 
    A vault restored from a backup holds older copies than the edge. The edge then keeps its own store,
    accepts nothing that lowers a serial or a version or removes a stop, and sends the vault every
@@ -152,20 +159,23 @@ The step-0 review found two more:
    compromised epoch (spec B5.1), not those of a retired one. In one step the owner confirms the edge's
    new seal key, EVP certificate key and WireGuard key, and the owner's tool gives the edge the current
    roster directly (ADR-014 point 5). The vault pins the edge from the owner-signed configuration only.
-   The roster handed over is in force at once: the edge has no earlier state to protect, and the direct
-   check is the anchor. The edge accepts no older roster. If the last receipt showed a roster still
-   waiting out its 72 hours, the re-key waits until that roster's `effective_at`, and a cancellation
-   signed in that time is part of the chain the tool hands over. On replay the edge accepts a delayed
-   roster that already has a successor in the chain without waiting the 72 hours again (ADR-014 point
-   4).
+   The edge accepts no older roster. The roster handed over is in force at once only if owner keys
+   signed it and it leaves the recovery keys alone, or if it is a delayed roster that a receipt already
+   showed as in force. Any other delayed roster waits 72 hours at the rebuilt edge, counted from the
+   hand-over, and the edge serves only after that. ADR-014 point 5 gives the detail.
 
    The edge verifies every link, so the vault can withhold links but cannot invent them. Withholding the
    newest links would roll an account back to a key its member had rotated away from. A list that an
    owner signs catches that:
    - *What the list holds.* For every account: its chain head, its KeyBundle version, its
      `device_list_hash` and its device stops. For every address: its holder record, as
-     `(addr_commit, salt, account_uuid, serial, state, stop, may_send, send_holder)`. And the hashes of
-     the roster and the configuration. `store_head` covers all of it.
+     `(addr_commit, salt, account_uuid, serial, state, stop, may_send, send_holder)`. For every domain:
+     whether it is served or retired, the account and serial of its catch-all if it has one, and
+     whether it ever had one. Every delegation, in force or ended. Each record stands with its serial
+     and its state, ended ones included, so the list covers every kind of record an owner key can sign.
+     And the hashes of the roster and the configuration. `store_head` covers all of it. Suspensions are
+     not in the list: the vault's word sets and lifts one, so the vault sends them again after a
+     rebuild.
    - *Who keeps it.* Owner clients fetch the list daily. An *owner client* is the mail app of an
      owner's account, not the device that holds the owner key. The list comes through the vault, so the
      client checks it against the edge-signed `store_head` in a fresh receipt and keeps the newest list
@@ -178,8 +188,13 @@ The step-0 review found two more:
      with it. The edge accepts the signed list only for its current seal epoch, so a list signed after
      an earlier rebuild cannot be replayed.
 
-   Until the signed list arrives every record stays at `451`. Then pin chains and holder records are
-   released by different rules.
+   *What the edge accepts during a rebuild.* It accepts what the rebuild consists of: the owner's list,
+   replayed grants and chain links, confirmations, resets, KeyBundles and device lists, and grants
+   signed by an owner key in the current roster. It refuses new claims signed by a member or under a
+   delegation. It relays no submission for an account until that account is released.
+
+   Until the signed list arrives every record stays at `451`. Then pin chains and the records that
+   grants make are released by different rules.
 
    *Pin chains,* one for each account:
    - *It equals the list:* it is served again at once.
@@ -200,16 +215,20 @@ The step-0 review found two more:
    *Holder records,* one for each address (ADR-013 point 9). The 24 hours above do not apply to them:
    - *in the list, and the vault replays its grant:* installed;
    - *in the list, with no replayed grant:* `451`;
-   - *not in the list, signed by an owner key:* installed at once;
+   - *in the list, with a newer grant:* `451` until a key in the current roster or the account's
+     current AIK signs or confirms it;
+   - *not in the list, signed by an owner key of the current roster:* installed at once;
    - *not in the list, signed by a member or under a delegation:* held until every account in the list
      has completed a receipt check, or for 7 days (starting value, judgment). It is then installed only
      if no other grant for the same address arrived meanwhile. If one did, both stay held until an
      owner key signs.
 
    So a new claim cannot pass as an old grant by waiting a day. Because the list carries `stop` and
-   `send_holder`, stops on routes and the rule of point 6 survive a rebuild without the vault's help. A
-   confirmation of a grant must be signed by a key in the current roster or by the account's current
-   AIK (ADR-013 point 9).
+   `send_holder`, stops on routes and the rule of point 6 survive a rebuild without the vault's help.
+
+   *Every record in the list,* a domain, a catch-all and a delegation included: a replayed grant whose
+   serial is not above the list's is refused, unless it is the very grant the list states. So an old catch-all grant or an ended delegation cannot be brought back, and a
+   domain's catch-all history cannot be hidden. "Not in the list" then means made after the list.
 
    Three more rules apply after a rebuild:
    - An account is served only when its KeyBundle version is at least the one in the owner's list, or
@@ -232,7 +251,8 @@ The step-0 review found two more:
    `inkfoldmail/v1/sig/pin-reset`. No owner or admin key can reset a pin, and neither can an AIK or the
    vault. After a reset the device list starts again under the new AIK, and the edge refuses the old
    AIK's bundles and device lists. A reset adds a link to the chain, so every client of the account sees
-   `chain_len` rise (point 4).
+   `chain_len` rise (point 4). It is complete when the edge has acknowledged it. Every other device of
+   the account is then linked again from the device that made it (ADR-003 point 4).
 
    The member recovery key is a key of its own, derived from the recovery words under the label
    `inkfoldmail/v1/recovery/reset`. It signs resets and nothing else. Calls to the vault are signed
@@ -243,8 +263,9 @@ The step-0 review found two more:
 
    V1 has no way to replace recovery words that are lost while devices remain (decision H34). A member
    in that position, or one who believes the words were copied and cannot reset first, moves to a new
-   account. The onboarding text says so. Every other device of the account shows a notice when a device
-   is added through recovery or a reset is made.
+   account. While a device remains, the old account can sign a release for its addresses, so that the
+   new account can send from them (point 6). The onboarding text says so. Every other device of the
+   account shows a notice when a device is added through recovery or a reset is made.
 
    A member who has lost every device and the recovery secret cannot reset. The owner can then only
    create a new account and move the address to it (ADR-013), which is a visible reassignment and gives
@@ -305,12 +326,22 @@ The step-0 review found two more:
 - A residual: an owner key together with control of the vault can list a seal key of its own. With it
   that party can forge receipts and read outgoing mail that a member's device seals to a false
   submission key. Clients warn when a seal epoch appears that they have not seen (point 4).
-- Two residuals on sending from a moved address (ADR-013, ADR-018). The rebuild list is owner-signed,
-  so an owner who alters the signing tool and forces a rebuild of the edge can write a false
-  `send_holder`. That takes control of the edge host as well as an owner key. And whoever has root on
-  the edge host can use the domain signing key directly and send as any address. No rule inside the
-  edge software prevents that; it is the live edge compromise the spec already lists among the risks it
-  accepts.
+- Residuals on sending from an address that another member held (ADR-013, ADR-018):
+  - The rebuild list is owner-signed. An owner who alters the signing tool and forces a rebuild of the
+    edge can write a false `send_holder`. That takes control of the edge host as well as an owner key.
+  - An address that was made, or moved, after the owner's last list is not vouched for by it. If the
+    edge is rebuilt before the next list, an owner key working with a compromised vault can withhold
+    the earlier grant and so rewrite `send_holder`. The daily list bounds this.
+  - Founding the install again makes a new install with an empty store. Nothing carries `send_holder`
+    over, and the owner assigns every address anew. That is the power the owner of a domain always has.
+    The client shows the member at the re-anchor which addresses the account holds now, and which it
+    held before and no longer holds (point 3).
+  - Whoever has root on the edge host can use the domain signing key directly and send as any address.
+    No rule inside the edge software prevents that; it is the live edge compromise the spec already
+    lists among the risks it accepts.
+  - Every device holds the AIK. An unlocked device in the wrong hands, together with an owner key, can
+    release and move that member's address, and a later reset does not undo it. The password asked for
+    a release limits this (point 6), and the member's other devices warn (point 4).
 - On a single host the separation this relies on is gone. See ADR-012.
 - Tests: a forged binding gives `451`; a second binding under one grant is refused; a receipt for
   another AIK stops enrolment; a receipt with a stale nonce or a lower `chain_len` raises the warning;
@@ -328,24 +359,28 @@ The step-0 review found two more:
   epoch, and a roster or configuration with the same number and another hash; with the edge unreachable
   the client shows that state until a fresh receipt arrives.
 - Tests for a moved address: a second owner-signed grant that sets `may_send` to true without a release
-  is refused; one with a release is accepted, and the same release in another grant is refused; an
-  address moved away and back can send again with no release.
-- Test for a re-anchor: it ends with a reset and new words; a member without the words is told that no
-  recovery works any more.
+  is refused, also when the first holder only ever received on the address; one with a release is
+  accepted, and the same release in another grant is refused; an address moved away and back can send
+  again with no release; a release on a connection with no completed password login is not relayed.
+- Test for a re-anchor: the client shows an address that the account held before and no longer holds;
+  it ends with a reset and new words; a member without the words is told that no recovery works any
+  more.
 - Tests for a rebuild: a list signed for an earlier seal epoch is refused; a roster older than the one
-  the owner's tool gave is refused; the roster the tool hands over is in force at once, and a re-key
-  waits for a pending roster's `effective_at`; a device under a superseded key cannot release a chain
-  shorter than the list, also when the list is older than its limit, and the member's own device
-  repairs the chain by re-sending the missing link; with a list past its limit, a chain equal to it is
-  served only after the confirmation; a longer chain is released only by the AIK at its head; a missing
-  chain is not released within 24 hours, or when a second chain for the account arrives; a member's
-  grant that is not in the list is still held after 24 hours, and a second grant for the same address
-  keeps both held until an owner key signs; a stopped address is still stopped and `send_holder` is
-  unchanged, although the vault sends neither; an account whose KeyBundle is older than the list says
-  is not served; a stopped device is still stopped; outbound counters start at the cap; a replayed
-  roster that has a successor causes no second wait; a pin store without its TPM is discarded;
-  re-provisioning with another roster fingerprint does not change the pin; an audit head that goes
-  backwards alerts every owner.
+  the owner's tool gave is refused; a handed-over roster that owner keys signed and that leaves the
+  recovery keys alone is in force at once; a sheet-signed roster that no receipt showed as in force
+  waits 72 hours from the hand-over, and one that a receipt showed as in force does not wait; an old
+  catch-all grant and an ended delegation, replayed, are refused; a reset is accepted, a member's new
+  claim is refused, and no submission is relayed for an account that is not released; a device under a
+  superseded key cannot release a chain shorter than the list, also when the list is older than its
+  limit, and the member's own device repairs the chain by re-sending the missing link; with a list past
+  its limit, a chain equal to it is served only after the confirmation; a longer chain is released only
+  by the AIK at its head; a missing chain is not released within 24 hours, or when a second chain for
+  the account arrives; a member's grant that is not in the list is still held after 24 hours, and a
+  second grant for the same address keeps both held until an owner key signs; a stopped address is
+  still stopped and `send_holder` is unchanged, although the vault sends neither; an account whose
+  KeyBundle is older than the list says is not served; a stopped device is still stopped; outbound
+  counters start at the cap; a pin store without its TPM is discarded; re-provisioning with another
+  roster fingerprint does not change the pin; an audit head that goes backwards alerts every owner.
 - A test this record first listed, "an older pin store is rejected", is withdrawn. The edge alone cannot
   tell a restored snapshot of its volume from the current state. The client-side `chain_len` check and
   the vault's check of the edge's audit head and `store_head` (point 7) are what detect a rollback.

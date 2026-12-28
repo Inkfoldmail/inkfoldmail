@@ -415,7 +415,7 @@ The log also holds working rules for the project: money, models, effort and fold
 
 ### Decided by the CTO on review findings (new, not in B12)
 
-The second review of the records (`spec/review/second-review/`) found 91 problems, and applying the fixes turned up 57 more.
+The second review of the records (`spec/review/second-review/`) found 91 problems, and applying the fixes turned up 60 more.
 Most have one right answer and were fixed. The twelve below change what the product promises, so they are listed for the CEO. Each was decided by the CTO on 2026-12-28
 under the CEO's instruction, and each can be overturned. "Door" says how cheaply: a two-way door can be reversed later without
 changing a format that others depend on.

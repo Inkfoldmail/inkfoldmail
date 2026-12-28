@@ -5,7 +5,8 @@
 - Resolves: findings AF-01, R-08. Related: ADR-002, ADR-008, ADR-013, ADR-015, ADR-019.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review (RT-04, RT-05, RT-06, RT-07, RT-12, RT-13,
   RT-15, RC-09, RC-14, SG-03, SG-12, SG-13, SG-15, SG-16, ST-02, ST-06, ST-14, RS-04, RS-12, RS-13), and
-  after the fixes (FX-08, FX-15, FX-21, FX-29, FX-30, FX-31, FX-32, FX-36).
+  after the fixes (FX-08, FX-15, FX-21, FX-29, FX-30, FX-31, FX-32, FX-36, FX-43,
+  FX-50, FX-54, FX-59).
 
 ## Context
 
@@ -17,12 +18,12 @@ lifetime of everything reception depends on.
 
 ## Decision
 
-1. **The routing snapshot.** Once a day, and at most 24 hours after the last one, the vault sends the edge
-   a snapshot: the grants for every address (ADR-013), each account's pin and KeyBundle (ADR-001), stop
-   flags, suspensions, each account's "mailbox full" flag (ADR-019 point 3), the minimum client version, a
-   version and an expiry 16 days after issue. The vault signs it as the carrier, with the install identity key under
-   the label `inkfoldmail/v1/sig/routing-snapshot` and by the rule of ADR-003 point 2. Authority stays in the
-   grants and pins inside it, which the vault cannot forge.
+1. **The routing snapshot.** Once a day, and at most 24 hours after the last one, the vault sends the
+   edge a snapshot: the grants for every address (ADR-013), each account's pin and KeyBundle (ADR-001),
+   stop flags, suspensions, each account's "mailbox full" flag (ADR-019 point 3), the minimum client
+   version, a version and an expiry 16 days after issue. The vault signs it as the carrier, with the
+   install identity key under the label `inkfoldmail/v1/sig/routing-snapshot` and by the rule of ADR-003
+   point 2. Authority stays in the grants and pins inside it, which the vault cannot forge.
 
    Changes between snapshots travel at once, as single grants and stop frames, and the edge acknowledges
    them. The route table is cumulative: leaving an address out of a snapshot changes nothing. A snapshot
@@ -91,8 +92,10 @@ lifetime of everything reception depends on.
    At most 4 notices a day. An unsealing failure and an expiry come first within the 4. A notice names no
    account and gives a count.
 
-   A full mailbox has its own notice, to the member and the operator. It does not raise the "horizon is
-   short" notice and does not count against the daily limit.
+   A full mailbox has its own notice. It goes to the operator by the edge's ordinary alerts, and to the
+   member through the vault, whose devices show the flag. It is sent once when the flag is set, and not
+   again until the flag has cleared. It does not raise the "horizon is short" notice and does not count
+   against the daily limit.
 
    When unsealing fails the edge has no key to sign with. In that one case the notice is sent unsigned, by
    a process that needs no key, and the operator guide says to allow it at the receiving end.
@@ -142,7 +145,16 @@ lifetime of everything reception depends on.
     Sending needs authority for the account (ADR-018 point 8). Enrolling a new account, a device link and
     recovery need authority for the install only. A new account has no KeyBundle yet.
 
-    There is one exception during a rebuild: a grant signed by an owner key is accepted (ADR-013 point 9).
+    *During a rebuild* the edge accepts what the rebuild itself consists of: the owner's list; replayed
+    grants and chain links; confirmations; resets; KeyBundles and device lists; and grants signed by an
+    owner key in the current roster (ADR-001 point 7, ADR-013 point 9). It refuses new claims signed by a
+    member or under a delegation. It relays no submission for an account until that account is released.
+
+    *When a rebuild ends.* The install is in a rebuild from the re-key until every account in the
+    owner's list has completed a receipt check, or 7 days have passed (a starting value, judgment; ADR-013
+    point 9). During it, "not in a rebuild" is read for each account as "this account has been
+    released": its chain is confirmed and its KeyBundle is served (ADR-001 point 7). A released account
+    can send and be served; the others cannot yet. New claims by members wait for the end of the rebuild.
 
     While the vault holds no acknowledgement younger than 36 hours, it refuses route changes, enrolment,
     device links and recovery, and holds submissions. Recovery is included because it adds a device and may
@@ -152,7 +164,9 @@ lifetime of everything reception depends on.
     first (ADR-013 point 3). "Rebuild" lasts until the edge has accepted the owner-signed list and, where
     the recipient has a record, that record matches the list or has been released as ADR-001 point 7 and
     ADR-013 point 9 say. After that the first three columns apply again. The list carries the stops on
-    routes, so a stopped address is still stopped after a rebuild without the vault's help.
+    routes, so a stopped address is still stopped after a rebuild without the vault's help. It also covers
+    each domain, its catch-all and each delegation, so an old catch-all grant cannot be brought back.
+    Suspensions are not in the list: the vault sends them again.
 
     | Recipient | Snapshot fresh | Vault away, snapshot valid | Snapshot expired | Rebuild |
     |---|---|---|---|---|
@@ -218,7 +232,8 @@ lifetime of everything reception depends on.
   - with an acknowledgement older than 36 hours, the vault refuses a route change, an enrolment, a device
     link and a recovery, and holds a submission;
   - a new account with no KeyBundle can enrol when the edge has authority for the install; during a rebuild
-    a grant signed by an owner key is accepted and one signed by a member is not;
+    the edge accepts a reset, a KeyBundle and a grant signed by an owner key, refuses a new claim signed by
+    a member or under a delegation, and relays no submission for an account that is not yet released;
   - an alias made while the edge is out of reach shows as pending until the edge acknowledges it;
   - a restricted vault renews the snapshot's expiry, no route changes, and an address on which the tables
     differ stays at `451`; a snapshot that omits a suspension does not lift it;
@@ -227,7 +242,7 @@ lifetime of everything reception depends on.
     records, a move for another account goes through meanwhile, and the held move is reported;
   - each trigger of point 5 sends a notice that names no account; an unsealing failure sends one unsigned;
     an unsealing failure or an expiry is not crowded out by the 4 a day; a full mailbox sends its own
-    notice and no "horizon is short" notice.
+    notice once, not again until the flag has cleared, and no "horizon is short" notice.
 
 ## Revisit trigger
 

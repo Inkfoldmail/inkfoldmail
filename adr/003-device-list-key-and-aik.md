@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-3. Related: ADR-001.
-- Date: 2026-12-28. Amended the same day after the independent review (R-15, R-19). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RC-13, SG-09, SG-16, SG-19, RS-02. Then for what was found while fixing: FX-01, FX-19, FX-29, FX-34.
+- Date: 2026-12-28. Amended the same day after the independent review (R-15, R-19). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RC-13, SG-09, SG-16, SG-19, RS-02. Then for what was found while fixing: FX-01, FX-19, FX-29, FX-34, FX-45, FX-46, FX-55.
 
 ## Context
 
@@ -18,9 +18,10 @@ them therefore isolates nothing: whoever has one has the other.
 
 1. **One key: the AIK.** It signs the KeyBundle, the device list, AIK rotations, route grants (ADR-013),
    the confirmation after a rebuild (ADR-001 point 7) and the release of an address (ADR-013 point 4).
-   It does not sign the enrolment binding, which the invite key signs (ADR-001 point 3), or a pin
-   reset, which the member recovery key signs (ADR-001 point 8). "The device-list key" is removed from
-   the wrap list in B6.1.
+   The client asks for the password before it signs a release (ADR-001 point 6). The AIK does not sign
+   the enrolment binding, which the invite key signs (ADR-001 point 3), or a pin reset, which the
+   member recovery key signs (ADR-001 point 8). "The device-list key" is removed from the wrap list in
+   B6.1.
 2. **A distinct label per use.** One rule covers every signature whose form these records define,
    whichever key makes it: a label, then length-prefixed fields, `label ‖ LP(field) ‖ LP(field) ‖ …`,
    where `LP(x)` is the length of `x` as a big-endian u64 followed by `x`. Each field has its own
@@ -98,6 +99,15 @@ them therefore isolates nothing: whoever has one has the other.
    in the same step (decision H43). A member who has no words is told that the revocation then depends
    on the vault being honest, and that the sure remedy is a new account.
 
+   *When a reset is complete.* A reset is complete when the edge has acknowledged it. If the edge is
+   out of reach when a member revokes a device as stolen, the vault's stop applies at once and the
+   reset waits. The client shows it as pending, and keeps what it needs to sign it again over a newer
+   link.
+
+   *The cost of a reset.* The device list starts again under the new AIK. So after any reset every
+   other device of the account is linked again from the device that made the reset (ADR-009 point 8).
+   The onboarding text says so.
+
    A vault restored from a backup may have forgotten stops made since that backup. It serves no account
    to any device until its restriction is lifted, and it takes the device lists and stops the edge holds
    before it admits any device (ADR-007 point 8).
@@ -128,9 +138,14 @@ them therefore isolates nothing: whoever has one has the other.
 - A residual: a stop alone does not end a device whose keys were copied, if the vault is compromised as
   well. A reset does (point 4). A member who has lost the words cannot make one, and depends on the
   vault being honest until they move to a new account.
+- A second residual: an unlocked device in the wrong hands, together with an owner key, can release and
+  move the member's address, and a later reset does not undo that (ADR-001).
 - Demonstration 3's revoked-device case is run three ways: an honest vault refuses the revoked device;
   the edge refuses a submission from a stopped device that a vault relays; and after a reset the edge
   refuses a device list and a submission signed under the old AIK, even when the vault relays them.
+- Tests for a reset: with the edge out of reach, a device revoked as stolen is stopped on the vault at
+  once and the reset shows as pending until the edge acknowledges it; after a reset another device is
+  refused until it is linked again.
 - Tests: a signature whose `install_id` is another install's is refused; a change to any signed field of
   a grant, its type and serial included, breaks the signature; a device stop reaches the edge without
   waiting for a snapshot; a snapshot that omits the stop does not lift it, and an AIK-signed device list

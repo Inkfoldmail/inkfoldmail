@@ -5,7 +5,8 @@
 - Resolves: findings R-06, R-36, R-16 (in part). Related: ADR-001, ADR-003, ADR-009, ADR-014.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RT-01, RC-01, RC-02, RC-05, RC-06,
   RC-11, RC-12, RC-13, RC-14, RC-17, RC-19, RC-20, RC-21, SG-01, SG-04, SG-06, SG-07, RS-02.
-  After the fixes: FX-03, FX-14, FX-15, FX-16, FX-30, FX-34, FX-40.
+  After the fixes: FX-03, FX-14, FX-15, FX-16, FX-30, FX-34, FX-40, FX-42, FX-45, FX-46,
+  FX-52, FX-55.
 
 ## Context
 
@@ -34,6 +35,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
    - *A forgotten password* is replaced only with the recovery secret. An administrator cannot reset it.
      For a member who has a device but has lost the words, nothing replaces it. The device keeps working,
      and no new device can be added. The remedy is a new account.
+   - *A release* of an address (point 8) needs the password. The client asks for it before it signs, and
+     the vault relays a release only on a connection that has completed a password login.
    - *Passkeys* are out of V1, both to log in and to unlock mail.
 3. **The recovery secret.** The member's first device generates 24 words and shows them once. No server
    and no device stores them. Three things are derived from them, each under its own label:
@@ -65,9 +68,14 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
      add no other. The remedy is a new account (point 2);
    - revoking a device as stolen asks for the words. Without them the revocation depends on the vault
      being honest, and the sure remedy is a new account (point 6);
-   - an address whose earlier holder can no longer sign can be given to another account to receive mail,
+   - after new words are made, for a stolen device or after the install is founded again, every other
+     device of the account must be linked again (point 6);
+   - someone who has a member's unlocked device and also an owner key can give that member's address away,
+     and making new words does not bring it back. That is why the app asks for the password before it
+     hands over an address (point 8);
+   - an address whose first holder can no longer sign can be given to another account to receive mail,
      and can never send again in V1. An address meant to pass from one person to another is handed over
-     with a release while the earlier holder can still sign (point 8).
+     with a release while the one who can sign it still can (point 8).
 
    *Order and state.* The device sends the enrolment binding (ADR-001 point 3) only after the member has
    entered the words again and they have reproduced the wrap key, the recovery identity and
@@ -93,13 +101,21 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
      against any device while the vault is honest. A device whose keys were copied, working with a
      compromised vault, can sign a device list that lists itself or a new device as active, and the edge
      accepts it. It can also sign a rotation. Only a reset ends that.
-   - *Revoking a device as stolen* therefore asks for the recovery words, and the client makes a reset in
-     the same step. A member who has no words is told that the revocation then depends on the vault being
-     honest, and that the sure remedy is a new account.
-   - *After the install is founded again* (ADR-014 point 7) the wrap of the ARK still holds the old root,
-     and a vault can always serve an old wrap. So the re-anchor is followed by a reset: the client asks
-     for the words and makes new ones, and the member destroys the old sheet. A member without the words
-     has no working recovery afterwards, is told so, and must not use an old sheet if it turns up.
+   - *Revoking a device as stolen* therefore asks for the recovery words, and the client makes a reset
+     in the same step. If the edge is out of reach, the vault's stop applies at once and the reset
+     waits. The client shows it as pending, and keeps what it needs to sign it again over a newer link.
+     A member who has no words is told that the revocation then depends on the vault being honest, and
+     that the sure remedy is a new account.
+   - *A reset is complete* when the edge has acknowledged it. After any reset, every other device of the
+     account is linked again from the device that made the reset, because the device list starts again
+     under the new AIK. That is a cost, and the onboarding text says so.
+   - *After the install is founded again* (ADR-014 point 7) the wrap of the ARK still holds the old
+     root, and a vault can always serve an old wrap. So the re-anchor is followed by a reset: the client
+     asks for the words and makes new ones, and the member destroys the old sheet. The other devices are
+     linked again, as after any reset. At the re-anchor the client also shows which addresses the
+     account holds in the new install, and which it held before and no longer holds. A member without
+     the words has no working recovery afterwards, is told so, and must not use an old sheet if it turns
+     up.
 7. **No organisation recovery in V1.** No organisation recovery key is created, no member key is wrapped
    to an owner or admin, and the related table, label and policy setting are left out of the V1
    contracts.
@@ -119,17 +135,26 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
      - It is not signed. The vault's word sets one and lifts one.
    - *Revoking a device* on the server is never undone by the server. The device returns only through a
      device link or recovery. The member's devices show it as revoked by the server (ADR-003 point 4).
-     Point 6 says what this does not do against a device whose keys were copied.
-   - *Reassigning* takes an owner key. A delegation cannot cover it. The grant carries `may_send` false,
-     and the edge refuses it otherwise. For every address the edge keeps `send_holder`: the account that
-     last held it with `may_send` true. If that is another account, the edge accepts `may_send` true only
-     with a release signed by that account's AIK, under `inkfoldmail/v1/sig/send-release`. Without the
-     release the address stays receive-only in its new account (ADR-013).
+     Point 6 says what this does not do against a device whose keys were copied, and when the member's own
+     revocation of a stolen device is complete.
+   - *Reassigning* takes an owner key. A delegation cannot cover it. For every address the edge keeps
+     `send_holder`, the account that holds the say over sending from it. It is the first account the
+     address was given to, whether or not that account may send, and it passes on only with a release. The
+     edge accepts `may_send` true for an account only if that account is `send_holder`, or the grant
+     carries a release from the `send_holder`. Any other grant that moves an address carries `may_send`
+     false, and the address stays receive-only in its new account (ADR-013).
+   - *A release* is signed by the AIK of the `send_holder`, under `inkfoldmail/v1/sig/send-release`. So a
+     member who has lost the words but still has a device can hand an address to a new account of their
+     own. The client asks for the password before it signs a release, and the vault relays one only on a
+     connection that has completed a password login. The member's other devices warn at once (ADR-001
+     point 4).
+     The residual: every device holds the AIK, so an unlocked device in the wrong hands, together with an
+     owner key, can release and move that member's address, and a later reset does not undo it.
    - *When the `send_holder` can no longer sign,* because every device and the recovery words are lost, or
      because the member has left and will not sign, the address can still be given to another account to
      receive mail. It can never send again in V1.
    - *Sending as another member* means sending from an address whose holder is another account, or whose
-     last holder was another account that has not signed a release.
+     `send_holder` is another account.
    - *After a restore,* the vault serves no account to any device until the restriction is lifted. It
      takes the device lists and stops the edge holds before it admits any device, so a device revoked
      after the backup stays out (ADR-007 point 8). The edge sends back the suspensions it holds too. Until
@@ -174,11 +199,11 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   by anyone. The owner can only create a new account and move the address to it. The address can receive
   there and can never send again in V1, because the lost account's AIK cannot sign the release that point
   8 asks for (CTO decision H42). The onboarding text and the operator guide say so. They also say to hand
-  over an address with a release while the earlier holder can still sign.
+  over an address with a release while the one who can sign it still can.
 - **Recovery needs the edge.** A member cannot recover while the edge has been out of reach for 36 hours
   (point 2).
 - **A stolen device whose keys were copied is cut off only by a reset,** and a reset needs the words (point
-  6, CTO decision H43).
+  6, CTO decision H43). After it, every other device of the account is linked again.
 - **The web client is not in V1** (ADR-020). The pilot uses the command-line client. A browser would be a
   device: it would need a device key and get the ARK from a trusted device each time its storage is
   cleared, and whoever serves its code could take the ARK at that moment. A later version must settle
@@ -219,8 +244,10 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   after a reset; a reset signed by an owner key, an administrator, the current AIK or the vault is
   refused, and so is a replayed one; after a reset the old AIK's bundles and device lists are refused;
   revoking a device as stolen asks for the words and makes a reset, and without words shows the warning;
-  recovery is refused when the vault's last acknowledgement from the edge is older than 36 hours; after
-  a re-anchor and its reset, a recovering app pins the new root.
+  with the edge out of reach, that device is stopped on the vault at once and the reset shows as pending
+  until the edge acknowledges it; after a reset the account's other devices have no access until they
+  are linked again; recovery is refused when the vault's last acknowledgement from the edge is older
+  than 36 hours; after a re-anchor and its reset, a recovering app pins the new root.
 - Tests for a device link: a vault that swaps the hand-over key or the device key obtains no key and no
   device.
 - Tests for point 8: a suspended account has no session and no submission, and mail for it is still
@@ -229,8 +256,10 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   lift; after a restore an account that only one side holds suspended stays suspended until the
   restriction is lifted; a device revoked by the server comes back only through a link or recovery; a
   reassignment signed under a delegation is refused; a moved address with `may_send` true and no release
-  from its `send_holder` is refused, also in a second owner-signed grant; after a restore from a backup
-  older than a revocation, the revoked device gets no session.
+  from its `send_holder` is refused, also in a second owner-signed grant, and also when that
+  `send_holder` only ever received on the address; a release on a connection without a password login is
+  not relayed; after a restore from a backup older than a revocation, the revoked device gets no
+  session.
 
 ## Revisit trigger
 

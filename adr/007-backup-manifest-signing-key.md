@@ -4,7 +4,7 @@
 - Resolves: spec Appendix E, item E-7. Related: findings AF-08 and AF-17 in `spec/review/step-0-findings.md`.
 - Date: 2026-12-28. Amended the same day after the independent review (R-29). Revised the same day for the CEO's architecture decision.
   Amended on 2026-12-28 after the second review: RC-08, RC-15, SG-16, SG-19, ST-13, RS-01, RS-02, RS-04,
-  RS-05, RS-06, RS-07, RS-12, RS-14, FX-15, FX-19, FX-21, FX-24, FX-27, FX-29.
+  RS-05, RS-06, RS-07, RS-12, RS-14, FX-15, FX-19, FX-21, FX-24, FX-27, FX-29, FX-49.
 
 ## Context
 
@@ -77,7 +77,8 @@ who can write to the backup repository but does not control the vault.
      (a) keeps its own table and accepts no snapshot content that lowers a serial or a version or removes
      a stop;
      (b) sends the vault every grant, pin-chain link, roster, configuration, KeyBundle, device list, stop
-     and suspension it holds. The vault verifies the signed ones and adopts those newer than its own;
+     and suspension it holds, and the outcome of every submission id it holds. The vault verifies the
+     signed ones and adopts those newer than its own;
      (c) answers `451` for every address on which the two tables still differ.
    - *Suspensions.* They are not signed. Until the lift, an account stays suspended if either side holds
      it suspended.
@@ -92,8 +93,10 @@ who can write to the backup repository but does not control the vault.
      edge's and, for unsigned changes, the edge's stop set and the difference in suspensions.
    - *The 72 hours of a pending roster* (ADR-014, point 4). No restore can be lifted during them. A
      restore that falls in them waits.
-   - *The restored submission queue.* The vault relays no submission from it. Each is marked `failed` with
-     the reason `restored`, and the sender's client offers to send again.
+   - *The restored submission queue.* The vault relays no submission from it. A submission whose id the
+     edge holds takes the outcome the edge sends under (b), so a message that went out after the backup is
+     not offered for sending a second time. Only a submission that the edge does not know is marked
+     `failed` with the reason `restored`, and the sender's client offers to send it again.
    - *Mail acknowledged after the backup is lost.* The restore reports the span of time affected, and
      lists what is missing from the edge's record of what it handed over (ADR-019, point 7).
    - *Not covered yet: the vault and the edge both lost at once.* A restored vault takes the edge's lists
@@ -142,6 +145,8 @@ who can write to the backup repository but does not control the vault.
     the 72 hours of a pending roster;
   - a message that was held at backup time and cancelled afterwards is not sent, and is marked `failed`
     with the reason `restored`;
+  - a message that was queued at backup time and went out afterwards shows the edge's outcome after the
+    restore, and is not offered for sending again;
   - the first backup after a lifted restore has a number above the recorded one and carries
     `restored_from`;
   - a vault is restored from nothing with the sheet, and its words are never entered on the vault host.

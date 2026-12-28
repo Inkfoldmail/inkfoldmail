@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-9. Related: ADR-001, finding AF-18 in `spec/review/step-0-findings.md`.
-- Date: 2026-12-28. Amended the same day after the independent review (R-09, R-35). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RC-02, RC-06, RC-11, RC-12, RC-13, RC-16, RC-21, SG-04, RS-02. Then for what was found while fixing: FX-14, FX-29, FX-30, FX-40.
+- Date: 2026-12-28. Amended the same day after the independent review (R-09, R-35). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RC-02, RC-06, RC-11, RC-12, RC-13, RC-16, RC-21, SG-04, RS-02. Then for what was found while fixing: FX-14, FX-29, FX-30, FX-40, FX-45, FX-46.
 
 ## Context
 
@@ -40,7 +40,8 @@ member already trusts, or by the member's own recovery secret.
    The re-anchor is followed by a reset (ADR-001 point 8), because the wrap under the recovery secret
    still holds the old root (point 9) and a vault can always serve an old wrap. The client asks for the
    recovery words and makes new ones, and the member destroys the old sheet. A member without the words
-   has no working recovery afterwards, is told so, and must not use an old sheet if it turns up.
+   has no working recovery afterwards, is told so, and must not use an old sheet if it turns up. As after
+   any reset, the member's other devices are then linked again (point 9).
 2. **One listener, four accepted identities.** The vault's client-certificate verifier accepts:
    - a device certificate issued by the device CA and not revoked;
    - a certificate whose public-key hash belongs to an invite that is unused and unexpired;
@@ -141,6 +142,11 @@ member already trusts, or by the member's own recovery secret.
    other device of the account shows a notice when a device is added through recovery or a reset is
    made.
 
+   A reset is complete when the edge has acknowledged it. Until then the client shows it as pending
+   (ADR-003 point 4). After any reset the device list starts again under the new AIK, so every other
+   device of the account is linked again, by a device link (point 8), from the device that made the
+   reset. The onboarding text states that cost.
+
 ## Alternatives
 
 - **A separate enrolment name and listener** (the merge author's proposal). Simpler to build, but HTTP
@@ -180,7 +186,9 @@ member already trusts, or by the member's own recovery secret.
   the roster chain of the trusted device, whatever the descriptor names.
 - Tests for recovery: it works in tailnet mode and in public mode; a recovering app given a descriptor
   with another roster keeps the fingerprint from the wrap; recovery works with a forgotten password, and
-  an admin cannot reset one; after a loss, recovery ends with a reset.
+  an admin cannot reset one; after a loss, recovery ends with a reset; a reset the edge has not
+  acknowledged shows as pending; after it, another device of the account has no access until it is linked
+  again.
 - Tests for enrolment: one that skips the re-entry of the recovery words leaves no account on the
   vault, no pin on the edge and the invite unused, and a wrong word is refused; an account is not
   active before the call signed with the recovery identity key, and a call signed with the member

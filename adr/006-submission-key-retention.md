@@ -4,7 +4,7 @@
 - Resolves: spec Appendix E, item E-6. Related: ADR-004.
 - Date: 2026-12-28. Amended the same day after the independent review (R-23). Revised the same day for the CEO's architecture decision.
   Amended on 2026-12-28 after the second review (SG-07, SG-10, SG-13, SG-16, ST-01, ST-10, ST-11, ST-17,
-  RS-14), and after the fixes (FX-22).
+  RS-14), and after the fixes (FX-22, FX-48, FX-49, FX-56).
 
 ## Context
 
@@ -53,7 +53,9 @@ The spec gives `hold_until` no upper limit.
    - *The edge of that epoch had accepted the submission,* and the vault holds no final outcome for it. The
      vault marks it "outcome unknown" and does not send it again. The edge reports nothing about it, since
      it can no longer read its id. The client shows that the message may or may not have gone out, and the
-     sender chooses whether to send again.
+     sender chooses whether to send again. A `Submit` that the vault sent and got no answer to counts as
+     accepted by the edge. It is never treated as `key-expired`, because sending it again could send the
+     message twice.
    - *No edge had yet accepted it.* It is still on the vault, sealed to the old submission key. It fails
      with `key-expired`, as above.
 5. **Scheduled sends beyond 7 days** stay on the client as a draft and are submitted once they are within
@@ -70,18 +72,21 @@ The spec gives `hold_until` no upper limit.
 
    All submission keys are also destroyed, and a new one issued, automatically when `edge-out` starts with
    no outbound record (ADR-018 point 6). Otherwise a vault that kept the sealed messages could have them
-   all sent again. If the seal epoch has not ended in that case, the edge still does not know what it had
-   accepted. What the vault then shows for those submissions is `[OPEN]`.
+   all sent again. The seal epoch may go on in that case, but the edge no longer knows what it had
+   accepted. It reports to the vault that it has lost its outbound record, and the vault marks the
+   submissions as in point 4, as if the epoch had ended.
 8. **No replay, and no early send.** The sealed body carries `submission_id`, `key_id` and `not_before`
    (the hold time), under the sending device's signature (ADR-018). `edge-out` refuses to send before
    `not_before`. It keeps the ids of the submissions it has accepted for as long as their key lives, 21
    days, and answers a repeat from its record (ADR-018 point 6). Without this the vault could send a stored
    message again, or send a held message early.
 9. **A restored vault sends nothing from its old queue.** A vault restored from a backup relays no
-   submission from the restored queue. Each is marked `failed` with the reason `restored`, and the sender's
-   client offers to send again. Otherwise a message that its member cancelled after the backup would be
-   sent (ADR-007 point 8). This rule is for an old queue on the vault. When it is the edge's seal epoch
-   that ends, point 4 applies.
+   submission from the restored queue. The edge sends the vault the outcome of every submission id it
+   holds (ADR-018 point 6), and the vault takes that outcome. Only a restored submission that the edge
+   does not know is marked `failed` with the reason `restored`, and the sender's client offers to send
+   again. So a message that went out after the backup is not offered for sending a second time. Without
+   this rule a message that its member cancelled after the backup would be sent (ADR-007 point 8). This
+   rule is for an old queue on the vault. When it is the edge's seal epoch that ends, point 4 applies.
 
 ## Alternatives
 
@@ -113,13 +118,16 @@ The spec gives `hold_until` no upper limit.
   numbers are listed there as still to set.
 - Two new codes, `key-expired` and `restored`, join the registry. A test covers each boundary: a hold of
   exactly 7 days, a retry on day 5, a submit after destruction.
-- Further tests: a submission held on the vault through a long outage meets a destroyed key and fails with
-  `key-expired`; a repeat of an accepted submission is answered from the record while the first is still
-  being retried; `edge-out` started with no outbound record destroys every old key and refuses a message
-  sealed to one; a vault restored with a held submission in its queue marks it `failed` with the reason
-  `restored` and never relays it; when a seal epoch ends, as retired and as compromised, the vault marks
-  each submission the edge had accepted without a final outcome as "outcome unknown" and does not send it,
-  while one the edge had not accepted fails with `key-expired`.
+- Further tests: a submission held on the vault through a long outage meets a destroyed key and fails
+  with `key-expired`; a repeat of an accepted submission is answered from the record while the first is
+  still being retried; `edge-out` started with no outbound record destroys every old key and refuses a
+  message sealed to one; a vault restored with a held submission in its queue, which the edge does not
+  know, marks it `failed` with the reason `restored` and never relays it, and one that went out after the
+  backup shows the outcome the edge holds; `edge-out` started with no outbound record while the epoch
+  goes on leads the vault to mark accepted submissions "outcome unknown"; a `Submit` whose answer was
+  lost before the epoch ended is "outcome unknown", not `key-expired`; when a seal epoch ends, as retired
+  and as compromised, the vault marks each submission the edge had accepted without a final outcome as
+  "outcome unknown" and does not send it, while one the edge had not accepted fails with `key-expired`.
 
 ## Revisit trigger
 

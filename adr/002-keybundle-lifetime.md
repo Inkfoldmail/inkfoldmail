@@ -3,7 +3,7 @@
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-2. Related: ADR-001.
 - Date: 2026-12-28. Amended the same day after the independent review (R-16). Revised the same day for the CEO's architecture decision. Amended
-  on 2026-12-28 after the second review: RT-01, RC-01, SG-13, FX-01.
+  on 2026-12-28 after the second review: RT-01, RC-01, SG-13, FX-01, FX-42.
 
 ## Context
 
@@ -59,8 +59,8 @@ A KeyBundle has an `expires` field, and the spec leaves the lifetime to an ADR. 
 
 - An account with no device online for 90 days stops receiving mail until a device returns or an owner
   key moves the address to another account. An administrator under a delegation cannot move it. The
-  address is receive-only in its new account unless the account that last had permission to send from it
-  signs a release (ADR-013 point 4). The operator guide and the client must say so.
+  address is receive-only in its new account unless the account that is its `send_holder` signs a
+  release (ADR-013 point 4). The operator guide and the client must say so.
 - The acknowledgement adds one field to the receipt and one client check.
 - A fixture is needed for each of: an expired bundle (`451`), a bundle within the refresh window, a
   version that the edge never acknowledges, a configuration with a lifetime under 60 days (refused), and

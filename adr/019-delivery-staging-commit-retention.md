@@ -5,7 +5,7 @@
 - Resolves: findings AF-02, AF-03, AF-10, AF-11, R-07, R-12. Related: ADR-008, ADR-015, ADR-016.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RT-04, SG-15, ST-01, ST-03, ST-04,
   ST-05, ST-06, ST-07, ST-08, ST-11, ST-12, ST-13, ST-15, ST-19, RS-07, RS-09, FX-22, FX-23,
-  FX-26, FX-28, FX-35.
+  FX-26, FX-28, FX-35, FX-48.
 
 ## Context
 
@@ -54,8 +54,9 @@ accepted for the non-sensitive pilot only.
      `452 4.2.2`. The edge also sets the flag when the vault refuses a record as over quota, and clears it
      on the next snapshot or `Ack` for that account.
    - *Fit:* a recipient beyond what fits at the declared `SIZE` gets `452 4.5.3` at `RCPT`. With no
-     declared `SIZE` the edge reckons with the size limit it advertises, 50 MB. `552 5.3.4` is given only
-     when the sealed record for a single recipient exceeds a cap that does not change (ADR-008 point 6).
+     declared `SIZE` the edge reckons with the size limit it advertises, 50 MB. Sizes count as padded, so
+     eight recipients fit at that limit. `552 5.3.4` is given only when the sealed record for a single
+     recipient exceeds a cap that does not change (ADR-008 point 6).
 4. **One durable commit per message.** The edge writes every recipient's sealed record, syncs them, then
    writes and syncs one commit record that lists them all, and only then answers `250`. Before the commit
    record exists nothing is deliverable, and the pieces are removed at once on any failure before the
@@ -112,8 +113,10 @@ accepted for the non-sensitive pilot only.
      can be read after a TPM loss. A commit record holds delivery ids, account ids and hashes, and no
      address. `edge-out`'s record of submission ids and of each recipient's outcome holds addresses. It is
      encrypted under a key in the TPM-sealed key file, and cannot be read after a TPM loss. The edge then
-     reports nothing about those submissions. The vault marks them "outcome unknown" and sends none again
-     (ADR-015 point 7, ADR-018 point 6).
+     reports nothing about those submissions. The vault marks each one the edge had accepted "outcome
+     unknown" and sends none of them again. One that no edge had accepted fails with `key-expired`, and
+     the client seals it again. The marking is the same when the edge reports that it has lost this record
+     while its seal epoch goes on (ADR-015 point 7, ADR-018 point 6).
    - *Primary mail:* accepted mail must survive the loss of the edge volume even while the vault is away.
      Under `primary` the edge answers `250` only after a second store has confirmed that the sealed
      records and the commit record are synced. With no confirmation in time it answers `451`. The time
@@ -184,8 +187,7 @@ measurement.
     session answer `451`.
   - *Bounds:* each limit of point 3 is reached and gives the reply stated there; one sender network cannot
     use the whole staging budget; a two-recipient message that takes one recipient over its share is
-    refused whole; with no declared `SIZE`, the first recipient that would not fit at 50 MB gets
-    `452 4.5.3` at `RCPT`.
+    refused whole; with no declared `SIZE`, the ninth recipient gets `452 4.5.3` at `RCPT`.
   - *Commit:* a partial commit record is treated as absent; a listed record that is absent without its
     mark is reported as lost.
   - *Duplicates:* a lost `Ack` followed by an outage longer than 30 days stores the message once; a

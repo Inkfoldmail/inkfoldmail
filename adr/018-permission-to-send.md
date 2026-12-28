@@ -6,7 +6,8 @@
   ADR-013.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review (RT-01, RT-06, RT-13, RT-15, RC-01, RC-14,
   SG-01, SG-02, SG-07, SG-08, SG-09, SG-10, SG-15, SG-16, SG-17, SG-18, ST-01, ST-10, ST-11, ST-18, RS-09,
-  RS-10), and after the fixes (FX-01, FX-02, FX-03, FX-04, FX-15, FX-22, FX-30, FX-33, FX-34, FX-35, FX-38).
+  RS-10), and after the fixes (FX-01, FX-02, FX-03, FX-04, FX-15, FX-22, FX-30, FX-33, FX-34, FX-35, FX-38,
+  FX-42, FX-44, FX-48, FX-49, FX-52, FX-55, FX-60).
 
 ## Context
 
@@ -63,20 +64,26 @@ restarts.
      never had one. Such an address was never another member's.
    - *Who may set it to false:* the holder's AIK or an owner key.
    - *A moved address.* A grant that gives an address to an account other than the last one that held it
-     carries `may_send` false. The edge refuses it otherwise. To send from it later, the new account
-     needs a release from the last account that could send from it. Without it the address stays
+     carries `may_send` false. The edge refuses it otherwise, with two exceptions: a grant that moves an
+     address back to its `send_holder` may carry `may_send` true, and so may a grant that carries the
+     release. To send from a moved address, any other
+     account needs a release from the account that is `send_holder`. Without it the address stays
      receive-only in its new account (CTO decision H32).
    - *How the edge knows whose release it needs.* Each holder record on the edge has a field `send_holder`:
-     the account that last held the address with `may_send` true, or none. It changes only when the edge
-     accepts a grant that sets `may_send` to true, and it then becomes that grant's account. Moving the
-     address, setting `may_send` to false, killing it and reviving it leave it as it is. The edge accepts
-     `may_send` true for an account only if `send_holder` is none, or is that account, or the grant carries
-     a release from the account that is `send_holder`. So a second owner-signed grant after a move is
-     refused, and an address that moves away and back can send again with nobody else's signature.
+     the account that holds the say over sending from the address. It is the first account the address was
+     given to, whether or not that account may send. It changes only when the edge accepts a grant that
+     carries a release, and it then becomes that grant's account. Moving the address, changing `may_send`,
+     killing it and reviving it leave it as it is. The edge accepts `may_send` true for an account only if
+     that account is `send_holder`, or the grant carries a release from the account that is `send_holder`.
+     So a second owner-signed grant after a move is refused, an alias that one member held receive-only
+     cannot be sent from by the next holder without the first one's release, and an address that moves away
+     and back can send again with nobody else's signature.
    - *The release* is `{label, install_id, addr_commit, from_account, to_account, serial}` under
      `inkfoldmail/v1/sig/send-release`, signed by the AIK at the head of `from_account`'s pin chain as
      the edge holds it. `serial` is the serial of the grant the release travels in, so one release serves
      one grant.
+   - *Before a release is signed* the client asks for the password, and the vault relays a release only on a
+     connection that has completed a password login. The member's other devices warn at once.
    - *When nobody can sign the release* (CTO decision H42). The account that is `send_holder` may have lost
      every device and the recovery words, or its member may have left and will not sign. The address can
      then still be given to another account to receive mail. It can never send again in V1. The onboarding
@@ -108,8 +115,12 @@ restarts.
      edge of that epoch had accepted and for which the vault holds no final outcome. It sends none of them
      again, and the sender chooses. A submission that the edge had not yet accepted fails with
      `key-expired`, and its client seals it again to the new key (ADR-006 point 4).
-   - *If the record is lost and the key file is not,* the edge destroys every submission key and issues a
-     new one (ADR-006 point 7).
+   - *If the record is lost and the key file is not,* the edge destroys every submission key, issues a new
+     one and reports to the vault that it has lost the record. The vault then marks the submissions as it
+     does when an epoch ends (ADR-006 point 7).
+   - *After a vault restore* the edge sends the vault the outcome of every submission id it holds, with the
+     other state it sends back (ADR-007 point 8). Only a restored submission that the edge does not know is
+     marked `failed` with the reason `restored` (ADR-006 point 9).
    - *Primary mail.* Whether and how this record is also kept in the second store of ADR-019 point 9 is
      open, and is settled before primary mail.
 7. **A stopped device cannot send, and neither can a suspended account.** The vault may deny a device at
@@ -143,7 +154,7 @@ restarts.
    The operator notice of ADR-016 point 5 is not a submission and still goes out.
 9. **Nobody sends as a member but that member's device.** No admin or owner signature is accepted for a
    submission. "Sending as another member" means sending from an address whose holder is another account,
-   or whose `send_holder` is another account that has not signed a release (point 4).
+   or whose `send_holder` is another account (point 4). A release makes the new account the `send_holder`.
 
    Notices the system itself originates (a failure notice, the operator alert) use a fixed template and are
    signed as the install, never as a member. They are the only mail `edge-out` DKIM-signs without the seven
@@ -192,7 +203,7 @@ ADR-019 lists the same four.
   read the outgoing mail that a member's device seals to it. Because `key_id` is the hash of the key and
   check 6 compares it with the key that opened the blob, such a message cannot be passed on to the real
   edge unnoticed.
-- **Two residuals of the rule on moved addresses.** The rule binds an owner key, a delegation and the
+- **Residuals of the rule on moved addresses.** The rule binds an owner key, a delegation and the
   vault, and demonstration 3 tests those.
   - Whoever has root on the edge host can use the domain signing key directly and send as any address. No
     rule inside the edge software prevents that. It is the live edge compromise that the spec already
@@ -200,12 +211,23 @@ ADR-019 lists the same four.
   - After a rebuild `send_holder` comes from the owner-signed list (ADR-013 point 9). An owner who alters
     the signing tool and forces a rebuild of the edge can write a false one. That takes control of the edge
     host as well as an owner key.
+  - An address that was made, or moved, after the owner's last list is not vouched for by it. If the edge is
+    rebuilt before the next list, an owner key working with a compromised vault can withhold the earlier
+    grant and so rewrite `send_holder`. The daily list bounds this.
+  - An install that is founded again is a new install with an empty store. Nothing carries `send_holder`
+    over, and the owner assigns every address anew. That is the power the owner of a domain always has. At
+    the re-anchor the client shows the member which addresses the account holds in the new install, and
+    which it held before and no longer holds.
+  - A release is signed with the AIK, which every device of the account holds. An unlocked device in the
+    wrong hands, together with an owner key, can release and move that member's address, and a later reset
+    does not undo it. The password login and the warning of point 4 limit this.
 - The spec text changes through `scr/004` (the `Submit` frame, the stop frame, and the vault's
   acknowledgement of `OutStatus`) and `scr/005` (outbound).
 - Demonstration 3 of the CEO's five tests this. It is run with two accounts and: a receive-only alias; a
   catch-all; a revoked device; an administrator who holds the widest delegation; and an owner key that
   attempts to move an address and then send from it, with a second owner-signed grant that sets
-  `may_send` to true. All of them fail to send as another member, as point 9 defines it. The
+  `may_send` to true. The owner key also tries this with an alias that the other member held receive-only.
+  All of them fail to send as another member, as point 9 defines it. The
   revoked-device case is run three ways: an honest vault refuses the revoked device; the edge refuses a
   submission from a stopped device that a vault relays; and after a reset the edge refuses a device list
   and a submission signed under the old AIK, even when the vault relays them. Demonstration 5 tests point
@@ -214,11 +236,14 @@ ADR-019 lists the same four.
   alias; from an address under a catch-all with no grant of its own; from a moved address with no
   release; from a stopped device; from a suspended account; a message with two `From` fields, with two
   addresses in `From`, or with a `Bcc` field; a signed `key_id` that is not the key that opened the blob.
-  Grants that are refused: a move with `may_send` true; `may_send` true for an account that is not
-  `send_holder`, with no release, with a release for another serial or account, or with one signed by
-  another key; `may_send` true under a delegation for an address that has or had a holder; `may_send`
-  true signed by the holder's AIK when the configuration is silent, on an alias it did not claim, or on
-  an address under a catch-all; any grant of `may_send` for `mailer-daemon`.
+  Grants that are refused: a move with `may_send` true to an account that is not `send_holder`;
+  `may_send` true for an account that is not `send_holder`, with no release, with a release for another
+  serial or account, or with one signed by another key; `may_send` true for the next holder of an alias
+  that one member held receive-only, with no release from that member; `may_send` true under a delegation
+  for an address that has or had a holder; `may_send` true signed by the holder's AIK when the
+  configuration is silent, on an alias it did not claim, or on an address under a catch-all; any grant of
+  `may_send` for `mailer-daemon`. The vault refuses to relay a release sent on a connection with no
+  password login.
 - More tests: `name+tag@` may send when `name@` may; a snapshot that omits a device stop does not clear
   it, and a higher AIK-signed list does; a stop ends that device's queued submissions; a suspension holds
   the account's queued submissions, a snapshot that omits it does not lift it, and an explicit lift sends
@@ -227,9 +252,9 @@ ADR-019 lists the same four.
   message went out is answered as sent; a lost `OutStatus` is answered from the record and nobody gets a
   second copy; a kill at each step of point 6 repeats at most the one recipient whose outcome was not yet
   synced; after a TPM loss the vault marks a submission the edge had accepted as "outcome unknown" and
-  does not send it, and one the edge had not accepted fails with `key-expired`; after a rebuild the
-  counters start at the daily cap; a flood of refused submissions leaves a bounded number of audit
-  entries.
+  does not send it, and one the edge had not accepted fails with `key-expired`; after a vault restore a
+  message that went out after the backup shows the outcome the edge holds; after a rebuild the counters
+  start at the daily cap; a flood of refused submissions leaves a bounded number of audit entries.
 
 ## Revisit trigger
 

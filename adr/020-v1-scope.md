@@ -5,7 +5,7 @@
 - Resolves: finding AF-07; parts of AF-06, AF-20, R-13, R-14, R-33, R-36, R-38. Related: ADR-004,
   ADR-005, ADR-010, ADR-012, ADR-017.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RC-19, SG-18, ST-12, RS-09, FX-03,
-  FX-34, and the CTO decisions H14 and H18.
+  FX-34, FX-42, FX-46, FX-51, and the CTO decisions H14 and H18.
 
 ## Context
 
@@ -28,10 +28,11 @@ names what is deferred.
    | Passkey login, and a passkey as a way to unwrap keys (CTO decision H18, ADR-017) | A password logs in. Keys are unwrapped with a trusted device or the recovery secret only | The wrap list stays extensible |
    | Edge and vault on one host (CTO decision H14, ADR-012) | Two hosts | ADR-012 stays as the later design |
    | The web client (CTO decision H40) | The pilot uses the command-line client | Nothing. Who serves its code is settled before it is added |
-   | A delayed release for an address whose last sender can no longer sign, because every device and the recovery words are lost, or because the member has left and will not sign (CTO decision H42, ADR-013) | The address can still be given to another account to receive mail. It can never send again in V1. The onboarding text and the operator guide say so | A two-way door. Revisited before primary mail, or before the first install that is not one household |
-   | A signing key for each device, certified by a key that no device holds (CTO decision H43) | When a member revokes a device as stolen, the client asks for the recovery words and makes a reset in the same step. A member who has no words is told that the revocation then depends on the vault being honest, and that the sure remedy is a new account | Nothing. Revisited after V1 |
+   | A delayed release for an address when the account that is its `send_holder` can no longer sign, because every device and the recovery words are lost, or because the member has left and will not sign (CTO decision H42, ADR-013) | The address can still be given to another account to receive mail. It can never send again in V1. The onboarding text and the operator guide say so | A two-way door. Revisited before primary mail, or before the first install that is not one household |
+   | A signing key for each device, certified by a key that no device holds (CTO decision H43) | When a member revokes a device as stolen, the client asks for the recovery words and makes a reset in the same step. Every other device of the account is then linked again from the device that made the reset. A member who has no words is told that the revocation then depends on the vault being honest, and that the sure remedy is a new account | Nothing. Revisited after V1 |
+   | Hide-my-email aliases (FR-8) that a member makes alone in a domain that has, or ever had, a catch-all (CTO decision H44, ADR-013) | In such a domain each member's alias needs an owner key. In a domain that never had a catch-all, members make aliases themselves | A two-way door |
 
-   H14, H18, H40, H42 and H43 are CTO decisions of 2026-12-28. They were taken under the CEO's
+   H14, H18, H40, H42, H43 and H44 are CTO decisions of 2026-12-28. They were taken under the CEO's
    instruction that the CTO decide the review findings. The CEO reviews them after the fact.
 
 2. **The key service does key operations only.** Message parsing and spam classification stay outside
@@ -72,6 +73,9 @@ names what is deferred.
   the delay. Rejected for V1 by CTO decision H42.
 - **A signing key for each device.** It would let one device be cut off without the words, but it changes
   the identity design while it is being frozen. Rejected for V1 by CTO decision H43.
+- **Let members claim aliases under a catch-all.** A member could then take any address whose mail the
+  catch-all's account was receiving. **Or reserve a prefix for member aliases.** That adds a rule to the
+  routing format while it is being frozen. Both rejected for V1 by CTO decision H44.
 
 ## Consequences
 

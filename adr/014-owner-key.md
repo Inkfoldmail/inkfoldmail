@@ -7,7 +7,7 @@
 - Date: 2026-12-28. Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after
   the second review: RC-04, RC-08, RC-09, RC-10, RC-16, RC-17, RC-21, SG-03, SG-07, SG-11, SG-12, SG-16,
   SG-19, RS-05, RS-06, RS-08, RS-11, RS-12, RS-17. After the fixes: FX-12, FX-13, FX-14, FX-17, FX-18,
-  FX-19, FX-20.
+  FX-19, FX-20, FX-41, FX-46, FX-47, FX-52, FX-58.
 
 ## Context
 
@@ -94,9 +94,12 @@ root needs:
    *The 72 hours.* The edge counts them once, from the moment it first receives the roster. It writes
    that moment to its audit chain and reports it in every `PinReceipt` (`pending_roster`,
    `effective_at`). Clients and the vault take `effective_at` from the receipt. The roster's own
-   `created` field is never used as a clock. A delayed roster that already has a successor in the chain
-   is accepted on replay with no delay, so a rebuilt edge or a restored vault does not wait again. The
-   newest roster has no successor yet. At a re-key it is in force at once, as point 5 says.
+   `created` field is never used as a clock. A delayed roster that a receipt of the current edge shows
+   as in force is accepted on replay with no delay, so a restored vault does not wait again. Having a
+   successor in the chain gives no such right: a thief with the sheet could sign roster *n+1* and then
+   *n+2* with the owner key that *n+1* lists. A delayed roster is in force when a receipt of an edge the
+   verifier already trusts shows it in force, and in no other way. Point 5 says when it is in force at
+   a re-key, and when it waits.
 
    *A cancellation* is `{label, install_id, sha256(roster), serial}` under
    `inkfoldmail/v1/sig/roster-cancel`. The roster it names is the link before it. It is itself a link in
@@ -140,11 +143,19 @@ root needs:
      edge and the vault serve.
 
    *At a re-key* the owner's tool also hands the edge the current roster chain directly, over the same
-   channel. The edge accepts no older roster. The roster handed over is in force at once: the edge has no
-   earlier state to protect, and the direct check is the anchor. If the last receipt showed a roster
-   still waiting out its 72 hours, the re-key waits until that roster's `effective_at`. A cancellation
-   signed in that time is part of the chain the tool hands over. Senders' servers defer mail while the
-   edge is down, as in any outage.
+   channel. The edge accepts no older roster.
+   - *In force at once:* a roster signed by owner keys that leaves the recovery keys alone, and a
+     delayed roster that a receipt already showed as in force. The edge has no earlier state to protect,
+     and the direct check is the anchor.
+   - *Waits:* a delayed roster that no receipt shows as in force. It waits 72 hours at the rebuilt edge,
+     counted from the hand-over, and the edge serves only after that. This is one rule for three cases:
+     the edge was lost while the roster waited; its time ran out after the last receipt; or it was
+     signed after the edge was lost. The lost edge's `effective_at` is not used, so the first two cases
+     wait again.
+   - *Meanwhile* an honest vault passes the waiting roster to clients, so that an owner key can cancel
+     it. A cancellation signed in that time is part of the chain. So a stolen sheet with access to the
+     edge's console gains no shortcut.
+   - Senders' servers defer mail while the edge is down, as in any outage.
 6. **Distribution.** Rosters and configuration travel through the vault: over JMAP to clients and in an
    EVP `Config` frame to the edge (finding AF-15). Each end verifies them against its pinned chain, so the
    vault can delay them but cannot forge them. The receipt of ADR-001 point 4 carries the edge's
@@ -158,7 +169,8 @@ root needs:
    - *An owner loses a device, and other owners remain:* they sign a roster without that key.
    - *The only owner loses every device:* the owner recovery key signs a new roster, which takes effect
      after the 72 hours. During the 72 hours of a pending roster no seal epoch can be signed and no
-     restore can be lifted. An edge re-key or a vault restore that falls in them waits. The operator guide
+     restore can be lifted. An edge re-key or a vault restore that falls in them waits. If the edge is
+     lost too, the 72 hours run at the rebuilt edge from the hand-over (point 5). The operator guide
      says to keep a second owner key, made on a second device and listed in the roster (point 1).
    - *An owner key is stolen, and other owners remain:* they remove it. The edge's audit chain lists
      every grant that key signed, for review. With two owners and a threshold of 1, the thief can sign a
@@ -166,12 +178,11 @@ root needs:
    - *A sole owner's key is stolen, on an unlocked device:* the sheet cannot remove it. The stolen key is
      a current owner key, so it cancels the roster that the sheet signs. The remedy is to found the
      install again, as in the last case.
-   - *The recovery sheet is stolen:* the thief cannot take over while an owner cancels, and the owner
-     cannot replace the sheet while the thief cancels. Each key can veto the other: an owner key cancels
-     a roster that the sheet signed, and the sheet cancels an owner-signed roster that changes the
-     recovery keys. While rosters keep waiting, no seal epoch can be signed and no restore lifted.
-     Nothing is taken over, but the install can no longer change its owners. The remedy is to found it
-     again.
+   - *Only the recovery sheet is stolen:* the owners can still change owner keys. They cannot replace the
+     sheet, because the thief can cancel an owner-signed roster that changes the recovery keys. Every
+     roster the thief signs must be cancelled within its 72 hours. While rosters keep waiting, no seal
+     epoch can be signed and no restore lifted. Nothing is taken over, but the owners cannot remove the
+     stolen sheet. The remedy is to found the install again.
    - *The recovery sheet and every owner device are lost:* the root is gone. Members keep their mail,
      because their keys do not depend on it. No account can be created, no address reassigned and no seal
      key rotated. The install must be founded again with a new roster 1, which every member's client
@@ -182,9 +193,15 @@ root needs:
    re-anchor invite names the member's existing account. The client signs a new binding with its existing
    `aik_pub` and `recovery_pub`, keeps every key, and tells the member that the install's root is
    changing (ADR-001 point 3).
+   - *Every address is assigned anew.* Nothing carries `send_holder` (ADR-013) over from the old install,
+     so the owner may give a member's address to another account that may send from it. That is the power
+     the owner of a domain always has, and it is stated as a residual. At the re-anchor the client shows
+     the member which addresses the account holds in the new install, and which it held before and no
+     longer holds.
    - *A reset follows.* The member's recovery wrap still holds the old root, and a vault can always serve
      an old wrap. So the client then asks for the recovery words and makes a reset with new ones
-     (ADR-017 point 6), and the member destroys the old sheet.
+     (ADR-017 point 6), and the member destroys the old sheet. Every other device of the account is then
+     linked again from the device that made the reset.
    - *A member without the words* has no working recovery afterwards. The client says so, and says that
      an old sheet must not be used if it turns up.
 
@@ -209,7 +226,8 @@ root needs:
   once and silently.
 - **The sheet prevails over a stolen owner key.** Rejected (CTO decision H35). It would make a stolen
   sheet the stronger threat, since paper has no lock. The decision was widened after the fixes: neither
-  key prevails, so a stolen sheet cannot be removed against its holder's objection either (point 7).
+  key prevails, so the owners cannot remove a stolen sheet against its holder's objection either (point
+  7).
 
 ## Consequences
 
@@ -220,9 +238,10 @@ root needs:
   the unlocked owner device can create accounts and reassign addresses. With a sole owner that key cannot
   be removed, and this lasts until the install is founded again (point 7). Each affected member's client
   reports a moved address within a day (ADR-001 point 4).
-- **Two keys that can veto each other.** When an owner key or the sheet is stolen and its holder keeps
-  objecting, no change of owners goes through, no seal epoch can be signed and no restore lifted while
-  rosters keep waiting. Founding the install again is the only way out (point 7, CTO decision H35).
+- **Two keys that can veto each other.** When a sole owner's key or the sheet is stolen and its holder
+  keeps objecting, the other side cannot remove the stolen key or sheet. No seal epoch can be signed and
+  no restore lifted while rosters keep waiting. Founding the install again is the only way out (point 7,
+  CTO decision H35).
 - **The pilot should keep the owner key where it asks for a PIN or a passphrase at every use,** so that an
   unlocked theft is unlikely (point 1). Which device it is stays the CEO's choice (H21).
 - **A thief who also controls the vault can do more.** An owner key together with the vault can publish a
@@ -245,22 +264,27 @@ root needs:
   it, is refused; of two valid successors the first verified is kept and the other raises an alert; a
   recovery-signed roster with a `created` date in the past still waits 72 hours from the edge's first
   receipt; an owner-signed roster that changes a recovery key waits 72 hours, and the owner recovery key
-  can cancel it; a rebuilt edge that replays a delayed roster with a successor does not wait again; it
+  can cancel it; a delayed roster with a successor, replayed to a rebuilt edge with no receipt that shows it in force,
+  still waits its 72 hours; a restored vault accepts one that a receipt of the current edge shows in
+  force; it
   refuses a cancelled one; while one roster waits, another successor is refused; after a cancellation the
   next roster names the cancellation's hash and takes the next serial; a cancellation made for another
   install is refused.
-- Tests for a re-key: the newest roster, handed over directly, is in force at once, and an older one is
-  refused; when the last receipt showed a waiting roster, the re-key waits until its `effective_at`; a
-  roster cancelled meanwhile is not in force on the new edge.
+- Tests for a re-key: an owner-signed roster that leaves the recovery keys alone, handed over directly,
+  is in force at once, and so is a delayed roster that a receipt showed as in force; an older roster is
+  refused; a sheet-signed roster made after the edge was lost gets no shortcut: it waits 72 hours from
+  the hand-over, the edge serves nothing meanwhile, and an owner key can cancel it; a roster that was
+  still waiting in the last receipt also waits 72 hours from the hand-over, even when its old
+  `effective_at` has passed; a cancelled roster is never in force on the new edge.
 - Tests for the first setup: no process starts without a signed configuration; under version 1 the edge
   accepts no mail and no link from the vault; it serves after version 2.
 - Tests for loss and theft: a sole owner loses every device and recovers with the sheet; with a sole
-  owner, the stolen key cancels the roster the sheet signs; the sheet cancels an owner-signed roster that
-  replaces it; during the 72 hours a new seal epoch and a
-  restore lift are refused; after the install is founded again, a member's client keeps its keys through
-  a re-anchor invite and shows that the root is changing; the reset that follows makes new words, and a
-  member without the words is told that recovery no longer works; setup with a wrongly copied word does not
-  complete.
+  owner, the stolen key cancels the roster the sheet signs; the sheet cancels an owner-signed roster
+  that replaces it, and does not stop one that changes only owner keys; during the 72 hours a new seal
+  epoch and a restore lift are refused; after the install is founded again, a member's client keeps its
+  keys through a re-anchor invite, and shows that the root is changing and which addresses the account
+  no longer holds; the reset that follows makes new words, and a member without the words is told that
+  recovery no longer works; setup with a wrongly copied word does not complete.
 - Tests for configuration: a version more than 1,000 above the current one is refused; after its signer
   is removed, the standing configuration stays in force and a seal epoch it added is not trusted; the
   signing tool refuses when any of the edge's three keys does not match the console, and when the edge

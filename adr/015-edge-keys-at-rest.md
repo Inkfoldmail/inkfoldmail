@@ -5,7 +5,7 @@
   Needs the B6.9 cryptographer review. The choice of host falls under gate G5.
 - Resolves: findings AF-06 (b) and R-14. Related: ADR-001, ADR-016, ADR-019.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: SG-05, SG-14, ST-05, ST-11, ST-17,
-  RS-09, RS-11, RS-16, FX-12, FX-22, FX-23.
+  RS-09, RS-11, RS-16, FX-12, FX-22, FX-23, FX-41, FX-48, FX-56.
 
 ## Context
 
@@ -64,11 +64,11 @@ vault-only boot and no plaintext fallback in V1; operator recovery after hardwar
      the vault sees the edge's audit head go backwards, or a receipt's `store_head` behind the vault's
      copy, it alerts every owner and the edge is treated as re-keyed.
    - *The roster.* The owner's tool gives the edge the current roster directly, over the channel of
-     ADR-014 point 5. The edge accepts no older roster. The roster handed over is in force at once: the
-     edge has no earlier state to protect, and the direct check is the anchor. If the last receipt showed
-     a roster still waiting out its 72 hours, the re-key waits until that roster's `effective_at`. A
-     cancellation signed in that time is part of the chain the tool hands over. Senders' servers defer
-     mail while the edge is down.
+     ADR-014 point 5. The edge accepts no older roster. The roster handed over is in force at once in
+     two cases only: it is signed by owner keys and leaves the recovery keys alone, or it is a delayed
+     roster that a receipt already showed as in force. Any other delayed roster waits 72 hours at the
+     rebuilt edge, counted from the hand-over, and the edge serves only after that. ADR-014 has the
+     detail. Senders' servers defer mail meanwhile.
    - *What the owner confirms.* In one step and one way, the edge's seal key, its EVP certificate key and
      its WireGuard key. All three are listed in the owner-signed configuration, and the vault pins the
      edge from there only. After a hardware replacement the SSH host key is confirmed again from the
@@ -84,9 +84,17 @@ vault-only boot and no plaintext fallback in V1; operator recovery after hardwar
      second store (ADR-019 point 9) must also keep the return path.
    - *`edge-out`'s record of submission ids and of each recipient's outcome* (ADR-018 point 6). It is
      encrypted under a key in the key file, so the edge can no longer read the ids and reports nothing
-     about them. When the seal epoch ends, the vault marks as "outcome unknown" every submission it handed
-     to that epoch and holds no final outcome for. It does not send them again. The client shows that the
-     message may or may not have gone out, and the sender chooses whether to send again.
+     about them. The vault splits them:
+     - *Accepted by the edge, with no final outcome on the vault.* The vault marks it "outcome unknown"
+       and does not send it again. The client shows that the message may or may not have gone out, and the
+       sender chooses whether to send again. A `Submit` that got no answer counts as accepted.
+     - *Accepted by no edge.* It is sealed to a submission key the edge no longer holds, so it fails with
+       `key-expired`, and the client seals it again to the new key (ADR-006). That is safe, because no
+       edge ever accepted it.
+
+     The vault makes the same split whenever a seal epoch ends, as retired or as compromised. It also
+     marks accepted submissions "outcome unknown" when the edge reports that it has lost its outbound
+     record while the seal epoch goes on.
 
 ## Alternatives
 
@@ -126,11 +134,13 @@ vault-only boot and no plaintext fallback in V1; operator recovery after hardwar
   delivered, still spooled, bounced, or removed with an audit entry and no notice. The count is made
   against the list of what the edge handed over and the edge audit chain (ADR-019 point 7).
 - More tests: a power cut at each step of replacing the key file leaves a file that unseals; a pin store
-  that outlived its TPM is discarded; at a re-key an older roster is refused, the roster handed over is
-  in force at once, and a re-key during a pending roster waits for its `effective_at`; the vault refuses
-  an edge whose EVP or WireGuard key is not in the owner-signed configuration; an audit head that goes
-  backwards alerts every owner; after a TPM loss the vault marks the submissions in progress as "outcome
-  unknown" and none is sent again unasked.
+  that outlived its TPM is discarded; at a re-key an older roster is refused, an owner-signed roster
+  that leaves the recovery keys alone is in force at once, and a delayed roster that no receipt showed
+  as in force waits 72 hours from the hand-over; the vault refuses an edge whose EVP or WireGuard key is
+  not in the owner-signed configuration; an audit head that goes backwards alerts every owner; after a
+  TPM loss, and after the edge reports a lost outbound record, the vault marks each submission the edge
+  had accepted as "outcome unknown", none of those is sent again unasked, and one that no edge had
+  accepted fails with `key-expired` after a TPM loss and is sealed again.
 - The spec text changes through `scr/002` (threat model and architecture) and `scr/007` (cryptography).
 - Demonstration 1 of the CEO's five (reboot on day three of a vault outage) depends on this record.
 

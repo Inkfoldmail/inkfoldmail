@@ -63,8 +63,8 @@ and the fixes. No product code on this branch; card T01 is built on its own bran
      last holder's signature, but the edge kept no record of an earlier holder. The agent that applied
      it found this. Cause: the ruling was written from the finding and never walked through the data
      the edge holds.
-  2. About twenty rulings contradicted each other or a record, and the fixing agents found 57 new
-     problems over two passes (1 critical, 14 high). Cause: 16 rulings were written in one pass across five reviews,
+  2. About twenty rulings contradicted each other or a record, and the fixing agents found 60 new
+     problems over three passes (1 critical, 15 high). Cause: 16 rulings were written in one pass across five reviews,
      and nobody read them against each other before they went to the agents.
   3. A status message said "no critical findings" before all five reviews were in. It was corrected in
      the next message.

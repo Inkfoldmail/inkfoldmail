@@ -101,18 +101,23 @@ limits hold. This request records the numbers T09 built with (Change 1), the rul
   | encoded words in a plain `name`, or in `Content-Transfer-Encoding` | 115 MB, 109 MB |
   | a text body in a single-byte charset | 0 MB, bodies are not decoded |
 
-- **How it works**: before the library runs, the guard searches the whole message for the three names and
-  takes each up to the end of its field. For a field of n bytes with q marks `'`, it reckons
+- **How it works**: before the library runs, the guard looks at every line of the message and takes
+  each that starts with one of the three names, behind blanks at most, up to the end of its field. The
+  library starts a field nowhere else: in 10 million random messages it saw 5.6 million such fields, and
+  the guard had counted every one (*measured*). For a field of n bytes with q marks `'`, it reckons
   3 x (33 x n + min(q, 1,000) x (3 x n + 9)) bytes. The sum is refused above the limit, and else reserved
   and charged as steps, so that the time for copying is inside the budget.
 - **How far ordinary mail is from the limit** (*measured*): the 209 sample messages that ship with
-  `mail-parser` (208 `.eml` files and one mailbox file; the largest is 20 KB) need 10 KB in the median,
-  49 KB at the 90th percentile, 65 KB at the 95th, 78 KB at the 99th and **86 KB at most**, which is
-  1/740 of the limit. They are small test messages and not live mail, and the crate has no real mail of
+  `mail-parser` (208 `.eml` files and one mailbox file; the largest is 20 KB) need 13 KB in the median,
+  57 KB at the 90th percentile, 66 KB at the 95th, 82 KB at the 99th and **107 KB at most**, which is
+  about 1/600 of the limit. They are small test messages and not live mail, and the crate has no real mail of
   its own. By arithmetic, a field of 150 bytes needs 15 KB, so the limit is reached at about 4,300 such
   fields.
 - **What it could refuse wrongly**: a message that carries thousands of mails as plain text, such as a
-  mailbox file attached without base64, because fields in a body count too. No such message was measured.
+  mailbox file attached without base64, because a line of a body that starts with one of the names
+  counts too, with the indented lines after it. No such message was measured. A first version matched the
+  names inside a line as well and refused an ordinary 35 KB web page with a `<meta>` tag; a test now holds
+  that such a page is accepted.
 - **Alternatives**:
   - *Reserve, and refuse nothing.* The reservation for one check would have to cover the 2 GiB that the
     library's text buffer can hold, and about 6 GB while it grows (*read*, not run). A message under 2 MB
@@ -122,10 +127,12 @@ limits hold. This request records the numbers T09 built with (Change 1), the rul
     guard would not protect against a message of under 1 MB, and T12 could not use it. Whether and how to
     tell the library's author is the CEO's decision, and nobody has done it.
 - **Invariants and tests**: INV-5. `inv_5_a_parameter_name_that_the_library_copies_many_times_is_refused`,
-  `inv_5_decoding_is_bounded_to_the_byte`, `inv_5_each_kind_of_decoded_field_is_reserved_for` and
+  `inv_5_decoding_is_bounded_to_the_byte`, `inv_5_each_kind_of_decoded_field_is_reserved_for`,
+  `inv_5_a_decoded_field_is_found_behind_blanks_at_the_start_of_a_line`,
+  `a_page_that_names_a_decoded_field_inside_a_line_is_not_a_field` and
   `inv_5_a_byte_that_is_not_ascii_reserves_more`.
 - **What it rests on**: INV-5 for bytes holds as far as the estimate is right. The estimate is read from
-  the library's source, and earlier readings of it were wrong. A random search of about 179,000 messages
+  the library's source, and earlier readings of it were wrong. A random search of about 178,000 messages
   found no message whose peak passed the reservation; the worst reached 0.69 of it, and a search aimed at
   the two worst shapes 0.77. That is evidence and not a proof. A new version of the library needs the
   search again.

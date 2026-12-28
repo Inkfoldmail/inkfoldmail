@@ -1,7 +1,8 @@
 # inkfoldmail: the cryptographic contract
 
 - Status: **draft**. Design artefact 4 of spec B11.3 ("`spec/crypto.md` and `vectors/`"). Nothing here is approved.
-- Date: 2026-12-28. Written against `main` at `6f512e4`.
+- Date: 2026-12-28. Written against `main` at `6f512e4`, then compared with `44640cf`, whose changes
+  touch this file in two places (O-19 and section 6).
 - Reviewers owed: the CEO at gate G2 ("cryptographic specification and vectors", B11.2), and the human
   cryptographer of B6.9 before production use.
 
@@ -319,11 +320,12 @@ derivation, label, AAD or layout for a key wrapped under the ARK.
 
 > Random 192-bit nonces for XChaCha20. One message per HPKE context: the API exposes only `seal_once`.
 
-1. Every XChaCha20-Poly1305 seal draws a new 24-byte nonce from the system's randomness.
+1. Every XChaCha20-Poly1305 seal draws a new random 24-byte nonce.
 2. Every HPKE seal makes a new encapsulation. The merged module has no way to use one twice.
-3. Failure: no randomness is an error, and nothing is sealed. HPKE as merged: `HpkeError::Randomness`.
+3. Failure, for HPKE as merged: no randomness is `HpkeError::Randomness`, and nothing is sealed. The spec states neither the
+   source of the randomness nor this failure for XChaCha20.
 
-**Exact: yes** for the size and the source. Where the nonce is stored is O-04.
+**Exact: yes** for the size, and that the nonce is random. Where the nonce is stored is O-04.
 
 ### 4.4 HPKE (S, B6.6; built and merged, card T04)
 
@@ -634,7 +636,7 @@ What this file needs from `spec/wire/*.rs`, which is not written:
 | EVP frames | None | `vectors/evp.json` |
 | OPAQUE (4.16) | RFC 9807 Appendix C, on a branch: C.1.1, C.1.2 and C.2.1. They use no key stretching | The Argon2id path has no published vector; it is tested against the same library only |
 | DPoP (4.17) | RFC 9449 examples: not pinned | `vectors/dpop.json` |
-| DKIM Ed25519 | RFC 8463: not pinned on `main` | None needed |
+| DKIM Ed25519 | RFC 8463, its text with the example of Appendix A: `vectors/third-party/authcheck/rfc8463.txt` on `main` at `44640cf` | None needed |
 | Web Push | RFC 8291: not pinned | None needed |
 | SLIP-39 | Named by B6.8 | Not needed in V1 (CEO H10) |
 | Manifests | None | R ADR-007: "a fixture under `vectors/`" |
@@ -695,7 +697,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
   over the whole payload, goes").
 - *Recommendation.* (a), written together with `spec/wire/*.rs`. A verifier should check the bytes it received and not
   encode the object again.
-- *Blocks.* T33, T22, T13, T27 (configuration), T30, T36, T37, T24.
+- *Blocks.* T33, T22, T13, T15, T27 (configuration), T30, T34, T37, T24.
 
 ### 8.2 The ARK and what it wraps
 
@@ -708,7 +710,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Options.* (a) Keep the B6.1 form and fix a width for every field. (b) AF-14's rule: "a label followed by
   length-prefixed fields". (c) Add an explicit version of the AAD layout as well.
 - *Recommendation.* (b), the same rule as the signatures. It changes B6.1, so it needs SCR-007.
-- *Blocks.* T03 (the wrap and its vectors), T36.
+- *Blocks.* T03 (the wrap and its vectors), T22.
 
 #### O-04: the layout of a stored wrap
 - *Passages.* B5.5: "`wrapped_arks BLOB NOT NULL`". B6.3: "Random 192-bit nonces". Nothing says where the nonce sits, how
@@ -768,7 +770,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Blocks.* T03 (in part), T06's callers, T16, T22, T33, T47.
 
 #### O-10: the index key and the small encrypted columns
-- *Passages.* AF-24 lists "the 'index key' wrapped under the ARK" among undefined terms. B5.5 has `enc_name`, `name_enc`,
+- *Passages.* AF-24 lists the index key "wrapped under the ARK" among "Undefined terms". B5.5 has `enc_name`, `name_enc`,
   `enc_label` and `push_handle_enc`, and B2.3 "vault (encrypted column)". No key, algorithm or label is given for any.
 - *Not clear.* The vault must use a push handle in the clear to send a push, so that column cannot be under a client key.
 - *Options.* (a) Define the index key as the key of the client's columns, with a label for each. (b) Drop it, and seal those
@@ -811,7 +813,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Options.* (a) Key-derivation mode over the quoted input, and Ed25519 over the 32 bytes. (b) As (a), with a signature label
   in front. (c) Keyed mode.
 - *Recommendation.* (b), with `epoch` in the byte order of O-01. The label is not proposed here.
-- *Blocks.* T13, T12, T14 and T17 (test records), T16 (fsck), T07.
+- *Blocks.* T13, T12, T14 and T17 (test records), T16 (fsck).
 
 #### O-14: re-wrapping an envelope breaks the edge seal
 - *Passages.* D2: "The envelope therefore carries a suite id and MUST be re-wrappable." B5.2 step 7 signs `LP(envelope)`, the
@@ -857,8 +859,8 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Blocks.* The first caller of `seal_message` (T12, T24), T33.
 
 #### O-19: the content key, and what is not detected
-- *Passages.* H8 is open: "the post-quantum key only", with `compat_x25519` "switched off". T06: "With `compat_x25519`" a
-  changed session-key packet can go unnoticed, and the edge seal covers `pkesk`.
+- *Passages.* H8 is open: "the post-quantum key only", with `compat_x25519` "switched off". Card T06, as amended: "with two session-key packets, a change to
+  one goes unnoticed by a key that opens the other", and "the integrity of `pkesk` is the edge seal's check".
 - *Options.* The CEO's yes or no on H8.
 - *Recommendation.* Confirm the default, as H8 does.
 - *Blocks.* Nothing now: T06 has both paths.
@@ -876,7 +878,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
   edge key." ADR-019 p6 (proposed): "one per account (AF-09)".
 - *Options.* (a) A keyed derivation: key, function and label to define. (b) An independent random id for each account.
 - *Recommendation.* (b), if nothing needs to link them: it adds no key. Whether the edge needs the link is a question for ADR-019.
-- *Blocks.* T14, T17.
+- *Blocks.* T05 (the field in the routing record), T12, T14, T17.
 
 #### O-22: the push key and the preview
 - *Passages.* AF-31: "The suite and key type of a device's push key are not stated. ADR-005 assumes the default HPKE suite."
@@ -934,7 +936,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
   Message-ID.
 - *Options.* For each HMAC: (a) the label goes in front of the input; (b) the label derives the key; (c) no label.
 - *Recommendation.* (a) with AF-14's form, for both HMACs. A label for `addr_commit` is a question to the cryptographer.
-- *Blocks.* T12, T32, T33 (grants), T19 (threads), T47.
+- *Blocks.* T12, T15 (the Directory), T32, T33 (grants), T19 (threads), T47.
 
 ### 8.6 Joining, owners and the vault
 
@@ -947,7 +949,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
   … or remove it").
 - *Options.* For the hand-over: HPKE suite `0x0002` with a new label, or a wrap by 4.1 under a key from the link secret.
 - *Recommendation.* The first. For P-256, take a published method and pin its vectors.
-- *Blocks.* T37, T22, T38, T41.
+- *Blocks.* T37, T22, T38.
 
 #### O-29: the owner key's type and origin
 - *Passages.* B5.12: `init` "generates keys and signed configuration". The CEO (H28): the key is "generated on a dedicated device the
@@ -971,7 +973,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Silent on.* Generation, type, storage, rotation and loss for each key marked with this row in section 2.4.
 - *Options.* (a) Plain files behind host disk encryption, stated in the threat model. (b) A TPM on the vault. (c) A passphrase at start.
 - *Recommendation.* None. One answer should cover these keys and O-33.
-- *Blocks.* T38, T20, T15, T26, T30.
+- *Blocks.* T38, T20, T15, T26, T30, T44.
 
 #### O-32: the relay's keys
 - *Passages.* B5.8: "`apns_token` (sealed to the relay)" and "Ed25519-signed requests".
@@ -1044,7 +1046,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
   whether V1 has delegations.
 - *Options.* None here.
 - *Recommendation.* Freeze no field list of 4.9 for the roster, configuration, grants, releases, delegations or receipts before that merge.
-- *Blocks.* T33, T27, T30, T13 (receipts).
+- *Blocks.* T33, T27, T30, T34, T35, T13 (receipts).
 
 #### O-41: vectors that are named and missing
 - *Passages.* B6.8 names Wycheproof `hpke_mlkem*`; `docs/plan.md`: "The CTO first checks that they exist." B11.6 gives T03 "known-answer
@@ -1107,13 +1109,13 @@ since then has removed it.
 **So T03 as B11.6 writes it cannot be released from this file.** What can be released is a small first part: the registry with those four
 strings and its test. That is a small gain; holding T03 until SCR-007 is as reasonable. The vectors for the two primitives could join it once they are pinned.
 
-**The shortest way to the rest** is one accepted SCR-007 that answers seven rows: O-03, O-04, O-05, O-06, O-07, O-08 and
-O-09. Then O-37 says where the unwrap goes, and the CTO makes `vectors/ark.json` (O-41).
+**The shortest way to the rest** is one accepted SCR-007 that answers eight rows: O-03, O-04, O-05, O-06, O-07, O-08,
+O-09 and O-11. Then O-37 says where the unwrap goes, and the CTO makes `vectors/ark.json` (O-41).
 
 ## 10. What was not read or checked for this draft
 
 - The reports under `spec/review/checks/` were read in part. Their results are taken from `spec/facts.md` and the status files.
 - `fix-review-identity.md`, `fix-review-storage.md`, the attack files and most of the redesigns were searched and not read through.
-- The branches `09-requirements` and `13-cards` were not read. On `14-adr-rewrite` only ADR-003 and the lines that name a label were read.
+- The branch `09-requirements` was not read. Of pull request 13 only the parts that touch keys, labels or card T06 were read. On `14-adr-rewrite` only ADR-003 and the lines that name a label were read.
 - No outside standard was opened, except the copy of RFC 9807 in the repository. Statements about RFCs are the spec's or `spec/facts.md`'s.
 - No code was run and no vector was computed.

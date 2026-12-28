@@ -1,6 +1,6 @@
 # SCR-014: Limits of the MIME guard that B5.1 gives no number for
 
-- Status: Draft
+- Status: Draft. **Awaits the CEO, Change 3 and its number above all**
 - Date: 2026-12-28
 - Author: backend engineer (Opus 5.6), on the CTO's rulings for card T09
 - Spec sections changed: B5.1
@@ -15,14 +15,18 @@
 ## Summary
 B5.1 limits the length of a header line and the number of headers. That leaves three things unbounded:
 a field folded over many lines, the headers of all parts together, and the names the guard returns.
-INV-5 asks for a bound on each. A fourth thing is unsaid: for which later reader the limits hold. This
-request records the numbers T09 built with (Change 1) and the rule for later readers (Change 2).
+INV-5 asks for a bound on each. A fourth thing is unbounded because of a flaw in the parser library: the
+memory it takes to decode the fields that describe content. A fifth is unsaid: for which later reader the
+limits hold. This request records the numbers T09 built with (Change 1), the rule for later readers
+(Change 2) and a new refusal that keeps the flaw out of reach (Change 3).
 
-**A message can hold to every number of B5.1 and still be refused.** There are three ways:
+**A message can hold to every number of B5.1 and still be refused.** There are four ways:
 1. a part has a content type or a file name longer than 1,024 bytes;
 2. a header block is longer than 4,098,000 bytes, because its fields are folded over many lines;
 3. the header blocks before some block hold 500,000 parsed values or more, because single fields have
-   many parameters. (More than 500,000 fields is only possible beyond B5.1's own limits.)
+   many parameters. (More than 500,000 fields is only possible beyond B5.1's own limits.);
+4. the library could take more than 64,000,000 bytes to decode the `Content-Type`,
+   `Content-Disposition` and `Content-Transfer-Encoding` fields of the message (Change 3).
 
 ## Changes
 
@@ -44,6 +48,10 @@ request records the numbers T09 built with (Change 1) and the rule for later rea
     and values (parameters and the names of unknown fields) for the whole message only, and compares
     the values before each block, not inside one. Past its limit it leaves out the headers of later
     parts, content types included, so the guard has to refuse there.
+  - **Memory cost of keeping these numbers.** They are above the library's own defaults (65,536 fields and
+    1 MiB in a header block). For 52 MB of field names in invalid UTF-8, the check peaks at 210 MB in all,
+    against 96 MB with the library's defaults, which drop most of the fields (*measured*). The defaults
+    would refuse messages within B5.1.
 - **Invariants and tests**: INV-5. `inv_5_names_are_bounded`,
   `inv_5_a_header_block_is_bounded_to_the_byte`,
   `inv_5_folding_does_not_make_a_header_block_endless` and
@@ -61,6 +69,66 @@ request records the numbers T09 built with (Change 1) and the rule for later rea
 - **Invariants and tests**: INV-5. `the_limits_hold_for_a_reader_with_the_settings_of_the_guard`. No test
   can hold a reader that does not exist yet to the rule. The settings are private to the crate today, and
   they must be exported before the first later reader is built.
+
+### Change 3: B5.1, memory for decoding (proposed, awaits the CEO)
+- **Now**: nothing. B5.1 bounds the bytes received, not the memory that reading them takes.
+- **Proposed**, in the list of limits: "the memory that the MIME library may take to decode the
+  `Content-Type`, `Content-Disposition` and `Content-Transfer-Encoding` fields of a message, as the guard
+  estimates it before the library runs, ≤ 64,000,000 bytes;"
+- **The number is to be set by the CEO.** 64,000,000 is the engineer's judgment. It is `Limits::decoding_bytes`,
+  marked in the code as proposed.
+- **Why**: `mail-parser` 1.1.2, the newest release, has a flaw. After a parameter such as `;NAME*=x'y'`,
+  each `'` in `;=a'b'` makes it store the name once more, up to 1,000 times for one field. A name can be a
+  line long, and it triples if its bytes are invalid. So memory grows with a product and not with the
+  message. *Measured* before this change, each message one part that the guard accepted:
+
+  | Message | Reserved then | Peak above the message | Time |
+  |---|---|---|---|
+  | 181 KB | 36 MB | 309 MB | 0.25 s |
+  | 362 KB | 72 MB | 615 MB | 0.50 s |
+  | 724 KB | 100 MB | 1,228 MB | 0.99 s |
+  | 724 KB, the name in plain ASCII | 100 MB | 411 MB | 0.32 s |
+
+  Other ways of decoding are linear, and still took more than was reserved. *Measured* on 48 MB messages,
+  each with about 384 MB reserved then:
+
+  | Fields of the message | Peak above the message |
+  |---|---|
+  | `name` or `filename`, extended (`*0*=tis-620''`), in invalid bytes | 1,009 MB |
+  | the same with base64 encoded words, all ASCII | 741 MB |
+  | the same in `utf-16be`, all ASCII | 203 MB |
+  | `Content-Transfer-Encoding` in invalid bytes | 144 MB |
+  | encoded words in a plain `name`, or in `Content-Transfer-Encoding` | 115 MB, 109 MB |
+  | a text body in a single-byte charset | 0 MB, bodies are not decoded |
+
+- **How it works**: before the library runs, the guard searches the whole message for the three names and
+  takes each up to the end of its field. For a field of n bytes with q marks `'`, it reckons
+  3 x (33 x n + min(q, 1,000) x (3 x n + 9)) bytes. The sum is refused above the limit, and else reserved
+  and charged as steps, so that the time for copying is inside the budget.
+- **How far ordinary mail is from the limit** (*measured*): the 209 sample messages that ship with
+  `mail-parser` (208 `.eml` files and one mailbox file; the largest is 20 KB) need 10 KB in the median,
+  49 KB at the 90th percentile, 65 KB at the 95th, 78 KB at the 99th and **86 KB at most**, which is
+  1/740 of the limit. They are small test messages and not live mail, and the crate has no real mail of
+  its own. By arithmetic, a field of 150 bytes needs 15 KB, so the limit is reached at about 4,300 such
+  fields.
+- **What it could refuse wrongly**: a message that carries thousands of mails as plain text, such as a
+  mailbox file attached without base64, because fields in a body count too. No such message was measured.
+- **Alternatives**:
+  - *Reserve, and refuse nothing.* The reservation for one check would have to cover the 2 GiB that the
+    library's text buffer can hold, and about 6 GB while it grows (*read*, not run). A message under 2 MB
+    could really take over 2 GB. By extrapolation, 50 MB of such fields would keep a processor busy for
+    about 70 s.
+  - *Wait for a fixed library.* No fixed release exists, and there is no date for one. Until then the
+    guard would not protect against a message of under 1 MB, and T12 could not use it. Whether and how to
+    tell the library's author is the CEO's decision, and nobody has done it.
+- **Invariants and tests**: INV-5. `inv_5_a_parameter_name_that_the_library_copies_many_times_is_refused`,
+  `inv_5_decoding_is_bounded_to_the_byte`, `inv_5_each_kind_of_decoded_field_is_reserved_for` and
+  `inv_5_a_byte_that_is_not_ascii_reserves_more`.
+- **What it rests on**: INV-5 for bytes holds as far as the estimate is right. The estimate is read from
+  the library's source, and earlier readings of it were wrong. A random search of about 179,000 messages
+  found no message whose peak passed the reservation; the worst reached 0.69 of it, and a search aimed at
+  the two worst shapes 0.77. That is evidence and not a proof. A new version of the library needs the
+  search again.
 
 ## A limit that is the library's and not ours
 `mail-parser` 1.1.2 keeps 1,000 parameters of one field. It drops the rest and sets no flag, and no
@@ -87,4 +155,7 @@ The numbers that B5.1 has.
   with the classifier what an unopened multipart or an undetermined file name means.
 
 ## Open questions
-Whether 1,024 bytes refuses real mail. Recommendation: count refusals by reason in the pilot.
+- **For the CEO**: is the new refusal of Change 3 accepted, and with which number? The engineer proposes
+  64,000,000 bytes.
+- Whether 1,024 bytes for a name, or the limit of Change 3, refuses real mail. Recommendation: count
+  refusals by reason in the pilot.

@@ -1,20 +1,37 @@
 # Design B: how owner-signed material arrives and comes into force
 
-Status: draft for attack by an independent reviewer. Nothing here is accepted. Date: 2026-12-28.
+Status: revised after the attack in `attack-A-B.md`. Not accepted. Date: 2026-12-28.
 
 **The design in five sentences.** Everything that the owners sign for a server travels as a file
 that the operator places on that server. The signatures authenticate the file; the way it got there
 does not. A server that is being set up is told which roster is in force, because whoever sets it up
 controls it anyway. Everyone who already holds a roster counts the 72 hours alone, from the moment
-they first verified the new one. The device that holds an owner key never connects to anything.
+they first verified the new one. The device that holds an owner key never connects to anything, but
+it does read files, and it treats them as hostile.
 
 **Where the direction needed a reason or an addition.**
 
 - "The owner's tool gives a new edge the roster in force" reopens FX-41 and VA-17 if a person who is
-  not in control of the host can do it. Here only root on the host can, once, while the host is
-  blank. Section 3.1 says why that gives a thief nothing new.
+  not in control of the host can do it. Here only root on the host can, while the host is blank.
+  Section 3.1 says why that gives a thief nothing new.
 - Direct delivery repairs the edge's side only. The vault has the same deadlock after a restore
   (VB-05, VB-09). The same rule is applied to it.
+
+## The findings of the attack
+
+| Finding | Status | Where, and by which rule |
+|---|---|---|
+| WB-01 | Closed by, with one residual | Section 3.2: an app takes a link or a cancellation from any carrier, and "Setting the roster by hand". Residual: a member who is talked into a false fingerprint |
+| WB-02 | Closed by | Section 3.2, "Forks": the cost, and the tool's refusal to sign while a host has not reported |
+| WB-03 | Closed by | Section 3.1, "Always new keys" |
+| WB-04 | Closed as a rule, residual stated | Section 3.4, step 0; the replay of VB-05; section 8. A burglar who cancels in time still forces the install to be founded again |
+| WB-05 | Closed by, for a threshold above 1 | Section 3.1, "What one key may not sign alone". With a threshold of 1 there is no second key, and row 6 applies |
+| WB-06 | Closed by, with an addition | Section 3.4, "Provisioning while the vault still counts". The edge also needs the vault's newest snapshot, carried by file |
+| WB-07 | Closed by | Section 3.5, "Signed means in force" |
+| WB-08 | Closed by, number to set | Section 3.5, "What the tool reads" |
+| WB-09 | **Open** | Only the CEO can confirm the reading of INV-4. Question at the end of section 9. The rules it asks for are in section 3.1 |
+| WB-10 | Closed by | Section 3.1, "Reading back"; section 3.2, "A louder warning" |
+| WB-11 | Closed by | Section 2 (a configuration may name no vault); section 3.1 (the vault's first start; "root, once" is gone); section 6, "The clock" |
 
 ---
 
@@ -25,6 +42,7 @@ they first verified the new one. The device that holds an owner key never connec
 - ADR-014 point 4, "The 72 hours", except the length and the right to cancel; point 5 from "The
   first setup, in order" to its end; point 6; and in point 7 the sentences that stop seal epochs and
   restore lifts while a roster waits.
+- ADR-014 point 3, for the configurations that section 3.1 names: they need the threshold.
 - ADR-001 point 1, where the pin of the roster is described; the sentences in points 4 and 7 on
   `effective_at` and on the roster handed over.
 - ADR-015 point 6, "The roster".
@@ -32,9 +50,27 @@ they first verified the new one. The device that holds an owner key never connec
 - Rulings X-8 points 2 and 4, X-16 point 5, X-20 point 5, X-23, X-29 points 1 and 15. In X-21 point
   4 only the part that blocks seal epochs and lifts.
 
-**It does not touch:** who may sign what (ADR-014 point 3); the threshold; what the recovery sheet
-can do; the mutual veto of H35; founding an install again; owner-signed grants and delegations,
-which still travel through the vault to the edge (ADR-013).
+**It does not touch:** the rest of who may sign what (ADR-014 point 3); what the recovery sheet can
+do; the mutual veto of H35; founding an install again; owner-signed grants, account ends and
+delegations, which still travel through the vault to the edge (ADR-013).
+
+**Out of V1.** These were in the first draft and are removed.
+
+- *Configurations stored behind a waiting roster.* No verifier keeps one. The owner signs the
+  configuration, or places it again, when the wait is over.
+- *A second list in one rebuild epoch* (design A). A hand-over file carries one list for each epoch.
+
+**The CEO decides whether V1 has these.** The text keeps them and marks them. The simpler design
+stands beside each.
+
+| Mechanism | With it | The simpler design |
+|---|---|---|
+| Owner thresholds above 1 | Two owners sign a roster, a rebuild list, an account end, and the configurations of section 3.1 | Threshold 1. One owner signs everything, and one owner device is named as the one that signs rosters. Row 5 merges into row 6 |
+| Delegations | An owner signs them, by the request file of section 3.5 | None in V1. Every request of an administrator goes to an owner device. Row 16 is then only about the owner |
+
+Catch-all fields are design A's, and nothing here depends on them. I recommend the simpler design
+for the pilot. A second owner *key* on a second device is a different thing, and worth having with
+either: it saves the 72 hours (section 8).
 
 ---
 
@@ -42,10 +78,10 @@ which still travel through the vault to the edge (ADR-013).
 
 | Party | Holds | Learns of a new roster |
 |---|---|---|
-| Owner device, with the owner's tool | The owner key; every roster, configuration and list it signed | It signs or imports it |
+| Owner device, with the owner's tool | The owner key; every roster, configuration, list, grant and account end it signed; what is signed and not yet read back | It signs or imports it |
 | Edge | Pin store: the roster in force, the chain, a waiting link with its clock | From a placed file only |
 | Vault | The same facts, in `system.db` | From a placed file only |
-| App | The same facts, in its own store | From the vault |
+| App | The same facts, in its own store | From the vault, or from a file or code that the owner hands over |
 | Operator | A login on each host; root for setting one up | |
 | Owner client (the mail app of an owner's account) | The daily list, receipts, requests waiting for a signature | From the vault, like any app |
 
@@ -53,21 +89,28 @@ A *verifier* is the edge, the vault or an app.
 
 **The hand-over file.** A plain container. It has no signature of its own and is not a new kind of
 signed record. It holds any of these, each signed on its own: roster links, a configuration, a list
-for a rebuild (design A), a restore lift, and unsigned bodies that a list names by hash. The
-operator places it at a fixed path on the host and runs one command that reads it. SSH copy is the
-usual way. A USB stick at a console works too.
+for a rebuild and an account end (design A), a restore lift with its decisions (design C), and a
+routing snapshot signed by the vault. It may also hold unsigned bodies that a list fixes by hash.
+The operator places it at a fixed path on the host and runs one command that reads it. SSH copy is
+the usual way. A USB stick at a console works too.
 
 **What authenticates it.** Towards the host: the signatures, checked against the roster the host has
 in force. The channel is not trusted. Somebody who can only place files can replay old ones, and old
-ones are refused by serial and version.
+ones are refused by serial and version. One that was signed and never placed is not old. Section 3.5
+has the rule for that.
 
 **The other direction is different.** When the owner reads a new host's keys, the channel *is* what
 authenticates them. That stays as ADR-014 point 5 has it: over SSH with the host key checked at the
 console, or by comparing the fingerprint on the console.
 
-**The configuration gains one thing:** the vault's link keys (its EVP certificate key and its
-WireGuard key), beside the three keys of each edge. INV-9 asks for pins both ways, and no record
-said where the edge gets its pin.
+**The configuration gains two things.**
+
+- *The vault's link keys* (its EVP certificate key and its WireGuard key), beside the three keys of
+  each edge. INV-9 asks for pins both ways, and no record said where the edge gets its pin. A
+  configuration may also name *no* vault. The edge then accepts no link. That is for the time when
+  the old vault is lost or stolen and the new one has no keys yet.
+- *The public half of the install identity key.* The edge checks snapshots and reports with it, and
+  a vault checks the private key it is handed against it.
 
 ---
 
@@ -80,29 +123,51 @@ and from apps" in place of mail.
 
 | State | Event | Who, and what proves it | Next state | Inbound mail | Submissions |
 |---|---|---|---|---|---|
-| **Blank.** No configuration; nothing starts (INV-8) | *Provision:* a file with the roster chain, a mark for the link that is in force, and a configuration valid under it | Root on the host, once. The host checks every signature in the chain and in the configuration | Keyed | No listener. Senders try again | None |
-| **Keyed.** It has made its own keys and shows their fingerprints. The configuration does not list them | *Listed:* a file with a higher configuration that lists exactly these keys and, for an edge, a first list for this epoch (design A) | The operator. Signatures under the roster in force | Serving | No listener | None. No link from the vault |
-| **Serving** | *Update:* a file with a roster link, a configuration, or both | The operator. Signatures; section 3.2 decides when it takes force | Serving | As design A and ADR-016 say. **A waiting roster changes nothing** | The same |
-| Serving | *Provision* | Anyone | Refused. The pin store is not blank | No change | No change |
+| **Blank.** No configuration; nothing starts (INV-8) | *Provision:* a file with the roster chain, a mark for the link that is in force, and a configuration valid under it | Root on the host. The host checks every signature in the chain and in the configuration. It takes the mark on root's word | Keyed. New keys are made | No listener. Senders try again | None |
+| **Blank**, the vault only | *Make keys,* then *provision* with a configuration that already lists exactly those keys | Root on the host, as above. `init` or the restore tool makes the keys. It is a command that ends, not a service: it opens no listener and no link, so INV-8 holds | Serving | Not applicable | None before it serves |
+| **Keyed.** It has made its own keys and shows their fingerprints. The configuration does not list them | *Listed:* a file with a higher configuration that lists exactly these keys and, for an edge, the list for this epoch (design A) | The operator. Signatures under the roster in force | Serving | No listener | None. No link from the vault |
+| **Serving** | *Update:* a file with a roster link, a configuration, or both | The operator. Signatures; section 3.2 decides when a link takes force | Serving | As design A and ADR-016 say. **A waiting roster changes nothing** | The same |
+| Serving or keyed | *Provision* | Anyone | Refused. The host is not blank | No change | No change |
+| Any | *Wipe:* the pin store (on the vault, `system.db`'s roster and configuration) and the key file are removed | Root on the host | Blank. For the edge this is event 8 of design A | No listener | None |
+
+*Always new keys.* Provisioning always makes new keys and, for an edge, needs a new seal epoch. A
+key file found on a blank host is destroyed. So a host whose pin store was lost while its key file
+survived is *blank*, not *serving*. A list from an earlier rebuild cannot fit it, because its epoch
+has passed and its configuration lists other keys.
 
 *Why a blank host may be told.* A blank host has no memory to check the claim with. Making it wait
 72 hours protects nothing: the person at its console has root, can run other software on it, and can
-read all mail that reaches it. A thief with the sheet and root on a new edge gets an edge that
-trusts his roster. The vault and the apps do not. They hold the old roster and wait, so they refuse
-the configuration that lists his edge. "The delay is always counted by somebody" (X-29 point 1)
-stays true, and the somebody is every party with a memory. If no host with a memory is left, the
-apps still count.
+read all mail that reaches it. Root can also wipe a serving host and provision it again, at any
+time. A thief with the sheet and root on a new edge gets an edge that trusts his roster. The vault
+and the apps do not. They hold the old roster and wait, so they refuse the configuration that lists
+his edge. "The delay is always counted by somebody" (X-29 point 1) stays true, and the somebody is
+every party with a memory. If no host with a memory is left, the apps still count.
 
 *Reading back.* After each file the owner's tool compares what the host reports with what it signed:
-the hash of the roster in force, of a waiting link, of the configuration, and of the list. The
-report comes back as a file or on the console. This is how a truncated roster chain on a blank host
-is found.
+the hash of the roster in force, of a waiting link, of the configuration, and of the list. This is
+how a truncated roster chain on a blank host is found. The host signs its report with a key whose
+fingerprint the owner has checked: the edge with its seal key, the vault with the install identity
+key. Before the owner has checked a key, the report is read on the console. Nobody who only carries
+a report can then change it. A host that is itself compromised can still lie.
 
-*Judging a file.* Roster links first, then the configuration, then the list or the lift. Each is
-accepted or refused alone, and the command prints which. Each accepted item is written, synced and
-renamed into place, as ADR-016 point 3 does for a snapshot. A configuration with the version the
-host already holds and another hash is refused with an alert. One more than 1,000 above it is
-refused.
+*Judging a file.* The command has a limit for the size and the number of links (INV-5). Roster links
+come first, then the configuration, then everything else. Each is accepted or refused alone, and the
+command prints which. Each accepted item is written, synced and renamed into place, as ADR-016 point
+3 does for a snapshot. A configuration with the version the host already holds and another hash is
+refused with an alert. One more than 1,000 above it is refused.
+
+*What the command may do without an owner's signature.* Three things only. On a blank host it takes
+root's mark for the roster in force. It takes bodies that an owner-signed list fixes by hash, and a
+snapshot that the vault signed. And it takes the install identity key on a restored vault, after it
+has checked it against the public half in the configuration. Every kind of file has a negative test:
+unsigned, signed by a removed key, for another install, too old, too large.
+
+*What one key may not sign alone* **[CEO decides]**. A configuration needs the threshold if,
+compared with the one in force on the verifier, it changes or removes the vault's link keys or the
+identity key, or removes an edge. Each verifier makes that comparison itself. Without this rule, one
+stolen key of three and a login could cut off the true vault and put the edge into HOLDING (design
+C), and only a report and a lift would lead out. All other configurations need one key, as today. In
+the simpler design the threshold is 1 and the rule asks nothing more.
 
 ### 3.2 A roster link, at one verifier
 
@@ -113,11 +178,13 @@ A *quick* roster is signed by the threshold of owner keys and leaves both recove
 |---|---|---|---|---|
 | Unknown | A quick roster arrives, next serial, naming the last link by hash | Its signatures | **In force** at once | The new one |
 | Unknown | A delayed roster arrives, next serial, naming the last link by hash | Its signatures | **Waiting.** The verifier stores the moment by its own clock | The old one, with all its powers |
-| Waiting | 72 hours have passed since the stored moment, and no valid cancellation is held | The verifier's own clock | **In force** | The new one |
+| Waiting | 72 hours have passed since the stored moment, and no valid cancellation is held | The verifier's own clock (section 6) | **In force** | The new one |
 | Waiting | A cancellation that names this link arrives | An owner key of the roster in force, for a link signed with the sheet. The owner recovery key of the roster in force, for an owner-signed link that changes a recovery key | **Cancelled.** Everything behind it is void. The cancellation is the last link, and the next roster names it and takes the next serial | The old one |
 | In force | A cancellation that names this link arrives | Anyone | Refused, with an alert | No change |
 | Waiting or in force | A second valid successor of the same earlier link | Anyone | Refused, with an alert. The first one verified stands | No change |
-| Waiting | Links or a configuration signed under the waiting roster arrive | Their signatures | Stored behind it. They take force when it does, never before. Of several configurations the highest is kept | The old one |
+| Waiting | A roster link signed under the waiting roster arrives | Its signatures | Stored behind it. It takes force when it does, never before | The old one |
+| Waiting | A configuration, a list, a lift or an account end signed under the waiting roster arrives | Its signatures | Refused, and not stored. "Place it again when the roster is in force" | The old one |
+| Any, at an app only | The member sets the roster by hand (below) | The member, with a fingerprint that the owner gave in person | The named link is **in force** at this app | The named one |
 
 **Three rules that follow.**
 
@@ -128,57 +195,107 @@ A *quick* roster is signed by the threshold of owner keys and leaves both recove
 3. *Waiting stops nothing.* Seal epochs, rebuild lists and lifts can be signed under the roster in
    force while another waits. The old rule let whoever kept a roster waiting block them.
 
+**How an app gets a link.** From the vault, or as a file or a code from the owner by any other way.
+The signature decides, as it does on a host. So a cancellation reaches an app also when the vault
+drops it, and a rightful new roster can start an app's 72 hours before the vault is back. When a
+link comes into force, the app asks the vault again for the newest configuration.
+
 **What an app shows and does while a link waits.** It shows "the owners of this install are
 changing", with the time left, so a member can ask the owner. It goes on under the old roster: it
-reads mail, receives, and sends to the edge it knows. If the only configuration it can use for the
-current edge stands behind the waiting link, it cannot check that edge's keys. It then shows new
-mail as "not verified yet" and sends nothing until the wait is over.
+reads mail, receives, and sends to an edge that its own configuration lists. If its configuration
+does not list the present edge, it cannot check that edge's keys. It then shows new mail as "not
+verified yet" and sends nothing until the wait is over and a newer configuration has come.
 
-*A louder warning.* While a link waits at an app, the app looks at the next fresh receipt of an edge
-it already trusts. If that receipt shows neither this link in force nor this link waiting, the app
-says: "your server has not been told of this change; speak to an owner before you go on". It is a
-warning and never a gate, so no wait depends on a receipt.
+**A louder warning.** While a link waits at an app, the app looks at the next fresh receipt of an
+edge it already trusts. If that receipt shows neither this link in force nor this link waiting, the
+app says: "your server has not been told of this change; speak to an owner before you go on". It
+says the same if no fresh receipt comes while the link waits, since the vault carries receipts and
+can hold them back. It is a warning and never a gate, so no wait depends on a receipt.
 
-**Forks.** Two verifiers can end up apart: a cancellation reaches one just before its 72 hours end,
-and another just after. Nothing merges them. Apps see a roster hash in the receipt that is not their
-own, and warn. The host that took the wrong roster is made blank and provisioned again. To avoid it,
-a cancellation is placed on every host that has the waiting link before it is sent anywhere else,
-and the tool reads each host back.
+**Setting the roster by hand.** This is the exit for an app on a wrong branch. The owner's tool
+shows the fingerprint of the roster in force, and the member scans or types it into the app, with
+the owner present. The app then needs a roster chain that contains this fingerprint, from any
+carrier. It verifies the chain, puts that link in force without a wait, and drops the branch it
+held. This is the same trust that an invite rests on. The app offers it only while a link waits or
+while a receipt or a configuration does not fit its own roster. It says that the owner must be there
+in person and never on a call that they did not make. *Residual:* a member who is talked into it by
+a thief with the vault then trusts the thief's edge keys.
+
+**Forks.** Two verifiers can end up apart. A cancellation reaches one just before its 72 hours end,
+and another just after. Two owners with a threshold of 1 each sign a quick roster on the same
+evening. One owner places a quick roster on one host while a delayed one waits on the other. Nothing
+merges the branches, and no later roster is valid on both.
+
+- *The cost.* An app is set by hand. A vault is wiped, provisioned and lifted, which is a restore
+  (design C). An edge is wiped and provisioned, which is a full rebuild (design A): a new seal
+  epoch, every account held, a card from every member, a DNS change.
+- *How the tool avoids it.* It refuses to sign a roster while any running host has not reported the
+  last one in force, or reports one waiting. Two exceptions: a cancellation, and a roster signed
+  with the sheet when the old keys are gone. Two owner devices do not see each other's work. So one
+  of them is named as the one that signs rosters, or, with a threshold of 2 **[CEO decides]**, both
+  sign.
+- A cancellation is placed on every host that has the waiting link before it is sent anywhere else,
+  and the tool reads each host back.
 
 ### 3.3 First setup
 
 1. On the owner device: make the owner key and the sheet. Enter the words again. Sign roster 1.
 2. On the vault host: `init` takes the owner's public keys and makes the vault's keys. It writes a
-   request file with the domains and the vault's link keys.
-3. The tool signs configuration 1: install, domains, the vault's link keys, no edge.
-4. Provision the vault and the edge with roster 1, marked in force, and configuration 1. Both start
-   under a signed configuration (INV-8).
+   request file with the domains, the vault's link keys and the public identity key. It then ends.
+   Nothing runs yet.
+3. The owner compares the fingerprints of the vault's keys with the vault host itself. The tool
+   signs configuration 1: install, domains, the vault's keys, no edge.
+4. Provision the vault and the edge with roster 1, marked in force, and configuration 1. The vault
+   finds its own keys in it and is *serving*. The edge is *keyed*. Both start under a signed
+   configuration (INV-8).
 5. The edge makes its keys. The owner checks the fingerprints of all three with the edge itself.
-6. The tool signs configuration 2, which lists them, and a first list for epoch 1 that is empty and
-   has `finished` set.
+6. The tool signs configuration 2, which lists them, and an empty list for epoch 1. An empty list
+   has no held account, so the rebuild of design A is over as soon as it is accepted.
 7. Place the file **on the edge**. It is *serving*. Place it on the vault. The vault pins the edge
    from it and dials.
 
 Configuration 2 never travels over the link that it opens. The same steps serve every re-key:
-"configuration 1" is then whatever configuration is newest, and it need not list the new edge.
+"configuration 1" is then whatever configuration is newest, and it need not list the new edge. *An
+install that is founded again* uses these steps too, but its list is not empty: it carries every
+member and every old address (design A, VA-12).
 
 ### 3.4 One order for replacing a host
 
 This is for the edge, for the vault, and for both, whether or not a roster is waiting.
 
+0. **If anything was stolen,** act before anything is signed. On the edge host, block the vault link
+   with the host's own means, for example its firewall. Change the logins of every host that is
+   still running. A stolen vault otherwise takes the spool, and carries what a stolen owner key
+   signs. This step uses no command of ours and changes no state of ours. It must last through a
+   restart of the host.
 1. **Settle the roster.**
    - If the keys of the roster in force can still sign, go to step 2 under that roster. If another
      one is waiting, first cancel it, or put it in the file as waiting.
    - If they cannot, sign a new roster with the sheet and place it on every host that is still
-     running. Wait until those hosts report it in force. If no host is left, there is nothing to
-     wait for here.
+     running. If no host is left, there is nothing to wait for here. Otherwise the next paragraph
+     says when to wait.
 2. **Provision** each missing host with that roster marked in force, and the newest configuration.
 3. **Check** the new host's keys with the host itself.
 4. **Sign and place** the next configuration on every host, the edge first. For a new edge, add the
-   list of design A. For a restored vault, add the lift when design C allows it.
+   list of design A. For a restored vault, add the lift when design C allows it. If the old vault
+   was stolen and the new one has no keys yet, this configuration names no vault.
 
-A host is never provisioned under a roster that a running host still holds as waiting. That is the
-whole rule for VA-04.
+**Provisioning while the vault still counts.** *(Replaces the rule that a host is never provisioned
+under a roster that a running host holds as waiting.)* A new edge may be provisioned at once with
+the new roster marked in force. It takes its list and its bodies by file. It also needs a routing
+snapshot before it may receive (design A, section 3): the operator exports the newest one from the
+vault host and puts it in the same file. The edge then receives and spools for every live account.
+The vault refuses the new configuration, because it still counts. When its own 72 hours end, the
+operator places that configuration on the vault again, and the link comes up. Nobody can send until
+then.
+
+The tool asks which case it is:
+
+- *The old key was lost.* Go on at once. Nobody can cancel the new roster.
+- *The old key may be in other hands.* Wait until every running host reports the new roster in
+  force. Its holder could cancel the roster at the vault, and the new edge would then stand on
+  another branch and need a second rebuild. No host can check this rule, and it stops no thief. It
+  saves the owner one wasted rebuild.
 
 ### 3.5 How an owner device gets what it must sign
 
@@ -187,17 +304,35 @@ world.
 
 | What | The request file comes from | The signed result goes to |
 |---|---|---|
-| A grant or a delegation | The owner's mail app. It holds the request and who asked | Back to the owner's mail app, which sends it to the vault as an ordinary call with its own device certificate |
-| A roster, a cancellation, a configuration | The tool itself, or a host's request file with its public keys | The hosts, as a hand-over file. The vault then serves it to apps |
-| A list for a rebuild | The owner's mail app (daily list and receipt) and the members' cards | The edge |
+| A grant, an account end or **[CEO decides]** a delegation | The owner's mail app. It holds the request and who asked | Back to the owner's mail app, which sends it to the vault as an ordinary call with its own device certificate. An account end may also go to a host by file |
+| A roster, a cancellation, a configuration | The tool itself, or a host's request file with its public keys | The hosts, as a hand-over file. The vault then serves it to apps. The owner may also hand a roster or a cancellation to an app |
+| A list for a rebuild | The owner's mail app (daily list, receipt, install manifest) and the members' cards | The edge |
 | A restore lift | The restored vault, which writes the differences to a file | The restored vault and the edge |
 
 Before it signs, the tool shows in words what the signature will do. It verifies every signed object
 in the request itself and marks the rest "not proven". It never shows only a hash.
 
+**What the tool reads.** Cards come from members, differences from a restored vault, and keys from a
+host that may be false. So every file has a size limit, and every parser in the tool takes a budget,
+as INV-5 asks of a server. The tool shows each fingerprint that it is about to list, and the owner
+compares it with the host's console before it signs. Until then the key is "not proven" and the tool
+refuses.
+
+**Signed means in force.** The tool treats every object as in force from the moment it is signed,
+whether or not it was placed. Anyone with a copy and a login could place it later. It keeps a list
+of what was signed and not yet read back from a host, and shows it at every start. To withdraw an
+object:
+
+- a roster or a configuration: sign a successor and place it. It uses up the serial or the version;
+- a lift: nothing to do once the edge's table has changed, because its hashes no longer fit (design
+  C). Until then, destroy the copies or let a new report be made;
+- a list for a rebuild: wipe the edge again. The next epoch makes the old list useless. Until then
+  it can only be placed on a blank edge whose keys its configuration names;
+- a cancellation or an account end: neither can be withdrawn. The tool says so before it signs.
+
 So the vault needs no fifth identity (ADR-009 point 2), and a restricted vault need not serve
 anybody to receive its lift. A file placed on a host is an act of its operator, not a call, so I
-read INV-4 as not touched. Section 9 asks for that reading to be confirmed.
+read INV-4 as not touched. The CEO must confirm that reading (end of section 9).
 
 ---
 
@@ -209,21 +344,21 @@ owner key is the threshold.
 | # | Party | Incoming mail, outgoing mail, addresses | What the member sees | Stopped by, or residual |
 |---|---|---|---|---|
 | 1 | Member's copied device, or a member's replaced recovery sheet | Nothing here. Neither signs owner material | Nothing | See design A |
-| 2 | Sheet alone | Nothing. It can sign a roster but place it nowhere | Nothing | Section 2: files need a login |
+| 2 | Sheet alone | Nothing on a host: files need a login. It can hand a roster to a member's app, which then shows the notice and counts | "The owners are changing" | Section 2. The owner cancels, and hands the cancellation to that app |
 | 3 | Sheet and a login on a running host | A roster that waits there 72 hours in the open. If no owner key cancels it, it is in force on that host | Nothing until the vault serves it. Then the notice, for 72 hours | Section 3.2; the operator notice (ADR-016 point 5); a cancellation |
 | 4 | Sheet and root on a blank edge | An edge under his roster. The vault and the apps refuse it. Mail that senders bring there he could read with root alone | Receipts stop or fail to verify | Section 3.1. Residual: the edge host |
-| 5 | One owner key, threshold 2 or more | Signs configurations, grants and moves, as today. Cannot change the roster or sign a rebuild list | A moved address, at the next receipt check | ADR-014 point 3 |
-| 6 | Threshold of owner keys, with a login on the hosts | Everything the owners can do: remove other owners at once; list any keys; design A row 5 | Changed roster and seal epoch | **Residual.** In a household this is one key and one person |
-| 7 | A removed owner key alone | Nothing. A late cancellation is refused wherever the new roster is in force | Nothing | Section 3.2 |
-| 8 | A removed owner key and the vault | Nothing against the edge or an app that has the new roster. An app that has not seen it can be kept on the old one: shown false edge keys, it seals its outgoing mail to them and believes forged receipts | A new seal epoch. The owner can compare the roster fingerprint shown in the app | **Residual**, for a recovering app and one that was offline |
-| 9 | Vault | Withholds rosters and configurations from apps. Cannot forge one, and cannot affect the edge | A receipt whose roster or configuration is newer than the app's own: a warning at once (ADR-001 point 4) | Signatures; receipts. Residual: delay |
-| 10 | Sheet and vault | Shows the apps a new roster, keeps the owner's app and the cancellation in the dark, and after 72 hours lists false edge keys to the apps. Reads their outgoing mail. The true edge is not touched, so incoming mail and addresses are safe | For 72 hours: "the owners are changing". Then a new seal epoch. Receipts of the true edge still show the old roster | **Residual.** Narrower in effect: the true edge never takes his roster, and every app must show the notice. Weaker in one way: the edge's own notice (ADR-016 point 5) does not fire, since the edge never sees the link. The louder warning in section 3.2 is what replaces it |
+| 5 | One owner key, threshold 2 or more **[CEO decides]** | Signs grants and moves, as today. With a login on a host it can also place a configuration that adds an edge or a seal key, changes settings, or raises the version by up to 1,000. It cannot replace or drop the vault, drop an edge, change the roster, sign a rebuild list or end an account | A moved address, or a new seal epoch, at the next receipt check | ADR-014 point 3; section 3.1, "What one key may not sign alone". Residual: with the vault, row 11 |
+| 6 | Threshold of owner keys, with a login on the hosts | Everything the owners can do: remove other owners at once; list any keys, the vault's included; end accounts; design A row 5 | Changed roster and seal epoch | **Residual.** In a household this is one key and one person |
+| 7 | A removed owner key alone | Nothing. A late cancellation is refused wherever the new roster is in force. An app that still counts, or a recovering one, accepts a cancellation that is handed to it | Nothing, or "the change was cancelled" | Section 3.2. The way out for the app: setting the roster by hand |
+| 8 | A removed owner key and the vault | Nothing against the edge or an app that has the new roster. An app that has not seen it can be kept on the old one: shown false edge keys, it seals its outgoing mail to them and believes forged receipts. **Every recovery starts from the roster in the wrap,** so every recovering member is exposed until somebody compares a fingerprint | A new seal epoch. The app shows the roster fingerprint, and at the end of a recovery it asks the member to compare it with the owner | **Residual**, for a recovering app and one that was offline. The way out is setting the roster by hand |
+| 9 | Vault | Withholds rosters and configurations from apps. Cannot forge one, and cannot affect the edge | A receipt whose roster or configuration is newer than the app's own: a warning at once (ADR-001 point 4) | Signatures; receipts; the owner can hand the file over. Residual: delay |
+| 10 | Sheet and vault | Shows the apps a new roster and withholds the cancellation. After 72 hours it lists false edge keys to the apps and reads their outgoing mail. The true edge is not touched, so incoming mail and addresses are safe | For 72 hours: "the owners are changing", and the louder warning, also when receipts stop. Then a new seal epoch | The member asks the owner, and the owner hands over the cancellation, which the app takes. **Residual:** a member who ignores the notice for 72 hours. Setting the roster by hand repairs the app afterwards. The edge's own notice (ADR-016 point 5) does not fire, since the edge never sees the link |
 | 11 | One owner key and vault | As today: lists a false seal key, reads outgoing mail sealed to it, forges receipts | A new seal epoch | Residual stated in ADR-014 point 8 |
 | 12 | Sheet and one owner key (a sole owner) | The whole install, after 72 hours for the sheet and at once for the rest | The notice | Residual. Found the install again |
-| 13 | Stolen owner key against the sheet, or the reverse | Each cancels the other's roster (H35). Rebuilds and lifts are no longer blocked meanwhile | Repeated notices | H35 stands |
-| 14 | Edge host (root) | Reads SMTP in the clear. Can show any roster in its receipts | A mismatch with the app's own roster | Residual the spec accepts |
+| 13 | Stolen owner key against the sheet, or the reverse | Each cancels the other's roster (H35). Rebuilds and lifts are no longer blocked meanwhile. **While the stolen key is in the roster in force it keeps all its powers:** with the stolen vault it can create an account and move addresses to it (section 5, VB-05) | Repeated notices | H35 stands; section 3.4, step 0. Residual: found the install again |
+| 14 | Edge host (root) | Reads SMTP in the clear. Can show any roster in its receipts, and sign a false report | A mismatch with the app's own roster | Residual the spec accepts |
 | 15 | Edge host and vault | Row 14, and withholding | "Edge unreachable", or a mismatch | Residual |
-| 16 | Delegated administrator, alone or with the vault | Nothing here. Can invite a member with a false roster fingerprint, since the invite carries the anchor | The new member sees nothing at first | Residual that exists today: whoever makes the invite is trusted for it |
+| 16 | Delegated administrator **[CEO decides]**, or an owner, alone or with the vault | Nothing here. Can invite a member with a false roster fingerprint, since the invite carries the anchor | The new member sees nothing at first | Residual that exists today: whoever makes the invite is trusted for it |
 
 ---
 
@@ -235,17 +370,20 @@ owner key is the threshold.
 2. The owner signs R2 with the sheet. It lists a new key.
 3. Section 3.4 step 1: R1's key cannot sign, so R2 is placed on the vault, which is running. The
    vault starts its clock. It serves R2 to the apps, and each starts its own.
-4. After 72 hours the vault reports R2 in force. Nobody needed a receipt. **The deadlock ends
-   here.**
-5. The new edge is provisioned with R2 marked in force. It makes its keys. The new owner key signs
-   the configuration that lists them, and the list of design A.
-6. The file goes on the edge, then on the vault. The vault knows the signer, pins the edge and
-   dials.
+4. The key was *lost*, not stolen. The new edge is provisioned at once with R2 marked in force. It
+   makes its keys. The new owner key signs the configuration that lists them, and the list of design
+   A.
+5. The file goes on the edge, with the vault's newest snapshot in it. The edge receives and spools
+   for every member who gave a card. **The deadlock ends here.** Nobody needed a receipt.
+6. The vault refuses that configuration while it counts, and says so. After 72 hours it reports R2
+   in force. The operator places the configuration again. The vault knows the signer, pins the edge
+   and dials. The spool drains.
 7. An app that was online has R2 in force by then. One that comes online later waits its own 72
    hours, reads its stored mail meanwhile, and cannot send until then.
 
-Mail is deferred for the 72 hours and the time of the rebuild. Senders try for about 5 days, which
-leaves about 2 days for the rebuild. If a second owner key had been kept, step 3 would not wait.
+Mail is deferred only for the time of the rebuild itself. Nobody can send for 72 hours. *If the key
+may have been stolen,* the owner waits before step 4. Senders try for about 5 days, which leaves
+about 2 days for the rebuild. A second owner key removes the wait in both cases.
 
 ### VA-04, scenario B: later, after the sheet was once used
 
@@ -254,7 +392,8 @@ only R2 lists.
 
 - *A vault restored from an older backup* is provisioned by the operator with R2 in force. No wait.
 - *An app that recovers with the words* pins the older roster from its wrap. It receives the chain
-  and waits once, 72 hours. It can read stored mail. It then trusts the edge.
+  and waits once, 72 hours. It can read stored mail. It then trusts the edge. With the owner
+  present, the member sets the roster by hand and does not wait.
 - *A newly enrolled app* gets the fingerprint of the roster in force from the invite, not that of
   roster 1. No wait.
 - *A device that was offline* is as the recovering app.
@@ -265,7 +404,8 @@ No case needs a receipt from an edge it does not trust yet.
 
 1. A thief with the sheet signs R2, listing his key, and with that key R3.
 2. He gets both to a verifier that has R1 in force.
-3. R2 waits. R3 is stored behind it. **The successor gives R2 nothing.**
+3. R2 waits. R3 is stored behind it. **The successor gives R2 nothing.** A configuration signed by
+   R3's key is refused outright.
 4. An owner key of R1 cancels R2. R3 is void with it.
 5. If nobody cancels within 72 hours, he has won, as the sheet's design says. That is a wait in the
    open, not a shortcut.
@@ -278,10 +418,22 @@ No case needs a receipt from an edge it does not trust yet.
    here.**
 4. The vault, running or restored, is the same. An honest vault therefore never passes the
    cancellation on.
-5. A recovering app that has R1 in force and sees R2 waiting would accept the cancellation. Only a
-   compromised vault would show it one. That vault could as well hide R2. This is row 8, a residual.
-   It cannot be closed by signatures: to an app that knows only R1, a rightful and a late
-   cancellation look the same.
+5. A recovering app that has R1 in force and sees R2 waiting would accept the cancellation, from a
+   compromised vault or from whoever hands it over. This is rows 7 and 8, a residual. It cannot be
+   closed by signatures: to an app that knows only R1, a rightful and a late cancellation look the
+   same. The app is not stuck: the owner gives the fingerprint of R2 in person, and the app takes
+   it.
+
+### WB-01: the sheet, the vault, and a cancellation that is dropped
+
+1. A thief has the owner's sheet and the vault. He shows the apps R2.
+2. A member sees "the owners of this install are changing". No receipt of the edge shows R2, or no
+   receipt comes at all, so the louder warning stands beside it. She calls the owner.
+3. The owner cancels R2. The vault does not pass it on.
+4. The owner hands the cancellation to the member as a file or a code. The app verifies it under R1.
+   **Stops here:** R2 is void at that app.
+5. A member who did nothing for 72 hours follows the thief. The owner then gives her the fingerprint
+   of the true roster in person, and the app returns.
 
 ### VA-05: the configuration that lists the edge's keys
 
@@ -289,38 +441,59 @@ No case needs a receipt from an edge it does not trust yet.
 2. The owner checks them and signs configuration 2.
 3. The file is placed on the edge itself. **Stops here:** the edge does not need the link to receive
    what opens the link.
-4. The edge holds a configuration that lists it, and a first list. It serves. The vault gets the
+4. The edge holds a configuration that lists it, and an empty list. It serves. The vault gets the
    same file and dials.
 5. The test "it serves after version 2" can pass. At a re-key the steps are the same.
 
 ### VB-05: a new roster while the vault is restricted
 
-1. A burglary takes the vault and the only owner key. The sheet and the edge remain.
+*The key and the vault are lost, for example in a fire.*
+
+1. The sheet and the edge remain.
 2. The owner restores the vault on new hardware. She signs R2 with the sheet.
 3. Section 3.4 step 1: the edge is the host still running. R2 is placed **on the edge, by file**. No
    frame from the vault is needed. The edge starts its clock.
 4. For 72 hours the edge goes on receiving under its snapshot, which is valid for 16 days from its
-   issue. The restored vault has no link yet.
-5. The edge reports R2 in force. The restored vault is provisioned with R2 in force.
-6. The new owner key signs a configuration that lists the vault's new link keys. It goes on the
+   issue. The restored vault has no link yet. It can be provisioned with R2 in force meanwhile.
+5. The edge reports R2 in force. Only now does the new owner key sign a configuration that lists the
+   vault's new link keys. One signed earlier would have been refused by the edge. It goes on the
    edge, then on the vault. The link comes up.
-7. The vault reconciles, writes the differences to a file, and the owner signs the lift. The edge
+6. The vault reconciles, writes the differences to a file, and the owner signs the lift. The edge
    can verify it, because R2 is in force there. **The lift is within reach.**
 
-Remaining cost: apps that had only R1 count their own 72 hours. Those that were online cannot have
-seen R2 before the vault was back, so their wait starts then. Section 9 gives this as an open point.
+*A burglary takes the vault and the only owner key.* The key is not lost. It is in other hands, and
+the roster in force on the edge lists it for 72 hours more. In that time the burglar has the
+threshold of that roster, a vault whose link keys the edge still pins, and perhaps the operator's
+login from the same computer.
+
+1. If nothing is done, he starts the stolen vault elsewhere. He signs a new account of his own and a
+   move of a member's address to it. The edge accepts both, and he reads that member's new mail. He
+   also takes the spool.
+2. **Step 0 of section 3.4 comes first:** the owner blocks the vault link on the edge host and
+   changes its login. The stolen vault now reaches nothing. The edge receives as in any outage.
+3. The owner signs R2 with the sheet and places it on the edge. The steps above follow.
+4. What he did before step 0 stays done. Each grant he signed is in the edge's audit chain, and the
+   owner reviews it (ADR-014 point 7).
+5. If he still has a login, he places a cancellation of R2, and the owner's 72 hours never end
+   (H35). **The end is then to found the install again** (ADR-014 point 7).
+
+*What apps pay.* An app whose configuration still lists the present edge goes on sending after the
+lift, with a warning about a newer configuration. Here the edge was not replaced, so that is every
+app. Only if the edge was replaced under R2 as well does an app wait out its own 72 hours before it
+can send. The owner can hand R2 to the apps early, so that this time runs while the vault is being
+restored.
 
 ### VB-09: how a restored vault reaches the edge
 
-1. The vault's link keys are not in the backup. The restored vault makes new ones, as a keyed host
-   does.
+1. The vault's link keys are not in the backup. The restore tool clears whatever roster and
+   configuration came with it and makes new link keys.
 2. The owner device opens the identity backup with the sheet. The identity key goes to the new host
    on the medium that carries the hand-over file. It is a secret, so it is not in the file itself
-   (section 9).
+   (section 9). The host checks it against the public half in the configuration.
 3. The vault is provisioned with the roster chain and the newest configuration. It verifies them
    from roster 1. So it can pin an edge that was re-keyed after the backup.
-4. The owner signs a configuration with the vault's new link keys and places it on the edge. The
-   edge now refuses the old keys and accepts the new ones. INV-9 holds both ways.
+4. The owner signs a configuration with the vault's new link keys, with the threshold, and places it
+   on the edge. The edge now refuses the old keys and accepts the new ones. INV-9 holds both ways.
 5. Somebody who holds only the repository password can start a host, but its link keys are in no
    configuration. **The edge refuses it.**
 6. The owner's device is known by what it signed, not by the restored device index.
@@ -335,13 +508,25 @@ seen R2 before the vault was back, so their wait starts then. Section 9 gives th
    that needs the edge's configuration and an edge that needs the vault's replay, ends here.**
 4. *Check the keys* of both: three on the edge, two on the vault.
 5. *Sign one configuration* that lists all five, and the list of design A. Place the file on the
-   edge, then on the vault. Each pins the other from it, and the link comes up.
+   edge, then on the vault. Each pins the other from it, and the link comes up. If the new vault is
+   not ready, the configuration names no vault, and a later one adds it. The old vault, which may
+   have been stolen, is pinned nowhere.
 6. The edge fills its store from the list and from the bodies in the file (design A).
 7. The vault, still restricted, takes the edge's store, and the owner signs the lift, which is
-   placed
-   by file. Design C must allow this step.
-8. If R2 was needed in step 2, every app still counts its own 72 hours. A thief with the sheet gains
-   two hosts of his own by this path, and no app that trusts them before that time.
+   placed by file. The edge takes no mail before the vault has issued a snapshot, which is after the
+   lift.
+8. If R2 was needed in step 2, every app still counts its own 72 hours, unless the member sets the
+   roster by hand. A thief with the sheet gains two hosts of his own by this path, and no app that
+   trusts them before that time.
+
+### WB-03: the pin store is lost and the key file is not
+
+1. The pin store is damaged. The key file still opens.
+2. The host has no roster and no configuration, so it is *blank* and does not start.
+3. The operator provisions it. The old key file is destroyed and new keys are made.
+4. The operator places last year's bundle, which the tool kept. Its configuration lists the old
+   keys, and its epoch has passed. **Refused.** No account comes back under a replaced key.
+5. The tool builds a new list from new cards.
 
 ### The other findings
 
@@ -360,21 +545,25 @@ seen R2 before the vault was back, so their wait starts then. Section 9 gives th
 
 | Fact | Used by | Where it is stored |
 |---|---|---|
-| Whether the host is blank, keyed or serving | 3.1 | Follows from the pin store (on the vault, `system.db`): no configuration; a configuration without its own keys; one with them |
+| Whether the host is blank, keyed or serving | 3.1 | Follows from the pin store (on the vault, `system.db`): no configuration; a configuration without its own keys; one with them. An edge also needs its list. A key file alone counts for nothing |
 | Fingerprint of the first roster, and the whole chain with cancellations | 3.2 | Edge: pin store. Vault: `system.db`. App: its own store |
-| Which link is in force, and whether by provisioning or by its own count | 3.2, read back | The same |
-| For each delayed link: the moment first verified | 3.2 | The same, written before the link counts as received |
-| Links and the one configuration behind a waiting link | 3.2 | The same |
-| Configuration: version, hash, `roster_serial` it was signed under | 3.1 | The same |
-| The edge's three keys and the vault's two link keys | Pins both ways | The owner-signed configuration |
-| The host's own private keys | *Keyed* | Edge: the TPM-sealed key file. Vault: its key store, not in the backup |
-| The roster fingerprint an app starts from | 3.2 | The invite, for a new account. The wrap under the recovery words, for recovery. The sealed link message, for a second device |
+| Which link is in force, and whether by provisioning, by its own count or, at an app, by hand | 3.2, read back | The same |
+| For each delayed link: the moment first verified, by both clocks | 3.2 | The same, written before the link counts as received |
+| Roster links behind a waiting link | 3.2 | The same |
+| Configuration: version, hash, `roster_serial` it was signed under | 3.1, also for the comparison that decides whether the threshold is needed | The same |
+| The edge's three keys, the vault's two link keys or "no vault", and the public identity key | Pins both ways; snapshots; the check of a handed-over identity key | The owner-signed configuration |
+| The host's own private keys | *Keyed*; signing the report | Edge: the TPM-sealed key file. Vault: its key store. Its link keys are not in the backup |
+| The roster fingerprint an app starts from | 3.2 | The invite, for a new account. The wrap under the recovery words, for recovery. The sealed link message, for a second device. The owner's screen, when set by hand |
 | `roster_serial` and hash of the roster **in force**; `pending_roster` and the end of **the edge's own** wait | Warnings in apps | `PinReceipt`. The app never uses the edge's time as its own |
-| Everything the owner device has signed | Read back; the next version number | The owner device |
+| Everything the owner device has signed, and for each host what it has read back | Read back; the next version number; the refusal to sign a roster; "Signed means in force" | The owner device |
+| Which fingerprints the owner has compared | Listing a key; checking a report | The owner device |
 
-*The clock.* A verifier uses its own. If its clock is found earlier than the stored moment, the wait
-starts again from the new reading. A clock set forward ends the wait early. Whoever can do that
-controls the host or the device.
+*The clock.* Time from the network is not authenticated on most hosts. So a verifier stores two
+readings at the start: its wall clock, and a running clock that nobody can set from outside while
+the host is up. The wait ends when both show 72 hours, that is, at the later of the two. After a
+restart the running clock starts from zero and says nothing about the time before. Then the wall
+clock alone decides. If the wall clock is found earlier than the stored moment, the wait starts
+again from the new reading. Whoever can both restart a host and set its clock controls it.
 
 ---
 
@@ -383,7 +572,7 @@ controls the host or the device.
 | Number | Value | Source |
 |---|---|---|
 | Wait of a delayed roster | 72 hours | ADR-014 point 4, ruling X-8 point 2. A judgment (VA-23) |
-| Threshold | 1 with one or two owners, 2 with three or more | ADR-014 point 2 |
+| Threshold | 1 with one or two owners, 2 with three or more | ADR-014 point 2. **[CEO decides]** whether V1 goes above 1 |
 | Largest jump of a configuration version | 1,000 | ADR-014 point 3 |
 | Life of a snapshot | 16 days from issue | ADR-016 point 1 |
 | How long senders retry | About 5 days | ADR-002 Context |
@@ -391,29 +580,42 @@ controls the host or the device.
 
 **Numbers to set:**
 
-- *Links and size of one hand-over file* (INV-5). Number to set. Too low, and an install with a long
-  roster history cannot be provisioned. Too high costs memory on a small host.
-- *How long an app waits for a configuration that stands behind a roster before it tells the member
-  to call the owner.* Number to set. Short alarms people in every honest change. Long hides a
-  withheld file.
+- *Links and size of one hand-over file, and the size of each file that the owner's tool reads*
+  (INV-5). Number to set. Too low, and an install with a long roster history cannot be provisioned.
+  Too high costs memory on a small host.
+- *How long an app that cannot check the present edge waits for a newer configuration before it
+  tells the member to call the owner.* Number to set. Short alarms people in every honest change.
+  Long hides a withheld file.
 
 ---
 
 ## 8. What it costs people
 
 **First setup:** two visits to the edge host, one with roster 1 and configuration 1, one with
-configuration 2. One to read the keys in between. The same on the vault. The older design had the
-same visits to the edge and could not finish.
+configuration 2. One to read the keys in between. On the vault: `init`, then a visit for each
+configuration. The older design had the same visits to the edge and could not finish.
 
-**Every change of the roster or the configuration:** one file, placed on both hosts. The older
-design sent it through the vault with no visit. This is the main new cost. For a household that
-changes its configuration rarely it is small. For an organisation with many changes it would not be.
+**Every change of the roster or the configuration:** one file, placed on both hosts, and a report
+read back from each. The older design sent it through the vault with no visit. This is the main new
+cost. For a household that changes its configuration rarely it is small. For an organisation with
+many changes it would not be.
+
+**After the sheet was used:** the configuration that follows is placed on a host only when that host
+reports the new roster in force. That can be one more visit.
 
 **Replacing a host:** section 3.4. With a second owner key: no wait. With only the sheet: 72 hours
-first.
+before the new and the old host talk to each other. A new edge can receive in that time, if the key
+was lost and not stolen.
+
+**After a theft:** step 0 of section 3.4 at once, before anything else. Then 72 hours in which the
+thief's key still counts. If the thief can place files, founding the install again, which costs
+every member a card and a reset.
+
+**A fork:** a full rebuild of the edge, or a restore of the vault (section 3.2).
 
 **Members:** nothing, except a notice while the owners change. A member who recovers with an old
-sheet, after the owners once used theirs, waits up to 72 hours before sending.
+sheet, after the owners once used theirs, waits up to 72 hours before sending, or meets the owner
+and sets the roster by hand.
 
 ---
 
@@ -422,62 +624,87 @@ sheet, after the owners once used theirs, waits up to 72 hours before sending.
 **What I could not make work as directed.**
 
 - *"Each verifier counts from when it first verified the roster"* has no meaning on a blank host,
-  which has never verified anything. The nearest thing that works is that root tells it, once. It
-  rests on one claim: root on a new edge already has everything that a false roster there would
-  give. A reviewer should attack that claim first.
-- *Apps have no direct path.* They still get rosters through the vault. A compromised vault can keep
-  an app on an old roster (row 8). The only check that does not pass through the vault is that
-  people compare the fingerprint the app shows.
+  which has never verified anything. The nearest thing that works is that root tells it. It rests on
+  one claim: root on a new edge already has everything that a false roster there would give. The
+  reviewer attacked that claim and it held. It would fail if a later design gave the edge a secret
+  that root cannot reach.
+- *Apps depend on people for a path beside the vault.* A cancellation or a fingerprint can now reach
+  an app from the owner's hand. No software makes sure that the owner and the member meet.
+- *A theft of the only owner key* has no repair by signatures while the thief can place files (H35).
 
 **Open.**
 
-1. *Scenario VB-05 and the apps.* Apps cannot see R2 until the restored vault is back, so they lose
-   up to 72 hours more before they can send. A member could instead type or scan the fingerprint of
-   the roster in force, given by the owner in person, as an invite does. I left it out, since it is
-   one more path and one that a caller could misuse.
-2. *Reading of INV-4.* Section 3.5 treats a placed file as an act of the operator. If the CEO reads
-   INV-4 more strictly, the command that reads the file needs a declared exception.
-3. *How the identity key travels* from the owner device to a restored vault host. ADR-007 point 7
+1. *The label of the host's signed report.* The seal key and the identity key exist, but a signature
+   needs a label of its own (ADR-003 point 2). For the cryptographer and the contracts.
+2. *How the identity key travels* from the owner device to a restored vault host. ADR-007 point 7
    says that it is handed over, not how. It is a secret on a removable medium in this design, unless
    it is sealed to the new host's key. That would be a new use of a key, so I leave it to the
    cryptographer.
-4. *A configuration signed by a key that was since removed* stays in force until the next version
+3. *A configuration signed by a key that was since removed* stays in force until the next version
    (ADR-014 point 3). The tool should always sign a new configuration together with a roster that
-   removes a key. I made that a habit of the tool, not a rule of the verifier.
-5. *Two owners with a threshold of 1* can each sign a quick roster first. The first one verified
-   stands, and hosts may differ. Section 3.2, "Forks", is the only remedy.
-6. *A second edge* needs its own file at every change. One that is missed shows in the receipts.
+   removes a key. That is a habit of the tool, not a rule of the verifier.
+4. *Two owners with a threshold of 1* who ignore the rule in "Forks" can still fork the install,
+   because their two devices do not see each other's work.
+5. *A second edge* needs its own file at every change. One that is missed shows in the receipts.
+6. *An app that was set by hand* has no memory of the 72 hours for that link. That is meant, but it
+   is the one place where a person's word replaces the wait. The cryptographer and the CPO should
+   both look at its wording.
 
 **What this needs from design C (the restricted vault).**
 
-- A restored vault starts *blank* and is provisioned by file. It takes no roster and no
+- A restored vault starts *blank* and is provisioned by file. The restore tool clears the roster,
+  the configuration and the link keys that came with the backup. It takes no roster and no
   configuration from the edge or an app.
 - The rule "no restore can be lifted during the 72 hours" goes. A lift is valid if the edge and the
   vault both have its signer's roster in force.
-- The lift reaches the vault and the edge as a file. The vault may also relay it.
+- The lift needs the **threshold**, not one key. It can end an account, and it is the way out of
+  HOLDING, which a configuration signed by the threshold brings about (WB-05).
+- The lift and the owner's decisions reach the vault and the edge as a file, and in no other way.
 - The differences that the owner must see are written to a file by a command on the vault host. The
   "reconciliation calls" for owner devices are then not needed.
-- A restricted vault may still serve rosters, cancellations and configurations to apps, so that
-  their clocks can start.
+- A vault exports its newest snapshot to a file on request, for a new edge that has no link yet. A
+  restricted vault does not.
+- An edge whose configuration named no vault and now names one goes to HOLDING, like any other
+  change of the link keys. After the loss of both hosts that is right, since a lift follows anyway.
 
-*What design C says back,* read in its draft of 2026-12-28. The hand-over file also carries the
-owner's decisions beside the lift. The restore tool clears the roster, configuration and link keys
-that came with the backup, or the vault is not *blank*. The lift goes by file only, so the vault
-need
-not relay it. C does not take the last point of the list above: a restricted vault serves no app at
-all. The cost is the longer wait of open point 1. The CTO should choose.
+*The CTO's ruling that a restricted vault serves no app* stands here. Its cost is small: apps go on
+sending if the edge was not replaced, and the owner can hand the roster to an app directly.
 
 **Records that must change to match.**
 
 | Record | Change |
 |---|---|
-| ADR-001 | Point 1: the invite names the roster in force; how the pin is set. Point 4: meaning of `roster_serial`, `pending_roster` and `effective_at`. Point 7: refer to design A |
+| ADR-001 | Point 1: the invite names the roster in force; how the pin is set, also by hand. Point 4: meaning of `roster_serial`, `pending_roster` and `effective_at`. Point 7: refer to design A |
 | ADR-002, ADR-008, ADR-019 | No change from this design. `spool` and `durability` settings reach the edge by file |
-| ADR-007 | Point 7: link keys are not in the backup. Point 8: the lift, the source of the roster, the 72 hours, how the owner device takes part |
-| ADR-009 | Point 2: no fifth identity; delete "Owner devices may reach the reconciliation calls only" |
+| ADR-007 | Point 7: link keys are not in the backup; the identity key is checked against the configuration. Point 8: the lift, the source of the roster, the 72 hours, how the owner device takes part |
+| ADR-009 | Point 2: no fifth identity; delete "Owner devices may reach the reconciliation calls only". Point 9: a recovered app shows the roster fingerprint |
 | ADR-013 | Point 6: "one confirmation on their phone" becomes a signature on the owner device |
-| ADR-014 | Points 4 to 7 as in section 1; the vault's link keys in the configuration |
-| ADR-015 | Point 6: refer to designs A and B |
-| ADR-016 | Point 5: the notice for a waiting roster starts from the edge's own clock. Point 8: a restricted vault sends no roster and no lift that the edge depends on |
+| ADR-014 | Points 4 to 7 as in section 1; the vault's link keys, "no vault" and the public identity key in the configuration. Point 3: which configurations need the threshold, and the lift. Point 7: step 0 after a theft |
+| ADR-015 | Point 6: refer to designs A and B; a key file on a blank host is destroyed |
+| ADR-016 | Point 3: a snapshot may arrive by file. Point 5: the notice for a waiting roster starts from the edge's own clock. Point 8: a restricted vault sends no roster and no lift that the edge depends on |
 | ADR-017 | Point 3: the wrap may hold an older roster, and what the app does then |
 | Rulings | X-8, X-16, X-20, X-21, X-23, X-29 as in section 1; X-25 point 1 with design C |
+
+### Question for the CEO (WB-09)
+
+**May a file that an owner signed, placed on a server by its operator, change that server's state
+without a registered device key?**
+
+*The rule it touches.* INV-4: "Every state-changing call is bound to a registered, non-revoked
+device key". A command that reads a file on the host is not a call from a device. The spec already
+has one command of this kind: `inkfoldmail-admin unlock` "must be signed by an owner's
+config-signing key" (B5.7). So I read the invariant as not broken. But invariants are absolute, and
+the reading should be yours.
+
+*The residual.* If you agree, whoever has a login on a host can place files there, and the owner's
+signature is the only thing that decides. No device can be revoked to stop that person. An old file
+is refused by its number. A file that was signed and never used can still be placed (section 3.5).
+On a *blank* host the command also believes root about which roster is in force. Root on that host
+can already do everything a false roster would give, so nothing is added.
+
+*My recommendation: yes,* by a change request (`scr/`) that adds one sentence to INV-4: "A command
+run on the host changes state only on an owner signature, or on a blank host." Two narrow cases need
+to be named beside it: bodies that an owner-signed list fixes by hash or that the vault signed, and
+the identity key, checked against the owner-signed configuration. Each kind of file gets a negative
+test. If the answer is no, a server that is new or restored cannot be told anything while its vault
+or its device list is missing, and the deadlocks VA-04, VA-05, VB-05 and VB-08 return.

@@ -1,0 +1,176 @@
+total third-party packages in lock: 155
+in two or more versions: {'syn': ['2.0.119', '3.0.12']}
+licences:
+   75 MIT OR Apache-2.0
+   46 Apache-2.0 OR MIT
+   14 MIT
+    4 BSD-3-Clause
+    4 MIT/Apache-2.0
+    2 Unlicense OR MIT
+    2 BSD-3-Clause OR MIT OR Apache-2.0
+    2 BSD-2-Clause OR Apache-2.0 OR MIT
+    1 MIT OR Apache-2.0 OR BSD-1-Clause
+    1 Apache-2.0 / MIT
+    1 bzip2-1.0.6
+    1 MIT OR Apache-2.0 OR LGPL-2.1-or-later
+    1 (MIT OR Apache-2.0) AND Unicode-3.0
+    1 Zlib
+pre-release versions: ['ed448-goldilocks 0.14.0-pre.15', 'sha1-checked 0.11.0-rc.0', 'x448 0.14.0-pre.12']
+yes - all from crates.io
+| crate | version | licence |
+|---|---|---|
+| aead | 0.6.1 | MIT OR Apache-2.0 |
+| aes | 0.9.4 | MIT OR Apache-2.0 |
+| aes-gcm | 0.11.1 | Apache-2.0 OR MIT |
+| aes-kw | 0.3.1 | MIT OR Apache-2.0 |
+| argon2 | 0.6.0 | MIT OR Apache-2.0 |
+| autocfg | 1.5.2 | Apache-2.0 OR MIT |
+| base16ct | 1.0.0 | Apache-2.0 OR MIT |
+| base64 | 0.23.1 | MIT OR Apache-2.0 |
+| base64ct | 1.8.3 | Apache-2.0 OR MIT |
+| bitfields | 3.2.5 | MIT |
+| bitfields-impl | 3.2.5 | MIT |
+| blake2 | 0.11.0 | MIT OR Apache-2.0 |
+| block-buffer | 0.12.3 | MIT OR Apache-2.0 |
+| block-padding | 0.4.2 | MIT OR Apache-2.0 |
+| blowfish | 0.10.0 | MIT OR Apache-2.0 |
+| bp256 | 0.14.0 | Apache-2.0 OR MIT |
+| bp384 | 0.14.0 | Apache-2.0 OR MIT |
+| buffer-redux | 2.0.0 | MIT OR Apache-2.0 |
+| byteorder | 1.5.1 | Unlicense OR MIT |
+| bytes | 1.12.2 | MIT |
+| bzip2 | 0.6.1 | MIT OR Apache-2.0 |
+| camellia | 0.2.1 | MIT OR Apache-2.0 |
+| cast5 | 0.12.0 | MIT OR Apache-2.0 |
+| cfb-mode | 0.9.1 | MIT OR Apache-2.0 |
+| cfg-if | 1.0.5 | MIT OR Apache-2.0 |
+| cipher | 0.5.3 | MIT OR Apache-2.0 |
+| cmac | 0.8.0 | MIT OR Apache-2.0 |
+| cmov | 0.5.4 | Apache-2.0 OR MIT |
+| const-oid | 0.10.3 | Apache-2.0 OR MIT |
+| convert_case | 0.10.0 | MIT |
+| cpubits | 0.1.1 | MIT OR Apache-2.0 |
+| cpufeatures | 0.3.2 | MIT OR Apache-2.0 |
+| crc | 3.4.0 | MIT OR Apache-2.0 |
+| crc-catalog | 2.5.0 | MIT OR Apache-2.0 |
+| crypto-bigint | 0.7.12 | Apache-2.0 OR MIT |
+| crypto-common | 0.2.2 | MIT OR Apache-2.0 |
+| crypto-primes | 0.7.2 | Apache-2.0 OR MIT |
+| ctr | 0.10.1 | MIT OR Apache-2.0 |
+| ctutils | 0.4.9 | Apache-2.0 OR MIT |
+| curve25519-dalek | 5.1.1 | BSD-3-Clause |
+| curve25519-dalek-derive | 0.1.1 | MIT/Apache-2.0 |
+| darling | 0.20.11 | MIT |
+| darling_core | 0.20.11 | MIT |
+| darling_macro | 0.20.11 | MIT |
+| dbl | 0.5.0 | MIT OR Apache-2.0 |
+| der | 0.8.3 | Apache-2.0 OR MIT |
+| derive_builder | 0.20.2 | MIT OR Apache-2.0 |
+| derive_builder_core | 0.20.2 | MIT OR Apache-2.0 |
+| derive_builder_macro | 0.20.2 | MIT OR Apache-2.0 |
+| derive_more | 2.1.1 | MIT |
+| derive_more-impl | 2.1.1 | MIT |
+| des | 0.9.0 | MIT OR Apache-2.0 |
+| digest | 0.11.3 | MIT OR Apache-2.0 |
+| dsa | 0.7.0 | Apache-2.0 OR MIT |
+| eax | 0.6.1 | Apache-2.0 OR MIT |
+| ecdsa | 0.17.1 | Apache-2.0 OR MIT |
+| ed25519 | 3.0.0 | Apache-2.0 OR MIT |
+| ed25519-dalek | 3.0.0 | BSD-3-Clause |
+| ed448 | 0.5.0 | Apache-2.0 OR MIT |
+| ed448-goldilocks | 0.14.0-pre.15 | Apache-2.0 OR MIT |
+| elliptic-curve | 0.14.3 | Apache-2.0 OR MIT |
+| ff | 0.14.0 | MIT/Apache-2.0 |
+| fiat-crypto | 0.3.0 | MIT OR Apache-2.0 OR BSD-1-Clause |
+| flate2 | 1.2.0 | MIT OR Apache-2.0 |
+| fnv | 1.0.7 | Apache-2.0 / MIT |
+| getrandom | 0.4.4 | MIT OR Apache-2.0 |
+| getset | 0.1.8 | MIT |
+| ghash | 0.6.0 | Apache-2.0 OR MIT |
+| group | 0.14.0 | MIT/Apache-2.0 |
+| hash2curve | 0.14.0 | Apache-2.0 OR MIT |
+| heck | 0.5.0 | MIT OR Apache-2.0 |
+| hex | 0.4.3 | MIT OR Apache-2.0 |
+| hkdf | 0.13.0 | MIT OR Apache-2.0 |
+| hmac | 0.13.0 | MIT OR Apache-2.0 |
+| hybrid-array | 0.4.16 | MIT OR Apache-2.0 |
+| idea | 0.6.0 | MIT OR Apache-2.0 |
+| ident_case | 1.0.1 | MIT/Apache-2.0 |
+| inout | 0.2.6 | MIT OR Apache-2.0 |
+| k256 | 0.14.0 | Apache-2.0 OR MIT |
+| keccak | 0.2.4 | Apache-2.0 OR MIT |
+| kem | 0.3.0 | Apache-2.0 OR MIT |
+| libbz2-rs-sys | 0.2.8 | bzip2-1.0.6 |
+| libc | 0.2.192 | MIT OR Apache-2.0 |
+| log | 0.4.35 | MIT OR Apache-2.0 |
+| md-5 | 0.11.0 | MIT OR Apache-2.0 |
+| memchr | 2.8.4 | Unlicense OR MIT |
+| ml-dsa | 0.1.3 | Apache-2.0 OR MIT |
+| ml-kem | 0.3.8 | Apache-2.0 OR MIT |
+| module-lattice | 0.2.7 | Apache-2.0 OR MIT |
+| nom | 8.0.0 | MIT |
+| num-traits | 0.2.19 | MIT OR Apache-2.0 |
+| num_enum | 0.7.7 | BSD-3-Clause OR MIT OR Apache-2.0 |
+| num_enum_derive | 0.7.7 | BSD-3-Clause OR MIT OR Apache-2.0 |
+| ocb3 | 0.2.0 | Apache-2.0 OR MIT |
+| p256 | 0.14.0 | Apache-2.0 OR MIT |
+| p384 | 0.14.0 | Apache-2.0 OR MIT |
+| p521 | 0.14.1 | Apache-2.0 OR MIT |
+| password-hash | 0.6.1 | MIT OR Apache-2.0 |
+| pgp | 0.23.1 | MIT OR Apache-2.0 |
+| phc | 0.6.1 | Apache-2.0 OR MIT |
+| pkcs8 | 0.11.0 | Apache-2.0 OR MIT |
+| polyval | 0.7.3 | Apache-2.0 OR MIT |
+| primefield | 0.14.0 | Apache-2.0 OR MIT |
+| primeorder | 0.14.0 | Apache-2.0 OR MIT |
+| proc-macro2 | 1.0.113 | MIT OR Apache-2.0 |
+| quote | 1.0.47 | MIT OR Apache-2.0 |
+| r-efi | 7.2.0 | MIT OR Apache-2.0 OR LGPL-2.1-or-later |
+| rand | 0.10.5 | MIT OR Apache-2.0 |
+| rand_core | 0.10.1 | MIT OR Apache-2.0 |
+| replace_with | 0.1.8 | MIT OR Apache-2.0 |
+| rfc6979 | 0.6.0 | Apache-2.0 OR MIT |
+| ripemd | 0.2.0 | MIT OR Apache-2.0 |
+| rsa | 0.10.0 | MIT OR Apache-2.0 |
+| rustc_version | 0.4.1 | MIT OR Apache-2.0 |
+| rustversion | 1.0.23 | MIT OR Apache-2.0 |
+| sec1 | 0.8.1 | Apache-2.0 OR MIT |
+| semver | 1.0.28 | MIT OR Apache-2.0 |
+| serde | 1.0.230 | MIT OR Apache-2.0 |
+| serde_core | 1.0.230 | MIT OR Apache-2.0 |
+| serde_derive | 1.0.230 | MIT OR Apache-2.0 |
+| serdect | 0.4.3 | Apache-2.0 OR MIT |
+| sha1 | 0.11.0 | MIT OR Apache-2.0 |
+| sha1-checked | 0.11.0-rc.0 | MIT OR Apache-2.0 |
+| sha2 | 0.11.3 | MIT OR Apache-2.0 |
+| sha3 | 0.12.0 | MIT OR Apache-2.0 |
+| shake | 0.1.0 | MIT OR Apache-2.0 |
+| signature | 3.0.0 | Apache-2.0 OR MIT |
+| slh-dsa | 0.2.0 | Apache-2.0 OR MIT |
+| smallvec | 1.16.7 | MIT OR Apache-2.0 |
+| snafu | 0.9.2 | MIT OR Apache-2.0 |
+| snafu-derive | 0.9.2 | MIT OR Apache-2.0 |
+| spki | 0.8.1 | Apache-2.0 OR MIT |
+| sponge-cursor | 0.1.0 | MIT OR Apache-2.0 |
+| strsim | 0.11.1 | MIT |
+| strum | 0.28.0 | MIT |
+| strum_macros | 0.28.0 | MIT |
+| subtle | 2.6.1 | BSD-3-Clause |
+| syn | 2.0.119 | MIT OR Apache-2.0 |
+| syn | 3.0.12 | MIT OR Apache-2.0 |
+| thiserror | 2.0.27 | MIT OR Apache-2.0 |
+| thiserror-impl | 2.0.27 | MIT OR Apache-2.0 |
+| twofish | 0.8.0 | MIT OR Apache-2.0 |
+| typenum | 1.20.1 | MIT OR Apache-2.0 |
+| unicode-ident | 1.0.27 | (MIT OR Apache-2.0) AND Unicode-3.0 |
+| unicode-segmentation | 1.14.0 | MIT OR Apache-2.0 |
+| unicode-xid | 0.2.6 | MIT OR Apache-2.0 |
+| universal-hash | 0.6.1 | MIT OR Apache-2.0 |
+| wnaf | 0.14.1 | Apache-2.0 OR MIT |
+| x25519-dalek | 3.0.0 | BSD-3-Clause |
+| x448 | 0.14.0-pre.12 | Apache-2.0 OR MIT |
+| zerocopy | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zerocopy-derive | 0.8.66 | BSD-2-Clause OR Apache-2.0 OR MIT |
+| zeroize | 1.9.2 | Apache-2.0 OR MIT |
+| zeroize_derive | 1.5.0 | Apache-2.0 OR MIT |
+| zlib-rs | 0.6.10 | Zlib |

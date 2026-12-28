@@ -42,7 +42,7 @@ an office that stores the mail. *V1* is the first version. The *pilot* is the fi
 |---|---|---|---|
 | H1 | Licence † | **Partly decided** 2026-12-28: MPL-2.0 is allowed for the `hpke-rs` library by name (the log). The licence of our own code is open | A yes or no on the licence of the project's own code |
 | H2 | Storage | **Open: the CEO decides** | A confirmation, before the database layouts are frozen (G4) |
-| H3 | OpenPGP library | **Open: waits for a test** | Card T06: the standard's test vectors, checked with `sq` |
+| H3 | OpenPGP library | **Decided by the CTO, 2026-12-28: rPGP (`pgp` 0.23.1 with `pqc`).** The test is done and passed (`spec/review/checks/rpgp/report.md`). For the CEO to see at G3: three pre-release crates in its tree, the licence `bzip2-1.0.6`, and the cross-check used `sqop`, not `sq` | Card T06 |
 | H4 | Encryption of message metadata | **Open: the CEO decides.** The test is done: the versions match | The licence exception for the library (H1), and a rerun of the test on x86-64 |
 | H5 | Edge host, the kind of machine | **Changed by the CEO's architecture decision**: it must have a TPM | The choice of host, which is H15 |
 | H6 | How devices reach the vault | **Open: the CEO decides** | A confirmation, and whether the pilot uses the private network only |

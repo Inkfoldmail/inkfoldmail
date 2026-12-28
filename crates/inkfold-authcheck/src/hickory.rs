@@ -104,7 +104,7 @@ pub(crate) fn failure(error: &NetError) -> Answer {
 }
 
 /// The records of this type. An alias on the way to them is left out.
-fn records<'a>(kind: RecordType, answers: impl Iterator<Item = &'a RData>) -> Records {
+pub(crate) fn records<'a>(kind: RecordType, answers: impl Iterator<Item = &'a RData>) -> Records {
     match kind {
         RecordType::MX => Records::Mx(
             answers

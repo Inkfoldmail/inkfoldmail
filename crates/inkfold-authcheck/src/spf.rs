@@ -55,34 +55,25 @@ fn term_is_valid(term: &[u8]) -> bool {
 }
 
 fn network_is_valid(rest: &[u8], longest: u32) -> bool {
-    let Some(network) = rest.strip_prefix(b":") else {
-        return false;
-    };
-    match network.iter().position(|&byte| byte == b'/') {
-        Some(slash) => {
-            slash > 0
-                && network
-                    .get(slash + 1..)
-                    .is_some_and(|n| is_length(n, 0..=longest))
-        }
-        None => !network.is_empty(),
-    }
+    let mut parts = rest.splitn(2, |&byte| byte == b'/');
+    let network = parts.next().unwrap_or_default();
+    network.starts_with(b":")
+        && parts
+            .next()
+            .is_none_or(|length| is_length(length, 0..=longest))
 }
 
 /// `[ ":" domain-spec ] [ dual-cidr-length ]`. A domain-spec may hold a "/" itself, so the prefix length
-/// is the whole trailing run of `/digits` groups.
+/// is all of the trailing run of "/" and digits, but for the digits that end a name.
 fn host_is_valid(rest: &[u8]) -> bool {
-    let tail = rest
+    let in_run = |byte: &u8| byte.is_ascii_digit() || *byte == b'/';
+    let run = rest.iter().rev().take_while(|byte| in_run(byte)).count();
+    let run = rest.get(rest.len() - run..).unwrap_or_default();
+    let slash = run
         .iter()
-        .rposition(|byte| !byte.is_ascii_digit() && *byte != b'/')
-        .map_or(0, |at| at + 1);
-    let run = rest
-        .iter()
-        .skip(tail)
         .position(|&byte| byte == b'/')
-        .map_or(rest.len(), |at| tail + at);
-    let (host, run) = rest.split_at(run);
-    (host.is_empty() || (host.len() > 1 && host.first() == Some(&b':'))) && is_dual_length(run)
+        .unwrap_or(run.len());
+    is_dual_length(run.get(slash..).unwrap_or_default())
 }
 
 /// `[ "/" ip4-length ] [ "//" ip6-length ]`

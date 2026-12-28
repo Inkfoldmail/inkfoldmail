@@ -6,6 +6,7 @@ mod dmarc;
 mod failures;
 mod fixtures;
 mod header;
+mod measure;
 mod properties;
 mod seam;
 mod spf;

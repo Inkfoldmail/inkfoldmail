@@ -73,6 +73,7 @@ fn prefix_lengths_follow_the_grammar() {
         "a:h.example/1/24",
         "a:h.example/24//64//64",
         "a:h.example///64",
+        "a:h.example2/99",
         "mx/99",
         "-mx/99",
         "A/99",
@@ -149,6 +150,18 @@ fn an_empty_sender_is_checked_by_its_helo_name() {
         (found.result, found.domain.as_str()),
         (SpfResult::None, "bounce.example")
     );
+}
+
+#[test]
+fn the_longest_legal_name_is_asked_for_and_no_longer_one() {
+    let label = "a".repeat(49);
+    for (extra, want, questions) in [(3, SpfResult::Pass, 1), (4, SpfResult::None, 0)] {
+        let domain = format!("{}{}", format!("{label}.").repeat(5), "b".repeat(extra));
+        assert_eq!(domain.len(), 250 + extra);
+        let dns = FakeDns::new([(&domain, txt("v=spf1 +all"))]);
+        let found = spf(&dns, CLIENT, "mx.example", &format!("x@{domain}"), WIDE);
+        assert_eq!((found.result, dns.asked().len()), (want, questions));
+    }
 }
 
 #[test]

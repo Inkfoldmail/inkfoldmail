@@ -143,6 +143,46 @@ fn rsa_sizes_are_counted_from_the_highest_bit() {
 }
 
 #[test]
+fn an_rsa_key_has_one_of_two_forms() {
+    let inner = decode(RSA_1024_INNER);
+    let outer = decode(RSA_SIZES[3].2);
+    let bits = crate::tags::rsa_bits;
+    assert_eq!((bits(&inner), bits(&outer)), (Some(1024), Some(1024)));
+    // Another algorithm.
+    let at = outer.iter().position(|&byte| byte == 0x2a).unwrap();
+    let mut other = outer.clone();
+    other[at] = 0x2b;
+    assert_eq!(bits(&other), None);
+    // Something behind a part, with every length around it made to fit.
+    let wrap = |tag: u8, content: &[u8]| {
+        let length = u16::try_from(content.len()).unwrap().to_be_bytes();
+        [&[tag, 0x82][..], &length, content].concat()
+    };
+    let algorithm = &outer[3..18];
+    let key = |inside: &[u8], after: &[u8]| {
+        let bit_string = wrap(3, &[&[0], &inner[..], inside].concat());
+        bits(&wrap(0x30, &[algorithm, &bit_string, after].concat()))
+    };
+    assert_eq!(key(&[], &[]), Some(1024));
+    assert_eq!(key(&[5, 0], &[]), None);
+    assert_eq!(key(&[], &[5, 0]), None);
+    assert_eq!(bits(&[&outer[..], &[5, 0]].concat()), None);
+}
+
+#[test]
+fn a_tag_name_is_letters_digits_and_underscores() {
+    let read = |list: &str| crate::tags::Tags::parse(list.as_bytes()).is_some();
+    for good in ["a=", "a_1=x", "A9 = x ; b=y;", "a=;\r\n b=;  "] {
+        assert!(read(good), "{good:?}");
+    }
+    for bad in [
+        "", ";", "a", "1a=", "_=", "a-b=", "a b=", "=x", "a=;;b=", "a=;a=", "a=;;",
+    ] {
+        assert!(!read(bad), "{bad:?}");
+    }
+}
+
+#[test]
 fn base64_is_read_strictly() {
     let read = |text: &str| crate::tags::base64(text.as_bytes());
     let good = [
@@ -157,7 +197,7 @@ fn base64_is_read_strictly() {
     }
     assert_eq!(read("+/+/").unwrap(), [0xfb, 0xff, 0xbf]);
     assert_eq!(read("09az").unwrap(), [0xd3, 0xd6, 0xb3]);
-    for text in ["Z", "Zg===", "Zg==Zg==", "Z-==", "Zm9vZ"] {
+    for text in ["Z", "Zg===", "Zg==Zg==", "Z-==", "Zm9vZ", "Zg=g"] {
         assert_eq!(read(text), None, "{text:?}");
     }
 }
@@ -251,7 +291,15 @@ fn results_keep_the_order_of_the_fields() {
         good,
         refused,
     ];
-    let results = check(&bank(), (order.concat() + PLAIN).as_bytes());
+    let dns = bank();
+    let results = check(&dns, (order.concat() + PLAIN).as_bytes());
+    // One key for three signatures is one question.
+    let keys = dns
+        .asked()
+        .iter()
+        .filter(|name| name.contains("_domainkey"))
+        .count();
+    assert_eq!(keys, 1);
     let found: Vec<_> = results.dkim.iter().map(|dkim| dkim.result).collect();
     assert_eq!(found, [Neutral, Pass, Neutral, Fail, Pass, Neutral]);
     assert!(
@@ -409,6 +457,8 @@ fn an_arc_chain_with_a_field_we_refuse_fails() {
             "ARC-Message-Signature: a=rsa-sha256;",
             "ARC-Message-Signature:",
         ),
+        // The library takes any name that starts so for a seal.
+        ("ARC-Seal:", "ARC-Sealed:"),
     ] {
         let changed = message.replacen(from, to, 1);
         assert_ne!(changed, message);

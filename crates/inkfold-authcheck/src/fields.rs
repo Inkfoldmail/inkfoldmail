@@ -48,8 +48,8 @@ pub(crate) fn split(block: &[u8]) -> Fields {
         let end = start + line.map_or(rest.len(), |at| at + 2);
         let text = rest.get(..line.unwrap_or(rest.len())).unwrap_or_default();
         if text.is_empty() {
-            // The empty line. A block that starts with it has no field and is no header block.
-            fields.readable &= end == block.len() && start > 0;
+            // The empty line, and nothing after it.
+            fields.readable &= end == block.len();
             break;
         }
         fields.readable &= line.is_some() && !text.iter().any(|byte| b"\r\n".contains(byte));

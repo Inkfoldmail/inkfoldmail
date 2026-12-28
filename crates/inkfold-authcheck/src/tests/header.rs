@@ -230,6 +230,7 @@ fn an_identifier_that_cannot_be_read_is_marked() {
         " mx.inkfold.example/x; none",
         " \"mx.inkfold.example\"x; none",
         " ) mx.inkfold.example",
+        " \\xmx.inkfold.example",
     ] {
         let block = format!("Authentication-Results:{value}\r\n");
         assert_eq!(find(&block, TEXT), [(block.as_str(), true)], "{value:?}");
@@ -237,6 +238,10 @@ fn an_identifier_that_cannot_be_read_is_marked() {
     // No line end, and a block that is no clean header block.
     let block = "junk\r\nAuthentication-Results: mx.inkfold.example";
     assert_eq!(find(block, TEXT), [(&block[6..], false)]);
+    // A line that belongs to no field ends the field before it.
+    let ours = "Authentication-Results: mx.inkfold.example\r\n";
+    let block = format!("{ours}junk\r\n folded\r\n");
+    assert_eq!(find(&block, TEXT), [(ours, false)]);
 }
 
 #[test]

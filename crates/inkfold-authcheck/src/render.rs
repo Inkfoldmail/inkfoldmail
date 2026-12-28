@@ -57,9 +57,6 @@ pub fn write_header(
         entry(&mut header, "dkim", dkim.result.word());
         property(&mut header, "header.d", &dkim.domain);
         property(&mut header, "header.s", &dkim.selector);
-        if header.len() > limits.bytes {
-            return Err(HeaderRefused::Budget);
-        }
     }
     entry(&mut header, "arc", results.arc.word());
     entry(&mut header, "dmarc", results.dmarc.result.word());

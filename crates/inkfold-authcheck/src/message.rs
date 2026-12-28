@@ -335,8 +335,7 @@ impl<R: Resolver, C: Clock> Checker<R, C> {
     ) -> Result<Checked, Refusal> {
         let mut message = streamed.message();
         if !same_fields(&message, &plan) {
-            let has_arc = !matches!(plan.arc, ArcPlan::Known(Arc::None));
-            return Err(Refusal::Unreadable { has_arc });
+            return Err(Refusal::Unreadable { has_arc: true });
         }
         let kept = keep_allowed(&mut message, &plan);
         let message = message;
@@ -449,8 +448,11 @@ impl<R: Resolver, C: Clock> Checker<R, C> {
             .await;
         match checked {
             Err(stop) => Arc::Stopped(stop),
-            Ok((true, failed)) if failed.is_empty() => Arc::Pass,
-            Ok((_, failed)) => first_stop(&failed).map_or(Arc::Fail, Arc::Stopped),
+            Ok((passes, failed)) => match first_stop(&failed) {
+                Some(stop) => Arc::Stopped(stop),
+                None if passes => Arc::Pass,
+                None => Arc::Fail,
+            },
         }
     }
 

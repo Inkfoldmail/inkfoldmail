@@ -104,20 +104,39 @@ limits hold. This request records the numbers T09 built with (Change 1), the rul
 - **How it works**: before the library runs, the guard looks at every line of the message and takes
   each that starts with one of the three names, behind blanks at most, up to the end of its field. The
   library starts a field nowhere else: in 10 million random messages it saw 5.6 million such fields, and
-  the guard had counted every one (*measured*). For a field of n bytes with q marks `'`, it reckons
-  3 x (33 x n + min(q, 1,000) x (3 x n + 9)) bytes. The sum is refused above the limit, and else reserved
-  and charged as steps, so that the time for copying is inside the budget.
+  the guard had counted every one (*measured*). For a field of n bytes with q marks `'` behind its first `*`, it
+  reckons 3 x (33 x n + min(q, 1,000) x (3 x n + 9)) bytes. A `'` with no `*` before it does not count,
+  because the library copies a name only in an extended parameter, which a `*` marks (*read*). The sum is
+  refused above the limit, and else reserved and charged as steps, so that the time for copying is inside
+  the budget.
 - **How far ordinary mail is from the limit** (*measured*): the 209 sample messages that ship with
   `mail-parser` (208 `.eml` files and one mailbox file; the largest is 20 KB) need 13 KB in the median,
   57 KB at the 90th percentile, 66 KB at the 95th, 82 KB at the 99th and **107 KB at most**, which is
   about 1/600 of the limit. They are small test messages and not live mail, and the crate has no real mail of
   its own. By arithmetic, a field of 150 bytes needs 15 KB, so the limit is reached at about 4,300 such
   fields.
-- **What it could refuse wrongly**: a message that carries thousands of mails as plain text, such as a
-  mailbox file attached without base64, because a line of a body that starts with one of the names
-  counts too, with the indented lines after it. No such message was measured. A first version matched the
-  names inside a line as well and refused an ordinary 35 KB web page with a `<meta>` tag; a test now holds
-  that such a page is accepted.
+- **The cost the CEO is asked to accept: a mailbox file of 5,000 small messages, attached as text and not
+  as base64 (12.9 MB), is refused, with an estimate of 114 MB.** The guard counts a line of a body that
+  starts with one of the names, with the indented lines after it. *Measured* in the third review, on
+  messages made up to look ordinary and not on real mail:
+
+  | Message | Size | Estimate at the third review | Result then | Result now |
+  |---|---|---|---|---|
+  | **mailbox file of 5,000 small MIME messages, attached as text, 8bit** | 12.9 MB | **114 MB** | refused | **refused** |
+  | the same with 2,500 messages | 6.4 MB | 56.8 MB | accepted, at 89% of the limit | accepted |
+  | 450 attachments, each with a 900-byte file name in RFC 2231 sections | 2.9 MB | 123 MB | refused | **refused** |
+  | OpenAPI description attached as `text/yaml`, 7bit, 30 paths, with a `Content-Type:` key and single-quoted strings | 13.7 KB | 63.3 MB | accepted, at 99% | accepted |
+  | the same, 300 paths | 134 KB | 1,211 MB | refused | accepted, 13 MB |
+  | text body: one `Content-Type:` line, then 1,500 indented lines of a stack trace with quotes | 105 KB | 953 MB | refused | accepted, 10 MB |
+
+  "Now" is after a `'` without a `*` before it stopped counting; its two estimates are measured on messages
+  rebuilt from the review's description. The library took under 6 KB for each refused text (*measured*).
+  - **One `*` in front of the quotes is enough to bring the refusal back.** The same OpenAPI description
+    with the media type `'*/*'` is still refused: at 26 KB (60 paths) the estimate is 232 MB, and at 13 KB
+    (30 paths) it is 61 MB and accepted (*measured*).
+  - Accepted with room (*measured* in the review): a 5 MB web page in quoted-printable; 450 attachments with
+    200-byte names in RFC 2231 sections (32.7 MB); a forwarded message with 100 attachments. A first version
+    refused an ordinary 35 KB web page with a `<meta>` tag; a test holds that such a page is accepted.
 - **Alternatives**:
   - *Reserve, and refuse nothing.* The reservation for one check would have to cover the 2 GiB that the
     library's text buffer can hold, and about 6 GB while it grows (*read*, not run). A message under 2 MB
@@ -129,13 +148,27 @@ limits hold. This request records the numbers T09 built with (Change 1), the rul
 - **Invariants and tests**: INV-5. `inv_5_a_parameter_name_that_the_library_copies_many_times_is_refused`,
   `inv_5_decoding_is_bounded_to_the_byte`, `inv_5_each_kind_of_decoded_field_is_reserved_for`,
   `inv_5_a_decoded_field_is_found_behind_blanks_at_the_start_of_a_line`,
-  `a_page_that_names_a_decoded_field_inside_a_line_is_not_a_field` and
+  `a_page_that_names_a_decoded_field_inside_a_line_is_not_a_field`,
+  `text_with_a_line_like_a_field_and_many_apostrophes_is_accepted`,
+  `inv_5_ordinary_messages_that_the_decoding_limit_refuses` (the cost above) and
   `inv_5_a_byte_that_is_not_ascii_reserves_more`.
 - **What it rests on**: INV-5 for bytes holds as far as the estimate is right. The estimate is read from
-  the library's source, and earlier readings of it were wrong. A random search of about 178,000 messages
-  found no message whose peak passed the reservation; the worst reached 0.69 of it, and a search aimed at
-  the two worst shapes 0.77. That is evidence and not a proof. A new version of the library needs the
-  search again.
+  the library's source, and earlier readings of it were wrong. No message was found whose peak
+  passed the reservation. *Measured* in the third review, with a growing buffer counted as the old one and
+  the new one together:
+
+  | Shape | Peak / reserved | Peak / estimate alone |
+  |---|---|---|
+  | random search, 1.5 million messages, worst | 0.84 | 0.87 |
+  | aimed, one field under the default limit: 500 `'`, a name of 11,155 invalid bytes, in a part | 0.82 | 0.86 |
+  | aimed, 300 `'`, a name of 20,500 | 0.78 | 0.84 |
+  | aimed, **limit raised**: 1,000 `'`, a name of 179,711 invalid bytes | **0.95** | **0.97** |
+  | a message accepted in full, worst | 0.45 | 0.46 |
+
+  **The margin shrinks to a few percent when a caller raises the limit**, because the part of the estimate
+  that is a product has no spare room, and only the 99 bytes for each byte of a field do. After the change
+  to `'`, 3.5 million more random messages reached 0.85 at worst, and 1.5 million without any `*` 0.05
+  (*measured*). That is evidence and not a proof. A new version of the library needs the search again.
 
 ## A limit that is the library's and not ours
 `mail-parser` 1.1.2 keeps 1,000 parameters of one field. It drops the rest and sets no flag, and no

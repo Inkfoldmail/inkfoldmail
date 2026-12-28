@@ -1,0 +1,206 @@
+#![forbid(unsafe_code)]
+//! The log door and its sink, seen from outside: what a program calls, and the bytes that come out.
+
+use std::io::{self, Write};
+use std::net::IpAddr;
+use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
+use std::time::Duration;
+
+use inkfold_obs::{
+    IpPrefix, Redacted, claim_carries_no_mail_data, debug, error, info, trace, warn,
+};
+
+static OUTPUT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
+
+fn output() -> MutexGuard<'static, Vec<u8>> {
+    OUTPUT.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+struct Capture;
+
+impl Write for Capture {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        output().write(bytes)
+    }
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+/// Runs `calls` with the sink installed and returns what the sink wrote. The sink is global, so the
+/// tests of this file take turns.
+fn logged(calls: impl FnOnce()) -> String {
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    static TURN: Mutex<()> = Mutex::new(());
+    let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
+    INSTALLED.get_or_init(|| inkfold_obs::log_to("test prog\n", Capture).unwrap());
+    output().clear();
+    calls();
+    String::from_utf8(output().clone()).unwrap()
+}
+
+/// A line without its time, which is checked to be Unix seconds with milliseconds.
+fn after_time(line: &str) -> &str {
+    let (time, rest) = line
+        .strip_prefix("time=\"")
+        .unwrap()
+        .split_once("\" ")
+        .unwrap();
+    let (seconds, millis) = time.split_once('.').unwrap();
+    assert!(seconds.parse::<u64>().unwrap() > 1_700_000_000);
+    assert_eq!(millis.len(), 3);
+    rest
+}
+
+claim_carries_no_mail_data! {
+    /// Why a session ended.
+    #[derive(Clone, Copy)]
+    enum EndKind {
+        /// The peer said QUIT.
+        Quit,
+        TimedOut,
+    }
+}
+
+claim_carries_no_mail_data! {
+    struct DeliveryId([u8; 16]);
+}
+
+#[test]
+fn a_line_has_time_level_program_message_and_fields() {
+    let reason = String::from("runtime values are fine when their type is");
+    let out = logged(|| {
+        info!(
+            "session ended",
+            count = reason.len(),
+            delta = -3_i8,
+            tls = true,
+            state = "idle",
+            took = Duration::from_millis(1500),
+            kind = EndKind::TimedOut,
+            delivery = DeliveryId([0xab; 16]),
+        );
+    });
+    assert_eq!(
+        after_time(&out),
+        "level=\"INFO\" program=\"test prog\\n\" message=\"session ended\" count=\"42\" delta=\"-3\" \
+         tls=\"true\" state=\"idle\" took=\"1.500000000\" kind=\"TimedOut\" \
+         delivery=\"abababababababababababababababab\"\n"
+    );
+}
+
+#[test]
+fn every_level_has_a_macro() {
+    let out = logged(|| {
+        error!("m");
+        warn!("m");
+        info!("m");
+        debug!("m");
+        trace!("m", kind = EndKind::Quit);
+    });
+    let levels: Vec<_> = out
+        .lines()
+        .map(|line| after_time(line).split(' ').next().unwrap())
+        .collect();
+    assert_eq!(
+        levels,
+        [
+            "level=\"ERROR\"",
+            "level=\"WARN\"",
+            "level=\"INFO\"",
+            "level=\"DEBUG\"",
+            "level=\"TRACE\""
+        ]
+    );
+}
+
+#[test]
+fn no_message_key_or_value_forges_a_line_or_a_field() {
+    const HOSTILE: &str = "a\" b=\"c\\\r\n\u{85}\u{2028}\0\u{1b}[0m\u{202e}d";
+    let out = logged(|| {
+        info!(HOSTILE, value = HOSTILE);
+        // The function behind the macros takes any static key.
+        inkfold_obs::__private::event(
+            inkfold_obs::__private::Level::Info,
+            "m",
+            &[("x=\"1\"\nlevel", &true)],
+        );
+    });
+    let escaped = r#""a\" b=\"c\\\r\n\u{85}\u{2028}\u{0}\u{1b}[0m\u{202e}d""#;
+    let lines: Vec<_> = out.split_terminator('\n').map(after_time).collect();
+    assert_eq!(
+        lines,
+        [
+            format!(r#"level="INFO" program="test prog\n" message={escaped} value={escaped}"#),
+            r#"level="INFO" program="test prog\n" message="m" x__1__level="true""#.to_owned(),
+        ]
+    );
+}
+
+#[test]
+fn an_address_keeps_only_its_prefix() {
+    let shown = |ip: &str| {
+        let out = logged(|| info!("m", peer = IpPrefix::from(ip.parse::<IpAddr>().unwrap())));
+        out.trim_end().rsplit_once(' ').unwrap().1.to_owned()
+    };
+    assert_eq!(shown("203.0.113.77"), r#"peer="203.0.113.0/24""#);
+    assert_eq!(shown("2001:db8:1:2:3:4:5:6"), r#"peer="2001:db8:1:2::/64""#);
+    // An IPv4 peer on a socket that listens for both families.
+    assert_eq!(shown("::ffff:203.0.113.77"), r#"peer="203.0.113.0/24""#);
+}
+
+#[test]
+fn redacted_gives_its_value_back_through_one_method_only() {
+    let secret = Redacted::new(String::from("s3cret"));
+    assert_eq!(
+        format!("{secret} {secret:?} {secret:#?}"),
+        "[redacted] [redacted] [redacted]"
+    );
+    assert_eq!(secret.expose_redacted(), "s3cret");
+}
+
+#[test]
+fn the_sink_is_installed_once() {
+    logged(|| {
+        let error = inkfold_obs::log_to_stderr("second").unwrap_err();
+        assert_eq!(error.to_string(), "a log sink is already installed");
+    });
+}
+
+#[test]
+fn inv_7_planted_values_never_reach_the_sink() {
+    const ADDRESS: &str = "canary@example.org";
+    const SUBJECT: &str = "Canary subject 7f3a";
+    const TOKEN: &str = "tok_canary_91c2";
+    const V4: &str = "203.0.113.77";
+    const V6: &str = "2001:db8:1:2:3:4:5:6";
+
+    let out = logged(|| {
+        for planted in [ADDRESS, SUBJECT, TOKEN, V4, V6] {
+            let owned = planted.to_owned();
+            info!("m", value = Redacted::new(owned.clone()));
+            info!(
+                "m",
+                value = Redacted::new(owned.as_str()),
+                again = Redacted::new(Some(&owned))
+            );
+            let mut id = [0; 16];
+            for (to, from) in id.iter_mut().zip(planted.bytes()) {
+                *to = from;
+            }
+            info!("m", id = DeliveryId(id));
+            // A library that logs through `tracing` by itself, as rustls and hickory do.
+            tracing::error!(value = planted, "{owned}");
+            tracing::error_span!("s", value = planted).in_scope(|| info!("inside"));
+        }
+        for ip in [V4, V6] {
+            let ip: IpAddr = ip.parse().unwrap();
+            error!("m", peer = IpPrefix::from(ip), whole = Redacted::new(ip));
+        }
+    });
+
+    assert_eq!(out.lines().count(), 5 * 4 + 2, "{out}");
+    for planted in [ADDRESS, "canary", SUBJECT, TOKEN, V4, V6, "3:4:5:6"] {
+        assert!(!out.contains(planted), "{planted} is in:\n{out}");
+    }
+}

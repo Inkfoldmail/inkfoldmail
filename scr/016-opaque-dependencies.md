@@ -27,7 +27,7 @@
 | Problem | Wrong results from the AVX-512 backend | Operations that should be constant-time may not be |
 | Fixed in | 5.1.0; 4.1.4 also lists the fix | 0.7.9 |
 | Why we cannot upgrade | `opaque-ke` and `voprf` need 4.x | `elliptic-curve` 0.13.8 needs 0.5 |
-| Does it reach us? | Probably already fixed: the 4.1.4 changelog names the same issue (#934) and fix (#933). The advisory gives the affected range as 1.1.0 to 5.0.0 and does not mention 4.1.4 | Probably not: for ristretto255, `voprf` uses `elliptic-curve` only to expand hashes (`ExpandMsgXmd`), and that module does not name `crypto-bigint` |
+| Does it reach us? | Probably not: 4.1.4 compiles that backend on nightly Rust only, and we pin stable. It also looks fixed: the 4.1.4 changelog names the same issue (#934) and fix (#933). The advisory gives the affected range as 1.1.0 to 5.0.0 and does not mention 4.1.4 | Probably not: for ristretto255, `voprf` uses `elliptic-curve` only to expand hashes (`ExpandMsgXmd`), and that module does not name `crypto-bigint` |
 
 Both answers in the last row come from reading the crates' source and changelog. Nothing was run to prove
 them, and no cryptographer has checked them.

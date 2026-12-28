@@ -1,0 +1,64 @@
+# ADR-020: V1 scope: what waits, and what the pilot is
+
+- Status: Proposed. It writes down the CEO's "Scope" rules and pilot decision of 2026-12-28. The text
+  here has not been accepted.
+- Resolves: finding AF-07; parts of AF-06, AF-20, R-13, R-14, R-33, R-36, R-38. Related: ADR-004,
+  ADR-005, ADR-010, ADR-012, ADR-017.
+- Date: 2026-12-28
+
+## Context
+
+The CEO decided to proceed with design and a two-account prototype, to make 28 June 2027 a controlled
+pilot, to hold production approval, and to cut optional features before moving the date. The directive
+names what is deferred.
+
+## Decision
+
+1. **Deferred from V1.** For each, what V1 does instead, and what is kept so that adding it later does
+   not break the first contracts.
+
+   | Deferred | V1 does this instead | Kept for later |
+   |---|---|---|
+   | Password-protected mail to outside recipients (FR-9) | Not offered | Nothing on the edge |
+   | Push previews (ADR-005, ADR-010) | A push is a wake-up with no content; the device shows "New message" and fetches | The relay field stays in the schema, empty |
+   | Remote image fetching through the vault | Clients do not load remote content | Nothing |
+   | Content-based spam feedback to the edge (ADR-004) | The edge classifies with rules and a prior shipped with the release; a member's "junk" only moves the message | The `Feedback` frame number is reserved |
+   | Organisation recovery (ADR-017) | No copy of any member key outside the member's devices and recovery secret | Nothing |
+   | A passkey as a way to unwrap keys (architect's reading, ADR-017) | Trusted device or recovery secret only | The wrap list stays extensible |
+   | Edge and vault on one host (ADR-012; architect's reading of "keep the split" and "one deployment") | Two hosts | ADR-012 stays as the later design |
+
+2. **The key service does key operations only.** Message parsing and spam classification stay outside
+   `edge-keyd`.
+3. **The pilot.** A separate domain, two controlled accounts and non-sensitive messages. Primary family
+   mail stays on its current service. The command-line client is built in M2. The pilot may run before
+   the external audit only if the spec permits it; `scr/010` proposes the wording. Otherwise it stays in
+   the lab.
+4. **Production approval is held.** Carrying primary mail needs the external audit and the
+   cryptographer's review, their fixes retested, proof of recovery after the loss of the edge volume
+   (ADR-019 point 9), and an explicit decision by the CEO.
+5. **What the product says about itself.** The running edge processes ordinary SMTP mail in plaintext.
+   The vault keeps some metadata. The product is never described as universal end-to-end encryption.
+6. **Keys in design and test are disposable.** No key in a vector, fixture or test is ever used by an
+   install. Live signing keys stay under gate G5.
+7. **If the schedule slips,** optional features are cut before the date moves, and the date moves if the
+   safety tests still fail. The five demonstrations in the directive are the safety tests for the pilot.
+
+## Alternatives
+
+- **Keep push previews,** signed as ADR-010 proposes. A better notification, at the cost of a sealing
+  path, a signature per device and a contract surface before the pilot.
+- **Keep the single-host shape.** The CEO's text does not name it. The reading here is the architect's,
+  and the CEO may restore it.
+
+## Consequences
+
+- ADR-004, ADR-005, ADR-010 and ADR-012 are marked deferred. Their text is kept for the later version.
+- Several findings close because their feature is gone from V1: R-13 (feedback), R-38 (previews), R-36
+  (organisation recovery), the remote-content half of AF-20 and R-33, and the password-mail half of R-14.
+- The spec text changes through `scr/008` (the relay and the feature table) and `scr/010` (the plan).
+- `CLAUDE.md` states the goal as "one real install sending and receiving real mail". The CEO's decision
+  makes that a pilot on a separate domain. Only the CEO edits that file; the pull request points it out.
+
+## Revisit trigger
+
+Any feature the CEO restores; the pilot's results.

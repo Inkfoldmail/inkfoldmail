@@ -4,7 +4,7 @@
   Under gate G5, production and signing keys are the CEO's.
 - Resolves: finding R-04 and R-05 of the step-0 review (`spec/review/step-0-reviewer-report.md`). It is
   not an Appendix E item. Related: ADR-001, ADR-010, ADR-013.
-- Date: 2026-12-28
+- Date: 2026-12-28. Revised the same day for the CEO's architecture decision.
 
 ## Context
 
@@ -25,9 +25,10 @@ root needs:
 
 ## Decision
 
-1. **One key per owner, born on that owner's device.** Each owner has an Ed25519 signing key, generated
-   by the client app or by `inkfoldmail-admin` on the owner's own computer, and kept in the platform's
-   key store. It is never generated on, copied to or stored on the vault host or the edge.
+1. **One key per owner, born on a device kept for that purpose.** Each owner has an Ed25519 signing
+   key, generated on a device the owner controls and dedicates to this role: a hardware security key, or
+   a spare phone or computer that is not used for daily mail. It is never generated on, copied to or
+   stored on the vault host or the edge.
    `inkfoldmail init` takes owner *public* keys as input and never sees a private one.
 2. **A signed roster.**
    `{v, install_id, serial, owners: [owner_pub], recovery_pub, recovery_enc_pub, threshold, created}`.
@@ -36,9 +37,9 @@ root needs:
    The default threshold is 1 with one or two owners and 2 with three or more. Clients and the edge pin
    roster 1 and follow the chain.
 3. **What owner keys sign.** Any one owner in the current roster may sign configuration (which lists the
-   edge seal keys), account-creation grants, reassignments, pin resets and delegations. A change to the
-   roster, and a change to the organisation-recovery policy (B5.10), need the threshold. Every signature
-   names the roster serial it was made under.
+   edge seal keys), account-creation grants, reassignments and delegations. A change to the roster needs
+   the threshold. Every signature names the roster serial it was made under. An owner key cannot reset
+   an account's pin (ADR-001 point 8).
 4. **A separate recovery secret, on paper.** At setup the owner's device generates one more secret and
    shows it once, as 24 words, for the printed recovery sheet. No device stores it. Two key pairs are
    derived from it, and only their public halves go into the roster:
@@ -68,11 +69,15 @@ root needs:
    - *An owner loses a device, and other owners remain:* they sign a roster without that key.
    - *The only owner loses every device:* the recovery key signs a new roster, after the 72 hours.
    - *An owner key is stolen:* the other owners, or the recovery key, remove it. The edge's audit chain
-     lists every grant and pin reset that key signed, for review.
+     lists every grant that key signed, for review.
    - *The recovery sheet and every owner device are lost:* the root is gone. Members keep their mail,
      because their keys do not depend on it. No account can be created, no address reassigned and no seal
      key rotated. The install must be founded again with a new roster 1, which every member's client
      accepts only through a fresh invite. The operator guide must say this before setup, in plain words.
+
+8. **Succession gives no access to mail.** A new owner is added by a roster change. Nothing an owner key
+   can sign reaches a member's keys or stored mail: it cannot unwrap a key, add a device to an account,
+   reset an account's pin or send as a member (ADR-017, ADR-018).
 
 ## Alternatives
 
@@ -87,20 +92,19 @@ root needs:
 
 ## Consequences
 
-- **Setup changes.** The owner creates their key on their own phone or computer before the vault is
-  initialised, and `init` asks for the public key. One more step, on a second device, for a product that
-  promises a short setup.
+- **Setup changes.** The owner creates their key on the dedicated device before the vault is
+  initialised, and `init` asks for the public key. One more step, and one more device, for a product
+  that promises a short setup.
 - **A household has one owner.** Its protection is the device's lock and the recovery sheet. A thief with
-  an unlocked owner phone can re-pin accounts and reassign addresses until the key is removed. Each
-  affected member's client reports the change within a day (ADR-001 points 4 and 8).
+  the unlocked owner device can create accounts and reassign addresses until the key is removed. Each
+  affected member's client reports a moved address within a day (ADR-001 point 4).
 - **A residual on the 72 hours.** The alert and the cancellation travel through the vault. Someone who
   holds the recovery sheet and also controls the vault can suppress both. The delay protects against a
   stolen sheet alone, not against that pair.
 - **Key type.** Apple's Secure Enclave holds only P-256 keys, so an Ed25519 owner key on iOS is protected
   by the keychain, not by the enclave (finding AF-25). Whether owner keys should be P-256 for that reason
   is a question for the B6.9 review and the T41 spike.
-- **The owner key is not the organisation-recovery key (ORK).** Turning the ORK policy on needs the
-  roster threshold. The review's other concerns about the ORK are recorded as finding R-36.
+- **No organisation recovery in V1** (ADR-017). Finding R-36 closes with it.
 - New contract elements at M0: the roster, the recovery key, the roster serial in every owner signature,
   and the `Config` frame.
 - Tests: a roster signed by fewer than the threshold is refused; a recovery-signed roster is refused

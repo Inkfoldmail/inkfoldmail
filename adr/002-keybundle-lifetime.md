@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-2. Related: ADR-001.
-- Date: 2026-12-28. Amended the same day after the independent review (R-16).
+- Date: 2026-12-28. Amended the same day after the independent review (R-16). Revised the same day for the CEO's architecture decision.
 
 ## Context
 
@@ -36,7 +36,8 @@ A KeyBundle has an `expires` field, and the spec leaves the lifetime to an ADR. 
 
    A *lost or stolen* device is different. Every device unwraps the same account key and so holds the
    AIK. The thief can sign a higher version, or a rotation, as well as the member can. Revoking such a
-   device must therefore end with new account keys and an owner-signed pin reset (ADR-001, point 8).
+   device must therefore end with new account keys and a pin reset signed by the member's recovery key
+   (ADR-001 point 8, ADR-017 point 6).
    The procedure for replacing the keys, and for re-wrapping what was sealed to the old ones, is not in
    the spec; it is recorded for `spec/crypto.md` and the B6.9 review (finding R-16).
 7. **Rules the edge enforces,** so that the bounds above do not depend on honest clients:

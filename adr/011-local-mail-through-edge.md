@@ -3,7 +3,7 @@
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-11. Related: ADR-001, findings AF-05 and AF-08 in
   `spec/review/step-0-findings.md`.
-- Date: 2026-12-28. Amended the same day after the independent review (R-01, R-22).
+- Date: 2026-12-28. Amended the same day after the independent review (R-01, R-22). Revised the same day for the CEO's architecture decision.
 
 ## Context
 
@@ -29,7 +29,7 @@ edge is never involved and no server ever sees plaintext.
    inbound mail is. A member who needs more can apply OpenPGP to the message before sending; the client
    may offer this for local recipients.
 3. **Mark local mail as local, and only on proof.** `edge-out` learns which account submitted a message
-   from the device signature inside the sealed submission, checked against its own pin (finding AF-05).
+   from the device signature inside the sealed submission, checked against its own pin (ADR-018).
    It never takes the account from the vault's word. Only when that signature verifies, and the sender
    address is routed to that account by a grant (ADR-013), does it write, for a local recipient, an
    `Authentication-Results` line and an `auth_summary` that say "local submission by account X", so the

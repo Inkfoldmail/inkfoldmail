@@ -1,9 +1,21 @@
 # ADR-004: Spam feedback path
 
-- Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
+- Status: Proposed, deferred from V1 (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-4. Related: findings AF-05 and AF-06 in
   `spec/review/step-0-findings.md`.
 - Date: 2026-12-28. Amended the same day after the independent review (R-13, R-19).
+
+## V1 (CEO decision, 2026-12-28)
+
+This record is **deferred from V1**. The CEO deferred content-based feedback to the edge, and ruled that
+message parsing and spam classification stay outside the key service. In V1:
+
+- Nothing a member reports reaches the edge. Marking a message as junk moves it on the client.
+- The edge classifies with rules and a prior that ships with the release. There are no per-account
+  counts, no `model_key`, and no `Feedback` frame in use. The frame number is reserved.
+- Point 3 below, which had `edge-keyd` open and hash feedback, is withdrawn for any later version too.
+
+The text below is kept as the starting point for a later version. See ADR-020.
 
 ## Context
 

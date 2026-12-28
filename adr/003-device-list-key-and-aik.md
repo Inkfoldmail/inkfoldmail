@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-3. Related: ADR-001.
-- Date: 2026-12-28. Amended the same day after the independent review (R-15, R-19).
+- Date: 2026-12-28. Amended the same day after the independent review (R-15, R-19). Revised the same day for the CEO's architecture decision.
 
 ## Context
 
@@ -35,7 +35,8 @@ therefore isolates nothing: whoever has one has the other.
    automatic revocation when a refresh token is reused, and a member reporting a stolen phone before
    they have recovered their keys. The signed list catches up the next time a device of the account
    signs it. Until then clients show the device as "revoked by the server". This is the same rule as for
-   routes in ADR-013: the vault may always stop access, and may never grant it.
+   routes in ADR-013: the vault may always stop access, and may never grant it. The vault relays each
+   stop to the edge, which then refuses that device's submissions (ADR-018).
 
 ## Alternatives
 

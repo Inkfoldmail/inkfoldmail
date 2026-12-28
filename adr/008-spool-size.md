@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-8. Related: finding AF-01 in `spec/review/step-0-findings.md`.
-- Date: 2026-12-28. Amended the same day after the independent review (R-27, R-43).
+- Date: 2026-12-28. Amended the same day after the independent review (R-27, R-43). Revised the same day for the CEO's architecture decision.
 
 ## Context
 
@@ -32,7 +32,9 @@ ceiling.
    `spool.max_bytes = max(8 GiB, accounts × 1 GiB)` into the signed configuration, using the account
    limit the owner chooses. That gives 50 GiB at the design point and 250 GiB at the ceiling, which is
    the 14-day figure with about 45% headroom.
-2. **The age limit stays 14 days.**
+2. **Fourteen days is a reception window, not an age limit.** It is how long the edge goes on receiving
+   while the vault is away (ADR-016). Accepted mail is never deleted because of its age (ADR-019), so
+   the spool can hold more than 14 days of mail after a long outage.
 3. **The spool has its own filesystem** on the edge, so a full spool cannot fill the system disk. `init`
    warns if the volume is smaller than the limit.
 4. **`doctor` checks cover, from measurement.** It divides the limit by the average sealed bytes per day
@@ -59,14 +61,13 @@ ceiling.
 
 - At the ceiling the reference edge needs about 250 GiB of block storage. That is a recurring cost the
   operator guide must state, and under the money rules a paid volume is the CEO's decision.
-- **The 14 days are not reachable today for another reason.** The Directory expires at most 7 days ahead
-  (B5.1), and without a valid Directory the edge refuses mail with `451`. During a vault outage the edge
-  therefore stops accepting new mail after at most 7 days, whatever the spool size. Finding AF-01 records
-  this and recommends a Directory lifetime of the spool age plus 2 days. Until that is decided, the
-  spool is sized for an outage the Directory rule does not allow.
+- **The 14 days were not reachable in the spec as written,** because routing data expired after 7 days
+  (finding AF-01). The CEO decided to keep the 14 days with a 16-day routing snapshot; ADR-016 has it.
+- **A single spool volume is accepted for the pilot only.** Primary mail needs a second, independent
+  store (ADR-019 point 9), which roughly doubles the storage figures above.
 - T14 gains a test that fills the spool to each cap, and T44 a fixture for each warning level of the
   cover check.
 
 ## Revisit trigger
 
-The M5 load test's measured bytes per sealed record; the decision on finding AF-01.
+The M5 load test's measured bytes per sealed record; the decision to carry primary mail.

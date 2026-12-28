@@ -3,7 +3,7 @@
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
   It adds scope to the M0 contracts, so it should be decided before they are drafted.
 - Resolves: spec Appendix E, item E-13. Related: ADR-001, ADR-003, ADR-012, ADR-014.
-- Date: 2026-12-28. Amended the same day after the independent review (R-02, R-03, R-10, R-34).
+- Date: 2026-12-28. Amended the same day after the independent review (R-02, R-03, R-10, R-34). Revised the same day for the CEO's architecture decision.
 
 ## Context
 
@@ -39,9 +39,9 @@ forgets who held an address.**
    | Type | Body | Use |
    |---|---|---|
    | `account` | `{account_uuid, addr_commit, salt, invite_pub, role, expires}` | Creates an account with its first address. This is the invite authorisation of ADR-001. |
-   | `address` | `{addr_commit, salt, account_uuid, kind, state}` | Assigns, kills or revives one address. |
+   | `address` | `{addr_commit, salt, account_uuid, kind, state, may_send}` | Assigns, kills or revives one address, and says whether its account may send from it (ADR-018). |
    | `allowlist` | `{addr_commit, salt, account_uuid, senders}` | The allowed senders of an alias: at most 64 commitments. |
-   | `catch-all` | `{domain, account_uuid}` | Sets or clears a domain's catch-all. |
+   | `catch-all` | `{domain, account_uuid}` | Sets or clears a domain's catch-all. Reception only: it never gives permission to send. |
    | `domain` | `{domain, state}` | Adds or retires a domain. |
    | `delegation` | point 5 | Lets an admin sign some grants. |
 
@@ -85,9 +85,9 @@ forgets who held an address.**
    owner signature against the current roster, an AIK signature against the current pin. An accepted
    grant stays valid when that key is later replaced. In a rebuild it is verified again against the
    roster chain or the account's pin chain, at the position `signer_ref` names.
-8. **The Directory stays,** signed by the vault, as the carrier: version, expiry, the minimum client
-   version, stop flags, and the grants with their addresses. It no longer decides where mail goes or
-   which domains are served.
+8. **The routing snapshot is the carrier** (ADR-016), signed by the vault: version, expiry, the minimum
+   client version, stop flags, and the grants with their addresses. It replaces the Directory, and it
+   does not decide where mail goes or which domains are served.
 9. **Reply codes.** An address that is killed, stopped, or not in the table at all gets `550 5.1.1`, as
    today. During a rebuild (after a re-key or the loss of the edge's volume) the edge does not yet know
    which addresses exist, so every address without a verified grant gets `451 4.3.0`, never `550`,
@@ -96,6 +96,14 @@ forgets who held an address.**
    vault cannot have removed a holder from it. Until then the edge also refuses member-signed claims,
    because a vault that withholds old grants could make a held address look unclaimed. A grant newer
    than the owner's copy waits for its signer to confirm it.
+
+10. **A reassignment never moves mail that is already accepted.** It applies to mail the edge accepts
+    after installing it. Mail in the spool goes to the account it was accepted for. After an outage the
+    edge accepts a reassignment only once it has installed every revocation the vault holds and has
+    delivered its spool (ADR-016, point 8).
+11. **A member can see their own routes.** The receipt of ADR-001 carries the count and hash of the
+    addresses routed to the asking account, so a client notices within a day when one of its addresses
+    has been moved.
 
 **What a compromised vault can still do:** delay or drop mail, stop mail for an address, see routing
 metadata, withhold updates until a KeyBundle expires (ADR-002), and lie in its own audit feed. It cannot

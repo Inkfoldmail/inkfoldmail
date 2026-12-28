@@ -1,8 +1,13 @@
 # ADR-010: Previews and the edge seal
 
-- Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
+- Status: Proposed, deferred from V1 (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-10. Related: ADR-001, ADR-005.
 - Date: 2026-12-28. Amended the same day after the independent review (R-07, R-38).
+
+## V1 (CEO decision, 2026-12-28)
+
+This record is **deferred from V1**. The CEO deferred push previews, so V1 has no preview to sign. The
+text below is kept for a later version. See ADR-020.
 
 ## Context
 

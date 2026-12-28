@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-7. Related: findings AF-08 and AF-17 in `spec/review/step-0-findings.md`.
-- Date: 2026-12-28. Amended the same day after the independent review (R-29).
+- Date: 2026-12-28. Amended the same day after the independent review (R-29). Revised the same day for the CEO's architecture decision.
 
 ## Context
 
@@ -39,6 +39,11 @@ who can write to the backup repository but does not control the vault.
    in the owner roster (ADR-014, point 4) and stores the result in the repository. The vault holds only
    the public half, so the nightly run needs nobody present. Restoring a vault from nothing therefore
    needs the printed recovery sheet.
+8. **When freshness cannot be established,** the restored vault starts restricted. If the record of
+   point 6 cannot be reached, or shows that the backup is older than the newest one, the vault accepts
+   no route change, no enrolment and no submission, and the edge defers mail for any route it cannot
+   confirm, until an owner has compared the two states and confirmed which revocations and retired
+   addresses must be applied again. This is demonstration 4 of the CEO's five.
 
 ## Alternatives
 

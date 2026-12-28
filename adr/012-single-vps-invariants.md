@@ -1,8 +1,16 @@
 # ADR-012: Invariants on a single VPS
 
-- Status: Proposed (recommended default). Needs the CEO's decision.
+- Status: Proposed, deferred from V1 (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-12. Related: ADR-001, ADR-013.
 - Date: 2026-12-28. Amended the same day after the independent review (R-06, R-42).
+
+## V1 (architect's reading of the CEO's decision, 2026-12-28)
+
+This record is **deferred from V1**. The CEO decided to keep the edge and vault split and to support one
+deployment in V1. The architect reads that as: the single-host shape is not part of V1. The CEO's text
+does not name this shape, so the reading needs the CEO's confirmation. The text below is kept for a
+later version. Its remarks on password guessing are out of date: ADR-017 removes the password wrap. See
+ADR-020.
 
 ## Context
 

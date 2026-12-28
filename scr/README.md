@@ -1,0 +1,76 @@
+# Spec change requests
+
+`spec/SPEC.md` is the contract. Some of it may be changed only through a spec change request (SCR):
+
+- the parts that "stand as written" (B0.9): the SMTP rules, the sealing format, the spool and EVP, the
+  outbound TLS table, the commit ordering, the JSON and error model, and the cryptographic design;
+- the invariants INV-1 to INV-16 (B1.2), which are absolute;
+- the design history (B0.8);
+- anything under `spec/wire`, `spec/*.sql`, `spec/jmap` or `vectors/` once the contracts are frozen
+  (B11.4).
+
+An SCR is a proposal. **It changes nothing until the CEO accepts it**, and a change to cryptography or
+to a wire format also needs the human review of B6.9. Nobody edits `spec/SPEC.md` to apply one: the CEO
+owns `spec/`. An agent that finds the spec ambiguous or wrong while building stops, writes an SCR and
+says what is blocked.
+
+## The first ten
+
+The step-0 review and the CEO's architecture decision of 2026-12-28 change many parts of the spec at
+once. They are grouped by spec section, so that each section has one request and one author, and no two
+requests rewrite the same paragraph.
+
+| SCR | Spec sections | What it carries | Status |
+|---|---|---|---|
+| [001](001-requirements-and-invariants.md) | B0.6, B1.1, B1.2, B1.3 | FR-3, FR-7, FR-9; INV-1, 3, 4, 10, 11, 12, 14, 16; the memory and size budgets; what `doctor` must prove | Draft |
+| [002](002-threat-model-and-architecture.md) | B0.4, B2, B3 | Adversaries and residual risks restated; the processes, their keys and what each may hold; the routing snapshot in the architecture; TPM-sealed edge keys | Draft |
+| [003](003-smtp-and-receive-path.md) | B5.1 | Recipient rules from grants; `451` and `552` cases; IPv6 units; streaming receive; receiving while the vault is away | Draft |
+| [004](004-sealing-spool-and-evp.md) | B5.2, B5.3 | Where authentication results sit; delivery ids; chunked delivery; one commit per message; new frames (pins, receipts, grants, snapshot, `Submit`); the protected return path | Draft |
+| [005](005-outbound.md) | B5.4 | Device-signed submissions; the edge's checks before the domain signature; limits on the edge; replay and progress that survive a restart | Draft |
+| [006](006-storage-and-jmap.md) | B5.5, B5.6 | Message origin; shredding; restore and the restricted state; a member's view of their own routes | Draft |
+| [007](007-auth-keys-and-crypto.md) | B5.7, B6 | Login separate from decryption; the recovery secret; labels and length prefixes; key replacement after a theft; the TPM seal; removal of organisation recovery | Draft |
+| [008](008-push-and-feature-table.md) | B5.8, B8 | Push without content; the V1 feature table and what is deferred | Draft |
+| [009](009-admin-owner-enrolment-tooling.md) | B5.9 to B5.13 | Administrator powers; the owner key and roster; enrolment, device links and recovery; `init` and `doctor` | Draft |
+| [010](010-facts-plan-and-housekeeping.md) | B0.8, B9, B10, B11, B12, appendices | The corrections of `spec/facts.md`; the clean-room process; the pilot before the audit; the command-line client in M2; the five demonstrations as tests | Draft |
+
+A request may say "no change needed here" for a section, so that the reader knows the section was
+checked.
+
+## Numbering
+
+Three digits, in order of filing: `scr/NNN-short-name.md`. Numbers are never reused.
+
+## Template
+
+```markdown
+# SCR-NNN: <title>
+
+- Status: Draft | Submitted | Accepted | Rejected | Withdrawn
+- Date: YYYY-MM-DD
+- Author: <role and model>
+- Spec sections changed: <B-numbers>
+- Protected parts touched: <B0.9 part, invariant or design-history entry, or "none">
+- Human review needed: <CEO only | CEO and B6.9 cryptographer>
+- Sources: <findings (AF-nn, R-nn), decision records, CEO decisions, facts>
+
+## Summary
+Two or three sentences: what changes and why.
+
+## Changes
+One numbered change per paragraph of the spec that changes.
+
+### Change N: <section and what>
+- **Now** (spec line or paragraph, quoted exactly):
+- **Proposed** (replacement text, complete, ready to paste):
+- **Why** (finding or decision):
+- **Invariants and tests**: which invariant or requirement this affects and how it will be tested.
+
+## What this does not change
+Parts of these sections that were checked and stay as written.
+
+## Effects elsewhere
+Other SCRs, decision records, task cards and artefacts that must agree with this one.
+
+## Open questions
+Anything the author could not settle, each with a recommendation.
+```

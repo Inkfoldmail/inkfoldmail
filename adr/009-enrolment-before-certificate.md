@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-9. Related: ADR-001, finding AF-18 in `spec/review/step-0-findings.md`.
-- Date: 2026-12-28. Amended the same day after the independent review (R-09, R-35).
+- Date: 2026-12-28. Amended the same day after the independent review (R-09, R-35). Revised the same day for the CEO's architecture decision.
 
 ## Context
 
@@ -21,24 +21,30 @@ The first draft of this record covered only a new account's first device. The in
 out that a member adding a second device, or one who has lost every device and holds the recovery words,
 has neither a certificate nor an invite, and so could not reach the vault at all in public mode.
 
+The CEO then decided that a password alone can never enrol a device, and that an administrator has no
+authority to enrol a device for a member. So a new device is admitted in two ways only: by a device the
+member already trusts, or by the member's own recovery secret.
+
 ## Decision
 
 1. **The invite is a one-time client identity.** Besides the signing key of ADR-001, the inviter's client
    derives a P-256 key pair from the invite secret (HKDF label `inkfoldmail/v1/invite/tls`) and registers
    the hash of its public key with the invite. The new device derives the same key and presents a
    self-signed certificate for it.
-2. **One listener, three accepted identities.** The vault's client-certificate verifier accepts:
+2. **One listener, four accepted identities.** The vault's client-certificate verifier accepts:
    - a device certificate issued by the device CA and not revoked;
-   - a certificate whose public-key hash belongs to an invite that is unused and unexpired; or
+   - a certificate whose public-key hash belongs to an invite that is unused and unexpired;
    - a certificate whose public-key hash belongs to a device link that is unused and unexpired
-     (point 8).
+     (point 8); or
+   - a certificate whose public-key hash is the recovery identity of an account (point 9).
 
-   A connection of the second kind may reach only the enrolment endpoints, and one of the third kind only
-   the link endpoints. Everything else answers `forbidden`. No HTTP byte is read before mutual TLS in any
+   A connection of the second kind may reach only the enrolment endpoints, one of the third kind only
+   the link endpoints, and one of the fourth kind only the recovery endpoints. Everything else answers
+   `forbidden`. No HTTP byte is read before mutual TLS in any
    case, so INV-13 and the public-mode promise hold on these paths too. No second name is needed, and
    `edge-gate` does not change.
-3. **Enrolment and link calls** are also signed with the invite or link signing key, in the same shape
-   as a DPoP proof. These are defined exceptions to INV-4, which otherwise requires a registered device
+3. **Enrolment, link and recovery calls** are also signed with the invite, link or recovery signing key,
+   in the same shape as a DPoP proof. These are defined exceptions to INV-4, which otherwise requires a registered device
    key.
 4. **When an invite or a link is used** its identity is removed from the verifier. Later handshakes with
    it fail.
@@ -55,23 +61,28 @@ has neither a certificate nor an invite, and so could not reach the vault at all
    - *Tailnet mode* has no client certificates. The enrolment and link endpoints are reachable only on
      the tailnet and are authenticated by the signature of point 3.
 6. **Limits.** At most 64 unused invites at once and 4 unused links per account; at most 10 handshakes
-   per invite or link per hour; the `edge-gate` limits of B5.11 apply unchanged.
+   per invite or link per hour, and 5 per recovery identity per hour; the `edge-gate` limits of B5.11
+   apply unchanged.
 7. **An expired device certificate.** A device offline for more than 90 days holds an expired
    certificate. The verifier accepts a certificate that expired less than 180 days ago, and is not
-   revoked, for `Device/renewCert` only. Beyond that the device uses a device link.
-8. **Device links, for an account that already exists.** A link is a one-time identity like an invite,
-   derived from a link secret (HKDF labels `inkfoldmail/v1/link/tls` and `inkfoldmail/v1/link/sig`), and
-   carried the same way, by QR code or `inkfoldmail://` link.
-   - *From a device the member still has:* that device creates the link with an ordinary signed call. It
-     is valid for 15 minutes.
-   - *For recovery, when the member has no device:* an admin creates the link for the named account. It
-     is valid for 24 hours, is written to the audit log, and is announced to any device the account
-     still has.
+   revoked, for `Device/renewCert` only. Beyond that the device is added again through a device link or
+   recovery.
+8. **A device link: a new device, admitted by one the member already trusts.** A link is a one-time
+   identity like an invite, derived from a link secret (HKDF labels `inkfoldmail/v1/link/tls` and
+   `inkfoldmail/v1/link/sig`), carried by QR code or `inkfoldmail://` link, and valid for 15 minutes. The
+   trusted device creates it with an ordinary signed call. The link identity may reach two things only:
+   login, and the call that adds the new device. The trusted device hands the account key to the new
+   device sealed to a key the new device made for this link; the vault relays ciphertext it cannot open
+   (ADR-017 point 5). The trusted device signs the new device list.
+9. **Recovery: a new device, admitted by the member's recovery secret.** A member with no device types
+   their recovery words into a fresh app. The app derives the account's recovery identity from them
+   (HKDF labels `inkfoldmail/v1/recovery/tls` and `inkfoldmail/v1/recovery/sig`). Its public halves were
+   registered when the account was created and proved during onboarding (ADR-017 point 4). With it the
+   app may reach the recovery endpoints only: fetch the account key wrapped under the recovery secret,
+   and add the new device. No admin, no owner and no password can stand in for the recovery secret.
 
-   A link identity may reach three things only: login, the account's wrapped keys, and the call that
-   adds the new device. The new device then unwraps the account key with the member's password, passkey
-   or recovery words, exactly as B0.6 describes, and signs the device list itself. A link never changes
-   a pin: the account's keys are the same, so the edge sees at most a new device list under the same AIK.
+   Neither path changes a pin: the account's keys are the same, so the edge sees at most a new device
+   list under the same AIK.
 
 ## Alternatives
 
@@ -82,21 +93,26 @@ has neither a certificate nor an invite, and so could not reach the vault at all
 - **Carry the private key in the link** instead of deriving it. Equivalent security and a longer link.
 - **A new invite for every new device** (this record's first draft, for expired devices). An invite
   creates an account and makes a first pin, so it cannot serve an account that exists.
+- **A recovery link created by an admin** (this record's second draft). It let an admin open the door for
+  a new device. Excluded by the CEO: an administrator has no authority to enrol a device for a member.
 - **An `https` link with the secret in its fragment,** behind a script-free page. Works before the app is
   installed, but trusts the server not to serve a script.
 
 ## Consequences
 
 - The threat model entry for A11 changes: the surface before authentication is the TLS handshake for
-  devices, invitees and linked devices, and nothing else. The open "enrolment path" residual is closed.
-- A recovery link gives its holder the account's *wrapped* keys. They are useless without the member's
-  password, passkey or recovery words, with one caveat: a weak password can be guessed offline by
-  whoever holds them (finding R-06). The admin who creates the link is audited.
+  devices, invitees, linked devices and recovering members, and nothing else. The open "enrolment path"
+  residual is closed.
+- The recovery identity is a long-lived key that the verifier accepts for as long as the account exists.
+  It is derived from 24 random words, so it cannot be guessed, and it reaches the recovery endpoints
+  only. Whoever holds the words holds the mailbox; that is what a recovery secret is.
+- A member who has lost every device and the words has no way in (ADR-017).
 - The iOS client must present a derived P-256 identity. T41, the client-identity spike, gains this case.
 - The invite grammar and the device-certificate profile, both frozen at M0, carry the derivations and
-  the three verifier cases. A test covers each: an unknown key fails the handshake; a used invite or
-  link fails; an invite identity cannot call a mail method; a link identity cannot call anything but its
-  three endpoints.
+  the four verifier cases. A test covers each: an unknown key fails the handshake; a used invite or
+  link fails; an invite identity cannot call a mail method; a link or recovery identity cannot call
+  anything but its own endpoints; an admin cannot create a link or a recovery identity for a member; a
+  password with no trusted device and no recovery words enrols nothing.
 
 ## Revisit trigger
 

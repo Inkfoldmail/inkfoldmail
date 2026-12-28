@@ -7,7 +7,8 @@ Every item below was checked on **2026-12-28**.
 to fetch primary sources and to report "could not verify" instead of answering from memory. The URLs are
 the pages those agents reported fetching. The architect did not fetch them again, so treat each row as
 one reader's report, and re-check it before the decision that depends on it is frozen. D19 was checked
-directly by the architect. Words such as "inferred" and "excerpt only" mark what a source did not state
+directly by the architect. D20 was added in the design phase and researched the same way, by one Opus
+5.6 agent. Words such as "inferred" and "excerpt only" mark what a source did not state
 outright.
 
 **Status:** *Confirmed*: the spec's statement holds. *Partly*: it holds with a correction. *Contradicted*:
@@ -43,6 +44,12 @@ the spec is wrong. *Open*: could not be settled from sources.
 |---|---|---|---|---|
 | X1 | B0.8 D2: the HPKE post-quantum drafts and their dates | Partly | hpke-pq is at revision 05 (6 July 2026) and **expires on 7 January 2027**. X-Wing is at revision 11. IANA still lists 0x647A as "X-Wing", citing revision 06. The document that obsoletes RFC 9180 entered the RFC Editor queue on **3 November 2026**, not 9 December, and adds no post-quantum KEMs. | https://www.iana.org/assignments/hpke/hpke.xhtml · https://datatracker.ietf.org/doc/draft-ietf-hpke-hpke/history/ · https://www.ietf.org/archive/id/draft-ietf-hpke-pq-05.txt |
 | X2 | B5.8: the APNs payload limit and token refresh rule | Confirmed | 4,096 bytes for a regular notification. Refresh the provider token no more than once every 20 minutes and no less than once every 60. | https://developer.apple.com/tutorials/data/documentation/usernotifications/sending-notification-requests-to-apns.json |
+
+## Added in the design phase
+
+| # | The question | Status | What was found | Sources |
+|---|---|---|---|---|
+| D20 | ADR-015: which hosts offer port 25, reverse DNS and a TPM 2.0 the guest can use, and at what price | Open: none without a request or a caveat, and none free | From documentation only; nothing was run on a real machine. **AWS EC2** is the best documented: a virtual TPM with measured boot and sealing, its state kept out of disk snapshots and exports, and self-service reverse DNS. Outbound port 25 is blocked until a request is approved, and the request can be refused. About 41 USD a month with 4 GB of memory, 80 GB of disk and an IPv4 address (the agent's arithmetic, before tax). **Exoscale** has a virtual TPM and reverse DNS, with outbound SMTP on request. Its measured boot and its snapshot behaviour are not documented. About 42 EUR a month at that size, about 12 EUR at the smallest. **OVHcloud dedicated servers** have port 25 open by default and reverse DNS. A physical TPM 2.0 is reported in a forum post only. From about 65 EUR a month. **Oracle's** paid shielded instances qualify on paper after two requests; the price was not read, and its free shapes are not on the shielded list. Hetzner Cloud and netcup state that they have no virtual TPM. Google blocks port 25 with no request route. Azure opens it only on enterprise agreements and keeps virtual TPM state with the OS disk, which fails ADR-015 point 4. **On Linux**, the documented way to survive kernel updates is a seal bound to a signing key over the measurement of the kernel image (PCR 11), with the Secure Boot state (PCR 7), and not to the firmware measurements (PCRs 0 and 2). **Every virtual TPM is held by the provider.** Vendors advise keeping a recovery key outside the machine, because a rebuilt or migrated machine loses what the TPM held. The full report is `spec/review/d20-edge-hosting-report.md`. | https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/nitrotpm.html · https://docs.aws.amazon.com/AWSEC2/latest/UserGuide/ec2-resource-limits.html · https://changelog.exoscale.com/tpm-20-support-for-virtual-machines/ · https://www.exoscale.com/pricing/ · https://docs.ovhcloud.com/en/guides/bare-metal-cloud/dedicated-servers/mail-sending-optimization · https://community.ovhcloud.com/t/which-servers-have-tpm-v2/1278 · https://docs.hetzner.com/cloud/servers/faq · https://learn.microsoft.com/en-us/azure/virtual-machines/trusted-launch-faq · https://docs.oracle.com/en-us/iaas/Content/Compute/References/shielded-instances.htm · https://www.freedesktop.org/software/systemd/man/latest/systemd-cryptenroll.html |
 
 ## Corrections the spec text needs
 
@@ -80,7 +87,8 @@ change is the rename alone.
 | B12 H3, OpenPGP library | D3, D11 |
 | B12 H4, metadata HPKE | D4, X1 |
 | B12 H1, licence | D4, D9, D16 |
-| B12 H5, edge host | D7, D18 |
+| B12 H5, edge host | D7, D18, D20 |
+| ADR-015 edge keys at rest | D20 |
 | B10.3 test plan | D8 |
 | B5.7 passkey unlock | D6 |
 | B5.8 App Store | D17 |
@@ -93,3 +101,7 @@ change is the rename alone.
   with test vectors.
 - D8: whether Kani completes at 32 bytes on the real framer. T08 settles it.
 - D11: confirm by running `sq` built with each backend against an RFC 9980 vector. T06 settles it.
+- D20: no host is confirmed on all three needs. Before a host is chosen: ask OVHcloud whether the chosen
+  server model has a TPM 2.0 and what happens to it when a board is replaced; ask Exoscale whether boot
+  is measured into the virtual TPM and whether a snapshot carries its state; and prove seal and unseal
+  across a reboot on the machine itself. Any of these hosts costs money, so the choice is the CEO's.

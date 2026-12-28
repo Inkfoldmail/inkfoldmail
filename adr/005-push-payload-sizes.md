@@ -1,8 +1,15 @@
 # ADR-005: Push payload sizes
 
-- Status: Proposed (recommended default). Needs the CEO's decision.
+- Status: Proposed, deferred from V1 (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-5, and confirms merge decision M-6. Related: ADR-010.
 - Date: 2026-12-28. Amended the same day after the independent review (R-38).
+
+## V1 (CEO decision, 2026-12-28)
+
+This record is **deferred from V1**. The CEO deferred push previews. In V1 a push is a wake-up with no
+content: nothing is sealed for a notification, the relay field `ct` is empty, and the device shows "New
+message" and fetches. One rule from this record stays in V1 and moves to ADR-017: at most 16 devices per
+account. The text below is kept for a later version. See ADR-020.
 
 ## Context
 

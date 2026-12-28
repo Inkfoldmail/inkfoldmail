@@ -12,8 +12,6 @@ pub enum Error {
     LineTooLong,
     /// A `BDAT` that does not say how many bytes follow, so nobody can tell where they end.
     BadChunkSize,
-    /// A message larger than its budget, or a `BDAT` that announces one.
-    OverBudget,
     /// Bytes that the client sent after `DATA` or `STARTTLS` without waiting for the reply.
     EarlyBytes,
     /// The session answered a `DATA` or `STARTTLS` that is not open. A bug in the session.
@@ -27,7 +25,6 @@ impl fmt::Display for Error {
             Self::BareCr => "bare CR",
             Self::LineTooLong => "command line too long",
             Self::BadChunkSize => "BDAT without a valid size",
-            Self::OverBudget => "message over its budget",
             Self::EarlyBytes => "bytes sent before the reply",
             Self::NothingToAnswer => "no DATA or STARTTLS is open",
         })

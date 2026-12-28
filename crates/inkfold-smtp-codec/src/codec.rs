@@ -13,6 +13,10 @@ pub enum Event<'a> {
     /// The next bytes of the message, from `DATA` or from a `BDAT` chunk, never empty: either a run
     /// without any CR or LF, or exactly one CRLF.
     Message(&'a [u8]),
+    /// The message is larger than its budget. Said once in `DATA`, and once in each chunk from the one
+    /// that does not fit. No more of the message is handed out, but the framer follows it to its end, so
+    /// the session can answer there and go on.
+    OverBudget,
     /// The `CRLF.CRLF` that ends `DATA`.
     EndOfData,
     /// The end of a `BDAT` chunk, the last one of its message or not.
@@ -26,7 +30,8 @@ pub struct Codec {
     /// How much of `line` is filled.
     length: usize,
     command: Lines,
-    message: Lines,
+    command_limit: Budget,
+    message: Message,
 }
 
 #[derive(Clone, Copy)]
@@ -61,16 +66,17 @@ impl Codec {
     /// `message` is what one message may hold, the chunks of a `BDAT` message taken together.
     #[must_use]
     pub const fn new(message: Budget) -> Self {
-        Self::with_command_budget(Budget::new(COMMAND_LINE), message)
+        Self::with_command_limit(Budget::new(COMMAND_LINE), message)
     }
 
-    const fn with_command_budget(command: Budget, message: Budget) -> Self {
+    const fn with_command_limit(command_limit: Budget, message: Budget) -> Self {
         Self {
             state: State::Command,
             line: [0; COMMAND_LINE],
             length: 0,
-            command: Lines::new(command),
-            message: Lines::new(message),
+            command: Lines { cr: false },
+            command_limit,
+            message: Message::new(message),
         }
     }
 
@@ -92,16 +98,14 @@ impl Codec {
             Err(error) => return self.fail(error),
         };
         let line = self.line.get(..length).unwrap_or_default();
-        let command = match command::parse(line) {
-            Ok(Command::Bdat { size, .. }) if size > self.message.left.remaining() => {
-                Err(Error::OverBudget)
-            }
-            parsed => parsed,
-        };
+        let command = command::parse(line);
         match command {
             Ok(Command::Data) => self.state = State::AfterData,
             Ok(Command::StartTls) => self.state = State::AfterStartTls,
-            Ok(Command::Bdat { size, last }) => self.state = State::Chunk { left: size, last },
+            Ok(Command::Bdat { size, last }) => {
+                self.message.begin(size);
+                self.state = State::Chunk { left: size, last };
+            }
             Ok(Command::Rset) => self.message.reset(),
             Ok(_) => {}
             Err(error) => self.state = State::Failed(error),
@@ -118,9 +122,10 @@ impl Codec {
     pub fn accept(&mut self, unread: &[u8]) -> Result<(), Error> {
         if matches!(self.state, State::AfterData) {
             self.answer(unread, State::Data(Position::Start))?;
-            if self.message.cr {
+            if self.message.lines.cr {
                 return self.fail(Error::BareCr);
             }
+            self.message.begin(0);
         } else {
             self.answer(unread, State::Command)?;
             // What came before TLS is forgotten (RFC 3207 section 4.2).
@@ -167,12 +172,16 @@ impl Codec {
         loop {
             let event = match self.state {
                 State::Failed(error) => return Err(error),
+                _ if self.message.excess == Excess::Unsaid => {
+                    self.message.excess = Excess::Said;
+                    Event::OverBudget
+                }
                 State::Command => return self.command_line(input),
                 State::AfterData | State::AfterStartTls if input.is_empty() => return Ok(None),
                 State::AfterData | State::AfterStartTls => return Err(Error::EarlyBytes),
                 State::Chunk { left: 0, last } => {
                     if last {
-                        if self.message.cr {
+                        if self.message.lines.cr {
                             return Err(Error::BareCr);
                         }
                         self.message.reset();
@@ -180,24 +189,23 @@ impl Codec {
                     self.state = State::Command;
                     Event::EndOfChunk { last }
                 }
+                State::Chunk { .. } | State::Data(_) if input.is_empty() => return Ok(None),
                 State::Chunk { left, last } => {
                     let mut chunk = input.get(..left).unwrap_or(input);
                     let size = chunk.len();
-                    let piece = self.message.next(&mut chunk)?;
+                    let piece = self.message.lines.next(&mut chunk)?;
                     let used = size - chunk.len();
                     *input = input.get(used..).unwrap_or_default();
                     self.state = State::Chunk {
                         left: left - used,
                         last,
                     };
-                    match piece {
+                    match piece.and_then(|piece| self.message.fit(piece)) {
                         Some(piece) => Event::Message(piece),
-                        None if used == 0 => return Ok(None),
                         None => continue,
                     }
                 }
                 State::Data(position) => match (position, *input) {
-                    (_, []) => return Ok(None),
                     (Position::Start, [b'.', rest @ ..]) => {
                         *input = rest;
                         self.state = State::Data(Position::Dot);
@@ -216,16 +224,16 @@ impl Codec {
                     }
                     (Position::DotCr, _) => return Err(Error::BareCr),
                     (Position::Start | Position::Dot | Position::Text, _) => {
-                        let piece = self.message.next(input)?;
+                        let piece = self.message.lines.next(input)?;
                         let ended = piece == Some(CRLF);
                         self.state = State::Data(if ended {
                             Position::Start
                         } else {
                             Position::Text
                         });
-                        match piece {
+                        match piece.and_then(|piece| self.message.fit(piece)) {
                             Some(piece) => Event::Message(piece),
-                            None => return Ok(None),
+                            None => continue,
                         }
                     }
                 },
@@ -236,18 +244,14 @@ impl Codec {
 
     /// Collects a command line, because it may arrive in pieces.
     fn command_line<'a>(&mut self, input: &mut &'a [u8]) -> Result<Option<Step<'a>>, Error> {
-        loop {
-            let piece = match self.command.next(input) {
-                Ok(Some(piece)) => piece,
-                Ok(None) => return Ok(None),
-                Err(Error::OverBudget) => return Err(Error::LineTooLong),
-                Err(error) => return Err(error),
-            };
+        while let Some(piece) = self.command.next(input)? {
+            let end = self.length + piece.len();
+            if end > self.command_limit.remaining() {
+                return Err(Error::LineTooLong);
+            }
             if piece == CRLF {
-                self.command.reset();
                 return Ok(Some(Step::Line(core::mem::take(&mut self.length))));
             }
-            let end = self.length + piece.len();
             let free = self
                 .line
                 .get_mut(self.length..end)
@@ -255,46 +259,88 @@ impl Codec {
             free.copy_from_slice(piece);
             self.length = end;
         }
+        Ok(None)
+    }
+}
+
+/// What the chunks or the data of one message have come to.
+struct Message {
+    lines: Lines,
+    limit: Budget,
+    left: Budget,
+    excess: Excess,
+}
+
+/// Whether the message is larger than its budget, and whether the session knows.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Excess {
+    None,
+    Unsaid,
+    Said,
+}
+
+impl Message {
+    const fn new(limit: Budget) -> Self {
+        let left = Budget::new(limit.remaining());
+        Self {
+            lines: Lines { cr: false },
+            limit,
+            left,
+            excess: Excess::None,
+        }
+    }
+
+    fn reset(&mut self) {
+        *self = Self::new(self.limit.clone());
+    }
+
+    /// `DATA`, or a chunk of `size` bytes, begins. If the budget cannot cover the chunk, or did not cover
+    /// what came before it, none of it is handed out.
+    fn begin(&mut self, size: usize) {
+        if size > self.left.remaining() || self.excess != Excess::None {
+            self.excess = Excess::Unsaid;
+        }
+    }
+
+    /// As much of `piece` as the budget covers and the session still wants.
+    fn fit<'a>(&mut self, piece: &'a [u8]) -> Option<&'a [u8]> {
+        if self.excess != Excess::None {
+            return None;
+        }
+        if self.left.charge(piece.len()) {
+            return Some(piece);
+        }
+        self.excess = Excess::Unsaid;
+        // Up to the last byte that fits, so that it does not matter how the bytes arrived. A CRLF is
+        // never cut in half.
+        let end = if piece == CRLF {
+            0
+        } else {
+            self.left.remaining()
+        };
+        piece.get(..end).filter(|piece| !piece.is_empty())
     }
 }
 
 /// The one place that decides what ends a line, for commands, `DATA` and `BDAT` alike.
 struct Lines {
-    limit: Budget,
-    left: Budget,
     /// A CR has been taken, and only a LF may follow.
     cr: bool,
 }
 
 impl Lines {
-    const fn new(limit: Budget) -> Self {
-        let left = Budget::new(limit.remaining());
-        Self {
-            limit,
-            left,
-            cr: false,
-        }
-    }
-
-    fn reset(&mut self) {
-        self.left = self.limit.clone();
-        self.cr = false;
-    }
-
-    /// The next piece: a run without CR or LF as long as `input` and the budget allow, or one CRLF. A CR
-    /// at the end of `input` is taken but not handed out until its LF arrives.
+    /// The next piece: a run without CR or LF, or one CRLF. A CR at the end of `input` is taken but not
+    /// handed out until its LF arrives.
     fn next<'a>(&mut self, input: &mut &'a [u8]) -> Result<Option<&'a [u8]>, Error> {
         if let [b'\r', rest @ ..] = *input
             && !self.cr
         {
-            self.left.charge(1)?;
             self.cr = true;
             *input = rest;
         }
         match *input {
             [] => Ok(None),
             [b'\n', rest @ ..] if self.cr => {
-                self.left.charge(1)?;
                 self.cr = false;
                 *input = rest;
                 Ok(Some(CRLF))
@@ -303,12 +349,11 @@ impl Lines {
             [b'\n', ..] => Err(Error::BareLf),
             text => {
                 let ending = text.iter().position(|byte| matches!(byte, b'\r' | b'\n'));
-                let run = ending.unwrap_or(text.len()).min(self.left.remaining());
-                // At least 1, so that an empty budget is an error and not an empty run.
-                self.left.charge(run.max(1))?;
-                let (piece, rest) = text.split_at_checked(run).unwrap_or((text, &[]));
+                let (run, rest) = text
+                    .split_at_checked(ending.unwrap_or(text.len()))
+                    .unwrap_or((text, &[]));
                 *input = rest;
-                Ok(Some(piece))
+                Ok(Some(run))
             }
         }
     }

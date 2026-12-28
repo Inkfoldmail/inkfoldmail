@@ -66,6 +66,7 @@ impl Log {
                 return self.message.extend_from_slice(bytes);
             }
             Event::Command(command) => describe(command),
+            Event::OverBudget => "over budget".into(),
             Event::EndOfData => "end of data".into(),
             Event::EndOfChunk { last: false } => "end of chunk".into(),
             Event::EndOfChunk { last: true } => "end of last chunk".into(),
@@ -125,9 +126,11 @@ fn path(envelope: &Envelope) -> String {
     };
     let mut text = format!("{route}[{}]", envelope.path.escape_ascii());
     for parameter in envelope.parameters() {
-        text += &format!(" {}", parameter.key.escape_ascii());
+        text.push(' ');
+        text.extend(parameter.key.escape_ascii().map(char::from));
         if let Some(value) = parameter.value {
-            text += &format!("={}", value.escape_ascii());
+            text.push('=');
+            text.extend(value.escape_ascii().map(char::from));
         }
     }
     text

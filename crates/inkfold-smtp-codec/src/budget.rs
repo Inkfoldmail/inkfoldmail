@@ -1,7 +1,5 @@
-use crate::Error;
-
-/// A number of bytes that may still be taken (INV-5). It only ever shrinks, and it never goes below
-/// zero: a charge it cannot cover is refused and takes nothing.
+/// A number of bytes that may still be taken (INV-5). It only ever shrinks, and a charge it cannot cover
+/// is refused and takes nothing.
 ///
 /// Not `Copy`, so that a second budget never appears unnoticed.
 #[derive(Clone, Debug)]
@@ -18,11 +16,11 @@ impl Budget {
         self.0
     }
 
-    /// # Errors
-    ///
-    /// [`Error::OverBudget`] when fewer than `bytes` are left.
-    pub fn charge(&mut self, bytes: usize) -> Result<(), Error> {
-        self.0 = self.0.checked_sub(bytes).ok_or(Error::OverBudget)?;
-        Ok(())
+    /// Whether the budget covered `bytes`.
+    #[must_use]
+    pub(crate) fn charge(&mut self, bytes: usize) -> bool {
+        let left = self.0.checked_sub(bytes);
+        self.0 = left.unwrap_or(self.0);
+        left.is_some()
     }
 }

@@ -89,19 +89,15 @@ fn no_look_alike_survives_in_a_chunk() {
         let chunk = format!("Hi{sequence}{HIDDEN}");
         let input = format!("BDAT {} LAST\r\n{chunk}", chunk.len());
         let mut expected = vec![format!("BDAT {} LAST", chunk.len())];
-        match error {
-            Some(error) => {
-                // No dot rules in a chunk: whatever precedes the first bad ending is text.
-                let bad = first_bare(&chunk);
-                expected.push(format!("message {}", chunk[..bad].escape_default()));
-                expected.push(format!("error: {error}"));
-            }
-            None => {
-                expected.push(format!("message {}", chunk.as_bytes().escape_ascii()));
-                expected.push("end of last chunk".into());
-            }
+        if let Some(error) = error {
+            // No dot rules in a chunk: whatever precedes the first bad ending is text.
+            let bad = first_bare(&chunk);
+            expected.push(format!("message {}", chunk[..bad].escape_default()));
+            expected.push(format!("error: {error}"));
+        } else {
+            expected.push(format!("message {}", chunk.as_bytes().escape_ascii()));
+            expected.push("end of last chunk".into());
         }
-        // The dot-CR look-alikes hold their first bare CR or LF where DATA has it too.
         assert_every_split(&[input.as_bytes()], &expected, name);
     }
 }

@@ -223,6 +223,9 @@ fn a_chunk_without_a_valid_size_is_an_error() {
         "  5",
         " 5\tLAST",
         " 99999999999999999999999999x",
+        // Valid digits, but more than can be counted.
+        " 99999999999999999999999999",
+        " 99999999999999999999999999",
     ] {
         let input = format!("BDAT{argument}\r\nQUIT\r\n");
         assert_eq!(

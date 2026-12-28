@@ -102,11 +102,13 @@ proptest! {
     /// Dot-stuffed by the client and framed here, any text comes out as it went in.
     #[test]
     fn stuffed_text_comes_back(lines in vec("[.a ]{0,4}", 0..8), sizes in vec(1_usize..9, 1..4)) {
-        let text: String = lines.iter().map(|line| format!("{line}\r\n")).collect();
-        let stuffed: String = lines
-            .iter()
-            .map(|line| if line.starts_with('.') { format!(".{line}\r\n") } else { format!("{line}\r\n") })
-            .collect();
+        let mut text = String::new();
+        let mut stuffed = String::new();
+        for line in &lines {
+            let dot = if line.starts_with('.') { "." } else { "" };
+            text.extend([line, "\r\n"]);
+            stuffed.extend([dot, line, "\r\n"]);
+        }
         let input = format!("{stuffed}.\r\nNOOP\r\n");
         let mut expected = vec!["DATA".to_owned()];
         if !text.is_empty() {

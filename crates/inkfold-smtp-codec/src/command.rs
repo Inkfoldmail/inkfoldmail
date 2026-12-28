@@ -162,8 +162,8 @@ fn chunk(argument: &[u8]) -> Result<Command<'_>, Error> {
     let size = digits.iter().try_fold(0_usize, |size, digit| {
         size.checked_mul(10)?.checked_add(usize::from(digit - b'0'))
     });
-    // More than can be counted is more than any budget.
-    let size = size.ok_or(Error::OverBudget)?;
+    // A chunk too large to count could not be followed to its end.
+    let size = size.ok_or(Error::BadChunkSize)?;
     Ok(Command::Bdat {
         size,
         last: last.is_some(),

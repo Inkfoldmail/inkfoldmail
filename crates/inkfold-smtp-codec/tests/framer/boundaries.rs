@@ -66,7 +66,7 @@ fn bytes_after_data_and_starttls_must_wait_for_the_reply() {
 /// Takes one event from `input`, which must hold exactly one, and says whether it is `DATA` or `STARTTLS`.
 fn waits(codec: &mut Codec, mut input: &[u8]) -> bool {
     let event = codec.next(&mut input);
-    assert!(input.is_empty());
+    assert_eq!(input, []);
     matches!(
         event,
         Ok(Some(Event::Command(Command::Data | Command::StartTls)))
@@ -108,7 +108,15 @@ fn a_refused_starttls_keeps_the_message() {
     while let Ok(Some(_)) = codec.next(&mut input) {}
     assert!(waits(&mut codec, b"STARTTLS\r\n"));
     assert_eq!(codec.refuse(b""), Ok(()));
-    assert_eq!(error(&mut codec, b"BDAT 1\r\n"), Some(Error::OverBudget));
+    let mut input = &b"BDAT 1\r\n"[..];
+    assert!(matches!(
+        codec.next(&mut input),
+        Ok(Some(Event::Command(Command::Bdat { .. })))
+    ));
+    assert!(matches!(
+        codec.next(&mut input),
+        Ok(Some(Event::OverBudget))
+    ));
 }
 
 #[test]

@@ -142,6 +142,11 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
 - **Dependencies:** an engineer never adds one: it files an SCR and stops. The CTO decides at G3,
   and the PR that adds a crate carries the spec's checks as evidence: cargo vet, and that the
   crate exists on crates.io, with its age and its owner (B11.8).
+  A licence outside the allowed set is the CEO's, by crate name (so far: MPL-2.0 for the three
+  `hpke-rs` crates, 2026-12-28).
+- **SCRs:** the CEO accepts an SCR. A reading the CTO gives so that work can go on is written in an
+  SCR and marked as a working reading until then. Cards that need no contested design may be
+  released before the design phase ends (CEO, 2026-12-28, "code first" in the decisions log).
 - **Never:** `unsafe`; `unwrap`, `expect`, `panic!` or `todo!` outside tests; delete, skip or weaken
   a test; log data that isn't `Redacted`; edit a crate the task card doesn't own.
 - **Engineers use no web tools.** Their only network use is cargo against crates.io. No production

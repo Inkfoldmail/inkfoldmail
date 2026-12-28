@@ -20,11 +20,13 @@ mod metrics;
 mod value;
 
 pub use log::{SinkAlreadyInstalled, log_to, log_to_stderr};
+pub use metrics::{Counter, DuplicateMetric, Gauge, Histogram, Metric, Registry};
 pub use value::{IpPrefix, LabelValue, LogSafe, Redacted};
 
 /// What the macros of this crate expand to. Not for use by hand.
 #[doc(hidden)]
 pub mod __private {
     pub use crate::log::{Level, event};
+    pub use crate::metrics::metric;
     pub use crate::value::{Named, Render};
 }

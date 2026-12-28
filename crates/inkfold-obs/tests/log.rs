@@ -7,7 +7,8 @@ use std::sync::{Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 use inkfold_obs::{
-    IpPrefix, Redacted, claim_carries_no_mail_data, debug, error, info, trace, warn,
+    IpPrefix, Redacted, Registry, claim_carries_no_mail_data, debug, error, info, metric, trace,
+    warn,
 };
 
 static OUTPUT: Mutex<Vec<u8>> = Mutex::new(Vec::new());
@@ -168,13 +169,21 @@ fn the_sink_is_installed_once() {
 }
 
 #[test]
-fn inv_7_planted_values_never_reach_the_sink() {
+fn inv_7_planted_values_never_reach_the_sink_or_the_metrics() {
     const ADDRESS: &str = "canary@example.org";
     const SUBJECT: &str = "Canary subject 7f3a";
     const TOKEN: &str = "tok_canary_91c2";
     const V4: &str = "203.0.113.77";
     const V6: &str = "2001:db8:1:2:3:4:5:6";
 
+    let registry = Registry::default();
+    let sessions = registry
+        .counter(metric!(
+            "inkfoldmail_edge_sessions_total",
+            "Sessions.",
+            ["end"]
+        ))
+        .unwrap();
     let out = logged(|| {
         for planted in [ADDRESS, SUBJECT, TOKEN, V4, V6] {
             let owned = planted.to_owned();
@@ -192,6 +201,8 @@ fn inv_7_planted_values_never_reach_the_sink() {
             // A library that logs through `tracing` by itself, as rustls and hickory do.
             tracing::error!(value = planted, "{owned}");
             tracing::error_span!("s", value = planted).in_scope(|| info!("inside"));
+            // A label takes no run-time data but the choice of a variant.
+            sessions.add([&EndKind::Quit], 1);
         }
         for ip in [V4, V6] {
             let ip: IpAddr = ip.parse().unwrap();
@@ -200,6 +211,10 @@ fn inv_7_planted_values_never_reach_the_sink() {
     });
 
     assert_eq!(out.lines().count(), 5 * 4 + 2, "{out}");
+    let mut metrics = String::new();
+    registry.write_prometheus(&mut metrics).unwrap();
+    assert!(metrics.contains("{end=\"Quit\"} 5\n"), "{metrics}");
+    let out = out + &metrics;
     for planted in [ADDRESS, "canary", SUBJECT, TOKEN, V4, V6, "3:4:5:6"] {
         assert!(!out.contains(planted), "{planted} is in:\n{out}");
     }

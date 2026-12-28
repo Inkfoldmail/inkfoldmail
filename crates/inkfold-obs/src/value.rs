@@ -6,6 +6,8 @@ use std::time::Duration;
 
 /// How a value is written into a log line. Hidden, which is what seals [`LogSafe`].
 pub trait Render {
+    /// # Errors
+    /// When `f` fails.
     fn render(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result;
 }
 

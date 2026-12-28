@@ -348,6 +348,14 @@ enhanced code is left to ADR-016's table.
 **While the edge is holding (design C),** events 15 and 16 wait for the lift, and event 3 takes
 bodies from the vault's report. The report file is not the pin store and is never read for pins.
 
+**Not in force until the CEO answers WA-10 and WB-09 (CTO, 2026-12-28).** The exception below widens
+the signer rule of ADR-013 point 4 and uses a file placed on the edge, so the CTO does not accept it
+as a working reading. Until both answers are yes, event 9 is refused, and the cost it was meant to
+remove stands: one member without a card stops every new alias and account, and the owner can only
+end that account or rebuild again. Also open: once the vault serves, nothing here says how it learns
+of an alias added this way, so its next snapshot would lack the alias (design C, "Open after round
+2", item 3).
+
 **One absent member (event 9).** A held line keeps the install *rebuilding*, and a line with no head
 can never match in this epoch. Without the exception, one member who is away, or who will not hand
 over a card, stops every new alias and account. The owner could then only end that account for good
@@ -1036,6 +1044,13 @@ member, on a blank edge.
 a working device and the owner confirms them in person or on a call. Nothing then checks that the
 device is up to date. If a newer key change is known that none of their devices shows, the account
 is ended at the rebuild. A member with neither words nor device loses the account.
+
+*One absent member (event 9, finding XA-04).* While the install is rebuilding, the same signers may
+add an alias or an account by a file placed on the edge, with no signature of the account that
+receives it. That widens the signer rule of ADR-013 point 4. They can so give away an alias of an
+absent member that nobody reported. The same signers could have put it in the list. This part needs
+a "yes" here and a "yes" to WB-09; with a "no" to either, one member without a card stops every new
+alias and account until the owner ends that account or rebuilds again.
 
 *A smaller point under the same rule:* the owner's daily list shows that a member's alias has a
 sender filter, and when it changes, but not whom the member allows.

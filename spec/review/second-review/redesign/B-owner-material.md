@@ -777,6 +777,9 @@ to be named beside it: bodies that an owner-signed list fixes, by hash or by the
 signed them, and the identity key, checked against the owner-signed configuration. Each kind of file
 gets a negative test.
 
+*What else rests on a "yes".* Design A's exception for one absent member (event 9, finding XA-04)
+is a file of this kind and is not in force before this answer and the answer to WA-10.
+
 *The other way.* The owner device could become a fifth identity that the vault accepts, beside the
 four of ADR-009 point 2: a certificate whose key is registered for an owner key of the roster in
 force. It would reach only the calls that take owner-signed documents and the reconciliation calls.

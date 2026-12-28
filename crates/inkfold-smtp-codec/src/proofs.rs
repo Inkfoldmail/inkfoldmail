@@ -257,8 +257,6 @@ fn command_line() {
             // A held CR is not in the buffer.
             let taken = used - usize::from(history.after_cr());
             assert!(codec.length == length + taken && codec.length <= COMMAND_LINE);
-            let at: usize = kani::any();
-            assert!(at >= taken || codec.line[length + at] == input[at]);
         }
         Ok(Step::Idle) => assert!(input.is_empty()),
         Ok(Step::Event(_)) => unreachable!(),

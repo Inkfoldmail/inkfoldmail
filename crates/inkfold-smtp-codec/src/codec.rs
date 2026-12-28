@@ -151,9 +151,12 @@ impl Codec {
 
     /// Forgets the chunks taken so far and gives the next message its full budget. The framer does this
     /// by itself after `RSET` and at the end of a message. The session calls it when it drops a message
-    /// for another reason, such as a second `EHLO`.
+    /// for another reason, such as a second `EHLO`. Inside `DATA` or a chunk it does nothing: the rest of
+    /// the message still has to arrive.
     pub fn reset_message(&mut self) {
-        self.message.reset();
+        if !matches!(self.state, State::Data(_) | State::Chunk { .. }) {
+            self.message.reset();
+        }
     }
 
     fn answer(&mut self, unread: &[u8], next: State) -> Result<(), Error> {
@@ -224,7 +227,10 @@ impl Codec {
                     .line
                     .get_mut(self.length..end)
                     .ok_or(Error::LineTooLong)?;
-                free.copy_from_slice(text);
+                // Not `copy_from_slice`: the proof of this function does not finish with it.
+                for (to, from) in free.iter_mut().zip(text) {
+                    *to = *from;
+                }
                 self.length = end;
                 Ok(Step::Quiet)
             }

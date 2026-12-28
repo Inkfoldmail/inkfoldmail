@@ -160,3 +160,18 @@ fn data_after_a_cut_crlf_is_an_error() {
     let log = whole(&[b"BDAT 2\r\na\rDATA\r\n", b".\r\n"]);
     assert_eq!(log.last().map(String::as_str), Some("error: BareCr"));
 }
+
+/// Dropping a message is for between commands. In the middle of one it must not lose the held CR.
+#[test]
+fn a_message_that_is_still_arriving_cannot_be_dropped() {
+    for (open, first) in [("DATA\r\n", "a\r"), ("BDAT 9\r\n", "a\r")] {
+        let mut codec = Codec::new(Budget::new(100));
+        if waits(&mut codec, open.as_bytes()) {
+            assert_eq!(codec.accept(b""), Ok(()));
+        }
+        let mut input = first.as_bytes();
+        while let Ok(Some(_)) = codec.next(&mut input) {}
+        codec.reset_message();
+        assert_eq!(error(&mut codec, b"b"), Some(Error::BareCr), "{open:?}");
+    }
+}

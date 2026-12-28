@@ -11,11 +11,26 @@ multiple-versions = "deny"
 wildcards = "deny"
 # First-party crates depend on each other by path, without a version.
 allow-wildcard-paths = true
+skip = [
+    { crate = "syn@2", reason = "build time only: zeroize_derive still needs syn 2, serde_derive and libcrux-macros need syn 3" },
+    # hax-lib 0.3.7 comes in only under `cfg(hax)`, the verification toolchain's switch. It is in
+    # Cargo.lock, but absent from the native, wasm32 and iOS build graphs, and no version choice of
+    # ours removes it. Allowed by the CTO on 2026-12-28.
+    { crate = "hax-lib@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
+    { crate = "hax-lib-macros@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
+    { crate = "hax-lib-macros-types@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
+]
 
 [licenses]
 # Only what the current dependencies need. A new licence comes with the crate that needs it.
-allow = ["MIT", "Unicode-3.0"]
+allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
 unused-allowed-license = "deny"
+# The CEO allowed MPL-2.0 for these three crates by name on 2026-12-28 (decision H1), and for no other.
+exceptions = [
+    { crate = "hpke-rs", allow = ["MPL-2.0"] },
+    { crate = "hpke-rs-crypto", allow = ["MPL-2.0"] },
+    { crate = "hpke-rs-libcrux", allow = ["MPL-2.0"] },
+]
 
 [licenses.private]
 # First-party crates have no licence yet (decision H1). They are never published.

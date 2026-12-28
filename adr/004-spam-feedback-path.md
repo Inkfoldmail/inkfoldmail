@@ -25,7 +25,7 @@ when mail arrives. Three things are unsettled:
    nothing derived from content.
 2. **`model_key` never leaves the edge.** `edge-keyd` generates it and keeps it in the sealed key file.
    It is removed from the Directory. `edge-smtpd` receives it over its Unix socket at start, to score
-   arriving mail, and holds it in locked memory. No other process holds it.
+   arriving mail, and holds it in locked memory. Apart from `edge-keyd` itself, no other process holds it.
 3. **Clients send tokens, not hashes, and sign them.** A client builds
    `{account_uuid, counter, verdict, tokens}`, signs it with its device key under the label
    `inkfoldmail/v1/sig/feedback`, and seals the result to the current edge submission key (HPKE,

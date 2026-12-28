@@ -35,9 +35,10 @@ who can write to the backup repository but does not control the vault.
    seen, and the vault sends it to the edge as an event (finding AF-15), which stores it beside the pins.
    A restore compares the backup it was given with those values and names the gap if it is older.
 7. **The identity key's own backup** is not readable by someone who holds only the repository password.
-   It is encrypted under a key derived from the owner recovery sheet (ADR-014, point 4; HKDF label
-   `inkfoldmail/v1/owner/identity-backup`) and stored in the repository and on owner devices. Restoring a
-   vault from nothing therefore needs the recovery sheet or an owner device.
+   The vault seals it (HPKE, `info = "inkfoldmail/v1/identity-backup"`) to the recovery encryption key
+   in the owner roster (ADR-014, point 4) and stores the result in the repository. The vault holds only
+   the public half, so the nightly run needs nobody present. Restoring a vault from nothing therefore
+   needs the printed recovery sheet.
 
 ## Alternatives
 

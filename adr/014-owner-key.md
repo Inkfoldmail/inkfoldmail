@@ -29,7 +29,8 @@ root needs:
    by the client app or by `inkfoldmail-admin` on the owner's own computer, and kept in the platform's
    key store. It is never generated on, copied to or stored on the vault host or the edge.
    `inkfoldmail init` takes owner *public* keys as input and never sees a private one.
-2. **A signed roster.** `{v, install_id, serial, owners: [owner_pub], recovery_pub, threshold, created}`.
+2. **A signed roster.**
+   `{v, install_id, serial, owners: [owner_pub], recovery_pub, recovery_enc_pub, threshold, created}`.
    Roster 1 is signed by every key it lists. The invite link's `ck=` is the SHA-256 of roster 1. Roster
    *n+1* is valid if `threshold` owners of roster *n* signed it, or if the recovery key did (point 4).
    The default threshold is 1 with one or two owners and 2 with three or more. Clients and the edge pin
@@ -38,11 +39,15 @@ root needs:
    edge seal keys), account-creation grants, reassignments, pin resets and delegations. A change to the
    roster, and a change to the organisation-recovery policy (B5.10), need the threshold. Every signature
    names the roster serial it was made under.
-4. **A separate recovery key, on paper.** At setup the owner's device generates one more key pair and
-   shows the private half once, as 24 words, for the printed recovery sheet. No device stores it. Its
-   only power is to sign a new roster. A roster signed by the recovery key alone takes effect 72 hours
-   after it is published. During that time the edge and the vault alert every owner device, and any
-   current owner key can cancel it.
+4. **A separate recovery secret, on paper.** At setup the owner's device generates one more secret and
+   shows it once, as 24 words, for the printed recovery sheet. No device stores it. Two key pairs are
+   derived from it, and only their public halves go into the roster:
+   - a *signing* key (`recovery_pub`), whose only power is to sign a new roster. A roster signed by it
+     alone takes effect 72 hours after it is published. During that time the edge and the vault alert
+     every owner device, and any current owner key can cancel it;
+   - an *encryption* key (`recovery_enc_pub`), to which the vault seals the backup of its install
+     identity key (ADR-007, point 7). The vault needs only the public half, so it can do this
+     unattended. Opening that backup needs the sheet.
 
    This settles the conflict in B5.9: device keys never leave their devices, and the sheet holds a
    different key with one narrow use.

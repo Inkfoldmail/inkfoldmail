@@ -30,9 +30,10 @@ the named design artefact must fix it. *CEO*: needs a decision that is the CEO's
 Where the reviewer widened one of these findings, Part 2 says so, and the wider version is the one the
 design artefact must fix.
 
-Decisions only the CEO can make: **AF-01** (how long the edge accepts mail during a vault outage),
-**AF-06** (how the edge's keys are protected at rest), **AF-07** (the goal needs a client, and falls before
-the audit).
+Decisions only the CEO can make, each with a recommendation in its entry: **AF-01** (how long the edge
+accepts mail during a vault outage), **AF-06** (how the edge's keys are protected at rest), **AF-07**
+(the goal needs a client, and falls before the audit) and **AF-26** (a clean-room rule for source
+excerpts inside reports). Part 2 adds three more.
 
 ### Critical and high
 
@@ -118,6 +119,12 @@ recipients (FR-9, B8) is served by `edge-public` for up to 30 days. That ciphert
 guessing, and a static page cannot enforce the promised view limit.
 **Status.** (a) Artefact: `spec/evp.md`, ADR-004, ADR-013. (b) CEO. Password-protected mail: Artefact,
 `spec/threat-model.md`; move the ciphertext off the edge or correct A3.
+**Recommendation for (b)** (judgment, medium confidence): the vault releases the unsealing key when the
+edge starts, and a TPM is used where the host has one. It is the only choice that makes the spec's
+claim against A3 true on an ordinary VPS. Its cost is real: an edge that reboots while the vault is down
+accepts no mail until the vault is back. An operator who would rather keep mail flowing may choose keys
+on disk in the signed configuration, with the warning shown. What would change this: evidence that edge
+reboots during vault outages are common.
 
 #### AF-07 · Gap in the plan · B0.1, B11.5, B6.9, B10.6
 **Problem.** The goal is one real install, with at least two accounts, sending and receiving real mail by
@@ -130,6 +137,14 @@ card in M2. It is also the missing test driver for every client obligation in th
 needs most of it. (2) Decide whether the first install is a pilot on a domain that carries nothing
 critical, or whether the date moves behind the audit.
 **Status.** CEO. Recorded for the CPO, since scope is theirs.
+**Recommendation** (judgment, medium confidence): keep the date and call the first install what it is, a
+pilot. It runs on the CEO's own household, on a domain that carries nothing critical, and is labelled
+"before audit". The product is not called ready for others until the audit and the cryptographer's
+review are done. And add the command-line client to M2, since nothing can be accepted without one. What
+would change this: the amended decision records add work to M0 and to every client (pin chains, the
+owner roster, typed grants, device links, daily receipt checks). That work has not been costed against
+the date. If the design phase shows it does not fit, the date moves or scope is cut, and that is a
+decision for the CEO with the CPO.
 
 ### Medium
 
@@ -423,7 +438,7 @@ mail on `edge-public` (B8), and the length prefix with no byte order (B5.2). All
 | R-33 | Medium | The lookup and remote-content proxies show the vault what D4 hid | Same as AF-20, widened: the home IP address is exposed to every image host. |
 | R-34 | Medium | The grant cannot express its own table; delegation has no limits | ADR-013 amended, points 1, 6 and 7: typed grants, bounded delegation, signer rotation. |
 | R-35 | Medium | The invite secret is exposed to the server; SAS and enrolment states undefined | ADR-001 (points 2, 3, 9) and ADR-009 (point 5) amended: no secret in an `https` URL, one binding per grant, a defined state when the edge is down. The SAS: Artefact, `spec/invite.md`. |
-| R-36 | Medium | Organisation-recovery safeguards cannot be verified | New. CEO, B6.9. Artefact: `spec/requirements.md`, `spec/threat-model.md`. ADR-014 requires the roster threshold to turn the policy on. Consent of each member, and what one owner can do alone, are undecided. |
+| R-36 | Medium | Organisation-recovery safeguards cannot be verified | New. CEO, B6.9. Artefact: `spec/requirements.md`, `spec/threat-model.md`. ADR-014 requires the roster threshold to turn the policy on. Recommended (judgment, medium confidence): the policy is off by default; turning it on wraps nothing until each existing member accepts on their own device; and the product says plainly that with one owner, that owner alone can recover a member's mail. A verifiable threshold ceremony is left out of v1. |
 | R-37 | Medium | Crypto-shredding leaves the envelope; snapshots are unbounded | Widens AF-23. Artefact: `spec/account.sql`, `spec/requirements.md`. Shred the envelope too, bound snapshot retention, state the copy-on-write caveat. |
 | R-38 | Medium | ADR-005 and ADR-010 disagree on the preview; the replay list is too short | Both amended: `seal_epoch` in the preview, a list of 1,024. |
 | R-39 | Medium | `rcpt_to` may disclose blind copies; `delivery_id` links accounts | `delivery_id`: same as AF-09. `rcpt_to` is new: Artefact, `spec/wire/`. It must hold only this account's own addresses. |
@@ -433,3 +448,24 @@ mail on `edge-public` (B8), and the length prefix with no byte order (B5.2). All
 | R-43 | Low | The spool cover check lets a sender block start-up | ADR-008 amended, point 4: a warning, never a failed check. |
 | R-44 | Low | Several acceptance criteria cannot fail | Same as AF-22 and AF-28, widened: triggers for new accounts, a time zone, units for the outbound caps, and the open-account count behind the vault's memory budget. |
 | R-45 | Low | Five records cite a findings file that is not in the tree | Resolved. This file was committed after the reviewer started (commit `36b1335`). |
+
+## What needs a spec change request
+
+Nothing in this review changes the spec's text, apart from the rename the CEO ordered. A decision record
+here is a proposal. The spec says some parts "stand as written" and may be reopened only through a spec
+change request (B0.9), and the invariants are absolute (B1.2). So where a finding or a record changes
+one of those parts, the change takes effect only through `scr/NNN-*.md`, accepted by the CEO. The design
+phase should write these first, grouped as below. This list is the architect's reading and may be
+incomplete.
+
+| Part of the spec | Findings and records that change it |
+|---|---|
+| Invariant wording (B1.2) | INV-3: AF-17, R-40. INV-4: AF-18, ADR-009. INV-10: AF-22, ADR-004. INV-11: R-40, AF-33. INV-12: R-06, R-30, R-36. INV-14: AF-16. |
+| The sealing format (B5.2) | AF-02 and R-07 (where the authentication results sit); AF-09 and R-39 (delivery id, `rcpt_to`); AF-32 and R-24 (envelope limits and padding); R-21 (what the edge seal signs); ADR-005 and ADR-010 (the preview). |
+| Spool write order and EVP (B5.3) | AF-03 (chunked delivery); AF-05 and R-01 (`Submit`); AF-10 (one commit per message); AF-11 and R-12 (quota state, `Nack` codes); AF-15 (new frames); ADR-001 (`AikPin`, `PinReceipt`); ADR-004 (`Feedback`); ADR-013 (grants). |
+| SMTP rules (B5.1) | AF-13 (recipient rules); AF-19 and R-27 (`552` for a message that can never fit); R-26 (IPv6 units). |
+| Outbound (B5.4) | AF-05 and R-01 (signed submissions); R-11 (limits enforced on the edge); ADR-006 and R-23 (replay, holds). |
+| Commit ordering and schema (B5.5) | AF-08 and R-20 (message origin); AF-23 and R-37 (shredding). |
+| The cryptographic design (B6.1 to B6.8) | ADR-003 (one key, labels); AF-14 and R-19 (labels and length prefixes); R-06 (the password wrap); R-16 (replacing keys after a theft). |
+| Design history (B0.8) | D4: AF-20 and R-33 (what the vault learns from the proxies). D8: ADR-013 and ADR-014 (routing and the root of trust). |
+| Functional requirements (B1.1) | FR-3: AF-01. FR-9: AF-06 and R-14. |

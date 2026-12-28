@@ -44,11 +44,12 @@ The step-0 review found two more:
    and refuses a second. Without a valid chain the edge pins nothing, and mail for that account gets
    `451 4.7.0`.
 4. **Pin receipt, with freshness.** A client asks with a fresh 16-byte nonce. The edge answers with
-   `PinReceipt {edge_id, account_uuid, sha256(aik_pub), chain_len, keybundle_version, pinned_at, seal_epoch, config_version, roster_serial, issued_at, nonce}`,
+   `PinReceipt {edge_id, account_uuid, sha256(aik_pub), chain_len, keybundle_version, pinned_at, seal_epoch, config_version, roster_serial, store_head, issued_at, nonce}`,
    signed with the edge seal key under the label `inkfoldmail/v1/sig/pin-receipt`. The vault relays the
    question and the answer. `chain_len` is the length of the account's pin chain (point 6).
    `config_version` and `roster_serial` are the newest owner-signed configuration and roster the edge
-   holds.
+   holds. `store_head` is the count and hash of the whole pin store: every account's chain head and
+   every address's holder record (ADR-013).
 
    The enrolling device verifies the receipt against the owner-signed epoch key and does not finish
    enrolment without it. Every client asks again when it publishes a KeyBundle and at least daily. It
@@ -56,7 +57,9 @@ The step-0 review found two more:
    - the fingerprint is not its own AIK;
    - `chain_len` is lower than one it has already seen;
    - the version lags its latest KeyBundle by more than 24 hours;
-   - `config_version` or `roster_serial` is higher than what the vault has shown the client;
+   - `config_version` or `roster_serial` differs from the client's own: higher at once (the vault is
+     holding something back from the client), or lower for more than 24 hours (the vault is holding
+     something back from the edge, for example the roster that removes a stolen owner key);
    - no receipt carrying its nonce arrives within 24 hours.
 
    Where a second edge exists (the optional second MX), the client checks a receipt from each `edge_id`.
@@ -78,11 +81,15 @@ The step-0 review found two more:
    edge verifies every link, so the vault can withhold links but cannot invent them. Withholding the
    newest links would roll an account back to a key its member had rotated away from. Two checks catch
    that:
-   - Owner clients fetch every account's chain head `(chain_len, hash)` daily and keep the highest they
-     have seen. After a rebuild an owner signs the list of heads, and an account whose restored chain
-     matches the list receives mail again at once.
-   - An account that is not on the list, or whose chain is shorter than the list says, stays at `451`
-     until one of its own devices confirms the restored pin with a receipt check.
+   - Owner clients fetch the list of every account's chain head and every address's holder record
+     daily. The list comes through the vault, so the client checks it against the edge-signed
+     `store_head` in a fresh receipt and keeps the newest list that matched. That list is the owner's
+     own copy of what the edge held, and the vault could not have altered it.
+   - After a rebuild an owner signs that list. An account or address whose restored record matches it
+     is served again at once.
+   - A record that is missing from the list, shorter than the list says, or newer than the list (a
+     change made since the owner's last daily check) stays at `451` until one of the account's own
+     devices confirms it with a receipt check, or an owner signs it again.
 8. **Pin reset** (a lost AIK, a stolen device, or a wrong first pin) needs an owner-key signature that
    names the account. It adds a link to the chain, so the member's clients see `chain_len` rise and a
    fingerprint that is not theirs, and warn (point 4).

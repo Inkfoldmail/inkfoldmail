@@ -38,15 +38,15 @@ forgets who held an address.**
 
    | Type | Body | Use |
    |---|---|---|
-   | `account` | `{account_uuid, addr_commit, invite_pub, role, expires}` | Creates an account with its first address. This is the invite authorisation of ADR-001. |
-   | `address` | `{addr_commit, account_uuid, kind, state}` | Assigns, kills or revives one address. |
-   | `allowlist` | `{addr_commit, account_uuid, senders}` | The allowed senders of an alias: at most 64 commitments. |
+   | `account` | `{account_uuid, addr_commit, salt, invite_pub, role, expires}` | Creates an account with its first address. This is the invite authorisation of ADR-001. |
+   | `address` | `{addr_commit, salt, account_uuid, kind, state}` | Assigns, kills or revives one address. |
+   | `allowlist` | `{addr_commit, salt, account_uuid, senders}` | The allowed senders of an alias: at most 64 commitments. |
    | `catch-all` | `{domain, account_uuid}` | Sets or clears a domain's catch-all. |
    | `domain` | `{domain, state}` | Adds or retires a domain. |
    | `delegation` | point 5 | Lets an admin sign some grants. |
 
 2. **Address commitments survive an edge re-key.** `addr_commit = SHA-256(salt ‖ LP(address))`, over the
-   normalised address, with a random 16-byte `salt` carried in the grant. The vault sends each grant
+   normalised address, with a random 16-byte `salt` beside it in the grant body. The vault sends each grant
    together with its address. The edge checks the commitment and then indexes the address under a lookup
    key of its own, which only `edge-keyd` holds and which the edge may change whenever it likes. A
    re-key rebuilds the index from the same grants. Nobody signs anything again.
@@ -91,9 +91,11 @@ forgets who held an address.**
 9. **Reply codes.** An address that is killed, stopped, or not in the table at all gets `550 5.1.1`, as
    today. During a rebuild (after a re-key or the loss of the edge's volume) the edge does not yet know
    which addresses exist, so every address without a verified grant gets `451 4.3.0`, never `550`,
-   until an owner has signed the head of the restored table (its count and hash), as for pins in ADR-001
-   point 7. Until then the edge also refuses member-signed claims, because a vault that withholds old
-   grants could make a held address look unclaimed.
+   until an owner has signed the restored table against the copy their client holds, exactly as for
+   pins (ADR-001, point 7). That copy was checked against an edge-signed head before the loss, so the
+   vault cannot have removed a holder from it. Until then the edge also refuses member-signed claims,
+   because a vault that withholds old grants could make a held address look unclaimed. A grant newer
+   than the owner's copy waits for its signer to confirm it.
 
 **What a compromised vault can still do:** delay or drop mail, stop mail for an address, see routing
 metadata, withhold updates until a KeyBundle expires (ADR-002), and lie in its own audit feed. It cannot

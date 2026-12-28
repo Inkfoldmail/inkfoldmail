@@ -14,6 +14,9 @@ pub enum Refusal {
     /// folded fields; or the header blocks of all parts together hold more fields or values than they
     /// allow.
     HeadersTooLarge,
+    /// The parser library could take more than [`crate::Limits::decoding_bytes`] to decode the fields that
+    /// describe content.
+    DecodingTooLarge,
     /// The message has neither a header field nor an empty line, so it is not a message.
     HeaderBlockMissing,
     /// Parts are nested deeper than [`crate::Limits::depth`].
@@ -51,6 +54,7 @@ impl fmt::Display for Refusal {
             Self::HeaderLineTooLong => "a header line is too long",
             Self::TooManyHeaderFields => "a header block has too many fields",
             Self::HeadersTooLarge => "the header blocks are too large",
+            Self::DecodingTooLarge => "the content fields take too much memory to decode",
             Self::HeaderBlockMissing => "the message has no header block",
             Self::TooDeep => "the parts are nested too deep",
             Self::TooManyParts => "the message has too many parts",

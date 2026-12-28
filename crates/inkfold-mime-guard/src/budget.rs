@@ -10,8 +10,9 @@ pub struct Amounts {
     pub items: u64,
     /// The greatest depth reached.
     pub depth: u64,
-    /// Steps of work: one for each byte the guard reads, each time, and each byte it hands to the library. The
-    /// crate has no clock, so this is its bound on time.
+    /// Steps of work: one for each byte the guard reads, each time, each byte it hands to the library, and
+    /// each byte it reserves for the library to decode in. The crate has no clock, so this is its bound on
+    /// time.
     pub steps: u64,
 }
 
@@ -41,19 +42,25 @@ impl Budget {
         let names = parts
             .saturating_mul(count(limits.name_bytes))
             .saturating_mul(2);
+        let decoding = count(limits.decoding_bytes);
         // Each part looks at the boundaries around it.
         let boundaries = count(limits.depth)
             .saturating_mul(message)
             .saturating_mul(DECODED);
         Self::new(Amounts {
-            bytes: library_bytes(limits.message_bytes, limits)
+            bytes: library_bytes(limits.message_bytes, limits.message_bytes, limits)
+                .saturating_add(decoding)
                 .saturating_add(names)
                 .saturating_add(parts.saturating_mul(PART_BYTES)),
             items: parts.saturating_mul(2),
             depth: count(limits.depth),
-            // The scan of the top-level block, the library, the scan of every block, the count of
-            // parameters, and the search for a name.
-            steps: message.saturating_mul(5).saturating_add(boundaries),
+            // The scan of the top-level block, the search for the fields to decode, the count of bytes
+            // that are not ASCII, the library, the scan of every block, the count of parameters, and the
+            // search for a name.
+            steps: message
+                .saturating_mul(7)
+                .saturating_add(decoding)
+                .saturating_add(boundaries),
         })
     }
 
@@ -111,17 +118,22 @@ const DECODED: u64 = 9;
 /// the result.
 pub(crate) const PART_BYTES: u64 = 256;
 
-/// The most memory that `mail-parser` 1.1.2 may hold for a message of `len` bytes, the message itself
-/// not counted.
+/// A buffer that has just grown holds twice its contents, and for a moment the old buffer is there too.
+pub(crate) const GROWTH: u64 = 3;
+
+/// The memory that `mail-parser` 1.1.2 may hold for a message of `len` bytes, of which `non_ascii` are
+/// not ASCII. Not counted are the message itself and what [`crate::decoding::decoding_bytes`]
+/// estimates. It is an estimate from its source.
 ///
-/// - Text: it copies a header name or parameter only to repair it. An invalid byte becomes a
-///   character of three bytes, and a growing buffer can have twice the room it needs.
+/// - Text: it copies a header name or value only to repair it. An invalid byte becomes a character of
+///   three bytes, and any other stays one byte. So 6 covers ASCII, and the rest needs 9 with [`GROWTH`].
 /// - Tables: under 40 bytes were measured for a field. The rest is room for growth and for values.
-pub(crate) fn library_bytes(len: usize, limits: &Limits) -> u64 {
+pub(crate) fn library_bytes(len: usize, non_ascii: usize, limits: &Limits) -> u64 {
     let fields = count(len.min(limits.all_header_fields()));
     let parts = count(len.min(limits.parts));
     count(len)
         .saturating_mul(6)
+        .saturating_add(count(non_ascii).saturating_mul(3))
         .saturating_add(fields.saturating_mul(192))
         .saturating_add(parts.saturating_mul(256))
 }

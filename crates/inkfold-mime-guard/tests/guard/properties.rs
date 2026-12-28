@@ -46,15 +46,25 @@ fn limits() -> impl Strategy<Value = Limits> {
         0..5_usize,
         0..12_usize,
         0..20_usize,
+        0..100_000_usize,
     )
         .prop_map(
-            |(message_bytes, header_line_bytes, header_fields, depth, parts, name_bytes)| Limits {
+            |(
                 message_bytes,
                 header_line_bytes,
                 header_fields,
                 depth,
                 parts,
                 name_bytes,
+                decoding_bytes,
+            )| Limits {
+                message_bytes,
+                header_line_bytes,
+                header_fields,
+                depth,
+                parts,
+                name_bytes,
+                decoding_bytes,
             },
         );
     prop_oneof![Just(Limits::default()), small]

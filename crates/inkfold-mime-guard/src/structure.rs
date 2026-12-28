@@ -140,14 +140,22 @@ const UNREAD_FIELDS: [&str; 33] = [
     "To",
 ];
 
-/// Parses `message` and applies the limits to every part.
+/// Parses `message` and applies the limits to every part. The library may take `decoding` bytes to decode
+/// the fields that describe content, and their copies take time as well.
 pub(crate) fn read(
     message: &[u8],
+    decoding: u64,
     limits: &Limits,
     budget: &mut Budget,
 ) -> Result<Structure, Refusal> {
     budget.work(message.len())?;
-    budget.hold_bytes(library_bytes(message.len(), limits))?;
+    let non_ascii = message
+        .iter()
+        .map(|byte| usize::from(!byte.is_ascii()))
+        .sum();
+    budget.work(message.len())?;
+    budget.work(usize::try_from(decoding).unwrap_or(usize::MAX))?;
+    budget.hold_bytes(library_bytes(message.len(), non_ascii, limits).saturating_add(decoding))?;
     let parsed = parser(limits)
         .parse(message)
         .ok_or(Refusal::HeaderBlockMissing)?;

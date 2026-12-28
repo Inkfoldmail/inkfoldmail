@@ -22,6 +22,11 @@ fuzz_target!(|input: &[u8]| {
             depth: usize::from(depth % 12),
             parts: usize::from(parts % 32),
             name_bytes: usize::from(names),
+            decoding_bytes: if mode & 2 == 0 {
+                Limits::default().decoding_bytes
+            } else {
+                usize::from(names) << 12
+            },
         }
     };
     let mut budget = Budget::for_limits(&limits);

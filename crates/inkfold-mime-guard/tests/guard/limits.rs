@@ -5,7 +5,30 @@ use crate::messages::{
     fields, flat, guard, in_a_nested_message, in_a_part, line, multipart, nested_messages,
     nested_multiparts,
 };
-use inkfold_mime_guard::{Amounts, Budget, Limits, Refusal, Resource, check};
+use inkfold_mime_guard::{Amounts, Budget, Limits, Refusal, Resource, Structure, check};
+
+/// Checks `message` with the default limits, except that the library may take 4 GB to decode fields.
+fn guard_with_room_to_decode(message: &str) -> Result<Structure, Refusal> {
+    let limits = Limits {
+        decoding_bytes: 4_000_000_000,
+        ..Limits::default()
+    };
+    check(
+        message.as_bytes(),
+        &limits,
+        &mut Budget::for_limits(&limits),
+    )
+}
+
+/// The bytes that the check of `message` reserves, if the library may take `decoding_bytes` to decode.
+fn reserved(message: &[u8], decoding_bytes: usize) -> Result<u64, Refusal> {
+    let limits = Limits {
+        decoding_bytes,
+        ..Limits::default()
+    };
+    let mut budget = Budget::for_limits(&limits);
+    check(message, &limits, &mut budget).map(|_| budget.used().bytes)
+}
 
 #[test]
 fn inv_5_message_length_is_bounded() {
@@ -112,12 +135,13 @@ fn inv_5_header_values_before_the_last_block_are_bounded() {
     // its own limit the library would leave out the content type of the part after them.
     let crowded = format!("Content-Type: a/b{}\r\n", ";a=b".repeat(1_000)).repeat(999);
     let one_more = multipart("b") + "--b\r\nContent-Type: text/plain\r\n\r\nx\r\n--b--\r\n";
+    // The default limit on decoding refuses both messages, so it is raised here.
     assert_eq!(
-        guard(crowded.clone() + &one_more),
+        guard_with_room_to_decode(&(crowded.clone() + &one_more)),
         Err(Refusal::HeadersTooLarge)
     );
     // The library compares its count with 500,000 before each block, so the last one comes on top.
-    assert!(guard(crowded + "\r\nx").is_ok());
+    assert!(guard_with_room_to_decode(&(crowded + "\r\nx")).is_ok());
 }
 
 #[test]
@@ -192,6 +216,66 @@ fn inv_5_what_the_library_may_take_is_reserved_before_it_runs() {
         check(&message, &limits, &mut Budget::new(given)),
         Err(Refusal::BudgetSpent(Resource::Bytes))
     );
+}
+
+/// 25 fields, 181 KB. Each has a parameter name of 4,080 invalid bytes and 1,042 `'`, and `;=a'b'` makes
+/// the library store that name again for each `'`: 309 MB were measured.
+const REUSED_NAME: &[u8] = include_bytes!("../../fuzz/seeds/mime_guard/reused_parameter_name");
+
+#[test]
+fn inv_5_a_parameter_name_that_the_library_copies_many_times_is_refused() {
+    let message = &REUSED_NAME[6..];
+    assert_eq!(message.len(), 180_878);
+    assert_eq!(guard(message), Err(Refusal::DecodingTooLarge));
+    // 3 x (33 x 7,227 bytes + 1,000 copies x (3 x 7,227 + 9)) for each field.
+    let decoding = 25 * 3 * (33 * 7_227 + 1_000 * (3 * 7_227 + 9));
+    assert!(reserved(message, 2_000_000_000).is_ok_and(|bytes| bytes >= decoding));
+}
+
+#[test]
+fn inv_5_decoding_is_bounded_to_the_byte() {
+    // 99 bytes for each of the 646,464 after `Content-` are 63,999,936.
+    let field = |counted: usize| {
+        let mut field = b"Content-Transfer-Encoding: x".to_vec();
+        while field.len() < counted - 4_100 {
+            field.extend_from_slice(b"\r\n ");
+            field.extend_from_slice(&[b'a'; 4_000]);
+        }
+        field.extend_from_slice(b"\r\n ");
+        field.resize(counted + 8 - 2, b'a');
+        [&field[..], b"\r\n\r\nx"].concat()
+    };
+    assert!(guard(field(646_464)).is_ok());
+    assert_eq!(guard(field(646_465)), Err(Refusal::DecodingTooLarge));
+}
+
+#[test]
+fn inv_5_each_kind_of_decoded_field_is_reserved_for() {
+    // Next to the same message with another field name, which the library does not decode.
+    let more = |field: &str| {
+        let of = |field: &str| {
+            let message = format!("{field}\r\n\r\nx");
+            reserved(message.as_bytes(), 64_000_000).expect("within the limits")
+        };
+        of(field) - of(&field.to_lowercase().replacen("content-", "xontent-", 1))
+    };
+    // 26, 28 and 25 bytes after `Content-`, the line end included. The guard keeps the type `a/b`, and
+    // the second field has two `'`.
+    assert_eq!(more("Content-Type: a/b; boundary=cccc"), 99 * 26 + 3);
+    assert_eq!(
+        more("CONTENT-DISPOSITION: a; name*=x''y"),
+        99 * 28 + 3 * 2 * (3 * 28 + 9)
+    );
+    assert_eq!(more("content-transfer-encoding: 7bit"), 99 * 25);
+}
+
+#[test]
+fn inv_5_a_byte_that_is_not_ascii_reserves_more() {
+    let of = |byte: u8| {
+        let message = [&b"X: "[..], &[byte; 1_000], b"\r\n\r\nx"].concat();
+        reserved(&message, 0).expect("within the limits")
+    };
+    assert_eq!(of(0xff), of(b'a') + 3 * 1_000);
 }
 
 #[test]
@@ -288,6 +372,7 @@ fn inv_5_the_budget_for_the_limits_covers_a_boundary_that_grows_in_decoding() {
         depth: 11,
         parts: 31,
         name_bytes: 255,
+        ..Limits::default()
     };
     let seeds: [&[u8]; 2] = [
         include_bytes!("../../fuzz/seeds/mime_guard/boundary_in_invalid_bytes"),
@@ -320,9 +405,11 @@ fn messages_beyond_the_defaults_of_the_library_and_within_ours_are_accepted() {
     let fields = multipart("b") + &part.repeat(70) + "--b--\r\n";
     assert_eq!(guard(fields).map(|found| found.parts), Ok(71));
     // 300,000 parameters before the last header block; the library stops at 262,144 by itself.
+    // Their fields need more than the default limit on decoding, which is not what this is about.
     let crowded = format!("Content-Type: a/b{}\r\n", ";a=b".repeat(1_000)).repeat(300);
     let values = crowded + &multipart("b") + "--b\r\n\r\nx\r\n--b--\r\n";
-    assert_eq!(guard(values).map(|found| found.parts), Ok(2));
+    let found = guard_with_room_to_decode(&values);
+    assert_eq!(found.map(|found| found.parts), Ok(2));
 }
 
 #[test]
@@ -332,10 +419,17 @@ fn inv_5_every_byte_is_charged_as_work() {
         let mut budget = Budget::for_limits(&limits);
         check(message.as_bytes(), &limits, &mut budget).map(|_| budget.used().steps)
     };
-    // 14 bytes of headers before the library runs, all 19 for the library, and the 14 again.
-    assert_eq!(steps("Subject: x\r\n\r\nhello"), Ok(14 + 19 + 14));
+    // 14 bytes of headers and twice all 19 before the library runs, the 19 for it, and the 14 again.
+    assert_eq!(steps("Subject: x\r\n\r\nhello"), Ok(14 + 3 * 19 + 14));
     // The value ` a/b\r\n` is read once more for its parameters, and again for the word `name`.
-    assert_eq!(steps("Content-Type: a/b\r\n\r\n"), Ok(3 * 21 + 2 * 6));
+    // The library may write 99 bytes for each of the 11 in `Type: a/b\r\n`.
+    assert_eq!(
+        steps("Content-Type: a/b\r\n\r\n"),
+        Ok(5 * 21 + 2 * 6 + 99 * 11)
+    );
     // With a file name there is nothing to look for: the value ` a/b;name=c\r\n` is read once more.
-    assert_eq!(steps("Content-Type: a/b;name=c\r\n\r\n"), Ok(3 * 28 + 13));
+    assert_eq!(
+        steps("Content-Type: a/b;name=c\r\n\r\n"),
+        Ok(5 * 28 + 13 + 99 * 18)
+    );
 }

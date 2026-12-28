@@ -13,11 +13,14 @@ that the spec change requests are not written from records with known holes.
 problems: RC-01 and SG-01 are the same one, which the routing reviewer also found and rated high
 (RT-01). The other three are in restore (RS-01 to RS-03).
 
-**Found while fixing.** Applying the fixes turned up 60 more problems: 1 critical, 15 high,
-28 medium and 16 low (FX-01 to FX-60). The critical one was that the fix for RC-01 could not be
-enforced as first ruled. They are listed after the five tables, and rulings X-17 to X-29 settle them.
+**Found while fixing.** Applying the fixes turned up 60 more problems: 1 critical, 15 high, 28
+medium and 16 low (FX-01 to FX-60). The critical one was that the fix for RC-01 could not be
+enforced as first ruled. They are listed after the five tables, and rulings X-17 to X-29 answer
+them. Not all of those answers held. The review of the fixes reopened eight findings, and three
+mechanisms are being designed again: the edge rebuild, how owner-signed material reaches the edge
+and comes into force, and the restricted vault (see "Review of the fixes", below).
 
-**How to read the table.** Each finding has one of four outcomes.
+**How to read the table.** Each finding has one of five outcomes.
 
 - **Fixed**: the record now carries the fix. "As proposed" means the reviewer's smallest fix was applied
   as written. "Ruling X-n" means the fix follows a ruling below, because reviewers overlapped or
@@ -29,6 +32,7 @@ enforced as first ruled. They are listed after the five tables, and rulings X-17
 - **Later document**: the finding is about a format, a label or a measured number that a later design
   document fixes. The record names that document.
 - **Not accepted**: with the reason.
+- **Reopened**: the review of the fixes found that the fix does not hold. The finding is open.
 
 ## Rulings
 
@@ -39,7 +43,8 @@ signing keys.
 
 ### X-1. Moving an address, and sending from it (RC-01, RT-01, SG-01, RT-02, RT-08, SG-08)
 
-Three reviewers found the same hole independently. It is the one critical finding.
+Three reviewers found the same hole independently. It is the critical finding on moved addresses
+(RC-01, SG-01).
 
 1. Only an owner key may give an address to an account other than the last one that held it. A
    delegation cannot cover it. ADR-017 point 8 stands; ADR-013 points 4 and 6 and the last line of
@@ -87,10 +92,10 @@ Three reviewers found the same hole independently. It is the one critical findin
 ### X-3. "Current authority" has one definition (RT-06, SG-18)
 
 In ADR-016: the edge has current authority for an account when it has installed and acknowledged a
-snapshot issued in the last 36 hours, holds an unexpired KeyBundle for the account, is not in a rebuild
-(ADR-013 point 9), and the vault has not declared itself restricted (ADR-007 point 8). ADR-018 point 8
-points to that sentence. While the vault holds no acknowledgement younger than 36 hours, it refuses
-route changes, enrolment and device links, and holds submissions.
+snapshot issued in the last 36 hours (starting value, judgment), holds an unexpired KeyBundle for
+the account, is not in a rebuild (ADR-013 point 9), and the vault has not declared itself restricted
+(ADR-007 point 8). ADR-018 point 8 points to that sentence. While the vault holds no acknowledgement
+younger than 36 hours, it refuses route changes, enrolment and device links, and holds submissions.
 
 *Amended after the fixes (FX-30).* Read literally this stopped every enrolment, since a new account has
 no KeyBundle, and it contradicted X-9 point 5. X-24 splits it into authority for the install and
@@ -189,14 +194,14 @@ to disturb or divert a member's incoming mail.
 1. Roster n+1 carries exactly serial n+1 and the SHA-256 of roster n. With a cancelled roster in
    between, see X-21 point 1.
 2. A roster signed by the owner recovery key, and a roster signed by owner keys that changes
-   `recovery_pub` or `recovery_enc_pub`, take effect 72 hours after the edge first receives them. The
-   edge counts the 72 hours once, writes the moment to its audit chain, and reports it in every
-   `PinReceipt` (`pending_roster`, `effective_at`). Clients and the vault take `effective_at` from the
-   receipt. The roster's own `created` field is never used as a clock. A delayed roster that a receipt
-   of the current edge shows as in force is accepted on replay with no delay, so a restored vault
-   does not wait again (RS-08). *Amended after the fixes (FX-58):* this first said "that already has
-   a successor in the chain", which a thief with the sheet could arrange (X-29 point 15). A rebuilt
-   edge follows X-29 point 1.
+   `recovery_pub` or `recovery_enc_pub`, take effect 72 hours (starting value, judgment) after the
+   edge first receives them. The edge counts the 72 hours once, writes the moment to its audit
+   chain, and reports it in every `PinReceipt` (`pending_roster`, `effective_at`). Clients and the
+   vault take `effective_at` from the receipt. The roster's own `created` field is never used as a
+   clock. A delayed roster that a receipt of the current edge shows as in force is accepted on
+   replay with no delay, so a restored vault does not wait again (RS-08). *Amended after the fixes
+   (FX-58):* this first said "that already has a successor in the chain", which a thief with the
+   sheet could arrange (X-29 point 15). A rebuilt edge follows X-29 point 1.
 3. A cancellation is `{label, sha256(roster), serial}` under `inkfoldmail/v1/sig/roster-cancel`, and it
    is a link in the roster chain, so a replay meets it. An owner key of the current roster may cancel a
    recovery-signed roster. The owner recovery key may cancel an owner-signed roster that changes the
@@ -596,7 +601,8 @@ change request.
 ### X-24. Authority for the install and for an account (FX-30, FX-32)
 
 1. X-3 is split in two. The edge has *authority for the install* when it has installed and
-   acknowledged a snapshot issued in the last 36 hours, is not in a rebuild, and the vault has not
+   acknowledged a snapshot issued in the last 36 hours (starting value, judgment), is not in a
+   rebuild, and the vault has not
    declared itself restricted. It has *authority for an account* when it has that and also holds an
    unexpired KeyBundle for the account. During a rebuild, "is not in a rebuild" is read for each
    account as "this account has been released" (X-29 point 16). Sending needs authority for the account. Enrolling a new

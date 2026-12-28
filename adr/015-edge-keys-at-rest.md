@@ -8,6 +8,11 @@
   RS-09, RS-11, RS-16, FX-12, FX-22, FX-23, FX-41, FX-48, FX-56. Amended after the review of the
   fixes: VB-02.
 
+> **Not sound yet (2026-12-28).** An independent review of this record after its fixes
+> (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
+> an edge rebuild, for a delayed roster and for first setup do not hold. Those rules are being designed
+> again. Do not build on them; the rules for normal running stand.
+
 ## Context
 
 The edge holds private keys: TLS, DKIM, the edge seal key, the submission keys and its EVP credentials.

@@ -103,8 +103,8 @@ change is the rename alone.
   included, and the three vectors of the X-Wing draft's Appendix C. The limits of that measurement:
   - it ran on one machine, aarch64 macOS. The library has separate x86-64 code, and the edge runs on
     x86-64 or aarch64 Linux: rerun it there before the edge relies on it;
-  - Appendix C is the same text in X-Wing drafts 06 to 11 (compared by hash), so it cannot tell those
-    drafts apart;
+  - Appendix C is the same text in X-Wing drafts 06 to 11 (compared by the CTO, hash not
+    recorded), so it cannot tell those drafts apart;
   - the library's deprecated feature `draft-connolly-cfrg-hpke-mlkem` must stay off: with it on, key
     derivation gives other keys. Any crate in a build can turn a feature on, so a test must pin this;
   - the library and the fallback crate `x-wing` 0.1.1 disagree on one input no vector covers, an

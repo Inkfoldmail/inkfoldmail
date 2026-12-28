@@ -59,10 +59,10 @@ and the fixes. No product code on this branch; card T01 is built on its own bran
   decisions that change what the product promises are listed for the CEO (H14, H18, H32 to H38, H40
   to H44). Money, hosts, DNS, live keys and `CLAUDE.md` stay with the CEO.
 - **What went wrong.**
-  1. The first ruling on the critical finding could not be enforced. It told the edge to ask for the
-     last holder's signature, but the edge kept no record of an earlier holder. The agent that applied
-     it found this. Cause: the ruling was written from the finding and never walked through the data
-     the edge holds.
+  1. The first ruling on the critical finding on moved addresses (RC-01, SG-01) could not be
+     enforced. It told the edge to ask for the last holder's signature, but the edge kept no record
+     of an earlier holder. The agent that applied it found this. Cause: the ruling was written from
+     the finding and never walked through the data the edge holds.
   2. About twenty rulings contradicted each other or a record, and the fixing agents found 60 new
      problems over three passes (1 critical, 15 high). Cause: 16 rulings were written in one pass across five reviews,
      and nobody read them against each other before they went to the agents.
@@ -78,3 +78,22 @@ and the fixes. No product code on this branch; card T01 is built on its own bran
   running, a vault restore, an edge rebuild, and the change made and then undone. Have one agent read
   all rulings together for contradictions before any agent applies them. Never report a count of
   findings while a reviewer is still running.
+
+## 2026-12-28 · Reviews and library checks with recorded figures · CTO
+
+The Fable 5.2 and Opus 5.6 runs of the day that have figures and are not in the entries above.
+Tokens are as reported.
+
+| Run | Tokens | Time |
+|---|---|---|
+| Review of T01's pull request | 275k | 23 min |
+| HPKE library check | 159k | 10 min |
+| Review of the fixes: identity (resumed part) | 224k | 9 min |
+| Review of the fixes: storage | 314k | 18 min |
+| Review of T27a's pull request | 112k | 11 min |
+| OPAQUE library check | 162k | 9 min |
+| OpenPGP library check | 151k | 14 min |
+| Requirements draft | 337k | 9 min |
+| Review of the whole design pull request | 181k | 16 min |
+
+The other runs have no recorded figure.

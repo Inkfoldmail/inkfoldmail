@@ -20,18 +20,22 @@ The step-0 review and the CEO's architecture decision of 2026-12-28 change many 
 once. They are grouped by spec section, so that each section has one request and one author, and no two
 requests rewrite the same paragraph.
 
+None of the ten is written yet, so the links below lead nowhere for now. They wait for the three
+redesigns named in `spec/review/second-review/resolutions.md`: the edge rebuild, how owner-signed
+material reaches the edge and comes into force, and the restricted vault.
+
 | SCR | Spec sections | What it carries | Status |
 |---|---|---|---|
-| [001](001-requirements-and-invariants.md) | B0.6, B1.1, B1.2, B1.3 | FR-3, FR-5, FR-6, FR-7, FR-9, FR-19; INV-1, 3, 4, 10, 11, 12, 14, 16; the memory and size budgets; what `doctor` must prove | Draft |
-| [002](002-threat-model-and-architecture.md) | B0.4, B2, B3 | Adversaries and residual risks restated; the processes, their keys and what each may hold; the routing snapshot in the architecture; TPM-sealed edge keys | Draft |
-| [003](003-smtp-and-receive-path.md) | B5.1 | Recipient rules from grants; `451` and `552` cases; IPv6 units; streaming receive; receiving while the vault is away | Draft |
-| [004](004-sealing-spool-and-evp.md) | B5.2, B5.3 | Where authentication results sit; delivery ids; chunked delivery; one commit per message; new frames (pins, receipts, grants, snapshot, `Submit`); the protected return path | Draft |
-| [005](005-outbound.md) | B5.4 | Device-signed submissions; the edge's checks before the domain signature; limits on the edge; replay and progress that survive a restart | Draft |
-| [006](006-storage-and-jmap.md) | B5.5, B5.6 | Message origin; shredding; restore and the restricted state; a member's view of their own routes | Draft |
-| [007](007-auth-keys-and-crypto.md) | B5.7, B6 | Login separate from decryption; the recovery secret; labels and length prefixes; key replacement after a theft; the TPM seal; removal of organisation recovery | Draft |
-| [008](008-push-and-feature-table.md) | B5.8, B8 | Push without content; the V1 feature table and what is deferred | Draft |
-| [009](009-admin-owner-enrolment-tooling.md) | B5.9 to B5.13 | Administrator powers; the owner key and roster; enrolment, device links and recovery; `init` and `doctor` | Draft |
-| [010](010-facts-plan-and-housekeeping.md) | B0.8, B9, B10, B11, B12, appendices | The corrections of `spec/facts.md`; the clean-room process; the pilot before the audit; the command-line client in M2; the five demonstrations as tests | Draft |
+| [001](001-requirements-and-invariants.md) | B0.6, B1.1, B1.2, B1.3 | FR-3, FR-5, FR-6, FR-7, FR-9, FR-19; INV-1, 3, 4, 10, 11, 12, 14, 16; the memory and size budgets; what `doctor` must prove | Not written |
+| [002](002-threat-model-and-architecture.md) | B0.4, B2, B3 | Adversaries and residual risks restated; the processes, their keys and what each may hold; the routing snapshot in the architecture; TPM-sealed edge keys | Not written |
+| [003](003-smtp-and-receive-path.md) | B5.1 | Recipient rules from grants; `451` and `552` cases; IPv6 units; streaming receive; receiving while the vault is away | Not written |
+| [004](004-sealing-spool-and-evp.md) | B5.2, B5.3 | Where authentication results sit; delivery ids; chunked delivery; one commit per message; new frames (pins, receipts, grants, snapshot, `Submit`); the protected return path | Not written |
+| [005](005-outbound.md) | B5.4 | Device-signed submissions; the edge's checks before the domain signature; limits on the edge; replay and progress that survive a restart | Not written |
+| [006](006-storage-and-jmap.md) | B5.5, B5.6 | Message origin; shredding; restore and the restricted state; a member's view of their own routes | Not written |
+| [007](007-auth-keys-and-crypto.md) | B5.7, B6 | Login separate from decryption; the recovery secret; labels and length prefixes; key replacement after a theft; the TPM seal; removal of organisation recovery | Not written |
+| [008](008-push-and-feature-table.md) | B5.8, B8 | Push without content; the V1 feature table and what is deferred | Not written |
+| [009](009-admin-owner-enrolment-tooling.md) | B5.9 to B5.13 | Administrator powers; the owner key and roster; enrolment, device links and recovery; `init` and `doctor` | Not written |
+| [010](010-facts-plan-and-housekeeping.md) | B0.8, B9, B10, B11, B12, appendices | The corrections of `spec/facts.md`; the clean-room process; the pilot before the audit; the command-line client in M2; the five demonstrations as tests | Not written |
 
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.

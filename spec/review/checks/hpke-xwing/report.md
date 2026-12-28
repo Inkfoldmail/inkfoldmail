@@ -8,7 +8,17 @@
 - KEM underneath: `libcrux-kem` 0.0.12, `libcrux-ml-kem` 0.0.13. Fallback: `x-wing` 0.1.1 (its own description says draft 06).
 - Toolchain 1.100.1. Vectors run in release mode on one machine, aarch64 macOS.
 
-Re-run everything, from the `hpke-check` directory: `bash work/run.sh`. Full output lands in `work/out/`. Three non-zero exits are expected: the `connolly` run and two wasm32 builds. Library code was not modified.
+Re-run everything, from this directory: `bash work/run.sh`. Full output lands in `work/out/`. Three non-zero exits are expected: the `connolly` run and two wasm32 builds. Library code was not modified.
+
+## Vector files
+
+Neither file has a header that names its draft. The file name does: `pq-05` is
+draft-ietf-hpke-pq-05, and `xwing-11` is draft-connolly-cfrg-xwing-kem-11.
+
+- `vectors/hpke-pq-05-A5.txt`
+  SHA-256 `bc41e38cc20446557f197a82775f6cf723be7bd7e1d828e806bf2c1a135aa4e4`
+- `vectors/xwing-11-appendix-C.txt`
+  SHA-256 `d824b04445f31edfe3fa26eda96441c4f317a7c5bfe46e017dfca76dfd475a70`
 
 ## Results
 

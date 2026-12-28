@@ -32,8 +32,9 @@ names what is deferred.
    | A signing key for each device, certified by a key that no device holds (CTO decision H43) | When a member revokes a device as stolen, the client asks for the recovery words and makes a reset in the same step. Every other device of the account is then linked again from the device that made the reset. A member who has no words is told that the revocation then depends on the vault being honest, and that the sure remedy is a new account | Nothing. Revisited after V1 |
    | Hide-my-email aliases (FR-8) that a member makes alone in a domain that has, or ever had, a catch-all (CTO decision H44, ADR-013) | In such a domain each member's alias needs an owner key. In a domain that never had a catch-all, members make aliases themselves | A two-way door |
 
-   H14, H18, H40, H42, H43 and H44 are CTO decisions of 2026-12-28. They were taken under the CEO's
-   instruction that the CTO decide the review findings. The CEO reviews them after the fact.
+   H18, H40, H42, H43 and H44 are CTO decisions of 2026-12-28. They were taken under the CEO's
+   instruction that the CTO decide the review findings. The CEO reviews them after the fact. H14 is
+   proposed by the CTO as the working basis and awaits the CEO.
 
 2. **The key service does key operations only.** Message parsing and spam classification stay outside
    `edge-keyd`.
@@ -84,7 +85,7 @@ names what is deferred.
   (organisation recovery), the remote-content half of AF-20 and R-33, and the password-mail half of R-14.
 - The spec text changes through `scr/008` (the relay and the feature table) and `scr/010` (the plan).
 - `CLAUDE.md` states the goal as "one real install sending and receiving real mail". The CEO's decision
-  makes that a pilot on a separate domain. Only the CEO edits that file; the pull request points it out.
+  makes that a pilot on a separate domain. Only the CEO decides what that file says (ADR-000, H19).
 - Tests: `init`, the edge and a client each refuse to pin a key from the list in `vectors/`; CI fails on a
   key under `vectors/` that is not on the list; the pilot's configuration carries `durability` set to
   `pilot`.

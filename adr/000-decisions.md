@@ -1,12 +1,14 @@
 # ADR-000: The decisions that belong to the CEO
 
-- Status: Proposed. Nothing here is accepted until the CEO accepts it.
+- Status: Mixed; each row says where it stands. The CEO decided some rows. The CTO decided others
+  under the CEO's instruction of 2026-12-28, as the working basis, and the CEO reviews those after.
+  Nothing here is accepted text until the CEO says so.
 - Date: 2026-12-28
 - Resolves: design artefact 1 of spec B11.3, which turns the list in spec B12 into a record.
 
 This file lists every decision that belongs to the CEO, and where each one stands today. H1 to H14 come from section B12 of
 `spec/SPEC.md`. H15 onward were created later by the CEO's architecture decision, the fact check or the decision records. Where
-a decision is already made, this file points to where it was recorded. It makes no decision itself.
+a decision is already made, this file says who made it and where it was recorded.
 
 ## How to read this file
 
@@ -26,11 +28,13 @@ G4 the freeze of the contracts between components; G5 DNS, hosts, secrets, produ
 The CEO decided on 2026-12-28 that a gate does not hold up a merge: the CTO may merge on evidence, and the CEO reviews
 afterwards (H31). Spending, accounts, anything public and the G5 items themselves stay with the CEO (`CLAUDE.md`).
 
-**What the CTO decides.** On 2026-12-28, after this file was first written, the CEO asked the CTO to take the best decision on
-every review finding and to start the build as soon as possible (the log). Decisions that answer a review finding are therefore
-made by the CTO and listed here as **Decided by the CTO**, from H32 onward, with H14 and H18. The CEO reviews them after the
-fact and may overturn any of them. Not covered by that instruction, and still the CEO's: money, accounts, DNS and hosts, live
-signing keys, and the approval to carry primary mail.
+**What the CTO decides.** On 2026-12-28, after this file was first written, the CEO asked the CTO to
+take the best decision on every review finding and to start the build as soon as possible (the log).
+Decisions that answer a review finding are therefore made by the CTO and listed here as **Decided by
+the CTO**, from H32 onward, with H18. The CEO reviews them after the fact and may overturn any of
+them. Two rows go beyond that instruction and await the CEO: H14, which answers no review finding,
+and H41, which is an exception to the directive. Not covered by that instruction, and still the
+CEO's: money, accounts, DNS and hosts, live signing keys, and the approval to carry primary mail.
 
 **Words used throughout.** The *edge* is the rented server that speaks to the internet. The *vault* is the machine at home or in
 an office that stores the mail. *V1* is the first version. The *pilot* is the first controlled install, planned for 2027-06-28.
@@ -42,8 +46,8 @@ an office that stores the mail. *V1* is the first version. The *pilot* is the fi
 |---|---|---|---|
 | H1 | Licence † | **Partly decided** 2026-12-28: MPL-2.0 is allowed for the `hpke-rs` library by name (the log). The licence of our own code is open | A yes or no on the licence of the project's own code |
 | H2 | Storage | **Open: the CEO decides** | A confirmation, before the database layouts are frozen (G4) |
-| H3 | OpenPGP library | **Decided by the CTO, 2026-12-28: rPGP (`pgp` 0.23.1 with `pqc`).** The test is done and passed (`spec/review/checks/rpgp/report.md`). For the CEO to see at G3: three pre-release crates in its tree, the licence `bzip2-1.0.6`, and the cross-check used `sqop`, not `sq` | Card T06 |
-| H4 | Encryption of message metadata | **Open: the CEO decides.** The test is done: the versions match | The licence exception for the library (H1), and a rerun of the test on x86-64 |
+| H3 | OpenPGP library | **Decided by the CTO, 2026-12-28: rPGP (`pgp` 0.23.1 with `pqc`).** The test is done and passed (`spec/review/checks/rpgp/report.md`). For the CEO to see at G3: three pre-release crates in its tree, and the cross-check used `sqop`, not `sq` | The CEO's answer on the licence `bzip2-1.0.6`, by crate name (`libbz2-rs-sys`); card T06 |
+| H4 | Encryption of message metadata | **Open: the CEO decides.** The test is done: the library matches the vectors as supplied from the current draft. The licence exception is given (H1) | A confirmation of the default, and a rerun of the test on x86-64 |
 | H5 | Edge host, the kind of machine | **Changed by the CEO's architecture decision**: it must have a TPM | The choice of host, which is H15 |
 | H6 | How devices reach the vault | **Open: the CEO decides** | A confirmation, and whether the pilot uses the private network only |
 | H7 | Vault platform | **Open: the CEO decides** | The choice of the pilot's vault machine |
@@ -53,22 +57,24 @@ an office that stores the mail. *V1* is the first version. The *pilot* is the fi
 | H11 | Relay sign-up | **Open: the CEO decides** | A confirmation, before the relay's protocol is frozen (G4) |
 | H12 | Opening the repository | **Open: the CEO decides** | A confirmation; it is tied to paying for the audit (H20) |
 | H13 | Name | **Decided** 2026-12-28: inkfoldmail (the log; spec M-18) | Two checks remain: domain and trademark |
-| H14 | Edge and vault on one server | **Decided by the CTO** 2026-12-28: not in V1 | Nothing. The CEO reviews after the fact |
+| H14 | Edge and vault on one server | **Proposed by the CTO, working basis, awaits the CEO**: not in V1 | The CEO's yes or no |
 | H15 | Which host runs the edge, and paying for it (new) | **Open: the CEO decides** | Answers from two hosts, a port 25 approval, and money |
 | H16 | Whether the spec permits the pilot before the audit (new) | **Open: the CEO decides** | The wording in SCR-010 |
 | H17 | The pilot's domain and its two accounts (new) | **Open: the CEO decides** | The CEO's choice |
 | H18 | Passkey login and passkey unlock (new) | **Decided by the CTO** 2026-12-28: not in V1 | Nothing. The CEO reviews after the fact |
-| H19 | The goal line in `CLAUDE.md` (new) | **Open: the CEO decides** | An edit only the CEO can make |
+| H19 | The goal line in `CLAUDE.md` (new) | **Open: the CEO decides** | The CEO's yes or no; the CTO then writes it into the file |
 | H20 | The audit and the cryptographer: who, when, at what cost (new) | **Open: the CEO decides** | Quotes, then money |
 | H21 | The device that holds the owner key (new) | **Open: the CEO decides** | The CEO's choice of device; key type needs expert review |
-| H22 | Accepting the 20 records and the ten SCRs (new) | **Open: the CEO decides.** Meanwhile the CTO uses them as the working basis for the build | The text of the SCRs and the CTO's review at the protocol freeze |
+| H22 | Accepting the 20 records and the ten SCRs (new) | **Open: the CEO decides.** Meanwhile the CTO uses them as the working basis for the build, except the three mechanisms that are being designed again | The three redesigns, then the text of the SCRs and the CTO's review at the protocol freeze |
 | H23 | Carrying primary mail (new) | **Open: waits for tests** | The audit, retests and a proved recovery; the CEO holds approval |
 | H24 to H31 | Eight further decisions (new) | **Decided** 2026-12-28 | Nothing. Listed near the end |
-| H32 to H38, H40 to H44 | Twelve decisions on review findings (new) | **Decided by the CTO** 2026-12-28 | Nothing. The CEO reviews after the fact. Listed near the end |
+| H32 to H38, H40, H42 to H44 | Eleven decisions on review findings (new) | **Decided by the CTO** 2026-12-28 | Nothing. The CEO reviews after the fact. Listed near the end |
+| H41 | No bounce for mail that waits on the edge when its TPM is lost (new) | **Proposed by the CTO, working basis, awaits the CEO's yes**: an exception to the directive | The CEO's yes or no. Listed near the end |
 | H39 | Who holds the live key that signs releases (new) | **Open: the CEO decides** | The CEO's choice; the build uses disposable test keys meanwhile |
 
-**What needs only a yes or a no now:** H1, H2, H6, H8, H9, H11, H12 and H19. **What needs money:** H15 and H20, and
-perhaps H17 and H21. The project's cap on paid services is 0 dollars a month (`CLAUDE.md`), so each of these needs the CEO
+**What needs only a yes or a no now:** H1, H2, H6, H8, H9, H11, H12, H14, H19 and H41, and the
+licence `bzip2-1.0.6` in H3. **What needs money:** H15 and H20, and perhaps H17 and H21. The
+project's cap on paid services is 0 dollars a month (`CLAUDE.md`), so each of these needs the CEO
 first.
 
 ## The fourteen decisions of B12
@@ -80,14 +86,17 @@ first.
   apps include. Contributors sign off each change (a "DCO"). Alternatives: permissive licences everywhere, which allows closed
   hosted copies; or a second licence beside the first, which needs a signed agreement from every contributor (a "CLA"). Marked
   †.
-- **Decided or changed since.** Nothing.
+- **Decided or changed since.** In part. On 2026-12-28 the CEO allowed MPL-2.0 for `hpke-rs`,
+  `hpke-rs-crypto` and `hpke-rs-libcrux` only (the log). The licence of the project's own code is
+  open.
 - **Facts.** D16: comparable self-hosted servers use the AGPL (Bitwarden, Vaultwarden, Nextcloud, Immich). D9, D5 and D3: the
   mail parsing, sender-check, login and OpenPGP libraries are all under Apache-2.0 or MIT. D4 corrects the picture: `hpke-rs`,
   the first choice for H4, is under MPL-2.0, which is neither of the two licences named here for client code.
-- **Recommendation.** Accept the default, and allow MPL-2.0 by name for `hpke-rs`. *Observed* (D16, D4), medium confidence. What
-  would change it: legal advice that MPL-2.0 code cannot go into an App Store app. That is not settled in the files; a lawyer
-  would settle it. Nor do the files say which licence covers the new command-line client (H26).
-- **Gate.** G3 for the MPL-2.0 exception. The licence itself has no gate.
+- **Recommendation.** Accept the default for the project's own code. *Observed* (D16), medium
+  confidence. What would change it: legal advice that MPL-2.0 code cannot go into an App Store app.
+  That is not settled in the files; a lawyer would settle it. Nor do the files say which licence
+  covers the new command-line client (H26).
+- **Gate.** G3 for the MPL-2.0 exception, which is given. The licence itself has no gate.
 
 ### H2. Storage
 - **Question.** How does the vault store mail and its index?
@@ -108,14 +117,20 @@ first.
 - **The spec's default and alternative.** Default: rPGP at one fixed version, with its post-quantum option on, and Sequoia's
   `sq` tool as an independent check in the automated tests. "Post-quantum" means designed to resist a future quantum computer.
   Alternative: Sequoia itself, which is under the LGPL and heavier for browsers.
-- **Decided or changed since.** Nothing.
-- **Facts.** D3: the latest rPGP is 0.23.1, under MIT or Apache-2.0, and it implements what the design needs. The option is off
-  by default, and versions 0.22.0 and 0.23.0 each broke compatibility. D11 corrects the spec: "`sq` 1.4 or later" is not enough.
-  The default build of `sq` cannot do the job; it must be built with the OpenSSL or the pure-Rust backend. That was inferred
-  from source and not run.
-- **Recommendation.** Keep rPGP, fixed at a 0.23 version, with `sq` built as D11 says. *Observed* (D3, D11), medium confidence.
-  Using Sequoia as the library would also cost the independent check (*judgment*). What would change it: rPGP failing the test
-  vectors in card T06, or the cryptographer's review (B6.9).
+- **Decided or changed since.** Decided by the CTO on 2026-12-28: rPGP, `pgp` 0.23.1 with `pqc`. One
+  point awaits the CEO: the licence `bzip2-1.0.6`, by crate name. The crate is `libbz2-rs-sys`,
+  which rPGP pulls in.
+- **Facts.** D3: the latest rPGP is 0.23.1, under MIT or Apache-2.0, and it implements what the
+  design needs. The option is off by default, and versions 0.22.0 and 0.23.0 each broke
+  compatibility. D11 corrects the spec: "`sq` 1.4 or later" is not enough. The default build of `sq`
+  cannot do the job; it must be built with the OpenSSL or the pure-Rust backend. That was inferred
+  from source. *Measured* on 2026-12-28, on aarch64 macOS only
+  (`spec/review/checks/rpgp/report.md`): rPGP passes the RFC 9980 sample and every layer the design
+  needs. `sq` did not build there, so the cross-check used Sequoia's `sqop`.
+- **Reason.** Keep rPGP, fixed at 0.23.1. *Measured*, medium confidence. The cross-check with `sq`
+  itself is still owed. Using Sequoia as the library would cost the independent check (*judgment*).
+  What would change it: rPGP failing the test vectors in card T06, or the cryptographer's review
+  (B6.9).
 - **Gate.** G3 (a dependency) and G2 (cryptography).
 
 ### H4. Encryption of message metadata
@@ -124,17 +139,20 @@ first.
 - **The spec's default and alternative.** Default: X-Wing, a draft method that combines a classical and a post-quantum key, with
   a plan to encrypt stored metadata again ("re-wrap") when the final standard appears. Alternative: the classical X25519 method
   until then.
-- **Decided or changed since.** Nothing.
-- **Facts.** D4: `hpke-rs` does support X-Wing, from version 0.5.0 with the right identifier, but it follows draft 06. X-Wing
-  itself is at draft 11. X1: the wider draft is at revision 05 and expires on 7 January 2027. The fallback library says it has
-  never been audited (D4). *Measured* on 2026-12-28 (`spec/review/checks/hpke-xwing/report.md`): the newest `hpke-rs` (0.8.3)
-  produces and accepts the same bytes as the current draft's test vectors, as sender and as receiver. Run on aarch64 macOS only;
-  the rerun on x86-64 is owed. One deprecated feature of the library must stay off, and the library and the fallback disagree
-  on one malformed input that no test vector covers (`spec/facts.md`, "Still open").
+- **Decided or changed since.** The method is still open. The CEO allowed the MPL-2.0 exception for
+  the library on 2026-12-28 (H1), and card T04 is being built on the default.
+- **Facts.** D4: `hpke-rs` does support X-Wing, from version 0.5.0 with the right identifier, but it
+  follows draft 06. X-Wing itself is at draft 11. X1: the wider draft is at revision 05 and expires
+  on 7 January 2027. The fallback library says it has never been audited (D4). *Measured* on
+  2026-12-28 (`spec/review/checks/hpke-xwing/report.md`): the newest `hpke-rs` (0.8.3) matches the
+  vectors as supplied from the current draft, as sender and as receiver. Run on aarch64 macOS only;
+  the rerun on x86-64 is owed. One deprecated feature of the library must stay off, and the library
+  and the fallback disagree on one malformed input that no test vector covers (`spec/facts.md`,
+  "Still open").
 - **Recommendation.** Keep X-Wing, and name the exact draft in `spec/crypto.md`. *Observed* (D4, X1), medium confidence. One
   condition: finding R-21 shows that re-wrapping breaks the edge's signature on the message, so the re-wrap plan does not work
   as written and must be fixed first. What would change it: the x86-64 rerun showing a mismatch, or the cryptographer
-  advising against a draft. The CEO allowed the MPL-2.0 exception on 2026-12-28 and card T04 is being built.
+  advising against a draft.
 - **Gate.** G2 and G3. Moving to the alternative would also need an SCR, since B6.6 is settled design (B0.9).
 
 ### H5. Edge host, the kind of machine
@@ -267,9 +285,11 @@ first.
 - **Question.** Does the product support running both halves on one rented server?
 - **The spec's default and alternative.** Default: supported, with a warning. Alternative: leave it out, which loses small
   organisations that have no machine of their own.
-- **Decided or changed since.** Decided by the CTO on 2026-12-28, under the CEO's instruction that the CTO decide review
-  findings: this shape is not in V1. The directive says to keep the edge and vault split and to support "one restart-capable
-  deployment in V1"; it does not name this shape. ADR-012 and ADR-020 mark it as deferred. The CEO reviews after the fact.
+- **Decided or changed since.** Proposed by the CTO, working basis, awaits the CEO (2026-12-28):
+  this shape is not in V1. No review finding is behind it, so the CEO's instruction that the CTO
+  decide review findings does not cover it. The directive says to keep the edge and vault split and
+  to support "one restart-capable deployment in V1"; it does not name this shape. ADR-012 and
+  ADR-020 mark it as deferred.
 - **Facts.** D20: every virtual TPM is held by the hosting provider. On one server the provider becomes a party to the vault's
   data as well as the edge's (ADR-012).
 - **Reason.** Out of V1, with ADR-012 kept as the later design. *Judgment*, high confidence: one break-in would expose both
@@ -338,9 +358,10 @@ first.
 
 ### H19. The goal line in `CLAUDE.md` (new, not in B12)
 - **Question.** Should the project's stated goal be changed to match the directive?
-- **Why it exists.** `CLAUDE.md` says the goal is one real install "sending and receiving real mail by 2027-06-28". The
-  directive calls that date a controlled pilot on a separate domain, and says the date moves if safety tests still fail. Every
-  leader ranks work by the goal line, and only the CEO edits that file (ADR-020).
+- **Why it exists.** `CLAUDE.md` says the goal is one real install "sending and receiving real mail
+  by 2027-06-28". The directive calls that date a controlled pilot on a separate domain, and says
+  the date moves if safety tests still fail. Every leader ranks work by the goal line. Only the CEO
+  decides what that file says; the CTO writes the CEO's logged decisions into it.
 - **Facts.** None needed: the two texts can be compared directly.
 - **Recommendation.** Change it, for example to: "one controlled pilot install, on a separate domain with two controlled
   accounts and non-sensitive mail, by 2027-06-28; the date moves if the five demonstrations fail; primary mail is a later
@@ -376,14 +397,19 @@ first.
 
 ### H22. Accepting the 20 records and the ten change requests (new, not in B12)
 - **Question.** Does the CEO accept the text that turns the directive into design?
-- **Why it exists.** The directive selects a direction and says it does not accept record text it has not seen. All 20 records
-  are Proposed; four of them (004, 005, 010, 012) are marked deferred from V1. Parts of the spec that are settled, and the
-  invariants, change only through an SCR that the CEO accepts (`scr/README.md`). That index lists ten, all Draft.
+- **Why it exists.** The directive selects a direction and says it does not accept record text it
+  has not seen. All 20 records are Proposed; four of them (004, 005, 010, 012) are marked deferred
+  from V1. Parts of the spec that are settled, and the invariants, change only through an SCR that
+  the CEO accepts (`scr/README.md`). That index lists ten. None is written: they wait for the three
+  redesigns named in `spec/review/second-review/resolutions.md`. The review of the fixes reopened
+  eight findings, and three mechanisms are being designed again: the edge rebuild, how owner-signed
+  material reaches the edge and comes into force, and the restricted vault.
 - **Facts.** ADR-005 rests on X2 and ADR-015 on D20. Both rows must be checked again before those records are frozen.
-- **Recommendation.** Accept them together, after the independent second review and before the freeze, as the directive asks.
-  *Judgment*, high confidence: several were found unsound when first reviewed, and the amendments have had no second review. The
-  directive speaks of 14 records; there are now 20, and the review should cover all of them. What would change it: a record that
-  blocks design work and has to be settled sooner.
+- **Recommendation.** Accept them together, after the independent second review and before the
+  freeze, as the directive asks. *Judgment*, high confidence: several were found unsound when first
+  reviewed, and the review of the fixes found some still unsound. The directive speaks of 14
+  records; there are now 20, and the review should cover all of them. What would change it: a record
+  that blocks design work and has to be settled sooner.
 - **Gate.** G1, G2 and G4.
 
 ### H23. Carrying primary mail (new, not in B12)
@@ -418,10 +444,13 @@ The log also holds working rules for the project: money, models, effort and fold
 
 ### Decided by the CTO on review findings (new, not in B12)
 
-The second review of the records (`spec/review/second-review/`) found 91 problems, and applying the fixes turned up 60 more.
-Most have one right answer and were fixed. The twelve below change what the product promises, so they are listed for the CEO. Each was decided by the CTO on 2026-12-28
-under the CEO's instruction, and each can be overturned. "Door" says how cheaply: a two-way door can be reversed later without
-changing a format that others depend on.
+The second review of the records (`spec/review/second-review/`) found 91 problems, and applying the
+fixes turned up 60 more. Most have one right answer and were fixed. The twelve below change what the
+product promises, so they are listed for the CEO. Each was decided by the CTO on 2026-12-28 under
+the CEO's instruction, and each can be overturned. H41 is the exception: it departs from the
+directive, which that instruction does not cover, so it is the working basis and awaits the CEO's
+yes. "Door" says how cheaply: a two-way door can be reversed later without changing a format that
+others depend on.
 
 | Id | What was decided | Finding | Rejected | Door | Text |
 |---|---|---|---|---|---|
@@ -433,7 +462,7 @@ changing a format that others depend on.
 | H37 | "Primary mail" durability is a setting. With it on, the edge accepts a message only after a second, separate store confirms it holds a copy. The pilot runs with it off. The second store is designed and built before primary mail | ST-12, RS-09 | Leaving the rule as two sentences that cannot be built or tested | Two-way | ADR-019, ADR-020 |
 | H38 | Mail that the vault confirmed after its last backup is lost if the vault is restored from that backup. This is accepted for the pilot and stated; the restore lists what is missing. A rule that closes it is designed before primary mail | ST-13, RS-07 | Holding every message on the edge until a backup covers it, now | Two-way | ADR-019, ADR-007 |
 | H40 | The web client is not in V1. The pilot uses the command-line client | RC-19 | A web page served by the vault or the edge, which could take a member's key | Two-way | ADR-017, ADR-020 |
-| H41 | If the edge's TPM is lost, a message still waiting on the edge can no longer be bounced to its sender if delivery later fails for good. Accepted for the pilot as a stated exception to the CEO's rule on return-path data | RS-09 | Changing the sealing format now so that the vault holds the return path | Two-way | ADR-015, ADR-019 |
+| H41 | If the edge's TPM is lost, a message still waiting on the edge can no longer be bounced to its sender if delivery later fails for good. Accepted for the pilot as a stated exception to the CEO's rule on return-path data. **Awaits the CEO's yes** | RS-09 | Changing the sealing format now so that the vault holds the return path | Two-way | ADR-015, ADR-019 |
 | H42 | An address whose last sender can no longer sign (every device and the recovery words lost, or a member who has left and will not sign) can be given to another account to receive mail, and can never send again in V1. The onboarding text and the operator guide say so | FX-03, which follows from H32 | A release that takes effect after a delay unless the earlier holder objects. It covers the member who lost everything, but lets an owner key send as a member who is away for that long | Two-way | ADR-013, ADR-017 |
 | H43 | Revoking a device as stolen asks for the recovery words and resets the account's keys in the same step. Without the words, the revocation depends on the vault being honest, and the member is told that the sure remedy is a new account | FX-34 | A signing key for each device, certified by a key no device holds. It would cut off one device without the words, but changes the identity design while it is being frozen | Two-way | ADR-003, ADR-018 |
 | H44 | In a domain that has, or ever had, a catch-all, a member cannot make an alias alone: each needs an owner key. Hide-my-email aliases (FR-8) therefore work without the owner only in domains with no catch-all | FX-51 | Letting members claim under a catch-all, which lets a member take any address whose mail the catch-all's account was receiving; or a reserved prefix for member aliases, which adds a rule to the routing format while it is being frozen | Two-way | ADR-013 |

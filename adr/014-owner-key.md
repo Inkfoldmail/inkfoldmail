@@ -85,9 +85,9 @@ root needs:
    from them, and only their public halves go into the roster:
    - a *signing* key, the *owner recovery key* (`recovery_pub`). It has two powers: to sign a new
      roster, and to cancel an owner-signed roster that changes the recovery keys (point 2). A roster
-     signed by it alone takes effect 72 hours after the edge first receives it. During that time every
-     owner is alerted, through the vault and by the edge's own notice (ADR-016 point 5), and any owner
-     key of the current roster can cancel it;
+     signed by it alone takes effect 72 hours (starting value, judgment) after the edge first
+     receives it. During that time every owner is alerted, through the vault and by the edge's own
+     notice (ADR-016 point 5), and any owner key of the current roster can cancel it;
    - an *encryption* key (`recovery_enc_pub`), to which the vault seals the backup of its install
      identity key (ADR-007, point 7). The vault needs only the public half, so it can do this
      unattended. Opening that backup needs the sheet.

@@ -37,11 +37,15 @@ base. Files that are not in git yet are not seen: `git add` them first. The base
 
 1. `origin/$GITHUB_BASE_REF`. GitHub sets the variable for a pull request; you may set it by hand:
    `GITHUB_BASE_REF=main cargo xtask ci-local`.
-2. `origin/<name>` for the name in `git config branch.<branch>.gh-merge-base`. `gh pr create` uses that
+2. For a push to `main`, the commit that `main` was on before it. `ci.yml` passes `github.event.before` as
+   `XTASK_PUSH_BASE`. It has to be 40 hex digits and not all zeros, to be a commit in the clone, and to be an
+   ancestor of `HEAD`. If it is not, as after a force push, there is no base (SCR-018).
+3. `origin/<name>` for the name in `git config branch.<branch>.gh-merge-base`. `gh pr create` uses that
    setting as the base of the pull request.
-3. The branch that the current one tracks, unless that is its own copy on the remote.
+4. The branch that the current one tracks, unless that is its own copy on the remote.
 
-Without any of these the gate skips and says so, which fails `ci`. It never guesses.
+Without any of these the gate skips and says so, which fails `ci`. It never guesses. A change of zero paths
+is a skip too: nothing was compared.
 
 ## Losing a test
 
@@ -51,19 +55,25 @@ Without any of these the gate skips and says so, which fails `ci`. It never gues
   `#[kani::proof]`, or a `fuzz_target!`;
 - adds `#[ignore]` to a test, or a `cfg` around it, its module or its file that the CI build does not set,
   also through `cfg_attr`. The CI build is Linux on x86-64 with every feature. Kani sets `kani` for a
-  proof, and cargo-fuzz sets `fuzzing` for a fuzz target;
+  proof, and cargo-fuzz sets `fuzzing` for a fuzz target. A condition that the gate does not know, such as
+  `target_feature`, counts as one that switches the test off, also under `not`;
+- moves a test into `macro_rules!` or into a call of any macro but `proptest!`, which may throw it away;
 - removes a `mod name;` line, or puts such a `cfg` on it, when the file it names holds tests.
 
-It passes again when the same change adds or changes a file `scr/NNN-*.md` that names each path in the
-message. Paths are compared as whole words.
+It passes again when the same change writes each path in the message into a file `scr/NNN-*.md`. Only the
+lines that the change adds count, outside `<!-- -->`; a request that only got another name adds none. Paths
+are compared as whole words. The request need not be accepted: the summary line names the paths, and whoever
+merges reads it.
 
 A test is known by its file, its modules and its name. So a test that is renamed, or moved to another file
 or module, counts as removed. That is accepted.
 
 It reads the source text and does not compile it. It cannot see:
-- a test that still exists and checks less, or nothing;
-- cases taken out of a table inside a test, or out of a file that a test reads;
-- a test in a doc comment, or one that a macro of our own writes;
+- a test that still exists and checks less, or nothing, or that got `#[should_panic]`;
+- cases taken out of a table inside a test, or out of a file that a test reads: a seed or data file that is
+  cut short or emptied;
+- a test in a doc comment, or one inside a macro other than `proptest!` or written by it, so losing such a
+  test shows nowhere. A macro of our own with the name `proptest` is taken for the real one;
 - a test that `Cargo.toml` (`autotests`, `test`, `harness`, `required-features`) or a filter of nextest
   turns off. `spec-trace` does see the filter, for a test that names an id;
 - a new test in a file whose `mod` line was already off, or one whose own `#[test]` stands in a
@@ -77,14 +87,18 @@ last line that covers a path wins, as on GitHub.
 
 On the branch of a task card, a change to `spec/`, `vectors/`, `deploy/`, `CLAUDE.md`, `AGENTS.md` or
 `CODEOWNERS` (also in `.github/` or `docs/`, where GitHub reads it too) fails, and no SCR changes that. A
-card's branch has the card id after its number, as in `04-t08-smtp-codec`. The gate goes by the name only.
+card's branch has the card id after its number, as in `04-t08-smtp-codec`. The gate goes by the name only, and
+the branch chose that name. So on any other branch the summary line names the human's files that the change
+touches, for whoever merges. A push to `main` is never on a card's branch: there these files are guarded by
+the run of the pull request alone.
 
 ## Allowing a dependency
 
 Add a line to `layers.txt`; its header explains the format. The check covers normal, build and
 dev-dependencies, optional and target-specific ones too. A crate that is needed for tests only gets a
 `dev-allow` line. The check reads names and sources: a third-party crate comes from crates.io, and a crate
-of this workspace from its path. Versions and features are pinned in the manifests and in `Cargo.lock`, and reviewed there. A new crate also needs its
+of this workspace from its own folder, so another crate of that name at another path is refused. Versions and
+features are pinned in the manifests and in `Cargo.lock`, and reviewed there. A new crate also needs its
 `cargo vet` entry, and its licence in `deny.toml` if that is a new one.
 
 Two parts of the layering rules in B4 cannot be seen in a dependency graph and stay with review: that
@@ -111,8 +125,8 @@ not count for INV-1. `spec-trace` asks nextest for the list of tests, so a test 
 compiled out, `#[ignore]`d or left out by a filter of nextest counts for nothing. It cannot tell whether a
 test really tests what its name says.
 
-`spec/requirements.md` writes every id out. An id followed by `..` fails, because the ids in the middle of
-a range would be missed.
+`spec/requirements.md` writes every id out. A range fails, because the ids in its middle would be missed:
+`INV-1..INV-11`, also with spaces, and with `…`, `–` or `to` between the two ids.
 
 ## The pending list
 
@@ -138,7 +152,15 @@ endings. That a human approved the new lock is not checked yet: `contract-lock-a
 ## What the source files may not say
 
 Tests in `src/repository.rs` read every source file under `crates/` and refuse
-- an `allow` or `expect` attribute that names a banned-call lint, `warnings` or a clippy group;
+- an `allow` or `expect` attribute that names a banned-call lint, `warnings`, a clippy group, or
+  `renamed_and_removed_lints` or `unknown_lints`, which let a lint be turned off under an old name;
+- `include!`, and a `#[path]` to a file that does not end in `.rs`: these tests would not read that text;
 - outside `inkfold-obs`, the ways around its log door that the crate cannot close itself: `__private`,
-  `.leak()` and `Box::leak`, an attribute other than `derive` or `doc` inside
-  `claim_carries_no_mail_data!`, another name for that macro, and `extern crate … as core` or `as std`.
+  the word `leak`, an attribute other than `derive` or `doc` inside `claim_carries_no_mail_data!`, another
+  name for that macro, its name inside a `macro_rules!`, and `extern crate … as core` or `as std`.
+
+They read text, so they cannot see
+- text that a macro puts together;
+- a file that is not `.rs`, or not under `crates/`;
+- a `static` `OnceLock<String>` or `LazyLock`, which gives a `&'static str` made at run time without `leak`;
+- what a derive macro writes: the log-door check lets `derive` through by design.

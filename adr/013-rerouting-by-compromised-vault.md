@@ -557,7 +557,7 @@ reported to the owner.
 | VA-13 | Open: not ruled |
 | VA-14 | Answered here in point 6 and in ADR-014 point 6; awaits the CEO (WB-09) |
 | VA-15 | Answered here in point 9: what is refused is listed |
-| VA-21 | Open, and not in this file: rows H32 and H42 of `adr/000-decisions.md` still say "last sender". Point 4 here has the rule that holds |
+| VA-21 | Open, and not in this file: in `adr/000-decisions.md`, row H42 still says "last sender" and row H32 "the account that held it before". Point 4 here has the rule that holds |
 | VA-22 | Partly. The confirmation of a grant is gone, and reply codes are ADR-016's. Open: items 6 and 7 above, and `mailer-daemon` with `may_send`, which only ADR-018 forbids |
 | VA-23 | Open: not ruled. Here the 1,000, the 90 days and the 64 senders are judgments |
 | VA-24 | Partly. The epoch bounds a release. Open: item 1 above, and the withdrawal of a release |

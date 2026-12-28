@@ -175,39 +175,55 @@ impl Kind {
     }
 }
 
-/// Whether a `cfg` condition holds in the build that CI makes: Linux on x86-64, every feature on.
-fn holds(condition: &[&str], kind: Kind) -> bool {
+/// Whether a `cfg` condition holds in the build that CI makes: Linux on x86-64, every feature on. `None`
+/// for a condition that this table does not know.
+fn holds(condition: &[&str], kind: Kind) -> Option<bool> {
+    // The answer `settling` of one part decides; else one unknown part leaves the whole unknown.
+    let combine = |parts: &[&str], settling: bool| {
+        let answers: Vec<_> = arguments(parts).iter().map(|c| holds(c, kind)).collect();
+        if answers.contains(&Some(settling)) {
+            Some(settling)
+        } else if answers.contains(&None) {
+            None
+        } else {
+            Some(!settling)
+        }
+    };
     match condition {
-        ["all", "(", inner @ .., ")"] => arguments(inner).iter().all(|c| holds(c, kind)),
-        ["any", "(", inner @ .., ")"] => arguments(inner).iter().any(|c| holds(c, kind)),
-        ["not", "(", inner @ .., ")"] => !arguments(inner).iter().all(|c| holds(c, kind)),
+        [which @ ("all" | "any"), "(", inner @ .., ")"] => combine(inner, *which == "any"),
+        ["not", "(", inner @ .., ")"] => combine(inner, false).map(|all| !all),
+        [name, "=", value] if *name != "feature" => {
+            let set: &[&str] = match *name {
+                "target_os" => &["linux"],
+                "target_arch" => &["x86_64"],
+                "target_family" => &["unix"],
+                "target_env" => &["gnu"],
+                "target_vendor" => &["unknown"],
+                "target_endian" => &["little"],
+                "target_pointer_width" => &["64"],
+                "target_has_atomic" => &["8", "16", "32", "64", "ptr"],
+                "panic" => &["unwind"],
+                _ => return None,
+            };
+            Some(set.contains(&value.trim_matches('"')))
+        }
         // A feature that the crate does not have is a warning, which the clippy gate refuses.
-        ["feature", "=", _] => true,
-        [name, "=", value] => matches!(
-            (*name, value.trim_matches('"')),
-            ("target_os", "linux")
-                | ("target_arch", "x86_64")
-                | ("target_family", "unix")
-                | ("target_env", "gnu")
-                | ("target_vendor", "unknown")
-                | ("target_endian", "little")
-                | ("target_pointer_width", "64")
-                | ("target_has_atomic", "8" | "16" | "32" | "64" | "ptr")
-                | ("panic", "unwind")
-        ),
-        [name] => ["true", "unix", "debug_assertions", kind.switch()].contains(name),
-        _ => false,
+        ["feature", "=", _] | ["true" | "unix" | "debug_assertions"] => Some(true),
+        ["false" | "windows" | "miri"] => Some(false),
+        [name @ ("test" | "kani" | "fuzzing")] => Some(*name == kind.switch()),
+        _ => None,
     }
 }
 
-/// `attribute`, or what its `cfg_attr` turns into in the CI build.
-fn expand<'t, 'a>(attribute: &'t [&'a str], kind: Kind) -> Vec<&'t [&'a str]> {
+/// `attribute`, or what its `cfg_attr` turns into in the CI build, where a condition that nobody knows is
+/// taken as `unknown`.
+fn expand<'t, 'a>(attribute: &'t [&'a str], kind: Kind, unknown: bool) -> Vec<&'t [&'a str]> {
     let ["cfg_attr", inner @ ..] = attribute else {
         return vec![attribute];
     };
     match arguments(group(inner))[..] {
-        [condition, ref then @ ..] if holds(condition, kind) => {
-            then.iter().flat_map(|a| expand(a, kind)).collect()
+        [condition, ref then @ ..] if holds(condition, kind).unwrap_or(unknown) => {
+            then.iter().flat_map(|a| expand(a, kind, unknown)).collect()
         }
         _ => Vec::new(),
     }
@@ -215,10 +231,10 @@ fn expand<'t, 'a>(attribute: &'t [&'a str], kind: Kind) -> Vec<&'t [&'a str]> {
 
 /// Why the CI build leaves out what carries `attributes`; empty if it does not.
 fn off(attributes: &[&[&str]], kind: Kind) -> BTreeSet<String> {
-    let expanded = attributes.iter().flat_map(|a| expand(a, kind));
+    let expanded = attributes.iter().flat_map(|a| expand(a, kind, true));
     expanded
         .filter(|attribute| match attribute {
-            ["cfg", "(", condition @ .., ")"] => !holds(condition, kind),
+            ["cfg", "(", condition @ .., ")"] => holds(condition, kind) != Some(true),
             _ => false,
         })
         .map(|attribute| format!("#[{}]", attribute.concat()))
@@ -307,10 +323,11 @@ pub fn contents(source: &str) -> Contents {
             ["fn", name, ..] if name != "(" && name != "$" => {
                 let name = path().chain([name.into()]).collect::<Vec<_>>().join("::");
                 for kind in Kind::ALL {
-                    let own: Vec<_> = pending.iter().flat_map(|a| expand(a, kind)).collect();
-                    if own.iter().any(|attribute| kind.is_marked_by(attribute)) {
+                    // An unknown condition may switch a test off, and never makes a function a test.
+                    let own = |unknown| pending.iter().flat_map(move |a| expand(a, kind, unknown));
+                    if own(false).any(|attribute| kind.is_marked_by(attribute)) {
                         let mut reasons = off(&around(&pending), kind);
-                        if own.iter().any(|attribute| attribute[0] == "ignore") {
+                        if own(true).any(|attribute| attribute.first() == Some(&"ignore")) {
                             reasons.insert("#[ignore]".into());
                         }
                         found.add((kind, name.clone()), reasons);
@@ -320,6 +337,22 @@ pub fn contents(source: &str) -> Contents {
             ["fuzz_target", "!", ..] => {
                 let reasons = off(&around(&pending), Kind::FuzzTarget);
                 found.add((Kind::FuzzTarget, "fuzz_target!".into()), reasons);
+            }
+            // What a macro does with its text is not known here, so no test in it counts.
+            ["macro_rules", "!", _, open @ ("(" | "[" | "{"), ..] => {
+                at += group(&tokens[at + 3..]).len() + 4;
+                if open == "{" {
+                    pending.clear();
+                }
+            }
+            [name, "!", open @ ("(" | "[" | "{"), ..]
+                if name != "proptest"
+                    && name.starts_with(|c: char| c.is_alphabetic() || c == '_') =>
+            {
+                at += group(&tokens[at + 2..]).len() + 3;
+                if open == "{" {
+                    pending.clear();
+                }
             }
             ["{", ..] => scopes.push(Scope {
                 name: std::mem::take(&mut module),
@@ -442,5 +475,55 @@ mod tests {
             assert_eq!(tests_in(source), [expected], "{source}");
         }
         assert_eq!(tests_in("#[cfg_attr(any(), test)] fn a() {}"), [""; 0]);
+    }
+
+    /// CI builds with `target_feature = "sse2"` and `target_abi = ""`, which no table here lists.
+    #[test]
+    fn an_unknown_condition_never_counts_as_a_test_that_runs() {
+        for (source, expected) in [
+            (
+                "#[cfg(not(target_feature = \"sse2\"))] #[test] fn a() {}",
+                "a #[cfg(not(target_feature=\"sse2\"))]",
+            ),
+            (
+                "#[cfg(not(target_abi = \"\"))] #[test] fn a() {}",
+                "a #[cfg(not(target_abi=\"\"))]",
+            ),
+            (
+                "#[cfg_attr(target_feature = \"sse2\", ignore)] #[test] fn a() {}",
+                "a #[ignore]",
+            ),
+            (
+                "#[cfg_attr(not(nightly), cfg(any()))] #[test] fn a() {}",
+                "a #[cfg(any())]",
+            ),
+            // One known part can settle the answer.
+            (
+                "#[cfg(any(nightly, unix))] #[cfg(not(all(nightly, windows)))] #[test] fn a() {}",
+                "a",
+            ),
+        ] {
+            assert_eq!(tests_in(source), [expected], "{source}");
+        }
+        assert_eq!(tests_in("#[cfg_attr(nightly, test)] fn a() {}"), [""; 0]);
+        let source = "#[cfg(all(test, not(target_feature = \"sse2\")))] mod unit;";
+        assert!(contents(source).modules[0].off(Kind::Test).is_some());
+    }
+
+    #[test]
+    fn a_test_inside_another_macro_is_not_a_test() {
+        for source in [
+            "macro_rules! later { ($($t:tt)*) => {}; } later! { #[test] fn a() {} }",
+            "macro_rules! off { (never) => { #[test] fn a() {} }; () => {}; } off!();",
+            "later!(mod m { #[test] fn a() {} });",
+            "x::later![ #[test] fn a() {} ];",
+        ] {
+            assert_eq!(tests_in(source), [""; 0], "{source}");
+        }
+        // What stands around such a macro is read as before.
+        let source = "#[cfg(any())] later! { { } mod x; } #[test] fn a() { if b != (c) {} }
+            mod m { later!(); proptest::proptest! { #[test] fn d(x in 0..1) {} } }";
+        assert_eq!(tests_in(source), ["a", "m::d"]);
+        assert!(contents(source).modules.is_empty());
     }
 }

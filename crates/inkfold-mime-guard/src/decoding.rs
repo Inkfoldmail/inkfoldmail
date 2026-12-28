@@ -80,12 +80,14 @@ fn field_end(field: &[u8]) -> usize {
 ///
 /// - For each byte: 3 for the value as text, 9 for the value in its charset, 9 for the value joined from
 ///   its numbered sections, and 12 for the two work buffers. Each stage makes at most 3 bytes of one.
-/// - For each `'`: one copy of the name of its parameter, with `-language` after it. The copies are
-///   counted because `;=a'b'` uses the name of the parameter before it again, so that the memory grows
-///   with a product. The library stops at 1,000 parameters.
+/// - For each `'` behind a `*`: one copy of the name of its parameter, with `-language` after it. The
+///   copies are counted because `;=a'b'` uses the name of the parameter before it again, so that the
+///   memory grows with a product. The library stops at 1,000 parameters. It copies a name only in an
+///   extended parameter, which a `*` marks, so a `'` with no `*` before it in the field is not counted.
 fn field_bytes(field: &[u8]) -> u64 {
     let len = count(field.len());
-    let marks = field.iter().filter(|&&byte| byte == b'\'');
+    let extended = field.iter().skip_while(|&&byte| byte != b'*');
+    let marks = extended.filter(|&&byte| byte == b'\'');
     let name = len.saturating_mul(3).saturating_add(9);
     let copies = count(marks.take(1_000).count()).saturating_mul(name);
     len.saturating_mul(33)

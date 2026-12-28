@@ -273,13 +273,18 @@ fn inv_5_each_kind_of_decoded_field_is_reserved_for() {
         more("CONTENT-DISPOSITION: a; name*=x''y"),
         99 * 36 + 3 * 2 * (3 * 36 + 9)
     );
+    // Of 39 bytes, with three `'`. Only the last one is behind the `*`.
+    assert_eq!(
+        more("Content-Disposition: a; b='c'; d*=e'f"),
+        99 * 39 + 3 * (3 * 39 + 9)
+    );
     assert_eq!(more("content-transfer-encoding: 7bit"), 99 * 33);
     assert_eq!(more("Content-Description: a"), 0);
 }
 
 #[test]
 fn a_page_that_names_a_decoded_field_inside_a_line_is_not_a_field() {
-    // Indented lines would all belong to the field, and each `'` would count.
+    // Indented lines would all belong to the field.
     let page = |name: &str| {
         let lines = "\t\t<td style='width: 100%'>it's a table cell</td>\r\n".repeat(700);
         format!("Subject: x\r\n\r\n<meta http-equiv=\"{name}\" content=\"text/html\">\r\n{lines}")
@@ -288,6 +293,78 @@ fn a_page_that_names_a_decoded_field_inside_a_line_is_not_a_field() {
     assert!(without.is_ok());
     assert_eq!(guard(page("Content-Type")).map(|found| found.parts), Ok(1));
     assert_eq!(reserved(page("Content-Type").as_bytes(), 0), without);
+}
+
+/// An `OpenAPI` description of 300 paths as an attachment. It has a line that starts with
+/// `Content-Type:`, and every line after that one is indented.
+fn api_description(media_type: &str) -> String {
+    let path = format!(
+        "  '/v1/accounts/{{account}}/messages':\r\n    get:\r\n      operationId: 'listMessages'\r\n      \
+         summary: 'Lists the messages of one account'\r\n      responses:\r\n        '200':\r\n          \
+         description: 'One page of messages, newest first'\r\n          headers:\r\n            \
+         Content-Type:\r\n              schema: {{ type: 'string', example: 'application/json' }}\r\n          \
+         content:\r\n            '{media_type}':\r\n              schema: {{ type: 'object' }}\r\n"
+    );
+    let part = "--b\r\nContent-Type: text/yaml; name=\"api.yaml\"\r\n\
+                Content-Transfer-Encoding: 7bit\r\n\r\nopenapi: '3.0.3'\r\npaths:\r\n";
+    multipart("b") + part + &path.repeat(300) + "--b--\r\n"
+}
+
+#[test]
+fn text_with_a_line_like_a_field_and_many_apostrophes_is_accepted() {
+    // The library copies a name for a `'` only behind a `*`, and this text has none.
+    let yaml = api_description("application/json");
+    assert!((120_000..150_000).contains(&yaml.len()), "{}", yaml.len());
+    assert_eq!(guard(&yaml).map(|found| found.parts), Ok(2));
+
+    let frame = "\tat app.Handler.call('request', \"it's a frame of the trace\") line 12\r\n";
+    let trace = format!(
+        "Subject: x\r\n\r\nContent-Type: text/plain\r\n{}",
+        frame.repeat(1_500)
+    );
+    assert!((95_000..115_000).contains(&trace.len()), "{}", trace.len());
+    assert_eq!(guard(&trace).map(|found| found.parts), Ok(1));
+}
+
+/// What the limit on decoding costs: messages that are no attack and that the default refuses.
+#[test]
+fn inv_5_ordinary_messages_that_the_decoding_limit_refuses() {
+    // One `*` in front of the `'` is enough for the library to copy a name.
+    let yaml = api_description("*/*");
+    assert_eq!(guard(&yaml), Err(Refusal::DecodingTooLarge));
+
+    // A mailbox file of 5,000 small messages, attached as text.
+    let saved = format!(
+        "From MAILER-DAEMON\r\nSubject: x\r\nMIME-Version: 1.0\r\n\
+         Content-Type: multipart/alternative; boundary=\"=_part_0123456789abcdef\"\r\n\r\n\
+         --=_part_0123456789abcdef\r\nContent-Type: text/plain; charset=utf-8\r\n\
+         Content-Transfer-Encoding: 8bit\r\n\r\n{text}\r\n\
+         --=_part_0123456789abcdef\r\nContent-Type: text/html; charset=utf-8\r\n\
+         Content-Transfer-Encoding: 8bit\r\n\r\n<p>{text}</p>\r\n--=_part_0123456789abcdef--\r\n\r\n",
+        text = "A line of an ordinary message.\r\n".repeat(33)
+    );
+    let mailbox = |messages: usize| {
+        let part = "--b\r\nContent-Type: text/plain; name=\"saved.mbox\"\r\n\
+                    Content-Transfer-Encoding: 8bit\r\n\r\n";
+        multipart("b") + part + &saved.repeat(messages) + "--b--\r\n"
+    };
+    assert!(guard(mailbox(2_500)).is_ok());
+    assert_eq!(guard(mailbox(5_000)), Err(Refusal::DecodingTooLarge));
+    assert!(reserved(mailbox(5_000).as_bytes(), 120_000_000).is_ok());
+
+    // 450 attachments. The name of each has 900 bytes, in numbered sections of 60.
+    let section = |number: usize, charset: &str| {
+        let text = "%C3%A9".repeat(30);
+        format!(";\r\n filename*{number}*={charset}{text}")
+    };
+    let mut name = String::from("Content-Disposition: attachment") + &section(0, "utf-8''");
+    for number in 1..15 {
+        name += &section(number, "");
+    }
+    let part = format!("--b\r\n{name}\r\n\r\nx\r\n");
+    let attachments = multipart("b") + &part.repeat(450) + "--b--\r\n";
+    assert_eq!(guard(&attachments), Err(Refusal::DecodingTooLarge));
+    assert!(reserved(attachments.as_bytes(), 180_000_000).is_ok());
 }
 
 #[test]

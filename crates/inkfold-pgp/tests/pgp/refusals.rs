@@ -98,6 +98,20 @@ fn any_changed_byte_is_an_error() {
     }
 }
 
+/// `OpenPGP` does not authenticate the session-key packets together. With two of them, a change to one
+/// goes unnoticed as long as the other opens the message.
+#[test]
+fn a_change_to_one_of_two_session_key_packets_shows_only_without_the_other() {
+    let (mut pkesk, seipd) = seal(TEXT, true);
+    // Inside the ML-KEM ciphertext of the first packet.
+    pkesk[600] ^= 1;
+    assert_eq!(open(&pkesk, &seipd, &secret(account())).unwrap(), TEXT);
+    assert_eq!(
+        open(&pkesk, &seipd, &only_subkey(account(), 0)),
+        Err(Error::WrongKey)
+    );
+}
+
 #[test]
 fn a_changed_byte_in_a_long_body_is_an_error() {
     let (pkesk, seipd) = seal(&vec![b'x'; 200_000], false);

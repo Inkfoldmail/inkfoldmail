@@ -175,3 +175,9 @@ fn a_message_that_is_still_arriving_cannot_be_dropped() {
         assert_eq!(error(&mut codec, b"b"), Some(Error::BareCr), "{open:?}");
     }
 }
+
+#[test]
+fn an_error_says_what_was_wrong() {
+    assert_eq!(Error::BareLf.to_string(), "bare LF");
+    assert_eq!(Error::EarlyBytes.to_string(), "bytes sent before the reply");
+}

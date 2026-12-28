@@ -4,6 +4,8 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
+use serde::Deserialize;
+
 use crate::cargo;
 use crate::contract;
 use crate::error::{Error, Result};
@@ -19,6 +21,21 @@ pub const STAR_CRATES: [&str; 6] = [
     "inkfold-keybundle",
     "inkfold-relay-proto",
 ];
+
+/// The fuzz targets of the smoke test (B10.2), by crate. Each crate has them in `fuzz/`, with a
+/// dictionary in `fuzz/words.dict`.
+const FUZZ_TARGETS: [(&str, &str); 4] = [
+    ("inkfold-smtp-codec", "smtp_command"),
+    ("inkfold-smtp-codec", "smtp_data_framer"),
+    ("inkfold-smtp-codec", "smtp_bdat"),
+    ("inkfold-smtp-codec", "starttls_boundary"),
+];
+
+/// The crates that B10.3 holds to `MUTATION_SCORE`. The other ones it names join with their first logic.
+const MUTATED_CRATES: [&str; 1] = ["inkfold-smtp-codec"];
+
+/// The percentage of mutants that the tests must notice.
+const MUTATION_SCORE: usize = 85;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Mode {
@@ -58,6 +75,10 @@ enum Gate {
     Check(fn(&Path) -> Outcome),
     /// `cargo deny check advisories`, which needs a database from outside crates.io.
     Advisories,
+    /// The smoke test of `FUZZ_TARGETS`, on the nightly toolchain that cargo-fuzz needs.
+    Fuzz,
+    /// `cargo mutants` on `MUTATED_CRATES`.
+    Mutants,
     Pending(&'static str),
 }
 
@@ -98,8 +119,8 @@ const GATES: [(&str, Gate); 18] = [
     ("spec-trace", Gate::Check(spec_trace)),
     ("contract-hash", Gate::Check(contract_hash)),
     ("geiger-delta", Gate::Pending("no card named yet")),
-    ("fuzz-smoke", Gate::Pending("T08")),
-    ("mutation-tests", Gate::Pending("first card with logic")),
+    ("fuzz-smoke", Gate::Fuzz),
+    ("mutation-tests", Gate::Mutants),
     ("codeowners-paths", Gate::Pending("T01b")),
     ("test-deletion", Gate::Pending("T01b")),
     ("sbom", Gate::Pending("T45")),
@@ -164,6 +185,13 @@ fn judge(root: &Path, mode: Mode, gate: Gate) -> Outcome {
                 failed => failed,
             }
         }
+        Gate::Fuzz => fuzz(root, mode),
+        Gate::Mutants => {
+            if !succeeds_quietly(root, "cargo", &["mutants", "--version"]) {
+                return missing(mode, "cargo mutants");
+            }
+            verdict(mutants(root))
+        }
         Gate::Check(check) => {
             let outcome = check(root);
             eprintln!("{outcome}");
@@ -193,6 +221,77 @@ fn advisory_database_present() -> bool {
     })
 }
 
+/// Ten minutes for all targets together in `ci` (B10.4), and a quick look in `ci-local`.
+fn fuzz_seconds(mode: Mode) -> usize {
+    match mode {
+        Mode::Ci => 600 / FUZZ_TARGETS.len(),
+        Mode::Local => 10,
+    }
+}
+
+fn fuzz(root: &Path, mode: Mode) -> Outcome {
+    // Unlike `cargo +nightly`, `rustup run` never downloads a toolchain.
+    let nightly = ["run", "nightly", "cargo", "fuzz"];
+    if !succeeds_quietly(root, "rustup", &[&nightly[..], &["--version"]].concat()) {
+        return missing(mode, "cargo fuzz on the nightly toolchain");
+    }
+    let seconds = fuzz_seconds(mode);
+    let limit = format!("-max_total_time={seconds}");
+    for (package, target) in FUZZ_TARGETS {
+        let folder = format!("crates/{package}/fuzz");
+        let words = format!("-dict={folder}/words.dict");
+        let run = ["run", "--fuzz-dir", &folder, target, "--", &limit, &words];
+        match command_gate(root, "rustup", &[&nightly[..], &run].concat()) {
+            Outcome::Pass(_) => {}
+            failed => return failed,
+        }
+    }
+    Outcome::Pass(format!("{} targets, {seconds} s each", FUZZ_TARGETS.len()))
+}
+
+/// The totals in the `outcomes.json` of cargo-mutants.
+#[derive(Deserialize)]
+struct Mutants {
+    caught: usize,
+    missed: usize,
+    timeout: usize,
+}
+
+impl Mutants {
+    /// A mutant that never ends has been noticed too.
+    fn judge(&self) -> Outcome {
+        let noticed = self.caught + self.timeout;
+        let all = noticed + self.missed;
+        let text = format!("{noticed} of {all} mutants noticed, at least {MUTATION_SCORE}% needed");
+        if all > 0 && noticed * 100 >= all * MUTATION_SCORE {
+            Outcome::Pass(text)
+        } else {
+            Outcome::Fail(text)
+        }
+    }
+}
+
+fn mutants(root: &Path) -> Result<Outcome> {
+    let output = "target/mutants";
+    let folder = root.join(output);
+    std::fs::create_dir_all(&folder).map_err(Error::io(&folder))?;
+    let mut args = vec!["mutants", "--jobs", "2", "--output", output];
+    args.extend(MUTATED_CRATES.iter().flat_map(|name| ["--package", name]));
+    let status = Command::new("cargo").args(&args).current_dir(root).status();
+    let status = status.map_err(|error| Error::Command(args.join(" "), error.to_string()))?;
+    // 2 and 3 say that mutants were missed or timed out, and then the score decides. With any other
+    // code the run was not completed.
+    if !matches!(status.code(), Some(0 | 2 | 3)) {
+        let why = format!("cargo {} ({status})", args.join(" "));
+        return Ok(Outcome::Fail(why));
+    }
+    let results = folder.join("mutants.out/outcomes.json");
+    let text = std::fs::read(&results).map_err(Error::io(&results))?;
+    let totals: Mutants = serde_json::from_slice(&text)
+        .map_err(|error| Error::Json("cargo mutants".into(), error))?;
+    Ok(totals.judge())
+}
+
 fn missing(mode: Mode, what: &str) -> Outcome {
     let why = format!("{what} is not installed");
     match mode {
@@ -202,8 +301,12 @@ fn missing(mode: Mode, what: &str) -> Outcome {
 }
 
 fn cargo_gate(root: &Path, args: &[&str]) -> Outcome {
-    let command = format!("cargo {}", args.join(" "));
-    match Command::new("cargo").args(args).current_dir(root).status() {
+    command_gate(root, "cargo", args)
+}
+
+fn command_gate(root: &Path, program: &str, args: &[&str]) -> Outcome {
+    let command = format!("{program} {}", args.join(" "));
+    match Command::new(program).args(args).current_dir(root).status() {
         Ok(status) if status.success() => Outcome::Pass(command),
         Ok(status) => Outcome::Fail(format!("{command} ({status})")),
         Err(error) => Outcome::Fail(format!("{command} ({error})")),
@@ -356,6 +459,46 @@ mod tests {
         assert_eq!(offline(Mode::Local, true), Some(true));
         assert_eq!(offline(Mode::Ci, false), Some(false));
         assert_eq!(offline(Mode::Ci, true), Some(false));
+    }
+
+    #[test]
+    fn ci_fuzzes_for_ten_minutes_in_all() {
+        assert_eq!(fuzz_seconds(Mode::Ci) * FUZZ_TARGETS.len(), 600);
+        assert_eq!(fuzz_seconds(Mode::Local), 10);
+    }
+
+    #[test]
+    fn every_fuzz_target_in_the_repository_is_in_the_smoke_test() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../crates");
+        let mut found = Vec::new();
+        for package in std::fs::read_dir(root).unwrap().map(|entry| entry.unwrap()) {
+            let targets = std::fs::read_dir(package.path().join("fuzz/fuzz_targets"));
+            for target in targets.into_iter().flatten() {
+                let file = target.unwrap().path();
+                let name = file.file_stem().unwrap().to_str().unwrap().to_owned();
+                found.push((package.file_name().into_string().unwrap(), name));
+            }
+        }
+        found.sort();
+        let mut listed = FUZZ_TARGETS.map(|(package, name)| (package.into(), name.into()));
+        listed.sort();
+        assert_eq!(found[..], listed[..]);
+    }
+
+    #[test]
+    fn the_mutation_score_is_at_least_85_percent() {
+        let judge = |caught, missed, timeout| {
+            Mutants {
+                caught,
+                missed,
+                timeout,
+            }
+            .judge()
+        };
+        assert!(matches!(judge(85, 15, 0), Outcome::Pass(_)));
+        assert!(matches!(judge(80, 15, 5), Outcome::Pass(_)));
+        assert!(matches!(judge(84, 16, 0), Outcome::Fail(_)));
+        assert!(matches!(judge(0, 0, 0), Outcome::Fail(_)));
     }
 
     #[test]

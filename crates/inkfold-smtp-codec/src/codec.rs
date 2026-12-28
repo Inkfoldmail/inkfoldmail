@@ -1,6 +1,8 @@
 use crate::{Budget, Command, Error, command};
 
+// `cargo mutants` reads this file but not `cfg(kani)`, and no test compiles the proofs.
 #[cfg(kani)]
+#[cfg_attr(test, mutants::skip)]
 #[path = "proofs.rs"]
 mod proofs;
 

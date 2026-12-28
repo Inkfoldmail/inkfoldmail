@@ -27,6 +27,10 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
+      # For cargo-fuzz only: the fuzz-smoke gate asks for it by name.
+      - name: Install the nightly toolchain
+        run: rustup toolchain install nightly --profile minimal
+
       - name: Cache the tools
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
@@ -34,13 +38,15 @@ jobs:
             ~/.cargo/bin/cargo-nextest
             ~/.cargo/bin/cargo-deny
             ~/.cargo/bin/cargo-vet
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/bin/cargo-mutants
             ~/.cargo/.crates.toml
             ~/.cargo/.crates2.json
           key: tools-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml', 'rust-toolchain.toml') }}
 
       # Does nothing for a tool that the cache already brought in this version.
       - name: Install the tools
-        run: cargo install --locked cargo-nextest@0.9.152 cargo-deny@0.22.3 cargo-vet@0.10.5
+        run: cargo install --locked cargo-nextest@0.9.152 cargo-deny@0.22.3 cargo-vet@0.10.5 cargo-fuzz@0.13.2 cargo-mutants@27.1.0
 
       - name: Run the gates
         run: cargo xtask ci

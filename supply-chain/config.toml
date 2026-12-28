@@ -132,6 +132,10 @@ criteria = "safe-to-deploy"
 version = "0.5.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.pin-project-lite]]
+version = "0.2.19"
+criteria = "safe-to-deploy"
+
 [[exemptions.pkcs8]]
 version = "0.10.2"
 criteria = "safe-to-deploy"
@@ -206,6 +210,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.syn]]
 version = "3.0.12"
+criteria = "safe-to-deploy"
+
+[[exemptions.tracing]]
+version = "0.1.45"
+criteria = "safe-to-deploy"
+
+[[exemptions.tracing-core]]
+version = "0.1.37"
 criteria = "safe-to-deploy"
 
 [[exemptions.typenum]]

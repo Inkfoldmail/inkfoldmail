@@ -1057,6 +1057,20 @@ from the second and third.
 
 ## Open questions carried forward
 
+**Opened by applying X-30 to X-32 (2026-12-28), not ruled:**
+
+- X-30: when space counted at `RCPT` is freed if the transaction is dropped. A sender who issues
+  `RCPT` and never sends `DATA` could otherwise hold a member's share.
+- X-31: a first `Submit` that the edge answers with `key-expired` has been relayed, so by the letter
+  it is "outcome unknown". The vault must know a key is gone before it relays; no record says how.
+- X-31: no limit on the outcomes the edge keeps while the vault never acknowledges them.
+- X-31: ADR-006 point 9 still offers to send a restored submission again. Goes to the redesign of the
+  restricted vault.
+- X-32: when a damaged commit record is finally removed; which operator notice of ADR-016 point 5 the
+  alert is; and ADR-016 point 8's move gate does not mention the records kept this way.
+- X-32: ADR-019 quotes the CEO's rule "delivery workers consume only committed work"; delivering
+  records kept after damage is an exception to it and needs the CEO's yes.
+
 - **The published load of demonstration 1.** No record sets it. The CTO sets it in the test plan,
   from a measurement: the rate, the sizes and how many sender networks it comes from (ruling X-4).
 - **The second store for primary mail.** Decided in outline (H37), not designed (ruling X-16 point 7).

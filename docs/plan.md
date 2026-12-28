@@ -29,3 +29,6 @@ The spec's list is in B11.6. None of these has an SCR yet.
 - **T09** gives the guard the whole message as one byte slice. ADR-019 says that the edge never
   holds a whole message in memory, and the CEO's directive says to bound memory (finding AF-02). So
   card T12 may not use the guard that way. The CTO owes a decision before T12 is released.
+- SCR-014, on T09's branch, changes limits of B5.1 for the guard (one header block, all blocks, the
+  cap on a name). It reaches this branch when T09 merges; it is a working reading until accepted.
+- SCR-017, on T06's branch: `rand` as a direct dependency of `inkfold-pgp`.

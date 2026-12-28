@@ -145,8 +145,8 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   A licence outside the allowed set is the CEO's, by crate name (so far: MPL-2.0 for the three
   `hpke-rs` crates, 2026-12-28).
 - **SCRs:** the CEO accepts an SCR. A reading the CTO gives so that work can go on is written in an
-  SCR and marked as a working reading until then. Cards that need no contested design may be
-  released before the design phase ends (CEO, 2026-12-28, "code first" in the decisions log).
+  SCR and marked as a working reading until then. The CEO put code first on 2026-12-28 (the decisions log); under
+  it the CTO releases cards that need no contested design before the design phase ends.
 - **Never:** `unsafe`; `unwrap`, `expect`, `panic!` or `todo!` outside tests; delete, skip or weaken
   a test; log data that isn't `Redacted`; edit a crate the task card doesn't own.
 - **Engineers use no web tools.** Their only network use is cargo against crates.io. No production

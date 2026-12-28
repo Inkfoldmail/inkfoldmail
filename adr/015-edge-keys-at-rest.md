@@ -114,7 +114,7 @@ vault-only boot and no plaintext fallback in V1; operator recovery after hardwar
   paper can do. Left out of V1.
 - **An attested confidential VM** (SEV-SNP). The spec places this later (B8).
 - **Seal the return path to a vault key.** It would survive the loss of the TPM. Rejected for now, because
-  it changes the sealing format while that format is being frozen (CTO decision H41).
+  it changes the sealing format while that format is being frozen (H41: decided by the CTO, awaits the CEO's yes).
 - **A release counter in the TPM,** so that an older signed image does not unseal. Not added: the stated
   adversary is a disk alone, and a disk alone cannot use an older image (point 5).
 

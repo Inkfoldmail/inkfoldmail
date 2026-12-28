@@ -146,7 +146,10 @@ fn a_message_of_52_428_800_bytes_fits_and_one_byte_more_does_not() {
 /// Message bytes handed out, whether the budget ran out, and whether the message ended.
 fn count(codec: &mut Codec, mut input: &[u8]) -> (usize, bool, bool) {
     let (mut handed, mut over, mut ended) = (0, false, false);
+    let mut events_left = 2 * input.len() + 2;
     while let Ok(Some(event)) = codec.next(&mut input) {
+        assert!(events_left > 0, "events without end");
+        events_left -= 1;
         match event {
             Event::Message(bytes) => handed += bytes.len(),
             Event::OverBudget => over = true,

@@ -20,5 +20,26 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "smtp_data_framer"
+path = "fuzz_targets/smtp_data_framer.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "smtp_bdat"
+path = "fuzz_targets/smtp_bdat.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "starttls_boundary"
+path = "fuzz_targets/starttls_boundary.rs"
+test = false
+doc = false
+bench = false
+
 # A workspace of its own, so that the root workspace has neither this crate nor its dependencies.
 [workspace]

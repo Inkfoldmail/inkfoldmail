@@ -1,5 +1,6 @@
 //! The smuggling corpus: line endings and end-of-data look-alikes that some mail servers accept.
 
+use crate::reference::first_bare;
 use crate::session::{run, whole};
 
 /// What the attacker hides behind the look-alike. It must never come out as a command.
@@ -91,7 +92,7 @@ fn no_look_alike_survives_in_a_chunk() {
         let mut expected = vec![format!("BDAT {} LAST", chunk.len())];
         if let Some(error) = error {
             // No dot rules in a chunk: whatever precedes the first bad ending is text.
-            let bad = first_bare(&chunk);
+            let bad = first_bare(chunk.as_bytes(), false).unwrap_or(chunk.len());
             expected.push(format!("message {}", chunk[..bad].escape_default()));
             expected.push(format!("error: {error}"));
         } else {
@@ -100,12 +101,6 @@ fn no_look_alike_survives_in_a_chunk() {
         }
         assert_every_split(&[input.as_bytes()], &expected, name);
     }
-}
-
-/// Where the first CR or LF stands that is not half of a CRLF.
-fn first_bare(text: &str) -> usize {
-    let masked = text.replace("\r\n", "__");
-    masked.find(['\r', '\n']).unwrap_or(text.len())
 }
 
 #[test]

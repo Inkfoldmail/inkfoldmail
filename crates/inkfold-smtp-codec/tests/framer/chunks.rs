@@ -3,6 +3,7 @@
 use proptest::collection::vec;
 use proptest::prelude::*;
 
+use crate::reference::expected_data;
 use crate::session::{run, whole};
 
 /// Pieces that reach every state often. Plain random bytes would hardly ever form a CRLF.
@@ -28,50 +29,6 @@ fn flight() -> impl Strategy<Value = Vec<u8>> {
         bytes.extend_from_slice(gate.as_bytes());
         bytes
     })
-}
-
-/// What DATA must deliver, worked out from the complete input by splitting it at every CRLF.
-fn expected_data(raw: &[u8]) -> Vec<String> {
-    let mut log = vec!["DATA".to_owned()];
-    let mut text = Vec::new();
-    let mut rest = raw;
-    let mut verdict = None;
-    while verdict.is_none() {
-        let end = rest.windows(2).position(|pair| pair == b"\r\n");
-        let line = &rest[..end.unwrap_or(rest.len())];
-        // A CR that is the very last byte may still become a CRLF.
-        let bare = (0..line.len()).find(|&at| {
-            line[at] == b'\n' || line[at] == b'\r' && (end.is_some() || at + 1 < line.len())
-        });
-        let shown = &line[..bare.unwrap_or(line.len())];
-        let shown = shown.strip_prefix(b".").unwrap_or(shown);
-        match (bare, end) {
-            (Some(at), _) => {
-                text.extend_from_slice(shown);
-                let error = if line[at] == b'\n' {
-                    "BareLf"
-                } else {
-                    "BareCr"
-                };
-                verdict = Some(format!("error: {error}"));
-            }
-            (None, Some(_)) if line == b"." => verdict = Some("end of data".into()),
-            (None, Some(end)) => {
-                text.extend_from_slice(shown);
-                text.extend_from_slice(b"\r\n");
-                rest = &rest[end + 2..];
-            }
-            (None, None) => {
-                text.extend_from_slice(shown.strip_suffix(b"\r").unwrap_or(shown));
-                break;
-            }
-        }
-    }
-    if !text.is_empty() {
-        log.push(format!("message {}", text.escape_ascii()));
-    }
-    log.extend(verdict);
-    log
 }
 
 proptest! {

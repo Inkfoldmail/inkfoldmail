@@ -4,6 +4,11 @@
 - Resolves: spec Appendix E, item E-1. Related: ADR-003, ADR-009, ADR-012, ADR-013, ADR-014.
 - Date: 2026-12-28. Amended the same day after the independent review (R-04, R-05, R-17, R-18, R-35). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RT-02, RT-09, RT-15, RC-03, RC-05, RC-06, RC-07, RC-10, RC-13, RC-17, RC-21, SG-01, SG-05, SG-06, SG-07, SG-11, SG-18, SG-19, RS-03, RS-04, RS-06, RS-08, RS-10, RS-11, RS-16, RS-17. Then for what was found while fixing: FX-01, FX-02, FX-03, FX-06, FX-07, FX-08, FX-09, FX-12, FX-13, FX-14, FX-18, FX-19, FX-34, FX-37, FX-38, FX-40, FX-41, FX-42, FX-43, FX-44, FX-45, FX-46, FX-52, FX-53, FX-54, FX-55.
 
+> **Not sound yet (2026-12-28).** An independent review of this record after its fixes
+> (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
+> an edge rebuild, for a delayed roster and for first setup do not hold. Those rules are being designed
+> again. Do not build on them; the rules for normal running stand.
+
 ## Context
 
 INV-16 says the edge seals only to KeyBundles signed by the account identity key (AIK) it has pinned.

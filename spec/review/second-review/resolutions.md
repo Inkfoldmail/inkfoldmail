@@ -808,6 +808,26 @@ them. The agents also listed design gaps that no ruling answers yet; those are i
     true if it carries the release, or if it returns the address to its `send_holder`. Otherwise it
     carries `may_send` false, and the edge refuses it if it does not.
 
+## Review of the fixes: identity and routing (VA-01 to VA-25)
+
+An independent Fable 5.2 review of the fixed records (`fix-review-identity.md`) found 25 points: 6 high,
+14 medium, 5 low. Its verdict: the records are not yet fit to be the basis for spec change requests and
+wire formats. Sending in normal running holds. The rules for an edge rebuild, for a delayed roster and
+for first setup do not.
+
+**CTO decision, 2026-12-28.** No point ruling is given on VA-01 to VA-06. Four rounds of point fixes to
+these rules each broke the round before. The two mechanisms behind the six high findings are designed
+again, each as one state table with a column for what each attacker can do, and each is attacked by an
+independent reviewer before any record changes:
+
+1. the edge rebuild (VA-01, VA-02, VA-03, VA-06);
+2. how owner-signed material reaches the edge and comes into force (VA-04, VA-05).
+
+Until then: the eight findings marked "Reopened" in the table below are open; rulings X-8, X-9, X-16,
+X-20, X-23 and X-29 are not a basis for a requirement, a spec change request, a wire type or a task
+card where they deal with a rebuild, a delayed roster or first setup; and VA-07 to VA-25 are ruled
+after the two designs, because most of them depend on them.
+
 ## Every finding
 
 Severity is the reviewer's. C is critical, H high, M medium, L low.
@@ -912,7 +932,7 @@ Severity is the reviewer's. C is critical, H high, M medium, L low.
 |---|---|---|---|---|
 | RS-01 | C | The record compares backup numbers, not state | Fixed, ruling X-15 point 1 | 007 |
 | RS-02 | C | A device revoked after the backup can read mail in the restricted state | Fixed, ruling X-15 point 2 | 007, 003, 009, 017 |
-| RS-03 | C | In a rebuild, the device with the superseded key can release a pin | Fixed, ruling X-16 point 1; residual stated | 001, 013 |
+| RS-03 | C | In a rebuild, the device with the superseded key can release a pin | **Reopened** by VA-02 (review of the fixes, `fix-review-identity.md`); not fixed. Earlier entry: fixed, ruling X-16 point 1; residual stated | 001, 013 |
 | RS-04 | H | Nothing moves state from the edge back to a restored vault | Fixed, ruling X-15 point 3 | 007, 016, 013, 001 |
 | RS-05 | H | What lifts the restriction, and who checks it | Fixed, ruling X-15 point 4 | 007, 014 |
 | RS-06 | H | The independent record is named but not built | Fixed, ruling X-15 point 5 | 007, 001, 014 |
@@ -941,19 +961,19 @@ from the second and third.
 | FX-03 | high | A member who loses every device and the words can never send from the old address again | **CTO decision H42**, X-17 point 6. Stated in ADR-013, ADR-017 and the onboarding text |
 | FX-04 | medium | An account made under a delegation could not send until an owner signed | **Fixed**, ruling X-18 point 1 |
 | FX-05 | medium | No rule for a first address under a catch-all claimed under a delegation (RT-10 item 6) | **Fixed**, ruling X-18 point 2 |
-| FX-06 | high | After a rebuild, a fresh member claim could pass as a replayed grant after 24 hours, although new claims are refused for up to 7 days (X-9 point 5 against X-16 point 1) | **Fixed**, ruling X-20 points 1 and 2 |
-| FX-07 | medium | A stale list made every record "newer", which a device can release, although a shorter chain is never released by a device | **Fixed**, ruling X-20 point 3 |
+| FX-06 | high | After a rebuild, a fresh member claim could pass as a replayed grant after 24 hours, although new claims are refused for up to 7 days (X-9 point 5 against X-16 point 1) | **Reopened** by VA-06 (review of the fixes, `fix-review-identity.md`); not fixed. Earlier entry: fixed, ruling X-20 points 1 and 2 |
+| FX-07 | medium | A stale list made every record "newer", which a device can release, although a shorter chain is never released by a device | **Reopened** by VA-03 (review of the fixes, `fix-review-identity.md`); not fixed. Earlier entry: fixed, ruling X-20 point 3 |
 | FX-08 | medium | Stops on routes are not in the owner's list, so after a rebuild they depend on the vault sending them again | **Fixed**, ruling X-20 point 4 |
 | FX-09 | medium | `routes_head` is a hash. No record says how a client gets the entries behind it, and no warning is defined for a stop | **Fixed**, ruling X-19 |
 | FX-10 | low | Nothing says whether a grant stays valid after its delegation expires | **Fixed**, ruling X-18 point 3 |
 | FX-11 | medium | The ceiling of 5,000 aliases counts deleted ones, so it can be used up for good | **Later document**: the per-account alias limit is a number still to set (ADR-013) |
-| FX-12 | high | A roster that was delayed and is in force waits 72 hours again on a rebuilt edge; the key it removed is current there meanwhile and can cancel it | **Fixed**, ruling X-20 point 5 |
+| FX-12 | high | A roster that was delayed and is in force waits 72 hours again on a rebuilt edge; the key it removed is current there meanwhile and can cancel it | **Reopened** by VA-04 (review of the fixes, `fix-review-identity.md`); not fixed. Earlier entry: fixed, ruling X-20 point 5 |
 | FX-13 | high | How a waiting or cancelled roster counts is not said. A stolen sheet can keep a roster waiting and so block seal epochs and restore lifts | **CTO decision H35, widened**, ruling X-21 |
 | FX-14 | medium | Founding the install again leaves the recovery wrap holding the old root | **Fixed**, ruling X-28 point 6 |
 | FX-15 | medium | A suspension is unsigned and is not among what the edge sends back after a restore, so a lift could undo it. How it reaches the edge is not said | **Fixed**, ruling X-25 points 3 and 4 |
 | FX-16 | low | A member with a device but without words or password cannot set a new password; the onboarding text is silent | **Fixed**, ruling X-28 point 7 |
 | FX-17 | low | "Keep a second owner device" reads as copying an owner key | **Fixed**, ruling X-28 point 5 |
-| FX-18 | high | The first-setup order had `edge-keyd` run before a signed configuration exists, which INV-8 forbids | **Fixed**, ruling X-23 |
+| FX-18 | high | The first-setup order had `edge-keyd` run before a signed configuration exists, which INV-8 forbids | **Reopened** by VA-05 (review of the fixes, `fix-review-identity.md`); not fixed. Earlier entry: fixed, ruling X-23 |
 | FX-19 | medium | X-14 puts `install_id` in every signature, but five field lists omit it; standard signatures cannot take the form; what a hash of a signed object covers is not said | **Fixed**, ruling X-27 points 1 to 4 |
 | FX-20 | low | X-8 point 5 favours a hardware key, H21 recommends a spare computer | **Fixed**, ruling X-28 point 8. H21 stays the CEO's |
 | FX-21 | medium | A restricted vault "relays nothing" yet renews the snapshot and sends the lift; renewing some routes implies an expiry for each route | **Fixed**, ruling X-25 points 1 and 2 |
@@ -976,7 +996,7 @@ from the second and third.
 | FX-38 | medium | No record says that root on the edge host can send as any address with the domain signing key | **Fixed**: stated as a residual, ruling X-17 point 5 |
 | FX-39 | low | Seams between records: a wrong pointer in ADR-013 point 1; ADR-013 point 8 lists "quota state" where ADR-016 says "mailbox full" flag | **Fixed** in ADR-013 |
 | FX-40 | low | RC-06 has a call signed by "the recovery signing key", which X-7 reserves for resets | **Fixed**, ruling X-27 point 8 |
-| FX-41 | high | A roster signed with the sheet after the edge was lost skips its 72 hours: the roster handed over at a re-key was in force at once | **Fixed**, ruling X-29 point 1 |
+| FX-41 | high | A roster signed with the sheet after the edge was lost skips its 72 hours: the roster handed over at a re-key was in force at once | **Reopened** by VA-04 (review of the fixes, `fix-review-identity.md`); not fixed. Earlier entry: fixed, ruling X-29 point 1 |
 | FX-42 | high | `send_holder` was the last account that sent. An alias its first holder only received on could be sent from by the next holder with no release, and X-1 point 5 said otherwise | **Fixed**, ruling X-29 point 2; X-1 and X-17 corrected in place |
 | FX-43 | high | Catch-all and domain records are not in the owner's list. After a rebuild an old catch-all grant could be replayed, or a domain's catch-all history hidden | **Fixed**, ruling X-29 point 3 |
 | FX-44 | high | An address made and moved after the owner's last list loses its `send_holder` in a rebuild if the vault withholds the first grant | **Fixed**: stated as a residual, X-17 point 5, under X-9 point 7 |
@@ -993,8 +1013,8 @@ from the second and third.
 | FX-55 | medium | A release is signed with the AIK, which a stolen device holds; with an owner key it moves a member's address for good | **Fixed**: a password login is required and the residual is stated, ruling X-29 point 12 |
 | FX-56 | medium | The vault cannot tell whether the edge accepted a `Submit` it got no answer to | **Fixed**, ruling X-29 point 13 |
 | FX-57 | low | KeyBundle and device list gain `install_id`, which the spec's field lists lack | **Later document**: the change request for the wire formats, ruling X-29 point 14 |
-| FX-58 | high | A delayed roster that already has a successor was accepted without waiting, so a thief with the sheet could sign two rosters and skip the 72 hours | **Fixed**, ruling X-29 point 15; X-8 point 2 corrected in place |
-| FX-59 | medium | No record says when a rebuild ends, and authority for the install needs "not in a rebuild", so a released account could not send | **Fixed**, ruling X-29 point 16 |
+| FX-58 | high | A delayed roster that already has a successor was accepted without waiting, so a thief with the sheet could sign two rosters and skip the 72 hours | **Reopened** by VA-04 (review of the fixes, `fix-review-identity.md`); not fixed. Earlier entry: fixed, ruling X-29 point 15; X-8 point 2 corrected in place |
+| FX-59 | medium | No record says when a rebuild ends, and authority for the install needs "not in a rebuild", so a released account could not send | **Reopened** by VA-06 (review of the fixes, `fix-review-identity.md`); not fixed. Earlier entry: fixed, ruling X-29 point 16 |
 | FX-60 | low | It was not said whether the grant that moves an address may carry a release and `may_send` true | **Fixed**, ruling X-29 point 17 |
 
 ## Open questions carried forward

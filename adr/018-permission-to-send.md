@@ -9,6 +9,11 @@
   RS-10), and after the fixes (FX-01, FX-02, FX-03, FX-04, FX-15, FX-22, FX-30, FX-33, FX-34, FX-35, FX-38,
   FX-42, FX-44, FX-48, FX-49, FX-52, FX-55, FX-60).
 
+> **Not sound yet (2026-12-28).** An independent review of this record after its fixes
+> (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
+> an edge rebuild, for a delayed roster and for first setup do not hold. Those rules are being designed
+> again. Do not build on them; the rules for normal running stand.
+
 ## Context
 
 In the spec a client seals an outgoing message to the edge, and the vault relays it in a `Submit` frame

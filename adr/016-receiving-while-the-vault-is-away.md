@@ -8,6 +8,11 @@
   after the fixes (FX-08, FX-15, FX-21, FX-29, FX-30, FX-31, FX-32, FX-36, FX-43,
   FX-50, FX-54, FX-59).
 
+> **Not sound yet (2026-12-28).** An independent review of this record after its fixes
+> (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
+> an edge rebuild, for a delayed roster and for first setup do not hold. Those rules are being designed
+> again. Do not build on them; the rules for normal running stand.
+
 ## Context
 
 FR-3 promises that the edge receives mail for at least 14 days while the vault is unreachable. The spec's

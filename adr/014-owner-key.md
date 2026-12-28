@@ -9,6 +9,11 @@
   SG-19, RS-05, RS-06, RS-08, RS-11, RS-12, RS-17. After the fixes: FX-12, FX-13, FX-14, FX-17, FX-18,
   FX-19, FX-20, FX-41, FX-46, FX-47, FX-52, FX-58.
 
+> **Not sound yet (2026-12-28).** An independent review of this record after its fixes
+> (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
+> an edge rebuild, for a delayed roster and for first setup do not hold. Those rules are being designed
+> again. Do not build on them; the rules for normal running stand.
+
 ## Context
 
 ADR-001, ADR-010 and ADR-013 make the owners' config-signing key the root of trust for pins, routes,

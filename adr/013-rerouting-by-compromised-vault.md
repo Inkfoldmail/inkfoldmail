@@ -9,6 +9,11 @@
   RS-04, RS-13, RS-15, RS-17, FX-01 to FX-12, FX-19, FX-30, FX-32, FX-38, FX-39,
   FX-42 to FX-44, FX-51 to FX-55, FX-60.
 
+> **Not sound yet (2026-12-28).** An independent review of this record after its fixes
+> (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
+> an edge rebuild, for a delayed roster and for first setup do not hold. Those rules are being designed
+> again. Do not build on them; the rules for normal running stand.
+
 ## Context
 
 INV-16 stops a compromised vault from swapping an account's keys. It does not stop the vault from

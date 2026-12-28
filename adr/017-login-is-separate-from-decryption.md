@@ -8,6 +8,11 @@
   After the fixes: FX-03, FX-14, FX-15, FX-16, FX-30, FX-34, FX-40, FX-42, FX-45, FX-46,
   FX-52, FX-55.
 
+> **Not sound yet (2026-12-28).** An independent review of this record after its fixes
+> (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
+> an edge rebuild, for a delayed roster and for first setup do not hold. Those rules are being designed
+> again. Do not build on them; the rules for normal running stand.
+
 ## Context
 
 In the spec a member's password does two jobs. It logs them in, and its OPAQUE export key unwraps the

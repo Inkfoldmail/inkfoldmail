@@ -38,12 +38,12 @@ each member's own app for that (section 2, "the card"). A member with no card st
 
 | Finding | Status | Closed by (section and rule), or why open |
 |---|---|---|
-| XA-01 | Closed, with one residual | Section 2, step 7 (b), (d) and (e); section 5, XA-01; the tests at the end of section 6. Residual: two members' own claims with no receipt, where the owner has to choose (row 14) |
+| XA-01 | Closed after the review (YA-01), with one residual | Section 2, step 7 (a), (b), (d) and (e); section 5, XA-01; the tests at the end of section 6. Residual: two members' own claims with no receipt, or one such claim while an account has no card, where the owner has to choose (row 14) |
 | XA-02 | Closed: the cost is avoided | Section 2, "A card without the words"; section 8. Residual in row 9 |
-| XA-03 | Closed here: the cost is avoided | Section 3, "The list stands in for the snapshot". Design C must change to match (section 9) |
-| XA-04 | Closed, with stated costs | Section 3, event 9 and "One absent member" |
+| XA-03 | Closed here: the cost is avoided | Section 3, "The list stands in for the snapshot". Design C matches (its "Seams with A and B") |
+| XA-04 | **Not in force, waits for the CEO** (WA-10 and WB-09) | Section 3, event 9 and the box "Only if WA-10 and WB-09 are both yes" |
 | XA-05 | Closed | Section 2, step 4: the reset is also asked for when a card cannot be shown to be fresh |
-| XA-06 | Closed, on one open point | Section 2, step 4: a reset with no vault in reach. How long a device may hold the new words is VA-19 (section 9, open point 8) |
+| XA-06 | Closed, on one open point | Section 2, step 4: a reset with no vault in reach, only when the vault is lost or restricted (YC-01). How long a device may hold the new words is VA-19 (section 9, open point 8) |
 | XA-07 | Closed | Section 2, step 7 (e) and step 10; section 3, "The account end"; section 8, last paragraph |
 | XA-08 | **Open.** The inference is removed; the form of the check is not decided | Section 9, open point 5 and "Open after round 2" |
 
@@ -86,7 +86,8 @@ rebuild with an empty list (design B).
 **Out of V1.** These were in the first draft and are removed. No rule below depends on them.
 
 - *Supplements,* a second list in the same epoch. There is one list for each rebuild. A wrong or
-  missing line needs a new rebuild epoch.
+  missing line needs a new rebuild epoch. The box in section 3 would bring a narrow part of this
+  back, and is not in force (WA-10, part 3).
 - *The `finished` mark.* The edge works out by itself when the rebuild is over (event 6).
 - *The words-only path and `recovery_hash`.* A member with the words and no device first recovers in
   a fresh app, which then makes a card like any other.
@@ -203,11 +204,20 @@ confirms both to the owner.
      holds. A replaced AIK or a replaced sheet can add nothing after it. It costs the member new
      words and a new link for each other device. A member without the words cannot do this, and "A
      card without the words" applies.
-   - *With no vault in reach* the app may make the reset. It keeps the new wrap, and it shows the
-     new words only when the vault has stored that wrap. Until then the member keeps the old sheet.
-     The app writes the second card at once and does not ask for the new words, because the current
-     ones have just signed the reset. If that device is lost before the vault has the wrap, nobody
-     has words that fit the new head, and the account is ended.
+   - *With no vault in reach* the app may make the reset **only when the vault is lost or
+     restricted.** The owner reads that on the vault's own host, because an app cannot tell a
+     restricted vault from one that is still checking (design C). A lift then always follows. With
+     it the vault adopts the reset, drops the recovery identity that the reset replaced and sets the
+     old wrap aside (design C, section 3.6). Otherwise this step waits for the vault.
+   - *What waiting costs.* A healthy vault that has restarted serves nobody until it has reached an
+     edge, and here the edge is the one being rebuilt. The owner then signs without this card, and
+     the account is held. When the vault serves, the member makes the reset, and a new rebuild epoch
+     brings the account in.
+   - *Where the reset is allowed,* the app does this. It keeps the new wrap, and it shows the new
+     words only when the vault has stored that wrap. Until then the member keeps the old sheet. The
+     app writes the second card at once and does not ask for the new words, because the current ones
+     have just signed the reset. If that device is lost before the vault has the wrap, nobody has
+     words that fit the new head, and the account is ended.
 5. `head_hash` is the last link of the chain in the card. It may be newer than the receipt, when a
    reset had not yet reached the lost edge.
 6. *Two compared cards for one account.* If one chain contains the other, the tool keeps the longer
@@ -217,34 +227,39 @@ confirms both to the owner.
    - (a) The tool gathers the signed grants: those in the compared cards and those the owner device
      signed. It verifies each under the key at the place `signer_ref` names, in the card's chain or
      in the roster chain. An entry of the last rebuild list counts as a grant, since the owners
-     signed it.
+     signed it. **One whose `assigned_by` is `holder` counts only as that member's own claim, and
+     not as an owner-signed grant.**
    - (b) *Who was allowed to sign gives the holder. The serial alone does not.* The tool applies the
      grants for one address in the order of their serials, under the signer rule of ADR-013 point 4,
      as the edge did when they arrived. **Between two accounts, only an owner-signed grant
      decides.** A member's grant never takes an address from another account. If the last
-     owner-signed grant or an entry of the last list gives the address to somebody else, the tool
-     shows the member's grant as refused, with its signer. It also refuses any other grant that the
-     signer rule forbids. A receipt alone refuses no grant, since a compromised edge can sign a
-     false one: (d) applies. Where two members each claim an address and nothing that an owner
-     signed settles it, with a receipt or without, the serials prove nothing, neither the higher nor
-     the lower, because each member writes their own. Then (d) applies. Among the grants that count
-     for the holder, the last one gives `kind`, the serial, the state and `may_send`. A grant signed
-     by a replaced AIK or by an owner key that has left the roster can be made up late, with an old
-     `signer_ref` and any serial. So it decides nothing against a receipt or another grant. The
-     owner chooses, as in (d).
+     owner-signed grant, or an entry of the last list with `assigned_by` `owner`, gives the address
+     to somebody else, the tool shows the member's grant as refused, with its signer. It also
+     refuses any other grant that the signer rule forbids. A receipt alone refuses no grant, since a
+     compromised edge can sign a false one: (d) applies. Where two members each claim an address and
+     nothing that an owner signed settles it, with a receipt or without, the serials prove nothing,
+     neither the higher nor the lower, because each member writes their own. Then (d) applies. Among
+     the grants that count for the holder, the last one gives `kind`, the serial, the state and
+     `may_send`. A grant signed by a replaced AIK or by an owner key that has left the roster can be
+     made up late, with an old `signer_ref` and any serial. So it decides nothing against a receipt
+     or another grant. The owner chooses, as in (d).
    - (c) Receipts give only what no member or owner key signs: `send_holder`, `assigned_by`, the
      stop flag, and **[CEO decides]** whether a domain ever had a catch-all.
    - (d) Where a receipt and the grants disagree, or two members claim one address, the tool shows
      both and writes nothing until the owner chooses. It says which claim a receipt or the last list
      supports, and that a later grant by a member is not a move. The same holds for an address that
-     only a receipt proves. The choice stands in the list, which the owners sign, so it counts as
-     owner-signed at the next rebuild.
+     only a receipt proves. The choice stands in the list, which the owners sign, with `assigned_by`
+     `owner`. So it counts as owner-signed at the next rebuild. The price is that the member can no
+     longer set `may_send` to true alone, since ADR-013 point 4 allows that only for an alias the
+     member claimed.
    - (e) An alias that a card proves by the member's own grant, and that no receipt, no owner-signed
      grant and no other member's claim gives to anybody else, goes in with that member as holder and
      with `assigned_by` `holder`. A grant that (b) shows as refused is no such claim. A grant signed
      by an AIK that a later reset replaced still proves the member's own claim if a receipt agrees.
-     If none does, the owner is asked. If some account has no card, the tool says that the alias
-     might be that member's.
+     If none does, the owner is asked. **While any account that has not ended has no card, an alias
+     that only a member's own grant proves, with no receipt, is put before the owner as in (d).**
+     The tool names the accounts with no card and says that the alias might be theirs. The owner may
+     also leave it out of this list.
 8. `keybundle_floor` belongs to the AIK at `head_hash`, because the version counter starts again
    when the pin changes (ADR-002 point 7). It is the higher of two versions: that of the KeyBundle
    in the card, if that AIK signed it, and that in the newest receipt, if the receipt names this
@@ -252,9 +267,10 @@ confirms both to the owner.
    KeyBundle (ADR-018), so the floor covers it too. Device stops come from the daily list. The vault
    sends later ones as stop frames.
 9. An account with no card gets an empty `head_hash`. Its addresses still go in. Before signing, the
-   tool names each such account and says what it costs: the account is held until the next rebuild,
-   and until then only the owners can add an alias or an account, by a file on the edge (event 9).
-   The owner may wait for the card, sign without it, or end the account.
+   tool names each such account and says what it costs: the account is held until the next rebuild.
+   Until then, or until that account is ended, nobody can add an alias or an account, the owners
+   included. (If WA-10 and WB-09 are both yes, the message says instead that only the owners can, as
+   in the box in section 3.) The owner may wait for the card, sign without it, or end the account.
 10. *Ended accounts.* If the daily list, an account end that the owner device signed, or the last
     rebuild list says that an account has ended, the line says `ended` and has no head. That
     includes an end that the edge never acknowledged, and one signed under an earlier roster. A card
@@ -295,8 +311,9 @@ and 6). On an edge that has just accepted the list, the list gives the first, ne
 owners' signature. For the second, the edge counts the life of a snapshot, 16 days, from the moment
 it accepted the list. So it takes mail for every live account at once, with or without a vault. The
 list stands in until the edge installs the first snapshot of this epoch, and never for longer than
-those 16 days. After that, with no valid snapshot, every row below is `451`. The limits on the spool
-apply (ADR-019 point 3).
+those 16 days. That snapshot does not shorten the time. The vault may have issued it before the edge
+was lost, so for reception the edge keeps the later of the two ends. After that, with no valid
+snapshot, every row below is `451`. The limits on the spool apply (ADR-019 point 3).
 
 *It never stands in for sending,* nor for a link, a recovery, an enrolment or a route change by a
 member. Those need a snapshot issued in the last 36 hours, as before (ADR-016 point 10).
@@ -335,7 +352,7 @@ enhanced code is left to ADR-016's table.
 | 6 | **No line is held any more** | *Rebuilding* | Nobody decides it. The edge computes it after events 1, 4 and 7 | Install *open*. It never goes back in this epoch |
 | 7 | An *account end* (below) | Account *held* or *live*, in a rebuild or in ordinary running | The threshold of owner keys, under the roster in force. It names this account and the head the edge holds for it | Account *ended*, for the life of the install. The chain is kept. Every address it holds answers `550`, because its holder has ended, and not through the stop flag. So the vault cannot lift it, and an owner's move of the address does. The edge acknowledges it and tells the vault, by the account frame of design C. Another end for the same account changes nothing |
 | 8 | **Start again.** An operator with root wipes the pin store and the key file | Any | Root on the host | The host is *blank* (design B). **This is the only way into a new rebuild epoch.** Every account is held again |
-| 9 | A grant that names an account or an address that is not in the table | *Rebuilding* | Anyone, an owner key included | Refused. The signer signs again when the install is *open*. **One exception:** an `account` or `address` grant that the threshold of owner keys signed, under the roster in force, **and that came in a file placed on the edge**. For an alias, the threshold's signature stands in the place of the account's AIK, and `assigned_by` is `owner`. In all else the ordinary rule applies. The same grant through the vault is refused |
+| 9 | A grant that names an account or an address that is not in the table | *Rebuilding* | Anyone, an owner key included | Refused. The signer signs again when the install is *open*. If WA-10 and WB-09 are both yes, the box below adds one exception |
 | 10 | A grant that adds a domain, or **[CEO decides]** sets a catch-all | *Rebuilding* | An owner key | Refused, by file too: it would take mail for an address that may only be missing |
 | 11 | A grant for an address in the table | Any | The ordinary signer of ADR-013 point 4. The grant names an epoch from the *rebuild epoch* (the one the edge's list was signed for) up to the edge's current epoch. An AIK counts only if its account is *live* | The ordinary rule |
 | 12 | A grant, a release, or a delegation, that names an epoch older than the rebuild epoch or newer than the current one | Any | The vault, replaying; or a signer preparing for the next rebuild | Refused. One exception: an `allowlist` grant from before the loss is taken if its serial is exactly the listed `allowlist_serial` and the AIK at the head of the account's live chain signed it |
@@ -348,36 +365,44 @@ enhanced code is left to ADR-016's table.
 **While the edge is holding (design C),** events 15 and 16 wait for the lift, and event 3 takes
 bodies from the vault's report. The report file is not the pin store and is never read for pins.
 
-**Not in force until the CEO answers WA-10 and WB-09 (CTO, 2026-12-28).** The exception below widens
-the signer rule of ADR-013 point 4 and uses a file placed on the edge, so the CTO does not accept it
-as a working reading. Until both answers are yes, event 9 is refused, and the cost it was meant to
-remove stands: one member without a card stops every new alias and account, and the owner can only
-end that account or rebuild again. Also open: once the vault serves, nothing here says how it learns
-of an alias added this way, so its next snapshot would lack the alias (design C, "Open after round
-2", item 3).
+#### Only if WA-10 and WB-09 are both yes
 
-**One absent member (event 9).** A held line keeps the install *rebuilding*, and a line with no head
-can never match in this epoch. Without the exception, one member who is away, or who will not hand
-over a card, stops every new alias and account. The owner could then only end that account for good
-or hold everybody again. The exception removes that lever.
-
-- *It gives nobody a new power.* The party is the one that placed the list (row 5), and could have
-  put the same address in it. The vault gains nothing, not even with the signers' keys (row 12).
-- *It does not reach the absent member's account.* It changes no address in the table, no held line,
-  no head and no device list. The account still goes live only by event 4. So the owner cannot by
-  this rule read the member's mail, enrol a device for the member or send from an address the
-  account is known to hold. An owner may suspend an account, and nothing here adds to that.
-- *What it costs.* Each such alias or account takes the owners' signatures and a visit to the edge.
-  For an alias this widens the signer rule of ADR-013 point 4, which asks for the AIK of the account
-  that receives it. It does so by file and while *rebuilding* only. Until the install is *open*,
-  members cannot claim an alias themselves, and a new domain still waits. Bringing the absent member
-  in still takes a new rebuild epoch.
-- *Residual.* The owners can give away an alias of the absent member that nobody reported, and its
-  new account becomes the `send_holder`. The same signers could have listed it so. An honest owner
-  does it only by mistake. Before signing, the tool names every account with no card, and says
-  whether the vault knows the address, which is a hint only. If the member returns with a grant of
-  their own, the owner-signed one stands. The owner can move the alias back, but the member can send
-  from it only with a release.
+> **One absent member (event 9). Not in force, waits for the CEO** (CTO, 2026-12-28). For WA-10 this
+> is its part 3. The exception widens the signer rule of ADR-013 point 4 and uses a file placed on
+> the edge, so the CTO does not accept it as a working reading. Every other passage of designs A and
+> B that mentions it means this box.
+>
+> *Until both answers are yes,* event 9 is refused for everyone, by file too, and this cost stands.
+> A held line keeps the install *rebuilding*, and a line with no head can never match in this epoch.
+> So one member who is away, or who will not hand over a card, stops every new alias and account.
+> The owner can then only end that account for good, or rebuild again and hold everybody.
+>
+> *The exception.* While *rebuilding,* the edge takes an `account` or `address` grant that names an
+> account or an address outside the table, if the threshold of owner keys signed it, under the
+> roster in force, **and it came in a file placed on the edge**. For an alias, the threshold's
+> signature stands in the place of the account's AIK, and `assigned_by` is `owner`. In all else the
+> ordinary rule applies. The same grant through the vault is refused.
+>
+> - *It gives nobody a new power.* The party is the one that placed the list (row 5), and could have
+>   put the same address in it. The vault gains nothing, not even with the signers' keys (row 12).
+> - *It does not reach the absent member's account.* It changes no address in the table, no held
+>   line, no head and no device list. The account still goes live only by event 4. So the owner
+>   cannot by this rule read the member's mail, enrol a device for the member or send from an
+>   address the account is known to hold. An owner may suspend an account, and nothing here adds to
+>   that.
+> - *What it costs.* Each such alias or account takes the owners' signatures and a visit to the
+>   edge. For an alias this widens the signer rule of ADR-013 point 4, which asks for the AIK of the
+>   account that receives it. It does so by file and while *rebuilding* only. Until the install is
+>   *open*, members cannot claim an alias themselves, and a new domain still waits. Bringing the
+>   absent member in still takes a new rebuild epoch.
+> - *Residual.* The owners can give away an alias of the absent member that nobody reported, and its
+>   new account becomes the `send_holder`. The same signers could have listed it so. An honest owner
+>   does it only by mistake. Before signing, the tool names every account with no card, and says
+>   whether the vault knows the address, which is a hint only. If the member returns with a grant of
+>   their own, the owner-signed one stands. The owner can move the alias back, but the member can
+>   send from it only with a release.
+> - *Still open.* Once the vault serves, nothing here says how it learns of an alias added this way,
+>   so its next snapshot would lack the alias (design C, "Open after round 2", item 3).
 
 **Starting again (event 8), and the spool.** Provisioning always makes new keys and a new seal epoch
 (design B), so an old list never fits the new host. If the link is up, the operator first lets the
@@ -406,9 +431,11 @@ the hand-over file.
 - `serial` counts the ends that the owner device has signed for this account. It is one above the
   last, or 1. The owner device keeps the count. It only tells two copies apart, since the first end
   that fits is final.
-- The roster in force when the end arrives judges it. If the roster changes before the edge has
-  acknowledged an end, the owners sign it again. The tool names each such end when it signs a
-  roster. At a rebuild step 10 of section 2 covers it.
+- The roster in force when the end arrives judges it. The edge refuses an end whose signers no
+  longer meet the threshold of the roster in force. The end names no roster, so one whose signers
+  still meet that threshold is taken, also if it was signed earlier (open point 7). If the roster
+  changes before the edge has acknowledged an end, the owners sign it again. The tool names each
+  such end when it signs a roster. At a rebuild step 10 of section 2 covers it.
 - `Account/offboard` is complete only when the edge has acknowledged the end. An admin who offboards
   an account makes a request that an owner device signs (design B, section 3.5). Until then the
   account is suspended and its addresses are stopped.
@@ -427,8 +454,8 @@ the hand-over file.
 | Claim | Needs |
 |---|---|
 | An account or address in the list | Event 4. No new signature |
-| A new alias, or an alias the list misses | Install *open*, and a new grant for the current epoch by the AIK of a live account; an owner key where ADR-013 points 3 and 4 ask for one. While *rebuilding*: the threshold of owner keys, by file (event 9) |
-| A new account | Install *open*, and a new `account` grant for the current epoch by an owner key **[CEO decides]** or under a new delegation. While *rebuilding*: the threshold of owner keys, by file (event 9) |
+| A new alias, or an alias the list misses | Install *open*, and a new grant for the current epoch by the AIK of a live account; an owner key where ADR-013 points 3 and 4 ask for one. While *rebuilding*: refused; if WA-10 and WB-09 are both yes, as in the box above |
+| A new account | Install *open*, and a new `account` grant for the current epoch by an owner key **[CEO decides]** or under a new delegation. While *rebuilding*: refused; if WA-10 and WB-09 are both yes, as in the box above |
 | An account made before the loss and missing from the list | A new rebuild epoch |
 | A held account whose line is wrong or empty | A new rebuild epoch, with that member's card |
 | A live line that turns out to be wrong | A new rebuild epoch |
@@ -468,21 +495,21 @@ threshold. The default threshold is 1 with one or two owners and 2 with three or
 | 2 | Member's copied device, old key | Nothing | Nothing | Events 4 and 5 |
 | 3 | Replaced recovery sheet | Nothing. A reset on a held chain is refused, and a live chain names the new recovery key | Nothing | Events 4 and 5 |
 | 4 | One owner key, threshold 2 or more **[CEO decides]** | Moves addresses, receive-only, as always. Cannot sign a list. It can build a false one and ask a second owner to sign | An address gone, at the next receipt check | Event 1; ADR-013 point 4; "A second signer". Residual: a second owner who skips the comparison, or a person who provisions the edge under an older roster |
-| 5 | Bundle signer who can place a file on the edge | **Everything new.** It can write its own head for any account, any `send_holder`, any `may_send`, any stop. While *rebuilding* it can add an address that the list lacks (event 9), as it could have in the list. It then reads that account's new mail and sends as it. It can end any account. It reads no stored mail and opens no mailbox key | The member's app shows a chain head that is not its own, at its first receipt. It cannot repair it | **Residual, proposed and not accepted** (WA-10). The only repair is a new rebuild epoch with an honest list |
-| 6 | Vault | Delay or drop. It cannot keep an account held that has a card, because the hand-over file always carries the chain. It cannot shorten, extend or replace a chain, or end the rebuild | "Waiting for the owner", from the receipt of event 17, or no receipt at all | Events 3 to 6; residual: denial |
+| 5 | Bundle signer who can place a file on the edge | **Everything new.** It can write its own head for any account, any `send_holder`, any `may_send`, any stop. If WA-10 and WB-09 are both yes, it can also add an address that the list lacks while the install is *rebuilding* (the box in section 3), as it could have in the list. It then reads that account's new mail and sends as it. It can end any account. It reads no stored mail and opens no mailbox key | The member's app shows a chain head that is not its own, at its first receipt. It cannot repair it | **Residual, proposed and not accepted** (WA-10). The only repair is a new rebuild epoch with an honest list |
+| 6 | Vault | Delay or drop. It cannot keep an account held that has a card, because the hand-over file always carries the chain. It cannot shorten, extend or replace a chain, or end the rebuild | "Waiting for the owner", from the receipt of event 17, or no receipt at all | Events 3 to 6; residual: denial. By not answering, it can also hold up the reset that a stale card needs, until the owner treats it as lost or restores it (section 2, step 4) |
 | 7 | Edge host (root) | Reads SMTP in the clear and signs with the domain key, rebuild or not | Nothing | Residual the spec accepts. It does not outlast the host for anything a member or owner key signs (section 2, step 7) |
 | 8 | Delegated administrator **[CEO decides]** | Nothing. The delegation ended with the epoch | Nothing | Event 12 |
 | 9 | Old key and vault | Nothing, if the member gave a card from a device that holds the newest reset. The words check makes sure of that unless the member types *old* words into an *old* device. If that happens with a stale daily list, or if the owner takes the thief for the member, he takes the account | A foreign chain head | Section 2, "The card" and steps 1, 4 and 6. **Residual:** old sheet and old device together, while the tool has no reason to doubt that the card is fresh; an old device of a member who has lost the words; or an owner talked out of the check. The app shows the number of resets, and the member confirms it |
 | 10 | Replaced sheet and vault | As row 9. The sheet recovers nothing once the vault holds the new wrap. A compromised vault can serve the old wrap, and the thief then has a device with an old chain and the words that fit it. He needs the owner to compare a code with him as if he were the member | As row 9 | As row 9 |
 | 11 | One owner key and vault, threshold 2 or more **[CEO decides]** | During the rebuild: nothing more than row 4. When the install is *open*: can bind again an account id that nobody reported, or assign an address that nobody reported | The member of that account: a foreign chain, or an address gone | Events 9 and 14 for all that is listed. Residual for what is not |
-| 12 | Bundle signer and vault, without access to the edge | Cannot place a list, nor use the exception of event 9, which is by file only. Can send an account end through the vault. Can list a false seal key and forge receipts, as in normal running (ADR-014 point 8) | A new seal epoch, or an account gone | Event 1 for the list. The rest is the known residual |
+| 12 | Bundle signer and vault, without access to the edge | Cannot place a list. If WA-10 and WB-09 are both yes, it cannot use the box in section 3 either, which is by file only. Can send an account end through the vault. Can list a false seal key and forge receipts, as in normal running (ADR-014 point 8) | A new seal epoch, or an account gone | Event 1 for the list. The rest is the known residual |
 | 13 | Bundle signer, vault and edge access | Row 5, and hides it with forged receipts | A new seal epoch, which an honest rebuild also shows | **Residual** (WA-10) |
-| 14 | Ordinary member and vault | Nothing while *rebuilding*. A grant that the member signed for another member's alias, whatever its serial, is refused or put before the owner. When *open*: can claim an alias that is in no card, no receipt and no grant the owner holds | The owner of the alias: an address gone | Events 6 and 9; section 2, step 7 (b), (d) and (e). An absent member who has a line keeps the install *rebuilding*, so nobody can take their alias. **Residual:** an account that nobody listed at all; an alias its own member's app does not know; and two members' claims to one alias with no receipt, if the owner believes the wrong member |
+| 14 | Ordinary member and vault | At the edge, nothing while *rebuilding*. In the member's own card, a grant for another member's alias, whatever its serial, is refused or put before the owner. That holds also when the other member gave no card. When *open*: can claim an alias that is in no card, no receipt and no grant the owner holds | The owner of the alias: an address gone | Events 6 and 9; section 2, step 7 (b), (d) and (e). An absent member who has a line keeps the install *rebuilding*, so nobody can take their alias at the edge. A claim to it in another member's card goes into the list only by the owner's choice (step 7 (e)). **Residual:** an account that nobody listed at all; an alias its own member's app does not know; and a claim with no receipt, against another member's claim or while a member is absent, if the owner believes the wrong member |
 | 15 | Delegated administrator and vault **[CEO decides]** | Old delegation: nothing. With a new one, when *open*: as row 11, but only for an account or address that is not in the table | As row 11 | Events 9, 12 and 14 |
 | 16 | Copied device (current AIK) and an owner key | A release, and a move of the address for good. Same as normal running | An address gone | Residual of normal running (VA-11) |
 | 17 | Old key and an owner key, threshold 2 or more **[CEO decides]** | Nothing: a release is checked against the AIK at the head of the live chain | Nothing | Event 4 |
 | 18 | Vault and edge host | Row 7, and the vault's delay | Nothing | Residual the spec accepts |
-| 19 | Copied device (current AIK) and vault | As in normal running: signs as the member, lists itself as active, rotates the key, and can hide that link from the member. If the member resets, this becomes row 9 | A chain that grew without the member | Residual of normal running, ended by a reset that reaches the edge (H43). A reset in the member's card reaches it without the vault, also when the daily list already names the thief's link (section 2, step 4) |
+| 19 | Copied device (current AIK) and vault | As in normal running: signs as the member, lists itself as active, rotates the key, and can hide that link from the member. If the member resets, this becomes row 9 | A chain that grew without the member | Residual of normal running, ended by a reset that reaches the edge (H43). A reset in the member's card reaches it without the vault, also when the daily list already names the thief's link. The member can make it without the vault only once the vault is lost or restricted (section 2, step 4) |
 | 20 | Member who hides something in their own card | Can leave out a grant or a receipt that shows a stop or a move, if the daily list and the owner's own copies lack it too. The address comes back as it was | Nothing | Residual. The tool shows the receipt's age. The vault sends stops again (event 15). The repair is a new rebuild epoch, because an owner's move would leave `send_holder` with the member who hid the change |
 
 **The household, said plainly.** In a household, and in the two-account pilot, one person holds the
@@ -579,8 +606,9 @@ member. That is so in normal running too.
    hides it from B's app.
 2. The edge is lost. The owner's daily list names the thief's link as head.
 3. B's card does not contain that link. The tool warns and does not refuse.
-4. B makes a reset in front of the owner and hands over a second card. It is the first chain plus
-   one reset under the right recovery key. The line names it.
+4. B makes a reset in front of the owner, under the condition on the vault in section 2, step 4, and
+   hands over a second card. It is the first chain plus one reset under the right recovery key. The
+   line names it.
 5. B is live under new keys. The thief's link has no place in her chain. **The hold ends here,** and
    so does the copy.
 6. *If the device that made the newest link is gone and no app holds the chain,* a reset over the
@@ -592,7 +620,8 @@ member. That is so in normal running too.
 1. B makes the alias `x@` in the afternoon. The daily list is from the morning.
 2. The edge is rebuilt.
 3. The vault withholds B's grant, and the receipt too. That does not matter. B's card holds her own
-   signed grant, so the list has the entry (section 2, step 7 (e)).
+   signed grant, so the list has the entry (section 2, step 7 (e)). If another member has given no
+   card, the owner is asked first, and chooses B.
 4. The attacker claims `x@`. While *rebuilding* the edge refuses it. When the install is *open*, the
    address is in the table and has a holder. **Stops here.**
 5. The vault can no longer end anything by asking for receipts, and no time passes that helps it.
@@ -601,9 +630,11 @@ member. That is so in normal running too.
 address against the commitment of every entry whose text it lacks (section 6).
 
 *If B is away and the owner does not wait,* B's line has no head and is held. So the install stays
-*rebuilding*, and no member can claim `x@`, with or without the vault. Until B is brought in by a
-new rebuild, or her account is ended, only the owners can add an alias or an account, by file (event
-9). They could give away `x@` in that way if nobody reported it (section 3, "One absent member").
+*rebuilding*, and no member can claim `x@` at the edge, with or without the vault. A member can
+still put a claim to `x@` in their own card. With no receipt it goes before the owner, who is told
+that B gave no card (section 2, step 7 (e)). Until B is brought in by a new rebuild, or her account
+is ended, nobody can add an alias or an account. If WA-10 and WB-09 are both yes, the owners can, as
+in the box in section 3, and could give away `x@` in that way if nobody reported it.
 
 *An account made after the list:* its member brings a card and the owner lists the account. If
 nobody reports it, it does not exist on the new edge. Its id could be bound again once the install
@@ -625,8 +656,13 @@ is open, by an owner key or by a new administrator (rows 11 and 15).
    the receipt supports B, and that M's later grant is a member's claim and not a move. The owner
    chooses B.
 7. *If an owner had signed the address to B,* M's grant is refused and nobody has to choose.
-8. The owner's choice stands in the signed list. At a later rebuild M's grant meets an owner-signed
-   entry and is refused.
+8. The owner's choice stands in the signed list, with `assigned_by` `owner`. At a later rebuild M's
+   grant meets an owner-signed entry and is refused.
+9. *If B is away and gives no card* (YA-01), M's grant is the only claim, and no receipt names
+   anybody. **Stops here** (step 7 (e)): it is put before the owner, who is told that B gave no card
+   and that the alias might be hers. If an entry with `assigned_by` `holder` does stand in a list,
+   it counts at the next rebuild as that member's own claim only (step 7 (a)). B's earlier grant is
+   then not refused. The two claims go before the owner.
 
 ### WA-03: a compromised edge signs a false receipt
 
@@ -687,10 +723,11 @@ is open, by an owner key or by a new administrator (rows 11 and 15).
 ### VB-35: the window longer than senders keep trying
 
 1. A member claims an alias the day before the loss. It is not in the daily list.
-2. The member's card carries it. The alias answers as soon as that member is live.
+2. The member's card carries it. If a colleague has given no card and no receipt shows the alias,
+   the owner confirms it first (section 2, step 7 (e)). The alias answers as soon as that member is
+   live.
 3. Another member's device is offline for a week. That holds back only that member's own addresses,
-   and the aliases that members would claim themselves (event 9). **The alias does not wait for a
-   colleague.**
+   and every new alias or account (event 9). **The alias does not wait for a colleague.**
 4. The absent member's mail does bounce once senders give up, after about 5 days (ADR-002, Context).
    So does mail for an address that nobody reported, and mail that a catch-all would have taken, for
    as long as the install is *rebuilding*. Stated as a loss.
@@ -732,7 +769,8 @@ send_holder, allowlist_serial}`
 
 - `kind` is `primary` or `alias`.
 - `assigned_by` says who gave the address to its present holder: `owner` (an owner key or a
-  delegation) or `holder` (the member's own claim). A move by an owner sets it to `owner`.
+  delegation) or `holder` (the member's own claim). A move by an owner sets it to `owner`, and so
+  does an owner's choice under section 2, step 7 (d).
 - `address_serial` counts `address` and `account` grants. `allowlist_serial` counts `allowlist`
   grants. Neither moves the other. Zero means that there is no filter.
 
@@ -770,8 +808,8 @@ text, so the search happens once for each address. The work is bounded by the nu
 
 **What makes the card complete.** A route change, a rotation or a reset is *done* when the app holds
 a receipt that shows it. So the app asks for a receipt after each of these, not only once a day.
-Before that it shows the change as pending. If a change stays pending for more than a day, the app
-warns the member. The card carries the grant either way.
+Before that it shows the change as pending. If a change stays pending for longer than a number to
+set (section 7), the app warns the member. The card carries the grant either way.
 
 **What the install manifest shows.** It lists the hash of each account's manifest, and so the number
 of accounts. The receipt therefore signs only its hash. The vault hands the body on to owner clients
@@ -779,29 +817,37 @@ and not to other members.
 
 **What nobody's software can check.** That the owner really compared a card with the member. That
 the member did not type old words into an old device. That a member who says the words are lost has
-shown every device. No stored fact stands behind any of these. They are rules for people, and
-section 4 counts them as residuals.
+shown every device. That the vault really was lost or restricted when a reset was made without it.
+No stored fact stands behind any of these. They are rules for people, and section 4 counts them as
+residuals.
 
 **Tests this revision adds.** Each is a negative test unless it says otherwise.
 
 - A member's grant for an alias that another member claimed, with a higher, an equal and a lower
   serial, with and without a receipt for the other: the tool never writes the signer as holder
   without the owner's choice.
-- The same grant against an owner-signed grant or an entry of the last list: refused, with its
-  signer shown.
-- An alias in a card whose only rival is a refused grant goes in for its member (positive).
+- The same grant against an owner-signed grant, or an entry of the last list with `assigned_by`
+  `owner`: refused, with its signer shown.
+- The sequence of YA-01. B claims `x@` after the newest daily list, the edge is lost, and B gives no
+  card. M's card has a grant for `x@` that M signed, and no receipt. The tool writes nothing for
+  `x@` without the owner's choice. At the next rebuild B's card has her earlier grant: it is not
+  refused because of an entry of the last list whose `assigned_by` is `holder`. The test ends with B
+  keeping `x@` or with the owner choosing, and never with M as holder by the tool's own decision.
+- With a card from every account, an alias in a card whose only rival is a refused grant goes in for
+  its member (positive).
 - A card without the words is refused until the owner has confirmed it, and refused when its chain
   does not contain the head of the newest receipt.
 - A stale daily list, or a card with an old receipt: the tool asks for a reset and signs nothing
   before it or the owner's confirmation of a card without the words.
 - With the list and no snapshot, a live account receives (positive), and every submission, link,
   recovery and enrolment is refused. After 16 days with no snapshot every address answers `451`,
-  after a restart too.
-- While *rebuilding,* a grant for an address outside the table is refused through the vault, whoever
-  signed it, and refused by file below the threshold. By file with the threshold it is taken
-  (positive). A held account stays held, and its addresses stay where they were.
-- An account end signed under an earlier roster is refused by the edge, and the tool offers it for
-  signing again.
+  after a restart too. A first snapshot that ends before those 16 days does not end reception.
+- While *rebuilding,* a grant for an address outside the table is refused, whoever signed it,
+  through the vault and by file. If WA-10 and WB-09 are both yes, it is taken by file with the
+  threshold (positive) and still refused below it and through the vault. A held account stays held,
+  and its addresses stay where they were.
+- An account end whose signers no longer meet the threshold of the roster in force is refused by the
+  edge, and the tool offers it for signing again.
 
 ---
 
@@ -810,9 +856,9 @@ section 4 counts them as residuals.
 | Number | Value | Source |
 |---|---|---|
 | How long senders retry | About 5 days | ADR-002 Context |
-| Daily receipt check, and the warning on a pending change | At least daily; more than a day | ADR-001 point 4; WA-05 |
+| Daily receipt check | At least daily | ADR-001 point 4 |
 | Warning on the age of the daily list | 48 hours | ADR-001 point 7. Above it, on the day the edge was lost, the tool also asks for a reset (section 2, step 4) |
-| How long the list stands in for a snapshot, for reception only | 16 days from the moment the edge accepted it | The life of a snapshot, ADR-016 point 1 |
+| How long the list stands in for a snapshot, for reception only | 16 days from the moment the edge accepted it. The first snapshot does not shorten this | The life of a snapshot, ADR-016 point 1. Its use from that moment is new here |
 | Snapshot issued no longer ago than | 36 hours | ADR-016 point 10, for authority to send and enrol |
 | Aliases, deleted ones included | 5,000 | B0.3 |
 | Senders in one allowlist | 64 | ADR-013 point 1 |
@@ -828,6 +874,9 @@ section 4 counts them as residuals.
 - *The age of the receipt in a card, on the day the edge was lost, above which the tool asks for
   another device and then for a reset.* Number to set. Lower catches an old laptop sooner, and costs
   a member who was away new words.
+- *How long a change may stay pending before the app warns the member* (section 6, "What makes the
+  card complete"). Number to set. Shorter alarms people in every short outage. Longer leaves a
+  withheld receipt unnoticed.
 - *The largest bundle file the edge will parse, and the largest card the tool will parse* (INV-5).
   Number to set, from the size of a full list at 250 accounts and 5,000 aliases, with the chains.
   Too low blocks a large install. Too high costs memory.
@@ -846,16 +895,17 @@ section 4 counts them as residuals.
 2. Copy the newest daily list and backup manifest from the owner's mail app to the owner device.
 3. Ask every member for a card. Compare the code with each of them, in person or on a call.
 4. **[CEO decides]** Ask each delegated administrator what they created since the last daily list.
-5. Read what the tool shows: accounts with no card, addresses that no signature proves, conflicts,
-   ended accounts. Decide whether to wait for a missing member.
+5. Read what the tool shows: accounts with no card, aliases that might belong to one of them,
+   addresses that no signature proves, conflicts, ended accounts. Decide whether to wait for a
+   missing member.
 6. Sign. Place the file on the edge and read its state back.
 7. Afterwards: new invites for any that were unused, and **[CEO decides]** new delegations.
 8. Change DNS for the new domain signing key (ADR-015 point 6).
 
 **Each member:** open the app on a device in use, enter the recovery words, save the card, hand it
 over, read the code to the owner. Afterwards, look at the app's comparison of the new receipt with
-its last copy. If the card cannot be shown to be fresh, make a reset in front of the owner first:
-new words, and a new link for each other device.
+its last copy. If the card cannot be shown to be fresh, make a reset in front of the owner first,
+when section 2, step 4 allows it: new words, and a new link for each other device.
 
 **A member with the words and no device** first recovers in a fresh app, which a healthy vault
 allows (section 9, open point 5). Then as above.
@@ -869,9 +919,10 @@ in any case.
 
 **What does not work meanwhile:** mail for a held account is deferred, and bounces after about 5
 days. A held account cannot send. A live account cannot send either until the edge has a fresh
-snapshot from a serving vault. While any account is held, only the owners can add an alias or an
-account, each by a file on the edge. Mail to an address nobody listed gets `451` instead of `550`,
-so mistyped addresses take days to come back. Catch-all mail waits, where V1 has it.
+snapshot from a serving vault. While any account is held, nobody can add an alias or an account. If
+WA-10 and WB-09 are both yes, the owners can, each by a file on the edge. Mail to an address nobody
+listed gets `451` instead of `550`, so mistyped addresses take days to come back. Catch-all mail
+waits, where V1 has it.
 
 **If the vault is being restored at the same time,** no member's app sees anything but "no
 connection". Only the card handed to the owner works.
@@ -881,8 +932,9 @@ Every account is held again for that time. A member whose keys and addresses hav
 hand over the old card again.
 
 **In a two-account household** this means: do not sign before both cards are there. There is then
-one rebuild and no waiting state. It is also the only way not to meet the costs of "One absent
-member" (section 3).
+one rebuild and no waiting state. It is also the only way not to meet the cost of an absent member
+(the box in section 3). It cannot be had if a card needs a reset and the vault is neither lost nor
+restricted, but only waiting for the edge: that takes a second rebuild (section 2, step 4).
 
 ---
 
@@ -931,7 +983,8 @@ member" (section 3).
    declaration has no name yet (`spec/evp.md`). A dishonest vault can declare falsely, as it can
    lift a suspension at any time.
 7. *The label and the encoding of the account end,* and the epoch field in the release. Both are for
-   the cryptographer and the contracts.
+   the cryptographer and the contracts. So is a `roster_serial` in the end, as the lift of design C
+   has one. Without it the edge cannot refuse an end only because its roster is an earlier one.
 8. *How long a device may hold the new words of a reset* that no vault has taken yet (section 2,
    step 4). VA-19 asks the same of a reset that waits for the edge. While the device holds them, a
    thief who opens it has the recovery secret too. The answer belongs in ADR-017 point 6.
@@ -944,19 +997,16 @@ member" (section 3).
 - A restored vault takes the rebuilt edge's store as "the edge's lists". A held account stays closed
   on the vault too.
 - The lift is signed only after the list was accepted.
-- *Changed after round 2.* A rebuilt edge with no snapshot receives under the list (section 3).
-  Design C's third draft still says that such an edge answers `451` for all: in its section 3.1, in
-  row 11, in its replay of VB-08 ("**Only now does the new edge take mail.**") and in section 8,
-  step 3, with the limit of about 5 days. In HOLDING the list must count as the snapshot in force.
-  The limit of 5 days then runs to the moment the edge accepts the list, and not to the first
-  snapshot after the lift.
-- *Changed after round 2.* No snapshot travels by file. The exception in design C, section 3.5, rule
-  2, falls away.
-- *Changed after round 2.* An end that is pending on the vault and was signed under an earlier
-  roster is refused by the edge. The owners sign it again.
+- *Changed after round 2.* A rebuilt edge with no snapshot receives under the list (section 3). In
+  HOLDING the list counts as the snapshot in force. The limit of about 5 days runs to the moment the
+  edge accepts the list. Design C has it so.
+- *Changed after round 2.* No snapshot travels by file. Design C, section 3.5, rule 2, has it so.
+- *Changed after round 2.* An end that is pending on the vault, and whose signers no longer meet the
+  threshold of the roster in force, is refused by the edge. The owners sign it again. Design C has
+  it so.
 - *Changed after round 2.* A device that made a reset with no vault in reach registers its wrap when
-  the vault serves. Design C's "Getting back in" asks the member to enter the present words, which
-  the member has not seen yet in this case.
+  the vault serves, after the lift, and nobody is asked for words that the member has not seen.
+  Design C, "Getting back in", has it so.
 - When both hosts were lost, every submission in the restored queue that is not final is "outcome
   unknown".
 - The vault gives the word of event 16 only when it is serving.
@@ -979,11 +1029,11 @@ member" (section 3).
 | ADR-007 | Point 6: the whole install manifest, in place of number, hash and signature |
 | ADR-008 | No change to a limit. `doctor` has no 7-day measurement after a rebuild and must say so |
 | ADR-009 | Point 9: recovery while the edge is lost or rebuilding |
-| ADR-013 | Point 1: `seal_epoch` in each grant, a serial for each type. Point 4: the account end; while *rebuilding,* the threshold by file in the place of the receiving account's AIK (event 9); the release names an epoch. Point 5: the entry fields. Point 6: `seal_epoch` in a delegation, and it ends with the epoch, or no delegations. Points 7 and 9: replaced |
+| ADR-013 | Point 1: `seal_epoch` in each grant, a serial for each type. Point 4: the account end; the release names an epoch. **Only if WA-10 and WB-09 are both yes:** while *rebuilding,* the threshold by file in the place of the receiving account's AIK (event 9, the box in section 3). Point 5: the entry fields. Point 6: `seal_epoch` in a delegation, and it ends with the epoch, or no delegations. Points 7 and 9: replaced |
 | ADR-014 | Point 3: the account end needs the threshold. Point 7: founding again uses one list with all re-anchored heads; a member without the words is carried over by a card without them |
 | ADR-015 | Point 6: refer to this design |
-| ADR-016 | Points 2, 4 and 6: on a rebuilt edge the accepted list stands in for the snapshot, for reception only, for 16 days at most. Point 3: a snapshot's grant older than the rebuild epoch is ignored and named in the acknowledgement, since the edge holds the entry. Point 10: "not in a rebuild" becomes "the account is live", and for enrolment "the install is open, or the account's grant came by file under event 9"; recovery as in open point 5. Point 11: the Rebuild column becomes the table of section 3 |
-| ADR-017 | Point 6: a reset with no vault in reach, when the new words are shown, and VA-19 |
+| ADR-016 | Points 2, 4 and 6: on a rebuilt edge the accepted list stands in for the snapshot, for reception only, for 16 days at most, and the first snapshot does not shorten that. Point 3: a snapshot's grant older than the rebuild epoch is ignored and named in the acknowledgement, since the edge holds the entry. Point 10: "not in a rebuild" becomes "the account is live", and for enrolment "the install is open"; recovery as in open point 5. **Only if WA-10 and WB-09 are both yes:** for enrolment also "or the account's grant came by file under event 9". Point 11: the Rebuild column becomes the table of section 3 |
+| ADR-017 | Point 6: a reset with no vault in reach, only when the vault is lost or restricted; when the new words are shown; and VA-19 |
 | ADR-014, ADR-017, ADR-018 | The sentences on what an owner key cannot do, and the residual on a false list, as in section 4, if the CEO accepts it |
 | ADR-019 | Point 7: "the account no longer exists" is final only with an account end, once that record is in the contracts. While the install is *rebuilding* it is never final without one |
 | B5.10 in the spec | `Account/offboard` is complete when the edge has acknowledged the account end |
@@ -1017,47 +1067,77 @@ either form:* an owner who is talked into taking the thief for the member (row 1
 approval for that one account." Design C says there too that the path stays shut until the form of
 the approval is settled. The two designs now ask for the same thing, and only that form is open.
 
+**YC-01: the device list, when the vault is restricted and not lost.** *For the CTO.* Step 4 of
+section 2 now also allows a reset without the vault when the vault is restricted. The card carries a
+device list "only when the vault is lost too" (WA-12), and a restricted vault takes nothing from an
+app. So the list that the new AIK signed reaches neither host. The old list is refused under the new
+AIK (ADR-001 point 8, ADR-003 point 4), so a copied device gains nothing. But the member's own
+device is not listed either, and cannot log in after the lift. *What would settle it:* the card also
+carries the device list when it carries such a reset. That shows the owner the member's devices in
+one more case, and INV-11 names devices, so it is not changed here. When the vault is lost, the gap
+does not arise.
+
 ### Question for the CEO (WA-10)
 
 **May whoever signs the rebuild list replace a member's key on the edge?**
 
 *The rules it touches.* INV-11: "No member or admin can read, enumerate or modify another account's
-mail, keys, devices or metadata". The CEO's decision of 2026-12-28 (R-36): "An administrator may
-suspend an account, and has no authority to read its mail, enrol devices for it or send as its
-owner." In a household the owner is the administrator.
+mail, keys, devices or metadata". The CEO's decision of 2026-12-28 (R-36), "No organisation recovery
+in V1": "An administrator may suspend an account, and has no authority to read its mail, enrol
+devices for it or send as its owner." In a household the owner is the administrator. *Why the list
+is not organisation recovery:* it names a member's public key, and gives nobody a copy of the
+member's recovery key, a way into stored mail or a way to get either.
 
-*The residual.* A blank edge knows only what the owners' list tells it. Whoever holds the owner key
-(or the threshold of owner keys) and can place a file on the edge can wipe it, sign a list with a
-key of their own for another member, and place it. From then on that person receives the member's
-new mail and can send as the member. They cannot read mail that is already stored, and they obtain
-none of the member's keys. The same signers can also end any member's account for good, at any time.
-Its addresses can then receive only, and only in another account. The member's app shows a foreign
-key at its next check, unless that person also forges the receipts. In a two-person household this
-is one person. The same person can already read incoming mail with root on the edge, and that leaves
-no trace. I found no way to remove this, and neither did the reviewer.
+*Four parts.* Each can be answered alone, but parts 2 and 3 need a "yes" to part 1.
 
-*Where the exception is used.* At every edge rebuild, and also when an install is founded again
-after its root was lost or stolen. There too the owners sign a list that names a key for every
-member, on a blank edge.
+1. The list that the owners sign at an edge rebuild may name the key of every member.
+2. The same list may be used when an install is founded again after its root was lost or stolen.
+3. The exception for one absent member (event 9, finding XA-04). It also needs a "yes" to WB-09.
+4. The owner's daily list may show each alias's `allowlist_serial`.
 
-*A member without the recovery words.* A "yes" does not cost them the account, as long as they have
-a working device and the owner confirms them in person or on a call. Nothing then checks that the
-device is up to date. If a newer key change is known that none of their devices shows, the account
-is ended at the rebuild. A member with neither words nor device loses the account.
+*Part 1, the residual.* A blank edge knows only what the owners' list tells it. Whoever holds the
+owner key (or the threshold of owner keys) and can place a file on the edge can wipe it, sign a list
+with a key of their own for another member, and place it. From then on that person receives the
+member's new mail and can send as the member. They cannot read mail that is already stored, and they
+obtain none of the member's keys. The same signers can also end any member's account for good, at
+any time. Its addresses can then receive only, and only in another account. The member's app shows a
+foreign key at its next check, unless that person also forges the receipts. In a two-person
+household this is one person. The same person can already read incoming mail with root on the edge,
+and that leaves no trace. I found no way to remove this, and neither did the reviewer.
 
-*One absent member (event 9, finding XA-04).* While the install is rebuilding, the same signers may
-add an alias or an account by a file placed on the edge, with no signature of the account that
-receives it. That widens the signer rule of ADR-013 point 4. They can so give away an alias of an
-absent member that nobody reported. The same signers could have put it in the list. This part needs
-a "yes" here and a "yes" to WB-09; with a "no" to either, one member without a card stops every new
-alias and account until the owner ends that account or rebuilds again.
+*Part 2, founding again.* There too the owners sign a list that names a key for every member, on a
+blank edge. The residual is that of part 1.
 
-*A smaller point under the same rule:* the owner's daily list shows that a member's alias has a
-sender filter, and when it changes, but not whom the member allows.
+*A member without the recovery words (parts 1 and 2).* A "yes" does not cost them the account, as
+long as they have a working device and the owner confirms them in person or on a call. Nothing then
+checks that the device is up to date. If a newer key change is known that none of their devices
+shows, the account is ended at the rebuild. A member with neither words nor device loses the
+account.
 
-*My recommendation: accept it for the pilot,* as a written exception to INV-11 for the edge rebuild
-and for founding an install again, and for nothing else, through a change request (`scr/`). The
-threat model, the onboarding text and the operator guide state it in the words of "The household,
-said plainly". Do not promise a member protection from the person who runs the edge. If the answer
-is no, an edge that loses its volume cannot be rebuilt for existing accounts, and every member
-starts again with a new account.
+*Part 3, one absent member.* While the install is rebuilding, the same signers may add an alias or
+an account by a file placed on the edge, with no signature of the account that receives it. That
+widens the signer rule of ADR-013 point 4. They can so give away an alias of an absent member that
+nobody reported. The same signers could have put it in the list. The first draft had a second list
+in the same epoch, a "supplement", and it was removed (section 1). A "yes" here brings a narrow part
+of that back: an owner-signed addition to the table within one epoch. The rules are in the box "Only
+if WA-10 and WB-09 are both yes" (section 3).
+
+*Part 4, a smaller point under the same rule.* The owner's daily list then shows that a member's
+alias has a sender filter, and when it changes, but not whom the member allows.
+
+*What a "no" costs.*
+
+- *Part 1:* an edge that loses its volume cannot be rebuilt for existing accounts. Every member
+  starts again with a new account. The old addresses are then receive-only for good, because nobody
+  can sign a release.
+- *Part 2:* an install whose root was lost or stolen cannot carry its members over. Every member
+  starts again with a new account.
+- *Part 3:* one member without a card stops every new alias and account, until the owner ends that
+  account or rebuilds again. A two-account household avoids this by waiting for both cards.
+- *Part 4:* a rebuild could let an old filter come back (open point 2).
+
+*My recommendation: accept parts 1 and 2 for the pilot,* as a written exception to INV-11 for the
+edge rebuild and for founding an install again, and for nothing else, through a change request
+(`scr/`). The threat model, the onboarding text and the operator guide state it in the words of "The
+household, said plainly". Do not promise a member protection from the person who runs the edge. The
+design as written also needs part 4. It works without part 3.

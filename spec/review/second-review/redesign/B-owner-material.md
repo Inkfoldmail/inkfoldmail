@@ -43,7 +43,7 @@ it does read files, and it treats them as hostile.
 | XB-03 | Closed | Section 3.1, "Always new keys" |
 | XB-04 | Closed | Section 6, "The clock"; the question at the end of section 9 |
 | XA-03 | Applied here | The snapshot by file is removed (sections 2, 3.1 and 3.4) |
-| XA-04 | Applied here | A grant by file while an edge is *rebuilding* (sections 1, 2 and 3.5) |
+| XA-04 | **Not in force, waits for the CEO** (WA-10 and WB-09) | Sections 1, 2 and 3.5 only point to the box in design A, section 3, "Only if WA-10 and WB-09 are both yes" |
 
 ---
 
@@ -65,7 +65,8 @@ it does read files, and it treats them as hostile.
 **It does not touch:** the rest of who may sign what (ADR-014 point 3); what the recovery sheet can
 do; the mutual veto of H35; founding an install again; owner-signed grants, account ends and
 delegations, which still travel through the vault to the edge (ADR-013). An account end may also go
-by file, and so must a grant that design A takes while an edge is *rebuilding* (its event 9).
+by file. If WA-10 and WB-09 are both yes, so must a grant that an edge takes while *rebuilding*
+(design A, event 9 and the box in its section 3).
 
 **Out of V1.** These were in the first draft and are removed.
 
@@ -104,11 +105,12 @@ A *verifier* is the edge, the vault or an app.
 
 **The hand-over file.** A plain container. It has no signature of its own and is not a new kind of
 signed record. It holds any of these, each signed on its own: roster links, a configuration, a list
-for a rebuild and an account end (design A), a restore lift with its decisions (design C), and a
-grant signed by the threshold for an edge that is *rebuilding* (design A, event 9). It may also hold
-unsigned bodies that a list fixes by hash, and the KeyBundles and device lists that members' keys
-signed. The operator places it at a fixed path on the host and runs one command that reads it. SSH
-copy is the usual way. A USB stick at a console works too.
+for a rebuild and an account end (design A), and a restore lift with its decisions (design C). If
+WA-10 and WB-09 are both yes, it may also hold a grant signed by the threshold for an edge that is
+*rebuilding* (design A, the box in section 3). It may hold unsigned bodies that a list fixes by
+hash, and the KeyBundles and device lists that members' keys signed. The operator places it at a
+fixed path on the host and runs one command that reads it. SSH copy is the usual way. A USB stick at
+a console works too.
 
 **What authenticates it.** Towards the host: the signatures, checked against the roster the host has
 in force. The channel is not trusted. Somebody who can only place files can replay old ones, and old
@@ -174,12 +176,13 @@ command prints which. Each accepted item is written, synced and renamed into pla
 3 does for a snapshot. A configuration with the version the host already holds and another hash is
 refused with an alert. One more than 1,000 above it is refused.
 
-*What the command may do without an owner's signature.* Three things only. On a blank host it takes
-root's mark for the roster in force. It takes bodies that an owner-signed list fixes by hash, and
-KeyBundles and device lists signed by the account key that such a list fixes. And it takes the
-install identity key on a restored vault, after it has checked it against the public half in the
-configuration. Every kind of file has a negative test: unsigned, signed by a removed key, for
-another install, too old, too large.
+*What the command may do without an owner's signature.* Three things only. (Other acts on a host
+that no owner signs are listed under WB-09 in section 9.) On a blank host it takes root's mark for
+the roster in force. It takes bodies that an owner-signed list fixes by hash, and KeyBundles and
+device lists signed by the account key that such a list fixes. And it takes the install identity key
+on a restored vault, after it has checked it against the public half in the configuration. Every
+kind of file has a negative test: unsigned, signed by a removed key, for another install, too old,
+too large.
 
 *What one key may not sign alone* **[CEO decides]**. A configuration needs the threshold if,
 compared with the one in force on the verifier, it changes or removes any key that is already
@@ -337,7 +340,7 @@ world.
 
 | What | The request file comes from | The signed result goes to |
 |---|---|---|
-| A grant, an account end or **[CEO decides]** a delegation | The owner's mail app. It holds the request and who asked | Back to the owner's mail app, which sends it to the vault as an ordinary call with its own device certificate. An account end may also go to a host by file. While an edge is *rebuilding*, a grant for an address outside its table goes to that edge by file, signed by the threshold, and in no other way (design A, event 9) |
+| A grant, an account end or **[CEO decides]** a delegation | The owner's mail app. It holds the request and who asked | Back to the owner's mail app, which sends it to the vault as an ordinary call with its own device certificate. An account end may also go to a host by file. If WA-10 and WB-09 are both yes, a grant for an address outside the table of an edge that is *rebuilding* goes to that edge by file, signed by the threshold, and in no other way (design A, the box in section 3) |
 | A roster, a cancellation, a configuration | The tool itself, or a host's request file with its public keys | The hosts, as a hand-over file. The vault then serves it to apps. The owner may also hand a roster or a cancellation to an app |
 | A list for a rebuild | The owner's mail app (daily list, receipt, install manifest) and the members' cards | The edge |
 | A restore lift | The restored vault, which writes the differences to a file | The restored vault and the edge |
@@ -746,7 +749,7 @@ sending if the edge was not replaced, and the owner can hand the roster to an ap
 | ADR-002, ADR-008, ADR-019 | No change from this design. `spool` and `durability` settings reach the edge by file |
 | ADR-007 | Point 7: link keys are not in the backup; the identity key is checked against the configuration. Point 8: the lift, the source of the roster, the 72 hours, how the owner device takes part |
 | ADR-009 | Point 2: no fifth identity; delete "Owner devices may reach the reconciliation calls only". Point 9: a recovered app shows the roster fingerprint |
-| ADR-013 | Point 4: while an edge is *rebuilding,* an owner's grant for an address outside its table goes by file (design A, event 9). Point 6: "one confirmation on their phone" becomes a signature on the owner device |
+| ADR-013 | **Only if WA-10 and WB-09 are both yes,** point 4: while an edge is *rebuilding,* an owner's grant for an address outside its table goes by file (design A, the box in section 3). Point 6: "one confirmation on their phone" becomes a signature on the owner device |
 | ADR-014 | Points 4 to 7 as in section 1; the vault's link keys, "no vault" and the public identity key in the configuration. Point 3: which configurations need the threshold, and the lift. Point 7: step 0 after a theft |
 | ADR-015 | Point 6: refer to designs A and B; a key file on a blank host is destroyed |
 | ADR-016 | Point 5: the notice for a waiting roster starts from the edge's own clock. Point 8: a restricted vault sends no roster and no lift that the edge depends on |
@@ -777,8 +780,26 @@ to be named beside it: bodies that an owner-signed list fixes, by hash or by the
 signed them, and the identity key, checked against the owner-signed configuration. Each kind of file
 gets a negative test.
 
-*What else rests on a "yes".* Design A's exception for one absent member (event 9, finding XA-04)
-is a file of this kind and is not in force before this answer and the answer to WA-10.
+*Acts that the proposed sentence does not cover.* The designs also have these. Each changes the
+state of a host that may not be blank, and no owner signs it.
+
+- *Acts of root that only make a host stricter:*
+  1. The restore tool, run on data that is already in place (design C, V2). It makes the vault
+     RESTRICTED and clears its roster, its configuration and its link keys.
+  2. The wipe (section 3.1; design A, event 8). The host is then blank and serves nobody.
+- *Evidence that the edge signed, checked under an owner-signed configuration:*
+  3. The owner client's daily list with its receipt, copied to the vault host. From it the vault
+     stores which closed accounts may run recovery (design C, section 3.4). That path stays shut
+     until the owners' approval has a form.
+
+An invariant is absolute. So with a "yes", either the sentence names these two groups as well, or it
+is worded so that it covers them. Which of the two is part of the question. The spec's own
+`inkfoldmail-admin rollback` (B3.3) also changes a host on its operator's word. No design here adds
+it, and the wording has to allow for it too.
+
+*What else rests on a "yes".* Design A's exception for one absent member (event 9, finding XA-04) is
+a file of this kind. It is not in force unless this answer and the answer to WA-10, part 3, are both
+yes.
 
 *The other way.* The owner device could become a fifth identity that the vault accepts, beside the
 four of ADR-009 point 2: a certificate whose key is registered for an owner key of the roster in

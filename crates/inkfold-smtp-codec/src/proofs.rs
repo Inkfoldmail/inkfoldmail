@@ -8,7 +8,8 @@
 //! `reset_message` and what `next` does with a command are steps of the same induction.
 //!
 //! Not proved, and left to the tests and the fuzz targets:
-//! - the command parser. A proof that went through it, even with one fixed line, did not finish;
+//! - the command parser. A proof of `next` that went through it, with `BDAT` and any three bytes for the
+//!   size, did not finish in 6 minutes;
 //! - the rest of `next`: that its loop puts the steps together and ends, and that it takes over the state
 //!   or the error of `follow`;
 //! - pieces longer than `BYTES` in one step;

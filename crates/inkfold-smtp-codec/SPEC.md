@@ -114,5 +114,5 @@ The types that hold client bytes do not implement `Debug`, so an address cannot 
 
 The proofs cover one step of `Codec::step`, `accept`, `refuse`, `reset_message` and what `next` does with a
 command, each from every state that agrees with some bytes received. They do not cover the command parser
-(`src/command.rs`) beyond a `BDAT` size of three digits, the loop in `next`, or which bytes a message piece
-holds: the tests and the fuzz targets do.
+(`src/command.rs`), the loop in `next`, or which bytes a message piece holds: the tests and the fuzz targets
+do.

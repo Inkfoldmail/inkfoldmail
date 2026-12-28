@@ -732,8 +732,8 @@ or meets the owner and sets the roster by hand.
 - The lift and the owner's decisions reach the vault and the edge as a file, and in no other way.
 - The differences that the owner must see are written to a file by a command on the vault host. The
   "reconciliation calls" for owner devices are then not needed.
-- *Changed after round 2.* No vault exports a snapshot to a file. The exception in design C, section
-  3.5, rule 2, falls away.
+- *Changed after round 2.* No vault exports a snapshot to a file. Design C, section 3.5, rule 2, has
+  it so.
 - An edge whose configuration named no vault and now names one goes to HOLDING, like any other
   change of the link keys. After the loss of both hosts that is right, since a lift follows anyway.
   Such a configuration needs the threshold, which is what design C, E2, assumes.

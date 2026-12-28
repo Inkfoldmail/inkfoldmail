@@ -1136,6 +1136,7 @@ dependencies = [
 name = "inkfold-pgp"
 version = "0.0.0"
 dependencies = [
+ "log",
  "pgp",
  "proptest",
  "rand",

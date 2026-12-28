@@ -8,6 +8,8 @@ mod keys;
 #[cfg(test)]
 mod known_answer;
 #[cfg(test)]
+mod logging;
+#[cfg(test)]
 mod memory;
 #[cfg(test)]
 mod properties;

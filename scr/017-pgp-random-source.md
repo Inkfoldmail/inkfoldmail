@@ -44,15 +44,21 @@ The library check used `rand` in its own program and says so under (j); the card
 
 ### Change 1: B4, the `inkfold-pgp` row, dependencies
 - **Now**: "pgp (rPGP), pinned, `features = ["pqc"]`"
-- **Proposed**: "pgp (rPGP), pinned, `features = ["pqc"]`; rand (`sys_rng` only)"
-- **Why**: above.
+- **Proposed**: "pgp (rPGP), pinned, `features = ["pqc"]`; rand (`sys_rng` only); log (`max_level_off` only)"
+- **Why**: for `rand`, above. **`log` 0.4.35**, added after the review of pull request 10 (finding S3,
+  accepted by the CTO): `pgp` logs through `log`, user ids included, and the hard rule forbids logs that
+  are not redacted. The feature `max_level_off` compiles those calls out. `inkfold-pgp` calls nothing in
+  `log`. It is in the lock file already, so no crate is added. Cargo unites features, so `log` is off
+  for every crate in a binary that links `inkfold-pgp`; that is wanted, because first-party crates log
+  through `inkfold-obs`. One limit: a crate that turns on a `release_max_level_*` feature of `log` would
+  override this in a release build. None in the lock file does.
 - **Invariants and tests**: none changes. Two seals of one plaintext must differ in both parts.
 
 ## What this does not change
 The sealing format of B5.2, the algorithms of B6.4, and the choice of `pgp`.
 
 ## Effects elsewhere
-- Card T06, "Dependencies": the line for `rand`. `xtask/layers.txt`: `rand` and `zeroize` for
+- Card T06, "Dependencies": the lines for `rand` and `log`. `xtask/layers.txt`: `rand`, `log` and `zeroize` for
   `inkfold-pgp`.
 - **`bzip2-1.0.6` is not needed.** `bzip2` is the only default feature of `pgp`. With default features
   off, `bzip2` and `libbz2-rs-sys` leave the lock file, and the probe still builds for all three targets. It was

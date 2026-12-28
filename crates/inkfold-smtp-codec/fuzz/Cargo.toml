@@ -1,0 +1,24 @@
+[package]
+name = "inkfold-smtp-codec-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+libfuzzer-sys = "0.4"
+
+[dependencies.inkfold-smtp-codec]
+path = ".."
+
+[[bin]]
+name = "smtp_command"
+path = "fuzz_targets/smtp_command.rs"
+test = false
+doc = false
+bench = false
+
+# A workspace of its own, so that the root workspace has neither this crate nor its dependencies.
+[workspace]

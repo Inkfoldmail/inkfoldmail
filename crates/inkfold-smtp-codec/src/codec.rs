@@ -1,5 +1,9 @@
 use crate::{Budget, Command, Error, command};
 
+#[cfg(kani)]
+#[path = "proofs.rs"]
+mod proofs;
+
 /// The longest command line, its CRLF included (RFC 5321 section 4.5.3.1.4).
 pub const COMMAND_LINE: usize = 512;
 
@@ -30,7 +34,6 @@ pub struct Codec {
     /// How much of `line` is filled.
     length: usize,
     command: Lines,
-    command_limit: Budget,
     message: Message,
 }
 
@@ -45,7 +48,7 @@ enum State {
 }
 
 /// Where in a line of `DATA` the next byte stands.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Position {
     Start,
     /// After a dot at the start.
@@ -55,8 +58,12 @@ enum Position {
     Text,
 }
 
-/// What one step came to, before a command line is parsed.
+/// What one step came to.
 enum Step<'a> {
+    /// All of the input is used, and nothing is due without more.
+    Idle,
+    /// Bytes were taken, or the state changed, and there is nothing to say about it.
+    Quiet,
     /// The first bytes of `line` are a complete command line, without its CRLF.
     Line(usize),
     Event(Event<'a>),
@@ -66,16 +73,11 @@ impl Codec {
     /// `message` is what one message may hold, the chunks of a `BDAT` message taken together.
     #[must_use]
     pub const fn new(message: Budget) -> Self {
-        Self::with_command_limit(Budget::new(COMMAND_LINE), message)
-    }
-
-    const fn with_command_limit(command_limit: Budget, message: Budget) -> Self {
         Self {
             state: State::Command,
             line: [0; COMMAND_LINE],
             length: 0,
             command: Lines { cr: false },
-            command_limit,
             message: Message::new(message),
         }
     }
@@ -91,11 +93,14 @@ impl Codec {
         &'a mut self,
         input: &mut &'i [u8],
     ) -> Result<Option<Event<'a>>, Error> {
-        let length = match self.step(input) {
-            Ok(Some(Step::Line(length))) => length,
-            Ok(Some(Step::Event(event))) => return Ok(Some(event)),
-            Ok(None) => return Ok(None),
-            Err(error) => return self.fail(error),
+        let length = loop {
+            match self.step(input) {
+                Ok(Step::Idle) => return Ok(None),
+                Ok(Step::Quiet) => {}
+                Ok(Step::Line(length)) => break length,
+                Ok(Step::Event(event)) => return Ok(Some(event)),
+                Err(error) => return self.fail(error),
+            }
         };
         let line = self.line.get(..length).unwrap_or_default();
         let command = command::parse(line);
@@ -168,98 +173,88 @@ impl Codec {
         Err(error)
     }
 
-    fn step<'a>(&mut self, input: &mut &'a [u8]) -> Result<Option<Step<'a>>, Error> {
-        loop {
-            let event = match self.state {
-                State::Failed(error) => return Err(error),
-                _ if self.message.excess == Excess::Unsaid => {
-                    self.message.excess = Excess::Said;
-                    Event::OverBudget
+    fn step<'a>(&mut self, input: &mut &'a [u8]) -> Result<Step<'a>, Error> {
+        match self.state {
+            State::Failed(error) => Err(error),
+            _ if self.message.excess == Excess::Unsaid => {
+                self.message.excess = Excess::Said;
+                Ok(Step::Event(Event::OverBudget))
+            }
+            State::Chunk { left: 0, last } => {
+                if last {
+                    if self.message.lines.cr {
+                        return Err(Error::BareCr);
+                    }
+                    self.message.reset();
                 }
-                State::Command => return self.command_line(input),
-                State::AfterData | State::AfterStartTls if input.is_empty() => return Ok(None),
-                State::AfterData | State::AfterStartTls => return Err(Error::EarlyBytes),
-                State::Chunk { left: 0, last } => {
-                    if last {
-                        if self.message.lines.cr {
-                            return Err(Error::BareCr);
-                        }
-                        self.message.reset();
-                    }
-                    self.state = State::Command;
-                    Event::EndOfChunk { last }
-                }
-                State::Chunk { .. } | State::Data(_) if input.is_empty() => return Ok(None),
-                State::Chunk { left, last } => {
-                    let mut chunk = input.get(..left).unwrap_or(input);
-                    let size = chunk.len();
-                    let piece = self.message.lines.next(&mut chunk)?;
-                    let used = size - chunk.len();
-                    *input = input.get(used..).unwrap_or_default();
-                    self.state = State::Chunk {
-                        left: left - used,
-                        last,
-                    };
-                    match piece.and_then(|piece| self.message.fit(piece)) {
-                        Some(piece) => Event::Message(piece),
-                        None => continue,
-                    }
-                }
-                State::Data(position) => match (position, *input) {
-                    (Position::Start, [b'.', rest @ ..]) => {
-                        *input = rest;
-                        self.state = State::Data(Position::Dot);
-                        continue;
-                    }
-                    (Position::Dot, [b'\r', rest @ ..]) => {
-                        *input = rest;
-                        self.state = State::Data(Position::DotCr);
-                        continue;
-                    }
-                    (Position::DotCr, [b'\n', rest @ ..]) => {
-                        *input = rest;
-                        self.message.reset();
-                        self.state = State::Command;
-                        Event::EndOfData
-                    }
-                    (Position::DotCr, _) => return Err(Error::BareCr),
-                    (Position::Start | Position::Dot | Position::Text, _) => {
-                        let piece = self.message.lines.next(input)?;
-                        let ended = piece == Some(CRLF);
-                        self.state = State::Data(if ended {
-                            Position::Start
-                        } else {
-                            Position::Text
-                        });
-                        match piece.and_then(|piece| self.message.fit(piece)) {
-                            Some(piece) => Event::Message(piece),
-                            None => continue,
-                        }
-                    }
-                },
-            };
-            return Ok(Some(Step::Event(event)));
+                self.state = State::Command;
+                Ok(Step::Event(Event::EndOfChunk { last }))
+            }
+            _ if input.is_empty() => Ok(Step::Idle),
+            State::AfterData | State::AfterStartTls => Err(Error::EarlyBytes),
+            State::Command => {
+                let piece = self.command.next(input)?;
+                self.collect(piece)
+            }
+            State::Chunk { left, last } => {
+                let mut chunk = input.get(..left).unwrap_or(input);
+                let size = chunk.len();
+                let piece = self.message.lines.next(&mut chunk)?;
+                let used = size - chunk.len();
+                *input = input.get(used..).unwrap_or_default();
+                self.state = State::Chunk {
+                    left: left - used,
+                    last,
+                };
+                Ok(self.message.hand_out(piece))
+            }
+            State::Data(position) => self.data(position, input),
         }
     }
 
     /// Collects a command line, because it may arrive in pieces.
-    fn command_line<'a>(&mut self, input: &mut &'a [u8]) -> Result<Option<Step<'a>>, Error> {
-        while let Some(piece) = self.command.next(input)? {
-            let end = self.length + piece.len();
-            if end > self.command_limit.remaining() {
-                return Err(Error::LineTooLong);
+    fn collect<'a>(&mut self, piece: Piece) -> Result<Step<'a>, Error> {
+        match piece {
+            Piece::HalfCrlf => Ok(Step::Quiet),
+            Piece::Crlf if self.length + CRLF.len() > COMMAND_LINE => Err(Error::LineTooLong),
+            Piece::Crlf => Ok(Step::Line(core::mem::take(&mut self.length))),
+            Piece::Text(text) => {
+                let end = self.length + text.len();
+                let free = self
+                    .line
+                    .get_mut(self.length..end)
+                    .ok_or(Error::LineTooLong)?;
+                free.copy_from_slice(text);
+                self.length = end;
+                Ok(Step::Quiet)
             }
-            if piece == CRLF {
-                return Ok(Some(Step::Line(core::mem::take(&mut self.length))));
-            }
-            let free = self
-                .line
-                .get_mut(self.length..end)
-                .ok_or(Error::LineTooLong)?;
-            free.copy_from_slice(piece);
-            self.length = end;
         }
-        Ok(None)
+    }
+
+    /// Takes the dots out of `DATA` and finds its end.
+    fn data<'a>(&mut self, position: Position, input: &mut &'a [u8]) -> Result<Step<'a>, Error> {
+        let (position, rest) = match (position, *input) {
+            (Position::Start, [b'.', rest @ ..]) => (Position::Dot, rest),
+            (Position::Dot, [b'\r', rest @ ..]) => (Position::DotCr, rest),
+            (Position::DotCr, [b'\n', rest @ ..]) => {
+                *input = rest;
+                self.message.reset();
+                self.state = State::Command;
+                return Ok(Step::Event(Event::EndOfData));
+            }
+            (Position::DotCr, _) => return Err(Error::BareCr),
+            (Position::Start | Position::Dot | Position::Text, _) => {
+                let piece = self.message.lines.next(input)?;
+                self.state = State::Data(match piece {
+                    Piece::Crlf => Position::Start,
+                    Piece::HalfCrlf | Piece::Text(_) => Position::Text,
+                });
+                return Ok(self.message.hand_out(piece));
+            }
+        };
+        *input = rest;
+        self.state = State::Data(position);
+        Ok(Step::Quiet)
     }
 }
 
@@ -303,22 +298,28 @@ impl Message {
     }
 
     /// As much of `piece` as the budget covers and the session still wants.
-    fn fit<'a>(&mut self, piece: &'a [u8]) -> Option<&'a [u8]> {
+    fn hand_out<'a>(&mut self, piece: Piece<'a>) -> Step<'a> {
+        let bytes = match piece {
+            Piece::Text(text) => text,
+            Piece::Crlf => CRLF,
+            Piece::HalfCrlf => return Step::Quiet,
+        };
         if self.excess != Excess::None {
-            return None;
+            return Step::Quiet;
         }
-        if self.left.charge(piece.len()) {
-            return Some(piece);
+        if self.left.charge(bytes.len()) {
+            return Step::Event(Event::Message(bytes));
         }
         self.excess = Excess::Unsaid;
-        // Up to the last byte that fits, so that it does not matter how the bytes arrived. A CRLF is
-        // never cut in half.
-        let end = if piece == CRLF {
-            0
-        } else {
-            self.left.remaining()
-        };
-        piece.get(..end).filter(|piece| !piece.is_empty())
+        match piece {
+            // Up to the last byte that fits, so that it does not matter how the bytes arrived.
+            Piece::Text(text) if self.left.remaining() > 0 => {
+                let fits = text.get(..self.left.remaining()).unwrap_or(text);
+                Step::Event(Event::Message(fits))
+            }
+            // A CRLF is never cut in half.
+            _ => Step::Quiet,
+        }
     }
 }
 
@@ -328,32 +329,37 @@ struct Lines {
     cr: bool,
 }
 
+#[derive(Clone, Copy)]
+enum Piece<'a> {
+    /// At least one byte, and no CR or LF among them.
+    Text(&'a [u8]),
+    /// The CR of a CRLF, held back until its LF arrives.
+    HalfCrlf,
+    Crlf,
+}
+
 impl Lines {
-    /// The next piece: a run without CR or LF, or one CRLF. A CR at the end of `input` is taken but not
-    /// handed out until its LF arrives.
-    fn next<'a>(&mut self, input: &mut &'a [u8]) -> Result<Option<&'a [u8]>, Error> {
-        if let [b'\r', rest @ ..] = *input
-            && !self.cr
-        {
-            self.cr = true;
-            *input = rest;
-        }
-        match *input {
-            [] => Ok(None),
-            [b'\n', rest @ ..] if self.cr => {
+    /// The next piece of `input`, which must not be empty.
+    fn next<'a>(&mut self, input: &mut &'a [u8]) -> Result<Piece<'a>, Error> {
+        match (self.cr, *input) {
+            (true, [b'\n', rest @ ..]) => {
                 self.cr = false;
                 *input = rest;
-                Ok(Some(CRLF))
+                Ok(Piece::Crlf)
             }
-            _ if self.cr => Err(Error::BareCr),
-            [b'\n', ..] => Err(Error::BareLf),
-            text => {
-                let ending = text.iter().position(|byte| matches!(byte, b'\r' | b'\n'));
-                let (run, rest) = text
-                    .split_at_checked(ending.unwrap_or(text.len()))
-                    .unwrap_or((text, &[]));
+            (true, _) => Err(Error::BareCr),
+            (false, [b'\n', ..]) => Err(Error::BareLf),
+            (false, [b'\r', rest @ ..]) => {
+                self.cr = true;
                 *input = rest;
-                Ok(Some(run))
+                Ok(Piece::HalfCrlf)
+            }
+            (false, text) => {
+                let ending = text.iter().position(|byte| matches!(byte, b'\r' | b'\n'));
+                let end = ending.unwrap_or(text.len());
+                let (run, rest) = text.split_at_checked(end).unwrap_or((text, &[]));
+                *input = rest;
+                Ok(Piece::Text(run))
             }
         }
     }

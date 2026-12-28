@@ -97,8 +97,22 @@ change is the rename alone.
 
 - D6: the exact iOS version from which PRF output is stable across devices.
 - D17: French filing detail and the mass-market classification, for a lawyer.
-- D4 and X1: whether X-Wing draft 06, draft 11 and the hpke-pq name are byte-compatible. T04 settles it
-  with test vectors.
+- D4 and X1: closed for the vectors that exist, on 2026-12-28 (*measured*,
+  `spec/review/checks/hpke-xwing/report.md`). `hpke-rs` 0.8.3 with `hpke-rs-libcrux` 0.8.3 reproduces
+  section A.5 of draft-ietf-hpke-pq-05 byte for byte, as receiver and as sender, key derivation
+  included, and the three vectors of the X-Wing draft's Appendix C. The limits of that measurement:
+  - it ran on one machine, aarch64 macOS. The library has separate x86-64 code, and the edge runs on
+    x86-64 or aarch64 Linux: rerun it there before the edge relies on it;
+  - Appendix C is the same text in X-Wing drafts 06 to 11 (compared by hash), so it cannot tell those
+    drafts apart;
+  - the library's deprecated feature `draft-connolly-cfrg-hpke-mlkem` must stay off: with it on, key
+    derivation gives other keys. Any crate in a build can turn a feature on, so a test must pin this;
+  - the library and the fallback crate `x-wing` 0.1.1 disagree on one input no vector covers, an
+    all-zero X25519 share: the first refuses it, the second returns a secret. Which one the draft
+    requires was not checked;
+  - the builds for wasm32 and iOS compile and were never run. wasm32 needs a deliberate choice of
+    random source;
+  - `hpke-rs` is under MPL-2.0 (decision H1). 96 crates in the lock file, 37 in the dependency tree.
 - D8: whether Kani completes at 32 bytes on the real framer. T08 settles it.
 - D11: confirm by running `sq` built with each backend against an RFC 9980 vector. T06 settles it.
 - D20: no host is confirmed on all three needs. Before a host is chosen: ask OVHcloud whether the chosen

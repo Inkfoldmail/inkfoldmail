@@ -43,7 +43,7 @@ an office that stores the mail. *V1* is the first version. The *pilot* is the fi
 | H1 | Licence † | **Open: the CEO decides** | A yes or no, before the licence check is set up (card T01) |
 | H2 | Storage | **Open: the CEO decides** | A confirmation, before the database layouts are frozen (G4) |
 | H3 | OpenPGP library | **Open: waits for a test** | Card T06: the standard's test vectors, checked with `sq` |
-| H4 | Encryption of message metadata | **Open: waits for a test** | Card T04: whether the draft versions match byte for byte |
+| H4 | Encryption of message metadata | **Open: the CEO decides.** The test is done: the versions match | The licence exception for the library (H1), and a rerun of the test on x86-64 |
 | H5 | Edge host, the kind of machine | **Changed by the CEO's architecture decision**: it must have a TPM | The choice of host, which is H15 |
 | H6 | How devices reach the vault | **Open: the CEO decides** | A confirmation, and whether the pilot uses the private network only |
 | H7 | Vault platform | **Open: the CEO decides** | The choice of the pilot's vault machine |
@@ -126,12 +126,15 @@ first.
   until then.
 - **Decided or changed since.** Nothing.
 - **Facts.** D4: `hpke-rs` does support X-Wing, from version 0.5.0 with the right identifier, but it follows draft 06. X-Wing
-  itself is at draft 11. X1: the wider draft is at revision 05 and expires on 7 January 2027. Whether these versions produce the
-  same bytes was not tested. The fallback library says it has never been audited (D4).
+  itself is at draft 11. X1: the wider draft is at revision 05 and expires on 7 January 2027. The fallback library says it has
+  never been audited (D4). *Measured* on 2026-12-28 (`spec/review/checks/hpke-xwing/report.md`): the newest `hpke-rs` (0.8.3)
+  produces and accepts the same bytes as the current draft's test vectors, as sender and as receiver. Run on aarch64 macOS only;
+  the rerun on x86-64 is owed. One deprecated feature of the library must stay off, and the library and the fallback disagree
+  on one malformed input that no test vector covers (`spec/facts.md`, "Still open").
 - **Recommendation.** Keep X-Wing, and name the exact draft in `spec/crypto.md`. *Observed* (D4, X1), medium confidence. One
   condition: finding R-21 shows that re-wrapping breaks the edge's signature on the message, so the re-wrap plan does not work
-  as written and must be fixed first. What would change it: T04 showing that the versions do not match, or the cryptographer
-  advising against a draft.
+  as written and must be fixed first. What would change it: the x86-64 rerun showing a mismatch, or the cryptographer
+  advising against a draft. Card T04 can be built once the MPL-2.0 exception of H1 has the CEO's yes.
 - **Gate.** G2 and G3. Moving to the alternative would also need an SCR, since B6.6 is settled design (B0.9).
 
 ### H5. Edge host, the kind of machine

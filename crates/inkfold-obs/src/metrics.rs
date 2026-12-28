@@ -98,7 +98,7 @@ macro_rules! metric {
     ($name:expr, $help:expr, $keys:expr $(,)?) => {
         const {
             let metric = $crate::__private::metric($name, $help, $keys);
-            ::core::assert!(
+            $crate::__private::core::assert!(
                 $crate::__private::is_well_formed(&metric),
                 "a metric name is `inkfoldmail_edge_` or `inkfoldmail_vault_` and then ASCII letters, digits and `_`; a label key is ASCII letters, digits and `_`, starts with a letter, is not `le`, and is given once"
             );

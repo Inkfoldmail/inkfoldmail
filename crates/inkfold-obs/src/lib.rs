@@ -26,6 +26,9 @@ pub use value::{IpPrefix, LabelValue, LogSafe, Redacted};
 /// What the macros of this crate expand to. Not for use by hand.
 #[doc(hidden)]
 pub mod __private {
+    /// Named through this crate, because a caller can give the name `core` to another crate.
+    pub use ::core;
+
     pub use crate::log::{Level, event};
     pub use crate::metrics::{is_well_formed, metric};
     pub use crate::value::{Named, Render, hex};

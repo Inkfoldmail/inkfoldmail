@@ -23,7 +23,7 @@ macro_rules! __log {
         $crate::__private::event(
             $crate::__private::Level::$level,
             const { $message },
-            &[$((::core::stringify!($key), &$value)),*],
+            &[$(($crate::__private::core::stringify!($key), &$value)),*],
         )
     };
 }

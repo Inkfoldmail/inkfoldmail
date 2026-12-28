@@ -234,26 +234,26 @@ macro_rules! claim_carries_no_mail_data {
 
         impl $crate::LabelValue for $name {}
         impl $crate::__private::Named for $name {
-            fn name(&self) -> &'static ::core::primitive::str {
-                match self { $(Self::$variant => ::core::stringify!($variant)),+ }
+            fn name(&self) -> &'static $crate::__private::core::primitive::str {
+                match self { $(Self::$variant => $crate::__private::core::stringify!($variant)),+ }
             }
         }
         impl $crate::LogSafe for $name {}
         impl $crate::__private::Render for $name {
-            fn render(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
-                ::core::fmt::Formatter::write_str(f, $crate::__private::Named::name(self))
+            fn render(&self, f: &mut $crate::__private::core::fmt::Formatter<'_>) -> $crate::__private::core::fmt::Result {
+                $crate::__private::core::fmt::Formatter::write_str(f, $crate::__private::Named::name(self))
             }
         }
     };
     ($(#[$meta:meta])* $vis:vis struct $name:ident($bytes_vis:vis [u8; $len:expr]);) => {
         $(#[$meta])*
-        $vis struct $name($bytes_vis [::core::primitive::u8; $len]);
+        $vis struct $name($bytes_vis [$crate::__private::core::primitive::u8; $len]);
 
-        const _: () = ::core::assert!($len <= 32, "a wrapper of random bytes has at most 32 bytes");
+        const _: () = $crate::__private::core::assert!($len <= 32, "a wrapper of random bytes has at most 32 bytes");
 
         impl $crate::LogSafe for $name {}
         impl $crate::__private::Render for $name {
-            fn render(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+            fn render(&self, f: &mut $crate::__private::core::fmt::Formatter<'_>) -> $crate::__private::core::fmt::Result {
                 $crate::__private::hex(&self.0, f)
             }
         }

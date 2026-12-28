@@ -11,8 +11,9 @@ use tracing::{Event, Metadata, Subscriber};
 
 use crate::LogSafe;
 
-/// Marks the events of this crate. The sink drops every other one: libraries such as rustls log
-/// through `tracing` too, and nothing checks what they put into an event.
+/// Marks the events of this crate, together with this module's path, since any library can name a
+/// target. The sink drops every other event: libraries such as rustls log through `tracing` too, and
+/// nothing checks what they put into an event.
 const TARGET: &str = "inkfold_obs::door";
 
 #[doc(hidden)]
@@ -22,7 +23,7 @@ macro_rules! __log {
         $crate::__private::event(
             $crate::__private::Level::$level,
             const { $message },
-            &[$((stringify!($key), &$value)),*],
+            &[$((::core::stringify!($key), &$value)),*],
         )
     };
 }
@@ -150,7 +151,7 @@ struct Sink<W> {
 
 impl<W: io::Write + Send + 'static> Subscriber for Sink<W> {
     fn enabled(&self, metadata: &Metadata<'_>) -> bool {
-        metadata.target() == TARGET
+        metadata.target() == TARGET && metadata.module_path() == Some(module_path!())
     }
 
     fn event(&self, event: &Event<'_>) {

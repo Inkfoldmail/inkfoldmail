@@ -23,7 +23,7 @@ pub struct Metric<const N: usize> {
 /// let sessions = registry
 ///     .counter(inkfold_obs::metric!("inkfoldmail_edge_sessions_total", "Sessions.", ["outcome"]))?;
 /// sessions.add([&Outcome::Accepted], 1);
-/// # Ok::<(), inkfold_obs::DuplicateMetric>(())
+/// # Ok::<(), inkfold_obs::MetricRefused>(())
 /// ```
 ///
 /// Each example below changes one thing of these and does not compile. A name must start with
@@ -63,7 +63,7 @@ pub struct Metric<const N: usize> {
 /// # let sessions = registry
 /// #     .counter(inkfold_obs::metric!("inkfoldmail_edge_sessions_total", "Sessions.", ["outcome"]))?;
 /// sessions.add([&String::from("a")], 1);
-/// # Ok::<(), inkfold_obs::DuplicateMetric>(())
+/// # Ok::<(), inkfold_obs::MetricRefused>(())
 /// ```
 ///
 /// ```compile_fail,E0277
@@ -71,7 +71,7 @@ pub struct Metric<const N: usize> {
 /// # let sessions = registry
 /// #     .counter(inkfold_obs::metric!("inkfoldmail_edge_sessions_total", "Sessions.", ["outcome"]))?;
 /// sessions.add([&format!("{}", 1)], 1);
-/// # Ok::<(), inkfold_obs::DuplicateMetric>(())
+/// # Ok::<(), inkfold_obs::MetricRefused>(())
 /// ```
 ///
 /// ```compile_fail,E0277
@@ -80,7 +80,7 @@ pub struct Metric<const N: usize> {
 /// #     .counter(inkfold_obs::metric!("inkfoldmail_edge_sessions_total", "Sessions.", ["outcome"]))?;
 /// let owned = String::from("a");
 /// sessions.add([&owned.as_str()], 1);
-/// # Ok::<(), inkfold_obs::DuplicateMetric>(())
+/// # Ok::<(), inkfold_obs::MetricRefused>(())
 /// ```
 ///
 /// ```compile_fail,E0277
@@ -88,7 +88,7 @@ pub struct Metric<const N: usize> {
 /// # let sessions = registry
 /// #     .counter(inkfold_obs::metric!("inkfoldmail_edge_sessions_total", "Sessions.", ["outcome"]))?;
 /// sessions.add([&std::net::IpAddr::from([203, 0, 113, 77])], 1);
-/// # Ok::<(), inkfold_obs::DuplicateMetric>(())
+/// # Ok::<(), inkfold_obs::MetricRefused>(())
 /// ```
 #[macro_export]
 macro_rules! metric {
@@ -96,43 +96,48 @@ macro_rules! metric {
         $crate::metric!($name, $help, [])
     };
     ($name:expr, $help:expr, $keys:expr $(,)?) => {
-        const { $crate::__private::metric($name, $help, $keys) }
+        const {
+            let metric = $crate::__private::metric($name, $help, $keys);
+            ::core::assert!(
+                $crate::__private::is_well_formed(&metric),
+                "a metric name is `inkfoldmail_edge_` or `inkfoldmail_vault_` and then ASCII letters, digits and `_`; a label key is ASCII letters, digits and `_`, starts with a letter, is not `le`, and is given once"
+            );
+            metric
+        }
     };
 }
 
-/// Called by `metric!` in a `const` block only, where a failed `assert!` is a compile error.
-///
-/// # Panics
-/// While compiling, when the name or a label key is refused.
+/// Called by `metric!`, which checks the result while compiling. `Registry` checks it again, for a
+/// call by hand.
 #[must_use]
 pub const fn metric<const N: usize>(
     name: &'static str,
     help: &'static str,
     keys: [&'static str; N],
 ) -> Metric<N> {
-    assert!(
-        is_word(name.as_bytes())
-            && (extends(name, "inkfoldmail_edge_") || extends(name, "inkfoldmail_vault_")),
-        "a metric name is `inkfoldmail_edge_` or `inkfoldmail_vault_` and then ASCII letters, digits and `_`"
-    );
+    Metric { name, help, keys }
+}
+
+/// Whether the name and the label keys are as [`metric!`](crate::metric) describes.
+#[must_use]
+pub const fn is_well_formed<const N: usize>(Metric { name, keys, .. }: &Metric<N>) -> bool {
     let mut i = 0;
     while i < N {
         let key = keys[i].as_bytes();
-        assert!(
-            is_word(key) && !matches!(key, [b'0'..=b'9' | b'_', ..] | b"le"),
-            "a label key is ASCII letters, digits and `_`, starts with a letter, and is not `le`"
-        );
+        if !is_word(key) || matches!(key, [b'0'..=b'9' | b'_', ..] | b"le") {
+            return false;
+        }
         let mut j = 0;
         while j < i {
-            assert!(
-                !same(key, keys[j].as_bytes()),
-                "two labels have the same key"
-            );
+            if same(key, keys[j].as_bytes()) {
+                return false;
+            }
             j += 1;
         }
         i += 1;
     }
-    Metric { name, help, keys }
+    is_word(name.as_bytes())
+        && (extends(name, "inkfoldmail_edge_") || extends(name, "inkfoldmail_vault_"))
 }
 
 const fn is_word(bytes: &[u8]) -> bool {
@@ -162,6 +167,9 @@ const fn same(a: &[u8], b: &[u8]) -> bool {
     i == a.len() && i == b.len()
 }
 
+/// What a histogram adds to its name for the series it writes.
+const HISTOGRAM_SERIES: [&str; 3] = ["_bucket", "_sum", "_count"];
+
 /// The metrics of one program.
 #[derive(Default)]
 pub struct Registry(Mutex<BTreeMap<&'static str, Arc<Family>>>);
@@ -189,11 +197,9 @@ impl Registry {
     /// Registers a counter: a number that only grows.
     ///
     /// # Errors
-    /// When the name is registered already, as for the other two kinds.
-    pub fn counter<const N: usize>(
-        &self,
-        metric: Metric<N>,
-    ) -> Result<Counter<N>, DuplicateMetric> {
+    /// When the name is registered already or clashes with the series of a histogram, as for the other
+    /// two kinds.
+    pub fn counter<const N: usize>(&self, metric: Metric<N>) -> Result<Counter<N>, MetricRefused> {
         self.register(metric, "counter", &[]).map(Counter)
     }
 
@@ -201,7 +207,7 @@ impl Registry {
     ///
     /// # Errors
     /// When the name is registered already.
-    pub fn gauge<const N: usize>(&self, metric: Metric<N>) -> Result<Gauge<N>, DuplicateMetric> {
+    pub fn gauge<const N: usize>(&self, metric: Metric<N>) -> Result<Gauge<N>, MetricRefused> {
         self.register(metric, "gauge", &[]).map(Gauge)
     }
 
@@ -213,19 +219,36 @@ impl Registry {
         &self,
         metric: Metric<N>,
         bounds: &'static [u64],
-    ) -> Result<Histogram<N>, DuplicateMetric> {
+    ) -> Result<Histogram<N>, MetricRefused> {
         self.register(metric, "histogram", bounds).map(Histogram)
     }
 
     fn register<const N: usize>(
         &self,
-        Metric { name, help, keys }: Metric<N>,
+        metric: Metric<N>,
         kind: &'static str,
         bounds: &'static [u64],
-    ) -> Result<Arc<Family>, DuplicateMetric> {
+    ) -> Result<Arc<Family>, MetricRefused> {
+        let well_formed = is_well_formed(&metric);
+        let Metric { name, help, keys } = metric;
+        let refused = |why| Err(MetricRefused { name, why });
+        if !well_formed {
+            return refused("has a name or a label key that is not allowed");
+        }
         let mut families = lock(&self.0);
         if families.contains_key(name) {
-            return Err(DuplicateMetric(name));
+            return refused("is already registered");
+        }
+        let clashes = HISTOGRAM_SERIES.iter().any(|suffix| {
+            let base = name
+                .strip_suffix(suffix)
+                .and_then(|base| families.get(base));
+            base.is_some_and(|family| family.kind == "histogram")
+                || (kind == "histogram"
+                    && families.contains_key(format!("{name}{suffix}").as_str()))
+        });
+        if clashes {
+            return refused("clashes with the series of a histogram");
         }
         let family = Arc::new(Family {
             help,
@@ -251,7 +274,13 @@ impl Registry {
                     .keys
                     .iter()
                     .zip(values)
-                    .map(|(key, value)| format!("{key}=\"{value}\""))
+                    .map(|(key, value)| {
+                        let value = value
+                            .replace('\\', "\\\\")
+                            .replace('"', "\\\"")
+                            .replace('\n', "\\n");
+                        format!("{key}=\"{value}\"")
+                    })
                     .collect();
                 let braced = if labels.is_empty() {
                     String::new()
@@ -332,17 +361,20 @@ impl<const N: usize> Histogram<N> {
     }
 }
 
-/// The name is registered already.
+/// The metric was not registered.
 #[derive(Clone, Copy, Debug)]
-pub struct DuplicateMetric(&'static str);
+pub struct MetricRefused {
+    name: &'static str,
+    why: &'static str,
+}
 
-impl fmt::Display for DuplicateMetric {
+impl fmt::Display for MetricRefused {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "the metric {} is already registered", self.0)
+        write!(f, "the metric {} {}", self.name, self.why)
     }
 }
 
-impl std::error::Error for DuplicateMetric {}
+impl std::error::Error for MetricRefused {}
 
 /// A panic elsewhere leaves the numbers usable, so a poisoned lock is taken as it is.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

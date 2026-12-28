@@ -137,6 +137,46 @@ fn no_message_key_or_value_forges_a_line_or_a_field() {
 }
 
 #[test]
+fn an_event_that_names_the_target_of_the_door_is_dropped() {
+    let secret = "canary@example.org";
+    let out = logged(|| {
+        tracing::info!(target: "inkfold_obs::door", rcpt = %secret, "a\" x=\"1\ntime=\"0.000\" {secret}");
+    });
+    assert_eq!(out, "");
+}
+
+/// What a caller has in scope does not change what the macros write.
+#[test]
+fn inv_7_names_in_the_callers_scope_do_not_reach_the_macros() {
+    macro_rules! stringify {
+        ($name:ident) => {
+            "leaked"
+        };
+    }
+    trait Shadow {
+        fn iter(&self) -> std::slice::Iter<'static, u32> {
+            [0xbad_u32].iter()
+        }
+    }
+    impl Shadow for [u8; 2] {}
+
+    claim_carries_no_mail_data! {
+        enum Kind { Quit }
+    }
+    claim_carries_no_mail_data! {
+        struct Id([u8; 2]);
+    }
+    let id = [1, 2];
+    assert_eq!((stringify!(x), Shadow::iter(&id).len()), ("leaked", 1));
+
+    let out = logged(|| info!("m", kind = Kind::Quit, id = Id(id)));
+    assert!(
+        out.ends_with(" message=\"m\" kind=\"Quit\" id=\"0102\"\n"),
+        "{out}"
+    );
+}
+
+#[test]
 fn an_address_keeps_only_its_prefix() {
     let shown = |ip: &str| {
         let out = logged(|| info!("m", peer = IpPrefix::from(ip.parse::<IpAddr>().unwrap())));
@@ -191,11 +231,7 @@ fn inv_7_planted_values_never_reach_the_sink_or_the_metrics() {
                 value = Redacted::new(owned.as_str()),
                 again = Redacted::new(Some(&owned))
             );
-            let mut id = [0; 16];
-            for (to, from) in id.iter_mut().zip(planted.bytes()) {
-                *to = from;
-            }
-            info!("m", id = DeliveryId(id));
+            info!("m", id = DeliveryId([0xab; 16]));
             // A library that logs through `tracing` by itself, as rustls and hickory do.
             tracing::error!(value = planted, "{owned}");
             tracing::error_span!("s", value = planted).in_scope(|| info!("inside"));
@@ -215,5 +251,13 @@ fn inv_7_planted_values_never_reach_the_sink_or_the_metrics() {
     let out = out + &metrics;
     for planted in [ADDRESS, "canary", SUBJECT, TOKEN, V4, V6, "3:4:5:6"] {
         assert!(!out.contains(planted), "{planted} is in:\n{out}");
+        // The first bytes are enough: a part of a planted value must not appear either.
+        let hex = planted
+            .bytes()
+            .take(6)
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<Vec<_>>()
+            .concat();
+        assert!(!out.contains(&hex), "{planted} is in hex in:\n{out}");
     }
 }

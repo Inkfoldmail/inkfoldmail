@@ -16,6 +16,14 @@ pub trait Named {
     fn name(&self) -> &'static str;
 }
 
+/// Writes `bytes` in hexadecimal.
+///
+/// # Errors
+/// When `f` fails.
+pub fn hex(bytes: &[u8], f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    bytes.iter().try_for_each(|byte| write!(f, "{byte:02x}"))
+}
+
 /// A type whose values may appear in a log line.
 ///
 /// Other crates opt a type in with [`claim_carries_no_mail_data!`](crate::claim_carries_no_mail_data)
@@ -159,7 +167,7 @@ impl Render for IpPrefix {
 /// Defines a type and claims that its values never carry mail data, which makes it [`LogSafe`].
 ///
 /// It takes an enum without fields, which prints as the variant's name and is a [`LabelValue`] too, or
-/// a named wrapper of random bytes or of the bytes of a UUID, which prints in hexadecimal.
+/// a named wrapper of at most 32 random bytes or of the bytes of a UUID, which prints in hexadecimal.
 ///
 /// ```
 /// inkfold_obs::claim_carries_no_mail_data! {
@@ -171,7 +179,8 @@ impl Render for IpPrefix {
 /// inkfold_obs::info!("ended", kind = EndKind::Quit, delivery = DeliveryId([0; 16]));
 /// ```
 ///
-/// A variant with a field, and a wrapper of text, are refused:
+/// A variant with a field, and a wrapper of text, are refused. These two examples name no error code,
+/// because "no rules expected this token" has none, so they would pass for another error too:
 ///
 /// ```compile_fail
 /// inkfold_obs::claim_carries_no_mail_data! {
@@ -184,6 +193,36 @@ impl Render for IpPrefix {
 ///     pub struct DeliveryId(String);
 /// }
 /// ```
+///
+/// So are more than 32 bytes, which could hold an address:
+///
+/// ```
+/// inkfold_obs::claim_carries_no_mail_data! { pub struct Digest([u8; 32]); }
+/// ```
+///
+/// ```compile_fail,E0080
+/// inkfold_obs::claim_carries_no_mail_data! { pub struct Digest([u8; 33]); }
+/// ```
+///
+/// `u8` is the primitive type, whatever the caller calls `u8`:
+///
+/// ```compile_fail,E0308
+/// mod shadow {
+///     pub struct u8(pub String);
+///     impl std::fmt::LowerHex for u8 {
+///         fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+///             f.write_str(&self.0)
+///         }
+///     }
+/// }
+/// mod caller {
+///     use super::shadow::u8;
+///     inkfold_obs::claim_carries_no_mail_data! { pub struct Id(pub [u8; 1]); }
+/// }
+/// # fn main() {
+/// inkfold_obs::info!("m", id = caller::Id([shadow::u8(String::from("a"))]));
+/// # }
+/// ```
 #[macro_export]
 macro_rules! claim_carries_no_mail_data {
     (
@@ -195,25 +234,27 @@ macro_rules! claim_carries_no_mail_data {
 
         impl $crate::LabelValue for $name {}
         impl $crate::__private::Named for $name {
-            fn name(&self) -> &'static str {
-                match self { $(Self::$variant => stringify!($variant)),+ }
+            fn name(&self) -> &'static ::core::primitive::str {
+                match self { $(Self::$variant => ::core::stringify!($variant)),+ }
             }
         }
         impl $crate::LogSafe for $name {}
         impl $crate::__private::Render for $name {
-            fn render(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-                f.write_str($crate::__private::Named::name(self))
+            fn render(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                ::core::fmt::Formatter::write_str(f, $crate::__private::Named::name(self))
             }
         }
     };
     ($(#[$meta:meta])* $vis:vis struct $name:ident($bytes_vis:vis [u8; $len:expr]);) => {
         $(#[$meta])*
-        $vis struct $name($bytes_vis [u8; $len]);
+        $vis struct $name($bytes_vis [::core::primitive::u8; $len]);
+
+        const _: () = ::core::assert!($len <= 32, "a wrapper of random bytes has at most 32 bytes");
 
         impl $crate::LogSafe for $name {}
         impl $crate::__private::Render for $name {
-            fn render(&self, f: &mut ::std::fmt::Formatter<'_>) -> ::std::fmt::Result {
-                self.0.iter().try_for_each(|byte| ::std::write!(f, "{byte:02x}"))
+            fn render(&self, f: &mut ::core::fmt::Formatter<'_>) -> ::core::fmt::Result {
+                $crate::__private::hex(&self.0, f)
             }
         }
     };

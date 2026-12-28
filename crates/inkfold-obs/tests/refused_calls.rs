@@ -19,9 +19,12 @@ fn inv_7_the_compiler_refuses_mail_data() {
         )
         .output()
         .unwrap();
-    assert!(
-        output.status.success(),
-        "{}",
-        String::from_utf8_lossy(&output.stdout)
-    );
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    assert!(output.status.success(), "{stdout}");
+    // An example that is ignored, or no longer marked `compile_fail`, proves nothing.
+    let refused = stdout
+        .lines()
+        .filter(|line| line.ends_with(" - compile fail ... ok"))
+        .count();
+    assert_eq!(refused, 22, "{stdout}");
 }

@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 //! The metrics registry, seen from outside: what a program counts, and the text it serves.
 
-use inkfold_obs::{DuplicateMetric, Registry, claim_carries_no_mail_data, metric};
+use inkfold_obs::{MetricRefused, Registry, claim_carries_no_mail_data, metric};
 
 claim_carries_no_mail_data! {
     enum Outcome { Accepted, Refused }
@@ -18,7 +18,7 @@ fn text(registry: &Registry) -> String {
 }
 
 #[test]
-fn the_registry_is_written_as_prometheus_text() -> Result<(), DuplicateMetric> {
+fn the_registry_is_written_as_prometheus_text() -> Result<(), MetricRefused> {
     let registry = Registry::default();
     let sessions = registry.counter(metric!(
         "inkfoldmail_edge_sessions_total",
@@ -82,4 +82,69 @@ fn a_name_is_registered_once() {
         text(&registry),
         "# HELP inkfoldmail_edge_a First.\n# TYPE inkfoldmail_edge_a counter\n"
     );
+}
+
+#[test]
+fn a_label_value_is_escaped() {
+    // By hand, since the opt-in macro only makes names that need no escaping.
+    struct Hostile;
+    impl inkfold_obs::LabelValue for Hostile {}
+    impl inkfold_obs::__private::Named for Hostile {
+        fn name(&self) -> &'static str {
+            "a\"} 1\nb\\"
+        }
+    }
+    let registry = Registry::default();
+    registry
+        .counter(metric!("inkfoldmail_edge_a", "Help.", ["k"]))
+        .unwrap()
+        .add([&Hostile], 1);
+    assert_eq!(
+        text(&registry).lines().last().unwrap(),
+        r#"inkfoldmail_edge_a{k="a\"} 1\nb\\"} 1"#
+    );
+}
+
+#[test]
+fn a_name_that_a_histogram_writes_is_refused() {
+    for (series, other) in [
+        (metric!("inkfoldmail_edge_a_bucket", "Other."), "bucket"),
+        (metric!("inkfoldmail_edge_a_sum", "Other."), "sum"),
+        (metric!("inkfoldmail_edge_a_count", "Other."), "count"),
+    ] {
+        let histogram = metric!("inkfoldmail_edge_a", "Histogram.");
+
+        let registry = Registry::default();
+        assert!(registry.histogram(histogram, &[1]).is_ok());
+        assert!(registry.counter(series).is_err(), "{other} after");
+
+        let registry = Registry::default();
+        assert!(registry.counter(series).is_ok());
+        assert!(
+            registry.histogram(histogram, &[1]).is_err(),
+            "{other} before"
+        );
+
+        // Only a histogram writes such series.
+        assert!(registry.counter(histogram).is_ok());
+    }
+}
+
+#[test]
+fn a_metric_made_by_hand_with_a_bad_name_or_key_is_not_registered() {
+    use inkfold_obs::__private::metric;
+
+    let registry = Registry::default();
+    let bad_name = metric("inkfoldmail_relay_a", "Help.", []);
+    assert!(registry.counter(bad_name).is_err());
+    assert!(registry.gauge(bad_name).is_err());
+    assert!(registry.histogram(bad_name, &[1]).is_err());
+    for keys in [["le", "a"], ["a", "a"], ["a", "b=\"1\"} 1\n"]] {
+        assert!(
+            registry
+                .counter(metric("inkfoldmail_edge_a", "Help.", keys))
+                .is_err()
+        );
+    }
+    assert_eq!(text(&registry), "");
 }

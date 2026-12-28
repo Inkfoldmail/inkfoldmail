@@ -40,7 +40,7 @@ an office that stores the mail. *V1* is the first version. The *pilot* is the fi
 
 | Id | Decision | Where it stands | What it waits for |
 |---|---|---|---|
-| H1 | Licence † | **Open: the CEO decides** | A yes or no, before the licence check is set up (card T01) |
+| H1 | Licence † | **Partly decided** 2026-12-28: MPL-2.0 is allowed for the `hpke-rs` library by name (the log). The licence of our own code is open | A yes or no on the licence of the project's own code |
 | H2 | Storage | **Open: the CEO decides** | A confirmation, before the database layouts are frozen (G4) |
 | H3 | OpenPGP library | **Open: waits for a test** | Card T06: the standard's test vectors, checked with `sq` |
 | H4 | Encryption of message metadata | **Open: the CEO decides.** The test is done: the versions match | The licence exception for the library (H1), and a rerun of the test on x86-64 |
@@ -134,7 +134,7 @@ first.
 - **Recommendation.** Keep X-Wing, and name the exact draft in `spec/crypto.md`. *Observed* (D4, X1), medium confidence. One
   condition: finding R-21 shows that re-wrapping breaks the edge's signature on the message, so the re-wrap plan does not work
   as written and must be fixed first. What would change it: the x86-64 rerun showing a mismatch, or the cryptographer
-  advising against a draft. Card T04 can be built once the MPL-2.0 exception of H1 has the CEO's yes.
+  advising against a draft. The CEO allowed the MPL-2.0 exception on 2026-12-28 and card T04 is being built.
 - **Gate.** G2 and G3. Moving to the alternative would also need an SCR, since B6.6 is settled design (B0.9).
 
 ### H5. Edge host, the kind of machine

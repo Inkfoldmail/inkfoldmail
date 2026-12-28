@@ -243,9 +243,33 @@ fn a_chunk_without_a_valid_size_is_an_error() {
     }
 }
 
+/// After `BDAT` every reader must agree on whether a chunk follows, and an honest client sends none of these.
 #[test]
-fn a_longer_verb_that_starts_like_bdat_is_unknown() {
-    for line in ["BDATA", "BDATA 5", "bdatx5", "BDATALONGVERB 5"] {
+fn a_line_that_a_laxer_reader_takes_for_bdat_is_an_error() {
+    for line in [
+        "BDATA",
+        "BDATA 5",
+        "bdatz5",
+        "BDATALONGVERB 5",
+        " BDAT 5",
+        "\tBDAT 5",
+        "\0BDAT 5",
+        " \t\0 bdat 5 LAST",
+        " BDAT",
+        " BDATA 5",
+    ] {
+        let input = format!("{line}\r\nNOOP\r\n");
+        assert_eq!(
+            whole(&[input.as_bytes()]),
+            ["error: BadChunkSize"],
+            "{line:?}"
+        );
+    }
+}
+
+#[test]
+fn a_line_without_bdat_as_its_verb_is_only_unknown() {
+    for line in ["BDA", " BDA", "XBDAT 5", "x BDAT 5", " NOOP", " ", "\0"] {
         let input = format!("{line}\r\nNOOP\r\n");
         assert_eq!(whole(&[input.as_bytes()]), ["unknown", "NOOP"], "{line:?}");
     }

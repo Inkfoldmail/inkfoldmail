@@ -55,10 +55,11 @@ fn only_a_chunk_may_follow_a_chunk_that_ends_in_cr() {
         ("VRFY a", "BareCr"),
         ("EXPN a", "BareCr"),
         ("MAIL a", "BareCr"),
-        ("BDATA 1", "BareCr"),
         ("", "BareCr"),
-        // It is a BDAT, but where its chunk ends is unknown.
+        // It may be a BDAT, but where its chunk ends is unknown.
         ("BDAT x", "BadChunkSize"),
+        ("BDATA 1", "BadChunkSize"),
+        (" BDAT 1", "BadChunkSize"),
     ] {
         let input = format!("BDAT 2\r\na\r{command}\r\nBDAT 1 LAST\r\n\n");
         let error = format!("error: {error}");
@@ -210,6 +211,7 @@ fn the_session_can_drop_a_chunked_message() {
     assert!(drain(&mut codec, b"BDAT 2\r\nab"));
     codec.reset_message();
     assert!(drain(&mut codec, b"BDAT 2 LAST\r\nbc"));
+    assert_eq!(error(&mut codec, b""), None);
 }
 
 /// Dropping the message does not drop the CR: what the client sends next still decides whether it is bare.

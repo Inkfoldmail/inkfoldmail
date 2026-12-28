@@ -7,6 +7,16 @@ use inkfold_smtp_codec::{Budget, Codec, Command, Envelope, Event};
 /// how the bytes arrived. The first error ends the session. More events than the bytes can account for are
 /// a bug of the framer, and would otherwise never end.
 pub fn run(budget: usize, flights: &[&[u8]], sizes: &[usize]) -> Vec<String> {
+    run_and(budget, flights, sizes, |_| {})
+}
+
+/// The same, and what the session does with the codec after each flight.
+pub fn run_and(
+    budget: usize,
+    flights: &[&[u8]],
+    sizes: &[usize],
+    after_flight: fn(&mut Codec),
+) -> Vec<String> {
     let mut codec = Codec::new(Budget::new(budget));
     let mut log = Log::default();
     let mut sizes = sizes.iter().copied().cycle();
@@ -48,6 +58,7 @@ pub fn run(budget: usize, flights: &[&[u8]], sizes: &[usize]) -> Vec<String> {
                 break;
             }
         }
+        after_flight(&mut codec);
     }
     log.lines()
 }

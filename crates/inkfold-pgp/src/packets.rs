@@ -70,3 +70,25 @@ pub(crate) fn at_end(source: &mut impl BufRead) -> Result<bool, Error> {
         Err(_) => Err(Error::Damaged),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The library reads mostly through `fill_buf`, so `read` is tested by itself.
+    #[test]
+    fn read_gives_the_bytes_and_charges_them() {
+        let (cause, mut left) = (Cell::new(None), 5);
+        let mut source = Metered {
+            source: &b"abcdef"[..],
+            left: &mut left,
+            cause: &cause,
+        };
+        let mut out = [0; 4];
+        assert_eq!(source.read(&mut out).unwrap(), 4);
+        assert_eq!(&out, b"abcd");
+        assert_eq!(source.read(&mut out).unwrap(), 1);
+        assert!(source.read(&mut out).is_err());
+        assert_eq!((left, cause.take()), (0, Some(Error::BytesSpent)));
+    }
+}

@@ -23,15 +23,33 @@ pub fn ids(text: &str) -> BTreeSet<&str> {
         .collect()
 }
 
-/// The ids in `text` that a range starts from, as in `INV-1..INV-16`: the ids between would be missed.
+/// The ids in `text` that a range starts from, as in `INV-1..INV-16`: the ids between would be missed. The
+/// signs of a range are `..`, `…`, `–` and the word `to`.
 pub fn ranges(text: &str) -> Vec<&str> {
-    let mut before = text;
+    let quotes = |c: char| ['.', '`', '*'].contains(&c);
+    let edge = |c: char| quotes(c) || c.is_whitespace();
+    let is_word = |c: char| c.is_ascii_alphanumeric() || c == '-';
     let mut found = Vec::new();
-    while let Some((start, _)) = before.rsplit_once("..") {
-        let start = start.trim_end_matches(['.', '`', '*']);
-        let at = start.rfind(|c: char| !c.is_ascii_alphanumeric() && c != '-');
-        found.extend(ids(&start[at.map_or(0, |at| at + 1)..]));
-        before = start;
+    for sign in ["..", "\u{2026}", "\u{2013}", "to"] {
+        for (at, _) in text.rmatch_indices(sign) {
+            let (before, after) = (&text[..at], &text[at + sign.len()..]);
+            let start = before.trim_end_matches(edge);
+            let start = &start[start.trim_end_matches(is_word).len()..];
+            let end = after.trim_start_matches(edge);
+            let end = &end[..end.find(|c| !is_word(c)).unwrap_or(end.len())];
+            let close = !before
+                .trim_end_matches(quotes)
+                .ends_with(char::is_whitespace);
+            // `INV-1 – why` and `INV-1 to be split` are no ranges: those signs need an end too.
+            let ends = match sign {
+                ".." | "\u{2026}" => close,
+                "\u{2013}" => close && after.starts_with(|c: char| c.is_ascii_digit()),
+                _ => false,
+            };
+            if ends || !ids(end).is_empty() {
+                found.extend(ids(start));
+            }
+        }
     }
     found
 }
@@ -77,7 +95,9 @@ pub fn judge(text: &str, pending: &BTreeSet<&str>, tests: &[String]) -> (String,
     let mut waiting = 0;
     let mut wrong: Vec<String> = ranges(text)
         .iter()
-        .map(|id| format!("{id} is followed by `..`: write every id out"))
+        .map(|id| {
+            format!("{id} is followed by `..` or another sign of a range: write every id out")
+        })
         .collect();
     let untested = untested(&ids, tests);
     let covered = ids.len() - untested.len();
@@ -153,6 +173,27 @@ mod tests {
         let text = "INV-1..INV-16, `FR-2`..`FR-4` and INV-7. Then... (INV-9) 1..2 REQ-A-1...";
         assert_eq!(ranges(text), ["REQ-A-1", "FR-2", "INV-1"]);
         assert_eq!(ranges("INV-1, INV-2. INV-3"), [""; 0]);
+        for range in [
+            "INV-1 .. INV-11",
+            "INV-1\u{2013}INV-11",
+            "**INV-1** \u{2013} `INV-11`",
+            "INV-1\u{2013}11",
+            "INV-1\u{2026}INV-11",
+            "INV-1 to INV-11",
+            "`INV-1` to\n`INV-11`",
+        ] {
+            assert_eq!(ranges(range), ["INV-1"], "{range}");
+        }
+        for text in [
+            "INV-1 \u{2013} what a reader sees",
+            "INV-1 \u{2013} 3 tries",
+            "INV-1 applies to INV-2",
+            "INV-1 to be split",
+            "INV-1 tokens",
+            "INV-1 and more ... INV-2",
+        ] {
+            assert_eq!(ranges(text), [""; 0], "{text}");
+        }
     }
 
     #[test]

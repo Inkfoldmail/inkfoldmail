@@ -1,9 +1,7 @@
 //! What the checks need from `cargo metadata` and `cargo nextest list`.
 
 use std::collections::BTreeMap;
-use std::path::Path;
-#[cfg(test)]
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 
 use serde::Deserialize;
@@ -21,7 +19,6 @@ pub struct Metadata {
 pub struct Package {
     pub name: String,
     pub dependencies: Vec<Dependency>,
-    #[cfg(test)]
     pub manifest_path: PathBuf,
     #[cfg(test)]
     pub publish: Option<Vec<String>>,
@@ -36,6 +33,8 @@ pub struct Dependency {
     pub name: String,
     /// `None` for a path dependency.
     pub source: Option<String>,
+    /// The folder of a path dependency.
+    pub path: Option<PathBuf>,
     /// `None` for a normal dependency, else `dev` or `build`.
     pub kind: Option<String>,
 }

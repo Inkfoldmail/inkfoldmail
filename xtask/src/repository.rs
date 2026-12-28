@@ -186,6 +186,10 @@ const FIXED_LINTS: [&str; 16] = [
     "suspicious",
 ];
 
+/// The same outside clippy. Without the last two, a lint can be named by an old name that is not in
+/// `FIXED_LINTS`.
+const BARE_LINTS: [&str; 3] = ["warnings", "renamed_and_removed_lints", "unknown_lints"];
+
 /// The fixed lints that an attribute in `source` allows or expects.
 fn lints_turned_off(source: &str) -> Vec<String> {
     let tokens = tokens(source);
@@ -197,7 +201,7 @@ fn lints_turned_off(source: &str) -> Vec<String> {
                 found.extend(
                     lints
                         .iter()
-                        .filter(|l| **l == "warnings")
+                        .filter(|l| BARE_LINTS.contains(l))
                         .map(ToString::to_string),
                 );
                 found.extend(lints.windows(4).filter_map(|words| match words {
@@ -225,6 +229,12 @@ fn no_attribute_turns_a_banned_call_lint_off() {
             "clippy::panic",
         ),
         ("m! { #[allow(warnings)] fn a() {} }", "warnings"),
+        // With these a lint can be turned off under its old name.
+        (
+            "#[allow(renamed_and_removed_lints)] #[allow(clippy::option_unwrap_used)]",
+            "renamed_and_removed_lints",
+        ),
+        ("#![allow(unknown_lints)]", "unknown_lints"),
         (
             "#[allow(clippy::pedantic, reason = \"x\")]",
             "clippy::pedantic",
@@ -247,8 +257,13 @@ fn ways_around_the_log_door(source: &str) -> Vec<&'static str> {
     for at in 0..tokens.len() {
         match tokens[at..] {
             ["__private", ..] => found.push("__private"),
-            // `text.leak()`, `Box::leak(text)`, `String::leak`.
-            ["." | ":", "leak", ..] => found.push("leak"),
+            // `text.leak()`, `Box::leak(text)`, or the bare word, which a macro can put after `String::`.
+            ["leak", ..] => found.push("leak"),
+            ["macro_rules", "!", _, ..]
+                if group(&tokens[at + 3..]).contains(&"claim_carries_no_mail_data") =>
+            {
+                found.push("macro in a macro");
+            }
             ["extern", "crate", _, "as", "core" | "std", ..] => found.push("extern crate"),
             // Under another name the next arm would not see the macro.
             ["claim_carries_no_mail_data", "as", ..] => found.push("renamed macro"),
@@ -273,6 +288,15 @@ fn inv_7_no_crate_goes_around_the_log_door() {
         ("text\n    .leak()", "leak"),
         ("Box::leak(text)", "leak"),
         ("Box::<str>::leak(text)", "leak"),
+        (
+            "macro_rules! m { ($f:ident) => { String::$f } } m!(leak)(s)",
+            "leak",
+        ),
+        ("fn leak() {}", "leak"),
+        (
+            "macro_rules! w { ($($t:tt)*) => { inkfold_obs::claim_carries_no_mail_data! { $($t)* } } }",
+            "macro in a macro",
+        ),
         ("extern crate other as core;", "extern crate"),
         ("extern crate other as std;", "extern crate"),
         (
@@ -292,12 +316,55 @@ fn inv_7_no_crate_goes_around_the_log_door() {
     }
     let fine =
         "claim_carries_no_mail_data! { /// Doc.\n #[doc = \"x\"] #[derive(Clone)] enum E { A } }
-                #[inline] fn leak() {} // __private\n extern crate core as c;";
+                #[inline] fn leaks() {} // __private, leak\n extern crate core as c;";
     assert_eq!(ways_around_the_log_door(fine), [""; 0]);
     for (path, source) in sources() {
         if !path.starts_with("crates/inkfold-obs/") {
             assert_eq!(ways_around_the_log_door(&source), [""; 0], "{path}");
         }
+    }
+}
+
+/// The ways to bring in text that `sources` does not read.
+fn text_from_elsewhere(source: &str) -> Vec<&'static str> {
+    let tokens = tokens(source);
+    let mut found = Vec::new();
+    for at in 0..tokens.len() {
+        if let ["include", "!", "(" | "[" | "{", ..] | ["include", "as", ..] = tokens[at..] {
+            found.push("include!");
+        }
+    }
+    for attribute in attributes(&tokens) {
+        let names_another = attribute.windows(3).any(|words| match words {
+            ["path", "=", file] => {
+                let file = Path::new(file.trim_end_matches(['"', '#']));
+                file.extension().is_none_or(|e| e != "rs")
+            }
+            _ => false,
+        });
+        if matches!(attribute, ["path" | "cfg_attr", ..]) && names_another {
+            found.push("#[path]");
+        }
+    }
+    found
+}
+
+#[test]
+fn every_line_of_rust_is_in_a_file_that_these_tests_read() {
+    for (source, expected) in [
+        ("include!(\"door.inc\");", "include!"),
+        ("m! { core::include ! [\"door.rs\"] }", "include!"),
+        ("use std::include as text;", "include!"),
+        ("#[path = \"door.txt\"] mod door;", "#[path]"),
+        ("#[cfg_attr(all(), path = r\"door\")] mod door;", "#[path]"),
+    ] {
+        assert_eq!(text_from_elsewhere(source), [expected], "{source}");
+    }
+    let fine = "#[path = \"../a.rs\"] mod a; #[path = r#\"b.rs\"#] mod b; include_str!(\"c.txt\");
+        // include!(\"d\")\n if include != (e) {}";
+    assert_eq!(text_from_elsewhere(fine), [""; 0]);
+    for (path, source) in sources() {
+        assert_eq!(text_from_elsewhere(&source), [""; 0], "{path}");
     }
 }
 

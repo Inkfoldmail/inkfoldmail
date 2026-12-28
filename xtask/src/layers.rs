@@ -1,6 +1,7 @@
 //! `check-layers`: the allow-matrix of spec B4, kept in `xtask/layers.txt`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use crate::cargo::Package;
 use crate::error::{Error, Result};
@@ -56,7 +57,10 @@ impl<'a> Layers<'a> {
 
     /// Every way in which `packages`, the first-party crates, break the matrix.
     pub fn violations(&self, packages: &[Package]) -> Vec<String> {
-        let first_party: BTreeSet<&str> = packages.iter().map(|p| p.name.as_str()).collect();
+        let first_party: BTreeMap<&str, Option<&Path>> = packages
+            .iter()
+            .map(|p| (p.name.as_str(), p.manifest_path.parent()))
+            .collect();
         let mut found = Vec::new();
 
         // A misspelt crate name would otherwise be a rule that silently never applies.
@@ -65,7 +69,7 @@ impl<'a> Layers<'a> {
             .chain(&self.dev_only)
             .chain(never)
         {
-            if !first_party.contains(name) {
+            if !first_party.contains_key(name) {
                 found.push(format!(
                     "{FILE} names {name}, which is not a crate of this workspace"
                 ));
@@ -88,10 +92,16 @@ impl<'a> Layers<'a> {
                     found.push(format!("{name} may not depend on {on}"));
                 }
                 let source = dependency.source.as_deref();
-                if first_party.contains(on) {
+                if let Some(folder) = first_party.get(on) {
                     if source.is_some() {
                         found.push(format!(
                             "{name} takes {on} from a registry, not from this workspace"
+                        ));
+                    } else if dependency.path.is_none() || dependency.path.as_deref() != *folder {
+                        let path = dependency.path.as_deref().unwrap_or(Path::new("no path"));
+                        found.push(format!(
+                            "{name} takes {on} from {}, which is not the crate of this workspace",
+                            path.display()
                         ));
                     }
                 } else if source != Some(CRATES_IO) {
@@ -154,6 +164,9 @@ mod tests {
                         "path" => None,
                         _ => (!first_party.contains(&name)).then(|| CRATES_IO.into()),
                     },
+                    path: first_party
+                        .contains(&name)
+                        .then(|| format!("/{name}").into()),
                     kind: matches!(kind, "dev" | "build").then(|| kind.into()),
                 }
             })
@@ -161,7 +174,7 @@ mod tests {
         Package {
             name: name.into(),
             dependencies,
-            manifest_path: "".into(),
+            manifest_path: format!("/{name}/Cargo.toml").into(),
             publish: None,
             targets: Vec::new(),
         }

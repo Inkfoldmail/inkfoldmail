@@ -13,7 +13,7 @@ claim_carries_no_mail_data! {
 
 fn text(registry: &Registry) -> String {
     let mut out = String::new();
-    registry.write_prometheus(&mut out).unwrap();
+    assert!(registry.write_prometheus(&mut out).is_ok());
     out
 }
 

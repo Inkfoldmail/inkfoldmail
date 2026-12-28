@@ -34,23 +34,18 @@ fn logged(calls: impl FnOnce()) -> String {
     static INSTALLED: OnceLock<()> = OnceLock::new();
     static TURN: Mutex<()> = Mutex::new(());
     let _turn = TURN.lock().unwrap_or_else(PoisonError::into_inner);
-    INSTALLED.get_or_init(|| inkfold_obs::log_to("test prog\n", Capture).unwrap());
+    INSTALLED.get_or_init(|| assert!(inkfold_obs::log_to("test prog\n", Capture).is_ok()));
     output().clear();
     calls();
-    String::from_utf8(output().clone()).unwrap()
+    String::from_utf8_lossy(&output()).into_owned()
 }
 
-/// A line without its time, which is checked to be Unix seconds with milliseconds.
-fn after_time(line: &str) -> &str {
-    let (time, rest) = line
-        .strip_prefix("time=\"")
-        .unwrap()
-        .split_once("\" ")
-        .unwrap();
-    let (seconds, millis) = time.split_once('.').unwrap();
-    assert!(seconds.parse::<u64>().unwrap() > 1_700_000_000);
-    assert_eq!(millis.len(), 3);
-    rest
+/// A line without its time, or `None` if that is not Unix seconds with milliseconds.
+fn after_time(line: &str) -> Option<&str> {
+    let (time, rest) = line.strip_prefix("time=\"")?.split_once("\" ")?;
+    let (seconds, millis) = time.split_once('.')?;
+    let valid = seconds.parse::<u64>().ok()? > 1_700_000_000 && millis.len() == 3;
+    valid.then_some(rest)
 }
 
 claim_carries_no_mail_data! {
@@ -83,7 +78,7 @@ fn a_line_has_time_level_program_message_and_fields() {
         );
     });
     assert_eq!(
-        after_time(&out),
+        after_time(&out).unwrap(),
         "level=\"INFO\" program=\"test prog\\n\" message=\"session ended\" count=\"42\" delta=\"-3\" \
          tls=\"true\" state=\"idle\" took=\"1.500000000\" kind=\"TimedOut\" \
          delivery=\"abababababababababababababababab\"\n"
@@ -101,7 +96,7 @@ fn every_level_has_a_macro() {
     });
     let levels: Vec<_> = out
         .lines()
-        .map(|line| after_time(line).split(' ').next().unwrap())
+        .map(|line| after_time(line).unwrap().split(' ').next().unwrap())
         .collect();
     assert_eq!(
         levels,
@@ -128,7 +123,10 @@ fn no_message_key_or_value_forges_a_line_or_a_field() {
         );
     });
     let escaped = r#""a\" b=\"c\\\r\n\u{85}\u{2028}\u{0}\u{1b}[0m\u{202e}d""#;
-    let lines: Vec<_> = out.split_terminator('\n').map(after_time).collect();
+    let lines: Vec<_> = out
+        .split_terminator('\n')
+        .map(|line| after_time(line).unwrap())
+        .collect();
     assert_eq!(
         lines,
         [

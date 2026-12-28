@@ -512,6 +512,7 @@ fn only_what_the_change_writes_in_a_request_excuses_a_lost_test() -> Test {
     let root = branch("request", "01-work")?;
     let old = "# Old\n\nAbout a/tests/data.bin, for another reason.\n\n<!--\nA note.\n-->\n";
     write(&root, "scr/011-old.md", old)?;
+    write(&root, "scr/README.md", "1\n2\n3\n")?;
     git(&root, &["add", "."])?;
     git(&root, &["commit", "--quiet", "--message", "request"])?;
     git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
@@ -526,10 +527,10 @@ fn only_what_the_change_writes_in_a_request_excuses_a_lost_test() -> Test {
         (renamed, format!("{old}\n"), 1),
         ("scr/011-old.md", format!("{old}<!-- {path} -->\n"), 1),
         ("scr/011-old.md", format!("{old}<!--\n{path}\n"), 1),
-        // An added line that looks like the header of another file.
+        // An added line that looks like the header of the old request, whose line 3 names the path.
         (
-            "scr/a.md",
-            "++ b/scr/011-old.md\nx\n@@ -0,0 +1,9 @@\n".into(),
+            "scr/README.md",
+            "++ b/scr/011-old.md\n1\nnew\n2\n3\n".into(),
             1,
         ),
         // The added line stands inside a comment that was there before.

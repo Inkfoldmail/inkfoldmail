@@ -192,7 +192,9 @@ fn holds(condition: &[&str], kind: Kind) -> Option<bool> {
     match condition {
         [which @ ("all" | "any"), "(", inner @ .., ")"] => combine(inner, *which == "any"),
         ["not", "(", inner @ .., ")"] => combine(inner, false).map(|all| !all),
-        [name, "=", value] if *name != "feature" => {
+        // A feature that the crate does not have is a warning, which the clippy gate refuses.
+        ["feature", "=", _] | ["true" | "unix" | "debug_assertions"] => Some(true),
+        [name, "=", value] => {
             let set: &[&str] = match *name {
                 "target_os" => &["linux"],
                 "target_arch" => &["x86_64"],
@@ -207,8 +209,6 @@ fn holds(condition: &[&str], kind: Kind) -> Option<bool> {
             };
             Some(set.contains(&value.trim_matches('"')))
         }
-        // A feature that the crate does not have is a warning, which the clippy gate refuses.
-        ["feature", "=", _] | ["true" | "unix" | "debug_assertions"] => Some(true),
         ["false" | "windows" | "miri"] => Some(false),
         [name @ ("test" | "kani" | "fuzzing")] => Some(*name == kind.switch()),
         _ => None,

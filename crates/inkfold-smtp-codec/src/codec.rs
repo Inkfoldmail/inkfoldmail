@@ -1,8 +1,9 @@
 use crate::{Budget, Command, Error, command};
 
-// `cargo mutants` reads this file but not `cfg(kani)`, and no test compiles the proofs.
+// `cargo mutants` reads this file but not `cfg(kani)`, and no test compiles the proofs. The attribute is
+// for it alone and is never compiled: `false`, because no dependency defines `mutants::skip`.
 #[cfg(kani)]
-#[cfg_attr(test, mutants::skip)]
+#[cfg_attr(false, mutants::skip)]
 #[path = "proofs.rs"]
 mod proofs;
 
@@ -105,28 +106,17 @@ impl Codec {
             }
         };
         let line = self.line.get(..length).unwrap_or_default();
-        let command = command::parse(line);
+        let command = command::parse(line).and_then(|command| {
+            self.state = self.message.follow(&command, !input.is_empty())?;
+            Ok(command)
+        });
         match command {
-            Err(error) => self.state = State::Failed(error),
-            Ok(Command::Bdat { size, last }) => {
-                self.message.begin(size);
-                self.state = State::Chunk { left: size, last };
+            Ok(command) => Ok(Some(Event::Command(command))),
+            Err(error) => {
+                self.state = State::Failed(error);
+                Err(error)
             }
-            // The last chunk ended in a CR, and only another chunk could still bring its LF.
-            Ok(_) if self.message.lines.cr => {
-                self.state = State::Failed(Error::BareCr);
-                return Err(Error::BareCr);
-            }
-            // The session gets the command, and the error at whatever it does next.
-            Ok(Command::Data | Command::StartTls) if !input.is_empty() => {
-                self.state = State::Failed(Error::EarlyBytes);
-            }
-            Ok(Command::Data) => self.state = State::AfterData,
-            Ok(Command::StartTls) => self.state = State::AfterStartTls,
-            Ok(Command::Rset) => self.message.reset(),
-            Ok(_) => {}
         }
-        command.map(|command| Some(Event::Command(command)))
     }
 
     /// The session is about to reply `354` to `DATA` or `220` to `STARTTLS`. `unread` is everything
@@ -306,6 +296,27 @@ impl Message {
     fn reset(&mut self) {
         self.left = self.limit.clone();
         self.excess = Excess::None;
+    }
+
+    /// The state after `command`. `early` says that more bytes came with it.
+    fn follow(&mut self, command: &Command<'_>, early: bool) -> Result<State, Error> {
+        Ok(match *command {
+            Command::Bdat { size, last } => {
+                self.begin(size);
+                State::Chunk { left: size, last }
+            }
+            // The last chunk ended in a CR, and only another chunk could still bring its LF.
+            _ if self.lines.cr => return Err(Error::BareCr),
+            // The session gets the command, and the error at whatever it does next.
+            Command::Data | Command::StartTls if early => State::Failed(Error::EarlyBytes),
+            Command::Data => State::AfterData,
+            Command::StartTls => State::AfterStartTls,
+            Command::Rset => {
+                self.reset();
+                State::Command
+            }
+            _ => State::Command,
+        })
     }
 
     /// `DATA`, or a chunk of `size` bytes, begins. If the budget cannot cover the chunk, or did not cover

@@ -31,7 +31,7 @@ pub enum Command<'a> {
 pub struct Envelope<'a> {
     /// The bytes between `<` and `>`, not parsed and not checked. Empty for `<>`.
     pub path: &'a [u8],
-    parameters: &'a [u8],
+    pub(crate) parameters: &'a [u8],
 }
 
 /// An ESMTP parameter. Its syntax is checked, its meaning is not.

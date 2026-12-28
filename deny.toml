@@ -1,0 +1,27 @@
+# `cargo deny check`: advisories, bans, licences and sources (spec B10.4).
+
+[graph]
+all-features = true
+
+[advisories]
+yanked = "deny"
+
+[bans]
+multiple-versions = "deny"
+wildcards = "deny"
+# First-party crates depend on each other by path, without a version.
+allow-wildcard-paths = true
+
+[licenses]
+# Only what the current dependencies need. A new licence comes with the crate that needs it.
+allow = ["MIT", "Unicode-3.0"]
+unused-allowed-license = "deny"
+
+[licenses.private]
+# First-party crates have no licence yet (decision H1). They are never published.
+ignore = true
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]

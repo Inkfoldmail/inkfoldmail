@@ -1,0 +1,46 @@
+name: ci
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  gates:
+    # A standard Linux runner: the free tier covers it. The iOS build needs no Mac, because a library
+    # is compiled but not linked.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Reads rust-toolchain.toml: the version, the components and the two extra targets.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Cache the tools
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-nextest
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/bin/cargo-vet
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: tools-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml', 'rust-toolchain.toml') }}
+
+      # Does nothing for a tool that the cache already brought in this version.
+      - name: Install the tools
+        run: cargo install --locked cargo-nextest@0.9.152 cargo-deny@0.22.3 cargo-vet@0.10.5
+
+      - name: Run the gates
+        run: cargo xtask ci

@@ -1,0 +1,49 @@
+# The allow-matrix of spec B4, read by `cargo xtask check-layers`. One statement per line:
+#
+#   allow <crate> <dependency>...   <crate> may depend directly on these, and on nothing else.
+#                                   A crate may have several lines; they add up.
+#   dev-only <crate>                any crate may use <crate> as a dev-dependency, and in no other way.
+#   never <crate> <target>          <crate> must not reach <target> through any chain of first-party
+#                                   crates, whatever the allow lines say. Dev-dependencies don't count.
+#
+# A crate with no allow line may depend on nothing. Changing this file changes the architecture: a
+# task card must ask for the line.
+
+allow inkfold-wire serde serde_json
+allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-dalek zeroize
+allow inkfold-envelope inkfold-crypto inkfold-wire
+allow inkfold-pgp pgp
+allow inkfold-keybundle inkfold-crypto inkfold-wire
+allow inkfold-relay-proto inkfold-wire
+allow inkfold-evp postcard
+allow inkfold-mime-guard mail-parser
+allow inkfold-authcheck mail-auth hickory-resolver
+allow inkfold-spool rustix
+allow inkfold-ingest inkfold-store inkfold-evp
+allow inkfold-store rusqlite
+allow inkfold-tenancy rusqlite
+allow inkfold-jmap inkfold-store inkfold-tenancy axum
+allow inkfold-admin-api inkfold-tenancy
+allow inkfold-authsvc opaque-ke webauthn-rs
+# B4 says "rcgen or equivalent".
+allow inkfold-devca rcgen p256
+# B4 says "hickory", which is a family of crates; this is the member B4 names for inkfold-authcheck.
+allow inkfold-mta hickory-resolver rustls
+allow inkfold-pushsvc hyper p256
+allow inkfold-config ed25519-dalek
+allow inkfold-audit sha2
+allow inkfold-obs tracing
+
+dev-only inkfold-testkit
+
+# Layering rule 1: admin code never sees account-database types.
+never inkfold-admin-api inkfold-store
+# Layering rule 2: edge-gate depends on rustix and tokio only.
+allow edge-gate rustix tokio
+# Layering rule 3: ARK unwrap code is never linked into a vault binary. B4 puts the ARK wrap code in
+# inkfold-crypto and names no smaller unit, so the whole crate is refused.
+never vault-core inkfold-crypto
+never vault-auth inkfold-crypto
+
+# Not in B4: the two crates task card T01 allows here.
+allow xtask serde serde_json

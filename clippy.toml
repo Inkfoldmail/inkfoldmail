@@ -1,0 +1,4 @@
+# B10.1 bans these outside tests only. `todo!` has no such switch, so it is denied everywhere.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-panic-in-tests = true

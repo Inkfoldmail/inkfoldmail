@@ -1,0 +1,53 @@
+# Who reviews what (spec B4 and B11.7). The last matching line wins.
+# @Inkfoldmail/owners and @Inkfoldmail/ws1 to ws16 are placeholders for teams that somebody still has
+# to create.
+
+# Everything not listed below, the gates and the lock files included.
+* @Inkfoldmail/owners
+
+# Libraries, by workstream.
+/crates/inkfold-wire/ @Inkfoldmail/ws1
+/crates/inkfold-crypto/ @Inkfoldmail/ws1
+/crates/inkfold-envelope/ @Inkfoldmail/ws1
+/crates/inkfold-pgp/ @Inkfoldmail/ws1
+/crates/inkfold-keybundle/ @Inkfoldmail/ws1
+/crates/inkfold-relay-proto/ @Inkfoldmail/ws14
+/crates/inkfold-evp/ @Inkfoldmail/ws4
+/crates/inkfold-smtp-codec/ @Inkfoldmail/ws2
+/crates/inkfold-mime-guard/ @Inkfoldmail/ws3
+/crates/inkfold-authcheck/ @Inkfoldmail/ws3
+/crates/inkfold-classify/ @Inkfoldmail/ws3
+/crates/inkfold-spool/ @Inkfoldmail/ws4
+/crates/inkfold-ingest/ @Inkfoldmail/ws4
+/crates/inkfold-store/ @Inkfoldmail/ws5
+/crates/inkfold-tenancy/ @Inkfoldmail/ws5
+/crates/inkfold-jmap/ @Inkfoldmail/ws6
+/crates/inkfold-admin-api/ @Inkfoldmail/ws13
+/crates/inkfold-authsvc/ @Inkfoldmail/ws7
+/crates/inkfold-devca/ @Inkfoldmail/ws16
+/crates/inkfold-mta/ @Inkfoldmail/ws8
+/crates/inkfold-pushsvc/ @Inkfoldmail/ws9
+/crates/inkfold-update/ @Inkfoldmail/ws15
+/crates/inkfold-config/ @Inkfoldmail/ws10
+/crates/inkfold-audit/ @Inkfoldmail/ws10
+/crates/inkfold-obs/ @Inkfoldmail/ws10
+/crates/inkfold-testkit/ @Inkfoldmail/ws11
+
+# Binaries. B4 names no workstream for them.
+/crates/edge-smtpd/ @Inkfoldmail/owners
+/crates/edge-keyd/ @Inkfoldmail/owners
+/crates/edge-spool/ @Inkfoldmail/owners
+/crates/edge-out/ @Inkfoldmail/owners
+/crates/edge-public/ @Inkfoldmail/owners
+/crates/edge-gate/ @Inkfoldmail/owners
+/crates/vault-core/ @Inkfoldmail/owners
+/crates/vault-auth/ @Inkfoldmail/owners
+/crates/inkfoldmail-admin/ @Inkfoldmail/owners
+/crates/inkfoldmail/ @Inkfoldmail/owners
+/crates/inkfold-relay/ @Inkfoldmail/owners
+
+# The human owns these (B11.7).
+/spec/ @Inkfoldmail/owners
+/vectors/ @Inkfoldmail/owners
+/deploy/ @Inkfoldmail/owners
+/CLAUDE.md @Inkfoldmail/owners

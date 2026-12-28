@@ -1,0 +1,20 @@
+# The CI gates of spec B10.4, in the order `cargo xtask ci` runs them. A test compares this file with
+# the code, so a gate cannot be dropped, or stay pending, without a reviewed change here.
+live fmt
+live clippy
+live nextest
+live build-wasm
+live build-ios
+live deny
+live advisories
+live vet
+live check-layers
+live spec-trace
+live contract-hash
+pending geiger-delta (no card named yet)
+pending fuzz-smoke (T08)
+pending mutation-tests (first card with logic)
+pending codeowners-paths (T01b)
+pending test-deletion (T01b)
+pending sbom (T45)
+pending reproducible-builds (T45)

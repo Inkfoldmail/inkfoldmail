@@ -5,7 +5,7 @@ use pgp::composed::{KeyType, SignedPublicKey};
 use pgp::crypto::aead::AeadAlgorithm;
 use pgp::crypto::hash::HashAlgorithm;
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
-use pgp::packet::{SignatureConfig, SignatureType, Subpacket, SubpacketData};
+use pgp::packet::{PacketTrait, SignatureConfig, SignatureType, Subpacket, SubpacketData};
 use pgp::ser::Serialize;
 use pgp::types::{KeyDetails, Password, S2kParams, StringToKey, Timestamp};
 
@@ -44,6 +44,15 @@ fn sign_subkey(typ: SignatureType, created: u32, encrypts: bool) -> pgp::packet:
         .unwrap()
 }
 
+/// A revocation of the account's primary key.
+fn revoke_primary_key() -> pgp::packet::Signature {
+    let primary = &account().primary_key;
+    SignatureConfig::from_key(&mut random(), primary, SignatureType::KeyRevocation)
+        .unwrap()
+        .sign_key(primary, &Password::empty(), primary.public_key())
+        .unwrap()
+}
+
 #[test]
 fn a_subkey_that_the_primary_key_did_not_sign_is_refused() {
     let mut key = account().to_public_key();
@@ -54,19 +63,11 @@ fn a_subkey_that_the_primary_key_did_not_sign_is_refused() {
 
 #[test]
 fn a_revoked_certificate_is_refused() {
-    let key = account();
-    let config = SignatureConfig::from_key(
-        &mut random(),
-        &key.primary_key,
-        SignatureType::KeyRevocation,
-    )
-    .unwrap();
-    let primary = &key.primary_key;
-    let revocation = config
-        .sign_key(primary, &Password::empty(), primary.public_key())
-        .unwrap();
-    let mut public = key.to_public_key();
-    public.details.revocation_signatures.push(revocation);
+    let mut public = account().to_public_key();
+    public
+        .details
+        .revocation_signatures
+        .push(revoke_primary_key());
     assert_eq!(parse(&public).unwrap_err(), Error::Certificate);
 }
 
@@ -78,6 +79,145 @@ fn a_revoked_subkey_is_not_used() {
     key.public_subkeys[0].signatures.push(revocation);
     let error = seal_to(&parse(&key).unwrap()).unwrap_err();
     assert_eq!(error, Error::NoSubkey(Subkey::MlKem768X25519));
+}
+
+fn with_header(packet: &impl PacketTrait) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    packet.to_writer_with_header(&mut bytes).unwrap();
+    bytes
+}
+
+/// A packet that a signature can stand after.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum After {
+    PrimaryKey,
+    UserId,
+    Subkey,
+}
+
+/// Parses the account's certificate and seals to it, and parses its secret key, each with one more
+/// signature packet. The key has one subkey, and a user id only where the signature is to follow one.
+fn with_signature(after: After, body: &[u8]) -> [Result<(), Error>; 2] {
+    let mut packet = Vec::new();
+    if after == After::UserId {
+        packet.extend([0xCD, 1, b'a']);
+    }
+    packet.extend([0xC2, 0xFF]);
+    packet.extend(u32::try_from(body.len()).unwrap().to_be_bytes());
+    packet.extend(body);
+
+    let mut key = account().clone();
+    key.secret_subkeys.truncate(1);
+    let mut no_subkey = key.clone();
+    no_subkey.secret_subkeys.clear();
+    let insert = |whole: Vec<u8>, no_subkey: Vec<u8>, primary: Vec<u8>| {
+        let start = match after {
+            After::PrimaryKey => primary,
+            After::UserId => no_subkey,
+            After::Subkey => whole.clone(),
+        };
+        let end = whole.strip_prefix(&start[..]).unwrap();
+        [&start, &packet[..], end].concat()
+    };
+    let public = key.to_public_key();
+    let certificate = insert(
+        public.to_bytes().unwrap(),
+        no_subkey.to_public_key().to_bytes().unwrap(),
+        with_header(&public.primary_key),
+    );
+    let secret = insert(
+        key.to_bytes().unwrap(),
+        no_subkey.to_bytes().unwrap(),
+        with_header(&key.primary_key),
+    );
+    [
+        Certificate::from_bytes(&certificate, &mut budget())
+            .and_then(|certificate| seal_to(&certificate).map(|_| ())),
+        SecretKey::from_bytes(&secret, &mut budget()).map(|_| ()),
+    ]
+}
+
+/// The bytes of a signature with the byte at `index` replaced: 0 is the version, 1 the type, 2 the
+/// public-key algorithm, 3 the hash algorithm, and 4 the first of the hashed length.
+fn altered(signature: &pgp::packet::Signature, index: usize, value: u8) -> Vec<u8> {
+    let mut body = signature.to_bytes().unwrap();
+    body[index] = value;
+    body
+}
+
+#[test]
+fn a_revocation_of_another_version_is_refused_and_not_dropped() {
+    let subkey = sign_subkey(SignatureType::SubkeyRevocation, 1, true);
+    let primary = revoke_primary_key();
+    let refused = [Err(Error::SignatureVersion); 2];
+    for version in [0, 2, 3, 4, 5, 7, 255] {
+        let result = with_signature(After::Subkey, &altered(&subkey, 0, version));
+        assert_eq!(result, refused, "subkey, version {version}");
+        let result = with_signature(After::PrimaryKey, &altered(&primary, 0, version));
+        assert_eq!(result, refused, "primary key, version {version}");
+    }
+    // The same packets as they were signed.
+    let revoked = Err(Error::NoSubkey(Subkey::MlKem768X25519));
+    let result = with_signature(After::Subkey, &altered(&subkey, 0, 6));
+    assert_eq!(result, [revoked, Ok(())]);
+    let result = with_signature(After::PrimaryKey, &altered(&primary, 0, 6));
+    assert_eq!(result, [Err(Error::Certificate), Ok(())]);
+}
+
+#[test]
+fn a_malformed_revocation_is_refused_and_not_dropped() {
+    let revocation = sign_subkey(SignatureType::SubkeyRevocation, 1, true);
+    let whole = revocation.to_bytes().unwrap();
+    let refused = [Err(Error::Damaged); 2];
+    assert_eq!(with_signature(After::Subkey, &[]), refused);
+    assert_eq!(
+        with_signature(After::Subkey, &[&whole[..], &[0]].concat()),
+        refused
+    );
+    let cut_off = &whole[..whole.len() - 1];
+    assert_eq!(with_signature(After::Subkey, cut_off), refused);
+    // A hashed part that is longer than the packet, and an unknown hash algorithm.
+    assert_eq!(
+        with_signature(After::Subkey, &altered(&revocation, 4, 1)),
+        refused
+    );
+    assert_eq!(
+        with_signature(After::Subkey, &altered(&revocation, 3, 99)),
+        refused
+    );
+}
+
+#[test]
+fn a_signature_of_a_type_that_has_no_place_is_refused_and_not_dropped() {
+    let refused = [Err(Error::UnexpectedPacket); 2];
+    let subkey = sign_subkey(SignatureType::SubkeyRevocation, 1, true);
+    for typ in [0x00, 0x10, 0x19, 0x1F, 0x29, 0x30, 0xFF] {
+        let result = with_signature(After::Subkey, &altered(&subkey, 1, typ));
+        assert_eq!(result, refused, "type {typ:#x}");
+    }
+    for typ in [0x18, 0x1F, 0x20, 0x28] {
+        let result = with_signature(After::UserId, &altered(&subkey, 1, typ));
+        assert_eq!(result, refused, "type {typ:#x} after a user id");
+    }
+    // These get to the library, and the signature is not good: self-certification and its revocation.
+    for typ in [0x13, 0x30] {
+        let result = with_signature(After::UserId, &altered(&subkey, 1, typ));
+        assert_eq!(result, [Err(Error::Certificate), Ok(())], "type {typ:#x}");
+    }
+    // Both are good signatures. Each stands where the other belongs.
+    let primary = revoke_primary_key().to_bytes().unwrap();
+    assert_eq!(with_signature(After::Subkey, &primary), refused);
+    assert_eq!(
+        with_signature(After::PrimaryKey, &subkey.to_bytes().unwrap()),
+        refused
+    );
+}
+
+#[test]
+fn a_revocation_with_an_unknown_key_algorithm_is_not_dropped() {
+    let revocation = sign_subkey(SignatureType::SubkeyRevocation, 1, true);
+    let [certificate, _] = with_signature(After::Subkey, &altered(&revocation, 2, 99));
+    assert_eq!(certificate, Err(Error::Certificate));
 }
 
 #[test]

@@ -40,6 +40,8 @@ pub enum Error {
     KeyVersion,
     /// A key packet for another algorithm than Ed25519 and the two of [`Subkey`].
     KeyAlgorithm,
+    /// A signature packet in a key that is not version 6. A version 6 key makes no other.
+    SignatureVersion,
     /// A secret key that is locked with a passphrase, in its primary key or in a subkey.
     LockedKey,
     /// A signature in the certificate does not verify, or the certificate is revoked.
@@ -69,6 +71,7 @@ impl fmt::Display for Error {
             Self::Mode => "the encrypted body does not use OCB",
             Self::KeyVersion => "a key packet is not version 6",
             Self::KeyAlgorithm => "a key packet uses a refused algorithm",
+            Self::SignatureVersion => "a signature packet in a key is not version 6",
             Self::LockedKey => "the secret key is locked with a passphrase",
             Self::Certificate => "the certificate is revoked or a signature in it is not valid",
             Self::NoSubkey(Subkey::MlKem768X25519) => {

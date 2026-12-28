@@ -2,14 +2,16 @@
 
 use std::cell::Cell;
 use std::fmt;
-use std::io::Read;
+use std::io::{BufRead, Read};
 
-use pgp::composed::{Deserializable, SignedPublicKey, SignedPublicSubKey, SignedSecretKey};
+use pgp::composed::{
+    Deserializable, PacketBodyReader, SignedPublicKey, SignedPublicSubKey, SignedSecretKey,
+};
 use pgp::crypto::public_key::PublicKeyAlgorithm;
 use pgp::packet::{Signature, SignatureType};
 use pgp::types::{KeyDetails, KeyVersion, Tag};
 
-use crate::packets::{Metered, next_packet};
+use crate::packets::{Metered, at_end, next_packet};
 use crate::{Budget, Error};
 
 /// The two kinds of encryption subkey (spec B6.4).
@@ -39,16 +41,19 @@ impl Subkey {
 pub struct Certificate(SignedPublicKey);
 
 impl Certificate {
-    /// Parses one certificate and verifies the signatures that the library kept.
+    /// Parses one certificate and verifies every signature in it.
     ///
-    /// Before that, the library drops what it cannot use: a subkey it cannot parse, a subkey without a
-    /// signature, and a signature of an unknown version. None of it is reported here. A dropped subkey is
-    /// never sealed to: without another one of its kind, sealing gives [`Error::NoSubkey`]. A dropped
-    /// revocation has no effect, as if it had been taken out of the certificate.
+    /// A signature that is not version 6, is malformed, or stands after a packet that its type is not for
+    /// is refused, so that no revocation is passed over. **That refuses a whole certificate for one older
+    /// certification by a third party.** Certifications by others are refused in any version.
+    ///
+    /// The library drops a subkey that it cannot parse or that has no signature, and a user id without
+    /// one, and nothing reports it. A dropped subkey is never sealed to: an older one of its kind is, or
+    /// sealing gives [`Error::NoSubkey`]. A revocation that was taken out cannot be seen at all.
     ///
     /// # Errors
-    /// [`Error::Certificate`] for a bad signature or a revoked certificate; otherwise what the bytes or
-    /// the budget call for.
+    /// [`Error::Certificate`] for a bad signature or a revoked certificate; [`Error::SignatureVersion`] for
+    /// a signature that is not version 6; otherwise what the bytes or the budget call for.
     pub fn from_bytes(bytes: &[u8], budget: &mut Budget) -> Result<Self, Error> {
         check_packets(bytes, Tag::PublicKey, Tag::PublicSubkey, budget)?;
         let key = SignedPublicKey::from_bytes(bytes).map_err(|_| Error::Damaged)?;
@@ -91,6 +96,8 @@ pub struct SecretKey(pub(crate) SignedSecretKey);
 impl SecretKey {
     /// Parses one secret key. The caller wipes `bytes`.
     ///
+    /// Its signatures must have the form that [`Certificate::from_bytes`] asks for. They are not verified.
+    ///
     /// # Errors
     /// [`Error::LockedKey`] if any part of the key is locked with a passphrase; otherwise what the bytes
     /// or the budget call for.
@@ -121,6 +128,7 @@ impl fmt::Debug for SecretKey {
 ///
 /// The library passes over packets before the primary key and ignores a second key. It also parses
 /// every algorithm it knows, and a DSA key can make it panic, so only those of spec B6.4 get there.
+/// Signatures that it would drop without a word are refused here: one of them may be a revocation.
 fn check_packets(
     bytes: &[u8],
     primary: Tag,
@@ -135,6 +143,8 @@ fn check_packets(
         cause: &cause,
     };
     let mut first = true;
+    // The key or user id that the next signature is about.
+    let mut owner = primary;
     let mut walk = || {
         while let Some(mut packet) = next_packet(&mut source, &mut budget.packets)? {
             let tag = packet.packet_header().tag();
@@ -142,9 +152,14 @@ fn check_packets(
                 return Err(Error::UnexpectedPacket);
             }
             first = false;
-            if tag == primary || tag == subkey {
+            if tag == Tag::Signature {
+                check_signature(&mut packet, owner)?;
+            } else if tag == primary || tag == subkey {
                 check_key_header(&mut packet)?;
-            } else if tag != Tag::Signature && tag != Tag::UserId {
+                owner = tag;
+            } else if tag == Tag::UserId {
+                owner = tag;
+            } else {
                 return Err(Error::UnexpectedPacket);
             }
             packet.skip().map_err(|_| Error::Damaged)?;
@@ -154,6 +169,34 @@ fn check_packets(
     let walked = walk();
     walked.map_err(|error| cause.take().unwrap_or(error))?;
     if first { Err(Error::Damaged) } else { Ok(()) }
+}
+
+/// The library drops a signature that it cannot read, that has bytes left over, or whose type does not
+/// belong to the packet before it.
+fn check_signature<R: BufRead>(packet: &mut PacketBodyReader<R>, owner: Tag) -> Result<(), Error> {
+    let version = packet.fill_buf().map_err(|_| Error::Damaged)?.first();
+    if version.is_some_and(|version| *version != 6) {
+        return Err(Error::SignatureVersion);
+    }
+    let signature = Signature::try_from_reader(packet.packet_header(), &mut *packet)
+        .map_err(|_| Error::Damaged)?;
+    if !at_end(packet)? {
+        return Err(Error::Damaged);
+    }
+    let typ = signature.typ();
+    let belongs = match owner {
+        Tag::UserId => signature.is_certification(),
+        Tag::PublicSubkey | Tag::SecretSubkey => matches!(
+            typ,
+            Some(SignatureType::SubkeyBinding | SignatureType::SubkeyRevocation)
+        ),
+        _ => matches!(typ, Some(SignatureType::Key | SignatureType::KeyRevocation)),
+    };
+    if belongs {
+        Ok(())
+    } else {
+        Err(Error::UnexpectedPacket)
+    }
 }
 
 /// A key packet starts with its version, four bytes of creation time and its algorithm.

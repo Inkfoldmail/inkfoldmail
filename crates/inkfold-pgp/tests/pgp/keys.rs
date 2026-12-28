@@ -5,9 +5,11 @@ use pgp::composed::{KeyType, SignedPublicKey};
 use pgp::crypto::aead::AeadAlgorithm;
 use pgp::crypto::hash::HashAlgorithm;
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
-use pgp::packet::{PacketTrait, SignatureConfig, SignatureType, Subpacket, SubpacketData};
+use pgp::packet::{PacketTrait, SignatureConfig, SignatureType, Subpacket, SubpacketData, UserId};
 use pgp::ser::Serialize;
-use pgp::types::{KeyDetails, Password, S2kParams, StringToKey, Timestamp};
+use pgp::types::{
+    KeyDetails, PacketHeaderVersion, Password, S2kParams, StringToKey, Tag, Timestamp,
+};
 
 use crate::support::{MARKER, TEXT, account, budget, generate, open, random, secret};
 
@@ -95,16 +97,34 @@ enum After {
     Subkey,
 }
 
-/// Parses the account's certificate and seals to it, and parses its secret key, each with one more
-/// signature packet. The key has one subkey, and a user id only where the signature is to follow one.
+/// A packet with this first byte, which holds the tag.
+fn packet(first: u8, body: &[u8]) -> Vec<u8> {
+    let length = u32::try_from(body.len()).unwrap().to_be_bytes();
+    [&[first, 0xFF], &length[..], body].concat()
+}
+
+/// Parses a certificate and seals to it, and parses a secret key.
+fn use_both(certificate: &[u8], secret: &[u8]) -> [Result<(), Error>; 2] {
+    [
+        Certificate::from_bytes(certificate, &mut budget())
+            .and_then(|certificate| seal_to(&certificate).map(|_| ())),
+        SecretKey::from_bytes(secret, &mut budget()).map(|_| ()),
+    ]
+}
+
+/// The account's certificate and secret key, each with one more signature packet.
 fn with_signature(after: After, body: &[u8]) -> [Result<(), Error>; 2] {
+    with_packet(after, &packet(0xC2, body))
+}
+
+/// The account's certificate and secret key, each with one more packet. The key has one subkey, and a
+/// user id only where the packet is to follow one.
+fn with_packet(after: After, more: &[u8]) -> [Result<(), Error>; 2] {
     let mut packet = Vec::new();
     if after == After::UserId {
         packet.extend([0xCD, 1, b'a']);
     }
-    packet.extend([0xC2, 0xFF]);
-    packet.extend(u32::try_from(body.len()).unwrap().to_be_bytes());
-    packet.extend(body);
+    packet.extend(more);
 
     let mut key = account().clone();
     key.secret_subkeys.truncate(1);
@@ -130,11 +150,7 @@ fn with_signature(after: After, body: &[u8]) -> [Result<(), Error>; 2] {
         no_subkey.to_bytes().unwrap(),
         with_header(&key.primary_key),
     );
-    [
-        Certificate::from_bytes(&certificate, &mut budget())
-            .and_then(|certificate| seal_to(&certificate).map(|_| ())),
-        SecretKey::from_bytes(&secret, &mut budget()).map(|_| ()),
-    ]
+    use_both(&certificate, &secret)
 }
 
 /// The bytes of a signature with the byte at `index` replaced: 0 is the version, 1 the type, 2 the
@@ -252,6 +268,141 @@ fn the_newest_subkey_is_used() {
         key.secret_subkeys = vec![new.clone()];
         assert_eq!(open(&pkesk, &seipd, &secret(&key)).unwrap(), TEXT);
     }
+}
+
+fn both_forms(key: &pgp::composed::SignedSecretKey) -> [Vec<u8>; 2] {
+    [
+        key.to_public_key().to_bytes().unwrap(),
+        key.to_bytes().unwrap(),
+    ]
+}
+
+#[test]
+fn a_subkey_without_a_signature_is_refused_and_not_dropped() {
+    // The newest of its kind and the last packet, then with the older one, which is signed, behind it.
+    for newest in [1, 0] {
+        let mut key = rotated_key();
+        if newest == 0 {
+            key.secret_subkeys.swap(0, 1);
+        }
+        let mut public = key.to_public_key();
+        public.public_subkeys[newest].signatures.clear();
+        key.secret_subkeys[newest].signatures.clear();
+        let result = use_both(&public.to_bytes().unwrap(), &key.to_bytes().unwrap());
+        assert_eq!(result, [Err(Error::Unsigned); 2], "subkey {newest}");
+    }
+}
+
+#[test]
+fn a_user_id_without_a_signature_is_refused_and_not_dropped() {
+    let refused = [Err(Error::Unsigned); 2];
+    assert_eq!(with_packet(After::UserId, &[]), refused);
+    // Followed by another user id.
+    assert_eq!(with_packet(After::UserId, &[0xCD, 1, b'b']), refused);
+}
+
+/// The library stops at a user id behind a subkey: it drops that and every subkey after it.
+#[test]
+fn a_user_id_behind_a_subkey_is_refused_and_nothing_after_it_dropped() {
+    let key = rotated_key();
+    let mut start = key.clone();
+    let newest = start.secret_subkeys.pop().unwrap();
+    let primary = &key.primary_key;
+    let id = UserId::from_str(PacketHeaderVersion::New, "a").unwrap();
+    let certification =
+        SignatureConfig::from_key(&mut random(), primary, SignatureType::CertPositive)
+            .unwrap()
+            .sign_certification(
+                primary,
+                primary.public_key(),
+                &Password::empty(),
+                Tag::UserId,
+                &id,
+            )
+            .unwrap();
+    let user = [with_header(&id), with_header(&certification)].concat();
+    let [certificate, secret] = both_forms(&start);
+    let result = use_both(
+        &[
+            &certificate[..],
+            &user,
+            &newest.signed_public_key().to_bytes().unwrap(),
+        ]
+        .concat(),
+        &[&secret[..], &user, &newest.to_bytes().unwrap()].concat(),
+    );
+    assert_eq!(result, [Err(Error::UnexpectedPacket); 2]);
+}
+
+#[test]
+fn a_subkey_that_the_library_cannot_parse_is_refused_and_not_dropped() {
+    /// The key with the packet of its newest subkey altered. The signature stays.
+    fn alter(alteration: fn(&mut Vec<u8>)) -> [Result<(), Error>; 2] {
+        let key = rotated_key();
+        let newest = &key.secret_subkeys[1];
+        let mut older = key.clone();
+        older.secret_subkeys.truncate(1);
+        let [certificate, secret] = both_forms(&older);
+        let signature = with_header(&newest.signatures[0]);
+        let mut public = newest.key.public_key().to_bytes().unwrap();
+        let mut private = newest.key.to_bytes().unwrap();
+        alteration(&mut public);
+        alteration(&mut private);
+        use_both(
+            &[&certificate[..], &packet(0xCE, &public), &signature].concat(),
+            &[&secret[..], &packet(0xC7, &private), &signature].concat(),
+        )
+    }
+    let refused = [Err(Error::Damaged); 2];
+    assert_eq!(alter(|_| {}), [Ok(()); 2]);
+    // The library keeps a secret subkey with a byte left over, and passes over the byte.
+    let left_over = alter(|body| body.push(0));
+    assert_eq!(left_over, [Err(Error::Damaged), Ok(())]);
+    assert_eq!(alter(|body| body.truncate(100)), refused, "cut off");
+    assert_eq!(alter(|body| body.truncate(6)), refused, "header only");
+    // Bytes 6 to 9 are the length of the public part, then come 32 bytes for X25519.
+    assert_eq!(alter(|body| body[6..10].fill(0)), refused, "length 0");
+    assert_eq!(
+        alter(|body| body[42..45].fill(0xFF)),
+        refused,
+        "a number that ML-KEM does not allow"
+    );
+}
+
+#[test]
+fn a_key_with_a_user_id_and_two_subkeys_of_each_kind_is_accepted() {
+    use pgp::composed::{EncryptionCaps, SecretKeyParamsBuilder, SubkeyParamsBuilder};
+    use pgp::types::KeyVersion;
+    let subkeys = [
+        KeyType::MlKem768X25519,
+        KeyType::X25519,
+        KeyType::MlKem768X25519,
+        KeyType::X25519,
+    ]
+    .map(|kind| {
+        SubkeyParamsBuilder::default()
+            .version(KeyVersion::V6)
+            .key_type(kind)
+            .can_encrypt(EncryptionCaps::All)
+            .build()
+            .unwrap()
+    })
+    .into();
+    let key = SecretKeyParamsBuilder::default()
+        .version(KeyVersion::V6)
+        .key_type(KeyType::Ed25519)
+        .can_certify(true)
+        .primary_user_id("a".into())
+        .subkeys(subkeys)
+        .build()
+        .unwrap()
+        .generate(&mut random())
+        .unwrap();
+    assert_eq!(key.details.users.len(), 1);
+    let certificate = parse(&key.to_public_key()).unwrap();
+    let mut seipd = Vec::new();
+    let pkesk = seal_message(&certificate, true, TEXT, &mut seipd).unwrap();
+    assert_eq!(open(&pkesk, &seipd, &secret(&key)).unwrap(), TEXT);
 }
 
 /// A key with two post-quantum subkeys, made at different times.

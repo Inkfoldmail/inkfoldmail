@@ -8,7 +8,7 @@ use pgp::composed::{
     Deserializable, PacketBodyReader, SignedPublicKey, SignedPublicSubKey, SignedSecretKey,
 };
 use pgp::crypto::public_key::PublicKeyAlgorithm;
-use pgp::packet::{Signature, SignatureType};
+use pgp::packet::{PublicSubkey, SecretSubkey, Signature, SignatureType};
 use pgp::types::{KeyDetails, KeyVersion, Tag};
 
 use crate::packets::{Metered, at_end, next_packet};
@@ -47,13 +47,13 @@ impl Certificate {
     /// is refused, so that no revocation is passed over. **That refuses a whole certificate for one older
     /// certification by a third party.** Certifications by others are refused in any version.
     ///
-    /// The library drops a subkey that it cannot parse or that has no signature, and a user id without
-    /// one, and nothing reports it. A dropped subkey is never sealed to: an older one of its kind is, or
-    /// sealing gives [`Error::NoSubkey`]. A revocation that was taken out cannot be seen at all.
+    /// A subkey that cannot be parsed, and a subkey or user id without a signature, are refused as well, so
+    /// that an older subkey never stands in for a newer one unnoticed. User ids come before the subkeys. What was taken out of the
+    /// certificate whole, a subkey with its signatures or a revocation, cannot be seen at all.
     ///
     /// # Errors
     /// [`Error::Certificate`] for a bad signature or a revoked certificate; [`Error::SignatureVersion`] for
-    /// a signature that is not version 6; otherwise what the bytes or the budget call for.
+    /// a signature that is not version 6; [`Error::Unsigned`] for a missing one; otherwise what the bytes or the budget call for.
     pub fn from_bytes(bytes: &[u8], budget: &mut Budget) -> Result<Self, Error> {
         check_packets(bytes, Tag::PublicKey, Tag::PublicSubkey, budget)?;
         let key = SignedPublicKey::from_bytes(bytes).map_err(|_| Error::Damaged)?;
@@ -96,7 +96,8 @@ pub struct SecretKey(pub(crate) SignedSecretKey);
 impl SecretKey {
     /// Parses one secret key. The caller wipes `bytes`.
     ///
-    /// Its signatures must have the form that [`Certificate::from_bytes`] asks for. They are not verified.
+    /// Its packets must have the form that [`Certificate::from_bytes`] asks for. Its signatures are not
+    /// verified.
     ///
     /// # Errors
     /// [`Error::LockedKey`] if any part of the key is locked with a passphrase; otherwise what the bytes
@@ -128,7 +129,8 @@ impl fmt::Debug for SecretKey {
 ///
 /// The library passes over packets before the primary key and ignores a second key. It also parses
 /// every algorithm it knows, and a DSA key can make it panic, so only those of spec B6.4 get there.
-/// Signatures that it would drop without a word are refused here: one of them may be a revocation.
+/// What it would drop without a word is refused here: a signature may be a revocation, and a subkey may
+/// be the newest.
 fn check_packets(
     bytes: &[u8],
     primary: Tag,
@@ -145,26 +147,37 @@ fn check_packets(
     let mut first = true;
     // The key or user id that the next signature is about.
     let mut owner = primary;
+    let mut unsigned = false;
     let mut walk = || {
         while let Some(mut packet) = next_packet(&mut source, &mut budget.packets)? {
             let tag = packet.packet_header().tag();
-            if first != (tag == primary) {
+            // The library stops at a user id behind a subkey, and drops the subkeys that follow.
+            if first != (tag == primary) || (tag == Tag::UserId && owner == subkey) {
                 return Err(Error::UnexpectedPacket);
             }
             first = false;
             if tag == Tag::Signature {
                 check_signature(&mut packet, owner)?;
-            } else if tag == primary || tag == subkey {
-                check_key_header(&mut packet)?;
+                unsigned = false;
+            } else if tag == primary || tag == subkey || tag == Tag::UserId {
+                if unsigned {
+                    return Err(Error::Unsigned);
+                }
+                if tag != Tag::UserId {
+                    check_key(&mut packet)?;
+                }
                 owner = tag;
-            } else if tag == Tag::UserId {
-                owner = tag;
+                unsigned = tag != primary;
             } else {
                 return Err(Error::UnexpectedPacket);
             }
             packet.skip().map_err(|_| Error::Damaged)?;
         }
-        Ok(())
+        if unsigned {
+            Err(Error::Unsigned)
+        } else {
+            Ok(())
+        }
     };
     let walked = walk();
     walked.map_err(|error| cause.take().unwrap_or(error))?;
@@ -199,8 +212,10 @@ fn check_signature<R: BufRead>(packet: &mut PacketBodyReader<R>, owner: Tag) -> 
     }
 }
 
-/// A key packet starts with its version, four bytes of creation time and its algorithm.
-fn check_key_header(packet: &mut impl Read) -> Result<(), Error> {
+/// A key packet starts with its version, four bytes of creation time and its algorithm. The library
+/// drops a subkey that it cannot parse, and a public one with bytes left over. A primary key like that is
+/// an error there.
+fn check_key<R: BufRead>(packet: &mut PacketBodyReader<R>) -> Result<(), Error> {
     let mut header = [0; 6];
     packet.read_exact(&mut header).map_err(|_| Error::Damaged)?;
     let [version, .., algorithm] = header;
@@ -211,5 +226,16 @@ fn check_key_header(packet: &mut impl Read) -> Result<(), Error> {
     if algorithm != PublicKeyAlgorithm::Ed25519 && Subkey::from_algorithm(algorithm).is_none() {
         return Err(Error::KeyAlgorithm);
     }
-    Ok(())
+    let packet_header = packet.packet_header();
+    let mut body = header.chain(packet);
+    let parsed = match packet_header.tag() {
+        Tag::PublicSubkey => PublicSubkey::try_from_reader(packet_header, &mut body).is_ok(),
+        Tag::SecretSubkey => SecretSubkey::try_from_reader(packet_header, &mut body).is_ok(),
+        _ => return Ok(()),
+    };
+    if parsed && at_end(&mut body)? {
+        Ok(())
+    } else {
+        Err(Error::Damaged)
+    }
 }

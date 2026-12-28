@@ -42,6 +42,8 @@ pub enum Error {
     KeyAlgorithm,
     /// A signature packet in a key that is not version 6. A version 6 key makes no other.
     SignatureVersion,
+    /// A subkey or a user id in a key that no signature follows.
+    Unsigned,
     /// A secret key that is locked with a passphrase, in its primary key or in a subkey.
     LockedKey,
     /// A signature in the certificate does not verify, or the certificate is revoked.
@@ -72,6 +74,7 @@ impl fmt::Display for Error {
             Self::KeyVersion => "a key packet is not version 6",
             Self::KeyAlgorithm => "a key packet uses a refused algorithm",
             Self::SignatureVersion => "a signature packet in a key is not version 6",
+            Self::Unsigned => "a subkey or a user id in a key has no signature",
             Self::LockedKey => "the secret key is locked with a passphrase",
             Self::Certificate => "the certificate is revoked or a signature in it is not valid",
             Self::NoSubkey(Subkey::MlKem768X25519) => {

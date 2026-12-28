@@ -148,8 +148,8 @@ them therefore isolates nothing: whoever has one has the other.
    - a newer signed device list on the edge is adopted;
    - a stop on either side holds on both, and only an AIK-signed list of a higher version clears it. The owner has no choice
      here, because a choice would let an owner key admit a device;
-   - the device index is built from the adopted list, less the stopped devices. A list that the AIK at the head of the adopted
-     chain did not sign counts as none;
+   - how the vault builds the device index from the adopted list, and what it does with a list that the AIK at the head of the
+     adopted chain did not sign: Not settled; see design A, section 9. This point is not rewritten;
    - after it, only a listed device that is not stopped gets a session.
 
    What becomes of a member whose device is then in no list: Not settled; see design A, section 9. This point is not rewritten.
@@ -194,7 +194,7 @@ them therefore isolates nothing: whoever has one has the other.
   once and the reset shows as pending until the edge acknowledges it; after a reset another device is
   refused until it is linked again.
 - Tests for a restore: a stop that only one side holds is on both after the lift; a device in the backup's index that is not in
-  the adopted list, or that is stopped, gets no session and registers nothing.
+  the adopted list, or that is stopped, gets no session.
 - Tests: a signature whose `install_id` is another install's is refused; a change to any signed field of
   a grant, its type and serial included, breaks the signature; a device stop reaches the edge without
   waiting for a snapshot; a snapshot that omits the stop does not lift it, and an AIK-signed device list
@@ -225,6 +225,7 @@ None.
 | VB-33 | Answered here, point 4, and ADR-007 point 8 |
 | WA-10 | Awaits the CEO. Consequences |
 | WA-12 | Answered in design A, section 2, "The card". Not restated here: its condition is a lost vault, and what counts as lost is ZA-01 |
+| WC-14 | Answered in ADR-007 point 6: the edge keeps the whole install manifest. Point 2's rule for signed bytes stands |
 | WC-02 | **Open:** request 5. Point 4 answers the rest that concerns devices |
 | WC-07 | Answered here, point 2: `restore-report` |
 | WB-05 | Applied here, point 2: the lift takes the threshold |

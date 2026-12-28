@@ -11,13 +11,12 @@
 
 > **Still open (2026-12-28).** Points 1 to 3, 5, 7 and 9, and points 4, 6 and 8 for normal running, can be read as they
 > stand. Not to be built on yet:
-> - a reset made with no vault in reach, when its words are shown, and what a device holds while a reset waits
->   (YC-01, XA-06, ZA-01 to ZA-03, ZC-01, VA-19). Not settled; point 6 leaves it out;
-> - whether a reset replaces the account key and the reading keys, and how long a device keeps the old ones (design C,
->   requests 1 and 2; WC-02), and how a member with a device but not the restored password gets in (request 3; XC-02).
->   **These block the restore drill;**
-> - recovery on a closed account, shut until the owners' approval has a form (XA-08);
-> - the residuals that VA-10, VA-11 and VA-13 ask to be worded or limited, with no ruling yet;
+> - a reset made at an edge rebuild, with or without a vault in reach, when its words are shown, and what a device
+holds while a reset waits >   (YC-01, XA-06, ZA-01 to ZA-03, ZC-01, VA-19). Not settled; point 6 leaves it out; > -
+whether a reset replaces the account key and the reading keys, and how long a device keeps the old ones (design C,
+>   requests 1 and 2; WC-02), and how a member with a device but not the restored password gets in (request 3;
+XC-02). >   **These block the restore drill;** > - recovery on a closed account, shut until the owners' approval
+has a form (XA-08); > - the residuals that VA-10, VA-11 and VA-13 ask to be worded or limited, with no ruling yet;
 > - WA-10 and WC-11 await the CEO.
 
 ## Context
@@ -102,10 +101,11 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
      device of the account must be linked again (point 6);
    - if the server is restored from a backup made before your account, you need your device and your words to get back in;
      with the device alone, the account is lost;
-   - after the server restarts, nobody can read mail until it has reached the edge (awaits the CEO, WC-11: this line falls
-     away on a "yes" to serving without the edge);
+   - after the server restarts, nobody can read mail until it has reached the edge. *Awaits the CEO (WC-11):* on a "no" to
+     serving without the edge the line stands, and on a "yes" it goes;
    - whoever signs for the owners and runs the edge can, by rebuilding it, receive your new mail and send as you. They cannot
-     read the mail that is already stored (awaits the CEO, WA-10, part 1);
+     read the mail that is already stored. *Awaits the CEO (WA-10), part 1:* on a "yes" the line stands, and on a "no" it goes,
+     because no list may then replace a member's key;
    - someone who has a member's unlocked device and also an owner key can give that member's address away,
      and making new words does not bring it back. That is why the app asks for the password before it
      hands over an address (point 8);
@@ -145,26 +145,20 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
    - *A reset is complete* when the edge has acknowledged it. After any reset, every other device of the
      account is linked again from the device that made the reset, because the device list starts again
      under the new AIK. That is a cost, and the onboarding text says so.
-   - *A reset in front of the owner,* at an edge rebuild (design A, section 2). It is asked for when the chain in a member's
-     card does not contain the head that the newest receipt names, or when two compared cards for one account fork. Another
-     device is asked for first. The member then makes the reset with the current words, through a vault that serves, and hands
-     over a second card. The owner's tool takes it if its chain is the first card's chain plus one reset, signed by the
-     recovery key that the chain named. A replaced AIK or a replaced sheet can add nothing after it. A member without the
-     words cannot make it, and the account is then ended.
-   - *A reset with no vault in reach; when the new words are shown; what a device holds while a reset waits; what waiting costs
-     the member; and whether an old daily list alone asks for a reset.* Not settled; see design A, section 9. This point is
-     not rewritten.
+   - *A reset made in front of the owner at an edge rebuild, with or without a vault in reach; when the new words are shown;
+     what a device holds while a reset waits; what waiting costs the member; and whether an old daily list alone asks for a
+     reset.* Not settled; see design A, section 9. This point is not rewritten.
    - *After a restore* the vault adopts a reset that the backup lacks. The words that it replaced recover nothing, and the old
      wrap is set aside (ADR-007 point 8 (i), step 6). How the member then gets back in: Not settled; see design A, section 9.
      This point is not rewritten.
    - *After the install is founded again* (ADR-014 point 7) the wrap of the ARK still holds the old
      root, and a vault can always serve an old wrap. So the re-anchor is followed by a reset: the client
      asks for the words and makes new ones, and the member destroys the old sheet. The other devices are
-     linked again, as after any reset. That the members are carried over at all awaits the CEO (WA-10, part 2; ADR-009
-     point 1). At the re-anchor the client also shows which addresses the
-     account holds in the new install, and which it held before and no longer holds. A member without
-     the words is carried over by a card without them, has no working recovery afterwards, is told so, and must
-     not use an old sheet if it turns up.
+     linked again, as after any reset. *Awaits the CEO (WA-10), part 2:* on a "yes"
+     the owners' list carries the members over, as this paragraph says. On a "no" it may not (ADR-009 point 1). At
+     the re-anchor the client also shows which addresses the account holds in the new install, and which it held
+     before and no longer holds. A member without the words is carried over by a card without them, has no working
+     recovery afterwards, is told so, and must not use an old sheet if it turns up.
 7. **No organisation recovery in V1.** No organisation recovery key is created, no member key is wrapped
    to an owner or admin, and the related table, label and policy setting are left out of the V1
    contracts.
@@ -188,7 +182,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
    - *Suspending* blocks the account's sessions on the vault and its submissions on the edge. It does not
      change routing: mail for the account's addresses is still accepted, sealed to the member's keys and
      stored. To refuse mail for an address, the separate stop flag exists (ADR-013). Lifting a
-     suspension restores the same state, except for submissions that failed at the queue's time limit meanwhile. The member's devices show it.
+     suspension restores the same state, except for submissions that failed at the queue's time limit meanwhile.
+     The member's devices show it.
      - It travels to the edge as a device stop does: in its own frame at once, and in every snapshot. It
        ends only by an explicit lift. A snapshot that omits it does not lift it.
      - Submissions of the account still queued on the edge are held, neither sent nor failed, and go out
@@ -265,8 +260,6 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   over an address with a release while the one who can sign it still can.
 - **Recovery needs the edge.** A member cannot recover while the edge has been out of reach for 36 hours
   (point 2), except from a healthy vault while the edge is lost or rebuilding.
-- **A restore can cost a member the account.** One whose account was made after the backup and who has no words, or no device,
-  has no way in (design C, 3.6, rows 8 and 9). The owner's tool asks about both before `create empty` is chosen.
 - **A removed owner key with the vault** can keep a recovering app on an old roster until somebody compares the fingerprint
   (design B, row 8).
 - **A stolen device whose keys were copied is cut off only by a reset,** and a reset needs the words (point
@@ -302,27 +295,27 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   with the edge out of reach, that device is stopped on the vault at once and the reset shows as pending
   until the edge acknowledges it; after a reset the account's other devices have no access until they
   are linked again; recovery is refused when the vault's last acknowledgement from the edge is older
-  than 36 hours; after a re-anchor and its reset, a recovering app pins the new root.
+  than 36 hours, and allowed by a healthy vault while the edge is lost or rebuilding; after a re-anchor and its
+  reset, a recovering app pins the new root.
 - Tests for a device link: a vault that swaps the hand-over key or the device key obtains no key and no
   device.
 - Tests for point 8: a suspended account has no session and no submission, and mail for it is still
-  accepted and stored; lifting the suspension restores the same state; a snapshot that omits a
-  suspension does not lift it; queued submissions of a suspended account are held, and go out after the
-  lift; after a lift an account that only one side held suspended is as the owner decided, on both
-  hosts; an admin who is not an owner cannot finish a deletion; a device revoked by the server comes back only through a link or recovery; a
-  reassignment signed under a delegation is refused; a moved address with `may_send` true and no release
-  from its `send_holder` is refused, also in a second owner-signed grant, and also when that
-  `send_holder` only ever received on the address; a release on a connection without a password login is
-  not relayed; after a restore from a backup older than a revocation, the revoked device gets no
-  session.
+  accepted and stored; lifting the suspension restores the same state, except for submissions that failed at the
+  queue's time limit meanwhile; a snapshot that omits a suspension does not lift it; queued submissions of a
+  suspended account are held, and go out after the lift; after a lift an account that only one side held suspended
+  is as the owner decided, on both hosts; an admin who is not an owner cannot finish a deletion; a device revoked
+  by the server comes back only through a link or recovery; a reassignment signed under a delegation is refused; a
+  moved address with `may_send` true and no release from its `send_holder` is refused, also in a second
+  owner-signed grant, and also when that `send_holder` only ever received on the address; a release on a connection
+  without a password login is not relayed; after a restore from a backup older than a revocation, the revoked
+  device gets no session.
 - Tests for the words check: words that do not fit the head of the app's own chain write no card; a card without the words is
-  refused until the owner has confirmed the loss, and refused when its chain does not contain the head of the newest receipt; a
-  second card is taken only if it is the first chain plus one reset under the recovery key that the chain named.
+  refused until the owner has confirmed the loss, and refused when its chain does not contain the head of the newest receipt.
 
 ## Open
 
-- **Not settled: a reset with no vault in reach** (XA-06, YC-01, ZA-01 to ZA-03, ZC-01). Design A, section 9, with its three
-  questions. Point 6 names what is left out.
+- **Not settled: a reset at an edge rebuild, and one with no vault in reach** (XA-06, YC-01, ZA-01 to ZA-03,
+  ZC-01). Design A, section 9, with its three questions. Point 6 names what is left out.
 - **VA-19.** The time limit for what a device holds while a reset waits, and when the member may destroy the old sheet. The answer
   belongs in point 6.
 - **Request 1 of design C,** to `spec/crypto.md` and point 6. Does a reset replace the account key and the reading keys, or only the
@@ -354,6 +347,7 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 |---|---|
 | VA-01 | Answered in design A (section 3, events 1 to 5; section 5). The residual is stated here in point 8 and awaits the CEO (WA-10) |
 | VA-02 | Answered in design A, section 5; the words check here, point 3 |
+| VA-03 | Answered in design A, section 5: a member whose reset lost the race to a rotation signs it again with the same words. What the device keeps for that is VA-19 |
 | VA-04 | Answered in design B, sections 3.1 to 3.4; the recovering app here, point 3 |
 | VA-10 | **Open** in part. Above |
 | VA-11 | **Open** in part. Above |
@@ -364,7 +358,7 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 | VB-11 | Answered here, point 8, and ADR-007 point 8 (g) |
 | VB-34, lifting a suspension | Answered here, point 8, in the reviewer's words |
 | WA-01 | Answered here, point 3. Residual: old words typed into an old device, or a card without the words |
-| WA-02, WA-08, XA-05 | Answered in design A, section 2, and here, point 6, for a vault that serves. The rule of XA-05 for a stale list is left out here, because the third question of "Not settled" asks about it |
+| WA-02, WA-08, XA-05 | Closed by the status table of design A, through its section 2, step 4. Section 9 marks that step "Not settled", so it is not carried here and point 6 does not answer them |
 | WA-10 | Awaits the CEO. Points 4, 6 and 8 |
 | WB-01, XB-01 | Answered in design B, 3.2; point 3 here refers to it |
 | WC-02 | **Open:** requests 1, 2 and 3 |
@@ -423,11 +417,11 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 ## History
 
 - 2026-12-28: point 6 no longer has the client keep "what it needs to sign it again over a newer link", and says nothing about a reset
-  made without the vault. Both wait for design A, section 9.
+  made at an edge rebuild or without the vault. Both wait for design A, section 9.
 - 2026-12-28: point 8 had an account stay suspended after a restore if either side said so. The owner now decides, and the answer is
   stored (design C).
-- 2026-12-28: the confirmation that a device signed after an edge rebuild is gone (design A). An account goes live when its chain ends in
-  the head that the owners' list names.
+- 2026-12-28: the confirmation that a device signed after an edge rebuild is gone (design A). An account goes live
+  when its chain ends in the head that the owners' list names.
 - 2026-12-28: cut from V1 by the designs: the words-only path of a rebuild and `recovery_hash` (a member with the words and no device
   recovers in a fresh app first), and supplements to the owners' list. Organisation recovery stays out (point 7).
 

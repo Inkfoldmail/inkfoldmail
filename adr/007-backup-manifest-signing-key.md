@@ -172,20 +172,19 @@ accepted. That is the independent trusted record that demonstration 4 of the CEO
    1. adopts the newer signed objects, the stops and the decisions. An account that has ended loses its
       devices, sessions, password record, recovery identity, wrap and queue. Its stored mail is kept or
       deleted as decided;
-   2. builds the device index from the adopted device list, less the stopped devices. A list that the AIK at
-      the head of the adopted chain did not sign counts as none. For a member whose device is then in no list:
-      Not settled; see design A, section 9. This point is not rewritten;
+   2. builds the device index. How, and what becomes of a member whose device is then in no list: Not settled;
+      see design A, section 9. This point is not rewritten;
    3. deletes every session, refresh token, open invite and open device link that came from the backup;
    4. settles the submission queue (ADR-006 point 9);
    5. stores each delivery id on the hand-over list that the account lacks, marked *missing*, with its time.
       The member's list of lost mail is made from these;
    6. if the adopted chain has a reset that the backup lacks, removes the restored recovery identity and sets
-      the restored wrap of the account key aside. Nobody gets that wrap except a logged-in, listed device of
-      the account. It has no age limit and goes with the account.
+      the restored wrap of the account key aside.
 
    If the cause is `edge holding` and the vault knew everything that the edge showed, nothing was lost, and
    steps 3 to 6 are skipped: sessions, invites, links and queued messages go on. Design C, 3.6, lists the
-   conditions. The vault works this out before the first row and stores the answer.
+   conditions. The vault works this out before the first row and stores the answer. Whether this or (j) governs an
+   account that is held on the edge is a contradiction in design C ("Open").
 
    The last transaction ends RESTRICTED, stores the lift floor and the raised counters, and logs the snapshot
    and the manifest that the edge report names. The vault is then CHECKING, and serves only after V3. It then
@@ -271,8 +270,11 @@ accepted. That is the independent trusted record that demonstration 4 of the CEO
 
 - **VB-12:** the home of the hand-over list and its moment of writing (ADR-019 point 7).
 - **A reset with no vault in reach, and a device in no adopted list** (YC-01, ZA-01 to ZA-03, ZC-01). Design A,
-  section 9. It includes whether `rolled back` counts as a lost vault, and what governs a held account after a
-  lift in which nothing was lost.
+  section 9. It includes whether `rolled back` counts as a lost vault.
+- **Two sentences of design C contradict each other** for an account that is held on the edge, after a lift with the
+  cause `edge holding` in which nothing was lost. Section 3.6 says "Sessions, invites and device links go on". Section 3.4
+  says "No device of it has a session". Point 8 (i) carries the first and point 8 (j) the second. Neither is chosen here
+  (design A, section 9, question 2).
 - **ZC-02:** when the edge was rebuilt after an account ended, the account frame proves the end by the owners'
   list. Not stated: under which roster the vault verifies that list, what the `ended` hash holds when only the
   daily list says so, and why the mailbox is then deleted with no choice of `keep as ciphertext`.
@@ -312,7 +314,7 @@ accepted. That is the independent trusted record that demonstration 4 of the CEO
 | VB-13 | Answered in ADR-006 point 9 |
 | VB-14 | Partly: what a restore marks is settled (ADR-006 point 9). The table of states is open |
 | VB-17, VB-20, VB-21, VB-29 | Open, in ADR-019. For VB-21 the tool shows "unknown" and not zero when the hand-over list is lost |
-| VB-33 | Answered here, point 8 (d) and (i) step 2 |
+| VB-33 | Answered for the restricted state, point 8 (d). For the time after the lift, ADR-003 point 4 has the rule. How the index is built is not settled (point 8 (i), step 2) |
 | VB-34, `restored_from` | Answered here, point 3 |
 | VB-34, no change request named | Answered here, "Spec changes owed" |
 | VB-37, first item | Partly: after both are lost, the lift settles suspensions. A rebuild with a healthy vault is design A, event 16 |
@@ -335,6 +337,8 @@ accepted. That is the independent trusted record that demonstration 4 of the CEO
 | XA-08 | **Open:** the form of the owners' approval. Point 8 (j) |
 | YC-01, ZA-01 to ZA-03, ZC-01 | **Not settled.** Design A, section 9 |
 | ZC-02 | **Open.** Above |
+| X-3 | Stands: a restricted vault has no current authority to give. Now also while CHECKING, point 8 (b) and (d) |
+| X-12 point 5 | Replaced by point 8 (d) and (i) |
 | X-14, X-27 point 5 | Applied, points 1 and 3 |
 | X-15 points 1 to 5 and 7 | Replaced by point 8 |
 | X-15 point 6 (H38), points 8 and 9 | Stand: point 8 (l), ADR-013, ADR-016 |

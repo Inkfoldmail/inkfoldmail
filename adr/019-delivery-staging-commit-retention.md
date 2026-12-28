@@ -203,7 +203,7 @@ measurement.
 | DNS queries per message (point 3), and what happens at the cap | None | DNS queries per message in the pilot's mail, and the time they take |
 | Failure notices per return path (point 8) | None | Notices per return path in the pilot, and in a test with a forged return path |
 | How long the edge keeps the list of what it handed over (point 7) | 35 days | The longest gap between a backup and a finished restore in the restore drills, and the size of the list |
-| How long the vault keeps a delivery id (point 6) | None; needed before primary mail | The longest time a record can wait on the edge before it is delivered again |
+| How long the vault keeps a delivery id (point 6) | None; needed before primary mail. Never below the life of the hand-over list above, or a serving vault restricts itself falsely (XC-08) | The longest time a record can wait on the edge before it is delivered again |
 | Time limit for the second store's confirmation (point 9) | None; needed before primary mail | The measured time to sync a record to the second store |
 | Fixed reserve on the spool filesystem (ADR-008 point 3) | None | Space used by commit records, marks and directories when T14 fills the spool |
 | Outbound message size (ADR-018 point 5) | None | Sizes of the messages members send in the pilot |
@@ -324,6 +324,7 @@ measurement.
 | WC-03, XA-03, YA-05 | Answered in designs A and C; here only in that the limits of point 3 go on applying |
 | WC-04 | Answered in ADR-007 point 8 (c), only as far as VB-12 is |
 | WC-05, XA-07, YA-04 | Answered here, point 7, and design A, "The account end" |
+| XC-08, the life of a delivery id | Answered here, "Numbers still to set" |
 | WC-15 | Answered in design C, 3.1 and 3.4 |
 | ZC-02 | **Open.** Above |
 | X-5, X-28 points 1 to 3 | Applied, points 3 and 6, Consequences |

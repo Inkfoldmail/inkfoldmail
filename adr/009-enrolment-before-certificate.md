@@ -302,6 +302,7 @@ behind them (VA-23).
 | WB-01, XB-01 | Answered in design B, 3.2; applied here in point 9. Residual: a member who scans a false code |
 | WB-09, ZB-01 | Awaits the CEO. Point 2 |
 | WC-02 | **Open:** requests 3 and 5 |
+| WC-05 | Answered in ADR-019 point 7: an ended account has no recovery identity left, so its old words recover nothing |
 | WC-11 | Awaits the CEO. Point 2 |
 | XA-02 | Answered in design A, section 2, "A card without the words"; no part of it is here |
 | XA-06, YC-01, ZA-01 to ZA-03 | **Not settled.** Design A, section 9 |

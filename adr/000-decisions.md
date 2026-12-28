@@ -26,6 +26,12 @@ G4 the freeze of the contracts between components; G5 DNS, hosts, secrets, produ
 The CEO decided on 2026-12-28 that a gate does not hold up a merge: the CTO may merge on evidence, and the CEO reviews
 afterwards (H31). Spending, accounts, anything public and the G5 items themselves stay with the CEO (`CLAUDE.md`).
 
+**What the CTO decides.** On 2026-12-28, after this file was first written, the CEO asked the CTO to take the best decision on
+every review finding and to start the build as soon as possible (the log). Decisions that answer a review finding are therefore
+made by the CTO and listed here as **Decided by the CTO**, from H32 onward, with H14 and H18. The CEO reviews them after the
+fact and may overturn any of them. Not covered by that instruction, and still the CEO's: money, accounts, DNS and hosts, live
+signing keys, and the approval to carry primary mail.
+
 **Words used throughout.** The *edge* is the rented server that speaks to the internet. The *vault* is the machine at home or in
 an office that stores the mail. *V1* is the first version. The *pilot* is the first controlled install, planned for 2027-06-28.
 *Primary mail* is the mail a household or office really depends on.
@@ -47,19 +53,21 @@ an office that stores the mail. *V1* is the first version. The *pilot* is the fi
 | H11 | Relay sign-up | **Open: the CEO decides** | A confirmation, before the relay's protocol is frozen (G4) |
 | H12 | Opening the repository | **Open: the CEO decides** | A confirmation; it is tied to paying for the audit (H20) |
 | H13 | Name | **Decided** 2026-12-28: inkfoldmail (the log; spec M-18) | Two checks remain: domain and trademark |
-| H14 | Edge and vault on one server | **Open: the CEO decides** | The CEO's yes or no to the architect's reading: out of V1 |
+| H14 | Edge and vault on one server | **Decided by the CTO** 2026-12-28: not in V1 | Nothing. The CEO reviews after the fact |
 | H15 | Which host runs the edge, and paying for it (new) | **Open: the CEO decides** | Answers from two hosts, a port 25 approval, and money |
 | H16 | Whether the spec permits the pilot before the audit (new) | **Open: the CEO decides** | The wording in SCR-010 |
 | H17 | The pilot's domain and its two accounts (new) | **Open: the CEO decides** | The CEO's choice |
-| H18 | Unlocking mail with a passkey (new) | **Open: the CEO decides** | The CEO's yes or no to the architect's reading: out of V1 |
+| H18 | Passkey login and passkey unlock (new) | **Decided by the CTO** 2026-12-28: not in V1 | Nothing. The CEO reviews after the fact |
 | H19 | The goal line in `CLAUDE.md` (new) | **Open: the CEO decides** | An edit only the CEO can make |
 | H20 | The audit and the cryptographer: who, when, at what cost (new) | **Open: the CEO decides** | Quotes, then money |
 | H21 | The device that holds the owner key (new) | **Open: the CEO decides** | The CEO's choice of device; key type needs expert review |
-| H22 | Accepting the 20 records and the ten SCRs (new) | **Open: the CEO decides** | The text of the SCRs and the independent second review |
+| H22 | Accepting the 20 records and the ten SCRs (new) | **Open: the CEO decides.** Meanwhile the CTO uses them as the working basis for the build | The text of the SCRs and the CTO's review at the protocol freeze |
 | H23 | Carrying primary mail (new) | **Open: waits for tests** | The audit, retests and a proved recovery; the CEO holds approval |
 | H24 to H31 | Eight further decisions (new) | **Decided** 2026-12-28 | Nothing. Listed near the end |
+| H32 to H38, H40, H41 | Nine decisions on review findings (new) | **Decided by the CTO** 2026-12-28 | Nothing. The CEO reviews after the fact. Listed near the end |
+| H39 | Who holds the live key that signs releases (new) | **Open: the CEO decides** | The CEO's choice; the build uses disposable test keys meanwhile |
 
-**What needs only a yes or a no now:** H1, H2, H6, H8, H9, H11, H12, H14, H18 and H19. **What needs money:** H15 and H20, and
+**What needs only a yes or a no now:** H1, H2, H6, H8, H9, H11, H12 and H19. **What needs money:** H15 and H20, and
 perhaps H17 and H21. The project's cap on paid services is 0 dollars a month (`CLAUDE.md`), so each of these needs the CEO
 first.
 
@@ -256,15 +264,14 @@ first.
 - **Question.** Does the product support running both halves on one rented server?
 - **The spec's default and alternative.** Default: supported, with a warning. Alternative: leave it out, which loses small
   organisations that have no machine of their own.
-- **Decided or changed since.** Not decided. The directive says to keep the edge and vault split and to support "one
-  restart-capable deployment in V1". The architect reads that as leaving this shape out of V1. The directive does not name the
-  shape, and the log lists the reading as awaiting the CEO's confirmation. ADR-012 and ADR-020 already mark the shape as
-  deferred on that reading, so they change if the CEO says no.
+- **Decided or changed since.** Decided by the CTO on 2026-12-28, under the CEO's instruction that the CTO decide review
+  findings: this shape is not in V1. The directive says to keep the edge and vault split and to support "one restart-capable
+  deployment in V1"; it does not name this shape. ADR-012 and ADR-020 mark it as deferred. The CEO reviews after the fact.
 - **Facts.** D20: every virtual TPM is held by the hosting provider. On one server the provider becomes a party to the vault's
   data as well as the edge's (ADR-012).
-- **Recommendation.** Confirm the reading: out of V1, with ADR-012 kept as the later design. *Judgment*, high confidence: one
-  break-in would expose both halves, and it is a second shape to build and test before the pilot. What would change it: evidence
-  that the first real users have no machine for a vault.
+- **Reason.** Out of V1, with ADR-012 kept as the later design. *Judgment*, high confidence: one break-in would expose both
+  halves, and it is a second shape to build and test before the pilot. What would change it: evidence that the first real users
+  have no machine for a vault. It can be added later without changing a format.
 - **Gate.** G1, because it decides how the invariants are read.
 
 ## Decisions added since the spec was written
@@ -314,15 +321,16 @@ first.
   one is a spending decision.
 - **Gate.** G5.
 
-### H18. Unlocking mail with a passkey (new, not in B12)
+### H18. Passkey login and passkey unlock (new, not in B12)
 - **Question.** In V1, can a passkey (a login key kept by a phone or computer) also unlock a member's stored mail?
 - **Why it exists.** The spec includes it as a first-release feature (FR-6, B8). The directive says unlocking takes "an existing
   trusted device or the member's independently held recovery secret", and does not mention passkeys. The architect reads that as
-  leaving them out (ADR-017). The log lists the reading as awaiting the CEO's confirmation.
+  leaving them out (ADR-017). Decided by the CTO on 2026-12-28, under the CEO's instruction that the CTO decide review findings:
+  passkey unlock and passkey login are both out of V1. The CEO reviews after the fact.
 - **Facts.** D6: support is uneven across platforms. Developer reports, seen only as search excerpts, describe the same passkey
   giving different results on different devices. The iOS version the spec names could not be confirmed.
-- **Recommendation.** Confirm the reading: out of V1. ADR-017 keeps room to add it later. *Observed* (D6), medium confidence.
-  What would change it: proof that results are stable across devices, or pilot members losing access often.
+- **Reason.** Out of V1. ADR-017 keeps room to add it later. *Observed* (D6), medium confidence. What would change it: proof
+  that results are stable across devices, or pilot members losing access often.
 - **Gate.** G2.
 
 ### H19. The goal line in `CLAUDE.md` (new, not in B12)
@@ -402,6 +410,35 @@ stands; the text of the records that write it down is still proposed (H22).
 
 The log also holds working rules for the project: money, models, effort and folder layout. They are not repeated here.
 
+### Decided by the CTO on review findings (new, not in B12)
+
+The second review of the records (`spec/review/second-review/`) found 91 problems. Most have one right answer and were fixed.
+The nine below change what the product promises, so they are listed for the CEO. Each was decided by the CTO on 2026-12-28
+under the CEO's instruction, and each can be overturned. "Door" says how cheaply: a two-way door can be reversed later without
+changing a format that others depend on.
+
+| Id | What was decided | Finding | Rejected | Door | Text |
+|---|---|---|---|---|---|
+| H32 | An address moved to another account is receive-only there. It may send again only if the account that held it before also signs. Only an owner key may move an address; a delegated administrator cannot | RC-01, SG-01, RT-01 (critical) | Letting an owner key allow sending from a moved address. In a two-account pilot the administrator is the owner, so the administrator could then send as the other member | Two-way | ADR-013, ADR-018 |
+| H33 | Suspending an account blocks its sessions and its sending. Mail for it keeps arriving and is stored, sealed to the member's keys | RC-14 | Refusing its mail. A suspension can be undone; bounced mail cannot | Two-way | ADR-017 |
+| H34 | V1 cannot replace a member's recovery words once they are lost. A member in that position moves to a new account, and the onboarding text says so | RC-05, SG-06 | A replacement signed by a device, which a stolen device could use to take the account | Two-way | ADR-017, ADR-001 |
+| H35 | With a single owner, a stolen and unlocked owner device cannot be removed by the paper sheet. The remedy is to found the install again | RC-04, SG-03 | Letting the sheet win, which makes a stolen sheet the stronger threat, since paper has no lock | Two-way | ADR-014 |
+| H36 | A forgotten password is replaced only with the member's recovery words. An administrator cannot reset it | RC-12 | Reset by a trusted device alone, or by an administrator | Two-way | ADR-017 |
+| H37 | "Primary mail" durability is a setting. With it on, the edge accepts a message only after a second, separate store confirms it holds a copy. The pilot runs with it off. The second store is designed and built before primary mail | ST-12, RS-09 | Leaving the rule as two sentences that cannot be built or tested | Two-way | ADR-019, ADR-020 |
+| H38 | Mail that the vault confirmed after its last backup is lost if the vault is restored from that backup. This is accepted for the pilot and stated; the restore lists what is missing. A rule that closes it is designed before primary mail | ST-13, RS-07 | Holding every message on the edge until a backup covers it, now | Two-way | ADR-019, ADR-007 |
+| H40 | The web client is not in V1. The pilot uses the command-line client | RC-19 | A web page served by the vault or the edge, which could take a member's key | Two-way | ADR-017, ADR-020 |
+| H41 | If the edge's TPM is lost, a message still waiting on the edge can no longer be bounced to its sender if delivery later fails for good. Accepted for the pilot as a stated exception to the CEO's rule on return-path data | RS-09 | Changing the sealing format now so that the vault holds the return path | Two-way | ADR-015, ADR-019 |
+
+### H39. Who holds the live key that signs releases (new, not in B12)
+- **Question.** Who holds the long-lived key that signs each edge image's start-up measurements, and where is it kept?
+- **Why it exists.** ADR-015 locks the edge's keys to the edge's approved start-up state. "Approved" means signed by a release
+  key. The second review found that no record says who holds that key (SG-14). It is a live signing key, so it falls under gate
+  G5 and stays with the CEO.
+- **Facts.** The spec's release process signs without a long-lived key (B10.5), so this key is new.
+- **Recommendation.** One key, kept on the same kind of dedicated device as the owner key (H21), with a written procedure for
+  replacing it. *Judgment*, medium confidence. Until it exists, the build and every test use disposable keys.
+- **Gate.** G5.
+
 ## The risks of B12
 
 | # | The risk, and the spec's answer | Does the directive or a record change it? |
@@ -418,5 +455,5 @@ The log also holds working rules for the project: money, models, effort and fold
 
 ## When to revisit this file
 
-When the CEO answers any open row; when card T04 or T06 reports; when a host answers the questions behind H15; when the second
-review of the records is done.
+When the CEO answers any open row or overturns a CTO decision; when card T04 or T06 reports; when a host answers the questions
+behind H15; when the CTO's review at the protocol freeze is done.

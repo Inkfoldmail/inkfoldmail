@@ -1,6 +1,6 @@
 # SCR-017: `inkfold-pgp` needs a random source that card T06 does not list
 
-- Status: Draft
+- Status: Draft; working reading by the CTO, 2026-12-28: option 1
 - Date: 2026-12-28
 - Author: backend engineer (Opus 5.6), card T06
 - Spec sections changed: B4 (the dependencies of `inkfold-pgp`)

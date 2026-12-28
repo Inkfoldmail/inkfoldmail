@@ -19,9 +19,9 @@ const PRIVATE_KEY_LEN: usize = 32;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u16)]
 pub enum Suite {
-    /// DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, ChaCha20Poly1305, from RFC 9180.
+    /// DHKEM(X25519, HKDF-SHA256), HKDF-SHA256, `ChaCha20Poly1305`, from RFC 9180.
     X25519 = 0x0001,
-    /// MLKEM768-X25519 ("X-Wing", KEM `0x647a`), HKDF-SHA256, ChaCha20Poly1305, as
+    /// MLKEM768-X25519 ("X-Wing", KEM `0x647a`), HKDF-SHA256, `ChaCha20Poly1305`, as
     /// draft-ietf-hpke-pq-05 defines it. The known-answer tests come from that revision.
     XWing = 0x0002,
 }

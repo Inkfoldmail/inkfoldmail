@@ -151,7 +151,7 @@ fn library_derives_the_key_pair(file: &str) {
     let pair = library(file, Vec::new())
         .derive_key_pair(&one(file, "ikmR"))
         .unwrap();
-    assert!(*pair.private_key() == HpkePrivateKey::new(one(file, "skRm")));
+    assert_eq!(*pair.private_key(), HpkePrivateKey::new(one(file, "skRm")));
     assert_eq!(pair.public_key().as_slice(), one(file, "pkRm"));
 }
 

@@ -5,7 +5,7 @@ use crate::messages::{
     fields, flat, guard, in_a_nested_message, in_a_part, line, multipart, nested_messages,
     nested_multiparts,
 };
-use inkfold_mime_guard::{Amounts, Budget, Limits, Refusal, Resource, Structure, check};
+use inkfold_mime_guard::{Amounts, Budget, Leaf, Limits, Refusal, Resource, Structure, check};
 
 /// Checks `message` with the default limits, except that the library may take 4 GB to decode fields.
 fn guard_with_room_to_decode(message: &str) -> Result<Structure, Refusal> {
@@ -227,14 +227,14 @@ fn inv_5_a_parameter_name_that_the_library_copies_many_times_is_refused() {
     let message = &REUSED_NAME[6..];
     assert_eq!(message.len(), 180_878);
     assert_eq!(guard(message), Err(Refusal::DecodingTooLarge));
-    // 3 x (33 x 7,227 bytes + 1,000 copies x (3 x 7,227 + 9)) for each field.
-    let decoding = 25 * 3 * (33 * 7_227 + 1_000 * (3 * 7_227 + 9));
+    // 3 x (33 x 7,235 bytes + 1,000 copies x (3 x 7,235 + 9)) for each field.
+    let decoding = 25 * 3 * (33 * 7_235 + 1_000 * (3 * 7_235 + 9));
     assert!(reserved(message, 2_000_000_000).is_ok_and(|bytes| bytes >= decoding));
 }
 
 #[test]
 fn inv_5_decoding_is_bounded_to_the_byte() {
-    // 99 bytes for each of the 646,464 after `Content-` are 63,999,936.
+    // 99 bytes for each of 646,464 are 63,999,936.
     let field = |counted: usize| {
         let mut field = b"Content-Transfer-Encoding: x".to_vec();
         while field.len() < counted - 4_100 {
@@ -242,16 +242,16 @@ fn inv_5_decoding_is_bounded_to_the_byte() {
             field.extend_from_slice(&[b'a'; 4_000]);
         }
         field.extend_from_slice(b"\r\n ");
-        field.resize(counted + 8 - 2, b'a');
+        field.resize(counted - 2, b'a');
         [&field[..], b"\r\n\r\nx"].concat()
     };
     assert!(guard(field(646_464)).is_ok());
     assert_eq!(guard(field(646_465)), Err(Refusal::DecodingTooLarge));
-    // An estimate of exactly the limit is accepted: 99 for each of 25.
+    // An estimate of exactly the limit is accepted: 99 for each of 33.
     let message = b"Content-Transfer-Encoding: 7bit\r\n\r\nx";
-    assert!(reserved(message, 99 * 25).is_ok());
+    assert!(reserved(message, 99 * 33).is_ok());
     assert_eq!(
-        reserved(message, 99 * 25 - 1),
+        reserved(message, 99 * 33 - 1),
         Err(Refusal::DecodingTooLarge)
     );
 }
@@ -266,15 +266,47 @@ fn inv_5_each_kind_of_decoded_field_is_reserved_for() {
         };
         of(field) - of(&field.to_lowercase().replacen("content-", "xontent-", 1))
     };
-    // 26, 28 and 25 bytes after `Content-`, the line end included. The guard keeps the type `a/b`, and
+    // 34, 36 and 33 bytes, the line end included. The guard keeps the type `a/b`, and
     // the second field has two `'`.
-    assert_eq!(more("Content-Type: a/b; boundary=cccc"), 99 * 26 + 3);
+    assert_eq!(more("Content-Type: a/b; boundary=cccc"), 99 * 34 + 3);
     assert_eq!(
         more("CONTENT-DISPOSITION: a; name*=x''y"),
-        99 * 28 + 3 * 2 * (3 * 28 + 9)
+        99 * 36 + 3 * 2 * (3 * 36 + 9)
     );
-    assert_eq!(more("content-transfer-encoding: 7bit"), 99 * 25);
+    assert_eq!(more("content-transfer-encoding: 7bit"), 99 * 33);
     assert_eq!(more("Content-Description: a"), 0);
+}
+
+#[test]
+fn a_page_that_names_a_decoded_field_inside_a_line_is_not_a_field() {
+    // Indented lines would all belong to the field, and each `'` would count.
+    let page = |name: &str| {
+        let lines = "\t\t<td style='width: 100%'>it's a table cell</td>\r\n".repeat(700);
+        format!("Subject: x\r\n\r\n<meta http-equiv=\"{name}\" content=\"text/html\">\r\n{lines}")
+    };
+    let without = reserved(page("Xontent-Type").as_bytes(), 0);
+    assert!(without.is_ok());
+    assert_eq!(guard(page("Content-Type")).map(|found| found.parts), Ok(1));
+    assert_eq!(reserved(page("Content-Type").as_bytes(), 0), without);
+}
+
+#[test]
+fn inv_5_a_decoded_field_is_found_behind_blanks_at_the_start_of_a_line() {
+    // The library takes all four blanks in front of a name, also after a line that is no field.
+    for before in ["", " ", "\t", "\r", "\x0c", " \t\r\x0c ", "no field\n \t"] {
+        let message = multipart("b") + "--b\r\n" + before + "Content-Type: a/b\r\n\r\nx";
+        let found = guard(&message).expect("within the limits");
+        let kind = found.leaves.first().map(|leaf| match leaf {
+            Leaf::Content(part) => part.content_type.clone(),
+            _ => None,
+        });
+        assert_eq!(kind, Some(Some(b"a/b".to_vec())), "{before:?}");
+        // The fields of the multipart and of the part: 43 and 19 bytes.
+        let limit = 99 * (43 + 19);
+        assert!(reserved(message.as_bytes(), limit).is_ok());
+        let refused = reserved(message.as_bytes(), limit - 1);
+        assert_eq!(refused, Err(Refusal::DecodingTooLarge), "{before:?}");
+    }
 }
 
 #[test]
@@ -430,14 +462,14 @@ fn inv_5_every_byte_is_charged_as_work() {
     // 14 bytes of headers and twice all 19 before the library runs, the 19 for it, and the 14 again.
     assert_eq!(steps("Subject: x\r\n\r\nhello"), Ok(14 + 3 * 19 + 14));
     // The value ` a/b\r\n` is read once more for its parameters, and again for the word `name`.
-    // The library may write 99 bytes for each of the 11 in `Type: a/b\r\n`.
+    // The library may write 99 bytes for each of the 19 in `Content-Type: a/b\r\n`.
     assert_eq!(
         steps("Content-Type: a/b\r\n\r\n"),
-        Ok(5 * 21 + 2 * 6 + 99 * 11)
+        Ok(5 * 21 + 2 * 6 + 99 * 19)
     );
     // With a file name there is nothing to look for: the value ` a/b;name=c\r\n` is read once more.
     assert_eq!(
         steps("Content-Type: a/b;name=c\r\n\r\n"),
-        Ok(5 * 28 + 13 + 99 * 18)
+        Ok(5 * 28 + 13 + 99 * 26)
     );
 }

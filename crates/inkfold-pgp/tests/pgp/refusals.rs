@@ -100,7 +100,7 @@ fn any_changed_byte_is_an_error() {
 
 #[test]
 fn a_changed_byte_in_a_long_body_is_an_error() {
-    let (pkesk, seipd) = seal(&[b'x'; 200_000], false);
+    let (pkesk, seipd) = seal(&vec![b'x'; 200_000], false);
     let key = secret(account());
     for at in [
         100,
@@ -134,7 +134,7 @@ fn a_truncated_message_is_an_error() {
     }
 
     // At the border of each part of a long body, and one byte to each side.
-    let (pkesk, seipd) = seal(&[b'x'; 200_000], false);
+    let (pkesk, seipd) = seal(&vec![b'x'; 200_000], false);
     for border in [65_538, 2 * 65_537 + 1, 3 * 65_537 + 1, seipd.len() - 16] {
         for length in [border - 1, border, border + 1] {
             assert_eq!(open(&pkesk, &seipd[..length], &key), Err(Error::Damaged));
@@ -177,6 +177,8 @@ fn a_recipient_without_a_name_is_tried_with_each_subkey() {
 fn another_cipher_or_mode_is_refused() {
     let length = seal(TEXT, false).0.len();
     for cipher in [SymmetricKeyAlgorithm::AES128, SymmetricKeyAlgorithm::AES192] {
+        // The wrapped session key is as much shorter as the key itself.
+        let length = length - (32 - cipher.key_size());
         assert_refused(&foreign(cipher, OCB), length, Error::Cipher);
     }
     for mode in [AeadAlgorithm::Eax, AeadAlgorithm::Gcm] {
@@ -326,11 +328,17 @@ fn a_certificate_without_the_subkey_is_an_error() {
     };
     let (new, old) = (KeyType::MlKem768X25519, KeyType::X25519);
     let no = |kind| Err(Error::NoSubkey(kind));
-    assert_eq!(seal(&[old.clone()], false), no(Subkey::MlKem768X25519));
-    assert_eq!(seal(&[old.clone()], true), no(Subkey::MlKem768X25519));
-    assert_eq!(seal(&[new.clone()], true), no(Subkey::X25519));
+    assert_eq!(
+        seal(std::slice::from_ref(&old), false),
+        no(Subkey::MlKem768X25519)
+    );
+    assert_eq!(
+        seal(std::slice::from_ref(&old), true),
+        no(Subkey::MlKem768X25519)
+    );
+    assert_eq!(seal(std::slice::from_ref(&new), true), no(Subkey::X25519));
     assert_eq!(seal(&[], false), no(Subkey::MlKem768X25519));
-    assert_eq!(seal(&[new.clone()], false), Ok(()));
+    assert_eq!(seal(std::slice::from_ref(&new), false), Ok(()));
     assert_eq!(seal(&[new, old], true), Ok(()));
 }
 

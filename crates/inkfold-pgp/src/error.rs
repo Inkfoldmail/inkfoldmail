@@ -20,7 +20,7 @@ pub enum Error {
     PacketsSpent,
     /// The input needs more levels than [`crate::Budget::depth`].
     DepthSpent,
-    /// The bytes are not well-formed OpenPGP, are cut off, or fail authentication.
+    /// The bytes are not well-formed `OpenPGP`, are cut off, or fail authentication.
     Damaged,
     /// A packet that has no place where it stands.
     UnexpectedPacket,

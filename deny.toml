@@ -11,10 +11,14 @@ multiple-versions = "deny"
 wildcards = "deny"
 # First-party crates depend on each other by path, without a version.
 allow-wildcard-paths = true
+skip = [
+    # Both are used at build time only. Derive macros below `pgp` still use syn 2.
+    { crate = "syn@2", reason = "build-time only; derive macros below pgp have not moved to syn 3" },
+]
 
 [licenses]
 # Only what the current dependencies need. A new licence comes with the crate that needs it.
-allow = ["MIT", "Unicode-3.0"]
+allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0", "Zlib"]
 unused-allowed-license = "deny"
 
 [licenses.private]

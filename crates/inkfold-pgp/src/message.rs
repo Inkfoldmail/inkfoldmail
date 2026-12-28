@@ -123,7 +123,10 @@ pub fn split_pkesk<'m>(
 
 /// Decrypts a message that is stored in two parts, and writes the plaintext to `plaintext`.
 ///
-/// A change to the packet of another recipient is not noticed: OpenPGP does not authenticate the
+/// Holds about two encryption chunks. Messages of this crate have chunks of 64 KiB; the format lets
+/// another sender choose up to 4 MiB.
+///
+/// A change to the packet of another recipient is not noticed: `OpenPGP` does not authenticate the
 /// session-key packets together.
 ///
 /// # Errors

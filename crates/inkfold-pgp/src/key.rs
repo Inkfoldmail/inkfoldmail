@@ -30,7 +30,7 @@ impl Subkey {
     }
 }
 
-/// An OpenPGP certificate whose own signatures have been verified.
+/// An `OpenPGP` certificate whose own signatures have been verified.
 ///
 /// Whose certificate it is, and whether it has expired, is for the caller to know: this crate has no
 /// clock.
@@ -80,7 +80,7 @@ fn may_encrypt(signatures: &[Signature]) -> bool {
             })
 }
 
-/// An OpenPGP secret key without a passphrase. The library wipes the key material on drop.
+/// An `OpenPGP` secret key without a passphrase. The library wipes the key material on drop.
 pub struct SecretKey(pub(crate) SignedSecretKey);
 
 impl SecretKey {

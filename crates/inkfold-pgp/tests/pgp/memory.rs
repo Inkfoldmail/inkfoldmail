@@ -8,7 +8,7 @@ use inkfold_pgp::{open_message, seal_message};
 use crate::support::{account, budget, certificate, secret};
 
 const MESSAGE: u64 = 50 << 20;
-/// The most measured is 197 KiB, for sealing.
+/// Measured: 64 KiB sealing, 160 KiB opening.
 const BOUND: u64 = 256 << 10;
 
 #[derive(Default)]

@@ -1,9 +1,9 @@
 #![forbid(unsafe_code)]
-//! The only door to OpenPGP (spec B4, B5.2, B6.4).
+//! The only door to `OpenPGP` (spec B4, B5.2, B6.4).
 //!
 //! [`seal_message`] encrypts to a certificate and gives the result in two parts: the session-key
 //! packets (`pkesk`) and the encrypted body (`seipd`). The two joined again, `pkesk` first, are a
-//! standard OpenPGP message; [`split_pkesk`] takes such a message apart. [`open_message`] decrypts.
+//! standard `OpenPGP` message; [`split_pkesk`] takes such a message apart. [`open_message`] decrypts.
 //!
 //! One format is written and read: version 6 session-key packets for ML-KEM-768+X25519 or X25519, and
 //! a version 2 body with AES-256 and OCB. Anything else is an [`Error`]. Signatures inside a message

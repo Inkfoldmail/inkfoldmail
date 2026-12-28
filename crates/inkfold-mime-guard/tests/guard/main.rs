@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The tests of the guard, through its public interface.
 
 mod corpus;

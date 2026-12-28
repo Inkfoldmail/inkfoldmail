@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 #![no_main]
 //! Any bytes: the guard returns, stays within its budget, and accepts nothing beyond the limits.
 //!
@@ -32,7 +33,7 @@ fuzz_target!(|input: &[u8]| {
         outcome,
         Err(Refusal::BudgetSpent(_) | Refusal::StructureUnreadable)
     ));
-    // Exactly what was used is enough, and one step less is not.
+    // What was used is enough for the same answer, and one step less is not enough to accept.
     assert_eq!(check(message, &limits, &mut Budget::new(used)), outcome);
     if let Ok(found) = outcome {
         assert!(message.len() <= limits.message_bytes);

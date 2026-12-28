@@ -274,11 +274,14 @@ fn the_first_of_several_file_names_is_reported() {
 fn damage_to_the_delimiters_is_reported() {
     let damaged = |body: &str| guard(multipart("b") + body).map(|found| found.damaged);
     assert_eq!(damaged("--b\r\n\r\nx\r\n--b--\r\n"), Ok(false));
-    // No closing delimiter; a delimiter in the middle of a line; an inner multipart left open.
-    assert_eq!(damaged("--b\r\n\r\nx\r\n"), Ok(true));
-    assert_eq!(damaged("preamble --b\r\n\r\nx\r\n--b--\r\n"), Ok(true));
-    let inner = "--b\r\n".to_owned() + &multipart("c") + "--c\r\n\r\nx\r\n--b--\r\n";
-    assert_eq!(damaged(&inner), Ok(true));
+    for body in [
+        // Closed before it opens; never closed; opened in the middle of a line.
+        "--b--\r\n",
+        "--b\r\n\r\nx\r\n--b\r\n",
+        "preamble --b\r\n\r\nx\r\n--b--\r\n",
+    ] {
+        assert_eq!(damaged(body), Ok(true));
+    }
 }
 
 #[test]

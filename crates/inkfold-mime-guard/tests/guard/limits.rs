@@ -90,6 +90,16 @@ fn a_header_block_with_every_limit_reached_is_accepted() {
 }
 
 #[test]
+fn inv_5_a_header_block_is_bounded_to_the_byte() {
+    // 999 full lines and one folded field, which take 4,098,000 bytes with 93 bytes in the fold.
+    let block = |fold: usize| {
+        line(4_096).repeat(999) + &line(4_000) + &format!(" {}\r\n\r\n", "a".repeat(fold))
+    };
+    assert!(guard(block(93)).is_ok());
+    assert_eq!(guard(block(94)), Err(Refusal::HeadersTooLarge));
+}
+
+#[test]
 fn inv_5_header_values_before_the_last_block_are_bounded() {
     // Each block is within the limits on lines and fields, and the parameters add up to 999,000. At
     // its own limit the library would leave out the content type of the part after them.

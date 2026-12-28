@@ -1,0 +1,13 @@
+[package]
+name = "port-check"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[features]
+wasm = ["pgp/wasm"]
+
+[dependencies]
+pgp = { version = "=0.23.1", features = ["pqc"] }
+
+[workspace]

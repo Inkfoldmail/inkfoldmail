@@ -65,17 +65,12 @@ fn an_encoded_message_is_not_opened_and_says_so() {
 }
 
 #[test]
-fn a_message_in_an_encoding_the_library_does_not_know_is_not_vouched_for() {
-    for encoding in ["base64;", "x-uuencode"] {
-        let message = format!(
-            "Content-Type: message/rfc822\r\nContent-Transfer-Encoding: {encoding}\r\n\r\nU3ViamVjdDogeQ0KDQpoaQ=="
-        );
-        let found = guard(message).expect("within the limits");
-        assert_eq!(
-            found.leaves,
-            [Leaf::EncodedMessage(part(Some("message/rfc822"), None, 24))]
-        );
-    }
+fn a_message_in_an_unknown_encoding_is_read_as_it_stands() {
+    let message = "Content-Type: message/rfc822\r\nContent-Transfer-Encoding: x-uuencode\r\n\r\n\
+        Subject: y\r\n\r\nhi";
+    let found = guard(message).expect("within the limits");
+    assert_eq!((found.parts, found.depth), (2, 1));
+    assert_eq!(found.leaves, [Leaf::Content(part(None, None, 2))]);
 }
 
 #[test]

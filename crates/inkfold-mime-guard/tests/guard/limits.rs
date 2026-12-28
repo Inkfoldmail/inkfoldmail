@@ -90,6 +90,16 @@ fn a_header_block_with_every_limit_reached_is_accepted() {
 }
 
 #[test]
+fn inv_5_header_values_of_all_parts_together_are_bounded() {
+    // Every block is within the limits on lines and fields, but the parameters add up to a million.
+    // At its own limit the library would leave out the content type of the part after them.
+    let crowded = format!("Content-Type: a/b{}\r\n", ";a=b".repeat(1_000)).repeat(999);
+    let message =
+        crowded + &multipart("b") + "--b\r\nContent-Type: text/plain\r\n\r\nx\r\n--b--\r\n";
+    assert_eq!(guard(message), Err(Refusal::HeadersTooLarge));
+}
+
+#[test]
 fn inv_5_depth_is_bounded() {
     for nested in [nested_messages, nested_multiparts] {
         let deepest = guard(nested(10)).expect("10 levels are within the limit");

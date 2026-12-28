@@ -1,9 +1,10 @@
 # ADR-002: KeyBundle lifetime
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
-- Resolves: spec Appendix E, item E-2. Related: ADR-001.
+- Resolves: spec Appendix E, item E-2. Related: ADR-001, ADR-018.
 - Date: 2026-12-28. Amended the same day after the independent review (R-16). Revised the same day for the CEO's architecture decision. Amended
-  on 2026-12-28 after the second review: RT-01, RC-01, SG-13, FX-01, FX-42.
+  on 2026-12-28 after the second review: RT-01, RC-01, SG-13, FX-01, FX-42. Point 7 amended the same day from
+  the redesigns (see "History"); the other points are unchanged.
 
 ## Context
 
@@ -45,7 +46,23 @@ A KeyBundle has an `expires` field, and the spec leaves the lifetime to an ADR. 
    - it rejects a bundle whose `expires` is further ahead than the configured lifetime;
    - it rejects a version more than 1,000 above the one it holds, so that nobody can jump the counter to
      its maximum and lock the account;
-   - it keeps the version counter per pinned AIK and starts it again when the pin changes.
+   - it keeps the version counter per pinned AIK and starts it again when the pin changes. So a version
+     is only ever compared with another version under the same AIK;
+   - on a rebuilt edge, "the version it holds" is the *floor*: the `keybundle_floor` that the owners'
+     list gives for the account (ADR-001 point 7). For a live account the edge serves a bundle only if
+     the current AIK signed it and its version is at least the floor. Otherwise it answers
+     `451 4.7.0`. The rules above, the jump of at most 1,000 included, count from the floor until the
+     edge holds a bundle.
+
+   *What the floor is.* It belongs to the AIK at the head that the list names, because the counter
+   starts again when the pin changes. It is the higher of two versions: that of the KeyBundle in the
+   member's card, if that AIK signed it, and that in the newest receipt, if the receipt names this same
+   head. If neither applies it is zero. The device list is checked against a hash in the KeyBundle
+   (ADR-018), so the floor covers it too.
+
+   *There is no second way past the floor.* The rule "or a device has published a bundle since the
+   rebuild" is gone, because nothing in a KeyBundle says when it was made. A bundle that a device
+   publishes after the rebuild has a higher version and passes by the floor alone.
 
 ## Alternatives
 
@@ -64,7 +81,42 @@ A KeyBundle has an `expires` field, and the spec leaves the lifetime to an ADR. 
 - The acknowledgement adds one field to the receipt and one client check.
 - A fixture is needed for each of: an expired bundle (`451`), a bundle within the refresh window, a
   version that the edge never acknowledges, a configuration with a lifetime under 60 days (refused), and
-  a refresh at one third of a configured lifetime other than 90 days.
+  a refresh at one third of a configured lifetime other than 90 days; and, on a rebuilt edge, a bundle
+  below the floor (`451 4.7.0`), one at the floor (served), one above it (served), one more than 1,000
+  above it (refused), and one at or above it that an earlier AIK signed (refused).
+
+## Open
+
+- *The list itself.* The floor reaches the edge in the owners' rebuild list. Whether that list may name
+  the key of every member awaits the CEO (WA-10). *On a "yes"* the floor works as point 7 says. *On a
+  "no"* an edge that loses its volume cannot be rebuilt for existing accounts, every member starts again
+  with a new account, and the floor has no use.
+
+## Findings against this record
+
+| Finding or ruling | State |
+|---|---|
+| VA-18 ("published since the rebuild" cannot be checked) | Answered here in point 7: only the floor remains (design A section 2 step 8, and section 5) |
+| VA-20, VB-35 (the hold was longer than the 5 days of this record's Context) | Answered in design A section 5, VB-35: no hold by time is left. This record's figure is unchanged |
+| VA-23 (numbers that are judgments and not marked so) | Open: not ruled. In this record it concerns the 1,000 of point 7 and the 60 to 400 days of point 1. Neither design touches them |
+| WC-02, requests 1, 2 and 4 of design C, which cite points 2 and 6 | Open in `spec/crypto.md` and ADR-017: whether a reset replaces the reading keys, how long a device keeps the old ones, and how wrapped private keys return after a restore. Point 6 is left as it is |
+| X-1 (a delegation cannot move an address) | Answered here, in the first Consequence |
+| X-5 point 1 (a jump of at most 1,000) | Answered here in point 7 |
+| X-16 point 2 (the version after a rebuild) | Replaced by design A; answered here in point 7 |
+| X-29 point 14 (`install_id` in the KeyBundle) | Answered in ADR-003 point 2; the spec's field list is the change request's |
+
+## Spec changes owed (SCR)
+
+| Section | The spec says | Proposed |
+|---|---|---|
+| B5.1 | "The edge persists the highest Directory version and the highest KeyBundle version per account. It rejects lower versions, and it rejects a Directory whose expiry is more than 7 days ahead." | For the KeyBundle: "The edge persists the highest KeyBundle version for each account under its pinned AIK, and rejects a lower one and one more than 1,000 above it. The counter starts again when the pin changes. On a rebuilt edge it starts at the floor that the owners' list gives." The words on the Directory belong to ADR-016 |
+
+## History
+
+- 2026-12-28: point 7 takes the KeyBundle floor from design A
+  (`spec/review/second-review/redesign/A-edge-rebuild.md`, section 2 step 8 and the table of section 3).
+- The designs name nothing else in this record. Design B says "No change from this design". Points 1 to
+  6 are left as they were.
 
 ## Revisit trigger
 

@@ -4,7 +4,11 @@
 
 use std::collections::BTreeSet;
 
+use crate::error::{Error, Result};
+
 pub const FILE: &str = "spec/requirements.md";
+/// The ids that no test names yet, each with the cards that will cover it.
+pub const PENDING: &str = "plan/requirements-pending.txt";
 
 const PREFIXES: [&str; 3] = ["REQ", "FR", "INV"];
 
@@ -17,6 +21,85 @@ pub fn ids(text: &str) -> BTreeSet<&str> {
                 .is_some_and(|(prefix, _)| PREFIXES.contains(&prefix))
         })
         .collect()
+}
+
+/// The ids in `text` that a range starts from, as in `INV-1..INV-16`: the ids between would be missed.
+pub fn ranges(text: &str) -> Vec<&str> {
+    let mut before = text;
+    let mut found = Vec::new();
+    while let Some((start, _)) = before.rsplit_once("..") {
+        let start = start.trim_end_matches(['.', '`', '*']);
+        let at = start.rfind(|c: char| !c.is_ascii_alphanumeric() && c != '-');
+        found.extend(ids(&start[at.map_or(0, |at| at + 1)..]));
+        before = start;
+    }
+    found
+}
+
+/// `T` and a number, with one small letter for a card that was split off: `T01b`. In either case.
+pub fn is_card(word: &str) -> bool {
+    let word = word.to_ascii_lowercase();
+    let number = word.strip_prefix('t').unwrap_or_default();
+    let number = number
+        .strip_suffix(|c: char| c.is_ascii_lowercase())
+        .unwrap_or(number);
+    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The ids in the pending list. A line is `<id> <card>...`, with `T?` where no card is known yet.
+pub fn pending(text: &str) -> Result<BTreeSet<&str>> {
+    let mut found = BTreeSet::new();
+    for (index, line) in text.lines().enumerate() {
+        let line = line.split('#').next().unwrap_or_default();
+        let words: Vec<&str> = line.split_whitespace().collect();
+        let why = match words[..] {
+            [] => continue,
+            [id, ref cards @ ..]
+                if ids(id).contains(id)
+                    && !cards.is_empty()
+                    && cards.iter().all(|card| *card == "T?" || is_card(card)) =>
+            {
+                if found.insert(id) {
+                    continue;
+                }
+                format!("{id} is listed twice")
+            }
+            _ => format!("expected `<id> <card>...`, found `{}`", line.trim()),
+        };
+        return Err(Error::Line(PENDING, index + 1, why));
+    }
+    Ok(found)
+}
+
+/// The three counts of the summary, and what is wrong.
+pub fn judge(text: &str, pending: &BTreeSet<&str>, tests: &[String]) -> (String, Vec<String>) {
+    let ids = ids(text);
+    let mut waiting = 0;
+    let mut wrong: Vec<String> = ranges(text)
+        .iter()
+        .map(|id| format!("{id} is followed by `..`: write every id out"))
+        .collect();
+    let untested = untested(&ids, tests);
+    let covered = ids.len() - untested.len();
+    for &id in &untested {
+        if pending.contains(id) {
+            waiting += 1;
+        } else {
+            wrong.push(format!("{id} has no test and is not in {PENDING}"));
+        }
+    }
+    let missing = ids.len() - covered - waiting;
+    for id in pending {
+        if !ids.contains(id) {
+            wrong.push(format!("{id} is in {PENDING} but not in {FILE}"));
+        } else if !untested.contains(id) {
+            wrong.push(format!(
+                "{id} has a test now: remove its line from {PENDING}"
+            ));
+        }
+    }
+    let counts = format!("{covered} covered, {waiting} pending, {missing} without a test");
+    (counts, wrong)
 }
 
 /// The ids that no name in `tests` carries.
@@ -63,6 +146,31 @@ mod tests {
             Vec::from_iter(ids(text)),
             ["FR-2", "FR-20", "INV-1", "INV-16", "REQ-SMTP-03"]
         );
+    }
+
+    #[test]
+    fn the_start_of_a_range_is_found() {
+        let text = "INV-1..INV-16, `FR-2`..`FR-4` and INV-7. Then... (INV-9) 1..2 REQ-A-1...";
+        assert_eq!(ranges(text), ["REQ-A-1", "FR-2", "INV-1"]);
+        assert_eq!(ranges("INV-1, INV-2. INV-3"), [""; 0]);
+    }
+
+    #[test]
+    fn a_pending_line_is_an_id_and_its_cards() {
+        let text = "# c\n\nINV-5 T08 T09 # why\nREQ-SMTP-1 T01b\nFR-2 T?\n";
+        assert_eq!(
+            Vec::from_iter(pending(text).unwrap()),
+            ["FR-2", "INV-5", "REQ-SMTP-1"]
+        );
+        for bad in [
+            "INV-5",
+            "T08 INV-5",
+            "INV-5 later",
+            "INV-5, T08",
+            "INV-5 T1\nINV-5 T2",
+        ] {
+            assert!(pending(bad).is_err(), "{bad}");
+        }
     }
 
     #[test]

@@ -30,13 +30,48 @@ fn write(root: &Path, path: &str, text: &str) -> Test {
 /// Exit code and everything printed. `cargo xtask` sets `CARGO_MANIFEST_DIR`, which is how the binary
 /// finds the repository; setting it here points the same code at the fixture.
 fn xtask(root: &Path, args: &[&str]) -> Result<(Option<i32>, String), Box<dyn Error>> {
+    xtask_with(root, args, &[])
+}
+
+fn xtask_with(
+    root: &Path,
+    args: &[&str],
+    env: &[(&str, &str)],
+) -> Result<(Option<i32>, String), Box<dyn Error>> {
     let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
         .args(args)
         .env("CARGO_MANIFEST_DIR", root.join("xtask"))
+        // In CI these speak of the real pull request.
+        .env_remove("GITHUB_BASE_REF")
+        .env_remove("GITHUB_HEAD_REF")
+        .envs(env.iter().copied())
         .current_dir(root)
         .output()?;
     let text = [out.stdout, out.stderr].concat();
     Ok((out.status.code(), String::from_utf8(text)?))
+}
+
+/// Runs git in a fixture, without the configuration of the machine.
+fn git(root: &Path, args: &[&str]) -> Test {
+    let out = Command::new("git")
+        .args([
+            "-c",
+            "user.name=fixture",
+            "-c",
+            "user.email=fixture@example.org",
+        ])
+        .args(["-c", "commit.gpgsign=false"])
+        .args(args)
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .current_dir(root)
+        .output()?;
+    let why = String::from_utf8_lossy(&out.stderr).into_owned();
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!("git {args:?}: {why}").into())
+    }
 }
 
 const GATE_CRATE: &str = "[package]\nname = \"edge-gate\"\nedition = \"2024\"\n";
@@ -127,6 +162,8 @@ fn contract_hash_names_every_changed_file_until_the_lock_is_updated() -> Test {
             ("spec/notes.md", "not a contract"),
         ],
     )?;
+    git(&root, &["init", "--quiet"])?;
+    git(&root, &["add", "."])?;
     let (code, text) = xtask(&root, &["contract-hash", "--update"])?;
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("SCR"), "{text}");
@@ -136,6 +173,7 @@ fn contract_hash_names_every_changed_file_until_the_lock_is_updated() -> Test {
     write(&root, "vectors/kdf/a.json", "2")?;
     write(&root, "vectors/kdf/b.json", "1")?;
     write(&root, "spec/notes.md", "still not a contract")?;
+    git(&root, &["add", "."])?;
     fs::remove_file(root.join("spec/system.sql"))?;
     let (code, text) = xtask(&root, &["contract-hash"])?;
     assert_eq!(code, Some(1), "{text}");
@@ -144,6 +182,364 @@ fn contract_hash_names_every_changed_file_until_the_lock_is_updated() -> Test {
     assert!(text.contains("removed: spec/system.sql"), "{text}");
     assert!(
         !text.contains("frame.md") && !text.contains("notes.md"),
+        "{text}"
+    );
+    Ok(())
+}
+
+#[test]
+fn contract_hash_sees_what_git_tracks_and_no_line_ending_of_a_checkout() -> Test {
+    let real = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.gitattributes");
+    let files = [
+        "vectors/kdf/a.txt",
+        "spec/wire/a.md",
+        "spec/jmap/a.json",
+        "spec/a.sql",
+    ];
+    let root = repo(
+        "contract-git",
+        &[
+            ("contracts.lock", ""),
+            (".gitattributes", &fs::read_to_string(real)?),
+            (files[0], "1\n2\n"),
+            (files[1], "1\n2\n"),
+            (files[2], "1\n2\n"),
+            (files[3], "1\n2\n"),
+        ],
+    )?;
+    git(&root, &["init", "--quiet"])?;
+    git(&root, &["add", "."])?;
+    assert_eq!(xtask(&root, &["contract-hash", "--update"])?.0, Some(0));
+    assert_eq!(
+        fs::read_to_string(root.join("contracts.lock"))?
+            .matches("  ")
+            .count(),
+        4
+    );
+
+    write(&root, "vectors/.DS_Store", "not in git")?;
+    let (code, text) = xtask(&root, &["contract-hash"])?;
+    assert_eq!(code, Some(0), "{text}");
+
+    // A checkout on a machine that wants CRLF.
+    git(&root, &["config", "core.autocrlf", "true"])?;
+    for file in files {
+        fs::remove_file(root.join(file))?;
+    }
+    git(
+        &root,
+        &[&["checkout", "--quiet", "--"], &files[..]].concat(),
+    )?;
+    let (code, text) = xtask(&root, &["contract-hash"])?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[test]
+fn spec_trace_counts_no_test_that_nextest_leaves_out() -> Test {
+    let root = repo(
+        "trace-filter",
+        &[
+            ("Cargo.toml", TRACED),
+            (
+                "src/lib.rs",
+                "#[test]\nfn inv_1_holds() {}\n#[test]\nfn inv_2_holds() {}\n",
+            ),
+            (
+                ".config/nextest.toml",
+                "[profile.default]\ndefault-filter = \"not test(inv_2)\"\n",
+            ),
+            ("spec/requirements.md", "INV-1 INV-2\n"),
+        ],
+    )?;
+    let (code, text) = xtask(&root, &["spec-trace"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("INV-2 has no test"), "{text}");
+    assert!(!text.contains("INV-1 has no test"), "{text}");
+    Ok(())
+}
+
+const TRACED: &str = "[package]\nname = \"traced\"\nedition = \"2024\"\n[workspace]\n";
+
+#[test]
+fn spec_trace_tells_not_built_yet_from_forgotten() -> Test {
+    let requirements = "spec/requirements.md";
+    let pending = "plan/requirements-pending.txt";
+    let root = repo(
+        "trace-pending",
+        &[
+            ("Cargo.toml", TRACED),
+            ("src/lib.rs", "#[test]\nfn inv_1_holds() {}\n"),
+            (requirements, "- INV-1: a\n- INV-5: b\n"),
+            (pending, "# Not built yet.\nINV-5 T08 T09\n"),
+        ],
+    )?;
+    // INV-1 is covered and INV-5 is pending.
+    let (code, text) = xtask(&root, &["spec-trace"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("1 covered, 1 pending, 0 without a test"),
+        "{text}"
+    );
+
+    for (ids, list, expected) in [
+        (
+            "INV-1 INV-5 FR-2",
+            "INV-5 T08",
+            "FR-2 has no test and is not in",
+        ),
+        (
+            "INV-1 INV-5",
+            "INV-5 T08\nINV-1 T08",
+            "INV-1 has a test now: remove its line",
+        ),
+        (
+            "INV-1 INV-5",
+            "INV-5 T08\nFR-9 T08",
+            "FR-9 is in plan/requirements-pending.txt but not",
+        ),
+        ("INV-1 INV-5", "INV-5", "line 1: expected"),
+        ("INV-1..INV-5", "INV-5 T08", "INV-1 is followed by `..`"),
+    ] {
+        write(&root, requirements, ids)?;
+        write(&root, pending, list)?;
+        let (code, text) = xtask(&root, &["spec-trace"])?;
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains(expected), "{expected}: {text}");
+    }
+
+    fs::remove_file(root.join(requirements))?;
+    let (code, text) = xtask(&root, &["spec-trace"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("requirements-pending.txt without spec/requirements.md"),
+        "{text}"
+    );
+    Ok(())
+}
+
+const TESTS: &str = "\
+mod more;
+#[test]
+fn kept() {}
+#[test]
+fn lost() {}
+proptest! { #[test] fn property(x in 0..1) {} }
+";
+
+/// A repository with a base on `origin/main` and `branch` checked out, which knows its base the way
+/// `gh` writes it down.
+fn branch(name: &str, branch: &str) -> Result<PathBuf, Box<dyn Error>> {
+    let root = repo(
+        name,
+        &[
+            ("CODEOWNERS", "* @all\n/a/ @ws1\n/free/\n"),
+            ("a/tests/t.rs", TESTS),
+            ("a/tests/more.rs", "#[test]\nfn more() {}\n"),
+            ("a/tests/data.bin", "1"),
+            ("a/src/proofs.rs", "#[kani::proof]\nfn proof() {}\n"),
+            ("a/src/lib.rs", "#[cfg(kani)]\nmod proofs;\n"),
+            ("a/fuzz/fuzz_targets/f.rs", "fuzz_target!(|d: &[u8]| {});\n"),
+            ("a/fuzz/seeds/one", "1"),
+            ("spec/SPEC.md", "1"),
+        ],
+    )?;
+    git(&root, &["init", "--quiet", "--initial-branch", "main"])?;
+    git(&root, &["add", "."])?;
+    git(&root, &["commit", "--quiet", "--message", "base"])?;
+    git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
+    git(&root, &["checkout", "--quiet", "-b", branch])?;
+    git(
+        &root,
+        &["config", &format!("branch.{branch}.gh-merge-base"), "main"],
+    )?;
+    Ok(root)
+}
+
+#[test]
+fn test_deletion_names_every_lost_test_until_a_request_does() -> Test {
+    let root = branch("deletion", "01-work")?;
+    let run = |expected: Option<i32>| -> Result<String, Box<dyn Error>> {
+        let (code, text) = xtask(&root, &["test-deletion"])?;
+        assert_eq!(code, expected, "{text}");
+        Ok(text)
+    };
+    run(Some(0))?;
+
+    for (path, text, expected) in [
+        ("a/tests/data.bin", None, "a/tests/data.bin: deleted"),
+        ("a/fuzz/seeds/one", None, "a/fuzz/seeds/one: deleted"),
+        (
+            "a/fuzz/fuzz_targets/f.rs",
+            None,
+            "f.rs: fuzz target fuzz_target! removed",
+        ),
+        (
+            "a/src/proofs.rs",
+            Some("fn proof() {}"),
+            "a/src/proofs.rs: proof proof removed",
+        ),
+        (
+            "a/src/lib.rs",
+            Some(""),
+            "a/src/proofs.rs: no proof here is built",
+        ),
+        (
+            "a/tests/t.rs",
+            Some(&*TESTS.replace("#[test]\nfn lost", "fn lost")),
+            "a/tests/t.rs: test lost removed",
+        ),
+        (
+            "a/tests/t.rs",
+            Some(&*TESTS.replace("fn property", "fn renamed")),
+            "a/tests/t.rs: test property removed",
+        ),
+        (
+            "a/tests/t.rs",
+            Some(&*TESTS.replace("fn lost", "#[ignore]\nfn lost")),
+            "a/tests/t.rs: test lost switched off by #[ignore]",
+        ),
+        (
+            "a/tests/t.rs",
+            Some(&*TESTS.replace("fn lost", "#[cfg(windows)]\nfn lost")),
+            "a/tests/t.rs: test lost switched off by #[cfg(windows)]",
+        ),
+        (
+            "a/tests/t.rs",
+            Some(&*TESTS.replace("mod more", "#[cfg(any())] mod more")),
+            "a/tests/more.rs: no test here is built: a/tests/t.rs has #[cfg(any())]",
+        ),
+        (
+            "a/tests/t.rs",
+            Some(&*TESTS.replace("mod more;", "")),
+            "a/tests/more.rs: no test here is built: a/tests/t.rs has no `mod more;`",
+        ),
+    ] {
+        match text {
+            Some(text) => write(&root, path, text)?,
+            None => fs::remove_file(root.join(path))?,
+        }
+        let text = run(Some(1))?;
+        assert!(text.contains(expected), "{expected}: {text}");
+        git(&root, &["checkout", "--quiet", "--", "."])?;
+    }
+
+    // Two paths are lost, in a commit this time, and a request has to name both.
+    git(&root, &["rm", "--quiet", "a/tests/data.bin"])?;
+    write(&root, "a/tests/t.rs", "mod more;\n")?;
+    write(
+        &root,
+        "scr/018-x.md",
+        "Drops `a/tests/data.bin`, and not a/tests/t.rs.old.\n",
+    )?;
+    git(&root, &["add", "."])?;
+    git(&root, &["commit", "--quiet", "--message", "work"])?;
+    let text = run(Some(1))?;
+    assert!(
+        text.contains("test kept removed, test lost removed"),
+        "{text}"
+    );
+    assert!(!text.contains("data.bin"), "{text}");
+    write(
+        &root,
+        "scr/018-x.md",
+        "Drops `a/tests/data.bin` and a/tests/t.rs.\n",
+    )?;
+    let text = run(Some(0))?;
+    assert!(
+        text.contains("an SCR names the tests lost in a/tests/data.bin, a/tests/t.rs"),
+        "{text}"
+    );
+
+    // A request that was there before the change excuses nothing.
+    git(&root, &["add", "."])?;
+    git(&root, &["commit", "--quiet", "--message", "request"])?;
+    git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
+    git(&root, &["rm", "--quiet", "a/tests/more.rs"])?;
+    run(Some(1))?;
+    Ok(())
+}
+
+#[test]
+fn codeowners_paths_keeps_a_card_out_of_the_humans_files() -> Test {
+    let root = branch("owners", "04-t08-x")?;
+    let paths = &["codeowners-paths"][..];
+    write(&root, "a/src/lib.rs", "")?;
+    write(&root, "plan/x", "")?;
+    git(&root, &["add", "."])?;
+    let (code, text) = xtask(&root, paths)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("@all\n  plan/x\n@ws1\n  a/src/lib.rs\n"),
+        "{text}"
+    );
+
+    write(&root, "spec/SPEC.md", "2")?;
+    let (code, text) = xtask(&root, paths)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("spec/SPEC.md is not for a task card to change"),
+        "{text}"
+    );
+    // Another branch may, and in CI GitHub says which branch it is.
+    let ci = |head| [("GITHUB_BASE_REF", "main"), ("GITHUB_HEAD_REF", head)];
+    git(&root, &["checkout", "--quiet", "--detach"])?;
+    assert_eq!(xtask_with(&root, paths, &ci("09-requirements"))?.0, Some(0));
+    assert_eq!(xtask_with(&root, paths, &ci("04-t08-x"))?.0, Some(1));
+
+    write(&root, "free/x", "")?;
+    git(&root, &["add", "."])?;
+    let (code, text) = xtask_with(&root, paths, &ci("09-requirements"))?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("free/x has no owner"), "{text}");
+    Ok(())
+}
+
+#[test]
+fn a_base_is_read_and_never_guessed() -> Test {
+    let root = branch("base", "01-work")?;
+    fs::remove_file(root.join("a/tests/more.rs"))?;
+    let gate = &["test-deletion"][..];
+    assert_eq!(xtask(&root, gate)?.0, Some(1));
+
+    git(
+        &root,
+        &["config", "--unset", "branch.01-work.gh-merge-base"],
+    )?;
+    let (code, text) = xtask(&root, gate)?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("SKIP: the base of 01-work is not known"),
+        "{text}"
+    );
+
+    // The branch tracks its base.
+    git(&root, &["remote", "add", "origin", "."])?;
+    git(
+        &root,
+        &["branch", "--quiet", "--set-upstream-to", "origin/main"],
+    )?;
+    let (code, text) = xtask(&root, gate)?;
+    assert_eq!(code, Some(1), "{text}");
+
+    // Pushed: it tracks its own copy, which holds the same change.
+    git(
+        &root,
+        &["update-ref", "refs/remotes/origin/01-work", "HEAD"],
+    )?;
+    git(
+        &root,
+        &["branch", "--quiet", "--set-upstream-to", "origin/01-work"],
+    )?;
+    let (_, text) = xtask(&root, gate)?;
+    assert!(
+        text.contains("SKIP: the base of 01-work is not known"),
+        "{text}"
+    );
+
+    let (_, text) = xtask_with(&root, gate, &[("GITHUB_BASE_REF", "gone")])?;
+    assert!(
+        text.contains("SKIP: origin/gone and HEAD have no common commit"),
         "{text}"
     );
     Ok(())

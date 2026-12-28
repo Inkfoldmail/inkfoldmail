@@ -63,8 +63,16 @@ struct Suite {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "kebab-case")]
 struct TestCase {
     ignored: bool,
+    filter_match: FilterMatch,
+}
+
+#[derive(Deserialize)]
+struct FilterMatch {
+    /// `matches`, or `mismatch` for a test that the configuration of nextest leaves out.
+    status: String,
 }
 
 /// The full names of the tests that `cargo nextest run` would run, without the ignored ones.
@@ -83,7 +91,7 @@ pub fn running_tests(root: &Path) -> Result<Vec<String>> {
         .into_values()
         .flat_map(|suite| suite.testcases);
     Ok(cases
-        .filter(|(_, case)| !case.ignored)
+        .filter(|(_, case)| !case.ignored && case.filter_match.status == "matches")
         .map(|(name, _)| name)
         .collect())
 }

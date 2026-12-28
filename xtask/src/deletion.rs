@@ -1,0 +1,216 @@
+//! `test-deletion`: a change may not lose a test without a spec change request (spec B10.4).
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs;
+use std::path::Path;
+
+use crate::error::{Error, Result};
+use crate::git::{self, Change};
+use crate::rust::{self, Contents, Kind, Module};
+
+/// Every path at which the change loses a test, with what is lost there.
+pub fn losses(root: &Path, change: &Change) -> Result<BTreeMap<String, Vec<String>>> {
+    let mut found: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let listing = git::git(root, &["ls-tree", "-r", "-z", "--name-only", &change.base])?;
+    let listing = String::from_utf8_lossy(&listing).into_owned();
+    let before: BTreeSet<&str> = listing.split_terminator('\0').collect();
+    for file in &change.files {
+        let path = &file.path;
+        let mut lose = |path: &str, what: String| found.entry(path.into()).or_default().push(what);
+        if file.deleted && is_test_file(path) {
+            lose(path, "deleted".into());
+        }
+        if Path::new(path).extension().is_none_or(|e| e != "rs") {
+            continue;
+        }
+        let old = if before.contains(path.as_str()) {
+            let bytes = git::git(root, &["show", &format!("{}:{path}", change.base)])?;
+            rust::contents(&String::from_utf8_lossy(&bytes))
+        } else {
+            Contents::default()
+        };
+        let new = if file.deleted {
+            Contents::default()
+        } else {
+            read(root, path)?
+        };
+        for (kind, name) in old.tests.keys().filter(|key| !new.tests.contains_key(key)) {
+            lose(path, format!("{} {name} removed", kind.noun()));
+        }
+        for (key, reasons) in &new.tests {
+            let known = old.tests.get(key);
+            for reason in reasons
+                .iter()
+                .filter(|r| known.is_none_or(|known| !known.contains(*r)))
+            {
+                lose(
+                    path,
+                    format!("{} {} switched off by {reason}", key.0.noun(), key.1),
+                );
+            }
+        }
+        for (module, why) in switched_off(&old, &new) {
+            for (kind, why) in why {
+                if let Some(target) = module_file(root, path, module)
+                    && holds(root, &target, kind, &mut BTreeSet::new())?
+                {
+                    lose(
+                        &target,
+                        format!("no {} here is built: {path} {why}", kind.noun()),
+                    );
+                }
+            }
+        }
+    }
+    Ok(found)
+}
+
+/// B10.4 protects the files that tests read too, so any file counts here.
+fn is_test_file(path: &str) -> bool {
+    let folders: Vec<&str> = path.split('/').rev().skip(1).collect();
+    // Seeds are the part of a fuzz corpus that is kept in the repository.
+    folders.contains(&"tests")
+        || (folders.contains(&"fuzz") && folders.iter().any(|f| ["corpus", "seeds"].contains(f)))
+}
+
+fn read(root: &Path, path: &str) -> Result<Contents> {
+    let full = root.join(path);
+    let bytes = fs::read(&full).map_err(Error::io(&full))?;
+    Ok(rust::contents(&String::from_utf8_lossy(&bytes)))
+}
+
+/// The `mod name;` lines that were built before, or are new, and are not built now.
+fn switched_off<'c>(
+    old: &'c Contents,
+    new: &'c Contents,
+) -> Vec<(&'c Module, Vec<(Kind, String)>)> {
+    let mut found = Vec::new();
+    for module in &old.modules {
+        if !new.modules.iter().any(|m| m.is_same(module)) {
+            let kinds = Kind::ALL
+                .into_iter()
+                .filter(|kind| module.off(*kind).is_none());
+            let gone = format!("has no `mod {};` any more", module.name);
+            found.push((module, kinds.map(|kind| (kind, gone.clone())).collect()));
+        }
+    }
+    for module in &new.modules {
+        let known = old.modules.iter().find(|m| m.is_same(module));
+        let kinds = Kind::ALL.into_iter().filter_map(|kind| {
+            let reasons = module.off(kind)?;
+            let new = known.is_none_or(|known| known.off(kind).is_none());
+            let why = Vec::from_iter(reasons.iter().map(String::as_str)).join(" ");
+            new.then(|| (kind, format!("has {why} on `mod {};`", module.name)))
+        });
+        found.push((module, kinds.collect()));
+    }
+    found
+}
+
+/// The file that holds `module`, which the file at `path` declares.
+fn module_file(root: &Path, path: &str, module: &Module) -> Option<String> {
+    let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let stem = file.trim_end_matches(".rs");
+    let crate_root = ["main", "lib", "mod"].contains(&stem)
+        || ["tests", "benches", "examples", "bin", "fuzz_targets"]
+            .contains(&folder.rsplit('/').next().unwrap_or_default());
+    let mut parts = vec![folder];
+    let candidates = if let Some(file) = &module.path {
+        vec![file.clone()]
+    } else {
+        if !crate_root {
+            parts.push(stem);
+        }
+        parts.extend(module.inside.iter().map(String::as_str));
+        vec![
+            format!("{}.rs", module.name),
+            format!("{}/mod.rs", module.name),
+        ]
+    };
+    parts.retain(|part| !part.is_empty());
+    let candidates = candidates
+        .iter()
+        .map(|file| [&parts[..], &[file]].concat().join("/"));
+    candidates
+        .into_iter()
+        .find(|file| root.join(file).is_file())
+}
+
+/// Whether the file at `path`, or a module below it, has a test of this kind.
+fn holds(root: &Path, path: &str, kind: Kind, seen: &mut BTreeSet<String>) -> Result<bool> {
+    if !seen.insert(path.into()) {
+        return Ok(false);
+    }
+    let contents = read(root, path)?;
+    if contents
+        .tests
+        .iter()
+        .any(|((k, _), off)| *k == kind && off.is_empty())
+    {
+        return Ok(true);
+    }
+    for module in contents.modules.iter().filter(|m| m.off(kind).is_none()) {
+        if let Some(file) = module_file(root, path, module)
+            && holds(root, &file, kind, seen)?
+        {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+/// The paths that the spec change requests added or changed by `change` name.
+pub fn excused(root: &Path, change: &Change) -> Result<BTreeSet<String>> {
+    let mut named = BTreeSet::new();
+    for file in change
+        .files
+        .iter()
+        .filter(|file| !file.deleted && is_request(&file.path))
+    {
+        let full = root.join(&file.path);
+        let text = fs::read_to_string(&full).map_err(Error::io(&full))?;
+        let words = text.split(|c: char| c.is_whitespace() || "`\"'()[]<>,;|*".contains(c));
+        named.extend(words.map(|word| word.trim_end_matches(['.', ':']).to_owned()));
+    }
+    Ok(named)
+}
+
+/// `scr/NNN-*.md`
+fn is_request(path: &str) -> bool {
+    let name = path
+        .strip_prefix("scr/")
+        .and_then(|name| name.strip_suffix(".md"));
+    let number = name.and_then(|name| name.split_once('-'));
+    number.is_some_and(|(number, rest)| {
+        number.len() == 3 && number.bytes().all(|b| b.is_ascii_digit()) && !rest.contains('/')
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_files_and_requests_are_known_by_their_paths() {
+        for path in [
+            "a/tests/b.rs",
+            "tests/c/d.bin",
+            "a/fuzz/corpus/t/1",
+            "a/fuzz/seeds/body",
+        ] {
+            assert!(is_test_file(path), "{path}");
+        }
+        for path in ["a/src/tests.rs", "a/fuzz/Cargo.lock", "a/seeds/b", "tests"] {
+            assert!(!is_test_file(path), "{path}");
+        }
+        assert!(is_request("scr/018-a-b.md"));
+        for path in [
+            "scr/README.md",
+            "scr/18-a.md",
+            "scr/018-a/b.md",
+            "docs/scr/018-a.md",
+        ] {
+            assert!(!is_request(path), "{path}");
+        }
+    }
+}

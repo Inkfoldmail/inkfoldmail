@@ -6,6 +6,8 @@ use std::path::Path;
 
 use crate::cargo::{self, Package};
 use crate::gates::STAR_CRATES;
+use crate::git;
+use crate::rust::{group, tokens};
 
 /// Copied from the table in spec B4: crate, marked ★, workstream.
 const LIBRARIES: [(&str, bool, &str); 26] = [
@@ -135,6 +137,193 @@ fn every_crate_is_private_and_takes_the_workspace_lints() {
             package.name
         );
     }
+}
+
+/// The source files under `crates/`, the fuzz crates included, with the ones not yet in git.
+fn sources() -> Vec<(String, String)> {
+    let args = [
+        "--cached",
+        "--others",
+        "--exclude-standard",
+        "--",
+        "crates/*.rs",
+    ];
+    let files = git::files(root(), &args).unwrap().into_iter();
+    let files = files.filter(|path| root().join(path).exists());
+    files
+        .map(|path| (path.clone(), fs::read_to_string(root().join(path)).unwrap()))
+        .collect()
+}
+
+/// The inside of every `#[…]` and `#![…]`, also of those inside a macro call.
+fn attributes<'t, 'a>(tokens: &'t [&'a str]) -> Vec<&'t [&'a str]> {
+    (0..tokens.len())
+        .filter_map(|at| match tokens[at..] {
+            ["#", "[", ..] => Some(group(&tokens[at + 1..])),
+            ["#", "!", "[", ..] => Some(group(&tokens[at + 2..])),
+            _ => None,
+        })
+        .collect()
+}
+
+/// The lints that no crate may turn off: the banned calls of B10.1, and every group they are in.
+const FIXED_LINTS: [&str; 16] = [
+    "unwrap_used",
+    "expect_used",
+    "panic",
+    "todo",
+    "unimplemented",
+    "let_underscore_must_use",
+    "all",
+    "cargo",
+    "complexity",
+    "correctness",
+    "nursery",
+    "pedantic",
+    "perf",
+    "restriction",
+    "style",
+    "suspicious",
+];
+
+/// The fixed lints that an attribute in `source` allows or expects.
+fn lints_turned_off(source: &str) -> Vec<String> {
+    let tokens = tokens(source);
+    let mut found = Vec::new();
+    for attribute in attributes(&tokens) {
+        for at in 0..attribute.len() {
+            if let ["allow" | "expect", "(", ..] = attribute[at..] {
+                let lints = group(&attribute[at + 1..]);
+                found.extend(
+                    lints
+                        .iter()
+                        .filter(|l| **l == "warnings")
+                        .map(ToString::to_string),
+                );
+                found.extend(lints.windows(4).filter_map(|words| match words {
+                    ["clippy", ":", ":", lint] if FIXED_LINTS.contains(lint) => {
+                        Some(format!("clippy::{lint}"))
+                    }
+                    _ => None,
+                }));
+            }
+        }
+    }
+    found
+}
+
+#[test]
+fn no_attribute_turns_a_banned_call_lint_off() {
+    for (source, expected) in [
+        ("#![allow(clippy::unwrap_used)]", "clippy::unwrap_used"),
+        (
+            "fn a() {\n  #[expect(\n  dead_code, // x\n  clippy::todo,\n)]\n b() }",
+            "clippy::todo",
+        ),
+        (
+            "#[cfg_attr(all(), allow(clippy :: panic))]",
+            "clippy::panic",
+        ),
+        ("m! { #[allow(warnings)] fn a() {} }", "warnings"),
+        (
+            "#[allow(clippy::pedantic, reason = \"x\")]",
+            "clippy::pedantic",
+        ),
+    ] {
+        assert_eq!(lints_turned_off(source), [expected], "{source}");
+    }
+    let fine =
+        "// #[allow(clippy::todo)]\n#[allow(clippy::cast_lossless, dead_code)] #[deny(warnings)]";
+    assert_eq!(lints_turned_off(fine), [""; 0]);
+    for (path, source) in sources() {
+        assert_eq!(lints_turned_off(&source), [""; 0], "{path}");
+    }
+}
+
+/// The ways around the door of `inkfold-obs` that its macros cannot close themselves.
+fn ways_around_the_log_door(source: &str) -> Vec<&'static str> {
+    let tokens = tokens(source);
+    let mut found = Vec::new();
+    for at in 0..tokens.len() {
+        match tokens[at..] {
+            ["__private", ..] => found.push("__private"),
+            // `text.leak()`, `Box::leak(text)`, `String::leak`.
+            ["." | ":", "leak", ..] => found.push("leak"),
+            ["extern", "crate", _, "as", "core" | "std", ..] => found.push("extern crate"),
+            // Under another name the next arm would not see the macro.
+            ["claim_carries_no_mail_data", "as", ..] => found.push("renamed macro"),
+            ["claim_carries_no_mail_data", "!", ..] => {
+                let mut inside = attributes(group(&tokens[at + 2..])).into_iter();
+                if !inside.all(|a| matches!(a, ["derive" | "doc", ..])) {
+                    found.push("attribute in the macro");
+                }
+            }
+            _ => {}
+        }
+    }
+    found
+}
+
+#[test]
+fn inv_7_no_crate_goes_around_the_log_door() {
+    for (source, expected) in [
+        ("use inkfold_obs::__private::event;", "__private"),
+        ("inkfold_obs::\n  r#__private::metric()", "__private"),
+        ("info!(name.leak())", "leak"),
+        ("text\n    .leak()", "leak"),
+        ("Box::leak(text)", "leak"),
+        ("Box::<str>::leak(text)", "leak"),
+        ("extern crate other as core;", "extern crate"),
+        ("extern crate other as std;", "extern crate"),
+        (
+            "use inkfold_obs::claim_carries_no_mail_data as c;",
+            "renamed macro",
+        ),
+        (
+            "claim_carries_no_mail_data! { #[pm::vecify] pub struct Id(pub [u8; 4]); }",
+            "attribute in the macro",
+        ),
+        (
+            "inkfold_obs::claim_carries_no_mail_data!(enum E { #[cfg(x)] A });",
+            "attribute in the macro",
+        ),
+    ] {
+        assert_eq!(ways_around_the_log_door(source), [expected], "{source}");
+    }
+    let fine =
+        "claim_carries_no_mail_data! { /// Doc.\n #[doc = \"x\"] #[derive(Clone)] enum E { A } }
+                #[inline] fn leak() {} // __private\n extern crate core as c;";
+    assert_eq!(ways_around_the_log_door(fine), [""; 0]);
+    for (path, source) in sources() {
+        if !path.starts_with("crates/inkfold-obs/") {
+            assert_eq!(ways_around_the_log_door(&source), [""; 0], "{path}");
+        }
+    }
+}
+
+#[test]
+fn deny_checks_the_targets_this_project_builds() {
+    let text = fs::read_to_string(root().join("deny.toml")).unwrap();
+    assert!(text.contains("\nmultiple-versions = \"deny\"\n"));
+    let list = text.split_once("\ntargets = [\n").unwrap().1;
+    let list = list.split_once(']').unwrap().0;
+    let targets: Vec<&str> = list
+        .lines()
+        .map(|line| line.trim().trim_matches(['"', ',']))
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            "x86_64-unknown-linux-musl",
+            "aarch64-unknown-linux-musl",
+            "x86_64-unknown-linux-gnu",
+            "aarch64-unknown-linux-gnu",
+            "x86_64-apple-darwin",
+            "aarch64-apple-darwin",
+            "wasm32-unknown-unknown",
+            "aarch64-apple-ios",
+        ]
+    );
 }
 
 #[test]

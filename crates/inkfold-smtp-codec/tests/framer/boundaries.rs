@@ -6,12 +6,11 @@ use crate::session::{run, whole};
 
 #[test]
 fn a_crlf_may_be_cut_by_a_chunk_boundary() {
-    let input = b"BDAT 2\r\na\rNOOP\r\nBDAT 2 LAST\r\n\nb";
+    let input = b"BDAT 2\r\na\rBDAT 2 LAST\r\n\nb";
     let expected = [
         "BDAT 2",
         "message a",
         "end of chunk",
-        "NOOP",
         "BDAT 2 LAST",
         r"message \r\nb",
         "end of last chunk",
@@ -40,10 +39,48 @@ fn a_bare_ending_across_a_chunk_boundary_is_an_error() {
     }
 }
 
+/// The LF that would complete the CR can only come in another chunk, so any other command proves it bare.
 #[test]
-fn a_dropped_message_takes_its_cut_crlf_with_it() {
-    let log = whole(&[b"BDAT 2\r\na\rRSET\r\nBDAT 1 LAST\r\nb"]);
-    assert_eq!(log.last().map(String::as_str), Some("end of last chunk"));
+fn only_a_chunk_may_follow_a_chunk_that_ends_in_cr() {
+    for (command, error) in [
+        ("RSET", "BareCr"),
+        ("NOOP", "BareCr"),
+        ("EHLO x", "BareCr"),
+        ("HELO x", "BareCr"),
+        ("MAIL FROM:<a@example.org>", "BareCr"),
+        ("RCPT TO:<a@example.org>", "BareCr"),
+        ("DATA", "BareCr"),
+        ("STARTTLS", "BareCr"),
+        ("QUIT", "BareCr"),
+        ("VRFY a", "BareCr"),
+        ("EXPN a", "BareCr"),
+        ("MAIL a", "BareCr"),
+        ("BDATA 1", "BareCr"),
+        ("", "BareCr"),
+        // It is a BDAT, but where its chunk ends is unknown.
+        ("BDAT x", "BadChunkSize"),
+    ] {
+        let input = format!("BDAT 2\r\na\r{command}\r\nBDAT 1 LAST\r\n\n");
+        let error = format!("error: {error}");
+        let expected = ["BDAT 2", "message a", "end of chunk", &error];
+        for size in 1..=input.len() {
+            let log = run(100, &[input.as_bytes()], &[size]);
+            assert_eq!(log, expected, "{command:?} in pieces of {size}");
+        }
+    }
+}
+
+/// The LF that opens the second message must not be completed by the CR of the first, also when the
+/// session forgets `reset_message` after the `EHLO`.
+#[test]
+fn a_cr_from_a_dropped_message_completes_nothing() {
+    let input = b"BDAT 1\r\n\rEHLO x\r\nMAIL FROM:<a@b>\r\nBDAT 1 LAST\r\n\nNOOP\r\n";
+    for budget in [1, 100] {
+        for size in 1..=input.len() {
+            let log = run(budget, &[input], &[size]);
+            assert_eq!(log, ["BDAT 1", "end of chunk", "error: BareCr"]);
+        }
+    }
 }
 
 #[test]
@@ -104,8 +141,7 @@ fn a_refused_data_or_starttls_goes_back_to_commands() {
 #[test]
 fn a_refused_starttls_keeps_the_message() {
     let mut codec = Codec::new(Budget::new(1));
-    let mut input = &b"BDAT 1\r\na"[..];
-    while let Ok(Some(_)) = codec.next(&mut input) {}
+    drain(&mut codec, b"BDAT 1\r\na");
     assert!(waits(&mut codec, b"STARTTLS\r\n"));
     assert_eq!(codec.refuse(b""), Ok(()));
     let mut input = &b"BDAT 1\r\n"[..];
@@ -139,18 +175,54 @@ fn an_error_is_final() {
     assert_eq!(codec.refuse(b""), Err(Error::BareLf));
 }
 
-#[test]
-fn the_session_can_drop_a_chunked_message() {
-    let mut codec = Codec::new(Budget::new(2));
-    let mut input = &b"BDAT 2\r\na\r"[..];
-    while let Ok(Some(_)) = codec.next(&mut input) {}
-    codec.reset_message();
-    let mut input = &b"BDAT 2 LAST\r\nbc"[..];
+/// Takes every event that is due, and says how many there were.
+fn drain(codec: &mut Codec, mut input: &[u8]) -> usize {
+    let most = 2 * input.len() + 2;
     let mut events = 0;
     while let Ok(Some(_)) = codec.next(&mut input) {
         events += 1;
+        assert!(events <= most, "events without end");
     }
-    assert_eq!(events, 3);
+    events
+}
+
+#[test]
+fn the_session_can_drop_a_chunked_message() {
+    let mut codec = Codec::new(Budget::new(2));
+    drain(&mut codec, b"BDAT 2\r\nab");
+    codec.reset_message();
+    assert_eq!(drain(&mut codec, b"BDAT 2 LAST\r\nbc"), 3);
+}
+
+/// Dropping the message does not drop the CR: what the client sends next still decides whether it is bare.
+#[test]
+fn a_dropped_message_does_not_lose_its_cr() {
+    for (next, expected) in [
+        ("BDAT 1 LAST\r\n\n", None),
+        ("BDAT 1 LAST\r\nb", Some(Error::BareCr)),
+        ("NOOP\r\n", Some(Error::BareCr)),
+    ] {
+        let mut codec = Codec::new(Budget::new(2));
+        drain(&mut codec, b"BDAT 2\r\na\r");
+        codec.reset_message();
+        drain(&mut codec, next.as_bytes());
+        assert_eq!(error(&mut codec, b""), expected, "{next:?}");
+    }
+}
+
+/// Nor does it renew the budget of a message that is still arriving.
+#[test]
+fn a_message_that_is_still_arriving_keeps_its_budget() {
+    let mut codec = Codec::new(Budget::new(2));
+    assert!(waits(&mut codec, b"DATA\r\n"));
+    assert_eq!(codec.accept(b""), Ok(()));
+    drain(&mut codec, b"ab");
+    codec.reset_message();
+    let mut input = &b"c"[..];
+    assert!(matches!(
+        codec.next(&mut input),
+        Ok(Some(Event::OverBudget))
+    ));
 }
 
 /// The session must refuse DATA in the middle of a chunked message. If it does not, the CR that the last
@@ -169,8 +241,7 @@ fn a_message_that_is_still_arriving_cannot_be_dropped() {
         if waits(&mut codec, open.as_bytes()) {
             assert_eq!(codec.accept(b""), Ok(()));
         }
-        let mut input = first.as_bytes();
-        while let Ok(Some(_)) = codec.next(&mut input) {}
+        drain(&mut codec, first.as_bytes());
         codec.reset_message();
         assert_eq!(error(&mut codec, b"b"), Some(Error::BareCr), "{open:?}");
     }

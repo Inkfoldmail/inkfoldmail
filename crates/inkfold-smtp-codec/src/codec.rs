@@ -107,15 +107,20 @@ impl Codec {
         let line = self.line.get(..length).unwrap_or_default();
         let command = command::parse(line);
         match command {
-            Ok(Command::Data) => self.state = State::AfterData,
-            Ok(Command::StartTls) => self.state = State::AfterStartTls,
+            Err(error) => self.state = State::Failed(error),
             Ok(Command::Bdat { size, last }) => {
                 self.message.begin(size);
                 self.state = State::Chunk { left: size, last };
             }
+            // The last chunk ended in a CR, and only another chunk could still bring its LF.
+            Ok(_) if self.message.lines.cr => {
+                self.state = State::Failed(Error::BareCr);
+                return Err(Error::BareCr);
+            }
+            Ok(Command::Data) => self.state = State::AfterData,
+            Ok(Command::StartTls) => self.state = State::AfterStartTls,
             Ok(Command::Rset) => self.message.reset(),
             Ok(_) => {}
-            Err(error) => self.state = State::Failed(error),
         }
         command.map(|command| Some(Event::Command(command)))
     }
@@ -154,7 +159,7 @@ impl Codec {
     /// Forgets the chunks taken so far and gives the next message its full budget. The framer does this
     /// by itself after `RSET` and at the end of a message. The session calls it when it drops a message
     /// for another reason, such as a second `EHLO`. Inside `DATA` or a chunk it does nothing: the rest of
-    /// the message still has to arrive.
+    /// the message still has to arrive. A CR at the end of the last chunk still needs its LF.
     pub fn reset_message(&mut self) {
         if !matches!(self.state, State::Data(_) | State::Chunk { .. }) {
             self.message.reset();
@@ -293,8 +298,10 @@ impl Message {
         }
     }
 
+    /// Leaves `lines` alone: a CR that is held back is never forgotten.
     fn reset(&mut self) {
-        *self = Self::new(self.limit.clone());
+        self.left = self.limit.clone();
+        self.excess = Excess::None;
     }
 
     /// `DATA`, or a chunk of `size` bytes, begins. If the budget cannot cover the chunk, or did not cover

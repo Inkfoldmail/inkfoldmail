@@ -3,8 +3,8 @@ use crate::{Limits, Refusal, Resource};
 /// An amount of each thing that a [`Budget`] counts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Amounts {
-    /// Bytes held at any time during the check. What the parser library may take is reserved in full
-    /// before it runs.
+    /// Bytes held at any time during the check. What the parser library may take is reserved before it
+    /// runs, and that part is an estimate; see [`crate::check`].
     pub bytes: u64,
     /// Parts, and places in the list of parts still to visit.
     pub items: u64,

@@ -43,9 +43,27 @@ each member's own app for that (section 2, "the card"). A member with no card st
 | XA-03 | Closed here: the cost is avoided | Section 3, "The list stands in for the snapshot". Design C matches (its "Seams with A and B") |
 | XA-04 | **Not in force, waits for the CEO** (WA-10 and WB-09) | Section 3, event 9 and the box "Only if WA-10 and WB-09 are both yes" |
 | XA-05 | Closed | Section 2, step 4: the reset is also asked for when a card cannot be shown to be fresh |
-| XA-06 | Closed, on two open points | Section 2, step 4: a reset with no vault in reach, only when the vault is lost (YC-01). How the member makes the reset after a lift, when the vault was restricted and not lost, is open ("Open after round 2"). How long a device may hold the new words is VA-19 (section 9, open point 8) |
+| XA-06 | **Not settled** | Section 2, step 4: a reset with no vault in reach, only when the vault is lost (YC-01). What is open there is in section 9, "Not settled: a reset with no vault in reach (step 4)". How long a device may hold the new words is VA-19 (section 9, open point 8) |
 | XA-07 | Closed | Section 2, step 7 (e) and step 10; section 3, "The account end"; section 8, last paragraph |
 | XA-08 | **Open.** The inference is removed; the form of the check is not decided | Section 9, open point 5 and "Open after round 2" |
+
+**The review of pull request 11 (Y), and the read that verified its fixes (Z).** Findings on design
+C or B stand here only where this design answers them.
+
+| Finding | Status | Closed by (section and rule), or why open |
+|---|---|---|
+| YA-01 | Closed, with a residual | Section 2, step 7 (a), (b), (d) and (e); row 14; section 5, VA-06 and XA-01; the test in section 6 |
+| YA-02 | Closed | Section 3, the box "Only if WA-10 and WB-09 are both yes", and the passages that point to it |
+| YA-03 | Closed | Section 9, WA-10: four parts, and what a "no" costs |
+| YA-04 | Closed, on one open point | Section 3, "The account end"; `roster_serial` is open point 7 |
+| YA-05 | Closed | Section 3, "The list stands in for the snapshot" |
+| YA-06 | Closed | The row of XA-03; section 9, "What this needs from design C" |
+| YA-07 | Closed, number to set | Sections 6 and 7 |
+| YC-01 | **Not settled** | Section 2, step 4; section 9, "Not settled: a reset with no vault in reach (step 4)" |
+| ZA-01 | **Open** | Section 9, "Not settled: a reset with no vault in reach (step 4)" |
+| ZA-02 | **Open** | The same |
+| ZA-03 | **Open** | The same; row 6 |
+| ZC-01 | **Open** | The same; design C, "Open after round 2", item 4 |
 
 ---
 
@@ -204,19 +222,20 @@ confirms both to the owner.
      holds. A replaced AIK or a replaced sheet can add nothing after it. It costs the member new
      words and a new link for each other device. A member without the words cannot do this, and "A
      card without the words" applies.
-   - *With no vault in reach* the app may make the reset **only when the vault is lost:** its host
-     or its data is gone, and a backup takes its place, whether or not that is running yet. The
-     owner says so, because an app cannot tell a lost vault from one that is checking or restricted.
-     The card then carries the device list too, and a lift always follows. With it the vault adopts
-     the reset, drops the recovery identity that the reset replaced and sets the old wrap aside
-     (design C, section 3.6). Otherwise this step waits: for a healthy vault until it serves, and
-     for one that is restricted and not lost until the lift.
+   - *With no vault in reach* (not settled, see "Not settled: a reset with no vault in reach (step
+     4)" in section 9) the app may make the reset **only when the vault is lost:** its host or its
+     data is gone, and a backup takes its place, whether or not that is running yet. The owner says
+     so, because an app cannot tell a lost vault from one that is checking or restricted. The card
+     then carries the device list too, and a lift always follows. With it the vault adopts the
+     reset, drops the recovery identity that the reset replaced and sets the old wrap aside (design
+     C, section 3.6). Otherwise this step waits: for a healthy vault until it serves, and for one
+     that is restricted and not lost until the lift.
    - *What waiting costs.* A healthy vault that has restarted serves nobody until it has reached an
      edge, and here the edge is the one being rebuilt. The owner then signs without this card, and
      the account is held. When the vault serves, the member makes the reset, and a new rebuild epoch
      brings the account in. If the vault is restricted and not lost, the rebuild cannot wait for the
      lift, because the lift needs the rebuilt edge. The account is held then too, and it stays so
-     after the lift ("Open after round 2", YC-01).
+     after the lift. This cost is not settled either (section 9).
    - *Where the reset is allowed,* the app does this. It keeps the new wrap, and it shows the new
      words only when the vault has stored that wrap. Until then the member keeps the old sheet. The
      app writes the second card at once and does not ask for the new words, because the current ones
@@ -272,7 +291,7 @@ confirms both to the owner.
    sends later ones as stop frames.
 9. An account with no card gets an empty `head_hash`. Its addresses still go in. Before signing, the
    tool names each such account and says what it costs: the account is held until the next rebuild.
-   Until then, or until that account is ended, nobody can add an alias or an account, the owners
+   Until then, or until those accounts are ended, nobody can add an alias or an account, the owners
    included. (If WA-10 and WB-09 are both yes, the message says instead that only the owners can, as
    in the box in section 3.) The owner may wait for the card, sign without it, or end the account.
 10. *Ended accounts.* If the daily list, an account end that the owner device signed, or the last
@@ -500,7 +519,7 @@ threshold. The default threshold is 1 with one or two owners and 2 with three or
 | 3 | Replaced recovery sheet | Nothing. A reset on a held chain is refused, and a live chain names the new recovery key | Nothing | Events 4 and 5 |
 | 4 | One owner key, threshold 2 or more **[CEO decides]** | Moves addresses, receive-only, as always. Cannot sign a list. It can build a false one and ask a second owner to sign | An address gone, at the next receipt check | Event 1; ADR-013 point 4; "A second signer". Residual: a second owner who skips the comparison, or a person who provisions the edge under an older roster |
 | 5 | Bundle signer who can place a file on the edge | **Everything new.** It can write its own head for any account, any `send_holder`, any `may_send`, any stop. If WA-10 and WB-09 are both yes, it can also add an address that the list lacks while the install is *rebuilding* (the box in section 3), as it could have in the list. It then reads that account's new mail and sends as it. It can end any account. It reads no stored mail and opens no mailbox key | The member's app shows a chain head that is not its own, at its first receipt. It cannot repair it | **Residual, proposed and not accepted** (WA-10). The only repair is a new rebuild epoch with an honest list |
-| 6 | Vault | Delay or drop. It cannot keep an account held that has a card, because the hand-over file always carries the chain. It cannot shorten, extend or replace a chain, or end the rebuild | "Waiting for the owner", from the receipt of event 17, or no receipt at all | Events 3 to 6; residual: denial. By not answering, it can also hold up the reset that a stale card needs, until a backup on a new host replaces that vault (section 2, step 4) |
+| 6 | Vault | Delay or drop. It cannot keep an account held that has a card, because the hand-over file always carries the chain. It cannot shorten, extend or replace a chain, or end the rebuild | "Waiting for the owner", from the receipt of event 17, or no receipt at all | Events 3 to 6; residual: denial. By not answering, it can also hold up the reset that a stale card needs, until a backup replaces that vault, on a new host or on the same host after its data was lost (section 2, step 4; not settled, see "Not settled: a reset with no vault in reach (step 4)" in section 9) |
 | 7 | Edge host (root) | Reads SMTP in the clear and signs with the domain key, rebuild or not | Nothing | Residual the spec accepts. It does not outlast the host for anything a member or owner key signs (section 2, step 7) |
 | 8 | Delegated administrator **[CEO decides]** | Nothing. The delegation ended with the epoch | Nothing | Event 12 |
 | 9 | Old key and vault | Nothing, if the member gave a card from a device that holds the newest reset. The words check makes sure of that unless the member types *old* words into an *old* device. If that happens with a stale daily list, or if the owner takes the thief for the member, he takes the account | A foreign chain head | Section 2, "The card" and steps 1, 4 and 6. **Residual:** old sheet and old device together, while the tool has no reason to doubt that the card is fresh; an old device of a member who has lost the words; or an owner talked out of the check. The app shows the number of resets, and the member confirms it |
@@ -513,7 +532,7 @@ threshold. The default threshold is 1 with one or two owners and 2 with three or
 | 16 | Copied device (current AIK) and an owner key | A release, and a move of the address for good. Same as normal running | An address gone | Residual of normal running (VA-11) |
 | 17 | Old key and an owner key, threshold 2 or more **[CEO decides]** | Nothing: a release is checked against the AIK at the head of the live chain | Nothing | Event 4 |
 | 18 | Vault and edge host | Row 7, and the vault's delay | Nothing | Residual the spec accepts |
-| 19 | Copied device (current AIK) and vault | As in normal running: signs as the member, lists itself as active, rotates the key, and can hide that link from the member. If the member resets, this becomes row 9 | A chain that grew without the member | Residual of normal running, ended by a reset that reaches the edge (H43). A reset in the member's card reaches it without the vault, also when the daily list already names the thief's link. The member can make it without the vault only once the vault is lost (section 2, step 4) |
+| 19 | Copied device (current AIK) and vault | As in normal running: signs as the member, lists itself as active, rotates the key, and can hide that link from the member. If the member resets, this becomes row 9 | A chain that grew without the member | Residual of normal running, ended by a reset that reaches the edge (H43). A reset in the member's card reaches it without the vault, also when the daily list already names the thief's link. The member can make it without the vault only once the vault is lost (section 2, step 4; not settled, see "Not settled: a reset with no vault in reach (step 4)" in section 9) |
 | 20 | Member who hides something in their own card | Can leave out a grant or a receipt that shows a stop or a move, if the daily list and the owner's own copies lack it too. The address comes back as it was | Nothing | Residual. The tool shows the receipt's age. The vault sends stops again (event 15). The repair is a new rebuild epoch, because an owner's move would leave `send_holder` with the member who hid the change |
 
 **The household, said plainly.** In a household, and in the two-account pilot, one person holds the
@@ -991,6 +1010,10 @@ waiting for the edge or for a lift. Section 2, step 4 has the cost.
 8. *How long a device may hold the new words of a reset* that no vault has taken yet (section 2,
    step 4). VA-19 asks the same of a reset that waits for the edge. While the device holds them, a
    thief who opens it has the recovery secret too. The answer belongs in ADR-017 point 6.
+9. *An alias chosen by the owner* (section 2, step 7 (d) and (e)). The text does not say which
+   `send_holder` the choice writes when no receipt exists. And (e) sends an honest member's own
+   alias through (d) whenever a colleague has given no card, so that member too loses the right to
+   set `may_send` alone. Both are from the read that verified the fixes.
 
 **What this needs from design C (the restricted vault).**
 
@@ -1036,7 +1059,7 @@ waiting for the edge or for a lift. Section 2, step 4 has the cost.
 | ADR-014 | Point 3: the account end needs the threshold. Point 7: founding again uses one list with all re-anchored heads; a member without the words is carried over by a card without them |
 | ADR-015 | Point 6: refer to this design |
 | ADR-016 | Points 2, 4 and 6: on a rebuilt edge the accepted list stands in for the snapshot, for reception only, for 16 days at most, and the first snapshot does not shorten that. Point 3: a snapshot's grant older than the rebuild epoch is ignored and named in the acknowledgement, since the edge holds the entry. Point 10: "not in a rebuild" becomes "the account is live", and for enrolment "the install is open"; recovery as in open point 5. **Only if WA-10 and WB-09 are both yes:** for enrolment also "or the account's grant came by file under event 9". Point 11: the Rebuild column becomes the table of section 3 |
-| ADR-017 | Point 6: a reset with no vault in reach, only when the vault is lost; when the new words are shown; and VA-19 |
+| ADR-017 | Point 6: a reset with no vault in reach, only when the vault is lost; when the new words are shown; and VA-19. **Not settled, see "Not settled: a reset with no vault in reach (step 4)" in section 9. Not to be rewritten from this before then** |
 | ADR-014, ADR-017, ADR-018 | The sentences on what an owner key cannot do, and the residual on a false list, as in section 4, if the CEO accepts it |
 | ADR-019 | Point 7: "the account no longer exists" is final only with an account end, once that record is in the contracts. While the install is *rebuilding* it is never final without one |
 | B5.10 in the spec | `Account/offboard` is complete when the edge has acknowledged the account end |
@@ -1070,14 +1093,87 @@ either form:* an owner who is talked into taking the thief for the member (row 1
 approval for that one account." Design C says there too that the path stays shut until the form of
 the approval is settled. The two designs now ask for the same thing, and only that form is open.
 
-**YC-01: a member whose card needs a reset, when the vault is restricted and not lost.** *For the
-CTO.* Section 2, step 4 makes that reset wait for the lift. The lift is signed only after this edge
-accepted the list, so the account is held by then. At the lift the vault closes an account with no
-live pin on the edge, and no device of a closed account has a session (design C, section 3.4). So
-the member cannot make the reset through the vault after the lift either, and a second rebuild alone
-does not help. As the text stands there are two ways out: a card from another device that needs no
-reset, or an account end and a new account. A rule that lets a closed account make this one reset is
-not written here.
+#### Not settled: a reset with no vault in reach (step 4)
+
+This is section 2, step 4: the reset at a rebuild, its vault-less path, and what waiting for the
+vault costs. The findings below come from the read that verified the fixes. They are recorded here
+and not answered. **No record is rewritten from this path before it is settled, with a read of its
+own.** That is due when ADR-017 and ADR-003 are rewritten from these designs.
+
+*How the gap arises (YC-01).* When the vault is restricted and not lost, step 4 makes the reset wait
+for the lift. The lift is signed only after this edge accepted the list, so the account is held by
+then. At the lift the vault closes an account with no live pin on the edge, and "No device of it has
+a session" (design C, section 3.4). So the member cannot make the reset through the vault after the
+lift either, and a second rebuild alone does not help.
+
+**ZA-01 (medium). "Vault lost" does not map to design C's states, and both wrong answers reopen a
+hole.** Step 4 says "its host or its data is gone, and a backup takes its place". Design C has three
+causes: `restored`, `rolled back` and `edge holding`. The text does not say where a rollback falls,
+or the restore tool run on data in place.
+
+- *The owner says "lost" and it is not.* The vault is only in CHECKING. The reset is made, no lift
+  follows, and the two sequences of YC-01 run as the review found them: the words that the reset
+  replaced still open the old wrap at the vault, and a copied device in the vault's old index can
+  register a wrap and a recovery identity of its own before the member does. Section 6, "What
+  nobody's software can check", names the wrong answer and not this consequence.
+- *It is read as "not lost", and the vault's state is old.* This is ZC-01 below.
+- "A lift always follows" holds for design C's V2 and E2. For a backup put back without the tool it
+  rests on V4 and V10, which design C calls a residual that is wider on a rebuilt edge.
+
+**ZA-02 (medium). The gap can cover every account, and "another device" does not help.**
+
+1. The vault is restricted and not lost for more than 48 hours. It serves no app, so the owner
+   client gets no daily list.
+2. The edge is lost. The daily list is older than its warning age.
+3. Step 4 says "the daily list was older than its warning age, or the card's receipt was older". As
+   the reader takes the "or", the tool asks every member for a reset. Another device does not cure
+   the age of the owner's list.
+4. No reset is allowed. Every line is signed with no head, and every account is held.
+5. After the lift every account is closed. Every account must be ended.
+
+The same follows with a healthy vault and an owner who has not opened the mail app for two days, at
+the cost of two rebuilds. (*Drafter's note, not the reader's:* that is so when the healthy vault
+cannot be reached or is still CHECKING. If it serves the members, they make the reset through it at
+once.)
+
+*Two ways round it that the reader found, and that the text neither names nor excludes elsewhere.*
+Root can make the vault "lost", by the restore tool on data in place (design C, V2) or by a backup
+on a new host. Step 4 then allows the reset and a lift follows. It costs what the vault took since
+that backup, every session, a second lift and a second rebuild. And a member who says that the words
+are lost can hand over a card "words not checked", which the owner confirms. The tool cannot tell.
+That is a rule for people, and it is where a held member will go.
+
+**ZA-03 (low). The vault can prolong *rebuilding* again.** Row 6 says that the vault "cannot keep an
+account held that has a card". With a stale card it now can, by not answering. One held line stops
+every new alias and account for the whole install. Row 6 and step 4 state only the one account's
+cost.
+
+**ZC-01 (low, or medium if ZA-01 is answered "not lost"). A member with a device and the words is
+locked out.**
+
+1. A member resets in ordinary running.
+2. The vault is put back to before the reset, and is not "lost".
+3. The edge is lost. The card is fresh and carries no device list.
+4. The rebuilt edge holds the reset and no list under the new AIK.
+5. At the lift, step 2 of design C, section 3.6, counts the vault's old list as none.
+6. No device is listed. No login is possible, request 3 is open only to "a listed and unstopped
+   device", and step 6 removed the recovery identity.
+
+Design C's "Getting back in" assumes that the device that made the reset is in the adopted device
+list. Its table in section 3.6 has no row for this member.
+
+*Three questions to settle.*
+
+1. Which of design C's causes count as "vault lost"?
+2. Which sentence of design C governs a held account after a lift with the cause `edge holding` in
+   which nothing was lost: "Sessions, invites and device links go on" (section 3.6), or "No device
+   of it has a session" (section 3.4)?
+3. Does a stale daily list alone ask every member for a reset?
+
+*Proposed, not decided (the reader's direction).* Sessions go on after a lift with the cause `edge
+holding` in which nothing was lost, so the member resets through the serving vault. A vault with old
+state, `restored` or `rolled back`, counts as lost. Counting `rolled back` as lost widens when a
+card carries a member's device list, and so touches INV-11. That part is the CEO's.
 
 ### Question for the CEO (WA-10)
 
@@ -1138,8 +1234,9 @@ alias has a sender filter, and when it changes, but not whom the member allows.
   account or rebuilds again. A two-account household avoids this by waiting for both cards.
 - *Part 4:* a rebuild could let an old filter come back (open point 2).
 
-*My recommendation: accept parts 1 and 2 for the pilot,* as a written exception to INV-11 for the
-edge rebuild and for founding an install again, and for nothing else, through a change request
-(`scr/`). The threat model, the onboarding text and the operator guide state it in the words of "The
-household, said plainly". Do not promise a member protection from the person who runs the edge. The
-design as written also needs part 4. It works without part 3.
+*My recommendation: accept parts 1, 2 and 4 for the pilot.* Part 4 is there because the design as
+written needs it (open point 2). The design works without part 3. Parts 1 and 2 are accepted as a
+written exception to INV-11 for the edge rebuild and for founding an install again, and for nothing
+else, through a change request (`scr/`). The threat model, the onboarding text and the operator
+guide state it in the words of "The household, said plainly". Do not promise a member protection
+from the person who runs the edge.

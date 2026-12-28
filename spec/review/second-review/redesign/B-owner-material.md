@@ -45,6 +45,14 @@ it does read files, and it treats them as hostile.
 | XA-03 | Applied here | The snapshot by file is removed (sections 2, 3.1 and 3.4) |
 | XA-04 | **Not in force, waits for the CEO** (WA-10 and WB-09) | Sections 1, 2 and 3.5 only point to the box in design A, section 3, "Only if WA-10 and WB-09 are both yes" |
 
+**The review of pull request 11 (Y), and the read that verified its fixes (Z).**
+
+| Finding | Status | Closed by (section and rule), or why open |
+|---|---|---|
+| YB-01 | Closed: the acts are listed. The question stays the CEO's | Section 9, WB-09, "Acts that the proposed sentence does not cover"; section 3.1 |
+| YB-02, YA-02 | Closed | Sections 1, 2, 3.5 and 9 carry the condition or point to design A's box |
+| ZB-01 | **Open** | Section 9, WB-09 |
+
 ---
 
 ## 1. Scope
@@ -719,6 +727,9 @@ or meets the owner and sets the roster by hand.
 6. *An app that was set by hand* has no memory of the 72 hours for that link. That is meant, but it
    is the one place where a person's word replaces the wait. The cryptographer and the CPO should
    both look at its wording.
+7. *Recorded elsewhere:* the acts that INV-4's new sentence must cover (ZB-01, under WB-09 below),
+   and a reset with no vault in reach, which is not settled (design A, section 9, "Not settled: a
+   reset with no vault in reach (step 4)").
 
 **What this needs from design C (the restricted vault).**
 
@@ -793,9 +804,13 @@ state of a host that may not be blank, and no owner signs it.
      until the owners' approval has a form.
 
 An invariant is absolute. So with a "yes", either the sentence names these two groups as well, or it
-is worded so that it covers them. Which of the two is part of the question. The spec's own
-`inkfoldmail-admin rollback` (B3.3) also changes a host on its operator's word. No design here adds
-it, and the wording has to allow for it too.
+is worded so that it covers them. Which of the two is part of the question.
+
+*The list is not whole (ZB-01, open).* The spec's own `inkfoldmail-admin rollback` (B3.3) also
+changes a host on its operator's word. The spec also has `fsck` (quota recount), upgrades with
+migrations, and a restart (design C, V1: SERVING to CHECKING). No design here adds the first three,
+and the wording has to allow for them all. One option is to scope the sentence to "a command that
+reads a hand-over file", which is shorter than a list. It is named here and not chosen.
 
 *What else rests on a "yes".* Design A's exception for one absent member (event 9, finding XA-04) is
 a file of this kind. It is not in force unless this answer and the answer to WA-10, part 3, are both

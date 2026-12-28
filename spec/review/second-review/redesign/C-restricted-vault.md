@@ -63,6 +63,19 @@ the change is not the reviewer's own, and the section says why.
 | XC-07 | Closed | 3.4, "The account frame" |
 | XC-08 | Closed, except where a kept mailbox is marked, which is for the schema | 3.4, 3.6, section 6, section 7, VB-08 step 5, request 5 |
 
+**The review of pull request 11 (Y), and the read that verified its fixes (Z).** Findings on design
+A stand here only where this design changed for them.
+
+| Finding | State | Where, and by which rule |
+|---|---|---|
+| YC-01 | **Not settled** | 3.6, step 2, "Getting back in" and row 11; request 5; design A, section 9, "Not settled: a reset with no vault in reach (step 4)" |
+| YC-02 | Closed, with ZC-02 open | 3.4, "The account frame" |
+| YC-03 | Closed | Section 9, "For the CEO", what the check costs |
+| YA-04 | Closed | 3.4, the differences settled by rule and "The second witness"; the seam tests |
+| YA-05 | Closed | 3.1, inbound mail |
+| ZC-01 | **Open** | "Open after round 2", item 4 |
+| ZC-02 | **Open** | "Open after round 2", item 5 |
+
 ---
 
 ## 1. Scope
@@ -495,7 +508,8 @@ it goes on from the rows, still RESTRICTED. For each account it:
    wrap and queue go, and its stored mail is deleted or kept as decided. The steps below are
    skipped;
 2. builds the device index from the adopted device list, less the stopped devices. A list that the
-   AIK at the head of the adopted chain did not sign counts as none (ADR-003 point 4);
+   AIK at the head of the adopted chain did not sign counts as none (ADR-003 point 4). What this
+   costs a member is not settled ("Open after round 2", item 4);
 3. deletes every session, refresh token, open invite and open device link that came from the backup;
 4. **settles the submission queue.** Every submission with no final outcome becomes "outcome
    unknown". This covers `held`, `queued` and `sending`, whether or not the edge knows the id. It is
@@ -542,8 +556,9 @@ and the edge must be within reach before it serves.
 | The edge is lost after it applied the lift | The rebuilt edge knows no lift, so E1 makes it HOLDING. If the vault had seen "applied", it finishes, and V11 restricts it again. Either way one more lift is needed |
 | The vault is put back to a moment inside the lift | *With the edge report still there:* it is RESTRICTED under the same report. It takes the lift again, placed once more if it no longer has it, finishes the rows and is CHECKING. The edge shows a newer snapshot, manifest or id, and V4 or V10 applies. *Put back to before the edge report arrived:* the edge answers "applied", and the lift fails the vault's check of that report's hash. The vault makes a new report, E1 puts the edge in HOLDING, and one more lift is needed |
 
-**Getting back in.** Most members log in as before. Two kinds cannot, because the vault lost
-something that belongs to their present keys.
+**Getting back in.** *(Not settled for a reset with no vault in reach, and for a device that is in
+no adopted list: "Open after round 2", item 4.)* Most members log in as before. Two kinds cannot,
+because the vault lost something that belongs to their present keys.
 
 *An account whose keys were reset after the backup.* The password record is still there, and the
 device that made the reset is in the adopted device list. So **no second reset is made.** That
@@ -557,17 +572,19 @@ vault in reach, but only when the vault is lost (its section 2, step 4). The mem
 carries the device list under the new AIK, and a lift always follows. Steps 2 and 6 have then run
 for the account before any device of it logs in, at the lift or, for an account closed at the lift,
 with the account frame (3.4). The words that the reset replaced recover nothing, and a device that
-is not in the list under the new AIK gets no session. In every other case the reset waits: for a
-vault that is CHECKING until it serves, and for one that is RESTRICTED and not lost until the lift.
-After that lift the account is closed, and how its member then makes the reset is open in design A
-("Open after round 2", YC-01). The device that made the reset keeps the new wrap, the recovery
-identity and the new words, and the member keeps the old sheet. In that case nobody is asked to
-enter the words. When the vault serves after the lift, the device logs in and registers the wrap and
-the recovery identity that it holds. The vault treats them like any other: it takes them only for
-the reset link in its adopted chain, and only while no wrap is registered for that link (request 5).
-It confirms when they are stored, and only then does the device show the words. The vault cannot
-tell whether the member has seen them, and no rule here rests on it. *If the device is lost before
-the words are shown,* it is row 4, and the old sheet opens nothing: the owner ends the account.
+is not in the list under the new AIK gets no session. The device that made the reset keeps the new
+wrap, the recovery identity and the new words, and the member keeps the old sheet. In that case
+nobody is asked to enter the words. When the vault serves after the lift, the device logs in and
+registers the wrap and the recovery identity that it holds. The vault treats them like any other: it
+takes them only for the reset link in its adopted chain, and only while no wrap is registered for
+that link (request 5). It confirms when they are stored, and only then does the device show the
+words. The vault cannot tell whether the member has seen them, and no rule here rests on it. *If the
+device is lost before the words are shown,* it is row 4, and the old sheet opens nothing: the owner
+ends the account.
+
+*When the vault is not lost,* that reset waits: for a vault that is CHECKING until it serves, and
+for one that is RESTRICTED and not lost until the lift. After that lift the account is closed, and
+how its member then makes the reset is not settled ("Open after round 2", item 4).
 
 *One exception: the member does not know the password that the backup holds,* for example because it
 was changed with the reset. Recovery would replace it, but step 6 removed the recovery identity, and
@@ -617,7 +634,7 @@ the password that the backup holds, except rows 6, 7 and 10, where a new one is 
 | 8 | The same | A listed device; no words | **No way in. A real loss** | The spooled mail |
 | 9 | The same | The words; no device | No way in, as row 4 | The spooled mail |
 | 10 | Reset after the backup | A listed device; the present words, or the device that still holds them unseen; not the password that the backup holds | Closed until request 3 is met. Then the member sets a new password at the cost of a second reset, and links the other devices again | As row 1 or 2, by the keys on the device |
-| 11 | Reset made with no vault in reach, while the vault was lost (design A, section 2, step 4) | The device that made it, in the device list under the new AIK, which holds the new wrap and the words that the member has not seen | After the lift it logs in and registers the wrap and the recovery identity. Then it shows the words, and the member writes them down | As row 1 or 2, by the keys on the device |
+| 11 | Reset made with no vault in reach, while the vault was lost (design A, section 2, step 4). Not settled: "Open after round 2", item 4 | The device that made it, in the device list under the new AIK, which holds the new wrap and the words that the member has not seen | After the lift it logs in and registers the wrap and the recovery identity. Then it shows the words, and the member writes them down | As row 1 or 2, by the keys on the device |
 
 Whether a device keeps the old reading keys after a reset is written nowhere. Rows 1 and 2 turn on
 it, and request 2 asks for it. Rows 4, 8 and 9 stay losses. For rows 8 and 9 the tool asks the
@@ -1198,11 +1215,11 @@ Read again on 2026-12-28, after A and B were revised for the second attack.
 |---|---|---|
 | XA-03, reception on a rebuilt edge | **Agrees** (3.1, row 11, VB-08 step 6, section 8 step 3) | A, section 3: "The list stands in for the snapshot, for reception only." And: "*While the edge is HOLDING* it installs no snapshot (design C). The list then goes on standing in" |
 | No snapshot by file | **Agrees** (3.5, rule 2) | B, requests to C: "No vault exports a snapshot to a file." |
-| A wrap whose words the member has not seen | **Agrees** (3.6, "Getting back in", row 11), also that such a reset is made only when the vault is lost. How a member makes the reset after a lift, when the vault was restricted and not lost, is open in A ("Open after round 2", YC-01). What ties a wrap to its link is still request 5, and how long a device may hold the words is A's open point 8 | A, section 2, step 4: "It keeps the new wrap, and it shows the new words only when the vault has stored that wrap." |
+| A wrap whose words the member has not seen | **Agrees** (3.6, "Getting back in", row 11), also that such a reset is made only when the vault is lost. How a member makes the reset after a lift, when the vault was restricted and not lost, is not settled (A, section 9, "Not settled: a reset with no vault in reach (step 4)"). What ties a wrap to its link is still request 5, and how long a device may hold the words is A's open point 8 | A, section 2, step 4: "It keeps the new wrap, and it shows the new words only when the vault has stored that wrap." |
 | An end whose signers no longer meet the threshold of the roster in force | **Agrees** (3.4) | A, "The account end": "If the roster changes before the edge has acknowledged an end, the owners sign it again." |
 | XB-02, a vault named after none | **Agrees** (E2). C needs the threshold there, and E2 makes the edge HOLDING whoever signed | B, section 3.1: "It also needs the threshold if it adds a vault's link keys or an identity key where the one in force names none." |
 | XA-08, recovery on a closed account | **Agrees on the rule, open on the form** ("Open after round 2", item 1). The vault hands out the wrap only when its chain ends in the head that the daily list names **and** it has the owners' signed approval for that one account | A, "Open after round 2": "The match with the daily list stays necessary, because a mismatch proves that the words were replaced. It is no longer enough." |
-| An alias given by file on a rebuilding edge (A, event 9) | **Open** ("Open after round 2", item 3) | None found |
+| An alias given by file on a rebuilding edge (A, event 9, in force only if WA-10 and WB-09 are both yes) | **Open** ("Open after round 2", item 3) | None found |
 
 ### Open after round 2
 
@@ -1217,6 +1234,20 @@ Read again on 2026-12-28, after A and B were revised for the second attack.
    WA-10 and WB-09 are both yes). While the vault is restricted, the edge report shows it and the
    lift adopts it. If the vault is already serving, no text says how it learns of the alias: the
    account frame carries no address grants. Until it knows, its next snapshot lacks the alias.
+4. *A reset with no vault in reach, and a device in no adopted list (ZC-01).* Not settled. The
+   findings, the questions and a proposed direction are in design A, section 9, "Not settled: a
+   reset with no vault in reach (step 4)". ZC-01 in short: a member resets in ordinary running, the
+   vault is put back to before the reset and is not "lost", and the edge is lost. The card carries
+   no device list. At the lift, step 2 of 3.6 counts the vault's old list as none, so no device is
+   listed. No login is possible, request 3 is open only to "a listed and unstopped device", and step
+   6 removed the recovery identity. The table in 3.6 has no row for this member, who has a device
+   and the words.
+5. *The signed list in the place of an account end (ZC-02),* in the account frame of 3.4. The
+   mailbox then follows 3.7, step 4, which deletes it, while the same end at a lift offers `keep as
+   ciphertext`. The text does not say under which roster the vault verifies the list. It does not
+   say what the `ended` hash holds when only the daily list says that the account ended (design A,
+   section 2, step 10). Beside design A's subsection, this too waits for the rewriting of the
+   records.
 
 ### Choices the reviewer should press on
 

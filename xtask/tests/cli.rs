@@ -54,12 +54,7 @@ fn xtask_with(
 /// Runs git in a fixture, without the configuration of the machine.
 fn git(root: &Path, args: &[&str]) -> Test {
     let out = Command::new("git")
-        .args([
-            "-c",
-            "user.name=fixture",
-            "-c",
-            "user.email=fixture@example.org",
-        ])
+        .args(["-c", "user.name=fixture", "-c", "user.email=fixture"])
         .args(["-c", "commit.gpgsign=false"])
         .args(args)
         .env("GIT_CONFIG_GLOBAL", "/dev/null")

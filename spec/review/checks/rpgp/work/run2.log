@@ -1,0 +1,107 @@
+    Finished `release` profile [optimized] target(s) in 0.15s
+== (a)
+  primary c789e17d9dbdca7b3c833a3c063feb0353f80ad911fe27868fb0645df803e947
+  subkey  dafe0eebb2675ecfcdc20a23fe89ca5d12e83f527dfa354b6dcf662131a48b9d
+  primary c789e17d9dbdca7b3c833a3c063feb0353f80ad911fe27868fb0645df803e947
+  subkey  dafe0eebb2675ecfcdc20a23fe89ca5d12e83f527dfa354b6dcf662131a48b9d
+  plaintext "Testing\n"
+  signature verified: version V6 type Some(Binary)
+(a) PASS
+== (b)
+  primary V6 Ed25519 39dcb54efb3c239b9bcf4b55bf8f3aacb56e6915b0d67ec83bb8cabad9419503; subkey V6 MlKem768X25519 1d5a3e888c387a60655d4bde6fc9aaf53451110ec5e6364bb3690f11e858d183
+  primary V6 Ed25519 a6f848870007c0d1e1291d91ea5808546680e75505458e09d3fd6d01be376fba; subkey V6 X25519 959f4c5334a9b1aabf0c8440f22e92059cca77674c3ee1ec8ac6a1d12841702c
+(b) PASS
+== (c)
+  PKESK version=V6 alg=MlKem768X25519 fp=Some("1d5a3e888c387a60655d4bde6fc9aaf53451110ec5e6364bb3690f11e858d183") len_type=Fixed(1197)
+  SEIPD v2 cipher=AES256 aead=Ocb chunk=C4KiB body=74 len_type=Fixed(110)
+  total bytes 1312
+(c) PASS
+== (d)
+  split at 1200: 1200 + 112 bytes
+(d) PASS
+== (e)
+  target 4096 pad_first=false: 4096 bytes, decrypt Ok(true)
+    last byte flipped: rejected: IO error: decryption failed: Ocb
+    byte in 2nd half flipped: rejected: IO error: decryption failed: Ocb
+  target 4096 pad_first=true: 4096 bytes, decrypt Ok(true)
+    last byte flipped: rejected: IO error: decryption failed: Ocb
+    byte in 2nd half flipped: rejected: IO error: decryption failed: Ocb
+  target 16384 pad_first=false: 16384 bytes, decrypt Ok(true)
+    last byte flipped: rejected: decryption failed: Ocb
+    byte in 2nd half flipped: rejected: decryption failed: Ocb
+  target 16384 pad_first=true: 16384 bytes, decrypt Ok(true)
+    last byte flipped: rejected: IO error: decryption failed: Ocb
+    byte in 2nd half flipped: rejected: IO error: decryption failed: Ocb
+(e) PASS
+== (g)
+  PKESK version=V6 alg=MlKem768X25519 fp=Some("1d5a3e888c387a60655d4bde6fc9aaf53451110ec5e6364bb3690f11e858d183") len_type=Fixed(1197)
+  PKESK version=V6 alg=X25519 fp=Some("959f4c5334a9b1aabf0c8440f22e92059cca77674c3ee1ec8ac6a1d12841702c") len_type=Fixed(109)
+  SEIPD v2 cipher=AES256 aead=Ocb chunk=C4KiB body=74 len_type=Fixed(110)
+  total bytes 1423
+(g) PASS
+== (f)
+encrypted 50 MiB, output 52443082 bytes
+        0.01 real         0.01 user         0.00 sys
+             6438912  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 573  page reclaims
+                   0  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                  37  voluntary context switches
+                   7  involuntary context switches
+           278231973  instructions retired
+            62281810  cycles elapsed
+             3719600  peak memory footprint
+decrypted 52428800 bytes, all correct
+        0.02 real         0.01 user         0.00 sys
+             4947968  maximum resident set size
+                   0  average shared memory size
+                   0  average unshared data size
+                   0  average unshared stack size
+                 482  page reclaims
+                   0  page faults
+                   0  swaps
+                   0  block input operations
+                   0  block output operations
+                   0  messages sent
+                   0  messages received
+                   0  signals received
+                   0  voluntary context switches
+                   6  involuntary context switches
+           470458525  instructions retired
+            84627929  cycles elapsed
+             2130352  peak memory footprint
+== (h, with sqop)
+--- decrypt A.1.3 with A.1.1, verify with A.1.2
+Testing
+[exit 0]
+2025-04-30T09:00:36Z C789E17D9DBDCA7B3C833A3C063FEB0353F80AD911FE27868FB0645DF803E947 C789E17D9DBDCA7B3C833A3C063FEB0353F80AD911FE27868FB0645DF803E947 mode:binary {"signers":["../vectors/a1-2-public-key.asc"]}
+--- decrypt rPGP message (c) with key (b)
+Subject: test
+
+hello from rPGP
+[exit 0]
+--- decrypt padded 4 KiB (e)
+Subject: test
+
+hello from rPGP
+[exit 0]
+--- decrypt padded 16 KiB (e)
+Subject: test
+
+hello from rPGP
+[exit 0]
+sqop encrypt to key (b): [exit 0]
+--- rPGP decrypts it
+  PKESK version=V6 alg=MlKem768X25519 fp=Some("1d5a3e888c387a60655d4bde6fc9aaf53451110ec5e6364bb3690f11e858d183") len_type=Fixed(1197)
+  SEIPD v2 cipher=AES256 aead=Ocb chunk=C4KiB body=62 len_type=Fixed(98)
+  total bytes 1300
+rPGP plaintext: "hello from Sequoia\n"
+[exit 0]

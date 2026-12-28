@@ -47,7 +47,9 @@ names what is deferred.
    cryptographer's review, their fixes retested, proof of recovery after the loss of the edge volume
    (ADR-019 point 9), and an explicit decision by the CEO. The install then runs with `durability` set to
    `primary`. Everything that ADR-019's table under "Numbers still to set" marks "before primary mail" comes
-   before that, and so do two designs:
+   before that. So do two items that the table lacks: whether and how `edge-out`'s record is kept in the second
+   store (ADR-018 point 6, "Primary mail"), and what ADR-019 point 9 lists as not designed yet. And so do two
+   designs:
    - the second store is designed and built, and it also keeps the return path (ADR-019 point 9, ADR-015
      point 7);
    - a rule is designed under which the edge keeps a record until a signed backup covers it (ADR-019

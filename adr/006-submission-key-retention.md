@@ -8,8 +8,10 @@
   (VB-02). Points 4, 6 and 8 amended and point 9 replaced on 2026-12-28 from design C
   (`spec/review/second-review/redesign/C-restricted-vault.md`).
 
-> **Still open (2026-12-28).** The rules for a restored vault (point 9) are rewritten from design C and no
-> longer stand in the way. What is open here:
+> **Still open (2026-12-28).** Do not build on these parts yet:
+> - point 9, and what points 4, 6 and 8 say about a backup, a lift, or a vault that is CHECKING or RESTRICTED. They
+>   are rewritten from design C and rest on WB-09 (the lift is a placed file) and WC-11 (the check at every start),
+>   which await the CEO. A rebuilt edge (point 9, last rule) rests on WA-10 too;
 > - the state "outcome unknown" in the schema, and whether it keeps the message (VB-14, first part);
 > - how the edge tells a lost outbound record from a filesystem that is not mounted yet (VB-21), before the
 >   automatic destruction of point 7 is built;
@@ -190,16 +192,20 @@ The spec gives `hold_until` no upper limit.
 
 ## Open
 
-- **VB-14.** The table of states is in ADR-018 point 6 (ruling X-42). Whether "outcome unknown" becomes a state of
+- **VB-14.** The table of states is in ADR-018 point 6 (ruling X-42, marking). Whether "outcome unknown" becomes a state of
   the schema, and whether it keeps the sealed message, is put to the CEO (`resolutions.md`, list E).
 - **VB-21.** Point 7 destroys every submission key when `edge-out` "starts with no outbound record". No record says
   how that is told from a spool filesystem that is mounted late, or from the first start.
   Working reading (X-65); needs the CEO's yes through SCR-005; not in force: no automatic destruction.
+  `edge-out` runs again only after an operator's command that destroys the keys, and on a
+  host that holds keys that command alone writes the empty record.
 - **Opened by X-31.** A first `Submit` that the edge answers with `key-expired` has been relayed, so by the letter of
   point 4 it is "outcome unknown". Working reading (X-57); needs the CEO's yes through SCR-005; not in force: it is final and means
-  "not accepted". And nothing limits the outcomes that the edge keeps while the vault never acknowledges them.
+  "not accepted", except for a queue that came from a backup (points 4 and 9). And nothing limits the outcomes
+  that the edge keeps while the vault never acknowledges them.
   Working reading (X-58); needs the CEO's yes through SCR-005; not in force: a limit for each account, number to set.
-- **VB-34.** The hold time is `hold_until` now, and `not_before` is only the start of a key's validity (ruling X-48).
+- **VB-34.** The hold time is called `hold_until` now, with the same value in the same position, and
+  `not_before` is only the start of a key's validity (ruling X-48).
   No check says that the id in the `Submit` frame is the `submission_id` in the signed body.
   Working reading (X-56); needs the CEO's yes through SCR-004 and SCR-005; not in force.
 - **VB-23.** A second edge does not know what the first accepted, so point 8 does not stop a second sending. This

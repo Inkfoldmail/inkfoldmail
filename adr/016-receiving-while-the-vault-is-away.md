@@ -6,8 +6,8 @@
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review (RT-04, RT-05, RT-06, RT-07, RT-12, RT-13,
   RT-15, RC-09, RC-14, SG-03, SG-12, SG-13, SG-15, SG-16, ST-02, ST-06, ST-14, RS-04, RS-12, RS-13), and
   after the fixes (FX-08, FX-15, FX-21, FX-29, FX-30, FX-31, FX-32, FX-36, FX-43,
-  FX-50, FX-54, FX-59), and after the review of the fixes (VB-01), and by rulings X-38
-  and X-44.
+  FX-50, FX-54, FX-59), and after the review of the fixes (VB-01), and by ruling
+  X-38.
   Rewritten on 2026-12-28 from the redesigns (see "History"). "Design A", "design B" and "design C" are
   `A-edge-rebuild.md`, `B-owner-material.md` and `C-restricted-vault.md` in
   `spec/review/second-review/redesign/`. Parts marked **[CEO decides]** are kept or cut from V1 by the
@@ -19,19 +19,22 @@
 >   for an edge clock that is a fraction of a second behind. Read by its letter it can refuse every
 >   snapshot, and so break the 14 days in the ordinary case.
 > - *Point 2* (a rebuilt edge) rests on WA-10 and WB-09, *point 8* (files placed on a host, and the check
->   at every start) on WB-09 and WC-11. All three await the CEO.
+>   at every start) on WB-09 and WC-11. All three await the CEO. So does every other sentence that speaks of a
+>   rebuilt edge, the owners' list or a lift: in *points 3 to 6, 9, 10 and 11*.
 > - *Point 4 and point 11:* a mailbox flagged full when contact is lost is refused for the whole outage
 >   (VB-17).
-> - *Point 5:* the sender of two notices (VB-30). The order of the notices, the marking of its numbers and the
->   notice for a sender network at its cap are ruled (X-38, X-44).
+> - *Point 5:* the sender of two notices (VB-30), and the order of the notices after the first two. Three more
+>   triggers, and the words of *point 4* on a sender network at its cap, are working readings and not in force
+>   (X-44, X-63).
 > - *Point 8:* a refusal that is neither final nor "over quota" can hold a move for ever (VB-20), and so
 >   may mail kept after damage to a commit record (X-32).
-> - *Point 10:* how the vault knows that the edge is lost, recovery on a closed account (XA-08), and a
+> - *Point 10:* recovery while the edge is lost or rebuilding is not in force (WB-09 and WC-11), and nothing tells
+>   the vault that the edge is lost; recovery on a closed account (XA-08); and a
 >   reset with no vault in reach (design A, section 9).
 > - *Demonstration 1:* its load is not set, and an edge that restarts cannot count what each sender network
 >   holds (VB-19).
-> - *Point 11:* the enhanced reply code of plain `451` (VA-22), the order of the rows (VB-27) and the two
->   `[OPEN]` cells.
+> - *Point 11:* the enhanced reply code of plain `451` (VA-22), the order of the rows (VB-27), the two
+>   `[OPEN]` cells, and the three replies the table lacks (X-53, not in force).
 > - *Everywhere:* one edge is assumed (VB-23). What a vault has forgotten is known only as far as the
 >   hand-over list goes, and that list is not settled (VB-12, VB-21, WC-04).
 >
@@ -131,7 +134,7 @@ lifetime of everything reception depends on.
 
    A snapshot is valid for 16 days from its issue. That is at least 14 days after contact is lost, as long
    as the last refresh was no more than 48 hours old. The promise is stated as: *the edge receives for an
-   account, from each sender network that stays under its cap, until its reception horizon, which is at least 14 days after contact is lost when the last
+   account until its reception horizon, which is at least 14 days after contact is lost when the last
    refresh was no more than 48 hours old and nothing else in the list comes sooner.* Reception ends at the
    horizon, not at 14 days. The 14-day rule of B3.3 and B5.3 is removed.
 
@@ -155,9 +158,10 @@ lifetime of everything reception depends on.
      snapshot. The CEO's decision does not name that case. It rests on WA-10 (point 2).
    - *VB-18 is open* and touches the ordinary case itself: see "Open", item 1.
 
-   The cap is that of ADR-008 point 6. The mail of a sender network that has reached it is deferred whatever
-   the horizon, and the operator is told (point 5). `doctor` reports the largest network's share over the last 7 days against
-   that cap.
+   The promise does not cover a sender network that has reached the cap of ADR-008 point 6. Its mail is
+   deferred whatever the horizon. `doctor` reports the largest network's share over the last 7 days against
+   that cap. *Not in force.* Working reading (X-44); needs the CEO's yes through SCR-003: the promise itself says
+   "for an account, from each sender network that stays under its cap", and the operator is told (point 5).
 
    `doctor` and the edge's metrics report the horizon, and the edge alerts when any account's horizon is
    under 14 days. An account whose horizon is short only because its mailbox is full does not raise this
@@ -176,12 +180,18 @@ lifetime of everything reception depends on.
    - a roster is waiting at this edge. The edge counts its 72 hours by its own clock, from the moment it
      first verified the roster (design B, section 3.2). A roster that is shown to apps only never reaches
      the edge, so this notice does not fire for it;
-   - a snapshot omits a stop that the edge holds (ADR-013 point 5);
-   - a sender network has reached its cap (ADR-008 point 6) while the vault is unreachable. The notice gives
-     the count of such networks (ruling X-44).
+   - a snapshot omits a stop that the edge holds (ADR-013 point 5).
 
-   At most 4 notices a day. Within the 4 an unsealing failure comes first, an expiry second, and then the
-   others in the order listed (ruling X-38). A notice names no account and gives a count.
+   *Not in force: three more triggers.* Working readings; each needs the CEO's yes through SCR-003.
+   - A sender network has reached its cap (ADR-008 point 6) while the vault is unreachable. The notice gives the
+     count of such networks (X-44).
+   - The edge has received no snapshot for 36 hours (X-63). Point 3 already asks for this alert, and the list above
+     lacks it.
+   - A snapshot arrives whose moment of issue, taken as its expiry less 16 days, is already more than 36 hours old
+     by the edge's clock (X-63).
+
+   At most 4 notices a day. An unsealing failure and an expiry come first within the 4. The order of the others
+   is not ruled. A notice names no account and gives a count.
 
    A full mailbox has its own notice. It goes to the operator by the edge's ordinary alerts, and to the
    member through the vault, whose devices show the flag. It is sent once when the flag is set, and not
@@ -223,8 +233,8 @@ lifetime of everything reception depends on.
    spool is never delivered to a different account than the one it was accepted for.
 
    *A vault that is restored, rolled back or on a new host.* The edge may then be the side with the newer
-   state. The state tables and events of design C, sections 3.1 to 3.6, are part of this record. The rules
-   for the edge:
+   state. ADR-007 point 8 makes the state tables and events of design C, sections 3.1 to 3.6, part of the
+   records. The edge's side of them:
    - *Two states toward the vault,* NORMAL and HOLDING, stored in the pin store. The edge goes to HOLDING
      when the vault's handshake says that it is restricted, unless the edge has already applied a lift over
      the report it names. It also goes to HOLDING when a configuration comes into force that lists other
@@ -277,7 +287,7 @@ lifetime of everything reception depends on.
     | A device link | Authority for the install, and the account is live |
     | Enrolling a new account | Authority for the install, and the install is *open*. A new account has no KeyBundle yet |
     | A route change by a member | Authority for the install, the account is live, and the install is *open* if the address is not in the table yet |
-    | Recovery | Authority for the install. One exception, below |
+    | Recovery | Authority for the install. The one exception, below, is not in force |
 
     *Rebuilding and open.* A rebuilt install is *rebuilding* while at least one line of the owners' list is
     held. When every line is live or ended it is *open*. The edge works this out from the lines it has
@@ -288,7 +298,9 @@ lifetime of everything reception depends on.
     of this record. In short: it refuses a chain, link, reset or KeyBundle for a held account that does
     not lead to the listed head; a grant for an account or an address that is not in the table, whoever
     signed it; and a grant that adds a domain or, **[CEO decides]**, sets a catch-all. Everything else
-    follows its ordinary rule. A stop or a suspension is taken in every state. So one member who gives no
+    follows its ordinary rule. A stop or a suspension is taken whether the install is *rebuilding* or *open*,
+    but not while the edge is HOLDING, when it applies none from the vault before the lift (point 8). So one
+    member who gives no
     card stops every new alias and account until the owners end that account or rebuild again.
 
     > **Conditional, not in force: one absent member.** Awaits the CEO (WA-10, part 3, and WB-09). On a
@@ -300,9 +312,12 @@ lifetime of everything reception depends on.
     > alias added so, and its next snapshot lacks it (design C, "Open after round 2", item 3). At the edge
     > the omission changes nothing (point 1).
 
-    *Recovery while the edge is lost or rebuilding.* A member with the words and no device needs a fresh app
-    to make the card that the owners' list is built from. So a vault that is serving allows recovery while
-    the edge is lost or rebuilding, although it holds no fresh acknowledgement. The card and the list then
+    *Recovery while the edge is lost or rebuilding: not in force.* It waits for the CEO's answers on WB-09 and
+    WC-11, since the only fact that could tell the vault that the edge is lost reaches it by file, and a vault that
+    restarted serves nobody without the edge. Until both are answered the refusal after 36 hours, below, holds here
+    too. What design A asks for: a member with the words and no device needs a fresh app
+    to make the card that the owners' list is built from. So a vault that is serving would allow recovery while
+    the edge is lost or rebuilding, although it holds no fresh acknowledgement. The card and the list would then
     record what the edge would have (design A, section 9, open point 5). A vault that is CHECKING or
     RESTRICTED runs none. On an account that is closed after a lift the path stays shut until the form of
     the owners' approval is settled (XA-08). *A reset with no vault in reach:* Not settled; see design A,
@@ -311,7 +326,7 @@ lifetime of everything reception depends on.
     While the vault holds no acknowledgement younger than 36 hours, it refuses route changes, enrolment,
     device links and recovery, and holds submissions. Recovery is included because it adds a device and may
     be followed by a reset, and the edge must record both. The cost: a member cannot recover while the edge
-    has been out of reach for 36 hours and is not lost.
+    has been out of reach for 36 hours, whether or not it is lost.
 11. **What the edge answers at `RCPT`,** for each kind of recipient in each state. The `+tag` is stripped
     first (ADR-013 point 3). On an edge that is NORMAL and was not rebuilt:
 
@@ -429,8 +444,8 @@ lifetime of everything reception depends on.
   - the horizon of an account flagged full is now, and an account whose own share fills first has that day
     as its horizon; a sender network at its cap is deferred while the horizon is still ahead;
   - with an acknowledgement older than 36 hours, the vault refuses a route change, an enrolment, a device
-    link and a recovery, and holds a submission. For an edge that is lost or rebuilding a serving vault
-    allows the recovery. That half cannot be tested before "Open", item 4, is settled;
+    link and a recovery, and holds a submission. On a "yes" to WB-09 and WC-11, and once "Open", item 4, is
+    settled, a serving vault allows the recovery for an edge that is lost or rebuilding;
   - a new account with no KeyBundle can enrol when the edge has authority for the install and the install is
     open; while *rebuilding* a grant for an address or an account outside the table is refused, whoever
     signed it, through the vault and by file;
@@ -453,9 +468,7 @@ lifetime of everything reception depends on.
   - after a loss of contact longer than 36 hours, each kind of move waits for the previous account's older
     records, a move for another account goes through meanwhile, and the held move is reported;
   - each trigger of point 5 sends a notice that names no account; an unsealing failure sends one unsigned;
-    with more triggers than 4 in a day the notices go out in the order of point 5, so an unsealing failure or
-    an expiry is not crowded out; a sender network at its cap while the vault is unreachable sends one, with a
-    count; a full mailbox sends its own
+    with more triggers than 4 in a day an unsealing failure or an expiry is not crowded out; a full mailbox sends its own
     notice once, not again until the flag has cleared, and no "horizon is short" notice.
 
 ## Revisit trigger
@@ -467,21 +480,25 @@ Measured outages in the pilot; a request for a longer promise; any change to Key
 1. *The clock and the moment of issue (VB-18).* The expiry is 16 days after issue, and the edge refuses one
    that is more than 16 days ahead. An edge whose clock is behind by more than the time of the transfer
    refuses every snapshot. The snapshot also has no field for its moment of issue, although points 2 and
-   10 count from it. Working reading (X-63); needs the CEO's yes through SCR-003; not in force: no new field, and the edge
-   allows the 5 minutes of skew of B3.3. Until an answer is accepted, the 14 days are not safe in the ordinary case.
+   10 count from it. Working reading (X-63); needs the CEO's yes through SCR-003; not in force: no new field; the
+   edge allows the 5 minutes of skew of B3.3 and takes the moment of issue as the expiry less 16 days; the edge's
+   clock counts, so an edge whose clock is ahead receives for that much less than 14 days. Point 10 has two rules
+   of 36 hours: the edge's counts from the moment of issue, and the vault's from the acknowledgement it holds.
+   Until an answer is accepted, the 14 days are not safe in the ordinary case.
 2. *The enhanced code of plain `451` (VA-22).* Design A leaves it to the table of point 11, and no ruling
    gives one. It is to be fixed with the SMTP reply table. Working reading (X-53); needs the CEO's yes through SCR-003; not in force: the bare
    code stands until then.
 3. *The two `[OPEN]` cells* for a retired domain (FX-36). Working reading (X-53); needs the CEO's yes through SCR-003; not in force: a
    temporary reply, and not `550 5.1.1`, which was the CTO's earlier leaning.
 4. *How a vault knows that the edge is lost,* and not only out of reach (point 10). Past 36 hours it refuses
-   recovery in the one case and allows it in the other. Design A gives the rule and no fact behind it.
+   recovery in the one case, and design A would have it allowed in the other. Design A gives the rule and no fact
+   behind it. Until WB-09 and WC-11 are answered the vault refuses in both.
 5. *The horizon of an address that is held, or deferred while HOLDING.* Point 4 has no term for either, and
    no design gives one.
 6. *Which notice carries three alerts:* a damaged commit record (ruling X-32); a snapshot or manifest that
    the edge discards as faulty (design C, section 3.2, V5); a sender network at its cap (VB-25). The first:
-   Working reading (X-59); needs the CEO's yes through SCR-004; not in force. The second is open. The third is a trigger of point 5
-   (ruling X-44).
+   Working reading (X-59); needs the CEO's yes through SCR-004; not in force. The second is open. The third:
+   Working reading (X-44); needs the CEO's yes through SCR-003; not in force.
 7. *The gate of point 8 and records kept after damage.* The gate waits for "no record committed before the
    reconnection". X-32 keeps records whose commit record is damaged, and no rule says whether the gate
    waits for them. Working reading (X-59); needs the CEO's yes through SCR-004; not in force: it waits for them too. It
@@ -524,15 +541,15 @@ owed by ADR-015, only on a "yes".
 | VB-06 | Answered in design C, section 5; point 11, "While the edge is HOLDING" |
 | VB-08 | Answered in designs A, B and C, section 5; point 2 here |
 | VB-12, VB-21, WC-04 | VB-12: working reading X-60, not in force. VB-21, a lost spool: put to the CEO (`resolutions.md`, list C). WC-04 is open where VB-12 is. The comparison of point 8 rests on the edge's hand-over list, which a lost spool takes with it |
-| VB-14 | Second part: answered in ADR-018 point 6 (ruling X-42): the edge goes on trying what it had accepted, in an ordinary outage as well as while HOLDING. First part: put to the CEO (`resolutions.md`, list E) |
+| VB-14 | Second part: the table is in ADR-018 point 6 (ruling X-42). That the edge goes on trying what it had accepted is settled while HOLDING (point 8). For an ordinary outage: Working reading (X-42); needs the CEO's yes through SCR-005; not in force. First part: put to the CEO (`resolutions.md`, list E) |
 | VB-17 | Working reading (X-62); needs the CEO's yes through SCR-003; not in force. Until then points 4 and 11 give an account flagged full the horizon "now" for the whole outage |
 | VB-18 | Working reading (X-63); needs the CEO's yes through SCR-003; not in force. Points 1, 3 and 10 ("Open", item 1). Design C needs no answer for its report, which has a field of its own |
 | VB-19 | Put to the CEO (`resolutions.md`, list E). After a restart the edge cannot count what each sender network holds, so demonstration 1 can pass in one build and fail in another |
 | VB-20 | In part. A restricted vault gives one answer, defer (point 8). Refusals in ordinary running: Working reading (X-64); needs the CEO's yes through SCR-004; not in force. One can hold a move at the gate until then |
 | VB-23 | Put to the CEO (`resolutions.md`, list E). One edge is assumed |
-| VB-25 | Answered here in points 4 and 5 (ruling X-44) |
-| VB-26 | Answered here: the values are marked and listed under "Numbers still to set", and point 5 gives the order of its triggers (ruling X-38) |
-| VB-27 | Working reading (X-53); needs the CEO's yes through SCR-003; not in force. It gives the order of the rows of point 11 and says where the missing replies come from |
+| VB-25 | Working reading (X-44); needs the CEO's yes through SCR-003; not in force. Points 4 and 5 carry it so marked |
+| VB-26 | Answered here: the values are marked and listed under "Numbers still to set" (ruling X-38). The order of the triggers of point 5 after the first two is not ruled |
+| VB-27 | Working reading (X-53); needs the CEO's yes through SCR-003; not in force. It gives the order of the rows of point 11 in two tiers, names the three rows that the table lacks, and says where the missing replies come from |
 | VB-30 | Put to the CEO (`resolutions.md`, list E). No process is named that sends the unsigned notice. "Ordinary alerts" is not defined (point 5) and is not ruled |
 | VB-35 | Answered in design A, section 5; Consequences |
 | VB-36 | Answered in ADR-008 point 1 (ruling X-49). Point 4 has the term for one account |

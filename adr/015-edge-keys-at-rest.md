@@ -265,7 +265,7 @@ links in it (design B, section 7), and the largest bundle and card (design A, se
 | VB-02 | Answered here in point 7 (ruling X-31) |
 | VB-08 | Answered in design A and design B, section 5: each host is set up without asking the other |
 | VB-12 | Working reading (X-60); needs the CEO's yes through SCR-004; not in force. The test of hardware replacement counts against a list and an audit chain whose home is not stated. If they are with the pin store they go with the TPM |
-| VB-14 | The table of states: ADR-018 point 6 (ruling X-42). "Outcome unknown" (point 7) has no place in B5.5's list of states: put to the CEO (`resolutions.md`, list E) |
+| VB-14 | The table of states: ADR-018 point 6 (ruling X-42, marking). "Outcome unknown" (point 7) has no place in B5.5's list of states: put to the CEO (`resolutions.md`, list E) |
 | VB-21 | First part: working reading X-65 (ADR-006), not in force. Second part: put to the CEO (`resolutions.md`, list C). The edge has two stores, and points 6 and 7 speak of "the volume" |
 | VB-29 | Answered in ADR-019 point 7: the list has the hour only (ruling X-45). A copy of the disk also shows who received mail and in which hour. SCR-002 names it |
 | VB-30 | Put to the CEO (`resolutions.md`, list E). No process is named that sends the notice of point 3 when unsealing fails |

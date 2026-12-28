@@ -51,8 +51,9 @@ ceiling.
    - `init` refuses a limit above the volume size less the staging budget, the outbound cap (ADR-018
      point 5) and a fixed reserve. Its test waits for two numbers that are not set, the outbound cap and
      the reserve.
-   - `init` and the configuration check refuse a limit under which one account's share is smaller than one
-     record of the largest padding bucket (B5.2; ruling X-43).
+   - *Not in force.* Working reading (X-43); needs the CEO's yes through SCR-003: `init` and the configuration
+     check refuse a limit under which one account's share is smaller than one record of the largest padding bucket
+     (B5.2). The check reckons with the account limit of point 1, not with the number of accounts at that moment.
    - A write that fails for lack of space before the commit is answered `452 4.3.1`.
 4. **`doctor` checks cover, from measurement.** It divides the limit by the average sealed bytes per day
    over the last 7 days. Less than 14 days of cover is a WARN. Less than 3 days is a WARN with an alert
@@ -61,7 +62,7 @@ ceiling.
    On an edge that was rebuilt there is no measurement of the last 7 days yet. `doctor` then says so
    (design A, section 9).
 5. **The limit remains configurable,** as E-8 says, between 4 GiB (starting value, judgment) and the most that
-   point 3 allows on the volume, and never below what point 3 asks for one account's share.
+   point 3 allows on the volume.
 6. **Relative caps, made consistent with the padding buckets.** One message may hold at most 512 MiB
    across its recipients (B5.1), unchanged. One sender network may hold 5% of the spool or 512 MiB,
    whichever is larger, so that one message of the largest allowed size always fits. At the 4 GiB
@@ -73,6 +74,9 @@ ceiling.
      reckons with the size limit it advertises, 50 MB. Sizes count as padded (B5.2). At the advertised
      limit a message pads to 64 MiB, so eight recipients fit. No message is left that no retry can
      deliver.
+   - *A message that can never fit.* A permanent `552 5.3.4` is given only when the sealed record for a
+     single recipient exceeds a cap that does not change: the per-message cap, the per-account share or
+     the sender-network floor. The working reading of point 3 (X-43) would remove this rule. It is not in force.
    - *Per account.* One account may hold its share of the spool. The shares sum to at most the spool
      limit. A recipient whose remaining share cannot hold the message, padded, at its declared `SIZE`, or
      at the advertised limit with none declared, gets `452 4.2.2` at `RCPT`. The space counts as being
@@ -122,8 +126,9 @@ measured bytes per account per day in the M5 load test.
   within 10 MiB of its share, gets `452 4.2.2` at `RCPT` for that one and is delivered to the other;
   two transactions at once cannot both take the last of a share; `doctor` on a rebuilt edge says that it
   has no 7-day measurement; space counted at `RCPT` is free again after each way in which a transaction can
-  end without a commit; `init` and the configuration check refuse a limit under which one account's share
-  cannot hold one record of the largest bucket.
+  end without a commit; a record that is too large for one recipient gets `552 5.3.4`. On a "yes" to X-43 the last
+  one is replaced: `init` and the configuration check refuse a limit under which one account's share, at the
+  account limit, cannot hold one record of the largest bucket.
 
 ## Revisit trigger
 
@@ -151,19 +156,19 @@ The end of the 14-day rule in B3.3 is owed by ADR-016.
 |---|---|
 | VB-01 | Answered here in point 6, "Per account" (ruling X-30). When the counted space is freed: ruling X-41 |
 | VB-12 | Working reading (X-60); needs the CEO's yes through SCR-004; not in force. Point 3 lists neither the hand-over list nor the edge audit chain |
-| VB-15 | First part: answered here in points 3, 5 and 6 (ruling X-43). Second part, the reply for a message over the size limit: put to the CEO (`resolutions.md`, list E) |
+| VB-15 | First part: Working reading (X-43); needs the CEO's yes through SCR-003; not in force. Points 3 and 6 carry it so marked. Second part, the reply for a message over the size limit: put to the CEO (`resolutions.md`, list E) |
 | VB-16 | Working reading (X-61); needs the CEO's yes through SCR-003; not in force. Until then point 6 does not say whether a cap counts sealed bytes or padding buckets, and "No message is left that no retry can deliver" does not hold at the edge of a bucket |
 | VB-19 | Put to the CEO (`resolutions.md`, list E). After a restart the edge cannot count what each sender network holds (point 6) |
 | VB-21 | A record that is not there when `edge-out` starts: Working reading (X-65); needs the CEO's yes through SCR-005; not in force. A spool filesystem that is lost or put back is not detected: put to the CEO (`resolutions.md`, list C) |
-| VB-25 | Answered in ADR-016 points 4 and 5 (ruling X-44) |
+| VB-25 | Working reading (X-44); needs the CEO's yes through SCR-003; not in force. ADR-016 points 4 and 5 |
 | VB-26 | Answered here: the 3 days and the 4 GiB are marked and listed (ruling X-38) |
-| VB-27 | Working reading (X-53); needs the CEO's yes through SCR-003; not in force: ADR-016 point 11 is the only place where a reply is stated |
+| VB-27 | Working reading (X-53); needs the CEO's yes through SCR-003; not in force: ADR-016 point 11 is to become the only place where a reply at `RCPT` is stated. It still lacks the rows for `452 4.5.3` and `452 4.3.1`, which point 6 states here |
 | VB-34 | Answered here in its two seams: "Spec changes owed" names the change in part, and point 3 says that the test of `init` waits for two numbers (ruling X-48) |
 | VB-35 | Answered in design A, section 5. This record is only quoted there (senders retry for about 5 days) |
 | VB-36 | Answered here in point 1 (ruling X-49) |
 | WB-09 | Awaits the CEO. Point 1 |
 | X-4 point 3 | Applied in ADR-016 point 4. The cap is point 6 here |
-| X-5 points 1 to 3 | Applied in points 3 and 6, except the clause on `552 5.3.4`, which X-43 withdraws |
+| X-5 points 1 to 3 | Applied in points 3 and 6 |
 | X-28 point 3 | Applied in point 6, "Too many recipients for the size" |
 | X-30 | Applied in point 6, "Per account" |
 

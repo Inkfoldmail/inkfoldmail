@@ -9,6 +9,10 @@ they stood at commit `e65bb6f`, before any fix below.
 together at the protocol freeze. That review is still owed. This one was run early by the architect, so
 that the spec change requests are not written from records with known holes.
 
+**Counts.** 91 findings: 5 critical, 25 high, 51 medium and 10 low. The five critical rows are four
+problems: RC-01 and SG-01 are the same one, which the routing reviewer also found and rated high
+(RT-01). The other three are in restore (RS-01 to RS-03).
+
 **How to read the table.** Each finding has one of four outcomes.
 
 - **Fixed**: the record now carries the fix. "As proposed" means the reviewer's smallest fix was applied
@@ -168,14 +172,16 @@ to disturb or divert a member's incoming mail.
 
 1. Roster n+1 carries exactly serial n+1 and the SHA-256 of roster n.
 2. A roster signed by the owner recovery key, and a roster signed by owner keys that changes
-   `recovery_pub` or `recovery_enc_pub`, take effect 72 hours after first being verified. Each verifier
-   counts from when it first verified the roster. The edge writes that time to its audit chain and
-   reports a pending roster, with the time, in every receipt. A verifier that first meets a roster
-   already in effect on the edge takes the edge's recorded time.
-3. A cancellation is `{label, sha256(roster), serial}` under `inkfoldmail/v1/sig/roster-cancel`. An
-   owner key of the current roster may cancel a recovery-signed roster. The owner recovery key may
-   cancel an owner-signed roster that changes the recovery keys. Cancellations are kept in the roster
-   chain.
+   `recovery_pub` or `recovery_enc_pub`, take effect 72 hours after the edge first receives them. The
+   edge counts the 72 hours once, writes the moment to its audit chain, and reports it in every
+   `PinReceipt` (`pending_roster`, `effective_at`). Clients and the vault take `effective_at` from the
+   receipt. The roster's own `created` field is never used as a clock. A delayed roster that already
+   has a successor in the chain is accepted on replay with no delay, so a rebuilt edge or a restored
+   vault does not wait again (RS-08).
+3. A cancellation is `{label, sha256(roster), serial}` under `inkfoldmail/v1/sig/roster-cancel`, and it
+   is a link in the roster chain, so a replay meets it. An owner key of the current roster may cancel a
+   recovery-signed roster. The owner recovery key may cancel an owner-signed roster that changes the
+   recovery keys.
 4. When two valid successors of one roster exist, the edge and clients keep the first they verified
    and alert on the other.
 5. **CTO decision (H35).** With a sole owner, a stolen and unlocked owner device cannot be removed by
@@ -300,6 +306,99 @@ The fixes are applied as the storage reviewer proposed them, with these rulings.
    counter is added: ADR-015 point 5 now says that every signed release stays accepted, and why that
    is within the record's stated adversary, a disk alone.
 
+### X-15. Restoring the vault from a backup (RS-01, RS-02, RS-04 to RS-07, RS-13 to RS-15)
+
+1. A restored vault always starts restricted. A restore always loses what changed after the backup was
+   taken, and a backup number cannot show that nothing changed. The record of ADR-007 point 6 stays,
+   for what it can do: name an older backup put in place of the newest.
+2. While restricted, the vault serves no account to any device and relays nothing to the edge except
+   acknowledgements of deliveries. Owner devices may reach the reconciliation calls only. It
+   acknowledges or defers a delivery and never refuses one for good, and the edge treats no refusal as
+   final until the lift. This replaces the narrower rule of RC-15.
+3. The restored vault says in `Hello` that it was restored, and from which `backup_seq`. From then
+   until the lift the edge:
+   (a) keeps its own table and accepts no snapshot content that lowers a serial or a version or removes
+   a stop;
+   (b) sends the vault every grant, pin-chain link, roster, configuration, KeyBundle, device list and
+   stop it holds; the vault verifies the signed ones and adopts those newer than its own;
+   (c) answers `451` for every address on which the two tables still differ.
+   The vault sets its snapshot version above the edge's before it sends one.
+4. The lift is a statement `{install_id, restored_backup_seq, store_head, roster_serial, issued}` signed
+   by an owner key under `inkfoldmail/v1/sig/restore-lift`. The vault first takes the newest roster and
+   configuration from the edge or an owner client, verified from roster 1, and refuses a lift made
+   under an older roster. The edge verifies the same statement before it ends the deferral. The owner's
+   tool shows the difference between the vault's table and the edge's and, for unsigned changes, the
+   edge's stop set.
+5. The independent record is the install manifest's `(backup_seq, sha256)` together with the manifest's
+   signature. The edge holds it, sent in a frame from the vault whose name is fixed in `spec/evp.md`,
+   and returns it in every `PinReceipt`. Every client of an owner's account holds it too, taken from
+   the receipt. "Owner client" means the mail app of an owner's account, not the device that holds the
+   owner key. The operator gives the restore tool the value and the install identity fingerprint shown
+   by that app; the tool also asks the edge once the link is up, and uses the higher. After a lifted
+   restore the vault numbers its next backup above the recorded value and writes `restored_from` in the
+   manifest.
+6. Mail acknowledged after the backup is lost (decision H38). So that a restore can list what is
+   missing, the edge keeps the id, account and time of every record it handed over. For how long is a
+   number still to set; the reviewer's starting value is 35 days.
+7. A restored vault relays no submission from the restored queue. Each is marked `failed` with the
+   reason `restored`, and the sender's client offers to send again.
+8. A rejected grant's refusal carries the highest serial the edge holds for that address, and the
+   signer signs again above it.
+9. Reconciliation after any loss of contact longer than 36 hours, in this order (this is also the fix
+   for RT-04): (1) the edge installs every stop, revocation and grant that does not move an address to
+   another account; (2) for an address that a grant moves, the edge installs the move once no record
+   committed before the reconnection remains spooled for that address's previous account, or once those
+   records have failed for good; (3) the edge reports held moves to the vault. A move is: an `address`
+   grant that names a new holder; setting, clearing or moving a catch-all; an `account` grant whose
+   first address another account held; retiring a domain.
+
+### X-16. Rebuilding the edge, continued (RS-03, RS-08 to RS-12, RS-16, RS-17)
+
+This adds to ruling X-9.
+
+1. Release after a rebuild, by case (RS-03, critical):
+   - a record *newer* than the owner's list is released by the signature of ruling X-9 point 3, made
+     with the AIK at its head;
+   - a record *shorter* than the list is never released by a device. It stays at `451` until the
+     missing links are supplied or the recovery signing key signs a new reset;
+   - a record *missing* from the list is released by a device of the account only after 24 hours in
+     which no other claim for it arrives (a starting value, judgment).
+   Each client keeps its own account's chain and re-sends any link the edge lacks at every receipt
+   check, so a chain that a stale vault cut short is repaired by the member's own device. If the list
+   the owner signs is older than a limit still to set, every record is treated as newer than the list.
+   The residual is stated: between a rebuild and the member's next check, a chain cut short behind a
+   stale list can be served under its older key.
+2. `store_head` also covers each account's `device_list_hash`. After a rebuild an account is served
+   only when its KeyBundle version is at least the one in the owner's list, or one of its devices has
+   published a bundle since the rebuild. Device stops are part of the list. Outbound counters start at
+   the daily cap, not at zero, until the next day (RS-10).
+3. In one step and one way, the owner confirms the edge's seal key, its EVP certificate key and its
+   WireGuard key. All three are listed in the owner-signed configuration, and the vault pins the edge
+   from there only. After a hardware replacement the SSH host key is confirmed again from the console
+   before it is used. An epoch ends as *retired* (hardware lost) or *compromised*; the configuration
+   says which (RS-11).
+4. The rebuild applies when the volume or the TPM is lost. A pin store without its TPM is discarded.
+   If the vault sees the edge's audit head go backwards, or a receipt's `store_head` behind the vault's
+   copy, it alerts every owner and the edge is treated as re-keyed (RS-16).
+5. During the 72 hours of a pending roster no seal epoch can be signed and no restore can be lifted. An
+   edge re-key or a vault restore that falls in them waits. A restricted vault renews the snapshot only
+   for routes on which its table and the edge's agree. The operator guide says to keep a second owner
+   device (RS-12).
+6. **CTO decision (H41), the return path after a TPM loss (RS-09).** The CEO's decision says to
+   preserve protected return-path data for failure notices. The record seals the return path to an
+   edge key, which is lost with the TPM, so a record still in the spool at that moment cannot be
+   bounced if it later fails for good. This is accepted for the pilot and is now stated as an exception
+   to the CEO's rule, not as a fact. Before primary mail, the design of the second store (H37) must
+   also keep the return path. Rejected for now: sealing the return path to a vault key, which would
+   survive the loss but changes the sealing format while it is being frozen.
+7. "Accounted for" means delivered, still spooled, or bounced, counted against the edge's commit
+   records. The second store of ruling X-13 point 4 is not designed: where it is, how a re-keyed edge
+   is admitted to it, and that delivery state is stored there too are open, and are settled before
+   primary mail (RS-09).
+8. Wording (RS-17): the change of the edge's lookup key is called "lookup-key rotation", never a
+   re-key. Holder records are kept "for the life of the install, rebuilt after a loss as ADR-013 point
+   9 describes". The owner's sheet holds two keys, not one, and the record says so.
+
 ### X-14. Every signature has a label and a field list (SG-16, SG-19)
 
 One rule in ADR-003 point 2 covers every signature in these records, whichever key makes it: a label,
@@ -307,7 +406,8 @@ then length-prefixed fields, covering every field except the signature itself an
 `install_id`. A record keeps any label it already gives. Signatures that had none get these:
 `inkfoldmail/v1/sig/owner-roster`, `…/sig/config`, `…/sig/roster-cancel`, `…/sig/enrolment-binding`,
 `…/sig/pin-reset`, `…/sig/rebuild-list`, `…/sig/rebuild-confirm`, `…/sig/routing-snapshot`,
-`…/sig/snapshot-ack`, `…/sig/submission-key`, `…/sig/install-descriptor`, `…/sig/delegation`. The
+`…/sig/snapshot-ack`, `…/sig/submission-key`, `…/sig/install-descriptor`, `…/sig/delegation`,
+`…/sig/restore-lift`. The
 registry in `spec/crypto.md` is the final list. A delegated admin signs with the admin account's AIK,
 which every device of that admin holds, a stolen one included; the record says so.
 
@@ -322,7 +422,7 @@ Severity is the reviewer's. C is critical, H high, M medium, L low.
 | RT-01 | H | A delegated admin can move an address with permission to send | Fixed, ruling X-1; CTO decision H32 | 013, 017, 018, 002 |
 | RT-02 | H | A move away and back does not show in the receipt | Fixed, ruling X-1 | 001, 013 |
 | RT-03 | H | A stopped or suspended address can fall through to the catch-all | Fixed, ruling X-2 | 013 |
-| RT-04 | H | "Reconcile before reassigning" cannot be built as written | Fixed as proposed, with one change: the gate is per account, so one full mailbox does not block every reassignment | 016, 013, 019 |
+| RT-04 | H | "Reconcile before reassigning" cannot be built as written | Fixed, ruling X-15 point 9: the gate is per address and its previous account, so one full mailbox does not block every reassignment | 016, 013, 019 |
 | RT-05 | H | The reception horizon leaves out three storage limits | Fixed, ruling X-4 | 016 |
 | RT-06 | M | "Current authority" is never defined | Fixed, ruling X-3 | 016, 018 |
 | RT-07 | M | The edge's answer is not stated for several states | Fixed, ruling X-2 | 016 |
@@ -353,7 +453,7 @@ Severity is the reviewer's. C is critical, H high, M medium, L low.
 | RC-12 | M | The password's place in three flows is not stated | Fixed, ruling X-10; CTO decision H36 | 017, 009 |
 | RC-13 | M | The reset and its key are named in five records and defined in none | Fixed, ruling X-7; the full procedure stays with `spec/crypto.md` | 001, 017, 009, 003 |
 | RC-14 | M | "Suspend" and "revoke" are not defined | Fixed, ruling X-6; CTO decision H33 | 017, 013, 018 |
-| RC-15 | M | Restoring an old backup lets a revoked device back in | Fixed, ruling X-12 | 007 |
+| RC-15 | M | Restoring an old backup lets a revoked device back in | Fixed, ruling X-15 point 2, which is wider | 007 |
 | RC-16 | M | Founding the install again contradicts the invite rule | Fixed, ruling X-7 | 014, 009 |
 | RC-17 | M | What an owner key cannot do is stated too widely | Fixed, ruling X-8 | 001, 014, 017 |
 | RC-18 | M | A replaced key can sign again during a rebuild | Fixed, ruling X-9 | 013 |
@@ -409,7 +509,33 @@ Severity is the reviewer's. C is critical, H high, M medium, L low.
 | ST-18 | L | Two stores on the edge have no cap | Fixed: deleted aliases count toward the 5,000; refusal entries are capped, the number still to set | 013, 018 |
 | ST-19 | L | A reply with no enhanced code; no cap on the header frame | Fixed as proposed | 019 |
 
+### Restore (17: 3 critical, 6 high, 7 medium, 1 low)
+
+| # | Sev | Finding, in one line | Outcome | Records |
+|---|---|---|---|---|
+| RS-01 | C | The record compares backup numbers, not state | Fixed, ruling X-15 point 1 | 007 |
+| RS-02 | C | A device revoked after the backup can read mail in the restricted state | Fixed, ruling X-15 point 2 | 007, 003, 009, 017 |
+| RS-03 | C | In a rebuild, the device with the superseded key can release a pin | Fixed, ruling X-16 point 1; residual stated | 001, 013 |
+| RS-04 | H | Nothing moves state from the edge back to a restored vault | Fixed, ruling X-15 point 3 | 007, 016, 013, 001 |
+| RS-05 | H | What lifts the restriction, and who checks it | Fixed, ruling X-15 point 4 | 007, 014 |
+| RS-06 | H | The independent record is named but not built | Fixed, ruling X-15 point 5 | 007, 001, 014 |
+| RS-07 | H | Two losses of accepted mail around a restore | Stated and bounded, ruling X-15 points 2 and 6; CTO decision H38 | 019, 007 |
+| RS-08 | H | The 72 hours cannot be replayed | Fixed, ruling X-8 points 2 and 3 | 014, 001 |
+| RS-09 | H | "Accepted mail survives a re-key" rests on three unsettled things | Fixed in part, rulings X-13 point 2 and X-16 points 6 and 7; CTO decisions H37 and H41 | 015, 019, 018, 020 |
+| RS-10 | M | The rebuild checks cover less than the pin store holds | Fixed, ruling X-16 point 2 | 001, 018 |
+| RS-11 | M | The vault cannot tell a re-keyed edge from an impostor | Fixed, ruling X-16 point 3 | 014, 015, 001 |
+| RS-12 | M | The 72 hours meet two other clocks | Fixed, ruling X-16 point 5 | 014, 007 |
+| RS-13 | M | The reconciliation order cannot be tested | Fixed, ruling X-15 point 9 | 016, 013 |
+| RS-14 | M | A restored database brings back its submission queue | Fixed, ruling X-15 point 7 | 007, 006 |
+| RS-15 | M | A restored vault's counters are behind the edge's | Fixed, ruling X-15 point 8 | 013 |
+| RS-16 | M | Loss of the volume and loss of the TPM are folded into one | Fixed, ruling X-16 point 4 | 001, 015 |
+| RS-17 | L | Wording: "two checks", two meanings of re-key, the sheet's two keys | Fixed, ruling X-16 point 8 | 001, 013, 014 |
+
 ## Open questions carried forward
+
+- **The published load of demonstration 1.** No record sets it. The CTO sets it in the test plan,
+  from a measurement: the rate, the sizes and how many sender networks it comes from (ruling X-4).
+- **The second store for primary mail.** Decided in outline (H37), not designed (ruling X-16 point 7).
 
 - **`ServerSetup`.** Spec B5.7 seals the login service's secret under a key "unlocked by the owner key
   or a TPM". The owner key is no longer on the vault (ADR-014). What unlocks it is not decided. With

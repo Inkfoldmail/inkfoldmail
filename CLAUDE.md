@@ -167,9 +167,9 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
     of 🔴 files comes on top of that review, not instead of it.
   - "Parallel agents" means subagents in worktrees, never agent teams: `.claude/settings.json` sets
     `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` to `0` (B11.7).
-  - Effort (CEO decision, 2026-12-28): engineers run at high effort, as the spec says (B11.1). The
-    CTO sets the Agent tool's `effort` to `high` for every engineer; review subagents keep the
-    CTO's default.
+  - Effort (CEO decision, 2026-12-28, replacing the same day's "high" for engineers): engineers run
+    at medium effort and review subagents at medium effort. The CTO sets the Agent tool's `effort`
+    to `medium` for both.
   - Fable 5.2 costs twice Opus 5.6 per token at list price (B11.1); review spend goes in the factory
     log.
 

@@ -43,7 +43,7 @@ each member's own app for that (section 2, "the card"). A member with no card st
 | XA-03 | Closed here: the cost is avoided | Section 3, "The list stands in for the snapshot". Design C matches (its "Seams with A and B") |
 | XA-04 | **Not in force, waits for the CEO** (WA-10 and WB-09) | Section 3, event 9 and the box "Only if WA-10 and WB-09 are both yes" |
 | XA-05 | Closed | Section 2, step 4: the reset is also asked for when a card cannot be shown to be fresh |
-| XA-06 | Closed, on one open point | Section 2, step 4: a reset with no vault in reach, only when the vault is lost or restricted (YC-01). How long a device may hold the new words is VA-19 (section 9, open point 8) |
+| XA-06 | Closed, on two open points | Section 2, step 4: a reset with no vault in reach, only when the vault is lost or restricted (YC-01). The device list when the vault is restricted and not lost is open ("Open after round 2"). How long a device may hold the new words is VA-19 (section 9, open point 8) |
 | XA-07 | Closed | Section 2, step 7 (e) and step 10; section 3, "The account end"; section 8, last paragraph |
 | XA-08 | **Open.** The inference is removed; the form of the check is not decided | Section 9, open point 5 and "Open after round 2" |
 
@@ -247,11 +247,11 @@ confirms both to the owner.
      stop flag, and **[CEO decides]** whether a domain ever had a catch-all.
    - (d) Where a receipt and the grants disagree, or two members claim one address, the tool shows
      both and writes nothing until the owner chooses. It says which claim a receipt or the last list
-     supports, and that a later grant by a member is not a move. The same holds for an address that
-     only a receipt proves. The choice stands in the list, which the owners sign, with `assigned_by`
-     `owner`. So it counts as owner-signed at the next rebuild. The price is that the member can no
-     longer set `may_send` to true alone, since ADR-013 point 4 allows that only for an alias the
-     member claimed.
+     supports, whether an owner assigned that entry of the list, and that a later grant by a member
+     is not a move. The same holds for an address that only a receipt proves. The choice stands in
+     the list, which the owners sign, with `assigned_by` `owner`. So it counts as owner-signed at
+     the next rebuild. The price is that the member can no longer set `may_send` to true alone,
+     since ADR-013 point 4 allows that only for an alias the member claimed.
    - (e) An alias that a card proves by the member's own grant, and that no receipt, no owner-signed
      grant and no other member's claim gives to anybody else, goes in with that member as holder and
      with `assigned_by` `holder`. A grant that (b) shows as refused is no such claim. A grant signed

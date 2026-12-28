@@ -557,15 +557,17 @@ vault in reach, but only when the vault is lost or restricted (its section 2, st
 always follows. Steps 2 and 6 have then run for the account before any device of it logs in, at the
 lift or, for an account closed at the lift, with the account frame (3.4). The words that the reset
 replaced recover nothing, and a device that is not in the list under the new AIK gets no session. A
-vault that is only CHECKING learns of no reset this way, so there the reset waits for the vault. The
-device that made the reset keeps the new wrap, the recovery identity and the new words, and the
-member keeps the old sheet. In that case nobody is asked to enter the words. When the vault serves
-after the lift, the device logs in and registers the wrap and the recovery identity that it holds.
-The vault treats them like any other: it takes them only for the reset link in its adopted chain,
-and only while no wrap is registered for that link (request 5). It confirms when they are stored,
-and only then does the device show the words. The vault cannot tell whether the member has seen
-them, and no rule here rests on it. *If the device is lost before the words are shown,* it is row 4,
-and the old sheet opens nothing: the owner ends the account.
+vault that is only CHECKING learns of no reset this way, so there the reset waits for the vault. *If
+the vault was restricted and not lost,* the list under the new AIK does not reach it yet, and the
+member's own device gets no session either ("Open after round 2", item 4). The device that made the
+reset keeps the new wrap, the recovery identity and the new words, and the member keeps the old
+sheet. In that case nobody is asked to enter the words. When the vault serves after the lift, the
+device logs in and registers the wrap and the recovery identity that it holds. The vault treats them
+like any other: it takes them only for the reset link in its adopted chain, and only while no wrap
+is registered for that link (request 5). It confirms when they are stored, and only then does the
+device show the words. The vault cannot tell whether the member has seen them, and no rule here
+rests on it. *If the device is lost before the words are shown,* it is row 4, and the old sheet
+opens nothing: the owner ends the account.
 
 *One exception: the member does not know the password that the backup holds,* for example because it
 was changed with the reset. Recovery would replace it, but step 6 removed the recovery identity, and
@@ -615,7 +617,7 @@ the password that the backup holds, except rows 6, 7 and 10, where a new one is 
 | 8 | The same | A listed device; no words | **No way in. A real loss** | The spooled mail |
 | 9 | The same | The words; no device | No way in, as row 4 | The spooled mail |
 | 10 | Reset after the backup | A listed device; the present words, or the device that still holds them unseen; not the password that the backup holds | Closed until request 3 is met. Then the member sets a new password at the cost of a second reset, and links the other devices again | As row 1 or 2, by the keys on the device |
-| 11 | Reset made with no vault in reach, while the vault was lost or restricted (design A, section 2, step 4) | The device that made it, in the device list under the new AIK, which holds the new wrap and the words that the member has not seen | After the lift it logs in and registers the wrap and the recovery identity. Then it shows the words, and the member writes them down | As row 1 or 2, by the keys on the device |
+| 11 | Reset made with no vault in reach, while the vault was lost or restricted (design A, section 2, step 4) | The device that made it, in the device list under the new AIK, which holds the new wrap and the words that the member has not seen | After the lift it logs in, if the new list reached the vault ("Open after round 2", item 4), and registers the wrap and the recovery identity. Then it shows the words, and the member writes them down | As row 1 or 2, by the keys on the device |
 
 Whether a device keeps the old reading keys after a reset is written nowhere. Rows 1 and 2 turn on
 it, and request 2 asks for it. Rows 4, 8 and 9 stay losses. For rows 8 and 9 the tool asks the
@@ -924,9 +926,9 @@ Tests for the seams with A and B:
 - A rebuilt edge that is HOLDING, with a list and no snapshot, receives for a live account, before
   the report and after it where the tables agree. It relays no submission. When the 16 days are over
   it answers `451` for all.
-- A device that holds a wrap from a reset made with no vault in reach registers it after the lift,
-  and shows the words only after the vault has confirmed. A different wrap for the same link is
-  then refused.
+- A device that holds a wrap from a reset made with no vault in reach, and that is in the adopted
+  device list, registers it after the lift, and shows the words only after the vault has confirmed.
+  A different wrap for the same link is then refused.
 - The same reset, made because a device was copied. That device is in the vault's old index and not
   in the list under the new AIK. After the lift it gets no session and registers nothing.
 - An end on the vault whose signers no longer meet the threshold of the roster in force is refused
@@ -1215,6 +1217,10 @@ Read again on 2026-12-28, after A and B were revised for the second attack.
    WA-10 and WB-09 are both yes). While the vault is restricted, the edge report shows it and the
    lift adopts it. If the vault is already serving, no text says how it learns of the alias: the
    account frame carries no address grants. Until it knows, its next snapshot lacks the alias.
+4. *The device list after a reset made while the vault was restricted and not lost* (design A,
+   section 2, step 4, and its own "Open after round 2", YC-01). A's card carries that list only when
+   the vault is lost. Until that is settled, the member's device cannot log in after the lift in
+   this case.
 
 ### Choices the reviewer should press on
 

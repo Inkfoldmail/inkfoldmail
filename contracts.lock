@@ -1,0 +1,2 @@
+# SHA-256 of every contract file (spec B11.4). Written by `cargo xtask contract-hash --update`.
+# A change here needs an accepted SCR (scr/README.md).

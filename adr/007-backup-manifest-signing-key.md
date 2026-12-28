@@ -1,8 +1,8 @@
 # ADR-007: Signing key for backup manifests
 
 - Status: Proposed (recommended default). Needs the CEO's decision.
-- Resolves: spec Appendix E, item E-7. Related: findings S-08 and S-17 in `spec/review/step-0-findings.md`.
-- Date: 2026-12-28
+- Resolves: spec Appendix E, item E-7. Related: findings AF-08 and AF-17 in `spec/review/step-0-findings.md`.
+- Date: 2026-12-28. Amended the same day after the independent review (R-29).
 
 ## Context
 
@@ -24,11 +24,20 @@ who can write to the backup repository but does not control the vault.
    `backup_seq` rises by one per backup, and `prev_manifest_sha256` chains each manifest to the last.
 3. **Install manifest:** one per backup run, signed the same way. It lists every account manifest's hash,
    the hashes of `system.db` and `auth.db`, and the audit chain head `(seq, hash)` at snapshot time.
-4. **Blob content** is not hashed again in the manifest. Each stored message carries a signature over its
-   body (the edge seal, or the client signature that finding S-08 asks for), and those signatures are in
-   the database that `db_sha256` covers. The restore drill runs `fsck`, which checks them.
+4. **Blob content.** A stored message that carries an edge seal is not hashed again: the seal covers its
+   body, and the seal is in the database that `db_sha256` covers. The restore drill runs `fsck`, which
+   checks it. A blob with no such signature (a sent copy, a draft, imported mail) is listed in the
+   manifest with its SHA-256, until the client signature of finding AF-08 exists.
 5. **Restore** verifies the signatures against the install identity public key that owner devices have
    pinned, not against a key read from the backup itself.
+6. **The newest backup is known outside the backup.** After each run the vault publishes the install
+   manifest's `(backup_seq, sha256)`. Every owner client fetches it daily and keeps the highest it has
+   seen, and the vault sends it to the edge as an event (finding AF-15), which stores it beside the pins.
+   A restore compares the backup it was given with those values and names the gap if it is older.
+7. **The identity key's own backup** is not readable by someone who holds only the repository password.
+   It is encrypted under a key derived from the owner recovery sheet (ADR-014, point 4; HKDF label
+   `inkfoldmail/v1/owner/identity-backup`) and stored in the repository and on owner devices. Restoring a
+   vault from nothing therefore needs the recovery sheet or an owner device.
 
 ## Alternatives
 
@@ -45,9 +54,11 @@ who can write to the backup repository but does not control the vault.
 - An attacker who controls the vault can sign any manifest. This protects against tampering in the backup
   store, not against the vault.
 - A valid older backup can still be substituted for the newest. The sequence number, the chain and the
-  audit head make that visible at restore; they do not prevent it.
+  audit head are all inside the backup, so on their own they show nothing once the vault host is gone:
+  a truncated repository looks complete. Point 6 is what makes a substitution visible. It still does not
+  prevent one.
 - The install identity private key must itself be recoverable after the vault host is lost, or every
-  client pin breaks. Where it is stored and how it is backed up is not specified today (finding S-17).
+  client pin breaks. Point 7 says how; the wider question of where each key lives is finding AF-17.
 - The manifest format joins the M0 contracts as a fixture under `vectors/`.
 
 ## Revisit trigger

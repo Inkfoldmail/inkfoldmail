@@ -69,7 +69,7 @@ change is the rename alone.
 10. **B5.12:** `init` can name OVHcloud and Scaleway as hosts where port 25 is reachable without a
     support ticket, and should warn about DigitalOcean and non-enterprise Azure. `doctor` still tests.
 11. **B9 clean-room rule:** the 2025 audit report and one cited issue embed Stalwart source excerpts. See
-    finding S-26.
+    finding AF-26.
 
 ## Which decisions depend on which facts
 

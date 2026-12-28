@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-10. Related: ADR-001, ADR-005.
-- Date: 2026-12-28
+- Date: 2026-12-28. Amended the same day after the independent review (R-07, R-38).
 
 ## Context
 
@@ -24,15 +24,18 @@ the 1,536-byte preview, not the record.
 ## Decision
 
 1. **Sign each preview, inside its ciphertext.** Before sealing, the edge signs
-   `label ‖ LP(device_id) ‖ LP(delivery_id) ‖ LP(received_hour) ‖ LP(from_name) ‖ LP(subject) ‖ epoch`
-   with the edge seal key, where the label is `inkfoldmail/v1/sig/push-preview`. The 64-byte signature
-   is the `sig` field of the preview plaintext in ADR-005.
+   `label ‖ LP(device_id) ‖ LP(delivery_id) ‖ LP(received_hour) ‖ LP(from_name) ‖ LP(subject) ‖ seal_epoch`
+   with the edge seal key, where the label is `inkfoldmail/v1/sig/push-preview` and `seal_epoch` is a
+   big-endian u32. The 64-byte signature is the `sig` field of the preview plaintext in ADR-005, which
+   also carries `seal_epoch` so that the device knows which key to use.
 2. **The device id is signed,** so a preview sealed for one device cannot be re-sealed for another.
 3. **The notification extension verifies** the signature against the edge seal key for that epoch, taken
    from the owner-signed configuration (ADR-001). If it verifies, the preview is shown. If not, or if the
    key is unknown, the extension shows the generic "New message" and nothing else.
-4. **Replays.** The extension keeps the last 256 `delivery_id` values it has shown and drops a repeat. It
-   also drops a preview whose `received_hour` is more than 48 hours old.
+4. **Replays.** The extension keeps the last 1,024 `delivery_id` values it has shown and drops a repeat.
+   It also drops a preview whose `received_hour` is more than 48 hours old. The list must cover the
+   window: at the tested 200 messages a day an account sees about 400 in 48 hours, so a list of 256
+   would have let older previews be replayed.
 5. **Signing budget.** `edge-keyd` allows `edge-smtpd` one preview signature per device per accepted
    message, on top of the record signature. With at most 16 devices per account (ADR-005), that is at
    most 17 signatures per recipient account. The limit in B2.4, twice the accepted-message rate, is
@@ -52,7 +55,10 @@ the 1,536-byte preview, not the record.
 
 - The plaintext budget of a preview drops by 64 bytes. ADR-005's limits already account for it.
 - The edge does up to 16 more Ed25519 signatures per recipient. At the tested peak of 10 messages per
-  second this is a few hundred signatures per second in the worst case, which is well within one core.
+  second, with one local recipient each, this is at most 170 signatures per second. One message to 100
+  local recipients with 16 devices each is a different case: 1,700 signatures and as many key
+  encapsulations for a single message. Nothing caps that work today. Finding AF-02 asks for a per-message
+  budget, and the cost of an encapsulation has not been measured.
 - A vault can still withhold or delay a push. That is an availability matter and unchanged.
 - Web Push to the web client carries the same signed preview.
 - Vectors: a valid preview, one with a signature from the wrong epoch, one moved to another device, and

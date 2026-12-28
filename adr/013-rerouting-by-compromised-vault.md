@@ -2,8 +2,8 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
   It adds scope to the M0 contracts, so it should be decided before they are drafted.
-- Resolves: spec Appendix E, item E-13. Related: ADR-001, ADR-003, ADR-012.
-- Date: 2026-12-28
+- Resolves: spec Appendix E, item E-13. Related: ADR-001, ADR-003, ADR-012, ADR-014.
+- Date: 2026-12-28. Amended the same day after the independent review (R-02, R-03, R-10, R-34).
 
 ## Context
 
@@ -21,39 +21,83 @@ The review accepted this risk. The merge author proposed an owner signature on n
 reassignments. Applied literally, that would also demand an owner signature each time a member creates a
 hide-my-email alias (FR-8), which would break the feature.
 
+The first draft of this record let the vault remove a route with no signature and let a member claim any
+address "assigned to nobody". The independent review showed that the two together defeat the record: an
+attacker with vault root and one enrolled account removes the victim's route, claims the address, reads
+the reset mail and puts the old grant back. The decision below closes that.
+
 ## Decision
 
-**The edge accepts a route only with a grant it can verify without trusting the vault.**
+**The edge accepts a route only with a grant it can verify without trusting the vault, and it never
+forgets who held an address.**
 
-1. **Route grant.**
-   `{v, addr_commit, account_uuid, kind, state, serial, signer, sig}`, signed under the label
-   `inkfoldmail/v1/sig/route-grant`. `addr_commit` is the keyed hash of the normalised address that the
-   edge already uses as its lookup key. `serial` rises with every change to that address. The edge keeps
-   the highest serial per address in the pin store (ADR-001) and rejects a lower one.
-2. **Who may sign,** enforced by the edge:
+1. **Typed grants.** Every grant is `{v, type, serial, signer, signer_ref, body, sig}`, signed under the
+   label `inkfoldmail/v1/sig/route-grant`. `serial` rises with every change to the same address or
+   domain; the edge keeps the highest and rejects a lower one. `signer_ref` is the roster serial
+   (ADR-014) or the pin-chain length (ADR-001) the signature was made under. The types:
+
+   | Type | Body | Use |
+   |---|---|---|
+   | `account` | `{account_uuid, addr_commit, invite_pub, role, expires}` | Creates an account with its first address. This is the invite authorisation of ADR-001. |
+   | `address` | `{addr_commit, account_uuid, kind, state}` | Assigns, kills or revives one address. |
+   | `allowlist` | `{addr_commit, account_uuid, senders}` | The allowed senders of an alias: at most 64 commitments. |
+   | `catch-all` | `{domain, account_uuid}` | Sets or clears a domain's catch-all. |
+   | `domain` | `{domain, state}` | Adds or retires a domain. |
+   | `delegation` | point 5 | Lets an admin sign some grants. |
+
+2. **Address commitments survive an edge re-key.** `addr_commit = SHA-256(salt ‖ LP(address))`, over the
+   normalised address, with a random 16-byte `salt` carried in the grant. The vault sends each grant
+   together with its address. The edge checks the commitment and then indexes the address under a lookup
+   key of its own, which only `edge-keyd` holds and which the edge may change whenever it likes. A
+   re-key rebuilds the index from the same grants. Nobody signs anything again.
+3. **Address rules, enforced by the edge.**
+   - *Resolution order:* strip the `+tag`, then look for an exact match, then use the domain's catch-all.
+     A tagged address is never a route of its own, so nobody can claim one.
+   - *Reserved local parts:* `postmaster`, `abuse`, `admin`, `administrator`, `hostmaster`, `webmaster`,
+     `root`, `security` and `mailer-daemon`. A grant for one of these needs an owner key. Certificate
+     authorities accept mail to several of them as proof of control over the domain.
+   - *Under a catch-all,* no address counts as unclaimed. A claim there needs an owner key or the AIK of
+     the catch-all's account.
+4. **Who may sign,** enforced by the edge:
 
    | Change | Signature required |
    |---|---|
-   | Create an account, with its first address | Owner key. This is the invite authorisation of ADR-001. |
-   | Point an address that is already assigned at another account | Owner key |
-   | Assign or change a catch-all, or add a domain | Owner key |
-   | Claim an address that is assigned to nobody, as an alias | The AIK of the account that receives it |
-   | Kill or revive one's own alias; change its sender allowlist | The AIK of the account that holds it |
-   | Remove a route, or suspend an account | No signature. The vault may always stop mail; it may never redirect it. |
+   | Create an account, with its first address | Owner key, or an admin under a delegation |
+   | Give an address to an account other than the last one that held it | Owner key, or an admin under a delegation |
+   | A catch-all, a domain, a reserved local part, a delegation | Owner key only |
+   | Claim an address the edge has never routed, as an alias | The AIK of the account that receives it |
+   | Revive an address the same account held last; kill one's own alias; change its allowlist | The AIK of that account |
+   | Stop mail for an address, or suspend an account | No signature. The vault may always stop mail; it may never redirect it. |
 
-3. **Delegation.** An owner may sign a delegation that lets a named admin's AIK sign account creation for
-   members and reassignment. Without one, an admin's request waits for an owner's device to sign it. In a
-   household the owner is the admin, so this is one confirmation on their phone.
-4. **The Directory stays,** signed by the vault, as the carrier: version, expiry, domains, the minimum
-   client version, and the list of routes with their grants. It no longer decides where mail goes.
-5. **A route with no valid grant** is treated as absent: `550 5.1.1` at `RCPT`, plus a vault alert and an
-   entry in the edge audit chain.
-6. **The lookup key becomes long-lived.** A grant commits to `addr_commit`, so the key under it cannot
-   change monthly as B2.3 suggests for `dir_key`. It changes only when the edge is re-keyed, and every
-   grant is then signed again. This key is held by owner and member devices, the vault and `edge-keyd`.
+5. **The edge never forgets a holder.** Stopping an address deletes nothing. For every address it has
+   ever routed, the edge keeps the last account and the highest serial, for the life of the install. An
+   address is "never routed" only when no such record exists. A stop by the vault is a flag in the
+   Directory, not a grant: it halts mail and changes no record, and lifting it restores the same account.
+   So removing a route and then claiming the address fails: the address still belongs to its last
+   holder, and only that account's AIK can revive it, or an owner key move it.
+6. **Delegation, with limits.** `{admin_account_uuid, scope, expires, serial}`, signed by an owner key,
+   valid for at most 90 days. The scope may allow creating member accounts and moving addresses between
+   member accounts. It never covers an address of an owner's account, a reserved local part, a catch-all,
+   a domain or another delegation. A delegation ends at its expiry or with a higher serial and an empty
+   scope. Without one, an admin's request waits for an owner's device to sign it. In a household the
+   owner is the admin, so this is one confirmation on their phone.
+7. **A signer's later rotation does not undo a grant.** The edge verifies a grant when it arrives: an
+   owner signature against the current roster, an AIK signature against the current pin. An accepted
+   grant stays valid when that key is later replaced. In a rebuild it is verified again against the
+   roster chain or the account's pin chain, at the position `signer_ref` names.
+8. **The Directory stays,** signed by the vault, as the carrier: version, expiry, the minimum client
+   version, stop flags, and the grants with their addresses. It no longer decides where mail goes or
+   which domains are served.
+9. **Reply codes.** An address that is killed, stopped, or not in the table at all gets `550 5.1.1`, as
+   today. During a rebuild (after a re-key or the loss of the edge's volume) the edge does not yet know
+   which addresses exist, so every address without a verified grant gets `451 4.3.0`, never `550`,
+   until an owner has signed the head of the restored table (its count and hash), as for pins in ADR-001
+   point 7. Until then the edge also refuses member-signed claims, because a vault that withholds old
+   grants could make a held address look unclaimed.
 
-**What a compromised vault can still do:** delay or drop mail, see routing metadata, withhold updates
-until a KeyBundle expires (ADR-002), and lie in its own audit feed. It cannot read new mail or old mail.
+**What a compromised vault can still do:** delay or drop mail, stop mail for an address, see routing
+metadata, withhold updates until a KeyBundle expires (ADR-002), and lie in its own audit feed. It cannot
+read new mail or old mail, and it cannot send an address's mail to another account.
 
 ## Alternatives
 
@@ -64,21 +108,31 @@ until a KeyBundle expires (ADR-002), and lie in its own audit feed. It cannot re
   minutes between checks.
 - **Owner signature on every change,** the merge author's proposal taken literally. Sound, but it removes
   self-service aliases.
+- **Commit grants to the edge's keyed hash** (this record's first draft). Every grant then has to be
+  signed again after an edge re-key, by the owner and by every member's device, and until they are, mail
+  bounces permanently.
 
 ## Consequences
 
-- **Scope.** New contract elements at M0: the grant type, its EVP carriage, the route table in the pin
-  store, and grants in `Address/set` and `Alias/set`. About one large task card on the edge and the
-  vault, plus signing prompts in the client. This is the main cost.
+- **Scope.** New contract elements at M0: the grant types, their EVP carriage, the route table and its
+  permanent holder records in the pin store, and grants in `Address/set` and `Alias/set`. About one large
+  task card on the edge and the vault, plus signing prompts in the client. This is the main cost.
 - **An owner must be reachable** to create accounts and reassign addresses, unless they delegated. The
   admin guide must say so.
-- **Monthly rotation of the address key goes away.** A live compromise of the edge reads the key in any
-  case, so rotation protected little; the threat model should say this plainly.
-- **Members hold the address key,** so a member can test whether a guessed address exists. The edge
-  already answers that question to anyone on port 25 with a `550`.
-- **On a single host** the grant is the only protection root cannot bypass (ADR-012).
-- Tests: a route with no grant, a grant with a lower serial, a reassignment signed by the receiving
-  account instead of the owner, and a claim on an address that is already assigned, all refused.
+- **An alias address is never recycled to another member** without an owner. A member who deletes an
+  alias leaves a record that keeps the address theirs. That is the point, and it also means the holder
+  table only grows: at the 5,000-alias ceiling it is small, but the limit on aliases must count deleted
+  ones or be paired with a cap on records.
+- **The address lookup key is the edge's own.** It is no longer in the Directory, and members and the
+  vault do not hold it (finding AF-06). Monthly rotation becomes possible again, and cheap.
+- **The edge sees addresses in clear when grants arrive.** It already sees them at every `RCPT`.
+- **On a single host,** grants protect against a compromise of the vault's user account, not against
+  root on the host (ADR-012).
+- Tests, each refused: a route with no grant; a grant with a lower serial; a reassignment signed by the
+  receiving account instead of the owner; a claim on an address that is assigned; a claim on an address
+  the vault has just stopped (remove-then-claim); a claim on a tagged or a reserved address; a claim under
+  a catch-all; a delegated grant that moves an owner's address or is past its expiry. And one accepted
+  case: after a re-key the same grants rebuild the table, with `451` and no `550` in between.
 
 ## Revisit trigger
 

@@ -1,8 +1,8 @@
 # ADR-001: AIK pin bootstrap, receipt and persistence
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
-- Resolves: spec Appendix E, item E-1. Related: ADR-003, ADR-009, ADR-012, ADR-013.
-- Date: 2026-12-28
+- Resolves: spec Appendix E, item E-1. Related: ADR-003, ADR-009, ADR-012, ADR-013, ADR-014.
+- Date: 2026-12-28. Amended the same day after the independent review (R-04, R-05, R-17, R-18, R-35).
 
 ## Context
 
@@ -23,39 +23,72 @@ The step-0 review found two more:
 
 ## Decision
 
-1. **A trust anchor outside the vault.** The owners' config-signing public key (B5.9), called the
-   *owner key* here, is the root for pins. Its SHA-256 fingerprint is added to the invite link as `ck=`,
-   and `inkfoldmail init` writes it into the edge's provisioning. Clients and the edge pin it. The edge
-   seal public key of every epoch is listed in the owner-signed configuration, and clients accept an edge
-   seal key only from there.
+1. **A trust anchor outside the vault.** The *owner key* is the root for pins. ADR-014 defines it: a
+   signed roster of per-owner keys, born on owner devices and never on a server. The fingerprint of the
+   first roster is added to the invite link as `ck=`, and `inkfoldmail init` writes it into the edge's
+   provisioning. Clients and the edge pin it and follow the roster chain from there. The edge seal public
+   key of every epoch is listed in the owner-signed configuration, and clients accept an edge seal key
+   only from there. An owner signs a seal key only after reading it from the edge over a channel that
+   does not pass through the vault (ADR-014, point 5).
 2. **An invite key.** The inviter's client generates the invite secret `s` and derives an Ed25519 key
    pair from it (HKDF label `inkfoldmail/v1/invite/sig`). The vault stores only `invite_pub` and never
-   sees `s`. `invite.secret_hash` in `system.sql` becomes `invite_pub`.
+   sees `s`. `invite.secret_hash` in `system.sql` becomes `invite_pub`. The secret travels only in the
+   `inkfoldmail://` link or its QR code, never in an `https` URL (ADR-009, point 5).
 3. **First pin.** The edge pins an AIK only when it receives both of these:
-   - an invite authorisation `{account_uuid, invite_pub, role, expires}`, signed as ADR-013 requires;
+   - an account-creation grant (ADR-013, point 1), signed by an owner key or under an owner's
+     delegation. It names the account, its first address, `invite_pub`, the role and an expiry. This is
+     the invite authorisation: one structure, not two;
    - an enrolment binding `{account_uuid, aik_pub, created}`, signed by the invite key.
 
-   The vault relays both unchanged in a new EVP frame, `AikPin`. Without a valid chain the edge pins
-   nothing, and mail for that account gets `451 4.7.0`.
-4. **Pin receipt.** The edge answers with
-   `PinReceipt {account_uuid, sha256(aik_pub), keybundle_version, pinned_at, seal_epoch}`, signed with the
-   edge seal key under the label `inkfoldmail/v1/sig/pin-receipt`. The vault relays it. The enrolling
-   device verifies it against the owner-signed epoch key and does not finish enrolment without it. Every
-   client re-checks the receipt for its own account when it publishes a KeyBundle and at least daily. It
-   warns the user if the fingerprint is not its own AIK, or if the version lags its latest KeyBundle by
-   more than 24 hours.
-5. **Rotation** is unchanged: the old AIK signs the new one, and the edge issues a new receipt.
-6. **Persistence.** Pins, the highest Directory and KeyBundle versions, and the route table of ADR-013
-   live in one *pin store* on a persistent volume (`/var/lib/inkfoldmail`), next to the sealed key file.
-   Re-provisioning replaces the OS image and never that volume. `edge-spool`, which terminates EVP, is the
-   only writer. `edge-smtpd` reads the store read-only and checks every KeyBundle against it again before
-   sealing. Every pin change is appended to the edge audit chain.
+   The vault relays both unchanged in a new EVP frame, `AikPin`. The edge accepts one binding per grant
+   and refuses a second. Without a valid chain the edge pins nothing, and mail for that account gets
+   `451 4.7.0`.
+4. **Pin receipt, with freshness.** A client asks with a fresh 16-byte nonce. The edge answers with
+   `PinReceipt {edge_id, account_uuid, sha256(aik_pub), chain_len, keybundle_version, pinned_at, seal_epoch, config_version, roster_serial, issued_at, nonce}`,
+   signed with the edge seal key under the label `inkfoldmail/v1/sig/pin-receipt`. The vault relays the
+   question and the answer. `chain_len` is the length of the account's pin chain (point 6).
+   `config_version` and `roster_serial` are the newest owner-signed configuration and roster the edge
+   holds.
+
+   The enrolling device verifies the receipt against the owner-signed epoch key and does not finish
+   enrolment without it. Every client asks again when it publishes a KeyBundle and at least daily. It
+   warns the user if any of these is true:
+   - the fingerprint is not its own AIK;
+   - `chain_len` is lower than one it has already seen;
+   - the version lags its latest KeyBundle by more than 24 hours;
+   - `config_version` or `roster_serial` is higher than what the vault has shown the client;
+   - no receipt carrying its nonce arrives within 24 hours.
+
+   Where a second edge exists (the optional second MX), the client checks a receipt from each `edge_id`.
+5. **Rotation** is unchanged: the old AIK signs the new one, and the edge issues a new receipt. This
+   replaces a healthy key. It does not recover from a stolen one, because the thief can sign a rotation
+   too. Revoking a lost or stolen device ends with an owner-signed reset (point 8, and ADR-002 point 6).
+6. **Persistence and the pin chain.** Pins, the highest Directory and KeyBundle versions, and the route
+   table of ADR-013 live in one *pin store* on a persistent volume (`/var/lib/inkfoldmail`), next to the
+   sealed key file. Re-provisioning replaces the OS image and never that volume. `edge-spool`, which
+   terminates EVP, is the only writer. `edge-smtpd` reads the store read-only and checks every KeyBundle
+   against it again before sealing. Every pin change is appended to the edge audit chain.
+
+   For each account the store keeps the whole signed history, not only the current pin: the
+   account-creation grant and the enrolment binding, then every rotation (signed by the previous AIK) and
+   every reset (signed by an owner key). This *pin chain* verifies itself from the owner roster. The
+   vault keeps a copy of every chain. A chain is public data, and the vault cannot forge a link in it.
 7. **Loss of the volume** is an edge re-key event, handled like an edge compromise: a new seal epoch in
-   the owner-signed configuration, and pins restored from a pin set signed by the owner key. The owner's
-   client builds that set from the receipts it has verified; it verifies one for every enrolment it
-   authorises. An account missing from the set stays at `451` until an owner confirms its AIK fingerprint
-   out of band.
-8. **Pin reset** (a lost AIK, or a wrong first pin) needs an owner-key signature that names the account.
+   the owner-signed configuration, and the pin store rebuilt by replaying the chains the vault holds. The
+   edge verifies every link, so the vault can withhold links but cannot invent them. Withholding the
+   newest links would roll an account back to a key its member had rotated away from. Two checks catch
+   that:
+   - Owner clients fetch every account's chain head `(chain_len, hash)` daily and keep the highest they
+     have seen. After a rebuild an owner signs the list of heads, and an account whose restored chain
+     matches the list receives mail again at once.
+   - An account that is not on the list, or whose chain is shorter than the list says, stays at `451`
+     until one of its own devices confirms the restored pin with a receipt check.
+8. **Pin reset** (a lost AIK, a stolen device, or a wrong first pin) needs an owner-key signature that
+   names the account. It adds a link to the chain, so the member's clients see `chain_len` rise and a
+   fingerprint that is not theirs, and warn (point 4).
+9. **If the edge cannot be reached during enrolment,** enrolment does not finish. No account exists on
+   the edge, the invite stays unused until it expires, and the owner issues a new one. The vault removes
+   the half-created account when the invite expires.
 
 ## Alternatives
 
@@ -64,25 +97,37 @@ The step-0 review found two more:
   unless the seal key is anchored outside it (gap 5), and re-pinning after loss is trust on first use
   again.
 - **B. The inviter confirms a short authentication string and signs the binding itself.** Stronger
-  against an intercepted link, but the inviter must be online to finish every enrolment. Kept as the
-  public-mode hardening the spec already requires (the 6-digit SAS), on top of the invite key.
+  against an intercepted link, but the inviter must be online to finish every enrolment. The spec names
+  a 6-digit SAS for public mode (B5.10) and does not define it. The pin decision here does not depend on
+  it. `spec/invite.md` must either define it (a commit-then-reveal over both keys, which the inviter
+  signs into the binding) or remove it.
 - **C. Accept trust on first use,** as the spec text does today. This leaves the flaw recorded as D8 open
   for every new account.
+- **D. Restore pins from receipts the owner's client collected at enrolment** (this record's first
+  draft). Those receipts predate every later rotation, so a restore would re-pin keys that members had
+  replaced, and it has nothing for accounts a delegated admin created.
 
 ## Consequences
 
 - New contract elements at M0: `ck` in the invite grammar; the `AikPin` and `PinReceipt` EVP frames;
-  `invite_pub` in `system.sql`; edge seal keys in the configuration schema; `Key/get` returns the receipt.
+  `invite_pub` in `system.sql`; edge seal keys in the configuration schema; `Key/get` returns the receipt;
+  the pin chain and the owner-signed list of heads.
 - The invite link becomes the root of trust for a new account. Someone who reads the link before the
-  member does, and who also controls the vault, can still substitute keys, so adversary A14 stands. The
-  `https` enrol page must be static and script-free, because a script could read the secret from the URL
-  fragment. The `inkfoldmail://` QR form loads no page at all.
-- A compromised owner device can re-pin any account. That is the price of having a root.
+  member does, and who also controls the vault, can still substitute keys, so adversary A14 stands.
+- An invite can no longer be an ordinary web link that works before the app is installed. The member
+  installs the app, then scans the code or opens the `inkfoldmail://` link. This is a usability cost.
+- A compromised owner device can re-pin any account. That is the price of having a root. The member's
+  own client reports it within a day (points 4 and 8). ADR-014 says how a stolen owner key is removed.
 - On a single host the separation this relies on is gone. See ADR-012.
-- Tests: a forged binding gives `451`; a receipt for another AIK stops enrolment; an older pin store is
-  rejected; after a re-key, pins come back only from an owner-signed set.
+- Tests: a forged binding gives `451`; a second binding under one grant is refused; a receipt for another
+  AIK stops enrolment; a receipt with a stale nonce or a lower `chain_len` raises the warning; after a
+  re-key, a chain with a missing or forged link is refused, and an account missing from the owner-signed
+  list stays at `451`.
+- A test this record first listed, "an older pin store is rejected", is withdrawn. The edge alone cannot
+  tell a restored snapshot of its volume from the current state. The client-side `chain_len` check is
+  what detects a rollback.
 
 ## Revisit trigger
 
-The cryptographer's review; the first usability test of enrolment; any change to who holds the
-config-signing key.
+The cryptographer's review; the first usability test of enrolment; any change to who holds the owner
+keys.

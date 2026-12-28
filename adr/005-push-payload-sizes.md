@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-5, and confirms merge decision M-6. Related: ADR-010.
-- Date: 2026-12-28
+- Date: 2026-12-28. Amended the same day after the independent review (R-38).
 
 ## Context
 
@@ -31,9 +31,10 @@ Two things in the spec do not yet add up:
 2. **Preview layout,** exactly 1,536 bytes: `suite u16 ‖ enc ‖ aead_ciphertext`. The plaintext is padded
    with zero bytes before sealing so that the total is always 1,536 for either HPKE suite.
 3. **Preview plaintext** (postcard), with limits in bytes, not characters:
-   `{v: u8, delivery_id: [u8; 16], received_hour: u32, from_name ≤ 64 bytes, subject ≤ 200 bytes, sig: [u8; 64]}`.
-   Strings are UTF-8 and are cut at a character boundary. `sig` is the signature defined in ADR-010.
-   This fits the 398 bytes with room to spare.
+   `{v: u8, delivery_id: [u8; 16], received_hour: u32, seal_epoch: u32, from_name ≤ 64 bytes, subject ≤ 200 bytes, sig: [u8; 64]}`.
+   Strings are UTF-8 and are cut at a character boundary. `sig` is the signature defined in ADR-010, and
+   `seal_epoch` tells the device which edge seal key to check it against. At most 358 bytes encoded, so
+   it fits the 398 bytes.
 4. **`aux` is reserved** and is 768 zero bytes in v1. The client matches a notification to its message by
    `delivery_id`, which is also in the stored routing record, so no locator is needed.
 5. **At most 16 devices per account.** A sealed record therefore carries at most 16 previews (24,832

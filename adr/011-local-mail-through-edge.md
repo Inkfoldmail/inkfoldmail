@@ -1,9 +1,9 @@
 # ADR-011: Local mail through the edge
 
 - Status: Proposed (recommended default). Needs the CEO's decision.
-- Resolves: spec Appendix E, item E-11. Related: ADR-001, findings S-05 and S-08 in
+- Resolves: spec Appendix E, item E-11. Related: ADR-001, findings AF-05 and AF-08 in
   `spec/review/step-0-findings.md`.
-- Date: 2026-12-28
+- Date: 2026-12-28. Amended the same day after the independent review (R-01, R-22).
 
 ## Context
 
@@ -28,16 +28,23 @@ edge is never involved and no server ever sees plaintext.
 2. **State the cost** in the threat model: internal mail is exposed to a live edge compromise exactly as
    inbound mail is. A member who needs more can apply OpenPGP to the message before sending; the client
    may offer this for local recipients.
-3. **Mark local mail as local.** `edge-out` knows which account submitted a message (finding S-05 adds
-   the account to the `Submit` frame). For a local recipient it writes an `Authentication-Results` line
-   and an `auth_summary` that say "local submission by account X", so the client can show "internal".
-   No DKIM signature is made for local delivery.
+3. **Mark local mail as local, and only on proof.** `edge-out` learns which account submitted a message
+   from the device signature inside the sealed submission, checked against its own pin (finding AF-05).
+   It never takes the account from the vault's word. Only when that signature verifies, and the sender
+   address is routed to that account by a grant (ADR-013), does it write, for a local recipient, an
+   `Authentication-Results` line and an `auth_summary` that say "local submission by account X", so the
+   client can show "internal". No DKIM signature is made for local delivery.
+
+   The edge also removes any `Authentication-Results` header that arrives from outside carrying its own
+   identifier, so that a sender cannot plant a "pass" or a "local submission" line under the edge's seal.
 4. **Keep the client-sealed path possible.** Two things it needs are needed anyway, and both go into the
    M0 contracts so that the path can be added later without breaking them:
    - a stored message has an *origin*, edge-sealed or client-sealed, with the matching signature
-     (finding S-08: sent copies and imported mail already need this);
-   - `KeyLookup` for a local account returns the KeyBundle together with the edge's pin receipt
-     (ADR-001), so that a client can check a colleague's keys without trusting the vault.
+     (finding AF-08: sent copies and imported mail already need this);
+   - `KeyLookup` for a local address returns three things: the route grant for that address (ADR-013),
+     the KeyBundle, and the edge's pin receipt (ADR-001). The grant ties the address to an account, and
+     the receipt ties the account to its key. A receipt alone would not do: the vault could answer a
+     lookup for one member with another member's genuine bundle and receipt.
 5. **Decide at the end of M3** whether to build the client-sealed path for v1, with real numbers on how
    much internal mail an install carries.
 

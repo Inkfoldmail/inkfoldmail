@@ -1,8 +1,9 @@
 # ADR-004: Spam feedback path
 
-- Status: Proposed (recommended default). Needs the CEO's decision.
-- Resolves: spec Appendix E, item E-4. Related: finding S-06 in `spec/review/step-0-findings.md`.
-- Date: 2026-12-28
+- Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
+- Resolves: spec Appendix E, item E-4. Related: findings AF-05 and AF-06 in
+  `spec/review/step-0-findings.md`.
+- Date: 2026-12-28. Amended the same day after the independent review (R-13, R-19).
 
 ## Context
 
@@ -23,12 +24,24 @@ when mail arrives. Three things are unsettled:
 1. **Counts live in one place: the edge.** `spam_weights` is removed from `account.sql`. The vault holds
    nothing derived from content.
 2. **`model_key` never leaves the edge.** `edge-keyd` generates it and keeps it in the sealed key file.
-   It is removed from the Directory. `edge-smtpd` and `edge-spool` receive it over their Unix sockets at
-   start and hold it in locked memory.
-3. **Clients send tokens, not hashes.** A client seals the token list of the reported message, with the
-   verdict, to the current edge submission key (HPKE, `info = "inkfoldmail/v1/feedback"`). The vault
-   relays the blob unchanged in the existing `Feedback` frame. `edge-spool` asks `edge-keyd` to open it,
-   hashes the tokens and updates the member's table. Clients and the vault never hold `model_key`.
+   It is removed from the Directory. `edge-smtpd` receives it over its Unix socket at start, to score
+   arriving mail, and holds it in locked memory. No other process holds it.
+3. **Clients send tokens, not hashes, and sign them.** A client builds
+   `{account_uuid, counter, verdict, tokens}`, signs it with its device key under the label
+   `inkfoldmail/v1/sig/feedback`, and seals the result to the current edge submission key (HPKE,
+   `info = "inkfoldmail/v1/feedback"`). The vault relays the blob unchanged in the `Feedback` frame,
+   which now names the account.
+
+   `edge-keyd` does the whole operation itself: it opens the blob with that `info`, checks the signature
+   against a device key in the account's AIK-signed device list (the same check finding AF-05 requires
+   for submissions), checks that the account in the body is the account in the frame and that `counter`
+   is higher than the last one it accepted for that account, and hashes the tokens. It returns only the
+   keyed hashes and the verdict to `edge-spool`, which updates that account's table. Raw tokens exist
+   only in `edge-keyd`'s memory. Clients and the vault never hold `model_key`.
+
+   Without the signature, a feedback blob would be anonymous: any member, or the vault, could train
+   another account's table, for example to mark a victim's real correspondents as junk.
+   Clients send feedback only for mail that arrived through the edge, never for imported mail.
 4. **Bounds** (INV-5): at most 2,000 tokens and 64 KiB per feedback blob; at most 200 reports per account
    per day; at most 50,000 tokens per account table, with the least-used dropped first.
 5. **Survival.** The tables sit on the edge's persistent volume (ADR-001). After each change the edge may
@@ -41,8 +54,13 @@ when mail arrives. Three things are unsettled:
 
 **The leak, stated for B2.3:** the edge holds per-account counts of keyed token hashes for the messages
 members reported. A live compromise of the edge can test guessed words against them. A reader of the
-edge's disk alone cannot, provided the key file is really sealed (finding S-06). The vault holds only
+edge's disk alone cannot, provided the key file is really sealed (finding AF-06). The vault holds only
 ciphertext it cannot open.
+
+**A second statement for B2.3 and INV-10:** a feedback report sends words from a stored message back to
+the edge. The edge handled that message in clear when it arrived, so no new kind of content reaches it.
+What is new is that the edge sees those words a second time, later, and learns which messages a member
+marked. INV-10 says the edge cannot read stored mail; the requirements must name this exception.
 
 ## Alternatives
 
@@ -57,7 +75,10 @@ ciphertext it cannot open.
 
 ## Consequences
 
-- `edge-keyd` gains one operation, opening feedback blobs, served only to `edge-spool`'s UID.
+- `edge-keyd` gains one operation, served only to `edge-spool`'s UID: open, verify and hash a feedback
+  blob. Because it adds a decryption to the key process, this record also needs the B6.9 review.
+- The edge must hold each account's device list, not only its hash, to check device signatures. The
+  vault relays the list with the KeyBundle, and the edge checks it against `device_list_hash`.
 - The schema loses `spam_weights` and gains one opaque backup column. T43 tests isolation on the edge.
 - The feedback path depends on the weekly submission key, so ADR-006's retention rule applies to it.
 

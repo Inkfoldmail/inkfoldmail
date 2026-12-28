@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-12. Related: ADR-001, ADR-013.
-- Date: 2026-12-28
+- Date: 2026-12-28. Amended the same day after the independent review (R-06, R-42).
 
 ## Context
 
@@ -18,7 +18,7 @@ Each invariant keeps its text. `spec/requirements.md` adds, for shape B, the rea
 |---|---|
 | INV-1, no plaintext on the edge's filesystem or swap | Applies to the whole host: no plaintext message bytes on any filesystem, swap or core path of the machine. The vault never has plaintext either, so the canary scan simply covers every disk. Swap is off for the host, so the vault's memory budget must fit in RAM. |
 | INV-9, EVP peers pinned both ways | Unchanged in substance. EVP runs over the loopback interface with the same mutual TLS and the same pins. WireGuard is omitted, since there is no network between the peers. |
-| INV-10, the edge cannot read stored mail | Holds, and holds even against root on the host, because stored mail is sealed to keys that exist only on devices. |
+| INV-10, the edge cannot read stored mail | Holds for the edge processes. Stored mail is sealed to keys that exist only on devices. One exception applies to root on the host, in any shape: root on the vault's host can guess passwords offline and unwrap the account key of a member whose password is weak (finding R-06). On a single host, that root includes the VPS provider. |
 | INV-13, the edge never terminates client TLS | Holds. `edge-gate` splices to the vault's loopback listener. |
 | INV-16, the edge seals only to pinned, AIK-signed bundles | Holds against a compromise of the vault's *user account*. It does not hold against root on the host, which controls the vault's signing keys, the edge seal key and the pin store together. |
 
@@ -33,10 +33,13 @@ edge user, and the edge's key file and pin store are unreadable to the vault use
 2. Root on the host can substitute keys for *new* mail (INV-16) and forge the edge's receipts. Stored
    mail stays unreadable.
 3. The VPS provider, adversary A3, becomes a party to the vault's data as well as the edge's.
+4. The provider can try passwords offline against every member's wrapped keys. A member with a weak
+   password can lose their stored mail to it.
 
-**Owner signatures matter more here, not less.** With one host, the owner-signed authorisations of
-ADR-001 and ADR-013 are the only barrier that root on the host cannot cross, so they stay mandatory in
-shape B.
+**Owner signatures stay mandatory, for the one case they still cover.** The owner-signed authorisations
+of ADR-001 and ADR-013 stop someone who has taken over only the vault's user account from re-pinning
+keys or rerouting addresses. They do not stop root on the host. Root controls the edge processes that
+check those signatures, and can read mail in flight directly.
 
 `doctor` reports the shape. CI runs the invariant suite once in shape B, on one virtual machine.
 

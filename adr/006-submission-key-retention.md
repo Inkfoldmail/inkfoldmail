@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-6. Related: ADR-004.
-- Date: 2026-12-28
+- Date: 2026-12-28. Amended the same day after the independent review (R-23).
 
 ## Context
 
@@ -39,6 +39,11 @@ The spec gives `hold_until` no upper limit.
    nothing that still exists.
 7. **Edge compromise runbook.** Destroy all submission keys at once and issue a new one. Queued
    submissions fail with `key-expired` and are sent again by their clients.
+8. **No replay, and no early send.** The sealed body carries `submission_id`, `key_id` and `not_before`
+   (the hold time), under the sender's signature (finding AF-05). `edge-out` refuses to send before
+   `not_before`. It keeps the ids of the submissions it has finished for as long as their key lives, 21
+   days, and drops a repeat. Without this the vault could send a stored message again, or send a held
+   message early.
 
 ## Alternatives
 
@@ -54,7 +59,14 @@ The spec gives `hold_until` no upper limit.
 - Submission private keys must survive an edge restart and re-provisioning, so they sit in the sealed key
   file on the persistent volume (ADR-001). If that file is lost, queued mail fails and is resubmitted.
 - Sending again after `key-expired` can duplicate a message for recipients who already received it. The
-  failure status must list the outcome per recipient so the user can choose.
+  failure status must list the outcome per recipient so the user can choose. That list is sealed to the
+  sender's account, because the vault must not see recipients.
+- **One thing this cannot stop:** a vault that sends a message its member cancelled during the undo
+  window. The member asked the vault to cancel, and the edge never hears of it. The threat model must
+  say so.
+- Still unspecified, and recorded as finding R-23: `edge-out` keeps no durable record of which
+  recipients it has served, so a restart sends to them again; and outbound size and queue depth have no
+  limit.
 - A new error code, `key-expired`, joins the registry. A test covers each boundary: a hold of exactly 7
   days, a retry on day 5, a submit after destruction.
 

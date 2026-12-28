@@ -12,7 +12,7 @@
 
 Appendix B picks "hickory, DNSSEC-validating" for DNS and does not say which crates that binds. Task
 card T10 builds `inkfold-authcheck` with a resolver that validates nothing itself: it asks the edge's
-local resolver, the only one `edge-smtpd` may reach (B3.1), and that resolver may validate. No rule of
+local resolver (B3.1 gives `edge-smtpd` "local DNS"), and that resolver may validate. No rule of
 SPF, DKIM, ARC or DMARC needs a validated answer. This request asks for the row to say so.
 
 ## Changes
@@ -22,11 +22,15 @@ SPF, DKIM, ARC or DMARC needs a validated answer. This request asks for the row 
 - **Proposed**: "| DNS | hickory. DNSSEC-validating where a rule needs a validated answer (DANE, in
   `inkfold-mta`); `inkfold-authcheck` asks the local resolver and validates nothing itself |"
 - **Why**: validating in the crate would need trust anchors and a second resolver path beside the DNS
-  seam, for no rule that uses the result. What is lost: a forged DNS answer on the path between the edge
-  and its local resolver is not caught by this crate. That path is the edge host itself.
+  seam, for no rule that uses the result. What is lost: this crate catches no forged DNS answer. If the
+  local resolver does not validate either, nothing validates the answers that sender authentication
+  uses. B3.1 does not say that the local resolver is on the edge host; if it is not, the path to it is
+  unprotected too.
 - **Invariants and tests**: none.
 
 ## Working reading
 
 T10 is built as the card says. This changes no protocol, cryptography or schema, and it does not touch
-DANE, which stays with the outbound card (T13) and needs validated answers there.
+DANE, which stays with the outbound card (T23, `inkfold-mta`) and needs validated answers there. Whether
+this needs the CEO's yes before the T10 pull request merges: the CTO holds that merge until the CEO has
+answered.

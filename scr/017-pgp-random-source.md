@@ -21,8 +21,10 @@ but the card is one pull request, so no product code has been written.
 
 | Probe | Result |
 |---|---|
-| Call `MessageBuilder::seipd_v2` with only `pgp` and `zeroize` | `error[E0277]: the trait bound R: rand_core::CryptoRng is not satisfied` |
-| The same with `rand` 0.10.5, no default features, `sys_rng` | builds for the host, wasm32 and iOS |
+| Read `MessageBuilder::seipd_v2` and `PublicKeyEncryptedSessionKey::from_session_key_v6` | both take `rng: &mut R` with `R: CryptoRng` |
+| Pass a type of our own to `seipd_v2`, with only `pgp` and `zeroize` | `error[E0277]: the trait bound R: rand_core::CryptoRng is not satisfied`. Implementing the trait needs its crate as a direct dependency |
+| Search the source of `pgp` for a generator (`SysRng`, `OsRng`, `ThreadRng`, `getrandom`, implementations of the traits) and for re-exported crates | no generator; the only crate it re-exports is `bytes` |
+| Call `seipd_v2` with `rand` 0.10.5, no default features, `sys_rng` | builds for the host, wasm32 and iOS |
 | Crates that this `rand` adds to the lock file | **none**: `pgp` already brings `rand`, `rand_core` and `getrandom` |
 
 The library check used `rand` in its own program and says so under (j); the card did not carry it over.
@@ -53,12 +55,21 @@ The sealing format of B5.2, the algorithms of B6.4, and the choice of `pgp`.
 - Card T06, "Dependencies": the line for `rand`. `xtask/layers.txt`: `rand` and `zeroize` for
   `inkfold-pgp`.
 - **`bzip2-1.0.6` is not needed.** `bzip2` is the only default feature of `pgp`. With default features
-  off, `bzip2` and `libbz2-rs-sys` leave the lock file, and the probe still builds for all three targets.
+  off, `bzip2` and `libbz2-rs-sys` leave the lock file, and the probe still builds for all three targets. It was
+  compiled only, not run against the RFC 9980 sample.
   `deny.toml` then needs no exception and the CEO's answer on that licence is not needed for this card.
-- With the `wasm` feature the lock file holds 167 third-party crates, not the 155 of the check. `syn` is
-  still the only duplicate, and every licence is on the card's list.
+- With the `wasm` feature the lock file holds 166 third-party crates: the 155 of the
+  check, less the two of `bzip2`, plus 13. `syn` is still the only duplicate, and every licence is on
+  the card's list. The 13, by declared licence:
+  - MIT or Apache-2.0: `bumpalo` 3.20.4, `futures-core`, `futures-task` and `futures-util` 0.3.34,
+    `js-sys` 0.3.108, `pin-project-lite` 0.2.19, `wasm-bindgen`, `wasm-bindgen-macro`,
+    `wasm-bindgen-macro-support` and `wasm-bindgen-shared` 0.2.131, `web-time` 1.1.0;
+  - MIT: `slab` 0.4.12, `tokio` 1.55.1.
 
 ## Open questions
 - **Is `proptest` allowed as a dev-dependency here?** The card asks for a property test and does not list
-  it; cards T08 and T09 do. Recommendation: yes, with the same features as T09. If not, the property
+  it; cards T08 and T09 do. Recommendation: yes, with the same features as T09. It adds 7 crates to the lock
+  file, all MIT or Apache-2.0 and none a second version: `proptest` 1.12.0, `bitflags` 2.13.2,
+  `chacha20` 0.10.2, `core_detect` 1.0.0, `rand_xorshift` 0.5.0, `regex-syntax` 0.8.12, `unarray`
+  0.1.4. If not, the property
   test is a loop over generated inputs without shrinking. This does not block the card.

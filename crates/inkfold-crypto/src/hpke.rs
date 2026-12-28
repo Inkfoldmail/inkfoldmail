@@ -9,7 +9,8 @@ use std::ops::Deref;
 use hpke_rs::hpke_types::{AeadAlgorithm, KdfAlgorithm, KemAlgorithm};
 use hpke_rs::libcrux::HpkeLibcrux;
 use hpke_rs::{Hpke, HpkePrivateKey, HpkePublicKey, Mode};
-use hpke_rs_crypto::{HpkeCrypto, HpkeDefaultPrng};
+use hpke_rs_crypto::error::Error as LibraryError;
+use hpke_rs_crypto::{HpkeCrypto, HpkeDefaultPrng, TryCryptoRng, TryRng};
 use zeroize::Zeroizing;
 
 /// A private key of either suite is 32 bytes.
@@ -52,14 +53,14 @@ impl Suite {
         }
     }
 
-    fn library(self) -> Result<Hpke<HpkeLibcrux>, HpkeError> {
-        Hpke::try_new(
+    fn library<R: TryCryptoRng>(self, prng: R) -> Hpke<HpkeLibcrux<R>> {
+        Hpke::new_with_rng(
             Mode::Base,
             self.kem(),
             KdfAlgorithm::HkdfSha256,
             AeadAlgorithm::ChaCha20Poly1305,
+            prng,
         )
-        .map_err(|_| HpkeError::Randomness)
     }
 }
 
@@ -74,11 +75,49 @@ pub enum HpkeError {
     EncapsulationLength,
     /// The system gave no randomness.
     Randomness,
-    /// The message could not be sealed: the public key is not a valid one.
+    /// The message could not be sealed: the public key is not a valid one, or the library failed on
+    /// the way, its random generator included.
     Seal,
     /// The message could not be opened: a wrong key, or a changed input.
     Open,
 }
+
+impl fmt::Display for HpkeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::PublicKeyLength => "the public key has the wrong length",
+            Self::PrivateKeyLength => "the private key has the wrong length",
+            Self::EncapsulationLength => "the encapsulation has the wrong length",
+            Self::Randomness => "the system gave no randomness",
+            Self::Seal => "the message could not be sealed",
+            Self::Open => "the message could not be opened",
+        })
+    }
+}
+
+impl std::error::Error for HpkeError {}
+
+/// The generator for [`open`]. The library asks for one at set-up, but opening draws nothing from it;
+/// if that ever changed, `open` would fail.
+struct NoRandomness;
+
+impl TryRng for NoRandomness {
+    type Error = LibraryError;
+
+    fn try_next_u32(&mut self) -> Result<u32, LibraryError> {
+        Err(LibraryError::InsufficientRandomness)
+    }
+
+    fn try_next_u64(&mut self) -> Result<u64, LibraryError> {
+        Err(LibraryError::InsufficientRandomness)
+    }
+
+    fn try_fill_bytes(&mut self, _: &mut [u8]) -> Result<(), LibraryError> {
+        Err(LibraryError::InsufficientRandomness)
+    }
+}
+
+impl TryCryptoRng for NoRandomness {}
 
 /// Secret bytes: wiped when dropped, and not shown by `Debug`.
 pub struct Secret(Zeroizing<Vec<u8>>);
@@ -136,8 +175,8 @@ pub fn generate_key_pair(suite: Suite) -> Result<KeyPair, HpkeError> {
 ///
 /// # Errors
 ///
-/// [`HpkeError::PublicKeyLength`], or [`HpkeError::Seal`] if a key of the right length is not a valid
-/// one.
+/// [`HpkeError::PublicKeyLength`]; [`HpkeError::Randomness`] if the system gives none; or
+/// [`HpkeError::Seal`], above all if a key of the right length is not a valid one.
 pub fn seal_once(
     suite: Suite,
     public_key: &[u8],
@@ -148,9 +187,10 @@ pub fn seal_once(
     if public_key.len() != suite.public_key_len() {
         return Err(HpkeError::PublicKeyLength);
     }
+    let prng = <HpkeLibcrux>::try_prng().map_err(|_| HpkeError::Randomness)?;
     let public_key = HpkePublicKey::from(public_key);
     let (encapsulation, ciphertext) = suite
-        .library()?
+        .library(prng)
         .seal(&public_key, info, aad, plaintext, None, None, None)
         .map_err(|_| HpkeError::Seal)?;
     Ok(Sealed {
@@ -159,7 +199,7 @@ pub fn seal_once(
     })
 }
 
-/// Opens one message with the receiver's private key.
+/// Opens one message with the receiver's private key. It needs no randomness.
 ///
 /// # Errors
 ///
@@ -180,7 +220,7 @@ pub fn open(
         return Err(HpkeError::EncapsulationLength);
     }
     suite
-        .library()?
+        .library(NoRandomness)
         .open(
             encapsulation,
             &HpkePrivateKey::from(private_key),

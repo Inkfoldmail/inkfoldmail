@@ -1,6 +1,3 @@
-use hpke_rs_crypto::error::Error as LibraryError;
-use hpke_rs_crypto::{TryCryptoRng, TryRng};
-
 use super::*;
 
 const RFC_9180: &str = include_str!("../../../../vectors/third-party/hpke/rfc9180-A2-1.txt");
@@ -322,6 +319,70 @@ fn the_wrong_suite_is_refused() {
             HpkeError::EncapsulationLength
         );
     }
+
+    // Both suites have 32-byte private keys, so with the lengths made to fit, only the keys differ.
+    let old = generate_key_pair(Suite::X25519).unwrap();
+    let new = generate_key_pair(Suite::XWing).unwrap();
+    let refused = |suite, private_key: &[u8], encapsulation: &[u8], ciphertext: &[u8]| {
+        let result = open(suite, private_key, encapsulation, b"", b"", ciphertext);
+        assert_eq!(result.unwrap_err(), HpkeError::Open);
+    };
+
+    let sealed = seal_once(Suite::X25519, &old.public_key, b"", b"", b"message").unwrap();
+    for start in [0, 1088] {
+        let mut encapsulation = [9; 1120];
+        encapsulation[start..start + 32].copy_from_slice(&sealed.encapsulation);
+        refused(
+            Suite::XWing,
+            &old.private_key,
+            &encapsulation,
+            &sealed.ciphertext,
+        );
+    }
+
+    let sealed = seal_once(Suite::XWing, &new.public_key, b"", b"", b"message").unwrap();
+    for start in [0, 1088] {
+        let encapsulation = &sealed.encapsulation[start..start + 32];
+        refused(
+            Suite::X25519,
+            &new.private_key,
+            encapsulation,
+            &sealed.ciphertext,
+        );
+    }
+
+    // The X25519 half of a suite 2 public key, used as a suite 1 key.
+    let sealed = seal_once(Suite::X25519, &new.public_key[1184..], b"", b"", b"message").unwrap();
+    refused(
+        Suite::X25519,
+        &new.private_key,
+        &sealed.encapsulation,
+        &sealed.ciphertext,
+    );
+}
+
+/// `open` uses this generator, so the known-answer opens above show that it needs no randomness.
+#[test]
+fn the_generator_for_opening_gives_nothing() {
+    assert!(NoRandomness.try_next_u32().is_err());
+    assert!(NoRandomness.try_next_u64().is_err());
+    assert!(NoRandomness.try_fill_bytes(&mut [0]).is_err());
+}
+
+#[test]
+fn an_error_says_what_failed() {
+    let error: Box<dyn std::error::Error> = Box::new(HpkeError::Open);
+    assert_eq!(error.to_string(), "the message could not be opened");
+    let messages = [
+        HpkeError::PublicKeyLength,
+        HpkeError::PrivateKeyLength,
+        HpkeError::EncapsulationLength,
+        HpkeError::Randomness,
+        HpkeError::Seal,
+        HpkeError::Open,
+    ]
+    .map(|error| error.to_string());
+    assert_eq!(std::collections::HashSet::from(messages).len(), 6);
 }
 
 #[test]
@@ -376,6 +437,8 @@ fn recorded_suite_2_refuses_an_all_zero_x25519_share() {
     encapsulation[1088..].fill(0);
     assert!(decapsulate(&encapsulation).is_err());
 
+    // This shows only what a caller sees. It would be the same if the KEM took the zeros, because the
+    // ciphertext would then fail to open. The record is the assertion above.
     let ciphertext = &all(HPKE_PQ_05, "ct")[0];
     let result = open(
         Suite::XWing,

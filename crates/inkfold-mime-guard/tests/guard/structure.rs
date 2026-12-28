@@ -82,12 +82,12 @@ fn an_encoded_message_in_a_digest_needs_no_content_type() {
 
 #[test]
 fn encoded_content_that_is_no_message_is_content() {
-    let message = "Content-Type: application/zip\r\nContent-Transfer-Encoding: base64\r\n\r\naaaa";
-    let found = guard(message).expect("within the limits");
-    assert_eq!(
-        found.leaves,
-        [Leaf::Content(part(Some("application/zip"), None, 4))]
-    );
+    for kind in ["application/zip", "message/delivery-status", "text/rfc822"] {
+        let message =
+            format!("Content-Type: {kind}\r\nContent-Transfer-Encoding: base64\r\n\r\naaaa");
+        let found = guard(message).expect("within the limits");
+        assert_eq!(found.leaves, [Leaf::Content(part(Some(kind), None, 4))]);
+    }
 }
 
 #[test]
@@ -104,5 +104,14 @@ fn a_file_name_that_is_not_text_is_accepted() {
 fn inv_7_debug_output_holds_no_message_data() {
     let message = "Content-Type: application/canary-type; name=canary-name\r\n\r\ncanary-body";
     let found = guard(message).expect("within the limits");
-    assert!(!format!("{found:?}").contains("canary"));
+    let shown = format!("{found:?}");
+    assert!(shown.contains("bytes: 11") && !shown.contains("canary"));
+}
+
+#[test]
+fn inv_7_a_refusal_names_the_limit_and_nothing_else() {
+    let message = format!("X-Canary: {}\r\n\r\n", "canary".repeat(1_000));
+    let refusal = guard(message).expect_err("the line is too long");
+    assert_eq!(refusal.to_string(), "a header line is too long");
+    assert_eq!(format!("{refusal:?}"), "HeaderLineTooLong");
 }

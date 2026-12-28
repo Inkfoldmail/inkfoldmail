@@ -129,12 +129,38 @@ fn inv_5_parts_are_counted_at_every_level_together() {
 }
 
 #[test]
-fn a_message_beyond_two_limits_is_refused_for_one_of_them() {
-    let deep = nested_multiparts(11);
-    // Exactly 500 parts, so the library stops at neither limit's own count but flags the depth.
-    let message =
-        multipart("b") + &"--b\r\n\r\nx\r\n".repeat(488) + "--b\r\n" + &deep + "--b--\r\n";
-    assert_eq!(guard(message), Err(Refusal::TooDeep));
+fn a_full_table_does_not_hide_which_limit_was_broken() {
+    // 500 parts before the library stops at either limit.
+    let around = |siblings: usize, inner: &str| {
+        multipart("b") + &"--b\r\n\r\nx\r\n".repeat(siblings) + "--b\r\n" + inner + "--b--\r\n"
+    };
+    let too_deep = around(489, &nested_multiparts(11));
+    assert_eq!(guard(too_deep), Err(Refusal::TooDeep));
+    // Nine more containers and 491 parts at depth 10, the last of which is one too many.
+    let level = |n: usize| multipart(&format!("c{n}")) + &format!("--c{n}\r\n");
+    let opened: String = (0..9).map(level).collect();
+    let too_many = around(0, &(opened + &"\r\nx\r\n--c8\r\n".repeat(491)));
+    assert_eq!(guard(too_many), Err(Refusal::TooManyParts));
+}
+
+#[test]
+fn inv_5_what_the_library_may_take_is_reserved_before_it_runs() {
+    // Each byte of this field name is invalid, and the library puts three bytes in its place.
+    let message = [&[0xff; 4_000][..], b": x\r\n"].concat().repeat(200);
+    let message = [&message[..], b"\r\n"].concat();
+    let limits = Limits::default();
+    let mut budget = Budget::for_limits(&limits);
+    check(&message, &limits, &mut budget).expect("within the limits");
+    assert!(budget.used().bytes >= 3 * 800_000);
+
+    let given = Amounts {
+        bytes: 3 * 800_000,
+        ..budget.used()
+    };
+    assert_eq!(
+        check(&message, &limits, &mut Budget::new(given)),
+        Err(Refusal::BudgetSpent(Resource::Bytes))
+    );
 }
 
 #[test]

@@ -123,7 +123,7 @@ pub(crate) fn read(
     for place in &places {
         let part = table.get(place.id).ok_or(Refusal::StructureUnreadable)?;
         headers::check_block(part.raw_headers(), limits, budget)?;
-        refuse_what_was_cut_off(part, place, table.len(), limits)?;
+        refuse_what_was_cut_off(part, place, limits)?;
         refuse_a_reused_boundary(part, place, &places, &table, budget)?;
         found.depth = found.depth.max(place.depth);
         if part.nested().is_none() && part.children().len() == 0 {
@@ -154,7 +154,6 @@ fn parser(limits: &Limits) -> MessageParser {
 fn refuse_what_was_cut_off(
     part: &MessagePart<'_>,
     place: &Place,
-    parts: usize,
     limits: &Limits,
 ) -> Result<(), Refusal> {
     let flags = part.flags();
@@ -162,15 +161,15 @@ fn refuse_what_was_cut_off(
         return Err(Refusal::HeadersTooLarge);
     }
     if flags.contains(PartFlags::LIMIT_REACHED) {
-        // One flag serves two limits. The one on parts stops the library with its table full; the one
-        // on depth sets the flag on a container that stands at the greatest depth and stays closed.
+        // One flag serves two limits. The one on depth sets it on a container that stands at the
+        // greatest depth and stays closed; anywhere else it is the one on parts.
         let closed_container = place.depth == limits.depth
             && part
                 .content_type()
                 .map_or(matches!(part.kind(), PartKind::Binary), |kind| {
                     matches!(kind.ctype(), "multipart" | "message")
                 });
-        return Err(if parts < limits.parts || closed_container {
+        return Err(if closed_container {
             Refusal::TooDeep
         } else {
             Refusal::TooManyParts

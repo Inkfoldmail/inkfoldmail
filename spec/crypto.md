@@ -19,7 +19,8 @@ cryptographer or an external auditor." HPKE code exists since then (card T04). T
 **How a point here changes.** B6.1 to B6.8 and the sealing format are settled design (B0.9: "Do not reopen them
 without an SCR"). A change to cryptography is the CEO's, through `scr/`. The request that would carry most of the
 points below is SCR-007 ("Login separate from decryption; the recovery secret; labels and length prefixes; key
-replacement after a theft; the TPM seal; removal of organisation recovery"). `scr/README.md` lists it as not written.
+replacement after a theft; the TPM seal; removal of organisation recovery"). Its first part, on O-01 to O-09 and O-11, is
+written as a draft and not accepted: `scr/007-auth-keys-and-crypto.md`. The rest is not written.
 
 **Where a statement comes from.** Every key, label and construction carries one of these marks.
 
@@ -304,7 +305,7 @@ the ORK (an HPKE wrap, B5.10)". Factors in V1 by decision: a trusted device and 
 
 Rule that binds the code: "ARK unwrap code is never linked into a vault binary" (B4, INV-3).
 
-**Exact: no.** O-03, O-04, O-07, O-06, O-08.
+**Exact: no.** O-01, O-02, O-03, O-04, O-06, O-07, O-08.
 
 ### 4.2 Wrapping other keys under the ARK (S, B6.1)
 
@@ -314,7 +315,7 @@ Rule that binds the code: "ARK unwrap code is never linked into a vault binary" 
 That sentence is all there is. The text on "each wrap" describes a wrap under a factor. No source gives a key
 derivation, label, AAD or layout for a key wrapped under the ARK.
 
-**Exact: no.** O-09.
+**Exact: no.** O-09, and O-10 for the index key. O-01 and O-02 too, if O-09 is answered with length-prefixed fields.
 
 ### 4.3 Nonces (S, B6.3)
 
@@ -723,7 +724,8 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Passages.* B6.1 lists five. The CEO (2026-12-28): "A password alone cannot unlock historical mail or enrol a trusted
   device" (H29) and no organisation recovery in V1 (H10). The CTO: passkey unlock is out of V1 (H18). ADR-017 p1
   (proposed): "in the key store of each trusted device, and wrapped under the member's recovery secret".
-- *Conflict.* The spec's text still has the OPAQUE, PRF and ORK wraps. SCR-007 is not written.
+- *Conflict.* The spec's text still has the OPAQUE, PRF and ORK wraps. The first part of SCR-007
+  (`scr/007-auth-keys-and-crypto.md`, a draft) proposes the new text for B6.1 and B6.2.
 - *Options.* (a) T03 builds the recovery and device wraps only. (b) T03 builds all five as B6.1 says.
 - *Recommendation.* (a). The decisions are made; only the spec's text is behind.
 - *Blocks.* T03 (its scope), T21 and T22 (no use of the export key), T36 (no V1 work).
@@ -735,6 +737,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Not clear.* Whether `recovery/wrap` replaces the B6.2 label, or makes a `factor_secret` that then goes through B6.1
   under the B6.2 label. ADR-017's list of labels that go names `opaque`, `prf` and `org`, not `recovery`.
 - *Options.* (a) `recovery/wrap` replaces `ark-wrap/recovery`. (b) Two steps, both labels. (c) Keep B6.2's label.
+- *On the branch.* ADR-017 on `14-adr-rewrite` drops `ark-wrap/recovery` in its table of owed changes. SCR-007 part 1 follows that text and so marks the label as restated; this row follows `main`.
 - *Recommendation.* None on the label: it is the cryptographer's choice. On the plaintext: a layout in `spec/wire/`.
 - *Blocks.* T03, T22, T37.
 
@@ -1094,23 +1097,23 @@ since then has removed it.
 
 | Part of T03 | Today? | Why |
 |---|---|---|
-| The label registry, for four strings: `inkfoldmail/v1/envelope`, `inkfoldmail/v1/submission`, `inkfoldmail/v1/edge-seal`, `inkfoldmail/v1/thread-hmac` | **Yes** | B6.2 lists them and no source proposes another string. A test pins each string and that no two are equal. How the last two are fed is open (O-13, O-27); the registry must not suggest otherwise |
+| The label registry, for four strings: `inkfoldmail/v1/envelope`, `inkfoldmail/v1/submission`, `inkfoldmail/v1/edge-seal`, `inkfoldmail/v1/thread-hmac` | **Yes** | B6.2 lists them and no source proposes another string. A test pins each string and that no two are equal. How the last two are fed is open (O-13, O-27); the registry must not suggest otherwise. If SCR-007 part 1 is accepted, T03's registry grows to the 14 strings listed there. The deferred labels, the doubted `dir-hmac`, `recovery/tls` and the OPAQUE label stay out of it |
 | `inkfoldmail/v1/ark-wrap` and `inkfoldmail/v1/ark-wrap/device` | Wait for the wrap | B6.2 does not list the first (O-03). The second may go (O-08) |
 | The other spec labels | No | Out of V1 (`opaque`, `prf`, `org`, `prf-salt`, `push-preview`, `feedback`); in conflict (`ark-wrap/recovery`, O-06); in doubt (`dir-hmac`, O-27); or in another crate (`inkfoldmail/opaque/v1`, O-37) |
 | The labels of the records | No | Proposed only |
 | HKDF-SHA256, XChaCha20-Poly1305 and the 24-byte random nonce, as private functions with published vectors | Only after the CTO pins such vectors | The algorithms are fixed by B6.1 and B6.3, and B4 allows the crates. No vector is pinned (O-41). Alone they have no user |
 | HPKE | Done | Card T04, merged |
-| The ARK wrap with its AAD | **No** | O-03, O-04, O-05; O-07 and O-06 for the recovery wrap; O-08 for the device wrap |
+| The ARK wrap with its AAD | **No** | O-01, O-02, O-03, O-04, O-05; O-07 and O-06 for the recovery wrap; O-08 for the device wrap |
 | ARK unwrap | **No** | The same, and O-37 |
-| Keys wrapped under the ARK | **No** | O-09, O-11 |
+| Keys wrapped under the ARK | **No** | O-09, O-11, with O-01 and O-02; O-10 for the index key |
 | Known-answer tests for the wrap | **No** | `vectors/ark.json` cannot be made before the wrap is exact (O-41) |
 | wasm and iOS builds | Yes | The gates exist and build this crate already |
 
 **So T03 as B11.6 writes it cannot be released from this file.** What can be released is a small first part: the registry with those four
 strings and its test. That is a small gain; holding T03 until SCR-007 is as reasonable. The vectors for the two primitives could join it once they are pinned.
 
-**The shortest way to the rest** is one accepted SCR-007 that answers eight rows: O-03, O-04, O-05, O-06, O-07, O-08,
-O-09 and O-11. Then O-37 says where the unwrap goes, and the CTO makes `vectors/ark.json` (O-41).
+**The shortest way to the rest** is one accepted SCR-007 that answers ten rows: O-01 to O-09 and O-11. O-01 and O-02 are among them because the recommended form of
+O-03 has length-prefixed fields and integers. The index key waits for O-10 as well. Then O-37 says where the unwrap goes, and the CTO makes `vectors/ark.json` (O-41).
 
 ## 10. What was not read or checked for this draft
 

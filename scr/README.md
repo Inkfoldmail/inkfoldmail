@@ -20,7 +20,7 @@ The step-0 review and the CEO's architecture decision of 2026-12-28 change many 
 once. They are grouped by spec section, so that each section has one request and one author, and no two
 requests rewrite the same paragraph.
 
-None of the ten is written yet, so the links below lead nowhere for now. They wait for the three
+Only a first part of 007 is written, as a draft. The other nine are not, so their links lead nowhere for now. They wait for the three
 redesigns named in `spec/review/second-review/resolutions.md`: the edge rebuild, how owner-signed
 material reaches the edge and comes into force, and the restricted vault.
 

@@ -376,7 +376,7 @@ fn a_stopped_check_does_not_undo_a_finished_aligned_pass() {
 #[test]
 fn a_call_dropped_at_any_query_leaves_the_checker_usable() {
     let message = signed();
-    for hangs_at in 0..3 {
+    for hangs_at in 0..4 {
         let dns = FakeDns {
             hangs_at: Some(hangs_at),
             ..bank()

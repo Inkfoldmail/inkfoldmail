@@ -121,6 +121,36 @@ fn an_aligned_spf_pass_is_enough() {
 }
 
 #[test]
+fn the_case_of_a_domain_does_not_matter() {
+    let record = "v=spf1 mx:MX.Bank.Example include:Bank2.Example a:Bank.Example -all";
+    for (sender, author, want) in [
+        ("x@Bank.Example", "bank.example", Pass),
+        ("x@bank.example", "BANK.example", Pass),
+        // SMTP allows no final dot in an address. With one nothing aligns.
+        ("x@bank.example.", "bank.example", Fail),
+    ] {
+        let dns = policy(
+            "v=DMARC1; p=reject",
+            &[
+                ("bank.example", txt(record)),
+                ("bank2.example", txt("v=spf1 -all")),
+                ("bank.example", a(CLIENT)),
+            ],
+        );
+        let results = check_from(&dns, sender, from(author).as_bytes(), WIDE);
+        assert_eq!(results.spf.result, SpfResult::Pass, "{sender}");
+        assert_eq!(results.dmarc.result, want, "{sender}");
+        let asked = dns.asked();
+        let distinct: std::collections::HashSet<_> = asked.iter().collect();
+        assert_eq!(distinct.len(), asked.len(), "{asked:?}");
+        for question in &asked {
+            let (_, name) = question.split_once(' ').unwrap();
+            assert_eq!(name, name.to_lowercase());
+        }
+    }
+}
+
+#[test]
 fn strict_alignment_wants_the_same_domain() {
     let message = from("mail.bank.example");
     let message = sign("bank.example", &message) + &message;

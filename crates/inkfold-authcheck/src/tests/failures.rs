@@ -121,6 +121,15 @@ fn spf_p_macro() {
     spf_column(record, std::slice::from_ref(&unknown), PTR, want);
     let zone = [unknown, (PTR, Reply::Ptr("h.bounce.example".into()))];
     spf_column(record, &zone, "h.bounce.example", want);
+    // No question is built from a macro that is not known yet.
+    let dns = FakeDns::new([
+        ("bounce.example", txt(record)),
+        (PTR, Reply::Ptr("h.bounce.example".into())),
+        ("h.bounce.example", a(CLIENT)),
+        ("h.bounce.example.p.example", a("127.0.0.2")),
+    ]);
+    let got = spf(&dns, CLIENT, "mx.example", "joe@bounce.example", WIDE).result;
+    assert_eq!((got, dns.asked().len()), (Pass, 4));
     // A name that is skipped leaves the next one.
     for (reply, want) in [(SERVFAIL, Pass), (Reply::Silent, Stopped(NO_ANSWER))] {
         let dns = FakeDns::new([

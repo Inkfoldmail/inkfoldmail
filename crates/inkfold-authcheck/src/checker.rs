@@ -175,7 +175,11 @@ impl<R: Resolver, C: Clock> Checker<R, C> {
                 if seam.broken.get() {
                     return Err(Stop::Internal);
                 }
-                let missing = seam.missing.into_inner();
+                let mut missing = seam.missing.into_inner();
+                if expect == Expect::Spf {
+                    // What the library asked after the first miss rests on a wrong answer.
+                    missing.truncate(1);
+                }
                 if missing.is_empty() {
                     return Ok((result, seam.failed.into_inner()));
                 }

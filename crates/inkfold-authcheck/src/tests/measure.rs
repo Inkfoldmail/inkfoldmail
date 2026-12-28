@@ -67,7 +67,7 @@ fn many() -> Limits {
     }
 }
 
-/// SPF with ten `mx` of ten hosts and the `%{p}` macro, 16 signatures and 50 ARC sets with a key each, and
+/// SPF with ten `mx` of ten hosts, 16 signatures and 50 ARC sets with a key each, and
 /// a DMARC walk for each domain that passed.
 #[test]
 #[ignore = "a measurement, run by hand"]
@@ -79,7 +79,7 @@ fn most_queries() {
 
     let sender = deep("sender");
     let terms = (0..10).fold(String::new(), |terms, n| {
-        terms + &format!(" mx:%{{p}}.m{n}.example")
+        terms + &format!(" mx:m{n}.example")
     });
     dns.zone
         .push((sender.clone(), txt(&format!("v=spf1{terms} -all"))));
@@ -87,16 +87,6 @@ fn most_queries() {
         "_dmarc.sender.example".into(),
         txt("v=DMARC1; p=none; psd=n"),
     ));
-    for name in 0..10 {
-        let host = format!("p{name}.example");
-        // Only the last name is the client's.
-        dns.zone.push((
-            host.clone(),
-            a(if name == 9 { CLIENT } else { "198.51.100.1" }),
-        ));
-        dns.zone
-            .push(("1.2.0.192.in-addr.arpa".into(), Reply::Ptr(host)));
-    }
     for term in 0..10 {
         for host in 0..10 {
             let name = format!("h{host}.m{term}.example");
@@ -104,7 +94,7 @@ fn most_queries() {
             dns.zone
                 .push((name.clone(), a(if last { CLIENT } else { "198.51.100.1" })));
             dns.zone
-                .push((format!("p9.example.m{term}.example"), Reply::Mx(host, name)));
+                .push((format!("m{term}.example"), Reply::Mx(host, name)));
         }
     }
 
@@ -197,36 +187,15 @@ fn large_message() {
         println!("written; run it again");
         return;
     };
-    // With `AUTHCHECK_LENGTHS`, each signature covers another length, so each needs a hash of its own.
-    let lengths = std::env::var_os("AUTHCHECK_LENGTHS").is_some();
     let checker = Checker::new(&dns, &dns).unwrap();
     let first = wait(checker.check_envelope(envelope(CLIENT, "x", ""), many()));
     let mut check = checker.start_message(first, NOW);
     let start = Instant::now();
     let mut piece = vec![0; 65_536];
-    let mut head = String::new();
     loop {
         let read = file.read(&mut piece).unwrap();
         if read == 0 {
             break;
-        }
-        if lengths && !head.contains("\r\n\r\n") {
-            head.push_str(std::str::from_utf8(&piece[..read]).unwrap());
-            if head.contains("\r\n\r\n") {
-                let changed =
-                    head.split("bh=")
-                        .enumerate()
-                        .fold(String::new(), |head, (n, part)| {
-                            let length = 49_000_000 + n;
-                            if n == 0 {
-                                part.to_owned()
-                            } else {
-                                head + &format!("l={length}; bh={part}")
-                            }
-                        });
-                check.write(changed.as_bytes());
-            }
-            continue;
         }
         check.write(&piece[..read]);
     }

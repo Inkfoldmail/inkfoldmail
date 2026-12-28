@@ -318,6 +318,18 @@ fn results_keep_the_order_of_the_fields() {
     assert_eq!(results.dmarc.result, DmarcResult::Pass);
 }
 
+/// `l=` lets anyone add to the body. It would also cost one hash of the body for each length.
+#[test]
+fn a_signature_over_part_of_the_body_does_not_pass() {
+    let signer = DkimSigner::from_key(ed25519_key())
+        .domain("bank.example")
+        .selector("s");
+    let signer = signer.headers(["From"]).body_length(true);
+    let field = signer.sign(PLAIN.as_bytes()).unwrap().to_header();
+    assert!(field.contains(" l="));
+    assert_eq!(dkim(&bank(), &(field + PLAIN)), [DkimResult::Neutral]);
+}
+
 #[test]
 fn rsa_sha1_never_passes() {
     let field = sign_rsa("bank.example", PLAIN);

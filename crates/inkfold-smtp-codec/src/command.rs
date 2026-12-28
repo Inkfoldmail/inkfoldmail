@@ -31,7 +31,7 @@ pub enum Command<'a> {
 pub struct Envelope<'a> {
     /// The bytes between `<` and `>`, not parsed and not checked. Empty for `<>`.
     pub path: &'a [u8],
-    parameters: &'a [u8],
+    pub(crate) parameters: &'a [u8],
 }
 
 /// An ESMTP parameter. Its syntax is checked, its meaning is not.
@@ -60,6 +60,14 @@ impl<'a> Envelope<'a> {
 pub fn parse(mut line: &[u8]) -> Result<Command<'_>, Error> {
     while let [rest @ .., b' ' | b'\t'] = line {
         line = rest;
+    }
+    // A laxer reader would take `BDAT<TAB>5` or `BDAT5` for a chunk, and commands for its bytes.
+    if let Some((verb, [next, ..])) = line.split_at_checked(4)
+        && verb.eq_ignore_ascii_case(b"BDAT")
+        && *next != b' '
+        && !next.is_ascii_alphabetic()
+    {
+        return Err(Error::BadChunkSize);
     }
     let (verb, argument) = split_once(line, b' ');
     // As long as the longest verb, STARTTLS.

@@ -28,17 +28,35 @@ call.
    counts as the first one, so `.CRLF` right away is an empty message (RFC 5321 section 4.1.1.4). The dot
    that the client added to a line is taken out.
 3. **A chunk is exactly as long as `BDAT` said.** Dots mean nothing in it. A CRLF may be cut by a chunk
-   boundary: the CR is held back until the next chunk brings its LF, and a last chunk that ends in a CR is
-   an error.
+   boundary: the CR is held back until the next chunk brings its LF. A last chunk that ends in a CR is an
+   error, and so is anything but a `BDAT` after a chunk that ends in one (see below).
 4. **Nothing grows past its budget (INV-5).** A command line is at most 512 bytes with its CRLF, and that
    is all the framer ever holds. The session sets how many message bytes it may be handed, for `DATA` or
    for all chunks of a message together. The stuffed dots and the final dot line do not count.
 5. **How the bytes were cut changes nothing**, except where a run of message bytes is split.
 6. **A client that does not wait is caught**: any byte after `DATA` or `STARTTLS` and before the answer is
-   an error, whatever the answer is.
+   an error, whatever the answer is. Bytes that came in the same read as the command make the framer fail by
+   itself, whatever the session passes to `accept` or `refuse`.
 7. **No panic**, for any input and any order of calls.
 
 A message piece is either a run without CR and LF, or one whole CRLF.
+
+## After a chunk that ends in CR
+
+B5.1 forbids a bare CR anywhere, and only the first byte of another chunk can still show that this one is
+not bare. So the framer never forgets it:
+
+| What comes next | Result |
+|---|---|
+| `BDAT` with a valid size | The command. The chunk must begin with LF, or it is `BareCr`; `BDAT 0 LAST` is `BareCr` too |
+| `BDAT` with a bad size | `BadChunkSize`: where the next chunk ends is unknown, so whether the CR is bare is too |
+| Any other command: `RSET`, `EHLO`, `HELO`, `MAIL`, `RCPT`, `DATA`, `STARTTLS`, `NOOP`, `QUIT`, `VRFY`, `EXPN`, a malformed or an unknown one | `BareCr` in place of the command |
+| A line that is itself broken | Its own error: `BareLf`, `BareCr` or `LineTooLong` |
+| `accept` or `refuse` | `NothingToAnswer`, as after any chunk: `DATA` and `STARTTLS` never get that far |
+| `reset_message` | The budget is new and the CR stays, so the rows above still hold |
+
+All of these errors are final. If the session drops the message with `reset_message` and the client goes on
+with a chunk that begins with LF, the two bytes are one CRLF, and it is charged to the new budget whole.
 
 ## Over the budget
 
@@ -56,7 +74,7 @@ Every error is final: the codec gives the same one forever. The session replies 
 | `BareLf`, `BareCr` | A line ending other than CRLF | `554 5.5.2` (B5.1) |
 | `EarlyBytes` | The client did not wait after `DATA` or `STARTTLS` | `554` (B5.1) |
 | `LineTooLong` | More than 512 bytes | `500 5.5.2`, proposal |
-| `BadChunkSize` | `BDAT` without a size that can be counted: where the chunk ends is unknown | `501 5.5.4`, proposal |
+| `BadChunkSize` | `BDAT` without a space and a size that can be counted (`BDAT<TAB>5` and `BDAT5` included): where the chunk ends is unknown | `501 5.5.4`, proposal |
 | `NothingToAnswer` | `accept` or `refuse` with no `DATA` or `STARTTLS` open: a bug in the session | `421`, proposal |
 
 `Command::Malformed` (a known verb with wrong arguments) and `Command::Unknown` are not errors: the line
@@ -65,14 +83,22 @@ ended properly, so the session can reply `501` or `500` and go on.
 ## What it leaves to the session
 
 - Sockets, timeouts, replies, the order of commands, and how many of them a client may send.
-- **Reading the socket once more before `accept`.** The framer sees only what it is given.
+- **Calling `next` until it gives `None`** after every read from the socket.
+- **Reading the socket once more before `accept` or `refuse`**, and passing them the bytes that are really
+  unread. The framer sees only what it is given, and cannot know of bytes that arrived in a later read.
+- **The end of the connection.** There is no call for it, and the framer reports nothing. If it comes inside
+  a message (after `accept` for `DATA` and before `EndOfData`, or before the `EndOfChunk` of the last chunk),
+  the message is aborted and must not be delivered.
+- **Closing the connection after `OverBudget` on a chunk that it will not read to the end.** The framer
+  follows the chunk however long it is, and `BDAT 18446744073709551615` is a valid size.
 - Refusing source routes (`Envelope::has_source_route`), `VRFY`, `EXPN`, an empty `RCPT` path, `BDAT` and
   `DATA` in one message, and a `BDAT` without recipients, whose bytes still arrive and must be dropped.
 - **`reset_message`** when it drops a chunked message for any reason but `RSET`, such as an accepted second
-  `EHLO`. The framer does not do that by itself, because the session may refuse the `EHLO`. Forgetting it
-  fails safe: the next message has a smaller budget.
+  `EHLO`. The framer does not do that by itself, because the session may refuse the `EHLO`. If it is
+  forgotten, the next message has a smaller budget.
 - Reading the paths. They may hold any byte but CR and LF, a NUL included.
-- The limits on header lines and headers (B5.1), and a NUL in a message: they are content here.
+- The limits on header lines and headers (B5.1), and a NUL in a message: they are content here. Whether the
+  session refuses a NUL is open (`scr/020-nul-in-message-content.md`).
 
 The types that hold client bytes do not implement `Debug`, so an address cannot be logged by accident
 (INV-7).
@@ -84,8 +110,9 @@ The types that hold client bytes do not implement `Debug`, so an address cannot 
 | Corpus, limits, properties | `cargo nextest run -p inkfold-smtp-codec` |
 | Proofs, by induction over inputs of up to 32 bytes (one, of the buffer content, 16) | `cargo kani -p inkfold-smtp-codec` |
 | Mutation testing | `cargo mutants -p inkfold-smtp-codec` |
-| Fuzzing, in this directory | `cargo +nightly fuzz run smtp_command -- -dict=fuzz/words.dict` |
+| Fuzzing, from the smuggling corpus in `fuzz/seeds`, in this directory | `cargo +$(cat ../../xtask/fuzz-toolchain) fuzz run smtp_command fuzz/corpus/smtp_command fuzz/seeds -- -dict=fuzz/words.dict`, after `mkdir -p fuzz/corpus/smtp_command` |
 
-The proofs cover `Codec::step`, which takes one step, from every state that agrees with some bytes
-received. They do not cover the command parser (`src/command.rs`), `accept` in every state, or the loop in
-`next`: the tests and the fuzz targets do.
+The proofs cover one step of `Codec::step`, `accept`, `refuse`, `reset_message` and what `next` does with a
+command, each from every state that agrees with some bytes received. They do not cover the command parser
+(`src/command.rs`), the loop in `next`, or which bytes a message piece holds: the tests and the fuzz targets
+do.

@@ -4,11 +4,14 @@ use inkfold_smtp_codec::{Budget, Codec, Command, Envelope, Event};
 
 /// Feeds each flight, cut into pieces of these sizes, over and over. A flight is what the client sends
 /// without waiting for a reply. Runs of message bytes are joined, because where they are cut depends on
-/// how the bytes arrived. The first error ends the session.
+/// how the bytes arrived. The first error ends the session. More events than the bytes can account for are
+/// a bug of the framer, and would otherwise never end.
 pub fn run(budget: usize, flights: &[&[u8]], sizes: &[usize]) -> Vec<String> {
     let mut codec = Codec::new(Budget::new(budget));
     let mut log = Log::default();
     let mut sizes = sizes.iter().copied().cycle();
+    let bytes: usize = flights.iter().map(|flight| flight.len()).sum();
+    let mut events_left = 2 * bytes + 2;
     for flight in flights {
         let mut rest = *flight;
         // At least once, also for an empty flight.
@@ -22,6 +25,8 @@ pub fn run(budget: usize, flights: &[&[u8]], sizes: &[usize]) -> Vec<String> {
                 let gate = match codec.next(&mut piece) {
                     Ok(None) => break,
                     Ok(Some(event)) => {
+                        assert!(events_left > 0, "events without end");
+                        events_left -= 1;
                         let gate =
                             matches!(event, Event::Command(Command::Data | Command::StartTls));
                         log.event(&event);

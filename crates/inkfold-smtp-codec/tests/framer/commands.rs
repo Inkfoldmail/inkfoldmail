@@ -222,6 +222,13 @@ fn a_chunk_without_a_valid_size_is_an_error() {
         " 5 LAST x",
         "  5",
         " 5\tLAST",
+        // No space after the verb: a laxer reader would still take a chunk here.
+        "\t5",
+        "5",
+        "\t5 LAST",
+        "\x005",
+        "-5",
+        "\t99999999",
         " 99999999999999999999999999x",
         // Valid digits, but more than can be counted.
         " 99999999999999999999999999",
@@ -233,5 +240,13 @@ fn a_chunk_without_a_valid_size_is_an_error() {
             ["error: BadChunkSize"],
             "{argument:?}"
         );
+    }
+}
+
+#[test]
+fn a_longer_verb_that_starts_like_bdat_is_unknown() {
+    for line in ["BDATA", "BDATA 5", "bdatx5", "BDATALONGVERB 5"] {
+        let input = format!("{line}\r\nNOOP\r\n");
+        assert_eq!(whole(&[input.as_bytes()]), ["unknown", "NOOP"], "{line:?}");
     }
 }

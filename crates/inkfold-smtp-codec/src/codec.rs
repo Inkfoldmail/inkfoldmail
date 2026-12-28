@@ -1,8 +1,9 @@
 use crate::{Budget, Command, Error, command};
 
-// `cargo mutants` reads this file but not `cfg(kani)`, and no test compiles the proofs.
+// `cargo mutants` reads this file but not `cfg(kani)`, and no test compiles the proofs. The attribute is
+// for it alone and is never compiled: `false`, because no dependency defines `mutants::skip`.
 #[cfg(kani)]
-#[cfg_attr(test, mutants::skip)]
+#[cfg_attr(false, mutants::skip)]
 #[path = "proofs.rs"]
 mod proofs;
 
@@ -105,19 +106,17 @@ impl Codec {
             }
         };
         let line = self.line.get(..length).unwrap_or_default();
-        let command = command::parse(line);
+        let command = command::parse(line).and_then(|command| {
+            self.state = self.message.follow(&command, !input.is_empty())?;
+            Ok(command)
+        });
         match command {
-            Ok(Command::Data) => self.state = State::AfterData,
-            Ok(Command::StartTls) => self.state = State::AfterStartTls,
-            Ok(Command::Bdat { size, last }) => {
-                self.message.begin(size);
-                self.state = State::Chunk { left: size, last };
+            Ok(command) => Ok(Some(Event::Command(command))),
+            Err(error) => {
+                self.state = State::Failed(error);
+                Err(error)
             }
-            Ok(Command::Rset) => self.message.reset(),
-            Ok(_) => {}
-            Err(error) => self.state = State::Failed(error),
         }
-        command.map(|command| Some(Event::Command(command)))
     }
 
     /// The session is about to reply `354` to `DATA` or `220` to `STARTTLS`. `unread` is everything
@@ -154,7 +153,7 @@ impl Codec {
     /// Forgets the chunks taken so far and gives the next message its full budget. The framer does this
     /// by itself after `RSET` and at the end of a message. The session calls it when it drops a message
     /// for another reason, such as a second `EHLO`. Inside `DATA` or a chunk it does nothing: the rest of
-    /// the message still has to arrive.
+    /// the message still has to arrive. A CR at the end of the last chunk still needs its LF.
     pub fn reset_message(&mut self) {
         if !matches!(self.state, State::Data(_) | State::Chunk { .. }) {
             self.message.reset();
@@ -293,8 +292,31 @@ impl Message {
         }
     }
 
+    /// Leaves `lines` alone: a CR that is held back is never forgotten.
     fn reset(&mut self) {
-        *self = Self::new(self.limit.clone());
+        self.left = self.limit.clone();
+        self.excess = Excess::None;
+    }
+
+    /// The state after `command`. `early` says that more bytes came with it.
+    fn follow(&mut self, command: &Command<'_>, early: bool) -> Result<State, Error> {
+        Ok(match *command {
+            Command::Bdat { size, last } => {
+                self.begin(size);
+                State::Chunk { left: size, last }
+            }
+            // The last chunk ended in a CR, and only another chunk could still bring its LF.
+            _ if self.lines.cr => return Err(Error::BareCr),
+            // The session gets the command, and the error at whatever it does next.
+            Command::Data | Command::StartTls if early => State::Failed(Error::EarlyBytes),
+            Command::Data => State::AfterData,
+            Command::StartTls => State::AfterStartTls,
+            Command::Rset => {
+                self.reset();
+                State::Command
+            }
+            _ => State::Command,
+        })
     }
 
     /// `DATA`, or a chunk of `size` bytes, begins. If the budget cannot cover the chunk, or did not cover

@@ -30,9 +30,9 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      # For cargo-fuzz only: the fuzz-smoke gate asks for it by name.
+      # For cargo-fuzz only. The fuzz-smoke gate reads the same file.
       - name: Install the nightly toolchain
-        run: rustup toolchain install nightly --profile minimal
+        run: rustup toolchain install "$(cat xtask/fuzz-toolchain)" --profile minimal
 
       - name: Cache the tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

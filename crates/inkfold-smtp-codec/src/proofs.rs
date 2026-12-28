@@ -4,13 +4,24 @@
 //! bytes received so far, gives it every input of up to `BYTES` bytes, lets it take one step, and
 //! checks two things: the step was right, and the framer agrees with the bytes again. The first state of
 //! a connection agrees with no bytes at all, so what is proved holds after any number of steps, for a
-//! stream of any length that arrived in pieces of up to `BYTES` bytes.
+//! stream of any length that arrived in pieces of up to `BYTES` bytes. `accept`, `refuse`,
+//! `reset_message` and what `next` does with a command are steps of the same induction.
+//!
+//! Not proved, and left to the tests and the fuzz targets:
+//! - the command parser. A proof of `next` that went through it, with `BDAT` and any three bytes for the
+//!   size, did not finish in 6 minutes;
+//! - the rest of `next`: that its loop puts the steps together and ends, and that it takes over the state
+//!   or the error of `follow`;
+//! - pieces longer than `BYTES` in one step;
+//! - which bytes are in a `Message` event, so also that the stuffed dot is taken out.
 //!
 //! `History` stands for the bytes received. It is worked out from them alone, never from the framer.
 
 use super::{
-    Budget, COMMAND_LINE, Codec, Error, Event, Excess, Lines, Message, Position, State, Step,
+    Budget, COMMAND_LINE, Codec, Command, Error, Event, Excess, Lines, Message, Position, State,
+    Step,
 };
+use crate::Envelope;
 
 const BYTES: usize = 32;
 
@@ -125,6 +136,13 @@ fn within_budget(message: &Message, handed: usize) -> bool {
     handed <= limit && (message.excess != Excess::None || left <= limit - handed)
 }
 
+/// The next message starts with nothing handed out and no CR held back.
+fn is_reset(message: &Message) -> bool {
+    !message.lines.cr
+        && message.excess == Excess::None
+        && message.left.remaining() == message.limit.remaining()
+}
+
 fn codec(state: State, message: Message) -> Codec {
     Codec {
         state,
@@ -157,7 +175,7 @@ fn data() {
         Ok(Step::Event(Event::EndOfData)) => {
             assert!(history.after_end_of_data());
             assert!(matches!(codec.state, State::Command));
-            return;
+            return assert!(is_reset(&codec.message));
         }
         Err(error) => return assert_bare(error, history, rest),
         Ok(Step::Event(Event::Message(piece))) => {
@@ -200,9 +218,12 @@ fn chunk() {
             assert!(left == 0 && used == 0 && said == last);
             assert!(!last || !history.after_cr());
             assert!(matches!(codec.state, State::Command));
-            assert!(last || codec.message.lines.cr == history.after_cr());
-            assert!(last || within_budget(&codec.message, handed));
-            return;
+            if last {
+                return assert!(is_reset(&codec.message));
+            }
+            assert!(codec.message.lines.cr == history.after_cr());
+            assert!(codec.message.excess != Excess::Unsaid);
+            return assert!(within_budget(&codec.message, handed));
         }
         Err(Error::BareCr) if left == 0 => return assert!(last && history.after_cr()),
         Err(error) => return assert_bare(error, history, rest),
@@ -302,4 +323,210 @@ fn a_new_connection_agrees_with_no_bytes() {
     };
     assert!((position, codec.message.lines.cr) == History::LINE_START.in_data());
     assert!(within_budget(&codec.message, 0));
+}
+
+/// What a call must not change, or must change only as its proof says.
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Held {
+    cr: bool,
+    left: usize,
+    excess: Excess,
+}
+
+fn held(codec: &Codec) -> Held {
+    Held {
+        cr: codec.message.lines.cr,
+        left: codec.message.left.remaining(),
+        excess: codec.message.excess,
+    }
+}
+
+fn any_error() -> Error {
+    match kani::any::<u8>() {
+        0 => Error::BareLf,
+        1 => Error::BareCr,
+        2 => Error::LineTooLong,
+        3 => Error::BadChunkSize,
+        4 => Error::EarlyBytes,
+        _ => Error::NothingToAnswer,
+    }
+}
+
+/// A framer in any state that agrees with the bytes of the message received so far.
+fn any_codec(limit: usize, handed: usize, history: History) -> Codec {
+    let (position, _) = history.in_data();
+    let state = match kani::any::<u8>() {
+        0 => State::Command,
+        1 => State::AfterData,
+        2 => State::AfterStartTls,
+        3 => State::Data(position),
+        4 => State::Chunk {
+            left: kani::any(),
+            last: kani::any(),
+        },
+        _ => State::Failed(any_error()),
+    };
+    let cr = match state {
+        State::Data(_) => history.in_data().1,
+        // `follow` proves this.
+        State::AfterData | State::AfterStartTls => false,
+        _ => history.after_cr(),
+    };
+    let codec = codec(state, any_message(limit, handed, cr));
+    kani::assume(
+        matches!(state, State::Data(_) | State::Chunk { .. })
+            || codec.message.excess != Excess::Unsaid,
+    );
+    codec
+}
+
+/// Whether two states are the same, positions and errors included.
+fn same(a: State, b: State) -> bool {
+    match (a, b) {
+        (State::Command, State::Command)
+        | (State::AfterData, State::AfterData)
+        | (State::AfterStartTls, State::AfterStartTls) => true,
+        (State::Data(a), State::Data(b)) => a == b,
+        (State::Chunk { left: a, last: c }, State::Chunk { left: b, last: d }) => a == b && c == d,
+        (State::Failed(a), State::Failed(b)) => a == b,
+        _ => false,
+    }
+}
+
+/// Checks an answer that must fail, and says whether it had to.
+fn must_fail(before: State, unread: &[u8], codec: &Codec, result: Result<(), Error>) -> bool {
+    let error = match before {
+        State::Failed(error) => error,
+        State::AfterData | State::AfterStartTls if unread.is_empty() => return false,
+        State::AfterData | State::AfterStartTls => Error::EarlyBytes,
+        _ => Error::NothingToAnswer,
+    };
+    assert!(result == Err(error) && same(codec.state, State::Failed(error)));
+    true
+}
+
+/// `accept`: only an open `DATA` or `STARTTLS` with nothing unread is accepted. `DATA` starts at the start
+/// of a line and within what is left of the budget, and `STARTTLS` forgets the message.
+#[kani::proof]
+fn accept() {
+    let (limit, handed) = (kani::any(), kani::any());
+    let mut codec = any_codec(limit, handed, History::any());
+    let (before, message) = (codec.state, held(&codec));
+    let bytes: [u8; 2] = kani::any();
+    let unread = any_input(&bytes);
+
+    let result = codec.accept(unread);
+
+    if must_fail(before, unread, &codec, result) {
+        return;
+    }
+    assert!(result.is_ok());
+    if matches!(before, State::AfterData) {
+        let (position, cr) = History::LINE_START.in_data();
+        assert!(same(codec.state, State::Data(position)) && codec.message.lines.cr == cr);
+        assert!(within_budget(&codec.message, handed));
+        assert!((codec.message.excess == Excess::None) == (message.excess == Excess::None));
+    } else {
+        assert!(same(codec.state, State::Command) && is_reset(&codec.message));
+    }
+}
+
+/// `refuse`: the same, and it goes back to commands and changes nothing about the message.
+#[kani::proof]
+fn refuse() {
+    let mut codec = any_codec(kani::any(), kani::any(), History::any());
+    let (before, message) = (codec.state, held(&codec));
+    let bytes: [u8; 2] = kani::any();
+    let unread = any_input(&bytes);
+
+    let result = codec.refuse(unread);
+
+    assert!(held(&codec) == message);
+    if !must_fail(before, unread, &codec, result) {
+        assert!(result.is_ok() && same(codec.state, State::Command));
+    }
+}
+
+/// `reset_message`: it never forgets a held CR, never changes the state, does nothing to a message that is
+/// still arriving, and between commands renews the budget.
+#[kani::proof]
+fn reset_message() {
+    let limit = kani::any();
+    let mut codec = any_codec(limit, kani::any(), History::any());
+    let (before, message) = (codec.state, held(&codec));
+
+    codec.reset_message();
+
+    assert!(same(codec.state, before));
+    if matches!(before, State::Data(_) | State::Chunk { .. }) {
+        assert!(held(&codec) == message);
+    } else {
+        assert!(codec.message.lines.cr == message.cr);
+        assert!(codec.message.excess == Excess::None && codec.message.left.remaining() == limit);
+    }
+}
+
+fn any_command() -> Command<'static> {
+    let envelope = || Envelope {
+        path: b"",
+        parameters: b"",
+    };
+    match kani::any::<u8>() {
+        0 => Command::Ehlo(b""),
+        1 => Command::Helo(b""),
+        2 => Command::StartTls,
+        3 => Command::Mail(envelope()),
+        4 => Command::Rcpt(envelope()),
+        5 => Command::Data,
+        6 => Command::Bdat {
+            size: kani::any(),
+            last: kani::any(),
+        },
+        7 => Command::Rset,
+        8 => Command::Noop,
+        9 => Command::Quit,
+        10 => Command::Vrfy,
+        11 => Command::Expn,
+        12 => Command::Malformed,
+        _ => Command::Unknown,
+    }
+}
+
+/// What `next` does with a command once the parser has read it. `BDAT` opens a chunk of the size it said,
+/// against the budget, and keeps a held CR. After a held CR anything else is an error. Bytes that came
+/// with `DATA` or `STARTTLS` are too early.
+#[kani::proof]
+fn follow() {
+    let (limit, handed) = (kani::any(), kani::any());
+    let mut message = any_message(limit, handed, kani::any());
+    kani::assume(message.excess != Excess::Unsaid);
+    let (cr, left) = (message.lines.cr, message.left.remaining());
+    let fine = message.excess == Excess::None;
+    let (command, early) = (any_command(), kani::any());
+
+    let state = message.follow(&command, early);
+
+    assert!(message.lines.cr == cr);
+    let Ok(state) = state else {
+        assert!(matches!(state, Err(Error::BareCr)));
+        return assert!(cr && !matches!(command, Command::Bdat { .. }));
+    };
+    assert!(!cr || matches!(command, Command::Bdat { .. }));
+    if matches!(command, Command::Rset) {
+        return assert!(same(state, State::Command) && is_reset(&message));
+    }
+    assert!(message.left.remaining() == left && within_budget(&message, handed));
+    if let Command::Bdat { size, last } = command {
+        let fits = fine && size <= left;
+        assert!(message.excess == if fits { Excess::None } else { Excess::Unsaid });
+        return assert!(same(state, State::Chunk { left: size, last }));
+    }
+    assert!((message.excess == Excess::None) == fine && message.excess != Excess::Unsaid);
+    let expected = match command {
+        Command::Data | Command::StartTls if early => State::Failed(Error::EarlyBytes),
+        Command::Data => State::AfterData,
+        Command::StartTls => State::AfterStartTls,
+        _ => State::Command,
+    };
+    assert!(same(state, expected));
 }

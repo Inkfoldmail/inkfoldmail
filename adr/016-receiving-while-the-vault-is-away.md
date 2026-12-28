@@ -31,7 +31,6 @@
 >   holds (VB-19).
 > - *Point 11:* the enhanced reply code of plain `451` (VA-22), the order of the rows (VB-27) and the two
 >   `[OPEN]` cells.
->
 > - *Everywhere:* one edge is assumed (VB-23). What a vault has forgotten is known only as far as the
 >   hand-over list goes, and that list is not settled (VB-12, VB-21, WC-04).
 >
@@ -561,7 +560,8 @@ owed by ADR-015, only on a "yes".
 - the "four things" that a restricted vault sent, with its acknowledgements and its *renewal of the
   snapshot's expiry* (point 8), and the condition "has not declared itself restricted" (point 10);
 - the *rebuild of up to 7 days* that ended by receipt checks, with confirmations and replayed grants (point
-  10), and the column "Rebuild" with `451 4.3.0` (point 11);
+  10), and the column "Rebuild" with `451 4.3.0` (point 11).
+
 Cut from V1. This record never carried them, and does not take them up:
 
 - supplements (a second owners' list in one epoch);

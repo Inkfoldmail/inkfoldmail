@@ -82,7 +82,7 @@ The types that hold client bytes do not implement `Debug`, so an address cannot 
 | What | Command |
 |---|---|
 | Corpus, limits, properties | `cargo nextest run -p inkfold-smtp-codec` |
-| Proofs, by induction over inputs of up to 32 bytes | `cargo kani -p inkfold-smtp-codec` |
+| Proofs, by induction over inputs of up to 32 bytes (one, of the buffer content, 8) | `cargo kani -p inkfold-smtp-codec` |
 | Mutation testing | `cargo mutants -p inkfold-smtp-codec` |
 | Fuzzing, in this directory | `cargo +nightly fuzz run smtp_command -- -dict=fuzz/words.dict` |
 

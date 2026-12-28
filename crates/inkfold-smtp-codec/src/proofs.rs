@@ -72,9 +72,9 @@ struct Taken {
     history: History,
 }
 
-fn any_input(bytes: &[u8; BYTES]) -> &[u8] {
+fn any_input<const N: usize>(bytes: &[u8; N]) -> &[u8] {
     let length: usize = kani::any();
-    kani::assume(length <= BYTES);
+    kani::assume(length <= N);
     &bytes[..length]
 }
 
@@ -146,7 +146,7 @@ fn data() {
     let (position, cr) = history.in_data();
     let mut codec = codec(State::Data(position), any_message(limit, handed, cr));
 
-    let bytes = kani::any();
+    let bytes: [u8; BYTES] = kani::any();
     let input = any_input(&bytes);
     let mut rest = input;
     let step = codec.step(&mut rest);
@@ -188,7 +188,7 @@ fn chunk() {
     let message = any_message(limit, handed, history.after_cr());
     let mut codec = codec(State::Chunk { left, last }, message);
 
-    let bytes = kani::any();
+    let bytes: [u8; BYTES] = kani::any();
     let input = any_input(&bytes);
     let mut rest = input;
     let step = codec.step(&mut rest);
@@ -236,7 +236,7 @@ fn command_line() {
     codec.length = length;
     codec.command.cr = history.after_cr();
 
-    let bytes = kani::any();
+    let bytes: [u8; BYTES] = kani::any();
     let input = any_input(&bytes);
     let mut rest = input;
     let step = codec.step(&mut rest);
@@ -263,6 +263,26 @@ fn command_line() {
     }
     assert!(codec.command.cr == history.after_cr());
     assert!(matches!(codec.state, State::Command));
+}
+
+/// The buffer holds the bytes of the command line, in their order. Not a property of B10.3, and slow: at 16
+/// bytes it does not finish in 4 minutes.
+#[kani::proof]
+#[kani::unwind(9)]
+fn command_line_content() {
+    let length: usize = kani::any();
+    kani::assume(length <= COMMAND_LINE);
+    let mut codec = codec(State::Command, Message::new(Budget::new(0)));
+    codec.length = length;
+
+    let bytes: [u8; 8] = kani::any();
+    let input = any_input(&bytes);
+    let mut rest = input;
+    if codec.step(&mut rest).is_ok() && codec.length > length {
+        let at: usize = kani::any();
+        kani::assume(at < codec.length - length);
+        assert!(codec.line[length + at] == input[at]);
+    }
 }
 
 /// Where the inductions start.

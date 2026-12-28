@@ -9,9 +9,9 @@ ran them is `spec/review/checks/mail-auth/report.md`.
 | `rfc9989.txt` | 186641 | `cdd78e2918a210ca0f1bcd167dfd9e5555a9331506bcea988432793b71fd0c1e` | https://www.rfc-editor.org/rfc/rfc9989.txt | IETF Trust Legal Provisions, as the notice in the file says; the terms were not checked in detail |
 | `rfc8463.txt` | 14152 | `0075de8a5f839be6df2db4588922ca3781ad2c43b1d5a9d9eca2f0443981c36b` | https://www.rfc-editor.org/rfc/rfc8463.txt | The same |
 | `rfc7208-tests.json` | 51534 | `185221568b78e9f9772013fac57feb749ba004e9cd09f4cd38eef3496047c3de` | Converted from `rfc7208-tests.yml` (below) | BSD 3-clause style, in `rfc7208-tests.LICENSE` |
-| `rfc7208-tests.LICENSE` | 1559 | `5f0966386999bf30ee03e02ee9caab8752ae1aefad317bd6e0646ba636f3e111` | https://raw.githubusercontent.com/sdgathman/pyspf/master/test/rfc7208-tests.LICENSE | Must stay beside the suite |
+| `rfc7208-tests.LICENSE` | 1559 | `5f0966386999bf30ee03e02ee9caab8752ae1aefad317bd6e0646ba636f3e111` | `rfc7208-tests.LICENSE`, beside the suite's original (below) | Must stay beside the suite |
 | `arc-validation-tests.json` | 323921 | `aa616b2f4dce12a2298f9bb3755e5067a0e988ac99e6e37da1badcc4dff54ccd` | Converted from `arc-draft-validation-tests.yml` (below) | MIT, in `arc-validation-tests.LICENSE` |
-| `arc-validation-tests.LICENSE` | 1055 | `67342cd6f00816a82da19bd0cf97eab8783b6accd6130ed7448fb9f8fa68ca80` | https://raw.githubusercontent.com/ValiMail/arc_test_suite/master/LICENSE.txt | Must stay beside the suite |
+| `arc-validation-tests.LICENSE` | 1055 | `67342cd6f00816a82da19bd0cf97eab8783b6accd6130ed7448fb9f8fa68ca80` | `LICENSE.txt` of the repository that holds the suite (below) | Must stay beside the suite |
 
 The two suites are published as YAML, which no crate here may read, so the check converted them. The
 originals are not kept here:
@@ -41,7 +41,7 @@ name" otherwise.
 
 **SPF tests** (203): `host` is the client address, `helo`, and `mailfrom`, which may be empty. `result`
 is a list, and any one of its entries is right (six cases have two). `explanation` is the `exp=` text,
-which this project does not use.
+which this project does not use. The check gave `receiver.example` as the name of the receiving host.
 
 **ARC tests** (171): turn each `\n` of `message` into CRLF before use. `cv` is the expected chain result:
 `Pass`, `Fail` or `None`. It is empty for three cases, which the suite gives no expected value:

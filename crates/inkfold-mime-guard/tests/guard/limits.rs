@@ -247,6 +247,13 @@ fn inv_5_decoding_is_bounded_to_the_byte() {
     };
     assert!(guard(field(646_464)).is_ok());
     assert_eq!(guard(field(646_465)), Err(Refusal::DecodingTooLarge));
+    // An estimate of exactly the limit is accepted: 99 for each of 25.
+    let message = b"Content-Transfer-Encoding: 7bit\r\n\r\nx";
+    assert!(reserved(message, 99 * 25).is_ok());
+    assert_eq!(
+        reserved(message, 99 * 25 - 1),
+        Err(Refusal::DecodingTooLarge)
+    );
 }
 
 #[test]
@@ -267,6 +274,7 @@ fn inv_5_each_kind_of_decoded_field_is_reserved_for() {
         99 * 28 + 3 * 2 * (3 * 28 + 9)
     );
     assert_eq!(more("content-transfer-encoding: 7bit"), 99 * 25);
+    assert_eq!(more("Content-Description: a"), 0);
 }
 
 #[test]

@@ -32,7 +32,10 @@
 > - *Point 11:* the enhanced reply code of plain `451` (VA-22), the order of the rows (VB-27) and the two
 >   `[OPEN]` cells.
 >
-> "Open" at the end has the whole list. The rest stands.
+> - *Everywhere:* one edge is assumed (VB-23). What a vault has forgotten is known only as far as the
+>   hand-over list goes, and that list is not settled (VB-12, VB-21, WC-04).
+>
+> "Open" and "Findings against this record" at the end have the whole list. The rest stands.
 
 ## Context
 
@@ -243,9 +246,9 @@ lifetime of everything reception depends on.
    - *A roster that waits stops nothing.* The lift is judged under the roster in force at each host.
 
    Awaits the CEO (WB-09): may a file that an owner signed, placed on a host by its operator, change that
-   host's state? On a "yes" the lift, the roster and the configuration reach the edge as written. On a "no"
-   the owner device must become an identity that the hosts accept, which must still be designed for the
-   edge as well as the vault.
+   host's state? On a "yes" the lift, the roster, the configuration and the owners' list of point 2 reach
+   the edge as written. On a "no" the owner device must become an identity that the hosts accept, which
+   must still be designed for the edge as well as the vault.
 
    Awaits the CEO (WC-11): after a restart, may the vault serve members while the edge is out of reach? On
    a "no", which design C recommends, the vault serves nobody after any start or lift until it has reached
@@ -291,7 +294,9 @@ lifetime of everything reception depends on.
     > an address outside the table, if the threshold of owner keys signed it and it came in a file placed
     > on the edge. Enrolment then needs "the install is *open*, or the account's grant came by file". The
     > rules are in the box of design A, section 3. On a "no" to either, the edge refuses every such grant
-    > until the install is *open*, by file too.
+    > until the install is *open*, by file too. Open on a "yes": a serving vault does not learn of an
+    > alias added so, and its next snapshot lacks it (design C, "Open after round 2", item 3). At the edge
+    > the omission changes nothing (point 1).
 
     *Recovery while the edge is lost or rebuilding.* A member with the words and no device needs a fresh app
     to make the card that the owners' list is built from. So a vault that is serving allows recovery while
@@ -366,8 +371,8 @@ lifetime of everything reception depends on.
 - **The shortest pause between two snapshots** that follow a change (design C, section 7). None is needed
   for safety. At 250 accounts and 5,000 aliases the cost of a snapshot after each change must be measured.
 - **The largest report, edge report and lift** that a host will parse (INV-5; design C, section 7).
-- **Values in use with no source** (VB-26): 6 hours, 70% and 90%, and 4 notices a day in point 5; 36 hours
-  in points 3 and 10; "at least hourly" and 7 days in point 4.
+- **Values in use with no source** (VA-23, VB-26): 1,000 in point 3; 6 hours, 70% and 90%, and 4 notices
+  a day in point 5; 36 hours in points 3 and 10; "at least hourly" and 7 days in point 4.
 
 ## Alternatives
 
@@ -412,7 +417,8 @@ lifetime of everything reception depends on.
   - the horizon of an account flagged full is now, and an account whose own share fills first has that day
     as its horizon; a sender network at its cap is deferred while the horizon is still ahead;
   - with an acknowledgement older than 36 hours, the vault refuses a route change, an enrolment, a device
-    link and a recovery, and holds a submission;
+    link and a recovery, and holds a submission. For an edge that is lost or rebuilding a serving vault
+    allows the recovery. That half cannot be tested before "Open", item 4, is settled;
   - a new account with no KeyBundle can enrol when the edge has authority for the install and the install is
     open; while *rebuilding* a grant for an address or an account outside the table is refused, whoever
     signed it, through the vault and by file;
@@ -460,11 +466,7 @@ Measured outages in the pilot; a request for a longer promise; any change to Key
 7. *The gate of point 8 and records kept after damage.* The gate waits for "no record committed before the
    reconnection". X-32 keeps records whose commit record is damaged, and no rule says whether the gate
    waits for them (`resolutions.md`, "Open questions carried forward").
-8. *An alias added by file on a rebuilding edge.* If the exception in point 10 is ever in force, a serving
-   vault does not learn of the alias, and its next snapshot lacks it (design C, "Open after round 2", item
-   3). Leaving it out changes nothing at the edge (point 1).
-
-9. *The first snapshot at an edge that holds none* (point 3). The bound of 1,000 has nothing to compare
+8. *The first snapshot at an edge that holds none* (point 3). The bound of 1,000 has nothing to compare
    with at first setup or after a rebuild. No design says which first number the edge takes.
 
 ## Spec changes owed (SCR)
@@ -491,13 +493,17 @@ owed by ADR-015, only on a "yes".
 |---|---|
 | VA-06 | Answered here in point 10, "Rebuilding and open"; design A, section 5 |
 | VA-15 | Answered here in point 10; design A, section 3, events |
+| VA-16 | Closed as an attack in design A, section 5. A needless rebuild still costs an outage of reception |
+| VA-18 | Answered here in point 11: only the floor in the list decides which KeyBundle is served |
 | VA-20 | Answered: the window of 7 days is gone (point 10). A held account's mail still bounces after about 5 days (Consequences) |
 | VA-22 | Open for the enhanced code (point 11; "Open", item 2) |
+| VA-23 | Open, not ruled: 36 hours and 1,000 have no measurement behind them. They are listed under "Numbers still to set" |
 | VA-25 | Answered for suspensions here in point 10; design A, event 16. The frame has no name yet |
 | VB-01 | Answered here in point 11 (ruling X-30) |
 | VB-03, VB-04, VB-05, VB-09, VB-10, VB-11 | Answered in design C, section 5; the edge's part is point 8 here |
 | VB-06 | Answered in design C, section 5; point 11, "While the edge is HOLDING" |
 | VB-08 | Answered in designs A, B and C, section 5; point 2 here |
+| VB-12, VB-21, WC-04 | Open (design C, section 5). The comparison of point 8 rests on the edge's hand-over list, whose home and moment of writing are not settled, and which a lost spool takes with it |
 | VB-14 | Open in part (ADR-018). An edge that is HOLDING goes on trying what it had accepted (point 8). An ordinary outage is not settled |
 | VB-17 | Open, not ruled. Point 4 and point 11: an account flagged full has the horizon "now" for the whole outage. Design C adds that its fix must also cover a restricted vault |
 | VB-18 | **Open, not ruled.** Points 1, 3 and 10 ("Open", item 1). Design C needs no answer for its report, which has a field of its own |
@@ -511,6 +517,7 @@ owed by ADR-015, only on a "yes".
 | VB-35 | Answered in design A, section 5; Consequences |
 | VB-36 | Open in ADR-008. Point 4 has the term for one account |
 | VB-37 | First item: answered in point 10. Third item, the `[OPEN]` cells: still open |
+| WA-09 | Answered in design A, section 5; point 11, the row for an *ended* account |
 | WA-10 | Awaits the CEO. Points 2 and 10 |
 | WA-13 | Answered here in points 8 and 10; design A, section 3, "While the edge is holding" |
 | WB-06, XA-03, YA-05, YA-06 | Answered here in points 2, 4 and 11; design A, section 3, "The list stands in for the snapshot" |
@@ -520,6 +527,7 @@ owed by ADR-015, only on a "yes".
 | WC-03 | Answered here in point 11: ordinary rows until the report arrives |
 | WC-05 | Answered in design C, section 3.7, and design A. "Fails for good" in point 8 follows ADR-019 point 7 |
 | WC-07, WC-18 | Answered in design C, section 3.4: the report is a record of its own and not a snapshot |
+| WC-08 | Answered in design C, section 3.4: which host checks which field of a lift |
 | WC-11, YC-03 | Awaits the CEO. Point 8. The cost is stated in design C, section 9 |
 | WC-13, XC-04 | Answered here in point 1, "When one is issued" |
 | WC-15 | Answered here in point 11, third row of the last table |
@@ -527,14 +535,16 @@ owed by ADR-015, only on a "yes".
 | WC-20 | Answered here in point 8 (a configuration that names a vault after none); design C, E2 |
 | XA-04, YA-02, YA-03 | Awaits the CEO (WA-10 and WB-09). Point 10, the marked paragraph |
 | XA-06, YC-01, ZA-01, ZA-02, ZA-03, ZC-01 | Not settled or open (design A, section 9). Point 10 is not rewritten for them |
+| ZC-02 | Open (design C, "Open after round 2", item 5; ADR-007) |
 | XA-08 | Open. The form of the owners' approval (point 10) |
 | X-2 (point 4) | Applied in point 11. The column for a rebuild is replaced by design A |
 | X-3, X-24 | Applied in point 10, except what they say about a rebuild and a restricted vault, which designs A and C replace |
 | X-4 | Applied in point 4. Its point 5, the published load, is open |
 | X-9 (point 5), X-20 (points 1 to 4), X-29 (points 3, 11 and 16) | Replaced by design A (points 10 and 11) |
 | X-12 (points 1 to 3) | Applied in points 1 and 3 |
-| X-12 (point 5), X-15 (points 1 to 5), X-25 (points 1, 2, 4 and 5) | Replaced by design C (point 8) |
+| X-12 (point 5), X-15 (points 1 to 5 and 7), X-25 (points 1, 2, 4 and 5) | Replaced by design C (point 8) |
 | X-15 (point 9) | Applied in point 8 |
+| X-16 (points 1 and 2) | Replaced by design A, section 3 (points 10 and 11) |
 | X-16 (point 5), X-29 (point 1) | Replaced by design B: a waiting roster blocks nothing, and each host counts alone (points 5 and 8) |
 | X-25 (point 3) | Applied in point 1 |
 | X-27 (point 6) | Applied in point 3 |
@@ -552,6 +562,12 @@ owed by ADR-015, only on a "yes".
   snapshot's expiry* (point 8), and the condition "has not declared itself restricted" (point 10);
 - the *rebuild of up to 7 days* that ended by receipt checks, with confirmations and replayed grants (point
   10), and the column "Rebuild" with `451 4.3.0` (point 11);
-- from the designs' own drafts, cut from V1: a second list in one epoch (*supplements*), the *`finished`*
-  mark, the *words-only path* and `recovery_hash`, `allowlist_hash`, *configurations behind a waiting
-  roster link*, and the *routing snapshot by file*.
+Cut from V1. This record never carried them, and does not take them up:
+
+- supplements (a second owners' list in one epoch);
+- the `finished` mark;
+- the words-only path and `recovery_hash`;
+- `allowlist_hash`;
+- configurations behind a waiting roster link;
+- the routing snapshot by file;
+- organisation recovery.

@@ -59,7 +59,7 @@ CEO to confirm or replace each reading. It decides none of them.
 - **Why**: the rule names no crate, and the matrix line `never inkfold-admin-api inkfold-store` is a reading.
   B4 puts `AccountDbPool` in `inkfold-tenancy`, which the admin crate may use, so the check does not see
   the admin crate use that type. That part stays with review.
-- **Invariants and tests**: `the_real_file_holds_the_layering_rules` in `xtask/src/layers.rs`.
+- **Invariants and tests**: `the_real_file_holds_the_layering_rules`, as for change 1.
 
 ### Change 6: B4, table, versions and features
 - **Now**: for example `pgp` with `features = ["pqc"]`, `mail-parser ≥ 1.0.6`, `opaque-ke 4.0.1` and

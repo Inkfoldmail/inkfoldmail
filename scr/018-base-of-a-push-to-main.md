@@ -33,7 +33,7 @@ what a push to `main` is compared with. Built as written, **every run on `main` 
 
   Otherwise there is no base, and `ci` fails. So a force push to `main` fails, for a human to look at.
 - **Invariants and tests**: `a_push_is_compared_with_the_commit_before_it` and
-  `the_workflow_names_the_commit_before_a_push` in `xtask/tests/cli.rs`.
+  `the_workflow_names_the_commit_before_a_push`.
 
 ## Limit
 
@@ -47,7 +47,7 @@ The base of a pull request, and the local rule.
 
 ## Effects elsewhere
 
-`.github/workflows/ci.yml`, `xtask/src/git.rs`, `xtask/README.md`.
+`.github/workflows/ci.yml`, and how `xtask` finds a base.
 
 ## Open questions
 

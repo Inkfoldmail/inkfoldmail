@@ -62,8 +62,9 @@ is a skip too: nothing was compared.
 
 It passes again when the same change writes each path in the message into a file `scr/NNN-*.md`. Only the
 lines that the change adds count, outside `<!-- -->`; a request that only got another name adds none. Paths
-are compared as whole words. The request need not be accepted: the summary line names the paths, and whoever
-merges reads it.
+are compared as whole words. So a new request that names a file of tests for another reason excuses that file
+too: name the test there, not the path. The request need not be accepted: the summary line names the paths,
+and whoever merges reads it.
 
 A test is known by its file, its modules and its name. So a test that is renamed, or moved to another file
 or module, counts as removed. That is accepted.

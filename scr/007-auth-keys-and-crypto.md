@@ -25,7 +25,7 @@ drafter's: no source decides it.
 |---|---|---|
 | O-01 | 1 | Restates ADR-003 point 2 (proposed record) |
 | O-02 | 2 | The prefix for each field restates X-27 point 4 (decided, CTO). The table is a new choice |
-| O-03 | 3 | The label and length prefixes follow AF-14. The field forms are a new choice |
+| O-03 | 3 | New choice, in the form that finding AF-14 proposes |
 | O-04 | 4 and 5 | New choice |
 | O-05 | 6 | Restates H29 and H10 (decided, CEO) and H18 (decided, CTO) |
 | O-06 | 7 | Label and content restate X-7 point 2 (decided, CTO) and ADR-017 point 3 (proposed record). The layout is a new choice |
@@ -55,8 +55,10 @@ In the proposed text `‖` is concatenation, and a quoted label is its ASCII byt
 
 ### Change 2: B6.12, second part: how a field becomes bytes (O-02)
 - **Now**: nothing. B6.2 says only: "`inkfold-crypto` holds the only registry of labels."
-- **Proposed**: "Associated data and signed bytes are `label ‖ LP(field 1) ‖ LP(field 2) ‖ …`, with the fields in the order that the
-  object's definition lists them. Every field has its own prefix. A field becomes bytes like this:
+- **Proposed**: "Where this specification defines associated data or signed bytes as a label and fields, the bytes are
+  `label ‖ LP(field 1) ‖ LP(field 2) ‖ …`, with the fields in the order that the object's definition lists them. Every field has its
+  own prefix. Three things keep their own form: the envelope's associated data and the input of the edge seal (B5.2 steps 3 and
+  7), and any signature whose form an outside standard fixes. A field becomes bytes like this:
 
   | Field | Bytes |
   |---|---|
@@ -79,7 +81,7 @@ In the proposed text `‖` is concatenation, and a quoted label is its ASCII byt
 - **Why**: the prefix for each field restates X-27 point 4 ("Each field has its own length prefix. The older form, one prefix over the
   whole payload, goes."). The table is a **new choice, for the CEO and the human cryptographer**; it takes option (a), the
   recommendation of row O-02. Alternative: each field is its postcard encoding, which makes signed bytes depend on a
-  serialiser's format.
+  serialiser's format. The exception for outside standards restates X-27 point 2.
 - **Invariants and tests**: a known answer for each line of the table, and a refusal test for each refusal. This Change gives
   no signed object its field list: those wait (O-40).
 
@@ -94,19 +96,19 @@ In the proposed text `‖` is concatenation, and a quoted label is its ASCII byt
   | `label` | `inkfoldmail/v1/recovery/wrap` | `inkfoldmail/v1/ark-wrap/device` |
   | `account_uuid` | The 16 bytes of the account's UUID | The same |
   | `factor_kind` | The 8 ASCII bytes `recovery` | The 6 ASCII bytes `device` |
-  | `factor_id` | Empty | The 16 bytes of the device's `device_id` |
+  | `factor_id` | The empty byte string, so its `LP` is eight zero bytes. It is not an absent field | The 16 bytes of the device's `device_id` |
   | `ark_version` | u32 | u32 |
 
   `ark_version` is 1 for an account's first ARK. A reader refuses 0. The salt is the same 16 bytes, without a prefix."
 - **Why**: AF-14: the fields are joined "with no length prefixes, and `factor_id` has no fixed length, so two different inputs can
-  produce the same bytes". Every field that B6.1 binds stays bound. **New choice, for the CEO and the human cryptographer**, in
-  these parts:
+  produce the same bytes". Every field that B6.1 binds stays bound. **New choice, for the CEO and the human cryptographer**. It
+  takes the recommendation of row O-03, and AF-14 is a finding and not a decision. The parts:
   - `factor_kind` is the name that B6.2 already uses, not a number. Alternative: one byte with assigned values.
   - `factor_id` is empty for the recovery wrap, because the words give the account one recovery secret at a time. Alternative:
     `recovery_pub`, which would tie the wrap to the pin chain. That is part of an open question (design C, request 5),
     so it is not chosen here in passing.
-  - `ark_version` is a u32, like `seal_epoch`, the spec's one typed counter for a replaced key. No source gives its width.
-    Alternative: u64.
+  - `ark_version` is a u32, like `seal_epoch`, the spec's one typed counter for a replaced key. No source gives its width
+    or its first value. Alternative: u64.
 - **Invariants and tests**: INV-3. A known answer for each wrap. A changed byte in each field, a changed label and another
   account's UUID each fail to open. The associated data is 83 bytes for the recovery wrap and 97 for the device wrap.
 
@@ -154,7 +156,8 @@ In the proposed text `‖` is concatenation, and a quoted label is its ASCII byt
   those of Changes 3, 7, 8 and 10; `inkfoldmail/v1/ark-wrap` was in B6.1 and missing from the list. Alternative: build all five factors
   as written, against H29 and H10.
 - **Invariants and tests**: INV-3, INV-12. The registry test pins every string, that no two are equal, and that no withdrawn string is
-  present. This takes the organisation key out of B6.1 and B6.2 only. B5.10 still describes it until a later part removes it.
+  present. If this part is accepted alone, two places still use a withdrawn label until later text removes them: B5.10 (`ark-wrap/org`)
+  and the WebAuthn line of B5.7 (`prf-salt`). Nobody may build either.
 
 ### Change 7: B6.1, new paragraph: the recovery wrap (O-06)
 - **Now**: B6.1 wraps the ARK alone, and B6.2 gives the label inside
@@ -166,8 +169,9 @@ In the proposed text `‖` is concatenation, and a quoted label is its ASCII byt
   together, so that a recovering app pins the last two and never a roster or an identity key that the vault names."
 - **Why**: the label **restates** X-7 point 2: "`inkfoldmail/v1/recovery/wrap` (the key that wraps the account key)". ADR-017's owed row for B6.2 on
   `14-adr-rewrite` keeps that label and drops `ark-wrap/recovery`, so there is one label and no second step. The
-  content **restates** ADR-017 point 3. What the fingerprint covers restates X-27 point 3 (a hash of a signed object is taken "without
-  the signatures"). The order and the prefixes are a **new choice, for the CEO and the human cryptographer**. Alternative: the
+  content **restates** ADR-017 point 3. The fingerprint is a SHA-256 because the invite's `ck=` is
+  both "the fingerprint of the roster" (ADR-001's owed row for B5.10) and "the SHA-256 of roster 1" (ADR-014 point 2 on `main`; the branch
+  says "the hash of the roster in force"). What it covers restates X-27 point 3 ("without the signatures"). The order and the prefixes are a **new choice, for the CEO and the human cryptographer**. Alternative: the
   two pinned values in the associated data, which a recovering app could not read, since it does not know them yet.
 - **Invariants and tests**: INV-3, INV-12. A known answer; a plaintext of another length is refused; a wrap made under
   `inkfoldmail/v1/ark-wrap/recovery` does not open. The wrap code takes the last two fields as 32 opaque bytes each, so it does not wait for
@@ -232,7 +236,8 @@ In the proposed text `‖` is concatenation, and a quoted label is its ASCII byt
   `WrappedArk`. A reader also refuses a `key_type` other than the one it asked for."
 - **Why**: **new choice, for the CEO and the human cryptographer**, labels included. It takes the recommendation of row O-09: the B6.1 pattern with
   the ARK as input and one label for each type, so that one key has one use. The suite number is in the MEK's plaintext because both suites
-  have 32-byte private keys, and a reader could not tell them apart. `key_version` is a u32 for the reason in Change 3.
+  have 32-byte private keys, and a reader could not tell them apart. No source has a
+  `key_version`, its width or its first value; it is a u32 for the reason in Change 3.
   Alternative: the ARK as the encryption key, with the type in the associated data only.
   **Not answered:** the index key. It stays in the sentence of Change 11, but no source says what it is for (AF-24, O-10), so it gets no type and no label.
 - **Invariants and tests**: INV-3. A known answer for each type; a key of one type does not open as another; a changed byte in each field fails.
@@ -276,6 +281,18 @@ In the proposed text `‖` is concatenation, and a quoted label is its ASCII byt
 4. **An old wrap served again.** `ark_version` is authenticated, but a fresh app with only the words does not know which version to expect. Nothing here
    detects that. It belongs with the reset (O-12; design C, request 5).
 
+## Not in this part
+
+`scr/README.md` lists more under 007. This part proposes nothing for the first two, and only the wrap for the third:
+
+- **Key replacement after a theft**: O-12. This includes when `ark_version` rises, which keys a reset replaces, how long old ones are kept, and what ties a wrap to its
+  reset.
+- **The TPM seal**: O-25, the edge's key file, and O-33, what unlocks `ServerSetup`.
+- **Removal of organisation recovery**: O-39. Change 6 restates H10 for the wrap: the organisation key is no factor, and its label is withdrawn.
+  Everything else stays for later: FR-19, INV-12, B5.10, the `org_recovery` table, the Shamir split in B6.7, and card T36.
+
+The rest of B5.7 (the password change, WebAuthn, tokens: O-34 and O-35) and of B6 waits for the later parts too.
+
 ## What T03 can build once this is accepted
 
 All in `inkfold-crypto`:
@@ -293,6 +310,8 @@ All in `inkfold-crypto`:
 Not in T03: signed objects, the edge seal, HMACs, the schema, and storing the device secret in a key store.
 
 The crates are in B4's list for this crate (`chacha20poly1305`, `hkdf`, `sha2`, `zeroize`). Gate G3 still applies to each new one.
+System randomness (Change 5) is needed on every target, but `xtask/layers.txt` notes `getrandom` as "for wasm32 only". The card must name the source and
+carry that dependency decision, because an engineer may not add one.
 
 **Vectors owed before the card is released.** Engineers do not write in `vectors/`; the CTO's side makes them. How they are cross-checked is O-41.
 
@@ -304,17 +323,6 @@ The crates are in B4's list for this crate (`chacha20poly1305`, `hkdf`, `sha2`, 
 
 Every key in `vectors/ark.json` comes from a public seed listed in `vectors/` (ADR-020 point 6). For the `thread-hmac` case any length will do until the number is set, and the file
 says so.
-
-## Not in this part
-
-`scr/README.md` lists more under 007. Nothing is proposed here for any of it:
-
-- **Key replacement after a theft**: O-12. This includes when `ark_version` rises, which keys a reset replaces, how long old ones are kept, and what ties a wrap to its
-  reset.
-- **The TPM seal**: O-25, the edge's key file, and O-33, what unlocks `ServerSetup`.
-- **Removal of organisation recovery**: O-39. Change 6 takes it out of the factor and label lists only.
-
-The rest of B5.7 (the password change, WebAuthn, tokens: O-34 and O-35) and of B6 waits for the later parts too.
 
 ## Not checked
 

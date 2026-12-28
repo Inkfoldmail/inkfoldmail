@@ -80,17 +80,27 @@ fn may_encrypt(signatures: &[Signature]) -> bool {
             })
 }
 
-/// An `OpenPGP` secret key without a passphrase. The library wipes the key material on drop.
+/// An `OpenPGP` secret key that is not locked with a passphrase. The library wipes the key material on drop.
 pub struct SecretKey(pub(crate) SignedSecretKey);
 
 impl SecretKey {
     /// Parses one secret key. The caller wipes `bytes`.
     ///
     /// # Errors
-    /// What the bytes or the budget call for.
+    /// [`Error::LockedKey`] if any part of the key is locked with a passphrase; otherwise what the bytes
+    /// or the budget call for.
     pub fn from_bytes(bytes: &[u8], budget: &mut Budget) -> Result<Self, Error> {
         check_packets(bytes, Tag::SecretKey, Tag::SecretSubkey, budget)?;
         let key = SignedSecretKey::from_bytes(bytes).map_err(|_| Error::Damaged)?;
+        // Opening with a locked key would run the key derivation that the file itself chose.
+        if key.primary_key.secret_params().is_encrypted()
+            || key
+                .secret_subkeys
+                .iter()
+                .any(|subkey| subkey.key.secret_params().is_encrypted())
+        {
+            return Err(Error::LockedKey);
+        }
         Ok(Self(key))
     }
 }

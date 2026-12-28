@@ -2,9 +2,12 @@
 
 use inkfold_pgp::{Budget, Certificate, Error, SecretKey, Subkey, seal_message};
 use pgp::composed::{KeyType, SignedPublicKey};
+use pgp::crypto::aead::AeadAlgorithm;
+use pgp::crypto::hash::HashAlgorithm;
+use pgp::crypto::sym::SymmetricKeyAlgorithm;
 use pgp::packet::{SignatureConfig, SignatureType, Subpacket, SubpacketData};
 use pgp::ser::Serialize;
-use pgp::types::{KeyDetails, Password, Timestamp};
+use pgp::types::{KeyDetails, Password, S2kParams, StringToKey, Timestamp};
 
 use crate::support::{MARKER, TEXT, account, budget, generate, open, random, secret};
 
@@ -197,6 +200,37 @@ fn inv_5_the_budget_holds_for_keys() {
 #[test]
 fn a_secret_key_prints_no_key_material() {
     assert_eq!(format!("{:?}", secret(account())), "SecretKey(..)");
+}
+
+#[test]
+fn a_secret_key_with_a_locked_part_is_refused() {
+    let password = Password::from("passphrase");
+    // The cheapest key derivation, so that locking the key here is fast.
+    let cheap = || S2kParams::Aead {
+        sym_alg: SymmetricKeyAlgorithm::AES256,
+        aead_mode: AeadAlgorithm::Ocb,
+        s2k: StringToKey::new_iterated(&mut random(), HashAlgorithm::Sha256, 0),
+        nonce: vec![0; 15].into(),
+    };
+    let refused = |key: &pgp::composed::SignedSecretKey| {
+        SecretKey::from_bytes(&key.to_bytes().unwrap(), &mut budget()).map(|_| ())
+    };
+
+    let mut primary = account().clone();
+    primary
+        .primary_key
+        .set_password_with_s2k(&password, cheap())
+        .unwrap();
+    assert_eq!(refused(&primary), Err(Error::LockedKey));
+
+    for index in 0..2 {
+        let mut subkey = account().clone();
+        subkey.secret_subkeys[index]
+            .key
+            .set_password_with_s2k(&password, cheap())
+            .unwrap();
+        assert_eq!(refused(&subkey), Err(Error::LockedKey), "subkey {index}");
+    }
 }
 
 /// Found by the fuzz target `pgp_import`: a DSA key whose numbers do not fit together makes the

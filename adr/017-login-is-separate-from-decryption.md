@@ -17,7 +17,7 @@
 >   requests 1 and 2; WC-02), and how a member with a device but not the restored password gets in (request 3; XC-02).
 >   **These block the restore drill;**
 > - recovery on a closed account, shut until the owners' approval has a form (XA-08);
-> - four residuals that VA-10, VA-11 and VA-13 ask to be worded or limited, with no ruling yet;
+> - the residuals that VA-10, VA-11 and VA-13 ask to be worded or limited, with no ruling yet;
 > - WA-10 and WC-11 await the CEO.
 
 ## Context

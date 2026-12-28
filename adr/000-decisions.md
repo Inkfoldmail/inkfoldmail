@@ -64,7 +64,7 @@ an office that stores the mail. *V1* is the first version. The *pilot* is the fi
 | H22 | Accepting the 20 records and the ten SCRs (new) | **Open: the CEO decides.** Meanwhile the CTO uses them as the working basis for the build | The text of the SCRs and the CTO's review at the protocol freeze |
 | H23 | Carrying primary mail (new) | **Open: waits for tests** | The audit, retests and a proved recovery; the CEO holds approval |
 | H24 to H31 | Eight further decisions (new) | **Decided** 2026-12-28 | Nothing. Listed near the end |
-| H32 to H38, H40, H41 | Nine decisions on review findings (new) | **Decided by the CTO** 2026-12-28 | Nothing. The CEO reviews after the fact. Listed near the end |
+| H32 to H38, H40 to H43 | Eleven decisions on review findings (new) | **Decided by the CTO** 2026-12-28 | Nothing. The CEO reviews after the fact. Listed near the end |
 | H39 | Who holds the live key that signs releases (new) | **Open: the CEO decides** | The CEO's choice; the build uses disposable test keys meanwhile |
 
 **What needs only a yes or a no now:** H1, H2, H6, H8, H9, H11, H12 and H19. **What needs money:** H15 and H20, and
@@ -363,7 +363,10 @@ first.
   phone or computer not used for daily mail. No file says which one the CEO will use.
 - **Facts.** No row covers this. ADR-014 notes that Apple's secure chip cannot hold the proposed type of key, and leaves the key
   type to the cryptographer and to test card T41.
-- **Recommendation.** A spare computer for the pilot, with the recovery sheet kept somewhere else. *Judgment*, low confidence:
+- **Recommendation.** A spare computer for the pilot, with the recovery sheet kept somewhere else. The key file is kept under
+  a passphrase that the owner's tool asks for at every signing, so that a stolen computer is not an unlocked key (ruling X-28
+  point 8 in `spec/review/second-review/resolutions.md`). A hardware security key with a PIN does the same, and has to be
+  bought. *Judgment*, low confidence:
   the first client is a command-line one, and it needs no purchase if a spare exists. What would change it: the review of the
   key type, or proof that a hardware key works with the owner's tool. Use only disposable keys until then.
 - **Gate.** G5.
@@ -412,8 +415,8 @@ The log also holds working rules for the project: money, models, effort and fold
 
 ### Decided by the CTO on review findings (new, not in B12)
 
-The second review of the records (`spec/review/second-review/`) found 91 problems. Most have one right answer and were fixed.
-The nine below change what the product promises, so they are listed for the CEO. Each was decided by the CTO on 2026-12-28
+The second review of the records (`spec/review/second-review/`) found 91 problems, and applying the fixes turned up 40 more.
+Most have one right answer and were fixed. The eleven below change what the product promises, so they are listed for the CEO. Each was decided by the CTO on 2026-12-28
 under the CEO's instruction, and each can be overturned. "Door" says how cheaply: a two-way door can be reversed later without
 changing a format that others depend on.
 
@@ -422,12 +425,14 @@ changing a format that others depend on.
 | H32 | An address moved to another account is receive-only there. It may send again only if the account that held it before also signs. Only an owner key may move an address; a delegated administrator cannot | RC-01, SG-01, RT-01 (critical) | Letting an owner key allow sending from a moved address. In a two-account pilot the administrator is the owner, so the administrator could then send as the other member | Two-way | ADR-013, ADR-018 |
 | H33 | Suspending an account blocks its sessions and its sending. Mail for it keeps arriving and is stored, sealed to the member's keys | RC-14 | Refusing its mail. A suspension can be undone; bounced mail cannot | Two-way | ADR-017 |
 | H34 | V1 cannot replace a member's recovery words once they are lost. A member in that position moves to a new account, and the onboarding text says so | RC-05, SG-06 | A replacement signed by a device, which a stolen device could use to take the account | Two-way | ADR-017, ADR-001 |
-| H35 | With a single owner, a stolen and unlocked owner device cannot be removed by the paper sheet. The remedy is to found the install again | RC-04, SG-03 | Letting the sheet win, which makes a stolen sheet the stronger threat, since paper has no lock | Two-way | ADR-014 |
+| H35 | With a single owner, a stolen and unlocked owner device cannot be removed by the paper sheet. The remedy is to found the install again. The same holds for a stolen sheet: the owner key and the sheet can each cancel the other's change, so neither can remove the other, and while they contest the install cannot change its owners | RC-04, SG-03, FX-13 | Letting the sheet win, which makes a stolen sheet the stronger threat, since paper has no lock | Two-way | ADR-014 |
 | H36 | A forgotten password is replaced only with the member's recovery words. An administrator cannot reset it | RC-12 | Reset by a trusted device alone, or by an administrator | Two-way | ADR-017 |
 | H37 | "Primary mail" durability is a setting. With it on, the edge accepts a message only after a second, separate store confirms it holds a copy. The pilot runs with it off. The second store is designed and built before primary mail | ST-12, RS-09 | Leaving the rule as two sentences that cannot be built or tested | Two-way | ADR-019, ADR-020 |
 | H38 | Mail that the vault confirmed after its last backup is lost if the vault is restored from that backup. This is accepted for the pilot and stated; the restore lists what is missing. A rule that closes it is designed before primary mail | ST-13, RS-07 | Holding every message on the edge until a backup covers it, now | Two-way | ADR-019, ADR-007 |
 | H40 | The web client is not in V1. The pilot uses the command-line client | RC-19 | A web page served by the vault or the edge, which could take a member's key | Two-way | ADR-017, ADR-020 |
 | H41 | If the edge's TPM is lost, a message still waiting on the edge can no longer be bounced to its sender if delivery later fails for good. Accepted for the pilot as a stated exception to the CEO's rule on return-path data | RS-09 | Changing the sealing format now so that the vault holds the return path | Two-way | ADR-015, ADR-019 |
+| H42 | An address whose last sender can no longer sign (every device and the recovery words lost, or a member who has left and will not sign) can be given to another account to receive mail, and can never send again in V1. The onboarding text and the operator guide say so | FX-03, which follows from H32 | A release that takes effect after a delay unless the earlier holder objects. It covers the member who lost everything, but lets an owner key send as a member who is away for that long | Two-way | ADR-013, ADR-017 |
+| H43 | Revoking a device as stolen asks for the recovery words and resets the account's keys in the same step. Without the words, the revocation depends on the vault being honest, and the member is told that the sure remedy is a new account | FX-34 | A signing key for each device, certified by a key no device holds. It would cut off one device without the words, but changes the identity design while it is being frozen | Two-way | ADR-003, ADR-018 |
 
 ### H39. Who holds the live key that signs releases (new, not in B12)
 - **Question.** Who holds the long-lived key that signs each edge image's start-up measurements, and where is it kept?

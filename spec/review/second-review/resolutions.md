@@ -13,6 +13,10 @@ that the spec change requests are not written from records with known holes.
 problems: RC-01 and SG-01 are the same one, which the routing reviewer also found and rated high
 (RT-01). The other three are in restore (RS-01 to RS-03).
 
+**Found while fixing.** Applying the fixes turned up 40 more problems: 1 critical, 10 high,
+17 medium and 12 low (FX-01 to FX-40). The critical one was that the fix for RC-01 could not be
+enforced as first ruled. They are listed after the five tables, and rulings X-17 to X-28 settle them.
+
 **How to read the table.** Each finding has one of four outcomes.
 
 - **Fixed**: the record now carries the fix. "As proposed" means the reviewer's smallest fix was applied
@@ -45,12 +49,15 @@ Three reviewers found the same hole independently. It is the one critical findin
    whose last holder was another account only if that last holder's AIK also signed the grant. Without
    that signature the address stays receive-only in its new account. Rejected: letting an owner key
    allow sending from a moved address. In the two-account pilot the administrator is the owner, so that
-   would let the administrator send as the other member, which demonstration 3 forbids. This is a
-   two-way door: it can be relaxed later without changing a format.
+   would let the administrator send as the other member, which demonstration 3 forbids. How the edge
+   enforces this is ruling X-17: it adds one field to the holder record and one optional field to the
+   grant. Relaxing the rule later removes a check and no field, so it is still a two-way door. What a
+   member loses by it is decision H42 (X-17 point 6). *Amended after the fixes (FX-01).*
 4. Who may set `may_send`. To true: an owner key; or the holder's AIK, only for an alias it claimed
    itself, only where the owner-signed configuration allows it, and never for an address resolved
    through a catch-all. When the configuration is silent, it is not allowed. To false: the holder's AIK
-   or an owner key. The `account` grant gains `may_send`, for the account's first address.
+   or an owner key. The `account` grant gains `may_send`, for the account's first address. A delegation
+   may set it to true only there, and only for an address that never had a holder (X-18 point 1).
 5. "Sending as another member" means sending from an address whose holder is another account, or whose
    last holder was another account that has not signed a release.
 6. Demonstration 3 is run with a receive-only alias, a catch-all, a revoked device, an administrator
@@ -58,7 +65,8 @@ Three reviewers found the same hole independently. It is the one critical findin
 7. `routes_head` in the receipt is the count and hash of, for each address and catch-all whose holder
    is the asking account: its commitment, its highest serial, its state, its stop flag and `may_send`.
    A client warns when a serial is higher than it last saw and it did not sign the change. A move away
-   and back raises the serial twice, so it shows.
+   and back raises the serial twice, so it shows. How the client gets the entries behind the hash, and
+   what else it warns on, is X-19.
 
 ### X-2. A catch-all never takes mail for an address that has a holder (RT-03, RT-11, RT-07)
 
@@ -67,6 +75,7 @@ Three reviewers found the same hole independently. It is the one critical findin
 2. An address that has a holder record is never resolved through the catch-all, whatever its state.
    Killed or stopped gives `550 5.1.1`. Expired, unverified, or without a valid KeyBundle gives `451`.
 3. After a catch-all is cleared or moved, a claim of an address in that domain needs an owner key.
+   X-18 point 2 widens this to every domain that has, or ever had, a catch-all.
 4. ADR-016 carries one table of the edge's answer for each kind of recipient in each state (snapshot
    fresh; vault away and snapshot valid; snapshot expired; rebuild). Every cell is filled from the
    rules in the records. With an expired snapshot the edge keeps listening and answers `451` for every
@@ -79,6 +88,10 @@ snapshot issued in the last 36 hours, holds an unexpired KeyBundle for the accou
 (ADR-013 point 9), and the vault has not declared itself restricted (ADR-007 point 8). ADR-018 point 8
 points to that sentence. While the vault holds no acknowledgement younger than 36 hours, it refuses
 route changes, enrolment and device links, and holds submissions.
+
+*Amended after the fixes (FX-30).* Read literally this stopped every enrolment, since a new account has
+no KeyBundle, and it contradicted X-9 point 5. X-24 splits it into authority for the install and
+authority for an account, and adds recovery to what the vault refuses.
 
 ### X-4. The reception horizon (RT-05, ST-02, RT-15)
 
@@ -170,7 +183,8 @@ to disturb or divert a member's incoming mail.
 
 ### X-8. The owner roster (RC-04, SG-03, RC-09, RC-10, SG-11, SG-12, SG-07, RC-17, RC-08)
 
-1. Roster n+1 carries exactly serial n+1 and the SHA-256 of roster n.
+1. Roster n+1 carries exactly serial n+1 and the SHA-256 of roster n. With a cancelled roster in
+   between, see X-21 point 1.
 2. A roster signed by the owner recovery key, and a roster signed by owner keys that changes
    `recovery_pub` or `recovery_enc_pub`, take effect 72 hours after the edge first receives them. The
    edge counts the 72 hours once, writes the moment to its audit chain, and reports it in every
@@ -187,9 +201,9 @@ to disturb or divert a member's incoming mail.
 5. **CTO decision (H35).** With a sole owner, a stolen and unlocked owner device cannot be removed by
    the sheet: the stolen key cancels the recovery roster. The record now says so, and says that the
    remedy is to found the install again. Rejected: letting the sheet prevail, which makes a stolen
-   sheet the stronger threat, since paper has no lock. The pilot should keep the owner key on a
-   hardware key that needs a PIN, so that an unlocked theft is unlikely; which device is the CEO's
-   choice (H21).
+   sheet the stronger threat, since paper has no lock. The pilot should keep the owner key where it
+   asks for a PIN or a passphrase at every use, so that an unlocked theft is unlikely; which device is
+   the CEO's choice (H21, and X-28 point 8). X-21 point 4 widens this decision to a stolen sheet.
 6. A delegation ends when a roster removes the key that signed it. A grant is accepted if its signer is
    in the current roster or is the current pin; `signer_ref` is used only in a rebuild. A configuration
    signed by a key since removed stays in force until a remaining owner signs the next version, and no
@@ -276,13 +290,14 @@ The fixes are applied as the storage reviewer proposed them, with these rulings.
 1. Delivery ids (ST-03). The vault keeps each delivery id with the stored message, and keeps the id
    after the message is deleted. Ids have no age limit; the 30 days of B5.3 goes, through `scr/004`. A
    recognised id is answered with `Ack`, before any quota check, and stores nothing. This store grows
-   by one id per message, inside the message ceiling of B0.3, so it is bounded.
+   by one id per message. *Amended after the fixes (FX-26):* it is not bounded, see X-28 point 1.
 2. What "encrypted spool" means (ST-11). Every message on the volume is sealed to its recipient. The
    volume itself is not encrypted under an edge key, so the inbound spool can be read after a TPM loss.
    A commit record holds delivery ids, account ids and hashes, and no address. `edge-out`'s record of
    submission ids and of each recipient's outcome holds addresses; it is encrypted under a key in the
-   TPM-sealed key file. After a TPM loss it cannot be read: the edge reports those submissions to the
-   vault as "outcome unknown", and nothing is sent again without the sender asking.
+   TPM-sealed key file. After a TPM loss it cannot be read: those submissions are "outcome unknown",
+   and nothing is sent again without the sender asking. *Amended after the fixes (FX-22):* the vault
+   marks them, not the edge, which can no longer read their ids (X-26 point 1).
 3. Leaving the spool (ST-05). A record leaves when the vault acknowledges it, or when delivery fails
    for good. It fails for good only when the account no longer exists, or when the record is damaged on
    the edge's disk. Never because of age, never because a mailbox is full, and not because an account
@@ -312,15 +327,17 @@ The fixes are applied as the storage reviewer proposed them, with these rulings.
    taken, and a backup number cannot show that nothing changed. The record of ADR-007 point 6 stays,
    for what it can do: name an older backup put in place of the newest.
 2. While restricted, the vault serves no account to any device and relays nothing to the edge except
-   acknowledgements of deliveries. Owner devices may reach the reconciliation calls only. It
+   acknowledgements of deliveries and the three other things X-25 point 1 names. Owner devices may reach the reconciliation calls only. It
    acknowledges or defers a delivery and never refuses one for good, and the edge treats no refusal as
    final until the lift. This replaces the narrower rule of RC-15.
-3. The restored vault says in `Hello` that it was restored, and from which `backup_seq`. From then
+3. The restored vault says in its handshake frame that it was restored, and from which `backup_seq`
+   (X-25 point 5 on the frame's name). From then
    until the lift the edge:
    (a) keeps its own table and accepts no snapshot content that lowers a serial or a version or removes
    a stop;
-   (b) sends the vault every grant, pin-chain link, roster, configuration, KeyBundle, device list and
-   stop it holds; the vault verifies the signed ones and adopts those newer than its own;
+   (b) sends the vault every grant, pin-chain link, roster, configuration, KeyBundle, device list,
+   stop and suspension it holds; the vault verifies the signed ones and adopts those newer than its
+   own (X-25 point 4 for suspensions);
    (c) answers `451` for every address on which the two tables still differ.
    The vault sets its snapshot version above the edge's before it sends one.
 4. The lift is a statement `{install_id, restored_backup_seq, store_head, roster_serial, issued}` signed
@@ -365,7 +382,9 @@ This adds to ruling X-9.
      which no other claim for it arrives (a starting value, judgment).
    Each client keeps its own account's chain and re-sends any link the edge lacks at every receipt
    check, so a chain that a stale vault cut short is repaired by the member's own device. If the list
-   the owner signs is older than a limit still to set, every record is treated as newer than the list.
+   the owner signs is older than a limit still to set, a record that equals the list is treated as
+   newer than the list. *Amended after the fixes (FX-06, FX-07):* these three cases are about pin
+   chains, and a shorter chain is never released by a device however old the list; see X-20.
    The residual is stated: between a rebuild and the member's next check, a chain cut short behind a
    stale list can be served under its older key.
 2. `store_head` also covers each account's `device_list_hash`. After a rebuild an account is served
@@ -381,9 +400,9 @@ This adds to ruling X-9.
    If the vault sees the edge's audit head go backwards, or a receipt's `store_head` behind the vault's
    copy, it alerts every owner and the edge is treated as re-keyed (RS-16).
 5. During the 72 hours of a pending roster no seal epoch can be signed and no restore can be lifted. An
-   edge re-key or a vault restore that falls in them waits. A restricted vault renews the snapshot only
-   for routes on which its table and the edge's agree. The operator guide says to keep a second owner
-   device (RS-12).
+   edge re-key or a vault restore that falls in them waits. A restricted vault may renew the snapshot
+   (X-25 point 2 says what that renewal does). The operator guide says to keep a second owner key on
+   a second device (RS-12, X-28 point 5).
 6. **CTO decision (H41), the return path after a TPM loss (RS-09).** The CEO's decision says to
    preserve protected return-path data for failure notices. The record seals the return path to an
    edge key, which is lost with the TPM, so a record still in the spool at that moment cannot be
@@ -392,7 +411,8 @@ This adds to ruling X-9.
    also keep the return path. Rejected for now: sealing the return path to a vault key, which would
    survive the loss but changes the sealing format while it is being frozen.
 7. "Accounted for" means delivered, still spooled, or bounced, counted against the edge's commit
-   records. The second store of ruling X-13 point 4 is not designed: where it is, how a re-keyed edge
+   records. *Amended after the fixes (FX-23):* there is a fourth outcome, and the count uses other
+   records; see X-28 point 2. The second store of ruling X-13 point 4 is not designed: where it is, how a re-keyed edge
    is admitted to it, and that delivery state is stored there too are open, and are settled before
    primary mail (RS-09).
 8. Wording (RS-17): the change of the edge's lookup key is called "lookup-key rotation", never a
@@ -409,7 +429,267 @@ then length-prefixed fields, covering every field except the signature itself an
 `…/sig/snapshot-ack`, `…/sig/submission-key`, `…/sig/install-descriptor`, `…/sig/delegation`,
 `…/sig/restore-lift`. The
 registry in `spec/crypto.md` is the final list. A delegated admin signs with the admin account's AIK,
-which every device of that admin holds, a stolen one included; the record says so.
+which every device of that admin holds, a stolen one included; the record says so. X-27 says which
+signatures this rule covers, adds three labels, and settles what a hash of a signed object covers.
+
+## Rulings after the fixes
+
+Five agents applied the rulings above to the records. Their reports are in `fix-reports/`. They found
+places where two rulings could not both be followed, gaps that left a fix unenforceable, and problems
+that no reviewer had raised. Each has an id (FX-01 onward) and a row in "Found while fixing" below. The
+rulings here settle them. They are the CTO's decisions, as above.
+
+### X-17. How the edge enforces the rule on moved addresses (FX-01, FX-02, FX-03, FX-38)
+
+Ruling X-1 point 3 told the edge to ask for the last holder's signature, but the edge kept no record of
+an earlier holder, and a grant had room for one signature. A second owner-signed grant would have
+looked normal. That reopened the critical finding.
+
+1. Each holder record on the edge gains `send_holder`: the account that last held the address with
+   `may_send` true, or none. It changes only when the edge accepts a grant that sets `may_send` to
+   true, and it then becomes that grant's account. Moving the address, setting `may_send` to false,
+   killing it and reviving it leave `send_holder` as it is.
+2. The edge accepts `may_send` true for an account only if `send_holder` is none, or is that account,
+   or the grant carries a release from the account that is `send_holder`.
+3. A release is `{label, install_id, addr_commit, from_account, to_account, serial}` under
+   `inkfoldmail/v1/sig/send-release`, signed by the AIK at the head of `from_account`'s pin chain as
+   the edge holds it. `serial` is the serial of the grant the release travels in, so one release
+   serves one grant. The grant gains one optional field for it.
+4. The rule holds in the four cases that matter:
+   - *A second owner-signed grant* that sets `may_send` to true after a move is refused, because
+     `send_holder` is still the earlier account.
+   - *A move away and back.* The address returns to the account that is `send_holder`, which may send
+     again with nobody else's signature. The account in between never becomes `send_holder`.
+   - *A vault restore.* `send_holder` lives on the edge, and the edge keeps its own table until the
+     lift (X-15 point 3).
+   - *An edge rebuild.* The owner's list carries `may_send` and `send_holder` for every holder record
+     (X-20 point 4). The signing tool takes them from the receipt that matched.
+5. Two residuals are stated in ADR-013 and ADR-018.
+   - The list is owner-signed. An owner who alters the signing tool and forces a rebuild of the edge
+     can write a false `send_holder`. That takes control of the edge host as well as an owner key.
+   - Whoever has root on the edge host can use the domain signing key directly and send as any
+     address. No rule inside the edge software prevents that; it is the live edge compromise that the
+     spec already lists among the risks it accepts. The rule binds an owner key, a delegation and the
+     vault, and demonstration 3 tests those.
+6. **CTO decision (H42).** When the account that is `send_holder` can no longer sign, because every
+   device and the recovery words are lost, or because the member has left and will not sign, the
+   address can still be given to another account to receive mail. It can never send again in V1. The
+   onboarding text and the operator guide say so. They also say that an address meant to pass from one
+   person to another is handed over with a release while the earlier holder can still sign. Rejected
+   for V1: a release that takes effect after a delay unless the earlier holder objects. It would cover
+   the member who lost everything, but it would let an owner key send as a member who is away for the
+   length of the delay. This is a two-way door. Revisit before primary mail, or before the first
+   install that is not one household.
+
+### X-18. What a delegation can do (FX-04, FX-05, FX-10)
+
+1. A delegation may sign an `account` grant with `may_send` true for a first address that has no
+   holder record and never had one. Such an address was never another member's, so X-1 point 5 is not
+   touched. Without this, an account made by an administrator could not send until an owner signed.
+2. A claim of an address in a domain that has, or ever had, a catch-all needs an owner key, whoever
+   asks. The claim takes mail that the catch-all's account was receiving. This answers RT-10 item 6.
+3. A grant is judged when the edge first verifies it. If the delegation it was signed under later
+   expires or ends, records already installed stay. After a rebuild the owner's list vouches for them.
+
+### X-19. The entries behind `routes_head` (FX-09)
+
+1. With the receipt the edge returns the entries behind `routes_head`: for each address and catch-all
+   of the asking account, its commitment, highest serial, state, stop flag and `may_send`. The client
+   recomputes the hash and compares the entries with its last copy. The per-account alias limit bounds
+   the list.
+2. The client warns on every difference it did not sign: a higher serial; a changed state, stop flag
+   or `may_send`; and an address that is no longer in its list.
+
+### X-20. After an edge rebuild: which rule covers which record (FX-06, FX-07, FX-08, FX-12)
+
+1. X-16 point 1 is about pin chains, one per account. "No other claim" there means no other chain for
+   the same account.
+2. Holder records follow X-9 point 5, and the 24 hours of X-16 point 1 do not apply to them:
+   - in the list, and the vault replays its grant: installed;
+   - in the list, with no replayed grant: `451`;
+   - not in the list, signed by an owner key: installed at once;
+   - not in the list, signed by a member or under a delegation: held until every account in the list
+     has completed a receipt check, or for 7 days (the starting value of X-9 point 5). It is then
+     installed only if no other grant for the same address arrived meanwhile. If one did, both stay
+     held until an owner key signs.
+   So a new claim cannot pass as an old grant by waiting a day.
+3. A chain shorter than the owner's list is never released by a device, however old the list. An old
+   list means only this: a chain equal to the list is no longer accepted on the list's word, and needs
+   the confirmation of X-9 point 3, as a chain longer than the list does.
+4. In the owner's list a holder record is
+   `(addr_commit, salt, account_uuid, serial, state, stop, may_send, send_holder)`. This widens X-9
+   point 6. Stops on routes therefore survive a rebuild without the vault's help.
+5. At a re-key, the roster that the owner's tool hands over directly (X-9 point 2) is in force at
+   once. The edge has no earlier state to protect, and the direct check is the anchor. If the last
+   receipt showed a roster still waiting out its 72 hours, the re-key waits until that roster's
+   `effective_at` (X-16 point 5). A cancellation signed in that time is part of the chain the tool
+   hands over. Senders' servers defer mail while the edge is down, as in any outage.
+
+### X-21. The roster chain (FX-13)
+
+1. Every link in the roster chain, a roster or a cancellation, names the SHA-256 of the link before
+   it. A cancelled roster keeps its serial, and the next roster takes the next serial.
+2. One roster waits at a time. While one waits, the edge refuses another successor. After a
+   cancellation the next may follow.
+3. X-8 point 4 (keep the first verified) is about two valid successors of the same link.
+4. **CTO decision (H35, widened).** The two keys can veto each other: an owner key cancels a roster
+   that the sheet signed, and the sheet cancels an owner-signed roster that changes the recovery keys.
+   So when either is stolen and its holder keeps objecting, neither side can remove the other. While
+   rosters keep waiting, no seal epoch can be signed and no restore lifted. Nothing is taken over, but
+   the install can no longer change its owners, and the remedy is to found it again. This holds for a
+   stolen sheet as it does for a stolen device of a sole owner. The record says so.
+
+### X-22. A device whose keys were copied (FX-34)
+
+1. Every device of an account holds the account's AIK. A stop or a revocation therefore holds against
+   a device that is lost, locked or honest. It holds against any device while the vault is honest,
+   because the vault relays no device list from a device it has revoked.
+2. A device whose keys were copied, working with a compromised vault, can sign a device list that
+   lists itself or a new device as active, and the edge accepts it (X-12 point 4). It can also sign a
+   rotation. Only a reset ends that: the recovery signing key comes from the words, which no device
+   holds, and after a reset the old AIK's bundles and device lists are refused (X-7 point 1).
+3. **CTO decision (H43).** When a member revokes a device as stolen, the client asks for the recovery
+   words and makes a reset in the same step. A member who has no words (H34) is told that the
+   revocation then depends on the vault being honest, and that the sure remedy is a new account.
+   Rejected for V1: a signing key for each device, certified by a key that no device holds. It would
+   let one device be cut off without the words, but it changes the identity design while it is being
+   frozen. Revisit after V1.
+4. Demonstration 3's revoked-device case is run three ways: an honest vault refuses the revoked
+   device; the edge refuses a submission from a stopped device that a vault relays; and after a reset
+   the edge refuses a device list and a submission signed under the old AIK, even when the vault
+   relays them.
+
+### X-23. The first setup, in order (FX-18)
+
+INV-8 lets no process start without a valid signed configuration. The configuration must list the
+edge's keys, and only the edge can make them. The order written into ADR-014 had `edge-keyd` run
+before any signed configuration existed. The first setup therefore uses two versions.
+
+1. The owner makes the owner key and the sheet, and signs roster 1. `init` builds configuration
+   version 1 and the owner signs it. It names the install, the domains and roster 1, and lists no edge
+   keys.
+2. The edge starts under version 1, with the fingerprint of roster 1 in its provisioning. `edge-keyd`
+   makes the edge's keys and shows their fingerprints on the console. An edge whose keys the current
+   configuration does not list accepts no mail and no link from the vault, and the vault pins an edge
+   only from the configuration.
+3. The owner makes the direct check of ADR-014 point 5 and signs version 2, which lists the three
+   keys. From then on the edge and the vault serve.
+
+No process starts without a signed configuration at any step. INV-8 holds as written and needs no
+change request.
+
+### X-24. Authority for the install and for an account (FX-30, FX-32)
+
+1. X-3 is split in two. The edge has *authority for the install* when it has installed and
+   acknowledged a snapshot issued in the last 36 hours, is not in a rebuild, and the vault has not
+   declared itself restricted. It has *authority for an account* when it has that and also holds an
+   unexpired KeyBundle for the account. Sending needs authority for the account. Enrolling a new
+   account, a device link and recovery need authority for the install only.
+2. During a rebuild there is one exception, X-9 point 5: a grant signed by an owner key is accepted.
+3. While the vault holds no acknowledgement younger than 36 hours, it refuses route changes,
+   enrolment, device links and recovery, and holds submissions. Recovery is included because it adds a
+   device and may be followed by a reset, and the edge must record both. ADR-009 says so. The cost is
+   stated: a member cannot recover while the edge has been out of reach for 36 hours.
+4. A route change is done when the edge has acknowledged it. Until then the vault reports it as
+   pending and the client shows it so. An alias made while the edge is out of reach is not yet in use.
+5. The 48 hours of X-4 point 4 are arithmetic for the reception promise: 16 days less 48 hours is 14
+   days. The 36 hours here are when sending and changes stop. In ordinary running a snapshot is sent
+   at most 24 hours after the last one.
+
+### X-25. The restricted vault, suspensions and the handshake frame (FX-15, FX-21, FX-24)
+
+1. A restricted vault sends the edge four things and nothing else: acknowledgements of deliveries; the
+   reconciliation frames of X-15 point 3; a renewal of the snapshot's expiry; and the lift.
+2. A renewal while the vault is restricted moves the snapshot's one expiry and changes no route.
+   Addresses on which the two tables differ stay at `451` under X-15 point 3(c), so no expiry for each
+   route is needed.
+3. A suspension travels as a device stop does: in its own frame at once, and in every snapshot. It
+   ends only by an explicit lift; a snapshot that omits it does not lift it. Submissions of the account
+   still queued on the edge are held, neither sent nor failed, and go out when the suspension is
+   lifted. If the outbound queue's ordinary time limit runs out first, they fail as any queued message
+   does. A suspension is not signed: the vault's word sets one and lifts one, and the record says so.
+4. Suspensions are among what the edge sends back after a vault restore (X-15 point 3(b)). Until the
+   lift, an account stays suspended if either side holds it suspended, and the owner's tool shows the
+   difference.
+5. A restored vault says that it was restored in its own handshake frame. B5.3 calls the vault's frame
+   `Welcome` and the edge's `Hello`. The records say "the vault's handshake frame", and `spec/evp.md`
+   fixes the name.
+
+### X-26. Submissions (FX-22, FX-33, FX-35)
+
+1. *Outcome unknown.* When a seal epoch ends, the vault marks as "outcome unknown" every submission it
+   handed to that epoch and holds no final outcome for. It does not send them again. The edge reports
+   nothing about them, since it can no longer read their ids. The client shows that the message may or
+   may not have gone out, and the sender chooses whether to send again. `key-expired` keeps its meaning
+   in ordinary running: the edge no longer holds the submission key, and knows it never accepted the
+   message.
+2. A repeated `Submit` whose id the edge already holds is answered from the record before any other
+   check, and sends nothing. So a message that went out before its device was stopped still shows as
+   sent.
+3. *Outbound limits.* A submission over the size limit is refused. When the outbound queue is full the
+   edge defers, and the submission stays on the vault. The numbers stay open (X-5).
+4. *Failure notices.* When the limit on notices for one return path is reached, further notices wait.
+   None is dropped, because X-13 point 3 allows only two reasons for sending none.
+
+### X-27. Signatures and hashes (FX-19, FX-29, FX-37, FX-40)
+
+1. X-14 means what it says: `install_id` is a signed field of every signature these records define.
+   The field lists in X-7 (the three links), X-8 (the cancellation), X-9 (the confirmation) and X-17
+   (the release) include it, also where a list was written without it.
+2. X-14 covers the signatures whose form this project defines. A signature whose form an outside
+   standard fixes follows that standard: the domain signature on outgoing mail, TLS and WireGuard, the
+   proofs shaped like DPoP, the signed boot measurement, and the update metadata.
+3. A hash of a signed object that another object names (the link before, the roster, the
+   configuration, `ck`) is taken over the signed bytes, the label and the fields, without the
+   signatures. Signing again does not change it.
+4. Each field has its own length prefix. The older form, one prefix over the whole payload, goes.
+5. Three more labels. `inkfoldmail/v1/sig/send-release` (X-17). `inkfoldmail/v1/sig/link-handover`, for
+   the new device's signature over its hand-over key and device key (X-10 point 1).
+   `inkfoldmail/v1/sig/install-manifest`, so that the install manifest and an account manifest no
+   longer share a label; the account manifest keeps the existing one.
+6. The snapshot acknowledgement is signed with the edge's seal key of the current epoch, the key that
+   signs its receipts.
+7. `store_head` covers everything the owner's list states: the holder records with all their fields
+   (X-20 point 4), the head of each pin chain, each account's KeyBundle version and
+   `device_list_hash`, the device stops, and the hashes of the roster and the configuration.
+8. The call that activates an account (RC-06) is signed with the recovery identity key,
+   `inkfoldmail/v1/recovery/sig`. The recovery signing key of X-7 signs resets and nothing else.
+
+### X-28. Smaller corrections (FX-14, FX-16, FX-17, FX-20, FX-23, FX-26, FX-28, FX-31)
+
+1. *Delivery ids.* X-13 point 1 called the store of ids bounded. It is not: an id outlives its message,
+   so the store grows by one id for every message ever received, 50,000 a day at the size B0.3 is
+   tested to. How long an id must be kept joins the numbers still to set, and is settled before
+   primary mail. The measurement is the longest time a record can wait on the edge before it is
+   delivered again.
+2. *"Accounted for"* has four outcomes: delivered, still spooled, bounced, or removed with an audit
+   entry and no notice (the two cases of X-13 point 3). The count is made against the list of what the
+   edge handed over (X-15 point 6) and the audit chain, because a commit record is removed once its
+   records have left.
+3. *No declared `SIZE`.* The edge then reckons with the size limit it advertises, 50 MB, so that the
+   sealed records of one message stay within 512 MiB. That is ten recipients at most; the next gets
+   `452 4.5.3` at `RCPT`, and the sender delivers to the rest in another transaction. No message is
+   left that no retry can deliver.
+4. A full mailbox has its own notice, to the member and the operator. It does not raise the "horizon
+   is short" notice and does not count against that notice's daily limit.
+5. "Keep a second owner device" means a second owner key, made on a second device and listed in the
+   roster. An owner key is never copied.
+6. *Founding again, and the recovery sheet.* The wrap under the recovery secret holds the old root
+   (X-10 point 2), and a vault can always serve an old wrap. So the re-anchor of X-7 point 6 is
+   followed by a reset: the client asks for the words and makes new ones, and the member destroys the
+   old sheet. A member without the words has no working recovery afterwards, is told so, and must not
+   use an old sheet if it turns up.
+7. A member who has lost the words and forgets the password, but still has a device: under H34 and H36
+   nothing replaces the password. The device keeps working, and no new device can be added. The
+   onboarding text names this case. The remedy is a new account.
+8. *The owner key's device* (X-8 point 5, H21). What matters is that the key asks for a PIN or a
+   passphrase at every use, so that a stolen device is not an unlocked one. A hardware security key
+   does that and has to be bought, which is the CEO's decision under the money rules. A spare computer
+   that keeps the key file under a passphrase does it at no cost. H21 stays with the CEO; its
+   recommendation now says a spare computer with a passphrase at every signing.
+9. *Confirmed as the fixers wrote them:* the client state "edge unreachable" (SG-18); the column "What
+   will set it" in ADR-019's table of numbers; plain `451` where no ruling gives an enhanced code,
+   since the spec has one only for `451 4.7.0`.
 
 ## Every finding
 
@@ -531,6 +811,54 @@ Severity is the reviewer's. C is critical, H high, M medium, L low.
 | RS-16 | M | Loss of the volume and loss of the TPM are folded into one | Fixed, ruling X-16 point 4 | 001, 015 |
 | RS-17 | L | Wording: "two checks", two meanings of re-key, the sheet's two keys | Fixed, ruling X-16 point 8 | 001, 013, 014 |
 
+### Found while fixing (40: 1 critical, 10 high, 17 medium, 12 low)
+
+These came from the five agents that applied the fixes, and one (FX-38) from the CTO. No reviewer
+raised them. The severities are the CTO's.
+
+| Id | Severity | What | Outcome |
+|---|---|---|---|
+| FX-01 | critical | The edge keeps no record of who may release a moved address, and a grant has one signature. The fix for RC-01 could not be enforced: a second owner-signed grant looked normal | **Fixed**, ruling X-17. ADR-013, ADR-001, ADR-018 |
+| FX-02 | high | An address moved away and back needs the other account's signature before its first holder can send again | **Fixed**, ruling X-17 point 4 |
+| FX-03 | high | A member who loses every device and the words can never send from the old address again | **CTO decision H42**, X-17 point 6. Stated in ADR-013, ADR-017 and the onboarding text |
+| FX-04 | medium | An account made under a delegation could not send until an owner signed | **Fixed**, ruling X-18 point 1 |
+| FX-05 | medium | No rule for a first address under a catch-all claimed under a delegation (RT-10 item 6) | **Fixed**, ruling X-18 point 2 |
+| FX-06 | high | After a rebuild, a fresh member claim could pass as a replayed grant after 24 hours, although new claims are refused for up to 7 days (X-9 point 5 against X-16 point 1) | **Fixed**, ruling X-20 points 1 and 2 |
+| FX-07 | medium | A stale list made every record "newer", which a device can release, although a shorter chain is never released by a device | **Fixed**, ruling X-20 point 3 |
+| FX-08 | medium | Stops on routes are not in the owner's list, so after a rebuild they depend on the vault sending them again | **Fixed**, ruling X-20 point 4 |
+| FX-09 | medium | `routes_head` is a hash. No record says how a client gets the entries behind it, and no warning is defined for a stop | **Fixed**, ruling X-19 |
+| FX-10 | low | Nothing says whether a grant stays valid after its delegation expires | **Fixed**, ruling X-18 point 3 |
+| FX-11 | medium | The ceiling of 5,000 aliases counts deleted ones, so it can be used up for good | **Later document**: the per-account alias limit is a number still to set (ADR-013) |
+| FX-12 | high | A roster that was delayed and is in force waits 72 hours again on a rebuilt edge; the key it removed is current there meanwhile and can cancel it | **Fixed**, ruling X-20 point 5 |
+| FX-13 | high | How a waiting or cancelled roster counts is not said. A stolen sheet can keep a roster waiting and so block seal epochs and restore lifts | **CTO decision H35, widened**, ruling X-21 |
+| FX-14 | medium | Founding the install again leaves the recovery wrap holding the old root | **Fixed**, ruling X-28 point 6 |
+| FX-15 | medium | A suspension is unsigned and is not among what the edge sends back after a restore, so a lift could undo it. How it reaches the edge is not said | **Fixed**, ruling X-25 points 3 and 4 |
+| FX-16 | low | A member with a device but without words or password cannot set a new password; the onboarding text is silent | **Fixed**, ruling X-28 point 7 |
+| FX-17 | low | "Keep a second owner device" reads as copying an owner key | **Fixed**, ruling X-28 point 5 |
+| FX-18 | high | The first-setup order had `edge-keyd` run before a signed configuration exists, which INV-8 forbids | **Fixed**, ruling X-23 |
+| FX-19 | medium | X-14 puts `install_id` in every signature, but five field lists omit it; standard signatures cannot take the form; what a hash of a signed object covers is not said | **Fixed**, ruling X-27 points 1 to 4 |
+| FX-20 | low | X-8 point 5 favours a hardware key, H21 recommends a spare computer | **Fixed**, ruling X-28 point 8. H21 stays the CEO's |
+| FX-21 | medium | A restricted vault "relays nothing" yet renews the snapshot and sends the lift; renewing some routes implies an expiry for each route | **Fixed**, ruling X-25 points 1 and 2 |
+| FX-22 | high | After a TPM loss the edge must report submissions as "outcome unknown" but cannot read their ids, while ADR-006 fails the same submissions as `key-expired` and offers to resend | **Fixed**, ruling X-26 point 1 |
+| FX-23 | medium | "Accounted for" has no case for a record removed without a notice, and is counted against commit records that are removed | **Fixed**, ruling X-28 point 2 |
+| FX-24 | low | The ruling has the vault speak in `Hello`, which is the edge's frame in B5.3 | **Fixed**, ruling X-25 point 5. **Later document** for the name: `spec/evp.md` |
+| FX-25 | medium | No reply is given for the caps on signatures verified and on DNS queries | **Later document**: settled with the numbers, in the sender-authentication contract (card T10) |
+| FX-26 | medium | The store of delivery ids was called bounded and is not | **Fixed**, ruling X-28 point 1. The retention is a number still to set |
+| FX-27 | high | If the vault and the edge are both lost, each recovery needs the other's state, and no record gives the order | **Open**. Carried forward; the records say the case is not covered |
+| FX-28 | high | With no declared `SIZE`, a message to many recipients that passes 512 MiB is deferred and no retry can succeed | **Fixed**, ruling X-28 point 3 |
+| FX-29 | low | One label for two manifests; no label for the link hand-over signature; no key named for the snapshot acknowledgement | **Fixed**, ruling X-27 points 5 and 6 |
+| FX-30 | medium | X-3 read literally stops every enrolment and contradicts X-9 point 5; recovery is not covered; ADR-009 is silent | **Fixed**, ruling X-24 |
+| FX-31 | low | A full mailbox raises the "horizon is short" notice and uses up its daily limit | **Fixed**, ruling X-28 point 4 |
+| FX-32 | medium | An alias made while the edge is out of reach is accepted by the vault and unknown to the edge | **Fixed**, ruling X-24 point 4 |
+| FX-33 | medium | A repeated `Submit` from a device stopped after the message went out is refused before the record is read, so a sent message shows as failed | **Fixed**, ruling X-26 point 2 |
+| FX-34 | high | A device whose keys were copied holds the AIK and, with a compromised vault, can list itself as active again. This is demonstration 3's revoked-device case | **CTO decision H43**, ruling X-22 |
+| FX-35 | low | No ruling says what happens at the outbound limits or at the limit on failure notices | **Fixed**, ruling X-26 points 3 and 4 |
+| FX-36 | low | Two cells of ADR-016's answer table are open (an address with a holder in a retired domain), and two `451` answers have no enhanced code | **Later document**. Carried forward |
+| FX-37 | low | What `store_head` covers was said in pieces | **Fixed**, ruling X-27 point 7 |
+| FX-38 | medium | No record says that root on the edge host can send as any address with the domain signing key | **Fixed**: stated as a residual, ruling X-17 point 5 |
+| FX-39 | low | Seams between records: a wrong pointer in ADR-013 point 1; ADR-013 point 8 lists "quota state" where ADR-016 says "mailbox full" flag | **Fixed** in ADR-013 |
+| FX-40 | low | RC-06 has a call signed by "the recovery signing key", which X-7 reserves for resets | **Fixed**, ruling X-27 point 8 |
+
 ## Open questions carried forward
 
 - **The published load of demonstration 1.** No record sets it. The CTO sets it in the test plan,
@@ -541,3 +869,18 @@ Severity is the reviewer's. C is critical, H high, M medium, L low.
   or a TPM". The owner key is no longer on the vault (ADR-014). What unlocks it is not decided. With
   login separate from decryption, a stolen copy lets an attacker guess passwords offline, which yields
   logins and no mail keys. Owner: SCR-007.
+- **The vault and the edge both lost at once (FX-27).** A restored vault takes the edge's lists before
+  it admits a device, and a rebuilt edge takes the vault's replay. No record gives the order. Owner:
+  ADR-007 and ADR-013, before the pilot's restore drill. Until then the records say the case is not
+  covered.
+- **What the edge does at the caps on signatures verified and on DNS queries (FX-25).** Set together
+  with the two numbers, in the contract for sender authentication (card T10).
+- **Two cells of ADR-016's answer table (FX-36):** an address with a holder record in a domain that has
+  been retired. The CTO's leaning, a judgment: `550 5.1.1`, as for a killed address. Owner: ADR-016,
+  before the freeze. The enhanced codes for the two plain `451` answers are fixed with the SMTP reply
+  table in the same step.
+- **Frame names (FX-24):** the vault's handshake frame, the suspension frame and its lift. Owner:
+  `spec/evp.md`.
+- **A signing key for each device (X-22),** so that a copied device can be cut off without the
+  recovery words. After V1.
+- **A delayed release for an address whose last sender cannot sign (H42).** Before primary mail.

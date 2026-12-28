@@ -49,8 +49,8 @@ here.
 
 | Class | Rows |
 |---|---|
-| `CTO` | 45 |
-| `CEO` | 9 |
+| `CTO` | 44 |
+| `CEO` | 10 |
 | `waits` | 13 |
 | Total | 67 |
 
@@ -91,7 +91,7 @@ Confidence is high, medium or low, followed by what would change my mind.
 | (b) | For an account held on the edge, after a lift with the cause `edge holding` in which nothing was lost, design C says in one place that sessions go on and in another that no device has a session. | Design C, sections 3.6 and 3.4; ADR-007 point 8 (i) and (j) | None. It is question 2 of the unsettled corner. | `waits` (the unsettled corner) | High. |
 | (c) | Design C makes the refusal "no such account" final when the edge holds neither a pin nor a line for the account; design A makes it a deferral without an account end. | Design C, section 3.7; design A, section 3, "The account end"; ADR-019 point 7 and "Open" | Design A's rule: final only with an account end; in every other case a deferral and an alert, and the record is kept. Both designs already agree that ADR-019 point 7 stays as it is in ordinary running until the end record is in the contracts, so the ruling binds from then. | `CTO` | Medium. If an honest install can routinely hold mail for an account of which the edge has neither pin nor line, that mail would wait until an operator acts, and a way out has to be designed. I found no such case. |
 | (d) | Past 36 hours a vault must refuse recovery if the edge is only out of reach and allow it if the edge is lost, and nothing tells the vault which it is. | ADR-009 point 2 and "Open"; ADR-016 point 10 and "Open" item 4; design A, section 9, open point 5 | None while the questions stand. The only fact that could tell the vault is an owner-signed configuration that lists new edge keys, and that reaches the vault as a placed file. Whether a vault that restarted may act at all while the edge is away is the other question. Until both are answered the vault refuses, which is the rule of ADR-016 point 10. | `waits` (WB-09 and WC-11) | Low. If the CTO finds a fact the vault already holds that separates the two cases, this becomes a `CTO` row. |
-| (f) | Design B stores a roster link signed under a waiting roster behind it, while ruling X-21 point 2 lets one roster wait and refuses any other successor. | Design B, section 3.2; ADR-014 point 4 and "History"; ruling X-21 point 2 | Design B stands, and ruling X-21 point 2 is narrowed to "a second successor of the same link is refused", which is X-21 point 3. A link stored behind a waiting one has no force before it, and is void when it is cancelled (design B, section 5, FX-58). Add one bound: how many links a verifier stores behind a waiting one, number to set. | `CTO` | Low. The stricter reading (refuse and do not store) also fails closed and keeps less state, at the cost of one wait for each delayed link at a device that was away. If the attack reports show that the stored link was never attacked, the stricter reading is safer. I did not read them. |
+| (f) | Design B stores a roster link signed under a waiting roster behind it, while ruling X-21 point 2 lets one roster wait and refuses any other successor. | Design B, section 3.2; ADR-014 points 2 and 4 and "History"; ADR-001 point 1; ADR-009 point 9; ruling X-21 point 2 | *Corrected after the review of pull request 15.* X-21 point 2 stands, for every verifier: the link is refused and nothing is stored (working reading X-70, not in force). Design B's "stored behind it" and "one wait for a chain received whole" are marked not in force. This table first proposed the opposite. | `CEO` (it contradicts design B as merged) | Medium. The reviewer's case: a copy of a sole owner's recovery sheet signs a link that nobody can cancel while the roster in force lists only the lost key. The attack reports did not replay it. A rule by which a stored link's clock starts only when the link before it takes force, with stored links reported and bounded, would change it; that rule also ends "one wait". |
 | (g) | The owner device "never connects to anything", yet a host's keys are read over SSH from the owner's computer. | ADR-014 points 1 and 5 and "Open" item 8; design B, sections 1 and 3.5 | The owner device never connects. Another computer fetches the host's request file, over SSH or otherwise, and that channel proves nothing. The tool lists a key only after the owner has compared its fingerprint with the host's console, which design B, section 3.5, already demands before it signs. | `CTO` | Medium. If the CEO's "independently authenticated channel" (R-04 / R-05) is read as not met by a console alone, the SSH path with a host key checked at provisioning has to stay, from a second computer. |
 | (h) | See VA-22c. | | Closed by the ruling of VA-22c. | `CTO` | As VA-22c. |
 | (i) | When an install is founded again, no text says under which roster chain or `install_id` the tool verifies the old install's grants and receipts. | ADR-001 point 3 and "Open" item 5; ADR-014 point 7 and "Open" item 9 | None here: the list that founding again uses is WA-10, part 2. | `waits` (WA-10, part 2) | Medium. On a "yes" the remaining text is wording for the CTO: what the tool marks "not proven". |
@@ -145,10 +145,10 @@ status tables.
 
 | Id | Settled by | Note | Rests on |
 |---|---|---|---|
-| VA-02 | Design A, section 5; ADR-001 point 7: a reset on a held chain is refused | | WA-10, part 1 |
-| VA-03 | Design A, section 5; ADR-001 points 6 and 7: no confirmation exists, and a lost race is signed again | What the device keeps for that is VA-19a | WA-10, part 1 |
+| VA-02 | Design A, section 5; ADR-001 point 7: a reset on a held chain is refused | In part. How a member with the current words then repairs the account is step 4, not settled | WA-10, part 1; the unsettled reset (design A, section 9) |
+| VA-03 | Design A, section 5; ADR-001 points 6 and 7: no confirmation exists, and a lost race is signed again | In part. The repair is step 4, not settled. What the device keeps to sign again is VA-19a | WA-10, part 1; the unsettled reset (design A, section 9) |
 | VA-06, VA-20, VB-35 | Design A, section 5; ADR-013 point 9; ADR-016 point 10: no time window is left | Stated losses: an alias nobody reported; a held account's mail bounces after about 5 days | WA-10, part 1 |
-| VA-07 | ADR-013 points 4 and 5; ADR-018 point 4: `kind` and `assigned_by` | `assigned_by` is one of the facts of VA-17 | Nothing |
+| VA-07 | ADR-013 points 4 and 5; ADR-018 point 4: `kind` and `assigned_by` | After a rebuild `assigned_by` returns only through the owners' list, as one of the facts of VA-17 | WA-10, part 1, for the time after a rebuild; nothing before it |
 | VA-10, items 2 and 4 | ADR-001 point 7, ADR-014 point 8, ADR-017 point 8 (the household); ADR-018 (the sentence on the daily list is gone) | | Nothing |
 | VA-11, the receipt | Design A: `send_holder` is in the entry, entries go to the `send_holder` too, a release names an epoch | The rest is VA-11a and VA-11b | Nothing |
 | VA-15 | ADR-001 point 7; ADR-013 point 9; ADR-016 point 10: what is refused is listed, the rest follows its ordinary rule | | WA-10, part 1 |
@@ -161,16 +161,16 @@ status tables.
 | VB-01 | Ruling X-30 | One point opened by it: table 1 | Nothing |
 | VB-02 | Ruling X-31 | Two points opened by it: table 1 | Nothing |
 | VB-03 | ADR-007 point 8 (d); ADR-019 point 7; design C, section 5 | | WB-09 |
-| VB-04 | ADR-007 point 8 (b), (c), (n); design C, section 5 | Stated loss: some rollbacks stay silent | WB-09 |
-| VB-06, the account end | ADR-013 point 4; ADR-007 point 8 (g) and (i); ADR-019 point 7 | The empty account: table 1 | WB-09 for the lift |
+| VB-04 | ADR-007 point 8 (b), (c), (n); design C, section 5 | Stated loss: some rollbacks stay silent. A rollback is noticed only at a handshake with the edge | WB-09 and WC-11 |
+| VB-06, the account end | ADR-013 point 4; ADR-007 point 8 (g) and (i); ADR-019 point 7 | In part: while the edge is HOLDING or rebuilding. In ordinary running the vault's answer is still final; the new rule is working reading X-67, not in force. The empty account: table 1 | WB-09 for the lift; X-67 for ordinary running |
 | VB-07 | Ruling X-32 | Two points opened by it: table 1 | The CEO on X-32, for delivery |
 | VB-10 | ADR-007 point 8 (e) and (f) | | WB-09 |
 | VB-11 | ADR-007 point 8 (g) and (i); design C, sections 3.4 and 3.6 | One pair of sentences in those sections is gap (b) | WB-09 |
-| VB-13 | ADR-006 point 9; ADR-018 point 6; design C, section 5 | | Nothing |
-| VB-14, two parts | Design C, section 5: what a restore marks; outcomes for ids the vault lacks | | Nothing |
-| VB-33 | ADR-007 point 8 (d); ADR-003 point 4; ADR-009 point 2 | How the index after the lift is built is not settled (ADR-007 point 8 (i), step 2) | Nothing |
+| VB-13 | ADR-006 point 9; ADR-018 point 6; design C, section 5 | In part: it rests on "outcome unknown", which is no state in the schema | VB-14a (the CEO); WB-09 for the lift |
+| VB-14, two parts | Design C, section 5: what a restore marks; outcomes for ids the vault lacks | In part: both rest on "outcome unknown", which is no state in the schema | VB-14a (the CEO); WB-09 for the lift |
+| VB-33 | ADR-007 point 8 (d) and (i), step 2; ADR-003 point 4; ADR-009 point 2 | In part. The index after the lift is built from the adopted device list. What becomes of a member whose device is in no adopted list is not settled | The unsettled reset (design A, section 9); WC-11; WB-09 for the lift |
 | VB-34, third and fourth items | ADR-007 point 3 (`restored_from`); "Spec changes owed" in ADR-006, ADR-007 and, in part, ADR-008 | | Nothing |
-| VB-37, first and fourth items | Design A, event 16; ADR-015 point 6 (no moment written by a lost edge is used) | | WA-10, part 1, for the first |
+| VB-37, first and fourth items | First: design A, event 16. Fourth: ADR-014 point 4 and ADR-015 point 6 (no moment written by a lost edge is used; each party counts alone, and a roster reaches a host as a placed file) | | WA-10, part 1, for the first; WB-09 for the fourth |
 
 ## Not in either table
 

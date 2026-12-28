@@ -1,4 +1,4 @@
-# infoldmail: company rules
+# inkfoldmail: company rules
 
 A zero-access mail server in Rust, written from scratch: a VPS **edge** and a home or office
 **vault**. Self-hostable by a household or a small organisation: one organisation per install,
@@ -50,14 +50,14 @@ Matt's five triage roles mapped onto the factory's labels. See `docs/agents/tria
 
 ### Domain docs
 
-Single-context: `GLOSSARY.md` and `docs/adr/` at the root, created when first needed. See
-`docs/agents/domain.md`.
+Single-context: `GLOSSARY.md` at the root and decisions in root `adr/` (the spec's layout), created when
+first needed. See `docs/agents/domain.md`.
 
 ## How work moves (GitHub labels)
 
 1. CPO writes a PRD and an issue: `feature` → `ready-for-build`.
 2. CTO plans it: `in-progress`, briefs engineers, reviews, merges → `needs-acceptance`.
-3. CPO walks the flow through the product's interface (the terminal for `infoldmail init`, `infoldmail doctor` and `infoldmail-admin`, real SMTP sessions against a running edge, and real JMAP requests against a running vault): `shipped` (closed) or back to `ready-for-build` with the reason.
+3. CPO walks the flow through the product's interface (the terminal for `inkfoldmail init`, `inkfoldmail doctor` and `inkfoldmail-admin`, real SMTP sessions against a running edge, and real JMAP requests against a running vault): `shipped` (closed) or back to `ready-for-build` with the reason.
 4. CMO turns `shipped` issues into the changelog and drafts.
 - `bug`: anyone files; the CPO prioritises, the CTO fixes.
 - `marketing`: the CMO's queue.
@@ -86,13 +86,13 @@ in the factory log. Never upgrade a plan, add a payment method or choose a paid 
 
 ## Stack and conventions
 
-**The spec.** `spec/SPEC.md` is the infoldmail Development Specification v1.1 (28 December 2026). It
+**The spec.** `spec/SPEC.md` is the inkfoldmail Development Specification v1.1 (28 December 2026). It
 is the only spec: SPEC v1, the Second-Pass Review and Scope Amendment A1 are merged into it and are
 not consulted separately. Its status is design only: no code exists, and no human cryptographer or
 external auditor has reviewed it. Section numbers in this file (B4, B10 and so on) point into it.
 
-- **Language and build:** Rust, one Cargo workspace: 26 library crates (`infold-*`) and 11 binaries
-  (`edge-*`, `vault-*`, `infoldmail`, `infoldmail-admin`, `infold-relay`), plus `xtask` for repo
+- **Language and build:** Rust, one Cargo workspace: 26 library crates (`inkfold-*`) and 11 binaries
+  (`edge-*`, `vault-*`, `inkfoldmail`, `inkfoldmail-admin`, `inkfold-relay`), plus `xtask` for repo
   tasks (B4). Static musl binaries for x86-64 and aarch64, under 25 MB each (B1.3).
 - **Package manager:** cargo, crates.io only, checked by cargo-deny and cargo-vet (B10.4).
 - **Test runner:** cargo-nextest, with proptest, cargo-fuzz, turmoil, Kani and cargo-mutants (B10.2,
@@ -112,10 +112,11 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   others). Every version and licence there is re-checked at gate G3 before it is used.
 - **Not decided yet:** the TUF client, SLIP-39 and certificate-issuance crates (chosen at G3), the
   CI provider, and the open items in the spec's Appendix E. The CTO proposes them in `docs/plan.md`.
-- **Two layouts, not reconciled yet:** the spec (B11.7) keeps decisions and plans in root `adr/`,
-  `plan/` and `scr/`, proposes its own text for this file, and makes `AGENTS.md` a symlink to it.
-  The factory uses `docs/adr/`, `docs/plan.md` and this file. The CEO picks one before the first
-  ADR is written.
+- **Layout (CEO decision, 2026-12-28): the spec's (B11.7).** Engineering artefacts live at the
+  root: `spec/`, `adr/`, `plan/` (task cards in `plan/tasks/`, status in `plan/status/`), `scr/`,
+  `vectors/` and `crates/`. `docs/` holds the product, marketing and company files. `docs/plan.md`
+  stays the CTO's one-row-per-PR table, and each row links its task card. This file is the
+  factory's rules file, and `AGENTS.md` is a symlink to it.
 
 ## Hard rules for every agent
 
@@ -133,11 +134,14 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   design (B0.9) and the design history (B0.8) are reopened only through an SCR.
 - **INV-1..INV-16 (B1.2) are absolute.** If the spec is ambiguous or wrong: stop, write
   `scr/NNN-*.md`, and say what is blocked. Never improvise protocol, crypto or schema.
-- **Human gates (B11.2) sit on top of the grant above.** G1 threat model and invariants, G2 crypto
-  spec and vectors, G3 every new dependency, G4 the contract freeze, G5 DNS, hosts, secrets,
-  production and signing keys, G6 release and audit. A PR that crosses a gate gets the
-  `ceo-decision` label and merges only after the CEO's yes is recorded on it.
-- **Dependencies:** only the CEO adds one, at G3. An agent that needs a crate files an SCR and stops.
+- **Gates G1–G6 (B11.2) are checkpoints, not holds (CEO decision, 2026-12-28).** The grant above
+  covers a PR that crosses a gate: the CTO merges it when its evidence proves it works, and the
+  CEO reviews after the fact. So that the CEO can, the PR body carries the approval summary the
+  spec asks for at that gate. What the grant never covered stays the CEO's: spending, accounts,
+  anything public, and the G5 items themselves (DNS, hosts, secrets, production, signing keys).
+- **Dependencies:** an engineer never adds one: it files an SCR and stops. The CTO decides at G3,
+  and the PR that adds a crate carries the spec's checks as evidence: cargo vet, and that the
+  crate exists on crates.io, with its age and its owner (B11.8).
 - **Never:** `unsafe`; `unwrap`, `expect`, `panic!` or `todo!` outside tests; delete, skip or weaken
   a test; log data that isn't `Redacted`; edit a crate the task card doesn't own.
 - **Engineers use no web tools.** Their only network use is cargo against crates.io. No production
@@ -163,6 +167,9 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
     of 🔴 files comes on top of that review, not instead of it.
   - "Parallel agents" means subagents in worktrees, never agent teams: `.claude/settings.json` sets
     `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` to `0` (B11.7).
+  - Effort (CEO decision, 2026-12-28): engineers run at high effort, as the spec says (B11.1). The
+    CTO sets the Agent tool's `effort` to `high` for every engineer; review subagents keep the
+    CTO's default.
   - Fable 5.2 costs twice Opus 5.6 per token at list price (B11.1); review spend goes in the factory
     log.
 

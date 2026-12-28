@@ -3,7 +3,7 @@
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-8. Related: finding AF-01 in `spec/review/step-0-findings.md`.
 - Date: 2026-12-28. Amended the same day after the independent review (R-27, R-43). Revised the same day for the CEO's architecture decision.
-  Amended on 2026-12-28 after the second review: ST-01, ST-09, ST-16.
+  Amended on 2026-12-28 after the second review: ST-01, ST-09, ST-16, FX-28.
 
 ## Context
 
@@ -57,7 +57,9 @@ ceiling.
    `452 4.3.1` (B5.1).
    - *Too many recipients for the size.* The edge uses the declared `SIZE` to refuse at `RCPT`, with
      `452 4.5.3`, each recipient beyond the number that fits in 512 MiB at that size. The sender then
-     delivers to the rest in a second transaction (finding AF-19).
+     delivers to the rest in a second transaction (finding AF-19). With no declared `SIZE` the edge
+     reckons with the size limit it advertises, 50 MB. Sizes count as padded (B5.2). No message is left
+     that no retry can deliver.
    - *A message that can never fit.* A permanent `552 5.3.4` is given only when the sealed record for a
      single recipient exceeds a cap that does not change: the per-message cap, the per-account share or
      the sender-network floor.
@@ -95,7 +97,9 @@ measurement that will set it.
   snapshot and a pin change be written; `init` refuses a limit that does not leave room for staging, the
   outbound cap and the reserve; a write that fails for lack of space gives `452 4.3.1` and leaves no
   commit record; a message with a declared `SIZE` of 20 MB to nine recipients gets `452 4.5.3` for the
-  ninth and is delivered to eight; a record that is too large for one recipient gets `552 5.3.4`.
+  ninth and is delivered to eight; a message with no declared `SIZE` gets `452 4.5.3` for the first
+  recipient that would not fit at 50 MB, and the rest are delivered in another transaction; a record
+  that is too large for one recipient gets `552 5.3.4`.
 
 ## Revisit trigger
 

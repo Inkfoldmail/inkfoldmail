@@ -2,7 +2,7 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-9. Related: ADR-001, finding AF-18 in `spec/review/step-0-findings.md`.
-- Date: 2026-12-28. Amended the same day after the independent review (R-09, R-35). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RC-02, RC-06, RC-11, RC-12, RC-13, RC-16, RC-21, SG-04, RS-02.
+- Date: 2026-12-28. Amended the same day after the independent review (R-09, R-35). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RC-02, RC-06, RC-11, RC-12, RC-13, RC-16, RC-21, SG-04, RS-02. Then for what was found while fixing: FX-14, FX-29, FX-30, FX-40.
 
 ## Context
 
@@ -34,8 +34,13 @@ member already trusts, or by the member's own recovery secret.
 
    An invite creates an account. The one exception is the *re-anchor invite*, used when the install is
    founded again (ADR-014 point 7). It names an existing account. The client signs a new binding with
-   its existing `aik_pub` and `recovery_pub`, keeps every key, and tells the member that the install's
-   root is changing (ADR-001 point 3).
+   its existing `aik_pub` and `recovery_pub`, so the re-anchor itself keeps every key, and it tells the
+   member that the install's root is changing (ADR-001 point 3).
+
+   The re-anchor is followed by a reset (ADR-001 point 8), because the wrap under the recovery secret
+   still holds the old root (point 9) and a vault can always serve an old wrap. The client asks for the
+   recovery words and makes new ones, and the member destroys the old sheet. A member without the words
+   has no working recovery afterwards, is told so, and must not use an old sheet if it turns up.
 2. **One listener, four accepted identities.** The vault's client-certificate verifier accepts:
    - a device certificate issued by the device CA and not revoked;
    - a certificate whose public-key hash belongs to an invite that is unused and unexpired;
@@ -54,14 +59,23 @@ member already trusts, or by the member's own recovery secret.
    device, because its own list of revoked devices may be out of date. Owner devices may reach the
    reconciliation calls only. The vault takes the device lists and stops the edge holds before it admits
    any device.
+
+   *When the edge is out of reach.* While the vault holds no edge acknowledgement younger than 36
+   hours, it refuses enrolment, device links and recovery (ADR-016 point 10). Recovery is included
+   because it adds a device and may be followed by a reset, and the edge must record both. The cost: a
+   member cannot recover while the edge has been out of reach for 36 hours. All three need the edge's
+   *authority for the install*. They do not need a KeyBundle that already exists, which a new account
+   does not have.
 3. **Enrolment, link and recovery calls** are also signed with the signing key of the invite, the link
    or the recovery identity (point 9), in the same shape as a DPoP proof. These are defined exceptions
-   to INV-4, which otherwise requires a registered device key.
-4. **When an invite or a link is used** its identity is removed from the verifier. Later handshakes with
-   it fail. An invite is still unused while the member is confirming the recovery words. The device
-   sends the enrolment binding only after the words have been entered again and have reproduced the keys
-   derived from them. Until then nothing the device generated has left it, and a restart begins again
-   with new words (ADR-017 point 4).
+   to INV-4, which otherwise requires a registered device key. The call that activates a new account is
+   signed with the recovery identity key, `inkfoldmail/v1/recovery/sig` (point 4).
+4. **When an invite or a link is used** its identity is removed from the verifier. Later handshakes
+   with it fail. An invite is still unused while the member is confirming the recovery words. The
+   device sends the enrolment binding only after the words have been entered again and have reproduced
+   the keys derived from them. Until then nothing the device generated has left it, and a restart
+   begins again with new words. The vault marks the account active only after one call signed with the
+   recovery identity key (ADR-017 point 4).
 5. **Who serves what:**
    - *The secret never travels in an `https` URL.* It is carried only by the `inkfoldmail://` link and
      its QR code, which load no page. A page served by the vault or the edge could read a secret from
@@ -94,10 +108,10 @@ member already trusts, or by the member's own recovery secret.
 
    The new device signs its hand-over key and its device key with the link signing key. The trusted
    device verifies that signature against the link key it derived itself before it seals the account key
-   or signs the device list, and refuses otherwise. The label of that signature is fixed in
-   `spec/crypto.md`. So the vault cannot put a key of its own in place of either one. In the same sealed
-   message as the account key, the trusted device hands over the roster chain it holds. The new device
-   pins that roster, and never one the vault names.
+   or signs the device list, and refuses otherwise. That signature has the label
+   `inkfoldmail/v1/sig/link-handover`. So the vault cannot put a key of its own in place of either one.
+   In the same sealed message as the account key, the trusted device hands over the roster chain it
+   holds. The new device pins that roster, and never one the vault names.
 9. **Recovery: a new device, admitted by the member's recovery secret.** A member with no device types
    their recovery words into a fresh app, with the account id and the host, which the recovery sheet
    also carries. The app derives the account's recovery identity from the words (HKDF labels
@@ -108,8 +122,10 @@ member already trusts, or by the member's own recovery secret.
    stand in for the recovery secret.
 
    The recovery identity is not the member recovery key, whose public half `recovery_pub` is in the pin
-   chain. That key has its own label, `inkfoldmail/v1/recovery/reset`, and signs pin resets only
-   (ADR-001 point 8). The key that wraps the account key has the label `inkfoldmail/v1/recovery/wrap`.
+   chain. The recovery identity key signs calls to the vault: recovery calls, and the call that
+   activates the account (point 4). The member recovery key has its own label,
+   `inkfoldmail/v1/recovery/reset`, and signs pin resets and nothing else (ADR-001 point 8). The key
+   that wraps the account key has the label `inkfoldmail/v1/recovery/wrap`.
 
    *The trust anchor.* The wrap of the account key also carries, inside the authenticated plaintext, the
    roster fingerprint and the install identity key that the account's first device pinned. The
@@ -165,9 +181,15 @@ member already trusts, or by the member's own recovery secret.
 - Tests for recovery: it works in tailnet mode and in public mode; a recovering app given a descriptor
   with another roster keeps the fingerprint from the wrap; recovery works with a forgotten password, and
   an admin cannot reset one; after a loss, recovery ends with a reset.
-- Tests for enrolment: one that skips the re-entry of the recovery words leaves no account on the vault,
-  no pin on the edge and the invite unused, and a wrong word is refused; a re-anchor invite keeps every
-  key of the account and shows the member that the root is changing.
+- Tests for enrolment: one that skips the re-entry of the recovery words leaves no account on the
+  vault, no pin on the edge and the invite unused, and a wrong word is refused; an account is not
+  active before the call signed with the recovery identity key, and a call signed with the member
+  recovery key does not activate it; a re-anchor invite keeps every key of the account and shows the
+  member that the root is changing, and it is followed by a reset with new words; a member without the
+  words is told that recovery no longer works.
+- Tests for an edge out of reach: with no acknowledgement younger than 36 hours, an enrolment, a device
+  link and a recovery are each refused; with a fresh one, a new account that has no KeyBundle yet can
+  enrol.
 - Tests for a restored vault: while it is restricted, an invite, a link, a recovery identity and
   `Device/renewCert` are all refused, and a device certificate opens no account.
 

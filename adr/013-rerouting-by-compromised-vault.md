@@ -6,7 +6,7 @@
 - Date: 2026-12-28. Amended the same day after the independent review (R-02, R-03, R-10, R-34). Revised the same day for the CEO's architecture decision. Amended
   on 2026-12-28 after the second review: RT-01, RT-02, RT-03, RT-04, RT-08, RT-09, RT-10, RT-11, RT-12,
   RT-15, RC-01, RC-14, RC-18, SG-01, SG-05, SG-08, SG-11, SG-12, SG-16, SG-19, ST-06, ST-18, RS-03,
-  RS-04, RS-13, RS-15, RS-17.
+  RS-04, RS-13, RS-15, RS-17, FX-01 to FX-12, FX-19, FX-30, FX-32, FX-38, FX-39.
 
 ## Context
 
@@ -34,11 +34,14 @@ the reset mail and puts the old grant back. The decision below closes that.
 **The edge accepts a route only with a grant it can verify without trusting the vault, and it never
 forgets who held an address.**
 
-1. **Typed grants.** Every grant is `{v, type, serial, signer, signer_ref, body, sig}`, signed under the
-   label `inkfoldmail/v1/sig/route-grant`. A delegation has a label of its own (point 6). The signature
-   follows ADR-003 point 2: the label, then length-prefixed fields, covering every field except `sig` and
-   including `install_id`. `serial` rises with every change to the same address or
-   domain; the edge keeps the highest and rejects a lower one. It also rejects a serial more than 1,000
+1. **Typed grants.** Every grant is `{v, install_id, type, serial, signer, signer_ref, body, sig}`, signed
+   under the label `inkfoldmail/v1/sig/route-grant`. A grant may carry one optional field more: a release,
+   which has the label `inkfoldmail/v1/sig/send-release` and which point 4 defines. A delegation has a label
+   of its own (point 6). Every signature follows ADR-003 point 2: the label, then the fields, each with
+   its own length prefix, covering every field except `sig` and including `install_id`. Where another
+   object names the hash of a grant, the hash is taken over the signed bytes, the label and the fields,
+   without the signature. `serial` rises with every change to the same address or domain; the edge keeps
+   the highest and rejects a lower one. It also rejects a serial more than 1,000
    above the one it holds, so that nobody can jump the counter to its maximum and lock the address, and
    an equal serial unless the grant is byte-identical. A rejected grant's refusal carries the highest
    serial the edge holds for that address, and the signer signs again above it. `signer_ref` is the
@@ -51,7 +54,7 @@ forgets who held an address.**
    | `allowlist` | `{addr_commit, salt, account_uuid, senders}` | The allowed senders of an alias: at most 64 commitments. |
    | `catch-all` | `{domain, account_uuid}` | Sets or clears a domain's catch-all. Reception only: it never gives permission to send. |
    | `domain` | `{domain, state}` | Adds or retires a domain. |
-   | `delegation` | point 5 | Lets an admin sign some grants. |
+   | `delegation` | point 6 | Lets an admin sign some grants. |
 
 2. **Address commitments survive a lookup-key rotation.** `addr_commit = SHA-256(salt ‖ LP(address))`, over the
    normalised address, with a random 16-byte `salt` beside it in the grant body. The vault sends each grant
@@ -70,10 +73,10 @@ forgets who held an address.**
    - *Reserved local parts:* `postmaster`, `abuse`, `admin`, `administrator`, `hostmaster`, `webmaster`,
      `root`, `security` and `mailer-daemon`. A grant for one of these needs an owner key. Certificate
      authorities accept mail to several of them as proof of control over the domain.
-   - *Under a catch-all,* no address counts as unclaimed. A claim there needs an owner key or the AIK of
-     the catch-all's account. After a catch-all is cleared or moved, a claim of an address in that domain
-     needs an owner key. Whether an `account` grant signed under a delegation, for a first address under a
-     catch-all, counts as a claim is not settled yet (finding RT-10).
+   - *Under a catch-all,* no address counts as unclaimed. A claim of an address in a domain that has, or
+     ever had, a catch-all needs an owner key, whoever asks. The claim takes mail that the catch-all's
+     account was receiving. This covers the catch-all's own account, and an `account` grant for a first
+     address in such a domain, which a delegation then cannot sign.
    - *Limits on aliases.* An install holds at most 5,000 aliases (B0.3), and deleted ones count. One
      account holds at most its *per-account alias limit*, deleted ones included. The edge refuses a claim
      beyond either limit.
@@ -81,60 +84,83 @@ forgets who held an address.**
 
    | Change | Signature required |
    |---|---|
-   | Create an account, with its first address | Owner key, or an admin under a delegation. If another account held the address, the next row applies |
-   | Give an address to an account other than the last one that held it | Owner key only. A delegation cannot cover it. The grant carries `may_send` false, and the edge refuses it otherwise |
-   | Set `may_send` to true | Owner key; or the holder's AIK, only for an alias it claimed itself, only where the owner-signed configuration allows it, and never for an address resolved through a catch-all. For a moved address, the last holder's AIK as well (below) |
+   | Create an account, with its first address | Owner key, or an admin under a delegation. Owner key only, if the domain has, or ever had, a catch-all (point 3). If another account held the address, the next row applies |
+   | Give an address to an account other than the last one that held it | Owner key only. A delegation cannot cover it. The grant carries `may_send` false, and the edge refuses it otherwise. The one exception is an address moved back to the account that is its `send_holder` (below) |
+   | Set `may_send` to true | Owner key; or the holder's AIK, only for an alias it claimed itself, only where the owner-signed configuration allows it, and never for an address resolved through a catch-all; or an admin under a delegation, only in an `account` grant whose first address has no holder record and never had one. In every case the `send_holder` rule below applies as well |
    | Set `may_send` to false | The holder's AIK, or an owner key |
    | A catch-all, a domain, a reserved local part, a delegation | Owner key only |
-   | Claim an address the edge has never routed, as an alias | The AIK of the account that receives it |
+   | Claim an address the edge has never routed, as an alias | The AIK of the account that receives it. Owner key only, if the domain has, or ever had, a catch-all (point 3) |
    | Revive an address the same account held last; kill one's own alias; change its allowlist | The AIK of that account |
    | Stop mail for an address | No signature. The vault may always stop mail; it may never redirect it. |
    | Suspend an account | No signature. It does not change routing: mail for the account's addresses is still accepted, sealed to the member's keys and stored (ADR-017 point 8). To refuse mail for an address, use a stop |
 
-   *Sending from a moved address.* In V1 the edge accepts `may_send` true on an address whose last holder
-   was another account only if that last holder's AIK also signed the grant. Without that signature the
-   address stays receive-only in its new account. This holds for every later grant for the address. An
-   owner key alone is not enough.
+   *Sending from a moved address.* Each holder record has a field `send_holder`: the account that last held
+   the address with `may_send` true, or none. It changes only when the edge accepts a grant that sets
+   `may_send` to true, and it then becomes that grant's account. Moving the address, setting `may_send` to
+   false, killing it and reviving it leave `send_holder` as it is. The edge accepts `may_send` true for an
+   account only if `send_holder` is none, or is that account, or the grant carries a release from the
+   account that is `send_holder`. An owner key alone is not enough. Without a release the address stays
+   receive-only in its new account.
+
+   *The release* is `{label, install_id, addr_commit, from_account, to_account, serial}` under
+   `inkfoldmail/v1/sig/send-release`, signed by the AIK at the head of `from_account`'s pin chain as the edge
+   holds it. `serial` is the serial of the grant the release travels in, so one release serves one grant.
+
+   The rule holds in four cases:
+   - *A second owner-signed grant* that sets `may_send` to true after a move is refused, because
+     `send_holder` is still the earlier account.
+   - *A move away and back.* The address returns to the account that is `send_holder`, which may send again
+     with nobody else's signature. The account in between never becomes `send_holder`.
+   - *A vault restore.* `send_holder` lives on the edge, and the edge keeps its own table until the lift
+     (point 8).
+   - *An edge rebuild.* The owner's list carries `may_send` and `send_holder` for every holder record
+     (point 9). The signing tool takes them from the receipt that matched.
 
    *Members and `may_send`.* When the owner-signed configuration is silent, a member may not set
-   `may_send` to true. A claim that the catch-all's account signs for an address under its own catch-all
-   (point 3) carries `may_send` false. Reviving an address follows the `may_send` rows like any other
-   grant, so a member cannot turn a receive-only address that an owner assigned into a sending one.
+   `may_send` to true. Reviving an address follows the `may_send` rows like any other grant, so a member
+   cannot turn a receive-only address that an owner assigned into a sending one.
 
 5. **The edge never forgets a holder.** Stopping an address deletes nothing. For every address it has
-   ever routed, the edge keeps the last account and the highest serial, for the life of the install,
-   rebuilt after a loss as point 9 describes. An address is routed when a grant names it. Mail delivered
-   through a catch-all creates no holder record. An
-   address is "never routed" only when no such record exists. A stop by the vault is a flag, not a grant:
-   it halts mail and changes no record, and lifting it restores the same account. It travels at once in a
+   ever routed, the edge keeps a holder record for the life of the install, rebuilt after a loss as point 9
+   describes. The record holds the last account, the highest serial, the state, the stop flag, `may_send`
+   and `send_holder` (point 4). An address is routed when a grant names it. Mail delivered through a
+   catch-all creates no holder record. An address is "never routed" only when no such record exists.
+   A stop by the vault is a flag, not a grant: it halts mail and changes no holder, and lifting it restores
+   the same account. It travels at once in a
    stop frame, and in every snapshot. A stop is lifted only by an explicit lift. A snapshot that omits a
    stop the edge holds does not lift it; the edge reports the difference in its receipt and to the
    operator.
    So removing a route and then claiming the address fails: the address still belongs to its last
    holder, and only that account's AIK can revive it, or an owner key move it.
-6. **Delegation, with limits.** `{admin_account_uuid, scope, expires, serial}`, signed by an owner key
+6. **Delegation, with limits.** `{install_id, admin_account_uuid, scope, expires, serial}`, signed by an owner key
    under the label `inkfoldmail/v1/sig/delegation`, valid for at most 90 days. The scope may allow
-   creating member accounts. It never covers giving an address to an account other than the last one that
-   held it, setting `may_send` to true, a reserved local part, a catch-all, a domain or another
-   delegation. An `account` grant signed under a delegation therefore carries `may_send` false. A
-   delegated admin signs with the AIK of the admin account, which every device of that admin holds, a
-   stolen one included. A delegation ends at its expiry, with a higher serial and an empty scope, or when
+   creating member accounts. The `account` grant may carry `may_send` true for a first address that has no
+   holder record and never had one: such an address was never another member's. A delegation never covers
+   giving an address to an account other than the last one that held it, an address in a domain that has,
+   or ever had, a catch-all, setting `may_send` to true in any other case, a reserved local part, a
+   catch-all, a domain or another delegation. A delegated admin signs with the AIK of the admin account,
+   which every device of that admin holds, a stolen one included. A delegation ends at its expiry, with a higher serial and an empty scope, or when
    a roster removes the owner key that signed it. Without one, an admin's request waits for an owner's
    device to sign it. In a household the owner is the admin, so this is one confirmation on their phone.
 7. **A signer's later rotation does not undo a grant.** The edge verifies a grant when it arrives: an
    owner signature against the current roster, an AIK signature against the current pin. A grant is
    accepted if its signer is in the current roster or is the current pin, whatever `signer_ref` says. An
    accepted grant stays valid when that key is later replaced. A delegation does not: it ends when a
-   roster removes the key that signed it (point 6). `signer_ref` is used only in a rebuild. There a grant
-   is verified again against the roster chain or the account's pin chain, at the position `signer_ref`
-   names. A confirmation made in a rebuild is never verified at that position (point 9).
+   roster removes the key that signed it (point 6). A grant is judged when the edge first verifies it. If
+   the delegation it was signed under later expires or ends, records already installed stay. After a
+   rebuild the owner's list vouches for them. `signer_ref` is used only in a rebuild. There a grant
+   that the list vouches for is verified again against the roster chain or the account's pin chain, at the
+   position `signer_ref` names. Any other grant needs a current key (point 9). A confirmation made in a rebuild is never verified at that position (point 9).
 8. **The routing snapshot is the carrier** (ADR-016), signed by the vault with the install identity key
    under the label `inkfoldmail/v1/sig/routing-snapshot`. Its contents are those of ADR-016 point 1: the
-   grants with their addresses, each account's pin and KeyBundle, stop flags, each account's quota state,
-   a version and an expiry. It also carries the minimum client version.
+   grants for every address, each account's pin and KeyBundle, stop flags, suspensions, each account's
+   "mailbox full" flag (ADR-019 point 3), the minimum client version, a version and an expiry 16 days
+   after issue.
    It replaces the Directory, and it does not decide where mail goes or which domains are served. The
    route table is cumulative: leaving an address out of a snapshot changes nothing. Changes between
-   snapshots travel at once, as single grants and stop frames, and the edge acknowledges them.
+   snapshots travel at once, as single grants and stop frames, and the edge acknowledges them. A route
+   change is done when the edge has acknowledged it. Until then the vault reports it as pending and the
+   client shows it so. An alias made while the edge is out of reach is not yet in use.
 
    After a vault restore the edge is the side with the newer state. From the moment the vault says it was
    restored until the owner-signed lift, the edge keeps its own table, accepts no snapshot content that
@@ -148,26 +174,32 @@ forgets who held an address.**
    pins (ADR-001, point 7). That copy was checked against an edge-signed head before the loss, so the
    vault cannot have removed a holder from it.
 
-   The edge refuses member-signed claims after a rebuild, because a vault that withholds old grants could
-   make a held address look unclaimed. It refuses them until every account in the owner-signed list has
-   completed a receipt check, or for 7 days (starting value, judgment). An owner key may sign a claim
-   meanwhile.
+   During a rebuild the edge has no authority for the install (ADR-016 point 10), so route changes wait.
+   There is one exception: a grant signed by an owner key is accepted. The edge refuses member-signed
+   claims, because a vault that withholds old grants could make a held address look unclaimed. It refuses
+   them until every account in the owner-signed list has completed a receipt check, or for 7 days
+   (starting value, judgment).
 
-   A restored route is treated by case, as a pin is (ADR-001 point 7):
-   - *It matches the list:* it is served again at once.
-   - *It is in the list, and no grant for it was replayed:* it gets `451`. It is never resolved through the
-     catch-all and cannot be claimed.
-   - *It is behind the list* (a lower serial): no device can release it. It stays at `451` until the missing
-     grant is supplied.
-   - *It is newer than the list:* it stays at `451` until it is confirmed. The confirmation must be signed
-     by a key in the current roster or by the account's current AIK, never by a key at the position
-     `signer_ref` names. A key that was replaced cannot confirm.
-   - *It is missing from the list:* a device of the account releases it only after 24 hours in which no
-     other claim for it arrives (starting value, judgment).
+   In the owner's list a holder record is
+   `(addr_commit, salt, account_uuid, serial, state, stop, may_send, send_holder)`. Stops on routes
+   therefore survive a rebuild without the vault's help. A restored holder record is treated by case:
+   - *In the list, and the vault replays its grant:* it is installed.
+   - *In the list, with no replayed grant:* it gets `451`. It is never resolved through the catch-all and
+     cannot be claimed. A grant with a lower serial than the list gives is not its grant.
+   - *Not in the list, signed by an owner key:* it is installed at once.
+   - *Not in the list, signed by a member or under a delegation:* it is held at `451` until every account in
+     the list has completed a receipt check, or for 7 days (the same starting value). It is then installed
+     only if no other grant for the same address arrived meanwhile. If one did, both stay held until an
+     owner key signs. So a new claim cannot pass as an old grant by waiting.
 
-   If the list the owner signs is older than the *list age limit* of ADR-001 point 7, every record is
-   treated as newer than the list. What remains: a change made after the owner's last daily check can
-   still be cut off.
+   A grant that the list does not vouch for must be signed by a key in the current roster or by the
+   account's current AIK, or be confirmed by one of them. This covers a grant that is not in the list and
+   one with a higher serial than the list gives, which stays at `451` until then. It is never enough that
+   the key was valid at the position `signer_ref` names. A key that was replaced cannot confirm.
+
+   Pin chains follow rules of their own (ADR-001 point 7). The roster that the edge uses after a re-key is
+   settled in ADR-014. What remains: a change made after the owner's last daily check can still be cut
+   off.
 
 10. **A reassignment never moves mail that is already accepted.** It applies to mail the edge accepts
     after installing it. The holder of a message is the one at the time of its commit record (ADR-019).
@@ -181,9 +213,12 @@ forgets who held an address.**
     catch-all; an `account` grant whose first address another account held; retiring a domain.
 11. **A member can see their own routes.** The receipt of ADR-001 carries `routes_head`: the count and
     hash of, for each address and catch-all whose holder is the asking account, its commitment, its
-    highest serial, its state, its stop flag and `may_send`. A client warns when a serial is higher than
-    it last saw and it did not sign the change. A move away and back raises the serial twice, so it
-    shows. A client therefore notices within a day when one of its addresses has been moved.
+    highest serial, its state, its stop flag and `may_send`. With the receipt the edge returns the entries
+    behind that hash. The client recomputes the hash and compares the entries with its last copy. The
+    per-account alias limit (point 3) bounds the list. The client warns on every difference it did not
+    sign: a higher serial; a changed state, stop flag or `may_send`; and an address that is no longer in
+    its list. A move away and back raises the serial twice, so it shows. A client therefore notices within
+    a day when one of its addresses has been moved.
 
 **What a compromised vault can still do:** delay or drop mail, stop mail for an address, see routing
 metadata, withhold updates until a KeyBundle expires (ADR-002), and lie in its own audit feed. It cannot
@@ -192,9 +227,8 @@ read new mail or old mail, and it cannot send an address's mail to another accou
 **Numbers still to set**
 
 - *Per-account alias limit* (point 3), deleted aliases included. A claim beyond it is refused. Set from
-  the number of aliases, deleted ones included, that each account holds in the pilot.
-- *List age limit* (point 9). Beyond it, every record is treated as newer than the list. Set with ADR-001
-  point 7, from the age of the newest matched list that owner clients hold in the pilot.
+  the number of aliases, deleted ones included, that each account holds in the pilot. Records are never
+  deleted, so without this limit one account could use up the 5,000 for good.
 
 ## Alternatives
 
@@ -210,8 +244,12 @@ read new mail or old mail, and it cannot send an address's mail to another accou
   are, mail bounces permanently.
 - **Let an owner key allow sending from a moved address.** Rejected by the CTO (H32). In the two-account
   pilot the administrator is the owner, so this would let the administrator send as the other member,
-  which demonstration 3 forbids. It is a two-way door: the rule can be relaxed later without changing a
-  format.
+  which demonstration 3 forbids. It is a two-way door: relaxing the rule later removes a check and no
+  field.
+- **Let a release take effect after a delay unless the earlier holder objects.** Rejected for V1 by the CTO
+  (H42). It would cover the member who lost everything, but it would let an owner key send as a member who
+  is away for the length of the delay. It is a two-way door. Revisit before primary mail, or before the
+  first install that is not one household.
 
 ## Consequences
 
@@ -219,7 +257,20 @@ read new mail or old mail, and it cannot send an address's mail to another accou
   permanent holder records in the pin store, and grants in `Address/set` and `Alias/set`. About one large
   task card on the edge and the vault, plus signing prompts in the client. This is the main cost.
 - **An owner must be reachable** to create accounts, unless they delegated that, and always to move an
-  address to another account. The admin guide must say so.
+  address to another account or to claim one in a domain that has, or ever had, a catch-all. The admin
+  guide must say so.
+- **An address can lose its permission to send for good** (H42). When the account that is `send_holder` can
+  no longer sign, because every device and the recovery words are lost, or because the member has left and
+  will not sign, the address can still be given to another account to receive mail. It can never send again
+  in V1. The onboarding text and the operator guide say so. They also say that an address meant to pass
+  from one person to another is handed over with a release while the earlier holder can still sign.
+- **Two residuals of the `send_holder` rule.**
+  - The owner's list is owner-signed. An owner who alters the signing tool and forces a rebuild of the edge
+    can write a false `send_holder`. That takes control of the edge host as well as an owner key.
+  - Whoever has root on the edge host can use the domain signing key directly and send as any address. No
+    rule inside the edge software prevents that; it is the live edge compromise that the spec already lists
+    among the risks it accepts. The rule binds an owner key, a delegation and the vault, and demonstration
+    3 tests those.
 - **An alias address is never recycled to another member** without an owner. A member who deletes an
   alias leaves a record that keeps the address theirs. That is the point, and it also means the holder
   table only grows. It stays small, because deleted aliases count toward the 5,000 (point 3).
@@ -234,29 +285,40 @@ read new mail or old mail, and it cannot send an address's mail to another accou
   a catch-all; a delegated grant that moves any address or is past its expiry. And one accepted
   case: after a re-key the same grants rebuild the table, with `451` and no `550` in between.
 - More tests, from the second review.
-  - *Grants, each refused:* a grant that moves an address with `may_send` true; a later grant that sets
-    `may_send` true on a moved address with an owner key alone; `may_send` true signed by the holder's AIK
-    for an alias an owner assigned, for an address under a catch-all, or with a silent configuration; an
-    `account` grant under a delegation with `may_send` true; a serial more than 1,000 above the one held; an
-    equal serial with different content; a `kind` other than `primary` or `alias`; an address in a domain
+  - *Grants, each refused:* a grant that moves an address with `may_send` true to an account that is not its
+    `send_holder`; a second owner-signed grant that sets `may_send` true after a move, with no release; a
+    release signed by any account but the `send_holder`, for another address or account, or with another
+    grant's serial; `may_send` true signed by the holder's AIK for an alias an owner assigned, for an
+    address under a catch-all, or with a silent configuration; an `account` grant under a delegation for an
+    address that has a holder record, or in a domain that has, or ever had, a catch-all; a serial more than
+    1,000 above the one held; an equal serial with different content; a `kind` other than `primary` or `alias`; an address in a domain
     that is not active; an alias beyond a limit of point 3, deleted ones counted; a grant whose `type` or
-    `serial` was changed after signing; a grant under a delegation whose signer a roster has removed.
-  - *Grants, accepted:* `may_send` true on a moved address when the last holder's AIK also signed; a grant
-    signed again above the serial that a refusal carried; a grant whose `signer_ref` is old and whose
-    signer is still in the current roster.
+    `serial` was changed after signing; a grant made for another `install_id`; a grant that first arrives
+    under a delegation that has expired or whose signer a roster has removed.
+  - *Grants, accepted:* `may_send` true on a moved address with a release from its `send_holder`; `may_send`
+    true for an address moved away and back to its `send_holder`, with no release; an `account` grant under
+    a delegation with `may_send` true for an address that never had a holder; a record installed under a
+    delegation that has since expired, which stays; a grant signed again above the serial that a refusal
+    carried; a grant whose `signer_ref` is old and whose signer is still in the current roster.
   - *Catch-all:* mail for a killed or stopped address gets `550 5.1.1`, and mail for an expired or
     unverified one, or one without a valid KeyBundle, gets `451`. None of it reaches the catch-all account.
-    Mail through a catch-all creates no holder record. A member's claim in a domain whose catch-all was
-    cleared or moved is refused.
+    Mail through a catch-all creates no holder record. A member's claim in a domain that has, or
+    ever had, a catch-all is refused, the catch-all's own account included.
   - *Stops and suspension:* a snapshot that omits a stop does not lift it, and the difference is reported. A
-    snapshot that omits an address changes nothing. A suspended account still receives.
+    snapshot that omits an address changes nothing. A suspended account still receives. An alias made while
+    the edge is out of reach shows as pending until the edge acknowledges it.
   - *Moves:* after more than 36 hours without contact, a move waits for the previous account's records and
     is reported as held, while a move of another address goes through. An address moved away and back
-    between two receipt checks raises the member's warning.
-  - *Rebuild:* a member's claim is refused while point 9 says so. An address in the list with no replayed
-    grant gets `451`. A route behind the list is not released by any device. A confirmation signed by a
-    removed owner key or a replaced AIK is refused. A route missing from the list is not released before 24
-    hours, or while another claim for it has arrived.
+    between two receipt checks raises the member's warning, and so do a stop, a changed state or `may_send`,
+    and a missing address.
+  - *Vault restore:* a second owner-signed grant with `may_send` true and no release is refused before and
+    after the lift.
+  - *Rebuild:* a member's claim is refused while point 9 says so, and an owner-signed grant is accepted. An
+    address in the list with no replayed grant, or with only an older one, gets `451`. A stop in the list
+    holds although the vault does not send it. `send_holder` comes back from the list, so a second
+    owner-signed grant with `may_send` true and no release is still refused. A member's grant that is not
+    in the list is held, and stays held when another grant for the same address arrives. A grant or a
+    confirmation signed by a removed owner key or a replaced AIK is refused.
 
 ## Revisit trigger
 

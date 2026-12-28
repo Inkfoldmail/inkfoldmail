@@ -4,7 +4,8 @@
   here has not been accepted. Needs the B6.9 cryptographer review for point 1.
 - Resolves: findings AF-02, AF-03, AF-10, AF-11, R-07, R-12. Related: ADR-008, ADR-015, ADR-016.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RT-04, SG-15, ST-01, ST-03, ST-04,
-  ST-05, ST-06, ST-07, ST-08, ST-11, ST-12, ST-13, ST-15, ST-19, RS-07, RS-09.
+  ST-05, ST-06, ST-07, ST-08, ST-11, ST-12, ST-13, ST-15, ST-19, RS-07, RS-09, FX-22, FX-23,
+  FX-26, FX-28, FX-35.
 
 ## Context
 
@@ -38,9 +39,9 @@ accepted for the non-sensitive pilot only.
    as it reads.
 3. **Bounds, each with a test.** A limit with no number here is under "Numbers still to set" below.
    - *Memory:* at most `96 MB + 1.5 MB × sessions`, with `sessions_max = min(300, 20 + accounts)` (B1.3).
-   - *Size and recipients:* 50 MB per message, and 100 recipients, then `452 4.5.3` (B5.1). The sealed records
-     of one message hold at most 512 MiB together, and one sender network holds at most 5% of the spool or 512 MiB,
-     whichever is larger (ADR-008 point 6).
+   - *Size and recipients:* 50 MB per message, and 100 recipients, then `452 4.5.3` (B5.1). The sealed
+     records of one message hold at most 512 MiB together, and one sender network holds at most 5% of
+     the spool or 512 MiB, whichever is larger (ADR-008 point 6).
    - *Staging:* one global byte budget, of which one sender network may use only a part. When either is
      used up, the edge stages no more of that message, reads and discards to the end of the data (for
      `BDAT`, to the end of the chunk) and answers `452 4.3.1`.
@@ -52,9 +53,9 @@ accepted for the non-sensitive pilot only.
    - *Mailbox full:* a flag from the routing snapshot (ADR-016 point 1), also checked at `RCPT` with
      `452 4.2.2`. The edge also sets the flag when the vault refuses a record as over quota, and clears it
      on the next snapshot or `Ack` for that account.
-   - *Fit:* a recipient beyond what fits at the declared `SIZE` gets `452 4.5.3` at `RCPT`. `552 5.3.4` is
-     given only when the sealed record for a single recipient exceeds a cap that does not change (ADR-008
-     point 6).
+   - *Fit:* a recipient beyond what fits at the declared `SIZE` gets `452 4.5.3` at `RCPT`. With no
+     declared `SIZE` the edge reckons with the size limit it advertises, 50 MB. `552 5.3.4` is given only
+     when the sealed record for a single recipient exceeds a cap that does not change (ADR-008 point 6).
 4. **One durable commit per message.** The edge writes every recipient's sealed record, syncs them, then
    writes and syncs one commit record that lists them all, and only then answers `250`. Before the commit
    record exists nothing is deliverable, and the pieces are removed at once on any failure before the
@@ -73,8 +74,9 @@ accepted for the non-sensitive pilot only.
    the edge sends the same id again and the vault recognises it. The vault keeps each delivery id with
    the stored message, and keeps the id after the message is deleted. Ids have no age limit; the 30 days
    of B5.3 goes, through `scr/004`. A recognised id is answered with `Ack`, before any quota check, and
-   stores nothing. This store grows by one id per message, inside the message ceiling of B0.3, so it is
-   bounded.
+   stores nothing. An id outlives its message, so this store grows by one id for every message ever
+   received, 50,000 a day at the size B0.3 is tested to. How long an id must be kept is a number still to
+   set, before primary mail. Until then no id is removed.
 7. **Accepted mail is never deleted because of its age.** Fourteen days bounds how long the edge
    receives without the vault (ADR-016). It is not an expiry on stored mail. A record leaves the spool in
    two ways only: the vault acknowledges that it is durably stored, or delivery fails for good.
@@ -109,8 +111,9 @@ accepted for the non-sensitive pilot only.
      is sealed to its recipient. The volume itself is not encrypted under an edge key, so the inbound spool
      can be read after a TPM loss. A commit record holds delivery ids, account ids and hashes, and no
      address. `edge-out`'s record of submission ids and of each recipient's outcome holds addresses. It is
-     encrypted under a key in the TPM-sealed key file, and cannot be read after a TPM loss (ADR-015
-     point 7, ADR-018 point 6).
+     encrypted under a key in the TPM-sealed key file, and cannot be read after a TPM loss. The edge then
+     reports nothing about those submissions. The vault marks them "outcome unknown" and sends none again
+     (ADR-015 point 7, ADR-018 point 6).
    - *Primary mail:* accepted mail must survive the loss of the edge volume even while the vault is away.
      Under `primary` the edge answers `250` only after a second store has confirmed that the sealed
      records and the commit record are synced. With no confirmation in time it answers `451`. The time
@@ -140,6 +143,7 @@ measurement.
 | DNS queries per message (point 3), and what happens at the cap | None | DNS queries per message in the pilot's mail, and the time they take |
 | Failure notices per return path (point 8) | None | Notices per return path in the pilot, and in a test with a forged return path |
 | How long the edge keeps the list of what it handed over (point 7) | 35 days | The longest gap between a backup and a finished restore in the restore drills, and the size of the list |
+| How long the vault keeps a delivery id (point 6) | None; needed before primary mail | The longest time a record can wait on the edge before it is delivered again |
 | Time limit for the second store's confirmation (point 9) | None; needed before primary mail | The measured time to sync a record to the second store |
 | Fixed reserve on the spool filesystem (ADR-008 point 3) | None | Space used by commit records, marks and directories when T14 fills the spool |
 | Outbound message size (ADR-018 point 5) | None | Sizes of the messages members send in the pilot |
@@ -170,15 +174,18 @@ measurement.
   the other account. It takes two measurements for the other account, each against a stated baseline: the
   time from the end of `DATA` to `250`, and the time until the message is in the mailbox.
 - For demonstration 1, "account for every accepted message" means that each one was delivered, is still
-  spooled, or was bounced, counted against the edge's commit records.
+  spooled, was bounced, or was removed with an audit entry and no notice (point 7). The count is made
+  against the list of what the edge handed over and the edge audit chain, because a commit record is
+  removed once its records have left.
 - Tests:
   - *Staging:* the INV-1 scan also searches every disk, journal and core path for each staging key used in
     the run; a kill during `DATA` leaves staged files that are gone after the restart; staged files are
     gone after a rejection, a dropped session and a commit; a restart of `edge-spool` alone makes a live
     session answer `451`.
-  - *Bounds:* each limit of point 3 is reached and gives the reply stated there; one sender network cannot use the
-    whole staging budget; a two-recipient message that takes one recipient over its share is refused
-    whole.
+  - *Bounds:* each limit of point 3 is reached and gives the reply stated there; one sender network cannot
+    use the whole staging budget; a two-recipient message that takes one recipient over its share is
+    refused whole; with no declared `SIZE`, the first recipient that would not fit at 50 MB gets
+    `452 4.5.3` at `RCPT`.
   - *Commit:* a partial commit record is treated as absent; a listed record that is absent without its
     mark is reported as lost.
   - *Duplicates:* a lost `Ack` followed by an outage longer than 30 days stores the message once; a

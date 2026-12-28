@@ -4,7 +4,7 @@
 - Resolves: spec Appendix E, item E-7. Related: findings AF-08 and AF-17 in `spec/review/step-0-findings.md`.
 - Date: 2026-12-28. Amended the same day after the independent review (R-29). Revised the same day for the CEO's architecture decision.
   Amended on 2026-12-28 after the second review: RC-08, RC-15, SG-16, SG-19, ST-13, RS-01, RS-02, RS-04,
-  RS-05, RS-06, RS-07, RS-12, RS-14.
+  RS-05, RS-06, RS-07, RS-12, RS-14, FX-15, FX-19, FX-21, FX-24, FX-27, FX-29.
 
 ## Context
 
@@ -19,15 +19,18 @@ who can write to the backup repository but does not control the vault.
 ## Decision
 
 1. **Sign with the install identity key** (Ed25519), as the merge author proposed, under its own label,
-   `inkfoldmail/v1/sig/backup-manifest`, so the signature can never be mistaken for a Directory or an
-   install descriptor signed by the same key. As ADR-003 point 2 requires of every signature, it covers
-   the label and then every field of the manifest except the signature itself, each with its length.
+   so the signature can never be mistaken for a Directory or an install descriptor signed by the same
+   key. An account manifest is signed under `inkfoldmail/v1/sig/backup-manifest` and the install manifest
+   under `inkfoldmail/v1/sig/install-manifest`, so neither can pass for the other. As ADR-003 point 2
+   requires of every signature, it covers the label and then every field of the manifest except the
+   signature itself, `install_id` included, each with its own length prefix. A hash of a manifest is
+   taken over those signed bytes, without the signature.
 2. **Account manifest:**
    `{v, install_id, account_uuid, backup_seq, created, schema_version, db_sha256, db_bytes, blobs: [(blob_id, bytes)], prev_manifest_sha256}`.
    `backup_seq` rises by one per backup, and `prev_manifest_sha256` chains each manifest to the last.
-3. **Install manifest:** one per backup run, signed the same way. It carries `install_id`, `backup_seq`
-   and `created`. It lists every account manifest's hash, the hashes of `system.db` and `auth.db`, and the
-   audit chain head `(seq, hash)` at snapshot time.
+3. **Install manifest:** one per backup run, signed with the same key under its own label. It carries
+   `install_id`, `backup_seq` and `created`. It lists every account manifest's hash, the hashes of
+   `system.db` and `auth.db`, and the audit chain head `(seq, hash)` at snapshot time.
 4. **Blob content.** A stored message that carries an edge seal is not hashed again: the seal covers its
    body, and the seal is in the database that `db_sha256` covers. The restore drill runs `fsck`, which
    checks it. A blob with no such signature (a sent copy, a draft, imported mail) is listed in the
@@ -60,35 +63,43 @@ who can write to the backup repository but does not control the vault.
 8. **A restored vault always starts restricted.** A restore always loses what changed after the backup was
    taken, and a backup number cannot show that nothing changed. The restriction ends only with the lift
    below. This is demonstration 4 of the CEO's five.
-   - *What the vault does while restricted.* It serves no account to any device, and relays nothing to the
-     edge except acknowledgements of deliveries, apart from the limited snapshot and the lift described
-     below. Owner devices may reach the reconciliation calls only.
-     It accepts no route change, enrolment, device link, recovery or submission, and no session for a
-     device that is absent from, or stopped in, the device list the edge holds for its account. It takes
-     those lists and stops from the edge before it admits any device.
+   - *What the vault does while restricted.* It serves no account to any device. It sends the edge four
+     things and nothing else: acknowledgements of deliveries; the reconciliation frames described below;
+     a renewal of the snapshot's expiry; and the lift. Owner devices may reach the reconciliation calls
+     only. It accepts no route change, enrolment, device link, recovery or submission, and no session
+     for a device that is absent from, or stopped in, the device list the edge holds for its account. It
+     takes those lists and stops from the edge before it admits any device.
    - *Deliveries.* It acknowledges or defers a delivery and never refuses one for good. The edge treats no
      refusal as final until the lift.
-   - *What the edge does.* The restored vault says in `Hello` that it was restored, and from which
-     `backup_seq`. From then until the lift the edge:
+   - *What the edge does.* The restored vault says in the vault's handshake frame that it was
+     restored, and from which `backup_seq`. `spec/evp.md` fixes the frame's name. From then until the lift
+     the edge:
      (a) keeps its own table and accepts no snapshot content that lowers a serial or a version or removes
      a stop;
-     (b) sends the vault every grant, pin-chain link, roster, configuration, KeyBundle, device list and
-     stop it holds. The vault verifies the signed ones and adopts those newer than its own;
+     (b) sends the vault every grant, pin-chain link, roster, configuration, KeyBundle, device list, stop
+     and suspension it holds. The vault verifies the signed ones and adopts those newer than its own;
      (c) answers `451` for every address on which the two tables still differ.
-   - *The snapshot.* The vault sets its snapshot version above the edge's before it sends one. While
-     restricted it renews the snapshot only for routes on which its table and the edge's agree.
+   - *Suspensions.* They are not signed. Until the lift, an account stays suspended if either side holds
+     it suspended.
+   - *The snapshot.* The vault sets its snapshot version above the edge's before it sends one. A renewal
+     while the vault is restricted moves the snapshot's one expiry and changes no route. Addresses on
+     which the two tables differ stay at `451` under (c).
    - *The lift* is a statement `{install_id, restored_backup_seq, store_head, roster_serial, issued}`,
      signed by an owner key under `inkfoldmail/v1/sig/restore-lift`. The vault first takes the newest
      roster and configuration from the edge or an owner client, verified from roster 1, and refuses a
      lift made under an older roster. The edge verifies the same statement before it ends the deferral.
      Before the owner signs, the owner's tool shows the difference between the vault's table and the
-     edge's and, for unsigned changes, the edge's stop set.
+     edge's and, for unsigned changes, the edge's stop set and the difference in suspensions.
    - *The 72 hours of a pending roster* (ADR-014, point 4). No restore can be lifted during them. A
      restore that falls in them waits.
    - *The restored submission queue.* The vault relays no submission from it. Each is marked `failed` with
      the reason `restored`, and the sender's client offers to send again.
    - *Mail acknowledged after the backup is lost.* The restore reports the span of time affected, and
      lists what is missing from the edge's record of what it handed over (ADR-019, point 7).
+   - *Not covered yet: the vault and the edge both lost at once.* A restored vault takes the edge's lists
+     before it admits a device, and a rebuilt edge takes the vault's replay. No record gives the order of
+     the two recoveries. The question is carried forward in
+     `spec/review/second-review/resolutions.md`, to be settled before the pilot's restore drill.
 
 ## Alternatives
 
@@ -121,6 +132,10 @@ who can write to the backup repository but does not control the vault.
     app shows;
   - while the vault is restricted, the edge refuses snapshot content that lowers a serial or a version or
     removes a stop, and answers `451` for an address on which the tables differ;
+  - a renewal from a restricted vault moves the snapshot's expiry and changes no route;
+  - an account suspended after the backup stays suspended until the lift, and so does one that only the
+    restored vault holds suspended;
+  - an account manifest's signature is refused on an install manifest, and the reverse;
   - a delivery for an account created after the backup is deferred, not refused, and its mail stays in the
     spool;
   - a lift signed by an owner key that was removed after the backup is refused, and so is a lift during

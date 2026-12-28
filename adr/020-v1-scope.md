@@ -4,8 +4,8 @@
   here has not been accepted.
 - Resolves: finding AF-07; parts of AF-06, AF-20, R-13, R-14, R-33, R-36, R-38. Related: ADR-004,
   ADR-005, ADR-010, ADR-012, ADR-017.
-- Date: 2026-12-28. Amended on 2026-12-28 after the second review: RC-19, SG-18, ST-12, RS-09, and the CTO
-  decisions H14 and H18.
+- Date: 2026-12-28. Amended on 2026-12-28 after the second review: RC-19, SG-18, ST-12, RS-09, FX-03,
+  FX-34, and the CTO decisions H14 and H18.
 
 ## Context
 
@@ -28,9 +28,11 @@ names what is deferred.
    | Passkey login, and a passkey as a way to unwrap keys (CTO decision H18, ADR-017) | A password logs in. Keys are unwrapped with a trusted device or the recovery secret only | The wrap list stays extensible |
    | Edge and vault on one host (CTO decision H14, ADR-012) | Two hosts | ADR-012 stays as the later design |
    | The web client (CTO decision H40) | The pilot uses the command-line client | Nothing. Who serves its code is settled before it is added |
+   | A delayed release for an address whose last sender can no longer sign, because every device and the recovery words are lost, or because the member has left and will not sign (CTO decision H42, ADR-013) | The address can still be given to another account to receive mail. It can never send again in V1. The onboarding text and the operator guide say so | A two-way door. Revisited before primary mail, or before the first install that is not one household |
+   | A signing key for each device, certified by a key that no device holds (CTO decision H43) | When a member revokes a device as stolen, the client asks for the recovery words and makes a reset in the same step. A member who has no words is told that the revocation then depends on the vault being honest, and that the sure remedy is a new account | Nothing. Revisited after V1 |
 
-   H14, H18 and H40 are CTO decisions of 2026-12-28. They were taken under the CEO's instruction that the
-   CTO decide the review findings. The CEO reviews them after the fact.
+   H14, H18, H40, H42 and H43 are CTO decisions of 2026-12-28. They were taken under the CEO's
+   instruction that the CTO decide the review findings. The CEO reviews them after the fact.
 
 2. **The key service does key operations only.** Message parsing and spam classification stay outside
    `edge-keyd`.
@@ -65,6 +67,11 @@ names what is deferred.
 - **Keep passkeys for login or unlock.** Left out by CTO decision H18. The CEO may restore them.
 - **Ship a web client in V1.** A host that serves the client's code can take the account key when a
   trusted device hands it over. Left out by CTO decision H40.
+- **A release that takes effect after a delay unless the earlier holder objects.** It would cover the
+  member who lost everything, but it would let an owner key send as a member who is away for the length of
+  the delay. Rejected for V1 by CTO decision H42.
+- **A signing key for each device.** It would let one device be cut off without the words, but it changes
+  the identity design while it is being frozen. Rejected for V1 by CTO decision H43.
 
 ## Consequences
 

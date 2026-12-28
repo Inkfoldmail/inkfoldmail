@@ -5,7 +5,7 @@
   Needs the B6.9 cryptographer review. The choice of host falls under gate G5.
 - Resolves: findings AF-06 (b) and R-14. Related: ADR-001, ADR-016, ADR-019.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: SG-05, SG-14, ST-05, ST-11, ST-17,
-  RS-09, RS-11, RS-16.
+  RS-09, RS-11, RS-16, FX-12, FX-22, FX-23.
 
 ## Context
 
@@ -64,7 +64,11 @@ vault-only boot and no plaintext fallback in V1; operator recovery after hardwar
      the vault sees the edge's audit head go backwards, or a receipt's `store_head` behind the vault's
      copy, it alerts every owner and the edge is treated as re-keyed.
    - *The roster.* The owner's tool gives the edge the current roster directly, over the channel of
-     ADR-014 point 5. The edge accepts no older roster.
+     ADR-014 point 5. The edge accepts no older roster. The roster handed over is in force at once: the
+     edge has no earlier state to protect, and the direct check is the anchor. If the last receipt showed
+     a roster still waiting out its 72 hours, the re-key waits until that roster's `effective_at`. A
+     cancellation signed in that time is part of the chain the tool hands over. Senders' servers defer
+     mail while the edge is down.
    - *What the owner confirms.* In one step and one way, the edge's seal key, its EVP certificate key and
      its WireGuard key. All three are listed in the owner-signed configuration, and the vault pins the
      edge from there only. After a hardware replacement the SSH host key is confirmed again from the
@@ -79,8 +83,10 @@ vault-only boot and no plaintext fallback in V1; operator recovery after hardwar
      data for failure notices. It is accepted for the pilot. Before primary mail, the design of the
      second store (ADR-019 point 9) must also keep the return path.
    - *`edge-out`'s record of submission ids and of each recipient's outcome* (ADR-018 point 6). It is
-     encrypted under a key in the key file. The edge reports those submissions to the vault as "outcome
-     unknown", and nothing is sent again without the sender asking.
+     encrypted under a key in the key file, so the edge can no longer read the ids and reports nothing
+     about them. When the seal epoch ends, the vault marks as "outcome unknown" every submission it handed
+     to that epoch and holds no final outcome for. It does not send them again. The client shows that the
+     message may or may not have gone out, and the sender chooses whether to send again.
 
 ## Alternatives
 
@@ -117,12 +123,14 @@ vault-only boot and no plaintext fallback in V1; operator recovery after hardwar
   and the release process gains that step.
 - **A runbook and a test for hardware replacement.** The test replaces the TPM under a running install
   and shows that mail flows again and that every accepted message is accounted for. "Accounted for" means
-  delivered, still spooled, or bounced, counted against the edge's commit records (ADR-019 point 4).
+  delivered, still spooled, bounced, or removed with an audit entry and no notice. The count is made
+  against the list of what the edge handed over and the edge audit chain (ADR-019 point 7).
 - More tests: a power cut at each step of replacing the key file leaves a file that unseals; a pin store
-  that outlived its TPM is discarded; at a re-key an older roster is refused; the vault refuses an edge
-  whose EVP or WireGuard key is not in the owner-signed configuration; an audit head that goes backwards
-  alerts every owner; after a TPM loss the submissions in progress are reported as "outcome unknown" and
-  none is sent again unasked.
+  that outlived its TPM is discarded; at a re-key an older roster is refused, the roster handed over is
+  in force at once, and a re-key during a pending roster waits for its `effective_at`; the vault refuses
+  an edge whose EVP or WireGuard key is not in the owner-signed configuration; an audit head that goes
+  backwards alerts every owner; after a TPM loss the vault marks the submissions in progress as "outcome
+  unknown" and none is sent again unasked.
 - The spec text changes through `scr/002` (threat model and architecture) and `scr/007` (cryptography).
 - Demonstration 1 of the CEO's five (reboot on day three of a vault outage) depends on this record.
 

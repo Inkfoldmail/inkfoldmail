@@ -6,6 +6,11 @@
   Amended on 2026-12-28 after the second review: RC-08, RC-15, SG-16, SG-19, ST-13, RS-01, RS-02, RS-04,
   RS-05, RS-06, RS-07, RS-12, RS-14, FX-15, FX-19, FX-21, FX-24, FX-27, FX-29, FX-49.
 
+> **Not sound yet (2026-12-28).** An independent review of this record after its fixes
+> (`spec/review/second-review/fix-review-storage.md`, findings VB-03 to VB-06 and VB-08 to VB-11) found
+> that the rules for a restored vault before the lift cannot be followed to the end. Those rules are
+> being designed again. Do not build on them.
+
 ## Context
 
 Each account's backup carries a manifest `{db_sha256, blob_ids, created}`, signed and checked in the

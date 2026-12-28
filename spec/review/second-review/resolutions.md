@@ -828,6 +828,38 @@ X-20, X-23 and X-29 are not a basis for a requirement, a spec change request, a 
 card where they deal with a rebuild, a delayed roster or first setup; and VA-07 to VA-25 are ruled
 after the two designs, because most of them depend on them.
 
+## Review of the fixes: storage, outage and restore (VB-01 to VB-37)
+
+An independent Fable 5.2 review of the fixed records (`fix-review-storage.md`) found 37 points: 8 high,
+17 medium, 12 low. Its verdict: receiving mail in ordinary running, its arithmetic and its crash
+behaviour are sound. Three rules lose or duplicate mail as written (VB-01, VB-02, VB-07), and the
+restore path cannot be walked to its end (VB-03 to VB-06, VB-08).
+
+**CTO decision, 2026-12-28.**
+
+- **X-30 (VB-01).** Accepted as the review proposes. At `RCPT` the edge refuses, with `452 4.2.2`, a
+  recipient whose remaining share cannot hold this message, padded, at its declared `SIZE`, or at the
+  advertised size limit when no `SIZE` is declared. The space counts as being written from that
+  moment. "Refused whole" remains only for a message larger than it declared, and the record states
+  that residual. Reason: the check uses the reckoning the "Fit" rule already makes; no new mechanism.
+- **X-31 (VB-02).** Accepted as the review proposes. The edge keeps an accepted submission id and its
+  final outcome until the vault has acknowledged that outcome, even after the submission key is
+  destroyed. The vault applies `key-expired` only to a submission it has never put in a `Submit`. For
+  one it has relayed, `key-expired` or no answer means "outcome unknown", in ordinary running as well
+  as when an epoch ends. Reason: the edge cannot both forget and vouch; "unknown" is the honest state.
+- **X-32 (VB-07).** Accepted as the review proposes. A commit record under a temporary name does not
+  exist. One under its final name that fails its hash is damage, and nothing is removed because of
+  it: the edge keeps every sealed record that no valid commit record lists, writes the damage to the
+  audit chain, alerts the operator, and delivers those records. Reason: a duplicate at worst, against
+  silent loss of accepted mail.
+- **The restricted vault (VB-03 to VB-06, VB-08 to VB-11)** gets no point ruling. Like the edge
+  rebuild, it was ruled point by point (X-15, X-25, X-29) and each fix broke another. It is designed
+  again as one state table (`redesign/C-restricted-vault.md`), attacked by an independent reviewer
+  before any record changes. Until then, rulings X-15, X-25 and X-29 are not a basis for a
+  requirement, a spec change request, a wire type or a task card where they deal with a restored
+  vault before the lift.
+- VB-12 to VB-37 are ruled after that design, with VA-07 to VA-25.
+
 ## Every finding
 
 Severity is the reviewer's. C is critical, H high, M medium, L low.

@@ -37,9 +37,11 @@ has checked.
   `an_encoded_message_in_a_digest_needs_no_content_type` in `crates/inkfold-mime-guard`.
 
 ## What this does not change
-The numbers of B5.1. A nested message that is not encoded is opened, and its parts and depth count.
+The numbers of B5.1. A part in an encoding that `mail-parser` does not know, such as `x-uuencode`, is
+read as it stands, which is what every other user of that library sees. A nested message that is not encoded is opened, and its parts and depth count.
 
 ## Effects elsewhere
+- SCR-003 rewrites B5.1. If both are accepted, this sentence goes into its text of the limits.
 - The session card (T12) and the classifier get `Leaf::EncodedMessage` as a kind of its own and must
   decide what to do with it. The attachment names inside such a part are unknown to the edge.
 - Any vault or client code that uses `mail-parser` opens up to three encoded levels by default. It has

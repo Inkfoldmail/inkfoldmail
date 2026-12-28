@@ -5,7 +5,7 @@
 - Resolves: findings AF-02, AF-03, AF-10, AF-11, R-07, R-12. Related: ADR-008, ADR-015, ADR-016.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RT-04, SG-15, ST-01, ST-03, ST-04,
   ST-05, ST-06, ST-07, ST-08, ST-11, ST-12, ST-13, ST-15, ST-19, RS-07, RS-09, FX-22, FX-23,
-  FX-26, FX-28, FX-35, FX-48.
+  FX-26, FX-28, FX-35, FX-48. Amended after the review of the fixes: VB-01, VB-02, VB-07.
 
 ## Context
 
@@ -47,9 +47,14 @@ accepted for the non-sensitive pilot only.
      `BDAT`, to the end of the chunk) and answers `452 4.3.1`.
    - *Work per message:* a cap on signatures verified and a cap on DNS queries. What the edge does with a
      message that reaches one of these two caps is settled together with the number.
-   - *Per account:* a share of the spool, checked at `RCPT` with `452 4.2.2`. The shares sum to at most
-     the spool limit. The share counts sealed, padded bytes, including records being written. A message
-     that would take a recipient over its share at commit is refused whole with `452 4.2.2`.
+   - *Per account:* a share of the spool. The shares sum to at most the spool limit. The share
+     counts sealed, padded bytes, including records being written. At `RCPT` the edge refuses, with
+     `452 4.2.2`, a recipient whose remaining share cannot hold this message, padded, at its
+     declared `SIZE`, or at the advertised size limit when no `SIZE` is declared. The space counts
+     as being written from that moment. So a member whose share is nearly used does not cost another
+     recipient the message. One case remains: a message that turns out larger than it declared, and
+     would take a recipient over its share at commit, is refused whole with `452 4.2.2`, for the
+     other recipients too.
    - *Mailbox full:* a flag from the routing snapshot (ADR-016 point 1), also checked at `RCPT` with
      `452 4.2.2`. The edge also sets the flag when the vault refuses a record as over quota, and clears it
      on the next snapshot or `Ack` for that account.
@@ -60,16 +65,23 @@ accepted for the non-sensitive pilot only.
 4. **One durable commit per message.** The edge writes every recipient's sealed record, syncs them, then
    writes and syncs one commit record that lists them all, and only then answers `250`. Before the commit
    record exists nothing is deliverable, and the pieces are removed at once on any failure before the
-   commit, and at restart. After it exists every listed recipient is recoverable.
+   commit, and at restart. The one exception is a damaged commit record, below. After the commit
+   record exists every listed recipient is recoverable.
    - Each sealed record and the commit record is written under a temporary name, synced and renamed, and
      its directory is synced.
-   - The commit record carries a hash. One that fails it does not exist.
+   - The commit record carries a hash. A commit record under a temporary name does not exist. One
+     under its final name that fails its hash is damage, and nothing is removed because of it. The
+     edge keeps every sealed record that no valid commit record lists, writes the damage to the edge
+     audit chain, alerts the operator, and delivers those records. Each carries its own delivery id,
+     account and hash (B5.3). A record delivered this way whose sender never had `250` is a
+     duplicate at worst.
    - The commit record is removed only after every record it lists has left the spool. Each departure is
      recorded durably first, so a listed record that is absent without that mark is reported as lost and
      never assumed delivered.
    - A message counts as accepted once its commit record is durable. A crash after that and before `250`
      can therefore deliver a message that the sender then sends again.
-5. **Delivery workers read only committed work.**
+5. **Delivery workers read only committed work,** and the sealed records that point 4 keeps when a
+   commit record is damaged.
 6. **No duplicates after a lost acknowledgement.** Each committed record has an id that stays the same
    across every attempt to deliver it, one per account (AF-09). If the vault's acknowledgement is lost,
    the edge sends the same id again and the vault recognises it. The vault keeps each delivery id with
@@ -113,10 +125,11 @@ accepted for the non-sensitive pilot only.
      can be read after a TPM loss. A commit record holds delivery ids, account ids and hashes, and no
      address. `edge-out`'s record of submission ids and of each recipient's outcome holds addresses. It is
      encrypted under a key in the TPM-sealed key file, and cannot be read after a TPM loss. The edge then
-     reports nothing about those submissions. The vault marks each one the edge had accepted "outcome
-     unknown" and sends none of them again. One that no edge had accepted fails with `key-expired`, and
-     the client seals it again. The marking is the same when the edge reports that it has lost this record
-     while its seal epoch goes on (ADR-015 point 7, ADR-018 point 6).
+     reports nothing about those submissions. The vault marks each one it had relayed, and holds no
+     final outcome for, "outcome unknown" and sends none of them again. One that it has never put in
+     a `Submit` fails with `key-expired`, and the client seals it again. The marking is the same
+     when the edge reports that it has lost this record while its seal epoch goes on (ADR-015 point
+     7, ADR-018 point 6).
    - *Primary mail:* accepted mail must survive the loss of the edge volume even while the vault is away.
      Under `primary` the edge answers `250` only after a second store has confirmed that the sealed
      records and the commit record are synced. With no confirmation in time it answers `451`. The time
@@ -186,10 +199,17 @@ measurement.
     gone after a rejection, a dropped session and a commit; a restart of `edge-spool` alone makes a live
     session answer `451`.
   - *Bounds:* each limit of point 3 is reached and gives the reply stated there; one sender network cannot
-    use the whole staging budget; a two-recipient message that takes one recipient over its share is
-    refused whole; with no declared `SIZE`, the ninth recipient gets `452 4.5.3` at `RCPT`.
-  - *Commit:* a partial commit record is treated as absent; a listed record that is absent without its
-    mark is reported as lost.
+    use the whole staging budget; with no declared `SIZE`, the ninth recipient gets `452 4.5.3` at
+    `RCPT`.
+  - *One share nearly used:* with the vault away and account A's share within 10 MiB of full, a 20
+    MB message to A and B gets `452 4.2.2` for A at `RCPT` and is accepted for B, with a declared
+    `SIZE` and with none; two sessions at once cannot both take the last of a share; a message
+    larger than it declared, which takes A over its share at commit, is refused whole.
+  - *Commit:* a commit record left under a temporary name is treated as absent, and its pieces are
+    removed at restart; a listed record that is absent without its mark is reported as lost.
+  - *Damaged commit record:* a message for A and B is committed and answered `250` with the vault
+    away, its commit record is then damaged under its final name, and the edge restarts. Both sealed
+    records are kept and delivered, the damage is in the audit chain, and the operator is alerted.
   - *Duplicates:* a lost `Ack` followed by an outage longer than 30 days stores the message once; a
     recognised id gets `Ack` when the mailbox is full, and after the message was deleted.
   - *Leaving the spool:* a full mailbox, a suspended account and an old record never fail for good; a

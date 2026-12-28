@@ -6,7 +6,7 @@
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review (RT-04, RT-05, RT-06, RT-07, RT-12, RT-13,
   RT-15, RC-09, RC-14, SG-03, SG-12, SG-13, SG-15, SG-16, ST-02, ST-06, ST-14, RS-04, RS-12, RS-13), and
   after the fixes (FX-08, FX-15, FX-21, FX-29, FX-30, FX-31, FX-32, FX-36, FX-43,
-  FX-50, FX-54, FX-59).
+  FX-50, FX-54, FX-59), and after the review of the fixes (VB-01).
 
 > **Not sound yet (2026-12-28).** An independent review of this record after its fixes
 > (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
@@ -183,7 +183,7 @@ lifetime of everything reception depends on.
     | Account suspended (this does not change routing, ADR-018 point 7) | accept | accept | `451` | `451 4.3.0` |
     | No pin, or no valid KeyBundle | `451 4.7.0` | `451 4.7.0` | `451` | `451` |
     | Holder record whose grant cannot be verified | `451` | `451` | `451` | `451 4.3.0` |
-    | Mailbox flagged full, or the account's share of the spool used | `452 4.2.2` | `452 4.2.2` | `451` | `451 4.3.0` |
+    | Mailbox flagged full, or the account's remaining share of the spool cannot hold this message (ADR-019 point 3) | `452 4.2.2` | `452 4.2.2` | `451` | `451 4.3.0` |
     | Holder record in a domain that has been retired | `[OPEN]` | `[OPEN]` | `451` | `451 4.3.0` |
 
     - An address that has a holder record is never resolved through the catch-all, whatever its state
@@ -232,6 +232,8 @@ lifetime of everything reception depends on.
     one bad new grant installs the rest and names that one in the acknowledgement;
   - a snapshot that omits an address, or a stop, changes neither, and the omitted stop is reported;
   - every cell of the table in point 11, with a restart while the snapshot is expired;
+  - with the vault away, a message to two accounts, one of whose remaining shares cannot hold it,
+    gets `452 4.2.2` at `RCPT` for that one and is accepted for the other;
   - the horizon of an account flagged full is now, and an account whose own share fills first has that day
     as its horizon; a sender network at its cap is deferred while the horizon is still ahead;
   - with an acknowledgement older than 36 hours, the vault refuses a route change, an enrolment, a device

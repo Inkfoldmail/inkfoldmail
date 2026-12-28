@@ -5,7 +5,8 @@
   Needs the B6.9 cryptographer review. The choice of host falls under gate G5.
 - Resolves: findings AF-06 (b) and R-14. Related: ADR-001, ADR-016, ADR-019.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: SG-05, SG-14, ST-05, ST-11, ST-17,
-  RS-09, RS-11, RS-16, FX-12, FX-22, FX-23, FX-41, FX-48, FX-56.
+  RS-09, RS-11, RS-16, FX-12, FX-22, FX-23, FX-41, FX-48, FX-56. Amended after the review of the
+  fixes: VB-02.
 
 ## Context
 
@@ -85,15 +86,16 @@ vault-only boot and no plaintext fallback in V1; operator recovery after hardwar
    - *`edge-out`'s record of submission ids and of each recipient's outcome* (ADR-018 point 6). It is
      encrypted under a key in the key file, so the edge can no longer read the ids and reports nothing
      about them. The vault splits them:
-     - *Accepted by the edge, with no final outcome on the vault.* The vault marks it "outcome unknown"
-       and does not send it again. The client shows that the message may or may not have gone out, and the
-       sender chooses whether to send again. A `Submit` that got no answer counts as accepted.
-     - *Accepted by no edge.* It is sealed to a submission key the edge no longer holds, so it fails with
-       `key-expired`, and the client seals it again to the new key (ADR-006). That is safe, because no
-       edge ever accepted it.
+     - *Relayed, with no final outcome on the vault.* The vault marks it "outcome unknown" and does
+       not send it again. The client shows that the message may or may not have gone out, and the
+       sender chooses whether to send again. A `Submit` that got no answer counts as relayed.
+     - *Never put in a `Submit`.* It is sealed to a submission key the edge no longer holds, so it
+       fails with `key-expired`, and the client seals it again to the new key (ADR-006 point 4).
+       That is safe, because no edge ever had it.
 
-     The vault makes the same split whenever a seal epoch ends, as retired or as compromised. It also
-     marks accepted submissions "outcome unknown" when the edge reports that it has lost its outbound
+     The vault makes the same split whenever a seal epoch ends, as retired or as compromised, and in
+     ordinary running when a submission key has been destroyed (ADR-006 point 4). It also marks
+     relayed submissions "outcome unknown" when the edge reports that it has lost its outbound
      record while the seal epoch goes on.
 
 ## Alternatives
@@ -138,9 +140,10 @@ vault-only boot and no plaintext fallback in V1; operator recovery after hardwar
   that leaves the recovery keys alone is in force at once, and a delayed roster that no receipt showed
   as in force waits 72 hours from the hand-over; the vault refuses an edge whose EVP or WireGuard key is
   not in the owner-signed configuration; an audit head that goes backwards alerts every owner; after a
-  TPM loss, and after the edge reports a lost outbound record, the vault marks each submission the edge
-  had accepted as "outcome unknown", none of those is sent again unasked, and one that no edge had
-  accepted fails with `key-expired` after a TPM loss and is sealed again.
+  TPM loss, and after the edge reports a lost outbound record, the vault marks each submission it
+  had relayed without a final outcome as "outcome unknown", none of those is sent again unasked, and
+  one it had never put in a `Submit` fails with `key-expired` after a TPM loss and is sealed again;
+  a relayed submission that gets `key-expired` from a new edge is "outcome unknown".
 - The spec text changes through `scr/002` (threat model and architecture) and `scr/007` (cryptography).
 - Demonstration 1 of the CEO's five (reboot on day three of a vault outage) depends on this record.
 

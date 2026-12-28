@@ -7,7 +7,7 @@
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review (RT-01, RT-06, RT-13, RT-15, RC-01, RC-14,
   SG-01, SG-02, SG-07, SG-08, SG-09, SG-10, SG-15, SG-16, SG-17, SG-18, ST-01, ST-10, ST-11, ST-18, RS-09,
   RS-10), and after the fixes (FX-01, FX-02, FX-03, FX-04, FX-15, FX-22, FX-30, FX-33, FX-34, FX-35, FX-38,
-  FX-42, FX-44, FX-48, FX-49, FX-52, FX-55, FX-60).
+  FX-42, FX-44, FX-48, FX-49, FX-52, FX-55, FX-60), and after the review of the fixes (VB-02).
 
 > **Not sound yet (2026-12-28).** An independent review of this record after its fixes
 > (`spec/review/second-review/fix-review-identity.md`, findings VA-01 to VA-25) found that the rules for
@@ -112,13 +112,18 @@ restarts.
    recipient again.
    - *A repeated `Submit`.* A `Submit` for a recorded id is not a failure. Before any other check, the
      edge answers with the recorded `OutStatus`, or with "in progress". It sends nothing. It repeats
-     `OutStatus` until the vault acknowledges it. It keeps the outcomes as long as the id: for the life
-     of the submission key (ADR-006 point 8).
+     `OutStatus` until the vault acknowledges it. It keeps an accepted id and its outcomes for the
+     life of the submission key. It also keeps them until the vault has acknowledged the final
+     outcome, even after the submission key is destroyed (ADR-006 point 8).
+   - *When the vault has no outcome.* The vault applies `key-expired` only to a submission it has
+     never put in a `Submit`. For one it has relayed, `key-expired`, or no answer, means "outcome
+     unknown", in ordinary running as well as when a seal epoch ends (ADR-006 point 4). Such a
+     message may or may not have gone out, and sending it again can duplicate it.
    - *What encrypts the record.* It holds addresses, so it is encrypted under a key in the TPM-sealed key
      file (ADR-015). After a TPM loss it cannot be read, and the edge reports nothing about those
-     submissions. The seal epoch ends, and the vault marks as "outcome unknown" every submission that the
-     edge of that epoch had accepted and for which the vault holds no final outcome. It sends none of them
-     again, and the sender chooses. A submission that the edge had not yet accepted fails with
+     submissions. The seal epoch ends, and the vault marks as "outcome unknown" every submission
+     that it had relayed and for which it holds no final outcome. It sends none of them again, and
+     the sender chooses. A submission that the vault has never put in a `Submit` fails with
      `key-expired`, and its client seals it again to the new key (ADR-006 point 4).
    - *If the record is lost and the key file is not,* the edge destroys every submission key, issues a new
      one and reports to the vault that it has lost the record. The vault then marks the submissions as it
@@ -255,10 +260,13 @@ ADR-019 lists the same four.
   them; an address moved away and back sends again with no release; an account created under a delegation
   sends from a first address that never had a holder; a repeated `Submit` from a device stopped after the
   message went out is answered as sent; a lost `OutStatus` is answered from the record and nobody gets a
-  second copy; a kill at each step of point 6 repeats at most the one recipient whose outcome was not yet
-  synced; after a TPM loss the vault marks a submission the edge had accepted as "outcome unknown" and
-  does not send it, and one the edge had not accepted fails with `key-expired`; after a vault restore a
-  message that went out after the backup shows the outcome the edge holds; after a rebuild the counters
+  second copy; a final outcome that the vault has not acknowledged is still held, and is repeated,
+  after a 14-day outage in which the submission key was destroyed; a relayed submission that gets
+  `key-expired`, or no answer, is "outcome unknown" and is not offered as safe to send again; a kill
+  at each step of point 6 repeats at most the one recipient whose outcome was not yet synced; after
+  a TPM loss the vault marks a submission it had relayed as "outcome unknown" and does not send it,
+  and one it had never put in a `Submit` fails with `key-expired`; after a vault restore a message
+  that went out after the backup shows the outcome the edge holds; after a rebuild the counters
   start at the daily cap; a flood of refused submissions leaves a bounded number of audit entries.
 
 ## Revisit trigger

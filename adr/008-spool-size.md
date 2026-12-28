@@ -3,7 +3,8 @@
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-8. Related: finding AF-01 in `spec/review/step-0-findings.md`.
 - Date: 2026-12-28. Amended the same day after the independent review (R-27, R-43). Revised the same day for the CEO's architecture decision.
-  Amended on 2026-12-28 after the second review: ST-01, ST-09, ST-16, FX-28.
+  Amended on 2026-12-28 after the second review: ST-01, ST-09, ST-16, FX-28. Amended after the
+  review of the fixes: VB-01.
 
 ## Context
 
@@ -65,7 +66,10 @@ ceiling.
      single recipient exceeds a cap that does not change: the per-message cap, the per-account share or
      the sender-network floor.
    - *Per account.* One account may hold its share of the spool. The shares sum to at most the spool
-     limit. An account over its share gets `452 4.2.2` (ADR-019 point 3).
+     limit. A recipient whose remaining share cannot hold the message, padded, at its declared
+     `SIZE`, or at the advertised limit with none declared, gets `452 4.2.2` at `RCPT`. Only a
+     message larger than it declared can still be refused whole because of one recipient's share
+     (ADR-019 point 3).
    - *Staging* has a byte budget of its own on the same filesystem, and one sender network may use only a
      part of it. When it is used up the reply is `452 4.3.1` (ADR-019 point 3).
 
@@ -99,8 +103,9 @@ measurement that will set it.
   outbound cap and the reserve; a write that fails for lack of space gives `452 4.3.1` and leaves no
   commit record; a message with a declared `SIZE` of 20 MB to nine recipients gets `452 4.5.3` for the
   ninth and is delivered to eight; a message with no declared `SIZE` gets `452 4.5.3` for the ninth
-  recipient, who is served in another transaction; a record that is too large for one recipient gets
-  `552 5.3.4`.
+  recipient, who is served in another transaction; a 20 MB message to two accounts, one of them
+  within 10 MiB of its share, gets `452 4.2.2` at `RCPT` for that one and is delivered to the other;
+  a record that is too large for one recipient gets `552 5.3.4`.
 
 ## Revisit trigger
 

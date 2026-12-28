@@ -17,7 +17,7 @@
 >   WB-09 (a file that an owner signed may change a host).
 > - *Point 6, a member whose card cannot be shown to be fresh:* not settled (design A, section 9).
 > - *Point 7* rests on H41, which awaits the CEO.
-> - *No ruling yet:* VB-12, VB-14, VB-21, VB-29 and VB-30, as the table at the end says.
+> - *Not in force, or put to the CEO:* VB-12, VB-14, VB-21 and VB-30, as the table at the end says.
 >
 > Points 1 to 5 stand, except that no process is named yet that sends the notice of point 3 (VB-30).
 
@@ -230,7 +230,7 @@ replacement.
    9, "Not settled: a reset with no vault in reach (step 4)".
 2. *Facts that only the lost edge made* (`send_holder`, `assigned_by`, stops, and whether a domain ever had
    a catch-all) are signed by no member or owner key. A compromise that nobody noticed can leave a false
-   one in the list (design A, section 9, open point 1).
+   one in the list (design A, section 9, open point 1). VA-17: put to the CEO (`resolutions.md`, list C).
 3. *The label of the report that a host signs* for the read-back in point 6 (design B, section 9, open
    point 1). For the cryptographer and the contracts.
 4. *A second edge* and its own bundle are not designed (design A, section 9, open point 3).
@@ -261,14 +261,14 @@ links in it (design B, section 7), and the largest bundle and card (design A, se
 | VA-04 | Answered here in point 6, "The roster"; design B, section 5 |
 | VA-05 | Answered in design B, section 5: the configuration that lists the keys is placed on the edge itself |
 | VA-16 | Answered here in point 6, "When it applies". A needless rebuild still costs an outage (design A, section 5) |
-| VA-17 | Answered in design B, section 5, for rosters: no receipt is needed. For facts that only the edge made: open ("Open", item 2) |
+| VA-17 | Answered in design B, section 5, for rosters: no receipt is needed. For facts that only the edge made: put to the CEO (`resolutions.md`, list C) ("Open", item 2) |
 | VB-02 | Answered here in point 7 (ruling X-31) |
 | VB-08 | Answered in design A and design B, section 5: each host is set up without asking the other |
-| VB-12 | Open, not ruled. The test of hardware replacement counts against a list and an audit chain whose home is not stated. If they are with the pin store they go with the TPM |
-| VB-14 | Open in part, not ruled. "Outcome unknown" (point 7) has no place in B5.5's list of states |
-| VB-21 | Open, not ruled. The edge has two stores, and points 6 and 7 speak of "the volume" |
-| VB-29 | Open, not ruled. A copy of the disk also shows who received mail and when |
-| VB-30 | Open, not ruled. No process is named that sends the notice of point 3 when unsealing fails |
+| VB-12 | Working reading (X-60); needs the CEO's yes through SCR-004; not in force. The test of hardware replacement counts against a list and an audit chain whose home is not stated. If they are with the pin store they go with the TPM |
+| VB-14 | The table of states: ADR-018 point 6 (ruling X-42). "Outcome unknown" (point 7) has no place in B5.5's list of states: put to the CEO (`resolutions.md`, list E) |
+| VB-21 | First part: working reading X-65 (ADR-006), not in force. Second part: put to the CEO (`resolutions.md`, list C). The edge has two stores, and points 6 and 7 speak of "the volume" |
+| VB-29 | Answered in ADR-019 point 7: the list has the hour only (ruling X-45). A copy of the disk also shows who received mail and in which hour. SCR-002 names it |
+| VB-30 | Put to the CEO (`resolutions.md`, list E). No process is named that sends the notice of point 3 when unsealing fails |
 | VB-37, fourth item | Superseded: no moment written by a lost edge is used (point 6, "The roster") |
 | WA-04 | Answered here in point 6, "When it applies" and "Always new keys", and point 7 for the spool; design A, section 3, event 8 |
 | WA-10 | Awaits the CEO. Point 6 |
@@ -277,7 +277,7 @@ links in it (design B, section 7), and the largest bundle and card (design A, se
 | WB-09, YB-01 | Awaits the CEO. Point 6 |
 | WB-10 | Answered here in point 6, "What the owner confirms"; design B, section 3.1 |
 | ZB-01 | Open. The wording of the sentence for INV-4 |
-| XA-05, XA-06, YC-01, ZA-01, ZA-02, ZA-03, ZC-01 | A stale card. XA-05 is closed in design A, section 2, step 4. The others are open or not settled (design A, section 9). Point 6 is not rewritten for them |
+| XA-05, XA-06, YC-01, ZA-01, ZA-02, ZA-03, ZC-01 | A stale card. XA-05 is not settled, like step 4 of design A, section 2, that would answer it (ruling X-40). The others are open or not settled (design A, section 9). Point 6 is not rewritten for them |
 | X-8 (points 2 and 8), X-9 (point 2), X-16 (points 1, 2 and 5), X-20 (point 5), X-23, X-29 (points 1 and 15) | Replaced by designs A and B for a rebuild, a delayed roster and first setup |
 | X-13 (points 2, 3 and 6) | Applied in points 2, 5 and 7 |
 | X-16 (point 3) | Applied in point 6. Design B keeps it |

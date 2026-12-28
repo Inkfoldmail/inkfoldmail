@@ -6,7 +6,8 @@
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review (RT-04, RT-05, RT-06, RT-07, RT-12, RT-13,
   RT-15, RC-09, RC-14, SG-03, SG-12, SG-13, SG-15, SG-16, ST-02, ST-06, ST-14, RS-04, RS-12, RS-13), and
   after the fixes (FX-08, FX-15, FX-21, FX-29, FX-30, FX-31, FX-32, FX-36, FX-43,
-  FX-50, FX-54, FX-59), and after the review of the fixes (VB-01).
+  FX-50, FX-54, FX-59), and after the review of the fixes (VB-01), and by rulings X-38
+  and X-44.
   Rewritten on 2026-12-28 from the redesigns (see "History"). "Design A", "design B" and "design C" are
   `A-edge-rebuild.md`, `B-owner-material.md` and `C-restricted-vault.md` in
   `spec/review/second-review/redesign/`. Parts marked **[CEO decides]** are kept or cut from V1 by the
@@ -21,8 +22,8 @@
 >   at every start) on WB-09 and WC-11. All three await the CEO.
 > - *Point 4 and point 11:* a mailbox flagged full when contact is lost is refused for the whole outage
 >   (VB-17).
-> - *Point 5:* the order of the notices and the source of its numbers (VB-26), a sender network at its cap
->   (VB-25), and the sender of two notices (VB-30).
+> - *Point 5:* the sender of two notices (VB-30). The order of the notices, the marking of its numbers and the
+>   notice for a sender network at its cap are ruled (X-38, X-44).
 > - *Point 8:* a refusal that is neither final nor "over quota" can hold a move for ever (VB-20), and so
 >   may mail kept after damage to a commit record (X-32).
 > - *Point 10:* how the vault knows that the edge is lost, recovery on a closed account (XA-08), and a
@@ -130,7 +131,7 @@ lifetime of everything reception depends on.
 
    A snapshot is valid for 16 days from its issue. That is at least 14 days after contact is lost, as long
    as the last refresh was no more than 48 hours old. The promise is stated as: *the edge receives for an
-   account until its reception horizon, which is at least 14 days after contact is lost when the last
+   account, from each sender network that stays under its cap, until its reception horizon, which is at least 14 days after contact is lost when the last
    refresh was no more than 48 hours old and nothing else in the list comes sooner.* Reception ends at the
    horizon, not at 14 days. The 14-day rule of B3.3 and B5.3 is removed.
 
@@ -154,8 +155,8 @@ lifetime of everything reception depends on.
      snapshot. The CEO's decision does not name that case. It rests on WA-10 (point 2).
    - *VB-18 is open* and touches the ordinary case itself: see "Open", item 1.
 
-   The promise does not cover a sender network that has reached the cap of ADR-008 point 6. Its mail is
-   deferred whatever the horizon. `doctor` reports the largest network's share over the last 7 days against
+   The cap is that of ADR-008 point 6. The mail of a sender network that has reached it is deferred whatever
+   the horizon, and the operator is told (point 5). `doctor` reports the largest network's share over the last 7 days against
    that cap.
 
    `doctor` and the edge's metrics report the horizon, and the edge alerts when any account's horizon is
@@ -175,10 +176,12 @@ lifetime of everything reception depends on.
    - a roster is waiting at this edge. The edge counts its 72 hours by its own clock, from the moment it
      first verified the roster (design B, section 3.2). A roster that is shown to apps only never reaches
      the edge, so this notice does not fire for it;
-   - a snapshot omits a stop that the edge holds (ADR-013 point 5).
+   - a snapshot omits a stop that the edge holds (ADR-013 point 5);
+   - a sender network has reached its cap (ADR-008 point 6) while the vault is unreachable. The notice gives
+     the count of such networks (ruling X-44).
 
-   At most 4 notices a day. An unsealing failure and an expiry come first within the 4. A notice names no
-   account and gives a count.
+   At most 4 notices a day. Within the 4 an unsealing failure comes first, an expiry second, and then the
+   others in the order listed (ruling X-38). A notice names no account and gives a count.
 
    A full mailbox has its own notice. It goes to the operator by the edge's ordinary alerts, and to the
    member through the vault, whose devices show the flag. It is sent once when the flag is set, and not
@@ -370,8 +373,18 @@ lifetime of everything reception depends on.
 - **The shortest pause between two snapshots** that follow a change (design C, section 7). None is needed
   for safety. At 250 accounts and 5,000 aliases the cost of a snapshot after each change must be measured.
 - **The largest report, edge report and lift** that a host will parse (INV-5; design C, section 7).
-- **Values in use with no source** (VA-23, VB-26): 1,000 in point 3; 6 hours, 70% and 90%, and 4 notices
-  a day in point 5; 36 hours in points 3 and 10; "at least hourly" and 7 days in point 4.
+- **Values in use with no source.** Each is a starting value, judgment, and none goes into a wire type
+  before it is set (ruling X-38):
+
+  | Value | Where | What will set it |
+  |---|---|---|
+  | A jump of at most 1,000 in the version | Point 3 | The most snapshots the vault issues in a day in the pilot, against the longest break after which it must still be accepted |
+  | 6 hours before the notice that the vault is unreachable | Point 5 | How long ordinary breaks and restarts last in the pilot |
+  | 70% and 90% of the spool | Point 5 | How fast the spool fills in the M5 load test, against the time an operator takes to act |
+  | 4 notices a day | Point 5 | Notices per day in the outage and restore demonstrations |
+  | 36 hours for the age of an acknowledgement | Points 3 and 10 | The gaps between acknowledged snapshots in the pilot |
+  | "At least hourly" for the horizon | Point 4 | The cost of the calculation at 250 accounts, and how far a horizon moves in an hour |
+  | 7 days for the measured rate | Point 4 | How much the rate varies from day to day in the pilot's mail |
 
 ## Alternatives
 
@@ -440,7 +453,9 @@ lifetime of everything reception depends on.
   - after a loss of contact longer than 36 hours, each kind of move waits for the previous account's older
     records, a move for another account goes through meanwhile, and the held move is reported;
   - each trigger of point 5 sends a notice that names no account; an unsealing failure sends one unsigned;
-    an unsealing failure or an expiry is not crowded out by the 4 a day; a full mailbox sends its own
+    with more triggers than 4 in a day the notices go out in the order of point 5, so an unsealing failure or
+    an expiry is not crowded out; a sender network at its cap while the vault is unreachable sends one, with a
+    count; a full mailbox sends its own
     notice once, not again until the flag has cleared, and no "horizon is short" notice.
 
 ## Revisit trigger
@@ -452,19 +467,25 @@ Measured outages in the pilot; a request for a longer promise; any change to Key
 1. *The clock and the moment of issue (VB-18).* The expiry is 16 days after issue, and the edge refuses one
    that is more than 16 days ahead. An edge whose clock is behind by more than the time of the transfer
    refuses every snapshot. The snapshot also has no field for its moment of issue, although points 2 and
-   10 count from it. Not ruled. Until it is, the 14 days are not safe in the ordinary case.
+   10 count from it. Working reading (X-63); needs the CEO's yes through SCR-003; not in force: no new field, and the edge
+   allows the 5 minutes of skew of B3.3. Until an answer is accepted, the 14 days are not safe in the ordinary case.
 2. *The enhanced code of plain `451` (VA-22).* Design A leaves it to the table of point 11, and no ruling
-   gives one. It is to be fixed with the SMTP reply table.
-3. *The two `[OPEN]` cells* for a retired domain (FX-36). The CTO's leaning, a judgment, is `550 5.1.1`.
+   gives one. It is to be fixed with the SMTP reply table. Working reading (X-53); needs the CEO's yes through SCR-003; not in force: the bare
+   code stands until then.
+3. *The two `[OPEN]` cells* for a retired domain (FX-36). Working reading (X-53); needs the CEO's yes through SCR-003; not in force: a
+   temporary reply, and not `550 5.1.1`, which was the CTO's earlier leaning.
 4. *How a vault knows that the edge is lost,* and not only out of reach (point 10). Past 36 hours it refuses
    recovery in the one case and allows it in the other. Design A gives the rule and no fact behind it.
 5. *The horizon of an address that is held, or deferred while HOLDING.* Point 4 has no term for either, and
    no design gives one.
 6. *Which notice carries three alerts:* a damaged commit record (ruling X-32); a snapshot or manifest that
-   the edge discards as faulty (design C, section 3.2, V5); a sender network at its cap (VB-25).
+   the edge discards as faulty (design C, section 3.2, V5); a sender network at its cap (VB-25). The first:
+   Working reading (X-59); needs the CEO's yes through SCR-004; not in force. The second is open. The third is a trigger of point 5
+   (ruling X-44).
 7. *The gate of point 8 and records kept after damage.* The gate waits for "no record committed before the
    reconnection". X-32 keeps records whose commit record is damaged, and no rule says whether the gate
-   waits for them (`resolutions.md`, "Open questions carried forward").
+   waits for them. Working reading (X-59); needs the CEO's yes through SCR-004; not in force: it waits for them too. It
+   follows the CEO's answer on X-32.
 8. *The first snapshot at an edge that holds none* (point 3). The bound of 1,000 has nothing to compare
    with at first setup or after a rebuild. No design says which first number the edge takes.
 
@@ -478,8 +499,8 @@ Measured outages in the pilot; a request for a longer promise; any change to Key
 | B3.2 | "No account is served until it has been migrated." | Added after it: "and until the vault has compared notes with the edge and found nothing that it signed, stored or sent and does not remember." Awaits the CEO (WC-11). ADR-007 owns the vault's side |
 | B3.3 | "keep spooling up to the spool limit or 14 days, then reply `452 4.3.1`, and raise a canary alert." | "keep receiving until each account's reception horizon. Reply `452 4.3.1` when the spool is full and `451` when the snapshot has expired. The edge alerts the operator directly." |
 | B3.3 | "**Directory expired or KeyBundle invalid:** `451` for the affected mail, never a plaintext fallback." | "**Snapshot expired:** `451` for every recipient. **KeyBundle invalid:** `451 4.7.0` for that account. Never a plaintext fallback." |
-| B5.1 | "version, expires_at (≤ 7 days ahead)," | "version, expires_at (16 days after issue)," with the contents of point 1. The field for the moment of issue is open (VB-18) |
-| B5.1 | "it rejects a Directory whose expiry is more than 7 days ahead." | "it rejects a snapshot whose expiry is more than 16 days ahead, or whose version is more than 1,000 above the one it holds, and acknowledges a repeat of the one it holds." How a clock offset is allowed for is open (VB-18) |
+| B5.1 | "version, expires_at (≤ 7 days ahead)," | "version, expires_at (16 days after issue)," with the contents of point 1. Whether it needs a field for the moment of issue is open (VB-18; working reading X-63, not in force) |
+| B5.1 | "it rejects a Directory whose expiry is more than 7 days ahead." | "it rejects a snapshot whose expiry is more than 16 days ahead, or whose version is more than 1,000 above the one it holds, and acknowledges a repeat of the one it holds." How a clock offset is allowed for is open (VB-18; working reading X-63, not in force) |
 | B5.1 | "An unknown or killed alias → `550 5.1.1` at `RCPT`, never after `DATA`, which avoids backscatter." | The same, with "Point 11 of ADR-016 has the answer for every state. While an install is rebuilding, or the snapshot has expired, an unknown address gets `451`." |
 | B5.3 | "Directory { signed: Vec<u8> }," | "Snapshot { signed: Vec<u8> }," and new frames: its acknowledgement; the vault's handshake that names its state and its report; what the edge shows at each handshake; the report and the edge report. Names in `spec/evp.md` |
 
@@ -495,27 +516,27 @@ owed by ADR-015, only on a "yes".
 | VA-16 | Closed as an attack in design A, section 5. A needless rebuild still costs an outage of reception |
 | VA-18 | Answered here in point 11: only the floor in the list decides which KeyBundle is served |
 | VA-20 | Answered: the window of 7 days is gone (point 10). A held account's mail still bounces after about 5 days (Consequences) |
-| VA-22 | Open for the enhanced code (point 11; "Open", item 2) |
-| VA-23 | Open, not ruled: 36 hours and 1,000 have no measurement behind them. They are listed under "Numbers still to set" |
-| VA-25 | Answered for suspensions here in point 10; design A, event 16. The frame has no name yet |
+| VA-22 | The enhanced code (point 11; "Open", item 2): Working reading (X-53); needs the CEO's yes through SCR-003; not in force |
+| VA-23 | Answered here: the values are marked and listed under "Numbers still to set" (ruling X-38) |
+| VA-25 | Answered for suspensions here in point 10; design A, event 16. `spec/evp.md` names the frame (ruling X-39) |
 | VB-01 | Answered here in point 11 (ruling X-30) |
 | VB-03, VB-04, VB-05, VB-09, VB-10, VB-11 | Answered in design C, section 5; the edge's part is point 8 here |
 | VB-06 | Answered in design C, section 5; point 11, "While the edge is HOLDING" |
 | VB-08 | Answered in designs A, B and C, section 5; point 2 here |
-| VB-12, VB-21, WC-04 | Open (design C, section 5). The comparison of point 8 rests on the edge's hand-over list, whose home and moment of writing are not settled, and which a lost spool takes with it |
-| VB-14 | Open in part (ADR-018). An edge that is HOLDING goes on trying what it had accepted (point 8). An ordinary outage is not settled |
-| VB-17 | Open, not ruled. Point 4 and point 11: an account flagged full has the horizon "now" for the whole outage. Design C adds that its fix must also cover a restricted vault |
-| VB-18 | **Open, not ruled.** Points 1, 3 and 10 ("Open", item 1). Design C needs no answer for its report, which has a field of its own |
-| VB-19 | Open, not ruled. After a restart the edge cannot count what each sender network holds, so demonstration 1 can pass in one build and fail in another |
-| VB-20 | Open in part. A restricted vault gives one answer, defer (point 8). Refusals in ordinary running are not ruled, and one can hold a move at the gate |
-| VB-23 | Open, not ruled. One edge is assumed |
-| VB-25 | Open, not ruled. No notice when a sender network stays at its cap (point 5) |
-| VB-26 | Open, not ruled. The values are listed under "Numbers still to set". The order of the triggers is not given, and there is one trigger more now |
-| VB-27 | Open, not ruled. The rows of point 11 have no order, and replies for a full spool, a network at its cap, no free session and an oversized message are missing |
-| VB-30 | Open, not ruled. No process is named that sends the unsigned notice, and "ordinary alerts" is not defined (point 5) |
+| VB-12, VB-21, WC-04 | VB-12: working reading X-60, not in force. VB-21, a lost spool: put to the CEO (`resolutions.md`, list C). WC-04 is open where VB-12 is. The comparison of point 8 rests on the edge's hand-over list, which a lost spool takes with it |
+| VB-14 | Second part: answered in ADR-018 point 6 (ruling X-42): the edge goes on trying what it had accepted, in an ordinary outage as well as while HOLDING. First part: put to the CEO (`resolutions.md`, list E) |
+| VB-17 | Working reading (X-62); needs the CEO's yes through SCR-003; not in force. Until then points 4 and 11 give an account flagged full the horizon "now" for the whole outage |
+| VB-18 | Working reading (X-63); needs the CEO's yes through SCR-003; not in force. Points 1, 3 and 10 ("Open", item 1). Design C needs no answer for its report, which has a field of its own |
+| VB-19 | Put to the CEO (`resolutions.md`, list E). After a restart the edge cannot count what each sender network holds, so demonstration 1 can pass in one build and fail in another |
+| VB-20 | In part. A restricted vault gives one answer, defer (point 8). Refusals in ordinary running: Working reading (X-64); needs the CEO's yes through SCR-004; not in force. One can hold a move at the gate until then |
+| VB-23 | Put to the CEO (`resolutions.md`, list E). One edge is assumed |
+| VB-25 | Answered here in points 4 and 5 (ruling X-44) |
+| VB-26 | Answered here: the values are marked and listed under "Numbers still to set", and point 5 gives the order of its triggers (ruling X-38) |
+| VB-27 | Working reading (X-53); needs the CEO's yes through SCR-003; not in force. It gives the order of the rows of point 11 and says where the missing replies come from |
+| VB-30 | Put to the CEO (`resolutions.md`, list E). No process is named that sends the unsigned notice. "Ordinary alerts" is not defined (point 5) and is not ruled |
 | VB-35 | Answered in design A, section 5; Consequences |
-| VB-36 | Open in ADR-008. Point 4 has the term for one account |
-| VB-37 | First item: answered in point 10. Third item, the `[OPEN]` cells: still open |
+| VB-36 | Answered in ADR-008 point 1 (ruling X-49). Point 4 has the term for one account |
+| VB-37 | First item: answered in point 10. Third item, the `[OPEN]` cells: working reading X-53, not in force |
 | WA-09 | Answered in design A, section 5; point 11, the row for an *ended* account |
 | WA-10 | Awaits the CEO. Points 2 and 10 |
 | WA-13 | Answered here in points 8 and 10; design A, section 3, "While the edge is holding" |

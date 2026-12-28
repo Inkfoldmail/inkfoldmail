@@ -5,7 +5,8 @@
 - Resolves: findings AF-02, AF-03, AF-10, AF-11, R-07, R-12. Related: ADR-008, ADR-015, ADR-016.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RT-04, SG-15, ST-01, ST-03, ST-04,
   ST-05, ST-06, ST-07, ST-08, ST-11, ST-12, ST-13, ST-15, ST-19, RS-07, RS-09, FX-22, FX-23,
-  FX-26, FX-28, FX-35, FX-48. Amended after the review of the fixes: VB-01, VB-02, VB-07. Points 5, 6, 7, 8
+  FX-26, FX-28, FX-35, FX-48. Amended after the review of the fixes: VB-01, VB-02, VB-07, and by rulings X-41, X-43, X-45
+  and X-50. Points 5, 6, 7, 8
   and 10 amended on 2026-12-28 from designs A and C in `spec/review/second-review/redesign/`.
 
 > **Still open (2026-12-28).** The rules for a restored vault are rewritten from design C and no longer stand
@@ -15,7 +16,8 @@
 >   after a TPM loss: **awaits the CEO (H41)**;
 > - the table of the vault's refusals (VB-20), and a mailbox that is flagged full when contact is lost (VB-17);
 > - what a loss or a rollback of the spool filesystem alone does (VB-21);
-> - findings on limits that have no ruling yet: VB-15, VB-16, VB-19, VB-22 to VB-24, VB-26, VB-28, VB-29, VB-36.
+> - findings with a working reading that is not in force (VB-16, VB-24), or put to the CEO (VB-15 in part, VB-19,
+>   VB-22, VB-23, VB-28).
 >
 > Points 1, 2 and 4, and the two reasons for leaving the spool in point 7, can be read as they stand.
 
@@ -57,13 +59,15 @@ accepted for the non-sensitive pilot only.
    - *Staging:* one global byte budget, of which one sender network may use only a part. When either is
      used up, the edge stages no more of that message, reads and discards to the end of the data (for
      `BDAT`, to the end of the chunk) and answers `452 4.3.1`.
-   - *Work per message:* a cap on signatures verified and a cap on DNS queries. What the edge does with a
-     message that reaches one of these two caps is settled together with the number.
+   - *Work per message:* a cap on signatures verified and a cap on DNS queries. At the
+     cap the edge stops verifying and records the result as stopped, never as a pass (ruling X-50). The reply
+     to such a message is card T12's.
    - *Per account:* a share of the spool. The shares sum to at most the spool limit. The share
      counts sealed, padded bytes, including records being written. At `RCPT` the edge refuses, with
      `452 4.2.2`, a recipient whose remaining share cannot hold this message, padded, at its
      declared `SIZE`, or at the advertised size limit when no `SIZE` is declared. The space counts
-     as being written from that moment. So a member whose share is nearly used does not cost another
+     as being written from that moment, and is freed when the transaction ends without a commit: `RSET`, a
+     new `MAIL`, `QUIT`, a dropped connection, or a session time limit of B5.1 (ruling X-41). So a member whose share is nearly used does not cost another
      recipient the message. One case remains: a message that turns out larger than it declared, and
      would take a recipient over its share at commit, is refused whole with `452 4.2.2`, for the
      other recipients too.
@@ -72,8 +76,8 @@ accepted for the non-sensitive pilot only.
      on the next snapshot or `Ack` for that account.
    - *Fit:* a recipient beyond what fits at the declared `SIZE` gets `452 4.5.3` at `RCPT`. With no
      declared `SIZE` the edge reckons with the size limit it advertises, 50 MB. Sizes count as padded, so
-     eight recipients fit at that limit. `552 5.3.4` is given only when the sealed record for a single
-     recipient exceeds a cap that does not change (ADR-008 point 6).
+     eight recipients fit at that limit. One recipient's record always fits an empty share, because `init`
+     refuses a smaller spool limit (ADR-008 point 3).
 4. **One durable commit per message.** The edge writes every recipient's sealed record, syncs them, then
    writes and syncs one commit record that lists them all, and only then answers `250`. Before the commit
    record exists nothing is deliverable, and the pieces are removed at once on any failure before the
@@ -115,7 +119,8 @@ accepted for the non-sensitive pilot only.
      model states this loss (CTO decision H38). It is
      accepted for the non-sensitive pilot. Before primary mail, a rule is designed under which the edge
      keeps a record until a signed backup covers it.
-   - *The hand-over list.* The edge keeps the id, account and time of every record it handed over. For how long
+   - *The hand-over list.* The edge keeps the id, account and time, to the hour as in `received_hour`, of
+     every record it handed over (ruling X-45). For how long
      is a number still to set. The list has two uses: at each handshake the edge shows the newest id of each
      account that has not ended, and a vault that lacks one is restricted; and after a lift each member's list of
      missing mail is made from it. While the edge is HOLDING the list neither grows nor is trimmed, and that time
@@ -199,8 +204,8 @@ measurement.
 | Staging budget (point 3) | One eighth of the spool limit, 1 GiB in the pilot. Five sessions from one sender network at the 50 MB size limit hold 250 MiB, a quarter of 1 GiB | The most staging in use at once, in the M5 load test and demonstration 5 |
 | One sender network's part of staging (point 3) | A quarter of the staging budget | The most staging one sender network uses at once in the pilot's ordinary mail |
 | Per-account share of the spool (point 3) | The spool limit divided by the number of accounts, so that the shares sum to the limit | Sealed bytes per account per day, in the M5 load test |
-| Signatures verified per message (point 3), and what happens at the cap | None | Signatures per message in the pilot's mail, and the processor time to verify one on the edge |
-| DNS queries per message (point 3), and what happens at the cap | None | DNS queries per message in the pilot's mail, and the time they take |
+| Signatures verified per message (point 3) | None | Signatures per message in the pilot's mail, and the processor time to verify one on the edge |
+| DNS queries per message (point 3) | None | DNS queries per message in the pilot's mail, and the time they take |
 | Failure notices per return path (point 8) | None | Notices per return path in the pilot, and in a test with a forged return path |
 | How long the edge keeps the list of what it handed over (point 7) | 35 days | The longest gap between a backup and a finished restore in the restore drills, and the size of the list |
 | How long the vault keeps a delivery id (point 6) | None; needed before primary mail. Never below the life of the hand-over list above, or a serving vault restricts itself falsely (XC-08) | The longest time a record can wait on the edge before it is delivered again |
@@ -233,6 +238,8 @@ measurement.
   commit boundary. Demonstration 5 tests point 3: one full mailbox and slow, large messages do not stop
   the other account. It takes two measurements for the other account, each against a stated baseline: the
   time from the end of `DATA` to `250`, and the time until the message is in the mailbox.
+- The hand-over list is a record at rest on the edge of who received mail and in which hour. `scr/002` names it
+  in the threat model and says whether it is encrypted (ruling X-45).
 - An admin who is not an owner cannot finish a deletion alone (point 7).
 - While a vault is restricted the spool goes on filling, because nothing is taken before the lift.
 - For demonstration 1, "account for every accepted message" means that each one was delivered, is still
@@ -246,10 +253,13 @@ measurement.
     session answer `451`.
   - *Bounds:* each limit of point 3 is reached and gives the reply stated there; one sender network cannot
     use the whole staging budget; with no declared `SIZE`, the ninth recipient gets `452 4.5.3` at
-    `RCPT`.
+    `RCPT`; a message over the cap on signatures or on DNS queries has its result recorded as stopped, and never
+    as a pass.
   - *One share nearly used:* with the vault away and account A's share within 10 MiB of full, a 20
     MB message to A and B gets `452 4.2.2` for A at `RCPT` and is accepted for B, with a declared
-    `SIZE` and with none; two sessions at once cannot both take the last of a share; a message
+    `SIZE` and with none; two sessions at once cannot both take the last of a share; the space
+    counted at `RCPT` is free again after `RSET`, a new `MAIL`, `QUIT`, a dropped connection and a session time
+    limit; a message
     larger than it declared, which takes A over its share at commit, is refused whole.
   - *Commit:* a commit record left under a temporary name is treated as absent, and its pieces are
     removed at restart; a listed record that is absent without its mark is reported as lost.
@@ -278,23 +288,31 @@ measurement.
 
 - **VB-12.** The smallest fix that the review proposes: the list is kept beside the commit records on the spool
   filesystem, the departure mark is the list entry in one synced write, the audit chain takes an entry when a commit
-  becomes durable, and the `250` names the commit. It is not ruled. Design C says that the one synced write would
-  remove its crash case.
+  becomes durable, and the `250` names the commit. Working reading (X-60); needs the CEO's yes through SCR-004; not in force: the
+  same, except that the text of `250` does not change. Design C says that the one synced write would remove its crash
+  case.
 - **A refusal "no such account" for an account of which the edge holds neither a pin nor a line, in ordinary
   running.** Design C, 3.7: final. Design A, section 3, "The account end": "Without it the refusal is a deferral", and
-  its table of records says "final only with an account end". The designs disagree, and this record does not choose.
+  its table of records says "final only with an account end". The designs disagree.
+  Working reading (X-67); needs the CEO's yes through SCR-004; not in force: design A's rule, from the moment the end record is in the
+  contracts.
 - **ZC-02.** When the edge was rebuilt after an end, an account frame proves the end by the owners' list, and the
   mailbox is deleted with no choice of `keep as ciphertext` (ADR-007, "Open").
 - **VB-17.** Its fix must read "while the vault is unreachable or restricted" (design C, section 5). Point 3 still has
   the old rule: the flag is cleared only by a snapshot or an `Ack`, and neither comes in an outage.
+  Working reading (X-62); needs the CEO's yes through SCR-003; not in force.
 - **VB-20.** A restricted vault gives one answer, defer. The table for ordinary running is missing.
+  Working reading (X-64); needs the CEO's yes through SCR-004; not in force.
 - **VB-21.** The loss, or an older state, of the spool filesystem alone is not detected, and with it the hand-over list
-  is gone. After a restore the tool must then show "unknown" and not zero.
-- **Opened by X-30:** when the space that was counted at `RCPT` is freed if the transaction is dropped.
+  is gone. After a restore the tool must then show "unknown" and not zero. The second part of VB-21: put to the CEO (`resolutions.md`, list C).
+- **Opened by X-30:** when the space that was counted at `RCPT` is freed. Closed by ruling X-41, point 3.
 - **Opened by X-32:** when a damaged commit record is finally removed; which operator notice the alert is; and that the
   gate on moving an address (ADR-016 point 8) does not mention the records kept this way.
-- **VB-15, VB-16, VB-19, VB-22, VB-23, VB-24, VB-28, VB-29, VB-36:** no ruling yet. The review's smallest fix for each is
-  in `spec/review/second-review/fix-review-storage.md`. None is applied here.
+  Working reading (X-59); needs the CEO's yes through SCR-004; not in force. It follows the CEO's answer on X-32.
+- **VB-16.** Working reading (X-61); needs the CEO's yes through SCR-003; not in force.
+- **VB-24.** Working reading (X-66); needs the CEO's yes through SCR-003; not in force. The load of demonstration 5 (how many sender
+  networks, how slow, how large) is a number to set.
+- **VB-15** (the reply for a message over the size limit), **VB-19, VB-22, VB-23, VB-28:** put to the CEO (`resolutions.md`, list E).
 
 ## Findings against this record
 
@@ -304,23 +322,23 @@ measurement.
 | VB-02 | Answered in ADR-006 points 4 and 8, by ruling X-31; repeated here in point 9 |
 | VB-03 | Answered here, point 7, and ADR-007 point 8 (d) |
 | VB-06 | Answered here, point 7, and ADR-007 point 8 (g). Until the end record is in the contracts, only while HOLDING or rebuilding |
-| VB-07 | Answered here, point 4. Delivery of the kept records awaits the CEO (X-32) |
+| VB-07 | Answered here, point 4. Delivery of the kept records awaits the CEO (X-32). The rest: working reading X-59, not in force |
 | VB-04, VB-05, VB-08 to VB-11 (named in the earlier banner) | Answered in ADR-007 point 8 and design C, as its table says |
-| VB-12 | **Open.** Above. It blocks the restore drill |
-| VB-15, VB-16 | **Open.** Point 3, "Fit". No ruling |
-| VB-17 | **Open.** Above |
-| VB-19 | **Open.** Point 9: after a restart the edge cannot know what each sender network holds |
-| VB-20 | **Open** in part. Above |
-| VB-21 | **Open.** Above |
-| VB-22 | **Open.** Point 1: a key held in `edge-smtpd` against the letter of INV-2 |
-| VB-23 | **Open.** One edge is assumed |
-| VB-24 | **Open.** Point 3, "Staging", and the load of demonstration 5 |
-| VB-26 | **Open** for this table: the figures that the review wants listed here belong to ADR-006, ADR-008 and ADR-016 |
-| VB-28 | **Open.** Points 4, 7 and 8 |
-| VB-29 | **Open.** Point 7: whether "time" is the hour. Design C says that hours are enough for it |
-| VB-31 | **Open,** in ADR-020 |
-| VB-36 | **Open,** in ADR-008; the share is in this record's table |
-| VB-37, the caps on signatures and DNS queries | **Open.** Point 3, with card T10 (FX-25) |
+| VB-12 | Working reading X-60, not in force. Above. It blocks the restore drill |
+| VB-15, VB-16 | VB-15, first part: answered here, point 3, "Fit", and in ADR-008 (ruling X-43). Second part: put to the CEO. VB-16: working reading X-61, not in force |
+| VB-17 | Working reading X-62, not in force. Above |
+| VB-19 | Put to the CEO. Point 9: after a restart the edge cannot know what each sender network holds |
+| VB-20 | In part: working reading X-64, not in force. Above |
+| VB-21 | First part: working reading X-65 (ADR-006), not in force. Second part: put to the CEO. Above |
+| VB-22 | Put to the CEO. Point 1: a key held in `edge-smtpd` against the letter of INV-2 |
+| VB-23 | Put to the CEO. One edge is assumed |
+| VB-24 | Working reading X-66, not in force. Point 3, "Staging", and the load of demonstration 5 |
+| VB-26 | Answered: each figure is marked and listed in its own record, ADR-006, ADR-008 and ADR-016 (ruling X-38) |
+| VB-28 | Put to the CEO, with H41. Points 4, 7 and 8 |
+| VB-29 | Answered here, point 7: the hour (ruling X-45). SCR-002 names the list |
+| VB-31 | Answered in ADR-020 point 4 (ruling X-46) |
+| VB-36 | Answered in ADR-008 point 1 (ruling X-49); the share is in this record's table |
+| VB-37, the caps on signatures and DNS queries | Answered here, point 3, for what the edge does (ruling X-50). The reply is card T12's (card T10, OP-10) |
 | WC-03, XA-03, YA-05 | Answered in designs A and C; here only in that the limits of point 3 go on applying |
 | WC-04 | Answered in ADR-007 point 8 (c), only as far as VB-12 is |
 | WC-05, XA-07, YA-04 | Answered here, point 7, and design A, "The account end" |
@@ -334,7 +352,7 @@ measurement.
 | X-16 point 6 (H41) | Awaits the CEO. Point 7 |
 | X-16 point 7 | Applied; the second store is not designed (point 9) |
 | X-26 points 1 and 4 | Applied, points 8 and 9 |
-| X-30 | Applied, point 3. One question open, above |
+| X-30 | Applied, point 3. Its question: ruling X-41 |
 | X-31 | Applied, point 9 |
 | X-32 | Applied in point 4. The exception in point 5 awaits the CEO |
 
@@ -343,7 +361,7 @@ measurement.
 | Section | Words of the spec | Proposed |
 |---|---|---|
 | B1.2, INV-1 | "Plaintext message bytes MUST never reach any filesystem or swap on the edge" | The words stay. Add the reading of point 1: "Ciphertext whose key exists only in locked memory is not plaintext at rest." |
-| B1.2, INV-2 | "Its own keys (TLS, DKIM, edge-seal, weekly submission) live only in `edge-keyd`" | Open (VB-22). If the staging key stays in `edge-smtpd`, add: "A key made for one message and held only in locked memory is not one of them." |
+| B1.2, INV-2 | "Its own keys (TLS, DKIM, edge-seal, weekly submission) live only in `edge-keyd`" | Put to the CEO (VB-22). If the staging key stays in `edge-smtpd`, add: "A key made for one message and held only in locked memory is not one of them." |
 | B3.3 | "keep spooling up to the spool limit or 14 days, then reply `452 4.3.1`" | "keep spooling up to the spool limit, for as long as reception is authorised (ADR-016). Accepted mail is never removed because of its age." |
 | B5.2, step 1 | "`M = Authentication-Results header ‖ received message` (dot-unstuffed)." | "`M = received message` (dot-unstuffed). The authentication results travel in the envelope." |
 | B5.3, Write order | "write to `tmp` → `fsync` → rename to `ready` → `fsync` the directory → only then reply `250`" | "write and sync every recipient's record this way, then write and sync one commit record that lists them, and only then reply `250`" |

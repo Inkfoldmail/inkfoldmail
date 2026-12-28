@@ -10,12 +10,12 @@
 
 > **Still open (2026-12-28).** The rules for a restored vault (point 9) are rewritten from design C and no
 > longer stand in the way. What is open here:
-> - the table of a submission's states, "outcome unknown" among them, and what each keeps (VB-14);
+> - the state "outcome unknown" in the schema, and whether it keeps the message (VB-14, first part);
 > - how the edge tells a lost outbound record from a filesystem that is not mounted yet (VB-21), before the
 >   automatic destruction of point 7 is built;
 > - a first `Submit` that is answered `key-expired`, and a limit on the outcomes the edge keeps (both opened
 >   by X-31);
-> - the id in the `Submit` frame against the id in the signed body, and two meanings of `not_before` (VB-34);
+> - the id in the `Submit` frame against the id in the signed body (VB-34);
 > - a second edge (VB-23), and the source of the 1 day of slack (VB-26).
 
 ## Context
@@ -43,7 +43,7 @@ The spec gives `hold_until` no upper limit.
    a `key_id` that is not valid, with `invalidArguments`.
 3. **Retention.** `edge-keyd` keeps each private key until
    `not_after + 7 days (longest hold) + 5 days (queue lifetime) + 1 day (slack)`, that is 21 days after
-   issue, and then destroys it. At most four private keys exist at once.
+   issue, and then destroys it. The 1 day is a starting value, judgment. At most four private keys exist at once.
 
    *A long outage can outlast a key.* A key is destroyed 13 to 21 days after a message is sealed to it. A
    submission that waits on the vault across a long outage can therefore meet a destroyed key. If
@@ -97,9 +97,9 @@ The spec gives `hold_until` no upper limit.
    all sent again. The seal epoch may go on in that case, but the edge no longer knows what it had
    accepted. It reports to the vault that it has lost its outbound record, and the vault marks the
    submissions as in point 4, as if the epoch had ended.
-8. **No replay, and no early send.** The sealed body carries `submission_id`, `key_id` and `not_before`
+8. **No replay, and no early send.** The sealed body carries `submission_id`, `key_id` and `hold_until`
    (the hold time), under the sending device's signature (ADR-018). `edge-out` refuses to send before
-   `not_before`. It keeps the id and the outcome of each submission it has accepted for as long as
+   `hold_until`. It keeps the id and the outcome of each submission it has accepted for as long as
    the key lives, 21 days, and after that until the vault has acknowledged the final outcome. It
    answers a repeat from its record (ADR-018 point 6). Without this the vault could send a stored
    message again, or send a held message early.
@@ -190,22 +190,25 @@ The spec gives `hold_until` no upper limit.
 
 ## Open
 
-- **VB-14.** One table of every state and reason a submission can have: who sets it, whether the sealed message is
-  kept, what the client offers. It also has to say that the vault holds the submissions of a suspended account.
-  Design C settles two parts: what a restore marks, and outcomes for ids that the vault lacks. Owner: ADR-018.
+- **VB-14.** The table of states is in ADR-018 point 6 (ruling X-42). Whether "outcome unknown" becomes a state of
+  the schema, and whether it keeps the sealed message, is put to the CEO (`resolutions.md`, list E).
 - **VB-21.** Point 7 destroys every submission key when `edge-out` "starts with no outbound record". No record says
   how that is told from a spool filesystem that is mounted late, or from the first start.
+  Working reading (X-65); needs the CEO's yes through SCR-005; not in force: no automatic destruction.
 - **Opened by X-31.** A first `Submit` that the edge answers with `key-expired` has been relayed, so by the letter of
-  point 4 it is "outcome unknown". No record says how the vault learns that a key is gone before it relays. And
-  nothing limits the outcomes that the edge keeps while the vault never acknowledges them.
-- **VB-34.** `not_before` is the start of a key's validity in point 1 and the hold time of a submission in point 8.
-  And no check says that the id in the `Submit` frame is the `submission_id` in the signed body.
+  point 4 it is "outcome unknown". Working reading (X-57); needs the CEO's yes through SCR-005; not in force: it is final and means
+  "not accepted". And nothing limits the outcomes that the edge keeps while the vault never acknowledges them.
+  Working reading (X-58); needs the CEO's yes through SCR-005; not in force: a limit for each account, number to set.
+- **VB-34.** The hold time is `hold_until` now, and `not_before` is only the start of a key's validity (ruling X-48).
+  No check says that the id in the `Submit` frame is the `submission_id` in the signed body.
+  Working reading (X-56); needs the CEO's yes through SCR-004 and SCR-005; not in force.
 - **VB-23.** A second edge does not know what the first accepted, so point 8 does not stop a second sending. This
-  record assumes one edge, as design C does.
+  record assumes one edge, as design C does. Put to the CEO (`resolutions.md`, list E).
 
 ## Numbers to set
 
-- The 1 day of slack in point 3. It is a judgment with no source (VB-26). The 21 days depend on it.
+- The 1 day of slack in point 3. Starting value, judgment (ruling X-38). The 21 days depend on it. Set by
+  the longest time past its limits that a held and retried submission needs its key, in a test of the full queue lifetime.
 - How long the vault keeps the id of a relayed submission. Until it is set, no id is removed (point 6).
 
 ## Findings against this record
@@ -215,11 +218,11 @@ The spec gives `hold_until` no upper limit.
 | VB-02 | Answered here, points 4 and 8, by ruling X-31 |
 | VB-04 | Answered in ADR-007 point 8; the cancelled message of its scenario, here in point 9. Residual: a cancellation after the newest signed object, in a rollback without the tool, is not seen |
 | VB-13 | Answered here, point 9 |
-| VB-14 | **Open** in part. Above |
-| VB-21 | **Open.** Above |
-| VB-23 | **Open.** Not touched by the designs |
-| VB-26, the 1 day of slack | **Open.** "Numbers to set" |
-| VB-34, `not_before` and the frame id | **Open.** Above |
+| VB-14 | The table: ADR-018 point 6 (ruling X-42). The new state: put to the CEO. Above |
+| VB-21 | Working reading X-65, not in force. Above |
+| VB-23 | Put to the CEO. Not touched by the designs |
+| VB-26, the 1 day of slack | Marked in point 3 and under "Numbers to set" (ruling X-38) |
+| VB-34, `not_before` and the frame id | The name: answered here, point 8 (ruling X-48). The frame id: working reading X-56, not in force. Above |
 | VB-34, no change request named | Answered here, "Spec changes owed" |
 | VB-03, VB-05, VB-06, VB-08 to VB-11 (named in the earlier banner) | Answered in ADR-007 point 8 and design C, as its table says |
 | VA-25, submission ids and old backups | Answered here, point 9 |
@@ -229,7 +232,7 @@ The spec gives `hold_until` no upper limit.
 | X-26 points 1 and 2 | Applied, points 4, 7 and 8 |
 | X-29 point 6 | The lost outbound record: applied, point 7. The part on a vault restore: replaced by point 9 |
 | X-29 point 13 | Applied, point 4 |
-| X-31 | Applied, points 4 and 8. The question it left on point 9 is answered there. Two others are open, above |
+| X-31 | Applied, points 4 and 8. The question it left on point 9 is answered there. Two others have working readings, not in force (X-57, X-58), above |
 
 ## Spec changes owed (SCR)
 
@@ -237,7 +240,7 @@ The spec gives `hold_until` no upper limit.
 |---|---|---|
 | B5.4, Submission key | "`edge-keyd` generates a new submission key pair each week (HPKE suite 0x0002), signs the public half with the edge seal key" | Add: "Each key is valid for 8 days, and its private half is destroyed 21 days after issue (ADR-006 points 1 and 3)." |
 | B5.4, Submission, step 4 | "honours `hold_until` (undo-send and scheduled send) before it sends `Submit`" | Add: "`hold_until` is at most 7 days after submission. `EmailSubmission/set` names the `key_id`." |
-| B5.4, Submission, step 1 | "The client seals `{mail_from, rcpt[], mime}`" | The sealed body also carries `submission_id`, `key_id` and `not_before`, under the sending device's signature (ADR-018) |
+| B5.4, Submission, step 1 | "The client seals `{mail_from, rcpt[], mime}`" | The sealed body also carries `submission_id`, `key_id` and `hold_until`, under the sending device's signature (ADR-018) |
 | B5.4, Submission states | "`held → queued → sending → delivered \| failed \| canceled`" | Add "outcome unknown", which a later final `OutStatus` replaces |
 | B5.4, Delivery | "After a reboot, `edge-out` drops its local state and pulls again. The vault is authoritative until `OutStatus` arrives." | "`edge-out` keeps the id and outcome of each accepted submission across a restart, until the vault has acknowledged the final outcome and the key has been destroyed." |
 | B5.5, `submission` | "`CHECK(state IN('held','queued','sending','delivered','failed','canceled'))`" | Add the state for "outcome unknown", and a place for the ids of relayed submissions that outlives the row |

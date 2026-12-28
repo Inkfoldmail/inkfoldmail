@@ -269,6 +269,7 @@ accepted. That is the independent trusted record that demonstration 4 of the CEO
 ## Open
 
 - **VB-12:** the home of the hand-over list and its moment of writing (ADR-019 point 7).
+  Working reading (X-60); needs the CEO's yes through SCR-004; not in force.
 - **A reset with no vault in reach, and a device in no adopted list** (YC-01, ZA-01 to ZA-03, ZC-01). Design A,
   section 9. It includes whether `rolled back` counts as a lost vault.
 - **Two sentences of design C contradict each other** for an account that is held on the edge, after a lift with the
@@ -281,7 +282,7 @@ accepted. That is the independent trusted record that demonstration 4 of the CEO
 - **The owners' approval** for recovery on a closed account: a decision of the lift, or a permit with a label of
   its own (design C, "Open after round 2", item 1).
 - **The five requests of design C, section 9:** 1 and 2 to ADR-017 point 6 and `spec/crypto.md`, 3 to ADR-009
-  and ADR-017, 4 to `spec/crypto.md`, 5 to ADR-009 point 9 and ADR-001 point 8.
+  and ADR-017, 4 to `spec/crypto.md`, 5 to ADR-009 point 9 and ADR-001 point 8. All five: put to the CEO (`resolutions.md`, list E).
 - **An alias given by file on a rebuilding edge.** Awaits the CEO (WA-10) and (WB-09). It exists only if both are
   "yes", and then nothing says how a serving vault learns of it. On a "no" to either, there is no such alias.
 - **How the identity key travels:** in the clear on the medium, or sealed to the new host's key, which would be a
@@ -297,6 +298,8 @@ accepted. That is the independent trusted record that demonstration 4 of the CEO
 - How long the vault waits in CHECKING before it alerts the operator. Design C says minutes.
 - The shortest pause between two snapshots that follow a change. None is needed for safety.
 - The largest report, edge report, lift and signed list that a host will parse (INV-5).
+- The jump of at most 1,000 in a manifest's number (point 6) is a starting value, judgment (ruling X-38). Set by the
+  number of backups made in the longest time for which an edge can miss them.
 
 ## Findings against this record
 
@@ -305,15 +308,15 @@ accepted. That is the independent trusted record that demonstration 4 of the CEO
 | VB-03 | Answered here, point 8 (d), and design C, section 5 |
 | VB-04 | Answered here, point 8 (b), (c) and (n). Residual: Consequences, "Some rollbacks stay silent" |
 | VB-05 | Answered here, point 8 (d) and (h), by file; rests on WB-09, which awaits the CEO |
-| VB-06 | Answered here, point 8 (g) and (i), with ADR-019 point 7. How the member of an account created empty gets in is request 3, open |
+| VB-06 | Answered here, point 8 (g) and (i), with ADR-019 point 7. How the member of an account created empty gets in is request 3, put to the CEO (`resolutions.md`, list E) |
 | VB-08 | Answered here, point 8 (m), and designs A and C. The parts on a reset with no vault in reach are open |
 | VB-09 | Answered here, point 7; rests on WB-09. How the identity key is protected on its way is open |
 | VB-10 | Answered here, point 8 (e) and (f) |
 | VB-11 | Answered here, point 8 (g) and (i), and the tests after the lift |
-| VB-12 | **Open.** Point 8 (c), (i) and (l) rest on it |
+| VB-12 | Working reading X-60, not in force. Point 8 (c), (i) and (l) rest on it |
 | VB-13 | Answered in ADR-006 point 9 |
-| VB-14 | Partly: what a restore marks is settled (ADR-006 point 9). The table of states is open |
-| VB-17, VB-20, VB-21, VB-29 | Open, in ADR-019. For VB-21 the tool shows "unknown" and not zero when the hand-over list is lost |
+| VB-14 | Partly: what a restore marks is settled (ADR-006 point 9), and the table of states is in ADR-018 point 6 (ruling X-42). The state "outcome unknown": put to the CEO (`resolutions.md`, list E) |
+| VB-17, VB-20, VB-21, VB-29 | In ADR-019. VB-17 and VB-20: working readings X-62 and X-64, not in force. VB-21: the tool shows "unknown" and not zero when the hand-over list is lost; put to the CEO. VB-29: ruling X-45, the hour |
 | VB-33 | Answered for the restricted state, point 8 (d). For the time after the lift, ADR-003 point 4 has the rule. How the index is built is not settled (point 8 (i), step 2) |
 | VB-34, `restored_from` | Answered here, point 3 |
 | VB-34, no change request named | Answered here, "Spec changes owed" |
@@ -324,14 +327,14 @@ accepted. That is the independent trusted record that demonstration 4 of the CEO
 | WB-05 | Answered here, point 8 (h), for a threshold above 1 |
 | WB-09, ZB-01 | Awaits the CEO. The list of acts that INV-4's new sentence must cover is not whole (ZB-01, open) |
 | WC-01, WC-03, WC-06 to WC-10, WC-12, WC-13, WC-15 to WC-18, WC-20 | Answered in design C, by its status table, which point 8 makes part of this record |
-| WC-02 | **Open** for the five requests. The rest is answered in design C, 3.6 |
+| WC-02 | The five requests: put to the CEO (`resolutions.md`, list E). The rest is answered in design C, 3.6 |
 | WC-04 | Answered here, point 8 (c), only as far as VB-12 is |
 | WC-05 | Answered in design C, 3.7, and ADR-019 point 7 |
 | WC-11 | Awaits the CEO. Point 8 (b) |
 | WC-14 | Answered here, point 6 |
 | WC-19 | Answered in part in design C, 3.5. The rest is a stated residual (Consequences) |
 | XC-01, XC-03 to XC-07 | Answered in design C, by its status table |
-| XC-02 | **Open:** request 3, in ADR-009 and ADR-017 |
+| XC-02 | Request 3, in ADR-009 and ADR-017: put to the CEO (`resolutions.md`, list E) |
 | XC-08 | Answered in design C, except the mark for a mailbox kept as ciphertext, which the schema lacks |
 | XA-03, XA-07, XB-02, YA-04, YA-05, YC-02, YC-03 | Answered in designs A, B and C, by their status tables. ZC-02 is what YC-02 leaves open |
 | XA-08 | **Open:** the form of the owners' approval. Point 8 (j) |

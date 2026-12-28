@@ -85,6 +85,17 @@ A KeyBundle has an `expires` field, and the spec leaves the lifetime to an ADR. 
   below the floor (`451 4.7.0`), one at the floor (served), one above it (served), one more than 1,000
   above it (refused), and one at or above it that an earlier AIK signed (refused).
 
+## Numbers to set
+
+Starting values, judgment (ruling X-38). None goes into a wire type before it is set.
+
+- *A jump of at most 1,000 in a version* (point 7): set by the most versions one account signs in the pilot
+  between two contacts with the edge.
+- *The range of 60 to 400 days* (point 1): set by how long members' devices stay offline in the pilot, for the
+  lower end, and by how long an old key may stay in use, for the upper one.
+- *24 hours before the warning on a version* (point 3): set by the longest ordinary time to an acknowledgement
+  in the pilot.
+
 ## Open
 
 - *The list itself.* The floor reaches the edge in the owners' rebuild list. Whether that list may name
@@ -98,8 +109,8 @@ A KeyBundle has an `expires` field, and the spec leaves the lifetime to an ADR. 
 |---|---|
 | VA-18 ("published since the rebuild" cannot be checked) | Answered here in point 7: only the floor remains (design A section 2 step 8, and section 5) |
 | VA-20, VB-35 (the hold was longer than the 5 days of this record's Context) | Answered in design A section 5, VB-35: no hold by time is left. This record's figure is unchanged |
-| VA-23 (numbers that are judgments and not marked so) | Open: not ruled. In this record it concerns the 1,000 of point 7 and the 60 to 400 days of point 1. Neither design touches them |
-| WC-02, requests 1, 2 and 4 of design C, which cite points 2 and 6 | Open in `spec/crypto.md` and ADR-017: whether a reset replaces the reading keys, how long a device keeps the old ones, and how wrapped private keys return after a restore. Point 6 is left as it is |
+| VA-23 (numbers that are judgments and not marked so) | Answered here: listed under "Numbers to set" (ruling X-38) |
+| WC-02, requests 1, 2 and 4 of design C, which cite points 2 and 6 | Put to the CEO (`resolutions.md`, list E), for `spec/crypto.md` and ADR-017: whether a reset replaces the reading keys, how long a device keeps the old ones, and how wrapped private keys return after a restore. Point 6 is left as it is |
 | X-1 (a delegation cannot move an address) | Answered here, in the first Consequence |
 | X-5 point 1 (a jump of at most 1,000) | Answered here in point 7 |
 | X-16 point 2 (the version after a rebuild) | Replaced by design A; answered here in point 7 |

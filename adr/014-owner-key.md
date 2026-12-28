@@ -18,7 +18,7 @@
 >   new sentence for INV-4, is open under it.
 > - *Points 3, 7 and 8: what the owners' list may do* awaits the CEO (WA-10).
 > - *Point 2: whether V1 has thresholds above 1* is the CEO's.
-> - *Smaller:* VA-10, VA-12, VA-22 and VA-25 in part, VA-23, VB-23, and the list under "Open".
+> - *Smaller:* VA-12, VA-22 and VA-25 in part, VB-23, and the list under "Open".
 
 ## Context
 
@@ -478,7 +478,14 @@ root needs:
   member to call the owner.
 - *How often a verifier stores the time its machine has been up* (point 4).
 
-The 72 hours, the 1,000 and the default thresholds are judgments (VA-23).
+Three figures in use are starting values, judgment (ruling X-38), and none goes into a wire type before it is set:
+
+- *72 hours for a delayed roster* (point 4): set by how long the owners take to see a notice and cancel, in the pilot's
+  theft exercise;
+- *a jump of at most 1,000 in a configuration's version* (point 3): set by how many configurations the owners sign in a
+  year of the pilot;
+- *default thresholds of 1 and 2* (point 2): set by how often the owners of an install with three or more can sign
+  together.
 
 ## Open
 
@@ -487,15 +494,17 @@ The 72 hours, the 1,000 and the default thresholds are judgments (VA-23).
    removable medium, or sealed to the new host's key, which would be a new use of a key. For the
    cryptographer.
 3. *`roster_serial` in the account end* (design A, open point 7). Design A gives the record without it.
-   Point 3 is written with that exception.
-4. *A cancellation and a delegation name neither their signer nor a roster serial* (VA-22). Not ruled.
+   Point 3 is written with that exception. Working reading (X-54); needs the CEO's yes through SCR-009; not in force: no field is added.
+4. *A cancellation and a delegation name neither their signer nor a roster serial* (VA-22).
+   Working reading (X-54); needs the CEO's yes through SCR-009; not in force.
 5. *Two owners with a threshold of 1* who ignore the rule in "Forks" can still fork the install.
-6. *A second edge* needs its own file at every change (VB-23). Not designed.
+6. *A second edge* needs its own file at every change (VB-23). Not designed. Put to the CEO (`resolutions.md`, list E).
 7. *The wording an app uses* when a member sets the roster by hand, for the cryptographer and the CPO.
 8. *Which computer reads a host's keys over SSH* (point 5). Design B says that the owner device never
    connects to anything, and also keeps the reading over SSH. Where the owner device is itself the owner's
    computer, the two do not fit. The comparison on the console fits both.
-9. *What the vault checks on a re-anchor* (VA-12), and under which roster chain the tool verifies old grants
+   Working reading (X-68); needs the CEO's yes through SCR-009; not in force: another computer fetches the file.
+9. *What the vault checks on a re-anchor* (VA-12; working reading X-51, not in force), and under which roster chain the tool verifies old grants
    when an install is founded again (ADR-001, "Open").
 10. *The wording of the new sentence for INV-4* (ZB-01), if the CEO says "yes" to WB-09.
 
@@ -506,16 +515,16 @@ The 72 hours, the 1,000 and the default thresholds are judgments (VA-23).
 | VA-01 | Answered in ADR-001 point 7. The sentences here on what an owner key cannot do are conditional (point 8). Awaits the CEO (WA-10) |
 | VA-04, VA-17 | Answered here in points 4 and 5: each party counts alone, and no receipt shows a roster in force. For facts that only the edge made, ADR-013's Consequences |
 | VA-05, VB-05, VB-08, VB-09 | Answered here in points 5 and 6 and in ADR-007; all rest on WB-09 |
-| VA-10 | Partly. Items 1 and 2 are stated in point 8 and the Consequences. Open: the table in the threat model that the reviewer asks for |
+| VA-10 | Items 1 and 2 are stated in point 8 and the Consequences. The table in the threat model that the reviewer asks for goes into SCR-002 (ruling X-34) |
 | VA-11 | Its item on when a member sees a move is settled as "within a day" (Consequences). The rest is ADR-013's |
-| VA-12 | Partly. Founding again uses a list with every old address (point 7). Open: item 9 above |
+| VA-12 | Partly. Founding again uses a list with every old address (point 7). Item 9 above: working reading X-51, not in force |
 | VA-14 | Answered here in point 6; awaits the CEO (WB-09) |
 | VA-15 | Answered in ADR-001 point 7 and ADR-013 point 9 |
-| VA-22 | Partly. Open: item 4 above |
-| VA-23 | Open: not ruled. The judgments are marked under "Numbers still to set" |
+| VA-22 | Partly. Item 4 above: working reading X-54, not in force |
+| VA-23 | Answered: marked and listed under "Numbers still to set" (ruling X-38) |
 | VA-24 | Answered here for its two items on this record: a version that is lower, or equal with another hash (point 3), and `roster_serial` as the roster in force (point 6) |
 | VA-25 | Its item on the stolen sheet is answered here in point 5: a waiting roster is cancelled or handed over as waiting, and stops nothing. Its other items belong to ADR-001, ADR-006 and ADR-018 |
-| VB-23 | Open: a second edge is not designed |
+| VB-23 | Put to the CEO (`resolutions.md`, list E). A second edge is not designed |
 | VB-06, WA-09, WC-05, WC-16, XA-07 | Answered in ADR-013 point 4. The threshold for the account end is in point 3 here |
 | WC-14, WC-17 | Answered in design C, and in ADR-001 points 4 and 7 for the whole install manifest |
 | WA-07 | Answered here in point 3, for a threshold above 1 |
@@ -538,7 +547,7 @@ The 72 hours, the 1,000 and the default thresholds are judgments (VA-23).
 | X-15 | Replaced by design C where it deals with the lift; ADR-007 point 8 |
 | X-16 points 3 and 8 | The key confirmation stands in point 5. Of point 8, that the sheet holds two keys stands in point 4; the rest is ADR-013's |
 | X-16 point 5, X-20 point 5, X-23, X-29 points 1 and 15 | Replaced by design B; answered here in points 4 to 6 |
-| X-21 | Points 1 and 3 stand. Point 2, "one roster waits at a time", gives way to design B's table (see "History"). In point 4 the veto stands (H35), and the part that blocks seal epochs and lifts is gone |
+| X-21 | Points 1 and 3 stand. Point 2, "one roster waits at a time", and design B's table differ (see "History"): left unruled by the CTO (`resolutions.md`, list D). In point 4 the veto stands (H35), and the part that blocks seal epochs and lifts is gone |
 | X-25 point 1 | Replaced by design C; ADR-007 point 8. The lift needs the threshold (point 3) |
 | X-28 points 5, 6 and 8 | Answered here in points 1 and 7 |
 | X-29 points 5, 9 and 10 | Point 5 in point 7. Point 9 in points 2 and 3. Point 10 changed: the list for a founded-again install carries every old address |
@@ -561,7 +570,8 @@ The 72 hours, the 1,000 and the default thresholds are judgments (VA-23).
   72 hours, and a receipt decides nothing (point 4). Owner-signed material reaches a host by file (point 6).
   A waiting roster blocks nothing (points 4 and 7).
 - This record and ruling X-21 point 2 let one roster wait at a time and refused any other successor. Design
-  B's table stores a link signed under the waiting roster behind it, and does not mention that ruling.
+  B's table stores a link signed under the waiting roster behind it, and does not mention that ruling. Which
+  of the two holds is left unruled by the CTO (`resolutions.md`, list D).
 - Cut from V1 by the designs, so not in this record: configurations stored behind a waiting roster; a second
   list in one epoch (supplements) and the `finished` mark; the words-only path and `recovery_hash`;
   `allowlist_hash`; a snapshot carried by file. Organisation recovery is not in V1 (ADR-017).

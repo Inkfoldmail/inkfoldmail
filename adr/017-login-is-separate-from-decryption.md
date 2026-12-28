@@ -16,7 +16,7 @@ holds while a reset waits >   (YC-01, XA-06, ZA-01 to ZA-03, ZC-01, VA-19). Not 
 whether a reset replaces the account key and the reading keys, and how long a device keeps the old ones (design C,
 >   requests 1 and 2; WC-02), and how a member with a device but not the restored password gets in (request 3;
 XC-02). >   **These block the restore drill;** > - recovery on a closed account, shut until the owners' approval
-has a form (XA-08); > - the residuals that VA-10, VA-11 and VA-13 ask to be worded or limited, with no ruling yet;
+has a form (XA-08); > - the residuals of VA-11 (no delay before a release) and VA-13, put to the CEO;
 > - WA-10 and WC-11 await the CEO.
 
 ## Context
@@ -49,7 +49,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
      For a member who has a device but has lost the words, nothing replaces it. The device keeps working,
      and no new device can be added. The remedy is a new account.
    - *A release* of an address (point 8) needs the password. The client asks for it before it signs, and
-     the vault relays a release only on a connection that has completed a password login.
+     the vault relays a release only on a connection that has completed a password login. A compromised vault can
+     skip the password check.
    - *Passkeys* are out of V1, both to log in and to unlock mail.
    - *No login at all* is possible while the vault is CHECKING or RESTRICTED (ADR-007 point 8). *Awaits the CEO
      (WC-11):* on a "no" to serving without the edge, that includes every restart until the vault has reached the edge.
@@ -108,7 +109,7 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
      because no list may then replace a member's key;
    - someone who has a member's unlocked device and also an owner key can give that member's address away,
      and making new words does not bring it back. That is why the app asks for the password before it
-     hands over an address (point 8);
+     hands over an address (point 8). A server that has been taken over can skip that check;
    - an address whose first holder can no longer sign can be given to another account to receive mail,
      and can never send again in V1. An address meant to pass from one person to another is handed over
      with a release while the one who can sign it still can (point 8).
@@ -137,7 +138,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
    - *What a revocation alone does.* It holds against a device that is lost, locked or honest. It holds
      against any device while the vault is honest. A device whose keys were copied, working with a
      compromised vault, can sign a device list that lists itself or a new device as active, and the edge
-     accepts it. It can also sign a rotation. Only a reset ends that.
+     accepts it. It can also sign a rotation. Only a reset ends that, and in ordinary running the reset reaches
+     the edge through that vault.
    - *Revoking a device as stolen* therefore asks for the recovery words, and the client makes a reset
      in the same step. If the edge is out of reach, the vault's stop applies at once, and the client shows the
      reset as pending until the edge has acknowledged it. A member who has no words is told that the
@@ -164,7 +166,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
    contracts.
 8. **What an admin or an owner may do to an account:** suspend it; revoke its devices, which only denies
    access (ADR-003); and, for an owner, reassign its addresses to another account, which affects new mail
-   only and is visible to the member (ADR-013). The owners, by the threshold of their keys, may also end it. Neither an
+   only and is visible to the member unless an owner key and the vault forge the receipt, and that pair then also reads new
+   incoming mail (ADR-013). The owners, by the threshold of their keys, may also end it. Neither an
    administrator nor an owner key alone can read its stored mail, unwrap a key, add a device, reset its keys, reset its
    password or send as its member.
    - *Awaits the CEO (WA-10), part 1.* On a "yes", three of these have an exception, and the sentence reads: neither can add a
@@ -203,8 +206,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
    - *A release* is signed by the AIK of the `send_holder`, under `inkfoldmail/v1/sig/send-release`. So a
      member who has lost the words but still has a device can hand an address to a new account of their
      own. The client asks for the password before it signs a release, and the vault relays one only on a
-     connection that has completed a password login. The member's other devices warn at once (ADR-001
-     point 4).
+     connection that has completed a password login. A compromised vault can skip the password check. The
+     member's other devices warn at the next receipt check, within a day (ADR-001 point 4).
      The residual: every device holds the AIK, so an unlocked device in the wrong hands, together with an
      owner key, can release and move that member's address, and a later reset does not undo it.
    - *When the `send_holder` can no longer sign,* because every device and the recovery words are lost, or
@@ -317,29 +320,29 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 - **Not settled: a reset at an edge rebuild, and one with no vault in reach** (XA-06, YC-01, ZA-01 to ZA-03,
   ZC-01). Design A, section 9, with its three questions. Point 6 names what is left out.
 - **VA-19.** The time limit for what a device holds while a reset waits, and when the member may destroy the old sheet. The answer
-  belongs in point 6.
+  belongs in point 6. In ordinary running: left unruled by the CTO (`resolutions.md`, list D).
 - **Request 1 of design C,** to `spec/crypto.md` and point 6. Does a reset replace the account key and the reading keys, or only the
-  AIK and the words? The records lean to "replaced" (ADR-002 point 6), and design C calls that the expected case.
+  AIK and the words? The records lean to "replaced" (ADR-002 point 6), and design C calls that the expected case. Requests 1 to 3: put to
+  the CEO (`resolutions.md`, list E).
 - **Request 2.** How long the device that made a reset keeps the earlier reading keys, and whether a device that is linked again gets
   them too. Design C asks for 35 days, the life of a backup (B5.5). That is asked for and not decided. Without it, a restore
   makes all mail stored before the reset unreadable.
 - **Request 3,** with ADR-009 points 2 and 9. It would be the one exception to "a forgotten password is replaced only with the
   recovery secret" in form: a listed device sends a reset made with the present words, and then a new password.
 - **Recovery on a closed account:** the form of the owners' approval (XA-08).
-- **VA-10.** The review asks for four sentences to be corrected. Point 8 now has the household. Still as they were: that a
-  reassignment "is visible to the member", although an owner key with the vault can forge the receipt; that such a pair also
-  reads new incoming mail; and that "only a reset ends" a copied device, although a reset reaches the edge through that vault.
-- **VA-11.** A compromised vault can skip the password check before a release. The delay that the review proposes is not ruled.
+- **VA-10.** Closed by ruling X-34, in points 6 and 8.
+- **VA-11.** The password check: closed by ruling X-35, in points 2, 4 and 8. The delay that the review proposes: put to the CEO (`resolutions.md`, list C).
   Design A shows `send_holder` in the receipt and gives a release an epoch.
 - **VA-13.** A member with a device and neither words nor password cannot release an address, so a new account can never send from
-  it. Point 4 does not say so for this case. No ruling.
+  it. Point 4 does not say so for this case. Put to the CEO (`resolutions.md`, list C).
 - **WA-10 and WC-11,** as marked in points 2, 4, 6 and 8. **`ServerSetup`,** in the Consequences.
 
 ## Numbers to set
 
 - How long a device keeps the old reading keys after a reset (request 2).
 - How long a device may hold the new words of a reset that no vault has taken (design A, open point 8; VA-19).
-- The 16 devices of point 9 are a judgment with no measurement behind them (VA-23).
+- The 16 devices of point 9: starting value, judgment (ruling X-38). Set by the most devices that one account has in the pilot, and by
+  the cost of sealing for each. Not in a wire type before it is set.
 
 ## Findings against this record
 
@@ -349,11 +352,11 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 | VA-02 | Answered in design A, section 5; the words check here, point 3 |
 | VA-03 | Answered in design A, section 5: a member whose reset lost the race to a rotation signs it again with the same words. What the device keeps for that is VA-19 |
 | VA-04 | Answered in design B, sections 3.1 to 3.4; the recovering app here, point 3 |
-| VA-10 | **Open** in part. Above |
-| VA-11 | **Open** in part. Above |
-| VA-13 | **Open.** Above |
-| VA-19 | **Open.** Point 6 leaves the old text out |
-| VA-23 | **Open.** "Numbers to set" |
+| VA-10 | Answered here, points 6 and 8 (ruling X-34) |
+| VA-11 | First part: answered here, points 2, 4 and 8 (ruling X-35). Second part: put to the CEO. Above |
+| VA-13 | Put to the CEO. Above |
+| VA-19 | Left unruled by the CTO. Point 6 leaves the old text out |
+| VA-23 | Answered: marked and listed under "Numbers to set" (ruling X-38) |
 | VB-06 | Answered in ADR-007 point 8 (g) and ADR-019 point 7 |
 | VB-11 | Answered here, point 8, and ADR-007 point 8 (g) |
 | VB-34, lifting a suspension | Answered here, point 8, in the reviewer's words |
@@ -361,13 +364,13 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 | WA-02, WA-08, XA-05 | Closed by the status table of design A, through its section 2, step 4. Section 9 marks that step "Not settled", so it is not carried here and point 6 does not answer them |
 | WA-10 | Awaits the CEO. Points 4, 6 and 8 |
 | WB-01, XB-01 | Answered in design B, 3.2; point 3 here refers to it |
-| WC-02 | **Open:** requests 1, 2 and 3 |
+| WC-02 | Requests 1, 2 and 3: put to the CEO. Above |
 | WC-05, XA-07 | Answered in ADR-019 point 7; point 8 here |
 | WC-11 | Awaits the CEO. Points 2 and 4 |
 | XA-02 | Answered here, point 3, "words not checked" |
 | XA-06, YC-01 | **Not settled.** Design A, section 9 |
 | XA-08 | **Open:** the form of the approval |
-| XC-02 | **Open:** request 3 |
+| XC-02 | Request 3: put to the CEO. Above |
 | YC-03 | Answered in design C, section 9; the cost is in WC-11 |
 | ZA-01 to ZA-03, ZC-01 | **Not settled.** Design A, section 9 |
 | X-1 (H32), X-17 (H42) | Applied, point 8 |

@@ -19,8 +19,8 @@
 > - *Point 4, the exception for one absent member,* is **not in force**. It awaits the CEO (WA-10, part
 >   3, and WB-09).
 > - *Whether V1 has delegations and catch-alls* is the CEO's (points 3, 4, 6 and 9).
-> - *Smaller:* VA-10, VA-11, VA-12, VA-22 and VA-24 in part, VA-13, VA-21, VA-23, ZC-02, the
->   label of the account end, and the list under "Open".
+> - *Smaller:* VA-11, VA-12, VA-22 and VA-24 in part, VA-13, ZC-02, the label of the account end, and the
+>   list under "Open".
 >
 > The rules for normal running stand.
 
@@ -108,7 +108,8 @@ forgets who held an address.**
      grant.
    - *Reserved local parts:* `postmaster`, `abuse`, `admin`, `administrator`, `hostmaster`, `webmaster`,
      `root`, `security` and `mailer-daemon`. A grant for one of these needs an owner key. Certificate
-     authorities accept mail to several of them as proof of control over the domain.
+     authorities accept mail to several of them as proof of control over the domain. No grant can give
+     `mailer-daemon` `may_send` (ADR-018 point 9).
    - *Under a catch-all,* no address counts as unclaimed. A claim of an address in a domain that has, or
      ever had, a catch-all needs an owner key, whoever asks. The claim takes mail that the catch-all's
      account was receiving. This covers the catch-all's own account, and an `account` grant for a first
@@ -154,7 +155,8 @@ forgets who held an address.**
    serves one grant. Its `seal_epoch` follows the rule of point 1. Serials come back through the list,
    so without the epoch an unused release from before a loss would still fit a new grant. The client
    asks for the password before it signs a release. The vault relays a release only on a connection that
-   has completed a password login, as for a device link (ADR-009).
+   has completed a password login, as for a device link (ADR-009). A compromised vault can skip the
+   password check.
 
    The rule holds in these cases:
    - *A second owner-signed grant* that sets `may_send` to true after a move is refused, because
@@ -380,6 +382,10 @@ reported to the owner.
   the number of aliases, deleted ones included, that each account holds in the pilot. Records are never
   deleted, so without this limit one account could use up the 5,000 for good.
 - *How long a change may stay pending before the app warns,* and *the largest bundle and card:* ADR-001.
+- Three figures in use are starting values, judgment (ruling X-38), and none goes into a wire type before it is
+  set. *A jump of at most 1,000 in a serial* (point 1): set by the most changes to one address between two
+  contacts with the edge in the pilot. *90 days for a delegation* (point 6): set by how often the owners are
+  willing to sign one. *64 senders in an allowlist* (point 1): set by the longest list a member keeps in the pilot.
 
 ## Alternatives
 
@@ -454,8 +460,11 @@ reported to the owner.
   - A release is signed with the AIK, so that a member who has lost the words but still has a device can
     hand an address to a new account of their own. Every device holds the AIK. An unlocked device in the
     wrong hands, together with an owner key, can therefore release and move that member's address, and a
-    later reset does not undo it. Two things limit this: the password login of point 4, and the member's
-    devices, which warn at their next receipt check, within a day (point 11).
+    later reset does not undo it. Two things limit this: the password login of point 4, which a
+    compromised vault can skip, and the member's devices, which warn at the next receipt check, within a day
+    (point 11).
+  - A move is visible to the member unless an owner key and the vault forge the receipt (ADR-014 point 8).
+    That pair then also reads new incoming mail for the address.
   - *The account end.* The threshold of owner keys can end any account for good, at any time. In a
     household that is one key. It destroys no key and no stored mail by itself. Its addresses can then
     only receive, in another account.
@@ -526,22 +535,27 @@ reported to the owner.
 
 1. *How a grant's signature covers the release it carries,* and so who signs first and whether a vault can
    strip the release (VA-24). Point 1 says that the signature covers every field except `sig`; no text says
-   it of the release by name.
+   it of the release by name. Working reading (X-55); needs the CEO's yes through SCR-003; not in force: the
+   release is a field of the grant, and the holder signs it first.
 2. *The label and encoding of the account end,* the epoch field in the release, and whether the end gains a
    `roster_serial`, for the cryptographer and the contracts (design A, open point 7). Without the last, the
    edge cannot refuse an end only because its roster is an earlier one. ADR-014 point 3 says that every
    signature names its roster serial; the account end is the exception.
+   Working reading (X-54); needs the CEO's yes through SCR-009; not in force: no field is added.
 3. *The owner's choice* (point 9 (d)) when no receipt exists: which `send_holder` it writes. And (e)
    sends an honest member's own alias through (d) whenever a colleague has given no card, so that member
    too loses the right to set `may_send` alone (design A, open point 9).
-4. *A delay before a release takes effect,* cancelled by a reset (VA-11). Proposed by the reviewer, not
-   ruled.
+4. *A delay before a release takes effect,* cancelled by a reset (VA-11), and the withdrawal of a release
+   (VA-24). Put to the CEO (`resolutions.md`, list C).
 5. *Role addresses.* A member who claims a free name such as a sales address keeps the say over sending
-   from it for good (VA-13). The reviewer proposes reserved names in the configuration. Not ruled.
+   from it for good (VA-13). The reviewer proposes reserved names in the configuration.
+   Put to the CEO (`resolutions.md`, list C).
 6. *An omitted stop in a snapshot* (point 5) is reported "in its receipt", and the receipt has no field for
-   it (VA-22). Not ruled.
+   it (VA-22). Working reading (X-52); needs the CEO's yes through SCR-004; not in force: the words "in
+   its receipt" go. The stop stays in force either way.
 7. *A delegation names neither its signer nor a roster serial* (VA-22), so the edge must learn in another
-   way which key signed it. It falls away without delegations.
+   way which key signed it. Working reading (X-54); needs the CEO's yes through SCR-009; not in force: the edge
+   records the key that verified it. It falls away without delegations.
 
 ## Findings against this record
 
@@ -551,16 +565,16 @@ reported to the owner.
 | VA-06, VA-20, VB-35 | Answered here in point 9: no window, no replay. Residual: an alias that nobody reported |
 | VA-07 | Answered here in points 4 and 5: `kind` and `assigned_by` |
 | VA-08 | Answered here in points 1 and 9: a serial for each type |
-| VA-10 | Partly. "At once" is corrected. The incoming mail that an owner key with the vault can read behind forged receipts is named in ADR-001's Consequences and not ruled |
-| VA-11 | Partly. The `send_holder` gets the entry (point 11), and a release names an epoch (point 4). Open: the delay, and that a compromised vault can skip the password check |
-| VA-12 | Partly. No old address is without a holder, so a delegation cannot take one (ADR-001 point 3). Open: the vault's check on a re-anchor |
-| VA-13 | Open: not ruled |
+| VA-10 | Answered here in the Consequences: an owner key with the vault can forge the receipt, and then reads the incoming mail too (ruling X-34) |
+| VA-11 | First part: answered here in point 4 and the Consequences (ruling X-35). The `send_holder` gets the entry (point 11), and a release names an epoch (point 4). Second part, the delay: put to the CEO (`resolutions.md`, list C) |
+| VA-12 | Partly. No old address is without a holder, so a delegation cannot take one (ADR-001 point 3). The vault's check on a re-anchor: working reading X-51, not in force |
+| VA-13 | Put to the CEO (`resolutions.md`, list C) |
 | VA-14 | Answered here in point 6 and in ADR-014 point 6; awaits the CEO (WB-09) |
 | VA-15 | Answered here in point 9: what is refused is listed |
-| VA-21 | Open, and not in this file: in `adr/000-decisions.md`, row H42 still says "last sender" and row H32 "the account that held it before". Point 4 here has the rule that holds |
-| VA-22 | Partly. The confirmation of a grant is gone, and reply codes are ADR-016's. Open: items 6 and 7 above, and `mailer-daemon` with `may_send`, which only ADR-018 forbids |
-| VA-23 | Open: not ruled. Here the 1,000, the 90 days and the 64 senders are judgments |
-| VA-24 | Partly. The epoch bounds a release. Open: item 1 above, and the withdrawal of a release |
+| VA-21 | Answered in `adr/000-decisions.md`, rows H32, H35 and H42 (ruling X-36). Point 4 here has the rule |
+| VA-22 | Partly. The confirmation of a grant is gone, and reply codes are ADR-016's. `mailer-daemon`: answered here in point 3 (ruling X-37). Items 6 and 7 above: working readings X-52 and X-54, not in force |
+| VA-23 | Answered here: the 1,000, the 90 days and the 64 senders are marked and listed under "Numbers still to set" (ruling X-38) |
+| VA-24 | Partly. The epoch bounds a release. Item 1 above: working reading X-55, not in force. The withdrawal of a release: put to the CEO (`resolutions.md`, list C) |
 | VB-06, WC-05, XA-07 | Answered here in point 4, "The account end" |
 | VB-08 | Answered in ADR-001 point 7 and ADR-014 point 5: the edge first, from the list. Rests on WA-10 and WB-09 |
 | VB-11 | Answered in design C, sections 3.4 and 3.6: a stop on one side is decided at the lift and stored on both |
@@ -578,7 +592,7 @@ reported to the owner.
 | XA-01, YA-01 | Answered here in point 9 (a), (b), (d) and (e), with the residual |
 | XA-04, YA-02, YB-02 | Awaits the CEO (WA-10 and WB-09). Written only in the marked paragraph of point 4 |
 | YA-05, YA-06 | Answered in ADR-001 point 7 and ADR-016 |
-| YA-04 | Answered here in point 4. Open: `roster_serial` in the end |
+| YA-04 | Answered here in point 4. `roster_serial` in the end: working reading X-54, not in force |
 | WB-09 | Awaits the CEO |
 | X-1, X-17, X-29 points 2, 12 and 17 | Answered here in point 4 |
 | X-2, X-18 | Answered here in points 3, 4 and 6, where V1 has catch-alls and delegations |

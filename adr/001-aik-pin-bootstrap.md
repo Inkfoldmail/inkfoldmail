@@ -21,7 +21,7 @@
 >   WA-02 and XA-05 are answered only by that step.
 > - *Point 8:* nothing says how the vault ties a new wrap and recovery identity to a reset (WC-02,
 >   request 5), or how long a device may hold what a pending reset needs (VA-19).
-> - *Smaller:* VA-10 to VA-13 in part, VA-22, VA-23, XA-08, and the list under "Open".
+> - *Smaller:* VA-11 to VA-13 in part, VA-22, XA-08, and the list under "Open".
 >
 > The rules for normal running stand.
 
@@ -421,6 +421,10 @@ The step-0 review found two more:
 - The largest bundle the edge will parse and the largest card the tool will parse (INV-5, point 7).
 - The length of the code that owner and member compare: at least 80 bits is the reviewer's figure
   (WA-06). The cryptographer confirms it.
+- Two figures in use are starting values, judgment (ruling X-38), and neither goes into a wire type before it is
+  set. *24 hours* before the app's warnings on a version, a configuration or a missing receipt (point 4): set by
+  the longest ordinary time to a fresh receipt in the pilot. *48 hours* for the age of the newest matched daily
+  list (point 7): set by how often owner clients are online in the pilot.
 
 ## Alternatives
 
@@ -470,8 +474,8 @@ The step-0 review found two more:
   when a stolen owner key can be removed.
 - A residual: an owner key together with control of the vault can list a seal key of its own. With it
   that party can forge receipts and read outgoing mail that a member's device seals to a false
-  submission key. VA-10 adds that it can hide a moved address in this way, and so read its incoming mail
-  too. Clients warn when a seal epoch appears that they have not seen (point 4).
+  submission key. It can also hide a moved address in this way, and so read its new incoming mail
+  too (ruling X-34). Clients warn when a seal epoch appears that they have not seen (point 4).
 - Residuals on sending from an address that another member held (ADR-013, ADR-018):
   - The rebuild list is owner-signed, so its signers can write a false `send_holder`, as they can write
     everything else in it (the residual of point 7).
@@ -536,24 +540,27 @@ The step-0 review found two more:
 
 1. *A reset at a rebuild (point 7, step 4).* Not settled; see design A, section 9. Design A's own status
    tables call WA-02 and XA-05 closed by that same step, while its section 9 says that no record is
-   rewritten from the path. This record follows section 9.
+   rewritten from the path. This record follows section 9, and ruling X-40 confirms it.
 2. *What ties a wrap and a recovery identity to a reset link (point 8).* Design C, request 5, states a
-   minimum and its residual, and leaves the question to the cryptographer.
+   minimum and its residual, and leaves the question to the cryptographer. Put to the CEO (`resolutions.md`, list E).
 3. *How long a device may hold what a pending reset needs* (VA-19; design A, open point 8). It belongs to
-   ADR-017 point 6.
+   ADR-017 point 6. In ordinary running: left unruled by the CTO (`resolutions.md`, list D).
 4. *Recovery while the edge is lost or rebuilding* (design A, open point 5, and XA-08). A healthy vault
    must allow it (ADR-009 point 9). A closed account on a restored vault runs none until the owners'
    approval has a form.
 5. *Founding again (point 3).* Design A has the owners list every old address in the new install. It does
    not say under which roster chain and which `install_id` the tool verifies the old grants and receipts.
    Nor does any text say what the vault checks on a re-anchor binding (VA-12).
+   Working reading (X-51); needs the CEO's yes through SCR-009; not in force.
 6. *The owner's choice of an address (ADR-013 point 9)* when no receipt exists: which `send_holder` it
    writes (design A, open point 9).
 7. *Which process writes the pin store when a file is placed.* Point 6 makes `edge-spool` the only
    writer while the edge runs. Design B's command writes what it accepts, and names no process.
+   Working reading (X-69); needs the CEO's yes through SCR-002; not in force: `edge-spool` stays the only writer.
 8. *A second edge* that survives the loss of the first is better evidence than any list. Not designed.
+   VB-23: put to the CEO (`resolutions.md`, list E).
 9. *Names for `spec/evp.md`:* the frame of the vault's declaration on suspensions, and the frame by which
-   the edge tells the vault that an account is live or ended.
+   the edge tells the vault that an account is live or ended. That document names them (ruling X-39).
 
 ## Findings against this record
 
@@ -567,23 +574,23 @@ The step-0 review found two more:
 | VA-06, VA-20, VB-35 | Answered here in point 7 and in ADR-013 point 9: no time window is left |
 | VA-07 | Answered in ADR-013 point 5; the entry is in the receipt here (point 4) |
 | VA-08 | Answered in ADR-013 points 1 and 9 |
-| VA-10 | Partly. Item 2 (the household) is in point 7. Item 1 is named in the Consequences and not ruled. Item 3, that a reset reaches the edge only through the vault, is open |
-| VA-11 | Partly. The entries go to the `send_holder` too, so a move without a release and one with it look different (point 4), and a release names an epoch (point 6). Open: a delay before a release takes effect, and the sentence that a compromised vault can skip the password check |
-| VA-12 | Partly, in point 3. Open: the vault's own check on a re-anchor |
-| VA-13 | Open: not ruled. It includes an enrolment that the edge has pinned and that never finishes (point 9), and a device with neither words nor password (point 8) |
+| VA-10 | Answered: the household in point 7, item 1 in the Consequences, and item 3, that a reset reaches the edge through the vault, in ADR-003, ADR-017 and ADR-018 (ruling X-34) |
+| VA-11 | Partly. The entries go to the `send_holder` too, so a move without a release and one with it look different (point 4), and a release names an epoch (point 6). The sentence that a compromised vault can skip the password check is in ADR-013, ADR-017 and ADR-018 (ruling X-35). A delay before a release takes effect: put to the CEO (`resolutions.md`, list C) |
+| VA-12 | Partly, in point 3. The vault's own check on a re-anchor: working reading X-51, not in force |
+| VA-13 | Put to the CEO (`resolutions.md`, list C). It includes an enrolment that the edge has pinned and that never finishes (point 9), and a device with neither words nor password (point 8) |
 | VA-14 | Answered in ADR-014 point 6; awaits the CEO (WB-09) |
 | VA-15 | Answered here in point 7: what is refused is listed, and the rest follows its ordinary rule |
 | VA-16 | Answered here in point 7 as an attack. A needless rebuild still costs an outage |
-| VA-17 | For rosters: answered in ADR-014 point 4. For facts only the edge made: the residual stands in the Consequences |
+| VA-17 | For rosters: answered in ADR-014 point 4. For facts only the edge made: the residual stands in the Consequences, put to the CEO (`resolutions.md`, list C) |
 | VA-18 | Answered in ADR-002 point 7 |
-| VA-19 | Open: number to set, ADR-017 |
-| VA-22 | Partly. The confirmation of a grant is gone, and reply codes are left to ADR-016. Open: point 3 still gives `451 4.7.0` where no chain is held, to be checked against ADR-016's table |
-| VA-23 | Open: not ruled. The 24 hours and 48 hours of points 4 and 7 are judgments |
+| VA-19 | Left unruled by the CTO (`resolutions.md`, list D). ADR-017 |
+| VA-22 | Partly. The confirmation of a grant is gone, and reply codes are left to ADR-016. Point 3 still gives `451 4.7.0` where no chain is held. Working reading X-53, not in force: ADR-016 point 11 is the only place where a reply is stated |
+| VA-23 | Answered here: the 24 hours and the 48 hours are marked and listed under "Numbers still to set" (ruling X-38) |
 | VA-24 | Partly. The list's signers and `roster_serial` are answered here (points 7 and 4). The rest is in ADR-013 and ADR-014 |
 | VB-08 | Answered here in point 7 and in design A section 5, VB-08: the edge first, from the list and the cards |
-| VB-23 | Open: a second edge is not designed |
+| VB-23 | Put to the CEO (`resolutions.md`, list E). A second edge is not designed |
 | WA-01 | Answered here in point 7, "The words come first". Residual: old words in an old device |
-| WA-02, XA-05 | Answered in design A section 2 step 4, which is not settled and is not written here. Open in this record |
+| WA-02, XA-05 | Answered in design A section 2 step 4, which is not settled and is not written here. Open in this record: "Not settled (step 4)" (ruling X-40) |
 | WA-03 | Answered here in point 7, steps 3 and 7. Residual in the Consequences |
 | WA-04 | Answered here in point 7, "When it applies" |
 | WA-05, XA-01, YA-01 | Answered in ADR-013 point 9, with the residual stated there |

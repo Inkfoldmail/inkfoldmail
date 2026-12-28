@@ -121,7 +121,8 @@ them therefore isolates nothing: whoever has one has the other.
    any device while the vault is honest, because the vault relays no device list from a device it has
    revoked. It does not hold against a device whose keys were copied and which works with a compromised
    vault. That device can sign a device list that lists itself or a new device as active, and the edge
-   accepts it. It can also sign a rotation. Only a reset ends that. The member recovery key comes from
+   accepts it. It can also sign a rotation. Only a reset ends that, and in ordinary running the
+   reset reaches the edge through that vault. The member recovery key comes from
    the words, which no device holds, and after a reset the old AIK's bundles and device lists are
    refused (ADR-001 point 8).
 
@@ -208,8 +209,9 @@ them therefore isolates nothing: whoever has one has the other.
 - **A reset with no vault in reach, and a device in no adopted list** (XA-06, YC-01, ZA-01 to ZA-03, ZC-01). Design A, section 9,
   "Not settled". It includes whether a member's card carries the device list.
 - **VA-19.** How long a device may hold the key or the words of a reset that waits. The answer belongs in ADR-017 point 6.
+  In ordinary running: left unruled by the CTO (`resolutions.md`, list D).
 - **Request 5 of design C.** Whether the AIK at the head of the chain signs the registration of a wrap and a recovery identity. If
-  it does, that signature needs a label here.
+  it does, that signature needs a label here. The request: put to the CEO (`resolutions.md`, list E).
 - **WA-10,** in the Consequences. **The labels to set,** in point 2.
 
 ## Numbers to set
@@ -220,7 +222,7 @@ None.
 
 | Finding or ruling | State |
 |---|---|
-| VA-19 | **Open.** Point 4 leaves the old text out |
+| VA-19 | Left unruled by the CTO. Point 4 leaves the old text out |
 | VB-03 to VB-06 and VB-08 to VB-11 (named in the earlier banner) | Answered in ADR-007 point 8 and design C, as its table says; the devices here, point 4 |
 | VB-33 | Answered here, point 4, and ADR-007 point 8 |
 | WA-10 | Awaits the CEO. Consequences |

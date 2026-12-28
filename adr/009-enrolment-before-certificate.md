@@ -268,46 +268,54 @@ member already trusts, or by the member's own recovery secret.
   relays it to the edge. *Second,* when the edge has acknowledged that link, the device sends the wrap, the recovery
   identity and a password, and the vault sets the three together. It refuses the second half before that
   acknowledgement. Each half can be sent again after a break. Until it is accepted, such an account cannot be entered.
-  A device that is in no adopted list cannot use the call either (ZC-01, not settled).
+  A device that is in no adopted list cannot use the call either (ZC-01, not settled). Put to the CEO (`resolutions.md`, list E), with VB-06.
 - **Request 5 of design C** (with ADR-001 point 8). Nothing says what proves that a wrap and a recovery identity come from
   the same words as the reset link they are registered for. The question exists in ordinary running too. For the
-  cryptographer: whether the AIK at the head of the chain signs the registration.
+  cryptographer: whether the AIK at the head of the chain signs the registration. Put to the CEO (`resolutions.md`, list E).
 - **The form of the owners' approval** for recovery on a closed account (XA-08).
 - **How a vault knows that the edge is lost,** and not only out of reach for 36 hours (point 2). Design A asks for recovery in
   the first case, and ADR-016 point 10 refuses it in the second. Neither says what tells the vault. A vault in CHECKING
   can run no recovery at all while the edge is lost (design C, section 9, on WC-11).
 - **VA-12.** Who may issue a re-anchor invite, and the vault's check that the binding carries the AIK and the recovery key
   that it holds for the account and adds no device. Design A leaves it open.
-- **VA-19 and the reset with no vault in reach** (YC-01, ZA-01 to ZA-03, ZC-01). Design A, section 9.
+  Working reading (X-51); needs the CEO's yes through SCR-009; not in force: that check, and only an owner issues the
+  invite.
+- **VA-19 and the reset with no vault in reach** (YC-01, ZA-01 to ZA-03, ZC-01). Design A, section 9. VA-19 in ordinary
+  running: left unruled by the CTO (`resolutions.md`, list D).
 - **WA-10, WB-09, WC-11,** as marked in points 1 and 2.
 
 ## Numbers to set
 
-None is new. The limits of points 6, 7 and 8 (64, 4, 10 and 5; 180 days; 15 minutes) are judgments with no measurement
-behind them (VA-23).
+None is new. These are starting values, judgment (ruling X-38), and none goes into a wire type before it is set:
+
+- *64 unused invites and 4 unused links* (point 6): set by the most that are open at once in the pilot and at the enrolment of
+  a 250-account install;
+- *10 and 5 handshakes per hour* (point 6): set by how many attempts an honest device needs on a bad network;
+- *180 days after a certificate has expired* (point 7): set by how long devices stay offline in the pilot;
+- *15 minutes for a device link* (point 8): set by how long members take to finish one.
 
 ## Findings against this record
 
 | Finding or ruling | State |
 |---|---|
 | VA-04 | Answered in design B, sections 3.1 to 3.4; the recovering app here, point 9 |
-| VA-12 | Partly: the address and the pin are answered in design A, section 5, and point 1 here (awaits WA-10, part 2). The vault's check is **open** |
+| VA-12 | Partly: the address and the pin are answered in design A, section 5, and point 1 here (awaits WA-10, part 2). The vault's check: working reading X-51, not in force |
 | VA-14 | Answered here, point 2, by design B, section 3.5. Awaits the CEO (WB-09) |
-| VA-19 | **Open.** Above |
-| VA-23 | **Open.** "Numbers to set" |
+| VA-19 | Left unruled by the CTO. Above |
+| VA-23 | Answered: marked and listed under "Numbers to set" (ruling X-38) |
 | VB-03 to VB-06, VB-08, VB-10, VB-11 (named in the earlier banner) | Answered in ADR-007 point 8 and design C, as its table says |
 | VB-09 | Answered in ADR-007 point 7 and design B; rests on WB-09 |
 | VB-33 | Answered here, point 2, and ADR-007 point 8 |
 | WA-10 | Awaits the CEO. Point 1 |
 | WB-01, XB-01 | Answered in design B, 3.2; applied here in point 9. Residual: a member who scans a false code |
 | WB-09, ZB-01 | Awaits the CEO. Point 2 |
-| WC-02 | **Open:** requests 3 and 5 |
+| WC-02 | Requests 3 and 5: put to the CEO. Above |
 | WC-05 | Answered in ADR-019 point 7: an ended account has no recovery identity left, so its old words recover nothing |
 | WC-11 | Awaits the CEO. Point 2 |
 | XA-02 | Answered in design A, section 2, "A card without the words"; no part of it is here |
 | XA-06, YC-01, ZA-01 to ZA-03 | **Not settled.** Design A, section 9 |
 | XA-08 | **Open:** the form of the approval. The rule is in point 9 |
-| XC-02 | **Open:** request 3 |
+| XC-02 | Request 3: put to the CEO. Above |
 | ZC-01 | **Not settled.** Request 3 does not reach that member |
 | X-7 points 2, 3 and 6 | Applied, points 1, 4 and 9 |
 | X-10 | Applied, points 8 and 9 |

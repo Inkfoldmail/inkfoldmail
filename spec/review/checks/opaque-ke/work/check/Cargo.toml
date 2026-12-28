@@ -1,0 +1,11 @@
+[workspace]
+[package]
+name = "check"
+version = "0.0.0"
+edition = "2021"
+[dependencies]
+opaque-ke = { version = "=4.0.1", features = ["argon2", "curve25519"] }
+sha2 = "0.10"
+hkdf = "0.12"
+rand = "0.8"
+hex = "0.4"

@@ -17,6 +17,8 @@ allow inkfold-keybundle inkfold-crypto inkfold-wire
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
 allow inkfold-mime-guard mail-parser
+# Dev-dependency of its tests (card T09); this file does not tell the two kinds apart.
+allow inkfold-mime-guard proptest
 allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix
 allow inkfold-ingest inkfold-store inkfold-evp

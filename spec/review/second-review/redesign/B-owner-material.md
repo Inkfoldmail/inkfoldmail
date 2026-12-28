@@ -147,10 +147,11 @@ and from apps" in place of mail.
 | Any | *Wipe:* the pin store (on the vault, `system.db`'s roster and configuration) and the key file are removed | Root on the host | Blank. For the edge this is event 8 of design A | No listener | None |
 
 *Always new keys.* Provisioning an edge always makes new keys and needs a new seal epoch. A key file
-found on a blank edge is destroyed. On a vault the link keys are those that `init` or the restore
-tool made in the same run. Any other link key file is destroyed. So a host whose pin store was lost
-while its key file survived is *blank*, not *serving*. A list from an earlier rebuild cannot fit it,
-because its epoch has passed and its configuration lists other keys.
+found on a blank edge is destroyed. On a vault the link keys are those that the last run of `init`
+or the restore tool made, and the configuration must list exactly those. Provisioning keeps them,
+and destroys any other link key file. So a host whose pin store was lost while its key file survived
+is *blank*, not *serving*. A list from an earlier rebuild cannot fit it, because its epoch has
+passed and its configuration lists other keys.
 
 *Why a blank host may be told.* A blank host has no memory to check the claim with. Making it wait
 72 hours protects nothing: the person at its console has root, can run other software on it, and can
@@ -622,7 +623,7 @@ by hand is the way out for an app.
   chain with one bad link.
 - A configuration that names a vault, after one that named none, is refused with one signature where
   the threshold is 2.
-- Provisioning a vault keeps the link keys that `init` or the restore tool made in the same run
+- Provisioning a vault keeps the link keys that the last run of `init` or the restore tool made
   (positive) and destroys any other. Provisioning an edge destroys every key file it finds.
 - With the wall clock set ahead by more than 72 hours, before or after a restart, a waiting link
   stays waiting until the machine has been up for 72 hours.
@@ -649,6 +650,9 @@ by hand is the way out for an app.
 - *How long an app that cannot check the present edge waits for a newer configuration before it
   tells the member to call the owner.* Number to set. Short alarms people in every honest change.
   Long hides a withheld file.
+- *How often a verifier stores the time that its machine has been up* (section 6, "The clock").
+  Number to set. Seldom loses more of the count at a sudden stop, and lengthens the wait. Often
+  costs writes.
 
 ---
 

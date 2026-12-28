@@ -15,7 +15,10 @@
 > redesigns. Do not build on these parts yet:
 >
 > - *Point 9, the rebuild list,* awaits the CEO (WA-10), and so does the `allowlist_serial` in the
->   owner's daily list.
+>   owner's daily list (points 5 and 9; part 4).
+> - *What reaches a host as a file* awaits the CEO (WB-09): the list of *point 9*, an account end by file in *point 4*,
+>   and what an owner device hands to the vault in *point 6* (VA-14).
+> - *Point 4, the account end,* rests on WA-10, part 1, for an end by the signers of the owners' list.
 > - *Point 4, the exception for one absent member,* is **not in force**. It awaits the CEO (WA-10, part
 >   3, and WB-09).
 > - *Whether V1 has delegations and catch-alls* is the CEO's (points 3, 4, 6 and 9).
@@ -177,7 +180,8 @@ forgets who held an address.**
 
    *The account end.* One owner-signed record, `{install_id, account_uuid, chain_head, serial}`, under a
    label of its own (to be named in `spec/crypto.md`) and by the rule of ADR-003 point 2. It is usable
-   at any time and is signed by the threshold, because nothing undoes it.
+   at any time and is signed by the threshold, because nothing undoes it. An end by the signers of the owners' list
+   rests on WA-10, part 1, where design A places it.
    - *What it does.* The account is *ended* for the life of the install. The edge keeps its chain. Every
      address it holds answers `550`, because its holder has ended and not through the stop flag. So the
      vault cannot lift that. An owner can move such an address to another account, where it is
@@ -209,7 +213,8 @@ forgets who held an address.**
    > placed on the edge. For an alias, the threshold's signature stands in the place of the receiving
    > account's AIK, and `assigned_by` is `owner`. The same grant through the vault is refused. It changes
    > no held account and no address in the table. The residual: the owners can give away an alias of the
-   > absent member that nobody reported, for good. Design A, section 3, the box "Only if WA-10 and WB-09
+   > absent member that nobody reported. The owner can move the alias back, but the member can send from it only
+   > with a release. Design A, section 3, the box "Only if WA-10 and WB-09
    > are both yes", has the rest. Still open even then: how a serving vault learns of an alias added in
    > this way (design C, "Open after round 2", item 3).
 
@@ -218,7 +223,8 @@ forgets who held an address.**
    point 9 describes. The record is the *address entry*,
    `{addr_commit, salt, account_uuid, kind, assigned_by, address_serial, state, stop, may_send, send_holder, allowlist_serial}`.
    The same fields stand in four places: this record, the receipt (point 11), the owner's daily list and
-   the rebuild list (ADR-001 point 7). `assigned_by` says who gave the address to its present holder:
+   the rebuild list (ADR-001 point 7). The serial in the daily list awaits the CEO (WA-10, part 4).
+   `assigned_by` says who gave the address to its present holder:
    `owner`, for an owner key or a delegation, or `holder`, for the member's own claim. A move by an
    owner sets it to `owner`. An address is routed when a grant names it, or an entry of the rebuild list
    does. Mail delivered through a catch-all creates no holder record. An address is "never routed" only
@@ -277,7 +283,7 @@ forgets who held an address.**
    lift. The rules are in ADR-007 point 8, from design C, sections 3.1 to 3.6. No choice at a lift can
    replace a pin, revive an address its member killed, or set `may_send`.
 9. **Reply codes, and the addresses after a rebuild.** An address that is killed or stopped, or that has
-   no holder record in a domain with no catch-all, gets `550 5.1.1`, as today. ADR-016 point 11 carries
+   no holder record in a domain with no catch-all, gets `550 5.1.1`, as today. ADR-016 point 11 has
    the full table of answers, for each kind of recipient in each state, with the enhanced codes.
 
    *After a rebuild the list is the authority.* The edge starts with nothing and is filled from one list
@@ -292,20 +298,21 @@ forgets who held an address.**
    - an address of a *live* account: the ordinary table;
    - an address of a *held* account: `451`, never `550`, never the catch-all, with no time limit;
    - an address of an *ended* account: `550 5.1.1`, until an owner moves it to a live account;
-   - an address not in the list: `451` while the install is *rebuilding,* and the ordinary table once it
-     is *open*.
+   - an address not in the list: `451`, never `550`, never the catch-all, while the install is *rebuilding,* and the
+     ordinary table once it is *open*.
 
    *What the edge refuses while* rebuilding:
    - a grant for an account or an address that is not in the table, from everyone, an owner key and a
      file included (point 4 has the one exception, not in force);
-   - a grant that adds a domain or sets a catch-all: it would take mail for an address that may only be
-     missing;
+   - a grant from an owner key that adds a domain or sets a catch-all, by file too: it would take mail for an
+     address that may only be missing;
    - a grant, release or delegation that names an epoch outside the range of point 1.
 
    Everything else follows its ordinary rule. A grant for an address in the table needs its ordinary
    signer (point 4), and an AIK counts only if its account is live. An owner key may move a held
    account's address to a live account, where it is receive-only without a release. A stop and a
-   suspension are applied in every state. The vault sends stops made after the daily list again, and
+   suspension are applied whether the install is *rebuilding* or *open*, but none from the vault while the edge is
+   HOLDING (ADR-016 point 8). The vault sends stops made after the daily list again, and
    until then the edge accepts mail for the account that holds the address.
 
    *The domain entry* is `{domain, state, domain_serial}` and, where V1 has catch-alls, also

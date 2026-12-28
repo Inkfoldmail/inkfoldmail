@@ -12,7 +12,8 @@
 > - what a device holds while a reset waits for the edge, and for how long (VA-19);
 > - what ties a wrap and a recovery identity to a reset (design C, request 5; WC-02);
 > - three labels that have no name yet (point 2);
-> - WA-10 awaits the CEO.
+> - WA-10 awaits the CEO, and so does WB-09: the owners' list of a rebuilt edge (point 3, point 4 and the third
+>   residual) and the lift of a restored vault (point 4) reach a host as placed files.
 
 ## Context
 
@@ -147,10 +148,12 @@ them therefore isolates nothing: whoever has one has the other.
    *When the vault was restored or rolled back* (ADR-007 point 8). It serves no account to any device until the lift and the
    check after it. At the lift:
    - a newer signed device list on the edge is adopted;
-   - a stop on either side holds on both, and only an AIK-signed list of a higher version clears it. The owner has no choice
+   - a device stop on either side holds on both, and only an AIK-signed list of a higher version clears it. The
+     owner has no choice
      here, because a choice would let an owner key admit a device;
-   - how the vault builds the device index from the adopted list, and what it does with a list that the AIK at the head of the
-     adopted chain did not sign: Not settled; see design A, section 9. This point is not rewritten;
+   - the vault builds the device index from the adopted list, less the stopped devices. A list that the AIK at
+     the head of the
+     adopted chain did not sign counts as none (ADR-007 point 8 (i), step 2);
    - after it, only a listed device that is not stopped gets a session.
 
    What becomes of a member whose device is then in no list: Not settled; see design A, section 9. This point is not rewritten.
@@ -194,7 +197,8 @@ them therefore isolates nothing: whoever has one has the other.
 - Tests for a reset: with the edge out of reach, a device revoked as stolen is stopped on the vault at
   once and the reset shows as pending until the edge acknowledges it; after a reset another device is
   refused until it is linked again.
-- Tests for a restore: a stop that only one side holds is on both after the lift; a device in the backup's index that is not in
+- Tests for a restore: a device stop that only one side holds is on both after the lift; a device in the
+  backup's index that is not in
   the adopted list, or that is stopped, gets no session.
 - Tests: a signature whose `install_id` is another install's is refused; a change to any signed field of
   a grant, its type and serial included, breaks the signature; a device stop reaches the edge without

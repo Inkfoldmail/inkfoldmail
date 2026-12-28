@@ -17,8 +17,12 @@
 > - *Point 7, the rebuild list,* awaits the CEO (WA-10): may the owners' list name a member's key? So
 >   does its use when an install is founded again (point 3).
 > - *Points 1 and 7, files placed on a host,* await the CEO (WB-09).
+> - *Point 1, an app that receives several delayed rosters at once* (gap (f)): "one wait for the whole chain" is not in
+>   force. Working reading X-70, for the CEO.
+> - *Point 4, the serial of an alias's filter in the daily list,* awaits the CEO (WA-10, part 4).
+> - *Point 7, when the device list goes into a card:* what counts as a lost vault is not settled (ZA-01).
 > - *Point 7, step 4:* a reset made during a rebuild is not settled (YC-01, ZA-01, ZA-02, ZA-03, ZC-01).
->   WA-02 and XA-05 are answered only by that step.
+>   WA-02 and XA-05 are answered only by that step, and step 5 rests on it.
 > - *Point 8:* nothing says how the vault ties a new wrap and recovery identity to a reset (WC-02,
 >   request 5), or how long a device may hold what a pending reset needs (VA-19).
 > - *Smaller:* VA-11 to VA-13 in part, VA-22, XA-08, and the list under "Open".
@@ -54,7 +58,10 @@ The step-0 review found two more:
    - *a new account:* the invite link carries `ck=`, the fingerprint of the roster **in force when the
      invite is made**. So a new member does not wait;
    - *a recovery:* the fingerprint in the wrap under the recovery words. It may be an older roster. The
-     app then receives the chain and waits once, 72 hours. It can read stored mail meanwhile;
+     app then receives the chain. A quick roster in it takes force at once, and a delayed one waits 72 hours by the
+     app's own clock. Design B's rule that several delayed ones wait once, together, is not in force. Working
+     reading (X-70); needs the CEO's yes through SCR-009: they wait one after another. The app can read stored
+     mail meanwhile;
    - *a second device:* the sealed link message.
 
    *Setting the roster by hand.* An app on a wrong branch, or one that would have to wait, can be set by
@@ -139,7 +146,8 @@ The step-0 review found two more:
      and no roster is in force anywhere because a receipt says so (ADR-014 point 4).
    - `store_head` is the count and hash of everything the daily list of point 7 states: every field of
      design A, section 6, that the edge holds for accounts, addresses and domains, the account ends
-     included, and the hashes of the roster and the configuration.
+     included, and the hashes of the roster and the configuration. The `allowlist_serial` in the daily list
+     awaits the CEO (WA-10, part 4).
    - `routes_head` is the count and hash of the *address entries* of the asking account: one for each
      address whose holder **or** `send_holder` is that account. An entry has the fields of ADR-013
      point 5. The edge returns the entries with the receipt. The client recomputes the hash and compares
@@ -237,8 +245,8 @@ The step-0 review found two more:
    what must come back. The vault may only supply bytes that the list fixes. No clock releases anything,
    and a wrong list is replaced only by starting again. The state table and the events 1 to 17 of design
    A, section 3, its attacker table (section 4) and its stored facts (section 6) are part of this
-   record, except its event 9 on a "yes", which ADR-013 point 4 carries as a condition, and step 4
-   below.
+   record, except its event 9 on a "yes", which ADR-013 point 4 carries as a condition, and except step 4
+   below and every row, fact and test that rests on step 4.
 
    Awaits the CEO (WA-10), part 1: may the owners' list name the key of every member? It touches INV-11
    and the CEO's decision that an administrator may not enrol a device for a member or send as one. *On
@@ -290,7 +298,8 @@ The step-0 review found two more:
    the member. A card is a file that the member's app writes: the account's whole pin chain, with a link
    not yet acknowledged; its newest receipt from the lost edge, with the entries; the newest signed
    grant for each of its addresses; and its newest KeyBundle. The device list goes in only when the vault
-   is lost too, because INV-11 names devices.
+   is lost too, because INV-11 names devices. What counts as lost is not settled (ZA-01), and the part that touches
+   INV-11 is the CEO's.
    - *The words come first.* The app writes a card only after the member enters the current recovery
      words. It derives the member recovery key and compares it with the one at the head of its own
      chain. If they differ it says "this device is out of date, or these are not your current words" and
@@ -311,9 +320,13 @@ The step-0 review found two more:
    2. The tool verifies the chain in the card, link by link.
    3. It verifies the receipts it has for the account, and accepts one only under a seal key that stands
       in a configuration the owners signed after reading that key back from that edge. It takes the
-      newest by `issued_at`.
+      newest by `issued_at`. If the owner device itself was lost, the tool takes that configuration from the owner
+      client or a running host and verifies it under the roster chain. A false one then needs an owner key together
+      with the vault, which is the residual of ADR-014 point 8.
    4. Not settled; see design A, section 9. This point is not rewritten.
-   5. `head_hash` is the last link of the chain in the card. It may be newer than the receipt.
+   5. `head_hash` is the last link of the chain in the card. It may be newer than the receipt. This step rests on
+      step 4: until that is settled, no head is taken from a card whose chain does not contain the head that the
+      newest receipt names.
    6. Of two compared cards for one account, if one chain contains the other the tool keeps the longer
       and names the other as a warning. If they fork it uses neither. How a member who has the words then
       settles the fork rests on step 4.
@@ -325,12 +338,14 @@ The step-0 review found two more:
       then, or until it is ended, nobody can add an alias or an account, the owners included. The owner
       may wait for the card, sign without it, or end the account.
    10. An account that the daily list, an account end or the last rebuild list calls ended gets a line
-       that says `ended`, with no head. A card for it is refused.
+       that says `ended`, with no head. That includes an end that the edge never acknowledged, and one signed
+       under an earlier roster. A card for it is refused.
 
    With a threshold above 1, each signing owner's tool runs these steps again against that owner's own
    daily list and shows every line that differs. A line whose chain does not contain that list's head
-   needs that owner's own comparison with the member. Whether V1 has thresholds above 1 is the CEO's
-   (ADR-014 point 2).
+   needs that owner's own comparison with the member. The threshold is that of the roster which root marked as in
+   force on the blank edge. So it protects only as far as the person who provisions the edge is honest. Whether V1
+   has thresholds above 1 is the CEO's (ADR-014 point 2).
 
    *Held and live.* The edge takes one list for each rebuild epoch, from a file placed on the host, and
    only if the roster in force, this `edge_id`, this seal epoch and the hash of the configuration in
@@ -546,7 +561,8 @@ The step-0 review found two more:
 3. *How long a device may hold what a pending reset needs* (VA-19; design A, open point 8). It belongs to
    ADR-017 point 6. In ordinary running: left unruled by the CTO (`resolutions.md`, list D).
 4. *Recovery while the edge is lost or rebuilding* (design A, open point 5, and XA-08). A healthy vault
-   must allow it (ADR-009 point 9). A closed account on a restored vault runs none until the owners'
+   must allow it (ADR-009 point 2), but not before WB-09 and WC-11 are answered. A closed account on a restored
+   vault runs none until the owners'
    approval has a form.
 5. *Founding again (point 3).* Design A has the owners list every old address in the new install. It does
    not say under which roster chain and which `install_id` the tool verifies the old grants and receipts.
@@ -567,7 +583,7 @@ The step-0 review found two more:
 | Finding or ruling | State |
 |---|---|
 | VA-01 | Answered here in point 7 (file only, threshold, one list per epoch). The residual awaits the CEO (WA-10) |
-| VA-02 | Answered here in point 7: a reset on a held chain is refused |
+| VA-02 | Answered here in point 7: a reset on a held chain is refused. How the member then repairs the account rests on step 4, not settled |
 | VA-03 | Answered here in points 6 and 7: no confirmation exists; a lost race is signed again |
 | VA-04 | Answered here in point 1 and in ADR-014 point 4 |
 | VA-05 | Answered in ADR-014 points 5 and 6; awaits the CEO (WB-09) |
@@ -584,7 +600,7 @@ The step-0 review found two more:
 | VA-17 | For rosters: answered in ADR-014 point 4. For facts only the edge made: the residual stands in the Consequences, put to the CEO (`resolutions.md`, list C) |
 | VA-18 | Answered in ADR-002 point 7 |
 | VA-19 | Left unruled by the CTO (`resolutions.md`, list D). ADR-017 |
-| VA-22 | Partly. The confirmation of a grant is gone, and reply codes are left to ADR-016. Point 3 still gives `451 4.7.0` where no chain is held. Working reading X-53, not in force: ADR-016 point 11 is the only place where a reply is stated |
+| VA-22 | Partly. The confirmation of a grant is gone, and reply codes are left to ADR-016. Point 3 still gives `451 4.7.0` where no chain is held. Working reading X-53, not in force: ADR-016 point 11 is to become the only place where a reply at `RCPT` is stated |
 | VA-23 | Answered here: the 24 hours and the 48 hours are marked and listed under "Numbers still to set" (ruling X-38) |
 | VA-24 | Partly. The list's signers and `roster_serial` are answered here (points 7 and 4). The rest is in ADR-013 and ADR-014 |
 | VB-08 | Answered here in point 7 and in design A section 5, VB-08: the edge first, from the list and the cards |
@@ -596,11 +612,11 @@ The step-0 review found two more:
 | WA-05, XA-01, YA-01 | Answered in ADR-013 point 9, with the residual stated there |
 | WA-06, YA-07 | Answered here in points 4 and 7; numbers to confirm and to set |
 | WA-07 | Answered here in point 7, for a threshold above 1 |
-| WA-08 | Answered here in point 7, steps 1 and 6. The way out of a fork rests on step 4 |
+| WA-08 | Answered here in point 7, steps 1 and 6. The way out of a fork rests on step 4, and so does step 5 |
 | WA-09, WC-14, WC-16 | Answered here in points 4 and 7: `ended`, and the whole install manifest |
 | WA-10, YA-03 | Awaits the CEO |
 | WA-11 | Answered in ADR-013 points 5 and 9. The serial in the daily list awaits the CEO (WA-10, part 4) |
-| WA-12 | Answered here in point 7, "The card" |
+| WA-12 | Answered here in point 7, "The card", except what counts as a lost vault (ZA-01, not settled) |
 | WA-13 | Answered here in point 7, "What works meanwhile" |
 | WA-14 | Answered here in point 6 (the release) and in ADR-013 point 9 (address texts) |
 | XA-02 | Answered here in point 7, "The card" |

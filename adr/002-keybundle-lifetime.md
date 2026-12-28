@@ -6,6 +6,10 @@
   on 2026-12-28 after the second review: RT-01, RC-01, SG-13, FX-01, FX-42. Point 7 amended the same day from
   the redesigns (see "History"); the other points are unchanged.
 
+> **Still open (2026-12-28).** Point 7, wherever it speaks of a rebuilt edge or the floor, rests on two questions that
+> await the CEO: WA-10 (may the owners' list name every member's key?) and WB-09 (the list reaches the edge as a placed
+> file). Do not build on it yet. Points 1 to 6 and the rest of point 7 stand.
+
 ## Context
 
 A KeyBundle has an `expires` field, and the spec leaves the lifetime to an ADR. The two pressures:
@@ -99,7 +103,8 @@ Starting values, judgment (ruling X-38). None goes into a wire type before it is
 ## Open
 
 - *The list itself.* The floor reaches the edge in the owners' rebuild list. Whether that list may name
-  the key of every member awaits the CEO (WA-10). *On a "yes"* the floor works as point 7 says. *On a
+  the key of every member awaits the CEO (WA-10), and so does the way it reaches the edge, a placed file
+  (WB-09). *On a "yes"* the floor works as point 7 says. *On a
   "no"* an edge that loses its volume cannot be rebuilt for existing accounts, every member starts again
   with a new account, and the floor has no use.
 

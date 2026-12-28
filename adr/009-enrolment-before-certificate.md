@@ -12,7 +12,11 @@
 > - recovery on a closed account, which stays shut until the owners' approval has a form (XA-08);
 > - a reset with no vault in reach (YC-01, ZA-01 to ZA-03, ZC-01), and how long a device holds what a waiting
 >   reset needs (VA-19);
-> - the vault's own check of a re-anchor (VA-12), and how a vault knows that the edge is lost (point 2);
+> - the vault's own check of a re-anchor (VA-12);
+> - recovery while the edge is lost or rebuilding (point 2): it waits for WB-09 and WC-11, and how a vault knows that
+>   the edge is lost is open;
+> - an app that receives several delayed rosters at once (gap (f), point 9): "once for the whole chain" is not in force.
+>   Working reading X-70, for the CEO;
 > - WA-10, WB-09 and WC-11 await the CEO.
 
 ## Context
@@ -94,11 +98,13 @@ member already trusts, or by the member's own recovery secret.
    *authority for the install*. They do not need a KeyBundle that already exists, which a new account
    does not have.
 
-   *When the edge is lost or rebuilding,* a healthy vault that serves allows recovery all the same. Without
-   that, a member with the words and no device could never make the card that brings the account into the rebuild
-   (design A, section 9, open point 5). The card and the owners' list then record what the edge would have. Such a
-   vault knows of every reset, so it serves the present wrap only. No record says how the vault tells an edge that is
-   lost from one that is only out of reach ("Open"). Enrolment waits until the install is *open* again.
+   *When the edge is lost or rebuilding: not in force.* Design A has a healthy vault that serves allow recovery all the
+   same (section 9, open point 5). This waits for the CEO's answers on WB-09 and WC-11. Until both are given, the
+   refusal after 36 hours holds here too. The reason for it: otherwise a member with the words and no device can never
+   make the card that brings the account into the rebuild. The card and the owners' list would then record what the edge
+   would have. Such a vault knows of every reset, so it would serve the present wrap only. No record says how the vault
+   tells an edge that is lost from one that is only out of reach ("Open"). Enrolment waits until the install is *open*
+   again.
 3. **Enrolment, link and recovery calls** are also signed with the signing key of the invite, the link
    or the recovery identity (point 9), in the same shape as a DPoP proof. These are defined exceptions
    to INV-4, which otherwise requires a registered device key. The call that activates a new account is
@@ -166,7 +172,9 @@ member already trusts, or by the member's own recovery secret.
 
    The roster in the wrap may be an older one, because the owners may have changed since. The app then takes the chain
    from any carrier, verifies every link from the roster it pinned, and counts the 72 hours of a delayed link by its
-   own clock, once for the whole chain. Meanwhile it reads stored mail. If its configuration does not list the present
+   own clock. Design B adds "once for the whole chain". That is not in force: working reading (X-70); needs the CEO's yes
+   through SCR-009: each delayed link waits its own 72 hours, one after another. Meanwhile it reads stored mail.
+   If its configuration does not list the present
    edge, it sends nothing. With the owner present the member can set the roster by hand and not wait (design B, 3.2).
    At the end of a recovery the app shows the fingerprint of its roster and asks the member to compare it with the
    owner. *Residual:* until somebody compares, a removed owner key together with the vault can keep a recovering app on
@@ -255,9 +263,10 @@ member already trusts, or by the member's own recovery secret.
   `Device/renewCert` are all refused, and a device certificate opens no account. After a full lift an invite and a link
   from the backup are refused. A closed account whose head matches the list, with no approval from the owners, gets no
   wrap. An ended account that is kept as ciphertext can neither log in nor recover.
-- Tests for a lost edge: with the edge rebuilding, a healthy vault that serves allows recovery, and refuses an
-  enrolment.
-- Tests for an older roster in the wrap: the recovering app waits once for a whole chain, sends nothing to an edge that
+- Tests for a lost edge: with the edge rebuilding, a healthy vault refuses an enrolment. On a "yes" to WB-09 and WC-11 it
+  allows recovery; until then it refuses that too.
+- Tests for an older roster in the wrap: the recovering app waits 72 hours for a delayed link (whether several wait
+  together rests on X-70), sends nothing to an edge that
   its configuration does not list, and shows the fingerprint at the end.
 
 ## Open
@@ -274,7 +283,8 @@ member already trusts, or by the member's own recovery secret.
   cryptographer: whether the AIK at the head of the chain signs the registration. Put to the CEO (`resolutions.md`, list E).
 - **The form of the owners' approval** for recovery on a closed account (XA-08).
 - **How a vault knows that the edge is lost,** and not only out of reach for 36 hours (point 2). Design A asks for recovery in
-  the first case, and ADR-016 point 10 refuses it in the second. Neither says what tells the vault. A vault in CHECKING
+  the first case, and ADR-016 point 10 refuses it in the second, and for now in both (WB-09, WC-11). Neither
+  says what tells the vault. A vault in CHECKING
   can run no recovery at all while the edge is lost (design C, section 9, on WC-11).
 - **VA-12.** Who may issue a re-anchor invite, and the vault's check that the binding carries the AIK and the recovery key
   that it holds for the account and adds no device. Design A leaves it open.
@@ -322,7 +332,7 @@ None is new. These are starting values, judgment (ruling X-38), and none goes in
 | X-12 point 5 | Replaced by point 2 |
 | X-14, X-27 points 5 and 8 | Applied, points 4, 5 and 8 |
 | X-15 point 2 | Replaced by point 2 |
-| X-24 points 1 and 3 | Applied, point 2, except while the edge is lost or rebuilding |
+| X-24 points 1 and 3 | Applied, point 2. Design A's exception while the edge is lost or rebuilding is not in force |
 | X-28 point 6 | Applied, point 1 |
 | X-29 point 4 | Applied, point 9, except what the client keeps to sign a waiting reset again (VA-19) |
 

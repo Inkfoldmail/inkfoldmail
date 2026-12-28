@@ -17,7 +17,9 @@
 > - *Points 5 and 6: owner-signed files placed on a host* await the CEO (WB-09). ZB-01, the wording of the
 >   new sentence for INV-4, is open under it.
 > - *Points 3, 7 and 8: what the owners' list may do* awaits the CEO (WA-10).
-> - *Point 2: whether V1 has thresholds above 1* is the CEO's.
+> - *Point 2: whether V1 has thresholds above 1* is the CEO's, and so is *whether V1 has delegations* (point 3).
+> - *Points 2 and 4: a link signed under a waiting roster* (gap (f)). Design B's "stored behind it" and "one wait for a
+>   chain received whole" are not in force. Working reading X-70, for the CEO.
 > - *Smaller:* VA-12, VA-22 and VA-25 in part, VB-23, and the list under "Open".
 
 ## Context
@@ -74,16 +76,18 @@ root needs:
    - *A delayed roster* is signed by the owner recovery key, or changes `recovery_pub` or
      `recovery_enc_pub`. It waits the 72 hours of point 4 at each verifier.
    - *A second valid successor of the same link* is refused with an alert. The first one verified stands.
-     A link signed under a waiting roster is stored behind it and takes force when it does, never before.
+   - *A link signed under a waiting roster.* Working reading (X-70); needs the CEO's yes through SCR-009: every
+     verifier refuses it and stores nothing. It can be offered again when the waiting roster is in force. *Not in
+     force:* design B's rule, "Stored behind it. It takes force when it does, never before".
    - *The threshold.* The default is 1 with one or two owners and 2 with three or more. **Whether V1 has
      thresholds above 1 is the CEO's decision.** *With them,* two owners sign a roster, a rebuild list, an
      account end, a restore lift and the configurations that point 3 names. *Without them,* which design B
      recommends for the pilot, the threshold is 1, one owner signs everything, and one owner device is
      named as the one that signs rosters. A second owner *key* on a second device is worth having either
      way: it saves the 72 hours.
-3. **What owner keys sign.** Each signature names the serial of the roster it was made under, with two
-   exceptions that are open: the account end, and a cancellation and a delegation, which do not name
-   their signer (see "Open").
+3. **What owner keys sign.** Each signature names the roster it was made under, by its serial or, in the rebuild
+   list, by its hash. Three objects do not, and that is open: the account end, a cancellation and a delegation (see
+   "Open").
 
    | Object | Signatures needed |
    |---|---|
@@ -124,7 +128,7 @@ root needs:
    key opens the backup of the install identity key at once and silently.
 
    *The 72 hours: each party counts alone.* The table of states and events in design B, section 3.2, is
-   part of this record.
+   part of this record, except its row on a roster link signed under a waiting roster (X-70, below).
    - *The start* is the moment this verifier first verified the link. It stores that moment before the link
      counts as received. The roster's `created` field is never a clock, and no receipt puts a roster in
      force anywhere.
@@ -132,10 +136,14 @@ root needs:
      stored moment, and the time its machine has been up since then, added up across restarts. **The wall
      clock can lengthen the wait and never shorten it.** If it is found earlier than the stored moment, the
      wait starts again. Time with the machine off does not count.
-   - *A successor shortens nothing.* What stands behind a waiting link waits with it. A thief with the
+   - *A successor shortens nothing.* A thief with the
      sheet who signs roster *n+1,* and then *n+2* with the owner key that *n+1* lists, gains no time.
-   - *One wait for a chain received whole.* Each delayed link has its own clock, and a verifier that
-     receives several at once starts them all at once.
+   - *Not in force: one wait for a chain received whole.* Design B has a verifier that receives several delayed
+     links at once start all their clocks at once. Working reading (X-70); needs the CEO's yes through SCR-009: the
+     second is refused until the first is in force, and then waits its own 72 hours. The reason is a copy of a sole
+     owner's sheet: a link made with it under the waiting roster could be cancelled by nobody, because the roster in
+     force lists only the lost key (`resolutions.md`, X-70). The cost is one wait for each delayed link at a device
+     that was away.
    - *Waiting stops nothing.* The roster in force keeps all its powers. Seal epochs, rebuild lists and
      lifts are signed under it. A configuration, list, lift or account end signed under the waiting roster
      is refused and not stored. It is placed again when that roster is in force.
@@ -196,8 +204,8 @@ root needs:
    - *Blank:* no configuration, and nothing starts (INV-8). Root *provisions* the host with a file: the
      roster chain, a mark for the link in force, and a configuration valid under it. The host checks every
      signature and takes the mark on root's word. Root on a new host already has everything that a false
-     roster there would give. The vault, the apps and any other host with a memory refuse that roster until
-     their own 72 hours are over.
+     roster there would give. If that link is a delayed roster, the vault, the apps and any other
+     host with a memory refuse it until their own 72 hours are over.
    - *Keyed* (the edge): it has made its keys and shows their fingerprints. It has no listener and accepts
      no link.
    - *Serving:* a configuration lists exactly its keys, and an edge also has the list for this epoch. For a
@@ -238,10 +246,12 @@ root needs:
    - *Step 2, provision* each missing host with that roster marked in force and the newest configuration.
    - *Step 3, check* the new host's keys with the host itself.
    - *Step 4, sign and place* the next configuration on every host, the edge first. A new edge also needs
-     its list, and a restored vault its lift.
+     its list, and a restored vault its lift. If the old vault was stolen and the new one has no keys yet, this
+     configuration names no vault. The later one that names the new vault needs the threshold.
 
    A new edge may be provisioned at once while the vault still counts. It receives and spools under its
-   list, and the vault refuses the new configuration until its own 72 hours end. It is then placed again,
+   list, for at most the life of a snapshot, and the vault refuses the new configuration until its own 72 hours
+   end. It is then placed again,
    and nobody can send before that. If the old key was *lost,* the owner goes on at once. If it *may be in
    other hands,* the owner waits until every running host reports the new roster in force. Otherwise a
    cancellation at the vault would leave the new edge on another branch, to be rebuilt a second time. No
@@ -301,7 +311,8 @@ root needs:
    anyone with a copy and a login could place it later. It keeps a list of what was signed and not yet read
    back from a host, and shows it at every start. A roster or configuration is withdrawn by signing and
    placing a successor. A list is withdrawn by wiping the edge again. A lift no longer fits once the edge's
-   table has changed. A cancellation and an account end cannot be withdrawn, and the tool says so first.
+   table has changed. Until then, destroy the copies or let a new report be made. A cancellation and an account
+   end cannot be withdrawn, and the tool says so first.
 
    *What apps see.* The receipt of ADR-001 point 4 carries the edge's `config_version` and the
    `roster_serial` in force, with the hash of each document, and a waiting link as `pending_roster` with
@@ -448,7 +459,8 @@ root needs:
     made for another install is refused, and so is one for a roster already in force.
   - *The 72 hours, at each kind of verifier:* a roster signed with the sheet, or one that changes a recovery
     key, waits, whatever its `created` date says; a receipt that shows it in force changes nothing; a
-    successor signed under it gives it nothing; a cancellation voids it and what stands behind it; a
+    successor signed under it gives it nothing and, on a "yes" to X-70, is refused and not stored; a
+    cancellation voids it and what stands behind it; a
     configuration, list, lift or account end under it is refused and not stored; under the roster in force a
     new seal epoch and a lift are accepted meanwhile.
   - *Hosts:* no process starts without a signed configuration; a keyed edge has no listener and accepts no
@@ -494,7 +506,8 @@ Three figures in use are starting values, judgment (ruling X-38), and none goes 
    removable medium, or sealed to the new host's key, which would be a new use of a key. For the
    cryptographer.
 3. *`roster_serial` in the account end* (design A, open point 7). Design A gives the record without it.
-   Point 3 is written with that exception. Working reading (X-54); needs the CEO's yes through SCR-009; not in force: no field is added.
+   Point 3 names it as an exception. Working reading (X-54); needs the CEO's yes through SCR-009; not in force:
+   no field is added.
 4. *A cancellation and a delegation name neither their signer nor a roster serial* (VA-22).
    Working reading (X-54); needs the CEO's yes through SCR-009; not in force.
 5. *Two owners with a threshold of 1* who ignore the rule in "Forks" can still fork the install.
@@ -507,6 +520,8 @@ Three figures in use are starting values, judgment (ruling X-38), and none goes 
 9. *What the vault checks on a re-anchor* (VA-12; working reading X-51, not in force), and under which roster chain the tool verifies old grants
    when an install is founded again (ADR-001, "Open").
 10. *The wording of the new sentence for INV-4* (ZB-01), if the CEO says "yes" to WB-09.
+11. *A link signed under a waiting roster* (points 2 and 4; gap (f)). Working reading (X-70); needs the CEO's yes through
+    SCR-009; not in force.
 
 ## Findings against this record
 
@@ -547,7 +562,7 @@ Three figures in use are starting values, judgment (ruling X-38), and none goes 
 | X-15 | Replaced by design C where it deals with the lift; ADR-007 point 8 |
 | X-16 points 3 and 8 | The key confirmation stands in point 5. Of point 8, that the sheet holds two keys stands in point 4; the rest is ADR-013's |
 | X-16 point 5, X-20 point 5, X-23, X-29 points 1 and 15 | Replaced by design B; answered here in points 4 to 6 |
-| X-21 | Points 1 and 3 stand. Point 2, "one roster waits at a time", and design B's table differ (see "History"): left unruled by the CTO (`resolutions.md`, list D). In point 4 the veto stands (H35), and the part that blocks seal epochs and lifts is gone |
+| X-21 | Points 1 and 3 stand. Point 2, "one roster waits at a time", and design B's table differ (see "History"). Working reading (X-70); needs the CEO's yes through SCR-009; not in force: point 2 stands, for every verifier. In point 4 the veto stands (H35), and the part that blocks seal epochs and lifts is gone |
 | X-25 point 1 | Replaced by design C; ADR-007 point 8. The lift needs the threshold (point 3) |
 | X-28 points 5, 6 and 8 | Answered here in points 1 and 7 |
 | X-29 points 5, 9 and 10 | Point 5 in point 7. Point 9 in points 2 and 3. Point 10 changed: the list for a founded-again install carries every old address |
@@ -570,8 +585,8 @@ Three figures in use are starting values, judgment (ruling X-38), and none goes 
   72 hours, and a receipt decides nothing (point 4). Owner-signed material reaches a host by file (point 6).
   A waiting roster blocks nothing (points 4 and 7).
 - This record and ruling X-21 point 2 let one roster wait at a time and refused any other successor. Design
-  B's table stores a link signed under the waiting roster behind it, and does not mention that ruling. Which
-  of the two holds is left unruled by the CTO (`resolutions.md`, list D).
+  B's table stores a link signed under the waiting roster behind it, and does not mention that ruling. The CTO
+  reads it as ruling X-21 has it (X-70, a working reading, for the CEO), and design B's text is marked not in force.
 - Cut from V1 by the designs, so not in this record: configurations stored behind a waiting roster; a second
   list in one epoch (supplements) and the `finished` mark; the words-only path and `recovery_hash`;
   `allowlist_hash`; a snapshot carried by file. Organisation recovery is not in V1 (ADR-017).

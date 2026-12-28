@@ -10,14 +10,17 @@
   `spec/review/second-review/redesign/`.
 
 > **Still open (2026-12-28).** Points 1 to 3, 5, 7 and 9, and points 4, 6 and 8 for normal running, can be read as they
-> stand. Not to be built on yet:
+> stand, except as listed. Not to be built on yet:
 > - a reset made at an edge rebuild, with or without a vault in reach, when its words are shown, and what a device
-holds while a reset waits >   (YC-01, XA-06, ZA-01 to ZA-03, ZC-01, VA-19). Not settled; point 6 leaves it out; > -
-whether a reset replaces the account key and the reading keys, and how long a device keeps the old ones (design C,
+>   holds while a reset waits (YC-01, XA-06, ZA-01 to ZA-03, ZC-01, VA-19). Not settled; point 6 leaves it out;
+> - whether a reset replaces the account key and the reading keys, and how long a device keeps the old ones (design C,
 >   requests 1 and 2; WC-02), and how a member with a device but not the restored password gets in (request 3;
-XC-02). >   **These block the restore drill;** > - recovery on a closed account, shut until the owners' approval
-has a form (XA-08); > - the residuals of VA-11 (no delay before a release) and VA-13, put to the CEO;
-> - WA-10 and WC-11 await the CEO.
+>   XC-02). **These block the restore drill;**
+> - recovery while the edge is lost or rebuilding (point 2): not in force. It waits for WB-09 and WC-11;
+> - recovery on a closed account, shut until the owners' approval has a form (XA-08);
+> - the residuals of VA-11 (no delay before a release) and VA-13, put to the CEO;
+> - WA-10, WB-09 and WC-11 await the CEO. The owners' list, the account end by file and the lift (point 8) reach a host
+>   as placed files (WB-09).
 
 ## Context
 
@@ -42,8 +45,9 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
    - *A device link* needs a password login before the call that adds the device (point 5).
    - *Recovery* needs the words only. The recovered device then sets a new password. The vault refuses
      recovery while it holds no acknowledgement from the edge younger than 36 hours (ADR-016), because
-     recovery adds a device and may be followed by a reset, and the edge must record both. While the edge is
-     lost or rebuilding, a healthy vault that serves allows it (ADR-009 point 2). A closed account runs none
+     recovery adds a device and may be followed by a reset, and the edge must record both. That holds while the
+     edge is lost or rebuilding too. Design A would have a healthy vault allow recovery then, and this waits for
+     WB-09 and WC-11: not in force (ADR-009 point 2). A closed account runs none
      (ADR-009 point 9).
    - *A forgotten password* is replaced only with the recovery secret. An administrator cannot reset it.
      For a member who has a device but has lost the words, nothing replaces it. The device keeps working,
@@ -262,7 +266,7 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   8 asks for (CTO decision H42). The onboarding text and the operator guide say so. They also say to hand
   over an address with a release while the one who can sign it still can.
 - **Recovery needs the edge.** A member cannot recover while the edge has been out of reach for 36 hours
-  (point 2), except from a healthy vault while the edge is lost or rebuilding.
+  (point 2), whether or not it is lost. The exception for a lost edge is not in force (WB-09, WC-11).
 - **A removed owner key with the vault** can keep a recovering app on an old roster until somebody compares the fingerprint
   (design B, row 8).
 - **A stolen device whose keys were copied is cut off only by a reset,** and a reset needs the words (point
@@ -298,7 +302,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   with the edge out of reach, that device is stopped on the vault at once and the reset shows as pending
   until the edge acknowledges it; after a reset the account's other devices have no access until they
   are linked again; recovery is refused when the vault's last acknowledgement from the edge is older
-  than 36 hours, and allowed by a healthy vault while the edge is lost or rebuilding; after a re-anchor and its
+  than 36 hours, and on a "yes" to WB-09 and WC-11 allowed by a healthy vault while the edge is lost or
+  rebuilding; after a re-anchor and its
   reset, a recovering app pins the new root.
 - Tests for a device link: a vault that swaps the hand-over key or the device key obtains no key and no
   device.
@@ -335,7 +340,7 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   Design A shows `send_holder` in the receipt and gives a release an epoch.
 - **VA-13.** A member with a device and neither words nor password cannot release an address, so a new account can never send from
   it. Point 4 does not say so for this case. Put to the CEO (`resolutions.md`, list C).
-- **WA-10 and WC-11,** as marked in points 2, 4, 6 and 8. **`ServerSetup`,** in the Consequences.
+- **WA-10, WB-09 and WC-11,** as marked in points 2, 4, 6 and 8. **`ServerSetup`,** in the Consequences.
 
 ## Numbers to set
 
@@ -379,7 +384,7 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 | X-10 (H36, H18) | Applied, points 2, 3 and 5 |
 | X-15 points 2 and 3, X-25 point 4 | Replaced by point 8, "After a restore or a rollback" |
 | X-22 (H43) | Applied, point 6 |
-| X-24 point 3 | Applied, point 2, except while the edge is lost or rebuilding |
+| X-24 point 3 | Applied, point 2. Design A's exception while the edge is lost or rebuilding is not in force |
 | X-27 point 8 | Applied, points 3 and 4 |
 | X-28 points 6 and 7 | Applied, points 4 and 6 |
 | X-29 points 2, 10, 12 and 17 | Applied, points 4, 6 and 8 |

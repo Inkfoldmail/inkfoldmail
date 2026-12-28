@@ -15,25 +15,11 @@ pub fn nested_messages(levels: usize) -> String {
 
 /// Multiparts, each inside the one before and each with its own boundary.
 pub fn nested_multiparts(levels: usize) -> String {
-    let open = |level| {
-        multipart(&format!("b{level}x"))
-            + &format!(
-                "--b{level}x
-"
-            )
-    };
-    let close = |level| {
-        format!(
-            "--b{level}x--
-"
-        )
-    };
+    let open = |level| multipart(&format!("b{level}x")) + &format!("--b{level}x\r\n");
+    let close = |level| format!("--b{level}x--\r\n");
     let opened: String = (0..levels).map(open).collect();
     let closed: String = (0..levels).rev().map(close).collect();
-    opened
-        + "
-hi
-" + &closed
+    opened + "\r\nhi\r\n" + &closed
 }
 
 /// One multipart with `children` parts in it, which makes `children + 1` parts.

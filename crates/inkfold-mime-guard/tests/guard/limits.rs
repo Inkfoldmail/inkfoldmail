@@ -90,13 +90,17 @@ fn a_header_block_with_every_limit_reached_is_accepted() {
 }
 
 #[test]
-fn inv_5_header_values_of_all_parts_together_are_bounded() {
-    // Every block is within the limits on lines and fields, but the parameters add up to a million.
-    // At its own limit the library would leave out the content type of the part after them.
+fn inv_5_header_values_before_the_last_block_are_bounded() {
+    // Each block is within the limits on lines and fields, and the parameters add up to 999,000. At
+    // its own limit the library would leave out the content type of the part after them.
     let crowded = format!("Content-Type: a/b{}\r\n", ";a=b".repeat(1_000)).repeat(999);
-    let message =
-        crowded + &multipart("b") + "--b\r\nContent-Type: text/plain\r\n\r\nx\r\n--b--\r\n";
-    assert_eq!(guard(message), Err(Refusal::HeadersTooLarge));
+    let one_more = multipart("b") + "--b\r\nContent-Type: text/plain\r\n\r\nx\r\n--b--\r\n";
+    assert_eq!(
+        guard(crowded.clone() + &one_more),
+        Err(Refusal::HeadersTooLarge)
+    );
+    // The library compares its count with 500,000 before each block, so the last one comes on top.
+    assert!(guard(crowded + "\r\nx").is_ok());
 }
 
 #[test]
@@ -253,4 +257,17 @@ fn the_caller_sets_the_limits() {
     assert_eq!(with(flat(2)), Ok(3));
     assert_eq!(with(flat(3)), Err(Refusal::TooManyParts));
     assert_eq!(with(nested_multiparts(2)), Err(Refusal::TooDeep));
+}
+
+#[test]
+fn inv_5_every_byte_is_charged_as_work() {
+    let steps = |message: &str| {
+        let limits = Limits::default();
+        let mut budget = Budget::for_limits(&limits);
+        check(message.as_bytes(), &limits, &mut budget).map(|_| budget.used().steps)
+    };
+    // 14 bytes of headers before the library runs, all 19 for the library, and the 14 again.
+    assert_eq!(steps("Subject: x\r\n\r\nhello"), Ok(14 + 19 + 14));
+    // The value ` a/b\r\n` is read once more for its parameters.
+    assert_eq!(steps("Content-Type: a/b\r\n\r\n"), Ok(3 * 21 + 6));
 }

@@ -14,8 +14,8 @@ pub enum Refusal {
     /// folded fields; or the header blocks of all parts together hold more fields or values than they
     /// allow.
     HeadersTooLarge,
-    /// The header block of the message has no empty line after it.
-    HeaderBlockUnterminated,
+    /// The message has neither a header field nor an empty line, so it is not a message.
+    HeaderBlockMissing,
     /// Parts are nested deeper than [`crate::Limits::depth`].
     TooDeep,
     /// The message has more than [`crate::Limits::parts`] parts.
@@ -51,7 +51,7 @@ impl fmt::Display for Refusal {
             Self::HeaderLineTooLong => "a header line is too long",
             Self::TooManyHeaderFields => "a header block has too many fields",
             Self::HeadersTooLarge => "the header blocks are too large",
-            Self::HeaderBlockUnterminated => "the header block has no end",
+            Self::HeaderBlockMissing => "the message has no header block",
             Self::TooDeep => "the parts are nested too deep",
             Self::TooManyParts => "the message has too many parts",
             Self::BoundaryReused => "a multipart reuses the boundary of one around it",

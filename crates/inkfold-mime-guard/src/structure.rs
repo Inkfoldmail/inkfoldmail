@@ -1,6 +1,8 @@
 use std::fmt;
 
-use mail_parser::{Encoding, HeaderForm, MessageParser, MessagePart, PartFlags, PartKind};
+use mail_parser::{
+    Encoding, HeaderForm, HeaderName, MessageParser, MessagePart, PartFlags, PartKind,
+};
 
 use crate::{
     Budget, Limits, Refusal,
@@ -10,12 +12,18 @@ use crate::{
 };
 
 /// What a message within the limits is made of.
+///
+/// It describes the message **as a reader with the guard's settings of `mail-parser` sees it**, and no
+/// other reader; see [`crate::check`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Structure {
     /// Parts in the whole message, containers and the root part included.
     pub parts: usize,
     /// The greatest number of containers around a part; see [`Limits::depth`].
     pub depth: usize,
+    /// Whether a delimiter line is missing, or was found only in the middle of a line. Another reader
+    /// may divide such a message differently.
+    pub damaged: bool,
     /// The parts that hold no other part, in the order of the message.
     pub leaves: Vec<Leaf>,
 }
@@ -29,6 +37,40 @@ pub enum Leaf {
     /// did not open. **Nothing inside it has been checked.** Whoever decodes it must pass the decoded
     /// bytes through [`crate::check`] before parsing them (SCR-012).
     EncodedMessage(Part),
+    /// A part that calls itself a multipart and that the library could not open: its boundary is
+    /// missing, empty, not valid text, never used, or lost behind too many parameters. **What is
+    /// inside it has not been checked**, and another reader may find parts there.
+    UnopenedMultipart(Part),
+}
+
+/// The file name of a part, as far as the guard can tell.
+///
+/// One name is reported, and a mail client may show another: the first `filename` parameter of the
+/// last `Content-Disposition` field, or without one the first `name` parameter of the last
+/// `Content-Type` field. Further names, a `filename*` next to a `filename` among them, are not
+/// reported.
+#[derive(Clone, PartialEq, Eq)]
+pub enum FileName {
+    /// The part has no file name.
+    Absent,
+    /// The guard cannot tell whether there is a file name, or whether it is whole. The library drops
+    /// the parameters of a field after the 1,000th without saying so, and a field of this part may
+    /// have that many. Treat it as a name that could be anything.
+    Undetermined,
+    /// The name. The library has decoded it, and has put U+FFFD in place of bytes that are not valid
+    /// text.
+    Named(Vec<u8>),
+}
+
+/// Shows no message data (INV-7).
+impl fmt::Debug for FileName {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Absent => "Absent",
+            Self::Undetermined => "Undetermined",
+            Self::Named(_) => "Named(..)",
+        })
+    }
 }
 
 /// The description of one part.
@@ -39,9 +81,8 @@ pub enum Leaf {
 pub struct Part {
     /// The content type, as `type/subtype` in lower case, if the part declares one.
     pub content_type: Option<Vec<u8>>,
-    /// The file name, if the part has one. The library has decoded it, and has put U+FFFD in place of
-    /// bytes that are not valid text.
-    pub file_name: Option<Vec<u8>>,
+    /// The file name; see [`FileName`] for which one.
+    pub file_name: FileName,
     /// The length of the body as received, before any transfer encoding is removed.
     pub bytes: usize,
 }
@@ -57,7 +98,7 @@ impl fmt::Debug for Part {
 
 /// The header fields that `mail-parser` would otherwise take apart. The guard needs none of them, so
 /// they stay unread: less code runs on hostile input, and less memory is taken for it.
-const UNREAD_FIELDS: [&str; 32] = [
+const UNREAD_FIELDS: [&str; 33] = [
     "Bcc",
     "Cc",
     "Comments",
@@ -90,6 +131,7 @@ const UNREAD_FIELDS: [&str; 32] = [
     "Return-Path",
     "Sender",
     "Subject",
+    "To",
 ];
 
 /// Parses `message` and applies the limits to every part.
@@ -102,7 +144,7 @@ pub(crate) fn read(
     budget.hold_bytes(library_bytes(message.len(), limits))?;
     let parsed = parser(limits)
         .parse(message)
-        .ok_or(Refusal::StructureUnreadable)?;
+        .ok_or(Refusal::HeaderBlockMissing)?;
     let table: Vec<MessagePart<'_>> = parsed.parts().collect();
     let places = outline(
         table.len(),
@@ -119,6 +161,7 @@ pub(crate) fn read(
     let mut found = Structure {
         parts: places.len(),
         depth: 0,
+        damaged: false,
         leaves: Vec::with_capacity(places.len()),
     };
     for place in &places {
@@ -127,6 +170,9 @@ pub(crate) fn read(
         refuse_what_was_cut_off(part, place, limits)?;
         refuse_a_reused_boundary(part, place, &places, &table, budget)?;
         found.depth = found.depth.max(place.depth);
+        found.damaged |= part.flags().intersects(
+            PartFlags::FALLBACK_DELIMITER | PartFlags::MISSING_DELIMITER | PartFlags::UNTERMINATED,
+        );
         if part.nested().is_none() && part.children().len() == 0 {
             found.leaves.push(leaf(part, limits, budget)?);
         }
@@ -179,7 +225,8 @@ fn refuse_what_was_cut_off(
     Ok(())
 }
 
-/// Compares the boundary that `part` declares with those of the multiparts around it. A part that the
+/// Compares the boundary that `part` declares with those of the multiparts around it, by
+/// [`share_a_delimiter`]. A part that the
 /// library could not open as a multipart counts too, because another reader may open it.
 fn refuse_a_reused_boundary(
     part: &MessagePart<'_>,
@@ -198,7 +245,8 @@ fn refuse_a_reused_boundary(
     let mut container = place.container;
     while let Some(place) = container.and_then(|at| places.get(at)) {
         budget.work(boundary.len())?;
-        if table.get(place.id).and_then(MessagePart::boundary) == Some(boundary) {
+        let around = table.get(place.id).and_then(MessagePart::boundary);
+        if around.is_some_and(|around| share_a_delimiter(around, boundary)) {
             return Err(Refusal::BoundaryReused);
         }
         container = place.container;
@@ -206,7 +254,26 @@ fn refuse_a_reused_boundary(
     Ok(())
 }
 
+/// Whether one line can be a delimiter of both boundaries. The library takes `--` and the boundary for
+/// a delimiter if the line ends there, or if a blank or `--` follows, whatever comes after that.
+fn share_a_delimiter(one: &str, other: &str) -> bool {
+    let trim = |boundary: &'_ str| boundary.trim_end_matches([' ', '\t']).len();
+    let (one, other) = (
+        one.get(..trim(one)).unwrap_or(one),
+        other.get(..trim(other)).unwrap_or(other),
+    );
+    let (short, long) = if one.len() <= other.len() {
+        (one, other)
+    } else {
+        (other, one)
+    };
+    long.strip_prefix(short).is_some_and(|rest| {
+        rest.is_empty() || rest.starts_with("--") || rest.starts_with([' ', '\t'])
+    })
+}
+
 fn leaf(part: &MessagePart<'_>, limits: &Limits, budget: &mut Budget) -> Result<Leaf, Refusal> {
+    let parameters_may_be_missing = parameters_may_be_missing(part, budget)?;
     let mut keep = |name: &[&str]| {
         let bytes = name
             .iter()
@@ -224,10 +291,11 @@ fn leaf(part: &MessagePart<'_>, limits: &Limits, budget: &mut Budget) -> Result<
             None => keep(&[kind.ctype()]),
         })
         .transpose()?;
-    let file_name = part
-        .attachment_name()
-        .map(|name| keep(&[name]))
-        .transpose()?;
+    let file_name = match part.attachment_name() {
+        _ if parameters_may_be_missing => FileName::Undetermined,
+        Some(name) => FileName::Named(keep(&[name])?),
+        None => FileName::Absent,
+    };
     let described = Part {
         content_type,
         file_name,
@@ -235,6 +303,8 @@ fn leaf(part: &MessagePart<'_>, limits: &Limits, budget: &mut Budget) -> Result<
     };
     Ok(if is_encoded_message(part) {
         Leaf::EncodedMessage(described)
+    } else if is_unopened_multipart(part) {
+        Leaf::UnopenedMultipart(described)
     } else {
         Leaf::Content(described)
     })
@@ -250,6 +320,43 @@ fn is_encoded_message(part: &MessagePart<'_>) -> bool {
             }
             None => matches!(part.kind(), PartKind::Binary),
         }
+}
+
+fn is_unopened_multipart(part: &MessagePart<'_>) -> bool {
+    !part.is_multipart()
+        && part
+            .content_type()
+            .is_some_and(|kind| kind.ctype() == "multipart")
+}
+
+/// How many parameters `mail-parser` 1.1.2 keeps of one field. It drops the rest and sets no flag.
+const LIBRARY_PARAMETERS: usize = 1_000;
+
+/// Whether a field of `part` that can hold a file name may have reached [`LIBRARY_PARAMETERS`].
+///
+/// The library counts in two places, and each time a different byte of the field pays for it:
+/// - when a value ends, and a value starts only at an `=` after its name;
+/// - at a quote mark in a value such as `utf-8'en'name`, for the language.
+///
+/// So it never counts more than there are `=` and `'` in the field. There can be fewer, and then a
+/// name that was read in full is called undetermined.
+fn parameters_may_be_missing(part: &MessagePart<'_>, budget: &mut Budget) -> Result<bool, Refusal> {
+    let headers = part.headers();
+    let fields = headers
+        .all(HeaderName::ContentType)
+        .chain(headers.all(HeaderName::ContentDisposition));
+    for field in fields {
+        let value = field.raw_value();
+        budget.work(value.len())?;
+        let most = value
+            .iter()
+            .filter(|byte| matches!(byte, b'=' | b'\''))
+            .count();
+        if most >= LIBRARY_PARAMETERS {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 fn index(part: &MessagePart<'_>) -> usize {

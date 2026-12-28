@@ -10,7 +10,7 @@ pub struct Amounts {
     pub items: u64,
     /// The greatest depth reached.
     pub depth: u64,
-    /// Steps of work: one for each byte the guard reads and each byte it hands to the library. The
+    /// Steps of work: one for each byte the guard reads, each time, and each byte it hands to the library. The
     /// crate has no clock, so this is its bound on time.
     pub steps: u64,
 }
@@ -49,8 +49,9 @@ impl Budget {
                 .saturating_add(parts.saturating_mul(PART_BYTES)),
             items: parts.saturating_mul(2),
             depth: count(limits.depth),
-            // The scan of the top-level block, the library, and the scan of every block.
-            steps: message.saturating_mul(3).saturating_add(boundaries),
+            // The scan of the top-level block, the library, the scan of every block, and the count of
+            // parameters.
+            steps: message.saturating_mul(4).saturating_add(boundaries),
         })
     }
 

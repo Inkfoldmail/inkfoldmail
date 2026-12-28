@@ -50,7 +50,7 @@ pub(crate) fn outline(
         if inside.is_empty() {
             continue;
         }
-        let depth = place.depth + 1;
+        let depth = place.depth.saturating_add(1);
         if depth > limits.depth {
             return Err(Refusal::TooDeep);
         }

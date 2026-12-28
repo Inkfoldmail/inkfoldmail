@@ -20,7 +20,7 @@ mod structure;
 
 pub use budget::{Amounts, Budget};
 pub use refusal::{Refusal, Resource};
-pub use structure::{Leaf, Part, Structure};
+pub use structure::{FileName, Leaf, Part, Structure};
 
 /// What a message may hold. [`Limits::default`] gives the numbers of spec B5.1.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -69,6 +69,15 @@ impl Limits {
 
 /// Checks the structure of `message`, which is everything the sender transmitted, headers first.
 ///
+/// # For whoever reads the message next
+///
+/// The limits hold only for a reader that parses with the guard's settings of `mail-parser`. With other
+/// settings, its defaults included, the library can find thousands of parts and any depth in a message
+/// that passed here, because it drops header fields at other places. So every later reader either goes
+/// through this crate or passes its own result through the same checks.
+///
+/// A message may consist of headers only, without the empty line after them.
+///
 /// The work and the memory are charged to `budget`, whose [`Budget::used`] is valid after a refusal
 /// too. [`Budget::for_limits`] is enough for every message that is within `limits`.
 ///
@@ -79,8 +88,6 @@ pub fn check(message: &[u8], limits: &Limits, budget: &mut Budget) -> Result<Str
     if message.len() > limits.message_bytes {
         return Err(Refusal::MessageTooLong);
     }
-    if !headers::check_block(message, limits, budget)? {
-        return Err(Refusal::HeaderBlockUnterminated);
-    }
+    headers::check_block(message, limits, budget)?;
     structure::read(message, limits, budget)
 }

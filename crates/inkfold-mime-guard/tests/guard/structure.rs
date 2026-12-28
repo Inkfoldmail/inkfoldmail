@@ -1,12 +1,12 @@
 //! What the guard reports about a message within the limits.
 
 use crate::messages::{guard, multipart};
-use inkfold_mime_guard::{Leaf, Part};
+use inkfold_mime_guard::{FileName, Leaf, Part};
 
 fn part(content_type: Option<&str>, file_name: Option<&str>, bytes: usize) -> Part {
     Part {
         content_type: content_type.map(Into::into),
-        file_name: file_name.map(Into::into),
+        file_name: file_name.map_or(FileName::Absent, |name| FileName::Named(name.into())),
         bytes,
     }
 }
@@ -115,6 +115,8 @@ fn inv_7_debug_output_holds_no_message_data() {
     let found = guard(message).expect("within the limits");
     let shown = format!("{found:?}");
     assert!(shown.contains("bytes: 11") && !shown.contains("canary"));
+    let name = FileName::Named(b"canary".to_vec());
+    assert_eq!(format!("{name:?}"), "Named(..)");
 }
 
 #[test]
@@ -123,4 +125,199 @@ fn inv_7_a_refusal_names_the_limit_and_nothing_else() {
     let refusal = guard(message).expect_err("the line is too long");
     assert_eq!(refusal.to_string(), "a header line is too long");
     assert_eq!(format!("{refusal:?}"), "HeaderLineTooLong");
+}
+
+/// The one leaf of `message`, which must hold one part.
+fn only_leaf(message: impl AsRef<[u8]>) -> Option<Leaf> {
+    let mut found = guard(message).ok()?;
+    if (found.parts, found.leaves.len()) != (1, 1) {
+        return None;
+    }
+    found.leaves.pop()
+}
+
+#[test]
+fn a_multipart_whose_boundary_the_library_dropped_is_not_vouched_for() {
+    let with = |junk: usize, parts: usize| {
+        format!(
+            "Content-Type: multipart/mixed{};boundary=b\r\n\r\n{}--b--\r\n",
+            ";a=b".repeat(junk),
+            "--b\r\n\r\nx\r\n".repeat(parts)
+        )
+    };
+    assert!(matches!(
+        only_leaf(with(1_000, 5_000)),
+        Some(Leaf::UnopenedMultipart(_))
+    ));
+    assert_eq!(
+        guard(with(999, 3)).map(|found| (found.parts, found.depth)),
+        Ok((4, 1))
+    );
+}
+
+#[test]
+fn a_multipart_without_a_usable_boundary_is_not_vouched_for() {
+    for boundary in [
+        &b""[..],
+        b"; boundary=",
+        b"; boundary=\"\"",
+        b"; boundary=\xff\xfe",
+        b"; boundary=unused",
+    ] {
+        let head = [b"Content-Type: multipart/mixed", boundary].concat();
+        let message = [&head[..], b"\r\n\r\n--\xff\xfe\r\n\r\nx"].concat();
+        let described = part(Some("multipart/mixed"), None, 9);
+        assert_eq!(only_leaf(message), Some(Leaf::UnopenedMultipart(described)));
+    }
+}
+
+/// The file name the guard reports for a message of one part with `fields` in its header block.
+fn file_name(fields: &str) -> Option<FileName> {
+    match only_leaf(format!("{fields}\r\n\r\nx"))? {
+        Leaf::Content(part) => Some(part.file_name),
+        _ => None,
+    }
+}
+
+#[test]
+fn a_file_name_the_library_may_have_dropped_is_undetermined() {
+    // Two folded lines of 500 numbered sections each.
+    let sections: Vec<String> = (0..1_000).map(|at| format!(";a*{at}=b")).collect();
+    let (first, second) = sections.split_at(500);
+    let junk = ";a=b".repeat(1_000);
+    for fields in [
+        format!("Content-Disposition: attachment{junk};filename=evil.exe"),
+        format!("Content-Type: application/octet-stream{junk};name=evil.exe"),
+        format!(
+            "Content-Disposition: attachment{}\r\n {};filename=evil.exe",
+            first.concat(),
+            second.concat()
+        ),
+        // A name in one field does not vouch for the other field, or for the rest of the name.
+        format!("Content-Disposition: attachment;filename=a.pdf\r\nContent-Type: a/b{junk}"),
+        format!("Content-Disposition: attachment;filename*0=a{junk};filename*1=.exe"),
+    ] {
+        assert_eq!(file_name(&fields), Some(FileName::Undetermined));
+    }
+}
+
+#[test]
+fn a_parameter_with_a_language_uses_the_cap_of_the_library_twice() {
+    // 501 parameters and 501 `=`: the two quotes of each make the library store more than one.
+    let junk = ";a*=b'c'".repeat(500);
+    let fields = format!("Content-Disposition: attachment{junk};filename=evil.exe");
+    assert_eq!(file_name(&fields), Some(FileName::Undetermined));
+}
+
+#[test]
+fn a_file_name_before_the_cap_is_reported() {
+    let junk = ";a=b".repeat(900);
+    assert_eq!(
+        file_name(&format!(
+            "Content-Disposition: attachment{junk};filename=a.pdf"
+        )),
+        Some(FileName::Named(b"a.pdf".to_vec()))
+    );
+    assert_eq!(
+        file_name(&format!("Content-Disposition: attachment{junk}")),
+        Some(FileName::Absent)
+    );
+    // The cap is for each field, and other fields don't count.
+    assert_eq!(
+        file_name(&format!(
+            "Content-Type: a/b{junk}\r\nContent-Disposition: a{junk}"
+        )),
+        Some(FileName::Absent)
+    );
+    assert_eq!(
+        file_name(&format!("X-Junk: {}", "=".repeat(2_000))),
+        Some(FileName::Absent)
+    );
+}
+
+#[test]
+fn an_undetermined_file_name_is_not_a_refusal() {
+    let long = "a".repeat(1_025);
+    let junk = ";a=b".repeat(1_000 - 300);
+    let fields = format!(
+        "Content-Disposition: attachment;filename={long}\r\n {junk}{}",
+        "=".repeat(300)
+    );
+    assert_eq!(file_name(&fields), Some(FileName::Undetermined));
+}
+
+#[test]
+fn the_first_of_several_file_names_is_reported() {
+    for (fields, name) in [
+        (
+            "Content-Disposition: attachment; filename=a.pdf; filename=b.exe",
+            "a.pdf",
+        ),
+        (
+            "Content-Disposition: attachment; filename=a.pdf; filename*=utf-8''b.exe",
+            "a.pdf",
+        ),
+        (
+            "Content-Type: a/b; name=a.exe\r\nContent-Disposition: attachment; filename=b.pdf",
+            "b.pdf",
+        ),
+        (
+            "Content-Type: a/b; name=a.exe\r\nContent-Type: a/b; name=b.pdf",
+            "b.pdf",
+        ),
+    ] {
+        assert_eq!(file_name(fields), Some(FileName::Named(name.into())));
+    }
+}
+
+#[test]
+fn damage_to_the_delimiters_is_reported() {
+    let damaged = |body: &str| guard(multipart("b") + body).map(|found| found.damaged);
+    assert_eq!(damaged("--b\r\n\r\nx\r\n--b--\r\n"), Ok(false));
+    // No closing delimiter; a delimiter in the middle of a line; an inner multipart left open.
+    assert_eq!(damaged("--b\r\n\r\nx\r\n"), Ok(true));
+    assert_eq!(damaged("preamble --b\r\n\r\nx\r\n--b--\r\n"), Ok(true));
+    let inner = "--b\r\n".to_owned() + &multipart("c") + "--c\r\n\r\nx\r\n--b--\r\n";
+    assert_eq!(damaged(&inner), Ok(true));
+}
+
+#[test]
+fn headers_without_an_empty_line_are_a_message_without_a_body() {
+    for message in ["Subject: x", "Subject: x\r\n", "Subject: x\r\n\r"] {
+        assert_eq!(only_leaf(message), Some(Leaf::Content(part(None, None, 0))));
+    }
+}
+
+/// These three messages hold more than the limits allow for a reader with the default settings of
+/// `mail-parser`: about 5,000 parts at depth 43, 5,000 at depth 42, and 801 parts. The guard reports
+/// what a reader with its own settings sees, and that is the rule in the documentation of `check`.
+#[test]
+fn the_limits_hold_for_a_reader_with_the_settings_of_the_guard() {
+    let hidden = crate::messages::nested_messages(40).replace("Subject: x\r\n\r\nhi\r\n", "")
+        + &crate::messages::flat(5_000);
+    let junk = format!("X-Junk: {}\r\n", "a".repeat(3_990)).repeat(300);
+    let digest = "Content-Type: multipart/digest; boundary=d\r\n\r\n";
+
+    let late_type =
+        format!("{digest}--d\r\n{junk}Content-Type: text/plain\r\n\r\n{hidden}\r\n--d--\r\n");
+    let found = guard(late_type).expect("within the limits");
+    assert_eq!((found.parts, found.depth), (2, 1));
+    assert!(matches!(&found.leaves[..], [Leaf::Content(part)]
+        if part.content_type.as_deref() == Some(b"text/plain")));
+
+    let late_encoding = format!(
+        "Content-Type: message/rfc822\r\n{junk}Content-Transfer-Encoding: base64\r\n\r\n{hidden}"
+    );
+    let found = guard(late_encoding).expect("within the limits");
+    assert_eq!((found.parts, found.depth), (1, 0));
+    assert!(matches!(&found.leaves[..], [Leaf::EncodedMessage(_)]));
+
+    let addresses = format!(
+        "Cc: a\r\n{}",
+        format!(" {}\r\n", ",a".repeat(1_000)).repeat(300)
+    );
+    let texts = "--d\r\nContent-Type: text/plain\r\n\r\nSubject: y\r\n\r\nx\r\n".repeat(400);
+    let crowded = format!("{addresses}{digest}{texts}--d--\r\n");
+    let found = guard(crowded).expect("within the limits");
+    assert_eq!((found.parts, found.depth), (401, 1));
 }

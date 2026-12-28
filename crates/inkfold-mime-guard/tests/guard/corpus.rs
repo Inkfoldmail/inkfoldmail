@@ -105,14 +105,48 @@ fn inv_5_a_header_line_that_is_too_long_is_refused() {
 }
 
 #[test]
-fn a_header_block_with_no_end_is_refused() {
-    for message in [
-        "",
-        "Subject",
-        "Subject: x",
-        "Subject: x\r\n",
-        "Subject: x\r\n\r",
+fn inv_5_a_header_block_that_does_not_end_within_the_limits_is_refused() {
+    for (endless, refusal) in [
+        (fields(100_000), Refusal::TooManyHeaderFields),
+        ("a".repeat(100_000), Refusal::HeaderLineTooLong),
+        (
+            line(4_096) + &" a\r\n".repeat(1_100_000),
+            Refusal::HeadersTooLarge,
+        ),
     ] {
-        assert_eq!(guard(message), Err(Refusal::HeaderBlockUnterminated));
+        assert_eq!(guard(endless), Err(refusal));
+    }
+}
+
+#[test]
+fn a_message_with_neither_a_field_nor_an_empty_line_is_refused() {
+    for message in ["", "Subject", " ", "\r"] {
+        assert_eq!(guard(message), Err(Refusal::HeaderBlockMissing));
+    }
+}
+
+#[test]
+fn a_boundary_whose_delimiter_lines_also_fit_one_around_it_is_refused() {
+    let nested = |outer: &str, inner: &str| {
+        guard(
+            multipart(outer)
+                + &format!("--{outer}\r\n", outer = outer.trim_matches('"'))
+                + &multipart(inner)
+                + &format!("--{inner}\r\n\r\nx\r\n", inner = inner.trim_matches('"')),
+        )
+    };
+    for (outer, inner) in [
+        ("\"b \"", "b"),
+        ("b", "\"b \""),
+        ("\"b\t\"", "\"b \""),
+        ("b", "b--"),
+        ("b--", "b"),
+        ("b", "b--1"),
+        ("b", "\"b 1\""),
+    ] {
+        assert_eq!(nested(outer, inner), Err(Refusal::BoundaryReused));
+    }
+    for (outer, inner) in [("b", "b1"), ("b1", "b"), ("b", "b-"), ("b", "c--")] {
+        assert_eq!(nested(outer, inner).map(|found| found.depth), Ok(2));
     }
 }

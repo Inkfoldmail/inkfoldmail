@@ -1,0 +1,25 @@
+[workspace]
+resolver = "3"
+members = ["crates/*", "xtask"]
+
+# No licence field: the licence is decision H1 and is not made yet.
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+# Keep the lint tables last: xtask/tests/cli.rs copies everything from here down into a fixture crate
+# to prove that each lint still fires.
+[workspace.lints.rust]
+unsafe_code = "forbid"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "deny", priority = -1 }
+pedantic = { level = "deny", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+let_underscore_must_use = "deny"

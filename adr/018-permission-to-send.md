@@ -57,9 +57,8 @@ restarts.
    to the inbound sealing path for a local recipient.** A repeated `Submit` comes first: if the edge
    already holds its id, it answers from the record before any other check and sends nothing (point 6). So
    a message that went out before its device was stopped still shows as sent. For every other submission
-   it makes all of these checks, in this order:
-   1. the account is live at the edge (design A, section 3), the signature verifies under a device that is
-      in the account's current device list, the list
+   of an account it has authority for (point 8) it makes all of these checks, in this order:
+   1. the signature verifies under a device that is in the account's current device list, the list
       matches the pinned `device_list_hash`, the device is not stopped, and the account is not suspended
       (point 7);
    2. the account in the signed body is the account in the frame;

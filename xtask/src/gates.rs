@@ -22,8 +22,11 @@ pub const STAR_CRATES: [&str; 6] = [
     "inkfold-relay-proto",
 ];
 
+/// The dated nightly toolchain that cargo-fuzz needs. `ci.yml` installs it from the same file.
+const FUZZ_TOOLCHAIN: &str = include_str!("../fuzz-toolchain").trim_ascii();
+
 /// The fuzz targets of the smoke test (B10.2), by crate. Each crate has them in `fuzz/`, with a
-/// dictionary in `fuzz/words.dict`.
+/// dictionary in `fuzz/words.dict` and the inputs to start from in `fuzz/seeds`.
 const FUZZ_TARGETS: [(&str, &str); 4] = [
     ("inkfold-smtp-codec", "smtp_command"),
     ("inkfold-smtp-codec", "smtp_data_framer"),
@@ -75,7 +78,7 @@ enum Gate {
     Check(fn(&Path) -> Outcome),
     /// `cargo deny check advisories`, which needs a database from outside crates.io.
     Advisories,
-    /// The smoke test of `FUZZ_TARGETS`, on the nightly toolchain that cargo-fuzz needs.
+    /// The smoke test of `FUZZ_TARGETS`, on `FUZZ_TOOLCHAIN`.
     Fuzz,
     /// `cargo mutants` on `MUTATED_CRATES`.
     Mutants,
@@ -231,16 +234,24 @@ fn fuzz_seconds(mode: Mode) -> usize {
 
 fn fuzz(root: &Path, mode: Mode) -> Outcome {
     // Unlike `cargo +nightly`, `rustup run` never downloads a toolchain.
-    let nightly = ["run", "nightly", "cargo", "fuzz"];
+    let nightly = ["run", FUZZ_TOOLCHAIN, "cargo", "fuzz"];
     if !succeeds_quietly(root, "rustup", &[&nightly[..], &["--version"]].concat()) {
-        return missing(mode, "cargo fuzz on the nightly toolchain");
+        return missing(mode, &format!("cargo fuzz on {FUZZ_TOOLCHAIN}"));
     }
     let seconds = fuzz_seconds(mode);
     let limit = format!("-max_total_time={seconds}");
     for (package, target) in FUZZ_TARGETS {
         let folder = format!("crates/{package}/fuzz");
         let words = format!("-dict={folder}/words.dict");
-        let run = ["run", "--fuzz-dir", &folder, target, "--", &limit, &words];
+        // libFuzzer writes what it finds to the first folder, which is ignored by git, and only reads the
+        // second.
+        let (corpus, seeds) = (format!("{folder}/corpus/{target}"), format!("{folder}/seeds"));
+        if let Err(error) = std::fs::create_dir_all(root.join(&corpus)) {
+            return Outcome::Fail(format!("{corpus}: {error}"));
+        }
+        let run = [
+            "run", "--fuzz-dir", &folder, target, &corpus, &seeds, "--", &limit, &words,
+        ];
         match command_gate(root, "rustup", &[&nightly[..], &run].concat()) {
             Outcome::Pass(_) => {}
             failed => return failed,
@@ -465,6 +476,13 @@ mod tests {
     fn ci_fuzzes_for_ten_minutes_in_all() {
         assert_eq!(fuzz_seconds(Mode::Ci) * FUZZ_TARGETS.len(), 600);
         assert_eq!(fuzz_seconds(Mode::Local), 10);
+    }
+
+    #[test]
+    fn the_fuzz_toolchain_has_a_date() {
+        let date = FUZZ_TOOLCHAIN.strip_prefix("nightly-").unwrap();
+        assert_eq!(date.len(), "2026-12-28".len());
+        assert!(date.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-'));
     }
 
     #[test]

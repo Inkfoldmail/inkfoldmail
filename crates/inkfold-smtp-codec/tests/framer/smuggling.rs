@@ -36,6 +36,33 @@ fn escaped(text: &str) -> String {
     text.replace('\r', "\\r").replace('\n', "\\n")
 }
 
+/// `fuzz/seeds` holds the corpus for the fuzz targets: a byte that says how to cut, and then the bytes. To
+/// `smtp_bdat` the `H` is the length of a chunk that takes all the rest.
+#[test]
+fn the_fuzz_targets_start_from_this_corpus() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/fuzz/seeds");
+    let mut found: Vec<_> = std::fs::read_dir(folder)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|path| {
+            (
+                path.file_name().unwrap().to_owned(),
+                std::fs::read(path).unwrap(),
+            )
+        })
+        .collect();
+    let mut expected = CORPUS.map(|(name, sequence, ..)| {
+        let file = name.to_lowercase().replace(' ', "-");
+        (
+            file.into(),
+            format!("\x03Hi{sequence}{HIDDEN}").into_bytes(),
+        )
+    });
+    found.sort();
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
 /// Whole, cut in two at every byte, and one byte at a time.
 fn assert_every_split(flights: &[&[u8]], expected: &[String], name: &str) {
     assert_eq!(whole(flights), expected, "{name}");

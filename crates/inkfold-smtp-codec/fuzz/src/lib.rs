@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! The fuzz targets drive the framer with the session of the integration tests and judge it by their
-//! reference. Run one with `cargo +nightly fuzz run <target>` in the crate's directory.
+//! reference. `SPEC.md` says how to run one. Every target starts from `seeds/`, the smuggling corpus.
 
 #[path = "../../tests/framer/reference.rs"]
 pub mod reference;

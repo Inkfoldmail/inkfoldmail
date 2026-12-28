@@ -13,9 +13,9 @@ that the spec change requests are not written from records with known holes.
 problems: RC-01 and SG-01 are the same one, which the routing reviewer also found and rated high
 (RT-01). The other three are in restore (RS-01 to RS-03).
 
-**Found while fixing.** Applying the fixes turned up 40 more problems: 1 critical, 10 high,
-17 medium and 12 low (FX-01 to FX-40). The critical one was that the fix for RC-01 could not be
-enforced as first ruled. They are listed after the five tables, and rulings X-17 to X-28 settle them.
+**Found while fixing.** Applying the fixes turned up 57 more problems: 1 critical, 14 high,
+27 medium and 15 low (FX-01 to FX-57). The critical one was that the fix for RC-01 could not be
+enforced as first ruled. They are listed after the five tables, and rulings X-17 to X-29 settle them.
 
 **How to read the table.** Each finding has one of four outcomes.
 
@@ -59,7 +59,8 @@ Three reviewers found the same hole independently. It is the one critical findin
    or an owner key. The `account` grant gains `may_send`, for the account's first address. A delegation
    may set it to true only there, and only for an address that never had a holder (X-18 point 1).
 5. "Sending as another member" means sending from an address whose holder is another account, or whose
-   last holder was another account that has not signed a release.
+   `send_holder` is another account (X-17, as corrected by X-29 point 2). *Amended after the fixes
+   (FX-42):* this first said "last holder", which did not match what the edge can enforce.
 6. Demonstration 3 is run with a receive-only alias, a catch-all, a revoked device, an administrator
    holding the widest delegation, and an owner key attempting to move an address and then send from it.
 7. `routes_head` in the receipt is the count and hash of, for each address and catch-all whose holder
@@ -445,12 +446,17 @@ Ruling X-1 point 3 told the edge to ask for the last holder's signature, but the
 an earlier holder, and a grant had room for one signature. A second owner-signed grant would have
 looked normal. That reopened the critical finding.
 
-1. Each holder record on the edge gains `send_holder`: the account that last held the address with
-   `may_send` true, or none. It changes only when the edge accepts a grant that sets `may_send` to
-   true, and it then becomes that grant's account. Moving the address, setting `may_send` to false,
-   killing it and reviving it leave `send_holder` as it is.
-2. The edge accepts `may_send` true for an account only if `send_holder` is none, or is that account,
-   or the grant carries a release from the account that is `send_holder`.
+1. Each holder record on the edge gains `send_holder`: the account that holds the say over sending
+   from the address. It is the first account the address was given to, whether or not that account
+   may send. It changes only when the edge accepts a grant that carries a release, and it then becomes
+   that grant's account. Moving the address, changing `may_send`, killing it and reviving it leave
+   `send_holder` as it is.
+2. The edge accepts `may_send` true for an account only if that account is `send_holder`, or the grant
+   carries a release from the account that is `send_holder`. The grant that moves an address back to
+   its `send_holder` may itself carry `may_send` true.
+   *Points 1 and 2 were corrected by X-29 point 2 (FX-42).* They first tied `send_holder` to the last
+   account that had sent, which let a new account send from an alias whose earlier holder had only
+   received on it.
 3. A release is `{label, install_id, addr_commit, from_account, to_account, serial}` under
    `inkfoldmail/v1/sig/send-release`, signed by the AIK at the head of `from_account`'s pin chain as
    the edge holds it. `serial` is the serial of the grant the release travels in, so one release
@@ -467,6 +473,10 @@ looked normal. That reopened the critical finding.
 5. Two residuals are stated in ADR-013 and ADR-018.
    - The list is owner-signed. An owner who alters the signing tool and forces a rebuild of the edge
      can write a false `send_holder`. That takes control of the edge host as well as an owner key.
+   - An address that was made, or moved, after the owner's last list is not vouched for by it. If the
+     edge is rebuilt before the next list, an owner key working with a compromised vault can withhold
+     the earlier grant and so rewrite `send_holder` (FX-44). This is the residual X-9 point 7 already
+     states, a change made after the owner's last daily check, and the daily list bounds it.
    - Whoever has root on the edge host can use the domain signing key directly and send as any
      address. No rule inside the edge software prevents that; it is the live edge compromise that the
      spec already lists among the risks it accepts. The rule binds an owner key, a delegation and the
@@ -586,6 +596,7 @@ change request.
    unexpired KeyBundle for the account. Sending needs authority for the account. Enrolling a new
    account, a device link and recovery need authority for the install only.
 2. During a rebuild there is one exception, X-9 point 5: a grant signed by an owner key is accepted.
+   *Widened by X-29 point 11 (FX-54):* the edge also accepts what the rebuild itself consists of.
 3. While the vault holds no acknowledgement younger than 36 hours, it refuses route changes,
    enrolment, device links and recovery, and holds submissions. Recovery is included because it adds a
    device and may be followed by a reset, and the edge must record both. ADR-009 says so. The cost is
@@ -617,12 +628,14 @@ change request.
 
 ### X-26. Submissions (FX-22, FX-33, FX-35)
 
-1. *Outcome unknown.* When a seal epoch ends, the vault marks as "outcome unknown" every submission it
-   handed to that epoch and holds no final outcome for. It does not send them again. The edge reports
-   nothing about them, since it can no longer read their ids. The client shows that the message may or
-   may not have gone out, and the sender chooses whether to send again. `key-expired` keeps its meaning
-   in ordinary running: the edge no longer holds the submission key, and knows it never accepted the
-   message.
+1. *Outcome unknown.* When a seal epoch ends, as retired or as compromised, the vault marks as
+   "outcome unknown" every submission that the edge of that epoch had accepted and for which the vault
+   holds no final outcome. It does not send them again. The edge reports nothing about them, since it
+   can no longer read their ids. The client shows that the message may or may not have gone out, and
+   the sender chooses whether to send again. `key-expired` keeps its meaning: a submission that no
+   edge had yet accepted, sealed to a submission key the edge no longer holds, fails with it, and the
+   client seals it again to the new key. That is safe, because no edge ever accepted it. ADR-006 point
+   7's runbook follows the same split.
 2. A repeated `Submit` whose id the edge already holds is answered from the record before any other
    check, and sends nothing. So a message that went out before its device was stopped still shows as
    sent.
@@ -666,10 +679,12 @@ change request.
    entry and no notice (the two cases of X-13 point 3). The count is made against the list of what the
    edge handed over (X-15 point 6) and the audit chain, because a commit record is removed once its
    records have left.
-3. *No declared `SIZE`.* The edge then reckons with the size limit it advertises, 50 MB, so that the
-   sealed records of one message stay within 512 MiB. That is ten recipients at most; the next gets
-   `452 4.5.3` at `RCPT`, and the sender delivers to the rest in another transaction. No message is
-   left that no retry can deliver.
+3. *No declared `SIZE`.* The edge then reckons with the size limit it advertises, 50 MB, padded as
+   B5.2 step 5 pads it, so that the sealed records of one message stay within 512 MiB. The first
+   recipient that would not fit gets `452 4.5.3` at `RCPT`, and the sender delivers to the rest in
+   another transaction. No message is left that no retry can deliver. A message of that size pads to
+   64 MiB, so eight recipients fit, the figure of AF-19. *Corrected:* this point first said ten, which
+   ignored the padding; the agent applying it caught the error.
 4. A full mailbox has its own notice, to the member and the operator. It does not raise the "horizon
    is short" notice and does not count against that notice's daily limit.
 5. "Keep a second owner device" means a second owner key, made on a second device and listed in the
@@ -690,6 +705,84 @@ change request.
 9. *Confirmed as the fixers wrote them:* the client state "edge unreachable" (SG-18); the column "What
    will set it" in ADR-019's table of numbers; plain `451` where no ruling gives an enhanced code,
    since the spec has one only for `451 4.7.0`.
+
+### X-29. After the second pass (FX-41 to FX-57)
+
+The second pass of the fixing agents found seventeen more problems. These rulings settle them.
+
+1. *A delayed roster always waits somewhere (FX-41).* X-20 point 5 covers a roster signed by owner
+   keys that leaves the recovery keys alone, and a delayed roster whose `effective_at` a receipt
+   already showed as passed. A delayed roster that no receipt shows as in force, because the edge was
+   lost while it waited or because it was signed after the edge was lost, waits 72 hours at the
+   rebuilt edge, counted from the hand-over, and the edge serves only after that. An honest vault
+   passes the waiting roster to clients meanwhile, so that an owner key can cancel it. So a stolen
+   sheet with access to the edge's console gains no shortcut, and a sole owner who lost every device
+   and the edge waits the 72 hours that ADR-014 point 7 states.
+2. *`send_holder` (FX-42).* Points 1 and 2 of X-17 are corrected in place: `send_holder` is the first
+   account the address was given to, and it passes on only with a release. An alias that one member
+   held receive-only therefore cannot be sent from by the next holder without the first one's release.
+3. *The owner's list after a rebuild (FX-43, FX-53).* The list covers every kind of record an owner
+   key can sign, each with its serial and its state, ended ones included. Besides the holder records
+   that is, for each domain: whether it is served or retired, the catch-all's account and serial if it
+   has one, and whether it ever had one; and each delegation, in force or ended. A replayed grant
+   whose serial is not above the list's serial for the same record is refused. So an old catch-all
+   grant or an ended delegation cannot be brought back, and a domain's catch-all history cannot be
+   hidden. "Not in the list" then means made after the list. `store_head` covers these too. Suspensions are not in the list: the vault's word sets and lifts
+   one (X-25 point 3), so the vault sends them again after a rebuild.
+   Confirmed as the agent read them: a grant "signed by an owner key" means a key in the current
+   roster; an address that is in the list but has a newer grant stays at `451` until a current key
+   signs or confirms (X-9 point 4); the limit on the list's age concerns pin chains and is stated in
+   ADR-001 only.
+4. *A reset (FX-45, FX-46).* A reset is complete when the edge has acknowledged it. If the edge is out
+   of reach when a member revokes a device as stolen (H43), the vault's stop applies at once and the
+   reset waits; the client shows it as pending and keeps what it needs to sign it again over a newer
+   link. After any reset, every other device of the account is linked again from the device that made
+   the reset, because the device list starts again under the new AIK. The records and the onboarding
+   text state that cost.
+5. *H35, more exactly (FX-47).* With only the sheet stolen, the owners can still change owner keys.
+   What they cannot do is replace the sheet, and every roster the thief signs must be cancelled within
+   its 72 hours. So the remedy is still to found the install again, and the records say "cannot
+   remove the stolen key or sheet", not "cannot change its owners".
+6. *Submissions (FX-48, FX-49).* The marking of X-26 point 1 also applies when the edge reports that
+   it has lost its outbound record while the seal epoch goes on. And after a vault restore the edge
+   sends the vault the outcome of every submission id it holds, as part of X-15 point 3(b); only a
+   restored submission that the edge does not know is marked `failed` with the reason `restored`. So
+   a message that went out after the backup is not offered for sending a second time.
+7. *The full-mailbox notice (FX-50).* It goes to the operator by the edge's ordinary alerts, and to
+   the member through the vault, whose devices show the flag. It is sent once when the flag is set
+   and not again until the flag has cleared.
+8. **CTO decision (H44), aliases in a domain with a catch-all (FX-51).** X-18 point 2 means that in a
+   domain that has, or ever had, a catch-all, a member cannot make an alias alone: each needs an owner
+   key. That limits FR-8's hide-my-email aliases to domains without a catch-all. Rejected for V1:
+   letting members claim under a catch-all, which lets a member take any address whose mail the
+   catch-all's account was receiving; and a reserved prefix for member aliases, which adds a rule to
+   the routing format while it is being frozen. A two-way door. The CPO is told.
+9. Confirmed as the agents wrote them: in ADR-018 check 7 tests the `submission_id` inside the signed
+   body, while a repeat is recognised by the id in the frame; and "the roster counts keys, not people"
+   in ADR-014 point 1.
+10. *Founding again and `send_holder` (FX-52).* A founded-again install is a new install with an
+    empty store, so nothing carries `send_holder` over and the owner assigns every address anew. That
+    is the power the owner of a domain always has. It is stated as a third residual beside the two of
+    X-17 point 5. At the re-anchor the client shows the member which addresses the account holds in
+    the new install, and which it held before and no longer holds.
+11. *What the edge accepts during a rebuild (FX-54).* X-24 point 2 named one exception and the rebuild
+    needs more. During a rebuild the edge accepts what the rebuild itself consists of: the owner's
+    list, replayed grants and chain links, confirmations (X-9 point 3), resets, KeyBundles and device
+    lists, and grants signed by an owner key in the current roster. It refuses new claims signed by a
+    member or under a delegation (X-9 point 5), and it relays no submission for an account until that
+    account is released.
+12. *Who can sign a release (FX-55).* A release is signed with the AIK, so that a member who has lost
+    the words but still has a device can hand an address to a new account of their own (H34). Every
+    device holds the AIK, so an unlocked device in the wrong hands, together with an owner key, can
+    release and move that member's address, and a later reset does not undo it. Two things limit
+    this. The client asks for the password before it signs a release, and the vault relays a release
+    only on a connection that has completed a password login, as for a device link (X-10 point 1).
+    And the member's other devices warn at once (X-19). The residual is stated.
+13. *A `Submit` with no answer (FX-56).* For X-26 point 1, a `Submit` that the vault sent and got no
+    answer to counts as accepted by the edge. Treating it as never accepted could send a message
+    twice.
+14. *KeyBundle and device list (FX-57).* X-27 point 1 gives both an `install_id` field that the spec's
+    field lists do not have. The change request for the wire formats carries it.
 
 ## Every finding
 
@@ -811,10 +904,11 @@ Severity is the reviewer's. C is critical, H high, M medium, L low.
 | RS-16 | M | Loss of the volume and loss of the TPM are folded into one | Fixed, ruling X-16 point 4 | 001, 015 |
 | RS-17 | L | Wording: "two checks", two meanings of re-key, the sheet's two keys | Fixed, ruling X-16 point 8 | 001, 013, 014 |
 
-### Found while fixing (40: 1 critical, 10 high, 17 medium, 12 low)
+### Found while fixing (57: 1 critical, 14 high, 27 medium, 15 low)
 
 These came from the five agents that applied the fixes, and one (FX-38) from the CTO. No reviewer
-raised them. The severities are the CTO's.
+raised them. The severities are the CTO's. FX-01 to FX-40 came from the first pass, FX-41 to FX-57
+from the second.
 
 | Id | Severity | What | Outcome |
 |---|---|---|---|
@@ -858,6 +952,23 @@ raised them. The severities are the CTO's.
 | FX-38 | medium | No record says that root on the edge host can send as any address with the domain signing key | **Fixed**: stated as a residual, ruling X-17 point 5 |
 | FX-39 | low | Seams between records: a wrong pointer in ADR-013 point 1; ADR-013 point 8 lists "quota state" where ADR-016 says "mailbox full" flag | **Fixed** in ADR-013 |
 | FX-40 | low | RC-06 has a call signed by "the recovery signing key", which X-7 reserves for resets | **Fixed**, ruling X-27 point 8 |
+| FX-41 | high | A roster signed with the sheet after the edge was lost skips its 72 hours: the roster handed over at a re-key was in force at once | **Fixed**, ruling X-29 point 1 |
+| FX-42 | high | `send_holder` was the last account that sent. An alias its first holder only received on could be sent from by the next holder with no release, and X-1 point 5 said otherwise | **Fixed**, ruling X-29 point 2; X-1 and X-17 corrected in place |
+| FX-43 | high | Catch-all and domain records are not in the owner's list. After a rebuild an old catch-all grant could be replayed, or a domain's catch-all history hidden | **Fixed**, ruling X-29 point 3 |
+| FX-44 | high | An address made and moved after the owner's last list loses its `send_holder` in a rebuild if the vault withholds the first grant | **Fixed**: stated as a residual, X-17 point 5, under X-9 point 7 |
+| FX-45 | medium | Nothing says what happens to the reset of H43 when the edge is out of reach | **Fixed**, ruling X-29 point 4 |
+| FX-46 | medium | After a reset the member's other devices are out, and no record says how they return | **Fixed**, ruling X-29 point 4 |
+| FX-47 | low | "The install can no longer change its owners" is too broad for a stolen sheet | **Fixed**, ruling X-29 point 5 |
+| FX-48 | medium | If the edge loses its outbound record while the seal epoch goes on, `key-expired` wrongly says the edge never accepted the message | **Fixed**, ruling X-29 point 6 |
+| FX-49 | medium | A submission that went out after the backup returns from a restore as unsent and is offered again | **Fixed**, ruling X-29 point 6 |
+| FX-50 | low | The full-mailbox notice has no path to the member and no limit | **Fixed**, ruling X-29 point 7 |
+| FX-51 | medium | In a domain with a catch-all, hide-my-email aliases (FR-8) now need an owner key | **CTO decision H44**, ruling X-29 point 8 |
+| FX-52 | medium | Founding the install again empties the store, so `send_holder` is gone and the owner can assign a member's address to another account that may send | **Fixed**: stated as a residual, ruling X-29 point 10 |
+| FX-53 | medium | Delegations are not in the owner's list either, so an ended delegation could be replayed after a rebuild | **Fixed**, ruling X-29 point 3 |
+| FX-54 | medium | X-24 allowed one exception during a rebuild, but the rebuild needs resets, confirmations, chain links and KeyBundles | **Fixed**, ruling X-29 point 11 |
+| FX-55 | medium | A release is signed with the AIK, which a stolen device holds; with an owner key it moves a member's address for good | **Fixed**: a password login is required and the residual is stated, ruling X-29 point 12 |
+| FX-56 | medium | The vault cannot tell whether the edge accepted a `Submit` it got no answer to | **Fixed**, ruling X-29 point 13 |
+| FX-57 | low | KeyBundle and device list gain `install_id`, which the spec's field lists lack | **Later document**: the change request for the wire formats, ruling X-29 point 14 |
 
 ## Open questions carried forward
 

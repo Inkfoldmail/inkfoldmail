@@ -55,22 +55,24 @@ and the fixes. No product code on this branch; card T01 is built on its own bran
   not measured.
 - **Review rounds.** One round by five reviewers on the records as first written. The fixes themselves
   are reviewed on Fable 5.2 before the change requests are written.
-- **Escalations.** On 2026-12-28 the CEO asked the CTO to decide every review finding. Thirteen
+- **Escalations.** On 2026-12-28 the CEO asked the CTO to decide every review finding. Fourteen
   decisions that change what the product promises are listed for the CEO (H14, H18, H32 to H38, H40
-  to H43). Money, hosts, DNS, live keys and `CLAUDE.md` stay with the CEO.
+  to H44). Money, hosts, DNS, live keys and `CLAUDE.md` stay with the CEO.
 - **What went wrong.**
   1. The first ruling on the critical finding could not be enforced. It told the edge to ask for the
      last holder's signature, but the edge kept no record of an earlier holder. The agent that applied
      it found this. Cause: the ruling was written from the finding and never walked through the data
      the edge holds.
-  2. About twenty rulings contradicted each other or a record, and the fixing agents found 40 new
-     problems (1 critical, 10 high). Cause: 16 rulings were written in one pass across five reviews,
+  2. About twenty rulings contradicted each other or a record, and the fixing agents found 57 new
+     problems over two passes (1 critical, 14 high). Cause: 16 rulings were written in one pass across five reviews,
      and nobody read them against each other before they went to the agents.
   3. A status message said "no critical findings" before all five reviews were in. It was corrected in
      the next message.
   4. One review report was committed while its agent was still writing; the final file went in with
      the next commit.
-  5. A ruling called the store of delivery ids bounded when it is not.
+  5. A ruling called the store of delivery ids bounded when it is not, and another gave "ten
+     recipients" where padding makes it eight. Both broke the rule against writing numbers that were
+     not derived. A fixing agent caught the second.
   6. One fixing agent ran two read-only git commands against its brief. Nothing changed.
 - **For the next brief.** Walk every ruling through the state each side holds, in four cases: normal
   running, a vault restore, an edge rebuild, and the change made and then undone. Have one agent read

@@ -64,7 +64,7 @@ an office that stores the mail. *V1* is the first version. The *pilot* is the fi
 | H22 | Accepting the 20 records and the ten SCRs (new) | **Open: the CEO decides.** Meanwhile the CTO uses them as the working basis for the build | The text of the SCRs and the CTO's review at the protocol freeze |
 | H23 | Carrying primary mail (new) | **Open: waits for tests** | The audit, retests and a proved recovery; the CEO holds approval |
 | H24 to H31 | Eight further decisions (new) | **Decided** 2026-12-28 | Nothing. Listed near the end |
-| H32 to H38, H40 to H43 | Eleven decisions on review findings (new) | **Decided by the CTO** 2026-12-28 | Nothing. The CEO reviews after the fact. Listed near the end |
+| H32 to H38, H40 to H44 | Twelve decisions on review findings (new) | **Decided by the CTO** 2026-12-28 | Nothing. The CEO reviews after the fact. Listed near the end |
 | H39 | Who holds the live key that signs releases (new) | **Open: the CEO decides** | The CEO's choice; the build uses disposable test keys meanwhile |
 
 **What needs only a yes or a no now:** H1, H2, H6, H8, H9, H11, H12 and H19. **What needs money:** H15 and H20, and
@@ -415,8 +415,8 @@ The log also holds working rules for the project: money, models, effort and fold
 
 ### Decided by the CTO on review findings (new, not in B12)
 
-The second review of the records (`spec/review/second-review/`) found 91 problems, and applying the fixes turned up 40 more.
-Most have one right answer and were fixed. The eleven below change what the product promises, so they are listed for the CEO. Each was decided by the CTO on 2026-12-28
+The second review of the records (`spec/review/second-review/`) found 91 problems, and applying the fixes turned up 57 more.
+Most have one right answer and were fixed. The twelve below change what the product promises, so they are listed for the CEO. Each was decided by the CTO on 2026-12-28
 under the CEO's instruction, and each can be overturned. "Door" says how cheaply: a two-way door can be reversed later without
 changing a format that others depend on.
 
@@ -433,6 +433,7 @@ changing a format that others depend on.
 | H41 | If the edge's TPM is lost, a message still waiting on the edge can no longer be bounced to its sender if delivery later fails for good. Accepted for the pilot as a stated exception to the CEO's rule on return-path data | RS-09 | Changing the sealing format now so that the vault holds the return path | Two-way | ADR-015, ADR-019 |
 | H42 | An address whose last sender can no longer sign (every device and the recovery words lost, or a member who has left and will not sign) can be given to another account to receive mail, and can never send again in V1. The onboarding text and the operator guide say so | FX-03, which follows from H32 | A release that takes effect after a delay unless the earlier holder objects. It covers the member who lost everything, but lets an owner key send as a member who is away for that long | Two-way | ADR-013, ADR-017 |
 | H43 | Revoking a device as stolen asks for the recovery words and resets the account's keys in the same step. Without the words, the revocation depends on the vault being honest, and the member is told that the sure remedy is a new account | FX-34 | A signing key for each device, certified by a key no device holds. It would cut off one device without the words, but changes the identity design while it is being frozen | Two-way | ADR-003, ADR-018 |
+| H44 | In a domain that has, or ever had, a catch-all, a member cannot make an alias alone: each needs an owner key. Hide-my-email aliases (FR-8) therefore work without the owner only in domains with no catch-all | FX-51 | Letting members claim under a catch-all, which lets a member take any address whose mail the catch-all's account was receiving; or a reserved prefix for member aliases, which adds a rule to the routing format while it is being frozen | Two-way | ADR-013 |
 
 ### H39. Who holds the live key that signs releases (new, not in B12)
 - **Question.** Who holds the long-lived key that signs each edge image's start-up measurements, and where is it kept?

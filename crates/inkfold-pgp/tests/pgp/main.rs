@@ -19,3 +19,5 @@ mod refusals;
 mod round_trip;
 #[cfg(test)]
 mod support;
+#[cfg(test)]
+mod sweep;

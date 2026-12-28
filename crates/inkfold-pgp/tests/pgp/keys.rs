@@ -1,11 +1,13 @@
 //! What a certificate and a secret key must be.
 
 use inkfold_pgp::{Budget, Certificate, Error, SecretKey, Subkey, seal_message};
-use pgp::composed::{KeyType, SignedPublicKey};
+use pgp::composed::{KeyType, SignedPublicKey, SignedSecretKey};
 use pgp::crypto::aead::AeadAlgorithm;
 use pgp::crypto::hash::HashAlgorithm;
 use pgp::crypto::sym::SymmetricKeyAlgorithm;
-use pgp::packet::{PacketTrait, SignatureConfig, SignatureType, Subpacket, SubpacketData, UserId};
+use pgp::packet::{
+    PacketTrait, Signature, SignatureConfig, SignatureType, Subpacket, SubpacketData, UserId,
+};
 use pgp::ser::Serialize;
 use pgp::types::{
     KeyDetails, PacketHeaderVersion, Password, S2kParams, StringToKey, Tag, Timestamp,
@@ -23,9 +25,19 @@ fn seal_to(certificate: &Certificate) -> Result<(Vec<u8>, Vec<u8>), Error> {
     Ok((pkesk, seipd))
 }
 
-/// A signature by the account's primary key over a subkey.
-fn sign_subkey(typ: SignatureType, created: u32, encrypts: bool) -> pgp::packet::Signature {
-    let key = account();
+/// A signature by the account's primary key over its first subkey.
+fn sign_subkey(typ: SignatureType, created: u32, encrypts: bool) -> Signature {
+    sign_subkey_of(account(), 0, typ, created, encrypts)
+}
+
+/// A signature by a primary key over one of its subkeys.
+pub fn sign_subkey_of(
+    key: &SignedSecretKey,
+    index: usize,
+    typ: SignatureType,
+    created: u32,
+    encrypts: bool,
+) -> Signature {
     let mut flags = pgp::packet::KeyFlags::default();
     flags.set_encrypt_storage(encrypts);
     let mut config = SignatureConfig::from_key(&mut random(), &key.primary_key, typ).unwrap();
@@ -41,14 +53,14 @@ fn sign_subkey(typ: SignatureType, created: u32, encrypts: bool) -> pgp::packet:
             &key.primary_key,
             key.primary_key.public_key(),
             &Password::empty(),
-            key.secret_subkeys[0].key.public_key(),
+            key.secret_subkeys[index].key.public_key(),
         )
         .unwrap()
 }
 
-/// A revocation of the account's primary key.
-fn revoke_primary_key() -> pgp::packet::Signature {
-    let primary = &account().primary_key;
+/// A revocation of a primary key.
+pub fn revoke_primary_key(key: &SignedSecretKey) -> Signature {
+    let primary = &key.primary_key;
     SignatureConfig::from_key(&mut random(), primary, SignatureType::KeyRevocation)
         .unwrap()
         .sign_key(primary, &Password::empty(), primary.public_key())
@@ -69,7 +81,7 @@ fn a_revoked_certificate_is_refused() {
     public
         .details
         .revocation_signatures
-        .push(revoke_primary_key());
+        .push(revoke_primary_key(account()));
     assert_eq!(parse(&public).unwrap_err(), Error::Certificate);
 }
 
@@ -83,7 +95,7 @@ fn a_revoked_subkey_is_not_used() {
     assert_eq!(error, Error::NoSubkey(Subkey::MlKem768X25519));
 }
 
-fn with_header(packet: &impl PacketTrait) -> Vec<u8> {
+pub fn with_header(packet: &impl PacketTrait) -> Vec<u8> {
     let mut bytes = Vec::new();
     packet.to_writer_with_header(&mut bytes).unwrap();
     bytes
@@ -98,7 +110,7 @@ enum After {
 }
 
 /// A packet with this first byte, which holds the tag.
-fn packet(first: u8, body: &[u8]) -> Vec<u8> {
+pub fn packet(first: u8, body: &[u8]) -> Vec<u8> {
     let length = u32::try_from(body.len()).unwrap().to_be_bytes();
     [&[first, 0xFF], &length[..], body].concat()
 }
@@ -155,7 +167,7 @@ fn with_packet(after: After, more: &[u8]) -> [Result<(), Error>; 2] {
 
 /// The bytes of a signature with the byte at `index` replaced: 0 is the version, 1 the type, 2 the
 /// public-key algorithm, 3 the hash algorithm, and 4 the first of the hashed length.
-fn altered(signature: &pgp::packet::Signature, index: usize, value: u8) -> Vec<u8> {
+fn altered(signature: &Signature, index: usize, value: u8) -> Vec<u8> {
     let mut body = signature.to_bytes().unwrap();
     body[index] = value;
     body
@@ -164,7 +176,7 @@ fn altered(signature: &pgp::packet::Signature, index: usize, value: u8) -> Vec<u
 #[test]
 fn a_revocation_of_another_version_is_refused_and_not_dropped() {
     let subkey = sign_subkey(SignatureType::SubkeyRevocation, 1, true);
-    let primary = revoke_primary_key();
+    let primary = revoke_primary_key(account());
     let refused = [Err(Error::SignatureVersion); 2];
     for version in [0, 2, 3, 4, 5, 7, 255] {
         let result = with_signature(After::Subkey, &altered(&subkey, 0, version));
@@ -221,7 +233,7 @@ fn a_signature_of_a_type_that_has_no_place_is_refused_and_not_dropped() {
         assert_eq!(result, [Err(Error::Certificate), Ok(())], "type {typ:#x}");
     }
     // Both are good signatures. Each stands where the other belongs.
-    let primary = revoke_primary_key().to_bytes().unwrap();
+    let primary = revoke_primary_key(account()).to_bytes().unwrap();
     assert_eq!(with_signature(After::Subkey, &primary), refused);
     assert_eq!(
         with_signature(After::PrimaryKey, &subkey.to_bytes().unwrap()),
@@ -244,6 +256,9 @@ fn the_newest_binding_says_whether_a_subkey_encrypts() {
         ([(20, true), (10, false)], Ok(())),
         ([(10, true), (20, false)], missing),
         ([(20, false), (10, true)], missing),
+        // Of the same second: the file order does not decide, "does not encrypt" does.
+        ([(10, true), (10, false)], missing),
+        ([(10, false), (10, true)], missing),
     ] {
         let mut key = account().to_public_key();
         key.public_subkeys[0].signatures = bindings
@@ -270,7 +285,7 @@ fn the_newest_subkey_is_used() {
     }
 }
 
-fn both_forms(key: &pgp::composed::SignedSecretKey) -> [Vec<u8>; 2] {
+pub fn both_forms(key: &SignedSecretKey) -> [Vec<u8>; 2] {
     [
         key.to_public_key().to_bytes().unwrap(),
         key.to_bytes().unwrap(),
@@ -355,18 +370,111 @@ fn a_subkey_that_the_library_cannot_parse_is_refused_and_not_dropped() {
     }
     let refused = [Err(Error::Damaged); 2];
     assert_eq!(alter(|_| {}), [Ok(()); 2]);
-    // The library keeps a secret subkey with a byte left over, and passes over the byte.
-    let left_over = alter(|body| body.push(0));
-    assert_eq!(left_over, [Err(Error::Damaged), Ok(())]);
+    assert_eq!(alter(|body| body.push(0)), refused, "a byte left over");
     assert_eq!(alter(|body| body.truncate(100)), refused, "cut off");
     assert_eq!(alter(|body| body.truncate(6)), refused, "header only");
     // Bytes 6 to 9 are the length of the public part, then come 32 bytes for X25519.
     assert_eq!(alter(|body| body[6..10].fill(0)), refused, "length 0");
+    // Too large by one: the library takes it in a public key only, and reads the same key.
+    let too_large = alter(|body| body[9] += 1);
+    assert_eq!(too_large, [Ok(()), Err(Error::Damaged)]);
     assert_eq!(
         alter(|body| body[42..45].fill(0xFF)),
         refused,
         "a number that ML-KEM does not allow"
     );
+}
+
+/// Two subkeys of the same second: the greater fingerprint is used, whatever the file order.
+#[test]
+fn a_tie_between_two_subkeys_is_broken_by_the_fingerprint() {
+    let key = key_with_subkeys_from([1_700_000_000; 2]);
+    let mut subkeys = key.secret_subkeys.clone();
+    subkeys.sort_by_key(|subkey| subkey.fingerprint().as_bytes().to_vec());
+    let greatest = subkeys[1].fingerprint();
+    for order in [[0, 1], [1, 0]] {
+        let mut key = key.clone();
+        key.secret_subkeys = order.map(|index| subkeys[index].clone()).into();
+        let (pkesk, seipd) = seal_to(&parse(&key.to_public_key()).unwrap()).unwrap();
+        key.secret_subkeys
+            .retain(|subkey| subkey.fingerprint() == greatest);
+        assert_eq!(open(&pkesk, &seipd, &secret(&key)).unwrap(), TEXT);
+    }
+}
+
+/// A second copy of a subkey, with only its old binding, would undo what the first copy says.
+#[test]
+fn a_subkey_that_stands_twice_is_refused() {
+    let key = rotated_key();
+    let bind = |created, encrypts| {
+        sign_subkey_of(&key, 1, SignatureType::SubkeyBinding, created, encrypts)
+    };
+    let revocation = sign_subkey_of(&key, 1, SignatureType::SubkeyRevocation, 1, true);
+    let (on, off) = (bind(10, true), bind(20, false));
+    let a = (0, key.secret_subkeys[0].signatures.clone());
+    let b = |signatures: &[&Signature]| (1, signatures.iter().copied().cloned().collect());
+    let missing = [Err(Error::NoSubkey(Subkey::MlKem768X25519)), Ok(())];
+    let refused = [Err(Error::UnexpectedPacket); 2];
+    let rows = [
+        (vec![b(&[&on, &revocation])], missing),
+        (vec![b(&[&on, &revocation]), b(&[&on])], refused),
+        (vec![b(&[&on]), b(&[&on, &revocation])], refused),
+        (vec![a.clone(), b(&[&on, &revocation])], [Ok(()); 2]),
+        (vec![a, b(&[&on, &revocation]), b(&[&on])], refused),
+        (vec![b(&[&on, &off])], missing),
+        (vec![b(&[&on, &off]), b(&[&on])], refused),
+    ];
+    for (row, (subkeys, expected)) in rows.into_iter().enumerate() {
+        // Put together from packets: the library's own conversion must not have a say in it.
+        let mut start = key.clone();
+        start.secret_subkeys.clear();
+        let [mut certificate, mut secret] = both_forms(&start);
+        for (index, signatures) in subkeys {
+            let subkey = &key.secret_subkeys[index].key;
+            certificate.extend(with_header(subkey.public_key()));
+            secret.extend(with_header(subkey));
+            for signature in &signatures {
+                certificate.extend(with_header(signature));
+                secret.extend(with_header(signature));
+            }
+        }
+        assert_eq!(use_both(&certificate, &secret), expected, "row {}", row + 1);
+    }
+}
+
+/// The library reads a key from the start of a secret key packet and passes over the rest, which can
+/// be whole packets.
+#[test]
+fn a_secret_key_packet_that_holds_more_than_a_key_is_refused() {
+    let key = rotated_key();
+    let refused = |bytes: &[u8]| {
+        assert_eq!(
+            SecretKey::from_bytes(bytes, &mut budget()).map(|_| ()),
+            Err(Error::Damaged)
+        );
+    };
+    let whole = key.to_bytes().unwrap();
+    let primary = key.primary_key.to_bytes().unwrap();
+    let behind_primary = &whole[with_header(&key.primary_key).len()..];
+    refused(&packet(0xC5, &[&primary[..], behind_primary].concat()));
+    // The old form of the header with an indeterminate length: the packet goes on to the end.
+    refused(&[&[0x97], &primary[..], behind_primary].concat());
+    refused(&[&[0x97], &primary[..]].concat());
+
+    let mut start = key.clone();
+    let newest = start.secret_subkeys.pop().unwrap();
+    let older = start.secret_subkeys.pop().unwrap();
+    let start = start.to_bytes().unwrap();
+    let signature = with_header(&older.signatures[0]);
+    let body = older.key.to_bytes().unwrap();
+    let swallowed = [&body[..], &signature, &newest.to_bytes().unwrap()].concat();
+    refused(&[&start[..], &packet(0xC7, &swallowed), &signature].concat());
+
+    for left_over in [1, 65] {
+        let longer = |body: &[u8]| [body, &vec![0; left_over]].concat();
+        refused(&[&packet(0xC5, &longer(&primary)), behind_primary].concat());
+        refused(&[&start[..], &packet(0xC7, &longer(&body)), &signature].concat());
+    }
 }
 
 #[test]
@@ -405,11 +513,15 @@ fn a_key_with_a_user_id_and_two_subkeys_of_each_kind_is_accepted() {
     assert_eq!(open(&pkesk, &seipd, &secret(&key)).unwrap(), TEXT);
 }
 
-/// A key with two post-quantum subkeys, made at different times.
-fn rotated_key() -> pgp::composed::SignedSecretKey {
+/// A key with a user id and two post-quantum subkeys, made at different times.
+pub fn rotated_key() -> SignedSecretKey {
+    key_with_subkeys_from([1_700_000_000, 1_750_000_000])
+}
+
+fn key_with_subkeys_from(times: [u32; 2]) -> SignedSecretKey {
     use pgp::composed::{EncryptionCaps, SecretKeyParamsBuilder, SubkeyParamsBuilder};
     use pgp::types::KeyVersion;
-    let subkeys = [1_700_000_000, 1_750_000_000]
+    let subkeys = times
         .map(|created| {
             SubkeyParamsBuilder::default()
                 .version(KeyVersion::V6)
@@ -424,6 +536,7 @@ fn rotated_key() -> pgp::composed::SignedSecretKey {
         .version(KeyVersion::V6)
         .key_type(KeyType::Ed25519)
         .can_certify(true)
+        .primary_user_id("a".into())
         .subkeys(subkeys)
         .build()
         .unwrap()
@@ -503,7 +616,7 @@ fn a_secret_key_with_a_locked_part_is_refused() {
         s2k: StringToKey::new_iterated(&mut random(), HashAlgorithm::Sha256, 0),
         nonce: vec![0; 15].into(),
     };
-    let refused = |key: &pgp::composed::SignedSecretKey| {
+    let refused = |key: &SignedSecretKey| {
         SecretKey::from_bytes(&key.to_bytes().unwrap(), &mut budget()).map(|_| ())
     };
 

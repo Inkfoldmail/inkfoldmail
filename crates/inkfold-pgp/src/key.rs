@@ -1,6 +1,7 @@
 //! Certificates and secret keys, in binary form.
 
 use std::cell::Cell;
+use std::collections::HashSet;
 use std::fmt;
 use std::io::{BufRead, Read};
 
@@ -8,8 +9,9 @@ use pgp::composed::{
     Deserializable, PacketBodyReader, SignedPublicKey, SignedPublicSubKey, SignedSecretKey,
 };
 use pgp::crypto::public_key::PublicKeyAlgorithm;
-use pgp::packet::{PublicSubkey, SecretSubkey, Signature, SignatureType};
-use pgp::types::{KeyDetails, KeyVersion, Tag};
+use pgp::packet::{self, PublicKey, PublicSubkey, SecretSubkey, Signature, SignatureType};
+use pgp::ser::Serialize;
+use pgp::types::{Fingerprint, KeyDetails, KeyVersion, PacketLength, Tag};
 
 use crate::packets::{Metered, at_end, next_packet};
 use crate::{Budget, Error};
@@ -35,8 +37,12 @@ impl Subkey {
 
 /// An `OpenPGP` certificate whose own signatures have been verified.
 ///
-/// Whose certificate it is, and whether it has expired, is for the caller to know: this crate has no
-/// clock.
+/// Whose certificate it is, is for the caller to know. **A certificate that somebody changed can still be
+/// good here:** what was taken out of it whole, a subkey with its signatures or a revocation, cannot be
+/// seen. The defence against that is the signature of the `KeyBundle` that holds the certificate. This crate
+/// neither checks it nor relies on it: that is for the caller.
+///
+/// Nothing here reads an expiry time, of the certificate or of a subkey: this crate has no clock.
 #[derive(Debug, Clone)]
 pub struct Certificate(SignedPublicKey);
 
@@ -48,8 +54,11 @@ impl Certificate {
     /// certification by a third party.** Certifications by others are refused in any version.
     ///
     /// A subkey that cannot be parsed, and a subkey or user id without a signature, are refused as well, so
-    /// that an older subkey never stands in for a newer one unnoticed. User ids come before the subkeys. What was taken out of the
-    /// certificate whole, a subkey with its signatures or a revocation, cannot be seen at all.
+    /// that an older subkey never stands in for a newer one unnoticed. So is a subkey that stands twice,
+    /// because the second copy could undo the revocation of the first. User ids come before the subkeys.
+    ///
+    /// The length field of the key material inside a public key packet may be too large. That is accepted,
+    /// with the same key and fingerprint, but another `OpenPGP` reader may refuse such a file.
     ///
     /// # Errors
     /// [`Error::Certificate`] for a bad signature or a revoked certificate; [`Error::SignatureVersion`] for
@@ -60,10 +69,16 @@ impl Certificate {
         if key.verify_bindings().is_err() || !key.details.revocation_signatures.is_empty() {
             return Err(Error::Certificate);
         }
+        refuse_repeated(
+            key.public_subkeys
+                .iter()
+                .map(|subkey| subkey.key.fingerprint()),
+        )?;
         Ok(Self(key))
     }
 
-    /// The newest encryption subkey of this kind that is not revoked. Subkeys rotate (spec B6.4).
+    /// The newest encryption subkey of this kind that is not revoked. Subkeys rotate (spec B6.4). Of two
+    /// made in the same second it is the one with the greater fingerprint, whatever their order in the file.
     pub(crate) fn subkey(&self, kind: Subkey) -> Result<&SignedPublicSubKey, Error> {
         self.0
             .public_subkeys
@@ -72,22 +87,28 @@ impl Certificate {
                 Subkey::from_algorithm(subkey.key.algorithm()) == Some(kind)
                     && may_encrypt(&subkey.signatures)
             })
-            .max_by_key(|subkey| subkey.key.created_at())
+            .max_by(|a, b| {
+                let created = a.key.created_at().cmp(&b.key.created_at());
+                let (a, b) = (a.key.fingerprint(), b.key.fingerprint());
+                created.then_with(|| a.as_bytes().cmp(b.as_bytes()))
+            })
             .ok_or(Error::NoSubkey(kind))
     }
 }
 
-/// The newest binding decides what a subkey is for. A revocation is final.
+/// The newest binding decides what a subkey is for. Of two made in the same second, the one that does not
+/// allow encryption wins. A revocation is final.
 fn may_encrypt(signatures: &[Signature]) -> bool {
-    let bound = |signature: &&Signature| signature.typ() == Some(SignatureType::SubkeyBinding);
-    signatures.iter().all(|signature| bound(&signature))
+    let bound = |signature: &Signature| signature.typ() == Some(SignatureType::SubkeyBinding);
+    let encrypts = |signature: &Signature| {
+        let flags = signature.key_flags();
+        flags.encrypt_comms() || flags.encrypt_storage()
+    };
+    signatures.iter().all(bound)
         && signatures
             .iter()
-            .max_by_key(|signature| signature.created())
-            .is_some_and(|newest| {
-                let flags = newest.key_flags();
-                flags.encrypt_comms() || flags.encrypt_storage()
-            })
+            .max_by_key(|signature| (signature.created(), !encrypts(signature)))
+            .is_some_and(encrypts)
 }
 
 /// An `OpenPGP` secret key that is not locked with a passphrase. The library wipes the key material on drop.
@@ -97,7 +118,8 @@ impl SecretKey {
     /// Parses one secret key. The caller wipes `bytes`.
     ///
     /// Its packets must have the form that [`Certificate::from_bytes`] asks for. Its signatures are not
-    /// verified.
+    /// verified, and old mail must stay readable, so a key whose primary key carries a valid revocation is
+    /// accepted.
     ///
     /// # Errors
     /// [`Error::LockedKey`] if any part of the key is locked with a passphrase; otherwise what the bytes
@@ -114,6 +136,11 @@ impl SecretKey {
         {
             return Err(Error::LockedKey);
         }
+        refuse_repeated(
+            key.secret_subkeys
+                .iter()
+                .map(|subkey| subkey.key.fingerprint()),
+        )?;
         Ok(Self(key))
     }
 }
@@ -121,6 +148,17 @@ impl SecretKey {
 impl fmt::Debug for SecretKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("SecretKey(..)")
+    }
+}
+
+/// The signatures of a subkey count for the copy that they stand after. A second copy with only an old
+/// binding would undo a revocation.
+fn refuse_repeated(mut subkeys: impl Iterator<Item = Fingerprint>) -> Result<(), Error> {
+    let mut seen = HashSet::new();
+    if subkeys.all(|fingerprint| seen.insert(fingerprint)) {
+        Ok(())
+    } else {
+        Err(Error::UnexpectedPacket)
     }
 }
 
@@ -212,9 +250,11 @@ fn check_signature<R: BufRead>(packet: &mut PacketBodyReader<R>, owner: Tag) -> 
     }
 }
 
-/// A key packet starts with its version, four bytes of creation time and its algorithm. The library
-/// drops a subkey that it cannot parse, and a public one with bytes left over. A primary key like that is
-/// an error there.
+/// A key packet starts with its version, four bytes of creation time and its algorithm. It must be as
+/// long as the key that the library reads from it.
+///
+/// The library drops a subkey that it cannot parse. Of a secret key packet it passes over what is left,
+/// which can be the packets of other subkeys: a length that covers them, or none at all, hides them.
 fn check_key<R: BufRead>(packet: &mut PacketBodyReader<R>) -> Result<(), Error> {
     let mut header = [0; 6];
     packet.read_exact(&mut header).map_err(|_| Error::Damaged)?;
@@ -227,13 +267,23 @@ fn check_key<R: BufRead>(packet: &mut PacketBodyReader<R>) -> Result<(), Error> 
         return Err(Error::KeyAlgorithm);
     }
     let packet_header = packet.packet_header();
-    let mut body = header.chain(packet);
-    let parsed = match packet_header.tag() {
-        Tag::PublicSubkey => PublicSubkey::try_from_reader(packet_header, &mut body).is_ok(),
-        Tag::SecretSubkey => SecretSubkey::try_from_reader(packet_header, &mut body).is_ok(),
-        _ => return Ok(()),
+    let PacketLength::Fixed(length) = packet_header.packet_length() else {
+        return Err(Error::Damaged);
     };
-    if parsed && at_end(&mut body)? {
+    let mut body = header.chain(packet);
+    let written = match packet_header.tag() {
+        Tag::PublicKey => {
+            PublicKey::try_from_reader(packet_header, &mut body).map(|key| key.write_len())
+        }
+        Tag::PublicSubkey => {
+            PublicSubkey::try_from_reader(packet_header, &mut body).map(|key| key.write_len())
+        }
+        Tag::SecretKey => {
+            packet::SecretKey::try_from_reader(packet_header, &mut body).map(|key| key.write_len())
+        }
+        _ => SecretSubkey::try_from_reader(packet_header, &mut body).map(|key| key.write_len()),
+    };
+    if written.ok() == usize::try_from(length).ok() {
         Ok(())
     } else {
         Err(Error::Damaged)

@@ -265,17 +265,17 @@ fn command_line() {
     assert!(matches!(codec.state, State::Command));
 }
 
-/// The buffer holds the bytes of the command line, in their order. Not a property of B10.3, and slow: at 16
-/// bytes it does not finish in 4 minutes.
+/// The buffer holds the bytes of the command line, in their order. Not a property of B10.3, and slow:
+/// at 32 bytes it did not finish in 15 minutes.
 #[kani::proof]
-#[kani::unwind(9)]
+#[kani::unwind(17)]
 fn command_line_content() {
     let length: usize = kani::any();
     kani::assume(length <= COMMAND_LINE);
     let mut codec = codec(State::Command, Message::new(Budget::new(0)));
     codec.length = length;
 
-    let bytes: [u8; 8] = kani::any();
+    let bytes: [u8; 16] = kani::any();
     let input = any_input(&bytes);
     let mut rest = input;
     if codec.step(&mut rest).is_ok() && codec.length > length {

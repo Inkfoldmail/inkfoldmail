@@ -44,6 +44,7 @@ fn xtask_with(
         // In CI these speak of the real pull request.
         .env_remove("GITHUB_BASE_REF")
         .env_remove("GITHUB_HEAD_REF")
+        .env_remove("XTASK_PUSH_BASE")
         .envs(env.iter().copied())
         .current_dir(root)
         .output()?;
@@ -93,6 +94,42 @@ fn check_layers_fails_on_a_forbidden_dependency() -> Test {
         text.contains("edge-gate may not depend on rustls"),
         "{text}"
     );
+    Ok(())
+}
+
+/// A second crate with the name of a workspace crate, at a path that the workspace leaves out.
+#[test]
+fn check_layers_fails_on_a_look_alike_of_a_workspace_crate() -> Test {
+    let root = repo(
+        "look-alike",
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"gate\", \"wire\"]\nexclude = [\"third_party\"]\n",
+            ),
+            (
+                "gate/Cargo.toml",
+                &format!("{GATE_CRATE}[dependencies]\nwire = {{ path = \"../wire\" }}\n"),
+            ),
+            ("gate/src/lib.rs", ""),
+            ("wire/Cargo.toml", "[package]\nname = \"wire\"\n"),
+            ("wire/src/lib.rs", ""),
+            (
+                "third_party/wire/Cargo.toml",
+                "[package]\nname = \"wire\"\nversion = \"99.0.0\"\n",
+            ),
+            ("third_party/wire/src/lib.rs", ""),
+            ("xtask/layers.txt", "allow edge-gate wire\n"),
+        ],
+    )?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(0), "{text}");
+
+    let bad = format!("{GATE_CRATE}[dependencies]\nwire = {{ path = \"../third_party/wire\" }}\n");
+    write(&root, "gate/Cargo.toml", &bad)?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("edge-gate takes wire from "), "{text}");
     Ok(())
 }
 
@@ -179,6 +216,21 @@ fn contract_hash_names_every_changed_file_until_the_lock_is_updated() -> Test {
         !text.contains("frame.md") && !text.contains("notes.md"),
         "{text}"
     );
+    Ok(())
+}
+
+#[test]
+fn contract_hash_refuses_a_symlink() -> Test {
+    let root = repo("contract-link", &[("contracts.lock", ""), ("a.json", "1")])?;
+    fs::create_dir_all(root.join("vectors"))?;
+    std::os::unix::fs::symlink("../a.json", root.join("vectors/a.json"))?;
+    git(&root, &["init", "--quiet"])?;
+    git(&root, &["add", "."])?;
+    for args in [&["contract-hash"][..], &["contract-hash", "--update"]] {
+        let (code, text) = xtask(&root, args)?;
+        assert_eq!(code, Some(1), "{text}");
+        assert!(text.contains("vectors/a.json: a symlink"), "{text}");
+    }
     Ok(())
 }
 
@@ -456,6 +508,63 @@ fn test_deletion_names_every_lost_test_until_a_request_does() -> Test {
 }
 
 #[test]
+fn only_what_the_change_writes_in_a_request_excuses_a_lost_test() -> Test {
+    let root = branch("request", "01-work")?;
+    let old = "# Old\n\nAbout a/tests/data.bin, for another reason.\n\n<!--\nA note.\n-->\n";
+    write(&root, "scr/011-old.md", old)?;
+    git(&root, &["add", "."])?;
+    git(&root, &["commit", "--quiet", "--message", "request"])?;
+    git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
+    git(&root, &["rm", "--quiet", "a/tests/data.bin"])?;
+    git(&root, &["commit", "--quiet", "--message", "work"])?;
+
+    let renamed = "scr/012-new.md";
+    let path = "a/tests/data.bin";
+    for (file, text, expected) in [
+        ("scr/011-old.md", format!("{old}\n"), 1),
+        (renamed, old.into(), 1),
+        (renamed, format!("{old}\n"), 1),
+        ("scr/011-old.md", format!("{old}<!-- {path} -->\n"), 1),
+        ("scr/011-old.md", format!("{old}<!--\n{path}\n"), 1),
+        // An added line that looks like the header of another file.
+        (
+            "scr/a.md",
+            "++ b/scr/011-old.md\nx\n@@ -0,0 +1,9 @@\n".into(),
+            1,
+        ),
+        // The added line stands inside a comment that was there before.
+        (
+            "scr/011-old.md",
+            old.replace("A note.", &format!("A note.\n{path}")),
+            1,
+        ),
+        ("scr/011-old.md", format!("{old}Drops `{path}`.\n"), 0),
+        (renamed, format!("{old}<!-- why --> Drops {path}.\n"), 0),
+        ("scr/013-other.md", format!("Drops\n\n{path}.\n"), 0),
+    ] {
+        if file == renamed {
+            git(&root, &["mv", "scr/011-old.md", renamed])?;
+        }
+        write(&root, file, &text)?;
+        git(&root, &["add", "."])?;
+        let (code, output) = xtask(&root, &["test-deletion"])?;
+        assert_eq!(code, Some(expected), "{file}: {text}\n{output}");
+        git(&root, &["reset", "--quiet", "--hard"])?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_renamed_test_file_counts_as_deleted() -> Test {
+    let root = branch("rename", "01-work")?;
+    git(&root, &["mv", "a/tests/data.bin", "a/tests/moved.bin"])?;
+    let (code, text) = xtask(&root, &["test-deletion"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("a/tests/data.bin: deleted"), "{text}");
+    Ok(())
+}
+
+#[test]
 fn codeowners_paths_keeps_a_card_out_of_the_humans_files() -> Test {
     let root = branch("owners", "04-t08-x")?;
     let paths = &["codeowners-paths"][..];
@@ -479,7 +588,12 @@ fn codeowners_paths_keeps_a_card_out_of_the_humans_files() -> Test {
     // Another branch may, and in CI GitHub says which branch it is.
     let ci = |head| [("GITHUB_BASE_REF", "main"), ("GITHUB_HEAD_REF", head)];
     git(&root, &["checkout", "--quiet", "--detach"])?;
-    assert_eq!(xtask_with(&root, paths, &ci("09-requirements"))?.0, Some(0));
+    let (code, text) = xtask_with(&root, paths, &ci("09-requirements"))?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(
+        text.contains("not a card's branch, and it changes the human's files: spec/SPEC.md"),
+        "{text}"
+    );
     assert_eq!(xtask_with(&root, paths, &ci("04-t08-x"))?.0, Some(1));
 
     write(&root, "free/x", "")?;
@@ -537,6 +651,118 @@ fn a_base_is_read_and_never_guessed() -> Test {
         text.contains("SKIP: origin/gone and HEAD have no common commit"),
         "{text}"
     );
+    Ok(())
+}
+
+#[test]
+fn a_branch_is_not_its_own_base_and_no_change_is_no_pass() -> Test {
+    let root = branch("own-base", "01-work")?;
+    for gate in ["test-deletion", "codeowners-paths"] {
+        let (code, text) = xtask(&root, &[gate])?;
+        assert_eq!(code, Some(0), "{text}");
+        assert!(text.contains("SKIP: nothing changed since "), "{text}");
+    }
+
+    git(
+        &root,
+        &["update-ref", "refs/remotes/origin/01-work", "HEAD"],
+    )?;
+    fs::remove_file(root.join("a/tests/more.rs"))?;
+    let own = [
+        ("GITHUB_BASE_REF", "01-work"),
+        ("GITHUB_HEAD_REF", "01-work"),
+    ];
+    let (_, text) = xtask_with(&root, &["test-deletion"], &own)?;
+    assert!(
+        text.contains("SKIP: 01-work names itself as its base"),
+        "{text}"
+    );
+    Ok(())
+}
+
+/// A clone as `actions/checkout` leaves it after a push: `main` tracks `origin/main`, which is `HEAD`.
+#[test]
+fn a_push_is_compared_with_the_commit_before_it() -> Test {
+    let root = branch("push", "01-work")?;
+    let head = || -> Result<String, Box<dyn Error>> {
+        let out = Command::new("git")
+            .args(["rev-parse", "HEAD"])
+            .current_dir(&root)
+            .output()?;
+        Ok(String::from_utf8(out.stdout)?.trim().to_owned())
+    };
+    let before = head()?;
+    git(
+        &root,
+        &["commit", "--quiet", "--allow-empty", "--message", "aside"],
+    )?;
+    let aside = head()?;
+
+    git(&root, &["checkout", "--quiet", "main"])?;
+    git(&root, &["rm", "--quiet", "a/tests/more.rs"])?;
+    git(&root, &["commit", "--quiet", "--message", "one"])?;
+    write(&root, "plan/x", "")?;
+    git(&root, &["add", "."])?;
+    git(&root, &["commit", "--quiet", "--message", "two"])?;
+    git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
+    git(&root, &["remote", "add", "origin", "."])?;
+    git(
+        &root,
+        &["branch", "--quiet", "--set-upstream-to", "origin/main"],
+    )?;
+
+    let gate = &["test-deletion"][..];
+    let push = |before: &str| xtask_with(&root, gate, &[("XTASK_PUSH_BASE", before)]);
+    // Both commits of the push are in the change.
+    let (code, text) = push(&before)?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("a/tests/more.rs: deleted"), "{text}");
+    let (code, text) = xtask_with(
+        &root,
+        &["codeowners-paths"],
+        &[("XTASK_PUSH_BASE", &before)],
+    )?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("2 paths changed since"), "{text}");
+
+    let zeros = "0".repeat(40);
+    let gone = "1".repeat(40);
+    for (value, expected) in [
+        ("", "the base of main is not known"),
+        (&zeros, "is not the id of a commit"),
+        (&before[..39], "is not the id of a commit"),
+        ("HEAD", "is not the id of a commit"),
+        ("--output=pwned", "is not the id of a commit"),
+        (&gone, "is not in this clone"),
+        // After a force push the old tip is not below the new one.
+        (&aside, "is not an ancestor of HEAD"),
+    ] {
+        let (code, text) = push(value)?;
+        assert_eq!(code, Some(0), "{text}");
+        assert!(
+            text.contains("SKIP: ") && text.contains(expected),
+            "{value}: {text}"
+        );
+    }
+
+    // A value of the wrong form is refused before git is asked anything.
+    let bare = repo("push-no-git", &[("x", "")])?;
+    fs::write(bare.join(".git"), "not a repository")?;
+    let (_, text) = xtask_with(&bare, gate, &[("XTASK_PUSH_BASE", "HEAD")])?;
+    assert!(text.contains("is not the id of a commit"), "{text}");
+    // For a pull request GitHub's own variable decides.
+    let both = [("GITHUB_BASE_REF", "gone"), ("XTASK_PUSH_BASE", &*before)];
+    let (_, text) = xtask_with(&root, gate, &both)?;
+    assert!(text.contains("origin/gone and HEAD"), "{text}");
+    Ok(())
+}
+
+/// The workflow gives the commit for a push only: some events of a pull request have one too.
+#[test]
+fn the_workflow_names_the_commit_before_a_push() -> Test {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../.github/workflows/ci.yml");
+    let line = "XTASK_PUSH_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}";
+    assert!(fs::read_to_string(file)?.contains(line));
     Ok(())
 }
 

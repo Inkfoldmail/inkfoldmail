@@ -15,7 +15,7 @@ pub enum Error {
     Json(String, serde_json::Error),
     /// A line of a data file in this repository makes no sense.
     Line(&'static str, usize, String),
-    /// Nothing says what the current branch is to be compared with.
+    /// There is nothing to compare: no base is known, or nothing changed since.
     NoBase(String),
     /// Anything else that makes the input unusable.
     Input(String),

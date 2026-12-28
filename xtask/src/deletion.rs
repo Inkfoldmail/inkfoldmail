@@ -159,20 +159,36 @@ fn holds(root: &Path, path: &str, kind: Kind, seen: &mut BTreeSet<String>) -> Re
     Ok(false)
 }
 
-/// The paths that the spec change requests added or changed by `change` name.
+/// The paths named in the lines that `change` adds to spec change requests, outside HTML comments.
 pub fn excused(root: &Path, change: &Change) -> Result<BTreeSet<String>> {
     let mut named = BTreeSet::new();
-    for file in change
-        .files
-        .iter()
-        .filter(|file| !file.deleted && is_request(&file.path))
-    {
-        let full = root.join(&file.path);
+    let added = git::added_lines(root, &change.base, "scr/")?;
+    for (path, numbers) in added.iter().filter(|(path, _)| is_request(path)) {
+        let full = root.join(path);
         let text = fs::read_to_string(&full).map_err(Error::io(&full))?;
-        let words = text.split(|c: char| c.is_whitespace() || "`\"'()[]<>,;|*".contains(c));
+        let shown = without_comments(&text);
+        let lines: Vec<&str> = shown.lines().collect();
+        let written = numbers.iter().filter_map(|number| lines.get(number - 1));
+        let words = written.flat_map(|line| {
+            line.split(|c: char| c.is_whitespace() || "`\"'()[]<>,;|*".contains(c))
+        });
         named.extend(words.map(|word| word.trim_end_matches(['.', ':']).to_owned()));
     }
     Ok(named)
+}
+
+/// `text` without `<!-- -->`, which a rendered page does not show. Every line keeps its number.
+fn without_comments(text: &str) -> String {
+    let mut shown = String::new();
+    let mut rest = text;
+    while let Some((before, comment)) = rest.split_once("<!--") {
+        let (hidden, after) = comment.split_once("-->").unwrap_or((comment, ""));
+        shown.push_str(before);
+        shown.push(' ');
+        shown.extend(hidden.matches('\n'));
+        rest = after;
+    }
+    shown + rest
 }
 
 /// `scr/NNN-*.md`

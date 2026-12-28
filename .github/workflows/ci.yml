@@ -52,4 +52,7 @@ jobs:
         run: cargo install --locked cargo-nextest@0.9.152 cargo-deny@0.22.3 cargo-vet@0.10.5 cargo-fuzz@0.13.2 cargo-mutants@27.1.0
 
       - name: Run the gates
+        env:
+          # What a push is compared with. Some events of a pull request have a `before` too: not that one.
+          XTASK_PUSH_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: cargo xtask ci

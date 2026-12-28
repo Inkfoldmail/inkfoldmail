@@ -1,5 +1,6 @@
 //! What the checks need from `git`: the tracked files, and what a branch changed.
 
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::process::Command;
 
@@ -83,13 +84,67 @@ fn target(root: &Path, branch: &str) -> Option<String> {
     ask(root, &["rev-parse", "--abbrev-ref", &upstream])
 }
 
+/// The commit that `main` was on before the push that this run is for. `ci.yml` gives it.
+const PUSH: &str = "XTASK_PUSH_BASE";
+
+/// `before`, if it can be the base of what was pushed.
+fn pushed_from(root: &Path, before: &str) -> Result<String> {
+    let no = |why: &str| Err(Error::NoBase(format!("{PUSH} {before} {why}")));
+    // The value comes from outside, so git sees it only in this form. GitHub gives zeros for a new branch.
+    let is_id = before.len() == 40 && before.bytes().all(|b| b.is_ascii_hexdigit());
+    if !is_id || before.bytes().all(|b| b == b'0') {
+        return no("is not the id of a commit");
+    }
+    check_root(root)?;
+    if ask(root, &["cat-file", "-t", before]).as_deref() != Some("commit") {
+        return no("is not in this clone");
+    }
+    if git(root, &["merge-base", "--is-ancestor", before, "HEAD"]).is_err() {
+        return no("is not an ancestor of HEAD: was this a force push?");
+    }
+    Ok(before.into())
+}
+
 pub fn change(root: &Path) -> Result<Change> {
+    let pushed = match variable(PUSH) {
+        Some(before) if variable("GITHUB_BASE_REF").is_none() => Some(pushed_from(root, &before)?),
+        _ => None,
+    };
     check_root(root)?;
     let branch = variable("GITHUB_HEAD_REF").or_else(|| ask(root, &["branch", "--show-current"]));
     let Some(branch) = branch else {
         return Err(Error::NoBase("no branch is checked out".into()));
     };
-    let Some(against) = target(root, &branch) else {
+    let (base, against) = match pushed {
+        Some(before) => (before, format!("{branch} before the push")),
+        None => left_base(root, &branch)?,
+    };
+    // The working tree, so that a change is judged before it is committed too.
+    let list = text(git(
+        root,
+        &["diff", "--name-status", "--no-renames", "-z", &base, "--"],
+    )?)?;
+    let words: Vec<&str> = list.split_terminator('\0').collect();
+    let files = words.as_chunks().0.iter().map(|[status, path]| File {
+        deleted: *status == "D",
+        path: (*path).into(),
+    });
+    let change = Change {
+        files: files.collect(),
+        base,
+        against,
+        branch,
+    };
+    if change.files.is_empty() {
+        let why = format!("nothing changed since {}", change.since());
+        return Err(Error::NoBase(why));
+    }
+    Ok(change)
+}
+
+/// The commit where `branch` left its base, and the base.
+fn left_base(root: &Path, branch: &str) -> Result<(String, String)> {
+    let Some(against) = target(root, branch) else {
         return Err(Error::NoBase(format!(
             "the base of {branch} is not known: xtask/README.md says how to name it"
         )));
@@ -102,33 +157,57 @@ pub fn change(root: &Path) -> Result<Change> {
             "{against} and HEAD have no common commit here"
         )));
     };
-    // The working tree, so that a change is judged before it is committed too.
-    let list = text(git(
-        root,
-        &["diff", "--name-status", "--no-renames", "-z", &base, "--"],
-    )?)?;
-    let words: Vec<&str> = list.split_terminator('\0').collect();
-    let files = words.as_chunks().0.iter().map(|[status, path]| File {
-        deleted: *status == "D",
-        path: (*path).into(),
-    });
-    let files = files.collect();
-    Ok(Change {
-        base,
-        against,
-        branch,
-        files,
-    })
+    Ok((base, against))
+}
+
+/// The lines that the working tree adds to each file in `folder` since `base`, by number from 1. A file
+/// that only got another name adds none.
+pub fn added_lines(root: &Path, base: &str, folder: &str) -> Result<BTreeMap<String, Vec<usize>>> {
+    let prefixes = ["--src-prefix=a/", "--dst-prefix=b/"];
+    let plain = ["--no-ext-diff", "--no-textconv", "--no-color"];
+    let how = [
+        "diff",
+        "--unified=0",
+        "--inter-hunk-context=0",
+        "--find-renames",
+    ];
+    let args = [&how[..], &prefixes, &plain, &[base, "--", folder]].concat();
+    let diff = String::from_utf8_lossy(&git(root, &args)?).into_owned();
+    let mut found: BTreeMap<String, Vec<usize>> = BTreeMap::new();
+    let mut path = None;
+    // Inside a hunk every line starts with `+`, `-` or `\`, and an added `++ b/x` looks like a header.
+    let mut header = false;
+    for line in diff.lines() {
+        if line.starts_with("diff --git ") {
+            (header, path) = (true, None);
+        } else if let (true, Some(name)) = (header, line.strip_prefix("+++ b/")) {
+            path = Some(name.trim_end_matches('\t').to_owned());
+        } else if let Some(hunk) = line.strip_prefix("@@ ") {
+            header = false;
+            // Git quotes an unusual name, which is no request's.
+            let Some(path) = &path else { continue };
+            // `-<line>,<count> +<line>,<count> @@`, without `,<count>` for one line.
+            let new = hunk.split(' ').nth(1).unwrap_or_default();
+            let new = new.trim_start_matches('+');
+            let (start, count) = new.split_once(',').unwrap_or((new, "1"));
+            let (Ok(start), Ok(count)) = (start.parse::<usize>(), count.parse::<usize>()) else {
+                return Err(Error::Input(format!("git diff printed `{line}`")));
+            };
+            let lines = found.entry(path.clone()).or_default();
+            lines.extend(start..start + count);
+        }
+    }
+    Ok(found)
 }
 
 impl Change {
     /// For the summary: what was compared with what.
     pub fn describe(&self) -> String {
+        format!("{} paths changed since {}", self.files.len(), self.since())
+    }
+
+    fn since(&self) -> String {
         let base = &self.base[..12.min(self.base.len())];
-        format!(
-            "{} paths changed since {base} ({})",
-            self.files.len(),
-            self.against
-        )
+        format!("{base} ({})", self.against)
     }
 }

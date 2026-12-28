@@ -468,23 +468,33 @@ pub fn codeowners_paths(root: &Path) -> Outcome {
         let card = owners::is_card_branch(&change.branch);
         let mut by_owner: BTreeMap<String, Vec<&str>> = BTreeMap::new();
         let mut found = Vec::new();
+        let mut humans = Vec::new();
         for path in change.files.iter().map(|file| file.path.as_str()) {
             let names = owners.of(path);
             if names.is_empty() {
                 found.push(format!("{path} has no owner in {}", owners::FILE));
             }
-            if card && owners::is_the_humans(path) {
-                let branch = &change.branch;
-                found.push(format!(
-                    "{path} is not for a task card to change ({branch})"
-                ));
+            if owners::is_the_humans(path) {
+                humans.push(path);
             }
             by_owner.entry(names.join(" ")).or_default().push(path);
         }
         for (owner, paths) in by_owner.iter().filter(|(owner, _)| !owner.is_empty()) {
             println!("{owner}\n  {}", paths.join("\n  "));
         }
-        Ok(findings(&found, change.describe()))
+        let mut passed = change.describe();
+        // The branch chose its name, so whoever merges has to see what it touches.
+        if card {
+            let branch = &change.branch;
+            let refuse = |path| format!("{path} is not for a task card to change ({branch})");
+            found.extend(humans.into_iter().map(refuse));
+        } else if !humans.is_empty() {
+            passed = format!(
+                "{passed}; not a card's branch, and it changes the human's files: {}",
+                humans.join(", ")
+            );
+        }
+        Ok(findings(&found, passed))
     };
     verdict(check())
 }

@@ -1,0 +1,9 @@
+[workspace]
+[package]
+name = "portable"
+version = "0.0.0"
+edition = "2021"
+[dependencies]
+opaque-ke = { version = "=4.0.1", features = ["argon2"] }
+# Needed only to name the hash in TripleDh<Ristretto255, Sha512>; opaque-ke does not re-export it.
+sha2 = { version = "0.10", default-features = false }

@@ -4,11 +4,10 @@ Read in full: the CEO directive of 2026-12-28; `adr/README.md`; ADR-001 to ADR-0
 
 ## Summary
 
-17 findings: 3 critical, 6 high, 7 medium, 1 low.
-
-- **The freshness test asks the wrong question and the restricted state restricts the wrong things (RS-01, RS-02).** ADR-007 compares backup numbers, so restoring the newest backup counts as fresh although every revocation since it is gone; and even when the rollback is seen, the device revoked after the backup can still log in and read the mailbox.
-- **After a vault restore the edge holds the newer state, and no record moves state from the edge back to the vault (RS-04, RS-05).** What the edge defers, what the owner compares, and what proof lifts the restriction are all undefined. Demonstration 4 stops being determined at the moment the restored vault starts.
-- **When the vault is old and the edge is rebuilt together, a stolen device can confirm its own superseded key (RS-03).** ADR-001 point 7 lets "one of the account's own devices" release a pin that is shorter than the owner's list says.
+17 findings: 3 critical, 6 high, 7 medium, 1 low. Demonstration 4 is not determined by the records past the moment the restored vault starts.
+- RS-01, RS-02: ADR-007 compares backup numbers, not state, so restoring the newest backup counts as fresh although every revocation since it is gone; and even in the restricted state the device revoked after the backup can still log in and read the mailbox.
+- RS-04, RS-05: after a vault restore the edge holds the newer state, and no record moves state from the edge back to the vault. What the edge defers, what the owner compares and what proof lifts the restriction are undefined.
+- RS-03: when an old vault and a rebuilt edge meet, ADR-001 point 7 lets "one of the account's own devices" release a pin shorter than the owner's list says, and the stolen device is the one that qualifies.
 
 ## Findings
 
@@ -58,7 +57,7 @@ Point 7, third bullet: "A record that is missing from the list, shorter than the
 2. The vault is restored from a backup that predates the reset (or a compromised vault withholds link 4). The vault's copy of the chain has length 3.
 3. The edge's hardware is replaced. The pin store is rebuilt "by replaying the chains the vault holds". The edge verifies links 1 to 3. They are genuine.
 4. The owner signs the list. M's record is "shorter than the list says". It stays at `451` until "one of the account's own devices confirms it with a receipt check".
-5. The stolen phone is a device of the account under link 3: it is in the device list that key signed, and the restored vault has un-revoked it (RS-02). Its receipt check passes every test of point 4: "the fingerprint is … its own AIK", and `chain_len` 3 is not "lower than one it has already seen".
+5. The stolen phone is a device of the account under link 3: it is in the device list that key signed, and the restored vault has un-revoked it (RS-02). Its receipt check raises none of point 4's warnings: the fingerprint in the receipt is its own key, so "the fingerprint is not its own AIK" is false, and `chain_len` 3 is not "lower than one it has already seen".
 6. M's real devices fail the same check, because the fingerprint is not their key. Only the thief can confirm.
 7. The edge serves the account under the thief's key. New mail is sealed to it.
 

@@ -1,0 +1,20 @@
+== g RustCrypto x-wing, Appendix C
+PASS 0 keygen(seed): pk (1216 bytes, e2236b35a8c24b39..)
+PASS 0 keygen(seed): sk (32 bytes, 7f9c2ba4e88f827d..)
+PASS 0 decaps(ct, sk): ss (32 bytes, d2df0522128f09dd..)
+PASS 0 encaps(pk, eseed): ct (1120 bytes, b83aa828d4d62b9a..)
+PASS 0 encaps(pk, eseed): ss (32 bytes, d2df0522128f09dd..)
+PASS 1 keygen(seed): pk (1216 bytes, 0333285fa2536615..)
+PASS 1 keygen(seed): sk (32 bytes, badfd6dfaac359a5..)
+PASS 1 decaps(ct, sk): ss (32 bytes, f2e86241c64d60f6..)
+PASS 1 encaps(pk, eseed): ct (1120 bytes, c93beb2232670569..)
+PASS 1 encaps(pk, eseed): ss (32 bytes, f2e86241c64d60f6..)
+PASS 2 keygen(seed): pk (1216 bytes, 36244278824f77c6..)
+PASS 2 keygen(seed): sk (32 bytes, ef58538b8d23f877..)
+PASS 2 decaps(ct, sk): ss (32 bytes, 953f7f4e8c5b5049..)
+PASS 2 encaps(pk, eseed): ct (1120 bytes, 0d2e38cbf17a2e2e..)
+PASS 2 encaps(pk, eseed): ss (32 bytes, 953f7f4e8c5b5049..)
+
+== extra observation (not counted): all-zero X25519 share: DecapsulationKey accepts (it cannot fail); DecapsulationKeyRejectNonContrib rejects
+TOTAL 15 pass, 0 fail
+exit 0

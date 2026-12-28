@@ -252,10 +252,10 @@ enhanced code is left to ADR-016's table.
 | 1 | The list for this epoch | Edge *keyed*, no list held | The operator places it. The threshold of owner signatures under the roster in force, this `edge_id`, this seal epoch, and the hash of the configuration in force, which lists this edge's own keys | Every line starts *held*, or *ended* if it says so. All address and domain entries are installed as they stand. The install manifest is stored if its hash is the listed one. Then event 6 is tested |
 | 2 | Any other list, for this epoch or another | A list is held | Anyone who can place a file | Refused. The edge sends its own notice to the operator |
 | 3 | A body that the list fixes: a pin chain, by `head_hash`; the text of an address, by its commitment | Any | Any carrier: the vault, or the hand-over file. The hash proves it | A chain leads to event 4 or to event 5. An address text is stored |
-| 4 | **Match.** The edge holds a line with a `head_hash` and no `ended`, and a chain for that account whose last link has exactly that hash and whose links verify as said below | Account *held* | Nobody decides it. The edge computes it | Account *live*. From here every ordinary rule applies |
+| 4 | **Match.** The edge holds a line with a `head_hash` and no `ended`, and a chain for that account whose last link has exactly that hash and whose links verify as said below | Account *held* | Nobody decides it. The edge computes it | Account *live*. From here every ordinary rule applies. The edge tells the vault, by the account frame of design C |
 | 5 | A chain, link, reset, rotation, KeyBundle or confirmation for a held account that does not lead to event 4 | Account *held* | The vault, a device, a holder of old words | Refused, and nothing of it is stored |
 | 6 | **No line is held any more** | *Rebuilding* | Nobody decides it. The edge computes it after events 1, 4 and 7 | Install *open*. It never goes back in this epoch |
-| 7 | An *account end* (below) | Account *held* or *live*, in a rebuild or in ordinary running | The threshold of owner keys, under the roster in force. It names this account and the head the edge holds for it | Account *ended*, for the life of the install. The chain is kept. Every address it holds answers `550`, because its holder has ended, and not through the stop flag. So the vault cannot lift it, and an owner's move of the address does. The edge acknowledges it. Another end for the same account changes nothing |
+| 7 | An *account end* (below) | Account *held* or *live*, in a rebuild or in ordinary running | The threshold of owner keys, under the roster in force. It names this account and the head the edge holds for it | Account *ended*, for the life of the install. The chain is kept. Every address it holds answers `550`, because its holder has ended, and not through the stop flag. So the vault cannot lift it, and an owner's move of the address does. The edge acknowledges it and tells the vault, by the account frame of design C. Another end for the same account changes nothing |
 | 8 | **Start again.** An operator with root wipes the pin store and the key file | Any | Root on the host | The host is *blank* (design B). **This is the only way into a new rebuild epoch.** Every account is held again |
 | 9 | A grant that names an account or an address that is not in the table | *Rebuilding* | Anyone, an owner key included | Refused. The signer signs again when the install is *open* |
 | 10 | A grant that adds a domain, or **[CEO decides]** sets a catch-all | *Rebuilding* | An owner key | Refused, for the same reason: it would take mail for an address that may only be missing |
@@ -750,8 +750,10 @@ one rebuild and no waiting state.
    card for ever. So a healthy vault must allow recovery while the edge is lost or rebuilding. The
    card and the list then record what the edge would have. ADR-009 and ADR-016 must say so. When the
    vault is restricted too, no recovery is possible. After the lift such an account is closed on the
-   vault, because the edge holds no live pin for it. Unless design C lets a closed account recover,
-   it is ended.
+   vault, because the edge holds no live pin for it. Design C lets it run recovery then, on one
+   condition: the vault's chain for it ends in the head that the owner's daily list names. That
+   keeps a replaced sheet out. The member then makes a card, and a new rebuild brings the account
+   in. If the condition fails, the account is ended.
 6. *VA-25, suspensions.* Event 16 takes over its proposed rule. The frame that carries the
    declaration has no name yet (`spec/evp.md`). A dishonest vault can declare falsely, as it can
    lift a suspension at any time.
@@ -770,9 +772,9 @@ one rebuild and no waiting state.
   unknown".
 - The vault gives the word of event 16 only when it is serving.
 - One exception to "closed": an account that is held on the edge may run recovery, once the vault
-  serves (open point 5).
-- A lift that ends an account counts as an account end here. The line's `ended` then holds the hash
-  of the lift.
+  serves. Design C has it, with the condition in open point 5.
+- A lift that ends an account carries an ordinary account end, and the line's `ended` holds the hash
+  of that. Design C has it so.
 
 *What design C asks of this one* is built in: the account end, in the list and in ordinary running
 (WC-05); the whole install manifest (WC-14). The mark that a lift is outstanding is not needed

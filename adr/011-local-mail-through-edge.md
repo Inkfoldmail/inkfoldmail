@@ -3,7 +3,8 @@
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-11. Related: ADR-001, findings AF-05 and AF-08 in
   `spec/review/step-0-findings.md`.
-- Date: 2026-12-28. Amended the same day after the independent review (R-01, R-22). Revised the same day for the CEO's architecture decision.
+- Date: 2026-12-28. Amended the same day after the independent review (R-01, R-22). Revised the same day for the CEO's architecture decision. Amended
+  on 2026-12-28 after the second review: SG-02, RT-14, RT-15.
 
 ## Context
 
@@ -30,21 +31,26 @@ edge is never involved and no server ever sees plaintext.
    may offer this for local recipients.
 3. **Mark local mail as local, and only on proof.** `edge-out` learns which account submitted a message
    from the device signature inside the sealed submission, checked against its own pin (ADR-018).
-   It never takes the account from the vault's word. Only when that signature verifies, and the sender
-   address is routed to that account by a grant (ADR-013), does it write, for a local recipient, an
-   `Authentication-Results` line and an `auth_summary` that say "local submission by account X", so the
-   client can show "internal". No DKIM signature is made for local delivery.
+   It never takes the account from the vault's word. It makes the seven checks of ADR-018 point 3 on
+   every submission, before it hands the message to the inbound sealing path for a local recipient. This
+   record has no rule of its own. A submission that fails a check is refused as ADR-018 point 3 says: it
+   is not delivered, with or without a mark. Only for a submission that has passed all seven does it
+   write, for a local recipient, an `Authentication-Results` line and an `auth_summary` that say "local
+   submission by account X", so the client can show "internal". No DKIM signature is made for local
+   delivery.
 
    The edge also removes any `Authentication-Results` header that arrives from outside carrying its own
    identifier, so that a sender cannot plant a "pass" or a "local submission" line under the edge's seal.
 4. **Keep the client-sealed path possible.** Two things it needs are needed anyway, and both go into the
-   M0 contracts so that the path can be added later without breaking them:
+   M0 contracts so that the path can be added later:
    - a stored message has an *origin*, edge-sealed or client-sealed, with the matching signature
      (finding AF-08: sent copies and imported mail already need this);
    - `KeyLookup` for a local address returns three things: the route grant for that address (ADR-013),
      the KeyBundle, and the edge's pin receipt (ADR-001). The grant ties the address to an account, and
      the receipt ties the account to its key. A receipt alone would not do: the vault could answer a
-     lookup for one member with another member's genuine bundle and receipt.
+     lookup for one member with another member's genuine bundle and receipt. The three together do not
+     prove that the grant is the current one. The client-sealed path would have to settle that before it
+     is built.
 5. **Decide at the end of M3** whether to build the client-sealed path for v1, with real numbers on how
    much internal mail an install carries.
 
@@ -62,8 +68,12 @@ edge is never involved and no server ever sees plaintext.
 - No new wire element is needed for v1 beyond those other findings already ask for.
 - The threat model's data table gains a row: internal mail, plaintext in `edge-out` and `edge-smtpd`
   memory for seconds.
-- If the client-sealed path is built later, it is an additive method under `urn:x-inkfoldmail:crypto`,
-  not a contract change.
+- If the client-sealed path is built later, it is an additive method under `urn:x-inkfoldmail:crypto`. It
+  also needs proof that a grant is current (point 4).
+- Tests, each refused and not delivered to the local recipient: a submission from a receive-only alias; a
+  submission from an address under the sender's own catch-all that has no grant of its own; a submission
+  whose device signature fails. And one accepted case: a submission that passes all seven checks is
+  delivered with the "local submission" mark and no DKIM signature.
 
 ## Revisit trigger
 

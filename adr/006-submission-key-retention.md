@@ -3,6 +3,8 @@
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-6. Related: ADR-004.
 - Date: 2026-12-28. Amended the same day after the independent review (R-23). Revised the same day for the CEO's architecture decision.
+  Amended on 2026-12-28 after the second review (SG-07, SG-10, SG-13, SG-16, ST-01, ST-10, ST-11, ST-17,
+  RS-14).
 
 ## Context
 
@@ -20,14 +22,26 @@ The spec gives `hold_until` no upper limit.
 ## Decision
 
 1. **Key validity.** Each submission key is published as
-   `{key_id, pub, not_before, not_after}`, signed with the edge seal key, where
-   `not_after = not_before + 8 days`. Keys are issued weekly, so two overlap for one day. A client seals
+   `{key_id, pub, not_before, not_after}`, signed with the edge seal key under the label
+   `inkfoldmail/v1/sig/submission-key`, by the rule of ADR-003 point 2, where
+   `not_after = not_before + 8 days`. `key_id` is the SHA-256 of the submission public key (ADR-018
+   point 1). Keys are issued weekly, so two overlap for one day. A client seals
    only to a key that is currently valid, and names the `key_id` in `EmailSubmission/set`.
 2. **Cap on holds.** `hold_until` is at most 7 days after submission. The vault rejects a longer hold, or
    a `key_id` that is not valid, with `invalidArguments`.
 3. **Retention.** `edge-keyd` keeps each private key until
    `not_after + 7 days (longest hold) + 5 days (queue lifetime) + 1 day (slack)`, that is 21 days after
    issue, and then destroys it. At most four private keys exist at once.
+
+   *A long outage can outlast a key.* A key is destroyed 13 to 21 days after a message is sealed to it. A
+   submission that waits on the vault across a long outage can therefore meet a destroyed key. It fails
+   with `key-expired` and the client offers to send it again (point 4).
+
+   *What "destroys" guarantees.* The key is erased from memory and left out of the key file that replaces
+   the old one (ADR-015 point 1). The blocks of the old file stay on the disk until they are overwritten,
+   and the TPM would still unseal an old copy. So a destroyed key is out of reach of someone who holds only
+   the disk, but someone who later controls the running edge and reads its raw disk may recover it. How
+   far that goes depends on the seal design, which `spec/crypto.md` fixes.
 4. **After destruction.** A `Submit` that names a destroyed or unknown key gets
    `OutStatus {failed, key-expired}`. The vault marks the submission `failed`, and the client, which has
    its own sent copy, offers to send again.
@@ -38,12 +52,19 @@ The spec gives `hold_until` no upper limit.
    the vault replaces `submission.sealed` with an empty value and checkpoints. Old keys then protect
    nothing that still exists.
 7. **Edge compromise runbook.** Destroy all submission keys at once and issue a new one. Queued
-   submissions fail with `key-expired` and are sent again by their clients.
+   submissions fail with `key-expired` and are sent again by their clients. The same is done
+   automatically when `edge-out` starts with no outbound record (ADR-018 point 6): all submission keys are
+   destroyed and a new one is issued. Otherwise a vault that kept the sealed messages could have them all
+   sent again.
 8. **No replay, and no early send.** The sealed body carries `submission_id`, `key_id` and `not_before`
    (the hold time), under the sending device's signature (ADR-018). `edge-out` refuses to send before
-   `not_before`. It keeps the ids of the submissions it has finished for as long as their key lives, 21
-   days, and drops a repeat. Without this the vault could send a stored message again, or send a held
-   message early.
+   `not_before`. It keeps the ids of the submissions it has accepted for as long as their key lives, 21
+   days, and answers a repeat from its record (ADR-018 point 6). Without this the vault could send a stored
+   message again, or send a held message early.
+9. **A restored vault sends nothing from its old queue.** A vault restored from a backup relays no
+   submission from the restored queue. Each is marked `failed` with the reason `restored`, and the sender's
+   client offers to send again. Otherwise a message that its member cancelled after the backup would be
+   sent (ADR-007 point 8).
 
 ## Alternatives
 
@@ -57,17 +78,26 @@ The spec gives `hold_until` no upper limit.
 ## Consequences
 
 - Submission private keys must survive an edge restart and re-provisioning, so they sit in the sealed key
-  file on the persistent volume (ADR-001). If that file is lost, queued mail fails and is resubmitted.
+  file on the persistent volume (ADR-001). If that file is lost, for example with the TPM, a submission
+  still queued on the vault fails with `key-expired` and its client offers to send it again. A submission
+  the edge had already accepted is reported as "outcome unknown", because the edge's record of it cannot
+  be read either. Nothing is sent again without the sender asking (ADR-018 point 6).
 - Sending again after `key-expired` can duplicate a message for recipients who already received it. The
   failure status must list the outcome per recipient so the user can choose. That list is sealed to the
   sender's account, because the vault must not see recipients.
 - **One thing this cannot stop:** a vault that sends a message its member cancelled during the undo
   window. The member asked the vault to cancel, and the edge never hears of it. The threat model must
   say so.
-- Durable progress per recipient, and outbound limits held on the edge, are decided in ADR-018. Limits
-  on outbound message size and queue depth still need numbers (finding R-23).
-- A new error code, `key-expired`, joins the registry. A test covers each boundary: a hold of exactly 7
-  days, a retry on day 5, a submit after destruction.
+- Durable progress per recipient, and outbound limits held on the edge, are decided in ADR-018. The
+  limits on outbound message size and queue depth (finding R-23) are named in ADR-018 point 5, and their
+  numbers are listed there as still to set.
+- Two new codes, `key-expired` and `restored`, join the registry. A test covers each boundary: a hold of
+  exactly 7 days, a retry on day 5, a submit after destruction.
+- Further tests: a submission held on the vault through a long outage meets a destroyed key and fails with
+  `key-expired`; a repeat of an accepted submission is answered from the record while the first is still
+  being retried; `edge-out` started with no outbound record destroys every old key and refuses a message
+  sealed to one; a vault restored with a held submission in its queue marks it `failed` with the reason
+  `restored` and never relays it.
 
 ## Revisit trigger
 

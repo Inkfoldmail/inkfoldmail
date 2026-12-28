@@ -2,7 +2,8 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
 - Resolves: spec Appendix E, item E-2. Related: ADR-001.
-- Date: 2026-12-28. Amended the same day after the independent review (R-16). Revised the same day for the CEO's architecture decision.
+- Date: 2026-12-28. Amended the same day after the independent review (R-16). Revised the same day for the CEO's architecture decision. Amended
+  on 2026-12-28 after the second review: RT-01, RC-01, SG-13.
 
 ## Context
 
@@ -18,11 +19,11 @@ A KeyBundle has an `expires` field, and the spec leaves the lifetime to an ADR. 
 
 ## Decision
 
-1. **Lifetime: 90 days** from signing. An install may set it between 30 and 400 days in the signed
+1. **Lifetime: 90 days** from signing. An install may set it between 60 and 400 days in the signed
    configuration.
 2. **Refresh.** A client re-signs the bundle, with the version increased and the keys unchanged, whenever
-   it is online and the bundle is more than 30 days old. A phone that is online once in two months keeps
-   its account alive.
+   it is online and the bundle is older than one third of the configured lifetime. At 90 days that is
+   after 30 days. A phone that is online once in two months keeps its account alive.
 3. **Acknowledgement.** The edge reports the version it holds in the `PinReceipt` of ADR-001. A client
    that published version *n* and still sees an older version acknowledged after 24 hours warns the user
    that a key update has not reached the edge. This turns a silent freeze into a visible one, without
@@ -56,11 +57,14 @@ A KeyBundle has an `expires` field, and the spec leaves the lifetime to an ADR. 
 
 ## Consequences
 
-- An account with no device online for 90 days stops receiving mail until a device returns or an admin
-  reassigns the address. The operator guide and the client must say so.
+- An account with no device online for 90 days stops receiving mail until a device returns or an owner
+  key moves the address to another account. An administrator under a delegation cannot move it. The
+  address is receive-only in its new account unless the last holder's AIK also signs (ADR-013 point 4).
+  The operator guide and the client must say so.
 - The acknowledgement adds one field to the receipt and one client check.
-- A fixture is needed for each of: an expired bundle (`451`), a bundle within the refresh window, and a
-  version that the edge never acknowledges.
+- A fixture is needed for each of: an expired bundle (`451`), a bundle within the refresh window, a
+  version that the edge never acknowledges, a configuration with a lifetime under 60 days (refused), and
+  a refresh at one third of a configured lifetime other than 90 days.
 
 ## Revisit trigger
 

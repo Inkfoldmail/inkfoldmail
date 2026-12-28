@@ -3,6 +3,7 @@
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-8. Related: finding AF-01 in `spec/review/step-0-findings.md`.
 - Date: 2026-12-28. Amended the same day after the independent review (R-27, R-43). Revised the same day for the CEO's architecture decision.
+  Amended on 2026-12-28 after the second review: ST-01, ST-09, ST-16.
 
 ## Context
 
@@ -28,25 +29,48 @@ ceiling.
 
 ## Decision
 
-1. **Default limit: 1 GiB per account, and never less than 8 GiB.** `inkfoldmail init` writes
-   `spool.max_bytes = max(8 GiB, accounts × 1 GiB)` into the signed configuration, using the account
+1. **Default limit: 1 GiB per account, and the default is never less than 8 GiB.** `inkfoldmail init`
+   writes `spool.max_bytes = max(8 GiB, accounts × 1 GiB)` into the signed configuration, using the account
    limit the owner chooses. That gives 50 GiB at the design point and 250 GiB at the ceiling, which is
    the 14-day figure with about 45% headroom.
 2. **Fourteen days is a reception window, not an age limit.** It is how long the edge goes on receiving
    while the vault is away (ADR-016). Accepted mail is never deleted because of its age (ADR-019), so
    the spool can hold more than 14 days of mail after a long outage.
-3. **The spool has its own filesystem** on the edge, so a full spool cannot fill the system disk. `init`
-   warns if the volume is smaller than the limit.
+3. **The spool has its own filesystem** on the edge, so a full spool cannot fill the system disk.
+   - It holds the inbound spool, staging (ADR-019 point 1) and `edge-out`'s spool (ADR-018 point 6).
+   - It is persistent. Re-provisioning never replaces it.
+   - It is not the filesystem of the pin store (ADR-001 point 6), so a full spool cannot block a snapshot
+     or a pin change.
+   - `init` refuses a limit above the volume size less the staging budget, the outbound cap (ADR-018
+     point 5) and a fixed reserve.
+   - A write that fails for lack of space before the commit is answered `452 4.3.1`.
 4. **`doctor` checks cover, from measurement.** It divides the limit by the average sealed bytes per day
    over the last 7 days. Less than 14 days of cover is a WARN. Less than 3 days is a WARN with an alert
    to admins. It is never a FAIL: a failed check blocks start-up (B0.6), and any sender can lower this
    measure by sending a week of large mail.
-5. **The limit remains configurable,** as E-8 says, between 4 GiB and the size of the volume.
+5. **The limit remains configurable,** as E-8 says, between 4 GiB and the most that point 3 allows on the
+   volume.
 6. **Relative caps, made consistent with the padding buckets.** One message may hold at most 512 MiB
    across its recipients (B5.1), unchanged. One sender network may hold 5% of the spool or 512 MiB,
    whichever is larger, so that one message of the largest allowed size always fits. At the 4 GiB
-   minimum that floor is one eighth of the spool. A message that can never fit gets a permanent
-   `552 5.3.4`, not the temporary `452` (finding AF-19).
+   minimum that floor is one eighth of the spool. Above the sender network's cap the reply is
+   `452 4.3.1` (B5.1).
+   - *Too many recipients for the size.* The edge uses the declared `SIZE` to refuse at `RCPT`, with
+     `452 4.5.3`, each recipient beyond the number that fits in 512 MiB at that size. The sender then
+     delivers to the rest in a second transaction (finding AF-19).
+   - *A message that can never fit.* A permanent `552 5.3.4` is given only when the sealed record for a
+     single recipient exceeds a cap that does not change: the per-message cap, the per-account share or
+     the sender-network floor.
+   - *Per account.* One account may hold its share of the spool. The shares sum to at most the spool
+     limit. An account over its share gets `452 4.2.2` (ADR-019 point 3).
+   - *Staging* has a byte budget of its own on the same filesystem, and one sender network may use only a
+     part of it. When it is used up the reply is `452 4.3.1` (ADR-019 point 3).
+
+### Numbers still to set
+
+The per-account share, the staging budget, one sender network's part of staging, the outbound limits and
+the fixed reserve of point 3. ADR-019 lists each one, with its starting value if it has one and the
+measurement that will set it.
 
 ## Alternatives
 
@@ -65,8 +89,13 @@ ceiling.
   (finding AF-01). The CEO decided to keep the 14 days with a 16-day routing snapshot; ADR-016 has it.
 - **A single spool volume is accepted for the pilot only.** Primary mail needs a second, independent
   store (ADR-019 point 9), which roughly doubles the storage figures above.
-- T14 gains a test that fills the spool to each cap, and T44 a fixture for each warning level of the
-  cover check.
+- T14 gains a test that fills the spool to each cap, the per-account share and the staging budget
+  included, and T44 a fixture for each warning level of the cover check.
+- More tests: re-provisioning keeps every record in the spool; a full spool filesystem still lets a
+  snapshot and a pin change be written; `init` refuses a limit that does not leave room for staging, the
+  outbound cap and the reserve; a write that fails for lack of space gives `452 4.3.1` and leaves no
+  commit record; a message with a declared `SIZE` of 20 MB to nine recipients gets `452 4.5.3` for the
+  ninth and is delivered to eight; a record that is too large for one recipient gets `552 5.3.4`.
 
 ## Revisit trigger
 

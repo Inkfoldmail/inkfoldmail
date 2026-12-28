@@ -94,7 +94,7 @@ fn library(file: &str, randomness: Vec<u8>) -> Hpke<HpkeLibcrux<Fixed>> {
 
 /// The product seals one message for each encapsulation, so only the library can reach the vector's
 /// later messages.
-fn library_matches_every_message(file: &str, messages: usize) {
+fn library_matches_the_whole_vector(file: &str, messages: usize, exports: usize) {
     let info = one(file, "info");
     let public_key = HpkePublicKey::new(one(file, "pkRm"));
     let (encapsulation, mut sender) = library(file, one(file, "ikmE"))
@@ -132,16 +132,33 @@ fn library_matches_every_message(file: &str, messages: usize) {
         assert_eq!(receiver.open(&aad[i], &ct[i]).unwrap(), pt[i], "{number}");
         next = number + 1;
     }
+
+    let contexts = all(file, "exporter_context");
+    let exported = all(file, "exported_value");
+    assert_eq!([contexts.len(), exported.len()], [exports; 2]);
+    for (context, value) in contexts.iter().zip(exported) {
+        assert_eq!(receiver.export(context, value.len()).unwrap(), value);
+    }
+}
+
+/// Suite 1 has the same value in its file, but the library gives no way to reach it there.
+#[test]
+fn kat_suite_2_kem_shared_secret() {
+    let (enc, sk) = (one(HPKE_PQ_05, "enc"), one(HPKE_PQ_05, "skRm"));
+    assert_eq!(
+        <HpkeLibcrux>::kem_decaps(KemAlgorithm::XWingDraft06, &enc, &sk).unwrap(),
+        one(HPKE_PQ_05, "shared_secret")
+    );
 }
 
 #[test]
-fn kat_suite_1_library_seals_and_opens_every_message() {
-    library_matches_every_message(RFC_9180, 6);
+fn kat_suite_1_library_matches_the_whole_vector() {
+    library_matches_the_whole_vector(RFC_9180, 6, 3);
 }
 
 #[test]
-fn kat_suite_2_library_seals_and_opens_every_message() {
-    library_matches_every_message(HPKE_PQ_05, 10);
+fn kat_suite_2_library_matches_the_whole_vector() {
+    library_matches_the_whole_vector(HPKE_PQ_05, 10, 5);
 }
 
 /// Pins the key derivation of the current draft. The library's deprecated feature

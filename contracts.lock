@@ -1,5 +1,17 @@
 # SHA-256 of every contract file (spec B11.4). Written by `cargo xtask contract-hash --update`.
 # A change here needs an accepted SCR (scr/README.md).
+7e54f9a92d571aeeb4350ab3c5f122cd82b3028e8058834c5392ec6a996569a4  vectors/third-party/authcheck/README.md
+67342cd6f00816a82da19bd0cf97eab8783b6accd6130ed7448fb9f8fa68ca80  vectors/third-party/authcheck/arc-validation-tests.LICENSE
+aa616b2f4dce12a2298f9bb3755e5067a0e988ac99e6e37da1badcc4dff54ccd  vectors/third-party/authcheck/arc-validation-tests.json
+00ae1e26aa19e0b8a6087435a524d23e824e2c31ebd62544dd714923bf8553f0  vectors/third-party/authcheck/rfc6376.txt
+5f0966386999bf30ee03e02ee9caab8752ae1aefad317bd6e0646ba636f3e111  vectors/third-party/authcheck/rfc7208-tests.LICENSE
+185221568b78e9f9772013fac57feb749ba004e9cd09f4cd38eef3496047c3de  vectors/third-party/authcheck/rfc7208-tests.json
+3cca3f2551f50d24a7b6423a7451d285df077863dab4bb261080ee87844f2d5b  vectors/third-party/authcheck/rfc7208.txt
+49bb1d62ad5f51ff444bc93e33dd58a9a64834c3a1bdf378d5e8733319c211f8  vectors/third-party/authcheck/rfc8301.txt
+0075de8a5f839be6df2db4588922ca3781ad2c43b1d5a9d9eca2f0443981c36b  vectors/third-party/authcheck/rfc8463.txt
+5b4508b7c948c1a296ef2e010a2d65f55635adb8a667f70420c4f479265586fb  vectors/third-party/authcheck/rfc8601.txt
+8eca988e695d12350ce1f5bf79c6ebf62037a26832a9c95c39d89b8779e43304  vectors/third-party/authcheck/rfc8617.txt
+cdd78e2918a210ca0f1bcd167dfd9e5555a9331506bcea988432793b71fd0c1e  vectors/third-party/authcheck/rfc9989.txt
 2a7df2d4f122cd9bab2402de0ead794102e804de2b4d5eb4aa8f981683fbd846  vectors/third-party/hpke/README.md
 bc41e38cc20446557f197a82775f6cf723be7bd7e1d828e806bf2c1a135aa4e4  vectors/third-party/hpke/hpke-pq-05-A5.txt
 f21ec6156ccbb7865296c9cd32c21d8b608a53421065efb6e6fdbd7b363fe01b  vectors/third-party/hpke/rfc9180-A2-1.txt

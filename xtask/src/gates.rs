@@ -245,12 +245,23 @@ fn fuzz(root: &Path, mode: Mode) -> Outcome {
         let words = format!("-dict={folder}/words.dict");
         // libFuzzer writes what it finds to the first folder, which is ignored by git, and only reads the
         // second.
-        let (corpus, seeds) = (format!("{folder}/corpus/{target}"), format!("{folder}/seeds"));
+        let (corpus, seeds) = (
+            format!("{folder}/corpus/{target}"),
+            format!("{folder}/seeds"),
+        );
         if let Err(error) = std::fs::create_dir_all(root.join(&corpus)) {
             return Outcome::Fail(format!("{corpus}: {error}"));
         }
         let run = [
-            "run", "--fuzz-dir", &folder, target, &corpus, &seeds, "--", &limit, &words,
+            "run",
+            "--fuzz-dir",
+            &folder,
+            target,
+            &corpus,
+            &seeds,
+            "--",
+            &limit,
+            &words,
         ];
         match command_gate(root, "rustup", &[&nightly[..], &run].concat()) {
             Outcome::Pass(_) => {}
@@ -482,7 +493,10 @@ mod tests {
     fn the_fuzz_toolchain_has_a_date() {
         let date = FUZZ_TOOLCHAIN.strip_prefix("nightly-").unwrap();
         assert_eq!(date.len(), "2026-12-28".len());
-        assert!(date.bytes().all(|byte| byte.is_ascii_digit() || byte == b'-'));
+        assert!(
+            date.bytes()
+                .all(|byte| byte.is_ascii_digit() || byte == b'-')
+        );
     }
 
     #[test]

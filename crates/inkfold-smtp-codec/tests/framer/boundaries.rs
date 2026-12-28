@@ -192,23 +192,24 @@ fn an_error_is_final() {
     assert_eq!(codec.refuse(b""), Err(Error::BareLf));
 }
 
-/// Takes every event that is due, and says how many there were.
-fn drain(codec: &mut Codec, mut input: &[u8]) -> usize {
-    let most = 2 * input.len() + 2;
-    let mut events = 0;
-    while let Ok(Some(_)) = codec.next(&mut input) {
-        events += 1;
-        assert!(events <= most, "events without end");
+/// Takes every event that is due, and says whether the budget covered them.
+fn drain(codec: &mut Codec, mut input: &[u8]) -> bool {
+    let mut covered = true;
+    let mut events_left = 2 * input.len() + 2;
+    while let Ok(Some(event)) = codec.next(&mut input) {
+        covered &= !matches!(event, Event::OverBudget);
+        assert!(events_left > 0, "events without end");
+        events_left -= 1;
     }
-    events
+    covered
 }
 
 #[test]
 fn the_session_can_drop_a_chunked_message() {
     let mut codec = Codec::new(Budget::new(2));
-    drain(&mut codec, b"BDAT 2\r\nab");
+    assert!(drain(&mut codec, b"BDAT 2\r\nab"));
     codec.reset_message();
-    assert_eq!(drain(&mut codec, b"BDAT 2 LAST\r\nbc"), 3);
+    assert!(drain(&mut codec, b"BDAT 2 LAST\r\nbc"));
 }
 
 /// Dropping the message does not drop the CR: what the client sends next still decides whether it is bare.

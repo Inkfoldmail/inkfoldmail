@@ -1,0 +1,63 @@
+# ADR-006: Submission-key retention
+
+- Status: Proposed (recommended default). Needs the CEO's decision and the B6.9 cryptographer review.
+- Resolves: spec Appendix E, item E-6. Related: ADR-004.
+- Date: 2026-12-28
+
+## Context
+
+A client seals each outgoing message to the edge's current submission key. `edge-keyd` replaces that key
+every week (B5.4). But a sealed submission can be used long after it was sealed: the vault may hold it
+until `hold_until` (undo-send, scheduled send), and `edge-out` then retries delivery for up to 5 days,
+opening it again on each attempt. If the private key is destroyed first, the message can never be sent.
+
+The opposite pressure is that the weekly change exists to limit damage. If the edge is compromised, every
+submission sealed to a key it still holds can be opened, provided the attacker also obtains the sealed
+blobs, which the vault stores. The longer keys are kept, the larger that set.
+
+The spec gives `hold_until` no upper limit.
+
+## Decision
+
+1. **Key validity.** Each submission key is published as
+   `{key_id, pub, not_before, not_after}`, signed with the edge seal key, where
+   `not_after = not_before + 8 days`. Keys are issued weekly, so two overlap for one day. A client seals
+   only to a key that is currently valid, and names the `key_id` in `EmailSubmission/set`.
+2. **Cap on holds.** `hold_until` is at most 7 days after submission. The vault rejects a longer hold, or
+   a `key_id` that is not valid, with `invalidArguments`.
+3. **Retention.** `edge-keyd` keeps each private key until
+   `not_after + 7 days (longest hold) + 5 days (queue lifetime) + 1 day (slack)`, that is 21 days after
+   issue, and then destroys it. At most four private keys exist at once.
+4. **After destruction.** A `Submit` that names a destroyed or unknown key gets
+   `OutStatus {failed, key-expired}`. The vault marks the submission `failed`, and the client, which has
+   its own sent copy, offers to send again.
+5. **Scheduled sends beyond 7 days** stay on the client as a draft and are submitted once they are within
+   the cap. If no device is online then, the message goes out when one is. The client says so when the
+   user schedules.
+6. **Delete what is no longer needed.** When a submission reaches `delivered`, `failed` or `canceled`,
+   the vault replaces `submission.sealed` with an empty value and checkpoints. Old keys then protect
+   nothing that still exists.
+7. **Edge compromise runbook.** Destroy all submission keys at once and issue a new one. Queued
+   submissions fail with `key-expired` and are sent again by their clients.
+
+## Alternatives
+
+- **Hold cap of 30 days.** Friendlier scheduling, but each key then lives 44 days and seven exist at
+  once, which removes most of the benefit of weekly rotation.
+- **Re-seal on the vault.** Impossible by design: the vault never holds a submission private key.
+- **A fresh content key per message, wrapped to the submission key, re-wrapped by the client.** Lets a
+  held message move to a newer key, but only when a client is online, which is the case point 5 already
+  covers.
+
+## Consequences
+
+- Submission private keys must survive an edge restart and re-provisioning, so they sit in the sealed key
+  file on the persistent volume (ADR-001). If that file is lost, queued mail fails and is resubmitted.
+- Sending again after `key-expired` can duplicate a message for recipients who already received it. The
+  failure status must list the outcome per recipient so the user can choose.
+- A new error code, `key-expired`, joins the registry. A test covers each boundary: a hold of exactly 7
+  days, a retry on day 5, a submit after destruction.
+
+## Revisit trigger
+
+Users asking for scheduling further ahead than 7 days; the cryptographer's view on the 21-day window.

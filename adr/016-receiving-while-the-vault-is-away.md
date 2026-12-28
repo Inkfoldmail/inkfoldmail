@@ -13,6 +13,11 @@
 > an edge rebuild, for a delayed roster and for first setup do not hold. Those rules are being designed
 > again. Do not build on them; the rules for normal running stand.
 
+> **Not sound yet (2026-12-28).** An independent review after the fixes
+> (`spec/review/second-review/fix-review-storage.md`, findings VB-03 to VB-06 and VB-08 to VB-11) found
+> that the rules for a restored vault before the lift cannot be followed to the end. Those rules are
+> being designed again. Do not build on them.
+
 ## Context
 
 FR-3 promises that the edge receives mail for at least 14 days while the vault is unreachable. The spec's

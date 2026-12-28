@@ -4,6 +4,11 @@
 - Resolves: spec Appendix E, item E-3. Related: ADR-001.
 - Date: 2026-12-28. Amended the same day after the independent review (R-15, R-19). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RC-13, SG-09, SG-16, SG-19, RS-02. Then for what was found while fixing: FX-01, FX-19, FX-29, FX-34, FX-45, FX-46, FX-55.
 
+> **Not sound yet (2026-12-28).** An independent review after the fixes
+> (`spec/review/second-review/fix-review-storage.md`, findings VB-03 to VB-06 and VB-08 to VB-11) found
+> that the rules for a restored vault before the lift cannot be followed to the end. Those rules are
+> being designed again. Do not build on them.
+
 ## Context
 
 Spec B6.1 lists two signing keys wrapped under the account root key (ARK): the *device-list key*, which

@@ -7,6 +7,11 @@
   ST-05, ST-06, ST-07, ST-08, ST-11, ST-12, ST-13, ST-15, ST-19, RS-07, RS-09, FX-22, FX-23,
   FX-26, FX-28, FX-35, FX-48. Amended after the review of the fixes: VB-01, VB-02, VB-07.
 
+> **Not sound yet (2026-12-28).** An independent review after the fixes
+> (`spec/review/second-review/fix-review-storage.md`, findings VB-03 to VB-06 and VB-08 to VB-11) found
+> that the rules for a restored vault before the lift cannot be followed to the end. Those rules are
+> being designed again. Do not build on them.
+
 ## Context
 
 Step 0 found that the edge must hold a whole message in memory before sealing it, up to about 13 GB in

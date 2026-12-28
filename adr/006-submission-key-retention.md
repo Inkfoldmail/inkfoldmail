@@ -7,6 +7,11 @@
   RS-14), and after the fixes (FX-22, FX-48, FX-49, FX-56), and after the review of the fixes
   (VB-02).
 
+> **Not sound yet (2026-12-28).** An independent review after the fixes
+> (`spec/review/second-review/fix-review-storage.md`, findings VB-03 to VB-06 and VB-08 to VB-11) found
+> that the rules for a restored vault before the lift cannot be followed to the end. Those rules are
+> being designed again. Do not build on them.
+
 ## Context
 
 A client seals each outgoing message to the edge's current submission key. `edge-keyd` replaces that key

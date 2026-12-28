@@ -4,6 +4,11 @@
 - Resolves: spec Appendix E, item E-9. Related: ADR-001, finding AF-18 in `spec/review/step-0-findings.md`.
 - Date: 2026-12-28. Amended the same day after the independent review (R-09, R-35). Revised the same day for the CEO's architecture decision. Amended on 2026-12-28 after the second review: RC-02, RC-06, RC-11, RC-12, RC-13, RC-16, RC-21, SG-04, RS-02. Then for what was found while fixing: FX-14, FX-29, FX-30, FX-40, FX-45, FX-46.
 
+> **Not sound yet (2026-12-28).** An independent review after the fixes
+> (`spec/review/second-review/fix-review-storage.md`, findings VB-03 to VB-06 and VB-08 to VB-11) found
+> that the rules for a restored vault before the lift cannot be followed to the end. Those rules are
+> being designed again. Do not build on them.
+
 ## Context
 
 In public mode the vault demands a device client certificate before it reads any HTTP byte (B5.11). That

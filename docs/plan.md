@@ -32,3 +32,5 @@ The spec's list is in B11.6. None of these has an SCR yet.
 - SCR-014, on T09's branch, changes limits of B5.1 for the guard (one header block, all blocks, the
   cap on a name). It reaches this branch when T09 merges; it is a working reading until accepted.
 - SCR-017, on T06's branch: `rand` as a direct dependency of `inkfold-pgp`.
+- The cross-check with Sequoia's `sq` moved out of T06 (the library check ran it with `sqop`).
+- SCR-014 changes limits of B5.1, a protected part: T09 does not merge before the CEO accepts it.

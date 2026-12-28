@@ -6,6 +6,11 @@
   in `docs/company/directives/2026-12-28-architecture-decision.md`, `spec/SPEC.md` and the reports under
   `spec/review/second-review/fix-reports/`. The other seven records were read only where these point
   into them.
+- While this report was being written, commit `5d44ae3` reopened the rules for an edge rebuild, a
+  delayed roster and first setup, after the review of the identity records (`fix-review-identity.md`,
+  VA-01 to VA-06). It added a banner to ADR-016 and changed no point of the seven records, so every
+  point number below still holds. VB-05, VB-08, VB-09 and VB-35 reach into the reopened rules. They are
+  best handed to that redesign as cases it must cover, not fixed one by one.
 - Nothing was edited. This file is the only output.
 
 **Words used here.** The *edge* is the rented server that speaks SMTP. The *vault* is the server at home
@@ -43,9 +48,16 @@ vault restricted for good (VB-03 to VB-06, VB-08). Those eight must change befor
 `scr/005` are written and before the restore drill; the seventeen medium findings must be settled
 before the formats are frozen.
 
-Two things outside the text also stand between these records and the pilot: every record is still
-"Proposed", including two exceptions to the owner's delivery rules that the CTO decided (H38, H41); and
-no host with the TPM that ADR-015 requires fits the money cap, which is the owner's decision.
+**Two notes on the verdict.**
+
+- Five of the eight high findings are in one mechanism: what a restored vault and the edge may do
+  before the lift. The rulings on it were made point by point (X-15, X-25, X-29), and each fix here
+  would be one more point. A judgment, not a finding: it should be written once as a single table of
+  states, as the CTO has now decided for the edge rebuild, with VB-03 to VB-06 and VB-08 to VB-11 as
+  the cases that table must pass.
+- Two things outside the text also stand between these records and the pilot. Every record is still
+  "Proposed", including two exceptions to the owner's delivery rules that the CTO decided (H38, H41).
+  And no host with the TPM that ADR-015 requires fits the money cap, which is the owner's decision.
 
 ## 2. Counts
 
@@ -56,7 +68,7 @@ no host with the TPM that ADR-015 requires fits the money cap, which is the owne
 | Medium | 17 (VB-09 to VB-25) |
 | Low | 12 (VB-26 to VB-37) |
 
-By mark: the rule itself fails, 18; records disagree, 10; claimed fixed, is not, 3; open point judged,
+By mark: the rule itself fails, 15; records disagree, 13; claimed fixed, is not, 3; open point judged,
 5; invented or unsupported, 1.
 
 ## 3. Findings
@@ -197,8 +209,10 @@ for the vault. Whether the restricted state survives a restart of the vault is n
 4. The cancelled message is in the queue again. At its hold time the vault relays it. The edge has never
    seen its id, and sends it. ADR-006 point 9 names this as the thing the restored-queue rule prevents.
 5. The vault's next snapshot has a version that is not higher than the one the edge holds. The edge
-   refuses it, and every later one. After 36 hours sending stops. After 16 days the edge answers `451`
-   to all mail. No record says how the vault leaves this state.
+   refuses it, and each later one until the vault's counter has passed the edge's, which takes about as
+   long as the rollback went back. After a rollback of more than 36 hours sending stops meanwhile. After
+   one of more than 16 days the edge ends up answering `451` to all mail. No record says how the vault
+   leaves this state sooner.
 6. An account made on Monday is unknown to the vault, with the result of VB-06.
 
 **Smallest fix.** ADR-007 point 8: "The edge's handshake frame carries the version and signature of the
@@ -545,8 +559,8 @@ floor."
   the defaults the condition is never true, and the test "a record that is too large for one recipient
   gets `552 5.3.4`" cannot be run on a correctly sized install.
 - The share is not "a cap that does not change". It is the limit divided by the number of accounts. Point
-  5 allows a limit of 4 GiB. With more than about 62 accounts (4 GiB divided by 64 MiB) the share is
-  smaller than one record of the largest bucket. `init` does not refuse that.
+  5 allows a limit of 4 GiB. With 64 accounts or more (4 GiB divided by 64 MiB) the share is smaller
+  than one record of the largest bucket. `init` does not refuse that.
 - "Only" forbids `552 5.3.4` for a message over the size limit, and no record of this group gives that
   case another reply.
 
@@ -833,8 +847,9 @@ measurement that will set it. These have neither a source in the spec, nor a rul
 ADR-019's table: the notice after the vault has been unreachable for 6 hours; the spool notices at 70%
 and 90%; "at most 4 notices a day"; the WARN below 3 days of cover; the 4 GiB minimum; the "1 day
 (slack)" inside the 21 days. Three more are fixed by rulings X-3 and X-4 with no source and no mark of
-judgment: the 36 hours, "at least hourly", and the 7-day window for the measured rate. Most of them were
-in ADR-016 before the fixes (commit `5213456`). The 4 a day now covers nine triggers, and only two have a
+judgment: the 36 hours, "at least hourly", and the 7-day window for the measured rate. The figures in
+ADR-016 points 3 and 5 were in the record before the fixes (commit `5213456`), so the fixes did not
+bring them in; they also did not list them. The 4 a day now covers nine triggers, and only two have a
 stated order.
 
 **Scenario.** On a day with a restore, a waiting roster, a rebuild and a spool at 90%, the fifth and
@@ -1009,8 +1024,8 @@ empty (1 GiB against 0.68 GiB for 14 days at 200 messages a day and 256 KiB). Th
 for each account. The sentence in ADR-008 does not. In the pilot each account has 4 GiB and it does not
 arise.
 
-**Scenario.** At the design point one member receives 300 messages a day. Their share fills on day 13.
-The install's cover check shows more than 14 days.
+**Scenario.** At the design point one member receives 300 messages a day. Their share fills before the
+14 days are up. The install's cover check shows more than 14 days.
 
 **Smallest fix.** ADR-008 point 1 adds: "for the install as a whole; one account's cover is its share
 (ADR-016 point 4)."

@@ -877,7 +877,8 @@ one of five groups:
   Applied to the records.
 - **Working reading** (X-51 to X-70, with X-43, X-44 and the two sentences of X-42): the CTO's reading, recorded
   so that work can go on. Each needs the CEO's yes through the change request (SCR) that its record owes. None is
-  in force as a decision. The numbered points that carry the text of one mark it "not in force" there: ADR-008
+  in force as a decision. X-66 is withdrawn and gives no reading: its question is open for SCR-003.
+  The numbered points that carry the text of one mark it "not in force" there: ADR-008
   points 3 and 6 and ADR-019 point 3 (X-43); ADR-018 point 6 (X-42); ADR-016 point 4 (X-44) and point 5 (X-44 and
   X-63); ADR-001 point 1, ADR-009 point 9 and ADR-014 points 2 and 4 (X-70, which stops text of design B). No
   other numbered point was rewritten for one.

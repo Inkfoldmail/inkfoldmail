@@ -154,7 +154,8 @@ root needs:
    `inkfoldmail/v1/sig/roster-cancel`. The roster it names is the link before it, and it is itself a link
    in the chain. It is signed by an owner key of the roster in force, for a link signed with the sheet, or
    by the owner recovery key of the roster in force, for an owner-signed link that changes a recovery key.
-   It voids the waiting link and everything behind it. **Where the link is already in force, a cancellation
+   It voids the waiting link. Design B adds "Everything behind it is void"; on a
+   "yes" to X-70 (point 2, not in force) nothing is stored behind a waiting link. **Where the link is already in force, a cancellation
    is refused with an alert.** It is placed on every host that has the waiting link before it goes anywhere
    else, and the tool reads each host back.
 
@@ -460,9 +461,8 @@ root needs:
   - *The 72 hours, at each kind of verifier:* a roster signed with the sheet, or one that changes a recovery
     key, waits, whatever its `created` date says; a receipt that shows it in force changes nothing; a
     successor signed under it gives it nothing and, on a "yes" to X-70, is refused and not stored; a
-    cancellation voids it and what stands behind it; a
-    configuration, list, lift or account end under it is refused and not stored; under the roster in force a
-    new seal epoch and a lift are accepted meanwhile.
+    cancellation voids it; a configuration, list, lift or account end under it is refused and not stored;
+    under the roster in force a new seal epoch and a lift are accepted meanwhile.
   - *Hosts:* no process starts without a signed configuration; a keyed edge has no listener and accepts no
     link; it serves after configuration 2 and the empty list are placed on it, with no link up; a serving
     host refuses to be provisioned; a key file on a blank edge is destroyed; an edge refuses a vault whose

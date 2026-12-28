@@ -7,8 +7,7 @@
   and 8 rewritten on 2026-12-28 from designs A, B and C in `spec/review/second-review/redesign/`.
 
 > **Still open (2026-12-28).** Points 1 to 5 can be read as they stand, and point 7 on a "yes" to WB-09. Point 8
-> is not to be built
-> on yet:
+> is not to be built on yet:
 > - the hand-over list has no settled home or moment of writing (VB-12), and point 8 (c) and every list
 >   of missing mail rest on it;
 > - what a lift does for a member whose device is in no adopted list is not settled (YC-01, ZA-01 to

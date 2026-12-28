@@ -284,7 +284,7 @@ forgets who held an address.**
    replace a pin, revive an address its member killed, or set `may_send`.
 9. **Reply codes, and the addresses after a rebuild.** An address that is killed or stopped, or that has
    no holder record in a domain with no catch-all, gets `550 5.1.1`, as today. ADR-016 point 11 has
-   the full table of answers, for each kind of recipient in each state, with the enhanced codes.
+   the table of answers, for each kind of recipient in each state. It still lacks three rows (X-53, not in force).
 
    *After a rebuild the list is the authority.* The edge starts with nothing and is filled from one list
    that the owners sign (ADR-001 point 7). All address and domain entries are installed as they stand,

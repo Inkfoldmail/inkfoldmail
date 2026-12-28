@@ -185,8 +185,8 @@ lifetime of everything reception depends on.
    *Not in force: three more triggers.* Working readings; each needs the CEO's yes through SCR-003.
    - A sender network has reached its cap (ADR-008 point 6) while the vault is unreachable. The notice gives the
      count of such networks (X-44).
-   - The edge has received no snapshot for 36 hours (X-63). Point 3 already asks for this alert, and the list above
-     lacks it.
+   - The edge has received no snapshot for 36 hours (X-63). The alert itself stands: point 3 asks for it.
+     Not in force is only its place among these notices, which the list above lacks.
    - A snapshot arrives whose moment of issue, taken as its expiry less 16 days, is already more than 36 hours old
      by the edge's clock (X-63).
 

@@ -1,0 +1,9 @@
+#![forbid(unsafe_code)]
+//! The framer, seen through its public interface only.
+
+mod boundaries;
+mod chunks;
+mod commands;
+mod limits;
+mod session;
+mod smuggling;

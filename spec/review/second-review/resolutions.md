@@ -142,7 +142,7 @@ ADR-016 point 4 is rewritten once, for both findings.
    after the edge has read and discarded to the end of the data; an account over its share gives
    `452 4.2.2`; a recipient beyond what fits at the declared `SIZE` gives `452 4.5.3` at `RCPT`;
    `552 5.3.4` is given only when the sealed record for a single recipient exceeds a cap that does not
-   change.
+   change. (The clause on `552 5.3.4` is withdrawn by X-43.)
 
 ### X-6. What suspending an account does (RC-14)
 
@@ -866,6 +866,201 @@ restore path cannot be walked to its end (VB-03 to VB-06, VB-08).
   vault before the lift.
 - VB-12 to VB-37 are ruled after that design, with VA-07 to VA-25.
 
+## Rulings of 2026-12-28 on the open findings
+
+`open-findings.md`, in this folder, lists 67 rows that no ruling settled and proposes an answer for each.
+Its class "CTO" is wider than the CTO's own test, which is used here: anything that changes what a party
+accepts, refuses or sends, or a part that B0.9 of the spec protects, needs the CEO's yes. So each row is in
+one of five groups:
+
+- **Ruled** (X-33 to X-50): wording, consistency and marking. Applied to the records.
+- **Working reading** (X-51 to X-69): the CTO's reading, recorded so that work can go on. Each needs the
+  CEO's yes through the change request (SCR) that its record owes. None is in force as a decision, and no
+  numbered point of a record was rewritten for one.
+- **Put to the CEO** with a recommendation (list C), **left unruled** (list D), and **the CEO's** (list E).
+
+The rows that the table marks `waits` stay as they are: they wait for WA-10, WB-09, WC-11 or the unsettled
+reset. No SCR named here is written yet. A number that a ruling needs and does not have is a "number to set".
+
+### Ruled
+
+- **X-33 (VA-09).** Ruled. Check 4 of ADR-018 point 3 reads "this account has permission to send from that
+  address". A negative test is added, and the case joins demonstration 3. ADR-018 point 9 already stated
+  the intent.
+- **X-34 (VA-10).** Ruled. A move is visible to the member "unless an owner key and the vault forge the
+  receipt, and that pair then also reads new incoming mail". "Only a reset ends that" gains "and in ordinary
+  running the reset reaches the edge through that vault". The reviewer's table, of what each party and each
+  pair of parties can do to a member, goes into SCR-002.
+- **X-35 (VA-11, first part).** Ruled. Each record that names the password as a limit on a release says that a
+  compromised vault can skip the check. The member's warning comes "at the next receipt check, within a day",
+  in every record.
+- **X-36 (VA-21).** Ruled. H32 and H42 in `adr/000-decisions.md` name the `send_holder`: the first account the
+  address was given to, unless a release has passed the say on. H35 loses "while they contest the install
+  cannot change its owners", which is too broad. The open question on H42 below follows.
+- **X-37 (VA-22, fourth part).** Ruled. ADR-013 point 3 repeats that no grant can give `mailer-daemon`
+  `may_send`.
+- **X-38 (VA-23, VB-26).** Ruled. Every figure with no measurement and no spec text behind it is marked
+  "starting value, judgment" and is listed in its record with the measurement that sets it. None is written
+  into a wire type before it is set. ADR-016 point 5 gives the order of its notices: an unsealing failure
+  first, an expiry second, then the others in the order listed.
+- **X-39 (VA-25; VB-37, first and fifth items).** Ruled. `spec/evp.md` names two frames: the vault's
+  declaration on suspensions, and the edge's report that it lost its outbound record. The rules themselves
+  are settled.
+- **X-40 (gap e).** Ruled. WA-02 and XA-05 are "Not settled (step 4)", as design A, section 9, says. The two
+  rows in design A's status tables that call them closed are to be read so. Design A itself is not changed
+  here. Nothing is proposed for step 4.
+- **X-41 (VB-01, opened by X-30).** Ruled. Space counted at `RCPT` is freed when the transaction ends without
+  a commit: `RSET`, a new `MAIL`, `QUIT`, a dropped connection, or a session time limit of B5.1.
+- **X-42 (VB-14, second part).** Ruled. ADR-018 point 6 has one table of a submission's states, made from what
+  the records already say, and two sentences: "The vault holds the submissions of a suspended account and
+  relays none." "The edge goes on trying a submission it has accepted while it has no authority." A stop
+  and a suspension go on applying as ADR-018 point 7 says.
+- **X-43 (VB-15, first part).** Ruled. The rule for a message "that can never fit" is deleted. `init` and the
+  configuration check refuse a spool limit under which one account's share is smaller than one record of the
+  largest padding bucket, so the case cannot arise. This withdraws the last clause of X-5 point 3. The reply
+  for a message over the size limit is VB-15, second part, in list E.
+- **X-44 (VB-25).** Ruled. ADR-016 point 5 gains a trigger, with a count: a sender network has reached its cap
+  while the vault is unreachable. The promise of point 4 says "from each sender network that stays under its
+  cap".
+- **X-45 (VB-29).** Ruled. "Time" in the hand-over list is the hour, as in `received_hour`. SCR-002 names the
+  list as a record at rest on the edge and says whether it is encrypted.
+- **X-46 (VB-31).** Ruled. ADR-020 point 4 points to ADR-019's table for everything marked "before primary
+  mail".
+- **X-47 (VB-32).** Ruled. In ADR-020 the relay field "keeps its fixed size and carries padding only", as
+  INV-14 demands.
+- **X-48 (VB-34, first, second and fifth items).** Ruled. Lifting a suspension restores the same state "except
+  for submissions that failed at the queue's time limit meanwhile". `not_before` is the start of a key's
+  validity only, and the hold time in the signed body is `hold_until`, the name that B5.4 and B5.5 already
+  use. ADR-008 says that the test of `init` waits for two numbers.
+- **X-49 (VB-36).** Ruled. The 45% headroom of ADR-008 point 1 is for the install as a whole. One account's
+  cover is its share (ADR-016 point 4).
+- **X-50 (VB-37, second item; FX-25), narrowed.** Ruled. At the cap on signatures verified or on DNS queries
+  the edge stops verifying and records the result as stopped, never as a pass. Which reply the message then
+  gets is not ruled here: it is card T12's (card T10, open point OP-10).
+
+### Working readings
+
+- **X-51 (VA-12, second part).** Working reading; needs the CEO's yes through SCR-009. The vault accepts a
+  re-anchor binding only when its AIK and recovery key equal those it holds for that account and the step
+  adds no device. Otherwise it refuses. Only an owner may issue the invite.
+- **X-52 (VA-22, first part).** Working reading; needs the CEO's yes through SCR-004. ADR-013 point 5 loses the
+  words "in its receipt", because the receipt has no field for an omitted stop. The same point already keeps
+  the stop in force until an explicit lift, and the notice to the operator stays (ADR-016 point 5).
+- **X-53 (VA-22, second part; VB-27; VB-37, third item; FX-36).** Working reading; needs the CEO's yes through
+  SCR-003.
+  1. ADR-016 point 11 is the only place where a reply at `RCPT` is stated. The other records cite it.
+  2. Where two rows apply, the temporary answer wins, except for a stop or a kill that the edge has
+     verified, which stays `550 5.1.1`. The order concerns rows that overlap: the rows for an unknown
+     address and for an ended account keep their `550 5.1.1` where no temporary row applies. Not settled:
+     the column "Snapshot expired" gives `451` for a stop and a kill too.
+  3. The two `[OPEN]` cells, a holder record in a retired domain, are a temporary reply and not `550 5.1.1`: a
+     refusal that nobody has verified must not be permanent. This replaces the CTO's earlier leaning.
+  4. Codes come from the spec where it has one: `451 4.7.0` for no valid key, `452 4.3.1` for a full spool or a
+     sender network at its cap. Elsewhere the bare code stands until the SMTP reply table is written.
+     `4.3.0` is not used. Replies that the spec lacks (a message over the size limit, no free session) are
+     new replies in B5.1.
+- **X-54 (VA-22, third part; gap h).** Working reading; needs the CEO's yes through SCR-009. The sentence of
+  ADR-014 point 3 is corrected and no field is added. A roster, a configuration, a list and a lift are bound
+  to their roster by what they carry; the rebuild list carries the roster's hash, not its serial (ADR-001
+  point 7). An account end and a cancellation are judged by the roster in force at the verifier when they
+  arrive, and the verifier tries each key of that roster. The cost: an end signed earlier is taken later if
+  its signers still meet the threshold. A delegation ends with the key that verified it, which the edge
+  records when it accepts it. The label of the account end is set with the contracts (ADR-003 point 2).
+- **X-55 (VA-24, first part).** Working reading; needs the CEO's yes through SCR-003. The release is a field of
+  the grant (ADR-013 point 1), so the grant's signature covers it. The holder signs the release first. A
+  grant whose release was removed fails its signature.
+- **X-56 (VA-24, third part; VB-34, sixth item).** Working reading; needs the CEO's yes through SCR-004 for the
+  `Submit` frame and SCR-005 for the outbound record. The edge refuses a `Submit` whose frame id differs
+  from the signed `submission_id`, and the outbound record is keyed on the signed id.
+- **X-57 (VB-02, first point opened by X-31).** Working reading; needs the CEO's yes through SCR-005. An
+  explicit `key-expired` to the first relay of an id is final and means "not accepted". "Outcome unknown"
+  stays for no answer, and for any answer to a repeat after no answer. It would narrow X-31, which stands
+  until then. It rests on the edge keeping every accepted id until the vault acknowledges it; if the
+  outbound record can be lost unseen (VB-21, second part), the letter of X-31 is the safer one.
+- **X-58 (VB-02, second point opened by X-31).** Working reading; needs the CEO's yes through SCR-005. Each
+  account has a limit on the outcomes the edge keeps, number to set. At the limit the edge defers that
+  account's new submissions until the vault acknowledges. Nothing is dropped.
+- **X-59 (VB-07, second part, opened by X-32).** Working reading; needs the CEO's yes through SCR-004, and
+  follows the CEO's answer on X-32. The gate on moving an address waits for the kept records too. The damaged
+  commit record is removed when every record kept because of it has left the spool. The alert is the direct
+  notice of ADR-016 point 5. On a "no" to X-32 the kept records never leave by delivery, and the gate then
+  needs an operator's act.
+- **X-60 (VB-12, gap k).** Working reading; needs the CEO's yes through SCR-004. The hand-over list lives beside
+  the commit records on the spool filesystem and is kept when the pin store is discarded. The departure mark
+  is the list entry, in one synced write. The audit chain takes one entry for each commit when it becomes
+  durable. The text of `250` does not change: the test harness matches its messages by its own message ids.
+  This is necessary for the restore drill and not sufficient (requests 1 to 5, list E).
+- **X-61 (VB-16).** Working reading; needs the CEO's yes through SCR-003. The unit stays sealed bytes (B5.1). At
+  `RCPT` each recipient is reckoned at its padding bucket plus the sealing overhead (number to set, from
+  `spec/crypto.md`), and a declared `SIZE` within a slack of a bucket's edge (number to set) is reckoned in
+  the next bucket. "Eight recipients fit" is corrected to what that arithmetic gives.
+- **X-62 (VB-17).** Working reading; needs the CEO's yes through SCR-003. While the vault is unreachable or
+  restricted the "mailbox full" flag is not applied, and the account's share of the spool alone bounds it. The
+  flag is cleared by a snapshot, or by an `Ack` that stored a record.
+- **X-63 (VB-18, gap a).** Working reading; needs the CEO's yes through SCR-003. No new field. The vault sets a
+  snapshot's expiry exactly 16 days after issue. The edge accepts an expiry up to 16 days and 5 minutes
+  ahead, and takes the moment of issue as the expiry less 16 days. Both 36-hour rules count from that
+  moment. The figure comes from B3.3, "tokens are rejected past 5 minutes of skew"; using it for snapshots is
+  the reading. Until this or another answer is accepted, the 14 days are not safe in the ordinary case.
+- **X-64 (VB-20).** Working reading; needs the CEO's yes through SCR-004. One table lists every refusal that the
+  vault can give at the header frame and at the end frame. A refusal that is neither "over quota" nor "no
+  such account" never holds the account's other records, keeps the refused record and alerts the operator at
+  once.
+- **X-65 (VB-21, first part).** Working reading; needs the CEO's yes through SCR-005. No submission key is
+  destroyed automatically because the outbound record is absent. `init` writes the empty record. If
+  `edge-out` starts and finds none, it does not run and alerts the operator, and only an operator's command
+  destroys the keys. Reception is not touched.
+- **X-66 (VB-24).** Working reading; needs the CEO's yes through SCR-003. "10 minutes for DATA" (B5.1) is read
+  as a total for the DATA phase, the stricter reading. The load of demonstration 5 (how many sender networks,
+  how slow, how large) is a number to set, and ADR-019 point 3 is to state for how many slow networks the
+  separation holds at the starting values.
+- **X-67 (gap c).** Working reading; needs the CEO's yes through SCR-004. Design A's rule: the vault's "no such
+  account" is final only with an account end. In every other case it is a deferral and an alert, and the
+  record is kept. It binds from the moment the end record is in the contracts; until then ADR-019 point 7
+  stays as it is in ordinary running.
+- **X-68 (gap g).** Working reading; needs the CEO's yes through SCR-009. The owner device never connects to
+  anything. Another computer fetches the host's request file, and that channel proves nothing. The tool lists
+  a key only after the owner has compared its fingerprint with the host's console.
+- **X-69 (gap j).** Working reading; needs the CEO's yes through SCR-002. `edge-spool` stays the only writer of
+  the pin store while the edge runs. The command that places a file only asks it to read the fixed path, and
+  it verifies and writes. On a blank host the edge is not running and the provisioning command writes. Falls
+  away on a "no" to WB-09.
+
+### C. Put to the CEO: accept for the pilot, loss stated
+
+Not in force. The CTO recommends "accept for the pilot, with the loss stated" for each.
+
+- **VA-11, second part, with VA-24, second part.** A release has no delay and cannot be withdrawn, so one made
+  with a copied device, an owner key and the vault cannot be undone. *Alternative:* a waiting time with a
+  signed withdrawal, which is a new signed record and a new state at the edge.
+- **VA-13.** The first holder keeps the say over sending for good. The operator guide tells owners to give role
+  addresses to a role account first; an account that the edge has pinned is removed only by an account end;
+  the onboarding text covers a device with neither words nor password. *Alternative:* reserved names in the
+  owner-signed configuration.
+- **VA-17.** Facts that only the lost edge made (`send_holder`, `assigned_by`, stops, whether a domain ever had
+  a catch-all) return through the owners' list with no key behind them. The tool shows each one, and the
+  owner confirms every one if the lost epoch is marked compromised. Falls away on a "no" to WA-10, part 1.
+- **VB-21, second part.** The loss, or an older state, of the spool filesystem alone is not detected. After a
+  restore the tool shows "unknown" and not zero. *Alternative:* a header with a counter, reported in the
+  handshake.
+
+### D. Left unruled by the CTO
+
+- **VA-19, first part.** What a device keeps while a reset waits for the edge in ordinary running. *Either* the
+  device keeps nothing and the member makes the reset again with the same words, which would withdraw
+  "keeps what it needs to sign it again" (X-29 point 4). *Or* a derived key stays in the platform's key store
+  for a limited time, number to set. The question sits beside the unsettled reset of design A, section 9.
+- **Gap (f).** A roster link signed under a waiting roster. *Either* design B's rule: the verifier stores it
+  behind the waiting one, with a bound on how many (number to set), and X-21 point 2 is narrowed to "a second
+  successor of the same link is refused". *Or* X-21 point 2 as it stands: the verifier refuses it and stores
+  nothing, at the cost of one more wait. The attack reports must be read first.
+
+### E. The CEO's
+
+VB-06 (the part left), VB-07 first, VB-14 first part, VB-15 second part, VB-19, VB-22, VB-23, VB-28, VB-30, and
+requests 1 to 5 of design C. Each is in the CEO's list under "Open questions carried forward", with the
+recommendation where the table gives one.
+
 ## Every finding
 
 Severity is the reviewer's. C is critical, H high, M medium, L low.
@@ -1018,7 +1213,7 @@ from the second and third.
 | FX-22 | high | After a TPM loss the edge must report submissions as "outcome unknown" but cannot read their ids, while ADR-006 fails the same submissions as `key-expired` and offers to resend | **Fixed**, ruling X-26 point 1 |
 | FX-23 | medium | "Accounted for" has no case for a record removed without a notice, and is counted against commit records that are removed | **Fixed**, ruling X-28 point 2 |
 | FX-24 | low | The ruling has the vault speak in `Hello`, which is the edge's frame in B5.3 | **Fixed**, ruling X-25 point 5. **Later document** for the name: `spec/evp.md` |
-| FX-25 | medium | No reply is given for the caps on signatures verified and on DNS queries | **Later document**: settled with the numbers, in the sender-authentication contract (card T10) |
+| FX-25 | medium | No reply is given for the caps on signatures verified and on DNS queries | **Fixed in part**, ruling X-50: the edge stops verifying and records the result as stopped. **Later document** for the reply (card T12) and the two numbers |
 | FX-26 | medium | The store of delivery ids was called bounded and is not | **Fixed**, ruling X-28 point 1. The retention is a number still to set |
 | FX-27 | high | If the vault and the edge are both lost, each recovery needs the other's state, and no record gives the order | **Open**. Carried forward; the records say the case is not covered |
 | FX-28 | high | With no declared `SIZE`, a message to many recipients that passes 512 MiB is deferred and no retry can succeed | **Fixed**, ruling X-28 point 3 |
@@ -1029,7 +1224,7 @@ from the second and third.
 | FX-33 | medium | A repeated `Submit` from a device stopped after the message went out is refused before the record is read, so a sent message shows as failed | **Fixed**, ruling X-26 point 2 |
 | FX-34 | high | A device whose keys were copied holds the AIK and, with a compromised vault, can list itself as active again. This is demonstration 3's revoked-device case | **CTO decision H43**, ruling X-22 |
 | FX-35 | low | No ruling says what happens at the outbound limits or at the limit on failure notices | **Fixed**, ruling X-26 points 3 and 4 |
-| FX-36 | low | Two cells of ADR-016's answer table are open (an address with a holder in a retired domain), and two `451` answers have no enhanced code | **Later document**. Carried forward |
+| FX-36 | low | Two cells of ADR-016's answer table are open (an address with a holder in a retired domain), and two `451` answers have no enhanced code | Working reading X-53 for the cells, not in force. **Later document** for the codes |
 | FX-37 | low | What `store_head` covers was said in pieces | **Fixed**, ruling X-27 point 7 |
 | FX-38 | medium | No record says that root on the edge host can send as any address with the domain signing key | **Fixed**: stated as a residual, ruling X-17 point 5 |
 | FX-39 | low | Seams between records: a wrong pointer in ADR-013 point 1; ADR-013 point 8 lists "quota state" where ADR-016 says "mailbox full" flag | **Fixed** in ADR-013 |
@@ -1057,40 +1252,78 @@ from the second and third.
 
 ## Open questions carried forward
 
-**Opened by applying X-30 to X-32 (2026-12-28), not ruled:**
+### For the CEO
 
-- X-30: when space counted at `RCPT` is freed if the transaction is dropped. A sender who issues
-  `RCPT` and never sends `DATA` could otherwise hold a member's share.
-- X-31: a first `Submit` that the edge answers with `key-expired` has been relayed, so by the letter
-  it is "outcome unknown". The vault must know a key is gone before it relays; no record says how.
-- X-31: no limit on the outcomes the edge keeps while the vault never acknowledges them.
-- X-31: ADR-006 point 9 still offers to send a restored submission again. Goes to the redesign of the
-  restricted vault.
-- X-32: when a damaged commit record is finally removed; which operator notice of ADR-016 point 5 the
-  alert is; and ADR-016 point 8's move gate does not mention the records kept this way.
-- X-32: ADR-019 quotes the CEO's rule "delivery workers consume only committed work"; delivering
-  records kept after damage is an exception to it and needs the CEO's yes.
+One list. A recommendation is the CTO's, and is given where there is one. Nothing here is in force.
 
+*Already asked:*
+
+- **WA-10, WB-09 and WC-11,** the questions of designs A, B and C: whether the owners' list may name every
+  member's key at an edge rebuild; whether a file that an owner signed, placed on a host, may change that
+  host; whether a restarted vault may serve members while the edge is out of reach.
+- **H41.** No bounce for mail that waits on the edge when its TPM is lost.
+- **X-32, delivery (VB-07, first part).** ADR-019 quotes the CEO's rule "delivery workers consume only
+  committed work". Delivering records kept after a damaged commit record is an exception to it.
+  Recommendation: yes, as X-32 says.
+
+*Accept a loss for the pilot* (list C above; recommendation for each: accept, with the loss stated):
+
+- **VA-11 and VA-24.** No delay and no withdrawal of a release.
+- **VA-13.** The first holder of an address keeps the say over sending from it, role addresses included.
+- **VA-17.** Facts that only the lost edge made have no key behind them after a rebuild.
+- **VB-21.** The loss or rollback of the spool filesystem alone is not detected.
+
+*New answers needed* (list E above):
+
+- **VB-06, the part left.** A member cannot get into an account that was created empty after the backup. The way in
+  is request 3 of design C, below. Until it is accepted: the account cannot be entered, the owner ends it and
+  makes a new one, and the loss is stated.
+- **VB-14, first part.** "Outcome unknown" is not a state in B5.5. Recommendation: add it in the change request
+  that already carries `key-expired`, which also says whether the sealed message is kept.
+- **VB-15, second part.** The spec gives no reply for a message over the size limit. Recommendation: `552 5.3.4`
+  for that case and in no other.
+- **VB-19.** After a restart the edge cannot know how much each sender network holds. Recommendation: the
+  commit record carries the sender's network prefix, which is new data at rest and a line in the threat model.
+  *Alternative:* the count starts at zero after a restart, which weakens a cap of B5.1.
+- **VB-22.** INV-2 says the edge's own keys live only in `edge-keyd`. Recommendation: SCR-001 states the reading for
+  a key made for one message and held only in locked memory, and the outbound record's key stays in
+  `edge-keyd`.
+- **VB-23.** A second edge is in the spec's V1 table, and every record assumes one. Recommendation: V1 has one
+  edge, in one row of ADR-020, and SCR-008 takes the second out of the spec's V1 table.
+- **VB-28.** A record lost on disk takes its return path with it, so no notice can go out. Recommendation: handle
+  it as a damaged record and add it to H41. *Alternative:* the sealed return path in the commit record.
+- **VB-30.** No process exists that can send the notice when unsealing fails. *Either* one starts before
+  `edge-keyd`, which changes the start order of B3.2, *or* such an edge sends nothing and the vault's alert for
+  a lost link is the only signal. The table recommends neither.
+- **Requests 1 to 5 of design C, section 9.** They block the restore drill, with the cryptographer's review:
+  1. whether a reset replaces the account key and the reading keys. The records lean to "replaced";
+  2. how long the device that made a reset keeps the earlier reading keys. Design C asks for 35 days;
+  3. the call in two halves by which a listed device gets into an account with no password record;
+  4. how a device hands the vault again the wrapped keys that a restore lost;
+  5. what ties a wrap and a recovery identity to the reset they are registered for.
+
+### Not the CEO's
+
+- **Left unruled by the CTO:** VA-19, first part, and gap (f) (list D above).
+- **The working readings X-51 to X-69** go to the CEO through their change requests, which are not written.
+- **"Ordinary alerts" in ADR-016 point 5** (VB-30, second half) is not defined. Not ruled here.
 - **The published load of demonstration 1.** No record sets it. The CTO sets it in the test plan,
   from a measurement: the rate, the sizes and how many sender networks it comes from (ruling X-4).
 - **The second store for primary mail.** Decided in outline (H37), not designed (ruling X-16 point 7).
-
 - **`ServerSetup`.** Spec B5.7 seals the login service's secret under a key "unlocked by the owner key
   or a TPM". The owner key is no longer on the vault (ADR-014). What unlocks it is not decided. With
   login separate from decryption, a stolen copy lets an attacker guess passwords offline, which yields
   logins and no mail keys. Owner: SCR-007.
-- **The vault and the edge both lost at once (FX-27).** A restored vault takes the edge's lists before
-  it admits a device, and a rebuilt edge takes the vault's replay. No record gives the order. Owner:
-  ADR-007 and ADR-013, before the pilot's restore drill. Until then the records say the case is not
-  covered.
-- **What the edge does at the caps on signatures verified and on DNS queries (FX-25).** Set together
-  with the two numbers, in the contract for sender authentication (card T10).
-- **Two cells of ADR-016's answer table (FX-36):** an address with a holder record in a domain that has
-  been retired. The CTO's leaning, a judgment: `550 5.1.1`, as for a killed address. Owner: ADR-016,
-  before the freeze. The enhanced codes for the two plain `451` answers are fixed with the SMTP reply
-  table in the same step.
-- **Frame names (FX-24):** the vault's handshake frame, the suspension frame and its lift. Owner:
-  `spec/evp.md`.
+- **The vault and the edge both lost at once (FX-27).** The order of repair is in the redesigns (the edge first,
+  from the list and the cards) and rests on WA-10 and WB-09. Its reset parts are not settled (design A,
+  section 9). Owner: ADR-007 and ADR-013, before the pilot's restore drill.
+- **The reply when a message reaches the cap on signatures verified or on DNS queries (FX-25).** What the edge
+  records is ruled (X-50). The reply is card T12's (card T10, open point OP-10), and the two numbers are
+  still to set.
+- **The enhanced codes for the plain `451` answers (FX-36)** are fixed with the SMTP reply table. The two open
+  cells have a working reading (X-53).
+- **Frame names (FX-24, X-39):** the vault's handshake frame, the suspension frame and its lift, the declaration on
+  suspensions, and the report of a lost outbound record. Owner: `spec/evp.md`.
 - **A signing key for each device (X-22),** so that a copied device can be cut off without the
   recovery words. After V1.
-- **A delayed release for an address whose last sender cannot sign (H42).** Before primary mail.
+- **A delayed release for an address whose `send_holder` can no longer sign (H42).** Before primary mail.

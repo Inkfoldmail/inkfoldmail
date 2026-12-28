@@ -19,19 +19,19 @@ it does read files, and it treats them as hostile.
 
 ## The findings of the attack
 
-| Finding | Status | Where, and by which rule |
+| Finding | Status | Closed by (section and rule), or why open |
 |---|---|---|
-| WB-01 | Closed by, with one residual | Section 3.2: an app takes a link or a cancellation from any carrier, and "Setting the roster by hand". Residual: a member who is talked into a false fingerprint |
-| WB-02 | Closed by | Section 3.2, "Forks": the cost, and the tool's refusal to sign while a host has not reported |
-| WB-03 | Closed by | Section 3.1, "Always new keys" |
-| WB-04 | Closed as a rule, residual stated | Section 3.4, step 0; the replay of VB-05; section 8. A burglar who cancels in time still forces the install to be founded again |
-| WB-05 | Closed by, for a threshold above 1 | Section 3.1, "What one key may not sign alone". With a threshold of 1 there is no second key, and row 6 applies |
-| WB-06 | Closed by, with an addition | Section 3.4, "Provisioning while the vault still counts". The edge also needs the vault's newest snapshot, carried by file |
-| WB-07 | Closed by | Section 3.5, "Signed means in force" |
-| WB-08 | Closed by, number to set | Section 3.5, "What the tool reads" |
+| WB-01 | Closed, with one residual | Section 3.2: an app takes a link or a cancellation from any carrier, and "Setting the roster by hand". Residual: a member who is talked into a false fingerprint |
+| WB-02 | Closed | Section 3.2, "Forks": the cost, and the tool's refusal to sign while a host has not reported |
+| WB-03 | Closed | Section 3.1, "Always new keys" |
+| WB-04 | Closed, with one residual | Section 3.4, step 0; the replay of VB-05; section 8. A burglar who cancels in time still forces the install to be founded again |
+| WB-05 | Closed, for a threshold above 1 | Section 3.1, "What one key may not sign alone". With a threshold of 1 there is no second key, and row 6 applies |
+| WB-06 | Closed, with an addition | Section 3.4, "Provisioning while the vault still counts". The edge also needs the vault's newest snapshot, carried by file |
+| WB-07 | Closed | Section 3.5, "Signed means in force" |
+| WB-08 | Closed, number to set | Section 3.5, "What the tool reads" |
 | WB-09 | **Open** | Only the CEO can confirm the reading of INV-4. Question at the end of section 9. The rules it asks for are in section 3.1 |
-| WB-10 | Closed by | Section 3.1, "Reading back"; section 3.2, "A louder warning" |
-| WB-11 | Closed by | Section 2 (a configuration may name no vault); section 3.1 (the vault's first start; "root, once" is gone); section 6, "The clock" |
+| WB-10 | Closed | Section 3.1, "Reading back"; section 3.2, "A louder warning" |
+| WB-11 | Closed | Section 2 (a configuration may name no vault); section 3.1 (the vault's first start; "root, once" is gone); section 6, "The clock" |
 
 ---
 
@@ -163,8 +163,9 @@ has checked it against the public half in the configuration. Every kind of file 
 unsigned, signed by a removed key, for another install, too old, too large.
 
 *What one key may not sign alone* **[CEO decides]**. A configuration needs the threshold if,
-compared with the one in force on the verifier, it changes or removes the vault's link keys or the
-identity key, or removes an edge. Each verifier makes that comparison itself. Without this rule, one
+compared with the one in force on the verifier, it changes or removes any key that is already
+listed: the vault's link keys, the identity key, or a key of an edge. Each verifier makes that
+comparison itself. Without this rule, one
 stolen key of three and a login could cut off the true vault and put the edge into HOLDING (design
 C), and only a report and a lift would lead out. All other configurations need one key, as today. In
 the simpler design the threshold is 1 and the rule asks nothing more.
@@ -347,7 +348,7 @@ owner key is the threshold.
 | 2 | Sheet alone | Nothing on a host: files need a login. It can hand a roster to a member's app, which then shows the notice and counts | "The owners are changing" | Section 2. The owner cancels, and hands the cancellation to that app |
 | 3 | Sheet and a login on a running host | A roster that waits there 72 hours in the open. If no owner key cancels it, it is in force on that host | Nothing until the vault serves it. Then the notice, for 72 hours | Section 3.2; the operator notice (ADR-016 point 5); a cancellation |
 | 4 | Sheet and root on a blank edge | An edge under his roster. The vault and the apps refuse it. Mail that senders bring there he could read with root alone | Receipts stop or fail to verify | Section 3.1. Residual: the edge host |
-| 5 | One owner key, threshold 2 or more **[CEO decides]** | Signs grants and moves, as today. With a login on a host it can also place a configuration that adds an edge or a seal key, changes settings, or raises the version by up to 1,000. It cannot replace or drop the vault, drop an edge, change the roster, sign a rebuild list or end an account | A moved address, or a new seal epoch, at the next receipt check | ADR-014 point 3; section 3.1, "What one key may not sign alone". Residual: with the vault, row 11 |
+| 5 | One owner key, threshold 2 or more **[CEO decides]** | Signs grants and moves, as today. With a login on a host it can also place a configuration that adds an edge or a seal key, changes settings, or raises the version by up to 1,000. It cannot replace or drop the vault, replace or drop a listed edge, change the roster, sign a rebuild list or end an account | A moved address, or a new seal epoch, at the next receipt check | ADR-014 point 3; section 3.1, "What one key may not sign alone". Residual: with the vault, row 11 |
 | 6 | Threshold of owner keys, with a login on the hosts | Everything the owners can do: remove other owners at once; list any keys, the vault's included; end accounts; design A row 5 | Changed roster and seal epoch | **Residual.** In a household this is one key and one person |
 | 7 | A removed owner key alone | Nothing. A late cancellation is refused wherever the new roster is in force. An app that still counts, or a recovering one, accepts a cancellation that is handed to it | Nothing, or "the change was cancelled" | Section 3.2. The way out for the app: setting the roster by hand |
 | 8 | A removed owner key and the vault | Nothing against the edge or an app that has the new roster. An app that has not seen it can be kept on the old one: shown false edge keys, it seals its outgoing mail to them and believes forged receipts. **Every recovery starts from the roster in the wrap,** so every recovering member is exposed until somebody compares a fingerprint | A new seal epoch. The app shows the roster fingerprint, and at the end of a recovery it asks the member to compare it with the owner | **Residual**, for a recovering app and one that was offline. The way out is setting the roster by hand |

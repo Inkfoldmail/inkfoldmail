@@ -22,7 +22,7 @@ requests rewrite the same paragraph.
 
 | SCR | Spec sections | What it carries | Status |
 |---|---|---|---|
-| [001](001-requirements-and-invariants.md) | B0.6, B1.1, B1.2, B1.3 | FR-3, FR-7, FR-9; INV-1, 3, 4, 10, 11, 12, 14, 16; the memory and size budgets; what `doctor` must prove | Draft |
+| [001](001-requirements-and-invariants.md) | B0.6, B1.1, B1.2, B1.3 | FR-3, FR-5, FR-6, FR-7, FR-9, FR-19; INV-1, 3, 4, 10, 11, 12, 14, 16; the memory and size budgets; what `doctor` must prove | Draft |
 | [002](002-threat-model-and-architecture.md) | B0.4, B2, B3 | Adversaries and residual risks restated; the processes, their keys and what each may hold; the routing snapshot in the architecture; TPM-sealed edge keys | Draft |
 | [003](003-smtp-and-receive-path.md) | B5.1 | Recipient rules from grants; `451` and `552` cases; IPv6 units; streaming receive; receiving while the vault is away | Draft |
 | [004](004-sealing-spool-and-evp.md) | B5.2, B5.3 | Where authentication results sit; delivery ids; chunked delivery; one commit per message; new frames (pins, receipts, grants, snapshot, `Submit`); the protected return path | Draft |

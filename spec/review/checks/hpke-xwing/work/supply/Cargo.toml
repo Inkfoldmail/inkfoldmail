@@ -1,0 +1,12 @@
+[package]
+name = "supply"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[workspace]
+
+[dependencies]
+# What a product crate would write: the library plus its libcrux provider with the system RNG.
+hpke-rs = { version = "=0.8.3", default-features = false, features = ["libcrux"] }
+hpke-rs-libcrux = { version = "=0.8.3", default-features = false }

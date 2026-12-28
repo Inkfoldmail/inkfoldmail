@@ -1,0 +1,108 @@
+feature draft-ietf-hpke-pq: true
+feature draft-connolly-cfrg-hpke-mlkem: false
+
+== info/pt reading (observation, not counted)
+info decoded once  = "4f6465206f6e2061204772656369616e2055726e" (40 bytes)
+info decoded twice = "Ode on a Grecian Urn" (20 bytes)
+key schedule with info decoded once: matches vector = Ok(true)
+  derived key starts 100a6260ae1a2660, vector key starts 100a6260ae1a2660
+key schedule with info decoded twice: matches vector = Ok(false)
+  derived key starts aac32c932a564a5b, vector key starts 100a6260ae1a2660
+pt decoded once = "4265617574792069732074727574682c20747275746820626561757479" (58 bytes); ct is 74 bytes, minus the 16-byte tag = 58
+
+== a1 KEM decapsulation
+PASS shared_secret (32 bytes, e059d39125d1f09a..)
+-- a1 KEM decapsulation: 1 pass, 0 fail
+
+== a2 key schedule from the vector's shared_secret
+PASS key (32 bytes, 100a6260ae1a2660..)
+PASS base_nonce (12 bytes, b55542ef5c7fc75d..)
+PASS exporter_secret (32 bytes, 2838515658ae0c04..)
+-- a2 key schedule from the vector's shared_secret: 3 pass, 0 fail
+
+== a3 receiver: setup from skRm+enc+info, open every ct
+PASS receiver context key (32 bytes, 100a6260ae1a2660..)
+PASS open seq 0 (58 bytes, 3432363536313735..)
+PASS open seq 1 (58 bytes, 3432363536313735..)
+PASS open seq 2 (58 bytes, 3432363536313735..)
+PASS open seq 3 (58 bytes, 3432363536313735..)
+PASS open seq 4 (58 bytes, 3432363536313735..)
+PASS open seq 5 (58 bytes, 3432363536313735..)
+PASS open seq 6 (58 bytes, 3432363536313735..)
+PASS open seq 7 (58 bytes, 3432363536313735..)
+PASS open seq 8 (58 bytes, 3432363536313735..)
+PASS open seq 9 (58 bytes, 3432363536313735..)
+-- a3 receiver: setup from skRm+enc+info, open every ct: 11 pass, 0 fail
+
+== a4 receiver: exports
+PASS export 0 (32 bytes, 14b64c194571a8e6..)
+PASS export 1 (32 bytes, 7152f82449d4cd81..)
+PASS export 2 (32 bytes, e3759bd609d81501..)
+PASS export 3 (32 bytes, 3e9e46c25af47fe0..)
+PASS export 4 (32 bytes, 0dc9bd0216b18caa..)
+-- a4 receiver: exports: 5 pass, 0 fail
+
+== a5 negative control: a changed ct, aad and enc must not open
+changed ct: rejected
+changed aad: rejected
+changed enc: rejected
+-- a5 negative control: a changed ct, aad and enc must not open: 3 pass, 0 fail
+
+== b observation: provider secret_to_public(0x647a, skRm) = Err(UnknownKemAlgorithm)
+
+== b public key from private key (kem_key_gen_derand)
+PASS pkRm (1216 bytes, d3d102410970b8ba..)
+PASS skRm returned unchanged (32 bytes, b6bfa0299b955e85..)
+-- b public key from private key (kem_key_gen_derand): 2 pass, 0 fail
+
+== c DeriveKeyPair(ikmR)
+PASS skRm (32 bytes, b6bfa0299b955e85..)
+PASS pkRm (1216 bytes, d3d102410970b8ba..)
+-- c DeriveKeyPair(ikmR): 2 pass, 0 fail
+
+== d sender with ikmE
+PASS direct encapsulation: shared_secret (32 bytes, e059d39125d1f09a..)
+PASS direct encapsulation: enc (1120 bytes, ab354dd589f74ee0..)
+PASS setup_sender: enc (1120 bytes, ab354dd589f74ee0..)
+PASS seal seq 0 (74 bytes, a4ab74475a498ed7..)
+PASS seal seq 1 (74 bytes, 9a38169c711afe09..)
+PASS seal seq 2 (74 bytes, 0f2a23afb6d94fec..)
+PASS seal seq 3 (74 bytes, e5bad2306fccb51b..)
+PASS seal seq 4 (74 bytes, 923c933cbdc5955d..)
+PASS seal seq 5 (74 bytes, 0dd329bc293f83ac..)
+PASS seal seq 6 (74 bytes, ae092db4f524c459..)
+PASS seal seq 7 (74 bytes, 299434544769a352..)
+PASS seal seq 8 (74 bytes, 6f09ad8f28a51f7f..)
+PASS seal seq 9 (74 bytes, 90eb1a4fc6e9f6b5..)
+random bytes the library asked for: [64]
+-- d sender with ikmE: 13 pass, 0 fail
+
+== e X-Wing Appendix C on the provider's KEM
+PASS 0 keygen(seed): pk (1216 bytes, e2236b35a8c24b39..)
+PASS 0 keygen(seed): sk (32 bytes, 7f9c2ba4e88f827d..)
+PASS 0 decaps(ct, sk): ss (32 bytes, d2df0522128f09dd..)
+PASS 0 encaps(pk, eseed): ct (1120 bytes, b83aa828d4d62b9a..)
+PASS 0 encaps(pk, eseed): ss (32 bytes, d2df0522128f09dd..)
+PASS 1 keygen(seed): pk (1216 bytes, 0333285fa2536615..)
+PASS 1 keygen(seed): sk (32 bytes, badfd6dfaac359a5..)
+PASS 1 decaps(ct, sk): ss (32 bytes, f2e86241c64d60f6..)
+PASS 1 encaps(pk, eseed): ct (1120 bytes, c93beb2232670569..)
+PASS 1 encaps(pk, eseed): ss (32 bytes, f2e86241c64d60f6..)
+PASS 2 keygen(seed): pk (1216 bytes, 36244278824f77c6..)
+PASS 2 keygen(seed): sk (32 bytes, ef58538b8d23f877..)
+PASS 2 decaps(ct, sk): ss (32 bytes, 953f7f4e8c5b5049..)
+PASS 2 encaps(pk, eseed): ct (1120 bytes, 0d2e38cbf17a2e2e..)
+PASS 2 encaps(pk, eseed): ss (32 bytes, 953f7f4e8c5b5049..)
+-- e X-Wing Appendix C on the provider's KEM: 15 pass, 0 fail
+
+== f round trips with fresh throwaway keys
+suite 1, DHKEM(X25519): enc 32 bytes, ct 35 bytes
+PASS suite 1, DHKEM(X25519) seal then open (19 bytes, 7468726f77617761..)
+X-Wing 0x647a: enc 1120 bytes, ct 35 bytes
+PASS X-Wing 0x647a seal then open (19 bytes, 7468726f77617761..)
+-- f round trips with fresh throwaway keys: 2 pass, 0 fail
+
+== extra observation (not counted): decapsulation with an all-zero X25519 share: rejected, CryptoLibraryError("Decaps error EcDhError(Custom(\"HACL Error InvalidInput\"))")
+
+TOTAL 57 pass, 0 fail
+exit 0

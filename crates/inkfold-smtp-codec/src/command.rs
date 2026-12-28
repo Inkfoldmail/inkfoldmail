@@ -61,11 +61,14 @@ pub fn parse(mut line: &[u8]) -> Result<Command<'_>, Error> {
     while let [rest @ .., b' ' | b'\t'] = line {
         line = rest;
     }
-    // A laxer reader would take `BDAT<TAB>5` or `BDAT5` for a chunk, and commands for its bytes.
-    if let Some((verb, [next, ..])) = line.split_at_checked(4)
+    // A laxer reader would take ` BDAT 5`, `BDAT5` or `BDATA 5` for a chunk, and commands for its bytes.
+    let mut text = line;
+    while let [b' ' | b'\t' | 0, rest @ ..] = text {
+        text = rest;
+    }
+    if let Some((verb, rest)) = text.split_at_checked(4)
         && verb.eq_ignore_ascii_case(b"BDAT")
-        && *next != b' '
-        && !next.is_ascii_alphabetic()
+        && (text.len() < line.len() || !matches!(rest, [] | [b' ', ..]))
     {
         return Err(Error::BadChunkSize);
     }

@@ -49,7 +49,7 @@ not bare. So the framer never forgets it:
 | What comes next | Result |
 |---|---|
 | `BDAT` with a valid size | The command. The chunk must begin with LF, or it is `BareCr`; `BDAT 0 LAST` is `BareCr` too |
-| `BDAT` with a bad size | `BadChunkSize`: where the next chunk ends is unknown, so whether the CR is bare is too |
+| `BDAT` with a bad size, or a line that only a laxer reader takes for `BDAT` (see Errors) | `BadChunkSize`: where the next chunk ends is unknown, so whether the CR is bare is too |
 | Any other command: `RSET`, `EHLO`, `HELO`, `MAIL`, `RCPT`, `DATA`, `STARTTLS`, `NOOP`, `QUIT`, `VRFY`, `EXPN`, a malformed or an unknown one | `BareCr` in place of the command |
 | A line that is itself broken | Its own error: `BareLf`, `BareCr` or `LineTooLong` |
 | `accept` or `refuse` | `NothingToAnswer`, as after any chunk: `DATA` and `STARTTLS` never get that far |
@@ -74,7 +74,7 @@ Every error is final: the codec gives the same one forever. The session replies 
 | `BareLf`, `BareCr` | A line ending other than CRLF | `554 5.5.2` (B5.1) |
 | `EarlyBytes` | The client did not wait after `DATA` or `STARTTLS` | `554` (B5.1) |
 | `LineTooLong` | More than 512 bytes | `500 5.5.2`, proposal |
-| `BadChunkSize` | `BDAT` without a space and a size that can be counted (`BDAT<TAB>5` and `BDAT5` included): where the chunk ends is unknown | `501 5.5.4`, proposal |
+| `BadChunkSize` | `BDAT` without a space and a size that can be counted, so `BDAT<TAB>5`, `BDAT5` and `BDATA 5` too, or `BDAT` after nothing but spaces, tabs and NULs: whether a chunk follows, or where it ends, is unknown | `501 5.5.4`, proposal |
 | `NothingToAnswer` | `accept` or `refuse` with no `DATA` or `STARTTLS` open: a bug in the session | `421`, proposal |
 
 `Command::Malformed` (a known verb with wrong arguments) and `Command::Unknown` are not errors: the line

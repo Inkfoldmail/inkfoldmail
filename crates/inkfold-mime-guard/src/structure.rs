@@ -25,8 +25,8 @@ pub struct Structure {
 pub enum Leaf {
     /// Content of any type.
     Content(Part),
-    /// A message inside the message that is base64 or quoted-printable encoded, and that the guard
-    /// did not open. **Nothing inside it has been checked.** Whoever decodes it must pass the decoded
+    /// A message inside the message that is in a transfer encoding, such as base64 or
+    /// quoted-printable, and that the guard did not open. **Nothing inside it has been checked.** Whoever decodes it must pass the decoded
     /// bytes through [`crate::check`] before parsing them (SCR-012).
     EncodedMessage(Part),
 }
@@ -239,10 +239,13 @@ fn leaf(part: &MessagePart<'_>, limits: &Limits, budget: &mut Budget) -> Result<
     })
 }
 
-/// Whether the library would have decoded and opened `part` if we let it. A part without a content
-/// type is `Binary` only in a digest, where it is a message by default.
+/// Whether `part`, which the library did not open, is a message in a transfer encoding. An encoding
+/// that the library does not know counts too, because another reader may know it.
+///
+/// A part without a content type is `Binary` only in a digest, where it is a message by default.
 fn is_encoded_message(part: &MessagePart<'_>) -> bool {
-    part.encoding() != Encoding::None
+    let encoded = part.encoding() != Encoding::None || !part.has_known_transfer_encoding();
+    encoded
         && match part.content_type() {
             Some(kind) => {
                 kind.ctype() == "message" && matches!(kind.subtype(), Some("rfc822" | "global"))

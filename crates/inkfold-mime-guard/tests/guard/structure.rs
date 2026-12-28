@@ -65,6 +65,20 @@ fn an_encoded_message_is_not_opened_and_says_so() {
 }
 
 #[test]
+fn a_message_in_an_encoding_the_library_does_not_know_is_not_vouched_for() {
+    for encoding in ["base64;", "x-uuencode"] {
+        let message = format!(
+            "Content-Type: message/rfc822\r\nContent-Transfer-Encoding: {encoding}\r\n\r\nU3ViamVjdDogeQ0KDQpoaQ=="
+        );
+        let found = guard(message).expect("within the limits");
+        assert_eq!(
+            found.leaves,
+            [Leaf::EncodedMessage(part(Some("message/rfc822"), None, 24))]
+        );
+    }
+}
+
+#[test]
 fn an_encoded_message_in_a_digest_needs_no_content_type() {
     // In a digest, a part without a content type is a message (RFC 2046).
     let message = "Content-Type: multipart/digest; boundary=b\r\n\r\n\

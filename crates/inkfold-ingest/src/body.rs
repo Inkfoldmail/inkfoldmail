@@ -95,7 +95,7 @@ impl Parts {
 impl Head {
     /// Takes what `pkesk` and `envelope` still need, and gives back the rest.
     fn fill<'a>(&mut self, bytes: &'a [u8]) -> &'a [u8] {
-        let missing = self.len - self.bytes.len();
+        let missing = self.len.saturating_sub(self.bytes.len());
         let (head, rest) = bytes.split_at(missing.min(bytes.len()));
         // Exactly, or the room could be twice the bytes. At most 17 pieces hold these two parts.
         self.bytes.reserve_exact(head.len());
@@ -137,17 +137,21 @@ pub(crate) struct Body {
     seipd: u32,
     /// The bytes of the record, `previews` included, that no piece has brought yet.
     to_come: u64,
-    /// The record ended before it was whole, and the store has seen the error.
+    /// The store has seen an error, and sees nothing else from then on.
     pub(crate) lost: bool,
 }
 
 impl Body {
+    /// Not `UnexpectedEof`, which a reader could take for an end.
+    fn lose(&mut self) -> io::Error {
+        self.lost = true;
+        ErrorKind::ConnectionAborted.into()
+    }
+
     /// Waits for the next piece and drops the one before.
     fn next(&mut self) -> io::Result<()> {
         let Some(piece) = self.pieces.blocking_recv() else {
-            self.lost = true;
-            // Not `UnexpectedEof`, which a reader could take for an end.
-            return Err(ErrorKind::ConnectionAborted.into());
+            return Err(self.lose());
         };
         self.to_come = self.to_come.saturating_sub(piece.len() as u64);
         self.piece = piece;
@@ -158,27 +162,37 @@ impl Body {
 
 impl Read for Body {
     fn read(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if self.lost {
+            return Err(self.lose());
+        }
         if out.is_empty() || self.seipd == 0 {
             return Ok(0);
         }
-        if self.at == self.piece.len() {
+        if self.at >= self.piece.len() {
             self.next()?;
         }
-        let mut given = &self.piece[self.at..];
-        let last;
         if self.seipd == 1 {
             // The last byte waits for the last byte of the record (SCR-054, decision 7). `previews` are dropped.
-            last = [given[0]];
+            let last = self.piece.get(self.at).copied();
             while self.to_come > 0 {
                 self.next()?;
             }
-            given = &last;
-        } else {
-            let before_the_last = self.seipd as usize - 1;
-            given = &given[..given.len().min(before_the_last)];
+            let (Some(last), Some(room)) = (last, out.first_mut()) else {
+                return Err(self.lose());
+            };
+            *room = last;
+            self.seipd = 0;
+            return Ok(1);
         }
-        let count = given.len().min(out.len());
-        out[..count].copy_from_slice(&given[..count]);
+        let before_the_last = self.seipd as usize - 1;
+        let there = self.piece.len().saturating_sub(self.at);
+        let count = there.min(before_the_last).min(out.len());
+        let given = self.piece.get(self.at..self.at + count);
+        // `count` is 0 only for an empty piece, which must not look like an end.
+        let (Some(given), Some(room), 1..) = (given, out.get_mut(..count), count) else {
+            return Err(self.lose());
+        };
+        room.copy_from_slice(given);
         self.at += count;
         self.seipd -= u32::try_from(count).map_err(io::Error::other)?;
         Ok(count)

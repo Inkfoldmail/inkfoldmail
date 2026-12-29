@@ -54,13 +54,6 @@ where
     }
 }
 
-/// Fails the test if it is called.
-fn never() -> Arc<impl Take> {
-    Arc::new(Does(|_: &Checked, _: &[u8], _: &[u8], _: &mut dyn Read| {
-        Outcome::Refused(Why::Failure)
-    }))
-}
-
 /// The three values that a call got, the body read to its end or to its error.
 #[derive(Debug, PartialEq)]
 struct Got {
@@ -70,7 +63,8 @@ struct Got {
     ended: bool,
 }
 
-/// Reads the body to its end and reports what it got. `Stored` only if the body had an end.
+/// Reads the body to its end or its error and reports what it got. It says `Stored` after an error too, so that only the
+/// crate itself keeps a record that was cut from being stored.
 #[cfg(test)]
 fn reads() -> (Arc<impl Take>, mpsc::Receiver<Got>) {
     let (report, got) = mpsc::channel();
@@ -85,13 +79,13 @@ fn reads() -> (Arc<impl Take>, mpsc::Receiver<Got>) {
                 ended,
             };
             report.send(got).unwrap();
-            if ended { Outcome::Stored } else { TRY_AGAIN }
+            Outcome::Stored
         },
     );
     (Arc::new(take), got)
 }
 
-/// A call that hangs until the test answers it. Then it reads its body, and a body with an error is `TryAgain`.
+/// A call that hangs until the test answers it. Then it reads its body and gives that answer, also after an error.
 struct Hanging {
     delivery_id: [u8; 16],
     answer: mpsc::Sender<Outcome>,
@@ -113,10 +107,8 @@ fn hangs() -> (Arc<impl Take>, mpsc::Receiver<Hanging>) {
             let Ok(outcome) = answered.recv() else {
                 return TRY_AGAIN;
             };
-            match body.read_to_end(&mut Vec::new()) {
-                Ok(_) => outcome,
-                Err(_) => TRY_AGAIN,
-            }
+            body.read_to_end(&mut Vec::new()).ok();
+            outcome
         },
     );
     (Arc::new(take), calls)

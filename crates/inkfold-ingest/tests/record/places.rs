@@ -142,13 +142,39 @@ fn a_copy_of_a_record_that_never_arrived_whole_is_told_to_try_again() {
     drop((parts, ending));
     let mut copy = copy(begin_as(&work, &take, D, A, LENS));
     assert_eq!(now(copy.outcome()), None);
-    // The disk is back, and the store would say "stored" to a whole body.
+    // The disk is back. This `take` reads to the error and says "stored" all the same.
     call.answer.send(Outcome::Stored).unwrap();
     assert_eq!(wait(copy.outcome()), TRY_AGAIN);
     let (mut parts, mut ending) = first(begin_as(&work, &take, D, A, LENS));
     wait(parts.piece(&BODY));
     next(&calls).answer.send(Outcome::Stored).unwrap();
     assert_eq!(wait(ending.outcome()), Outcome::Stored);
+}
+
+/// The CTO's ruling of 2026-12-29 (M1): `Stored` without reading is believed, because it is for an id that is known.
+#[test]
+fn stored_without_reading_is_believed_also_for_a_first_that_was_cut() {
+    let work = Arc::new(Work::default());
+    let (began, begins) = mpsc::channel();
+    let (open, gate) = mpsc::channel::<()>();
+    let gate = Mutex::new(gate);
+    let take = Arc::new(Does(
+        move |_: &Checked, _: &[u8], _: &[u8], _: &mut dyn Read| {
+            began.send(()).unwrap();
+            gate.lock().unwrap().recv().ok();
+            Outcome::Stored
+        },
+    ));
+    let (mut parts, mut ending) = first(begin_as(&work, &take, D, A, LENS));
+    // `pkesk` and `envelope`, and then its link ends.
+    wait(parts.piece(&BODY[..2]));
+    next(&begins);
+    drop(parts);
+    let mut copy = copy(begin_as(&work, &take, D, A, LENS));
+    assert_eq!(now(copy.outcome()), None);
+    open.send(()).unwrap();
+    assert_eq!(wait(ending.outcome()), Outcome::Stored);
+    assert_eq!(wait(copy.outcome()), Outcome::Stored);
 }
 
 #[test]

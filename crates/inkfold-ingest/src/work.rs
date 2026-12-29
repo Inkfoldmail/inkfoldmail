@@ -14,6 +14,9 @@ use crate::{Checked, Parts};
 /// The call into the store. It blocks. The one product implementation is card T17a's.
 pub trait Take: Send + Sync + 'static {
     /// `body` is `seipd`. It ends only after the whole record has arrived, and gives an error if that never happens.
+    ///
+    /// **`take` may return [`Outcome::Stored`] without reading `body` to its end only for an id that is durably known.**
+    /// It is believed, also when the record never arrives whole, and the edge then deletes its copy.
     fn take(&self, record: &Checked, pkesk: &[u8], envelope: &[u8], body: &mut dyn Read)
     -> Outcome;
 }
@@ -217,7 +220,7 @@ impl Call {
             let call = move || {
                 let (pkesk, envelope) = head.split_at(pkesk);
                 let outcome = take.take(&record, pkesk, envelope, &mut body);
-                // The store never got the last byte, so whatever says "stored" here is wrong, and would lose the mail.
+                // The store saw the error and never the last byte, so "stored" is wrong here, and would lose the mail.
                 if body.lost && outcome == Outcome::Stored {
                     return Outcome::Refused(Why::TryAgain);
                 }

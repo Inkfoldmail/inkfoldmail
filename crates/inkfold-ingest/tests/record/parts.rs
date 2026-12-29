@@ -156,7 +156,10 @@ fn a_record_cut_after_any_byte_never_shows_an_end() {
                 assert!(got.seipd.len() < 5, "the last byte after {cut} bytes");
             }
             // The place is free: the same record is no copy.
-            first(work.begin(&never(), &deliver([3, 4, 5, 2]), false));
+            let (take, got) = reads();
+            drop(first(work.begin(&take, &deliver([3, 4, 5, 2]), false)));
+            drop(take);
+            assert!(got.recv().is_err(), "a call without a byte");
         }
     }
 }
@@ -259,12 +262,26 @@ fn more_bytes_than_announced_lose_the_record() {
     assert!(!next(&got).ended);
 }
 
+#[test]
+fn more_bytes_than_announced_before_the_call_lose_the_record_too() {
+    let work = Arc::new(Work::default());
+    let (take, got) = reads();
+    let (mut record, mut ending) = first(work.begin(&take, &deliver([2, 2, 0, 1]), false));
+    wait(record.piece(&[1]));
+    wait(record.piece(&[1, 2, 2, 4, 4]));
+    // The place is free at once, although `record` is still there.
+    assert_eq!(now(ending.outcome()), Some(TRY_AGAIN));
+    wait(record.piece(&[1]));
+    drop(take);
+    assert!(got.recv().is_err(), "the store was called");
+}
+
 /// T17b3 keeps these in a task that may move between threads.
 #[test]
 fn the_futures_can_move_between_threads() {
     fn moves<T: Send>(_: &T) {}
     let work = Arc::new(Work::default());
-    let (mut record, mut ending) = first(work.begin(&never(), &deliver([1, 0, 0, 0]), false));
+    let (mut record, mut ending) = first(work.begin(&reads().0, &deliver([1, 0, 0, 0]), false));
     moves(&record.piece(&[1]));
     moves(&ending.outcome());
 }

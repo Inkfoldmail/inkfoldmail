@@ -60,7 +60,11 @@ card's own branch and arrives here when that card merges.
 | [T15d](../plan/tasks/T15.md) | the running link in `edge-spool`, and the frames T15c leaves out (outline) | none | none | card on `main`, not started |
 | [T15e](../plan/tasks/T15.md) | the IPC frames of B4 (outline) | none | none | card on `main`, not started |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
-| [T16b](../plan/tasks/T16.md) | the account database for mail from the edge (outline) | none | none | card on `main`, not started |
+| [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | none | none | released, waits for T32a |
+| [T16b2](../plan/tasks/T16.md) | insert a delivery | none | none | waits for T16b1 |
+| [T16b3](../plan/tasks/T16.md) | create, sweep, set the limit | none | none | waits for T16b2 |
+| [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | none | none | released, not started |
+| [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | none | none | waits for T16b2 to T16b4 |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | T17 | ingest | `37-card-t17` (local, not pushed) | none | card drafted on branch `37-card-t17`, not on `main` |
 | T18a1 | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | open |
@@ -128,7 +132,7 @@ here, so the heading stands for every split.
 - **T14** is split into T14a (the store, merged), T14b (the format of a spool file, merged) and T14c (messages and
   shares).
 - **T15** is split into T15a to T15e by its card; T15a and T15c are merged.
-- **T16** is split into T16a (blob files, merged), T16b (the account database for mail from the edge) and
+- **T16** is split into T16a (blob files, merged), T16b1 to T16b5 (the account database for mail from the edge) and
   T16c (the rest of `account.db`).
 - **T20** is split into T20a to T20d, **T23** into T23a and T23b, and **T33** into T33a, T33b and T33c, each by
   its card. T20a, T23a and T33a are merged, and T33b is being built.
@@ -162,6 +166,5 @@ here, so the heading stands for every split.
 
 ## Change requests on a branch that the work above waits for or may meet
 
-- SCR-038 (the account database for mail from the edge; T32a, T16b) is a draft on `43-scr-account-db`.
 - SCR-047 (the bytes of the routing record, T05b) is accepted by its status line and open in pull request 54.
 - SCR-049 (the bytes of a KeyBundle, T33b) is on no branch yet; see "Owed measurements".

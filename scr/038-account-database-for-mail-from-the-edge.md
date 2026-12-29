@@ -1,15 +1,15 @@
 # SCR-038: The account database for mail from the edge
 
-- Status: draft, checked twice; not accepted
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after three checks and one delta read by agents that did not write it (the last two by Opus 5.6, which the CEO allowed that day until Fable 5.2 is available). Decision 6 rests on the CEO's own answers of 2026-12-29. Shredding is not part of it
 - Date: 2026-12-28
 - Author: agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.5 (values, units, one line of SQL, "Commit protocol", cross-database rule 3, "`/changes`"), B5.3 ("Semantics", two sentences), B1.2 (the words of INV-11), B2.3 (how long two data stay), B10.1 (the account-data rule), B11.7 and B11.9 (the same rule, repeated), B4 (the words for `inkfold-ingest`). The new file `spec/account.sql`. The project rules file `CLAUDE.md`, one sentence
 - Protected parts touched, all B0.9: the commit ordering and the `/changes` design, retention included (decisions 3, 4, 5); the EVP semantics (5, 8; 7 and 9 each add a case without an answer); the coding rules, B10.1 (6). INV-11 (6). The schema (1, 2, 9; decision 2 changes a `CREATE` line)
-- Human review needed: none beyond the CTO for decisions 1 to 9 and 11; the cryptographer for shredding. Decision 6 changes the words of INV-11 and of the account-data rule in `CLAUDE.md`. The CEO allowed the exception for the four calls on 2026-12-29 ("yes allow the INV-11 exception for the four store calls"). The answer names the four calls and not the account database pool underneath them, which stays open
-- Sources: two checks of this draft, 2026-12-28 ("the check"); the draft cards T16, T17, T18, T32 and T05, each on its own branch; findings AF-08, AF-09, AF-12, AF-23, AF-30, R-25, R-37, R-41; ADR-019 and ADR-020 (both Proposed)
+- Human review needed: none beyond the CTO for decisions 1 to 9 and 11; the cryptographer for shredding. Decision 6 changes the words of INV-11 and of the account-data rule in `CLAUDE.md`. The CEO allowed the exception for the four calls on 2026-12-29 ("yes allow the INV-11 exception for the four store calls"). The CEO allowed the account database pool underneath them the same day; the check is made above it, by `account(auth)` or by one of the four calls
+- Sources: three checks of this draft, 2026-12-28 and 2026-12-29 ("the check"); the cards T16 and T05 (on `main`), T17, T18 and T32 (on their branches); SCR-043, SCR-044 and SCR-047 (accepted); findings AF-08, AF-09, AF-12, AF-23, AF-30, R-25, R-37, R-41; ADR-019 and ADR-020 (both Proposed)
 
 *Measured* means run for this request or by its checks, in SQLite 3.54.0 or 3.50.4 on the build machine. Neither is the SQLite that
-`rusqlite` 0.44.0 brings (3.55.0, card T16). *Recalled* means from memory and not checked. Every recommendation is
+`rusqlite` 0.44.0 brings (3.55.0, card T16). The third check ran the SQL in 3.55.0, without `rusqlite`. *Recalled* means from memory and not checked. Every recommendation is
 *judgment*. A value marked **proposal** is not in the spec.
 
 ## Summary
@@ -95,7 +95,7 @@ and no table.
   `user_version` field: 1 for the first schema, set in the same transaction as the tables. A file with a lower number is
   reported as not migrated, one with a higher number is refused. The store finds this out, not the pool: it
   reads `user_version` on the connection it is given, before anything else, because it owns the schema and its number. A file with number 0 and no table is one that *create* did not finish (decision 6). For a delivery
-  the answer is "not migrated" too, so that the edge keeps the mail. **Proposal.** Reason: it can be read before any table
+  the answer is "not migrated" too. A higher number is result 13. **Proposal.** Reason: it can be read before any table
   exists. *Measured*: it is undone by a rollback and is carried over by `VACUUM INTO`. Cost: the version is not visible as a
   row. Invariant: none.
 - B. A `meta` key, for example `schema_version`. Cost: a name and a value format to fix, and a file without tables needs a
@@ -129,7 +129,7 @@ needing more than one number for each file.
 - **A (recommended).** `size_bytes` is the stored length of the body, `pkesk`, `envelope` and `routing` together, padding included.
   For mail, `used_bytes` rises by `size_bytes` in the commit transaction and falls by it in the transaction that deletes the row. Uploads are charged too: B5.6 has
   "quota charged in the upload transaction". Their rule comes with T16c. **Proposal.** Reason: `fsck` can recount it from what is stored, mail and uploads together, and no part of variable length is free. Card T16
-  recommends the same without `routing`, which has no length limit yet (R-24).
+  recommends the same without `routing`, which had no length limit then; it is 39 bytes now (SCR-047).
   Cost: padding is charged. A body just over 16 MiB is stored, and charged, as 64 MiB. The vault cannot charge the true size,
   because hiding it is the purpose of the padding. The client has to explain that. Invariant: none.
 - B. The body only. Cost: envelopes are free, and they have no size limit (AF-32, R-25). Invariant: none.
@@ -153,11 +153,12 @@ needing more than one number for each file.
 2. `vault-core` calls the store's *set the limit* (decision 6). The account's file takes the new limit, or refuses it.
 3. Taken: one transaction in `system.db` sets `quota_bytes` and marks the intent `applied`. Refused: the intent is marked `failed` and `quota_bytes` is not touched. The administrator learns only
    "refused: the mailbox holds more than the new limit", through `vault-core`.
+   With any other result the intent stays `pending` and `quota_bytes` is not touched. `vault-core` tries again while it runs, and not only at the next start. What ends an intent whose account is gone is T32c's.
 
 **The order between intents.** Each intent carries a sequence number: its `id`, which rises. Intents are marked and never deleted, so no number comes back. The intents of one account are applied in that order. A newer one waits while an
 older one is `pending`, so an older intent is never applied over a newer one. *Measured*: without this rule an old limit of 500, replayed after a new one of 600, wins.
 
-**After a crash.** `vault-core` replays the pending intents at start, in order. `fsck` does the same each week. The same limit is accepted a second time (*measured*), because the file already enforces it. A limit that was refused
+**After a crash.** `vault-core` replays the pending intents at start, in order, and again while it runs. `fsck` does the same each week. The same limit is accepted a second time (*measured*), because the file already enforces it. A limit that was refused
 before the crash may be taken after it, if the use has fallen. That is what the administrator asked for. While an intent is `pending`, the account's file holds the limit in force, and `system.db` holds the last one that was completed.
 
 T16b builds the call of step 2. Steps 1 and 3 and the replay are T32c's, and the message is T34's. **Test duties:** for T32c, two intents for one account with a crash after every step, and the newer limit always wins; for T16b, the same limit
@@ -266,20 +267,23 @@ This is the complete list of results of the insert call. Card T17a's `match` has
 | 1 | committed | `Ack` |
 | 2 | stored already: the id is in `ingest_dedupe` from a committed transaction | `Ack`. Nothing is stored, the first body stays, and the quota is not asked. **New sentence** |
 | 3 | no space left, from the blob, from SQLite, or at the commit itself | `Nack`: refuse, and the edge tries again (B3.3; card T17, deliverable 4) |
-| 4 | not migrated | no answer (B5.3) |
+| 4 | not migrated: the file is a database with a lower schema number, 0 included | no answer (B5.3) |
 | 5 | over the quota | no answer |
-| 6 | no mailbox with that role | no answer |
-| 7 | no such account: its directory is not there | no answer |
+| 6 | no mailbox with that role. The store asks for it by a query of its own, before step 1 and again inside the transaction, and does not read it from a failed insert | no answer |
+| 7 | no such account: no directory, no `account.db`, or a file too short to be a database | no answer |
 | 8 | busy: no connection or no write lock in time | no answer |
 | 9 | over the budget for the body | no answer |
-| 10 | the body's reader failed, an early end included | no answer |
-| 11 | the blob file is gone when the insert looks for it | no answer |
+| 10 | the body's reader failed, an early end or another number of bytes than announced included | no answer |
+| 11 | the blob file is gone: at the rename, or when the insert looks for it | no answer |
 | 12 | the commit failed for another reason than space | no answer |
-| 13 | any other failure of the disk or the database | no answer |
+| 13 | any other failure of the disk or the database, a schema number above 1 and a blob id that is taken included | no answer |
 
-"No answer" for 5 to 13 is right for T17a only, as its card says. SCR-004 has to give each a `Nack` before T17b.
+"Over the quota" is the failed `CHECK` of `quota` in the `UPDATE`, or the read in front. If step 1 fails, step 2 is not begun: finding the file later does not prove that it is on the disk (T16a).
 
-After a failed commit, a full disk included, it is not known whether it took effect. The next delivery finds the id or stores the mail. A `Nack` is safe there, because the edge keeps the mail.
+"No answer" for 5 to 13 is right for T17a only, as its card says. From T17b, SCR-043 binds: each gets a `Nack` or a closed link, with the codes of SCR-004. "No answer" stays for 4 only while a migration runs. A file that *create*
+did not finish is no migration: four deliveries for such an account would stop everybody's mail.
+
+After a failed commit, a full disk included, it is not known whether it took effect. The next delivery finds the id or stores the mail. The edge sends again after a `Nack` or a new link (SCR-043). A `Nack` is safe there, because the edge keeps the mail.
 
 For a repeat, the options are: **`Ack` (recommended)**, at no cost, invariant: none; or a `Nack` or silence, at the cost that the edge keeps the record for
 ever and four such records fill its window, invariant: none.
@@ -287,14 +291,22 @@ ever and four such records fill its window, invariant: none.
 For a full disk, B3.3 fixes the `Nack`. The only choice is what counts as full. **Recommended:** a blob, a statement in SQLite and the commit, whichever reports no space. Cost: the store has
 to tell that failure apart from others. The other way, the blob only, leaves the edge without an answer when the database is what fails. Invariant: none for both.
 
-**When step 2 does not commit.** If step 2 ends without a commit for any reason, the store rolls the whole transaction back and deletes the new blob at once. A failed statement, a repeat found inside the transaction and a missing blob file are such reasons. *Measured*: SQLite
-itself leaves the transaction open after a failed statement. When the script went on to `COMMIT`, a message over the limit was stored with no charge.
+**When step 2 does not commit.** If step 2 ends before `COMMIT` is sent, for any reason, the store rolls the whole transaction back and deletes the new blob at once. If that `ROLLBACK` fails, the blob stays and the account is no longer settled; the sweep takes the blob later if no row names it. A failed statement, a repeat found inside the transaction and a missing blob file are such reasons. *Measured*: SQLite
+itself leaves the transaction open after a failed statement. When the script went on to `COMMIT`, a message over the limit was stored with no charge. On a full disk SQLite has already rolled back, so the store asks whether a transaction is open before it sends `ROLLBACK`.
 
-**When the `COMMIT` itself fails.** The blob stays, because a row may refer to it. A rollback after a failed `COMMIT` does not count, also when it reports success. The store closes that connection and opens the file again before the next write or
-sweep of the account, so that what the log holds is settled before anybody asks whether the blob is referred to. The reason is *recalled* and not measured: SQLite may replay from its log, after a crash, a commit that it reported as failed. The row would then come
-back after a sweep had deleted its blob. **T16b owes a test of this**, with a failed sync at the commit, a sweep, and a crash.
+**When the `COMMIT` itself fails.** Once `COMMIT` was sent and failed, the blob stays, because a row may refer to it, whatever a `ROLLBACK` after it reports. An account is *settled* when `PRAGMA wal_checkpoint(TRUNCATE)` has succeeded on it and did not
+answer "busy". A failed `COMMIT` or a failed rollback takes the account out of the settled ones. For an account that is not settled, every call first takes the writer and runs that checkpoint. *Create* does so only for a file that is a database: with no file, or one too short, there is nothing to settle. A call that lacks the result answers "any other failure": *create* for "busy", *sweep* for "no space left". If settling fails, the call ends with "busy",
+"no space left" or "any other failure", and nothing is deleted. *Measured* in SQLite 3.55.0: after a failed sync at the commit the row is not visible, and it is back
+after a crash, with its delivery id. Closing and opening the writer does not change that while a reader is open. A `TRUNCATE` checkpoint that is not busy does, also with a reader open and idle. **T16b owes a test**: with a failure put in at the
+store's own call of `COMMIT`, the blob stays, the checkpoint is run before anything else, and the sweep deletes nothing while it is busy.
 
-On a full disk, opening a closed database may itself fail (*recalled*); then a repeat gets no `Ack` until there is room, and nothing is lost.
+**A new process.** An account is also unsettled when a process uses it for the first time. While it is unsettled, the insert too never answers "stored already", because the row it finds may stand in log bytes that no sync has covered.
+*Measured* in SQLite 3.55.0, with a switch in place of `fsync`: a process ended before the sync of its `COMMIT`, or was killed after that sync failed. The new process sees the row. Opening the file, the look-up and a repeat sync no file at all.
+A `TRUNCATE` checkpoint syncs the log, the directory and `account.db`, and then the row is in `account.db`. If its first sync fails, it reports an error, and a second try succeeds. This shows which syncs SQLite asks for, not what a power cut does.
+That a power cut could then lose acknowledged mail is *judgment*: the edge deletes its copy after the `Ack`. The usual cost is one checkpoint for each account and process. **T16b owes a second test**: a process ends between the write and the sync of a commit,
+or as near to that as a test without `unsafe` can come; the new process runs the checkpoint before it says "stored already".
+
+On a full disk, the checkpoint may itself fail (*recalled*); then a repeat gets no `Ack` until there is room, and nothing is lost.
 
 **The sweep beside an insert.** The blob gets its final name before the write lock is taken. If the clock steps forward an hour, or the delivery waits an hour for the writer, the
 sweep can find the blob old and not referred to, and delete it. The delivery then commits its row and is acknowledged, and the body is gone. Two rules close this, in either order of events:
@@ -303,16 +315,19 @@ sweep can find the blob old and not referred to, and delete it. The delivery the
 - the insert, after it takes the write lock and before it commits, checks that its blob file is there. If it is not, it rolls back and reports "the blob file is gone" (11 in the table).
 
 Cost: the sweep stops the account's only writer while it holds the lock. So it takes the lock for each question, and the transaction ends right after the deletion, or after the answer "referred to". SQLite does not queue writers (*recalled*), so a lock held from one question to the
-next could keep a delivery waiting for the whole walk. T16a's sweep asks its question through a function of the caller and then deletes by itself, so T16b changes it a little. It is in the same crate. T16a's code also asks its caller to
-commit a row less than 1 hour after the blob was written. The insert's check is what makes that safe to miss. Invariant: none.
+next could keep a delivery waiting for the whole walk. T16a's sweep asks its question through a function of the caller and then deletes by itself, so T16b changes it a little. It is in the same crate. T16a's code, on `main`, asks its callers for the same two rules. Invariant: none.
 
-**A second writer.** The transaction starts with `BEGIN IMMEDIATE`, and a busy timeout is set on the connection. *Measured*: without one, a second writer fails at once with "database is locked". A
-transaction that first reads and then writes fails even with a timeout, when another commit came between. This request gives no number. The card sets it, and tests a second writer. The pool has one writer for each
+**A second writer.** The transaction starts with `BEGIN IMMEDIATE`, and the connection has a busy timeout. `rusqlite` sets 5 s (card T32a), and the store changes no setting of a leased connection. *Measured*: without one, a second writer fails at once with "database is locked". A
+transaction that first reads and then writes fails even with a timeout, when another commit came between. This request gives no number for the wait for a lease. The card sets it, and tests a second writer. The pool has one writer for each
 account (B5.5), so the usual wait is for the pool's lease, and the timeout is the guard behind it. "Busy" is 8 in the table.
 
 **Who owns which step.** Recommended: `inkfold-store` owns steps 1 to 3 as one call, and `inkfold-ingest` owns step 4 and the check that the
 whole body arrived. Then no other crate touches a blob or a row. Cost: B4's words for `inkfold-ingest` change. It supports INV-11. The other way, ingest driving
 each step, needs the blob interface to be public. That weakens INV-11.
+
+The insert call takes: the account, the delivery id, the role, the hour and the bucket, `pkesk`, `envelope`, the routing bytes, `edge_sig`, `seal_epoch`, the length of the body, the body as a reader, a `Budget`, and the time now, which the store rounds down to the hour for `ingest_dedupe.at`.
+The `blob_id` comes from the source of random bytes that `vault-core` passes when it makes the type of the call. `size_bytes` is the announced length of the body plus the lengths of `pkesk`, `envelope` and `routing`. The store counts the bytes that it writes. If the count is not the announced length, it stores nothing and reports 10. The reader of T17a turns an early end into an error, and the count is the guard behind it.
+The store holds no connection while the body arrives: it gives back the one it read with in front, and takes the writer after step 1.
 
 **Previews.** Recommended: while V1 has no previews (ADR-020), the store writes none and ignores any that arrive. Losing one loses a hint and
 never mail. The other way, building the text, needs a limit (AF-12) and a card that empties the table (T26); until then
@@ -347,7 +362,7 @@ This is INV-11. Every way in that is not `MessageStore::account(auth)` is a seco
   them without the account's id (INV-7).
 
   **What a holder can learn.** Insert: whether the account exists, is migrated and has the mailbox; whether a given delivery id was ever stored; and, by repeating it with other sizes, the free space. *Set the limit*: by repeating it, how much is used. An
-  administrator who changes a limit again and again can learn that too. Each try leaves an intent, and each that succeeds changes the limit. No call gives a row, a body, an envelope or a count of messages.
+  administrator who changes a limit again and again can learn that too. Each try leaves an intent, and each that succeeds changes the limit. *Create*: whether the account has a database. *Sweep*: how many leftover and strange files it has. No call gives a row, a body, an envelope or a count of messages.
 
   **What they can change.** Each changes an account without a user: insert adds mail and uses quota, create makes a file, sweep deletes files, *set the limit* changes what the account may hold. The safety rests on who holds the types.
 
@@ -375,18 +390,18 @@ making functions, returns one of the four. So no JMAP handler (`inkfold-jmap`) a
 
 **Who calls *create*:** `vault-core` only. The admin crate never names it (`xtask/layers.txt` has `never inkfold-admin-api inkfold-store`). When an account is added, `vault-core` acts on what the system database says.
 
-**A half-made file.** *Measured*: a process killed inside *create* leaves a file with version 0 and no table. *Create* opens what it finds. Version 0 and no table, and the account has no blob file: it deletes the file and makes it again.
-With a blob file there, the answer is "exists already": a real account whose file was lost and came back empty looks the same.
-It deletes SQLite's `-wal` and `-shm` files first and the database file last, so that a crash in between leads to the same case again, and an old log never stands beside a new file. Anything else, a file it cannot read included, is "exists already",
-and is not touched.
+**A half-made file.** *Measured*: a process killed inside *create* leaves a file with version 0 and no table. Before that, making the file can leave one of 0 bytes. *Create* looks at what it finds. A file too short to be a database, and no blob file in the account: it deletes the file and starts again. The pool never holds such a file open.
+It deletes SQLite's `-wal` and `-shm` files first and the database file last, so that a crash in between leads to the same case again, and an old log never stands beside a new file. It does so too when the database file is missing, so that a log left alone is never joined to the new file.
+Version 0 and no table, and no blob file: it makes the tables in that file, in one transaction, and deletes nothing. A "blob file" is a file with a final name below `blobs`; temporary files do not count.
+With a blob file there, the answer is "exists already", also when the database file is missing: a real account whose file was lost and came back empty looks the same. A database with a table or another version is "exists already" too, and nothing in it is changed; settling may move rows from the log into the file. A file that cannot be opened or settled is "any other failure", and is not changed.
 
 **The test.** These calls have no caller with a role, so "every method × own, other and admin ids" does not fit them. The cross-account matrix gains instead: each call for account A leaves every file of account B
 byte for byte the same, and no result type can carry bytes, ids or rows of an account.
 
 **The words that change.** The exception, in the same words in both places:
 
-> The only exception is four calls of `inkfold-store` that take no user: create an account's database, insert a delivery, sweep leftover blobs, and set the quota limit. They return outcome codes and counts, never a row, an id or bytes of an account.
-> Only `vault-core` makes their types. `inkfold-ingest` may name the insert type and may not make it. No other crate names one.
+> The only exception (CEO decision, 2026-12-29: "yes allow the INV-11 exception for the four store calls") is four calls of `inkfold-store` that take no user: create an account's database, insert a delivery from the edge, sweep leftover blobs, and set the quota limit.
+> The account database pool underneath may open a file without checking who asks (CEO decision, 2026-12-29); the check is made in the code above it. By SCR-038 the four calls return outcome codes and counts, never a row, an id or bytes of an account; only `vault-core` makes their types, and `inkfold-ingest` may name the insert type and may not make it.
 
 - B10.1, after "Account data is reached only through `MessageStore::account(auth)`."
 - The project rules file `CLAUDE.md`, after "Account data only via `MessageStore::account(auth)`." Until the sentence is there, a pull request that builds the four calls breaks a hard rule. The
@@ -395,8 +410,8 @@ byte for byte the same, and no result type can carry bytes, ids or rows of an ac
   account-database type in scope".
 - B11.7 (the copy of the rules file) and B11.9 (the reviewer's brief) repeat the rule. Each gains "(exception: B10.1)".
 
-The last words of INV-11, on admin handlers, are not fully true today: the pool is an account-database type that admin code can name (SCR-037, group J, open). This request does not settle that,
-and the CEO's answer of 2026-12-29 does not name the pool.
+The last words of INV-11, on admin handlers, are not fully true today: the pool is an account-database type that admin code can name (SCR-037, group J, open). This request does not settle that.
+The CEO allowed the pool itself on 2026-12-29; the check is made above it, by `account(auth)` or by one of the four calls.
 Migration, copies and `fsck` also open databases without a user; that is T32 OP-11 and SCR-001.
 
 Confidence: high on the shape, medium on the CI check. What would change it: a type arrangement that lets the compiler enforce it.
@@ -412,14 +427,12 @@ The store takes the three values as arguments and stores the routing bytes as th
 - C. The vault takes its own clock and the length of the body. Cost: after an outage every message shows the hour the vault came back, and the
   choice between Inbox and Junk is still missing. Invariant: none.
 
-The bytes of the record are not proposed here. They are signed by the edge and authenticated by the client, so they wait for SCR-004, SCR-007 and T05
-(OP-5, OP-6). The columns take the record's numbers as they are. If the record counts hours from another start than decision 1, one of
-the two has to give way before T17a merges.
+The bytes of the record are SCR-047's (accepted on 2026-12-29), and card T05b builds the type and its reader in `inkfold-wire`. T17a calls that reader and has no decoder of its own.
+`email.received_hour` is the record's hour, the unit and start of decision 1. `email.size_bucket` is its bucket, 0 to 7, where 0 is 4 KiB. The mailbox `0x00` is the role `inbox` and `0x01` is `junk`;
+the store makes that step and takes an enum with two values, not a text. No number of the record is refused for being implausible (SCR-047, P6 and P9).
+A record that the reader refuses is not stored and gets no `Ack`. The store files the mail under the ids of the delivery, not those inside the record (T17 OP-7, open).
 
-SCR-037 gives the crate and no reader: the bytes are still open. **So that T17a need not wait:** it takes the decoder from its caller, as one function from bytes to three values or an error. A record that cannot be
-decoded is not stored and gets no `Ack`. The real decoder joins later. Its tests until then use a stand-in for this one function, and the store is real.
-
-Confidence: high on the decoder as an argument. What would change it: moving the unwrap code out of `inkfold-crypto` (O-37 in `spec/crypto.md`), which is not proposed here.
+Confidence: high. What would change it: nothing known.
 
 ### 8. How long a delivery id is kept
 
@@ -524,18 +537,18 @@ and an ordinary deletion differ only by the checkpoint. The spec says neither wh
 **B5.5, "Commit protocol", in front of step 1:**
 
 > Before step 1 the store looks for the delivery id. If it is known, nothing is stored and the edge gets `Ack`. The store also looks for the
-> mailbox and at the quota, so that a delivery that must fail writes no blob. The transaction of step 2 takes the write lock at its start and looks for the id
+> mailbox and at the quota, so that a delivery that must fail writes no blob. The transaction of step 2 takes the write lock at its start and looks for the id and the mailbox
 > again. The `CHECK` on `quota` inside the transaction decides; the read in front only saves work. `inkfold-store` does steps 1 to 3, `inkfold-ingest` step 4. While previews are deferred, none is stored.
 >
-> If step 2 ends without a commit for any reason, the store rolls the whole transaction back and deletes the new blob. If the commit itself fails, the blob stays, and the store opens the database file again before the next write or sweep of the account. No space left, also
-> when the commit reports it, is answered with `Nack`.
+> If step 2 ends before the commit is sent, for any reason, the store rolls the whole transaction back and deletes the new blob. If that rollback fails, the blob stays. If the commit was sent and fails, the blob stays, whatever a rollback after it reports. The sweep takes such a blob later if no row names it.
+> After either failure, and when a process first uses an account, the store empties the log with a `TRUNCATE` checkpoint, which must succeed and not answer "busy", before any other use of the account. No space left, also when the commit reports it, is answered with `Nack`.
 >
 > The sweep of an account asks and deletes inside that account's write transaction. The insert, after it takes the write lock and before it commits, checks that its blob file is there. If it is not, it rolls back and reports a failure.
 
 **B5.5, cross-database rule 3, added:**
 
 > The system database takes a new limit only after the account database has accepted it. A limit below the use is refused, and the intent is marked `failed`. The intents of one account are applied in the order of
-> their ids, and a newer one waits while an older one is `pending`. `vault-core` replays pending intents at start, and `fsck` weekly.
+> their ids, and a newer one waits while an older one is `pending`. `vault-core` tries pending intents at start and again while it runs, and `fsck` does weekly.
 
 **B5.5, "`/changes`", in place of the second point, and added:**
 
@@ -567,8 +580,8 @@ The test: does T16b or T17a write a byte, or give an answer, that depends on the
 | 3 `/changes` | yes: it writes the numbers | — | nothing |
 | 4 retention | its two sentences: remove nothing | — | trimming |
 | 5 commit protocol | yes | yes | the `Nack` codes (SCR-004) |
-| 6 the door | yes, as a working reading | yes, as a working reading | maintenance (SCR-001) |
-| 7 routing values | — | the decoder as an argument; the home of the type is SCR-037's | the bytes (SCR-004, SCR-007) |
+| 6 the door | yes, for the four calls and the pool | yes, for the four calls and the pool | maintenance (SCR-001) |
+| 7 routing values | — | the reader of SCR-047 (card T05b) | comparing the record's ids with the delivery's (T17 OP-7) |
 | 8 delivery ids | remove nothing | — | the number |
 | 9 Inbox and Junk | the two role values and the lookup | the answer without a mailbox | the check at the first KeyBundle; rules for changing mailboxes |
 | 11 `edge_sig` | only "the line stays" | — | all of it |
@@ -576,31 +589,30 @@ The test: does T16b or T17a write a byte, or give an answer, that depends on the
 **The subset is decisions 1 to 9, and from 11 the sentence "the line stays".** So everything proposed now is in it. Shredding moves from T16b to T16c and waits for the cryptographer.
 
 Accepting it lets both cards be written out, together with the list below. T17a also needs T16b on `main`. Decisions 3, 4, 5 and 8 touch protected parts, 6 touches INV-11 and B10.1, and 1, 2 and 9 fix the schema. So no pull request
-that builds them merges before this request is accepted. Both cards need decision 6, and the CEO allowed that exception on 2026-12-29.
+that builds them merges before this request is accepted. Both cards need decision 6. The CEO allowed that exception on 2026-12-29. The CEO allowed the pool the same day; the check is made above it, by `account(auth)` or by one of the four calls.
 
 ### Needed before the store card that is not in this request
 
 - **What an `AuthContext` holds, and who may make one** (T16 OP-16, second half; SCR-037, group J, open). T16b builds `MessageStore::account`, and T17a's tests read through it.
-- **The account database pool** underneath the four calls, which checks no user by itself: the CEO's answer does not name it.
+- **The account database pool** (card T32a, pull request 29) on `main`. The CEO allowed it on 2026-12-29; the check is made above it, by `account(auth)` or by one of the four calls.
 - **`rusqlite` at gate G3** for `inkfold-store`. The CTO allowed it for T32a, in that card. T16b takes the same version and features.
 - **Who makes the account's directory** (T16 OP-17). T16a says it "must exist already", and *create* needs it.
-- **For T17a:** the reader of the routing record. SCR-037, group A, gives its crate; until its bytes are settled, the decoder is an argument.
+- **For T17a:** card T05b on `main`: the reader of the routing record (SCR-047).
 
 ### For the card
 
 The request does not fix these. The card of T16b, or of T17a where it says so, does:
 
-- the busy timeout, and how long a delivery waits for the pool's writer;
+- how long a delivery waits for the lease of the writer;
 - the trait through which the store gets its connections from the pool;
-- size limits for `pkesk`, `envelope` and `routing`: numbers, or a `Budget` from the caller. For T17a too;
-- who rounds the time down to the hour for `ingest_dedupe.at`, the store or its caller.
+- size limits for `pkesk` and `envelope`: numbers, or a `Budget` from the caller. For T17a too.
 
 ### What the CTO can settle without this request
 
 - the trait that joins the store to the pool of `inkfold-tenancy` (T16 OP-7, T32 OP-5; SCR-037, group J): no line of B4 changes;
 - the `blob_id` (T17 OP-6): `vault-core` passes a source of random bytes when it makes the insert call. The store then needs no new crate;
-- the time for `ingest_dedupe.at`: the caller passes it;
-- a full disk in a test (T17 OP-6), and a record whose two ids differ (T17 OP-7): as T17 recommends.
+- the time for `ingest_dedupe.at`: the caller passes the time, and the store rounds it;
+- a full disk in a test (T17 OP-6): no test feature (card T16b); a record whose two ids differ (T17 OP-7): as T17 recommends.
 
 ## The proposed `spec/account.sql` for the subset
 
@@ -645,10 +657,11 @@ The transaction of step 2, in the order of B5.5, to show that the values fit:
 ```sql
 BEGIN IMMEDIATE;
 SELECT 1 FROM ingest_dedupe WHERE delivery_id = :delivery_id;      -- a row: ROLLBACK, "stored already"
+SELECT id FROM mailbox WHERE role = :role ORDER BY id LIMIT 1;     -- :mailbox; no row: ROLLBACK, "no mailbox"
 SELECT last_change + 1 FROM state WHERE type = 2;                  -- :n
 INSERT INTO email(id, blob_id, pkesk, envelope, routing, received_hour, size_bucket, size_bytes, edge_sig, seal_epoch, created_change)
   VALUES(:n, :blob_id, :pkesk, :envelope, :routing, :received_hour, :size_bucket, :size, :edge_sig, :seal_epoch, :n);
-INSERT INTO email_mailbox VALUES(:n, (SELECT id FROM mailbox WHERE role = :role ORDER BY id LIMIT 1));
+INSERT INTO email_mailbox VALUES(:n, :mailbox);
 UPDATE state SET last_change = :n WHERE type = 2;
 INSERT INTO changelog VALUES(2, :n, :n, 1);
 UPDATE quota SET used_bytes = used_bytes + :size WHERE id = 1;     -- must change exactly one row
@@ -673,7 +686,7 @@ change and no charge, once the code rolls back; after the newest message is dele
 | T16 OP-13, OP-14, OP-16, OP-20 | decisions 9, 8, 6 (the door for ingest; what an `AuthContext` holds is not here), 11 |
 | T16 OP-15 | decision 1 in part; the blob's file time stays open |
 | T16 OP-17, OP-18, OP-19 | not here: who deletes a directory, who drains `push_outbox`, and `fsck` do not change what T16b writes |
-| T17 OP-2, OP-3, OP-4, OP-5 | decisions 5, 5, 7 with SCR-037, 6 |
+| T17 OP-2, OP-3, OP-4, OP-5 | decisions 5, 5, 7 with SCR-037 and SCR-047, 6 |
 | T17 OP-6, OP-7 | the CTO's, see "The smallest subset" |
 | T17 OP-13 | not here: checking the edge seal at ingest is cryptographic, SCR-007 |
 | T17 OP-14, OP-15 | decisions 8, 5 |
@@ -687,8 +700,8 @@ change and no charge, once the code rolls back; after the newest message is dele
 
 ## Not checked
 
-- No Rust was built and `rusqlite` was not used. The SQL ran in two other versions of SQLite.
-- No power was cut and no full disk was produced. One process was killed, inside *create*. The sweep beside an insert was run by the second check with two connections, in chosen orders and not at random. That a failed commit can come back from the log is *recalled*. These are the tests of T16b and T17a.
+- No Rust was built and `rusqlite` was not used. The SQL ran in two other versions of SQLite. The third check ran it in 3.55.0, without `rusqlite`.
+- No power was cut and no full disk was produced. One process was killed, inside *create*. The sweep beside an insert was run by the second check with two connections, in chosen orders and not at random. That a failed commit comes back from the log after a crash was measured by the third check; no power was cut. These are the tests of T16b and T17a.
 - The sentences marked *recalled*, on SQLite, Rust and RFC 8621 (the role names `inbox` and `junk` are *recalled* too).
 - The byte counts are for tables filled in one go with made-up rows. Real tables will be somewhat larger.
 - SCR-036 and SCR-037 were read in the parts that touch this request, not whole.

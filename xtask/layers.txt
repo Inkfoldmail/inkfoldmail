@@ -28,6 +28,8 @@ allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
+# Card T15a, for its tests.
+dev-allow inkfold-evp proptest
 # B4 says "core only", so nothing but this (task card T08).
 dev-allow inkfold-smtp-codec proptest
 allow inkfold-mime-guard mail-parser

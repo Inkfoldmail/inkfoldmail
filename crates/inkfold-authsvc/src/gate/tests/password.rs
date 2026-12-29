@@ -36,6 +36,8 @@ fn both_halves_get_the_time_of_the_second_step() {
     let (vault, pair) = logged_in();
     let start = caller(&vault, &pair, NOW + 5);
     let finish = caller(&vault, &pair, NOW + 6);
+    // The time of the account has gone on since.
+    assert_eq!(vault.gate.proofs.account(ALICE).time(NOW + 20), NOW + 20);
     vault.log();
     let _response = good(run(vault
         .gate

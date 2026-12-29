@@ -1,10 +1,10 @@
 # SCR-084: The client's handshake signature between `edge-spool` and `edge-keyd`
 
-- Status: **proposed.** Nothing here is in force. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **proposed.** Nothing here is in force. An independent check (Fable 5.2, 2026-12-29) confirmed every byte and said "accept after changes"; its findings and the CTO's rulings on them are in this text. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
-- Spec sections changed: B2.4, one sentence; B3, one line of the drawing; B3.4 (the section of SCR-051); B5.3, one sentence after the text of SCR-055
-- Protected parts touched: **EVP semantics (B5.3, in B0.9), by Change 4,** the type of the two keys. The rest is not in B0.9's list, but it fixes what a key signs, so it is handled as protected. INV-2, INV-5, INV-7 and INV-9 and B6.5 are applied and not changed
+- Spec sections changed: B2.4, one sentence; B3, one line of the drawing; B3.4 (the section of SCR-051); B5.3, three sentences in the text of SCR-055. Outside the spec: one sentence of SCR-051, section 5, for three deadlines (decision 6)
+- Protected parts touched: **EVP semantics (B5.3, in B0.9), by Change 4,** the type of the two keys and their certificates. SCR-055's sentence "The EVP keys are used for nothing else." stays as it is. The rest is not in B0.9's list, but it fixes what a key signs, so it is handled as protected. INV-2, INV-5, INV-7 and INV-9 and B6.5 are applied and not changed
 - Human review needed: the CTO under the CEO's delegation, after an independent check of the whole text. A cryptographer's (B6.9), owed before real mail
 - Sources, **accepted**: B2.4, B3, B5.3, B6.5; SCR-036; SCR-051, Parts 1 and 2; SCR-055; SCR-057; SCR-059; the CTO's rulings of 2026-12-29 on T15g (OP-10) and on the link cards (Q5, Q7, Q8; no row in the decisions log yet)
 - Sources, **no authority**: SCR-083 (proposed with this one); cards T13 and T15; `spec/crypto.md`, K-44, K-54, O-31, O-42 (a draft)
@@ -28,7 +28,7 @@
 
 ## Decision 2: the type of both keys is Ed25519
 
-**The spec names it.** B6.5, "Signatures": "Ed25519 now." It names other types only for one use each: ECDSA P-256 for device certificates (B5.11), and RSA-2048 beside Ed25519 for DKIM (B5.4).
+**The spec names it.** B6.5, "Signatures": "Ed25519 now." It names other types only for uses of their own: ECDSA P-256 for device certificates (B5.11), ES256 for Apple's push token (B5.8), and RSA-2048 beside Ed25519 for DKIM (B5.4).
 
 | | Ed25519 (**recommended**) | ECDSA P-256 |
 |---|---|---|
@@ -39,7 +39,7 @@
 
 *Judgment*, medium confidence. What would change it: a wish to keep one of the keys inside a TPM (O-31), or the cryptographer. Then the frames below change with it, because they have no field for a scheme; both ends come from one release, so that costs a request and no migration.
 
-It is one type for two **different** keys. The key exchange of the link stays as it is ("prefer X25519MLKEM768", Appendix A). The signatures are not post-quantum, as B6.5 has it for now.
+It is one type for **different** keys, one for each edge and one for the vault. The key exchange of the link stays as it is ("prefer X25519MLKEM768", Appendix A). The signatures are not post-quantum, as B6.5 has it for now.
 
 ## Decision 3: the frames
 
@@ -65,9 +65,21 @@ The form, the order of checks and the turn are those of SCR-051, sections 1, 5 a
 **The text, 130 or 146 bytes:** 64 bytes `20`; the 33 letters `TLS 1.3, client CertificateVerify`; one byte `00`; the hash. Signed with PureEdDSA (RFC 8032, Ed25519), scheme `0x0807`.
 
 - **The daemon builds the text from the hash and signs nothing else with this key.** No frame carries a text.
-- **The key is the link's alone.** It has a type of its own in the code, so that no path leads from the role `edge-spool` to the key of port 25, or from the other roles to this one. The daemon compares the public half of this key with those of its other keys when it starts. If one is the same, it does not start.
+- **The key is the link's alone.** It has a type of its own in the code, so that no path leads from the role `edge-spool` to the key of port 25, or from the other roles to this one. **Whenever the daemon loads a key, it compares the public half of this key with those of all its others:** port 25, DKIM, the edge seal and the submission key. If one is the same at the start, it does not start. If a key that comes later is the same, the daemon refuses that key. Later ones do come: a new seal key with every epoch, new DKIM keys, a submission key each week.
 - **It has its own limit, connections and audit entry** (operation `SignLink`). Requests of one role never use up the limit of another.
-- **One exception is proposed (P4):** the key signs its own certificate once, when both are made (T13d) and before the daemon serves. No request can ask for it. That text begins with `30` and the one above with `20`, so neither can pass for the other. By SCR-083 nobody checks that signature.
+- **There is no exception, not even for its own certificate** (P4, ruled by the CTO). So SCR-055's "The EVP keys are used for nothing else" and "only that one" hold to the letter.
+
+**The certificates of both sides.** TLS needs one from each side, and a certificate has a field for a signature. **For the edge's key and for the vault's that field is a fixed filler, 64 bytes `00`, and no verifier reads it** (SCR-083, decision 2).
+
+| | Who makes the certificate |
+|---|---|
+| The edge | The step of `edge-keyd` that makes the key (T13d), from the public half alone |
+| The vault | The step that makes the vault's key, on the vault, in the same way. No card has it yet, and where that key rests stays open (O-31) |
+
+- Both algorithm fields name Ed25519, because the library compares them (*read*: `rustls-webpki` 0.103.17, `cert.rs:90`). It does not check the signature when it reads a certificate (*read*, not run).
+- Only the public key varies: serial number, names and dates are fixed, and there is no extension. T13d gives the bytes.
+- **A condition for T15b1 and T13d:** a test shows that the pin verifier accepts such a certificate. **If the locked `rustls` cannot, the card stops and reports.**
+- *The cost:* common tools call such a certificate broken. The operator's guide says so.
 
 **In `edge-spool`,** `rustls` hands its signer the whole message (*read*: `client/tls13.rs:1373` to `:1376`). The signer compares the first 98 bytes with the client's text, refuses any other, checks that 32 or 48 are left, and sends those. It offers `0x0807` only, and only if the vault asked for it.
 
@@ -94,7 +106,7 @@ That of SCR-051, section 8, for this role:
 | 4 | a hash that has neither 32 nor 48 bytes | 3, wrong value | stays |
 | 5 | the audit entry cannot be written, or signing fails | 4, failed | stays |
 
-**A request that the audit cannot count gets code 4, whatever else is wrong with it.** The daemon never sends code 1 here. The audit, the log and every `Debug` hold neither the hash nor the signature (INV-7).
+**A request that the audit cannot count gets code 4, whatever else is wrong with it.** The daemon never sends code 1 here: `SignTls`, `SignSeal` or `SignDkim` from `edge-spool` is an unknown frame, and the connection closes. The audit then has an entry for a broken frame of this role (*read*: `converse` in `serve.rs`), but not which operation was asked for. The audit, the log and every `Debug` hold neither the hash nor the signature (INV-7).
 
 **In `edge-spool`** each of these is one failed attempt, and `Backoff` gives the next one: any code, any other answer, a close, a deadline. One attempt has one connection and one request. After its answer, or its failure, the signer closes the connection.
 
@@ -105,29 +117,46 @@ That of SCR-051, section 8, for this role:
 | Requests | 20 in 60 s | A link that comes up and drops at once makes the edge try every 5 s: 12 in 60 s (*worked out*). A restart of the process also takes 5 s or more. 20 leaves room |
 | Connections | 2 | The edge has one attempt at a time. A second place, for one that the daemon has not seen end |
 
+The connection is opened before the handshake and may wait unused for most of `HANDSHAKE`. The daemon has no limit on that wait (SCR-051, section 6: "An idle connection may stay open.").
+
 ## Decision 6: the time limits, as one table
 
 `rustls` calls the signer and waits, so `edge-spool`'s one thread stands still meanwhile, and its listener with it (ruled: Q7, option (a), "block with a hard limit").
 
 | Name | Side | From, to | Value | Reason (*judgment*, medium confidence) |
 |---|---|---|---|---|
-| `R`, read | `edge-keyd` | first byte of the request to its last | 1 s | At most 54 bytes, written in one call on the same host. It only ends a broken caller |
-| `A`, audit | `edge-keyd` | start of the entry to its end | 2 s | The one step that waits for another process, and perhaps for its disk (T13, OP-B3). So it gets the most |
-| `W`, write | `edge-keyd` | start of the answer to its end | 1 s | At most 69 bytes into an empty socket. It only ends a caller that does not read |
-| **`S`, the signer's hard limit** | `edge-spool` | before the first byte of the request to the last byte of the answer | **5 s** | `R` + `A` + `W` = 4 s, and 1 s for the signature itself and for the wait for a processor |
-| The listener's deadline for an answer | `edge-spool` | T15f, OP-4: a starting value | 10 s | Given. After a wait of `S` half of it is left |
+| `R`, read, a constant | `edge-keyd` | first byte of the request to its last | 1 s | At most 54 bytes, written in one call on the same host. It only ends a broken caller |
+| `A`, audit, **a setting** | `edge-keyd` | the moment when the request is whole to the audit's answer, the wait for the audit's turn included | 2 s at first | The one step that waits for another process, and perhaps for its disk (T13, OP-B3). So it gets the most |
+| `W`, write, a constant | `edge-keyd` | start of the answer to its end | 1 s | At most 69 bytes into an empty socket. It only ends a caller that does not read |
+| **`S`, the signer's hard limit,** a constant | `edge-spool` | before the first byte of the request to the last byte of the answer | **5 s** | `R` + `A` + `W` = 4 s, and 1 s for the signature itself and for the wait for a processor |
+| The listener's deadline for an answer, a setting | `edge-spool` | T15f, OP-4: a starting value | 10 s | Given. After a wait of `S` half of it is left |
 | `HANDSHAKE` | `edge-spool` | SCR-055 | 30 s | Given. After a wait of `S` 25 s are left for TCP, TLS and `Welcome` |
+
+The signature itself is made between the request and the audit without waiting for anything. The merged code starts the time of `A` just after it, which the 1 s of room covers.
 
 **The rules. They stand if a figure is changed later:**
 
-1. **`S` > `R` + `A` + `W`.** Then every answer that the daemon can still give arrives in time, a code 4 after a late audit too, and the operator reads the right reason. With a smaller `S` a slow audit would let no link come up, although each signature was made and counted.
-2. **`S` is at most half of the listener's 10 s.** If `R` + `A` + `W` must grow so far that this fails, **the link gets a thread of its own** (Q7, option (b)), and not a longer `S`.
+1. **`S` > `R` + `A` + `W`.** `edge-keyd` checks its setting `A` against it when it starts, and **refuses to start with a bad value.** With these constants `A` must be below 3 s. Then, on the three conditions below, every answer that the daemon can still give arrives in time, a code 4 after a late audit too, and the operator reads the right reason. With a smaller `S` a slow audit would let no link come up, although each signature was made and counted.
+2. **`S` is at most half of the listener's deadline.** `edge-spool` checks that setting when it starts, and **refuses to start if it is below twice `S`.** At 10 s the two are equal, so there is no room left: if `A` must grow to 3 s or more, **the link gets a thread of its own** (Q7, option (b)), and not a longer `S`.
 3. **`S` is one limit for the whole exchange.** The signer sets the time that is left before each read and each write.
 4. Connecting, and the check of the daemon's UID, come before, in the asynchronous part. They hold up nobody and count into `HANDSHAKE`.
 
+**Three conditions, without which rule 1 proves nothing:**
+
+1. **`A` covers the whole wait for the audit,** its turn behind other entries included. Nothing that waits lies outside the three terms.
+2. **The daemon begins to read this connection at once,** whatever its other roles are doing: each connection has a task of its own, as in the merged code.
+3. **The audit must not wait for the one who waits for it.** T13, OP-B3, has "one other process of the edge" write the audit chain. It must not be the thread of `edge-spool` that waits in the signer: whoever takes the entries must be able to take one while that thread stands still. Otherwise every attempt ends with code 4 and no link ever comes up. No mail would be lost, but it would stop. **This is a condition for the ruling on OP-B3.**
+
 **What the listener feels** (*worked out*). It stands still only while a daemon that accepted the connection does not answer: at most 5 s for each attempt. An absent daemon refuses the connection at once, and an absent vault is noticed before the daemon is asked. If each attempt fails this way, the waits between are 5, 10, 20 and up to 600 s, so it is 5 s of every 605 in the end. The worst case is a link that comes up after nearly 5 s and drops at once, again and again: about half of the time. `edge-smtpd` must count these 5 s into its own wait for `Stored` (T12c4).
 
-**Constants, not settings,** in `inkfold-evp` beside `HANDSHAKE`, because values in two processes belong together (as SCR-055 has it for `PING_EVERY` and `SILENT`). The functions still take them as arguments.
+**`R`, `W` and `S` are constants,** in `inkfold-evp` beside `HANDSHAKE`, because values in two processes belong together (as SCR-055 has it for `PING_EVERY` and `SILENT`). The functions still take them as arguments. `A` stays a setting (`audit_deadline`).
+
+**This replaces a sentence of SCR-051 for these three.** Its section 5 says of the deadlines of a frame, of the wait for an answer and of the writing of one: "They are settings; no number is given here (T12, OP-23; T13, OP-13)." That no longer holds for:
+
+- `R` and `W`, the daemon's reading of a request and writing of an answer in `edge-keyd`, for all its roles (P6);
+- `S`, the wait for an answer, for `edge-spool` as the caller of `edge-keyd` only.
+
+The waits of `edge-smtpd` and `edge-out`, and every deadline between `edge-smtpd` and `edge-spool`, stay settings.
 
 *What would change the figures:* a measured audit entry above 1 s on the slowest edge host; other values for the listener after T12c4's measurements.
 
@@ -176,6 +205,7 @@ After the line that ends in "══ EVP ══► vault-core" (`:287`):
 
 - In the first sentence, as SCR-057 has it, after "between `edge-out` and `edge-keyd`,": "between `edge-spool` and `edge-keyd`,".
 - In the sentence on the largest `len`, added: "and 50 and 65 on the connection of `edge-spool` to `edge-keyd`".
+- The sentence "What is said of the session holds for `edge-out` too, where it is about frames, turns and deadlines." (SCR-057) becomes: "What is said of the session holds for `edge-out` too, and for `edge-spool` where it asks `edge-keyd`, where it is about frames, turns and deadlines."
 - At the end of the part on the edge, before the text of SCR-064:
 
 > **`edge-spool` and `edge-keyd`.**
@@ -185,16 +215,17 @@ After the line that ends in "══ EVP ══► vault-core" (`:287`):
 > | `0x15` | `SignLink` | `transcript_hash`: a byte string of 32 or 48 | 34 to 50 |
 > | `0x95` | `LinkSignature` | `signature: [u8; 64]` | 65 |
 >
-> `SignLink` is for `edge-spool` only and is answered by `LinkSignature` or `Refused`. On this connection the daemon knows no other request, and on its other connections `0x15` is an unknown frame. The daemon signs 64 bytes `0x20`, `TLS 1.3, client CertificateVerify`, a zero byte and the hash, with Ed25519 and the edge's EVP key, and never anything else on a request. That key is used for nothing else: if its public half is that of another key of the daemon, the daemon does not start. It signs its own certificate once, when both are made.
+> `SignLink` is for `edge-spool` only and is answered by `LinkSignature` or `Refused`. On this connection the daemon knows no other request, and on its other connections `0x15` is an unknown frame. The daemon signs 64 bytes `0x20`, `TLS 1.3, client CertificateVerify`, a zero byte and the hash, with Ed25519 and the edge's EVP key, and never anything else with this key. Whenever a key is loaded, its public half is compared with those of the others: the daemon does not start with one that equals the EVP key, and refuses one that comes later.
 >
 > A request over the limit gets code 2, a hash of another length that fits the frame code 3, and one that could not be audited or signed code 4. They are checked in this order, but a request that the audit cannot count always gets code 4. `edge-spool` makes one connection and one request for each attempt to open the link.
 >
-> `edge-keyd` gives a request 1 second from its first byte to its last, the audit entry 2 seconds and the answer 1 second. `edge-spool` waits 5 seconds for the whole exchange. This is always longer than the three together and at most half of the time that `edge-spool` has to write an answer to `edge-smtpd`.
+> `edge-keyd` gives a request 1 second from its first byte to its last and its answer 1 second. The time for the audit, from the whole request to the audit's answer, is a setting, at first 2 seconds. `edge-spool` waits 5 seconds for the whole exchange. `edge-keyd` does not start if its three times together are not below these 5 seconds, and `edge-spool` does not start if its time to write an answer to `edge-smtpd` is below twice as much. `edge-keyd` begins to read each connection at once. Whoever takes its audit entries can take one while `edge-spool` waits for a signature.
 
 ### Change 4: B5.3, in the first paragraph of SCR-055, Change 2
 
-- **Now:** "The EVP keys are used for nothing else."
-- **Proposed:** "The EVP keys, one for each side, are Ed25519 keys (B6.5) and are used for nothing else."
+"The EVP keys are used for nothing else." **stays as it is.** Added after it:
+
+> Each side's EVP key is an Ed25519 key (B6.5). Its certificate is made together with it, on the side that holds the key. The certificate's signature field is a fixed filler of 64 zero bytes that no verifier reads.
 
 ## The tests
 
@@ -213,24 +244,33 @@ After the line that ends in "══ EVP ══► vault-core" (`:287`):
 8. Each of the three roles with each of the four operations: only the four right pairs sign (`edge-smtpd` with two, one of them today refused with code 4 by O-13; `edge-out` with one; `edge-spool` with one).
 9. Each line of decision 5, and two faults at once for neighbours. An audit that fails gives code 4 for lines 3 and 4 too.
 10. The full window and the full connections of one role do not touch another.
-11. The same key for port 25 and for the link, or for DKIM and for the link: no start. A P-256 key for the link: no start.
-12. An audit entry that takes just under `A` still gives a signature before `S`. One that never ends gives code 4 before `S`.
+11. The key of the link once more as the key of port 25, of DKIM, of the edge seal, and as the submission key: no start; and refused when it is loaded later. A P-256 key for the link: no start. The cases of the seal and the submission key come with the cards that load them (T13c, T13d).
+12. An audit entry that takes just under `A` still gives a signature before `S`. One that never ends gives code 4 before `S`. Both also while another role floods the daemon, and with the entry waiting behind others for its turn.
 13. A handshake with the vault's configuration from T15b1, as a static program in the job `musl`.
 
-**At compile time:** `R` + `A` + `W` < `S`, in `inkfold-evp`. **In `edge-spool`,** where the listener's deadline for an answer is given (T15g4): `S` × 2 is not above it.
+**At the start:**
+
+14. `edge-keyd` with `A` just below 3 s starts, and with 3 s it does not.
+15. `edge-spool` with 10 s for the listener's answer starts, and with a little less it does not (T15g4).
+
+**The certificate** (T13d; T15b1 has its half in SCR-083, test 7):
+
+16. The certificate that T13d makes has the filler and is accepted by the pin verifier. Making it signs nothing.
 
 **By hand:** the server's text in the daemon must fail test 7; a limit for each read in place of one for all must fail test 6.
 
 ## What this does not decide
 
-Who makes the key and its certificate, and how the file keeps them (T13d). The vault's own key: where it rests and who signs with it (O-31); only its type is here. How the configuration writes the pins (SCR-033). How the audit chain takes entries (T13, OP-B3). The figures of the other roles' limits (OP-13). Opening submissions (`0x14`, `0x94`). Live keys are the CEO's (G5).
+How the file keeps the edge's key and certificate, and the other bytes of the certificate (T13d). The vault's own key: where it rests and who signs with it (O-31); only its type and its certificate's signature field are here. How the configuration writes the pins (SCR-033). How the audit chain takes entries (T13, OP-B3), but for the condition in decision 6. The figures of the other roles' limits (OP-13). Opening submissions (`0x14`, `0x94`). Live keys are the CEO's (G5).
 
 ## Effects elsewhere
 
 - **T15b3** and **T13f** are built on this, side by side. **T13b2** gives the daemon its constants.
-- **Today `edge-keyd` has one set of deadlines for all roles** (`Settings`, `serve.rs`). See P6.
+- **Today `edge-keyd` has one set of deadlines for all roles** (`Settings`, `serve.rs`), and all three are settings. `read_deadline` and `write_deadline` get the constants; `audit_deadline` gets the check of rule 1. See P6.
+- **T13, OP-B3,** gets the condition of decision 6: the process that writes the audit chain is not the thread of `edge-spool` that waits in the signer.
+- **T13d** makes the certificate with the filler. **T15b1's** test certificate has the same form.
 - **T12c4:** the session's wait for `Stored` counts 5 s more. **T15g3b** holds by a test that a daemon that never answers holds up the listener for `S` and no longer.
-- **SCR-051 and SCR-057:** no byte and no answer changes. **SCR-059** has the directory `keyd-spool` already.
+- **SCR-051 and SCR-057:** no byte and no answer changes. One sentence of SCR-051, section 5, no longer holds for `R`, `W` and `S` (decision 6). **SCR-059** has the directory `keyd-spool` already.
 - **`spec/crypto.md`,** K-44 and K-54: the type is stated once this is accepted.
 - **`contracts.lock`:** no line. The example goes into the tests as literal bytes, as SCR-051's did. If it goes into the file `vectors/evp.json` that SCR-055 still owes, that file's line comes with it.
 
@@ -241,15 +281,15 @@ Who makes the key and its certificate, and how the file keeps them (T13d). The v
 | P1 | A number of its own, `0x15` and `0x95` | Yes | High |
 | P2 | Both keys Ed25519, from B6.5 | Yes. What would change it: a key that must live in a TPM | Medium |
 | P3 | No `scheme` in the frame | Yes, it follows from P2. With P-256 the answer needs a varying length | High |
-| P4 | The key signs its own certificate once, when it is made | Yes, as SCR-051 has it for port 25. The stricter way: a certificate with a filler as its signature, which nobody checks by SCR-083, and which common tools would call broken | Medium |
-| P5 | 1, 2 and 1 s in the daemon, 5 s in the signer, on the same thread | Yes. The sum is half of the listener's 10 s, so no thread of its own | Medium |
-| P6 | Do the daemon's three deadlines hold for all roles? | Yes, one set. The largest request of `edge-out`, 65,831 bytes, also stays on the host. This answers the deadlines of T13, OP-B5, and not its limits | Medium |
+| P4 | May the key sign its own certificate once, when it is made? | **Ruled: no.** The signature field is a fixed filler, for both keys. The draft had leaned to yes; the filler needs no change of SCR-055's sentence | – |
+| P5 | 1, 2 and 1 s in the daemon, 5 s in the signer, on the same thread | Yes. The sum is 4 s, and the signer's 5 s are half of the listener's 10 s, so no thread of its own. **Ruled:** `R`, `W` and `S` are constants, `A` is a setting with a check at the start | Medium |
+| P6 | Do `R`, `W` and `A` hold for all roles of the daemon? | Yes, one set. The largest request of `edge-out`, 65,831 bytes, also stays on the host. This answers the deadlines of T13, OP-B5, and not its limits | Medium |
 | P7 | 20 requests in 60 s, 2 connections | Yes, as starting values | Medium |
 
 ## What was not checked
 
-No Rust code ran: the frames were not read by `inkfold-evp`, and no `rustls` handshake was made with this key. No time was measured: not the audit, which does not exist yet, nor a signature. No other person's or tool's Ed25519 checked the two signatures beside `cryptography` (OpenSSL) and the drafter's own code. The statements about TPMs, about random numbers in ECDSA and about signatures made ahead are *recalled*.
+No Rust code ran: the frames were not read by `inkfold-evp`, and no `rustls` handshake was made with this key. No certificate with a filler was read by the library. No time was measured: not the audit, which does not exist yet, nor a signature. No other person's or tool's Ed25519 checked the two signatures beside `cryptography` (OpenSSL) and the drafter's own code. The statements about TPMs, about random numbers in ECDSA and about signatures made ahead are *recalled*.
 
 ## Row for `docs/company/decisions.md`, once accepted
 
-> | DATE | SCR-084 accepted: the client's handshake signature for the edge-to-vault link. `edge-spool` sends `edge-keyd` the 32 or 48 bytes of the transcript hash in a frame of its own (`0x15`, answer `0x95`); the daemon builds TLS 1.3's client text and signs it with a key that serves nothing else. Both EVP keys are Ed25519. The daemon has 1 s to read, 2 s for the audit and 1 s to write; the signer waits 5 s for all, on the one thread of `edge-spool`. | CTO, under the CEO's delegation | No accepted frame gave this signature: `SignTls` is the server's, with the key of port 25. | `SignTls` read by the caller's role; P-256; a thread of its own for the link. | Not reviewed by a cryptographer. Known: a taken-over `edge-spool` can act as the edge towards the vault while it reaches the daemon; the listener of `edge-spool` can stand still for up to 5 s in an attempt. The times are judgment and not measured. |
+> | DATE | SCR-084 accepted: the client's handshake signature for the edge-to-vault link. `edge-spool` sends `edge-keyd` the 32 or 48 bytes of the transcript hash in a frame of its own (`0x15`, answer `0x95`); the daemon builds TLS 1.3's client text and signs it with a key that serves nothing else. Both EVP keys are Ed25519. The key signs nothing else; the signature field of both sides' certificates is a fixed filler. The daemon has 1 s to read, 2 s for the audit (a setting, checked at the start) and 1 s to write; the signer waits 5 s for all, on the one thread of `edge-spool`. For these constants a sentence of SCR-051, section 5, is replaced. | CTO, under the CEO's delegation | No accepted frame gave this signature: `SignTls` is the server's, with the key of port 25. | `SignTls` read by the caller's role; P-256; a certificate signed by its own key; a thread of its own for the link. | Not reviewed by a cryptographer. Known: a taken-over `edge-spool` can act as the edge towards the vault while it reaches the daemon; the listener of `edge-spool` can stand still for up to 5 s in an attempt. The times are judgment and not measured. A condition for the audit chain (T13, OP-B3): its writer must not be the thread that waits in the signer. |

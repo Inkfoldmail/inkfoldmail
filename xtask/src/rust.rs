@@ -154,7 +154,12 @@ impl Kind {
 
     fn is_marked_by(self, attribute: &[&str]) -> bool {
         match self {
+            // The compiler leaves an attribute of a tool alone, whatever its name.
             Self::Test => {
+                let tools = ["rustfmt", "clippy", "rust_analyzer", "miri"];
+                if attribute.first().is_some_and(|first| tools.contains(first)) {
+                    return false;
+                }
                 let path = attribute.split(|token| *token == "(").next();
                 path.and_then(<[&str]>::last) == Some(&"test")
             }
@@ -295,6 +300,8 @@ pub struct Contents {
 struct Scope<'t, 'a> {
     name: &'a str,
     attributes: Vec<&'t [&'a str]>,
+    /// How many `(` and `[` are open directly inside it.
+    open: usize,
 }
 
 pub fn contents(source: &str) -> Contents {
@@ -375,6 +382,7 @@ pub fn contents(source: &str) -> Contents {
             ["{", ..] => scopes.push(Scope {
                 name: std::mem::take(&mut module),
                 attributes: std::mem::take(&mut pending),
+                open: 0,
             }),
             ["}", ..] => {
                 if scopes.len() > 1 {
@@ -382,7 +390,18 @@ pub fn contents(source: &str) -> Contents {
                 }
                 pending.clear();
             }
-            [";", ..] => pending.clear(),
+            // In `[u8; 0]` it ends no item.
+            [";", ..] if scopes.last().is_none_or(|scope| scope.open == 0) => pending.clear(),
+            ["(" | "[", ..] => {
+                if let Some(scope) = scopes.last_mut() {
+                    scope.open += 1;
+                }
+            }
+            [")" | "]", ..] => {
+                if let Some(scope) = scopes.last_mut() {
+                    scope.open = scope.open.saturating_sub(1);
+                }
+            }
             _ => {}
         }
         at += 1;
@@ -555,5 +574,8 @@ mod tests {
             mod m { later!(); proptest::proptest! { #[test] fn d(x in 0..1) {} } }";
         assert_eq!(tests_in(source), ["a", "m::d"]);
         assert!(contents(source).modules.is_empty());
+        // A block between parentheses has items of its own, which end as elsewhere.
+        let source = "fn f() { g(|| { #[cfg(windows)] h(); #[test] fn a() {} }); }";
+        assert_eq!(tests_in(source), ["a"]);
     }
 }

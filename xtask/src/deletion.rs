@@ -49,13 +49,13 @@ pub fn losses(root: &Path, change: &Change) -> Result<BTreeMap<String, Vec<Strin
         }
         for (module, why) in switched_off(&old, &new) {
             for (kind, why) in why {
-                if let Some(target) = module_file(root, path, module)
-                    && holds(root, &target, kind, &mut BTreeSet::new())?
-                {
-                    lose(
-                        &target,
-                        format!("no {} here is built: {path} {why}", kind.noun()),
-                    );
+                for target in module_files(root, path, module) {
+                    if holds(root, &target, kind, &mut BTreeSet::new())? {
+                        lose(
+                            &target,
+                            format!("no {} here is built: {path} {why}", kind.noun()),
+                        );
+                    }
                 }
             }
         }
@@ -105,8 +105,9 @@ fn switched_off<'c>(
     found
 }
 
-/// The file that holds `module`, which the file at `path` declares.
-fn module_file(root: &Path, path: &str, module: &Module) -> Option<String> {
+/// The file that holds `module`, which the file at `path` declares. Two, if both places have one: the
+/// compiler refuses that, but only while the `mod` line is there.
+fn module_files(root: &Path, path: &str, module: &Module) -> Vec<String> {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
     let stem = file.trim_end_matches(".rs");
     let crate_root = ["main", "lib", "mod"].contains(&stem)
@@ -131,7 +132,8 @@ fn module_file(root: &Path, path: &str, module: &Module) -> Option<String> {
         .map(|file| [&parts[..], &[file]].concat().join("/"));
     candidates
         .into_iter()
-        .find(|file| root.join(file).is_file())
+        .filter(|file| root.join(file).is_file())
+        .collect()
 }
 
 /// Whether the file at `path`, or a module below it, has a test of this kind.
@@ -148,10 +150,10 @@ fn holds(root: &Path, path: &str, kind: Kind, seen: &mut BTreeSet<String>) -> Re
         return Ok(true);
     }
     for module in contents.modules.iter().filter(|m| m.off(kind).is_none()) {
-        if let Some(file) = module_file(root, path, module)
-            && holds(root, &file, kind, seen)?
-        {
-            return Ok(true);
+        for file in module_files(root, path, module) {
+            if holds(root, &file, kind, seen)? {
+                return Ok(true);
+            }
         }
     }
     Ok(false)

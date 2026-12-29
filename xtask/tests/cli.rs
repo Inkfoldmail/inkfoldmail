@@ -606,6 +606,82 @@ fn a_test_behind_an_unknown_cfg_attr_is_not_lost_unseen() -> Test {
     Ok(())
 }
 
+/// `text` in place of `a/tests/t.rs`, which holds the test `lost`.
+fn deletion_after(name: &str, text: &str) -> Result<(Option<i32>, String), Box<dyn Error>> {
+    let root = branch(name, "01-work")?;
+    write(&root, "a/tests/t.rs", text)?;
+    xtask(&root, &["test-deletion"])
+}
+
+#[test]
+fn an_attribute_of_a_tool_makes_no_test() -> Test {
+    for tool in ["rustfmt", "clippy", "rust_analyzer", "miri"] {
+        let marker = format!("#[{tool}::test]\nfn lost");
+        let text = TESTS.replace("#[test]\nfn lost", &marker);
+        let (code, output) = deletion_after("tool", &text)?;
+        assert_eq!(code, Some(1), "{tool}: {output}");
+        assert!(output.contains("t.rs: test lost removed"), "{output}");
+    }
+    // The one of a crate does.
+    let text = TESTS.replace("#[test]\nfn lost", "#[tokio::test]\nfn lost");
+    let (code, output) = deletion_after("tool", &text)?;
+    assert_eq!(code, Some(0), "{output}");
+    Ok(())
+}
+
+#[test]
+fn a_semicolon_inside_a_type_ends_no_item() -> Test {
+    let lost = "#[test]\nfn lost() {}\n";
+    for of in ["[u8; 0] = {", "([u8; 0], u8) = {"] {
+        let moved = format!("#[cfg(windows)]\nconst _: {of} {lost} todo!() }};\n");
+        let (code, output) = deletion_after("semicolon", &TESTS.replace(lost, &moved))?;
+        assert_eq!(code, Some(1), "{of}: {output}");
+        let expected = "t.rs: test lost switched off by #[cfg(windows)]";
+        assert!(output.contains(expected), "{of}: {output}");
+    }
+    // The one that ends an item still does.
+    let ended = format!("#[cfg(windows)]\nconst X: [u8; 1] = [0; 1];\n{lost}");
+    let (code, output) = deletion_after("semicolon", &TESTS.replace(lost, &ended))?;
+    assert_eq!(code, Some(0), "{output}");
+    Ok(())
+}
+
+#[test]
+fn a_second_file_of_the_modules_name_hides_no_test() -> Test {
+    let root = branch("second-file", "01-work")?;
+    write(&root, "a/src/unit/mod.rs", "#[test]\nfn unit() {}\n")?;
+    write(&root, "a/src/lib.rs", "mod unit;\n")?;
+    git(&root, &["add", "."])?;
+    git(&root, &["commit", "--quiet", "--message", "base"])?;
+    git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
+
+    write(&root, "a/src/unit.rs", "")?;
+    for (lib, why) in [
+        ("", "has no `mod unit;`"),
+        (
+            "#[cfg(all(test, nightly))]\nmod unit;\n",
+            "has #[cfg(all(test,nightly))]",
+        ),
+    ] {
+        write(&root, "a/src/lib.rs", lib)?;
+        git(&root, &["add", "."])?;
+        let (code, text) = xtask(&root, &["test-deletion"])?;
+        assert_eq!(code, Some(1), "{text}");
+        let expected = format!("a/src/unit/mod.rs: no test here is built: a/src/lib.rs {why}");
+        assert!(text.contains(&expected), "{text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn a_new_test_may_arrive_behind_a_cfg_of_its_own() -> Test {
+    let text = format!("{TESTS}#[cfg(nightly)]\n#[test]\nfn fresh() {{}}\n");
+    let (code, output) = deletion_after("arrives-cfg", &text)?;
+    assert_eq!(code, Some(0), "{output}");
+    assert!(output.contains("PASS: 1 paths"), "{output}");
+    Ok(())
+}
+
 #[test]
 fn a_new_test_that_arrives_switched_off_is_no_loss() -> Test {
     let root = branch("arrives", "01-work")?;

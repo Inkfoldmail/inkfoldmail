@@ -2,7 +2,9 @@ use core::fmt;
 use std::collections::BTreeSet;
 
 use serde::Serialize;
-use serde::de::{self, DeserializeOwned, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
+use serde::de::{
+    self, DeserializeOwned, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor,
+};
 
 /// What one or more calls of [`read`] may still use (INV-5). A call takes what it uses out of `bytes` and
 /// `items`, so one budget can cover several calls.
@@ -79,6 +81,8 @@ pub fn write<T: Serialize + ?Sized>(value: &T) -> Result<Vec<u8>, Error> {
 /// `IgnoredAny`: `serde_json` checks neither UTF-8 nor surrogates in what it skips.
 struct Scan<'b> {
     budget: &'b mut Budget,
+    /// Arrays and objects that are open.
+    open: usize,
     /// Why the scan itself stopped. An error of `serde_json` may quote the input, so its text is no way to
     /// tell (INV-7).
     stopped: Option<Error>,
@@ -86,13 +90,30 @@ struct Scan<'b> {
 
 impl<'b> Scan<'b> {
     fn run(bytes: &[u8], budget: &'b mut Budget) -> Result<(), Error> {
+        let left = budget.bytes.checked_sub(bytes.len());
+        budget.bytes = left.ok_or(Error::BytesSpent)?;
         let mut scan = Self {
             budget,
+            open: 0,
             stopped: None,
         };
         let mut input = serde_json::Deserializer::from_slice(bytes);
         let read = scan.deserialize(&mut input).and_then(|()| input.end());
         read.map_err(|_| scan.stopped.unwrap_or(Error::Malformed))
+    }
+
+    fn enter<E: de::Error>(&mut self) -> Result<(), E> {
+        if self.open >= self.budget.depth {
+            return Err(self.stop(Error::DepthSpent));
+        }
+        self.open += 1;
+        Ok(())
+    }
+
+    fn charge_item<E: de::Error>(&mut self) -> Result<(), E> {
+        let left = self.budget.items.checked_sub(1);
+        self.budget.items = left.ok_or_else(|| self.stop(Error::ItemsSpent))?;
+        Ok(())
     }
 
     fn stop<E: de::Error>(&mut self, why: Error) -> E {
@@ -141,19 +162,26 @@ impl<'de> Visitor<'de> for &mut Scan<'_> {
     }
 
     fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<(), A::Error> {
-        while list.next_element_seed(&mut *self)?.is_some() {}
+        self.enter()?;
+        while list.next_element_seed(&mut *self)?.is_some() {
+            self.charge_item()?;
+        }
+        self.open -= 1;
         Ok(())
     }
 
     fn visit_map<A: MapAccess<'de>>(self, mut object: A) -> Result<(), A::Error> {
+        self.enter()?;
         // Ordered, not hashed: wasm32 has no random keys for a hash.
         let mut keys = BTreeSet::new();
         while let Some(key) = object.next_key::<String>()? {
+            self.charge_item()?;
             if !keys.insert(key) {
                 return Err(self.stop(Error::DuplicateKey));
             }
             object.next_value_seed(&mut *self)?;
         }
+        self.open -= 1;
         Ok(())
     }
 }

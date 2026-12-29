@@ -37,7 +37,11 @@ fn inv_5_bytes_are_checked_before_parsing() {
 #[test]
 fn inv_5_items_are_elements_and_members_at_all_levels() {
     // Two elements, and one of them holds two members.
-    for input in [r#"[{"a":1,"b":2},3]"#, r#"{"a":[1,2],"b":3}"#, "[[],[],[],[]]"] {
+    for input in [
+        r#"[{"a":1,"b":2},3]"#,
+        r#"{"a":[1,2],"b":3}"#,
+        "[[],[],[],[]]",
+    ] {
         assert_eq!(spend(input, items(4)).0, Ok(()), "{input}");
         assert_eq!(spend(input, items(3)).0, Err(Error::ItemsSpent), "{input}");
     }

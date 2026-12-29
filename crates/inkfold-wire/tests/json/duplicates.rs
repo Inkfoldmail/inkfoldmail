@@ -21,7 +21,9 @@ fn a_key_given_twice_is_refused_in_a_map() {
 
 #[test]
 fn a_key_given_twice_is_refused_deep_inside() {
-    let deep = |last| format!(r#"{{"parts":[{{}},{{"parts":[{{"flags":{{"x":true,"{last}":true}}}}]}}]}}"#);
+    let deep = |last| {
+        format!(r#"{{"parts":[{{}},{{"parts":[{{"flags":{{"x":true,"{last}":true}}}}]}}]}}"#)
+    };
     assert!(read_as::<Mail>(deep("y")).is_ok());
     assert_eq!(read_as::<Mail>(deep("x")), Err(Error::DuplicateKey));
 }
@@ -45,7 +47,9 @@ fn keys_are_compared_after_decoding() {
 #[test]
 fn the_same_key_may_stand_in_two_objects() {
     assert!(read_as::<Mail>(r#"{"id":"a","parts":[{"id":"a"},{"id":"a"}]}"#).is_ok());
-    assert!(read_as::<BTreeMap<String, BTreeMap<String, u8>>>(r#"{"a":{"a":1},"b":{"a":1}}"#).is_ok());
+    assert!(
+        read_as::<BTreeMap<String, BTreeMap<String, u8>>>(r#"{"a":{"a":1},"b":{"a":1}}"#).is_ok()
+    );
 }
 
 /// 200,000 keys are 2 * 10^10 comparisons for a search through a list, which takes minutes.

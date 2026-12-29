@@ -1678,9 +1678,14 @@ dependencies = [
 name = "inkfold-authsvc"
 version = "0.0.0"
 dependencies = [
+ "ed25519-dalek",
+ "inkfold-wire",
  "opaque-ke",
+ "proptest",
  "rand_core 0.6.4",
+ "serde",
  "sha2 0.10.9",
+ "subtle",
  "zeroize",
 ]
 

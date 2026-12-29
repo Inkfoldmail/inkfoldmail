@@ -25,10 +25,13 @@ left on the machine, and without one it reports the gate as skipped.
 
 ## Gates
 
-CI runs `fuzz-smoke` in the job of that name and every other gate in the job `gates` (card T01c). Both have
-to pass before a merge. A test reads the `run: cargo xtask ci …` lines of `ci.yml` and fails unless each gate
+CI runs `fuzz-smoke` in the job of that name and every other gate in the job `gates` (card T01c). A merge needs
+`gates`, `fuzz-smoke` and both `musl` jobs finished and `success` on the newest head. Missing, skipped or
+cancelled is not green, and GitHub enforces none of it. A test reads the `run: cargo xtask ci …` lines of `ci.yml` and fails unless each gate
 is in exactly one of them. It also refuses `if:` and `continue-on-error:` in that file. It does not see what
-starts the workflow (`on:`).
+starts the workflow (`on:`, `paths:`), another spelling (`"if": false`, `if : false`), `needs:`, a `shell:` or
+`defaults:` that swallows the exit code, or a block that only prints the line. It also cannot guard the line that
+runs itself: whoever reviews a change to `ci.yml` reads both `run: cargo xtask ci` lines and looks for these.
 
 All fuzz crates build in `target/fuzz`, so they share the dependencies that their lock files have in common.
 The name of a fuzz target is therefore unique in the repository.

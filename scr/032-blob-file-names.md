@@ -1,12 +1,12 @@
 # SCR-032: The names of the blob files on the vault's disk
 
-- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Built in card T16a. `spec/SPEC.md` is not edited here: the sentences below are the text B5.5 gains
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Being built in card T16a (branch `35-t16a-blobs`, no pull request yet). `spec/SPEC.md` is not edited here: the sentences below are the text B5.5 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.5, "Layout" and "Blobs", added sentences
-- Protected parts touched: none of B0.9. It fixes what the vault stores, and a backup carries it
+- Protected parts touched: the commit ordering of B5.5 (B0.9), refined and not reordered (*judgment*): the second sentence says where step 1's temporary file is. It fixes what the vault stores, and a backup carries it
 - Human review needed: CEO only
-- Sources: the draft of task card T16 (`plan/tasks/T16.md`), open point OP-3
+- Sources: the draft of task card T16 (`plan/tasks/T16.md`, on that branch), open point OP-3
 
 ## Summary
 

@@ -29,8 +29,8 @@ Two rows added to the table:
 
 One sentence under it:
 
-> Every row whose condition holds applies. Row 2 means usable TLSA records, in the sense of RFC 6698
-> section 4.1.
+> Every row whose condition holds applies. Row 2 means at least one usable TLSA record, in the sense of
+> RFC 6698 section 4.1.
 
 ## What the texts say
 
@@ -41,6 +41,14 @@ One sentence under it:
   allow MTA-STS Policy validation to override a failing DANE validation." So a DANE failure stops
   delivery under `enforce` too. That both checks must pass, and not DANE alone, is *judgment*: no
   protection the domain asked for is dropped.
+
+## Known gap (found by the Fable 5.2 review of pull request 20)
+
+RFC 7672 section 2.2 has a fourth outcome: a TLSA lookup error "MUST result in falling back to the next
+SMTP server or delayed delivery". The table has no row for it, so a failed or bogus lookup falls under
+"Otherwise: opportunistic STARTTLS", which is the downgrade DANE exists to stop. SCR-041 adds the row.
+Card T23 is not released before SCR-041 is accepted. "At least one" was added to the sentence above on
+2026-12-28 (CTO, under the CEO's delegation); the second new row already implied it.
 
 ## What it costs
 

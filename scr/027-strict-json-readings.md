@@ -1,12 +1,12 @@
 # SCR-027: What "strict JSON" refuses, in four sentences
 
-- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-027 and SCR-028"). Built in card T02a. `spec/SPEC.md` is not edited here: the sentences below are the text B5.6 gains
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-027 and SCR-028"). Being built in card T02a (pull request 19, not merged). The third sentence gained "other than JSON white space" on 2026-12-28 (CTO, under the CEO's delegation, after the Fable 5.2 review of pull request 20): the first wording read literally refused a final newline. `spec/SPEC.md` is not edited here: the sentences below are the text B5.6 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.6, "JSON", four added sentences
 - Protected parts touched: the JSON and error model (B0.9)
 - Human review needed: CEO only
-- Sources: task card T02 (`plan/tasks/T02.md`), the sentences it marks *reading*; B9, row NF-002
+- Sources: task card T02 (`plan/tasks/T02.md`, on the branch of pull request 19), the sentences it marks *reading*; B9, row NF-002
 
 ## Summary
 
@@ -23,7 +23,7 @@ is built before the contract files `spec/wire/*.rs` exist.
 > - An integer is checked against the type of its field. A value that is too large, a negative value for
 >   an unsigned field, and a number written with a fraction or an exponent are refused. Nothing wraps,
 >   rounds or saturates.
-> - Bytes after the value, a byte order mark, bytes that are not UTF-8, and a lone surrogate escape in a
+> - Bytes after the value other than JSON white space, a byte order mark, bytes that are not UTF-8, and a lone surrogate escape in a
 >   string are refused.
 > - Every reader takes limits for bytes, items and depth from its caller (INV-5). An item is one array
 >   element or one object member.
@@ -34,9 +34,12 @@ is built before the contract files `spec/wire/*.rs` exist.
   exists for. Comparing the raw bytes would let `"a"` and `"\u0061"` both through.
 - Integers: the spec names no range (card T02, OP-6). The type of the field is the widest range that
   cannot be wrong. A narrower one, such as the largest integer JavaScript holds exactly, stays open in OP-6.
-- The rest of the input: *read in the source, not run*: `serde_json` 1.0.157 is expected to refuse all
-  four by default. T02a's tests show it.
-- Limits: the spec gives no number for a JSON body, so the crate holds none.
+- The rest of the input: `serde_json` 1.0.157 does not refuse all four by itself. The T02a source on
+  pull request 19 says it checks neither UTF-8 nor surrogates in a value it skips, so the reader checks
+  them itself. The tests are on that branch, not on `main`.
+- Limits: the spec gives no number for a JSON body, so the crate holds none. The type that carries
+  them is `Budget`. Time, the fourth bound of INV-5, has no limit of its own: it is bounded through the
+  byte limit (*judgment*; the review of pull request 19 timed the reader).
 
 ## What it costs
 

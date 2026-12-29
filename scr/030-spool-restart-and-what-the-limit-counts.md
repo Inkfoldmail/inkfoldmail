@@ -1,12 +1,12 @@
 # SCR-030: What the spool does at a start, and what its byte limit counts
 
-- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Built in card T14a. `spec/SPEC.md` is not edited here: the sentences below are the text B5.3 gains
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Being built in card T14a (branch `34-t14a-spool`, no pull request yet). `spec/SPEC.md` is not edited here: the sentences below are the text B5.3 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.3, two added sentences
 - Protected parts touched: the spool and EVP (B0.9)
 - Human review needed: CEO only
-- Sources: the draft of task card T14 (`plan/tasks/T14.md`), open points OP-3 and OP-4
+- Sources: the draft of task card T14 (`plan/tasks/T14.md`, on that branch), open points OP-3 and OP-4
 
 ## Summary
 
@@ -24,15 +24,28 @@ counts. Card T14a builds both, so it needs them.
 
 - A file in `tmp` was never answered with `250` (B5.3: "only then reply `250`"), so the sender still holds
   the message and sends it again. Deleting it loses nothing.
-- A file in `inflight` was answered with `250` and has no `Ack` yet. Moving it back delivers it again.
-  B5.3 promises "at-least-once delivery", and the vault removes the second copy by its delivery id.
-- Counting files that are being written keeps many writers at once from passing the limit together.
+- A file in `inflight` has no `Ack` yet. Moving it back delivers it again with the same delivery id.
+  B5.3 promises "at-least-once delivery", and the vault removes that second copy by its delivery id.
+- Counting files that are being written bounds how far many writers at once can pass the limit
+  together. It does not prevent it: only a reservation taken before writing would.
 
 ## What it costs
 
 - A file in `inflight` whose `Ack` was lost is delivered twice, and the vault's check must catch it.
 - A file system uses more space for a file than its length. The reserve for the difference is an open
   number of ADR-008, point 3. It is not set here.
+
+## Open after the Fable 5.2 review of pull request 20 (SCR-042)
+
+The accepted sentences stay as they are. The review walked a crash at each point of the write order and
+found no loss of an accepted message, under conditions this text does not state. SCR-042 states them:
+
+- "At a start" means the start of `edge-spool`, before any writer runs. No other process opens the spool.
+- The directory that is synced is `ready`, and nothing takes a file from `ready` before that sync returns.
+- A crash after the rename and before the `250` reaches the sender leaves a message that is delivered
+  though never answered. The sender sends it again, the edge gives it a new delivery id, and the vault's
+  check does not catch it: the recipient gets two copies. This comes from B5.3's write order and from
+  SMTP, not from the sentences above.
 
 ## Not measured
 

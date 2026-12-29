@@ -4,8 +4,9 @@ use core::fmt::Debug;
 
 use inkfold_evp::{
     Access, AccessQuestion, AuthRefusal, AuthToCore, Budget, CoreToAuth, Device, EdgeToVault,
-    FrameError, KeydToSession, LoginFinish, LoginStart, Pair, PasswordFinish, PasswordStart,
-    RefreshQuestion, SessionToKeyd, SessionToSpool, SpoolToSession, VaultToEdge, Wait,
+    FrameError, KeydToOut, KeydToSession, LoginFinish, LoginStart, OutToKeyd, Pair, PasswordFinish,
+    PasswordStart, RefreshQuestion, SessionToKeyd, SessionToSpool, SpoolToSession, VaultToEdge,
+    Wait,
 };
 
 use crate::{
@@ -89,10 +90,12 @@ fn no_other_pair_knows_these_types() {
             VaultToEdge::read(input, budget).err(),
             SessionToKeyd::read(input, budget).err(),
             KeydToSession::read(input, budget).err(),
+            OutToKeyd::read(input, budget).err(),
+            KeydToOut::read(input, budget).err(),
             SessionToSpool::read(input, budget).err(),
             SpoolToSession::read(input, budget).err(),
         ];
-        assert_eq!(errors, [Some(FrameError::UnknownType); 6], "{kind:#04x}");
+        assert_eq!(errors, [Some(FrameError::UnknownType); 8], "{kind:#04x}");
     }
 }
 

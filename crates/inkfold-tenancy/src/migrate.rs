@@ -139,9 +139,6 @@ impl Kept<'_> {
                 if user_version(transaction).map_err(failed)? + 1 != i64::from(version) {
                     return Err(Error::MigrationSetVersion { version });
                 }
-                transaction
-                    .pragma_update(None, "user_version", version)
-                    .map_err(failed)?;
             }
         }
         Ok(())
@@ -187,10 +184,18 @@ fn run_list(
             run(&transaction, file)?;
             step();
             kept.write(&transaction, file)?;
-            step();
+            if matches!(kept, Kept::InLog { .. }) {
+                step();
+            }
             transaction
                 .commit()
                 .map_err(|error| failure(file, &error))?;
+            if matches!(kept, Kept::InFile) {
+                let second = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+                step();
+                second.pragma_update(None, "user_version", file.version)?;
+                second.commit()?;
+            }
             step();
         }
     }

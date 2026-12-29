@@ -10,6 +10,8 @@
 # task card must ask for the line.
 
 allow inkfold-wire serde serde_json
+# A dev-dependency (task card T02), and it must stay one.
+allow inkfold-wire proptest
 allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-dalek zeroize
 # Not in B4: task card T04. hpke-rs-crypto holds the provider trait that generates a key pair;
 # getrandom is for wasm32 only.
@@ -32,6 +34,8 @@ allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix
 allow inkfold-ingest inkfold-store inkfold-evp
 allow inkfold-store rusqlite
+# Dev-dependency of its tests (card T16a); this file does not tell the two kinds apart.
+allow inkfold-store proptest
 allow inkfold-tenancy rusqlite
 allow inkfold-jmap inkfold-store inkfold-tenancy axum
 allow inkfold-admin-api inkfold-tenancy

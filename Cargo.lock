@@ -1747,6 +1747,9 @@ version = "0.0.0"
 [[package]]
 name = "inkfold-store"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-tenancy"
@@ -1763,6 +1766,11 @@ version = "0.0.0"
 [[package]]
 name = "inkfold-wire"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "inkfoldmail"

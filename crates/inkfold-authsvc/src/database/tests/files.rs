@@ -158,6 +158,81 @@ fn opening_moves_the_log_into_the_file() {
     assert_eq!(copied(&Dir::new()), Ok(1));
 }
 
+/// The reader keeps the log in use, so the checkpoint reports *busy* in its answer and not as an error.
+#[test]
+fn a_log_that_cannot_be_moved_into_the_file_stops_the_opening() {
+    let (dir, mut db) = new_database();
+    tokens_without_login(&mut db, PHONE, NOW).unwrap();
+    let reader = db.read().unwrap();
+    assert_eq!(count(&reader, "refresh_token"), 1);
+    assert_eq!(open_error(&dir), Some(Error::Busy));
+    drop(reader);
+    dir.open();
+}
+
+#[test]
+fn a_second_connection_opens_beside_an_idle_one_and_both_work() {
+    let (dir, mut one) = new_database();
+    let first = tokens_without_login(&mut one, PHONE, NOW).unwrap();
+    assert_eq!(
+        one.find_refresh(PHONE, &hash("unknown"), NOW),
+        Ok(Judgment::Unknown)
+    );
+    let mut two = dir.open();
+    let second = pair(two.refresh(PHONE, &hash(&first.refresh_token), NOW));
+    let used = one.use_access(&hash(&second.access_token), NOW);
+    assert_eq!(used, Ok(Ok(())));
+    let sent = hash(&first.refresh_token);
+    assert_eq!(two.find_refresh(PHONE, &sent, NOW), Ok(Judgment::LateCopy));
+}
+
+/// The tests of the rules set `synchronous` themselves, so this is where the product's value is seen.
+#[test]
+fn an_open_connection_has_the_settings_of_the_spec() {
+    let (_dir, db) = new_database();
+    for (name, wanted) in [
+        ("synchronous", 2),
+        ("foreign_keys", 1),
+        ("secure_delete", 1),
+        ("trusted_schema", 0),
+    ] {
+        let value = db.conn.pragma_query_value(None, name, |row| row.get(0));
+        assert_eq!(value, Ok(wanted), "{name}");
+    }
+    let mode = db
+        .conn
+        .pragma_query_value(None, "journal_mode", |row| row.get(0));
+    assert_eq!(mode, Ok("wal".to_owned()));
+}
+
+/// A row that refers to nothing, checked only at the `COMMIT`, makes that fail.
+#[test]
+fn a_commit_that_fails_gives_no_answer_and_changes_nothing() {
+    let (_dir, mut db) = new_database();
+    let first = tokens_without_login(&mut db, PHONE, NOW).unwrap();
+    let before = content(&db.conn);
+    let write = db.begin().unwrap();
+    let conn = &write.transaction;
+    conn.pragma_update(None, "defer_foreign_keys", true)
+        .unwrap();
+    let row = params![
+        [8_u8; 32],
+        [9_u8; 16],
+        [8_u8; 32],
+        JKT,
+        "login",
+        NOW.cast_signed() + 900
+    ];
+    conn.execute(sql::ADD_ACCESS, row).unwrap();
+    let (_, old) = state(conn, PHONE, NOW).unwrap().unwrap();
+    let step = old.clone().logout(&hash(&first.access_token), NOW);
+    let code = ffi::SQLITE_CONSTRAINT_FOREIGNKEY;
+    let failed = Error::Database(Tenancy::Sqlite { code });
+    assert_eq!(write.store(&old, NOW, step), Err(failed));
+    assert!(db.conn.is_autocommit());
+    assert_eq!(content(&db.conn), before);
+}
+
 #[test]
 fn a_lock_that_is_held_too_long_is_an_error_and_changes_nothing() {
     let (dir, mut db) = new_database();

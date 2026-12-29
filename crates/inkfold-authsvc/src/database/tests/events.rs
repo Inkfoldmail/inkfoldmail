@@ -158,6 +158,17 @@ fn a_refresh_token_belongs_to_its_device() {
         assert_eq!(db.find_refresh(device, &sent, NOW), Ok(Judgment::Unknown));
     }
     assert_eq!(db.find_refresh(PHONE, &sent, NOW), Ok(Judgment::Live));
+
+    // A *spent* one: from its own device a reuse, and from any other no reason to revoke that one.
+    let second = pair(db.refresh(PHONE, &sent, NOW));
+    assert_eq!(db.use_access(&hash(&second.access_token), NOW), Ok(Ok(())));
+    let later = NOW + 121;
+    assert_eq!(db.find_refresh(PHONE, &sent, later), Ok(Judgment::Reused));
+    for device in [LAPTOP, STRANGER] {
+        assert_eq!(db.find_refresh(device, &sent, later), Ok(Judgment::Unknown));
+        let answer = db.refresh(device, &sent, later).unwrap();
+        assert_eq!(name(&answer), "unknown");
+    }
 }
 
 /// Codes 1, 2 and 3 of SCR-064, and the first use that `vault-core` must report.

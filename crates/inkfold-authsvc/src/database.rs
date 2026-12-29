@@ -186,7 +186,8 @@ impl AuthDb {
     ///
     /// # Errors
     /// [`inkfold_tenancy::Error::NoDatabase`] or `DatabaseNewer`; [`Error::ReadOnly`], because every refresh
-    /// and logout would fail later; or another failure.
+    /// and logout would fail later; [`Error::Busy`], also if another connection goes on reading; or another
+    /// failure.
     pub fn open(path: &Path, rules: Rules, now: u64) -> Result<Self, Error> {
         let now = time(now)?;
         let conn = inkfold_tenancy::open(path)?;
@@ -200,9 +201,12 @@ impl AuthDb {
         // `is_readonly` looks at the rights of the database file alone, and a write needs those of its `-wal` too.
         Transaction::new_unchecked(&conn, TransactionBehavior::Immediate)?.rollback()?;
         migrate(&conn, DB, now, &MIGRATIONS)?;
-        // Rows of a process that died between the write and the sync of a commit can be seen, and may not be on
-        // the disk yet.
-        conn.query_row("PRAGMA main.wal_checkpoint(PASSIVE)", [], |_| Ok(()))?;
+        // Rows that a process left visible without a sync must reach the disk before anybody is answered from them.
+        let sql = "PRAGMA main.wal_checkpoint(TRUNCATE)";
+        let busy: i64 = conn.query_row(sql, [], |row| row.get(0))?;
+        if busy != 0 {
+            return Err(Error::Busy);
+        }
         Ok(Self {
             conn,
             rules,

@@ -271,6 +271,18 @@ fn inv_5_the_largest_client_hello() {
 }
 
 #[test]
+fn inv_5_records_that_leave_no_room_for_the_rest_are_refused_at_once() {
+    let message = &of_size(305)[5..];
+    let input = records(message, &[100]);
+    assert_eq!(input.len(), 315);
+    let answer = |bytes| feed(&input, &[1], Budget::new(bytes, ITEMS));
+    assert_eq!(answer(315), (name(NAME), 315));
+    // The header of the second record shows it. The third was never paid for.
+    assert_eq!(answer(314), (Answer::OverBudget, 110));
+    assert_eq!(answer(210), (Answer::OverBudget, 9));
+}
+
+#[test]
 fn inv_5_the_most_extensions_and_names() {
     let input = |extensions: usize, others: usize| {
         let mut entries = vec![entry(1, b"x"); others];
@@ -296,11 +308,12 @@ proptest! {
     #[test]
     fn inv_5_any_bytes_have_an_answer_however_they_are_cut(
         input in vec(any::<u8>(), 0..400),
-        tls in any::<bool>(),
+        sizes in prop::option::of(vec(1_usize..300, 1..5)),
         cuts in vec(1_usize..50, 1..10),
         bytes in 0_usize..500,
     ) {
-        let input = if tls { record(&client_hello(&input)) } else { input };
+        // Half of them as a message in records, since random bytes rarely look like one.
+        let input = sizes.map_or(input.clone(), |sizes| records(&client_hello(&input), &sizes));
         let whole = feed(&input, &[1], Budget::new(bytes, 4));
         let cut = feed(&input, &cuts, Budget::new(bytes, 4));
         prop_assert_eq!(&whole.0, &cut.0);

@@ -11,6 +11,10 @@ const JUST: Duration = Duration::from_nanos(1);
 /// The machine has been up for a while.
 const START: Duration = Duration::from_hours(5);
 
+fn just_before(time: Duration) -> Duration {
+    time.checked_sub(JUST).unwrap()
+}
+
 fn ip(text: &str) -> IpAddr {
     text.parse().unwrap()
 }
@@ -41,7 +45,11 @@ fn holds(most: usize, peers: impl Fn(usize) -> IpAddr) {
     for _ in 0..30 {
         assert!(!passes(&mut limits, peers(most), at(most)));
     }
-    assert!(!passes(&mut limits, peers(most), START + MINUTE - JUST));
+    assert!(!passes(
+        &mut limits,
+        peers(most),
+        just_before(START + MINUTE)
+    ));
     assert!(passes(&mut limits, peers(most), START + MINUTE));
     assert!(!passes(&mut limits, peers(most), START + MINUTE));
 }
@@ -113,7 +121,7 @@ fn ten_failures_in_the_window_ban_for_fifteen_minutes_from_the_last() {
     for n in 1..15 {
         assert!(!passes(&mut limits, peer, last + gap * n));
     }
-    assert!(!passes(&mut limits, peer, last + BAN - JUST));
+    assert!(!passes(&mut limits, peer, just_before(last + BAN)));
     assert!(passes(&mut limits, peer, last + BAN));
     // It starts again from nothing.
     limits.failed(peer, last + BAN);
@@ -129,7 +137,7 @@ fn a_failure_during_the_ban_makes_it_longer() {
     }
     let later = START + Duration::from_secs(9);
     limits.failed(peer, later);
-    assert!(!passes(&mut limits, peer, later + BAN - JUST));
+    assert!(!passes(&mut limits, peer, just_before(later + BAN)));
     assert!(passes(&mut limits, peer, later + BAN));
 }
 
@@ -151,7 +159,7 @@ fn a_failure_that_left_the_window_does_not_count() {
     let mut limits = Limits::new(NUMBERS);
     limits.failed(peer, START);
     for _ in 0..9 {
-        limits.failed(peer, old - JUST);
+        limits.failed(peer, just_before(old));
     }
     assert!(!passes(&mut limits, peer, old));
 }
@@ -164,19 +172,20 @@ fn inv_5_the_tables_stay_small_under_a_flood_and_no_live_ban_is_lost() {
         (limits.most_failures(), limits.most_bans()),
         (32_000, 6_200)
     );
-    // Smaller tables, or the test takes minutes: 70 seconds are 2 minutes begun, 16 minutes and 20 seconds are 17.
+    // Smaller tables, or the test takes minutes: one minute, and 16 minutes.
     let mut limits = Limits::new(Numbers {
         window: MINUTE,
-        failures: 50,
+        hello_deadline: Duration::ZERO,
+        failures: 1_000,
         ..NUMBERS
     });
-    let (most_failures, most_bans) = (4_000, 680);
+    let (most_failures, most_bans) = (2_000, 32);
     let banned = ip("2001:db8::1");
-    for _ in 0..50 {
+    for _ in 0..1_000 {
         limits.failed(banned, START);
     }
-    for n in 0..35_000 {
-        limits.failed(far(n / 50), START);
+    for n in 0..33_000 {
+        limits.failed(far(n / 1_000), START);
         assert!(limits.failures.len() <= most_failures);
         assert!(limits.bans.len() <= most_bans);
     }
@@ -202,7 +211,7 @@ fn a_time_that_is_not_whole_minutes_counts_as_the_next() {
 /// Peers that no rate stops: each of the `networks` in turn, always another address, over many minutes.
 fn open(limits: &mut Limits, count: usize, networks: usize) -> usize {
     let admitted = |n: &usize| {
-        let peer = Ipv6Addr::from_bits((n % networks) as u128 + 1 << 80 | *n as u128);
+        let peer = Ipv6Addr::from_bits(((n % networks) as u128 + 1) << 80 | *n as u128);
         limits.admit(
             peer.into(),
             START + MINUTE * u32::try_from(n / 100).unwrap(),

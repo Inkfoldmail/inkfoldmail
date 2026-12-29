@@ -135,12 +135,11 @@ impl Reader {
         if self.header < RECORD_HEADER {
             return Ok(());
         }
-        // The ClientHello ends where its last record ends (RFC 8446, section 5.1).
-        let too_long = self.message_header == MESSAGE_HEADER && self.fragment > self.message;
-        if self.fragment == 0 || self.fragment > LONGEST_FRAGMENT || too_long {
+        if self.fragment == 0 || self.fragment > LONGEST_FRAGMENT {
             return Err(Answer::Malformed);
         }
-        Budget::charge(&mut self.budget.bytes, RECORD_HEADER + self.fragment)
+        Budget::charge(&mut self.budget.bytes, RECORD_HEADER + self.fragment)?;
+        self.fits()
     }
 
     fn message_byte(&mut self, byte: u8) -> Result<(), Answer> {
@@ -152,14 +151,21 @@ impl Reader {
             self.message = self.message << 8 | usize::from(byte);
         }
         self.message_header += 1;
+        self.fits()
+    }
+
+    /// Whether this record, which is paid for, can belong to a message that the budget covers.
+    fn fits(&self) -> Result<(), Answer> {
         if self.message_header < MESSAGE_HEADER {
             return Ok(());
         }
-        // The rest of this record is paid for. What it does not bring needs one more record at least.
+        // The message ends where its last record ends (RFC 8446, section 5.1). What this record does not bring
+        // needs one more at least.
         match self.message.checked_sub(self.fragment) {
             None => Err(Answer::Malformed),
-            Some(0) => Ok(()),
-            Some(rest) if RECORD_HEADER + rest > self.budget.bytes => Err(Answer::OverBudget),
+            Some(rest) if rest > 0 && RECORD_HEADER + rest > self.budget.bytes => {
+                Err(Answer::OverBudget)
+            }
             Some(_) => Ok(()),
         }
     }

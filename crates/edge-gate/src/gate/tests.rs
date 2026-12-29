@@ -315,6 +315,6 @@ fn an_accept_that_fails_does_not_end_the_gate() {
 fn the_clock_goes_on() {
     let before = clock::now();
     std::thread::sleep(Duration::from_millis(20));
-    let passed = clock::now() - before;
+    let passed = clock::now().checked_sub(before).unwrap();
     assert!((20..5_000).contains(&passed.as_millis()), "{passed:?}");
 }

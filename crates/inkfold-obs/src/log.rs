@@ -7,7 +7,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use tracing::field::{Field, Visit};
 use tracing::span;
-use tracing::{Event, Metadata, Subscriber};
+use tracing::{Event, Level as TracingLevel, Metadata, Subscriber};
 
 use crate::LogSafe;
 
@@ -98,14 +98,6 @@ impl fmt::Write for Escaped<'_, '_> {
     }
 }
 
-/// [`log_to`] standard error.
-///
-/// # Errors
-/// When the process has a sink already.
-pub fn log_to_stderr(program: &'static str) -> Result<(), SinkAlreadyInstalled> {
-    log_to(program, io::stderr())
-}
-
 /// Writes the events of the whole process to `writer`, one line for each:
 ///
 /// ```text
@@ -144,6 +136,29 @@ impl fmt::Display for SinkAlreadyInstalled {
 
 impl std::error::Error for SinkAlreadyInstalled {}
 
+fn start_of_line(program: &str, level: TracingLevel) -> String {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap_or_default();
+    format!(
+        "time=\"{}.{:03}\" level=\"{level}\" program=\"{}\" ",
+        now.as_secs(),
+        now.subsec_millis(),
+        program.escape_default(),
+    )
+}
+
+/// A line in the format of [`log_to`] that does not come from an event.
+pub(crate) fn whole_line(
+    program: &str,
+    level: TracingLevel,
+    message: &'static str,
+    fields: &[(&'static str, &dyn LogSafe)],
+) -> String {
+    let start = start_of_line(program, level);
+    format!("{start}{}\n", Body { message, fields })
+}
+
 struct Sink<W> {
     program: &'static str,
     writer: Mutex<W>,
@@ -155,16 +170,7 @@ impl<W: io::Write + Send + 'static> Subscriber for Sink<W> {
     }
 
     fn event(&self, event: &Event<'_>) {
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .unwrap_or_default();
-        let mut line = format!(
-            "time=\"{}.{:03}\" level=\"{}\" program=\"{}\" ",
-            now.as_secs(),
-            now.subsec_millis(),
-            event.metadata().level(),
-            self.program.escape_default(),
-        );
+        let mut line = start_of_line(self.program, *event.metadata().level());
         event.record(&mut Line(&mut line));
         line.push('\n');
         let mut writer = self.writer.lock().unwrap_or_else(PoisonError::into_inner);

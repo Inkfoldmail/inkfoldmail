@@ -40,6 +40,7 @@ fn the_program() {
     };
     let registry = Registry::default();
     let end = service::run(&settings, place.setup(), NOW, &registry, quitting);
+    assert!(inkfold_obs::log_written_within(GUARD));
     std::process::exit(match end {
         End::Quit => 0,
         End::NotStarted => 1,

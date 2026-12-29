@@ -18,7 +18,7 @@ pub struct Limits {
     pub answer_bytes: usize,
     /// Records in one DNS answer.
     pub answer_records: usize,
-    /// All DNS answers of the message together, SPF included, in bytes. Each counts for what it holds, read and unread:
+    /// All DNS answers of the message together, SPF included, in bytes. Each counts for about what it holds, read and unread:
     /// its data, and 96 for each record and for each space, `%` and `,` in a TXT record.
     pub all_answers: usize,
     /// Bytes of the header block, with the empty line that ends it.

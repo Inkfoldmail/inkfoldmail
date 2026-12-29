@@ -76,8 +76,8 @@ impl Records {
         }
     }
 
-    /// At least the memory the answer takes, as it came and as the library parsed it (card T10c). Only a key may
-    /// take more.
+    /// About the memory the answer takes, as it came and as the library parsed it (card T10c). A key may take more, and
+    /// so may a long name or address, whose text the parsed record has a second time.
     pub(crate) fn weight(&self) -> usize {
         // Where the parsers of the library make one more item: a term, a macro, a report address.
         let marks = match self {

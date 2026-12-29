@@ -1899,6 +1899,7 @@ dependencies = [
  "postcard",
  "proptest",
  "serde",
+ "zeroize",
 ]
 
 [[package]]
@@ -1909,6 +1910,7 @@ version = "0.0.0"
 name = "inkfold-jmap"
 version = "0.0.0"
 dependencies = [
+ "inkfold-wire",
  "proptest",
 ]
 

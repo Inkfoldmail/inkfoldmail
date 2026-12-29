@@ -1,0 +1,1 @@
+{"using":["urn:ietf:params:jmap:core","urn:ietf:params:jmap:submission","urn:x-inkfoldmail:crypto"],"methodCalls":[["Mailbox/get",{"accountId":"m1","accountId":"m2"},"c0"]]}

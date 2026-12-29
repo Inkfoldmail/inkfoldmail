@@ -40,6 +40,8 @@ allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
 # SCR-037, group C: postcard works on serde's types (card T15c).
 allow inkfold-evp serde
+# SCR-064, decision 4: the codec wipes the copies that it makes (card T22d2).
+allow inkfold-evp zeroize
 # Card T15a, for its tests.
 dev-allow inkfold-evp proptest
 # B4 says "core only", so nothing but this (task card T08).
@@ -61,6 +63,8 @@ allow inkfold-tenancy rusqlite
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
 allow inkfold-jmap inkfold-store inkfold-tenancy axum
+# SCR-037, part 1: the strict JSON of a request (card T18a2).
+allow inkfold-jmap inkfold-wire
 # Card T18a3, for its tests.
 dev-allow inkfold-jmap proptest
 allow inkfold-admin-api inkfold-tenancy

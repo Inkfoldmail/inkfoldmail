@@ -181,15 +181,15 @@ async fn send<R: Sealed>(
         out.frame(&SessionToSpool::Record(record)).await?;
         let mut have = 0;
         for (part, len) in parts {
-            let mut left = len as usize;
-            // Up to the end of the part, and not to its length: the spool cannot see one that is too long.
+            let mut had = 0;
+            // Up to the end of the part, and not to its length.
             loop {
                 let read = sealed.part(part).read(&mut piece[have..]).await;
                 let read = read.map_err(|_| NOT_IN_ORDER)?;
                 if read == 0 {
                     break;
                 }
-                left = left.checked_sub(read).ok_or(NOT_IN_ORDER)?;
+                had += read;
                 have += read;
                 if have == piece.len() {
                     out.frame(&SessionToSpool::Piece(Piece { bytes: &piece }))
@@ -197,7 +197,8 @@ async fn send<R: Sealed>(
                     have = 0;
                 }
             }
-            if left > 0 {
+            // `Order` sees the sum of the four, and the spool too. Only this sees two that are exchanged.
+            if had != len as usize {
                 return Err(NOT_IN_ORDER);
             }
         }

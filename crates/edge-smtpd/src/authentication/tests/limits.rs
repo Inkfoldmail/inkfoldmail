@@ -1,0 +1,155 @@
+//! Each limit stops a check, says so, and refuses no message.
+
+use super::*;
+
+/// The results of [`signed`] under `limits`. The message is stored whatever they say.
+fn under(limits: Limits, dns: FakeDns) -> (Results, &'static FakeDns) {
+    let (mut edge, dns) = Edge::new(dns);
+    edge.limits = limits;
+    let replies = edge.run(send(&OPEN, &signed()));
+    assert_eq!(replies[1..], ACCEPTED);
+    (edge.results(), dns)
+}
+
+fn stops(results: &Results) -> (SpfResult, DkimResult, DmarcResult) {
+    let last = results.dkim.last().unwrap();
+    (results.spf.result, last.result, results.dmarc.result)
+}
+
+fn all(stop: Stop) -> (SpfResult, DkimResult, DmarcResult) {
+    (
+        SpfResult::Stopped(stop),
+        DkimResult::Stopped(stop),
+        DmarcResult::Stopped(stop),
+    )
+}
+
+/// SPF is over by the time the message comes.
+fn after_mail(stop: Stop) -> (SpfResult, DkimResult, DmarcResult) {
+    (SpfResult::Pass, all(stop).1, all(stop).2)
+}
+
+const PASS: (SpfResult, DkimResult, DmarcResult) =
+    (SpfResult::Pass, DkimResult::Pass, DmarcResult::Pass);
+
+#[test]
+fn inv_5_each_limit_is_the_callers_and_stops_there() {
+    let block = signed().split_once("\r\n\r\n").unwrap().0.len() + 4;
+    let (used, _) = under(LIMITS, football());
+    let used = used.used;
+    assert_eq!((used.queries, used.signatures), (5, 2));
+    assert_eq!(used.header_bytes, block);
+
+    // Just enough of everything, and the clock moves a second at each question.
+    let enough = Limits {
+        queries: used.queries,
+        signatures: used.signatures,
+        query_time: Duration::from_millis(7),
+        total_time: Duration::from_secs(5),
+        answer_bytes: used.answer_bytes,
+        answer_records: 1,
+        header_bytes: used.header_bytes,
+        from_bytes: used.from_bytes,
+    };
+    let slow = || FakeDns {
+        step: 1_000,
+        ..football()
+    };
+    let (results, dns) = under(enough, slow());
+    assert_eq!(stops(&results), PASS);
+    let times = dns.times.lock().unwrap().clone();
+    assert_eq!(times, [enough.query_time; 5], "the resolver keeps to it");
+
+    let queries = Limits { queries: 0, ..enough };
+    let total_time = Limits { total_time: Duration::ZERO, ..enough };
+    let answer_records = Limits { answer_records: 0, ..enough };
+    let answer_bytes = Limits { answer_bytes: 10, ..enough };
+    let header_bytes = Limits { header_bytes: block - 1, ..enough };
+    let from_bytes = Limits { from_bytes: used.from_bytes - 1, ..enough };
+    for (limits, expected) in [
+        (queries, all(Stop::Queries)),
+        (total_time, all(Stop::Time)),
+        (answer_records, all(Stop::AnswerSize)),
+        (answer_bytes, all(Stop::AnswerSize)),
+        (header_bytes, after_mail(Stop::HeaderBytes)),
+        (from_bytes, after_mail(Stop::FromBytes)),
+    ] {
+        assert_eq!(stops(&under(limits, slow()).0), expected);
+    }
+
+    // The first signature passes, so DMARC does.
+    let (results, _) = under(Limits { signatures: 1, ..enough }, slow());
+    let stopped = DkimResult::Stopped(Stop::Signatures);
+    assert_eq!(stops(&results), (SpfResult::Pass, stopped, DmarcResult::Pass));
+
+    // One question or one second less, and only the last question goes without an answer.
+    let (results, _) = under(Limits { queries: 4, ..enough }, slow());
+    assert_eq!(results.dmarc.result, DmarcResult::Stopped(Stop::Queries));
+    let four = Duration::from_secs(4);
+    let (results, _) = under(Limits { total_time: four, ..enough }, slow());
+    assert_eq!(results.dmarc.result, DmarcResult::Stopped(Stop::Time));
+}
+
+/// The block has no end: it is counted while it comes, and all of it reaches the store.
+#[test]
+fn inv_5_a_header_block_that_does_not_end() {
+    let (mut edge, dns) = Edge::new(football());
+    edge.limits.header_bytes = 1_000;
+    let message = "X: a\r\n".repeat(100_000);
+    let replies = edge.run(send(&OPEN, &message));
+    assert_eq!(replies[1..], ACCEPTED);
+    assert_eq!(stops(&edge.results()), after_mail(Stop::HeaderBytes));
+    assert_eq!(edge.world.lock().lengths, [message.len()]);
+    assert_eq!(dns.asked(), SPF);
+}
+
+/// OP-21: `MAIL` and `RSET` in turn never reach the limit of three messages.
+#[test]
+fn inv_5_mail_and_rset_in_turn_stay_under_the_budget_of_the_session() {
+    let (mut edge, dns) = Edge::new(football());
+    edge.limits.queries = 5;
+    let mut flights = lines(&OPEN[..1]);
+    for _ in 0..50 {
+        flights.extend(lines(&[OPEN[1], "RSET"]));
+    }
+    flights.extend(send(&OPEN[1..], &signed()));
+    let replies = edge.run(flights);
+    assert_eq!(dns.asked().len(), 15, "three times five");
+    // No reply shows it, and every check of the message stops.
+    let turns = replies[1..].chunks(2).take(50);
+    for turn in turns {
+        assert_eq!(turn, ["250 2.1.0", "250 2.0.0"]);
+    }
+    assert_eq!(replies[101..], ACCEPTED);
+    let results = edge.results();
+    assert_eq!(stops(&results), all(Stop::Queries));
+    assert_eq!(results.used.queries, 0);
+}
+
+/// The questions after `DATA` are the session's too, and those of `MAIL` count once.
+#[test]
+fn inv_5_the_questions_of_a_message_count_for_the_session() {
+    let (mut edge, dns) = Edge::new(football());
+    edge.limits.queries = 5;
+    let mut flights = send(&OPEN, &signed());
+    flights.extend(send(&OPEN[1..], &signed()));
+    // Two more at `MAIL` leave three for the last message.
+    flights.extend(lines(&[OPEN[1], "RSET"]));
+    flights.extend(send(&OPEN[1..], &signed()));
+    edge.run(flights);
+    assert_eq!(dns.asked().len(), 15);
+    let told = edge.told();
+    let results = told.iter().map(|told| match told {
+        Authentication::Checked(results) => (stops(results).0, stops(results).2),
+        Authentication::NotChecked => panic!("not checked"),
+    });
+    let stopped = DmarcResult::Stopped(Stop::Queries);
+    assert_eq!(
+        results.collect::<Vec<_>>(),
+        [
+            (SpfResult::Pass, DmarcResult::Pass),
+            (SpfResult::Pass, DmarcResult::Pass),
+            (SpfResult::Pass, stopped),
+        ]
+    );
+}

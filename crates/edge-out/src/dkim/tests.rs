@@ -1,5 +1,6 @@
 //! The example of SCR-057 and the published test keys behind it: Ed25519 from RFC 8463, A.1, RSA from RFC 7515, A.2.1.
 
+use std::cell::Cell;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 use std::time::Duration;
@@ -11,6 +12,7 @@ use inkfold_evp::OutToKeyd;
 use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::select;
+use proptest::test_runner::TestRunner;
 
 use super::*;
 
@@ -175,8 +177,16 @@ fn verified(message: &str) -> Vec<DkimResult> {
 }
 
 /// The published signatures ended in 2018, and the library reads the clock of the machine, so it can no longer pass
-/// them. These are the same text for the last time that SCR-057 allows, signed with the same published keys by a
-/// script outside the repository; that script also gives the published answer, bit for bit.
+/// them. These two were made outside the repository, and anybody can make them again, because both algorithms are
+/// deterministic:
+///
+/// - The input is that of SCR-057, decision 4: `FIELDS`, then `dkim-signature:`, then the text `V` of each key, with the
+///   domain, selectors and body hash of its worked example.
+/// - `t` is 999999567999 and `x` = `t` + 432,000 = 999999999999, the last time with 12 digits.
+/// - The keys are the published test keys: Ed25519 of RFC 8463, A.1 (it signs the SHA-256 of the input), and RSA of
+///   RFC 7515, A.2.1 (PKCS #1 v1.5 with SHA-256).
+///
+/// With `t` = 1528637909 the same steps give the published answer, bit for bit.
 #[test]
 fn another_verifier_accepts_the_signed_message() {
     let answer = [
@@ -219,10 +229,41 @@ fn without_signatures_there_is_no_message() {
         let result = question.signed(&KeydToOut::Refused(code));
         assert!(result == Err(NotSigned::Refused(code)));
     }
-    for fields in ["", "\r\n", "DKIM-Signature: v=1", "Subject: x\r\n"] {
+    let is_bad = |fields: &str| {
         let fields = fields.as_bytes();
         let result = question.signed(&KeydToOut::DkimSignatures(DkimSignatures { fields }));
-        assert!(result == Err(NotSigned::BadAnswer));
+        result == Err(NotSigned::BadAnswer)
+    };
+    assert!(!is_bad(ANSWER));
+    let one = "DKIM-Signature: v=1;\r\n b=x\r\n";
+    assert!(!is_bad(&one.repeat(2)));
+    for (what, fields) in [
+        ("nothing", String::new()),
+        ("one signature", one.into()),
+        ("three signatures", one.repeat(3)),
+        ("no CRLF at the end", format!("{one}DKIM-Signature: v=1")),
+        ("an empty line at the end", format!("{one}{one}\r\n")),
+        ("an empty line between", format!("{one}\r\n{one}")),
+        ("an empty line in front", format!("\r\n{one}{one}")),
+        ("a line of spaces", format!("{one}  \r\n{one}")),
+        ("a bare LF", format!("{one}DKIM-Signature: v=1;\n b=x\r\n")),
+        ("a bare CR", format!("{one}DKIM-Signature: v=1;\r b=x\r\n")),
+        ("a CR more", format!("{one}DKIM-Signature: v=1\r\r\n")),
+        (
+            "another field behind",
+            format!("{one}{one}From: x@y.example\r\n"),
+        ),
+        (
+            "another field between",
+            format!("{one}From: x@y.example\r\n{one}"),
+        ),
+        (
+            "another field in front",
+            format!("From: x@y.example\r\n{one}{one}"),
+        ),
+        ("a folded line in front", format!(" x\r\n{one}{one}")),
+    ] {
+        assert!(is_bad(&fields), "{what}");
     }
 }
 
@@ -270,15 +311,31 @@ fn the_example_of_rfc_6376() {
     );
 }
 
-/// The hashes are by `shasum`, of ".x\r\n", of nothing, of "a\r\n" and of "\r\n a\r\n".
+/// No dot is doubled or taken away, neither in the hash nor in the message. That the dots are doubled only after this is
+/// for the card that sends (T24f), and nothing here shows it. The hash is by `shasum`, of the body as it stands.
+#[test]
+fn dots_at_the_start_of_a_line_stay_as_they_are() {
+    let message = "From: a@b.example\r\n\r\n.x\r\n..y\r\n";
+    assert_eq!(
+        hex(&read(message).ok().unwrap().body_hash),
+        "d4bb122e479ba82af18e56eef709e86d1c6969cb86bf41045a110f342f7d0254"
+    );
+    assert_eq!(signed(message, ANSWER), format!("{ANSWER}{message}"));
+}
+
+/// It stays where it is, behind ours, and is not signed.
+#[test]
+fn a_signature_that_the_message_carries_already_stays() {
+    let message = format!("DKIM-Signature: v=1; d=other.example;\r\n b=x\r\n{MESSAGE}");
+    let question = read(&message).ok().unwrap();
+    assert_eq!(question.fields, FIELDS.as_bytes());
+    assert_eq!(signed(&message, ANSWER), format!("{ANSWER}{message}"));
+}
+
+/// The hashes are by `shasum`, of nothing, of "a\r\n" and of "\r\n a\r\n".
 #[test]
 fn the_relaxed_body() {
     for (body, hash) in [
-        // The dot is hashed before it is doubled.
-        (
-            ".x\r\n",
-            "517e95bf9dfbdadc375310d90526de28e5439752b740b42ffbb89dedf248d878",
-        ),
         (
             "\r\n \t\r\n ",
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -341,10 +398,17 @@ fn a_broken_field_is_refused() {
         "From someone: x",
         "Fr\0om: x",
         "Subject: a\0b",
+        // Only spaces and tabs may stand in front of the colon.
+        "Subject\r\n : x",
+        "Subject \r\n\t: x",
+        "X-Other\r\n : x",
     ] {
         let message = format!("{field}\r\nFrom: a@b.example\r\n\r\n");
         assert_eq!(unfit(&message), Some(Unfit::Field), "{field:?}");
     }
+    assert_eq!(unfit("From\r\n : a@b.example\r\n\r\n"), Some(Unfit::Field));
+    // The daemon never sees a field that is not signed.
+    assert_eq!(unfit("From \t: a@b.example\r\nX: a\0b\r\n\r\n"), None);
 }
 
 #[test]
@@ -365,7 +429,7 @@ fn fields_have_a_largest_size_in_the_relaxed_form() {
 
 #[test]
 fn the_budget_pays_for_the_header() {
-    let header = "From: a\r\n <a@b.example>\r\n\r\n";
+    let header = "X-Not-Signed: x\r\n y\r\nFrom: a\r\n <a@b.example>\r\nX: z\r\n\r\n";
     let message = format!("{header}body\r\n");
     let mut budget = Budget::new(header.len() + 3);
     assert!(Question::read(message.as_bytes(), &mut budget).is_ok());
@@ -387,6 +451,9 @@ fn the_domain_of_the_one_address() {
         ("u@good.example", "good.example"),
         ("a.b+c@GOOD.Example", "good.example"),
         ("Joe <u@good.example>", "good.example"),
+        ("<u@good.example>", "good.example"),
+        ("<u@GOOD.example> ", "good.example"),
+        ("<\"x@evil.example\"@good.example>", "good.example"),
         ("Joe Q. Public<u@good.example> \t", "good.example"),
         ("Joe\r\n\t<u@good.example>", "good.example"),
         (
@@ -465,8 +532,15 @@ fn any_other_from_is_refused() {
         ".u@good.example",
         "u.@good.example",
         "a..b@good.example",
-        // No text.
-        "<u@good.example>",
+        // The same without text.
+        "<u@good.example> x",
+        "<u@good.example> (x)",
+        "<u@good.example>, <v@good.example>",
+        "<u@good.example>, v@good.example",
+        "<u@good.example> <v@evil.example>",
+        "<<u@good.example>>",
+        "<u@good.example",
+        "<>",
         // A final dot.
         "u@good.example.",
         "Joe <u@good.example.>",
@@ -543,14 +617,39 @@ proptest! {
         let expected = hex(&Sha256::digest(by_lines(&body)));
         prop_assert_eq!(body_hash(&[body.as_bytes()]), Ok(expected));
     }
+}
 
-    /// Whatever stands in front of the address, the domain is that of the address or there is none.
-    #[test]
-    fn text_never_gives_another_domain(
-        text in vec(select(&["a", " ", "\"", "\\", "<", ">", "@evil.example", ",", "(", ")", ":", "."]), 0..12),
-    ) {
-        if let Ok(domain) = domain(&format!("{} <u@good.example>", text.concat())) {
+/// Whatever stands in front of the address, the domain is that of the address or there is none.
+#[test]
+fn text_never_gives_another_domain() {
+    let good = |text: &str| domain(&format!("{text} <u@good.example>"));
+    assert_eq!(
+        good(r#"a. "\"<x@evil.example>,(:" a"#).as_deref(),
+        Ok("good.example")
+    );
+    let parts = [
+        "a",
+        " ",
+        "\"",
+        "\\",
+        "<",
+        ">",
+        "@evil.example",
+        ",",
+        "(",
+        ")",
+        ":",
+        ".",
+    ];
+    let accepted = Cell::new(0);
+    let result = TestRunner::default().run(&vec(select(parts.to_vec()), 0..12), |text| {
+        if let Ok(domain) = good(&text.concat()) {
             prop_assert_eq!(domain, "good.example");
+            accepted.set(accepted.get() + 1);
         }
-    }
+        Ok(())
+    });
+    assert_eq!(result, Ok(()));
+    // One text in twelve is empty, and that one is always accepted.
+    assert!(accepted.get() > 0);
 }

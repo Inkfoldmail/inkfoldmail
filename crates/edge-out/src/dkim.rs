@@ -46,7 +46,7 @@ pub enum Unfit {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum NotSigned {
     Refused(Refusal),
-    /// The answer is not whole `DKIM-Signature` fields.
+    /// The answer is not two whole `DKIM-Signature` fields.
     BadAnswer,
 }
 
@@ -123,14 +123,29 @@ impl<'m> Question<'m> {
     {
         match *answer {
             KeydToOut::Refused(code) => Err(NotSigned::Refused(code)),
-            KeydToOut::DkimSignatures(DkimSignatures { fields })
-                if fields.starts_with(b"DKIM-Signature: ") && fields.ends_with(b"\r\n") =>
-            {
+            KeydToOut::DkimSignatures(DkimSignatures { fields }) if are_two_signatures(fields) => {
                 Ok([fields, self.message])
             }
             KeydToOut::DkimSignatures(_) => Err(NotSigned::BadAnswer),
         }
     }
+}
+
+/// Whether an answer is the two fields of SCR-057, decision 4, and nothing else. An empty line would end the header, and
+/// a third field would be one that nobody asked for.
+fn are_two_signatures(answer: &[u8]) -> bool {
+    let mut signatures = 0;
+    let mut lines = answer.split_inclusive(|byte| *byte == b'\n');
+    let whole = lines.all(|line| {
+        let Some(line) = line.strip_suffix(b"\r\n") else {
+            return false;
+        };
+        let begins = line.starts_with(b"DKIM-Signature: ");
+        signatures += usize::from(begins);
+        let folded = signatures > 0 && line.starts_with(b" ") && !line.trim_ascii().is_empty();
+        (begins || folded) && !line.contains(&b'\r')
+    });
+    whole && signatures == 2
 }
 
 /// The length of the first header field with its folded lines, or of the empty line that ends the header.
@@ -154,10 +169,13 @@ fn field_length(input: &[u8], budget: &mut Budget) -> Result<usize, Unfit> {
     }
 }
 
-/// White space between the name and the colon is not part of the name (RFC 6376, 3.4.2).
+/// Spaces and tabs between the name and the colon are not part of the name (RFC 6376, 3.4.2). A line break there leaves a
+/// name that is not readable.
 fn name_and_value(field: &[u8]) -> Option<(&[u8], &[u8])> {
     let colon = field.iter().position(|byte| *byte == b':')?;
-    let last = field[..colon].iter().rposition(|byte| !is_space(*byte))?;
+    let last = field[..colon]
+        .iter()
+        .rposition(|byte| !b" \t".contains(byte))?;
     let name = &field[..=last];
     let readable = name.iter().all(u8::is_ascii_graphic);
     readable.then_some((name, &field[colon + 1..]))
@@ -239,13 +257,13 @@ impl BodyHash {
     }
 }
 
-/// The domain of the one address in a relaxed `From`, in lower case. Reads `local@domain` and `text <local@domain>`
-/// and nothing else: a wrong domain is worse than a refusal.
+/// The domain of the one address in a relaxed `From`, in lower case. Reads `local@domain` and `<local@domain>`, the
+/// latter with or without text in front, and nothing else: a wrong domain is worse than a refusal.
 fn domain_of(from: &[u8]) -> Option<Vec<u8>> {
     let rest = after_text(from)?;
     let address = match rest.first()? {
         b'@' => from,
-        b'<' if rest.len() < from.len() => rest[1..].strip_suffix(b">")?,
+        b'<' => rest[1..].strip_suffix(b">")?,
         _ => return None,
     };
     let domain = after_local_part(address)?.strip_prefix(b"@")?;

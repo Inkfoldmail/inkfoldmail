@@ -19,6 +19,7 @@ const THREE: &Records = &[("a", b"on"), ("b", b"2"), ("c", b"3")];
 const TWO: &Records = THREE.split_at(2).0;
 
 /// The operations of a store of `TWO`, after 5 for each record: two looks, creation, write, sync.
+const LIST_FILE: std::ops::RangeInclusive<usize> = 10..=12;
 const SYNC_LIST: usize = 12;
 const SYNC_TMP: usize = 13;
 const LOOKS: usize = 14;
@@ -336,6 +337,8 @@ fn fr_3_a_message_stored_inside_the_store_of_another_keeps_both_whole() {
         let operations = fs.operations() - start;
         inner.map(|inner| (fs, both(&outer, &inner), operations))
     };
+    let mut all_places = Vec::new();
+    let mut in_undo = 0;
     let mut left = BTreeSet::new();
     for other in OTHERS {
         for undo in [false, true] {
@@ -355,13 +358,37 @@ fn fr_3_a_message_stored_inside_the_store_of_another_keeps_both_whole() {
                     }
                 }
             }
-            // The write and the sync of each record, and the three operations of the list's file.
-            assert_eq!(places, 7);
+            all_places.push(places);
+        }
+        // Inside the undo after a failed list, which needs no lock: its order alone keeps the names in use.
+        for failed in LIST_FILE {
+            for fault in [Fault::ErrorBefore, Fault::ErrorAfter] {
+                for at in failed + 1..=failed + 5 {
+                    let first = (failed, fault);
+                    // No other store gets into the sync of `tmp`, or behind the last removal.
+                    let Some((fs, allowed, operations)) = run(other, false, at, &[first]) else {
+                        continue;
+                    };
+                    in_undo += 1;
+                    let disks = fs.all_crashes().into_iter();
+                    left.extend(disks.map(|disk| (disk, allowed.clone())));
+                    for operation in at..operations {
+                        let faults = [first, (operation, Fault::CrashAfter)];
+                        if let Some((fs, allowed, _)) = run(other, false, at, &faults) {
+                            let disks = fs.all_crashes().into_iter();
+                            left.extend(disks.map(|disk| (disk, allowed.clone())));
+                        }
+                    }
+                }
+            }
         }
     }
     for (disk, allowed) in left {
         check_start(&disk, &allowed);
     }
+    // The write and the sync of each record, and the three operations of the list's file.
+    assert_eq!(all_places, [7; 12]);
+    assert!(in_undo > 100, "{in_undo}");
 }
 
 /// After a sync that failed, the next one can report success for what is lost (SCR-042).

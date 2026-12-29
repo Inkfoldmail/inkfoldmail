@@ -1,5 +1,6 @@
 //! The accept loop, the limits of a connection, and the one order of the checks (SCR-060, decision 3).
 
+use std::fmt;
 use std::io::{self, ErrorKind};
 use std::sync::Arc;
 use std::time::Duration;
@@ -104,10 +105,16 @@ impl Listener for TcpListener {
 }
 
 /// Who asks, once the first step of the proof has passed.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Caller {
     /// The text of the account's id.
     pub account: String,
+}
+
+impl fmt::Debug for Caller {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Caller")
+    }
 }
 
 /// What the first step of a proof says, and the state of the account.
@@ -234,7 +241,12 @@ async fn serve(
     // Nobody will read the body of a request that is refused, however small it is. `hyper` also closes after
     // HTTP/1.0, and says neither.
     let closes = head.version != Version::HTTP_11 || length(&body) != Some(0);
-    let refused = |refusal, nonce| Ok(respond(Answer::Refused(refusal), nonce, closes));
+    let refused = |refusal, nonce| {
+        let mut response = respond(Answer::Refused(refusal), nonce, closes);
+        // In the version of the request, or an old client that asks to keep the connection hears that it is kept.
+        *response.version_mut() = head.version;
+        Ok(response)
+    };
 
     let (route, token, proof) = match before_the_proof(&head, checks).await {
         Ok(passed) => passed,

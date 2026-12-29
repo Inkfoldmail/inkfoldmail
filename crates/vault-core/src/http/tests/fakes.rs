@@ -119,6 +119,17 @@ impl Checks for Arc<World> {
     }
 }
 
+/// The route with its texts, which its own `Debug` leaves out.
+fn named(route: Route<'_>) -> String {
+    match route {
+        Route::Upload { account } => format!("Upload {{ account: {account:?} }}"),
+        Route::Download { account, blob } => {
+            format!("Download {{ account: {account:?}, blob: {blob:?} }}")
+        }
+        other => format!("{other:?}"),
+    }
+}
+
 impl Work for Arc<World> {
     fn run(
         &self,
@@ -127,7 +138,7 @@ impl Work for Arc<World> {
         body: Incoming,
     ) -> impl Future<Output = Option<Answer>> + Send {
         let declared = body.size_hint().exact();
-        self.record(Call::Work(format!("{route:?}"), caller.account, declared));
+        self.record(Call::Work(named(route), caller.account, declared));
         ready(self.answer.clone().map(Answer::Done))
     }
 }

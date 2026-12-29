@@ -1,6 +1,7 @@
 //! The closed list of answers (SCR-060, decisions 3 and 4), and the one function that writes them.
 
 use std::convert::Infallible;
+use std::fmt;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -105,16 +106,32 @@ impl Refusal {
 }
 
 /// What a request gets.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Answer {
     Refused(Refusal),
     /// `200` with these bytes. Card T20c2 gives them their `Content-Type`.
     Done(Bytes),
 }
 
+/// The number of bytes and never the bytes: they are somebody's mail (INV-7).
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(refusal) => refusal.fmt(f),
+            Self::Done(bytes) => write!(f, "Done({} bytes)", bytes.len()),
+        }
+    }
+}
+
 /// A nonce for a proof: visible ASCII, so that writing it into its field cannot fail.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Nonce(HeaderValue);
+
+impl fmt::Debug for Nonce {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Nonce")
+    }
+}
 
 impl Nonce {
     /// `None` if the text is empty or has another byte than 0x21 to 0x7E.

@@ -374,6 +374,65 @@ fn inv_7_nothing_of_a_request_is_in_an_answer_or_in_the_log() {
 }
 
 #[test]
+fn inv_7_debug_shows_nothing_that_a_request_or_an_answer_brought() {
+    use crate::http::answer::{Answer, Nonce, Refusal};
+    use crate::http::path::Route;
+    use crate::http::serve::Caller;
+    let marker = "zqmarkerqz";
+    let shown = [
+        format!("{:?}", Route::Upload { account: marker }),
+        format!(
+            "{:?}",
+            Route::Download {
+                account: marker,
+                blob: marker
+            }
+        ),
+        format!(
+            "{:?}",
+            Caller {
+                account: marker.into()
+            }
+        ),
+        format!("{:?}", Answer::Done(Bytes::from_static(marker.as_bytes()))),
+        format!("{:?}", Answer::Refused(Refusal::NotJson)),
+        format!("{:?}", Nonce::new(marker).unwrap()),
+    ];
+    let names = [
+        "Upload",
+        "Download",
+        "Caller",
+        "Done(10 bytes)",
+        "NotJson",
+        "Nonce",
+    ];
+    assert_eq!(shown, names);
+}
+
+/// Without the smaller of the two bounds in `Io` the connection's task would panic here: the buffer of the library
+/// is almost full when the second piece comes.
+#[test]
+fn a_head_as_large_as_the_buffer_may_come_in_two_pieces() {
+    on_loopback(async {
+        let limits = Limits {
+            head: 16_384,
+            ..Limits::START
+        };
+        let vault = Vault::with(World::default(), limits).await;
+        // The second piece, with what follows it, is larger than the room that the first has left.
+        let rest = api().bytes().repeat(60);
+        let mut client = vault.connect().await;
+        let head = library::head_of(16_384);
+        client.send(&head[..9_000]).await;
+        sleep(Duration::from_millis(50)).await;
+        client.send([&head[9_000..], &rest].concat()).await;
+        for _ in 0..61 {
+            assert!(client.reply().await.status.contains(" 200 "));
+        }
+    });
+}
+
+#[test]
 fn dpop_nonce_is_there_once_exactly_when_the_first_step_gave_one() {
     on_loopback(async {
         for (step, count) in [

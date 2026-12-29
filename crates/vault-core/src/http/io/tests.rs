@@ -38,6 +38,48 @@ fn a_flush_reaches_the_stream() {
     });
 }
 
+/// A stream that buffers can wait in a flush and in a shutdown, where plain TCP never does.
+#[test]
+fn a_flush_and_a_shutdown_that_cannot_go_on_end() {
+    run(async {
+        let short = Duration::from_millis(50);
+        for shuts in [false, true] {
+            let (here, _there) = duplex(1);
+            let mut io = Io::new(BufWriter::new(here), short);
+            let written = poll_fn(|cx| Pin::new(&mut io).poll_write(cx, b"abc")).await;
+            assert_eq!(written.unwrap(), 3);
+            let start = Instant::now();
+            let ended = poll_fn(|cx| {
+                if shuts {
+                    Pin::new(&mut io).poll_shutdown(cx)
+                } else {
+                    Pin::new(&mut io).poll_flush(cx)
+                }
+            });
+            let ended = tokio::time::timeout(Duration::from_secs(10), ended).await;
+            assert_eq!(ended.unwrap().unwrap_err().kind(), ErrorKind::TimedOut);
+            assert!(start.elapsed() >= short, "{shuts}");
+        }
+    });
+}
+
+#[test]
+fn a_read_takes_no_more_than_there_is_room_for() {
+    run(async {
+        let (mut io, mut there) = pair(64);
+        there.write_all(b"0123456789").await.unwrap();
+        let mut room = [0; 4];
+        let mut room = rt::ReadBuf::new(&mut room);
+        poll_fn(|cx| rt::Read::poll_read(Pin::new(&mut io), cx, room.unfilled()))
+            .await
+            .unwrap();
+        assert_eq!(room.filled(), b"0123");
+        let mut rest = [0; 6];
+        io.stream.read_exact(&mut rest).await.unwrap();
+        assert_eq!(&rest, b"456789");
+    });
+}
+
 #[test]
 fn the_writing_side_is_shut_while_the_peer_can_still_write() {
     run(async {

@@ -288,6 +288,33 @@ fn each_answer_of_the_first_step_has_its_bytes_and_its_nonce() {
 }
 
 #[test]
+fn the_names_of_fields_compare_without_case_and_in_any_order() {
+    on_loopback(async {
+        let vault = Vault::start(World::default()).await;
+        let mut request = Request::new("POST", "/jmap");
+        request.fields = vec![
+            ("content-TYPE", b"application/json".into()),
+            ("dpop", b"example.proof.1".into()),
+            ("AUTHORIZATION", b"DPoP example-access-token-1".into()),
+            ("hOsT", b"vault.example.org".into()),
+        ];
+        assert_eq!(vault.ask(&request).await, done());
+        // Two of one name are two, however they are written.
+        for (name, value, reached_here) in [
+            ("HOST", "vault.example.org", 0),
+            ("authorization", "DPoP example-access-token-1", 1),
+            ("DPOP", "example.proof.1", 2),
+            ("Content-type", "application/json", 3),
+        ] {
+            vault.world.calls();
+            let twice = request.clone().with(name, value);
+            assert_ne!(vault.ask(&twice).await, done(), "{name}");
+            assert_eq!(reached(&vault.world.calls()), reached_here, "{name}");
+        }
+    });
+}
+
+#[test]
 fn a_nonce_is_visible_ascii() {
     use crate::http::answer::Nonce;
     for text in ["", " ", "a b", "a\t", "a\r\nb", "a\u{7f}", "é"] {
@@ -524,6 +551,29 @@ fn work_that_gives_no_answer_closes_the_connection() {
         client.send(api().bytes()).await;
         client.expect_end().await;
         assert_eq!(reached(&vault.world.calls()), 4);
+    });
+}
+
+#[test]
+fn an_old_client_that_asks_to_keep_the_connection_hears_close_and_nothing_else() {
+    on_loopback(async {
+        let vault = Vault::start(World::default()).await;
+        for value in ["keep-alive", "Keep-Alive", "close", "keep-alive, close"] {
+            let mut request = Request::new("GET", "/x").with("Connection", value);
+            request.version = "HTTP/1.0";
+            let mut client = vault.connect().await;
+            client.send(request.bytes()).await;
+            let reply = client.reply().await;
+            let said: Vec<_> = reply
+                .fields
+                .iter()
+                .filter(|(name, _)| name == "connection")
+                .map(|(_, value)| value.as_str())
+                .collect();
+            assert_eq!(said, ["close"], "{value}");
+            assert_eq!(reply.status, "HTTP/1.0 400 Bad Request");
+            client.expect_end().await;
+        }
     });
 }
 

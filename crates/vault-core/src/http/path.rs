@@ -1,11 +1,13 @@
 //! The table of endpoints (SCR-060, decision 1).
 
+use std::fmt;
+
 use hyper::{Method, Uri};
 
 use super::answer::Refusal;
 
 /// The endpoints for a request with a token. Login and refresh are not here: they have another order (T22d4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Route<'a> {
     Session,
     Api,
@@ -34,6 +36,22 @@ impl Route<'_> {
             | Self::PasswordStart
             | Self::PasswordFinish => "POST",
         }
+    }
+}
+
+/// The name only: the texts are the input's (INV-7).
+impl fmt::Debug for Route<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Session => "Session",
+            Self::Api => "Api",
+            Self::Upload { .. } => "Upload",
+            Self::Download { .. } => "Download",
+            Self::WebSocket => "WebSocket",
+            Self::Logout => "Logout",
+            Self::PasswordStart => "PasswordStart",
+            Self::PasswordFinish => "PasswordFinish",
+        })
     }
 }
 

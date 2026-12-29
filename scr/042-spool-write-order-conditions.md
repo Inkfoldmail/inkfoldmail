@@ -1,6 +1,6 @@
 # SCR-042: The spool: conditions of the write order, the crash model, and a message delivered twice
 
-- Status: draft, checked twice; not accepted
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first text, then the corrected text) and the CTO's read of the whole text. The seven small fixes that followed the second check were read by the CTO only, until the review of the pull request that carries this file. It replaces the `inflight` half of SCR-030, which the CEO accepted; the CEO is told. `spec/SPEC.md` is not edited here
 - Date: 2026-12-28
 - Author: drafted for the CTO (Opus 5.6); corrected after two Fable 5.2 checks
 - Spec sections changed: B5.3, "Spool file" (the path), "Write order", "Spool limits" and "Semantics". It also
@@ -21,6 +21,20 @@ model. Under the harder of the two models in use, `take` as T14a first had it ca
 built in `2861ddb` on a working reading of this request, is to stop moving accepted files: a record stays in `ready`
 until its `Ack`. It costs no extra sync. The request also accepts that a message can arrive twice when the sender
 never saw the `250`, and adds no reservation of space.
+
+## Decision
+
+Accepted: changes 1 to 5, with option 1 of the crash model (each name alone, no move) and option 1 for the message
+delivered twice (accept the copy). No reservation of space here. The CTO's rulings on what the text left open:
+
+- **The look at `ready` after a failed rename fails too.** The spool stops, with no `250`. Stopping never loses
+  mail, and the next opening settles what is on the disk. Card T14a builds this with the failed-rename rule.
+- **"Still open for the cards", points 1 to 4.** The recommendations there are taken: points 1 to 3 go to card T15,
+  point 4 to card T14b.
+- **The client that folds copies** (option 5) is an idea for the client cards. It is not accepted here.
+
+Not checked by anyone: a real power cut on a real disk. The file-system statements are recalled, and the model is the
+harder one because of that.
 
 ## Changes
 

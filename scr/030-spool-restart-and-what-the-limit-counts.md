@@ -1,6 +1,6 @@
 # SCR-030: What the spool does at a start, and what its byte limit counts
 
-- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Being built in card T14a (branch `34-t14a-spool`, no pull request yet). `spec/SPEC.md` is not edited here: the sentences below are the text B5.3 gains. SCR-042 (draft, not accepted) would replace the `inflight` half of both sentences and name the crash model
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Being built in card T14a (pull request 25). `spec/SPEC.md` is not edited here: the sentences below are the text B5.3 gains. SCR-042, accepted by the CTO under the CEO's delegation on 2026-12-28, replaces the `inflight` half of both sentences and names the crash model
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.3, two added sentences
@@ -38,8 +38,8 @@ counts. Card T14a builds both, so it needs them.
 ## Open after the Fable 5.2 review of pull request 20 (SCR-042)
 
 The review walked a crash at each point of the write order and found no loss of an accepted message, under
-conditions this text does not state. SCR-042 states them. It is a draft; until it is accepted, the two
-sentences above stand. Once accepted, it does this to them:
+conditions this text does not state. SCR-042 states them. It was accepted by the CTO under the CEO's delegation on
+2026-12-28, and it does this to the two sentences above:
 
 - It replaces "and moves every file in `inflight` back to `ready`" in the first sentence. A record stays in
   `ready` until its `Ack`, and there is no `inflight`.

@@ -2,17 +2,17 @@
 
 - Status: **proposed.** Nothing here is in force and nothing here is built. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
-- Author: drafted by an agent (Opus 5.6) for the CTO. Not checked by a second agent yet
+- Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". The changes are worked in; **the new text has not been checked again**
 - Spec sections changed: B0.6 (one line), B2.1 (A16), B5.10 ("Domains"), B5.12 (`init`, `doctor`). It changes the text that [SCR-040](040-doctor-not-checked.md) (accepted) gave B5.12
 - Protected parts touched: none. `doctor`, B5.10 and B5.12 are not in the list of B0.9, and no invariant changes
 - Human review needed: the CTO. **The CEO's:** the records of the real domain (G5), and a mailbox outside the install for the test mail
-- Sources: card [T44](../plan/tasks/T44.md), OP-7, 8, 9, 12, 13, 15, 16, 19 and 22; SCR-021, SCR-040; [SCR-079](079-web-address.md) (proposed); finding AF-24; RFC 6376, 7208, 8463 and 9989 (`vectors/third-party/authcheck/`)
+- Sources: card [T44](../plan/tasks/T44.md), OP-7, 8, 9, 12, 15, 16, 19 and 22; SCR-021, SCR-040; SCR-082 (accepted, pull request 117); [SCR-079](079-web-address.md) (proposed); finding AF-24; RFC 6376, 7208, 8463 and 9989 (`vectors/third-party/authcheck/`)
 
 *Observed*: read in the named text. *Worked out*: a step of logic. *Judgment*: an opinion. *Recalled*: from memory. Nothing was run and no DNS was asked.
 
 ## Summary
 
-"`doctor` blocks start on a failed check" (B0.6), but five of its checks need a system that already runs, and a stranger can make others fail. This request sorts the checks into three sets: *start*, *active* and *advice*. It lets `doctor` run on each host, drops the probe service, and gives the values of the first DNS records.
+"`doctor` blocks start on a failed check" (B0.6), but five of its checks need a system that already runs (port 25, WireGuard, the EVP round trip, the certificates, the test mail), and a stranger can make others fail. This request sorts the checks into three sets: *start*, *active* and *advice*. It lets `doctor` run on each host, drops the probe service, and gives the values of the first DNS records.
 
 **Why now:** by SCR-040 a run exits with 0 only if no line is NOT CHECKED YET. Without this request no domain becomes `active` before MTA-STS, TLS-RPT and TLSA are built, which the first install can do without.
 
@@ -20,29 +20,45 @@
 
 | Set | Command | What a failure does |
 |---|---|---|
-| **Start** | `inkfoldmail doctor --before-start` | The services of this host are not started |
-| **Active** | `inkfoldmail doctor` | The domain stays `pending`. Nothing that runs is stopped |
-| **Advice** | part of the second command | A line, and no effect on the exit code |
+| **Start** | with `--before-start` | The services of this host are not started |
+| **Active** | without it | The domain stays `pending`. Nothing that runs is stopped |
+| **Advice** | without it, in the same run | A line, and no effect on the exit code |
+
+**The command lines, and there are no others** (one line each; brackets mean optional):
+
+```
+inkfoldmail doctor --host edge --before-start
+inkfoldmail doctor --host vault --data /data --before-start
+inkfoldmail doctor --host edge --domain <domain> --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address> --port25-to <name> [--dnsbl-spamhaus <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]
+inkfoldmail doctor --host vault --data /data --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address> [--web-name <name> --ca-account <address>]
+```
+
+T45b's unit has the first one, T45c's service the second, letter for letter. An option of the other host, or one that is missing, gives exit code 2; only a missing `--port25-to` is a FAIL (decision 3). Until this request is accepted, the forms that the program has today hold, `doctor --data <dir>` of T44d1 among them; T44d4 changes them to these.
 
 **The rule for "start":** only what can be read on this host, without the network. So neither a block list, nor a DNS server, nor a time server can keep a mail server down after a power cut (OP-8). *Judgment*, high confidence.
 
-| Check | Edge | Vault | Set |
-|---|---|---|---|
-| The signed configuration is there and valid | yes | yes | start |
-| Files, owners and modes; no unfinished restore | the four socket directories, the spool | card T44d1 | start |
-| The TPM opens the key file | yes | – | start |
-| MX; reverse DNS on IPv4 and IPv6; SPF; DMARC | yes | – | active |
-| DKIM: both selectors match `edge-keyd` | yes | – | active |
-| Port 25 out | yes | – | active |
-| Clock | yes | yes | active |
-| WireGuard | yes | yes | active |
-| EVP round trip | – | yes (the vault dials) | active |
-| Web address, web certificate, CAA, port 443 (SCR-079) | – | yes | active |
-| Certificate of port 25, more than 14 days | yes | – | active |
-| Spamhaus ZEN, Barracuda, SpamCop | yes | – | advice |
-| MTA-STS, TLS-RPT, TLSA | yes | – | advice |
-| The age of the last backup; free space | – | yes | advice |
+| Check | Edge | Vault | Set | Built by |
+|---|---|---|---|---|
+| The signed configuration is there and valid | yes | yes | start | T44d4 |
+| The four socket directories and the spool: owners and modes | yes | – | start | T44d4 |
+| The TPM opens the key file | yes | – | start | T44d4 |
+| Files, owners and modes; no unfinished restore | – | yes | start | T44d1 |
+| MX; reverse DNS on IPv4 and IPv6; SPF; DMARC | yes | – | active | T44a |
+| DKIM: both selectors match `edge-keyd` | yes | – | active | T44c3 |
+| Port 25 out | yes | – | active | T44d3 |
+| Clock | yes | yes | active | T44d2 |
+| WireGuard | yes | yes | active | T44d2 |
+| EVP round trip | – | yes (the vault dials) | active | T44d3 |
+| Web address, CAA (SCR-079) | – | yes | active | T44c1 |
+| Web certificate, port 443 (SCR-079) | – | yes | active | T44c2 |
+| Certificate of port 25, more than 14 days | yes | – | active | T44c2 |
+| Spamhaus ZEN, Barracuda, SpamCop | yes | – | advice | T44a |
+| MTA-STS, TLS-RPT, TLSA | yes | – | advice | T44c4 |
+| The age of the last backup; free space | – | yes | advice | T44d1 |
 
+**No check is without a part.** An active or start check whose part is not merged gives no PASS, so no domain becomes `active` before T44c1, T44c2, T44c3, T44d1, T44d2, T44d3 and T44d4 are all merged. That is meant: these are the checks that the first install needs. Only the advice lines may come later.
+
+- **T44d1 prints one line "Backup" today.** With this request it splits: an unfinished restore is start, the age of the last set is advice.
 - **The clock is not in "start",** though a wrong one breaks proofs and certificates: right after a power cut chrony has not reached its servers yet (*worked out*), and B3.3 already has "Health is degraded past a 1 s offset".
 - **The backup is advice,** because an install that has just begun has none.
 - **Block lists as advice.** A listing is out of the operator's hands, and by SCR-040 it is not even looked at unless a zone is given. *The cost:* a domain becomes `active` while the edge is listed, and its first mail is refused somewhere. The test mail of decision 3 shows part of that. *Judgment*, medium confidence.
@@ -55,13 +71,13 @@ SCR-040 has four outcomes, and the exit code follows from the words alone. That 
 
 - An advice check that fails, gets no answer, or cannot be made by this version prints `WARN`, with the text that it would have had.
 - The exit code is 0 when a line was printed for every check of the set that was asked for on this host, and each is PASS, WARN or NOT CHECKED. It is 1 otherwise, and 2 for a wrong command line.
-- The closed list of NOT CHECKED gets **one more case**: no web name was given, for the four web checks. The page is off by default (SCR-082, proposed). The two cases of SCR-040 stay.
+- The closed list of NOT CHECKED gets **one more case**: no web name was given, for the four web checks. The page is off by default (SCR-082). The two cases of SCR-040 stay.
 - TLSA for a zone that is not signed, or for a resolver that cannot say (SCR-021): `WARN`, with a text that says it (OP-12). Nothing needs to trust the resolver's word.
 
 ## Decision 3. `doctor` runs on each host, and there is no probe
 
-- **On each host** the same program checks that host (OP-9): `inkfoldmail doctor --host edge` or `--host vault`. No new frame in EVP, which B0.9 protects. The other way, the edge's facts carried to the vault, would make one report and a new protocol.
-- **A domain may become `active`** when both runs, the edge's for that domain, ended with 0 on the same day and the two steps below are done. An owner sets it, by an audited call (OP-22). No program believes another program's word for it.
+- **On each host** the same program checks that host (OP-9), with `--host`. No new frame in EVP, which B0.9 protects. The other way, the edge's facts carried to the vault, would make one report and a new protocol.
+- **A domain may become `active`** when both runs, the edge's for that domain, ended with 0 and the two steps below are done. That they were on the same day is **the owner's word**: nothing checks it. An owner sets it, by an audited call (OP-22). No program believes another program's word for it.
 - **Port 25 out:** a TCP connection from the edge to port 25 of a host that the operator names (`--port25-to <name>`), which must answer with `220`. Then `QUIT`. Without the option it is a FAIL and not NOT CHECKED: whether a provider blocks port 25 is the first thing that must be known.
 - **Two checks leave `doctor`** and become steps of the operator's guide, because this program cannot see their result (OP-15, OP-16):
   - *Port 25 in:* from a network that is neither the edge's nor blocked for port 25, connect to the edge and see its `220`.
@@ -101,8 +117,7 @@ and the CAA records of the web name (SCR-079, change 4).
 | SPF with addresses | No DNS lookup, so none of the ten is used |
 | `-all` | Only the edge sends for this domain. **`init` asks first whether anything else sends mail with this domain** (a newsletter, a shop). If so it prints no SPF record and says that the operator must add the edge's addresses to the one there is, because more than one record is a `permerror` (RFC 7208, 4.5) |
 | SPF at the edge's own name | A bounce has no sender, and then "the only entity available for performing an SPF check is the 'HELO' identity", and it "has an appropriate SPF record" (RFC 7208, 10.1.3) |
-| `p=none` | "Domain Owners usually start with 'p=none'" (RFC 9989, 5.1.4) |
-| No `rua` | Reports are XML from strangers, about when and to whom this household writes, and nothing here reads them. RFC 9989 advises `rua`. *Judgment*, medium confidence. The cost: a failure that the test mail does not show is not noticed |
+| `p=none`, and no `rua` | "Domain Owners usually start with 'p=none'" (RFC 9989, 5.1.4), **and the same sentence goes on with `rua`, which this record leaves out against its advice.** Reports are XML from strangers, about when and to whom this household writes, and nothing here reads them. *Judgment*, medium confidence. The cost: a failure that the test mail does not show is not noticed |
 | Two DKIM names | One for each key, as RFC 8463, 6, asks ("different selectors"). `s`, year and month of the making, `e` or `r`: one lower-case label, as T13e takes it. A rotation makes new names, so the old ones can overlap (B10.5) |
 | The RSA key in two strings | One string of a TXT record holds at most 255 bytes ("the 255-octet maximum length", RFC 7208, 3.3), and an RSA-2048 key has 392 characters (*worked out*: 294 bytes in base64). "Strings in a TXT RR MUST be concatenated together before use with no intervening whitespace" (RFC 6376, 3.6.2.2) |
 
@@ -120,7 +135,7 @@ and the CAA records of the web name (SCR-079, change 4).
 
 ## Effects elsewhere
 
-- **T44:** T44d1 prints its lines with these sets once this is accepted. Until then it builds the checks, and SCR-040 is in force. The table in `main` has 19 checks; two leave and the new ones of decision 1 come.
+- **T44:** T44d4 brings the sets, `--host`, `--before-start` and `WARN`, and changes the lines that are there. Until then SCR-040 is in force. The table in `main` has 19 checks; two leave and the new ones of decision 1 come.
 - **T45b, T45c:** the unit and the service that run `--before-start`.
 - **T34:** the call that sets `active`. **T13d:** the names of the selectors, and showing the public keys. **T50:** the canary.
 - **SCR-001 and SCR-009** are reserved for `doctor` and not written. They build on this text.
@@ -128,7 +143,7 @@ and the CAA records of the web name (SCR-079, change 4).
 ## Tests
 
 1. For each check: its line stands in the right set and on the right host, and nowhere else. The three tables in code and here agree.
-2. `--before-start` opens no socket and asks no DNS, shown by a resolver that counts.
+2. The four command lines are taken as written; each option left out, and each option of the other host, gives 2. `--before-start` opens no socket and asks no DNS, shown by a resolver that counts.
 3. A FAIL in each check of "active", in turn, gives 1. Each advice check as failed, unanswered and not built gives WARN and leaves 0.
 4. Only the advice checks can say WARN, and only the three cases can say NOT CHECKED, for every value of every fact.
 5. A missing line gives 1, for each check in turn.

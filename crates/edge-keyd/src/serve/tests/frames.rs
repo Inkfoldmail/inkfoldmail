@@ -96,7 +96,9 @@ fn inv_5_a_larger_budget_lets_no_larger_frame_in() {
     runtime().block_on(async {
         for budget in [58, usize::MAX] {
             let mut sent = &bytes(&[0, 0, 0, 54, 0x11, 0x83, 0x08, 0x32], 50)[..];
-            let read = IpcFrames.read(&mut sent, Budget::new(budget)).await;
+            let read = IpcFrames
+                .read(Role::EdgeSmtpd, &mut sent, Budget::new(budget))
+                .await;
             assert_eq!(read.unwrap_err(), Unreadable::Broken);
             // Nothing was read behind the length.
             assert_eq!(sent.len(), 54);

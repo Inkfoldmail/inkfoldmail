@@ -3,7 +3,6 @@
 use std::io::{self, ErrorKind, Write};
 use std::sync::{Mutex, PoisonError, RwLock};
 
-use hyper::body::Bytes;
 use tokio::time::{Instant, sleep};
 
 use super::fakes::{Step, World};
@@ -58,7 +57,7 @@ fn settings_refuse_zero_and_what_the_library_would_panic_on() {
     const HOUR: Duration = Duration::from_hours(1);
     const OVER: Duration = Duration::from_nanos(3_600_000_000_001);
     type Change = fn(&mut Limits);
-    let table: [(Change, bool); 20] = [
+    let table: [(Change, bool); 40] = [
         (|_| {}, true),
         (|limits| limits.head = 0, false),
         (|limits| limits.head = 16_384, true),
@@ -76,6 +75,26 @@ fn settings_refuse_zero_and_what_the_library_would_panic_on() {
         (|limits| limits.write = Duration::ZERO, false),
         (|limits| limits.write = HOUR, true),
         (|limits| limits.write = OVER, false),
+        (|limits| limits.answer = Duration::ZERO, false),
+        (|limits| limits.answer = HOUR, true),
+        (|limits| limits.answer = OVER, false),
+        (|limits| limits.piece = Duration::ZERO, false),
+        (|limits| limits.piece = HOUR, true),
+        (|limits| limits.piece = OVER, false),
+        (|limits| limits.body = Duration::ZERO, false),
+        (|limits| limits.body = HOUR, true),
+        (|limits| limits.body = OVER, false),
+        (|limits| limits.check = Duration::ZERO, false),
+        (|limits| limits.check = HOUR, true),
+        (|limits| limits.check = OVER, false),
+        (|limits| limits.work = Duration::ZERO, false),
+        (|limits| limits.work = HOUR, true),
+        (|limits| limits.work = OVER, false),
+        (|limits| limits.share = Duration::ZERO, false),
+        (|limits| limits.share = HOUR, true),
+        (|limits| limits.share = OVER, false),
+        (|limits| limits.ceiling = 18_874_367, false),
+        (|limits| limits.ceiling = 18_874_368, true),
         (|limits| limits.connections = 0, false),
         (|limits| limits.connections = 1, true),
         (|limits| limits.connections = usize::MAX, false),
@@ -96,11 +115,22 @@ fn the_starting_values_are_those_of_the_card() {
         buffer,
         read,
         write,
+        answer,
+        piece,
+        body,
+        check,
+        work,
+        share,
         connections,
+        ceiling,
     } = Limits::START;
     assert_eq!((head, fields, buffer), (8_192, 32, 16_384));
     assert_eq!((read.as_secs(), write.as_secs()), (30, 30));
-    assert_eq!(connections, 1_000);
+    // SCR-060, decision 2.
+    assert_eq!((answer.as_secs(), share.as_secs()), (300, 5));
+    assert_eq!((body.as_secs(), piece.as_secs()), (60, 30));
+    assert_eq!((check.as_secs(), work.as_secs()), (10, 60));
+    assert_eq!((connections, ceiling), (1_000, 75_497_472));
 }
 
 #[test]
@@ -241,7 +271,7 @@ fn an_idle_connection_ends_after_its_answer() {
 fn a_client_that_never_reads_a_long_answer_loses_its_place() {
     with_a_full_house(async {
         let world = World {
-            answer: Some(Bytes::from(vec![b'a'; 64 << 20])),
+            answer: Some(vec![b'a'; 16 << 20]),
             ..World::default()
         };
         let vault = Vault::with(world, ONE).await;
@@ -257,7 +287,7 @@ fn a_client_that_goes_on_reading_gets_a_long_answer_whole() {
     with_a_full_house(async {
         let long = 8 << 20;
         let world = World {
-            answer: Some(Bytes::from(vec![b'a'; long])),
+            answer: Some(vec![b'a'; long]),
             ..World::default()
         };
         let vault = Vault::with(world, ONE).await;
@@ -371,6 +401,71 @@ fn inv_7_nothing_of_a_request_is_in_an_answer_or_in_the_log() {
         }
     });
     assert_eq!(logged(marker), 0);
+}
+
+#[test]
+fn inv_7_debug_shows_nothing_that_a_request_or_an_answer_brought() {
+    use crate::http::answer::{Answer, Nonce, Refusal};
+    use crate::http::path::Route;
+    use crate::http::serve::Caller;
+    let marker = "zqmarkerqz";
+    let shown = [
+        format!(
+            "{:?}",
+            Route::Upload {
+                account: marker.into()
+            }
+        ),
+        format!(
+            "{:?}",
+            Route::Download {
+                account: marker.into(),
+                blob: marker.into()
+            }
+        ),
+        format!(
+            "{:?}",
+            Caller {
+                account: marker.into(),
+                step: marker,
+            }
+        ),
+        format!("{:?}", Answer::Done(marker.into())),
+        format!("{:?}", Answer::Refused(Refusal::NotJson)),
+        format!("{:?}", Nonce::new(marker).unwrap()),
+    ];
+    let names = [
+        "Upload",
+        "Download",
+        "Caller",
+        "Done(10 bytes)",
+        "NotJson",
+        "Nonce",
+    ];
+    assert_eq!(shown, names);
+}
+
+/// Without the smaller of the two bounds in `Io` the connection's task would panic here: the buffer of the library
+/// is almost full when the second piece comes.
+#[test]
+fn a_head_as_large_as_the_buffer_may_come_in_two_pieces() {
+    on_loopback(async {
+        let limits = Limits {
+            head: 16_384,
+            ..Limits::START
+        };
+        let vault = Vault::with(World::default(), limits).await;
+        // The second piece, with what follows it, is larger than the room that the first has left.
+        let rest = api().bytes().repeat(60);
+        let mut client = vault.connect().await;
+        let head = library::head_of(16_384);
+        client.send(&head[..9_000]).await;
+        sleep(Duration::from_millis(50)).await;
+        client.send([&head[9_000..], &rest].concat()).await;
+        for _ in 0..61 {
+            assert!(client.reply().await.status.contains(" 200 "));
+        }
+    });
 }
 
 #[test]

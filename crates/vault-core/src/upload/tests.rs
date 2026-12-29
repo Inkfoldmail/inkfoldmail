@@ -58,12 +58,16 @@ fn stored(size: u64) -> Stored {
     Stored { blob, size }
 }
 
-fn empty_upload(places: &Places, store: &FakeStore, account: AccountId) -> Result<Stored, Refusal> {
+fn empty_upload(
+    places: &Places<AccountId>,
+    store: &FakeStore,
+    account: AccountId,
+) -> Result<Stored, Refusal> {
     let door = FakeDoor::of(account);
     upload(&door, places, store, named(account), None, &mut io::empty())
 }
 
-fn assert_one_place_is_free(places: &Places) {
+fn assert_one_place_is_free(places: &Places<AccountId>) {
     let last = places.take(MINE);
     assert!(last.is_some(), "no place is free");
     assert!(places.take(MINE).is_none(), "more than one place is free");
@@ -79,7 +83,7 @@ fn the_door_then_the_length_then_a_place_and_only_then_the_body() {
         (FakeDoor::of(MINE), MINE, over, Refusal::TooLarge),
         (FakeDoor::of(MINE), MINE, None, Refusal::TooManyUploads),
     ] {
-        let (places, store) = (Places::default(), FakeStore::default());
+        let (places, store) = (Places::new(PER_ACCOUNT), FakeStore::default());
         // Under both names of an account: a place taken before the door answered could only use the other one.
         let accounts = [MINE, OTHER, named(MINE), named(OTHER)];
         let _all = accounts.map(|account| [account; 4].map(|a| places.take(a).unwrap()));
@@ -96,7 +100,7 @@ fn the_door_then_the_length_then_a_place_and_only_then_the_body() {
 fn the_store_gets_the_account_that_the_door_gave() {
     let store = FakeStore::default();
     assert_eq!(
-        empty_upload(&Places::default(), &store, MINE),
+        empty_upload(&Places::new(PER_ACCOUNT), &store, MINE),
         Ok(stored(0))
     );
     assert_eq!(store.calls(), [Call::Put(MINE)]);
@@ -104,7 +108,7 @@ fn the_store_gets_the_account_that_the_door_gave() {
 
 #[test]
 fn a_place_is_counted_for_the_account_that_the_door_gave() {
-    let (places, store) = (Places::default(), FakeStore::default());
+    let (places, store) = (Places::new(PER_ACCOUNT), FakeStore::default());
     let full = [MINE; 4].map(|account| places.take(account).unwrap());
     let too_many = Err(Refusal::TooManyUploads);
     assert_eq!(empty_upload(&places, &store, MINE), too_many);
@@ -121,7 +125,11 @@ fn a_declared_length_may_reach_the_limit_and_not_pass_it() {
         (LIMIT + 1, 0, Err(Refusal::TooLarge)),
         (u64::MAX, 0, Err(Refusal::TooLarge)),
     ] {
-        let (door, places, store) = (FakeDoor::of(MINE), Places::default(), FakeStore::default());
+        let (door, places, store) = (
+            FakeDoor::of(MINE),
+            Places::new(PER_ACCOUNT),
+            FakeStore::default(),
+        );
         let mut body = Untouched::default();
         let name = named(MINE);
         let answer = upload(&door, &places, &store, name, Some(declared), &mut body);
@@ -137,8 +145,11 @@ fn the_body_may_reach_the_limit_and_not_pass_it_whatever_was_declared() {
             (LIMIT, Ok(stored(LIMIT))),
             (LIMIT + 1, Err(Refusal::TooLarge)),
         ] {
-            let (door, places, store) =
-                (FakeDoor::of(MINE), Places::default(), FakeStore::default());
+            let (door, places, store) = (
+                FakeDoor::of(MINE),
+                Places::new(PER_ACCOUNT),
+                FakeStore::default(),
+            );
             let mut body = io::repeat(7).take(size);
             let answer = upload(&door, &places, &store, named(MINE), declared, &mut body);
             assert_eq!(answer, expected, "{size} bytes, declared {declared:?}");
@@ -149,7 +160,11 @@ fn the_body_may_reach_the_limit_and_not_pass_it_whatever_was_declared() {
 #[test]
 fn four_uploads_run_and_a_fifth_is_refused_until_one_ends() {
     for first_to_end in 0..4 {
-        let (door, places, store) = (FakeDoor::of(MINE), Places::default(), FakeStore::default());
+        let (door, places, store) = (
+            FakeDoor::of(MINE),
+            Places::new(PER_ACCOUNT),
+            FakeStore::default(),
+        );
         thread::scope(|scope| {
             let (entered, inside) = mpsc::channel();
             let start = || {
@@ -190,7 +205,7 @@ fn many_threads_never_have_more_than_four_uploads_at_once() {
         }),
         ..FakeStore::default()
     };
-    let places = Places::default();
+    let places = Places::new(PER_ACCOUNT);
     thread::scope(|scope| {
         for _ in 0..16 {
             scope.spawn(|| {
@@ -214,7 +229,7 @@ fn an_upload_that_ends_badly_gives_its_place_back() {
         Refusal::BodyFailed,
         Refusal::StoreFailed,
     ] {
-        let places = Places::default();
+        let places = Places::new(PER_ACCOUNT);
         let store = FakeStore {
             then: Box::new(move || Err(refusal)),
             ..FakeStore::default()
@@ -226,7 +241,7 @@ fn an_upload_that_ends_badly_gives_its_place_back() {
 
 #[test]
 fn a_panic_in_the_store_gives_the_place_back() {
-    let places = Places::default();
+    let places = Places::new(PER_ACCOUNT);
     let store = FakeStore {
         then: Box::new(|| panic!("the store panics")),
         ..FakeStore::default()
@@ -243,7 +258,11 @@ fn a_panic_in_the_store_gives_the_place_back() {
 
 #[test]
 fn a_panic_in_the_reader_gives_the_place_back() {
-    let (door, places, store) = (FakeDoor::of(MINE), Places::default(), FakeStore::default());
+    let (door, places, store) = (
+        FakeDoor::of(MINE),
+        Places::new(PER_ACCOUNT),
+        FakeStore::default(),
+    );
     let _three = [MINE; 3].map(|account| places.take(account).unwrap());
     let ended = catch_unwind(AssertUnwindSafe(|| {
         upload(&door, &places, &store, named(MINE), None, &mut Panicking)
@@ -255,7 +274,7 @@ fn a_panic_in_the_reader_gives_the_place_back() {
 
 #[test]
 fn a_panic_with_the_table_in_hand_does_not_close_the_uploads() {
-    let places = Places::default();
+    let places = Places::new(PER_ACCOUNT);
     let three = [MINE; 3].map(|account| places.take(account).unwrap());
     let ended = catch_unwind(AssertUnwindSafe(|| {
         let _table = places.running();
@@ -273,7 +292,11 @@ fn a_panic_with_the_table_in_hand_does_not_close_the_uploads() {
 #[test]
 fn a_body_that_fails_gives_no_id_and_its_place_back() {
     for bytes in [0, 50_000, 100_000] {
-        let (door, places, store) = (FakeDoor::of(MINE), Places::default(), FakeStore::default());
+        let (door, places, store) = (
+            FakeDoor::of(MINE),
+            Places::new(PER_ACCOUNT),
+            FakeStore::default(),
+        );
         let mut body = io::repeat(7).take(bytes).chain(Failing("cut off"));
         let declared = Some(100_000);
         let answer = upload(&door, &places, &store, named(MINE), declared, &mut body);
@@ -284,7 +307,11 @@ fn a_body_that_fails_gives_no_id_and_its_place_back() {
 
 #[test]
 fn inv_7_a_refusal_shows_nothing_of_the_reader_s_error() {
-    let (door, places, store) = (FakeDoor::of(MINE), Places::default(), FakeStore::default());
+    let (door, places, store) = (
+        FakeDoor::of(MINE),
+        Places::new(PER_ACCOUNT),
+        FakeStore::default(),
+    );
     let mut body = Failing("canary-7f3a");
     let refusal = upload(&door, &places, &store, named(MINE), None, &mut body).unwrap_err();
     assert_eq!(refusal.to_string(), "the body failed");

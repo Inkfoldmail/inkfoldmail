@@ -28,7 +28,14 @@ fn inv_5_a_full_role_does_not_stop_the_other() {
     let mut settings = settings(71);
     settings.edge_smtpd.connections = 1;
     settings.edge_out.connections = 1;
-    let daemon = Daemon::new(settings, P256.load(7), IpcFrames, FakeAudit::default()).unwrap();
+    let daemon = Daemon::new(
+        settings,
+        P256.load(7),
+        no_domains(),
+        IpcFrames,
+        FakeAudit::default(),
+    )
+    .unwrap();
     let smtpd = daemon.admit(Some(71));
     assert!(smtpd.is_some());
     assert!(daemon.admit(Some(71)).is_none());
@@ -135,6 +142,7 @@ struct ReadsNothing;
 impl Frames for ReadsNothing {
     fn read(
         &self,
+        _: Role,
         _: &mut (impl AsyncRead + Unpin + Send),
         _: Budget,
     ) -> impl Future<Output = Result<Request, Unreadable>> + Send {
@@ -153,7 +161,14 @@ impl Frames for ReadsNothing {
 #[test]
 fn inv_5_only_the_first_byte_is_taken_before_the_budget() {
     let audit = FakeAudit::default();
-    let daemon = Daemon::new(settings(71), P256.load(7), ReadsNothing, audit).unwrap();
+    let daemon = Daemon::new(
+        settings(71),
+        P256.load(7),
+        no_domains(),
+        ReadsNothing,
+        audit,
+    )
+    .unwrap();
     runtime().block_on(async {
         let (mut client, mut stream) = UnixStream::pair().unwrap();
         client.write_all(b"123456789").await.unwrap();
@@ -186,7 +201,14 @@ fn inv_5_edge_out_does_not_use_up_a_limit_of_edge_smtpd() {
     let mut settings = settings(71);
     settings.sign_tls_requests = 1;
     settings.sign_seal_requests = 1;
-    let daemon = Daemon::new(settings, P256.load(7), IpcFrames, FakeAudit::default()).unwrap();
+    let daemon = Daemon::new(
+        settings,
+        P256.load(7),
+        no_domains(),
+        IpcFrames,
+        FakeAudit::default(),
+    )
+    .unwrap();
     let requests = [
         Request::SignTls {
             scheme: SCHEME,

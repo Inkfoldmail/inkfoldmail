@@ -1,6 +1,9 @@
 #![forbid(unsafe_code)]
-//! The `edge-spool` binary (spec B4). It drives one connection to the vault (card T15d1), and nothing starts
-//! that yet: `main` opens no link before it can verify a signed configuration (INV-8).
+//! The `edge-spool` binary (spec B4, B5.3). The link to the vault (card T15d1) and the service that takes messages from
+//! `edge-smtpd` (card T15g1) are built and nothing starts them yet: the process refuses to run until it can verify a
+//! signed configuration (INV-8, card T15g4).
+
+use std::process::ExitCode;
 
 #[cfg_attr(
     not(test),
@@ -18,6 +21,8 @@ mod link;
 )]
 mod receive;
 mod sandbox;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
+mod service;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "the card of the service starts the listener")
@@ -29,4 +34,17 @@ mod stop;
 )]
 mod store;
 
-fn main() {}
+fn main() -> ExitCode {
+    eprintln!("edge-spool: refusing to start: this version cannot read a signed configuration");
+    ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_program_does_not_start() {
+        assert_eq!(main(), ExitCode::FAILURE);
+    }
+}

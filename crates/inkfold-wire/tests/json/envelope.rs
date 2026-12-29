@@ -290,6 +290,19 @@ fn a_response_with_one_answer() {
     assert_eq!(finished(response), whole);
 }
 
+/// SCR-060, decision 2, counts the bytes of the answers, not the room of a vector that doubles.
+#[test]
+fn a_response_takes_no_more_room_than_it_has_bytes() {
+    let answer = Answer::of(&BTreeMap::from([("a", "x".repeat(10_000))])).unwrap();
+    assert_eq!(answer.written(), r#"{"a":""}"#.len() + 10_000);
+    let mut response = Response::default();
+    for _ in 0..3 {
+        response.push("Mailbox/get", &answer, "c0").unwrap();
+    }
+    let body = response.finish(&state()).unwrap();
+    assert_eq!(body.capacity(), body.len());
+}
+
 /// RFC 8620, 3.2: the second element of an answer is an object.
 #[test]
 fn an_answer_that_is_no_object_is_not_made() {

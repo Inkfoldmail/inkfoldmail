@@ -5,10 +5,11 @@
 //! record (card T15d3), the first frames with the version and the times (card T15d4), and the bounded reader of
 //! the vault's frames (card T15d1); the pins are a later part of card T15. Also the frames between `edge-smtpd`
 //! and `edge-keyd`, and those between `edge-smtpd` and `edge-spool` with their order (card T15e), which have the
-//! same header.
+//! same header. And those between `vault-core` and `vault-auth` (card T22d2).
 
 extern crate alloc;
 
+mod auth;
 mod frame;
 mod handover;
 mod incoming;
@@ -17,6 +18,10 @@ mod record;
 mod sending;
 mod start;
 
+pub use auth::{
+    Access, AccessQuestion, AuthRefusal, AuthToCore, CoreToAuth, Device, LoginFinish, LoginStart,
+    Pair, PasswordFinish, PasswordStart, RefreshQuestion, Wait,
+};
 pub use frame::{
     Ack, AuditHead, Budget, Deliver, DeliverPiece, EdgeToVault, FrameError, Hello, KeyBundle,
     LARGEST_FRAME, Nack, SubmissionKey, Uuid, VaultToEdge, Welcome,
@@ -28,7 +33,8 @@ pub use handover::{
 };
 pub use incoming::Incoming;
 pub use ipc::{
-    KeydToSession, Refusal, SealSignature, SessionToKeyd, SignSeal, SignTls, TlsSignature,
+    DkimSignatures, KeydToOut, KeydToSession, OutToKeyd, Refusal, SealSignature, SessionToKeyd,
+    SignDkim, SignSeal, SignTls, TlsSignature,
 };
 pub use record::{Counted, Records};
 pub use sending::{Answer, Backoff, IN_FLIGHT, Key, Offer, Window};

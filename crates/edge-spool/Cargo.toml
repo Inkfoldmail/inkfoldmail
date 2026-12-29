@@ -11,7 +11,7 @@ inkfold-spool = { path = "../inkfold-spool" }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 [dev-dependencies]
-tokio = { version = "1.55.1", default-features = false, features = ["test-util"] }
+tokio = { version = "1.55.1", default-features = false, features = ["rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

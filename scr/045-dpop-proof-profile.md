@@ -57,6 +57,8 @@ request without a body has the hash of no bytes. `bh` is never left out.**
 - *Why this text form.* RFC 9449, 4.2, writes its own hash so: "The value MUST be the result of a base64url encoding (as
   defined in Section 2 of [RFC7515]) the SHA-256 [SHS] hash of the ASCII encoding of the associated access token's
   value." One encoder then serves `ath`, `bh` and the thumbprint (*judgment*).
+- *What the body is.* B5.7 says "the request body" and no more. That content coding stays on is *judgment*: the device
+  signs what it sends, and nothing is unpacked before the hash is checked.
 - *Why always.* An optional `bh` would need a rule for when it may be missing, and that rule could be got wrong
   (*judgment*).
 - *That a proof may hold it.* RFC 9449, 11.7: "additional information to be signed can be added into DPoP proofs."
@@ -142,7 +144,8 @@ refused. RFC 9449, 4.3, allows this: an algorithm must be one that "is acceptabl
 **The examples of RFC 9449** (B11.6, T22: "RFC 9449 examples"). *Observed*: figures 4 and 14 show `"alg":"ES256"`. The
 four proofs of figures 2, 5, 7 and 13 were decoded by a script, and the header of each has `ES256` with a `P-256` key.
 So none can be accepted under B5.7. They are used in three ways, and no `ES256` code is written, not even in a test:
-1. Each of the four proofs is **refused as `Algorithm`**.
+1. Each of the four proofs is **refused as `Algorithm`**. Nothing before that line stops them: each part has the one
+   spelling of decision 8 and each signature has 64 bytes (*computed*), and the values in `jwk` are all strings.
 2. The token of figure 13 gives the `ath` of figure 14 through our encoder. *Computed:* it does,
    `fUHyO2r2Z3DZ53EsNrWBb0xWXoaNy59IiKCAqksmQEo`.
 3. The `htm` and `htu` of figure 14 match the request of figure 13 through our comparison.
@@ -262,8 +265,7 @@ devices.
 ### 7. `htu` is compared as bytes
 
 **`htu` and the URL of the request are each cut at the first `?` or `#`. What is left must be equal byte for byte.
-Nothing is parsed and nothing is normalised. The caller gives the URL. It builds it from the configured public address
-and the path as received, and never from a `Host` field.**
+Nothing is parsed and nothing is normalised. The caller gives the URL.**
 
 - *Observed*, RFC 9449, 4.3: "The htu claim matches the HTTP URI value for the HTTP request in which the JWT was
   received, ignoring any query and fragment parts."
@@ -273,6 +275,7 @@ and the path as received, and never from a `Host` field.**
   server and can write it the same way. A URL parser in this place is code that an attacker reaches (*judgment*).
 - *What the client must do:* use the address as the server gives it, and sign the path exactly as it sends it.
   `https://a.example` and `https://a.example/` are two different texts.
+- *Where the caller takes its own address from* is open question 5.
 - **The query is not signed.** A proof says nothing about it, so whoever could change a request could change its query.
   See open question 2.
 
@@ -301,7 +304,7 @@ exponent. The JSON of the header and of the claims obeys the four sentences of S
   the decoder runs over the three parts of the proof only.
 - *`iat`.* SCR-027 (accepted): "a negative value for an unsigned field, and a number written with a fraction or an
   exponent are refused." JWT is wider: RFC 7519, 2, says of a time "that non-integer values can be represented". (That
-  text was read for this request and is not placed.)
+  sentence was read for this request. RFC 7519 is not placed.)
 
 | Option | For an engineer | For a later version |
 |---|---|---|
@@ -352,7 +355,7 @@ There are two steps, because `bh` is known only after the whole body. Step 1 run
 | 6 | 1 | `HeaderShape` | the header is no object, or a member is missing, unknown or of another type; `jwk` is no object whose values are all strings | INV-4 (*judgment*: nothing is passed over in silence) |
 | 7 | 1 | `Type` | `typ` is not `dpop+jwt` | INV-4: no other signed object is taken for a proof |
 | 8 | 1 | `Algorithm` | `alg` is not `EdDSA` | INV-4 |
-| 9 | 1 | `KeyForm` | `jwk` has other members than `kty`, `crv` and `x`, or another `kty` or `crv`. A private key (`d`) is refused here | INV-4 |
+| 9 | 1 | `KeyForm` | the members of `jwk` are not exactly `kty`, `crv` and `x`, or `kty` or `crv` has another value. A private key (`d`) is refused here | INV-4 |
 | 10 | 1 | `OtherKey` | `x` is not the text of the registered key | INV-4 |
 | 11 | 1 | `TokenKey` | the thumbprint of the registered key is not the token's `jkt` | INV-4 |
 | 12 | 1 | `Signature` | the strict check fails | INV-4 |
@@ -419,10 +422,10 @@ hash thereof." Card T22 does both, and this request leaves that as it is.
 1. **One error for three cases.** *Observed*, `json.rs`: `WrongShape` is "an unknown or missing field, a value of
    another type, or a number out of range." Card T22 wants each of them "refused for its own reason".
    - **T22a gives one reason for the three:** `HeaderShape` in the header and `ClaimsShape` in the claims. The test of
-     the card becomes "refused, with the reason of the table". A client gains nothing from more, and more needs reader
-     code by hand (*judgment*, high confidence).
-   - *Two cases must be told apart, and the types do it.* `nonce` is an `Option<String>`, so a missing one reaches line
-     21. A `nonce` of `null` reads as missing too, and nothing is accepted. `jwk` is read as a
+     the card becomes: refused with the reason that the table gives. A client gains nothing from more, and more needs
+     reader code by hand (*judgment*, high confidence).
+   - *Two cases must be told apart, and the types do it.* `nonce` is an `Option<String>`, so a missing one reaches
+     `FreshNonce`. A `nonce` of `null` reads as missing too, and nothing is accepted. `jwk` is read as a
      `BTreeMap<String, String>`, so a key of another type passes line 6 and `alg` is judged first. That is how the
      proofs of RFC 9449, whose keys have a member `y`, come to `Algorithm`.
 2. **A struct written as an array is accepted.** *Observed*, `plan/status/T02a.md`: for `["a",1]` "**accepted**", and
@@ -444,8 +447,8 @@ hash thereof." Card T22 does both, and this request leaves that as it is.
 
 ## Lines for `xtask/layers.txt`
 
-Recommendations. The CTO rules on them. Facts are *observed* in `Cargo.lock`, `supply-chain/config.toml`, `deny.toml`
-and the manifests of the crates, at `2f77901`.
+Recommendations. The CTO rules on them. All facts are *observed* in `Cargo.lock`, `supply-chain/config.toml`,
+`deny.toml` and the manifests of the crates, at `2f77901`.
 
 ```text
 # SCR-037, group A: the strict JSON reader.
@@ -456,13 +459,13 @@ allow inkfold-authsvc serde ed25519-dalek subtle
 dev-allow inkfold-authsvc proptest
 ```
 
-| Crate | State | Why |
-|---|---|---|
-| `inkfold-wire` | Accepted: SCR-037, part 1, group A. The line comes with this card | B5.6's reader |
-| `serde` 1.0.230 | In the lock file. MIT or Apache-2.0. Exempted for `cargo vet` as `safe-to-deploy`. No line for this crate; SCR-037 has it under "Noted while writing, not decided" | `inkfold_wire::read` reads into types, and the derive needs the crate by name |
-| `ed25519-dalek` 3.0.0 | In the lock file, through `pgp` and `mail-auth`. BSD-3-Clause. `safe-to-deploy`. No line; SCR-037, group H, leaves it open. `verify_strict` has no feature in front of it | B5.7's `EdDSA`. A proof has no label of ours, so B6.2 is not touched: `spec/crypto.md` (draft) exempts "the proofs shaped like DPoP" |
-| `subtle` 2.6.1 | In the lock file, below `opaque-ke` among others. BSD-3-Clause. `safe-to-deploy`. No line | The rule in `CLAUDE.md` and B10.1 |
-| `proptest` 1.12.0 | In the lock file. MIT or Apache-2.0. `safe-to-run`. No line for this crate; other crates have a `dev-allow` | Tests only |
+| Crate | What the fact sheet verified | Read for this request | Why |
+|---|---|---|---|
+| `inkfold-wire` | In the lock file. The line is accepted (SCR-037, part 1, group A) and not yet in the file; it comes with this card | The same | B5.6's reader |
+| `serde` 1.0.230 | In the lock file. No line for this crate; SCR-037 has it under "Noted while writing, not decided" | MIT or Apache-2.0. Exempted for `cargo vet` as `safe-to-deploy` | `inkfold_wire::read` reads into types, and the derive needs the crate by name |
+| `ed25519-dalek` 3.0.0 | In the lock file, through `pgp` and `mail-auth`. No line; SCR-037, group H, leaves it open. `verify_strict` and `VerifyingKey::from_bytes` exist | BSD-3-Clause. `safe-to-deploy`. No feature stands in front of `verify_strict` | B5.7's `EdDSA`. A proof has no label of ours, so B6.2 is not touched: `spec/crypto.md` (draft) exempts "the proofs shaped like DPoP" |
+| `subtle` 2.6.1 | Only that it has no line | In the lock file, below `opaque-ke` among others. BSD-3-Clause. `safe-to-deploy` | The rule in `CLAUDE.md` and B10.1 |
+| `proptest` 1.12.0 | In the lock file. No line for this crate; seven others have a `dev-allow` | MIT or Apache-2.0. `safe-to-run` | Tests only |
 
 `sha2` is allowed already. All five are in the lock file, so no package should be new. That was read and not resolved.
 `ed25519-dalek` and `subtle` are to be used with default features off. The feature `legacy_compatibility` of
@@ -481,14 +484,14 @@ After the list "Devices and tokens", as a block of its own. The list stays as it
 > - Header: `typ` = `dpop+jwt`; `alg` = `EdDSA`; `jwk` with exactly `kty` = `OKP`, `crv` = `Ed25519` and `x`, the device
 >   key. No other algorithm is accepted.
 > - Claims: `jti`, `htm`, `htu`, `iat`, `ath`, `nonce` and `bh`. `iat` is a whole number of seconds; the others are
->   strings.
+>   strings. This is the proof of a request that carries an access token. A proof without one is not defined here.
 > - `ath` is the base64url of the SHA-256 of the access token, and `bh` that of the request body as sent, before any
 >   content coding is undone. Without a body, `bh` is the hash of no bytes.
 > - The signature is checked with the registered key of the device, never with the key of the header, and strictly: a
 >   scalar that is not reduced, and a public key or an `R` of small order, are refused. The header's `x` must be the
 >   registered key. The RFC 7638 thumbprint of that key, with SHA-256, must be the token's `cnf.jkt`.
 > - `htm` is the method. `htu` and the URL of the request are cut at the first `?` or `#` and compared byte for byte,
->   without normalising. The server takes its own address from the configuration and not from the request.
+>   without normalising.
 > - A proof is refused when it is older than a first limit or further ahead than a second. The two add up to at most 120
 >   s. An entry of the `jti` cache counts for 120 s, the last second included. The time used never runs back.
 > - A missing nonce, or one that is not valid now, is answered with a demand for a fresh nonce, and the proof is not
@@ -581,7 +584,7 @@ added as vectors; open question 4 is about where.
 
 ## The tests that card T22a must carry
 
-Each limit is tested on both sides. Names carry the ids of the invariants. "Signed again" means with the test key, so
+Each limit is tested on both sides. Names carry the ids of the invariants. *Signed again* means with the test key, so
 that only the named fault is left.
 
 1. RFC 8037, Appendix A.4: the strict check accepts the published signature, and refuses it with one bit changed. A.3:
@@ -598,7 +601,8 @@ that only the named fault is left.
 6. The signature: one bit changed in each of the three parts; `s` with the group order added; a weak registered key, and
    one that is no point, give the error of the store and no refusal.
 7. `alg` as `none`, `eddsa`, `Ed25519`, `ES256` and `HS256`; `typ` as `JWT`, `DPOP+JWT` and `application/dpop+jwt`: all
-   refused. `alg` written with a JSON escape is accepted.
+   refused, each with a signature of 64 bytes. A proof with `none` and an empty signature is refused earlier, as
+   `CompactForm`. `alg` written with a JSON escape is accepted.
 8. The header, `jwk` and the claims, each written as an array with the right values in the right order: refused.
 9. Base64url: padding, `+`, `/`, a space, a line end, a length of 1 more than a multiple of 4, and last bits that are
    not zero, in each part. One dot, three dots, an empty text.
@@ -638,6 +642,7 @@ For T18b, T20 and T22b. T22a cannot see these.
   resource "MUST reject a DPoP-bound access token received as a bearer token".
 - Check the token itself, and look up the device's standing for every request.
 - Hold one cache for each account and lock it over the one call.
+- Give the URL from the configured address and the path as received (open question 5).
 - Hash the body while reading it, and let nothing take effect before step 2.
 
 ## Effects elsewhere
@@ -647,6 +652,7 @@ For T18b, T20 and T22b. T22a cannot see these.
   contradiction) and "Plain comparison is enough here" (the third). Its deliverable 5 gets the order of the table.
 - **B11.6, T22.** "RFC 9449 examples" is read as decision 3 has it. The words stay.
 - **`spec/crypto.md`** (draft), 4.17 says "**Exact: no.** O-35." The proof is exact with this text. The tokens are not.
+  Its section 6 says "RFC 9449 examples: not pinned", which ends with the placed texts.
 - **ADR-009** (proposed) has enrolment calls signed "in the same shape as a DPoP proof". They have no token, so they
   need a text of their own.
 - **`contracts.lock`** gains four lines, for the RFC texts. No line changes.
@@ -666,8 +672,9 @@ For T18b, T20 and T22b. T22a cannot see these.
 - Nothing was built or run from this text. No `cargo` command was run: not `contract-hash`, `check-layers`, `cargo deny`
   or `cargo vet`. The four new hashes were made with `shasum`, which also confirms every older line of `contracts.lock`.
 - No cryptographer has read any of this.
-- RFC 3986, 4648, 7519, 8032 and 9110 are named in the quotations and are not in the repository. Of these, only RFC 7519
-  was read.
+- `verify_strict` was not run on the published signature of RFC 8037, A.4. Test 1 does it.
+- RFC 3986, 4648, 7519, 8032 and 9110 are named in the quotations and are not in the repository. Of these, only parts of
+  RFC 7519 were read.
 - Whether an RFC later than these four changes any of them.
 - That `ed25519-dalek` signs in tests with default features off, and which odd encodings of a public key it takes. Its
   source says that it follows the rules of ZIP-215 there and that the criteria of RFC 8032 "are currently unsupported".
@@ -689,3 +696,8 @@ For T18b, T20 and T22b. T22a cannot see these.
 4. **Where do the finished vectors go?** They are the T22a engineer's to compute, but `spec/crypto.md` (draft) says "No
    engineer writes in `vectors/`". Recommendation: the engineer keeps them in the tests of the crate, and the CTO's side
    copies them to `vectors/dpop.json` after review. *Judgment*, high confidence.
+5. **Where does the caller take its own address from?** `htu` is worth no more than the address it is compared with.
+   B5.11 has two modes, the private network and `mail-api.<domain>`, so an install may have two addresses.
+   Recommendation: from the configuration, one address for each listener, and never from the `Host` field, which the
+   sender writes. T18b and T20 build it. *Judgment*, high confidence that `Host` is wrong, medium for one address each.
+   What would change it: an access mode in which the vault cannot know its own name.

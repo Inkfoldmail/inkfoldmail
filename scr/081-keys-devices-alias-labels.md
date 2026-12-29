@@ -25,7 +25,7 @@ An enrolment writes a member's first keys and device; a link or a recovery adds 
 
   > The enrolment makes the one row of `keyset`, whole but for `key_bundle`. No row means that the account is not enrolled. *Create* makes none, and no call deletes the row. `key_bundle`, once written, never becomes `NULL` again.
 
-**This request owns the columns.** SCR-070, decision 4, has the members of `Key` on the wire. The lengths of the wraps are SCR-007's (Changes 9 and 10), that of the binding is SCR-070's (decision 6).
+**This request owns the columns.** SCR-070, decision 4, has the members of `Key` on the wire. The lengths of the wraps are SCR-007's (Changes 4 and 10), that of the binding is SCR-070's (decision 6).
 
 | Column | `NULL`? | Length | Written by | What writes it after the enrolment in V1 |
 |---|---|---|---|---|

@@ -1822,6 +1822,9 @@ dependencies = [
 [[package]]
 name = "inkfold-admin-api"
 version = "0.0.0"
+dependencies = [
+ "inkfold-tenancy",
+]
 
 [[package]]
 name = "inkfold-audit"

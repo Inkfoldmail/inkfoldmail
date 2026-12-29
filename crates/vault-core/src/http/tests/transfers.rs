@@ -2,7 +2,10 @@
 //! route outside the API.
 
 use std::io::{self, Read};
+use std::sync::atomic::{AtomicBool, Ordering};
 
+use tokio::io::{DuplexStream, duplex};
+use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 use tokio::time::{Instant, sleep};
 
 use super::bodies::{
@@ -12,6 +15,7 @@ use super::bodies::{
 use super::fakes::{BLOB, Call, Hangs, NONCE, World};
 use super::*;
 use crate::fakes::{FakeStore, Got, MINE, NEW_BLOB};
+use crate::http::serve::Listener;
 use crate::ports::{AccountId, BlobId, Opened, Refusal, Stored};
 
 /// The blob of [`World::default`].
@@ -649,6 +653,89 @@ async fn count(client: &mut Client, pause: Duration) -> usize {
         sleep(pause).await;
     }
     bytes
+}
+
+/// Says when the vault has closed it.
+struct Told(Breaking, Arc<AtomicBool>);
+
+impl Read for Told {
+    fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
+        self.0.read(to)
+    }
+}
+
+impl Drop for Told {
+    fn drop(&mut self) {
+        self.1.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Connections in memory, whose clients take no more than a kibibyte at once. A real socket takes what it likes.
+struct Pipes(UnboundedReceiver<DuplexStream>);
+
+impl Listener for Pipes {
+    type Stream = DuplexStream;
+
+    async fn accept(&mut self) -> io::Result<DuplexStream> {
+        match self.0.recv().await {
+            Some(stream) => Ok(stream),
+            None => std::future::pending().await,
+        }
+    }
+}
+
+/// Otherwise the bytes that wait in memory are bounded by the connections, and not by the places.
+#[test]
+fn a_download_keeps_its_place_until_its_last_byte_has_left() {
+    on_loopback(async {
+        // As many pieces as the vault takes in before the client reads. Whole, and from a store that fails behind them.
+        for (pieces, good) in [(1, 1), (3, 3), (3, 2)] {
+            let length = u64::try_from(pieces * PIECE).unwrap();
+            let closed = Arc::new(AtomicBool::new(false));
+            let here = Arc::clone(&closed);
+            let opens = move || {
+                let bytes = Told(Breaking(good * PIECE, "fails"), Arc::clone(&here));
+                Ok((length, Box::new(bytes) as _))
+            };
+            let world = Arc::new(opening(opens));
+            let limits = Limits {
+                downloads: 1,
+                ..Limits::START
+            };
+            let (pipes, accepts) = unbounded_channel();
+            tokio::spawn(listen(
+                Pipes(accepts),
+                Settings::new(String::new(), limits).unwrap(),
+                Arc::clone(&world),
+                Arc::clone(&world),
+                world,
+            ));
+            let ask = async |request: Request| {
+                let (mut client, server) = duplex(1_024);
+                pipes.send(server).unwrap();
+                let request = request.with("Connection", "close").bytes();
+                client.write_all(&request).await.unwrap();
+                let mut line = [0; 12];
+                client.read_exact(&mut line).await.unwrap();
+                (client, String::from_utf8(line.into()).unwrap())
+            };
+            let (mut first, line) = ask(download()).await;
+            assert_eq!(line, "HTTP/1.1 200");
+            // The store has read everything, and its thread is done.
+            while !closed.load(Ordering::SeqCst) {
+                sleep(Duration::from_millis(2)).await;
+            }
+            for _ in 0..5 {
+                let (_, line) = ask(others(download())).await;
+                assert_eq!(line, "HTTP/1.1 503", "{pieces} {good}");
+            }
+            let mut rest = Vec::new();
+            first.read_to_end(&mut rest).await.unwrap();
+            assert!(rest.len() > PIECE);
+            let (_, line) = ask(others(download())).await;
+            assert_eq!(line, "HTTP/1.1 200", "{pieces} {good}");
+        }
+    });
 }
 
 /// The deadline of an answer in memory does not hold for a blob, which has a longer one of its own.

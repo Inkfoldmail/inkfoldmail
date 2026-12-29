@@ -32,8 +32,9 @@ pub trait Door: Send + Sync {
 pub trait Store: Send + Sync + 'static {
     /// Takes the whole of `body`. It answers once the blob, its row and its charge are stored.
     ///
-    /// **It commits only after a read has given 0.** Until then the right to upload can still end (SCR-060, row 14),
-    /// and a body that is shorter than declared looks like one that has not come yet.
+    /// **It commits only after a read into a buffer that is not empty has given 0.** Until then the right to upload can
+    /// still end (SCR-060, row 14), and a body that is shorter than declared looks like one that has not come yet. A
+    /// read into an empty buffer can give 0 at any time, and says nothing.
     ///
     /// `most` is the limit of this crate, the same for every upload, and not the declared length: the first
     /// byte above it is [`Refusal::TooLarge`].

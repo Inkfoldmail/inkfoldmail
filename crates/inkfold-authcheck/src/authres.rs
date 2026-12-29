@@ -91,8 +91,21 @@ impl Reader<'_> {
         } else {
             self.token()?
         };
+        let after = self.rest;
         self.skip_comments()?;
-        let ends = matches!(self.rest.first(), None | Some(b';' | b'0'..=b'9'));
+        if self.rest.first().is_some_and(u8::is_ascii_digit) {
+            // Only space may stand before a version. A reader that drops comments and quotes would take
+            // `mx.example(c)1` for `mx.example1`.
+            let gap = after.strip_suffix(self.rest)?;
+            if gap.is_empty() || gap.contains(&b'(') {
+                return None;
+            }
+            while self.rest.first().is_some_and(u8::is_ascii_digit) {
+                self.next()?;
+            }
+            self.skip_comments()?;
+        }
+        let ends = matches!(self.rest.first(), None | Some(b';'));
         // A name that is not ASCII may be the U-label form of ours.
         (ends && !value.is_empty() && value.is_ascii()).then_some(value)
     }

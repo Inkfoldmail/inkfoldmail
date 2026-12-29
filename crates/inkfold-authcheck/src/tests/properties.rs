@@ -118,4 +118,20 @@ proptest! {
             prop_assert!(field.to_ascii_lowercase().starts_with(b"authentication-results"));
         }
     }
+
+    /// Whatever the bytes, there is an answer: the fields, or that the block is not clean.
+    #[test]
+    fn the_search_answers_for_any_bytes(
+        fields in vec("Authentication-Results:([ ()\"\\\\;.12a\u{fc}]|\r\n ){0,12}\r\n", 0..4),
+        junk in prop_oneof![3 => Just(Vec::new()), 1 => line()],
+        bytes in 0usize..100,
+        items in 0usize..4,
+        depth in 0usize..3,
+    ) {
+        let block = [fields.concat().into_bytes(), junk].concat();
+        match find_own_headers(&block, "mx1.example", TextLimits { bytes, items, depth }) {
+            Ok(found) => prop_assert!(found.iter().all(|found| block.get(found.range.clone()).is_some())),
+            Err(error) => prop_assert_eq!(error, HeaderRefused::Block),
+        }
+    }
 }

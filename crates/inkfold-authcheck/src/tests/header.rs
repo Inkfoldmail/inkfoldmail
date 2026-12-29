@@ -182,7 +182,7 @@ fn our_identifier_is_found_however_it_is_written() {
         " MX.Inkfold.Example; dkim=pass",
         "mx.inkfold.example;dkim=pass",
         "\r\n mx.inkfold.example\r\n ; dkim=pass",
-        " (a (nested) \\) comment) mx.inkfold.example (more) 1; none",
+        " (a (nested) \\) comment) mx.inkfold.example 1 (more); none",
         " (a)\r\n\t(b) mx.inkfold.example",
         " \"mx.inkfold.example\"; none",
         " \"mx.\\inkfold.example\"; none",
@@ -263,12 +263,42 @@ fn what_follows_the_identifier_must_be_the_end_a_semicolon_or_a_version() {
         (" other.example dmarc=pass", true),
         (" mx.inkfold.example (c)", false),
         (" mx.inkfold.example (c) ; dmarc=pass", false),
-        (" mx.inkfold.example (c) 1; dmarc=pass", false),
+        (" mx.inkfold.example (c) 1; dmarc=pass", true),
+        (" mx.inkfold.example 1 junk; x", true),
+        (" mx.inkfold.example 1.other; x", true),
+        (" mx.inkfold.example 1(c)2; x", true),
+        (" mx.inkfold.example 1 (c; x", true),
+        (" mx.inkfold.example 1; x", false),
+        (" mx.inkfold.example\r\n\t12 (c) ; x", false),
+        (" mx.inkfold.example 1", false),
     ] {
         let block = format!("Authentication-Results:{value}\r\n");
         assert_eq!(
             find(&block, TEXT),
             [(block.as_str(), unreadable)],
+            "{value:?}"
+        );
+    }
+}
+
+/// Without the comment or the quotes, the digits may complete our name.
+#[test]
+fn a_digit_of_our_identifier_does_not_pass_for_a_version() {
+    for (ours, value) in [
+        ("mx1.inkfold.example", "mx(c)1.inkfold.example"),
+        ("mx.inkfold2.example", "mx.inkfold(c)2.example"),
+        ("mx.inkfold.example1", "mx.inkfold.example(c)1"),
+        ("mx.inkfold.example1", "mx.inkfold.example (c) 1"),
+        ("mx.inkfold.example1", "\"mx.inkfold.example\"1"),
+    ] {
+        let block = format!("Authentication-Results: {value}; dmarc=pass\r\n");
+        let found = find_own_headers(block.as_bytes(), ours, TEXT).unwrap();
+        assert_eq!(
+            found,
+            [Found {
+                range: 0..block.len(),
+                unreadable: true
+            }],
             "{value:?}"
         );
     }

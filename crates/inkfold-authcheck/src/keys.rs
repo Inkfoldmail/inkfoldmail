@@ -46,11 +46,13 @@ pub(crate) fn refuse_signature(tags: Option<&Tags<'_>>, now: u64) -> Option<Dkim
         ["a", "b", "bh", "d", "h", "s", "v"].iter().all(|tag| tags.get(tag).is_some())
             // The library reads an `x=` that is no number as "never expires".
             && tags.get("x").is_none_or(|x| seconds(x).is_some_and(|expires| expires > now))
+            // Not `i`, which is an identity here.
+            && numbers(tags, &["t", "l"])
     });
     (!sound).then_some(DkimResult::Neutral)
 }
 
-/// A number of seconds; one too large for the type is as good as the largest.
+/// A number, digits only; one too large for the type is as good as the largest.
 fn seconds(digits: &[u8]) -> Option<u64> {
     if digits.is_empty() || !digits.iter().all(u8::is_ascii_digit) {
         return None;
@@ -61,15 +63,28 @@ fn seconds(digits: &[u8]) -> Option<u64> {
     }))
 }
 
+/// Whether each of these tags is a number, if it is there. In any other value the library stops at the first
+/// byte that is no digit and reads on from there: `t=zh=from` gives it an `h=` that we do not see.
+fn numbers(tags: &Tags<'_>, names: &[&str]) -> bool {
+    names
+        .iter()
+        .all(|name| tags.get(name).is_none_or(|value| seconds(value).is_some()))
+}
+
+const ARC_NUMBERS: &[&str] = &["i", "l", "t", "x"];
+
 /// Whether an `ARC-Seal` field makes the chain fail (RFC 8617, 4.1.3).
 pub(crate) fn refuse_seal(value: &[u8]) -> bool {
-    Tags::parse(value).is_none_or(|tags| tags.get("a").is_none() || tags.get("s").is_none())
+    Tags::parse(value).is_none_or(|tags| {
+        tags.get("a").is_none() || tags.get("s").is_none() || !numbers(&tags, ARC_NUMBERS)
+    })
 }
 
 /// Whether an `ARC-Message-Signature` field makes the chain fail (RFC 8617, 4.1.2).
 pub(crate) fn refuse_arc_signature(value: &[u8]) -> bool {
     Tags::parse(value).is_none_or(|tags| {
         tags.get("a").is_none()
+            || !numbers(&tags, ARC_NUMBERS)
             || tags.lists("h", |field| field.eq_ignore_ascii_case(b"arc-seal")) == Some(true)
     })
 }

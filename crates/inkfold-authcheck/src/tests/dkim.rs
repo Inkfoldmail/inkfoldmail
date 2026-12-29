@@ -268,6 +268,76 @@ fn an_arc_seal_with_a_tag_in_upper_case_is_refused() {
     assert_arc_refused("cv=none", "CV=none");
 }
 
+/// The library stops reading such a value in the middle, and takes what follows for the next tag.
+#[test]
+fn a_tag_hidden_in_a_number_of_a_signature_is_refused() {
+    // Long past, and far away: the library has its own clock and refuses only the first.
+    for x in ["1", "99999999999"] {
+        let dns = bank();
+        let message = signed().replace(" t=", &format!(" t=zx={x}; y="));
+        assert!(message.contains(" t=zx="));
+        assert_eq!(dkim(&dns, &message), [DkimResult::Neutral], "{x}");
+        assert!(!asked_for_a_key(&dns), "{x}");
+    }
+
+    let refused = |more: &str| {
+        let list = format!("a=;b=;bh=;d=;h=;s=;v=;{more}");
+        let tags = crate::tags::Tags::parse(list.as_bytes());
+        crate::keys::refuse_signature(tags.as_ref(), 0).is_some()
+    };
+    for tag in ["t", "x", "l"] {
+        for value in ["", "zh=from", "1h=from", "1 2"] {
+            assert!(refused(&format!("{tag}={value}")), "{tag}={value}");
+        }
+        assert!(!refused(&format!("{tag}=\r\n 12 ")), "{tag}");
+    }
+    // An identity here, not a number.
+    assert!(!refused("i=joe@bank.example"));
+}
+
+fn assert_arc_hides_nothing(changes: [(&str, &str); 2]) {
+    let (dns, mut message) = suites::arc_chain();
+    for (from, to) in changes {
+        assert!(message.contains(from), "{from}");
+        message = message.replacen(from, to, 1);
+    }
+    assert_eq!(check(&dns, message.as_bytes()).arc, crate::Arc::Fail);
+    assert!(!asked_for_a_key(&dns));
+}
+
+#[test]
+fn a_tag_hidden_in_a_number_of_an_arc_signature_is_refused() {
+    assert_arc_hides_nothing([
+        (
+            "h=from:to:date:subject:mime-version:arc-authentication-results;",
+            "",
+        ),
+        ("i=1; s=dummy; t=12345", "i=1; s=dummy; t=zh=arc-seal:from"),
+    ]);
+}
+
+#[test]
+fn a_tag_hidden_in_a_number_of_an_arc_seal_is_refused() {
+    assert_arc_hides_nothing([("t=12345", "t=zcv=none"), (" cv=none;", "")]);
+}
+
+#[test]
+fn every_number_of_an_arc_field_is_digits() {
+    for refuse in [
+        crate::keys::refuse_seal as fn(&[u8]) -> bool,
+        crate::keys::refuse_arc_signature,
+    ] {
+        for tag in ["t", "x", "l", "i"] {
+            for value in ["", "zh=arc-seal", "1h=arc-seal", "1 2"] {
+                let field = format!("a=;s=;{tag}={value}");
+                assert!(refuse(field.as_bytes()), "{field}");
+            }
+            let field = format!("a=;s=;{tag}=\r\n 12 ");
+            assert!(!refuse(field.as_bytes()), "{field}");
+        }
+    }
+}
+
 #[test]
 fn an_expiry_that_is_no_number_is_refused() {
     for x in ["", "soon", "-1", "1"] {

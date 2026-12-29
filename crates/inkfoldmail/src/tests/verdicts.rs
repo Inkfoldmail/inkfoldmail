@@ -1,7 +1,6 @@
 //! What a result of the sender checks means, the exit code and the writer.
 
 use super::*;
-use crate::facts::{both, dmarc_fact, spf_fact};
 use inkfold_authcheck::{DmarcResult, Policy, SpfResult, Stop};
 use std::io::{self, Write};
 

@@ -1,13 +1,23 @@
 #![forbid(unsafe_code)]
-//! The `inkfoldmail` binary (spec B4): the arguments, the resolver, the report and the exit code. What
-//! `doctor` checks is in the library of this crate.
+//! The `inkfoldmail` binary (spec B4), with `inkfoldmail doctor` (spec B5.12, task card T44a): is the DNS of
+//! one domain and one edge right?
+//!
+//! Three steps: `parse` makes `Options` of the arguments, `gather` asks DNS for the `Facts`, and `judge`
+//! makes one `Line` for each check. Only `gather` asks anything. A fact that is missing is a value, so that
+//! a check that was not made cannot look like one that passed.
 
+mod facts;
+mod options;
+mod report;
 mod sandbox;
 
+#[cfg(test)]
+mod tests;
+
+use facts::{RETRIES, TRY_TIME, gather};
 use inkfold_authcheck::{HickoryResolver, MonotonicClock};
-use inkfoldmail::{
-    Command, Options, RETRIES, TRY_TIME, exit_code, gather, judge, parse, write_report,
-};
+use options::{Command, Options, parse};
+use report::{exit_code, judge, write_report};
 use std::error::Error;
 use std::fmt::Display;
 use std::io::Write;

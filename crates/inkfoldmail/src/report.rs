@@ -7,7 +7,7 @@ use std::net::IpAddr;
 
 /// The checks of spec B5.12.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Check {
+pub(crate) enum Check {
     Mx,
     ReverseIpv4,
     ReverseIpv6,
@@ -30,7 +30,7 @@ pub enum Check {
 }
 
 /// Every check, in the order of the report.
-pub const ALL: [Check; 19] = [
+pub(crate) const ALL: [Check; 19] = [
     Check::Mx,
     Check::ReverseIpv4,
     Check::ReverseIpv6,
@@ -80,7 +80,7 @@ impl Check {
 
 /// SCR-040.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Outcome {
+pub(crate) enum Outcome {
     Pass,
     Fail,
     /// The operator gave nothing to check. Only reverse DNS on IPv6 and the block lists may say so.
@@ -102,10 +102,10 @@ impl Outcome {
 
 /// One line of the report. The text is a constant: nothing that came from DNS can be in it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Line {
-    pub check: Check,
-    pub outcome: Outcome,
-    pub text: &'static str,
+pub(crate) struct Line {
+    pub(crate) check: Check,
+    pub(crate) outcome: Outcome,
+    pub(crate) text: &'static str,
 }
 
 // The texts of card T44a, provisional until the CPO has read them.
@@ -118,7 +118,7 @@ const NOT_YET: &str = "this version cannot make this check";
 
 /// One line for each check.
 #[must_use]
-pub fn judge(options: &Options, facts: &Facts) -> Vec<Line> {
+pub(crate) fn judge(options: &Options, facts: &Facts) -> Vec<Line> {
     ALL.into_iter()
         .map(|check| {
             let (outcome, text) = verdict(check, options, facts);
@@ -223,7 +223,11 @@ fn block_list(listed: Fact<bool>) -> (Outcome, &'static str) {
 /// # Errors
 ///
 /// When the writer fails.
-pub fn write_report(out: &mut impl Write, domain: &DomainName, lines: &[Line]) -> io::Result<()> {
+pub(crate) fn write_report(
+    out: &mut impl Write,
+    domain: &DomainName,
+    lines: &[Line],
+) -> io::Result<()> {
     for line in lines {
         write!(out, "{}  {}", line.outcome.word(), line.check.name())?;
         if line.check == Check::Mx {
@@ -236,7 +240,7 @@ pub fn write_report(out: &mut impl Write, domain: &DomainName, lines: &[Line]) -
 
 /// 0 only when there is a line for every check and each says PASS or NOT CHECKED, else 1.
 #[must_use]
-pub fn exit_code(lines: &[Line]) -> u8 {
+pub(crate) fn exit_code(lines: &[Line]) -> u8 {
     let complete = lines.iter().map(|line| line.check).eq(ALL);
     let good = lines
         .iter()

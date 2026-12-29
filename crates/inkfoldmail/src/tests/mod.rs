@@ -7,7 +7,9 @@ mod pairs;
 mod verdicts;
 mod zones;
 
-use crate::*;
+use crate::facts::*;
+use crate::options::*;
+use crate::report::*;
 use fake::{FakeDns, Reply, wait};
 use std::net::IpAddr;
 

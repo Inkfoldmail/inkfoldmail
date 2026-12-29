@@ -15,9 +15,9 @@ const MX_HOSTS: usize = 10;
 /// The names of one address. RFC 8601, section 3, gives this number as an example.
 const NAMES: usize = 10;
 /// One try of the resolver.
-pub const TRY_TIME: Duration = Duration::from_secs(2);
+pub(crate) const TRY_TIME: Duration = Duration::from_secs(2);
 /// The tries after the first.
-pub const RETRIES: usize = 1;
+pub(crate) const RETRIES: usize = 1;
 /// One question, retries included.
 const QUESTION_TIME: Duration = Duration::from_secs(5);
 /// The whole run.
@@ -36,7 +36,7 @@ const CHECK: Limits = Limits {
 
 /// Why a fact is missing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Missing {
+pub(crate) enum Missing {
     /// It was asked and got no usable answer, or the time was over.
     NoAnswer,
     /// A limit on a number was reached: trying again changes nothing.
@@ -47,22 +47,22 @@ pub enum Missing {
     NotGiven,
 }
 
-pub type Fact<T> = Result<T, Missing>;
+pub(crate) type Fact<T> = Result<T, Missing>;
 
 /// What DNS says about the domain and the edge.
 #[derive(Clone)]
-pub struct Facts {
+pub(crate) struct Facts {
     /// The addresses of each MX host.
-    pub mx: Fact<Vec<Vec<IpAddr>>>,
+    pub(crate) mx: Fact<Vec<Vec<IpAddr>>>,
     /// The addresses of all names of the edge's IPv4 address: L of RFC 8601, section 3.
-    pub reverse_ipv4: Fact<Vec<IpAddr>>,
-    pub reverse_ipv6: Fact<Vec<IpAddr>>,
+    pub(crate) reverse_ipv4: Fact<Vec<IpAddr>>,
+    pub(crate) reverse_ipv6: Fact<Vec<IpAddr>>,
     /// SPF says `pass` for every address of the edge.
-    pub spf: Fact<bool>,
+    pub(crate) spf: Fact<bool>,
     /// A DMARC policy record was found.
-    pub dmarc: Fact<bool>,
+    pub(crate) dmarc: Fact<bool>,
     /// The edge is listed: Spamhaus ZEN, Barracuda, `SpamCop`.
-    pub listed: [Fact<bool>; 3],
+    pub(crate) listed: [Fact<bool>; 3],
 }
 
 /// The resolver and the clock for one run. Once its time is over, nothing is asked.
@@ -93,7 +93,7 @@ impl<R: Resolver, C: Clock> Clock for &Run<'_, R, C> {
 /// # Errors
 ///
 /// When the SPF and DMARC checks cannot run in this build. Nothing was asked then.
-pub async fn gather<R: Resolver, C: Clock>(
+pub(crate) async fn gather<R: Resolver, C: Clock>(
     options: &Options,
     resolver: &R,
     clock: &C,

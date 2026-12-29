@@ -9,24 +9,24 @@ const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr
     [--dnsbl-spamcop <zone>]";
 
 /// What the command line asks for.
-pub enum Command {
+pub(crate) enum Command {
     Doctor(Options),
     Init,
 }
 
 /// The domain, the edge and whom to ask.
 #[derive(Clone)]
-pub struct Options {
-    pub domain: DomainName,
-    pub edge_ipv4: Ipv4Addr,
-    pub edge_ipv6: Option<Ipv6Addr>,
+pub(crate) struct Options {
+    pub(crate) domain: DomainName,
+    pub(crate) edge_ipv4: Ipv4Addr,
+    pub(crate) edge_ipv6: Option<Ipv6Addr>,
     /// Asked on port 53.
-    pub resolver: IpAddr,
+    pub(crate) resolver: IpAddr,
     // No block list has a default zone. Each provider sets terms, and some may ask for an account: to
     // accept them is the owner's decision, and a default would make it for them.
-    pub dnsbl_zen: Option<DomainName>,
-    pub dnsbl_barracuda: Option<DomainName>,
-    pub dnsbl_spamcop: Option<DomainName>,
+    pub(crate) dnsbl_zen: Option<DomainName>,
+    pub(crate) dnsbl_barracuda: Option<DomainName>,
+    pub(crate) dnsbl_spamcop: Option<DomainName>,
 }
 
 impl Options {
@@ -42,13 +42,13 @@ impl Options {
 
 /// A name of at least two labels of letters, digits and hyphens, in lower case, without the final dot.
 #[derive(Clone, PartialEq, Eq)]
-pub struct DomainName(String);
+pub(crate) struct DomainName(String);
 
 impl DomainName {
     /// `None` when it is anything else. This keeps line breaks and escape bytes out of the questions, out
     /// of the message for the DMARC check and off the terminal.
     #[must_use]
-    pub fn parse(name: &str) -> Option<Self> {
+    pub(crate) fn parse(name: &str) -> Option<Self> {
         let is_label = |label: &str| {
             (1..=63).contains(&label.len())
                 && label
@@ -65,14 +65,14 @@ impl DomainName {
     }
 
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub(crate) fn as_str(&self) -> &str {
         &self.0
     }
 }
 
 /// The command line cannot be used. The message is the usage line and repeats no argument.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct WrongCommandLine;
+pub(crate) struct WrongCommandLine;
 
 impl fmt::Display for WrongCommandLine {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -87,7 +87,9 @@ impl std::error::Error for WrongCommandLine {}
 /// # Errors
 ///
 /// When they are not exactly one of the two commands with its options.
-pub fn parse(words: impl IntoIterator<Item = OsString>) -> Result<Command, WrongCommandLine> {
+pub(crate) fn parse(
+    words: impl IntoIterator<Item = OsString>,
+) -> Result<Command, WrongCommandLine> {
     let words: Vec<String> = words
         .into_iter()
         .map(OsString::into_string)

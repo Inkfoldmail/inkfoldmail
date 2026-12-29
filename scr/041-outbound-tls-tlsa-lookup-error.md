@@ -1,6 +1,6 @@
 # SCR-041: A TLSA lookup that fails
 
-- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first text, then the corrected text) and the CTO's read of the whole text. The seven small fixes after the second check were read by the CTO only. Not used for real mail before gate G3 has chosen a resolver that validates DNSSEC itself. `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first text, then the corrected text) and the CTO's read of the whole text. The seven small fixes after the second check were read by the CTO only at acceptance, and independently in the review of pull request 28. Not used for real mail before gate G3 has chosen a resolver that validates DNSSEC itself. `spec/SPEC.md` is not edited here
 - Date: 2026-12-28
 - Author: drafted for the CTO (Opus 5.6); corrected after a Fable 5.2 check
 - Spec sections changed: B5.4, "TLS decision table": one added row and the rules under it
@@ -92,7 +92,7 @@ and hosts, and T24 those of the queue (5, 8, 9, 10, 22 and 23). The names can be
 | 13 | `fr_5_an_insecure_address_answer_asks_for_no_tlsa` | no TLSA query; opportunistic STARTTLS |
 | 14 | `fr_5_enforce_holds_with_an_insecure_address_answer` | no TLSA query, and row 1 applies |
 | 15 | `fr_5_enforce_holds_for_the_next_host_after_a_lookup_error` | the second host fails the PKIX check: no delivery |
-| 16 | `fr_5_a_missing_signature_in_a_signed_zone_is_an_error` | not "insecure"; for address and TLSA answers |
+| 16 | `fr_5_an_answer_without_proof_in_a_signed_zone_is_an_error` | not "insecure" and not "no such name"; for MX, address and TLSA answers with the signatures removed, and for "no such name" and "no such record" answers to an MX and an address lookup with the proof of absence removed |
 | 17 | `fr_5_an_error_on_a_cname_step_is_an_error` | for MX and TLSA lookups; also a chain that is too long |
 | 18 | `fr_5_an_unreadable_reply_is_an_error_and_a_bad_record_is_unusable` | the line to SCR-028 |
 | 19 | `fr_5_dane_is_used_with_insecure_mx_records` | usable records: DANE. A lookup error: no connection. The log does not say "secure" |

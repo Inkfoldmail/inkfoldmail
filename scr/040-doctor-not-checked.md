@@ -1,6 +1,6 @@
 # SCR-040: `doctor`, checks that could not be made
 
-- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after one Fable 5.2 check of the first draft and the CTO's read of the whole corrected text. The corrected text had no second check (no protected part is touched). `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after one Fable 5.2 check of the first draft and the CTO's read of the whole corrected text. The corrected text had no second check at acceptance (no protected part is touched); it was read independently in the review of pull request 28. `spec/SPEC.md` is not edited here
 - Date: 2026-12-28
 - Author: drafted for the CTO by a subagent (Opus 5.6)
 - Spec sections changed: B5.12, the paragraph and list on `inkfoldmail doctor`. Affected, its text not changed: B5.10, what "once `doctor` passes" means
@@ -83,7 +83,8 @@ records of each MX host. An MX host with an IPv6 address is a FAIL when no IPv6 
   >   version that makes the check.
   > - **A check that was tried and got no usable answer is a FAIL**, with a text that says so. This includes a
   >   resolver that does not answer, a limit that was reached, and a block list that does not answer for its test
-  >   addresses as RFC 5782, section 5, requires. A reached limit has a text of its own.
+  >   addresses as RFC 5782, section 5, requires. A reached limit on a count (for example the number of MX hosts) has a
+  >   text of its own; time that ran out has the common text.
   > - The outcome of a check that this section makes conditional (TLSA, the probe) is not settled here.
   > - No text says that all checks passed while a line is NOT CHECKED or NOT CHECKED YET.
 
@@ -186,9 +187,10 @@ and the line goes.
 
 ## Tests the card should have
 
-Tests 1 to 3, 6 and 7 are in the card already (deliverable 8, l. 311 to 347). Of tests 4 and 5 the card has a
+Tests 1 to 3 and 6 are in the card already (deliverable 8, l. 311 to 347). Of tests 4, 5 and 7 the card has a
 part. New to the card are, in test 4, everything but the case "not given" (card, l. 324) and the MX case (card,
-l. 321); in test 5, that nothing is asked; and tests 8 and 9.
+l. 321); in test 5, that nothing is asked; in test 7, that a list which fails its test addresses has a text of
+its own; and tests 8 and 9.
 
 1. All PASS gives exit code 0. One FAIL at the first, a middle and the last place gives 1.
 2. PASS with NOT CHECKED for IPv6 and for all three lists gives 0.
@@ -254,6 +256,8 @@ None of these holds T44a. This request does not decide them.
   in the card, a separate SCR.
 - **TLSA when the zone is not signed.** The spec asks for TLSA "if the zone is signed" (spec, l. 870). For an
   unsigned zone there is nothing to check, and the operator gave nothing wrong. Recommendation (*judgment*): T44c
-  settles the word together with OP-12.
+  settles the word together with OP-12. If the word is to be NOT CHECKED, that needs an SCR (see "Effects elsewhere"); a
+  card alone can settle only PASS, FAIL or NOT CHECKED YET.
 - **The port 25 probe when the operator did not opt in.** The spec calls it "opt-in" (spec, l. 871).
-  Recommendation (*judgment*): T44d settles it together with OP-15.
+  Recommendation (*judgment*): T44d settles it together with OP-15. If the word is to be NOT CHECKED,
+  that needs an SCR (see "Effects elsewhere"); a card alone can settle only PASS, FAIL or NOT CHECKED YET.

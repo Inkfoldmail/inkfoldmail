@@ -21,7 +21,7 @@ use inkfold_obs::warn;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
-use tokio::task::spawn_blocking;
+use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
 use super::answer::{Answer, Nonce, Refusal, Whole, respond};
@@ -69,7 +69,7 @@ pub struct Limits {
     pub body: Duration,
     /// For each question to [`Checks`].
     pub check: Duration,
-    /// For [`Work`]. The answer is given up then, and the work itself goes on.
+    /// For [`Work`]. The answer is given up then, and work that has begun goes on.
     pub work: Duration,
     /// For the share of an answer.
     pub share: Duration,
@@ -250,8 +250,8 @@ pub trait Checks: Send + Sync + 'static {
     ) -> impl Future<Output = Result<(), Ended>> + Send;
 }
 
-/// What runs a request. `read` and `run` may block: each runs in a blocking thread, and to its end, also when the
-/// client has left or the deadline has passed.
+/// What runs a request. `read` and `run` may block: each runs in a blocking thread, and once it has begun to its end,
+/// also when the client has left or the deadline has passed. One that has not begun by then never does.
 pub trait Work: Send + Sync + 'static {
     type Accepted;
     /// What a body says.
@@ -494,7 +494,9 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>> Server<C, W> {
                 let request = server.work.read(&route, body.bytes);
                 (owned, route, request)
             })
-            .await?;
+            .await
+            // Nothing can have changed yet, so the client may know.
+            .ok_or(Refusal::Fault)?;
         let request = request?;
 
         let mut share = if is_api {
@@ -518,7 +520,10 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>> Server<C, W> {
             }
             Some((answer, share))
         })
-        .await?
+        .await
+        .flatten()
+        // Whether work that panics or takes too long has changed anything is not known, and `serverFail` would say
+        // that it has not (RFC 8620, 3.6.2).
         .ok_or(Stop::Closed)
     }
 
@@ -544,19 +549,19 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>> Server<C, W> {
         answer.map_err(|_| Refusal::Fault)
     }
 
-    /// Runs `work` to its end in a blocking thread, and waits for it as long as the limits say. Whether work that
-    /// panics or takes longer has changed anything is not known, so there is no answer then: `serverFail` would say
-    /// that it has not (RFC 8620, 3.6.2).
+    /// Runs `work` in a blocking thread, and waits for it as long as the limits say. `None` if it panics or takes
+    /// longer. Work that has begun then goes on to its end. Work that still waits for a thread never begins, also when
+    /// the client has left: the right to it may have ended since.
     async fn blocking<T: Send + 'static>(
         self: &Arc<Self>,
         work: impl FnOnce(&Self) -> T + Send + 'static,
-    ) -> Result<T, Stop> {
+    ) -> Option<T> {
         let server = Arc::clone(self);
-        let running = spawn_blocking(move || work(&server));
-        match timeout(self.limits.work, running).await {
-            Ok(Ok(done)) => Ok(done),
-            Ok(Err(_)) | Err(_) => Err(Stop::Closed),
-        }
+        // Unlike the handle of a task, a set that is dropped takes back what has not begun.
+        let mut running = JoinSet::new();
+        running.spawn_blocking(move || work(&server));
+        let done = timeout(self.limits.work, running.join_next()).await;
+        done.ok()??.ok()
     }
 }
 

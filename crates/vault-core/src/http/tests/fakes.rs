@@ -51,6 +51,8 @@ pub enum Hangs {
     Upload,
 }
 
+type Reading = Box<dyn Fn(&[u8]) + Send + Sync>;
+
 pub struct World {
     pub serving: bool,
     pub token_lives: bool,
@@ -60,6 +62,8 @@ pub struct World {
     pub ended: Mutex<Option<Ended>>,
     /// What the work says to a body.
     pub unread: Mutex<Option<Refusal>>,
+    /// Runs inside `read`, in its thread, with the body.
+    pub reading: Reading,
     /// Runs inside the work, in its thread, with the account.
     pub during: Box<dyn Fn(&str) + Send + Sync>,
     /// What the work answers. `None` closes the connection.
@@ -81,6 +85,7 @@ impl Default for World {
             hangs: None,
             ended: Mutex::default(),
             unread: Mutex::default(),
+            reading: Box::new(|_| ()),
             during: Box::new(|_| ()),
             answer: Some(b"done".into()),
             answered_at: Mutex::default(),
@@ -204,6 +209,7 @@ impl Work for Arc<World> {
     type Request = usize;
 
     fn read(&self, _: &Route, body: Vec<u8>) -> Result<usize, Refusal> {
+        (self.reading)(&body);
         let bytes = body.len();
         self.record(Call::Read(body));
         self.unread.lock().unwrap().map_or(Ok(bytes), Err)

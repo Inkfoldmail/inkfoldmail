@@ -7,9 +7,10 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpSocket;
+use tokio::task::spawn_blocking;
 use tokio::time::sleep;
 
-use super::bodies::{announced, done, endings, fault, is_work, of, too_many, unavailable};
+use super::bodies::{Gate, announced, done, endings, fault, is_work, of, too_many, unavailable};
 use super::fakes::{Call, Hangs, NONCE, World};
 use super::*;
 use crate::http::answer::Refusal;
@@ -54,6 +55,76 @@ impl Vault {
         client
     }
 
+    /// Requests with the largest body, which does not come, one for each letter: its account. One that is not
+    /// declared counts as the largest.
+    async fn open_bodies(&self, accounts: &str) -> Vec<Client> {
+        self.world.calls();
+        let mut open = Vec::new();
+        for account in accounts.chars() {
+            let mut client = self.connect().await;
+            let request = of(&account.to_string(), api());
+            let head = if open.len() % 2 == 0 {
+                announced(request, 1_048_576)
+            } else {
+                request.with("Transfer-Encoding", "chunked").bytes()
+            };
+            client.send(head).await;
+            open.push(client);
+        }
+        let first_step = |call: &Call| matches!(call, Call::FirstStep(..));
+        self.world.until(open.len(), first_step).await;
+        open
+    }
+
+    /// A request with room for its body, which does not come yet.
+    async fn enter(&self, account: &str, bytes: usize) -> Client {
+        let request = of(account, api()).with("Expect", "100-continue");
+        let head = announced(request, bytes);
+        loop {
+            let mut client = self.connect().await;
+            let mut line = [0; 25];
+            // A connection that is turned away can fail at each of the two.
+            if client.0.write_all(&head).await.is_ok()
+                && client.0.read_exact(&mut line).await.is_ok()
+                && &line == b"HTTP/1.1 100 Continue\r\n\r\n"
+            {
+                return client;
+            }
+            sleep(Duration::from_millis(5)).await;
+        }
+    }
+
+    /// Goes on only when the account has its four places, and nothing is taken of the smallest ceiling.
+    async fn until_all_is_free(&self, account: &str) {
+        // Twice this, twice the three single bytes, and one answer's share are the ceiling.
+        const LARGE: usize = 1_048_573;
+        let mut last = self.enter(account, LARGE).await;
+        let mut others = Vec::new();
+        for _ in 0..3 {
+            others.push(self.enter(account, 1).await);
+        }
+        for client in &mut others {
+            client.send("a").await;
+            assert_eq!(client.reply().await, done());
+        }
+        last.send(vec![b'a'; LARGE]).await;
+        assert_eq!(last.reply().await, done());
+    }
+
+    /// Asks until there is a share for the answer. Only its first line is read: the rest may be cut off by a
+    /// deadline that the test has made short.
+    async fn until_there_is_a_share(&self, request: &Request) {
+        loop {
+            let mut client = self.send(request).await;
+            let mut line = vec![0; OK.len()];
+            client.0.read_exact(&mut line).await.unwrap();
+            if line == OK.as_bytes() {
+                return;
+            }
+            assert_eq!(line, b"HTTP/1.1 503 Se");
+        }
+    }
+
     /// Waits until so many requests are past row 15.
     async fn until_read(&self, count: usize) {
         let read = |call: &Call| matches!(call, Call::Read(_));
@@ -71,23 +142,8 @@ const OK: &str = "HTTP/1.1 200 OK";
 fn bodies_take_twice_their_length_before_their_first_byte() {
     on_loopback(async {
         let vault = Vault::with(World::default(), limits(ONE_REQUEST, SHORT)).await;
-        let mut open = Vec::new();
-        // Nine times twice the largest body is the ceiling. One that is not declared counts as the largest.
-        for account in ["a", "a", "a", "a", "b", "b", "b", "b", "c"] {
-            let mut client = vault.connect().await;
-            let request = of(account, api());
-            let head = if open.len() % 2 == 0 {
-                announced(request, 1_048_576)
-            } else {
-                request.with("Transfer-Encoding", "chunked").bytes()
-            };
-            client.send(head).await;
-            open.push(client);
-        }
-        vault
-            .world
-            .until(9, |call| matches!(call, Call::FirstStep(..)))
-            .await;
+        // Nine times twice the largest body is the ceiling.
+        let mut open = vault.open_bodies("aaaabbbbc").await;
         let closes = unavailable().with("connection", "close");
         let password = Request::new("POST", "/auth/password/start")
             .with("Content-Type", "application/json")
@@ -123,20 +179,23 @@ fn bodies_take_twice_their_length_before_their_first_byte() {
 
 #[test]
 fn an_answer_holds_its_share_until_it_is_sent_or_given_up() {
-    let answer_ends = Limits {
-        answer: 2 * SHORT,
-        ..limits(ONE_REQUEST, SHORT)
-    };
+    const DEADLINE: Duration = Duration::from_secs(3);
     on_loopback(async {
         for way in ["read", "broken", "deadline"] {
-            let limits = if way == "deadline" {
-                answer_ends
-            } else {
-                limits(ONE_REQUEST, SHORT)
-            };
+            let mut limits = limits(ONE_REQUEST, SHORT);
+            if way == "deadline" {
+                limits.answer = DEADLINE;
+                // Nothing else may end that answer.
+                limits.write = Duration::from_hours(1);
+            }
             let vault = Vault::with(long_answers(2 * EIGHT), limits).await;
+            let start = tokio::time::Instant::now();
             let mut first = vault.stuck(of("a", api())).await;
-            assert_eq!(vault.ask(&of("b", api())).await, unavailable(), "{way}");
+            let reply = vault.ask(&of("b", api())).await;
+            // A machine that is slower than the deadline has nothing to compare.
+            if way != "deadline" || start.elapsed() < DEADLINE {
+                assert_eq!(reply, unavailable(), "{way}");
+            }
             match way {
                 "read" => {
                     // Without its first byte, which is read.
@@ -144,11 +203,10 @@ fn an_answer_holds_its_share_until_it_is_sent_or_given_up() {
                     assert_eq!(short(&reply), ("TTP/1.1 200 OK", 2 * EIGHT));
                 }
                 "broken" => drop(first),
-                _ => sleep(2 * SHORT).await,
+                _ => {}
             }
-            sleep(Duration::from_millis(50)).await;
-            let reply = vault.ask(&of("b", api())).await;
-            assert_eq!(short(&reply), (OK, 2 * EIGHT), "{way}");
+            vault.until_there_is_a_share(&of("b", api())).await;
+            assert!(way != "deadline" || start.elapsed() >= DEADLINE);
         }
     });
 }
@@ -173,6 +231,114 @@ fn a_client_that_takes_a_few_bytes_at_a_time_loses_its_answer_at_the_deadline() 
         assert!(start.elapsed() >= 2 * SHORT);
         assert!(got < 2 * EIGHT, "{got}");
     });
+}
+
+#[test]
+fn an_answer_gives_back_what_it_has_taken_and_no_more() {
+    on_loopback(async {
+        let vault = Vault::with(World::default(), limits(ONE_REQUEST, SHORT)).await;
+        for _ in 0..3 {
+            assert_eq!(vault.ask(&api()).await, done());
+        }
+        let _open = vault.open_bodies("aaaabbbbc").await;
+        let one_byte = announced(of("d", api()), 1);
+        let closes = unavailable().with("connection", "close");
+        assert_eq!(vault.ask_bytes(&one_byte).await, closes);
+    });
+}
+
+/// The reader has not come to an end, so the bytes are still there.
+#[test]
+fn a_body_that_is_read_too_long_is_a_fault_and_keeps_its_place_and_its_share() {
+    on_loopback(async {
+        let gate = Gate::default();
+        let here = gate.clone();
+        let world = World {
+            reading: Box::new(move |body| {
+                if !body.is_empty() {
+                    here.pass();
+                }
+            }),
+            ..World::default()
+        };
+        let limits = Limits {
+            work: Duration::from_secs(1),
+            ..limits(ONE_REQUEST, SHORT)
+        };
+        let vault = Vault::with(world, limits).await;
+        let mut client = vault.connect().await;
+        client.send(announced(of("a", api()), 1_048_576)).await;
+        client.send(vec![b'a'; 1_048_576]).await;
+        assert_eq!(client.reply().await, fault());
+        // Of nine shares and of four places one is taken.
+        let open = vault.open_bodies("aaabbbbc").await;
+        let closes = |reply: Reply| reply.with("connection", "close");
+        let fifth = vault.ask_bytes(&announced(of("a", api()), 1)).await;
+        assert_eq!(fifth, closes(too_many()));
+        let one_byte = announced(of("d", api()), 1);
+        assert_eq!(vault.ask_bytes(&one_byte).await, closes(unavailable()));
+        gate.open();
+        drop(open);
+        let calls = vault.world.calls();
+        assert!(!calls.iter().any(is_work), "{calls:?}");
+        vault.until_all_is_free("a").await;
+    });
+}
+
+/// The deadline has passed or the client has left, and only then a thread is free. The caller may have been revoked
+/// since.
+#[test]
+fn work_that_has_not_begun_does_not_begin_after_its_connection() {
+    for leaves in [false, true] {
+        let mut builder = tokio::runtime::Builder::new_current_thread();
+        let runtime = builder
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+        let test = async {
+            let gate = Gate::default();
+            let busy = Mutex::new(Some(gate.clone()));
+            let world = World {
+                // In the one thread, so the next to have it is the gate, and then the work.
+                reading: Box::new(move |_| {
+                    if let Some(gate) = busy.lock().unwrap().take() {
+                        spawn_blocking(move || gate.pass());
+                    }
+                }),
+                ..World::default()
+            };
+            let limits = Limits {
+                connections: 4,
+                work: if leaves { LONG } else { Duration::from_secs(1) },
+                ..limits(ONE_REQUEST, SHORT)
+            };
+            let vault = Vault::with(world, limits).await;
+            let mut idle = Vec::new();
+            for _ in 0..3 {
+                let mut client = vault.send(&Request::new("GET", "/")).await;
+                client.reply().await;
+                idle.push(client);
+            }
+            let mut client = vault.send(&api().body("abc")).await;
+            vault.until_read(1).await;
+            if leaves {
+                drop(client);
+            } else {
+                client.expect_end().await;
+            }
+            // The last of the four connections has ended on the side of the vault too.
+            vault.wait_until_free().await;
+            gate.open();
+            // Behind everything that waits for the thread.
+            spawn_blocking(|| ()).await.unwrap();
+            let calls = vault.world.calls();
+            assert!(!calls.iter().any(is_work), "{leaves}: {calls:?}");
+            drop(idle);
+            vault.until_all_is_free("mine").await;
+        };
+        runtime.block_on(async { timeout(Duration::from_mins(1), test).await.unwrap() });
+    }
 }
 
 #[test]

@@ -391,7 +391,7 @@ fn an_account_has_four_requests_of_the_api_at_once() {
         assert_eq!(reply, too_many().with("connection", "close"));
         // The places are the account's, and the API's.
         assert_eq!(vault.ask(&of("other", api())).await, done());
-        assert_eq!(vault.ask(&password()).await, done());
+        assert_eq!(vault.ask(&password().body("abc")).await, done());
         // The answer to the last byte gives the place back, before the client has it.
         for client in &mut open {
             client.send("a").await;
@@ -556,6 +556,27 @@ fn work_that_takes_too_long_loses_its_client_and_not_its_place() {
         gate.open();
         vault.until_served(&api()).await;
         drop(three);
+    });
+}
+
+/// Only `run` can change something, so only behind it is the outcome not known.
+#[test]
+fn a_panic_in_reading_a_body_is_a_fault_and_the_connection_goes_on() {
+    on_loopback(async {
+        let world = World {
+            reading: Box::new(|body| assert_ne!(body, b"bad", "the reader panics")),
+            ..World::default()
+        };
+        let vault = Vault::start(world).await;
+        let mut client = vault.connect().await;
+        // More often than there are places.
+        for _ in 0..5 {
+            client.send(api().body("bad").bytes()).await;
+            assert_eq!(client.reply().await, fault());
+            assert_eq!(vault.world.calls().len(), 4);
+        }
+        client.send(api().body("good").bytes()).await;
+        assert_eq!(client.reply().await, done());
     });
 }
 

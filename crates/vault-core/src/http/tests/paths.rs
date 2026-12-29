@@ -49,7 +49,7 @@ fn each_path_of_the_table_has_one_method_and_its_route() {
                 "{calls:?}"
             );
             assert!(
-                matches!(&calls[3], Call::Work(here, _, _) if here == route),
+                matches!(calls.last(), Some(Call::Work(here, _, _)) if here == route),
                 "{calls:?}"
             );
             let other = if method == "GET" { "POST" } else { "GET" };
@@ -159,7 +159,7 @@ fn the_library_drops_a_hash_and_all_behind_it() {
                 matches!(&calls[2], Call::FirstStep(_, _, _, url) if url == here),
                 "{calls:?}"
             );
-            assert!(matches!(&calls[3], Call::Work(route, _, _) if route == "Api"));
+            assert!(matches!(calls.last(), Some(Call::Work(route, _, _)) if route == "Api"));
         }
     });
 }

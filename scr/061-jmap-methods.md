@@ -1,6 +1,6 @@
 # SCR-061: The arguments and objects of the JMAP methods
 
-- Status: accepted by the CTO under the CEO's delegation, 2026-12-29; checked by Opus 5.6 agents under the CEO's interim rule, the Fable 5.2 read is owed; not reviewed by a cryptographer
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29; checked by Opus 5.6 agents under the CEO's interim rule, the Fable 5.2 read is owed; not reviewed by a cryptographer. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** with card T02c2 (pull request 100): the order in which a patch of a message is written (3.4), and that `holdUntil` is never negative (section 5)
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.6 (the shape of each method; the example gains two members; `Feedback/set`), B5.5 and `spec/account.sql` (table `submission`; two new indexes on accepted tables; table `submission_key`; what the sweep and `fsck` ask), B5.4 (when `sending` begins, and the repeat after a deferral), B5.7 (what a client does when revoked)
@@ -241,6 +241,7 @@ Left out: `anchor`, `anchorOffset`, `collapseThreads` (8621:2506-2511; its defau
 
 `/set`: `accountId`, `ifInState` (optional or `null`), `update`, `destroy` (each optional). No `create`: mail comes from the edge or from `import`.
 Patch keys: `mailboxIds/<mailbox id>` and `keywords/<keyword>` (value `true` or `null`), `threadHint` (bytes 32 or `null`). `mailboxIds` or `keywords` as a whole is not a key: two devices that change different flags must not undo each other.
+A patch is written in the order of the example below: `keywords/…` first, then `mailboxIds/…`, then `threadHint` (*corrected*, new). A reader takes any order.
 
 | For | Errors, in this order |
 |---|---|
@@ -317,7 +318,7 @@ For B: no change to spec, schema or cryptography. Costs: one of the 100 recipien
 | `blobId` | blob id | create, required | — | An upload of this account that has not expired. Not returned |
 | `keyId` | bytes 32 | create, required | — | SHA-256 of the submission public key (ADR-006, Proposed). Not returned |
 | `recipientCount` | integer | create, required | no | 1 to 100 (B5.4) |
-| `holdUntil` | integer | create | yes, default | Whole seconds since 1970 (SCR-038). `null` or a time already past: no hold. At most 604,800 s, 7 days, after the vault's clock (ADR-006, Proposed) |
+| `holdUntil` | integer, 0 or more | create | yes, default | Whole seconds since 1970 (SCR-038). A negative one is `invalidArguments` (*corrected*, new). `null` or a time already past: no hold. At most 604,800 s, 7 days, after the vault's clock (ADR-006, Proposed) |
 | `state` | text | update, to `canceled` only | no | `held`, `queued`, `sending`, `delivered`, `failed`, `canceled` (B5.4) |
 | `failure` | text | no | yes | `null` unless `state` is `failed`. `keyExpired`: no edge ever had it, sealing and sending again is safe. `refused`: the edge refused it in a check. `undelivered`: at least one recipient did not get it, also when others did; the bounce says who. What makes the vault give `keyExpired` is below. From ADR-006 and ADR-018 (Proposed); the bytes of `OutStatus` are not accepted |
 | `updated` | integer | no | no | When `state` last changed, whole seconds since 1970 |

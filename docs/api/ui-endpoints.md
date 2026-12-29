@@ -223,13 +223,17 @@ refresh token comes more than 120 s after a token of a newer pair, **access or r
 1. Run **one refresh at a time for the whole device: over all windows and processes of the app, with one shared store of tokens.** Two
    windows that refresh side by side can get this device revoked. All other calls wait for the refresh. Refresh shortly before the token
    ends, and before a large upload. The access token that you have stays good until it expires, so a running upload and the WebSocket go on.
-2. Repeat it only after a timeout or the wait of a `429`, with the same refresh token and a new proof.
+2. Repeat it only after a timeout, a `500` or a `503`, after the wait of a `429`, after `use_dpop_nonce` with the new nonce, or once after
+   `invalid_dpop_proof` with the corrected clock (8.2, 8.4). Always with the same refresh token and a new proof. A try that got
+   `use_dpop_nonce` or `invalid_dpop_proof` has used no token; an earlier try without an answer may have.
 3. **Only the answer to your latest refresh counts.** Drop an answer to a refresh that you gave up, or that you began before a login.
 4. Store the new pair safely **before** you use it, **with the `Date` of the answer that brought it** (also after a login).
    **Keep exactly one older refresh token too: the one that you sent to get this pair.** Delete any that you kept before it.
 5. Once a request with the new pair has been accepted, a refresh included, delete the older refresh token and never send it again.
-6. If the new access token **and** the new refresh token both get `invalid_token`, send the kept older one, once. If that fails too, ask
-   for the password. If you keep no older one, ask for the password at once.
+6. If the new access token **and** the new refresh token both get `invalid_token`, send the kept older one. Step 2 holds for
+   it too: its repeats are the same try. If it gets `invalid_token`, delete it, never send it again, and ask for the password. After no
+   answer, a `500` or a `503`, do not ask for the password yet: say that the server does not answer, and repeat. If you keep no older one,
+   ask for the password at once.
 7. **One exception to step 6.** Compare the `Date` of the answer that refused the new refresh token with the `Date` that you stored with it. If
    30 days less 120 seconds (2,591,880 seconds) or more lie between them, **do not send the older token**. Ask for the password. The pair
    has expired, or the server's clock was wrong for a while, and then the older token could get this device revoked.
@@ -548,7 +552,7 @@ Content-Length: 0
 |---|---|---|
 | `DPoP algs="EdDSA"` | no usable `Authorization` field | sends the token |
 | `DPoP error="invalid_token", algs="EdDSA"` | the token is unknown, ended or expired | refreshes once, then follows 6.2, steps 6 and 7 |
-| `DPoP error="invalid_dpop_proof", algs="EdDSA"` | the proof is wrong, or the clock is | sets its clock offset from `Date`, tries **once** more with a new proof, then reports a fault |
+| `DPoP error="invalid_dpop_proof", algs="EdDSA"` | the proof is wrong, or the clock is | sets its clock offset from `Date`, tries **once** more with a new proof, then reports a fault. **On a repeat after a lost answer this does not show that the first request did nothing:** the same bytes carry a used proof. For `POST /jmap` follow 8.7 before you sign a new one |
 | `DPoP error="use_dpop_nonce", algs="EdDSA"` | the nonce is missing or old. Normal | takes `DPoP-Nonce` and sends again with a new proof. A second one in a row: wait 5 s, then double the wait, up to 120 s |
 
 ### 8.3 `403`: tell the person
@@ -572,7 +576,7 @@ Content-Length: 0
 | `405`, no body, with `Allow` | wrong HTTP method, `HEAD` included | a bug |
 | `429` `limit` | `maxConcurrentRequests` or `maxConcurrentUpload` | wait and try again with a growing wait. The limit counts all devices of the account |
 | `429` `rateLimit` | too many starts of a login or a password change, or too many refreshes | wait as long as `Retry-After` says (6.1, 6.2, 6.4) |
-| `500` `serverFail` | a fault of the server | say so, try later |
+| `500` `serverFail` | a fault of the server. **It does not say whether anything changed** | say so, try later. After `POST /jmap` with a `/set`: 8.7 first |
 | `503` `serverUnavailable` | starting, busy or full | try again later, with a growing wait and a new proof |
 
 ### 8.5 Errors of one call
@@ -609,6 +613,31 @@ They stand in `notCreated`, `notUpdated` and `notDestroyed`. One entry gets one 
 | `mailboxHasChild`, `mailboxHasEmail`, `cannotUnsend`, `blobNotFound` | see the method |
 
 `tooLarge` is reserved. Nobody sends it in version 1.
+
+### 8.7 No answer, or `500`, to `POST /jmap`
+
+**No answer means "not known", not "failed".** The same holds for a closed connection and for a `500`. The calls may have run, all or some of
+them, and the first request may still be running. Read the changes first, then repeat only what is still missing. Do not let an HTTP library
+repeat the request by itself.
+
+- **Safe to repeat,** each time with a new proof:
+  - a request that only reads;
+  - the `create` of a submission with the same `id`;
+  - `Key/set` with the same `ifUnchanged`: if the first one ran, the answer is `stateMismatch` and nothing is written. Read with `Key/get`;
+  - a patch that sets a value: nothing is made twice. Without `ifInState` it can still overwrite a later change of another device.
+- **Not safe:** a `create` in `Mailbox/set` without `ifInState`. It can make a second mailbox.
+
+| Method | Why not simply repeat | What the client does |
+|---|---|---|
+| `Mailbox/set` | without `ifInState`, a second `create` can make a second mailbox, and a second patch can overwrite the change of another device | calls `/changes`, reads what changed, and sends only what is still missing |
+| `EncryptedEmail/set` | without `ifInState`, a second patch can overwrite the change of another device | the same |
+| `EmailSubmission/set` | a `create` is safe to repeat **with the same `id`**: if the first one ran, the answer is `alreadyExists`; if not, this one makes the submission. Nothing is sent twice. A new `id` is a second message. A cancel is safe to repeat too | repeats the same call, unchanged. After `alreadyExists` it reads the state with `/get` (11.2). `notFound` from `/get` is no reason for a new `id` |
+| any other `/set` | it has no `state` | reads the objects with `/get`, then decides |
+
+**Send `ifInState` with every `Mailbox/set` and `EncryptedEmail/set`,** the only two that have it. If the first try did change something, a
+repeat with the same `ifInState` gets `stateMismatch` and writes nothing. So put at most one call of each of the two in a request, and take
+the `newState` of its answer for the next one. New mail changes the state of `EncryptedEmail` too, so a `stateMismatch` there is normal: call
+`/changes` and send again what is still wanted. `Key/set` has `ifUnchanged` for this (12.2).
 
 ## 9. Rules for all methods
 
@@ -872,7 +901,7 @@ vault included, could have made the envelope.
 | `blobId` | blob id | create, required | – | the upload. Never returned |
 | `keyId` | bytes 32 | create, required | – | SHA-256 of the submission public key. Never returned |
 | `recipientCount` | integer, 1 to 100 | create, required | no | |
-| `holdUntil` | integer | create | yes, default | whole seconds since 1970. For undo or a later send; at most 7 days ahead. `null` or a time already past means no hold. The vault's clock counts, so use the clock offset of 8.2 |
+| `holdUntil` | integer, 0 or more | create | yes, default | whole seconds since 1970. A negative one is `invalidArguments`. For undo or a later send; at most 7 days ahead. `null` or a time already past means no hold. The vault's clock counts, so use the clock offset of 8.2 |
 | `state` | text | update, to `canceled` only | no | see 11.3 |
 | `failure` | text | no | yes | why it `failed`: `keyExpired`, `refused`, `undelivered` |
 | `updated` | integer | no | no | when `state` last changed, in seconds |

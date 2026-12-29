@@ -145,3 +145,25 @@ pull request.
      ruling of the CTO whose code did nothing. The ruling was withdrawn.
   4. Issue 39: the header fuzz target found a forged `Authentication-Results` field that the merged
      `inkfold-authcheck` did not count as ours. Pull request 43 fixed it; three follow-ups are in issue 46.
+
+## 2026-12-29 · The rest of the day's merges, and the reads that are owed · CTO
+
+- **Merged.** 71 pull requests on 2026-12-29 up to 18:59 UTC (13:59 in the time zone of the commits, UTC-5, in which the
+  day is counted), from GitHub's merge times. 26 are in the table above. The other 45 are 29, 52, 54 to 95 and 97. The day was not over, and
+  five were open at that time: 96 and 98 to 101.
+- **Reviews.** Of these 45, pull request 52 was reviewed by Fable 5.2, and 29 by Fable 5.2 but for its last commit.
+  That commit and the other 43 were reviewed by Opus 5.6 agents that had not written the work, under the CEO's interim rule until Fable 5.2
+  is available (the row of 2026-12-29 in `decisions.md`). Where the verdict was "approve after fixes", the fixes were read by the reviewer
+  again or by the CTO alone; the comments say which.
+- **A Fable 5.2 read is still owed** for these security-critical parts, all merged. The list is the CTO's:
+
+  | Area | Parts (pull request) |
+  |---|---|
+  | Keys and signatures | T03c (71), T13a (63), T13b1 (75), T13e (89), T33b (62), the ARK contract (60), SCR-057 and SCR-058 (73) |
+  | Mail on the edge, and its link to the vault | T10c (72), T14c1 (67), T14d (76), T15d2a (80), T15d3 (81), T15d4 (68 and 74), T15e1 (65), T15e2 (77), T15f (82), SCR-059 (73) |
+  | The vault's store and its HTTP server | T16b1 (69), T16b2 (84), T20c1 (85), T32c1 (93), SCR-038 (59) |
+  | Login, tokens and the API's contracts | T22b1 (86), T22b2 (97), T22b3 (91), T22d1 (90), SCR-060 to SCR-064 (88, corrected in 94) |
+
+- **Review spend.** Not measured. Tokens and wall-clock time were not recorded either.
+- **What went wrong.** The reviews of T22b3 and T22d1 found four texts in the accepted SCR-060, 062, 063 and 064 that were wrong or said too
+  little. One of them could get an honest device revoked. Pull request 94 corrected them on the same day.

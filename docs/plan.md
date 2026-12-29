@@ -2,20 +2,21 @@
 
 Kept by the CTO. One row per task card or card part, in the order of the card numbers, and one pull
 request per card or part. Each row links its card in `plan/tasks/` (spec B11.6) if the card is on
-`main`; the parts of one card share its file. The status follows GitHub and the branches on 2026-12-29, not
+`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-29 at 18:59 UTC, not
 the status line inside the card on `main`. It is one of:
 
 - `merged`, with the pull request's number;
 - `open`: a pull request with the part's code is open;
 - `held`: such a pull request is open and waits for something its body or comments name;
 - `waits for`, with the card part that has to be merged first;
-- `released, being built`: the CTO has released the part and it has no pull request yet;
+- `released, being built`, or `being built`: a branch has code of the part and it has no pull request yet;
 - `released, not started`;
 - `card on main, not started`;
-- `card drafted on branch`, with the branch's name.
+- `card drafted on branch`, with the branch's name;
+- `no card yet` or `` no card on `main` ``: the part is named in another card, a handoff or SCR-064 only.
 
-A pull request that carries only documents and no card has no row in the first table. The second table has two
-merged pull requests that belong to no card: the fix for issue 39 and the RFC texts of pull request 47. The task graph will be
+A pull request that carries only documents and no card has no row in the first table. The second table has
+four merged pull requests that belong to no card. The task graph will be
 `plan/task-graph.yaml`, which is not written yet. Each card's handoff goes to `plan/status/` on the
 card's own branch and arrives here when that card merges.
 
@@ -23,31 +24,37 @@ card's own branch and arrives here when that card merges.
 |---|---|---|---|---|
 | [T01](../plan/tasks/T01.md) | workspace skeleton, CI and xtask | `03-t01-skeleton` | 2 | merged (2) |
 | [T01b](../plan/tasks/T01b.md) | three pending gates, and the follow-ups from the review of T01 | `06-t01b-gates` | 12 | merged (12) |
+| [T01c](../plan/tasks/T01.md) | the fuzz gate in a job of its own | `108-t01c-fuzz-job` | 78 | merged (78) |
 | [T02a](../plan/tasks/T02.md) | the strict JSON reader and the seven error names | `23-t02a-strict-json` | 19 | merged (19) |
-| [T02b](../plan/tasks/T02.md) | ids and their text forms; the rest of the error registry (outline) | none | none | card on `main`, not started |
-| [T02c](../plan/tasks/T02.md) | JMAP wire structs for mail, submission, keys and devices (outline) | none | none | card on `main`, not started |
-| [T02d](../plan/tasks/T02.md) | JMAP wire structs for administration (outline) | none | none | card on `main`, not started |
+| [T02b](../plan/tasks/T02.md) | the text forms of ids, states and bytes, and the integers of the API | `97-t02b-text-forms` | 70 | merged (70) |
+| [T02c1](../plan/tasks/T02.md) | the envelope, the common forms and the errors | `115-t02c1-envelope` | 87 | merged (87) |
+| T02c2 | the objects of mailboxes, messages, threads, submissions and the submission key | `122-t02c2-objects` | 100 | open |
+| T02d1 | the other objects of the API | `134-t02d1-objects` | none | not started: the branch is local and has nothing of its own; no card yet |
+| [T02d2](../plan/tasks/T02.md) | the Session object and the problem details object | `125-t02d2-session` | 95 | merged (95) |
+| T02d3 | the bodies of login | none | none | named in T02d2's card, no card yet |
 | [T02e](../plan/tasks/T02e.md) | an array in place of an object is refused | `74-t02e-objects` | 45 | merged (45) |
+| [T02f](../plan/tasks/T02.md) | the rest of the error registry | none | none | card on `main`, not started |
 | [T03a](../plan/tasks/T03.md) | the label registry | `55-t03a-labels` | 27 | merged (27) |
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
-| [T03c](../plan/tasks/T03.md) | derivations and wraps | none | none | card on `main`, not started |
+| [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
-| [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | open |
+| [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | merged (54) |
 | [T05c](../plan/tasks/T05.md) | the Padding packet; the choice of a bucket (outline) | none | none | card on `main`, not started |
-| T05d | the envelope's plaintext (outline) | `82-t05b-routing-record` | 54 (the card only) | card drafted on branch `82-t05b-routing-record`; on `main` this content is still part of T05b |
+| [T05d](../plan/tasks/T05.md) | the envelope's plaintext (outline) | none | none | card on `main`, not started |
 | [T06](../plan/tasks/T06.md) | OpenPGP facade and the PKESK split | `11-t06-pgp` | 10 | merged (10) |
-| T07a1 | a clock and a DNS fake | `87-t07a1-fakes` | 57 | open |
-| T07 (the rest) | `FakeFs`, the EVP and relay fakes, the contract suite (T07a2 to T07d) | `87-t07a1-fakes` | 57 (the card only) | card drafted on branch `87-t07a1-fakes`, not on `main` |
+| [T07a1](../plan/tasks/T07.md) | a clock and a DNS fake | `87-t07a1-fakes` | 57 | merged (57) |
+| [T07](../plan/tasks/T07.md) (the rest) | `FakeFs`, the EVP and relay fakes, the contract suite (T07a2 to T07d) | none | none | card on `main`, not started |
 | [T08](../plan/tasks/T08.md) | SMTP framer and bounded proofs | `04-t08-smtp-codec` | 9 | merged (9) |
 | [T09](../plan/tasks/T09.md) | MIME guard | `05-t09-mime-guard` | 7 | merged (7) |
 | [T10](../plan/tasks/T10.md) | sender authentication and the RFC 9989 tree walk | `16-t10-authcheck` | 17 | merged (17) |
-| [T10b](../plan/tasks/T10.md) | header counts | `88-t10b-header-counts` | 58 | open |
+| [T10b](../plan/tasks/T10.md) | header counts | `88-t10b-header-counts` | 58 | merged (58) |
+| [T10c](../plan/tasks/T10.md) | one bound for all DNS answers of a message | `100-t10c-answer-bound` | 72 | merged (72) |
 | [T11a](../plan/tasks/T11.md) | the rules, the score and the verdict | `79-t11a-classify-rules` | 53 | merged (53) |
 | [T11b](../plan/tasks/T11.md) | tokens, the naive Bayes, the corpus and the precision test | none | none | card on `main`, not started |
-| [T11c](../plan/tasks/T11.md) | header counts that are not known | `89-t11c-unknown-headers` | 56 | open |
+| [T11c](../plan/tasks/T11.md) | header counts that are not known | `89-t11c-unknown-headers` | 56 | merged (56) |
 | [T12a](../plan/tasks/T12.md) | the SMTP session over any byte stream | `39-t12a-smtp-session` | 24 | merged (24) |
-| [T12b1](../plan/tasks/T12.md) | sender authentication | `83-t12b1-authcheck` | 55 | open |
+| [T12b1](../plan/tasks/T12.md) | sender authentication | `83-t12b1-authcheck` | 55 | merged (55) |
 | [T12b2](../plan/tasks/T12.md) | the MIME guard as a function over one slice | `76-t12b2-mime` | 48 | merged (48) |
 | [T12b3](../plan/tasks/T12.md) | the classifier as a function over values | none | none | card on `main`, not started |
 | [T12c1](../plan/tasks/T12.md) | the listener, over a socket that is handed in | `62-t12c1-listener` | 35 | merged (35) |
@@ -55,46 +62,77 @@ card's own branch and arrives here when that card merges.
 | [T12c3](../plan/tasks/T12.md) | recipients from the Directory; the KeyBundle check | none | none | card on `main`, not started |
 | [T12c4](../plan/tasks/T12.md) | staging, the guard, sealing, one commit, then `250` | none | none | card on `main`, not started |
 | [T12c5](../plan/tasks/T12.md) | `main`: the signed configuration, locked memory, the start and the end of the process | none | none | card on `main`, not started |
-| T13 | key daemon | `31-card-t13` (local, not pushed) | none | card drafted on branch `31-card-t13`, not on `main` |
+| [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
+| [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
+| [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d |
+| [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
+| [T13d](../plan/tasks/T13.md) | the key file, and making the keys on the edge (outline) | none | none | card on `main`, not started |
+| [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
 | [T14a](../plan/tasks/T14.md) | write order, recovery at a start and byte limit | `34-t14a-spool` | 25 | merged (25) |
 | [T14b](../plan/tasks/T14.md) | the format of a spool file | `70-t14b-spool-format` | 41 | merged (41) |
-| [T14c1](../plan/tasks/T14.md) | one commit for all recipients of a message | `86-t14c1-message-commit` | none | released, being built (with SCR-050; the part is not in the card on `main`) |
-| [T14c2](../plan/tasks/T14.md) | shares (outline) | `86-t14c1-message-commit` | none | card drafted on branch `86-t14c1-message-commit`; on `main` this content is still part of T14c |
+| [T14c1](../plan/tasks/T14.md) | one commit for all recipients of a message | `86-t14c1-message-commit` | 67 | merged (67) |
+| [T14c2](../plan/tasks/T14.md) | shares (outline) | none | none | card on `main`, not started |
+| [T14d](../plan/tasks/T14.md) | the order inside a spool file | `102-t14d-file-order` | 76 | merged (76) |
 | [T15a](../plan/tasks/T15.md) | the sending rules of EVP | `44-t15a-evp-sending` | 22 | merged (22) |
 | [T15b](../plan/tasks/T15.md) | the SPKI-pin verifier and the two TLS configurations | none | none | card on `main`, not started |
 | [T15c](../plan/tasks/T15.md) | the frame header and seven frames | `75-t15c-frames` | 51 | merged (51) |
-| [T15d1](../plan/tasks/T15.md) | one connection of the vault link, from bytes to the window | `90-t15d1-link` | 61 | open |
-| [T15d](../plan/tasks/T15.md) (the rest) | the running link in `edge-spool`, and the frames T15c leaves out (outline) | none | none | card on `main`, not started |
-| [T15e](../plan/tasks/T15.md) | the IPC frames of B4 (outline) | none | none | card on `main`, not started |
+| [T15d1](../plan/tasks/T15.md) | one connection of the vault link, from bytes to the window | `90-t15d1-link` | 61 | merged (61) |
+| [T15d2a](../plan/tasks/T15.md) | the spool behind the link, first half: the loop | `106-t15d2a-link-steps` | 80 | merged (80) |
+| [T15d2b](../plan/tasks/T15.md) | second half: the port over the spool | none | none | released, not started |
+| [T15d3](../plan/tasks/T15.md) | the codec of a record on the link | `107-t15d3-deliver-codec` | 81 | merged (81) |
+| [T15d4](../plan/tasks/T15.md), first half | the first frames, the times and the version | `96-t15d4-first-frames` | 68 | merged (68) |
+| [T15d4](../plan/tasks/T15.md), second half | the start and the life of a link at the edge | `103-t15d4b-link-life` | 74 | merged (74) |
+| [T15d](../plan/tasks/T15.md) (the rest) | the frames that wait for SCR-004, and the turmoil tests (outline) | none | none | card on `main`, not started |
+| [T15e](../plan/tasks/T15.md), first part | the frames between `edge-smtpd` and `edge-keyd` | `92-t15e1-ipc-frames` | 65 | merged (65) |
+| [T15e](../plan/tasks/T15.md), second part | the frames between `edge-smtpd` and `edge-spool` | `101-t15e2-spool-frames` | 77 | merged (77) |
+| [T15f](../plan/tasks/T15.md) | the listener in `edge-spool` | `111-t15f-spool-listener` | 82 | merged (82) |
+| T15g1 | the service `edge-spool`: `run`, the life of the process | `126-t15g1-spool-service` | 96 | open |
+| T15g2 | its socket (outline) | none | none | waits for T15g1 (outline on the branch `126-t15g1-spool-service`) |
+| T15g3 | its link (outline) | none | none | waits for T15g1, T15b and T15d2b (outline on the branch `126-t15g1-spool-service`) |
+| T15g4 | its `main` (outline) | none | none | waits for T15g2, T15g3 and T27c (outline on the branch `126-t15g1-spool-service`) |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
-| [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | none | none | released, not started |
-| [T16b2](../plan/tasks/T16.md) | insert a delivery | none | none | waits for T16b1 |
-| [T16b3](../plan/tasks/T16.md) | create, sweep, set the limit | none | none | waits for T16b2 |
-| [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | none | none | released, not started |
-| [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | none | none | waits for T16b2 to T16b4 |
+| [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
+| [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
+| [T16b3](../plan/tasks/T16.md) | create, sweep, set the limit | `127-t16b3-create-sweep-limit` | none | released, being built |
+| [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | `93-t16b4-names` | 66 | merged (66) |
+| [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | none | none | waits for T16b3 |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | T17 | ingest | `37-card-t17` (local, not pushed) | none | card drafted on branch `37-card-t17`, not on `main` |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
-| [T18a2](../plan/tasks/T18.md) | the request envelope, the limits, `#` arguments and `/changes` | none | none | card on `main`, not started |
+| [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | open |
+| [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
 | [T18b](../plan/tasks/T18.md) | HTTP, the Session object, error names on the wire, the real store (outline) | none | none | card on `main`, not started |
 | [T20a](../plan/tasks/T20.md) | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | 38 | merged (38) |
 | [T20b](../plan/tasks/T20.md) | the WebSocket conversation (outline) | none | none | card on `main`, not started |
-| [T20c](../plan/tasks/T20.md) | the HTTP server (outline) | none | none | card on `main`, not started |
+| [T20c1](../plan/tasks/T20.md) | the HTTP connection, the paths and the refusals without a body | `114-t20c1-http-refusals` | 85 | merged (85) |
+| [T20c2](../plan/tasks/T20.md) | a body in memory, and the second step of the proof | `124-t20c2-bodies` | 99 | open |
+| [T20c3](../plan/tasks/T20.md) | upload and download over HTTP (outline) | none | none | waits for T20c2 |
+| [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP (outline) | none | none | waits for T20c2 and T20b |
+| [T20c5](../plan/tasks/T20.md) | TLS and where it listens (outline) | none | none | waits for T27c and T38 |
 | [T20d](../plan/tasks/T20.md) | the process (outline) | none | none | card on `main`, not started |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | [T22a](../plan/tasks/T22.md) | the check of a DPoP proof, and the replay cache | `72-t22a-dpop` | 42 | merged (42) |
-| [T22b](../plan/tasks/T22.md) | tokens and nonces (outline) | none | none | card on `main`, not started |
+| [T22b1](../plan/tasks/T22.md) | a proof without a token | `113-t22b1-proof-without-token` | 86 | merged (86) |
+| [T22b2](../plan/tasks/T22.md) | nonces, and the proof state of one account | `129-t22b2-nonces` | 97 | merged (97) |
+| [T22b3](../plan/tasks/T22.md) | the rules of the tokens | `118-t22b3-token-rules` | 91 | merged (91) |
+| T22b4 | the gate: the one order in which a request is let in | `133-t22b4-gate` | none | being built; its card is on that branch |
+| T22b5 | `auth.db` | `130-t22b5-auth-db` | none | being built; its card is on that branch |
 | [T22c](../plan/tasks/T22.md) | the device list (outline) | none | none | card on `main`, not started |
-| [T22d](../plan/tasks/T22.md) | the process `vault-auth` (outline) | none | none | card on `main`, not started |
+| [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
+| T22d2 | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | none | being built; its card is on that branch |
+| T22d3 | a part of the rest of SCR-064 | none | none | waits for T22d2; no card on `main` |
+| T22d4 | a part of the rest of SCR-064, with the three calls without a token | none | none | waits for T22d2; no card on `main` |
+| [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b](../plan/tasks/T23.md) | the queue, the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b](../plan/tasks/T32.md) | migrations across all databases at start-up | none | none | card on `main`, not started |
-| [T32c](../plan/tasks/T32.md) | `system/001.sql`, the typed interface to the system database, intents | none | none | card on `main`, not started |
+| [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db` | 93 | merged (93) |
+| [T32c](../plan/tasks/T32.md) (the rest) | the other tables of `system.db`, the typed interface, intents (outline) | none | none | card on `main`, not started |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
-| [T33b](../plan/tasks/T33.md) | the format of the KeyBundle, its signature and the AIK | `84-t33b-keybundle` | none | released, being built (the release is not in the card on `main`) |
+| [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd` | none | none | card on `main`, not started |
 | [T39](../plan/tasks/T39.md) | TCP gate | none | none | card on `main`, not started |
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |
@@ -106,57 +144,60 @@ card's own branch and arrives here when that card merges.
 |---|---|---|---|---|
 | Issue 39 | fix in `inkfold-authcheck`: our identifier is found behind several final dots | `73-bug39-own-headers` | 43 | merged (43); its follow-ups are issue 46, open |
 | RFC texts | RFC 1035, 5322, 8620 and 8887 under `vectors/third-party/`, for T11, T12b1, T18 and T20 | `80-rfc-texts` | 47 | merged (47) |
+| ARK contract | the vectors and the contract of the account root key, for T03c | `91-crypto-contract-ark` | 60 | merged (60) |
+| Branch names | fix in `xtask`: a name such as `93-t16b4-names` is that of a card's branch | `98-card-branch-ids` | 64 | merged (64) |
 
 ## Owed measurements
 
 - **The size of a certificate of our own, against the 16,384-byte limit of a KeyBundle.** SCR-049 gives this to
   the first card that makes a certificate of our own, and it is owed before real mail. Owner: **no card yet**.
-  SCR-049 is on `84-t33b-keybundle`, not on `main`; it travels with T33b.
+  SCR-049 and T33b are on `main`.
 
 ## Departures from the spec's card list, each owed an SCR
 
 The spec's list is in B11.6, and no SCR changes that list for a split yet. Three accepted SCRs each
 record one split in a section of their own, and each changes a section of B5 and not B11.6: SCR-027
-(T02), SCR-030 (T14) and SCR-032 (T16). The splits of T01, T03, T07, T10, T11, T12, T15, T18, T20, T22, T23,
-T27, T32, T33 and T44 are in no SCR. SCR-037 (part 1, accepted) says that T05 must be split, and SCR-047, which is
-not on `main` (pull request 54), gives the text of that split. Whether those three sections are the SCR that their
+(T02), SCR-030 (T14) and SCR-032 (T16). The splits of T01, T03, T07, T10, T11, T12, T13, T15, T18, T20, T22, T23,
+T27, T32, T33 and T44 are in no SCR. SCR-037 (part 1, accepted) says that T05 must be split, and SCR-047
+(accepted) gives the text of that split. SCR-050 (accepted) gives that of T14c. Whether those three sections are the SCR that their
 splits owe is not decided
 here, so the heading stands for every split.
 
-- **T01** is split into T01 and T01b. T01b holds three gates and the follow-ups from the review of
-  T01.
-- **T02** is split into T02a (the strict JSON reader and the seven error names, merged), T02b, T02c and
-  T02d, which wait for contract files, and T02e (an array in place of an object is refused, merged), a card of its
-  own that rests on SCR-048.
-- **T03** is split into T03a (the label registry, merged), T03b (length prefixes and field encodings,
-  merged) and T03c (derivations and wraps).
-- **T05** is split into T05a (the container, merged), T05b (the routing record, open as pull request 54), T05c
-  (padding) and, by the card on that branch, T05d (the envelope's plaintext).
-- **T07** is split into T07a1 (a clock and a DNS fake, open as pull request 57), T07a2, T07b, T07c and T07d by its card,
-  which is on `87-t07a1-fakes` and not on `main`.
-- **T10** is merged, and T10b (header counts, open as pull request 58) is added to it.
-- **T11** is split into T11a (the rules, the score and the verdict, merged), T11b (the text part and the
-  precision test) and T11c (header counts that are not known, open as pull request 56).
-- **T12** is split into T12a (the session, merged), T12b (the checks on a message) and T12c (real mail). The
-  card splits T12b into three parts and T12c into five; T12b2 and T12c1 are merged, and T12b1 is open.
-- **T14** is split into T14a (the store, merged), T14b (the format of a spool file, merged), T14c1 (one
-  commit for a message, being built) and T14c2 (shares).
-- **T15** is split into T15a to T15e by its card; T15a and T15c are merged. T15d1, the first part of
-  T15d, is open as pull request 61.
-- **T16** is split into T16a (blob files, merged), T16b1 to T16b5 (the account database for mail from the edge) and
-  T16c (the rest of `account.db`).
+- **T01** is split into T01, T01b (three gates and the follow-ups from the review of T01) and T01c (the fuzz
+  gate in a job of its own). All are merged.
+- **T02** is split into T02a to T02f by its card, T02c into T02c1 and T02c2, and T02d into T02d1 to T02d3. T02e (an
+  array in place of an object is refused) is a card of its own that rests on SCR-048.
+- **T03** is split into T03a (the label registry), T03b (length prefixes and field encodings) and T03c (derivations
+  and wraps).
+- **T05** is split into T05a (the container), T05b (the routing record), T05c (padding) and T05d (the envelope's
+  plaintext).
+- **T07** is split into T07a1 (a clock and a DNS fake), T07a2, T07b, T07c and T07d by its card.
+- **T10** has two parts added to it: T10b (header counts) and T10c (one bound for all DNS answers of a message).
+- **T11** is split into T11a (the rules, the score and the verdict), T11b (the text part and the precision test) and
+  T11c (header counts that are not known).
+- **T12** is split into T12a (the session), T12b (the checks on a message) and T12c (real mail). The card splits T12b
+  into three parts and T12c into five.
+- **T13** is split into T13a to T13e by its card, and T13b into T13b1 and T13b2.
+- **T14** is split into T14a (the store), T14b (the format of a spool file), T14c1 (one commit for a message), T14c2
+  (shares) and T14d (the order inside a spool file, SCR-056).
+- **T15** is split into T15a to T15g by its card. T15d has four parts, two of them in halves, T15e has two and T15g
+  has four.
+- **T16** is split into T16a (blob files), T16b1 to T16b5 (the account database for mail from the edge) and T16c (the
+  rest of `account.db`).
 - **T20** is split into T20a to T20d, **T23** into T23a and T23b, and **T33** into T33a, T33b and T33c, each by
-  its card. T20a, T23a and T33a are merged, and T33b is being built.
-- **T22** is split into T22a to T22d by its card; T22a is merged.
+  its card. T20c is split into T20c1 to T20c5.
+- **T22** is split into T22a to T22e, T22b into T22b1 to T22b5 and T22d into T22d1 to T22d4. The card on `main` still
+  has T22b and T22d as one row each.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
   hash chain) is merged (pull request 49). T27c (the signed configuration) and T27d (the audit record) are
   named in T27b's card and have no card yet.
-- **T32** is split into T32a, T32b and T32c by its card; T32a is merged (pull request 29).
+- **T32** is split into T32a, T32b and T32c by its card, and T32c1 is the first part of T32c.
 - **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c, T44d and T44e (`init`); there is
   no T44b.
-- **T18** is split into T18a1, T18a2 and T18b by its card; T18a1 is merged (pull request 52).
-- The drafts of **T13** and **T17**, each on its own branch, propose splits of their own.
-  Each has one row here until its card is on `main`, or a part of it is released or has a pull request.
+- **T18** is split into T18a1, T18a2, T18a3 (the `/changes` calculation, which T18's card on `main` still lists under
+  T18a2 too) and T18b.
+- The draft of **T17**, on its own branch, proposes a split of its own. It has one row here until its card is on
+  `main`, or a part of it is released or has a pull request.
 - **T04** does not carry the Wycheproof vectors, which the spec has in its acceptance. The CTO first
   checks that they exist.
 - **T09** gives the guard the whole message as one byte slice. ADR-019 says that the edge never
@@ -175,6 +216,4 @@ here, so the heading stands for every split.
 
 ## Change requests on a branch that the work above waits for or may meet
 
-- SCR-047 (the bytes of the routing record, T05b) is accepted by its status line and open in pull request 54.
-- SCR-049 (the bytes of a KeyBundle, T33b) is accepted by its status line, on `84-t33b-keybundle`; see "Owed measurements".
-- SCR-050 (a message with several records, T14c1) is accepted by its status line, on `86-t14c1-message-commit`.
+- SCR-033 (the signed configuration, T27c) is on `36-scr-config`, not on `main`. T13b2 and T15g4 wait for it.

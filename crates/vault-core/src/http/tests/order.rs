@@ -28,8 +28,12 @@ fn unauthorized(authenticate: &str) -> Reply {
 }
 
 fn done() -> Reply {
-    Reply::ours("200 OK", &[("dpop-nonce", NONCE)], "done")
+    let fields = [("content-type", "application/json"), ("dpop-nonce", NONCE)];
+    Reply::ours("200 OK", &fields, "done")
 }
+
+/// What `reached` says of a request that ran.
+const WORK: usize = 6;
 
 /// How far a request has come, by the calls that it caused.
 fn reached(calls: &[Call]) -> usize {
@@ -37,11 +41,17 @@ fn reached(calls: &[Call]) -> usize {
         Call::Serving => 1,
         Call::Token(_) => 2,
         Call::FirstStep(..) => 3,
-        Call::Work(..) => 4,
+        Call::SecondStep(..) => 4,
+        Call::Read(_) => 5,
+        Call::StillAllowed(_) => panic!("nothing has waited: {calls:?}"),
+        Call::Work(..) => WORK,
     });
     let order: Vec<_> = order.collect();
-    assert_eq!(order, (1..=calls.len()).collect::<Vec<_>>(), "{calls:?}");
-    calls.len()
+    // An upload goes from the first step to the work, until card T20c3.
+    if order != [1, 2, 3, WORK] {
+        assert_eq!(order, (1..=calls.len()).collect::<Vec<_>>(), "{calls:?}");
+    }
+    order.last().copied().unwrap_or(0)
 }
 
 struct Row {
@@ -288,6 +298,33 @@ fn each_answer_of_the_first_step_has_its_bytes_and_its_nonce() {
 }
 
 #[test]
+fn the_names_of_fields_compare_without_case_and_in_any_order() {
+    on_loopback(async {
+        let vault = Vault::start(World::default()).await;
+        let mut request = Request::new("POST", "/jmap");
+        request.fields = vec![
+            ("content-TYPE", b"application/json".into()),
+            ("dpop", b"example.proof.1".into()),
+            ("AUTHORIZATION", b"DPoP example-access-token-1".into()),
+            ("hOsT", b"vault.example.org".into()),
+        ];
+        assert_eq!(vault.ask(&request).await, done());
+        // Two of one name are two, however they are written.
+        for (name, value, reached_here) in [
+            ("HOST", "vault.example.org", 0),
+            ("authorization", "DPoP example-access-token-1", 1),
+            ("DPOP", "example.proof.1", 2),
+            ("Content-type", "application/json", 3),
+        ] {
+            vault.world.calls();
+            let twice = request.clone().with(name, value);
+            assert_ne!(vault.ask(&twice).await, done(), "{name}");
+            assert_eq!(reached(&vault.world.calls()), reached_here, "{name}");
+        }
+    });
+}
+
+#[test]
 fn a_nonce_is_visible_ascii() {
     use crate::http::answer::Nonce;
     for text in ["", " ", "a b", "a\t", "a\r\nb", "a\u{7f}", "é"] {
@@ -496,16 +533,27 @@ fn a_declared_length_is_judged_at_the_limit_of_its_route_before_any_byte() {
             // Only the head is sent. A client that waits for `100 Continue` gets none: `reply` would show it.
             for request in [request.clone(), request.with("Expect", "100-continue")] {
                 let declare =
-                    |length: u64| request.clone().with("Content-Length", length.to_string());
+                    |length: usize| request.clone().with("Content-Length", length.to_string());
                 let reply = vault.ask(&declare(most + 1)).await;
                 assert_eq!(reply, refusal);
                 assert_eq!(reached(&vault.world.calls()), 3);
-                let reply = vault.ask(&declare(most)).await;
+                let mut client = vault.connect().await;
+                client.send(declare(most).bytes()).await;
+                // Card T20c3 reads an upload, and nothing here does.
+                if !request.target.contains("upload") {
+                    if request.fields.iter().any(|(name, _)| *name == "Expect") {
+                        let mut hundred = [0; 25];
+                        client.0.read_exact(&mut hundred).await.unwrap();
+                        assert_eq!(&hundred, b"HTTP/1.1 100 Continue\r\n\r\n");
+                    }
+                    client.send(vec![b'a'; most]).await;
+                }
+                let reply = client.reply().await;
                 assert_eq!(reply, done());
-                assert_eq!(reached(&vault.world.calls()), 4);
+                assert_eq!(reached(&vault.world.calls()), WORK);
             }
         }
-        // Without a declared length the body itself is counted, by card T20c2.
+        // Without a declared length the body itself is counted: `bodies.rs`.
         let mut chunked = api().with("Transfer-Encoding", "chunked");
         chunked.body = "0\r\n\r\n";
         assert_eq!(vault.ask(&chunked).await, done());
@@ -523,7 +571,30 @@ fn work_that_gives_no_answer_closes_the_connection() {
         let mut client = vault.connect().await;
         client.send(api().bytes()).await;
         client.expect_end().await;
-        assert_eq!(reached(&vault.world.calls()), 4);
+        assert_eq!(reached(&vault.world.calls()), WORK);
+    });
+}
+
+#[test]
+fn an_old_client_that_asks_to_keep_the_connection_hears_close_and_nothing_else() {
+    on_loopback(async {
+        let vault = Vault::start(World::default()).await;
+        for value in ["keep-alive", "Keep-Alive", "close", "keep-alive, close"] {
+            let mut request = Request::new("GET", "/x").with("Connection", value);
+            request.version = "HTTP/1.0";
+            let mut client = vault.connect().await;
+            client.send(request.bytes()).await;
+            let reply = client.reply().await;
+            let said: Vec<_> = reply
+                .fields
+                .iter()
+                .filter(|(name, _)| name == "connection")
+                .map(|(_, value)| value.as_str())
+                .collect();
+            assert_eq!(said, ["close"], "{value}");
+            assert_eq!(reply.status, "HTTP/1.0 400 Bad Request");
+            client.expect_end().await;
+        }
     });
 }
 

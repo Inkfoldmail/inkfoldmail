@@ -1,6 +1,7 @@
 //! The closed list of answers (SCR-060, decisions 3 and 4), and the one function that writes them.
 
 use std::convert::Infallible;
+use std::fmt;
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
@@ -11,8 +12,11 @@ use hyper::header::{
 };
 use hyper::{Response, StatusCode};
 
+use super::ceiling::AnswerShare;
+
 const DPOP_NONCE: HeaderName = HeaderName::from_static("dpop-nonce");
 const PROBLEM: HeaderValue = HeaderValue::from_static("application/problem+json");
+const JSON: HeaderValue = HeaderValue::from_static("application/json");
 
 /// Why a request is refused. It carries no text of the input (INV-7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +37,8 @@ pub enum Refusal {
     Forbidden,
     RequestTooLong,
     UploadTooLong,
+    /// `maxConcurrentRequests`.
+    TooManyRequests,
     Fault,
 }
 
@@ -84,6 +90,10 @@ impl Refusal {
                 StatusCode::BAD_REQUEST,
                 r#"{"type":"urn:ietf:params:jmap:error:limit","status":400,"limit":"maxSizeUpload"}"#,
             ),
+            Self::TooManyRequests => (
+                StatusCode::TOO_MANY_REQUESTS,
+                r#"{"type":"urn:ietf:params:jmap:error:limit","status":429,"limit":"maxConcurrentRequests"}"#,
+            ),
             Self::Fault => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 r#"{"type":"urn:ietf:params:jmap:error:serverFail","status":500}"#,
@@ -105,16 +115,35 @@ impl Refusal {
 }
 
 /// What a request gets.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub enum Answer {
     Refused(Refusal),
-    /// `200` with these bytes. Card T20c2 gives them their `Content-Type`.
-    Done(Bytes),
+    /// `200` with these bytes, which are JSON.
+    Done(Vec<u8>),
+    /// `204`.
+    Nothing,
+}
+
+/// The number of bytes and never the bytes: they are somebody's mail (INV-7).
+impl fmt::Debug for Answer {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Refused(refusal) => refusal.fmt(f),
+            Self::Done(bytes) => write!(f, "Done({} bytes)", bytes.len()),
+            Self::Nothing => f.write_str("Nothing"),
+        }
+    }
 }
 
 /// A nonce for a proof: visible ASCII, so that writing it into its field cannot fail.
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Nonce(HeaderValue);
+
+impl fmt::Debug for Nonce {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Nonce")
+    }
+}
 
 impl Nonce {
     /// `None` if the text is empty or has another byte than 0x21 to 0x7E.
@@ -128,10 +157,26 @@ impl Nonce {
 
 /// Writes an answer. `hyper` adds `Date` and `Content-Length`.
 ///
+/// `share` is held until the last byte of the answer is sent or given up.
+///
 /// `closes`: the server will not read the rest of the request, so a refusal ends the connection and says so.
-pub fn respond(answer: Answer, nonce: Option<Nonce>, closes: bool) -> Response<Whole> {
+pub fn respond(
+    answer: Answer,
+    share: Option<AnswerShare>,
+    nonce: Option<Nonce>,
+    closes: bool,
+) -> Response<Whole> {
     let refusal = match answer {
-        Answer::Done(bytes) => return finish(StatusCode::OK, Whole(Some(bytes)), nonce),
+        Answer::Done(bytes) => {
+            let body = Bytes::from_owner(Held {
+                bytes,
+                _share: share,
+            });
+            let mut response = finish(StatusCode::OK, Whole(Some(body)), nonce);
+            response.headers_mut().insert(CONTENT_TYPE, JSON);
+            return response;
+        }
+        Answer::Nothing => return finish(StatusCode::NO_CONTENT, Whole(None), nonce),
         Answer::Refused(refusal) => refusal,
     };
     let (status, body) = refusal.status_and_body();
@@ -163,6 +208,19 @@ fn finish(status: StatusCode, body: Whole, nonce: Option<Nonce>) -> Response<Who
         fields.insert(DPOP_NONCE, nonce);
     }
     response
+}
+
+/// The bytes of an answer with their share. `hyper` drops a body once it has taken its bytes and long before it has
+/// sent them, so the share goes with the bytes.
+struct Held {
+    bytes: Vec<u8>,
+    _share: Option<AnswerShare>,
+}
+
+impl AsRef<[u8]> for Held {
+    fn as_ref(&self) -> &[u8] {
+        &self.bytes
+    }
 }
 
 /// A body that is in memory, or none.

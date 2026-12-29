@@ -152,3 +152,25 @@ fn the_other_ways_to_end_are_named() {
         }
     }
 }
+
+/// Its end is known when it says its last words, not when the wait after them is over.
+#[test]
+fn a_session_that_is_dropped_after_its_last_reply_keeps_its_end() {
+    use tokio::io::AsyncWriteExt;
+
+    logged("10.2.0.1", vec![], NoTls(PhantomData));
+    let peer: IpAddr = "10.2.1.1".parse().unwrap();
+    paused(async {
+        let settings = settings();
+        // The client stays, so the session reads on for a second.
+        let (mut client, stream) = tokio::io::duplex(4096);
+        client.write_all(b"QUIT\r\n").await.unwrap();
+        let mut no_tls = NoTls(PhantomData);
+        let session = Run::new().serve_from(&settings, peer, stream, &mut no_tls);
+        let half = std::time::Duration::from_millis(500);
+        assert!(tokio::time::timeout(half, session).await.is_err());
+    });
+    let lines = lines_of(peer);
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].contains(" end=\"Quit\" "), "{}", lines[0]);
+}

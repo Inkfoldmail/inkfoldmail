@@ -537,16 +537,18 @@ fn a_declared_length_is_judged_at_the_limit_of_its_route_before_any_byte() {
                 let reply = vault.ask(&declare(most + 1)).await;
                 assert_eq!(reply, refusal);
                 assert_eq!(reached(&vault.world.calls()), 3);
-                let mut whole = declare(most).bytes();
+                let mut client = vault.connect().await;
+                client.send(declare(most).bytes()).await;
                 // Card T20c3 reads an upload, and nothing here does.
                 if !request.target.contains("upload") {
                     if request.fields.iter().any(|(name, _)| *name == "Expect") {
-                        // `bodies.rs` has the `100`.
-                        continue;
+                        let mut hundred = [0; 25];
+                        client.0.read_exact(&mut hundred).await.unwrap();
+                        assert_eq!(&hundred, b"HTTP/1.1 100 Continue\r\n\r\n");
                     }
-                    whole.extend(vec![b'a'; most]);
+                    client.send(vec![b'a'; most]).await;
                 }
-                let reply = vault.ask_bytes(&whole).await;
+                let reply = client.reply().await;
                 assert_eq!(reply, done());
                 assert_eq!(reached(&vault.world.calls()), WORK);
             }

@@ -10,7 +10,7 @@ use tokio::net::TcpSocket;
 use tokio::time::sleep;
 
 use super::bodies::{announced, done, endings, fault, is_work, of, too_many, unavailable};
-use super::fakes::{Call, NONCE, World};
+use super::fakes::{Call, Hangs, NONCE, World};
 use super::*;
 use crate::http::answer::Refusal;
 use crate::http::serve::Listener;
@@ -264,6 +264,27 @@ fn whoever_loses_the_right_while_an_answer_waits_gets_the_reason_and_nothing_run
             *vault.world.ended.lock().unwrap() = None;
             assert_eq!(short(&vault.ask(&api()).await), (OK, 2 * EIGHT));
         }
+    });
+}
+
+#[test]
+fn a_last_question_that_hangs_ends_and_frees_the_share() {
+    on_loopback(async {
+        let limits = Limits {
+            check: SHORT,
+            ..limits(ONE_REQUEST, LONG)
+        };
+        let world = World {
+            hangs: Some(Hangs::StillAllowed),
+            ..long_answers(2 * EIGHT)
+        };
+        let vault = Vault::with(world, limits).await;
+        let first = vault.stuck(of("a", api())).await;
+        let mut second = vault.send(&of("b", api())).await;
+        vault.until_read(2).await;
+        drop(first);
+        assert_eq!(second.reply().await, fault());
+        assert_eq!(short(&vault.ask(&api()).await), (OK, 2 * EIGHT));
     });
 }
 

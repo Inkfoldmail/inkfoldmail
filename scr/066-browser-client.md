@@ -94,15 +94,15 @@ A page can give `new WebSocket` an address and a list of subprotocols, and no he
 
 ## d. DPoP, tabs and the end of a session
 
-**The session's key.** `generateKey({name:"Ed25519"}, false, ["sign","verify"])`: a script can use the private key and cannot read it. It is made at each login. In a session that forgets it is **never stored** and lives as long as the page. In a remembered browser it is kept in IndexedDB as a key that no script can read (SCR-082, 1.10). The proofs are those of SCR-045. Chrome and Edge 137, Firefox 129 or Safari 17 at least (*observed*, MDN); an older browser is refused with a plain sentence. 50 signatures from each engine pass `verify_strict` (*run*).
+**The session's key.** `generateKey({name:"Ed25519"}, false, ["sign","verify"])`: a script can use the private key and cannot read it. It is made at each login; a browser that was remembered before takes the one it has kept. In a session that forgets it is **never stored** and lives as long as the page. In a remembered browser it is kept in IndexedDB as a key that no script can read (SCR-082, 1.10). The proofs are those of SCR-045. Chrome and Edge 137, Firefox 129 or Safari 17 at least (*observed*, MDN); an older browser is refused with a plain sentence. 50 signatures from each engine pass `verify_strict` (*run*).
 
 **There are two forms, and the page asks at each first login which one** (SCR-082, 1.10): "Stay signed in on this browser" or "Shared or public computer: forget me".
 
 | Event | A remembered browser |
 |---|---|
 | **A second tab, a reload, a closed browser, a restart** | No login. All tabs share one login, one refresh token and one WebSocket, under `navigator.locks` |
-| **Logout** | In one tab it signs out all. The page deletes its store, and then loads itself anew. It ends the device on the server too. If the logout has no good answer, the keys to the mail are deleted all the same, the page says "not known", and it tries again when it is next opened |
-| **Revoked from another device, 30 days without a visit, a new password** | The page is out at the next call, deletes its store and says why that can be |
+| **Logout** | In one tab it signs out all. The page deletes the keys to the mail and the tokens, and then loads itself anew. The server deletes its half. The browser keeps its proof key and its id, so that the next confirmed login takes the same entry in the device list (SCR-082, 1.10). If the logout has no good answer, the keys to the mail are deleted all the same, the page says "not known", and it tries again when it is next opened |
+| **Revoked from another device, 30 days without a visit, a new password** | The page is out at the next call, deletes the keys to the mail and the tokens, and says why that can be |
 | **The browser deletes the data by itself; a private window** | A login. SCR-082, 1.10, has the cases and what the member sees |
 | **No key or mouse** | Nothing. The computer's own lock is the protection, and the member is told |
 

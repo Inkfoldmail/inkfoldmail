@@ -282,7 +282,7 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   read and send mail, never the ARK, the AIK's secret half or the 24 words. The browser then stays signed in (the CEO, 2026-12-29:
   "stay signed in like gmail"). It is a device of its own kind in the signed list, confirmed by a device of the member and one of
   the 16, so it opens mail as an "existing trusted device" (*the CTO's reading*). It keeps those keys encrypted, and they open
-  only with a half that the vault holds and deletes when the browser is revoked. On a shared computer the member can choose a
+  only with a half that the vault holds and deletes at a logout or a revocation. On a shared computer the member can choose a
   session that keeps nothing.
   **Whoever controls the vault can change the page and take those reading keys from a member who logs in, or whose browser is remembered, each time the page is opened.** So INV-3 and
   INV-12 need new words for members who switch the page on, and they are told first. Native apps are not affected. Until

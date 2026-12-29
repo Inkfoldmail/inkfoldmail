@@ -4,12 +4,12 @@
 - **One question is the CEO's: is the password alone enough, or is a confirmation asked for too? Asked on 2026-12-29, not answered.** Until it is, ADR-017 stands, and **form A is the working design: for the confirmation on a device by the CEO's directive of 2026-12-28**, not by a new decision; the web words (2.3) are only a proposal under it. Form B is described as the alternative
 - **Amended on 2026-12-29** after the CEO's answer "stay signed in like gmail": a browser is remembered (1.10), and the session that forgets is the choice for a shared computer. And after the check of pull request 117, whose form for the remembered browser the CTO took as the working design
 - Date: 2026-12-29
-- Author: drafted by an agent (Opus 5.6) for the CTO. A second agent checked it at `8f7815b`: "accept after changes". **What was changed after that is not checked yet**, 1.10, the browser for web words (2.3) and the login picture of 2.1 above all
+- Author: drafted by an agent (Opus 5.6) for the CTO. A second agent checked it at `8f7815b`: "accept after changes". A second check, at `8006971`: "accept after three small changes". **What was changed after that is not checked yet:** the entry that rests (1.10) and the seventh field of the login picture (2.1)
 - Spec sections changed: B1.2 (INV-3, INV-4, INV-10, INV-12), B2.1 (A9, A11), B2.3, B3 (the diagram), B3.1, B5.7, B5.11, B6.2
 - Protected parts touched (B0.9): the cryptographic design (B6.1, two new key types under the ARK; B6.2, new labels; a new kind in the device list; four new sealed objects: the web keys for a session, for the web words and in a remembered browser, and the web wrapping key) and the tables of `auth.db` (B5.5)
 - Invariants: INV-3 and INV-12 get new words for members who use the page. INV-4 and INV-10 each get a sentence. INV-13 is unchanged
 - Human review needed: the CTO under the CEO's delegation; the cryptographer before real mail (B6.9); the CEO for the questions at the end
-- Rulings of the CTO of 2026-12-29 worked in: the frame numbers (part 6), `auth.db` version 1 (1.7), the web device's key under the ARK (1.8), the end of all web sessions when an app device is revoked (1.7), and for the name, port 8444 before the first certificate and the certificate's cards the side of SCR-079 (1.1 to 1.3, part 6)
+- Rulings of the CTO of 2026-12-29 worked in: the frame numbers (part 6), `auth.db` version 1 (1.7), the web device's key under the ARK (1.8), the end of all web sessions when an app device is revoked (1.7), a logout that keeps the browser's entry (1.10), and for the name, port 8444 before the first certificate and the certificate's cards the side of SCR-079 (1.1 to 1.3, part 6)
 - Sources: the CEO's words of 2026-12-28 and 2026-12-29 (`docs/company/decisions.md`); SCR-069, 070 and 071, the requests on enrolment (**SCR-069 has to gain a kind 3, see 1.10**), and SCR-079, the web name, its certificate and its DNS records (pull request 125) (all **proposed**, not on `main` when this was written. **This request leans on them:** the kind byte, the frame numbers and the order of the first certificate hold only as far as those are accepted); ADR-003, 009, 017, 018 and 020 (**proposed**); findings R-06, RC-19, AF-21 and R-28; SCR-045, 060, 062, 064 and [066](066-browser-client.md); card T39; RFC 8657 and 8737 (read on 2026-12-29; their texts come into `vectors/third-party/web-certificate/` with pull request 125), 9449 and 9807; Web Cryptography Level 2 (w3.org) and MDN, read on 2026-12-29
 
 *Observed*: read in the named text. *Worked out*: a step of logic or a sum. *Judgment*: an opinion. *Recalled*: from memory.
@@ -52,7 +52,7 @@ SCR-066 has the page. This request has what the page needs from the server: a na
 4. The limits of 1.5 stand in front of the password.
 5. **Never served on `:8444`:** `/enrol`, `/link`, `/recovery`, `/auth/login/*`, `/auth/password/*` (all `404`), `/web/request`, `/web/approve`, `/web/refuse` and `/web/access` (all `404`: they are the apps'), the methods of administration, and from the API `Device/set`, `Device/revoke`, `Device/renewCert`, `Key/set` and `Alias/set` (all `forbidden`). An owner who uses the page is a plain member there.
 6. A connection whose SNI is not `web_name` is closed (SCR-079, change 3). A request whose `Host` is another gets `421` `notRequest`: the files and `/web/login/start` carry no proof, so here `htu` does not catch it as it does in SCR-060, row 1b.
-7. **The rule is tied to the session too, not only to the port.** An access token of origin `web`, and a refresh with the id of a web session or a remembered browser, are `401` *`invalid_token`* on **every listener but `:8444`**. On `:8444` every other origin is refused in the same way. Without this rule a stolen web session could be used on `:8443` from the private network, where tailnet mode asks for no client certificate, and would reach `Device/revoke`, `Alias/set` or `/web/approve` there.
+7. **The rule is tied to the session too, not only to the port.** An access token of origin `web`, and a refresh with a *web id*, are `401` *`invalid_token`* on **every listener but `:8444`**. On `:8444` every other origin is refused in the same way. **A web id** is the id of a session that forgets, of a remembered browser, resting or not, **and of the entry made ahead for web words (2.3), from the moment it is written.** The vault knows them all by their row in `web_session`, and `/auth/login/*` refuses them all. Without this rule a stolen web session could be used on `:8443` from the private network, where tailnet mode asks for no client certificate, and would reach `Device/revoke`, `Alias/set` or `/web/approve` there.
 
 *What it costs, plainly.* A11 has "mutual TLS before any HTTP byte". For this name that wall is gone. A fault in the TLS library, the HTTP library, the JSON reader or the OPAQUE code can then be tried by anybody, and members who never use the page share the process. So the switch is off by default, and `doctor` says what it opens.
 
@@ -114,10 +114,10 @@ The web base address is `https://mail.example.org`, and `htu` begins with it. SC
 | Call on `:8444` | Request | Answer |
 |---|---|---|
 | `POST /web/login/start` | `{"login":"alice","ke1":"<96 bytes>","sessionKey":"<32 bytes>"}` | `200` `{"attempt":"<32 bytes>","ke2":"<320 bytes>"}` and a `DPoP-Nonce` |
-| `POST /web/login/finish` | `{"attempt":…,"ke3":"<64 bytes>","way":"device","sealTo":"<1,216 bytes>","remember":true}`, or `"way":"words"` without `sealTo` | `200` `{"request":"<16 bytes>","installId":…,"accountUuid":…}`; for `words` also `"wrappedKey"` and `"webKeys"` |
-| `POST /web/collect` | `{"request":…}`; for `words` also `"signature"` | `200` `{"state":"waiting"}`, or once a pair of tokens **and `"deviceId":"<32 hex digits>"`, the id of the session or the browser** (the bytes of `request`; with web words and `remember` the entry of 2.3), and `"remember"`; if that is `true` also `"part":"<32 bytes>"` (1.10); for `device` also `"sealed"` |
+| `POST /web/login/finish` | `{"attempt":…,"ke3":"<64 bytes>","way":"device","sealTo":"<1,216 bytes>","remember":true}`, with `"browser":"<32 hex digits>"` from a browser that has an entry (1.10); or `"way":"words"` without `sealTo` | `200` `{"request":"<16 bytes>","deviceId":…,"installId":…,"accountUuid":…}`; `deviceId` is the `browser` that was named, if the vault knows it for this account **with this `sessionKey`**, and else the bytes of `request`; for `words` also `"wrappedKey"` and `"webKeys"` |
+| `POST /web/collect` | `{"request":…}`; for `words` also `"signature"` | `200` `{"state":"waiting"}`, or once a pair of tokens **and `"deviceId":"<32 hex digits>"`, the id of the browser** (as in `finish`; with web words the entry of 2.3) **or of the session that forgets** (always the bytes of `request`), and `"remember"`; if that is `true` also `"part":"<32 bytes>"` (1.10); for `device` also `"sealed"` |
 | `GET /web/sessions` | – | `200`, the remembered browsers and open web sessions of the account: id, begin, last use, remembered or not |
-| `POST /web/end` | `{"deviceIds":[…]}`, 1 to 16 | `204`. Other ids are passed over |
+| `POST /web/end` | `{"deviceIds":[…]}`, 1 to 16 | `204`. A session that forgets is deleted, a remembered browser rests (1.10). Other ids are passed over |
 | `/auth/refresh` | as in SCR-060 | as there; **to a remembered browser also `"part":"<32 bytes>"`** (1.10) |
 | `/auth/logout`, `/.well-known/jmap`, `/jmap`, upload, download, `/jmap/ws` | as in SCR-060 and SCR-066 | as there |
 
@@ -125,8 +125,8 @@ The web base address is `https://mail.example.org`, and `htu` begins with it. SC
 - Bytes are unpadded base64url (SCR-053). The page makes the session key (Ed25519) before `start`.
 - `start` has no proof, because no key is known yet. **`finish` and `collect` have a proof without `ath`** (SCR-060, decision 5), checked against the `sessionKey` of that `start`. The nonce is made for the attempt and serves for nothing else.
 - An attempt ends after one `finish`, right or wrong, and after 60 s. A wrong one is `403` `x:loginFailed`, also for an unknown name, an account that is not active and one without web access. So nobody learns which it was; the app tells the member.
-- **The page learns its id only from that answer.** `/auth/refresh` needs a `deviceId` (SCR-060), and the id counts only from the registration (1.7). The page sends it with each refresh and keeps it where it keeps the tokens. It is no secret: without the session's key and the refresh token it opens nothing. A refresh does not repeat it.
-- *If that answer is lost,* the page has neither id nor tokens and logs in anew. The session without a page ends after 30 minutes, or as a remembered browser after 30 days without use; the list shows it.
+- **The id counts from the answer of `collect`.** `/auth/refresh` needs a `deviceId` (SCR-060), and the vault registers it only then (1.7). The page sends it with each refresh and keeps it where it keeps the tokens. It is no secret: without the session's key and the refresh token it opens nothing. A refresh does not repeat it.
+- *If that answer is lost,* the page has no tokens and logs in anew, a remembered browser with the same entry. The session without a page ends after 30 minutes, or as a remembered browser after 30 days without use; the list shows it.
 - **A right password alone gets no token,** and so no list of messages, times or sizes.
 
 ### 1.7 The session, and how its key may log in
@@ -138,7 +138,9 @@ The web base address is `https://mail.example.org`, and `htu` begins with it. SC
 | `start` | A key that a stranger names. Kept with the attempt, in memory, 60 s | Nothing |
 | `finish` with the right password | The key of an open request, in memory, 5 minutes | Ask `/web/collect` |
 | The way is done (1.9): a device of the member has confirmed, or the web words were proved | **Registered:** a row in `device_key` and a row in `web_session`, in one transaction. A remembered browser also stands in the new device list, which the app has signed (1.10) | What 1.2 leaves on `:8444` |
-| The end | Both rows are deleted, and the tokens with them; a remembered browser is revoked as any device is | Nothing. The id is never used again |
+| The end of a session that forgets | Both rows are deleted, and the tokens with them | Nothing. The id is never used again |
+| The end of a login in a remembered browser | The tokens and the vault half are deleted; both rows stay, and the entry **rests** (1.10) | Nothing, until the next confirmed login |
+| A remembered browser is revoked | Both rows are deleted, and an app signs the list | Nothing. The id never comes back |
 
 So a session key never logs in by itself: the login is what registers it. After that tokens, proofs and refresh work as they are merged.
 
@@ -150,15 +152,15 @@ So a session key never logs in by itself: the login is what registers it. After 
 | One too many | refused | refused: the app offers to remove one, or "only this once" | the one that was refreshed longest ago ends |
 | Refresh token | 30 days | **30 days** | **30 minutes** |
 | Longest life | none | none; it ends after 30 days without a visit | **12 hours from the login** |
-| A spent refresh token comes back | the device is revoked | **the browser is revoked** | the session ends; no device is touched |
+| A spent refresh token comes back | the device is revoked | **the browser is revoked, but for the one made ahead for web words:** there only the login ends (2.3) | the session ends; no device is touched |
 | Keys at rest | on the device | **a ciphertext, which opens only with a half that the vault holds** (1.10) | **none** |
 | Tabs | – | one login for all tabs | each tab is a session of its own |
 | Holds the ARK | yes | **no** | **no** |
 
 - **In the session that forgets, two tabs are two sessions.** Each has its own key, login and tokens, and each counts among the 4. A reload is a new session too. The old one lives on for up to 30 minutes, if the page's logout did not arrive.
 - **One open request for each account.** If two pages log in at the same moment, the second replaces the first, and the first says "start again".
-- **What ends both forms:** its refresh token running out; a logout; "end" in an app or on another page; a suspension; web access switched off; a finished password change, a recovery or a reset of the account's keys; **an app device of the account revoked**. The session that forgets ends also after 12 hours and by a fifth login. The WebSocket closes with it, and the vault deletes its half of the key. **After a restore of `auth.db` from a backup both forms are ended for the whole account,** or the backup would bring back what a member had ended.
-- **Revoking any app device ends every web session and every remembered browser of the account,** whichever device confirmed them, and the open request. `vault-auth` does it in one transaction. So nothing that a lost phone confirmed outlives the phone. Revoking a *browser* ends that browser only. Web access stays on.
+- **What ends both forms:** its refresh token running out; a logout; "end" in an app or on another page; a suspension; web access switched off; a finished password change, a recovery or a reset of the account's keys; **an app device of the account revoked**. The session that forgets ends also after 12 hours and by a fifth login. The WebSocket closes with it, and the vault deletes its half of the key. A remembered browser's entry then rests or is revoked: 1.10 says which. **After a restore of `auth.db` from a backup both forms are ended for the whole account,** or the backup would bring back what a member had ended.
+- **Revoking any app device ends every web session and every remembered browser of the account,** whichever device confirmed them, and the open request. `vault-auth` does it in one transaction. So no login that a lost phone confirmed outlives the phone. The browsers' entries rest, and each needs a new confirmation. The app shows them, so that the member can revoke one that is not theirs. (All apps sign with one key, so nobody can prove which device confirmed which browser.) Revoking a *browser* ends that browser only. Web access stays on.
 - **Every app shows the remembered browsers among the devices,** with begin and last use, and a name once O-10 gives names a key. The open sessions that forget stand beside them.
 - `/auth/login/*` refuses the ids of both. Their access tokens have a third origin, `web`, which 1.2, item 7, ties to the web listener.
 - *ADR-003, point 4* ("the vault may always stop access, and may never grant it"): **it holds for a remembered browser as it stands,** because an app signs the list. For a session that forgets it needs the exception of 4.3: there the vault grants without a signature of the AIK, and a device of the member or the web words stand behind it. A vault that cheats gains nothing by it that it does not have: it holds the ciphertext, and it cannot make web keys.
@@ -167,11 +169,11 @@ So a session key never logs in by itself: the login is what registers it. After 
 `spec/auth.sql` gains these tables **in version 1, which is amended**: no install exists, so there is nothing to migrate. Version 2 begins with the first install.
 
 ```sql
-CREATE TABLE web_session(device_id BLOB PRIMARY KEY REFERENCES device_key ON DELETE CASCADE, begun INTEGER NOT NULL, used INTEGER NOT NULL, ends INTEGER, part BLOB CHECK(length(part)=32), CHECK((ends IS NULL)=(part IS NOT NULL))) WITHOUT ROWID, STRICT;
+CREATE TABLE web_session(device_id BLOB PRIMARY KEY REFERENCES device_key ON DELETE CASCADE, begun INTEGER NOT NULL, used INTEGER NOT NULL, ends INTEGER, part BLOB CHECK(length(part)=32), CHECK(ends IS NULL OR part IS NULL)) WITHOUT ROWID, STRICT;
 CREATE TABLE web_access(account_uuid BLOB PRIMARY KEY REFERENCES credential ON DELETE CASCADE, web_device BLOB NOT NULL CHECK(length(web_device)=16), wrapped_web_device BLOB NOT NULL CHECK(length(wrapped_web_device)=131)) WITHOUT ROWID, STRICT;
 ```
 
-and `access_token.origin` allows `'web'`. A remembered browser has a `part` and no `ends`, a session that forgets the reverse (1.10). `wrapped_web_device` is in 1.8, and the table for web words in 2.3.
+and `access_token.origin` allows `'web'`. A session that forgets has `ends`. A remembered browser has a `part` while it is signed in, and neither while it rests (1.10). `wrapped_web_device` is in 1.8, and the table for web words in 2.3.
 
 ### 1.8 The web keys, and sending
 
@@ -222,12 +224,12 @@ A client or vault that gets an unknown way refuses it.
 3. **An injection into the page gets lasting keys.** So the rules for HTML mail and the content security policy (SCR-066, b and g) carry more weight.
 
 **It is a device of its own kind.** The confirming app adds it to the device list as an entry of **kind 3**, signed by the AIK, one of the 16.
-- *Its id* is `request`, 16 random bytes of the vault, and *its key* the `sessionKey` of the page. Both are in the login picture (2.1), so the app signs what the page showed. The app refuses an id that stands in the list already, revoked ones included.
-- `POST /web/approve` then also has `signedDeviceList`, `keyBundle` (its `device_list_hash` changes) and `ifUnchanged`, with the checks and the order of writing that SCR-071 (**proposed**) has for approving a link. If the page does not collect within the 5 minutes, the vault revokes the entry.
+- *Its id* is `deviceId`, at the first login the 16 random bytes of `request`, and *its key* the `sessionKey` of the page. Both are in the login picture (2.1), so the app signs what the page showed. If the id stands in the app's list already, the app goes on only if it is of kind 3 **with that same key**, and then changes no list. It refuses a revoked id.
+- `POST /web/approve` then also has `signedDeviceList`, `keyBundle` (its `device_list_hash` changes) and `ifUnchanged`, with the checks and the order of writing that SCR-071 (**proposed**) has for approving a link. If the page does not collect within the 5 minutes, the vault refuses the entry, until an app signs it out or the browser logs in again (below).
 - **What it may do** is 1.2, on the web listener only. It approves nothing, signs no list and never logs in at `/auth/login/*`.
 - **It sends with its own key,** as every device does (ADR-018, point 1), and does not get the web device's. *Further than the check, which kept the web device's key for it:* so revoking one browser also stops its sending, and nothing shared has to be made anew. Like a new phone it can send once the edge has the new list.
-- **So INV-4 and ADR-003, point 4, hold for it without an exception,** and it is an "existing trusted device" in the sense of the directive of 2026-12-28, because a device of the member confirmed it (*the CTO's reading*). It opens mail without a password, as an app does.
-- **SCR-069 has to change for this:** `kind` 1, 2 or 3; at most one of kind 2; still at least one of kind 1. *And a limit gets closer:* an id that was revoked stays in the list for good, at most 256. A member whose Safari forgets every week adds 52 a year and fills it in under five years (*worked out*). SCR-069's owner has to answer that before it is accepted.
+- **So INV-4 and ADR-003, point 4, hold for it without an exception,** and it is an "existing trusted device" in the sense of the directive of 2026-12-28, because a device of the member confirmed it (*the CTO's reading*; the entry made ahead for web words, 2.3, was confirmed before there was a browser). It opens mail without a password, as an app does.
+- **SCR-069 has to change for this:** `kind` 1, 2 or 3; at most one of kind 2; still at least one of kind 1. *And a limit gets closer:* an id that was revoked stays in the list for good, at most 256. The sum is below.
 
 **The keys at rest.** Three things open them. Two lie in the browser and one on the vault.
 
@@ -263,8 +265,27 @@ A client or vault that gets an unknown way refuses it.
 
 **What a reload costs:** the files again, one refresh, and loading the mail list again. *Not measured.* No login. SCR-060 allows 32 live access tokens, so a 33rd reload within 15 minutes has to wait (*worked out*).
 
-**Logout ends the device on the server.** `POST /auth/logout` from a remembered browser also revokes it and deletes the vault half, because no script can be sure to wipe a disk. The page deletes the browser half and the ciphertext **first**, and the rest after a good answer. Without a good answer it keeps the proof key and the token, tries again when the page is next opened, and says: "Not known whether the server has signed this browser out. End it in the app, under Devices."
-- The browser cannot sign the list, so the entry stands there as ended until an app next signs one. The app does that by itself when it is opened. The vault refuses the browser from the first moment, which it may always do.
+**Logout ends the login on the server, and keeps the entry** (the CTO's ruling). `POST /auth/logout` from a remembered browser deletes the vault half and all its tokens, because no script can be sure to wipe a disk. From then on the entry **rests**: it stands in the signed list, the vault refuses it everywhere, and nothing in that browser opens mail. The page deletes the browser half and the ciphertext **first**, then the tokens after a good answer, and keeps the proof key and the id. Without a good answer it tries again when the page is next opened, and says: "Not known whether the server has signed this browser out. End it in the app, under Devices."
+- **The same entry serves the next confirmed login in that browser.** The page names its id in `finish` and uses the kept proof key as `sessionKey`. If the vault knows the two together, it answers with that `deviceId`. The app finds the id in its list with the same key, signs **no** new list, and seals the web keys. The password and the confirmation are asked for as at a first login; the vault half and the browser half are new.
+- If the vault answers with another `deviceId`, the entry was revoked. The page throws the old key away and begins again with a new one.
+- *What rests:* after a logout; after "end" in an app or on another page (`/web/end`); after 30 days without a visit, a new password, a suspension, a restore; after web access was switched off; and when an app device was revoked. *What is revoked, for good:* a browser that the member revokes, one whose spent refresh token came back, and whatever a recovery or a reset revokes.
+- **A login that is not collected within 5 minutes** also leaves an entry that rests: the vault refuses it until an app signs it out. The page writes its proof key and the id **before** it shows the picture, so the next login in that browser takes the same entry.
+- *What resting costs.* It takes a place among the 16. And the edge goes on trusting the key, because it stands in the list: whoever has a copy of the browser's folder **and** controls the vault could send as the member. An honest vault refuses it. **So a browser that is lost, sold or given away is to be revoked, and not only logged out.** The app and part 5 say so.
+
+**What still costs one of the 256 revoked ids.** An id is spent when an entry leaves the list, and never by a logout.
+
+| What happens | Ids |
+|---|---|
+| A logout, an uncollected login, 30 days without a visit, a new password | 0, as long as the browser keeps its proof key |
+| A browser that threw its data away (Safari, a private window, cleared data) and is confirmed again | 1, once the dead entry has to make room among the 16 |
+| The member revokes a browser; a clone is noticed | 1 |
+| New web words | 1, the entry made ahead (2.3) |
+| An app device is revoked | 2 or 3: the device, the web device, and the entry made ahead if there are web words |
+| A recovery or a reset | every entry that it revokes, up to 16 |
+
+*Worked out:* one Safari that forgets each week costs 52 a year, so 256 last under five years; two of them, under two and a half. Somebody who uses a private window each day and chooses "Stay signed in" there spends 365 a year, so 256 last under nine months. The page therefore says beside that button: "Not in a private window." So that no id is spent early, an app takes a dead entry out only when its place is needed or the member says so.
+
+**What happens at the 257th is not answered.** If a revocation is then refused, a member can no longer shut out a lost device. **The card for this section is not released before SCR-069 has answered three things:** (a) kind 3; (b) that ended entries of kind 3 leave the list after a time, under a rule that every reader can check (such an entry never held the account key and signs no list); (c) what the app does at the limit.
 
 **When the member's reading keys change** (once a year, or after a reset) **the browser needs a new confirmation.** The page checks each new KeyBundle against the AIK's public half (as `inkfold-keybundle` does) and compares the reading keys in it with its own. If they differ, or if the edge's seal key is another one, it says "Your keys have changed. Confirm this browser once more", and takes no new key from the vault's hand. A KeyBundle that changed only because a phone was added asks for nothing. *The other way:* an app seals the new web keys to a hand-over key that the browser keeps. It saves one scan a year and needs a second lasting key, which the list would have to carry. Later, if members ask.
 
@@ -275,8 +296,8 @@ A client or vault that gets an unknown way refuses it.
 | Safari, seven days of use of the browser without a click or tap on this page | With its protection against tracking switched on it deletes the data that scripts made (*observed*, MDN). The member logs in again, **so in Safari "stay signed in" holds only for those who come once a week.** The page says so there once. A page on the home screen may be treated otherwise (*not checked*) |
 | The disk is nearly full | The browser may delete the data. The page asks `navigator.storage.persist()`: Firefox asks the member, and data kept so is deleted only by the member (*observed*, MDN) |
 | A private window | "Stored data is usually deleted when the private browsing mode ends" (*observed*, MDN). So it forgets, whatever was chosen |
-| The member clears the data of the site | A login. The old entry has no browser any more, is seen among the devices, and ends after 30 days |
-| The store cannot be written or read back | The page goes on until it is closed, says "This browser cannot remember you", and logs out at the end |
+| The member clears the data of the site | A login and a new entry. The old one has no browser any more, is seen among the devices, and rests after 30 days |
+| The store cannot be written or read back | The page tries it before it offers the choice. If it fails, it offers only the session that forgets and says "This browser cannot remember you" |
 
 **The choice is asked at each first login,** in plain words, with two buttons of the same size: **"Stay signed in on this browser"** and **"Shared or public computer: forget me"**. The app shows the choice before it hands over the keys, and there the member can still change the first into the second, never the other way.
 
@@ -286,9 +307,9 @@ A client or vault that gets an unknown way refuses it.
 |---|---|---|
 | 1 | What the browser is to the vault | A listed device, kind 3 |
 | 2 | "A password alone cannot unlock historical mail" | A device of the member confirmed it: an existing trusted device |
-| 3 | A copy of the profile | Nothing after a revocation; a clone that is used is noticed. Not before that (4.1) |
+| 3 | A copy of the profile | Opens nothing after a logout or a revocation; a clone that is used is noticed. Not before that (4.1) |
 | 4 | A shared computer | The choice at each first login |
-| 5 | Logout | Ends the device on the server |
+| 5 | Logout | Ends the login on the server: the vault half and the tokens are gone. The entry rests |
 | 6 | Tabs | One lock, one store, one socket |
 | 7 | New reading keys | A new confirmation |
 | 8 | The browser throws the data away | A login, and the page says why |
@@ -301,15 +322,15 @@ The check's note on AES is answered above: none is used.
 
 ### 2.1 With a device
 
-1. The page makes a session key and a hand-over key pair (X-Wing, suite `0x0002` of B6.6) in memory. The member types the login name and the password.
+1. The page makes a session key (a browser that has an entry takes its kept proof key, 1.10) and a hand-over key pair (X-Wing, suite `0x0002` of B6.6) in memory. The member types the login name and the password.
 2. `start` and `finish`. The vault keeps **one** open request for the account. A newer one replaces it.
 3. The page computes over what **it** made and shows the result as a picture (a QR code), with the text of it to copy beside:
 
-   `h = SHA-256("inkfoldmail/v1/web/login" ‖ LP(install_id) ‖ LP(account_uuid) ‖ LP(request) ‖ LP(sessionKey) ‖ LP(sealTo) ‖ LP(remember))`, all 32 bytes
+   `h = SHA-256("inkfoldmail/v1/web/login" ‖ LP(install_id) ‖ LP(account_uuid) ‖ LP(request) ‖ LP(sessionKey) ‖ LP(sealTo) ‖ LP(remember) ‖ LP(deviceId))`, all 32 bytes
 
-   The text is `inkfoldmail-web:1:<request>:<h>`, 84 characters. `install_id` and `account_uuid` are in the answer of `finish`, which has them from the vault; a false one only makes the app refuse.
-4. The page says: "Open inkfoldmail on your phone, choose *Log in on the web*, and scan this picture." On a computer the app takes the copied text instead. The app asks `GET /web/request` on its own listener, with its token. The answer has `request`, `sessionKey`, `sealTo`, `remember` and the time. **The app computes `h` itself, with its own `install_id` and `account_uuid`, and compares all 32 bytes.** If they differ it hands over nothing and says so.
-5. The app shows "Log in on the web. This browser stays signed in and is added to your devices", or "only this once", and asks for the phone's unlock. Then `POST /web/approve` `{"request":…,"sealed":…,"remember":…}`. `sealed` is the web keys under HPKE `seal_once` to `sealTo`; the associated data are the label and the same six fields. For a browser that stays signed in the new device list and KeyBundle go along (1.10). `POST /web/refuse` ends the request.
+   The text is `inkfoldmail-web:1:<request>:<h>`, 84 characters. `install_id`, `account_uuid` and `deviceId` are in the answer of `finish`, which has them from the vault. A false one of the first two only makes the app refuse. The page takes a `deviceId` only if it is the bytes of `request` or the id that it named.
+4. The page says: "Open inkfoldmail on your phone, choose *Log in on the web*, and scan this picture." On a computer the app takes the copied text instead. The app asks `GET /web/request` on its own listener, with its token. The answer has `request`, `sessionKey`, `sealTo`, `remember`, `deviceId` and the time. **The app computes `h` itself, with its own `install_id` and `account_uuid`, and compares all 32 bytes.** If they differ it hands over nothing and says so.
+5. The app shows "Log in on the web. This browser stays signed in and is added to your devices", or "only this once", and asks for the phone's unlock. Then `POST /web/approve` `{"request":…,"sealed":…,"remember":…}`. `sealed` is the web keys under HPKE `seal_once` to `sealTo`; the associated data are the label and the same seven fields, **always with `remember` as the page chose it and as it stands in `h`**, or the page could not open `sealed`. What the app decided stands in `approve` and in the answer of `collect`. The web keys show it too, since only those for a session that forgets have the web device's key; if the two do not agree, the page logs out. For a browser that is new in the list the new device list and KeyBundle go along (1.10). `POST /web/refuse` ends the request.
 6. The page asks `/web/collect` every 2 s, gets the tokens, its `deviceId` and `sealed` once, and opens it. The vault forgets `sealed`.
 
 New labels: `inkfoldmail/v1/web/login` and `inkfoldmail/v1/web/keys`. No primitive is new.
@@ -321,7 +342,7 @@ New labels: `inkfoldmail/v1/web/login` and `inkfoldmail/v1/web/keys`. No primiti
 - *What it does not stop:* a false page at another address that passes everything on, or a thief who sends the member the picture of the thief's own request and talks them into scanning it. Either gets a session, and a remembered one if the member agrees to that. The address is the only sign, and the app's screen says: "Scan only the page that you opened yourself."
 - *The page cannot check who sealed.* `sealed` has no signature, so a cheating vault could hand the page web keys of its own, an edge seal key included. Stored mail would then not open, but what the member writes in that session could be read by the vault. A page has nothing of its own to check against at its first login. The words way does not have this fault.
 - No push is needed: the member opens the app. The command-line client can confirm too, with the copied text.
-- A login needs the vault and the app online. The edge must agree only when web access is switched on or off.
+- A login needs the vault and the app online. The edge has to learn of a change only for sending: when web access is switched on or off, and when a browser is new in the list (1.10).
 
 ### 2.2 What the vault stores
 
@@ -347,15 +368,18 @@ The directive of 2026-12-28 asks for "an existing trusted device or the member�
 New labels: `inkfoldmail/v1/web/words-wrap`, `inkfoldmail/v1/web/keys-at-rest`, `inkfoldmail/v1/web/words-key` and `inkfoldmail/v1/web/open`. Stored:
 
 ```sql
-CREATE TABLE web_wrap(account_uuid BLOB PRIMARY KEY REFERENCES web_access ON DELETE CASCADE, way TEXT NOT NULL CHECK(way IN('words')), serial INTEGER NOT NULL, browser BLOB NOT NULL CHECK(length(browser)=16), open_pub BLOB NOT NULL CHECK(length(open_pub)=32), wrapped_key BLOB NOT NULL CHECK(length(wrapped_key)=72), wrapped_web_wrap BLOB NOT NULL CHECK(length(wrapped_web_wrap)=129), web_keys BLOB NOT NULL) WITHOUT ROWID, STRICT;
+CREATE TABLE web_wrap(account_uuid BLOB PRIMARY KEY REFERENCES web_access ON DELETE CASCADE, way TEXT NOT NULL CHECK(way IN('words')), serial INTEGER NOT NULL, browser BLOB NOT NULL REFERENCES web_session ON DELETE CASCADE CHECK(length(browser)=16), open_pub BLOB NOT NULL CHECK(length(open_pub)=32), wrapped_key BLOB NOT NULL CHECK(length(wrapped_key)=72), wrapped_web_wrap BLOB NOT NULL CHECK(length(wrapped_web_wrap)=129), web_keys BLOB NOT NULL) WITHOUT ROWID, STRICT;
 ```
 
 - **New web words always mean a new web wrapping key,** a new words key, new `web_keys` and a new browser entry. Or whoever once had the old words, and has the password, would go on opening the later ones.
 - **The web words are void after an app device was revoked, and after a recovery or a reset.** The vault deletes `web_wrap` in the same transaction, and the member makes new words in an app. *Why:* the lost device knew the ARK, so it may know the web wrapping key. With the password it could fetch later `webKeys` from the Internet, although a revoked device and a password get nothing elsewhere (ADR-017, point 2). An app cannot repair this alone: it does not keep the words, so it cannot wrap a new key under the old ones. The vault cannot tell a lost device from one given away, so it does this at every revocation, and the app says so before.
 - A change of the reading keys, once a year, keeps words and wrapping key; an app writes `web_keys` anew.
-- **Staying signed in with web words.** No app is there to sign a new browser into the list, and the page must not have the AIK. *Proposed:* the app that makes the words makes one entry of kind 3 ahead of time, for the browser that will use them, signs it into the list like any other, and puts its secret key into the web keys of the words. A login with the words and "stay signed in" takes that entry: `/web/collect` gives its id, and tokens bound to its key; the page keeps the key as in 1.10, (a). So there is **one** such browser at a time, and a second login of this kind ends the first. A logout or a spent token ends that login and deletes the vault half; the entry stays, so that the words work again without an app. Without this, a member who has only web words would have to log in at each visit, against "stay signed in like gmail". *Judgment, medium confidence; the check has not seen it.* What it costs: whoever has the words and the password has this key too, as they have the web keys.
+- **Staying signed in with web words.** No app is there to sign a new browser into the list, and the page must not have the AIK. *Proposed:* the app that makes the words makes one entry of kind 3 ahead of time, for the browser that will use them, signs it into the list like any other, and puts its secret key into the web keys of the words. A login with the words and "stay signed in" takes that entry: `/web/collect` gives its id, and tokens bound to its key; the page keeps the key as in 1.10, (a). So there is **one** such browser at a time, and a second login of this kind ends the first. A logout or a spent token ends that login and deletes the vault half; the entry stays, so that the words work again without an app. Without this, a member who has only web words would have to log in at each visit, against "stay signed in like gmail". *Judgment, medium confidence;* the second check found it sound within what is conceded already, and the CTO keeps it.
+  - **What it costs, plainly.** The key of this entry can be exported, by design: it lies on the vault inside `web_keys`, under the words. **Whoever has the words and the password comes in as this listed device, from anywhere and as often as they like,** and a spent refresh token does not revoke it. Without the words the vault can do nothing with it.
+  - **Its id is a web id from the moment it is written** (1.2, item 7). The transaction that writes `web_wrap` also writes the entry's row in `device_key` and a resting row in `web_session`. So `/auth/login/*` refuses it and `:8443` refuses it, also before anybody has logged in with the words.
+  - If the member revokes this browser, its rows go, and the words are void with it.
 - 128 random bits cannot be guessed from a stolen disk.
-- In a remembered browser the words are typed once. Typed on a strange computer, the words can be seen there. Together with the password they open the mail until the member makes new ones in an app. The app says so and recommends the code.
+- In a remembered browser the words are typed once. Typed on a strange computer, the words can be seen there. Together with the password they open the mail until the member makes new ones in an app. The app says so and recommends the picture.
 
 **The beginning, the recovery and the yearly change of keys still need an app or the command-line client once,** because the page never holds the account key or the 24 words. A member without a device of their own makes the account on one they borrow from somebody they trust, and deletes the app after it (it does not revoke that device: that would void the web words). Without that, the account cannot be made (*judgment*: the honest limit of the page).
 
@@ -397,7 +421,7 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 | The password, and a false page at another address | One session or, if the member agrees to that, one remembered browser that stands among the devices, if the member goes through with it. **With it the reading keys: all mail, until the member's keys are changed.** With web words typed there: as B | The password, so all mail, again and again |
 | The network between browser and vault | The name, times and amounts. With a false certificate, **or if the member clicks through a warning**: as the running vault, for whoever is on the page then | The same |
 | The edge | What the network gets, and the addresses. 1.3 is what keeps it from a certificate | The same |
-| The computer on which the member logs in | That session, and the reading keys that it held: **all mail, old and later, and sending, until the member's keys are changed.** With web words: also those. More in the next table | The same, and the password, so every later session |
+| The computer on which the member logs in | That session, and the reading keys that it held: **all mail, old and later, and sending, until the member's keys are changed.** With web words: also those, and with the password the listed browser made ahead for them, from anywhere, until new words are made (2.3). More in the next table | The same, and the password, so every later session |
 | A lost or stolen app device, with the password | What the device knew (the ARK), until a reset. **From the web login nothing more:** the sessions are ended and the web words void (2.3) | The same, if a revocation also voids the wrap under the password |
 | A fault in the code before the login | What `vault-core` holds: ciphertext and metadata of **all** members, and the page | The same, and the wraps |
 
@@ -407,13 +431,13 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 |---|---|---|
 | **The unlocked computer,** for some minutes | Only while the page is open, at most 15 minutes after the last key or mouse. Then nothing | **All mail and sending, on any day,** without a password. Someone who knows how to use the browser's developer tools also takes the reading keys along |
 | **A copy of the browser's folder** (a backup, a second user of the computer, a disk without encryption) | Nothing that the page wrote. What the system swapped out is not known | **Everything needed to come in as that browser,** from anywhere, as long as the vault still holds its half. If the member goes on using the browser, the two copies spend each other's refresh tokens and the vault revokes the browser (SCR-060), but the thief has the keys from the first refresh on. If nobody uses the browser any more, only its line in the list of devices shows that something does |
-| **The same copy, after the member revoked that browser** | – | **Nothing.** The vault's half is gone, so the ciphertext stays closed. Unless the thief was online with it before |
+| **The same copy, after a logout or a revocation of that browser** | – | **Nothing.** The vault's half is gone, so the ciphertext stays closed. Unless the thief was online with it before. After a logout alone the key still stands in the list: with the vault in hand too, the thief could send as the member (1.10) |
 | **A stolen laptop that is switched off** | Nothing | With disk encryption: nothing. Without: as the copied folder, until the member revokes that browser in an app. *So how fast the member does it decides* |
 | **A bad program or extension in the browser** | The password, the session and the reading keys **at the next login** | The same keys **at once,** without waiting for a login |
 | **A changed page** (the vault, a false certificate) | The reading keys of whoever logs in while it lasts. The member has to type a password and scan | **The reading keys of whoever opens the address while it lasts.** No password and no scan stand in between, **at any visit for as long as the browser is remembered.** So a vault that is taken next year gets the keys that were stored this year |
 | **A script that a mail brings into the page** (a fault in cleaning HTML) | The keys of that visit | The same keys, and any later visit is an occasion |
 | **The vault's disk** | Nothing that opens mail | Its halves, which open nothing alone |
-| **The vault's disk or an old backup of it, and the copied folder** | – | **The reading keys, also after the member revoked that browser,** if the backup is older than that |
+| **The vault's disk or an old backup of it, and the copied folder** | – | **The reading keys, also after a logout or a revocation of that browser,** if the backup is older than that |
 | **The next person at a shared computer** | Nothing after a logout, or after 15 minutes | **The mailbox.** So the choice "shared or public computer" |
 
 **Plainly: the remembered browser is worse in each of these rows but the vault's disk.** What it gives for that: no login each time, and fewer occasions to type the password, or the web words, or to scan a stranger's picture (*judgment*). The vault's half buys one thing, and it is the one that counts after a loss: revoking a browser from another device closes the keys at rest, and not only the tokens. The three limits at the top of 1.10 stay whatever is built.
@@ -434,11 +458,11 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 
 **INV-12**, added after its present text, or after the shorter one that ADR-017 proposes:
 
-> Whoever controls the vault's host, or gets a certificate for the web name, can obtain the reading keys of a member who logs in on the web page, or whose browser is remembered, each time the page is opened while that lasts; for a remembered browser that includes keys that were stored there before. They can then read all mail of that member, stored and new, until the member's keys are changed, and send as that member until the web device is stopped. They do not obtain the ARK. The keys of a member who has not switched the page on are not affected; the ciphertext and metadata of every member lie behind the same listener. The member is told this before switching the page on, and it stands under every login.
+> Whoever controls the vault's host, or gets a certificate for the web name, can obtain the reading keys of a member who logs in on the web page, or whose browser is remembered, each time the page is opened while that lasts; for a remembered browser that includes keys that were stored there before. They can then read all mail of that member, stored and new, until the member's keys are changed, and send as that member until the web device is stopped or that browser is revoked. They do not obtain the ARK. The keys of a member who has not switched the page on are not affected; the ciphertext and metadata of every member lie behind the same listener. The member is told this before switching the page on, and it stands under every login.
 
 *Only with B, added:* "Whoever has the vault's disk and its login secret can also guess the password of such a member offline, and obtain the same."
 
-**INV-4**, added: "A browser that stays signed in is a registered device. The key of a web session that forgets counts as registered from the end of its login until the session ends. The calls before that, `/web/login/start`, `/web/login/finish` and `/web/collect`, change nothing but the login itself, the account's one open request, and the wait before the next login."
+**INV-4**, added: "A browser that stays signed in is a registered device, confirmed by an app; the one for web words is registered by an app ahead of its first login. The key of a web session that forgets counts as registered from the end of its login until the session ends. The calls before that, `/web/login/start`, `/web/login/finish` and `/web/collect`, change nothing but the login itself, the account's one open request, and the wait before the next login."
 
 **INV-10**, added: "For members who use the web page this rests on the edge not getting a certificate for the web name (SCR-082, 1.3)."
 
@@ -467,7 +491,7 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 > **On a computer that others use, choose "Shared or public computer: forget me".** Then nothing is kept there.
 > **What you give up.** The app keeps your stored mail secret even from the person who runs your server. The web page cannot promise that. Whoever controls the server can change the page without a sign, and could then read all your mail, old and new, and send in your name. In a browser that stays signed in, opening the page is enough for that, also years from now.
 > **The computer matters too.** Whoever can use it while it is unlocked can read your mail there and write in your name, without a password. Lock it when you leave. A bad program on it can take the keys to your mail: then somebody else can read all your mail, old and later, and send in your name, until you change your keys in the app. If you typed your web words there, make new ones. Files that you save stay there.
-> **If you lose a computer,** open the app, choose *Devices*, and revoke that browser. Do it soon: from then on nobody can open what is stored in it. If somebody may have used it before that, change your keys.
+> **If you lose a computer,** open the app, choose *Devices*, and revoke that browser. Do it soon: from then on nobody can open what is stored in it. If somebody may have used it before that, change your keys. **Do the same before you sell or give a computer away:** logging out is not enough for that.
 > The page never asks for your 24 recovery words. If a page does, close it: it is not ours.
 > You can switch this off here at any time.
 
@@ -476,7 +500,7 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 *On the page, under the login:*
 
 > Whoever runs this server could change this page and then read all your mail. For the strongest protection use the app. Check the address: mail.example.org. We never ask for your 24 words here.
-> [ Stay signed in on this browser ]  [ Shared or public computer: forget me ]
+> [ Stay signed in on this browser ] (not in a private window)  [ Shared or public computer: forget me ]
 
 *In the app, before it hands over the keys:*
 
@@ -499,12 +523,12 @@ This is also the notice of ADR-020, point 4, for the page.
 | New: the files and the web table | SCR-066, point b; the closed lists of 1.2 |
 | T20c4 (WebSocket) | SCR-066, point c |
 | New: the web login | `start` and `finish` up to the open request of 1.9; the limits of 1.5; unknown names |
-| New: the session | `web_session`, `web_access`, both forms of a session, their life, listing and ending, the end by a revoked app device and after a restore included; the origin `web` refused on every other listener; `GET /web/access`, `GET /web/sessions`, `POST /web/end`; the vault half in the answer to a refresh, and its deletion; a logout that revokes a remembered browser; `spec/auth.sql`, version 1 amended, and its line in `contracts.lock` |
+| New: the session | `web_session`, `web_access`, both forms of a session, their life, listing and ending, the end by a revoked app device and after a restore included; the origin `web` refused on every other listener; `GET /web/access`, `GET /web/sessions`, `POST /web/end`; the vault half in the answer to a refresh, and its deletion; a logout after which a remembered browser rests; the row in `web_session` for every web id, the entry made ahead included; `spec/auth.sql`, version 1 amended, and its line in `contracts.lock` |
 | New: the frames | New questions between `vault-core` and `vault-auth`, **with the numbers `0x40` to `0x4f`** (the CTO's ruling; `0x3b` to `0x3f` are SCR-070's). The card gives each its number |
 | T18, and the card for submissions | The methods that a web session may call; a submission by the web device that comes from a session |
 | `inkfold-keybundle` | Nothing of its own: the kind byte comes with SCR-069's card, **with kind 3** (1.10) |
 | `inkfold-crypto` | The key types `web-device` and `web-wrap` (1.8, 2.3); the wrap of 1.10, whose HKDF step runs in the browser |
-| New: **the remembered browser**, in the page | 1.10: the store, the locks, the tabs, forgetting; a lasting form of T51's `Store`. It is measured and run in real browsers first |
+| New: **the remembered browser**, in the page | 1.10: the store, the locks, the tabs, forgetting; a lasting form of T51's `Store`. It is measured and run in real browsers first. **Not released before SCR-069 has answered (a) to (c) of 1.10** |
 | T44 (`doctor`) | The web address, the certificate, the CAA records, the port (SCR-079, change 6) |
 | New, in the client library: **the page's login** | `/web/login/start`, `/web/login/finish` and `/web/collect`, the first call without a proof, and taking over `deviceId`, tokens and web keys. **A card of its own beside T51d**, which logs in through `/auth/login/*` and serves the native apps and the command-line client. It uses the OPAQUE half of T51b, the exchange of T51a and the token keeper of T51c. `plan/tasks/T51.md`, section 5 (pull request 119, not merged when this was written), lists every difference. *Its `collect` step belongs to form A* |
 
@@ -515,20 +539,20 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 ## Part 7. Tests
 
 1. **The wall stays for apps** (B5.11): `:8443` without a client certificate gives no HTTP byte, and the paths `/`, `/app.js` and `/web/login/*` are unknown there. Without `web_name` nothing listens on `:8444`. **With it and without a certificate:** a browser's connection is closed in the handshake and no HTTP byte is read; the challenge is answered only while an order is open.
-2. **Before the login:** every known path but the closed list gives `401` with no byte of its body read. Every path and method of 1.2, item 6, is refused with a good session. Another SNI is closed, another `Host` is `421`. **An access token of origin `web`, and a refresh with a web session's id, are refused on `:8443` in both access modes, at every path** (`inv_4_…`); a token of an app is refused on `:8444`.
+2. **Before the login:** every known path but the closed list gives `401` with no byte of its body read. Every path and method of 1.2, item 5, is refused with a good session. Another SNI is closed, another `Host` is `421`. **An access token of origin `web`, and a refresh with a web session's id, are refused on `:8443` in both access modes, at every path** (`inv_4_…`); a token of an app is refused on `:8444`. **The same for a resting entry, and for the entry made ahead for web words before the first login with them:** its key, signed as an app would, gets nothing at `/auth/login/*` and nothing on `:8443`.
 3. The PROXY header: missing, twice, cut, another version, from another address: closed. It is fuzzed (INV-5). The first TLS byte behind it arrives unchanged.
 4. **Limits:** the 30th and 31st start of a source; one account from 1,000 sources gets the 13 of the first hour; an app's login does not wait meanwhile, and a remembered browser neither; after a restart the account has 13 fresh starts, and no more.
 5. Known, unknown, suspended and switched-off names: the same status, fields and lengths; the times are measured.
 6. **The session that forgets, and the remembered browser:** for the first 12 hours, 30 minutes, the fifth, and a spent refresh token that touches no device; for the second 30 days, the 17th device, and a spent refresh token that revokes it; for both a suspension, "switch off", a password change. In the session that forgets two tabs have two ids, and one ends without the other. The `deviceId` of `collect` is the one that `/auth/refresh` takes, no `waiting` answer has it, and with another session's id a refresh is refused and ends neither session. With 16 devices a login that forgets still works. The ids of both at `/auth/login/start` are refused. A session that forgets is in no signed list, a remembered browser is, as kind 3. **One of two app devices is revoked: every web session, every remembered browser and the open request end at once,** also those that the other app confirmed, and that app stays.
 7. **The web keys** have no ARK, no secret half of the AIK, no secret primary key and no words (`inv_3_…`, by type and by a search of the bytes). A session cannot sign a device list that the vault or the edge accepts. A second app opens the wrapped web device's key; one whose public half is not in the list, one of another account and one with another `key_type` are refused. `/web/access` is `404` on `:8444`.
-8. **The login picture:** another session's; a request that a newer one replaced; 5 minutes. **A vault that gives the app a `sealTo`, a `sessionKey` or a `remember` other than the page's: nothing is sealed** (`inv_3_…`). The app refuses an id that stands in its list or among the revoked ones. "Only this once" in the app wins over "remember" on the page. A text of another form is refused. `sealed` for another request, account or install does not open; `collect` twice; a right password without a confirmation gets no token.
+8. **The login picture:** another session's; a request that a newer one replaced; 5 minutes. **A vault that gives the app a `sealTo`, a `sessionKey` or a `remember` other than the page's: nothing is sealed** (`inv_3_…`). The app refuses a revoked id, and one that stands in its list with another key or another kind. With the same key it signs no new list. "Only this once" in the app wins over "remember" on the page: the page opens `sealed`, nothing is stored, the list is unchanged and the session has the id of `request`. A text of another form is refused. `sealed` for another request, account or install does not open; `collect` twice; a right password without a confirmation gets no token.
 9. **The web words:** a wrong word; no signature, one for another request, or **one by the web device's key**; an older serial; new words make the old ones useless on the vault. **New words bring a new wrapping key:** the old words and the old wrapping key do not open the new `webKeys`. After a revoked app device, a recovery or a reset `way: "words"` is refused like a wrong password, and no `web_wrap` is left. **Staying signed in with words:** the entry made ahead is used; a second such login ends the first; after a logout the words work again.
 10. An unknown way is refused by the vault and by the client. `password` is unknown.
 11. A taken edge asks a test authority for a certificate, with and without the CAA records.
 12. `inv_7_…`: no password, login picture, key half, word, login name, token, full address or key in any log.
 
 13. **The remembered browser,** in Chrome, Edge, Firefox and Safari: a reload, a closed browser and a restart of the computer need no login. The store has the ciphertext, two keys that `exportKey` refuses, the tokens and the id, **and no web key, vault half, subject or mail** (a search of the bytes on the disk). Without the vault half, with that of another browser, another account's `info` or a changed ciphertext nothing opens. No answer but that of `collect` and of a refresh has the vault half (`inv_3_…`).
-14. **Ending it** from an app: the open page is out at the next call and deletes its store; a copy of the folder made before gets neither tokens nor the vault half, and does not open. The same after a logout, also one without an answer once the page was opened again, and after 30 days. After a restore of `auth.db` neither form works.
+14. **Ending it** from an app: the open page is out at the next call and deletes the keys to the mail and the tokens; a copy of the folder made before gets neither tokens nor the vault half, and does not open. The same after a logout, also one without an answer once the page was opened again, and after 30 days. **After a logout the next confirmed login has the same id, and the signed list is byte for byte the same.** The same after a login that was not collected in 5 minutes. After a revocation the old id and the old key are refused and the page makes new ones. Until the confirmation a resting entry gets no token, no vault half and no answer to a refresh. After a restore of `auth.db` neither form works.
 15. Two copies of one folder, both used: the browser is revoked, and no other device is touched. Its submissions are refused by the edge from the next list on.
 16. Ten tabs that open at once: one refresh, one socket, no session ended. A logout in one signs out all. The browser is killed between the refresh and the writing of the pair: no login is asked for (SCR-060's kept token).
 17. The store is missing, refused, half written, or deleted while the page is open: a login or the session that forgets, and never an error without words. "Forget me": every store of the browser is empty after the login, a reload and a logout.
@@ -541,7 +565,7 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 3. The web name, its DNS records and the account at a certificate authority (G5).
 4. Whether V1 or the pilot waits for the page. Not said.
 
-**The CTO:** the web keys in place of the account key (1.8); web words, and whether they satisfy the directive (2.3); the remembered browser: its own sending key, `kind` 3 and the 256 revoked ids of SCR-069, no end but 30 days without a visit (1.10); one browser made ahead for the web words (2.3); a login after each reload and for each tab in the session that forgets (1.7); the picture in place of six digits (2.1); that a page may list and end sessions (1.6); a second name and port (1.2); the CAA record as a condition (1.3); the PROXY header (1.4); that a stranger can keep a web login shut (1.5); the times of 1.7.
+**The CTO:** the web keys in place of the account key (1.8); web words, and whether they satisfy the directive (2.3); the remembered browser: its own sending key, `kind` 3 and the 256 revoked ids of SCR-069 (1.10, (a) to (c)), no end but 30 days without a visit (1.10); one browser made ahead for the web words (2.3); a login after each reload and for each tab in the session that forgets (1.7); the picture in place of six digits (2.1); that a page may list and end sessions (1.6); a second name and port (1.2); the CAA record as a condition (1.3); the PROXY header (1.4); that a stranger can keep a web login shut (1.5); the times of 1.7.
 
 **The cryptographer (B6.9), before real mail:** the web keys and their seal; the hash in the login picture; the wraps; **the keys at rest in a remembered browser (1.10)**; the key made ahead for the web words (2.3); that OPAQUE's messages do not bind the session key, which only the vault ties to the attempt.
 

@@ -191,11 +191,12 @@ pub fn registration_finish(upload: &[u8]) -> Result<[u8; RECORD_LEN], Error> {
 pub struct LoginState(Zeroizing<[u8; LOGIN_STATE_LEN]>);
 
 impl LoginState {
-    /// Checks KE3 and gives the session key.
+    /// Checks KE3 and gives the session key. The caller drops the state after one call. It is borrowed, because
+    /// a move would leave a copy behind that nothing wipes.
     ///
     /// # Errors
     /// `InvalidMessage` if KE3 has the wrong length, `LoginFailed` if it is not the right one.
-    pub fn finish(self, ke3: &[u8]) -> Result<SessionKey, Error> {
+    pub fn finish(&self, ke3: &[u8]) -> Result<SessionKey, Error> {
         let ke3 = received::<KE3_LEN>(ke3)?;
         let ke3 = CredentialFinalization::deserialize(ke3).map_err(|_| Error::InvalidMessage)?;
         let state = ServerLogin::<Suite>::deserialize(&*self.0).map_err(|_| Error::Internal)?;

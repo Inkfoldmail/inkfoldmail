@@ -14,9 +14,9 @@ use opaque_ke::{
 };
 use proptest::prelude::*;
 use rand_core::OsRng;
-use sha2::{Digest, Sha256, Sha512};
+use sha2::Sha512;
 
-use super::{LoggedIn, Logins, Open, Record, Refusal, Started, password_finish};
+use super::{Confirmed, LoggedIn, Logins, Open, Record, Refusal, Started, password_finish};
 use crate::opaque::{LoginState, ServerSetup, key_stretching};
 
 /// The client's side of the suite, as in the tests of `opaque`.
@@ -162,14 +162,12 @@ impl Vault {
         attempt.ke3(&ke2, None).unwrap()
     }
 
-    /// What the caller must do: compare the record, store tokens, and only then report it.
+    /// What the caller must do: confirm the record, store tokens, and only then report it.
     fn finish(&mut self, device: DeviceId, ke3: &[u8; 64], now: u64) -> Result<(), Refusal> {
         let login = self.logins.login_finish(device, ke3, now)?;
+        assert_eq!(login.account(), ACCOUNT);
+        let login = login.confirm(self.record.as_deref())?;
         assert!(login.account() == ACCOUNT && login.device() == device);
-        let stored = self.record.as_deref().map(Sha256::digest);
-        if stored.is_none_or(|stored| stored[..] != login.record_sha256()) {
-            return Err(Refusal::LoginFailed);
-        }
         self.logins.tokens_stored(login);
         Ok(())
     }
@@ -179,6 +177,13 @@ impl Vault {
         let response = self.password_start(device, &change.request, now).unwrap();
         self.store(&change.upload(&response, None));
     }
+}
+
+fn confirmed(record: Option<&[u8]>, login: LoggedIn) -> Confirmed {
+    let Ok(confirmed) = login.confirm(record) else {
+        panic!("the record is still the stored one")
+    };
+    confirmed
 }
 
 const FAILED: Result<(), Refusal> = Err(Refusal::LoginFailed);
@@ -270,6 +275,27 @@ fn a_start_that_is_refused_leaves_the_open_login_alone() {
     let malformed = vault.start(PHONE, &[MALFORMED; 96], 1).err();
     assert_eq!(malformed, Some(Refusal::Malformed));
     assert_eq!(vault.finish(PHONE, &ke3, 1), Ok(()));
+}
+
+#[test]
+fn a_password_start_leaves_the_open_login_of_its_device_alone() {
+    let mut vault = Vault::new();
+    let ke3 = vault.open(PHONE, PASSWORD, 0);
+    assert_eq!(vault.password_guess(PHONE, 1), Ok(()));
+    assert_eq!(vault.finish(PHONE, &ke3, 1), Ok(()));
+}
+
+#[test]
+fn a_start_that_is_refused_drops_the_old_logins_too() {
+    let mut vault = Vault::new();
+    vault.open(LAPTOP, PASSWORD, 0);
+    // The phone's third start at 60 s makes it wait 4 s.
+    for now in [0, 1, 60] {
+        assert_eq!(vault.guess(PHONE, now), Ok(()));
+    }
+    assert!(vault.logins.devices[&LAPTOP].open.is_some());
+    assert_eq!(vault.guess(PHONE, 61), wait(3));
+    assert!(vault.logins.devices[&LAPTOP].open.is_none());
 }
 
 // --- What a client may notice ---
@@ -366,15 +392,19 @@ fn the_wait_never_grows_past_15_minutes() {
     let mut vault = Vault::new();
     let mut now = 0;
     // Past 32 and 64, where a shift would overflow.
-    for _ in 0..70 {
+    for start in 1..=70 {
         assert_eq!(vault.guess(PHONE, now), Ok(()));
+        if start >= 11 {
+            assert_eq!(vault.guess(PHONE, now), wait(900));
+        }
         now += 900;
     }
     vault.logins.devices.get_mut(&PHONE).unwrap().starts = u32::MAX;
     assert_eq!(vault.guess(PHONE, now), Ok(()));
     assert_eq!(vault.guess(PHONE, now), wait(900));
     assert_eq!(vault.guess(PHONE, now + 900), Ok(()));
-    // A time that runs back is a mistake of the caller. The wait still stays within its limits.
+    // A time that runs back is a mistake of the caller. No answer says more than 900 s, but the wait ends only
+    // when the clock has caught up.
     assert_eq!(vault.guess(PHONE, 0), wait(900));
 }
 
@@ -410,7 +440,9 @@ fn a_finished_login_sets_the_count_back_once_its_tokens_are_stored() {
     };
     // The tokens are not stored yet.
     assert_eq!(vault.guess(PHONE, 7), wait(8));
-    vault.logins.tokens_stored(login);
+    vault
+        .logins
+        .tokens_stored(confirmed(vault.record.as_deref(), login));
     assert_eq!(vault.password_guess(PHONE, 7), Ok(()));
     assert_eq!(vault.password_guess(PHONE, 7), wait(1));
 }
@@ -423,7 +455,9 @@ fn a_start_between_a_finish_and_its_tokens_stays_open() {
         panic!("the login is good")
     };
     let second = vault.open(PHONE, PASSWORD, 1);
-    vault.logins.tokens_stored(login);
+    vault
+        .logins
+        .tokens_stored(confirmed(vault.record.as_deref(), login));
     assert_eq!(vault.finish(PHONE, &second, 1), Ok(()));
 }
 
@@ -465,7 +499,9 @@ fn a_device_that_is_gone_leaves_nothing_behind() {
     };
     vault.logins.forget(PHONE);
     // A login that was being stored meanwhile does not bring the entry back.
-    vault.logins.tokens_stored(login);
+    vault
+        .logins
+        .tokens_stored(confirmed(vault.record.as_deref(), login));
     assert!(vault.logins.devices.keys().eq(&[LAPTOP]));
     assert_eq!(vault.finish(LAPTOP, &laptop, 0), Ok(()));
 }
@@ -591,12 +627,12 @@ fn inv_7_nothing_that_holds_a_login_or_a_record_can_be_printed() {
         Probe::<LoginState>::HAS_DEBUG,
         Probe::<Started>::HAS_DEBUG,
         Probe::<LoggedIn>::HAS_DEBUG,
+        Probe::<Confirmed>::HAS_DEBUG,
         Probe::<Record>::HAS_DEBUG,
         Probe::<ServerSetup>::HAS_DEBUG,
         Probe::<Refusal>::HAS_DEBUG,
     ];
-    assert_eq!(
-        printable,
-        [false, false, false, false, false, false, false, false, true]
-    );
+    let mut expected = [false; 10];
+    expected[9] = true;
+    assert_eq!(printable, expected);
 }

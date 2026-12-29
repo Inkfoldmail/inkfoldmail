@@ -2,10 +2,10 @@
 //! how a missing or damaged record is hidden from the client, how a password is changed, and how long a device
 //! must wait before it may guess again.
 //!
-//! A login gives a fact, [`LoggedIn`], and no token. The caller, in this order and in one transaction:
-//! reads the stored record again, makes tokens only if its SHA-256 is still [`LoggedIn::record_sha256`], and
-//! stores them. Then it calls [`Logins::tokens_stored`]. With another record, or none, the answer is *login
-//! failed* and there is no such call. That ends every login that a password change crossed.
+//! A login gives a fact, [`LoggedIn`], and no token. The caller, in one transaction, reads the stored record
+//! again, calls [`LoggedIn::confirm`] with it, and makes and stores the tokens. Then it gives the
+//! [`Confirmed`] to [`Logins::tokens_stored`]. With another record, or none, the answer is *login failed*.
+//! That ends every login that a password change crossed.
 //!
 //! **Every `now` is in seconds of a monotonic clock**, read while the caller holds its lock on [`Logins`]. It
 //! stands for no date.
@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 
 use inkfold_wire::{AccountId, DeviceId};
 use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
 use zeroize::Zeroizing;
 
 use crate::opaque::{
@@ -49,7 +50,8 @@ pub struct Started {
     pub damaged_record: bool,
 }
 
-/// This device logged in. Only [`Logins::login_finish`] makes one.
+/// This device logged in, with the record that its start used. Only [`Logins::login_finish`] makes one.
+/// Tokens need a [`Confirmed`].
 #[must_use]
 pub struct LoggedIn {
     account: AccountId,
@@ -63,15 +65,40 @@ impl LoggedIn {
         self.account
     }
 
+    /// Compares `stored`, the record of [`Self::account`] that is stored now, with the one that the start used.
+    /// **Call it inside the transaction that makes the tokens, with the record read in that transaction.** No
+    /// type can prove that, and outside it a password change may come in between.
+    ///
+    /// # Errors
+    /// `LoginFailed` if the record is another one by now, or gone.
+    pub fn confirm(self, stored: Option<&[u8]>) -> Result<Confirmed, Refusal> {
+        let same =
+            stored.is_some_and(|record| Sha256::digest(record).ct_eq(&self.record_sha256).into());
+        same.then_some(Confirmed {
+            account: self.account,
+            device: self.device,
+        })
+        .ok_or(Refusal::LoginFailed)
+    }
+}
+
+/// A login whose record is still the stored one, so its device may get tokens. Only [`LoggedIn::confirm`]
+/// makes one.
+#[must_use]
+pub struct Confirmed {
+    account: AccountId,
+    device: DeviceId,
+}
+
+impl Confirmed {
+    #[must_use]
+    pub fn account(&self) -> AccountId {
+        self.account
+    }
+
     #[must_use]
     pub fn device(&self) -> DeviceId {
         self.device
-    }
-
-    /// The SHA-256 of the record that the start used. No tokens unless the stored record still has it.
-    #[must_use]
-    pub fn record_sha256(&self) -> [u8; 32] {
-        self.record_sha256
     }
 }
 
@@ -125,9 +152,9 @@ impl Device {
 }
 
 /// The open logins and the waits. A wait belongs to a device and not to its account, so that a thief with one
-/// device cannot make the member's other devices wait (the CTO's ruling of 2026-12-29). One entry for each device that has started, until
-/// [`Self::forget`]. In memory only, so a restart ends every open login and every wait. No `Debug`, on
-/// purpose.
+/// device cannot make the member's other devices wait (the CTO's ruling of 2026-12-29). One entry for each
+/// device that has started, until [`Self::forget`]. In memory only, so a restart ends every open login and
+/// every wait. No `Debug`, on purpose.
 pub struct Logins {
     open_seconds: u64,
     devices: BTreeMap<DeviceId, Device>,
@@ -142,9 +169,7 @@ impl Logins {
             devices: BTreeMap::new(),
         }
     }
-}
 
-impl Logins {
     /// Answers KE1 with KE2 and opens a login, in place of an open one of this device.
     /// **The caller has already checked the device's proof**, and `account` is the one the device belongs to.
     ///
@@ -213,7 +238,7 @@ impl Logins {
             .get_mut(&device)
             .and_then(|entry| entry.open.take())
             .ok_or(Refusal::LoginFailed)?;
-        // The session key is wiped at once: nothing uses it.
+        // The session key is dropped at once: nothing uses it. The state is wiped in its box.
         open.state.finish(ke3).map_err(|error| match error {
             opaque::Error::Internal => Refusal::Internal,
             _ => Refusal::LoginFailed,
@@ -228,7 +253,7 @@ impl Logins {
     /// The tokens of this login are on disk: the next start of its device is free.
     // By value, so that one login sets the count back once.
     #[allow(clippy::needless_pass_by_value)]
-    pub fn tokens_stored(&mut self, login: LoggedIn) {
+    pub fn tokens_stored(&mut self, login: Confirmed) {
         if let Some(entry) = self.devices.get_mut(&login.device) {
             entry.starts = 0;
         }

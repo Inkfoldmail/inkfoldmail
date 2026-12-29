@@ -127,6 +127,11 @@ card's own branch and arrives here when that card merges.
 | [T23b](../plan/tasks/T23.md) | the queue, the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
+| [T30a](../plan/tasks/T30.md) | make a backup set, and check one | none | none | waits for SCR-078 (proposed) |
+| [T30b](../plan/tasks/T30.md) | restore and rollback | none | none | waits for SCR-078 (proposed) and T30a |
+| [T30c](../plan/tasks/T30.md) | closing `system.db` and `auth.db` after a restore | none | none | waits for SCR-078 (proposed) |
+| [T30d](../plan/tasks/T30.md) | the edge remembers how far the vault had come (outline) | none | none | waits for SCR-087 (not written), T27d, T15g3 and T20d |
+| [T30e](../plan/tasks/T30.md) | the restore drill, `fsck`, `support-bundle` (outline) | none | none | waits for T20d and SCR-001 |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b](../plan/tasks/T32.md) | migrations across all databases at start-up | none | none | card on `main`, not started |
 | [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db` | 93 | merged (93) |
@@ -136,9 +141,23 @@ card's own branch and arrives here when that card merges.
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd` | none | none | card on `main`, not started |
 | [T39](../plan/tasks/T39.md) | TCP gate | none | none | card on `main`, not started |
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |
-| [T44c](../plan/tasks/T44.md) | the DNS records whose right value only the edge knows (outline) | none | none | card on `main`, not started |
-| [T44d](../plan/tasks/T44.md) | the facts of running hosts (outline) | none | none | card on `main`, not started |
-| [T44e](../plan/tasks/T44.md) | `init` (outline) | none | none | card on `main`, not started |
+| [T44c1](../plan/tasks/T44.md) | the web address and the CAA records in DNS | none | none | waits for SCR-079 and SCR-086 (both proposed) |
+| [T44c2](../plan/tasks/T44.md) | the web certificate and port 443 (outline) | none | none | waits for T48a2 and T20c5 |
+| [T44c3](../plan/tasks/T44.md) | the DKIM records against the edge's keys (outline) | none | none | waits for T13d |
+| [T44c4](../plan/tasks/T44.md) | MTA-STS, TLS-RPT and TLSA (outline) | none | none | waits for SCR-086 (proposed) and T48b; after the first install |
+| [T44d1](../plan/tasks/T44.md) | `doctor` on the vault's files | none | none | released, not started |
+| [T44d2](../plan/tasks/T44.md) | clock and WireGuard (outline) | none | none | waits for SCR-086 (proposed) and real output of the two tools |
+| [T44d3](../plan/tasks/T44.md) | the EVP round trip, port 25, the test mail (outline) | none | none | waits for SCR-086 (proposed), T15g3 and T24 |
+| [T44e1](../plan/tasks/T44.md) | `init vault`: the empty data directory and its two databases | none | none | waits for the ruling on the vault's UIDs |
+| [T44e2](../plan/tasks/T44.md) | `init`, whole (outline) | none | none | waits for SCR-086 (proposed), T27c, T13d and T45b |
+| [T45a](../plan/tasks/T45.md) | the release build, checked | none | none | released, not started |
+| [T45b](../plan/tasks/T45.md) | the edge under systemd | none | none | card written, not released |
+| [T45c](../plan/tasks/T45.md) | the vault's image and its Compose file | none | none | waits for the ruling on the vault's UIDs |
+| [T45d](../plan/tasks/T45.md) | the real start of both hosts, joined (outline) | none | none | waits for T13b2, T15g4, T12c5, T39, T20d and T22d3 |
+| [T45e](../plan/tasks/T45.md) | update metadata and client (outline) | none | none | after the first install |
+| [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for SCR-079 (proposed) and G3 |
+| [T48a2](../plan/tasks/T48.md) | the order at a certificate authority (outline) | none | none | waits for T48a1, T20c5 and T39 |
+| [T48b, T48c, T29a](../plan/tasks/T48.md) | ACME for `edge-public`, WKD, the MTA-STS policy file (outline) | none | none | after the first install |
 
 | No card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -192,8 +211,11 @@ here, so the heading stands for every split.
   hash chain) is merged (pull request 49). T27c (the signed configuration) and T27d (the audit record) are
   named in T27b's card and have no card yet.
 - **T32** is split into T32a, T32b and T32c by its card, and T32c1 is the first part of T32c.
-- **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c, T44d and T44e (`init`); there is
-  no T44b.
+- **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c1 to T44c4, T44d1 to T44d3, and T44e1 and
+  T44e2 (`init`); there is no T44b.
+- **T30** is split into T30a to T30e by its card. **T45** is split into T45a to T45e, and has the images and `deploy/`,
+  for which B11.6 has no card (the CTO, 2026-12-29). **T48** is split into T48a1, T48a2, T48b and T48c, and its file has
+  T29 too.
 - **T18** is split into T18a1, T18a2, T18a3 (the `/changes` calculation, which T18's card on `main` still lists under
   T18a2 too) and T18b.
 - The draft of **T17**, on its own branch, proposes a split of its own. It has one row here until its card is on
@@ -216,4 +238,6 @@ here, so the heading stands for every split.
 
 ## Change requests on a branch that the work above waits for or may meet
 
+- SCR-078 (backup and restore), SCR-079 (the web address) and SCR-086 (the sets of `doctor`, the first DNS records) are
+  proposed, in the pull request that brings T30, T45 and T48. SCR-087 (the edge's memory of the vault) is not written.
 - SCR-033 (the signed configuration, T27c) is on `36-scr-config`, not on `main`. T13b2 and T15g4 wait for it.

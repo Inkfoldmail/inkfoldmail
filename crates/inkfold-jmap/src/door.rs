@@ -1,9 +1,20 @@
 use std::fmt;
 
+use inkfold_wire::{
+    Answer, Arguments, Budget, Call, Error, MethodError, MethodErrorType, Request, Response, read,
+};
+
 use crate::method::Method;
 
 #[cfg(test)]
 mod tests;
+
+/// The most calls in one request (B5.6, `maxCallsInRequest`).
+const MAX_CALLS: usize = 16;
+/// The most objects in one call (B5.6, `maxObjectsInGet` and `maxObjectsInSet`).
+const MAX_OBJECTS: usize = 256;
+/// Once the answers of a request have more bytes than this, no later call is run (SCR-060, decision 2).
+const MAX_ANSWERED: usize = 8_388_608;
 
 /// The roles of B5.10, the lowest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -41,6 +52,7 @@ static TABLE: &[Row] = &[
         Scope::OwnAccount,
     ),
     (Method::ThreadGet, Role::Member, Scope::OwnAccount),
+    (Method::EmailSubmissionGet, Role::Member, Scope::OwnAccount),
     (Method::EmailSubmissionSet, Role::Member, Scope::OwnAccount),
     (Method::KeyGet, Role::Member, Scope::OwnAccount),
     (Method::KeySet, Role::Member, Scope::OwnAccount),
@@ -100,16 +112,52 @@ impl<'a> AllowedCall<'a> {
 
 /// What runs the calls that the door lets through.
 pub trait Handlers {
-    type Answer;
-
-    fn handle(&mut self, call: AllowedCall<'_>) -> Self::Answer;
+    /// Runs one call. The arguments are strict JSON and nothing more: their type is still to be asked for, with
+    /// `arguments.into_type()`, and what does not fit is `invalidArguments`. After that come `ifInState` or
+    /// `sinceState`, and then the method's own checks (SCR-061, 1.7).
+    ///
+    /// # Errors
+    ///
+    /// Why the whole call failed. An answer that cannot be written is `serverFail`, which says that the call
+    /// changed nothing (RFC 8620, 3.6.2). So a `/set` writes its [`Answer`] before it commits.
+    fn handle(
+        &mut self,
+        call: AllowedCall<'_>,
+        arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType>;
 }
 
-/// Why a call was refused. It carries nothing of the input (INV-7).
+/// Why a whole request was refused. No call of it ran. It carries nothing of the input (INV-7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Refusal {
+pub enum RequestRefusal {
     RevokedDevice,
     UnprovenDevice,
+    /// The body is no request. Or, with [`Error::Unwritable`], the response could not be written: that is a
+    /// fault of ours, and the only refusal after which calls may have run.
+    Json(Error),
+    TooManyCalls,
+    /// `using` has a name that the Session does not show.
+    UnknownCapability,
+}
+
+impl fmt::Display for RequestRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::RevokedDevice => "the device is revoked",
+            Self::UnprovenDevice => "the device is not proven",
+            Self::Json(error) => return error.fmt(f),
+            Self::TooManyCalls => "the request has too many calls",
+            Self::UnknownCapability => "the request uses an unknown capability",
+        })
+    }
+}
+
+impl std::error::Error for RequestRefusal {}
+
+/// Why the door refused one call, in the order of its checks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refusal {
+    /// Also a method whose capability is not in `using`.
     UnknownMethod,
     /// The method has no row in the authorisation table.
     NoRow,
@@ -119,49 +167,102 @@ pub enum Refusal {
     NotOwnAccount,
 }
 
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::RevokedDevice => "the device is revoked",
-            Self::UnprovenDevice => "the device is not proven",
-            Self::UnknownMethod => "no such method",
-            Self::NoRow => "the method has no authorisation row",
-            Self::RoleTooLow => "the role is too low",
-            Self::NoAccount => "the call names no account",
-            Self::NotOwnAccount => "the account is not the caller's",
-        })
+/// The names of SCR-060, decision 3.
+impl From<Refusal> for MethodErrorType {
+    fn from(refusal: Refusal) -> Self {
+        match refusal {
+            Refusal::UnknownMethod => Self::UnknownMethod,
+            Refusal::NoRow => Self::ServerFail,
+            Refusal::RoleTooLow | Refusal::NotOwnAccount => Self::Forbidden,
+            Refusal::NoAccount => Self::InvalidArguments,
+        }
     }
 }
 
-impl std::error::Error for Refusal {}
-
-/// Judges one method call, by the name and the account id it gives, and runs it when it is allowed.
+/// Reads the body of a request, judges each call and runs the allowed ones in their order. A refused call does
+/// not stop the next (RFC 8620, 3.6.2). `served` has the names of the capabilities that the Session shows.
 ///
 /// # Errors
 ///
-/// The first check that fails, in the order of [`Refusal`]. The handlers have not seen the call then.
-pub fn call<H: Handlers>(
+/// The first check of the request that fails, in the order of [`RequestRefusal`]. A device that is not
+/// registered is refused before a byte of the body is read (INV-4).
+pub fn serve<H: Handlers>(
     caller: Caller<'_>,
-    method: &str,
-    account: Option<&str>,
+    body: &[u8],
+    budget: &mut Budget,
+    served: &[&str],
     handlers: &mut H,
-) -> Result<H::Answer, Refusal> {
-    let allowed = judge(TABLE, caller, method, account)?;
-    Ok(handlers.handle(allowed))
+) -> Result<Response, RequestRefusal> {
+    match caller.device {
+        DeviceStanding::Registered => {}
+        DeviceStanding::Revoked => return Err(RequestRefusal::RevokedDevice),
+        DeviceStanding::NotProven => return Err(RequestRefusal::UnprovenDevice),
+    }
+    let Request {
+        using,
+        method_calls,
+    } = read(body, budget).map_err(RequestRefusal::Json)?;
+    if method_calls.len() > MAX_CALLS {
+        return Err(RequestRefusal::TooManyCalls);
+    }
+    if !using.iter().all(|name| served.contains(&name.as_str())) {
+        return Err(RequestRefusal::UnknownCapability);
+    }
+    let mut response = Response::default();
+    for Call(name, arguments, id) in method_calls {
+        // First, so that it says nothing about the method or the account (SCR-060, decision 3).
+        let answer = if response.written() > MAX_ANSWERED {
+            Err(MethodErrorType::RequestTooLarge)
+        } else {
+            run(caller, &using, &name, arguments, handlers)
+        };
+        let pushed = match answer {
+            Ok(answer) => response.push(&name, &answer, &id),
+            Err(kind) => Answer::of(&MethodError { kind })
+                .and_then(|answer| response.push("error", &answer, &id)),
+        };
+        pushed.map_err(RequestRefusal::Json)?;
+    }
+    Ok(response)
+}
+
+fn run<H: Handlers>(
+    caller: Caller<'_>,
+    using: &[String],
+    name: &str,
+    arguments: Arguments,
+    handlers: &mut H,
+) -> Result<Answer, MethodErrorType> {
+    let allowed = judge(TABLE, caller, using, name, arguments.text("accountId"))?;
+    if objects(name, &arguments) > MAX_OBJECTS {
+        return Err(MethodErrorType::RequestTooLarge);
+    }
+    if allowed.method.is_deferred() {
+        return Err(MethodErrorType::UnknownMethod);
+    }
+    handlers.handle(allowed, arguments)
+}
+
+/// How many objects a call names. An id that stands twice counts twice.
+fn objects(name: &str, arguments: &Arguments) -> usize {
+    let members: &[&str] = if name.ends_with("/get") || name == "Device/revoke" {
+        &["ids"]
+    } else if name.ends_with("/set") {
+        &["create", "update", "destroy"]
+    } else {
+        &[]
+    };
+    members.iter().map(|member| arguments.count(member)).sum()
 }
 
 fn judge<'a>(
     table: &[Row],
     caller: Caller<'a>,
+    using: &[String],
     method: &str,
     account: Option<&str>,
 ) -> Result<AllowedCall<'a>, Refusal> {
-    match caller.device {
-        DeviceStanding::Registered => {}
-        DeviceStanding::Revoked => return Err(Refusal::RevokedDevice),
-        DeviceStanding::NotProven => return Err(Refusal::UnprovenDevice),
-    }
-    let method = Method::from_name(method).ok_or(Refusal::UnknownMethod)?;
+    let method = Method::find(method, using).ok_or(Refusal::UnknownMethod)?;
     let row = table.iter().find(|row| row.0 == method);
     let (_, lowest, scope) = row.ok_or(Refusal::NoRow)?;
     if caller.role < *lowest {

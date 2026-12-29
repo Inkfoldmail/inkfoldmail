@@ -249,29 +249,78 @@ fn a_spool_that_stops_reading_ends_the_session_at_the_deadline() {
     assert!(given.load(SeqCst) < 64, "{given:?}");
 }
 
-/// The stand-in reads nothing. On macOS the buffer of a socket holds 8,192 bytes, so among these lengths are some with
-/// room for `Commit` and some without. On Linux there is room for all of them.
+/// The connection has room for `room` bytes and nobody reads.
+fn commit_with_room_for(room: usize) -> (Commit, bool) {
+    paused(async {
+        let (stream, _reader) = duplex(room);
+        let mut order = Order::new();
+        for frame in [
+            SessionToSpool::Record(record([0; 4]).record()),
+            SessionToSpool::EdgeSig(sig()),
+        ] {
+            assert!(order.next(&frame) == Verdict::GoOn);
+        }
+        let mut out = Out {
+            stream,
+            room: ROOM,
+            order,
+            frame: Vec::new(),
+        };
+        let mut commit = Commit::NotSent;
+        let sent = out.commit(&mut commit).await.is_ok();
+        (commit, sent)
+    })
+}
+
+#[test]
+fn a_part_of_commit_that_was_taken_counts() {
+    for room in 1..COMMIT.len() {
+        let (commit, sent) = commit_with_room_for(room);
+        assert_eq!((commit, sent), (Commit::Begun, false), "{room}");
+        assert_eq!(result(None, commit), HandedOver::MayBeStored);
+    }
+    assert_eq!(commit_with_room_for(COMMIT.len()), (Commit::Sent, true));
+}
+
+/// The stand-in reads nothing, so the connection fills up. In some of these messages its end comes right between the
+/// last signature and `Commit`.
+///
+/// macOS counts bytes, 8,192 of them, so there the length of one piece finds that place. Linux counts the memory of
+/// each write, some 700 to 1,000 bytes for a small one, against `net.core.wmem_default`, 212,992 as a rule. There the
+/// number of small frames finds it, between 200 and 300.
 #[test]
 fn not_stored_is_said_only_if_no_byte_of_commit_was_taken() {
-    let mut results = Vec::new();
-    for len in 7_980..8_080 {
+    // `Record` with small lengths; a signature.
+    let (begin, end) = (43 + ROUTING.len(), 69);
+    let by_length = (7_980..8_080).map(|len| {
+        // The length has two bytes, in `Record` and in the piece.
+        let before = (begin + 1) + (6 + 1 + len as usize) + end;
+        (vec![[0, 0, len, 0]], before)
+    });
+    let by_number = (0..=100).map(|pieces| {
+        let lens = (0..100).map(|number| [u32::from(number < pieces), 0, 0, 0]);
+        (lens.collect(), 100 * (begin + end) + pieces * (6 + 1))
+    });
+    let (mut may_be_stored, mut commit_alone_had_no_room) = (0, 0);
+    for (lens, before) in by_length.chain(by_number) {
         let place = Place::new();
-        let result = paused(place.hand_over(1, vec![record([0, 0, len, 0])]));
-        let (seen, _) = drain(&place.accept());
-        // `Record`, the piece and the signature.
-        let before = 44 + ROUTING.len() + 7 + len as usize + 69;
-        let expected = if seen.len() > before {
+        let records: Vec<Fake> = lens.into_iter().map(record).collect();
+        let result = paused(place.hand_over(records.len(), records));
+        let taken = drain(&place.accept()).0.len();
+        let expected = if taken > before {
+            may_be_stored += 1;
             HandedOver::MayBeStored
         } else {
+            commit_alone_had_no_room += usize::from(taken == before);
             HandedOver::NotStored
         };
-        assert_eq!(result, expected, "{len}: {} of {before}", seen.len());
-        results.push(result);
+        assert_eq!(result, expected, "{taken} of {before}");
     }
-    results.dedup();
-    if cfg!(target_os = "macos") {
-        assert_eq!(results, [HandedOver::MayBeStored, HandedOver::NotStored]);
-    }
+    assert!(may_be_stored > 0, "no message had room");
+    assert!(
+        commit_alone_had_no_room > 0,
+        "the end of the room was not met"
+    );
 }
 
 #[test]

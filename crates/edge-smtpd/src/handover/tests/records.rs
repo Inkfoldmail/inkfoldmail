@@ -80,32 +80,47 @@ fn each_part_arrives_in_its_place_in_full_pieces() {
 }
 
 #[test]
-fn a_part_of_another_length_ends_it_before_the_signature() {
-    let small = [3, 4, 5, 2];
-    let large = [70_000, 60_000, 200_000, 1_234];
-    for real in [small, large] {
+fn a_part_of_another_length_ends_it_at_the_end_of_that_part() {
+    // The pieces that are full at the end of each part.
+    let small = ([3, 4, 5, 2], [0, 0, 0, 0]);
+    let large = ([70_000, 60_000, 200_000, 1_234], [1, 1, 5, 5]);
+    for (real, full) in [small, large] {
         for part in 0..4 {
             let mut announced = real;
             announced[part] += 1;
-            refuses(announced, real);
+            refuses(announced, real, full[part]);
             announced[part] -= 2;
-            refuses(announced, real);
+            refuses(announced, real, full[part]);
             for other in 0..part {
                 let mut exchanged = real;
                 exchanged.swap(part, other);
-                refuses(exchanged, real);
+                refuses(exchanged, real, full[other]);
             }
         }
     }
-    refuses([0, 0, 0, 0], [0, 0, 0, 1]);
-    refuses([0, 0, 0, 1], [0, 0, 0, 0]);
+    refuses([0, 0, 0, 0], [0, 0, 0, 1], 0);
+    refuses([0, 0, 0, 1], [0, 0, 0, 0], 0);
 }
 
-fn refuses(announced: [u32; 4], real: [u32; 4]) {
+/// Nothing goes out behind the full pieces of the first part that differs, and so no signature.
+fn refuses(announced: [u32; 4], real: [u32; 4], pieces: usize) {
     let (result, seen) = taken(1, vec![lying(announced, real)]);
     assert_eq!(result, HandedOver::NotStored, "{announced:?} {real:?}");
-    let letters = frames(&seen).0;
-    assert!(!letters.contains(['S', 'C']), "{announced:?} {letters}");
+    let expected = "R".to_owned() + &"P".repeat(pieces);
+    assert_eq!(frames(&seen).0, expected, "{announced:?} {real:?}");
+}
+
+#[test]
+fn a_part_that_never_ends_is_cut_off_at_the_announced_sum() {
+    for (lens, letters) in [([3, 4, 5, 2], "R"), ([0, 0, 200_000, 0], "RPPP")] {
+        let mut endless = record(lens);
+        endless.parts[2] = Box::new(repeat(3));
+        let (result, seen) = taken(1, vec![endless]);
+        assert_eq!(
+            (result, &*frames(&seen).0),
+            (HandedOver::NotStored, letters)
+        );
+    }
 }
 
 #[test]

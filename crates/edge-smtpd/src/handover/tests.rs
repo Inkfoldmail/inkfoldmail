@@ -18,7 +18,7 @@ use std::task::{Context, Poll};
 use inkfold_evp::{
     CONNECTION_BUDGET, LARGEST_MESSAGE, LARGEST_PKESK_AND_ENVELOPE, LARGEST_RECORD, Uuid,
 };
-use tokio::io::{ReadBuf, repeat};
+use tokio::io::{ReadBuf, duplex, repeat};
 use tokio::join;
 use tokio::task::yield_now;
 use tokio::time::{Instant, sleep};

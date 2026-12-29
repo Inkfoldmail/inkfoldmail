@@ -68,13 +68,16 @@ card's own branch and arrives here when that card merges.
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
 | [T13d](../plan/tasks/T13.md) | the key file, and making the keys on the edge (outline) | none | none | card on `main`, not started |
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
+| [T13f](../plan/tasks/T13.md) | the client's signature for the link, in `edge-keyd` (SCR-084, accepted) | none | none | no card yet |
 | [T14a](../plan/tasks/T14.md) | write order, recovery at a start and byte limit | `34-t14a-spool` | 25 | merged (25) |
 | [T14b](../plan/tasks/T14.md) | the format of a spool file | `70-t14b-spool-format` | 41 | merged (41) |
 | [T14c1](../plan/tasks/T14.md) | one commit for all recipients of a message | `86-t14c1-message-commit` | 67 | merged (67) |
 | [T14c2](../plan/tasks/T14.md) | shares (outline) | none | none | card on `main`, not started |
 | [T14d](../plan/tasks/T14.md) | the order inside a spool file | `102-t14d-file-order` | 76 | merged (76) |
 | [T15a](../plan/tasks/T15.md) | the sending rules of EVP | `44-t15a-evp-sending` | 22 | merged (22) |
-| [T15b](../plan/tasks/T15.md) | the SPKI-pin verifier and the two TLS configurations | none | none | card on `main`, not started |
+| [T15b1](../plan/tasks/T15.md) | the pins of both sides and the two TLS configurations (SCR-083, accepted) | `154-t15b1-pins` | 129 | open |
+| [T15b2](../plan/tasks/T15.md) | the connector in `edge-spool`: TCP, the send buffer, TLS | none | none | waits for T15b1 |
+| [T15b3](../plan/tasks/T15.md) | the frames of the client's signature, and the signer in `edge-spool` (SCR-084, accepted) | none | none | no card yet |
 | [T15c](../plan/tasks/T15.md) | the frame header and seven frames | `75-t15c-frames` | 51 | merged (51) |
 | [T15d1](../plan/tasks/T15.md) | one connection of the vault link, from bytes to the window | `90-t15d1-link` | 61 | merged (61) |
 | [T15d2a](../plan/tasks/T15.md) | the spool behind the link, first half: the loop | `106-t15d2a-link-steps` | 80 | merged (80) |
@@ -183,10 +186,10 @@ here, so the heading stands for every split.
   T11c (header counts that are not known).
 - **T12** is split into T12a (the session), T12b (the checks on a message) and T12c (real mail). The card splits T12b
   into three parts and T12c into five.
-- **T13** is split into T13a to T13e by its card, and T13b into T13b1 and T13b2.
+- **T13** is split into T13a to T13f by its card, and T13b into T13b1 and T13b2.
 - **T14** is split into T14a (the store), T14b (the format of a spool file), T14c1 (one commit for a message), T14c2
   (shares) and T14d (the order inside a spool file, SCR-056).
-- **T15** is split into T15a to T15g by its card. T15d has four parts, two of them in halves, T15e has two and T15g
+- **T15** is split into T15a to T15g by its card. T15b has three parts, T15d has four parts, two of them in halves, T15e has two and T15g
   has four.
 - **T16** is split into T16a (blob files), T16b1 to T16b5 (the account database for mail from the edge) and T16c (the
   rest of `account.db`).

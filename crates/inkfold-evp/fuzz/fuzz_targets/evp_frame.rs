@@ -1,7 +1,8 @@
 #![forbid(unsafe_code)]
 #![no_main]
-//! Any bytes as frames of both directions, on the link to the vault and on the socket of `edge-keyd`: as they are, and with a right `len` in front, since random bytes
-//! rarely carry one. A frame that is accepted costs its bytes and has one form: written again it gives them.
+//! Any bytes as frames of both directions, on the link to the vault and on the socket of `edge-keyd`: as they
+//! are, and with a right `len` in front, since random bytes rarely carry one. A frame that is accepted costs
+//! its bytes and has one form: written again it gives them.
 
 use inkfold_evp::{Budget, EdgeToVault, FrameError, KeydToSession, SessionToKeyd, VaultToEdge};
 use libfuzzer_sys::fuzz_target;

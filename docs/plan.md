@@ -139,8 +139,8 @@ card's own branch and arrives here when that card merges.
 | [T24f](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b and T24a to T24e |
 | [T25a](../plan/tasks/T25.md) | `EmailSubmission/get` and `/set` | none | none | waits for T16c4 and T19 |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | none | none | waits for SCR-005 |
-| [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for the CEO (SCR-005, C2) and T16c4 |
-| [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for T25b2 (and so for the CEO), T25b1, T15h and T17 |
+| [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for SCR-005 and T16c4 |
+| [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for SCR-005, T25b2, T25b1, T15h and T17 |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
@@ -235,4 +235,4 @@ here, so the heading stands for every split.
 ## Change requests on a branch that the work above waits for or may meet
 
 - SCR-033 (the signed configuration, T27c) is on `36-scr-config`, not on `main`. T13b2 and T15g4 wait for it.
-- SCR-005 (outgoing mail) is on `main` as proposed. Its two questions C1 and C2 are the CEO's. No real mail before T24e.
+- SCR-005 (outgoing mail) is on `main` as proposed. The CEO answered its two questions on 2026-12-29. No real mail before T24e.

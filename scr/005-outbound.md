@@ -1,11 +1,11 @@
 # SCR-005, Part 1: Outgoing mail: the queue, the hand-over to the edge, and an unknown outcome
 
-- Status: **Proposed.** The CTO took R1 to R12 as the working reading on 2026-12-29. It is accepted only after the CTO has read it whole and the Fable 5.2 check of it is back, because it touches a protected part. **C1 and C2 are the CEO's, asked on 2026-12-29, and open.** Not reviewed by a cryptographer
+- Status: **Proposed.** The CTO took R1 to R12 as the working reading on 2026-12-29. It is accepted only after the CTO has read it whole and the Fable 5.2 check of it is back, because it touches a protected part. **The CEO answered C1 and C2 on 2026-12-29,** both as recommended; the words are under "Questions". Not reviewed by a cryptographer
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.4 ("Submission states", "Delivery"), B5.3 (the bytes of `OutStatus` and `Submit`, four new frames, one sentence in "Semantics"), B5.5 (table `submission`, a table in `system.db`), B3 (the drawing), B3.1 (rows `edge-spool` and `edge-out`), B2.3 (one new row). SCR-059: a fifth directory
 - Protected parts touched (B0.9): the EVP semantics (B5.3). INV-11 (B1.2), only through question C2
-- Human review needed: the CTO for R1 to R12. **The CEO for C1 (VB-14) and C2 (calls into an account without a user).** B6.9 for one point: the edge's journal is not encrypted because it holds no address (R5)
+- Human review needed: the CTO for R1 to R12. The CEO for C1 (VB-14) and C2 (calls into an account without a user): given on 2026-12-29. B6.9 for one point: the edge's journal is not encrypted because it holds no address (R5)
 - Sources: B1.2, B1.3, B2.3, B3.1, B5.3 to B5.5, B7; SCR-036, 038, 042, 043, 054, 055, 057, 059, 060, 061 (accepted); the CEO's directive of 2026-12-28; card T23 (open points 8 and 9) and its rulings; rulings X-42, X-56, X-57, X-58, X-65; findings R-23, VB-14, VB-21, VB-22; RFC 5321. **Proposed only, and named so where used:** ADR-006, 011, 015, 018. Read on `main` at `783eb9e`
 
 *Worked out*: a sum or a step of logic. *Judgment*: an opinion. *Recalled*: from memory. *By script*: a short script outside the repository. *Modelled*: another one, a walk through every order of steps for one message with one recipient; the chapter "The model" has its rules and its output. No product code has run.
@@ -20,7 +20,7 @@ SCR-061 left open what happens to a submission after a lost answer or a restart,
 4. **The edge shows on every link which journal it has.** So the vault notices when the journal was lost, and only then is an outcome unknown for good.
 5. **The vault never sends a message again whose outcome is unknown.** Only the member can.
 
-What the member sees in that last case is the CEO's to decide (C1). Nothing else here waits for that answer.
+In that last case the member sees the state `unknown`, with "send again" and a warning that the message may arrive twice (C1, decided by the CEO).
 
 ## What the texts say
 
@@ -35,7 +35,7 @@ What the member sees in that last case is the CEO's to decide (C1). Nothing else
 | "`sending` may be either" (with or without a blob); "`created` is there for the end that SCR-005 gives" | `:406` | Accepted |
 | A submission without an answer counts as relayed; the vault "does not send it again" | `adr/006-submission-key-retention.md:76`, point 4 | Proposed. R3 departs from it |
 | The outbound record "holds addresses, so it is encrypted under a key in the TPM-sealed key file" | `adr/018-permission-to-send.md:153`, point 6 | Proposed. R5 departs from it |
-| "A fifth call without a user needs a new answer." | `scr/038-account-database-for-mail-from-the-edge.md:350` | Accepted. It is C2 |
+| "A fifth call without a user needs a new answer." | `scr/038-account-database-for-mail-from-the-edge.md:350` | Accepted. The CEO has given that answer (C2) |
 
 `scr/README.md:12-14` says that the CTO's acceptance replaces "needs the CEO's yes through an SCR". So the working readings X-42, X-56, X-57, X-58 and X-65 are the CTO's to rule here. VB-14, first part, is not one of them: `resolutions.md`, list E, gives it to the CEO.
 
@@ -185,7 +185,7 @@ Later 600  00 00 00 24 03  00…0f  a0…af  02 d8 04
 
 ## 6. The vault's side
 
-**The states of a row.** The six of SCR-061 stay. One column is new: `edge_store`, the store that was current when `sending` was set.
+**The states of a row.** The six of SCR-061 stay, and `unknown` is the seventh (C1). One column is new: `edge_store`, the store that was current when `sending` was set.
 
 | The row | What it means | What the vault does |
 |---|---|---|
@@ -193,22 +193,22 @@ Later 600  00 00 00 24 03  00…0f  a0…af  02 d8 04
 | `queued` | Nobody but the vault has it | Section 7 |
 | `sending` with its blob | The edge may or may not have it | Asks again with the same id: on each new link, and by the backoff |
 | `sending` without a blob | **The edge has it** | Waits. The edge reports by itself |
-| `sending`, *unresolved* | See section 8 | Never sends it. A final code still ends it |
+| `unknown` | *Unresolved*: see section 8 | Never sends it. A final code still ends it |
 | final | | Never sends it. Keeps the id |
 
 **On each status:**
 
-| Heard | Row `sending` or unresolved | Row final | No such row |
+| Heard | Row `sending` or `unknown` | Row final | No such row |
 |---|---|---|---|
-| `Send` | Sends the pieces. If the row is unresolved or its blob is gone: `SubmitStop` | nothing | `SubmitStop` |
+| `Send` | Sends the pieces. If the row is `unknown` or its blob is gone: `SubmitStop` | nothing | `SubmitStop` |
 | `Later`, `NotYet` | Asks again after the seconds, taken as 5 at least and 86,400 at most (*judgment*) | nothing | nothing |
 | `Accepted` | Stores the number for the store; then one transaction gives up the blob and its charge (R6) | nothing | counted, the operator is told |
 | `Delivered`, `Undelivered` | `delivered`, or `failed` with `undelivered`; after the commit `OutDone` | `OutDone`; the first result stays | **no `OutDone`**; counted, the operator is told |
-| `KeyExpired`, `Refused` | `failed` with `keyExpired` or `refused`. If the edge had said `Accepted` before: a contradiction, so the row is unresolved and the operator is told | nothing | nothing |
-| `Lost` | Unresolved; after the commit `OutDone` | `OutDone` | as `Delivered` |
+| `KeyExpired`, `Refused` | `failed` with `keyExpired` or `refused`. If the edge had said `Accepted` before: a contradiction, so the row becomes `unknown` and the operator is told | nothing | nothing |
+| `Lost` | `unknown`; after the commit `OutDone` | `OutDone` | as `Delivered` |
 
 **Why the blob goes at `Accepted`** (R6). Only the edge can open it, the edge has it, and the client keeps its own copy until the end (SCR-061). If the edge then loses it, the vault may not send it again anyway. So in ordinary running an outgoing message uses the member's storage only until the edge has it.
-*What it loses:* nothing that any rule uses. If C1 is answered with "keep the message", this sentence falls and the blob stays until the final code.
+*What it loses:* nothing that any rule uses.
 
 **The edge repeats each final code** at the start of every link and once an hour (*judgment*) until `OutDone`, at most 64 without one at a time (*judgment*).
 
@@ -248,7 +248,7 @@ Later 600  00 00 00 24 03  00…0f  a0…af  02 d8 04
 
 So a row stays plain `sending` for 21 days at most, and in case 3 a returning link settles it. In cases 1 and 2 nobody will ever know.
 
-**Whether the member sees a state of its own for this is C1.**
+**Then the vault sets the state `unknown`** (C1), in one transaction that also gives up the blob and its charge, if the edge never confirmed the message: the vault never sends those bytes again, and the client has its own copy (*the CTO's part, not in the CEO's answer*). The client shows that the message may or may not have gone out, and offers "send again" with the warning that it may arrive twice. "Send again" is a new submission with a new id, sealed to the current key. A final code that still comes replaces `unknown`.
 
 ## 9. Limits
 
@@ -282,9 +282,9 @@ At B5.4's cap of 4,000 a day, 21 days are at most 84,000 journals; at one 4 KiB 
 | **E4** | **The answer came, the edge stops before its sync** | **certain**, for the same | no | the same |
 | E5 | Edge stops after the sync | no | no | |
 | E6 | Edge stops while it makes a bounce | no: the same delivery id | no | one bounce |
-| **S1** | **The edge's store is lost** | not by us. By the member, if they send again | **possible** | C1 |
-| **S2** | **The edge's disk is put back to an older copy** | **possible**: it tries again what it had finished since, before the vault can object, or without the vault seeing it (section 8) | possible | C1; the operator is told |
-| S3 | The parcel is damaged | no | **possible** for recipients without a result | C1 |
+| **S1** | **The edge's store is lost** | not by us. By the member, if they send again | **possible** | `unknown` |
+| **S2** | **The edge's disk is put back to an older copy** | **possible**: it tries again what it had finished since, before the vault can object, or without the vault seeing it (section 8) | possible | `unknown`; the operator is told |
+| S3 | The parcel is damaged | no | **possible** for recipients without a result | `unknown` |
 | K1 | The key ends while the message waits at the vault | no | yes, **and the member is told**: `keyExpired`, "send again" is safe | `failed` |
 | K2 | The queue ends after 5 days | no | yes, told by a bounce | `failed` |
 | M1 | The vault's disk is lost | no | possible for what was `held` or `queued` | nothing. The client's own copy is left |
@@ -301,35 +301,34 @@ At B5.4's cap of 4,000 a day, 21 days are at most 84,000 journals; at one 4 KiB 
 
 # Questions
 
-## For the CEO (asked on 2026-12-29, open)
+## For the CEO: both answered on 2026-12-29
 
-**C1 (VB-14). When nobody knows whether a message went out, what does the member see?** It happens if the edge's disk is lost or put back, or one of its files is damaged.
+**C1 (VB-14). When nobody knows whether a message went out, what does the member see?**
+
+- Asked: "Unknown delivery: when the server can't tell whether a message went out (for example, after a crash mid-send), what should the member see? I recommend a clear "unknown" status with a "send again" button and a warning that it may arrive twice."
+- Answered: "yes, clear "unknown" status with a "send again" button and a warning that it may arrive twice"
 
 | Option | What it loses |
 |---|---|
-| **A. A state of its own, `unknown` (recommended, high).** "We do not know whether this message was sent. Some recipients may have it." With "send again", and the warning that it may arrive twice. A later answer of the edge replaces it. The sealed message is emptied: it cannot be opened any more, and the client has its own copy | A seventh state in the schema and in the API. An uneasy sentence for the member |
-| B. It stays `sending` for ever | The member waits for something that never comes, and can never send again. The state says nothing true after some weeks |
+| **A. A state of its own, `unknown`, with "send again" and the warning (decided)** | A seventh state in the schema and in the API. An uneasy sentence for the member |
+| B. It stays `sending` for ever | The member waits for something that never comes, and can never send again |
 | C. `failed`, with a reason | It says "not sent" of a message that may have arrived. People then send it again without a warning |
 
-A costs little now: no client exists, and a new value in a closed list is no additive change (SCR-061, 1.3).
-**Does not depend on the answer:** all of sections 1 to 7; that the vault never sends such a message again; that a late answer still ends it; that an accepted message gives its storage back. **Depends on it:** one value in two lists, the text for the member, "send again", and the end of the blob of an unresolved row that the edge never confirmed. Until the answer such a row stays `sending` and keeps its blob. **So SCR-061's condition "before real mail" is met only with C1.**
+No client exists, so the new value costs little now; a new value in a closed list is no additive change (SCR-061, 1.3). It gives SCR-061's unknown outcome the end that it asks for before real mail.
 
-**C2 (INV-11). May the vault itself touch a member's outgoing queue, without that member being logged in?** A message that is held, waits for the link or gets its outcome days later has no user behind it at that moment. Your exception of 2026-12-29 covers four calls (`docs/company/decisions.md:95`), and by SCR-038 a fifth "needs a new answer". This needs four more, for the table of submissions and its files only, never for stored mail:
+**C2 (INV-11). May the vault itself touch a member's outgoing queue, without that member being logged in?**
+
+- Asked: "Sending while logged out: may the server keep sending a member's queued outgoing mail while they're logged out? It would handle only encrypted mail and message IDs. I recommend yes, because mail can't be sent without it."
+- Answered: "yes"
+
+*What the CTO reads in it.* Four calls, for the table of submissions and its files only, never for stored mail, in a type of their own that only `vault-core` can make:
 
 1. *due*: which submissions wait, with id, size, key id, hold time and state;
 2. *begin*: set one to `sending`, or to `keyExpired`;
 3. *read*: the sealed bytes of one that is `sending`;
 4. *settle*: write down what the edge said.
 
-It goes further than the first four: these return ids and ciphertext, which those never do. The sealed bytes can be opened by the edge alone, for which they were made.
-
-| Option | What it loses |
-|---|---|
-| **A. Yes, for these four, in a type of their own that only `vault-core` can make (recommended, high)** | A wider exception to an absolute rule |
-| B. Send only while the member's own request is open | No undo, no delayed send, no second try, no outcome. Outgoing mail then does not work |
-| C. A general system user | The sender could then read every mailbox |
-
-**Without a yes the vault's half of sending cannot be built** (cards T25b2 and T25c). Everything else can.
+They are in addition to the four calls allowed the same day (`docs/company/decisions.md:95`) and go further: they return ids and ciphertext. The question named "encrypted mail and message IDs". The size, key id, hold time and state that go with an id are the CTO's reading of that, and nothing beyond this list is allowed by it. *Not taken:* sending only while the member's own request is open (no undo, no delayed send, no second try); a general system user (the sender could then read every mailbox).
 
 ## For the CTO (the recommendations are the working reading since 2026-12-29)
 
@@ -340,7 +339,7 @@ It goes further than the first four: these return ids and ciphertext, which thos
 | R3 | After a lost answer or a restart: the same id again, whatever the time. Against ADR-006, point 4, and as the check of SCR-061 proposed | yes | high | It rests on R4. Without R4 the letter of X-31 is the safer one |
 | R4 | `OutStore`; a missing store stops `edge-out`; one operator's command (X-65). It closes VB-21, second part, for the outgoing side | yes | medium-high | |
 | R5 | A journal without addresses and without a key, against ADR-018, point 6, and ADR-015 | yes | medium-high | The reviewer of B6.9 wants it hidden or protected against a forger: then O-26 and VB-22 (the CEO's) must be settled first |
-| R6 | The vault gives up the blob at `Accepted` | yes | medium-high | C1 answered with "keep" |
+| R6 | The vault gives up the blob at `Accepted` | yes | medium-high | |
 | R7 | One transaction for each domain and message; no answer after the final dot is tried again | yes | high for the second, medium for the first | |
 | R8 | Pieces with a `Send` first; one submission at a time; the bytes of section 3 | yes | medium-high | Small mail that waits behind large mail in the pilot |
 | R9 | X-42 (both sentences) and X-56: yes. X-57: yes, and wider: `KeyExpired` is true after any repeat, as long as the store is the same. X-58: 2,000 | yes | high; the number medium | |
@@ -366,13 +365,13 @@ The reasons are in the sections named; the tests are the numbers of the next cha
 
 ### Change 2: B5.4, "Submission states" (sections 6 to 8; tests 3, 7 to 11)
 
-**Now:** `spec/SPEC.md:535`, "`held → queued → sending → delivered | failed | canceled`", and the text that SCR-061 adds (`scr/061-jmap-methods.md:650`). Both stay.
+**Now:** `spec/SPEC.md:535`, "`held → queued → sending → delivered | failed | canceled`", and the text that SCR-061 adds (`scr/061-jmap-methods.md:650`). The second stays.
 
 **Proposed, added:**
 
-> The vault holds a submission until the edge has answered `Accepted`. In the transaction that sets `sending` it notes the edge's store. After a lost answer or a restart it asks again with the same id. After `Accepted` it gives up the sealed bytes and their charge. It sends nothing of an account that is not active. A submission is unresolved if its store is no longer the edge's, if that store went back to a lower number, if the edge reports it as lost or contradicts itself, or if 21 days have passed since it was made. The vault never sends an unresolved submission again; a final status still ends it. It never asks a new store about a submission of an old one.
+> The vault holds a submission until the edge has answered `Accepted`. In the transaction that sets `sending` it notes the edge's store. After a lost answer or a restart it asks again with the same id. After `Accepted` it gives up the sealed bytes and their charge. It sends nothing of an account that is not active. A submission is unresolved if its store is no longer the edge's, if that store went back to a lower number, if the edge reports it as lost or contradicts itself, or if 21 days have passed since it was made. An unresolved submission has the state `unknown`, gives up its sealed bytes and their charge, and is never sent again by the vault; a final status still replaces the state. The client says that the message may or may not have gone out, and offers to send it again, with a warning that it may arrive twice; that is a new submission. It never asks a new store about a submission of an old one.
 
-*Only on C1, option A:* `'unknown'` in the list of states here, in the `CHECK` and in SCR-061, section 5, with `blob_id` `NULL`.
+**The states, proposed:** "`held → queued → sending → delivered | failed | canceled | unknown`; `unknown → delivered | failed`". SCR-061, section 5, gets the value `unknown` in its list of states, and its sentence that a client offers no "send again" for `sending` stays true.
 
 ### Change 3: B5.3, the frames (sections 3 and 4; test 1). Protected
 
@@ -386,9 +385,9 @@ The reasons are in the sections named; the tests are the numbers of the next cha
 
 ### Change 4: B5.5, the tables (sections 6 and 8; tests 5, 7, 10)
 
-**Now** (`scr/061-jmap-methods.md:643`): in `submission`, "`key_id BLOB NOT NULL CHECK(length(key_id)=32), rcpt_count …`". **Proposed:** `edge_store INTEGER,` between the two, and at the end one more check, `CHECK(state<>'sending' OR edge_store IS NOT NULL)`.
+**Now** (`scr/061-jmap-methods.md:643`): in `submission`, "`key_id BLOB NOT NULL CHECK(length(key_id)=32), rcpt_count …`". **Proposed:** `edge_store INTEGER,` between the two, and at the end one more check, `CHECK(state<>'sending' OR edge_store IS NOT NULL)`. In the list of states `'unknown'` is added, and also in the check that a state has no blob: `CHECK(state NOT IN('delivered','failed','canceled','unknown') OR blob_id IS NULL)`.
 
-**Now** (`:648`): a submission "gives both back in the transaction that makes it final." **Proposed:** "gives both back in the transaction that records the edge's `Accepted`, or in the one that makes it final, whichever is first."
+**Now** (`:648`): a submission "gives both back in the transaction that makes it final." **Proposed:** "gives both back in the transaction that records the edge's `Accepted`, or in the one that makes it final or `unknown`, whichever is first."
 
 **Now** (`:646`): "A row is removed only after the key's end, 21 days after issue." **Proposed, added:** "or when the edge names another store."
 
@@ -410,7 +409,7 @@ The reasons are in the sections named; the tests are the numbers of the next cha
 | `edge-spool`, files (SCR-059) | "make and remove its socket in `/run/inkfoldmail/spool-smtpd`" | "make and remove its sockets in `/run/inkfoldmail/spool-smtpd` and `spool-out`" |
 | SCR-059, S1, the table | four rows | a fifth: `/run/inkfoldmail/spool-out`, `edge-spool`, `edge-out` |
 
-### Change 6: B2.3, a new row (section 1; test 12)
+### Change 6: B2.3, a new row (section 1; test 13)
 
 > | Journal of outgoing mail: submission id, account, key id, size, times, the count of recipients, the result and reply code for each place in the list | edge disk, not encrypted | until the key's end (21 days after its issue), the vault's confirmation and two days | the edge; whoever reads its disk |
 
@@ -427,15 +426,16 @@ The reasons are in the sections named; the tests are the numbers of the next cha
 9. A hold that is one second in the future at the edge: `NotYet`, and later sent once.
 10. `Accepted` gives the charge back, once; a repeat of it changes nothing.
 11. A suspended account: nothing leaves, and all of it does after the lift.
-12. The canary of INV-1 and INV-7: no address, no subject and no text of a reply in any file or log of the edge.
+12. A row that becomes `unknown` gives its charge back once; a later `Delivered` makes it `delivered`; no `Submit` of it carries pieces; cancel is refused.
+13. The canary of INV-1 and INV-7: no address, no subject and no text of a reply in any file or log of the edge.
 
 # What this does not change
 
-The TLS table and the retry figures of B5.4; the sending rules for incoming mail (SCR-043) and their four places; SCR-057; the arguments of `EmailSubmission` (SCR-061), but for C1.
+The TLS table and the retry figures of B5.4; the sending rules for incoming mail (SCR-043) and their four places; SCR-057; the arguments of `EmailSubmission` (SCR-061), but for the state `unknown`.
 
 # What this does not decide
 
-C1 and C2. The sealed bytes and who opens them (O-23). The checks on who may send. A restored vault. The seal on bounces. The text of a bounce. The figures of the SMTP client (T23, open point 13). `REQUIRETLS` for a single message (T23, open point 5). The auto-hold: B5.4 asks for "passkey re-authentication" (`spec/SPEC.md:569`), and passkeys are deferred from version 1 (H18), so T42 needs its own ruling. Withdrawing a message that the edge has. A second edge.
+The words of the client for `unknown`. The sealed bytes and who opens them (O-23). The checks on who may send. A restored vault. The seal on bounces. The text of a bounce. The figures of the SMTP client (T23, open point 13). `REQUIRETLS` for a single message (T23, open point 5). The auto-hold: B5.4 asks for "passkey re-authentication" (`spec/SPEC.md:569`), and passkeys are deferred from version 1 (H18), so T42 needs its own ruling. Withdrawing a message that the edge has. A second edge.
 
 # Effects elsewhere
 
@@ -468,4 +468,4 @@ After a lost store a row is unresolved with no copy out as well as with one. So 
 
 # Draft row for `docs/company/decisions.md`, for the day of the acceptance
 
-| 2026-12-29 | SCR-005, Part 1, accepted: outgoing mail. The vault holds a submission until the edge has it on disk, and the edge holds the queue from then on, with a journal for each recipient that has no address in it and no key. After a lost answer or a restart the vault asks again with the same id; the edge answers a known id from its journal. A second copy is possible only for the recipients of one SMTP transaction whose answer was lost or not yet synced, or if the edge's disk is put back. The edge names its store on every link, so its loss is seen; the vault never sends again what an old store had. `Submit` goes in pieces, after the edge has asked for them, over the one link, and `edge-spool` passes it on. The queue ends after 5 days or an hour before the key does. X-42, X-56, X-57, X-58 and X-65 are ruled with it. | CTO, under the CEO's delegation | The spec lets the edge forget its progress, against the CEO's directive; SCR-061 left the lost answer and the end of an unknown outcome to this request | The vault as the only queue; a second link; an encrypted record; never trying again after a lost answer | The CEO's: what the member sees when the outcome is unknown (VB-14), and four calls into an account without a user (INV-11). No real mail before both, the checks on who may send, and a rule for a restored vault. Numbers are start values. Not reviewed by a cryptographer |
+| 2026-12-29 | SCR-005, Part 1, accepted: outgoing mail. The vault holds a submission until the edge has it on disk, and the edge holds the queue from then on, with a journal for each recipient that has no address in it and no key. After a lost answer or a restart the vault asks again with the same id; the edge answers a known id from its journal. A second copy is possible only for the recipients of one SMTP transaction whose answer was lost or not yet synced, or if the edge's disk is put back. The edge names its store on every link, so its loss is seen; the vault never sends again what an old store had. `Submit` goes in pieces, after the edge has asked for them, over the one link, and `edge-spool` passes it on. The queue ends after 5 days or an hour before the key does. X-42, X-56, X-57, X-58 and X-65 are ruled with it. | CTO, under the CEO's delegation | The spec lets the edge forget its progress, against the CEO's directive; SCR-061 left the lost answer and the end of an unknown outcome to this request | The vault as the only queue; a second link; an encrypted record; never trying again after a lost answer | The CEO's two answers have rows of their own (`unknown`, and sending while logged out). No real mail before the checks on who may send, and a rule for a restored vault. Numbers are start values. Not reviewed by a cryptographer |

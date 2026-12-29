@@ -239,7 +239,7 @@ fn the_tables_refuse_what_they_should() {
 }
 
 #[test]
-fn inv_11_a_device_is_reported_with_its_own_account_and_no_other() {
+fn a_device_is_reported_with_its_own_account_and_no_other() {
     let dir = Dir::new();
     let db = dir.with_devices();
     lock(&db.writer)

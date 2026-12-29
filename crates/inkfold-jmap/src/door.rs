@@ -10,9 +10,9 @@ use crate::method::Method;
 mod tests;
 
 /// The most calls in one request (B5.6, `maxCallsInRequest`).
-const MAX_CALLS: usize = 16;
+pub(crate) const MAX_CALLS: usize = 16;
 /// The most objects in one call (B5.6, `maxObjectsInGet` and `maxObjectsInSet`).
-const MAX_OBJECTS: usize = 256;
+pub(crate) const MAX_OBJECTS: usize = 256;
 /// Once the answers of a request have more bytes than this, no later call is run (SCR-060, decision 2).
 const MAX_ANSWERED: usize = 8_388_608;
 

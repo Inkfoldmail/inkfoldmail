@@ -27,9 +27,11 @@ pub enum Method {
     QuotaGet,
 }
 
-const CORE: &str = "urn:ietf:params:jmap:core";
-const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
-const CRYPTO: &str = "urn:x-inkfoldmail:crypto";
+pub(crate) const CORE: &str = "urn:ietf:params:jmap:core";
+pub(crate) const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
+pub(crate) const WEBSOCKET: &str = "urn:ietf:params:jmap:websocket";
+pub(crate) const CRYPTO: &str = "urn:x-inkfoldmail:crypto";
+pub(crate) const ADMIN: &str = "urn:x-inkfoldmail:admin";
 
 /// Every method with its name in a request and its one capability (SCR-061, ruling 2). A method that
 /// is not here cannot be called.

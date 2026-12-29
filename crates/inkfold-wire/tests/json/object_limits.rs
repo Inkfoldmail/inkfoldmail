@@ -271,6 +271,8 @@ fn inv_7_the_reader_of_a_patch_quotes_no_key_and_takes_none_twice() {
     ] {
         assert!(refused(text), "{text}");
     }
+    let array = serde_json::from_str::<EmailPatch>("[]").err();
+    assert!(array.is_some_and(|error| error.to_string().contains("a patch of a message")));
 }
 
 #[test]

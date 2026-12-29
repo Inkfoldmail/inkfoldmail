@@ -1,19 +1,23 @@
 #![forbid(unsafe_code)]
 #![no_main]
 //! Any bytes into a type with a struct, a map and a list, into one with the types of SCR-053, and into the
-//! common forms and errors of SCR-061. What is read must come back the same after it is written, and no error
-//! may leave more budget than there was. As the arguments of a call, the bytes must give what they give alone.
-//! As a bare text, what one of the string types takes must be the text that it writes. The bytes are read as a
-//! whole request too, and its arguments into the types of SCR-061, and as the two objects of SCR-060.
+//! common forms, errors and objects of SCR-061. What is read must come back the same after it is written, and
+//! no error may leave more budget than there was. As the arguments of a call, the bytes must give what they
+//! give alone. As a bare text, what one of the string types takes must be the text that it writes. The bytes
+//! are read as a whole request too, and its arguments into the types of SCR-061, and as the two objects of
+//! SCR-060.
 
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
 use inkfold_wire::{
     AccountId, AnyId, Arguments, BlobId, Budget, Bytes, BytesBetween, Changes, ChangesArgs,
-    CreationId, DeviceId, EmailId, Error, ErrorName, FixedBytes, Get, GetAnswer,
-    GetAnswerWithState, Given, Int, MailboxId, MethodError, Problem, Request, Session, SetError,
-    Singleton, State, SubmissionId, True, UnsignedInt, never_null, read, write,
+    CreationId, DeviceId, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery,
+    EmailQueryAnswer, EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer,
+    GetAnswerWithState, Given, Int, KeyGet, KeyGetAnswer, MailboxGet, MailboxGetAnswer, MailboxId,
+    MailboxSet, MailboxSetAnswer, MethodError, Problem, Request, Session, SetError, Singleton,
+    State, SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet, SubmissionSetAnswer,
+    ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null, read, write,
 };
 use libfuzzer_sys::fuzz_target;
 use serde::de::DeserializeOwned;
@@ -78,6 +82,25 @@ macro_rules! for_each_form {
         $function::<Changes<EmailId>>($($argument),*);
         $function::<MethodError>($($argument),*);
         $function::<SetError>($($argument),*);
+        $function::<MailboxGet>($($argument),*);
+        $function::<MailboxGetAnswer>($($argument),*);
+        $function::<MailboxSet>($($argument),*);
+        $function::<MailboxSetAnswer>($($argument),*);
+        $function::<EmailGet>($($argument),*);
+        $function::<EmailGetAnswer>($($argument),*);
+        $function::<EmailQuery>($($argument),*);
+        $function::<EmailQueryAnswer>($($argument),*);
+        $function::<EmailSet>($($argument),*);
+        $function::<EmailSetAnswer>($($argument),*);
+        $function::<EmailPatch>($($argument),*);
+        $function::<ThreadGet>($($argument),*);
+        $function::<ThreadGetAnswer>($($argument),*);
+        $function::<SubmissionSet>($($argument),*);
+        $function::<SubmissionSetAnswer>($($argument),*);
+        $function::<SubmissionGet>($($argument),*);
+        $function::<SubmissionGetAnswer>($($argument),*);
+        $function::<KeyGet>($($argument),*);
+        $function::<KeyGetAnswer>($($argument),*);
     };
 }
 

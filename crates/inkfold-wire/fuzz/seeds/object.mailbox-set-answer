@@ -1,0 +1,1 @@
+{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","oldState":"s2","newState":"s4","created":{"k1":{"id":"m3","parentId":null}},"notCreated":{},"updated":{"m2":null},"notUpdated":{},"destroyed":[],"notDestroyed":{"m1":{"type":"forbidden"}}}

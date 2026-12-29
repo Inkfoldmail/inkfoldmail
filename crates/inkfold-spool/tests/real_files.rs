@@ -64,11 +64,13 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     let (spool, found) = Spool::open(&root, limit).unwrap();
     assert_eq!(found, Recovered::default());
     for stem in ["a", "b", "c"] {
-        let writer = spool.create(&header(stem, 8)).unwrap();
+        let writer = spool.message().create(&header(stem, 8)).unwrap();
         writer
             .write(b"sealed ")
             .unwrap()
             .write(stem.as_bytes())
+            .unwrap()
+            .finish()
             .unwrap()
             .commit()
             .unwrap();
@@ -80,6 +82,7 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     assert_eq!(mode & 0o777, 0o600);
     drop(
         spool
+            .message()
             .create(&header("d", 8))
             .unwrap()
             .write(b"given up")
@@ -92,7 +95,7 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     taken.remove().unwrap();
     assert!(!place.exists());
     assert!(matches!(
-        spool.create(&header("a", 8)),
+        spool.message().create(&header("a", 8)),
         Err(Error::NameTaken)
     ));
     assert!(matches!(spool.take(&name("b")), Err(Error::NotFound)));
@@ -102,6 +105,7 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     std::mem::forget(spool.take(&name("c")).unwrap());
     std::mem::forget(
         spool
+            .message()
             .create(&header("e", 8))
             .unwrap()
             .write(b"half")
@@ -128,6 +132,52 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
 }
 
 #[test]
+fn fr_3_a_message_is_stored_whole_and_a_list_that_was_left_is_settled() {
+    let root = new_root("message");
+    let (spool, _) = Spool::open(&root, 1000).unwrap();
+    let store = || {
+        let mut message = spool.message();
+        for stem in ["a", "b"] {
+            let record = message.create(&header(stem, 8)).unwrap();
+            let record = record.write(b"sealed ").unwrap();
+            message = record.write(stem.as_bytes()).unwrap().finish().unwrap();
+        }
+        message
+    };
+    drop(store());
+    let files = |dir: &str| root.join(dir).read_dir().unwrap().count();
+    assert_eq!((files("tmp"), files("ready")), (0, 0));
+    store().commit().unwrap();
+    assert_eq!((files("tmp"), files("ready")), (0, 2));
+    drop(spool);
+
+    let (spool, found) = Spool::open(&root, 1000).unwrap();
+    assert_eq!(found, Recovered::default());
+    assert_eq!(spool.used_bytes().unwrap(), 2 * (AROUND + 8));
+    for stem in ["a", "b"] {
+        let taken = spool.take(&name(stem)).unwrap();
+        let record = taken.check(&mut Budget::new(1000)).unwrap();
+        assert_eq!(sent(&record), [b"sealed ", stem.as_bytes()].concat());
+    }
+    drop(spool);
+
+    // What a power cut before the removal of the list leaves.
+    let ids = |stem| [header(stem, 0).delivery_id, header(stem, 0).account].concat();
+    let mut list = [b"VSI1".to_vec(), ids("a"), ids("b")].concat();
+    list.extend(blake3::hash(&list).as_bytes());
+    let place = name("a").as_str().replace(".vsp", ".vsi");
+    fs::write(root.join("tmp").join(place), list).unwrap();
+    let (spool, found) = Spool::open(&root, 1000).unwrap();
+    let expected = Recovered {
+        taken_back: 2,
+        ..Recovered::default()
+    };
+    assert_eq!(found, expected);
+    assert_eq!((files("tmp"), files("ready")), (0, 0));
+    assert_eq!(spool.used_bytes().unwrap(), 0);
+}
+
+#[test]
 fn links_directories_and_other_endings_are_never_followed_or_touched() {
     let root = new_root("foreign");
     let outside = root.join("outside");
@@ -141,6 +191,8 @@ fn links_directories_and_other_endings_are_never_followed_or_touched() {
     let expected = Recovered {
         removed: 0,
         foreign: 6,
+        taken_back: 0,
+        broken_lists: 0,
     };
     assert_eq!(found, expected);
     assert_eq!(spool.used_bytes().unwrap(), 0);
@@ -184,8 +236,9 @@ fn a_root_without_its_two_directories_is_refused_and_nothing_is_created() {
 fn fr_3_a_damaged_file_is_refused_and_kept() {
     let root = new_root("damaged");
     let (spool, _) = Spool::open(&root, 1000).unwrap();
-    let writer = spool.create(&header("a", 8)).unwrap();
-    writer.write(b"sealed a").unwrap().commit().unwrap();
+    let writer = spool.message().create(&header("a", 8)).unwrap();
+    let message = writer.write(b"sealed a").unwrap().finish().unwrap();
+    message.commit().unwrap();
     let place = root.join("ready").join(name("a").as_str());
     let whole = fs::read(&place).unwrap();
     assert_eq!(whole.len() as u64, AROUND + 8);

@@ -64,7 +64,9 @@ struct State {
     devices: BTreeMap<Dir, u64>,
     operations: usize,
     faults: BTreeMap<usize, Fault>,
+    before: BTreeMap<usize, Box<dyn FnOnce() + Send>>,
     error: Option<ErrorKind>,
+    no_rename: Option<String>,
     crashed: bool,
     most_bytes: u64,
     syncs: usize,
@@ -129,6 +131,17 @@ impl FakeFs {
     /// The operation with this number, counted from 0, fails.
     pub(crate) fn fail(&self, operation: usize, fault: Fault) {
         self.state().faults.insert(operation, fault);
+    }
+
+    /// Runs `act` right before the operation with this number, on the thread that makes it. `act` can use the
+    /// file system: its own operations then come first and take the next numbers.
+    pub(crate) fn before(&self, operation: usize, act: impl FnOnce() + Send + 'static) {
+        self.state().before.insert(operation, Box::new(act));
+    }
+
+    /// The next rename of this name fails, and is not done.
+    pub(crate) fn fail_rename(&self, name: &str) {
+        self.state().no_rename = Some(name.to_owned());
     }
 
     /// The kind of every error that a fault gives from now on.
@@ -234,8 +247,12 @@ impl FakeFs {
 
     /// Changes the bytes of a file in `ready` in place, so that an open handle sees it too.
     pub(crate) fn change(&self, name: &str, act: impl FnOnce(&mut Vec<u8>)) {
+        self.change_in(Dir::Ready, name, act);
+    }
+
+    pub(crate) fn change_in(&self, dir: Dir, name: &str, act: impl FnOnce(&mut Vec<u8>)) {
         let mut state = self.state();
-        let Some(Place::File(inode)) = state.seen(Dir::Ready, name) else {
+        let Some(Place::File(inode)) = state.seen(dir, name) else {
             panic!("no such file");
         };
         let inode = &mut state.inodes[inode];
@@ -246,6 +263,11 @@ impl FakeFs {
     fn operation<T>(&self, act: impl FnOnce(&mut State) -> io::Result<T>) -> io::Result<T> {
         let mut state = self.state();
         let number = state.operations;
+        if let Some(before) = state.before.remove(&number) {
+            drop(state);
+            before();
+            return self.operation(act);
+        }
         state.operations += 1;
         if state.crashed {
             return Err(io::Error::other("the power is off"));
@@ -329,6 +351,9 @@ impl Fs for FakeFs {
 
     fn publish(&self, name: &str) -> io::Result<()> {
         self.operation(|state| {
+            if state.no_rename.take_if(|failing| failing == name).is_some() {
+                return Err(ErrorKind::Other.into());
+            }
             let ready = state.seen(Dir::Ready, name);
             assert!(ready.is_none(), "a rename replaces a file");
             let Some(place) = state.seen(Dir::Tmp, name) else {

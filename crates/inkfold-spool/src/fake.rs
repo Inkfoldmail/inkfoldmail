@@ -233,7 +233,7 @@ impl FakeFs {
                 None => continue,
                 Some(Place::Foreign) => Node::Foreign,
                 Some(Place::File(inode)) => {
-                    let Inode { bytes, synced } = &state.inodes[inode];
+                    let Inode { bytes, synced, .. } = &state.inodes[inode];
                     // Chosen once for each file, whatever the number of its names.
                     let kept = *kept
                         .entry(inode)

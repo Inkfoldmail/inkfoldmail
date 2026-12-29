@@ -118,7 +118,8 @@ pub trait Handlers {
     ///
     /// # Errors
     ///
-    /// Why the whole call failed. An answer that cannot be written is `serverFail`.
+    /// Why the whole call failed. An answer that cannot be written is `serverFail`, which says that the call
+    /// changed nothing (RFC 8620, 3.6.2). So a `/set` writes its [`Answer`] before it commits.
     fn handle(
         &mut self,
         call: AllowedCall<'_>,
@@ -164,18 +165,6 @@ enum Refusal {
     NoAccount,
     /// The same for an account that exists and for one that does not (INV-11).
     NotOwnAccount,
-}
-
-impl fmt::Display for Refusal {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::UnknownMethod => "no such method",
-            Self::NoRow => "the method has no authorisation row",
-            Self::RoleTooLow => "the role is too low",
-            Self::NoAccount => "the call names no account",
-            Self::NotOwnAccount => "the account is not the caller's",
-        })
-    }
 }
 
 /// The names of SCR-060, decision 3.

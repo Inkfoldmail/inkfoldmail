@@ -581,6 +581,21 @@ fn an_id_that_stands_twice_counts_twice() {
     assert_eq!(answer, error("requestTooLarge"));
 }
 
+/// SCR-061, 1.7: the number comes before the shape.
+#[test]
+fn ids_that_are_an_object_are_counted_too() {
+    let mut store = FakeStore::default();
+    for (count, expected) in [
+        (256, r#"["Mailbox/get",{},"c0"]"#),
+        (257, &error("requestTooLarge")),
+    ] {
+        let more = format!(r#","ids":{{{}}}"#, members(count));
+        let answer = ask_one(MEMBER, call("Mailbox/get", Some("m1"), &more), &mut store);
+        assert_eq!(answer, expected);
+    }
+    assert_eq!(store.touched.len(), 1);
+}
+
 #[test]
 fn ids_that_are_no_list_are_the_handlers() {
     for more in ["", r#","ids":null"#, r#","ids":257"#] {
@@ -668,6 +683,24 @@ fn no_call_runs_behind_too_many_bytes_of_answers() {
             assert_eq!(ran.contains(&Method::MailboxSet), set_runs, "{written}");
         }
     }
+}
+
+/// SCR-060, decision 2: all answers together count, and every call behind them is refused with an entry of its own.
+#[test]
+fn the_answers_of_a_request_count_together() {
+    let half = MAX_ANSWERED / 2;
+    let mut ran = 0;
+    let mut handlers = With(|_, _| {
+        ran += 1;
+        Ok(Answer::of(&BTreeMap::from([("a", "x".repeat(half))])).unwrap())
+    });
+    let calls =
+        ["c0", "c1", "c2", "c3"].map(|id| call("Quota/get", Some("m1"), "").replace("c0", id));
+    let answer = ask(MEMBER, &request(&SERVED, &calls), &mut handlers).unwrap();
+    assert_eq!(ran, 2);
+    let refused = answer.rsplit("x\"}").next().unwrap();
+    let expected = r#","c1"],["error",{"type":"requestTooLarge"},"c2"],["error",{"type":"requestTooLarge"},"c3"]"#;
+    assert_eq!(refused, expected);
 }
 
 #[test]

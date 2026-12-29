@@ -121,36 +121,16 @@ fn the_row_and_the_role_come_before_the_account() {
     }
 }
 
+/// SCR-060, decision 3.
 #[test]
-fn a_refusal_says_which_check_failed() {
-    for (refusal, text, name) in [
-        (
-            Refusal::UnknownMethod,
-            "no such method",
-            MethodErrorType::UnknownMethod,
-        ),
-        (
-            Refusal::NoRow,
-            "the method has no authorisation row",
-            MethodErrorType::ServerFail,
-        ),
-        (
-            Refusal::RoleTooLow,
-            "the role is too low",
-            MethodErrorType::Forbidden,
-        ),
-        (
-            Refusal::NoAccount,
-            "the call names no account",
-            MethodErrorType::InvalidArguments,
-        ),
-        (
-            Refusal::NotOwnAccount,
-            "the account is not the caller's",
-            MethodErrorType::Forbidden,
-        ),
+fn a_refusal_has_its_name_on_the_wire() {
+    for (refusal, name) in [
+        (Refusal::UnknownMethod, MethodErrorType::UnknownMethod),
+        (Refusal::NoRow, MethodErrorType::ServerFail),
+        (Refusal::RoleTooLow, MethodErrorType::Forbidden),
+        (Refusal::NoAccount, MethodErrorType::InvalidArguments),
+        (Refusal::NotOwnAccount, MethodErrorType::Forbidden),
     ] {
-        assert_eq!(refusal.to_string(), text);
         assert_eq!(MethodErrorType::from(refusal), name);
     }
 }

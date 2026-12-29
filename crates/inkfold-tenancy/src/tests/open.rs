@@ -207,7 +207,8 @@ fn only_the_owner_can_read_a_new_database_its_log_and_a_copy_whatever_the_umask(
         return;
     }
     let dir = Dir::new();
-    let test = "tests::open::only_the_owner_can_read_a_new_database_its_log_and_a_copy_whatever_the_umask";
+    let test =
+        "tests::open::only_the_owner_can_read_a_new_database_its_log_and_a_copy_whatever_the_umask";
     let child = Command::new("sh")
         .args(["-c", r#"umask 000 && exec "$0" "$@""#])
         .arg(std::env::current_exe().unwrap())

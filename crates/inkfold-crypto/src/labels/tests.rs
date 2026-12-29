@@ -43,7 +43,7 @@ fn no_two_labels_are_equal() {
 fn every_byte_is_printable_ascii() {
     for (label, _) in REGISTRY {
         assert!(
-            label.bytes().all(|b| (b' '..=b'~').contains(&b)),
+            label.bytes().all(|b| (b'!'..=b'~').contains(&b)),
             "{label:?}"
         );
     }
@@ -57,10 +57,10 @@ fn the_labels_that_start_another_are_exactly_the_listed_pairs() {
 
 #[test]
 fn no_label_in_the_source_is_left_out_of_this_test() {
-    let in_source = include_str!("../labels.rs")
-        .matches("\"inkfoldmail/")
-        .count();
-    assert_eq!(in_source, REGISTRY.len());
+    let source = include_str!("../labels.rs");
+    assert_eq!(source.matches("\"inkfoldmail/").count(), REGISTRY.len());
+    // Also counts a label written with an escape, under another beginning, or as another's name.
+    assert_eq!(source.matches("const ").count(), REGISTRY.len());
 }
 
 #[test]

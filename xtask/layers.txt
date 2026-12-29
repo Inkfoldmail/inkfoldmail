@@ -17,6 +17,8 @@ allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-da
 # Not in B4: task card T04. hpke-rs-crypto holds the provider trait that generates a key pair;
 # getrandom is for wasm32 only.
 allow inkfold-crypto hpke-rs-crypto getrandom
+# Card T03b, for its tests.
+dev-allow inkfold-crypto proptest
 allow inkfold-envelope inkfold-crypto inkfold-wire
 # Card T05a, for its tests.
 dev-allow inkfold-envelope proptest
@@ -30,6 +32,8 @@ allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
+# SCR-037, group C: postcard works on serde's types (card T15c).
+allow inkfold-evp serde
 # Card T15a, for its tests.
 dev-allow inkfold-evp proptest
 # B4 says "core only", so nothing but this (task card T08).
@@ -85,7 +89,9 @@ never vault-auth inkfold-crypto
 allow xtask serde serde_json
 
 # Not in B4: task card T12a, proptest for its tests.
-allow edge-smtpd inkfold-smtp-codec inkfold-obs tokio
+allow edge-smtpd inkfold-smtp-codec inkfold-obs inkfold-mime-guard tokio
 dev-allow edge-smtpd proptest
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
+# Not in B4: a dev-dependency of task card T11.
+dev-allow inkfold-classify proptest

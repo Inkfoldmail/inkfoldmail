@@ -1,7 +1,8 @@
 # SCR-060: The HTTP binding of the client API
 
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-29**; checked by Opus 5.6 agents under the CEO's interim rule (decisions row of 2026-12-29), the Fable 5.2 read is owed; not reviewed by a cryptographer.
-  `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the reviews of cards T22b3 and T22d1: the texts of decision 5 that are marked *Corrected*, with their lines in decision 4, in the text for B5.7 and in the tests
+  `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the reviews of cards T22b3 and T22d1: the texts of decision 5 that are marked *Corrected*, with their lines in decision 4, in the text for B5.7 and in the tests.
+  **Corrected again on the same day, accepted by the CTO in the same way,** with card T18a2 (pull request 98): the name of a type in test 2 of T18b
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B4 (the row of `inkfold-jmap`) and Appendix B (the row HTTP); B5.6 ("Capabilities", "Errors", "Endpoints": added text; one phrase corrected); B5.7 ("OPAQUE", "Devices and tokens": added text);
@@ -667,7 +668,7 @@ Names carry the ids of the invariants. *Each side* means just below and just abo
 
 **T18b**
 1. Each row of "A request with a token" by itself, with its exact status, header fields and body; and each neighbouring pair of rows that can occur together gives the earlier one. HTTP/1.0; no `Host`, two; a head too large, too late, and no HTTP: status, no body, or closed. `/jmap#x` is `/jmap`; `GET http://other/jmap` and `*` are unknown paths. Names of fields compare without case, in any order. `HEAD` on each path: `405`. A refusal after which the server closes has `Connection: close`, one after which it does not has none. Row 9 with each of the four account states that are not `active`. The order of the errors of one call, with calls that are wrong in two ways.
-2. A match over all variants of `door::Refusal`, `dpop::Refusal`, `dpop::Error` and `inkfold_wire::Error`, without a wildcard arm, so that a new variant does not compile until it has an answer.
+2. A match over all variants of `door::RequestRefusal` (*corrected*: it said `door::Refusal`), `dpop::Refusal`, `dpop::Error` and `inkfold_wire::Error`, without a wildcard arm, so that a new variant does not compile until it has an answer.
 3. `inv_11_…`: another member's id, an unknown one, a malformed one and `install` give **equal bytes** but for `DPoP-Nonce` and `Date`, for each method of the table.
 4. `inv_4_…`: each endpoint of decision 1 with a revoked, an unknown and a suspended caller; nothing behind row 14 has run. In public mode the revoked one fails at the handshake.
 5. The Session: the writer, given all five names, gives the example byte for byte. The running server names only what it serves. `state` changes when the login name changes and not otherwise; a capability without a method is not there, and `using` with it is refused.

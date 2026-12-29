@@ -572,7 +572,7 @@ Content-Length: 0
 | `405`, no body, with `Allow` | wrong HTTP method, `HEAD` included | a bug |
 | `429` `limit` | `maxConcurrentRequests` or `maxConcurrentUpload` | wait and try again with a growing wait. The limit counts all devices of the account |
 | `429` `rateLimit` | too many starts of a login or a password change, or too many refreshes | wait as long as `Retry-After` says (6.1, 6.2, 6.4) |
-| `500` `serverFail` | a fault of the server | say so, try later |
+| `500` `serverFail` | a fault of the server | say so, try later. After a `/set`: 8.7 first |
 | `503` `serverUnavailable` | starting, busy or full | try again later, with a growing wait and a new proof |
 
 ### 8.5 Errors of one call
@@ -609,6 +609,20 @@ They stand in `notCreated`, `notUpdated` and `notDestroyed`. One entry gets one 
 | `mailboxHasChild`, `mailboxHasEmail`, `cannotUnsend`, `blobNotFound` | see the method |
 
 `tooLarge` is reserved. Nobody sends it in version 1.
+
+### 8.7 No answer, or `500`, to a request with a `/set`
+
+**The calls may have run, all or some of them.** Read the state again before you repeat anything.
+
+| Method | Why not simply repeat | What the client does |
+|---|---|---|
+| `Mailbox/set` | without `ifInState`, a second `create` can make a second mailbox, and a second patch can overwrite the change of another device | calls `/changes`, reads what changed, and sends only what is still missing |
+| `EncryptedEmail/set` | without `ifInState`, a second patch can overwrite the change of another device | the same |
+| `EmailSubmission/set` | a `create` is safe to repeat **with the same `id`**: the answer is `alreadyExists`, and nothing is sent twice. A new `id` is a second message | repeats the same `create`, unchanged, or reads it with `/get` (11.2) |
+| any other `/set` | it has no `state` | reads the objects with `/get`, then decides |
+
+**Send `ifInState` with every `Mailbox/set` and `EncryptedEmail/set`,** the only two that have it. If the first try did change something, a
+repeat with the same `ifInState` gets `stateMismatch` and writes nothing. `Key/set` has `ifUnchanged` for this (12.2).
 
 ## 9. Rules for all methods
 

@@ -42,7 +42,7 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 
 - `system/001.sql` equals the file up to the line `-- system.db, version 2`, and `system/002.sql` equals the rest. T32c1's test of equality is split at that line and loses nothing.
 - `account.updated` is in whole seconds since 1970, set with each change of the row.
-- **Not placed:** `install` and `relay_registration` (how their keys rest is O-31), `invite` (the enrolment request), `outbound_counter` (SCR-005), **`org_recovery`: never in V1**, by the CEO's decision of 2026-12-28.
+- **Not placed:** `install` and `relay_registration` (how their keys rest is O-31), `invite` (SCR-070, proposed), `outbound_counter` (SCR-005), **`org_recovery`: never in V1**, by the CEO's decision of 2026-12-28.
 - **What comes later as a migration:** ADR-007, 013 and 018 (proposed) want more on `address` and `account`. Nothing here stands in their way. Until SCR-003 says how a route is made, no product code inserts a row in `domain` or `address`.
 - *Run:* the four lines are taken by SQLite; `intent.state` = 'done' is refused, an address of an unknown account is refused. **Not refused by the tables:** an `intent` for an account that does not exist or an id of 1 byte, an unknown `kind`, an `audit.seq` below 1. The code holds those rules, as in SCR-063.
 
@@ -62,7 +62,7 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 - **A running call and the replay.** The replay skips an intent whose call is still running in this process, and with it that account's later ones. Without this the replay could kill the alias before (3) fails (*worked out*).
 - **A new `dir_key`** changes every `hmac_addr`. Whoever builds the change of the key first waits until no `aliasKill` is `pending`.
 - **Options.** A kill without an intent, as one transaction in `system.db` after (3): simpler, but a crash leaves a label changed and the alias alive, and SCR-061 ruling 16 has the intent. Not taken.
-- **Making and deleting an account** need kinds of their own. They come with the enrolment request and with T35b.
+- **Making an account** needs no kind: SCR-070 (proposed) finishes it by the app's repeated call. **Deleting one** needs a kind of its own, which comes with T35b.
 
 ### Change 3 (question C, open, the CEO's): B5.5, how a member's own change reaches `system.db` (T32 OP-14)
 
@@ -71,7 +71,8 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 
 > A member's own change reaches `system.db` through one type of `inkfold-tenancy`, made by `vault-core` for the account that the checked token names. It can: list the aliases of that account, order the kill of one, list the standing of its devices, and revoke some of them. Every statement of it has that account in its `WHERE`. An alias or a device of another account is answered as one that does not exist.
 
-- It is system-scope code called on behalf of a member. SCR-063 could say that `revoke` "is no exception", because it "runs without a caller and takes no account". **That reason does not hold here**, so the sentence in `CLAUDE.md` needs the CEO. Proposed words: "…no account-scoped code writes `system.db` (a member's kill of an own alias and revocation of an own device go through the one type of `inkfold-tenancy` that SCR-072 names)".
+- It is system-scope code called on behalf of a member. SCR-063 could say that `revoke` "is no exception", because it "runs without a caller and takes no account". **That reason does not hold here**, so the sentence in `CLAUDE.md` needs the CEO. Proposed words, with the next point worked in: "…no account-scoped code writes `system.db`, except through types of `inkfold-tenancy` that SCR-072 and SCR-070 name and only `vault-core` makes: for a member's kill of an own alias and revocation of an own device, for the enrolment of a first device, for the approval of a further one, and for a recovery".
+- **Question C is wider than this change (2026-12-29, still open).** SCR-070 and SCR-071 (both proposed) have three more writes of the same nature: a member enrols a first device, approves a further one, or recovers with the words. The caller then holds an invite, a token or a recovery identity. The question to the CEO, whole: *may narrow, named functions write `system.db` for a member, for the own account only, when the member stops an own alias, revokes an own device, enrols a first device, approves a further one, or recovers?* Recommendation: yes. Without the first two a member cannot stop an alias or a lost phone; without the other three nobody can have an account. What the three write is SCR-070's and SCR-071's, not decided here.
 - **The last device.** SCR-061, section 10, refuses a revocation that leaves no device. The question and the write are one transaction, which also reads again that the calling device is not revoked (INV-4). So two devices that revoke each other at the same moment leave one.
 
 ### Change 4: carried by SCR-081
@@ -102,6 +103,10 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 > | 5 | `deviceRevoked` | the device, 16 bytes |
 > | 6 | `reuseRevoked` | the device, 16 bytes; no actor |
 > | 7 | `offboardingStarted` | none |
+> | 8 | `inviteMade` | reserved for SCR-070 (proposed): the role, 1 byte, as in 3; no actor for the first owner's invite |
+> | 9 | `inviteWithdrawn` | reserved for SCR-070 (proposed): none |
+>
+> A number is never used for a second meaning. The next free one is 10.
 
 - **Worked example** (*run*; `actor` is the account `00 01 … 0f`, `target` is `10 11 … 1f`):
 
@@ -119,13 +124,14 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 > `vault-core` does this before it opens a listener, and it is the only process that does it for `system.db` and the account databases:
 >
 > 1. If a folder `*.partial` is below `/data/snapshots`, delete it: nothing was migrated from it.
-> 2. Ask `system.db` and every account that is not `invited` or `deleted` for its version. A version above the program's stops the start.
+> 2. Ask `system.db` and every account whose database file exists for its version, whatever the state of the account. A version above the program's stops the start. An `invited` account without a file, or with one that *create* has not finished (shorter than 100 bytes, or version 0 and no table), has no database yet and is left out. A `deleted` account without a file is left out too. In every other state a missing or unfinished file is one that cannot be read.
 > 3. Nothing to do: a folder `*.open` loses that ending, the start goes on.
 > 4. Something to do and no folder `*.open`: copy `system.db` and every one of those account databases into `/data/snapshots/<time>.partial/`, below it with the paths they have below `/data`. Each file and folder is synced. Rename it to `<time>.open`, and sync `/data/snapshots`.
 > 5. Migrate `system.db`, then each account database, one after the other. Then rename the folder to `<time>`, and sync.
 >
 > `<time>` is UTC, `YYYYMMDDTHHMMSSZ`. Any failure in 4 or 5 stops the start; no account is served. While a folder ends in `.open` no second one is made. A folder without an ending is deleted 35 days after its time.
 
+- **Why the file decides and not the state.** In the middle of an enrolment an account is `invited` and has a file already (SCR-070, decision 7, proposed). Left out, it would stay at the old version after an upgrade, and its owner could never finish. An unfinished file is no fault either: a crash inside *create* leaves one, and *create* goes on with it (*observed* in `crates/inkfold-store/src/database/create.rs`). It holds no row, so nothing is lost by not copying it.
 - **Why the names carry the state.** A copy made after a crash in step 5 would hold some databases already migrated, and a rollback to it would mix versions (T32 OP-8). A failing migration that starts in a loop would fill the disk. With the ending both are excluded, and no further file or table can disagree with the folder.
 - **35 days** is B5.5's own figure for backups (`:663`). Without an end, the sentence "shredding is complete after 35 days" is false (SCR-038, "Later").
 - **An account file that cannot be read** (step 2): with nothing pending anywhere the vault starts, the number of such files is reported, and that account gets the store's error. With something pending the start stops, since that file cannot be copied. *Judgment*, following the ruling on damaged rows. The alternative, always stopping, lets one bad file keep a household without mail on every restart.
@@ -149,11 +155,11 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 4. The two rows of the worked example; a row whose `target` differs from its `entry`; an entry and its change are there together or not at all, at every crash step.
 5. The member's type with another member's alias and device: the same answer as for an unknown one, and no byte of the file changes.
 6. A crash at every step of change 6, with `system.db` and three account databases, then a start: the same end as without a crash, exactly one folder without an ending, and its copies are all of the old versions. A second start changes nothing.
-7. No room for the third copy; a newer account file; an unreadable one with and without something pending; folders of 34 and 36 days, one with a time in the future (kept), one with another name (kept).
+7. No room for the third copy; a newer account file; an unreadable one with and without something pending; an `invited` account with a finished file (copied and migrated), with an empty file, with one of version 0 without a table, and without a file (all three left out, and *create* still finishes afterwards); an `active` account with a missing file (one that cannot be read); folders of 34 and 36 days, one with a time in the future (kept), one with another name (kept).
 
 ## What this does not decide
 
-How a route is made and reaches the edge (SCR-003, 004); the key and label of `hmac_addr` (O-27); making and deleting an account; `invite`, `install`, `relay_registration`; the edge's chain and any copy of the vault's head outside the vault; `rollback` (T30); what a restored vault does with intents (ADR-007, proposed).
+How a route is made and reaches the edge (SCR-003, 004); the key and label of `hmac_addr` (O-27); making an account (SCR-070, proposed) and deleting one; `invite`, `install`, `relay_registration`; the edge's chain and any copy of the vault's head outside the vault; `rollback` (T30); what a restored vault does with intents (ADR-007, proposed).
 
 ## Not checked
 

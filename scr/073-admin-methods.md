@@ -25,7 +25,7 @@ B5.10 names the administration methods and shows one call. SCR-061, section 15, 
 | `AuditLog/query` | yes | |
 | `Domain/get` | yes | |
 | `Domain/set`, `Address/get`, `Address/set` | `unknownMethod` until SCR-003 | How a route is made is not accepted, and the vault holds only an HMAC of an address: an administrator would see a list of numbers |
-| `Invite/set` | `unknownMethod` until the enrolment request | |
+| `Invite/set` | `unknownMethod` until SCR-070 (proposed), which gives its shape | |
 | `Install/get`, `/set` | `unknownMethod` until O-31 and SCR-033 | The configuration is signed by the owners' key (B5.9), so a method cannot change it |
 | `OrgRecovery/get`, `/set` | **`unknownMethod`, no code** | The CEO, 2026-12-28: "No organisation recovery in V1" |
 

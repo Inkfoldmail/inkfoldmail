@@ -111,6 +111,9 @@ fn a_seal_signature_is_64_bytes_without_a_length() {
 
 #[test]
 fn a_refusal_is_its_code() {
+    for code in (0..=255).filter(|code| !(1..=4).contains(code)) {
+        assert!(Refusal::try_from(code).is_err(), "{code}");
+    }
     for (code, byte) in [
         (Refusal::NotAllowed, 1),
         (Refusal::OverLimit, 2),

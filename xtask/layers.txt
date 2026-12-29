@@ -115,7 +115,7 @@ allow vault-core hyper inkfold-obs sha2 tokio
 allow xtask serde serde_json
 
 # Not in B4: task card T12a, proptest for its tests.
-allow edge-smtpd inkfold-smtp-codec inkfold-obs inkfold-mime-guard inkfold-authcheck tokio
+allow edge-smtpd inkfold-smtp-codec inkfold-obs inkfold-mime-guard inkfold-authcheck inkfold-classify tokio
 dev-allow edge-smtpd proptest
 # Card T15d1: the running link drives the window of inkfold-evp over a tokio stream.
 # Card T15f: the listener stores through inkfold-spool, which has the file order of card T14d (SCR-056, decision 6).

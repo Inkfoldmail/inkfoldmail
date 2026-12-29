@@ -26,7 +26,8 @@ pub use handover::{
 };
 pub use incoming::Incoming;
 pub use ipc::{
-    KeydToSession, Refusal, SealSignature, SessionToKeyd, SignSeal, SignTls, TlsSignature,
+    DkimSignatures, KeydToOut, KeydToSession, OutToKeyd, Refusal, SealSignature, SessionToKeyd,
+    SignDkim, SignSeal, SignTls, TlsSignature,
 };
 pub use sending::{Answer, Backoff, IN_FLIGHT, Key, Offer, Window};
 pub use start::{FRAME, First, HANDSHAKE, PING_EVERY, PROTO, SILENT, welcome_for};

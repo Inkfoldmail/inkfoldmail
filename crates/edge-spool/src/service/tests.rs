@@ -358,14 +358,28 @@ fn is_still_full(mut pipe: File) {
     assert!(!held.is_empty() && held.iter().all(|byte| *byte == b'.'));
 }
 
-/// Sends, says that nothing more comes, and gives all that is heard until the end.
-fn hand_over(mut stream: UnixStream, message: &[u8]) -> Vec<u8> {
+/// Sends, says that nothing more comes, and gives all that is heard until the end, which has to come.
+fn hand_over(stream: UnixStream, message: &[u8]) -> Vec<u8> {
+    let (heard, ended) = try_hand_over(stream, message, GUARD);
+    assert!(ended, "no end of the connection, heard {heard:?}");
+    heard
+}
+
+/// Also says whether the end came. If nothing at all comes for `limit`, it did not.
+fn try_hand_over(mut stream: UnixStream, message: &[u8], limit: Duration) -> (Vec<u8>, bool) {
+    let limited = stream.set_read_timeout(Some(limit));
+    if limited.is_err() {
+        // The other side can be gone already. Then the end is there, and the read must not have to wait for it.
+        stream.set_nonblocking(true).unwrap();
+    }
     // The program can be gone in the middle of it.
     stream.write_all(message).ok();
     stream.shutdown(Shutdown::Write).ok();
     let mut heard = Vec::new();
-    stream.read_to_end(&mut heard).ok();
-    heard
+    let read = stream.read_to_end(&mut heard);
+    let ended = !read.is_err_and(|error| error.kind() == ErrorKind::WouldBlock);
+    assert!(ended || limited.is_ok(), "no end, and {limited:?}");
+    (heard, ended)
 }
 
 fn delivery(number: u16) -> [u8; 16] {
@@ -446,6 +460,9 @@ fn inv_7_a_second_start_is_refused_while_the_first_one_serves() {
 
 /// Kills the program while sessions hand over messages. What was answered is there after the next start. A killed process
 /// loses nothing that it has written, so this shows nothing about a power cut.
+///
+/// On some platforms a connection made while the listener is closing may get no end. So one that was made after the kill
+/// may stay without it, and one that was open before must end within [`GUARD`].
 #[test]
 fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
     const ROUNDS: u32 = 20;
@@ -456,12 +473,20 @@ fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
         let mut program = place.start("run");
         drop(program.connect());
         let before = stored.lock().unwrap().len();
+        let killing = AtomicBool::new(false);
         thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
                     while let Ok(stream) = UnixStream::connect(place.root.join("s")) {
+                        let late = killing.load(SeqCst);
                         let number = numbers.fetch_add(1, SeqCst);
-                        if hand_over(stream, &message(number)) == STORED {
+                        let limit = if late { SLOW } else { GUARD };
+                        let (heard, ended) = try_hand_over(stream, &message(number), limit);
+                        assert!(
+                            ended || late,
+                            "no end of a connection that was open before the kill"
+                        );
+                        if heard == STORED {
                             stored.lock().unwrap().insert(number);
                         }
                     }
@@ -473,6 +498,7 @@ fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
                 thread::sleep(MS);
             }
             thread::sleep(3 * MS * round);
+            killing.store(true, SeqCst);
             program.kill();
         });
         // Not inside the scope: a panic there would wait for the sessions, and they end only with the program.

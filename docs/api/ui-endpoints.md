@@ -1307,7 +1307,9 @@ keeps `%2F` in a download address, shows `WWW-Authenticate`, and does **not** re
 
 Build the screens against the mock. Do not build the login into anything real before SCR-066 and SCR-082 are accepted.
 
-- **One origin.** The page and its calls are at one address, for example `https://web.example.org`, and `htu` begins with it. There is no CORS and no cookie.
+- **One origin.** The page and its calls are at one address, for example `https://mail.example.org`, and `htu` begins with it. There is no CORS and no cookie.
+  The setup proposes `mail.<domain>`; the operator may choose another, so never write the name into the code. Until the server has its first certificate this
+  address answers no browser at all: the connection just closes.
   Send `credentials: "omit"` and `redirect: "error"`. Load nothing from another host: no fonts, no scripts, no analytics.
 - **Five files:** `/`, `/app.js`, `/app.css`, `/app.wasm` and `/icon.png`. No address has a `?`. No inline script and no `eval`: the content security policy forbids both.
 - **The login: a working design, and Open.** The CEO has not answered whether the password alone is enough, so keep the six digits in the mock only and easy to

@@ -53,7 +53,7 @@ A later message the same day: "UI will be on same server, however, the apps can 
 **Header fields of `/`:**
 
 ```
-Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' wss://web.example.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+Content-Security-Policy: default-src 'none'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' wss://mail.example.org; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
 Strict-Transport-Security: max-age=31536000
 Referrer-Policy: no-referrer
 Cross-Origin-Opener-Policy: same-origin
@@ -63,7 +63,7 @@ Permissions-Policy: camera=(), microphone=(), geolocation=()
 - `'wasm-unsafe-eval'` allows WebAssembly and not `eval` (*observed*, CSP Level 3).
 - `style-src` needs `'unsafe-inline'`, because a frame made with `srcdoc` takes over the policy of the page (*observed*, CSP Level 3), and HTML mail has styles inside. Scripts have no such exception.
 - Not run: whether `default-src 'none'` lets a `srcdoc` frame load in every browser. If not, `frame-src` gains what it needs.
-- `web.example.org` stands for the configured name.
+- `mail.example.org` stands for the configured name.
 - **The page has no package from npm** unless the CTO decides otherwise: the project takes crates from crates.io only (`CLAUDE.md`). How the page is built has no card.
 
 **One origin, so no CORS.** `OPTIONS` stays `405` and no answer has a field that begins with `Access-Control-`. The page reads `DPoP-Nonce`, `Date`, `Retry-After` and `WWW-Authenticate`, as any page does on its own origin (*observed*, Fetch). It sends `credentials: "omit"` and `redirect: "error"`. There is no cookie, so another site has nothing to misuse.
@@ -80,7 +80,7 @@ A page can give `new WebSocket` an address and a list of subprotocols, and no he
 | (4) The token without its proof; anything in the address; a cookie | Rejected: it gives up DPoP; a query is refused and lands in logs; the browser sends it by itself |
 | (5) The proof in the first message | Rejected: a socket is open before anybody is known, and "A second place that checks proofs" (SCR-060's reason against its option (c)) |
 
-**The form.** `new WebSocket("wss://web.example.org/jmap/ws", ["jmap", "dpop.<proof>", "at.<token>"])`. The header field holds exactly these three values in this order.
+**The form.** `new WebSocket("wss://mail.example.org/jmap/ws", ["jmap", "dpop.<proof>", "at.<token>"])`. The header field holds exactly these three values in this order.
 - They take the place of `DPoP` and `Authorization`: rows 5 to 9 of SCR-060, decision 3, and all of decision 7 hold as they stand. A missing or second value is the row of a missing or second field.
 - On the web listener a handshake with an `Authorization` or `DPoP` field is `400` `notRequest`, and so is one without exactly one `Origin` that is byte for byte the web base address. On the listener for native apps `dpop.` and `at.` mean nothing.
 - **The answer names `jmap` and nothing else.** The token is never sent back, and the field is never logged (INV-7).
@@ -134,7 +134,7 @@ So a web session reads, sends, moves and labels mail. It does **not** add or rev
 
 ## f. The name and the certificate
 
-SCR-082. In short: a name of its own, a certificate of a public authority, **over a key of its own**. The key that native apps pin is not touched, and renewing one never breaks the other.
+SCR-082, 1.1 to 1.3, and SCR-079 (**proposed**, pull request 125). In short: a name of its own, a certificate of a public authority, **over a key of its own**. The key that native apps pin is not touched, and renewing one never breaks the other.
 
 ## g. Files, and content that nobody can trust
 

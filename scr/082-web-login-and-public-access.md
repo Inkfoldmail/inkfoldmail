@@ -8,8 +8,8 @@
 - Protected parts touched (B0.9): the cryptographic design (new labels and one new sealed object)
 - Invariants: INV-3 and INV-12 get new words for members who use the page. INV-4 and INV-10 each get a sentence. INV-13 is unchanged
 - Human review needed: the CTO under the CEO's delegation; the cryptographer before real mail (B6.9); the CEO for the questions at the end
-- Rulings of the CTO of 2026-12-29 worked in: the frame numbers (part 6), `auth.db` version 1 (1.7), the web device's key under the ARK (1.8), the end of all web sessions when an app device is revoked (1.7)
-- Sources: the CEO's words of 2026-12-28 and 2026-12-29 (`docs/company/decisions.md`); SCR-069, 070 and 071, the requests on enrolment (**proposed**, not on `main` when this was written); ADR-003, 009, 017, 018 and 020 (**proposed**); findings R-06, RC-19, AF-21 and R-28; SCR-045, 060, 062, 064 and [066](066-browser-client.md); card T39; RFC 8657, 8737, 9449 and 9807
+- Rulings of the CTO of 2026-12-29 worked in: the frame numbers (part 6), `auth.db` version 1 (1.7), the web device's key under the ARK (1.8), the end of all web sessions when an app device is revoked (1.7), and for the name, port 8444 before the first certificate and the certificate's cards the side of SCR-079 (1.1 to 1.3, part 6)
+- Sources: the CEO's words of 2026-12-28 and 2026-12-29 (`docs/company/decisions.md`); SCR-069, 070 and 071, the requests on enrolment, and SCR-079, the web name, its certificate and its DNS records (pull request 125) (all **proposed**, not on `main` when this was written); ADR-003, 009, 017, 018 and 020 (**proposed**); findings R-06, RC-19, AF-21 and R-28; SCR-045, 060, 062, 064 and [066](066-browser-client.md); card T39; RFC 8657, 8737, 9449 and 9807
 
 *Observed*: read in the named text. *Worked out*: a step of logic or a sum. *Judgment*: an opinion. *Recalled*: from memory.
 
@@ -31,9 +31,9 @@ SCR-066 has the page. This request has what the page needs from the server: a na
 
 *Now* (`spec/SPEC.md:847`): `mail-api.<domain>` is spliced to the vault, "Any other name goes to `edge-public`". The diagram in B3 says the same.
 
-*Proposed:* the signed configuration gains **one** more name, `web_name`, for example `web.example.org`. If it is there, `edge-gate` splices it, as raw TCP over WireGuard, to a second port of the vault, `vault-core:8444`. All else stays. It is **absent by default**: then no page exists and nothing here is reachable.
+*Proposed:* the signed configuration gains **one** more name, `web_name`, for example `mail.example.org`: `init` proposes `mail.<domain>` (SCR-079, change 1). If it is there, `edge-gate` splices it, as raw TCP over WireGuard, to a second port of the vault, `vault-core:8444`. All else stays. It is **absent by default**: then no page exists and nothing here is reachable.
 
-- `edge-gate` compares the name as it does the first (T39). There is one such name for each install, and it is not `mail-api.<domain>`.
+- `edge-gate` compares the name as it does the first (T39). There is one such name for each install, and it is neither `mail-api.<domain>` nor the name of the MX host.
 - An install whose apps use the private network may switch the page on. `edge-gate` then runs in tailnet mode too, with this one name and without `mail-api`.
 - **INV-13 is kept word for word.** The edge splices bytes. It sees the address, the name, the time and the amount.
 
@@ -43,7 +43,8 @@ SCR-066 has the page. This request has what the page needs from the server: a na
 
 **The rule stays for `vault-core:8443` and every native app.** For `:8444` alone this replaces it:
 
-1. TLS 1.3 with the server's certificate. No client certificate is asked for.
+0. **Before the first certificate the port is open and answers only the certificate authority's challenge** (1.3). It closes every other connection in the TLS handshake, so no HTTP byte is read and no page is sent.
+1. After that: TLS 1.3 with the server's certificate. No client certificate is asked for.
 2. **Before a login only these are answered:** the files of SCR-066, and `POST /web/login/start`, `/web/login/finish` and `/web/collect`. Every other known path gives `401` from its header fields alone, before a byte of a body is read. That is the order SCR-060 has today.
 3. The bodies of those three calls are at most 4,096 bytes, read by the strict reader with a `Budget` of 8 items and depth 1 (INV-5).
 4. The limits of 1.5 stand in front of the password.
@@ -60,18 +61,19 @@ SCR-066 has the page. This request has what the page needs from the server: a na
 
 ### 1.3 The certificate
 
-- **A key and a certificate of their own** for `web_name`, from a public authority. The key that the invite's `spki` names is another one and stays. No app pins the web key, so it may be new at each renewal.
+- **A key and a certificate of their own** for `web_name`, from a public authority. The key that the invite's `spki` names is another one and stays. No app pins the web key. It stays the same at a renewal, so that `doctor` can compare it (SCR-079, change 2).
 - The vault can prove the name itself. The TLS-ALPN-01 check is a TLS connection with the name in the SNI (*observed*, RFC 8737), and `edge-gate` passes it on. No access to the DNS is needed.
 - **The danger.** For the same reason *the edge* can answer that check itself. A taken edge could get a valid certificate for `web_name`, send a page of its own and take the web keys of whoever logs in (*worked out*). That would break INV-10 for those members. So a DNS record must name the vault's account at the authority:
 
   ```
-  web.example.org. CAA 0 issue "authority.example; validationmethods=tls-alpn-01; accounturi=https://authority.example/acct/1"
+  mail.example.org. CAA 0 issue "authority.example; validationmethods=tls-alpn-01; accounturi=https://authority.example/acct/1"
   ```
 
-  With it an authority "MUST only consider that Property to authorize issuance" for that account (*observed*, RFC 8657, 3). **`doctor` fails without it**, and the vault does not open `:8444` before `doctor` has passed. The account's key lies on the vault only, and the domain's DNS must not be run on the edge. Without DNSSEC the record gives no more security against somebody who sits between the authority and the domain's name servers (RFC 8657, 5.6).
+  With it an authority "MUST only consider that Property to authorize issuance" for that account (*observed*, RFC 8657, 3). A second record, `CAA 0 issuewild ";"`, forbids certificates for `*` (SCR-079, change 4). **`doctor` fails without them.** The account's key lies on the vault only, and the domain's DNS must not be run on the edge. Without DNSSEC the record gives no more security against somebody who sits between the authority and the domain's name servers (RFC 8657, 5.6).
+- **The order of the first time** (SCR-079, change 3; the CTO's ruling). The authority can check the name only if `:8444` answers it. So the port is open before there is a certificate, and answers the challenge (`acme-tls/1`) while an order of the vault is open, **and nothing else**. The operator starts that order after `doctor`'s lines on the web address and the CAA records read PASS. `doctor`'s line on the certificate can pass only afterwards. So no page is served before the two records are right. *Corrected:* this said that the vault does not open `:8444` before `doctor` has passed; then no certificate could ever be fetched.
 - *What stays:* an authority that ignores the record; whoever controls the domain's DNS; the operator.
 - The name appears in public lists of certificates (*recalled*), so it holds no person's name.
-- Where these keys lie at rest is O-31. The crate that fetches certificates is not chosen (G3).
+- Where the web key lies is in SCR-079, change 2 (`/data/tls/web.key`, on the vault only). The other keys of O-31 stay open. The crate that fetches certificates is not chosen (G3).
 
 ### 1.4 The address of the client
 
@@ -100,7 +102,7 @@ Behind the splice the vault sees one address for the whole Internet (AF-21; T39,
 
 ### 1.6 The calls
 
-The web base address is `https://web.example.org`, and `htu` begins with it. SCR-060's "one listener and so one base address" becomes "one for the apps and, if switched on, one for the web".
+The web base address is `https://mail.example.org`, and `htu` begins with it. SCR-060's "one listener and so one base address" becomes "one for the apps and, if switched on, one for the web".
 
 | Call on `:8444` | Request | Answer |
 |---|---|---|
@@ -325,7 +327,7 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 
 **B5.11:**
 - "Any other name goes to `edge-public`" becomes: "If the signed configuration has a `web_name`, that name is spliced to `vault-core:8444` in the same way, in both access modes, behind a PROXY protocol header. Any other name goes to `edge-public`."
-- "The vault requires a device client certificate before it reads any HTTP byte" gains: "on `:8443`. On `:8444`, and only there, no certificate is asked for; what is answered before a login is the closed list of SCR-082, 1.2."
+- "The vault requires a device client certificate before it reads any HTTP byte" gains: "on `:8443`. On `:8444`, and only there, no certificate is asked for; before the vault has a certificate for `web_name` only the authority's challenge is answered there, and after that, before a login, the closed list of SCR-082, 1.2."
 - "There is no public login surface" gains: "unless `web_name` is set".
 - The paragraph "**Web client.**" becomes: "**Web page.** Served by the vault on `web_name`, off by default. It is a session and no device: SCR-066 and SCR-082."
 
@@ -336,7 +338,7 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 *In the app, before web access is switched on:*
 
 > **Mail in the browser**
-> You can open your mail at web.example.org from any computer. Each time you need your password and this app, or your web words.
+> You can open your mail at mail.example.org from any computer. Each time you need your password and this app, or your web words.
 > **What you give up.** The app keeps your stored mail secret even from the person who runs your server. The web page cannot promise that. Whoever controls the server can change the page without a sign, and could then read all your mail, old and new, and send in your name.
 > The computer you use matters too: a bad program on it can see what you see. Files that you save stay there.
 > The page never asks for your 24 recovery words. If a page does, close it: it is not ours.
@@ -346,7 +348,7 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 
 *On the page, under the login:*
 
-> Whoever runs this server could change this page. For the strongest protection use the app. Check the address: web.example.org. We never ask for your 24 words here.
+> Whoever runs this server could change this page. For the strongest protection use the app. Check the address: mail.example.org. We never ask for your 24 words here.
 
 This is also the notice of ADR-020, point 4, for the page.
 
@@ -357,7 +359,8 @@ This is also the notice of ADR-020, point 4, for the page.
 | Card | What |
 |---|---|
 | T39 (the gate) | A second name to a second address, also in tailnet mode. The PROXY header is the small second card of its open point 7 |
-| T20c5 (TLS) | A second listener without a client certificate, with a key of its own; the PROXY header; fetching and renewing the certificate (needs O-31, and a crate at G3) |
+| T20c5 (TLS) | A second listener without a client certificate, with a key of its own; the PROXY header; closed to all but the challenge while there is no certificate |
+| T48a1 and T48a2 (SCR-079) | Fetching and renewing the certificate: T48a1 the decisions and files, T48a2 the order at the authority. **Not T20c5.** Crates at G3 |
 | New: the files and the web table | SCR-066, point b; the closed lists of 1.2 |
 | T20c4 (WebSocket) | SCR-066, point c |
 | New: the web login | `start` and `finish` up to the open request of 1.9; the limits of 1.5; unknown names |
@@ -366,7 +369,7 @@ This is also the notice of ADR-020, point 4, for the page.
 | T18, and the card for submissions | The methods that a web session may call; a submission by the web device that comes from a session |
 | `inkfold-keybundle` | Nothing of its own: the kind byte comes with SCR-069's card |
 | `inkfold-crypto` | The key types `web-device` and `web-wrap` (1.8, 2.3) |
-| T44 (`doctor`) | The CAA record, the name, the port |
+| T44 (`doctor`) | The web address, the certificate, the CAA records, the port (SCR-079, change 6) |
 | New, in the client library: **the page's login** | `/web/login/start`, `/web/login/finish` and `/web/collect`, the first call without a proof, and taking over `deviceId`, tokens and web keys. **A card of its own beside T51d**, which logs in through `/auth/login/*` and serves the native apps and the command-line client. It uses the OPAQUE half of T51b, the exchange of T51a and the token keeper of T51c. `plan/tasks/T51.md`, section 5 (pull request 119, not merged when this was written), lists every difference. *Its `collect` step belongs to form A* |
 
 **Form A** (the working design): `collect`, `approve`, `refuse`, the code, the web keys and their seal, the web words, the screens in the app. **Form B, only after the CEO's word:** the way `password`, the field in the password change, the password that the app makes, `ServerSetup` in the TPM.
@@ -375,7 +378,7 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 
 ## Part 7. Tests
 
-1. **The wall stays for apps** (B5.11): `:8443` without a client certificate gives no HTTP byte, and the paths `/`, `/app.js` and `/web/login/*` are unknown there. Without `web_name` nothing listens on `:8444`.
+1. **The wall stays for apps** (B5.11): `:8443` without a client certificate gives no HTTP byte, and the paths `/`, `/app.js` and `/web/login/*` are unknown there. Without `web_name` nothing listens on `:8444`. **With it and without a certificate:** a browser's connection is closed in the handshake and no HTTP byte is read; the challenge is answered only while an order is open.
 2. **Before the login:** every known path but the closed list gives `401` with no byte of its body read. Every path and method of 1.2, item 5, is refused with a good session.
 3. The PROXY header: missing, twice, cut, another version, from another address: closed. It is fuzzed (INV-5). The first TLS byte behind it arrives unchanged.
 4. **Limits:** the 30th and 31st start of a source; one account from 1,000 sources gets the 13 of the first hour; an app's login does not wait meanwhile; a restart.
@@ -385,7 +388,7 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 8. **The code:** another session's code; a request that a newer one replaced; 5 minutes; three wrong codes; `sealed` for another request, account or install does not open; `collect` twice; a right password without a confirmation gets no token.
 9. **The web words:** a wrong word; no signature, one for another request, or **one by the web device's key**; an older serial; new words make the old ones useless on the vault.
 10. An unknown way is refused by the vault and by the client. `password` is unknown.
-11. A taken edge asks a test authority for a certificate, with and without the CAA record.
+11. A taken edge asks a test authority for a certificate, with and without the CAA records.
 12. `inv_7_…`: no password, code, word, login name, token, full address or key in any log.
 
 ## Questions

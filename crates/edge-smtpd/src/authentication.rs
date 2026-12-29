@@ -26,8 +26,9 @@ pub const LIMITS: Limits = Limits {
     total_time: Duration::from_secs(20),
     answer_bytes: 65_536,
     answer_records: 100,
-    // Under the 1.5 MB that B1.3 gives a session.
-    header_bytes: 1_048_576,
+    // Measured: at most 1.3 MB for a session, of the 1.5 MB in B1.3. Small fields take some 20 times their bytes
+    // (`plan/status/T12b1.md`).
+    header_bytes: 65_536,
     // One line of B5.1.
     from_bytes: 4_096,
 };

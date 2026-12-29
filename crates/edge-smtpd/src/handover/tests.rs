@@ -51,10 +51,11 @@ const SIG: [u8; 64] = [0x55; 64];
 /// The bytes of `Commit`, by hand.
 const COMMIT: [u8; 5] = [0, 0, 0, 1, 0x24];
 
+/// A session that waits for something that does not come fails its test: then the clock runs on by itself.
 fn paused<T>(work: impl Future<Output = T>) -> T {
     let mut builder = tokio::runtime::Builder::new_current_thread();
     let runtime = builder.enable_all().start_paused(true).build().unwrap();
-    runtime.block_on(work)
+    runtime.block_on(async { timeout(Duration::from_hours(1), work).await.unwrap() })
 }
 
 /// The socket of a stand-in, in a directory of its own.

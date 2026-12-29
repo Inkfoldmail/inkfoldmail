@@ -144,7 +144,8 @@ impl From<OverBudget> for Unreadable {
 
 /// The bytes on the socket: [`crate::frames::IpcFrames`], or a stand-in of the tests.
 pub trait Frames: Send + Sync + 'static {
-    /// Reads one request that `role` can send, and nothing after it. Every length is charged to `budget` before its bytes are read.
+    /// Reads one request that `role` can send, and nothing after it. Every length is charged to `budget` before
+    /// its bytes are read.
     fn read(
         &self,
         role: Role,

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use aws_lc_rs::encoding::{AsDer, Pkcs8V1Der};
-use aws_lc_rs::rsa::{KeyPair, KeyPairComponents, PublicKeyComponents};
+use aws_lc_rs::rsa::{KeyPair, KeyPairComponents, KeySize, PublicKeyComponents};
 use proptest::collection::vec;
 use proptest::prelude::*;
 use proptest::sample::select;
@@ -428,6 +428,19 @@ fn a_key_of_another_kind_is_refused() {
         let refusal = refused(load(DOMAIN, ("a", ed25519_key()), ("b", other)));
         assert_eq!(refusal, DomainRefused::RsaKey);
     }
+}
+
+/// Made here and kept nowhere. The library takes it, so the refusal is ours.
+#[test]
+fn an_rsa_key_of_3072_bits_is_refused_by_the_loader() {
+    let key: Pkcs8V1Der = KeyPair::generate(KeySize::Rsa3072)
+        .unwrap()
+        .as_der()
+        .unwrap();
+    let key = key.as_ref().to_vec();
+    assert!(signer(key.clone(), SignatureScheme::RSA_PKCS1_SHA256).is_some());
+    let refusal = refused(load(DOMAIN, ("a", ed25519_key()), ("b", key)));
+    assert_eq!(refusal, DomainRefused::RsaKey);
 }
 
 #[test]

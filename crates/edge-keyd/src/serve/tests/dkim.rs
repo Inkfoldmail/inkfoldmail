@@ -436,6 +436,51 @@ fn inv_5_a_request_that_is_not_allowed_uses_up_no_dkim_limit() {
     });
 }
 
+/// The roles are given here, as above. Each operation may be asked for once.
+#[test]
+fn inv_5_dkim_has_a_counter_of_its_own() {
+    let dkim = Request::SignDkim {
+        domain: Redacted::new(DOMAIN.into()),
+        body_hash: Redacted::new(BODY_HASH),
+        fields: Redacted::new(FIELDS.into()),
+    };
+    let tls = Request::SignTls {
+        scheme: SCHEME,
+        transcript_hash: Redacted::new(HASH.to_vec()),
+    };
+    let seal = Request::SignSeal { seal_epoch: EPOCH };
+    let new = || {
+        let mut settings = settings(71);
+        settings.sign_tls_requests = 1;
+        settings.sign_seal_requests = 1;
+        settings.sign_dkim_requests = 1;
+        let audit = FakeAudit::default();
+        Daemon::new(settings, P256.load(7), example_keys(), IpcFrames, audit).unwrap()
+    };
+    let (out, smtpd) = (Role::EdgeOut, Role::EdgeSmtpd);
+    runtime().block_on(async {
+        // DKIM used up: the other two are free. A right seal request fails, because there is no key for it.
+        let daemon = new();
+        let answer = daemon.decide(out, &dkim).await;
+        assert!(matches!(answer, Answer::DkimSignatures(_)));
+        let answer = daemon.decide(out, &dkim).await;
+        assert!(matches!(answer, Answer::Refused(Refusal::OverLimit)));
+        let answer = daemon.decide(smtpd, &tls).await;
+        assert!(matches!(answer, Answer::TlsSignature(_)));
+        let answer = daemon.decide(smtpd, &seal).await;
+        assert!(matches!(answer, Answer::Refused(Refusal::Failed)));
+        // One of the other two used up: DKIM is free.
+        for other in [&tls, &seal] {
+            let daemon = new();
+            daemon.decide(smtpd, other).await;
+            let answer = daemon.decide(smtpd, other).await;
+            assert!(matches!(answer, Answer::Refused(Refusal::OverLimit)));
+            let answer = daemon.decide(out, &dkim).await;
+            assert!(matches!(answer, Answer::DkimSignatures(_)));
+        }
+    });
+}
+
 #[test]
 fn one_key_that_fails_gives_failed_and_not_one_field() {
     for (fail, uses) in [([true, false], [2, 0]), ([false, true], [2, 2])] {

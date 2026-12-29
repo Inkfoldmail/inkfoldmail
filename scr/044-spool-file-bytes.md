@@ -1,6 +1,6 @@
 # SCR-044: The bytes of a spool file, and its name
 
-- Status: Draft. It changes nothing until it is accepted. `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after two Fable 5.2 checks (the first text, then the corrected text, with both example files and trailers computed again) and the CTO's read of the whole text. The trailer uses a hash: **not reviewed by a cryptographer**, and the review of B6.9 stays owed before real mail. The crate `blake3` still needs its check at gate G3 before T14b is built. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: CTO (Fable 5.2), drafted by an agent (Opus 5.6)
 - Spec sections changed: B5.3, "Spool file"; B7, two added sentences

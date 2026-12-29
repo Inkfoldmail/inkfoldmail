@@ -1,6 +1,6 @@
 # SCR-036: The bytes of an EVP frame
 
-- Status: draft, checked twice; not accepted
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first text, then the split and corrected text) and the CTO's read of the whole text: decisions 1 to 8 and 13. The sentence on the spool file header is not accepted. `spec/SPEC.md` is not edited here: the proposed text is what B5.3 gains
 - Date: 2026-12-28
 - Author: an agent (Opus 5.6), for the CTO
 - Spec sections changed: B5.3, the paragraph "EVP"; and one sentence under "Spool file", if the CTO accepts it
@@ -20,8 +20,8 @@ read it would write different bytes. This request settles the header, and the bo
 The frames that carry mail are left for a later request. The sending rules, decisions 9 to 12 of the earlier draft, are
 now in SCR-043; the numbers of the others stay as they were.
 
-**All decisions below are ruled by the CTO, 2026-12-28, under the CEO's delegation.** The request as a whole is not
-accepted yet. The sentence for the spool file header is a recommendation and not ruled.
+**All decisions below are ruled by the CTO, 2026-12-28, under the CEO's delegation.** The sentence for the spool file
+header is a recommendation and not ruled; it waits for the request that settles the header (card T14b).
 
 *Measured* marks what a test program showed with `postcard` 1.2.0; bytes are hexadecimal. *Worked out* marks
 arithmetic or a trace by hand. *Judgment* marks an opinion.

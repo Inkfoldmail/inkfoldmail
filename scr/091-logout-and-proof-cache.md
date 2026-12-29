@@ -1,6 +1,6 @@
 # SCR-091: A logout keeps the evidence of a reuse, and each device has its own `jti` cache
 
-- Status: **proposed.** The Fable 5.2 check of `147cbc9` says accept after changes; they are worked in, as the CTO ruled ("Ruled", below). It holds only once the CTO accepts it. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **proposed.** The Fable 5.2 check of `147cbc9` and its second check of `0875958` say accept after changes; they are worked in, as the CTO ruled ("Ruled", below). It holds only once the CTO accepts it. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.7, "Devices and tokens": the texts that SCR-045, SCR-060 and SCR-062 add to it, and its sentence on the `jti` cache
@@ -147,6 +147,8 @@ So the client's rule has to change. 200,000 random histories of 22 events of an 
 - **A client restored from an old copy** after a logout sends a spent token and is revoked; today it is asked for the password. Without a logout this is so already (SCR-066, "copied profiles").
 - **After a lost logout** the kept token is no longer sent. So a theft just before it is not reported, and a little more often a logout counts as done while a refresh token that nobody holds stays good, for up to 30 days: 619 against 484 of about 207,000 (table above). A thief cannot use it without having it.
 - **A clock that steps ahead** just after a logout, as above.
+- **An honest remembered browser of SCR-082 can be revoked.** It refreshes and keeps the older token. Its first request with the new pair is accepted, so the vault spends the older one, but the answer is lost and the page is closed. Then the login is ended from elsewhere: "end" in an app or on another page, a new password, a suspension, a restore. More than 120 s later the page is opened, hears *`invalid_token`* for both tokens of the new pair and sends the kept one, as SCR-060 tells it. **That is a reuse, and the browser is revoked** (*run* by the second check). If all rows were deleted it would only be asked for the password. The client's rule above cannot help, because the page does not know that anything ended.
+  *The price:* one of the 256 revoked ids, a new entry that an app signs, and a false alarm for the member. A login with a confirmation was due anyway. *Ruled:* accepted, because a clone can end the login from elsewhere too.
 
 ### What it still does not catch
 
@@ -184,20 +186,26 @@ Nobody gets in by it. The member's other devices are shut out for as long as it 
 **Recommendation: (b)**, high confidence for the cache of each device, medium for the number 1,024.
 
 - **Why no replay gets through** (*worked out*): a proof always leads to the same device, so to the same cache. With a token, `ath` names the token and the token its device, and that is checked before the `jti`. Without a token the device is in the body, and `bh` covers the body. If two devices had one key, a proof sent again under the other device's id would pass that device's cache and fail as `Body` in step 2, before any effect. After a restart all caches and all nonces are gone together, as today.
-- **A device's cache is made at its first request, later than the account's nonces.** That is safe because nothing was forgotten: a device without a cache has used no proof since those nonces were made. It holds only as long as no cache is dropped alone while its device can still be named. That is why there is one exception and no more: a web session that forgets (SCR-082), whose id is never used again.
+- **A device's cache is made at its first request, later than the account's nonces.** That is safe because nothing was forgotten: a device without a cache has used no proof since those nonces were made. So the rule is: **a cache is dropped only when no proof of its device can pass the checks before the `jti` any more.** Two cases follow from it:
+  - *A revoked device* is refused before the `jti` is looked at (`dpop.rs:284`, against `:304`), and its id never comes back.
+  - *A web session that forgets and has ended* (SCR-082) has no rows any more, and its id is never used again.
+  - **Whoever revokes the device, or ends the session, calls the drop, after that is stored.** A drop at the device's next request would bound nothing, because it need never come. And the gate asks the device's standing before it makes a cache, so that a refused device makes none.
+  - *A corner left open* (*worked out*): a request that asked the standing just before the revocation can still make a cache after the drop, and a copy of a used proof could pass there once. With a token row 14 asks the standing again and refuses it. Without one it gets what any request just before the revocation gets: one counted login start, or a pair of tokens that the revoked device cannot use.
 - **Memory** (*worked out*). T22b2 gives 74 KB for 1,024 entries, and about 125 KB with its containers at their emptiest. B1.3 allows the vault "120 MB + 1.5 MB × open accounts (≤ 500 MB at 250 accounts)".
 
   | Every cache full at once | Caches | Memory |
   |---|---|---|
   | today, one for each of 250 accounts | 250 | 18 to 31 MB |
   | the load that B0.3 sets for the tests, "Online devices" | 750 | 55 to 94 MB |
-  | **the ceiling of registered devices:** 16 for each account (SCR-061, on two proposed ADRs) | 4,000 | **296 to 500 MB** |
-  | the same with the 4 web sessions that SCR-082 allows an account beside them | 5,000 | 370 to 625 MB |
+  | 16 registered devices for each account (SCR-061, on two proposed ADRs) | 4,000 | 296 to 500 MB |
+  | **the worst case:** the same with the 4 web sessions that SCR-082 allows an account beside them | 5,000 | **370 to 625 MB** |
 
-  - 750 is the load of the tests and no limit. **The ceiling alone would use up the whole budget.** It needs every device of every member to send more than 8 signed requests a second, so all members would have to be hostile together. One hostile member with 16 devices takes 1.2 to 2 MB.
-  - **A noted limit for T22b6:** the module does not know how many devices an account may have, and nothing here bounds the caches of one account together. A total for the account would be a new mechanism, and a full one would again shut out the other devices. The bound is the 16 devices, which the cards that register them have to enforce.
+  - 750 is the load of the tests and no limit. **The worst case is above the whole budget.** It needs every device of every member to send more than 8 signed requests a second, so all members would have to be hostile together. One hostile member with 20 caches takes 1.5 to 2.5 MB.
+  - The table holds only if the caches of revoked devices are dropped. If they stayed, one member could fill 256 more one after the other, one for each revoked id that SCR-082 counts: 272 caches, 20 to 34 MB.
+  - **A noted limit for T22b6.** The 16 rests on two proposed ADRs, and **no card enforces it yet, so today nothing bounds the caches of an account.** The module does not know the number. A total for the account would be a new mechanism, and a full one would again shut out the other devices.
+  - **Owed before real mail:** a ruled number of devices, enforced by the cards that register them, and a measurement in T22d3 or the soak test.
   - An empty cache costs next to nothing. With 512 for each device all rows but the first are half.
-  - *What would change the number:* a measurement in T22d3 or the soak test. *What would change the choice of (b):* a request that lets a proof name no registered device, or lets anyone register devices without a limit; then (c).
+  - *What would change the number:* that measurement. *What would change the choice of (b):* a request that lets a proof name no registered device, or lets anyone register devices without a limit; then (c).
 
 ### The texts
 
@@ -207,7 +215,7 @@ Nobody gets in by it. The member's other devices are shut out for as long as it 
 
 **SCR-062, change 4** (`:76`)
 - *Now:* "Each account has its own, for every endpoint. They are made together with the account's `jti` cache, live only in memory, and end with it."
-- *Proposed:* "Each account has its own, for every endpoint and all its devices. They live only in memory, together with the `jti` caches of the account's devices. A device's cache is made at its first request; a revoked device gets none. No cache is dropped while a nonce of the account lives: they end together. There is one exception: the cache of a web session that forgets is dropped when that session ends, because its id is never used again."
+- *Proposed:* "Each account has its own, for every endpoint and all its devices. They live only in memory, together with the `jti` caches of the account's devices. A device's cache is made at its first request; a revoked device gets none. While a nonce of the account lives, a cache is dropped only when no proof of its device can pass the checks before the `jti` any more: when the device was revoked, or was a web session that has ended and whose id is never used again. Whoever revokes or ends it has the cache dropped."
 - *Now:* "The cache holds 1,024 entries for an account. When it is full nothing is freed early: the request is refused and the client waits (SCR-060)."
 - *Proposed:* "The cache holds 1,024 entries for a device. When it is full nothing is freed early: the request of that device is refused and its client waits (SCR-060). The account's other devices do not."
 - `:79`, *now* "8.5 requests a second for one account"; *proposed* "8.5 requests a second for one device".
@@ -218,7 +226,7 @@ Nobody gets in by it. The member's other devices are shut out for as long as it 
 
 **SCR-045, "What the caller must do"**
 - `:713`, *now* "Never give as valid a nonce that was made before this account's cache was made. A cache that is lost or dropped, by a restart or to save memory, ends every nonce of its account."
-  *Proposed:* "Never give as valid a nonce that was made before a cache of this account was lost. A cache that is lost or dropped, by a restart or to save memory, ends every nonce of its account. The first cache of a device may be younger than the nonce: no proof of that device was forgotten. One exception: the cache of a web session that forgets is dropped when the session ends, and the nonces live on, because its id is never used again."
+  *Proposed:* "Never give as valid a nonce that was made before a cache of this account was lost. A cache that is lost, or dropped to save memory, ends every nonce of its account. The first cache of a device may be younger than the nonce: no proof of that device was forgotten. A cache may be dropped while the nonces live on only when no proof of its device can pass the checks before the `jti` any more: the device was revoked, or its id is gone for good."
 - `:717`, *now* "Hold one cache for each account and lock it over the one call."
   *Proposed:* "Hold one cache for each registered device, and one latest time and one lock for its account, over the one call."
 - Test 13 (`:665`): "two accounts with the same `jti` both pass" gets "and so do two devices of one account". Test 22 (`:688`): "no `jti` of one account" becomes "of one device".
@@ -254,7 +262,7 @@ Nobody gets in by it. The member's other devices are shut out for as long as it 
 9. Two devices with one public key: a proof without a token sent again under the other device's id is refused as `Body` and has no effect; one with a token as `TokenHash`.
 10. The time of one device's request counts for the next one of another device. A nonce of the account serves both. A device whose first request comes after the nonce was made passes.
 11. After a restart no old proof passes, for a device that had a cache and for one that had none.
-12. No cache is made for a device that the store does not know, nor for one that is revoked. One that a device had before its revocation may stay: no proof of it passes.
+12. No cache is made for a device that the store does not know, nor for one that is revoked. After a revocation the drop has freed the device's cache, full or not; a used proof sent again is refused as `RevokedDevice` before its `jti` is looked at; the account's nonces and the caches of its other devices are as before.
 
 **The client** (T51c and T51d, not on `main`): a logout with no answer and with `500`, that did happen and that did not, tried again after 121 s: never revoked. The app stopped between the note and the answer. An app that goes on and refreshes after such a logout, with a late copy of it. A first logout that gets *`invalid_token`* still sends the kept token.
 
@@ -269,10 +277,23 @@ The 120 s, the 30 days, the limit of 32, the login, the password change, the lif
 - **T51c and T51d.** The card T51 is not on `main` (pull request 119), so the note for them stands here. Once both are on `main`, it takes this over: rule R8 gets the exception for a logout without an answer or with `500`; the stored record gets one more mark, "a logout is under way or its outcome is not known, until the next login"; rule R4 keeps no older token while the mark stands; and the logout test, which expects "tokens still there" after no answer and `500`, expects the newest pair only.
 - **SCR-082 (accepted by the CTO on 2026-12-29; on the branch of pull request 117, not on `main`).**
   - *The cache:* a web session that sends proofs uses the cache of its own registered device: a remembered browser that of its own entry, and a session that forgets, on a shared computer, one of its own.
-  - *When a session that forgets ends, its cache is dropped.* That is the one exception above. Otherwise each reload, which is a new session with a new id, would leave one in memory until the next start (INV-5). The card of SCR-082 that ends the session builds this, not T22b6. A remembered browser keeps its cache while it rests, because its id comes back.
-  - ***This amends SCR-082, 1.10 and 1.7.*** 1.10 has "`POST /auth/logout` from a remembered browser deletes the vault half and all its tokens", and 1.7 "The tokens and the vault half are deleted". Of a remembered browser every end after which its entry **rests** ends the live tokens only, by the rule of part 1: a logout, "end" in an app or on another page (`/web/end`), a new password, a suspension, a restore, 30 days without a visit. **The spent rows stay** until their own end or the next confirmed login, which is a login and forgets them.
-    *Why:* 1.10 rests on the reuse ("A clone is noticed"), and a clone can log out or call `/web/end`. So a spent token that comes back after more than 120 s counts as a reuse while the entry rests too, and the browser is revoked. The entry made ahead for web words keeps its own rule there: only its login ends.
-  - *The client's rule* above holds for a remembered browser too: its page tries a logout without a good answer again later.
+  - *When a session that forgets ends, its cache is dropped.* Otherwise each reload, which is a new session with a new id, would leave one in memory until the next start, against the memory budget of B1.3. T22b6 makes the drop; the card of SCR-082 that ends the session calls it, and so does whatever revokes a browser. A remembered browser keeps its cache while it rests, because its id comes back.
+  - ***This amends SCR-082.*** Of a remembered browser every end after which its entry **rests** ends the live tokens only, by the rule of part 1: a logout, "end" in an app or on another page (`/web/end`), a new password, a suspension, a restore, 30 days without a visit. **The spent rows stay** until their own end or the next confirmed login, which is a login and forgets them.
+    *Why:* 1.10 rests on the reuse ("A clone is noticed"), and a clone can log out or call `/web/end`. *What it costs* is in part 1, "What it costs".
+  - ***The reuse is judged first,*** before the vault refuses a resting entry "everywhere", as SCR-060 puts it before the account's state. A spent token that comes back after more than 120 s revokes the browser while its entry rests too. The entry made ahead for web words keeps its own rule: only its login ends.
+  - *The sentences of SCR-082 that must follow,* by line at `b49065b`. **They are not edited here.** A correction of SCR-082 makes them once the text of pull request 117 is on `main`. Until then this request is the later one, and its rules hold.
+
+    | Where | Now | Has to say |
+    |---|---|---|
+    | 1.7, `:148` | "The tokens and the vault half are deleted; both rows stay" | "The live tokens are ended and the vault half is deleted; the spent tokens and both rows stay" |
+    | 1.10, `:274` | "`POST /auth/logout` from a remembered browser deletes the vault half and all its tokens" | "`POST /auth/logout` from a remembered browser deletes the vault half and ends its live tokens; the spent ones stay until their own end or the next confirmed login (SCR-091)" |
+    | 1.10, `:274` | "the vault refuses it everywhere" | "the vault refuses it everywhere, but a spent refresh token that comes back after more than 120 s is judged first and revokes it" |
+    | 1.10, `:274` | "Without a good answer it tries again when the page is next opened" | before it: "After no answer or `500` the page deletes the kept older refresh token at once and keeps none until its next login (SCR-091)." |
+    | 1.10, `:277` | "*What rests:* after a logout; after "end" in an app or on another page (`/web/end`); after 30 days without a visit, a new password, a suspension, a restore." | after it: "After each of these the spent tokens stay." |
+    | 1.10, the table of ids, `:287` | "The member revokes a browser; a clone is noticed" | a new row after it: "An honest browser lost the answer to its first request with a new pair, was ended from elsewhere, and comes back more than 120 s later: revoked, a false alarm (SCR-091)", ids: 1, and an app signs a new entry |
+    | the table of choices, `:319` | "the vault half and the tokens are gone" | "the vault half and the live tokens are gone" |
+    | the cards, `:535` | "a logout after which a remembered browser rests" | "a logout after which a remembered browser rests and keeps its spent tokens" |
+    | test 14, `:564` | "Until the confirmation a resting entry gets no token, no vault half and no answer to a refresh." | after it: "A spent token of a copy, sent after more than 120 s, revokes the browser while its entry rests. So does the honest order of the table of ids. A page whose logout had no answer is not revoked when it is opened again." |
   - *Before the registration:* `/web/login/finish` and `/web/collect` are signed with a key that is not registered yet, so no cache of this request serves them. **SCR-082's cards must give these proofs a `jti` cache of their own.**
 
 ## Ruled by the CTO, 2026-12-29
@@ -282,10 +303,16 @@ The 120 s, the 30 days, the limit of 32, the login, the password change, the lif
 
 After the Fable 5.2 check of `147cbc9`:
 
-4. The cache of a web session that forgets **is dropped** when the session ends: the one exception.
+4. The cache of a web session that forgets **is dropped** when the session ends. (It was called the one exception; 9 replaces that.)
 5. A remembered browser's logout, `/web/end` and the other ends after which it rests keep the spent rows. This amends SCR-082.
 6. The logout event spends the *replaced* token itself. A revoked device gets no cache.
 7. No total for an account's caches: a noted limit for T22b6.
+
+After the second check, of `0875958`:
+
+8. Ruling 5 stands, with its cost: an honest remembered browser can be revoked after a lost answer and an end from elsewhere. The reuse is judged before a resting entry is refused.
+9. A cache is dropped only when no proof of its device can pass the checks before the `jti` any more. Whoever revokes calls the drop, and the gate asks the standing before it makes a cache.
+10. A ruled number of devices is owed before real mail.
 
 ## Not checked
 - No Rust was built or run. The two code changes are read from `tokens.rs`, `database.rs` and `proofs.rs`; that `write_refresh` leaves the spent rows is *run* only on its SQL, from Python.
@@ -293,9 +320,10 @@ After the Fable 5.2 check of `147cbc9`:
 - The simulation of the cache counts entries; it has no signatures, no lock and no network. The memory is worked out, not measured.
 - The effect of the flood on the lock and on `vault-auth`.
 - That the logout spends the *replaced* token by itself was not run as an event alone: in the models a use always comes first, as in the gate.
-- SCR-082 was read in part, on its branch at `b49065b` (1.6, 1.7 and 1.10), and may still change. No model has a remembered browser that rests, `/web/end` or the entry for web words.
+- SCR-082 was read in part, on its branch at `b49065b` (1.6, 1.7 and 1.10), and may still change. Of a remembered browser that rests only one order was run, by the second check: the lost answer in part 1, "What it costs". No model has `/web/end` itself, a restore or the entry for web words.
+- The drop of a cache, and the corner beside it, are worked out and not run. The 256 revoked ids are taken from SCR-082.
 
 ## Row for the decisions log (draft, for when it is accepted)
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| 2026-12-29 | **SCR-091 accepted: a logout ends the live tokens and leaves the spent ones until their own end; a client keeps no older refresh token from a logout of unknown outcome until its next login; the `jti` cache is one of 1,024 for each device. A remembered browser of SCR-082 that rests keeps its spent rows.** | CTO, under the CEO's delegation | A thief could log out and so hide a reuse; one registered device could shut out the account's others | As before; the live tokens become spent too; a `jti` stored later; a share of one cache | Inside the 120 s a theft is still not reported. **When the vault's clock steps ahead, more honest devices are revoked than before.** 1,024 is a judgment, and nothing bounds the caches of all devices together but the number of devices. Not reviewed by a cryptographer |
+| 2026-12-29 | **SCR-091 accepted: a logout ends the live tokens and leaves the spent ones until their own end; a client keeps no older refresh token from a logout of unknown outcome until its next login; the `jti` cache is one of 1,024 for each device. A remembered browser of SCR-082 that rests keeps its spent rows.** | CTO, under the CEO's delegation | A thief could log out and so hide a reuse; one registered device could shut out the account's others | As before; the live tokens become spent too; a `jti` stored later; a share of one cache | Inside the 120 s a theft is still not reported. **When the vault's clock steps ahead, more honest devices are revoked than before.** **An honest remembered browser is revoked** if the answer to its first request with a new pair was lost, its login was then ended from elsewhere, and it comes back more than 120 s later: one of the 256 revoked ids, a new entry signed by an app, and a false alarm. 1,024 is a judgment; the worst case, 370 to 625 MB, is above the memory budget, and the limit of 16 devices is not enforced yet: a ruled number is owed before real mail. Not reviewed by a cryptographer |

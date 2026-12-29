@@ -177,14 +177,20 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   `inkfold-ingest` may name the insert type and may not make it. The second (CEO decision, 2026-12-29: "yes",
   to the question "may the server keep sending a member's queued outgoing mail while they're logged out? It
   would handle only encrypted mail and message IDs.") is that the server may keep sending that mail while the
-  member is logged out. The CTO's reading: this means four more calls, on the table of submissions and its
-  files only (due, begin, read, settle), which return ids, ciphertext, size, key id, hold time and state;
-  details in SCR-005 (accepted, pull request 122). Never add account fields to `system.db`; no account-scoped
-  code writes `system.db`, except in the five cases the CEO allowed on 2026-12-29 ("yes to the shared
-  database", to the question "may a member's own actions (stop an alias, block a device, set up a first
-  device, approve another, recover) write to the server's shared database?"); no non-owner code reads
-  `org_recovery`. The CTO's reading of the five cases: only for that member's own account, and only through
-  narrow, named functions that only `vault-core` makes (SCR-070 to SCR-072, proposed).
+  member is logged out. The CTO's reading, which goes beyond the words of the question (the question named
+  encrypted mail and message IDs; the size, key id, hold time and state that go with an id are the CTO's):
+  this means four more calls without a user (due, begin, read, settle), on the table of submissions and its
+  files only, never on stored mail. Begin and settle change the state of a submission. The four return ids,
+  ciphertext, size, key id, hold time and state, and nothing else, and only `vault-core` makes their type;
+  details in SCR-005 (accepted; in pull request 122, not yet on `main`). Never add account fields to
+  `system.db`; no account-scoped code writes `system.db`, except in the five cases the CEO allowed on
+  2026-12-29 ("yes to the shared database", to the question "may a member's own actions (stop an alias, block
+  a device, set up a first device, approve another, recover) write to the server's shared database?"); no
+  non-owner code reads `org_recovery`. The five cases change neither of the other two rules in this sentence.
+  The CTO's limit on them (the CTO's reading, not the CEO's words; it binds like the rest of this rule): no
+  sixth case, only for that member's own account, and only through the types of `inkfold-tenancy` that
+  SCR-070, SCR-071 and SCR-072 name (all three proposed) and that only `vault-core` makes. A write that those
+  requests do not name is not covered.
 - Never terminate TLS in `edge-gate`.
 - Every parser takes a `Budget`. Every secret is `Zeroizing` or `SecretBox`. Compare secrets with
   `subtle`.

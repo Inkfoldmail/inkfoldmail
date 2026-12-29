@@ -6,9 +6,10 @@
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
-use inkfold_authcheck::MonotonicClock;
+use inkfold_authcheck::{HickoryResolver, MonotonicClock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
+use super::dns::server_that;
 use super::*;
 use crate::session::Settings;
 
@@ -112,7 +113,6 @@ fn block(shape: &str, size: usize, from: usize) -> String {
 fn memory() {
     static BLOCK: OnceLock<String> = OnceLock::new();
     static CHECKER: OnceLock<Checker<Gate, MonotonicClock>> = OnceLock::new();
-    static SETTINGS: OnceLock<Settings> = OnceLock::new();
 
     let number = |name: &str, default: usize| {
         std::env::var(name).map_or(default, |value| value.parse().unwrap())
@@ -127,42 +127,190 @@ fn memory() {
     let block = BLOCK.get_or_init(|| block(&shape, limits.header_bytes, limits.from_bytes));
     let checker =
         CHECKER.get_or_init(|| Checker::new(Gate { sessions }, MonotonicClock::new()).unwrap());
-    let settings = SETTINGS.get_or_init(settings);
 
     let mut builder = tokio::runtime::Builder::new_current_thread();
     let runtime = builder.enable_time().build().unwrap();
-    runtime.block_on(async {
-        let mut tasks = Vec::new();
-        for session in 0..sessions {
-            let (mut client, server) = duplex(4096);
-            let network = u8::try_from(session / 5).unwrap();
-            let name = "edge.example".into();
-            let mut layer = Authenticating::new(Nowhere, checker, name, limits, || 1_800_000_000);
-            tasks.push(tokio::spawn(async move {
-                serve(
-                    settings,
-                    Ipv4Addr::new(10, 0, network, 1).into(),
-                    server,
-                    &mut FakeRecipients(World::default()),
-                    &mut layer,
-                    &mut NoTls(PhantomData),
-                )
-                .await;
-            }));
-            tasks.push(tokio::spawn(async move {
-                let commands = OPEN.join("\r\n");
-                let commands = format!("{commands}\r\nBDAT {} LAST\r\n", block.len());
-                client.write_all(commands.as_bytes()).await.unwrap();
-                client.write_all(block.as_bytes()).await.unwrap();
-                client.write_all(b"QUIT\r\n").await.unwrap();
-                let mut replies = String::new();
-                client.read_to_string(&mut replies).await.unwrap();
-                assert!(replies.contains("250 2.6.0"), "{replies}");
-            }));
-        }
-        for task in tasks {
-            task.await.unwrap();
-        }
-    });
+    runtime.block_on(at_once(sessions, checker, limits, OPEN[1], block));
     assert!(WAITING.load(Ordering::Relaxed) >= sessions, "all at once");
+}
+
+/// Runs this many sessions side by side, each with one message.
+async fn at_once<R: Resolver + 'static>(
+    sessions: usize,
+    checker: &'static Checker<R, MonotonicClock>,
+    limits: Limits,
+    sender: &str,
+    message: &'static str,
+) {
+    static SETTINGS: OnceLock<Settings> = OnceLock::new();
+    let settings = SETTINGS.get_or_init(settings);
+    let commands = [OPEN[0], sender, OPEN[2]].join("\r\n");
+    let commands = format!("{commands}\r\nBDAT {} LAST\r\n", message.len());
+    let mut tasks = Vec::new();
+    for session in 0..sessions {
+        let (mut client, server) = duplex(4096);
+        let network = u8::try_from(session / 5).unwrap();
+        let name = "edge.example".into();
+        let mut layer = Authenticating::new(Nowhere, checker, name, limits, || 1_800_000_000);
+        tasks.push(tokio::spawn(async move {
+            serve(
+                settings,
+                Ipv4Addr::new(10, 0, network, 1).into(),
+                server,
+                &mut FakeRecipients(World::default()),
+                &mut layer,
+                &mut NoTls(PhantomData),
+            )
+            .await;
+        }));
+        let commands = commands.clone();
+        tasks.push(tokio::spawn(async move {
+            client.write_all(commands.as_bytes()).await.unwrap();
+            client.write_all(message.as_bytes()).await.unwrap();
+            client.write_all(b"QUIT\r\n").await.unwrap();
+            let mut replies = String::new();
+            client.read_to_string(&mut replies).await.unwrap();
+            assert!(replies.contains("250 2.6.0"), "{replies}");
+        }));
+    }
+    for task in tasks {
+        task.await.unwrap();
+    }
+}
+
+/// Bytes of TXT data in each answer of the server below.
+static ANSWER: AtomicUsize = AtomicUsize::new(0);
+/// The most that was tried. An answer is one DNS message of at most 65,535 bytes, its other parts included.
+const LARGEST: usize = 65_000;
+const SENDER: &str = "a.b.c.d.e.f.sender.example";
+
+/// The record that lets the checks of `most_queries.eml` go on, so that they ask as much as they can.
+fn record(name: &str) -> String {
+    let says = |say: Say| match say {
+        Say::Txt(text) => text,
+        _ => String::new(),
+    };
+    let label = name.split('.').next().unwrap();
+    match name {
+        SENDER => {
+            let includes = (0..10).map(|n| format!(" include:i{n}.example"));
+            format!("v=spf1{} ip4:10.0.0.0/8 -all", includes.collect::<String>())
+        }
+        "_dmarc.example" => "v=DMARC1; p=reject; sp=reject; np=none".into(),
+        _ if name.ends_with("._domainkey.arc.example") => says(key("test.")),
+        _ if name.contains("._domainkey.") => says(key("brisbane.")),
+        // `_dmarc.d0.example` and the like: the walk goes on to the top.
+        _ if label == "_dmarc" && name.split('.').count() == 3 && !name.contains("author") => {
+            "v=DMARC1; p=none; psd=n".into()
+        }
+        _ if label == "_dmarc" => String::new(),
+        _ => "v=spf1 -all".into(),
+    }
+}
+
+/// Every TXT answer has as much data as is wanted: the record, and one of no meaning beside it. What does not
+/// fit into 512 bytes comes over TCP (RFC 1035, 4.2.1).
+fn large_answers(query: &[u8], tcp: bool) -> Vec<u8> {
+    let mut labels = Vec::new();
+    let mut at = 12;
+    while query[at] > 0 {
+        let end = at + 1 + usize::from(query[at]);
+        labels.push(str::from_utf8(&query[at + 1..end]).unwrap());
+        at = end;
+    }
+    let question = &query[12..at + 5];
+    let head = |flags: u16, records: u16| {
+        let mut head = query[..2].to_vec();
+        for number in [flags, 1, records, 0, 0] {
+            head.extend(number.to_be_bytes());
+        }
+        [&head, question].concat()
+    };
+    if question[question.len() - 3] != 16 {
+        return head(0x8183, 0);
+    }
+    let record = record(&labels.join("."));
+    let rest = "x".repeat(ANSWER.load(Ordering::Relaxed).saturating_sub(record.len()));
+    let texts = [record, rest];
+    let texts: Vec<_> = texts.iter().filter(|text| !text.is_empty()).collect();
+    let mut answer = head(0x8180, texts.len().try_into().unwrap());
+    for text in texts {
+        let data: Vec<u8> = text
+            .as_bytes()
+            .chunks(255)
+            .flat_map(|piece| [&[u8::try_from(piece.len()).unwrap()], piece].concat())
+            .collect();
+        answer.extend(b"\xc0\x0c\0\x10\0\x01\0\0\0\x3c");
+        answer.extend(u16::try_from(data.len()).unwrap().to_be_bytes());
+        answer.extend(data);
+    }
+    if tcp || answer.len() <= 512 {
+        answer
+    } else {
+        head(0x8380, 0)
+    }
+}
+
+/// The resolver of the product. It holds the answer to the last question of a message until every session has come
+/// to it: by then each has all its answers.
+struct Last {
+    resolver: HickoryResolver,
+    sessions: usize,
+}
+
+impl Resolver for Last {
+    async fn resolve(&self, question: Question<'_>, limit: Duration) -> Answer {
+        let last = matches!(question, Question::Txt("_dmarc.d0.example."));
+        // With one session this shows that nothing is asked after it.
+        let over = self.sessions == 1 && WAITING.load(Ordering::Relaxed) > 0;
+        assert!(!over, "not the last");
+        let answer = self.resolver.resolve(question, limit).await;
+        if last {
+            WAITING.fetch_add(1, Ordering::Relaxed);
+            while WAITING.load(Ordering::Relaxed) < self.sessions {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        }
+        answer
+    }
+}
+
+/// `most_queries.eml` was made by the measurement `most_queries` of `inkfold-authcheck` and signed with the
+/// published keys of RFC 8463: 16 DKIM signatures and 50 ARC sets, all good. The header block is filled up to its
+/// limit.
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn answers() {
+    static MESSAGE: OnceLock<String> = OnceLock::new();
+    static CHECKER: OnceLock<Checker<Last, MonotonicClock>> = OnceLock::new();
+
+    let number = |name: &str, default: usize| {
+        std::env::var(name).map_or(default, |value| value.parse().unwrap())
+    };
+    let sessions = number("SESSIONS", 25);
+    let limits = Limits {
+        answer_bytes: number("ANSWER_BYTES", LIMITS.answer_bytes),
+        ..LIMITS
+    };
+    let answer = number("ANSWER", limits.answer_bytes).min(LARGEST);
+    ANSWER.store(answer, Ordering::Relaxed);
+    let message = MESSAGE.get_or_init(|| {
+        let message = include_str!("most_queries.eml").replace('\n', "\r\n");
+        let block = message.find("\r\n\r\n").unwrap() + 4;
+        fill("a:\r\n", limits.header_bytes - block) + &message
+    });
+
+    let mut builder = tokio::runtime::Builder::new_current_thread();
+    let runtime = builder.enable_all().build().unwrap();
+    runtime.block_on(async {
+        let (address, count) = server_that(large_answers).await;
+        let checker = CHECKER.get_or_init(|| {
+            let resolver = HickoryResolver::new(address, TRY_TIME, RETRIES).unwrap();
+            Checker::new(Last { resolver, sessions }, MonotonicClock::new()).unwrap()
+        });
+        let sender = format!("MAIL FROM:<a@{SENDER}>");
+        at_once(sessions, checker, limits, &sender, message).await;
+        println!("queries over UDP and TCP: {count:?}");
+    });
+    assert_eq!(WAITING.load(Ordering::Relaxed), sessions, "all at once");
 }

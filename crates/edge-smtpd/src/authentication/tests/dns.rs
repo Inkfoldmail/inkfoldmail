@@ -101,10 +101,12 @@ static TABLE: [Entry; 11] = [
 ];
 
 /// How many queries came over UDP and over TCP.
-type Count = Arc<[AtomicUsize; 2]>;
+pub type Count = Arc<[AtomicUsize; 2]>;
 
-fn answer(query: &[u8], count: &Count, tcp: bool) -> Vec<u8> {
-    count[usize::from(tcp)].fetch_add(1, Ordering::Relaxed);
+/// What a server says to a query, over TCP or not. Nothing is sent if it is empty.
+type Say = fn(&[u8], bool) -> Vec<u8>;
+
+fn from_the_table(query: &[u8], tcp: bool) -> Vec<u8> {
     let entry = TABLE
         .iter()
         .find(|entry| query[12..].starts_with(entry.question));
@@ -116,12 +118,13 @@ fn answer(query: &[u8], count: &Count, tcp: bool) -> Vec<u8> {
     [&query[..2], answer].concat()
 }
 
-async fn answer_tcp(mut stream: TcpStream, count: Count) {
+async fn answer_tcp(mut stream: TcpStream, say: Say, count: Count) {
     // Until the resolver closes the connection.
     while let Ok(length) = stream.read_u16().await {
         let mut query = vec![0; length.into()];
         stream.read_exact(&mut query).await.unwrap();
-        let answer = answer(&query, &count, true);
+        count[1].fetch_add(1, Ordering::Relaxed);
+        let answer = say(&query, true);
         let length = u16::try_from(answer.len()).unwrap();
         let framed = [&length.to_be_bytes()[..], &answer].concat();
         stream.write_all(&framed).await.unwrap();
@@ -140,6 +143,10 @@ async fn bind() -> (UdpSocket, TcpListener) {
 }
 
 async fn server() -> (SocketAddr, Count) {
+    server_that(from_the_table).await
+}
+
+pub async fn server_that(say: Say) -> (SocketAddr, Count) {
     let (udp, tcp) = bind().await;
     let address = udp.local_addr().unwrap();
     let count = Count::default();
@@ -147,7 +154,7 @@ async fn server() -> (SocketAddr, Count) {
     tokio::spawn(async move {
         loop {
             let (stream, _) = tcp.accept().await.unwrap();
-            tokio::spawn(answer_tcp(stream, Arc::clone(&counted)));
+            tokio::spawn(answer_tcp(stream, say, Arc::clone(&counted)));
         }
     });
     let counted = Arc::clone(&count);
@@ -155,7 +162,8 @@ async fn server() -> (SocketAddr, Count) {
         let mut query = [0; 512];
         loop {
             let (length, peer) = udp.recv_from(&mut query).await.unwrap();
-            let answer = answer(&query[..length], &counted, false);
+            counted[0].fetch_add(1, Ordering::Relaxed);
+            let answer = say(&query[..length], false);
             if !answer.is_empty() {
                 udp.send_to(&answer, peer).await.unwrap();
             }

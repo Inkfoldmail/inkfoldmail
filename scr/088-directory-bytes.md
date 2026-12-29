@@ -20,7 +20,8 @@ It takes from the unwritten SCR-004 the bytes, the lookup, the versions and the 
 
 P1 to P9 in the last table are taken as recommended, as the working reading. Three marks:
 
-- **P3, P8 and P9 hold for test installs only and are reopened before real mail.**
+- **P3, P8 and P9 hold for test installs only and are reopened before real mail.** P8 is stricter: it is **not open for an install that carries real mail** until the CEO has been asked whether his row on AF-06 / R-14 reaches `dir_key` ("What an attacker gains", fault 1).
+- After the Fable 5.2 check: the vault never issues a version above its own clock; the folder has mode 0710 and the file 0640; the readings of INV-2 and INV-3 are written down.
 - **P2: catch-all is not in this request.** FR-1 names it, and the CEO's directive uses one: "Use two accounts and a catch-all" (demonstration 3). So this Directory alone cannot carry that demonstration. The CEO is told. Nothing about it is decided here.
 - The two faults of B2.3 ("What an attacker gains") are written as proposed spec text below.
 
@@ -39,8 +40,8 @@ P1 to P9 in the last table are taken as recommended, as the working reading. Thr
 | 5 | `dir_key` | 32 | any |
 | 6 | `install_id` | 16 | the reader compares it |
 
-- *Form.* The one of every signed object (SCR-007, Change 2; the pattern of SCR-049). Not postcard, though B5.1 says "a postcard structure": the bytes that are signed are the bytes that are read, and nothing is encoded again. "Strictly ascending" gives one form for one content and no double row, which a map in postcard does not (SCR-036, decision 13).
-- *Rows without lengths.* The edge finds an address by binary search in the bytes it received. With `LP` in each row the largest Directory grows from 398,640 to 595,248 bytes for nothing.
+- *Form.* The one of every signed object (SCR-007, Change 2; the pattern of SCR-049). `domains` is a list in the sense of Change 2: each name has its own `LP`. **`entries` is not such a list: it is one byte-string field, and its inner layout, rows of 48 bytes, is defined here.** Not postcard, though B5.1 says "a postcard structure": the bytes that are signed are the bytes that are read, and nothing is encoded again. "Strictly ascending" gives one form for one content and no double row, which a map in postcard does not (SCR-036, decision 13).
+- *Rows without lengths.* The edge finds an address by binary search in the bytes it received. An `hmac_addr` is not a secret, since every row is in the file that this process reads, so comparing one is not a comparison of secrets and the rule on `subtle` does not apply. With `LP` in each row the largest Directory grows from 398,640 to 595,248 bytes for nothing.
 - *8,192.* B0.3's ceiling is 250 accounts and 5,000 aliases, so 5,250 rows; the next power of two leaves room (*judgment*). 20 domains is B0.3's.
 - *Not empty.* A Directory without a row would answer every sender with a permanent `550`. One mistake in the vault would do that, so it is refused. The price: a vault whose last address is switched off cannot say so, and the edge keeps the old Directory until it expires.
 - *Size (computed):* smallest 261 bytes, largest 398,640; 5,250 addresses in 5 domains of 11 bytes: 252,299.
@@ -85,11 +86,14 @@ A row for each address that is active, in an active domain, of kind primary or a
 
 **If an active address has a filter, or is a catch-all, the vault issues nothing and reports an error.** Leaving the row out would refuse mail for good; putting it in would open an alias that its owner closed. Until SCR-004, the vault refuses to store such an address in the first place.
 
-After a restore it issues none until an owner has confirmed the addresses (SCR-078, R3, proposed). Otherwise it issues after each `Welcome`, after each change, and at least every 24 hours while the link is up ("daily" in the same row). `expires_at` is 16 days after the issue (decisions, line 35: "valid 16 days").
+After a restore it issues none until an owner has confirmed the addresses (SCR-078, R3, proposed). Otherwise it issues after each `Welcome`, after each change (at most once a second, decision 4), and at least every 24 hours while the link is up ("daily" in the same row). `expires_at` is 16 days after the issue (decisions, line 35: "valid 16 days").
 
 ### 4. Versions, times and replacement
 
-- **`version` = `max(last version + 1, seconds since 1970)`.** This is the rule of draft SCR-078, so a restored vault goes on above its old number.
+- **`version` is the vault's clock at the issue, in whole seconds since 1970, and always higher than the last one issued. The vault never issues a version above its own clock.** If the clock has not passed the last version, the vault waits. So there is at most one issue a second, and all changes that come meanwhile go out together in the next one.
+  - *Why no `last version + 1`.* A bulk import with one issue for each alias would run ahead of the clock. More than 300 seconds ahead, the edge refuses every Directory (`FromTheFuture`), and new addresses get a permanent `550` until the clock catches up.
+  - *Difference from SCR-078 (proposed), R3,* which has `max(last + 1, seconds since 1970)`. For a restored vault both give the clock, unless the backup's last version is ahead of it. R3 should take this rule.
+  - *A clock that was set back.* The vault waits until it passes the last version, and raises an alert if that is more than 300 seconds away. A clock that once stood far ahead would block issuing for as long. The way out needs an owner's act and is T17d's to propose (*open*).
 - The edge takes a Directory only if all of this holds, with `now` from its own clock:
 
 | Check | Name | Why |
@@ -105,6 +109,8 @@ After a restore it issues none until an owner has confirmed the addresses (SCR-0
 
 A refused Directory changes nothing: the old one stays until it expires. The link stays open. One log line has the name of the refusal and the version, never an address or an HMAC.
 
+**A refusal raises an alert at the edge** (an error line and a metric), because nothing else tells anybody. A vault clock more than 5 minutes ahead makes the edge refuse every Directory. The vault gets no answer and does not know. After 16 days every `RCPT` gets `451`. An alert that reaches the vault needs a frame that does not exist (T33, OP-11).
+
 ### 5. The key that signs
 
 **An Ed25519 key of its own.** `vault-core` holds the private half. The public half stands in the owner-signed configuration as `vault.directory_key`, 64 lower-case hex digits.
@@ -115,6 +121,13 @@ A refused Directory changes nothing: the old one stays until it expires. The lin
 | (b) The install's identity key (K-37), as the proposed records do for the routing snapshot | One key fewer. But it is the install's name towards its members (`iid`), so replacing it after a break-in of the vault costs far more than replacing a key that only signs routes |
 | (c) The key of the link | A TLS key would sign a second kind of object |
 | (d) No signature: the link proves the sender | `edge-spool` could then invent routes. B5.1 says "vault-signed" |
+
+**How two invariants read here** (*reading, for the cryptographer's review*; no invariant changes):
+
+- **INV-3:** "The vault never holds an unwrapped private key, ARK, AIK or MEK". The Directory key is a server key of the vault's own. It opens no mail and belongs to no member. INV-3 is read as speaking of the members' keys: its enforcement column names `WrappedArk` types and unwrap code. B5.1's "vault-signed" already needs a signing key in the vault, and so do K-37 and the key of the link. If the review reads INV-3 more strictly, B5.1 cannot be built as it stands.
+- **INV-2:** "Its own keys (TLS, DKIM, edge-seal, weekly submission) live only in `edge-keyd`". The list does not name `dir_key`, which here lies in a file and in two other processes of the edge. It is no user's key and opens no mail, but its place is the fault that AF-06 found (P8).
+
+In memory the signing key (vault) and `dir_key` (vault, `edge-spool`, `edge-smtpd`) are `Zeroizing`, and so is a buffer that holds the whole container.
 
 A new key: the owner signs a new configuration, and the vault issues again. A stored Directory that fails under the configured key counts as none.
 
@@ -136,7 +149,9 @@ Frame `0x84`, `Directory { signed: Vec<u8> }` (SCR-036 reserves the number). `si
 2. It writes a temporary file, syncs, renames it to **`/var/lib/inkfoldmail/routes/directory`**, and syncs the directory. The file is the whole container and is also the mark for "highest version": there is no second one.
 3. `edge-smtpd` opens the file at its start and looks every 10 seconds whether it is another one (*judgment*). It checks everything again itself and never goes below the version in its memory.
 
-The folder is made by the deployment and checked by the daemon, as in SCR-059: owner `edge-spool`, group `edge-smtpd`, mode 0750; the file 0644, which only these two can reach. KeyBundles and pins can live beside it (T33, OP-9); that is T33c's request.
+The folder is made by the deployment and checked by both daemons, not repaired, as in SCR-059: owner `edge-spool`, group `edge-smtpd`, exactly mode 0710. The caller can open the file by its fixed name and cannot list the folder. The file has owner `edge-spool`, group `edge-smtpd` and mode 0640, because it holds `dir_key`. The temporary file is made with 0600 and gets group and mode before the rename.
+
+*A consequence.* SCR-059 refuses the setgid bit (2710), so a new file does not take the folder's group by itself. `edge-spool` sets it with `fchown`, and may do so without a privilege only if `edge-smtpd`'s group is one of its supplementary groups. The deployment gives it that. *Its cost (worked out):* `edge-spool` can then also reach the socket folder `keyd-smtpd`, where `edge-keyd` checks the UID and closes (SCR-059, S5). KeyBundles and pins can live beside it (T33, OP-9); that is T33c's request.
 
 | Option | Cost |
 |---|---|
@@ -160,9 +175,11 @@ The folder is made by the deployment and checked by the daemon, as in SCR-059: o
 
 **A taken-over edge** learns `dir_key`, the number of addresses, which of them belong to the same account, and the domains. It can test any guessed address (B2.3 says so). It does not learn address texts, login names, killed addresses, or which address is the primary one.
 
-**Fault 1 of the spec.** B2.3 says: "The HMAC hides addresses only from disk and spool readers." With `dir_key` in the same file **it does not hide them from a reader of the disk either**: he can test guesses too. The text below says so. The way out is a lookup key that only `edge-keyd` holds (ADR-013, proposed); it costs a frame, a request for each `RCPT`, and a way for the vault to compute the rows. Not needed for a test install.
+**Fault 1 of the spec, known since step 0.** AF-06 (`spec/review/step-0-findings.md:105`) has it: "a disk reader gets the key with the table". B2.3 says: "The HMAC hides addresses only from disk and spool readers." With `dir_key` in the same file **it does not hide them from a reader of the disk either**: he can test guesses too. The text below says so. The way out is a lookup key that only `edge-keyd` holds (ADR-013, proposed); it costs a frame, a request for each `RCPT`, and a way for the vault to compute the rows. Not needed for a test install.
 
-**Fault 2 of the spec.** "Rotate `dir_key` monthly" (B2.3) cannot be done: the vault stores only HMACs and not the addresses (AF-06), so it cannot compute new rows.
+**P8 goes against AF-06's proposed resolution (a), "Keys never go in the Directory file".** The CEO's directive has a row for AF-06 / R-14 on the edge's keys at rest: "A disk copy alone must be unable to unlock it." Whether that row reaches `dir_key` has not been asked. It is asked before real mail; until he has answered, P8 is not open for an install that carries real mail.
+
+**Fault 2 of the spec.** "Rotate `dir_key` monthly" (B2.3) cannot be done by the vault alone. Its `address` table holds `hmac_addr` and no text, and `alias_meta.enc_label` is encrypted (B5.5), so it cannot compute new rows. A member's client knows its own addresses, but no text gives it a part in this. *Open:* `account.login` in B5.5 is text, and no text found says whether a login is an address. If it is one, the vault does hold the text of each primary address.
 
 **A taken-over vault** can make the edge
 - hand one member's address to **another member's account**, whose keys are pinned and good. The mail is then sealed to the wrong person. Only ADR-013's grants, signed by the member's device, close this. **Owed before real mail;**
@@ -171,11 +188,11 @@ The folder is made by the deployment and checked by the daemon, as in SCR-059: o
 
 It cannot read mail, have mail sealed to a key that no device signed (INV-16), make the edge relay to other servers, or block its own successor for more than 5 minutes.
 
-**A taken-over `edge-spool`** can hold a new Directory back, and can put an older one that has not expired back on the disk before `edge-smtpd` starts again. It cannot make one.
+**A taken-over `edge-spool`** can hold a new Directory back, and can put an older one that has not expired back on the disk before `edge-smtpd` starts again. It cannot make one. Since the file is the only mark of the highest version, a restored snapshot of the edge's disk does the same. **So a killed alias can receive again for up to 16 days** (7 with B5.1's figure).
 
 ## Worked example
 
-**Disposable keys.** *Computed* by `scr/088-directory-bytes.py` (Python `cryptography` 43.0.3 and the standard library; one implementation).
+**Disposable keys.** *Computed* by `scr/088-directory-bytes.py` (Python `cryptography` 43.0.3 and the standard library). The script of the Fable 5.2 check, which shares no code with it, gave the same bytes.
 
 | | |
 |---|---|
@@ -205,7 +222,10 @@ It cannot read mail, have mail sealed to a key that no device signed (INV-16), m
 7. The file: cut off at any byte, or with the process killed at each step of the write: the old or the new Directory, never a third state. Another owner or mode: refused.
 8. The programs: no file, no listener; expiry while running gives `451 4.7.0`, a new file gives `250` again without a restart.
 9. The vault: an address with a filter or of kind `catchall` means that nothing is issued; a killed address is gone from the next one.
-10. The fuzz target `directory_decode` (B10.3 names it). `inv_7_`: no address, HMAC or key in any log line.
+10. **A burst:** 1,000 aliases imported at once. The edge accepts every Directory that is issued, no version is above the vault's clock, and the last one has all 1,000.
+11. **Clocks:** a vault 4 minutes ahead is accepted; 6 minutes ahead is refused, the old Directory stays in use, and the alert is raised at the edge. A vault clock that was set back: nothing is issued until it passes the last version.
+12. The folder with mode 0750, 0700 and 2710, or another owner or group: neither daemon uses it. The file has 0640 and the right group after each replacement, under any `umask`.
+13. The fuzz target `directory_decode` (B10.3 names it). `inv_7_`: no address, HMAC or key in any log line.
 
 ## Text the spec gains
 
@@ -223,7 +243,7 @@ It cannot read mail, have mail sealed to a key that no device signed (INV-16), m
 
 > *Now:* "the edge can confirm any guessed address, because it holds `dir_key`. The HMAC hides addresses only from disk and spool readers. Rotate `dir_key` monthly"
 >
-> *Proposed:* "the edge, and whoever reads its disk, can confirm any guessed address, because `dir_key` lies in the Directory beside the rows. The HMAC only keeps the list from being read off as text. `dir_key` is not changed in version 1: the vault stores no address text and cannot compute new rows. A way to change it is owed (SCR-004)"
+> *Proposed:* "the edge, and whoever reads its disk, can confirm any guessed address, offline and at the speed of the HMAC, because `dir_key` lies in the Directory beside the rows. Local parts are short, so the HMAC only keeps the list from being read off as text. `dir_key` is not changed in version 1: the `address` table holds no text, and the vault alone cannot compute new rows. One read of the edge's disk therefore exposes the table for good. A way to change the key is owed before real mail (SCR-004)"
 
 The column "until rotated" in the same row becomes "until the next Directory".
 
@@ -243,7 +263,9 @@ The routing snapshot of ADR-016 (proposed), a larger object with its own label `
 | SCR-074 (draft) | A second test key for `vault-core` |
 | SCR-072 (draft) | `system.db` needs a place for `dir_key` and the last version: one row in a table of its own (*recommended*, medium). Not an account field. How `dir_key` is protected beside the HMACs is O-31's |
 | SCR-073, SCR-003 | Who makes an address, and so who applies the normal form and sees the text (decision 2) |
-| SCR-075 (draft) | The new folder for both programs |
+| SCR-075 (draft) | The new folder for both programs, and `fchown` for `edge-spool` |
+| SCR-059 (accepted) | Unchanged. `edge-spool` gets one supplementary group (decision 7) |
+| SCR-078 (draft) | R3's rule for the version (decision 4) |
 | T12c3 | The trait `Recipients` answers "accepted" without an account today; it must give the `account_uuid` on |
 | `xtask/layers.txt` | `inkfold-signed` for `edge-smtpd`, `edge-spool`, `vault-core` |
 
@@ -252,7 +274,7 @@ The routing snapshot of ADR-016 (proposed), a larger object with its own label `
 | Card | What | Owns | Needs | Size |
 |---|---|---|---|---|
 | T03d | The crate `inkfold-signed` | SCR-089 | SCR-089 | S |
-| **T03f** 🔴 | Module `directory`: write, read, checks, normal form, lookup; vectors; the fuzz target | `inkfold-signed` | T03d; G3 for `hmac` as a direct dependency | M |
+| **T03f** 🔴 | Module `directory`: write, read, checks, normal form, lookup; vectors; the fuzz target | `inkfold-signed` | T03d; its G3 row (SCR-089, decision 5) | M |
 | **T15j** 🟡 | Frame `0x84` in the codec | `inkfold-evp` | this request | S |
 | **T12c3a** 🔴 | `edge-smtpd` reads the file, looks up, `550`/`451`, reloads, and gives the account on | `edge-smtpd` | T03f; the address parser (OP-10) for the session half | M |
 | **T15k** 🔴 | `edge-spool` checks and stores the file | `edge-spool` | T03f, T15j, T15g4 | M |
@@ -266,13 +288,13 @@ The routing snapshot of ADR-016 (proposed), a larger object with its own label `
 |---|---|---|---|---|
 | P1 | The form of SCR-007 and not postcard? | Yes | high | Nothing seen |
 | P2 | Leave five fields out, and refuse to issue filters and catch-all? | Yes; a new label when they come | medium | Catch-all is wanted in the first install: then `state` and a rule for it come in now |
-| P3 | 16 days and 5 minutes in place of 7 days? | Yes, for test installs | medium | The CEO's answer to X-63 |
+| P3 | 16 days and 5 minutes in place of 7 days? | Yes, for test installs only | medium | The CEO's answer to X-63 |
 | P4 | A signing key of its own, in the configuration? | Yes | medium | ADR-016's snapshot, signed with the identity key, is accepted first |
 | P5 | Cut at the first `+` for every address? | Yes; no address contains one | high | Somebody has an address with a `+` to bring along |
 | P6 | A file between the two edge programs, in `/var/lib/inkfoldmail/routes`? | Yes | high | The sandbox rules (SCR-075) cannot give `edge-smtpd` the folder |
 | P7 | Is an empty Directory refused? | Yes | medium | An install with no address must be able to say so at once |
-| P8 | `dir_key` in the Directory, with honest words in B2.3, until ADR-013 is ruled? | Yes, for test installs | medium | ADR-013's key in `edge-keyd` is accepted before T12c3a is built |
-| P9 | Working reading: the vault sees an address's text once, when it is made? | Yes, until SCR-003 | low | SCR-003 |
+| P8 | `dir_key` in the Directory, with honest words in B2.3, until ADR-013 is ruled? | Yes, for test installs only. It goes against AF-06's resolution (a), "Keys never go in the Directory file". **Not open for an install with real mail** until the CEO is asked whether his row on AF-06 / R-14 reaches `dir_key` | medium | The CEO's answer; or ADR-013's key in `edge-keyd` is accepted before T12c3a is built |
+| P9 | Working reading: the vault sees an address's text once, when it is made? | Yes, for test installs only, until SCR-003 | low | SCR-003; and whether a login is an address, which the vault keeps as text |
 
 ## Draft decisions row
 

@@ -6,7 +6,7 @@
 - Spec sections changed: B5.2 step 7, B4 (one library crate more), B6.2 (one label, and who holds the registry), B5.5 (`fsck`), B5.1 (one sentence)
 - Protected parts touched: B0.9, "the sealing format (B5.2)" and "the cryptographic design in B6.1–B6.8"
 - Human review needed: B6.9 lists "edge-seal signature semantics and epochs", so a cryptographer's review stays owed before real mail
-- Sources: `spec/SPEC.md` B0.9, B2.4, B4, B5.1 to B5.5, B6.2, B6.5, B6.9, B6.11; `spec/crypto.md` L-13, K-37, K-50, O-01, O-13, O-14, O-24, O-37; SCR-007 Changes 1 and 2; SCR-047, SCR-049, SCR-051, SCR-054 (accepted); SCR-037 group H; SCR-033, SCR-074 (proposed) and SCR-085 (accepted), each on its own branch; ADR-003 (proposed, its points 1 and 2 accepted with SCR-007); cards T05, T13, T17; `crates/inkfold-crypto` and `xtask/layers.txt` on `main` at `783eb9e`
+- Sources: `spec/SPEC.md` B0.9, B2.4, B4, B5.1 to B5.5, B6.2, B6.5, B6.9, B6.11; `spec/crypto.md` L-13, K-37, K-50, O-01, O-13, O-14, O-24, O-37; SCR-007 Changes 1 and 2; SCR-047, SCR-049, SCR-051, SCR-054 (accepted); SCR-037 group H; SCR-033 and SCR-074 (proposed, pull request 127); SCR-085 (accepted, pull request 116, which merges before this one); ADR-003 (proposed, its points 1 and 2 accepted with SCR-007); cards T05, T13, T17; `crates/inkfold-crypto` and `xtask/layers.txt` on `main` at `783eb9e`
 
 ## Summary
 
@@ -26,14 +26,14 @@ B5.2 step 7 can be read in more than one way (O-13), so `edge-keyd` signs nothin
 
 `LP(pkesk) ‖ LP(seipd) ‖ LP(envelope) ‖ LP(routing) ‖ epoch`
 
-- `LP(x)` is the length of `x` as an unsigned 64-bit big-endian integer, then `x` (SCR-007, Change 1). `epoch` is `seal_epoch`, 4 bytes, big-endian, without a length.
+- **This request fixes the `LP` of B5.2 step 7, a part that B0.9 protects:** the length of `x` as an unsigned 64-bit **big-endian** integer (8 bytes), then `x`. No accepted text did. B5.2 says "a u64 length prefix"; SCR-007 says of this `LP` that it "is not fixed here" and has the input of the edge seal in its list of what must "keep their own form". Big-endian, so that one name does not have two orders (*judgment*). `epoch` is `seal_epoch`, 4 bytes, big-endian, without a length.
 - Each part is exactly the bytes that travel in `Deliver`. The order is B5.2's: `seipd` before `envelope`. **It is not the order of the pieces in the spool file or the frames (SCR-054: pkesk, envelope, seipd).**
 - `LP(seipd)` needs its length before its first byte. The edge knows it when the sealed content is complete; `Deliver` carries it (`seipd_len`).
 - Previews are not covered (B5.2; E-10). `account` and `delivery_id` are covered through `routing`, and whoever checks the seal compares them with the row it reads.
 
 | Option | Cost |
 |---|---|
-| **(a) Key-derivation mode (recommended, high confidence)** | None: the words of the spec name this function, `derive_key`, with a context string |
+| **(a) Key-derivation mode (recommended, high confidence)** | None found. It is O-13's recommendation; O-13 also says that the spec's words can mean either mode |
 | (b) Keyed mode, with a key derived from the label | No text says from what material |
 | (c) A plain hash | Drops the label that the spec gives |
 
@@ -60,7 +60,7 @@ The answer is the 64 bytes of `edge_sig`. A checker uses the strict check (`veri
 
 ### 3. The key and its epoch
 
-- One Ed25519 key for each epoch; `seal_epoch` starts at 1 (*judgment*: 0 then always means a mistake); a new key always takes a higher epoch (B6.11: "each rotation starts a new epoch"). An epoch is never used again.
+- One Ed25519 key for each epoch; `seal_epoch` starts at 1 (*judgment*: 0 then always means a mistake, and the reader of the configuration and `edge-keyd` both refuse it); a new key always takes a higher epoch (B6.11: "each rotation starts a new epoch"). An epoch is never used again.
 - The owner-signed configuration lists the public halves: **`edge.seal_keys[]: { epoch, key }`**, ascending by epoch, at most 32 (*judgment*), `key` as 64 lower-case hex digits. The last entry is the current one. *This replaces `edge.seal_epoch` in the working list of SCR-033* (draft; the list is not frozen). Old entries stay, because old mail stays.
 - At its start `edge-keyd` compares its private key with the last entry and refuses to start if they do not belong together, or if only one of the two is there. With neither (an empty list and no key, as in T31a stages 1 and 2) it starts and answers `SignSeal` with code 4, as today. Without the comparison every record would carry a seal that nobody can check, and nobody would notice.
 - Where the private half comes from: standard input in a test install (SCR-074, draft, already says "The seal key joins with T13c"); the sealed key file in a real one.
@@ -93,7 +93,7 @@ A shredded message has no `pkesk` (`email.pkesk` may be NULL, B5.5), so its seal
 | (c) The ARK wrap moves out into a client-only crate (SCR-037 group H, option 3) | The rule in `layers.txt` would name a new crate, and HPKE unseal code could reach the vault |
 | (d) For now, new modules inside `inkfold-crypto` | Works for the edge alone, so for the first test of T31a stage 3. The move comes anyway, with more callers |
 
-`inkfold-signed` gains two modules: `seal` (the hash as a stream, the 104 bytes, sign, check) and `directory` (SCR-088). Its crates: `ed25519-dalek`, `zeroize`, `blake3` (default features off, `pure`, as in `inkfold-spool`), `hmac` 0.13, `sha2` 0.11. All five are in `Cargo.lock` on `main`; `hmac` is there only through another crate, so it needs its G3 row from the CTO as a direct dependency.
+`inkfold-signed` gains two modules: `seal` (the hash as a stream, the 104 bytes, sign, check) and `directory` (SCR-088). Its crates: `ed25519-dalek`, `zeroize`, `blake3` (default features off, `pure`, as in `inkfold-spool`), `hmac` 0.13, `sha2` 0.11. All five are in `Cargo.lock` on `main`. They are all direct dependencies of a new crate, so **the CTO's G3 row names the five for `inkfold-signed`**: `ed25519-dalek` and `zeroize` with T03d, `blake3` with T03e, `hmac` and `sha2` with T03f.
 
 New lines in `xtask/layers.txt`: `allow inkfold-signed ed25519-dalek zeroize blake3 hmac sha2`; `allow inkfold-crypto inkfold-signed`; and `inkfold-signed` for `edge-keyd`, `edge-smtpd`, `edge-spool` and `vault-core`, each with the card that first uses it.
 
@@ -107,11 +107,11 @@ The seal covers the envelope as the edge made it. After a client re-wraps an env
 
 `edge-keyd`, for `SignSeal`: SCR-051, section 8, unchanged. Line 6's code 4 is left for a failed audit and for a daemon without a seal key.
 
-A checker: (1) the epoch is not in the list: `UnknownEpoch`; (2) `edge_sig` fails the strict check: `BadSignature`; (3) `routing` names another account or delivery id than the row: `OtherRecord`. It hashes with a budget, because the parts come from a disk or a server.
+A checker takes the epoch from the row's stored `seal_epoch` and the `install_id` from its own configuration, never from the record. It computes the digest again from the stored bytes. Then: (1) the epoch is not in the list: `UnknownEpoch`; (2) `edge_sig` fails the strict check: `BadSignature`; (3) `routing` names another account or delivery id than the row: `OtherRecord`. It hashes with a budget, because the parts come from a disk or a server.
 
 ## Worked example
 
-**Disposable key.** *Computed* by `scr/088-directory-bytes.py`, which has both examples; its BLAKE3 agreed with the C code that comes with the crate `blake3` 1.8.9 for 13 lengths from 0 to 65,537 bytes. One implementation of Ed25519 (Python `cryptography` 43.0.3).
+**Disposable key.** *Computed* by `scr/088-directory-bytes.py`, which has both examples. The script of the Fable 5.2 check, which shares no code with it, gave the same bytes. Both use the Ed25519 of Python `cryptography` 43.0.3.
 
 | | |
 |---|---|
@@ -138,6 +138,7 @@ Digests of wrong readings, to recognise a mistake:
 - It says: a process that could call `SignSeal` on this install's edge in this epoch asked for exactly this record.
 - A taken-over `edge-smtpd` can have any record sealed under the current epoch, with false results in it. It cannot get a seal for another epoch or install, or a signature on another kind of object.
 - `edge-spool` and the vault can drop a record, hold it back or bring it twice. They cannot change one or make one.
+- **A stolen key stays good for its epoch. Owed before real mail (O-24).** Old entries of `edge.seal_keys[]` stay, a checker accepts every epoch in the list, and nothing signed says when a record was sealed. So after a rotation for a suspected break-in, a seal made with the stolen old key still passes. Marking an epoch as compromised, and what then happens to its honest old mail, is not solved here.
 - It is no proof of who sent the mail, or when it came: `received_hour` is the edge's word.
 
 ## Tests
@@ -179,7 +180,7 @@ O-14 (re-wrap), O-24 (how clients get the key; compromised epochs), O-23 (the si
 
 | Card | What | Owns | Needs | Size |
 |---|---|---|---|---|
-| **T03d** 🔴 | The crate `inkfold-signed`: three files move, re-export, `layers.txt`, the list in `xtask/src/repository.rs`; no new behaviour | `inkfold-signed`, `inkfold-crypto` | this request; the CTO's G3 row for `hmac` may wait for SCR-088's card | S |
+| **T03d** 🔴 | The crate `inkfold-signed`: three files move, re-export, `layers.txt`, the list in `xtask/src/repository.rs`; no new behaviour | `inkfold-signed`, `inkfold-crypto` | this request; the G3 row | S |
 | **T03e** 🔴 | Module `seal`: stream hash, signed bytes, sign, check; the vector as JSON; a fuzz target is not needed (no parser) | `inkfold-signed` | T03d | S |
 | **T13c1** 🔴 | `edge-keyd` signs seals: the key in `Settings`, the check against the configuration, the named tests | `edge-keyd` | T03e; the field in SCR-033 for the start of the real program, not for the library half | S |
 | T12c4d (exists) | The caller in `edge-smtpd` | `edge-smtpd` | T13c1, and all that its row names (O-14 to O-18, T05) | — |

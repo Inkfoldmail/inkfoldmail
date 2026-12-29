@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """The worked examples of SCR-088 and SCR-089. DISPOSABLE KEYS. Not reviewed by a cryptographer.
-Needs `cryptography`. BLAKE3 is written out below. It was compared once with the C code of the crate `blake3` 1.8.9."""
+Needs `cryptography`. BLAKE3 is written out below."""
 import hashlib, hmac, struct
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from cryptography.hazmat.primitives import serialization as S

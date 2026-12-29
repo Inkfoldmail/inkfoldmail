@@ -150,7 +150,7 @@ card's own branch and arrives here when that card merges.
 | [T44d](../plan/tasks/T44.md) | the facts of running hosts (outline) | none | none | card on `main`, not started |
 | [T44e](../plan/tasks/T44.md) | `init` (outline) | none | none | card on `main`, not started |
 | [T47a](../plan/tasks/T47.md) | `Quota/get` | none | none | waits for T16b5, T19a and T18b2 |
-| [T47b](../plan/tasks/T47.md) | `Key` and `Device` | none | none | waits for T47a, T16c4 and T32c4 |
+| [T47b](../plan/tasks/T47.md) | `Key` and `Device` | none | none | waits for T47a, T16c4, T32c4 and T02h |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b, T16c4 and T32c4 |
 
 | No card | Title | Branch | Pull request | Status |

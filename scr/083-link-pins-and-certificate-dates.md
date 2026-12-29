@@ -1,12 +1,12 @@
 # SCR-083: The home of the link's pins, and the dates of an EVP certificate
 
-- Status: **proposed.** Nothing here is in force. An independent check (Fable 5.2, 2026-12-29) said "accept after changes"; its findings and the CTO's rulings on them are in this text. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 27ddb1a; not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B4 (the row of `inkfold-evp` and the line "Features"); B5.3, one paragraph after the text of SCR-055; B3.3, "Certificate expiry"; B5.12, one line of `doctor`
 - Protected parts touched: **EVP semantics (B5.3, in B0.9), by Change 3.** SCR-055 counted the paragraph that this one follows as protected, so this request does too. B3.3, B4 and B5.12 are not in B0.9's list. The words of B10.4 do not change. INV-9 is applied and not changed
-- Human review needed: the CTO under the CEO's delegation, after an independent check, because a protected part is touched. Decision 2 belongs to the cryptographer's review that SCR-055 owes before real mail (B6.9)
-- Sources, **accepted**: INV-9; B4; SCR-037, part 1; SCR-055, sections 3 and 6; the CTO's rulings of 2026-12-29 on the link cards (Q1, Q2; no row in the decisions log yet)
+- Human review: the CTO's under the CEO's delegation, after an independent check, because a protected part is touched: done on 2026-12-29. Decision 2 belongs to the cryptographer's review that SCR-055 owes before real mail (B6.9)
+- Sources, **accepted**: INV-9; B4; SCR-037, part 1; SCR-055, sections 3 and 6; the CTO's rulings of 2026-12-29 on the link cards (Q1, Q2; the decisions row of this request holds them)
 - Sources, **no authority**: SCR-037, part 2, group D (open); SCR-011, Change 7 (a draft); card T15b (a draft)
 - Sources, **outside**: RFC 9846 (it replaces RFC 8446, `spec/facts.md`, D10) and RFC 8410, read on rfc-editor.org; `rustls` 0.23.49 and `rustls-webpki` 0.103.17, the versions in `Cargo.lock`, read and not run
 
@@ -43,9 +43,9 @@ One line for `xtask/layers.txt`, with the pull request of T15b1: `allow inkfold-
 1. **The pin** is the whole SubjectPublicKeyInfo in DER, compared byte for byte. It is not a hash of it. A second encoding of the same key does not fit, and that only locks out.
 2. **The certificate** is the first one that the peer shows. Further ones neither help nor harm.
 3. **Beyond what the library needs to read it, nothing else in the certificate decides anything:** not its dates, names, issuer, serial number, extensions or its own signature. No authority is asked.
-4. **The peer's handshake signature is checked with that key,** as SCR-055, condition 1, has it. A certificate is public, so without this step the pin proves nothing. **It is checked with the same bytes that were compared with the pin,** from one read of the certificate by one parser. The vault learns from that same read which pin fitted (the K of SCR-055, section 6).
+4. **The peer's handshake signature is checked with that key,** as SCR-055, condition 1, has it. A certificate is public, so without this step the pin proves nothing. **The key for this check and the key that is compared with the pin come from the same parser over the same bytes.** So does the vault's answer to which pin fitted (the K of SCR-055, section 6).
 5. **A side refuses a configuration in which its own key is among its peer's pins** (SCR-055, condition 3: "The pins of the two sides differ").
-6. **Once SCR-084 is accepted,** a pin is always the 12 fixed bytes of an Ed25519 key and 32 more. A configuration with any other pin is refused when it is read, and each verifier offers the scheme `0x0807` only.
+6. **SCR-084 makes both keys Ed25519. So** a pin is always the 12 fixed bytes of an Ed25519 key and 32 more. A configuration with any other pin is refused when it is read, and each verifier offers the scheme `0x0807` only.
 
 **The order of refusals:**
 
@@ -114,7 +114,7 @@ The key is the published test key of RFC 8032, 7.1, TEST 1. By script (Python `c
 
 It follows "A connection ends when other pins come into force."
 
-> A pin is the whole SubjectPublicKeyInfo of the peer's key in DER, compared byte for byte. The first certificate that the peer shows is judged by this key alone. Beyond what is needed to read it, nothing else in it decides anything, neither its dates, names, issuer and extensions nor its own signature, and further certificates are not looked at. A certificate that cannot be read is refused. The handshake signature is checked with the same bytes that were compared with the pin. A side refuses a configuration in which its own key is among its peer's pins. A key stays good until its pin leaves the configuration.
+> A pin is the whole SubjectPublicKeyInfo of the peer's key in DER, compared byte for byte. The first certificate that the peer shows is judged by this key alone. Beyond what is needed to read it, nothing else in it decides anything, neither its dates, names, issuer and extensions nor its own signature, and further certificates are not looked at. A certificate that cannot be read is refused. The handshake signature is checked with this key, taken by the same parser over the same bytes. A side refuses a configuration in which its own key is among its peer's pins. A key stays good until its pin leaves the configuration.
 
 - **Invariants and tests:** INV-9; the tests below.
 
@@ -137,18 +137,18 @@ It follows "A connection ends when other pins come into force."
 5. **No resumption** (SCR-055, condition 2): a second connection with the same two configurations shows both certificates again and runs both verifiers again. It fails with the defaults of `rustls`.
 6. **The pins of the two sides differ:** a configuration in which the own key is among the peer's pins is refused, on each side.
 7. **The certificate with the filler** (SCR-084, decision 4), as a vector of literal bytes: this verifier reads it, on each side, and row 1 holds with it. **If the locked `rustls` cannot read it, the card stops and reports.** T13d holds that the certificate it makes has the same form.
-8. Once SCR-084 is accepted: a pin that is not the 12 fixed bytes and 32 more is refused, and each verifier offers `0x0807` alone.
-9. With two edges pinned, the vault learns the right one from the read that was checked.
+8. From SCR-084: a pin that is not the 12 fixed bytes and 32 more is refused, and each verifier offers `0x0807` alone.
+9. With two edges pinned, the vault learns the right one, by the same parser over the same bytes.
 
 **By hand:** a check of the dates put in must fail row 1 or row 2; the signature check replaced by "always good" must fail row 5.
 
 ## What this does not decide
 
-How the configuration writes a pin (SCR-033). Who makes the certificates, and what stands in their signature field: SCR-084, decision 4. How the keys are stored and replaced (T13d; the vault's side has no card). The type of the keys and the client's signature (SCR-084, proposed with this one). `tokio-rustls` (G3, ruled with the link cards). The vault's list of pins is SCR-055's ("at least one edge").
+How the configuration writes a pin (SCR-033). Who makes the certificates, and what stands in their signature field: SCR-084, decision 4. How the keys are stored and replaced (T13d; the vault's side has no card). The type of the keys and the client's signature (SCR-084). `tokio-rustls` (G3, ruled with the link cards). The vault's list of pins is SCR-055's ("at least one edge").
 
 ## Effects elsewhere
 
-- **T15b1** may start on the CTO's working reading and merges after this request is accepted. Its draft tests both key types; once SCR-084 is accepted, a P-256 pin is a refusal there (rule 6).
+- **T15b1** started on the CTO's working reading and may merge now that this request is accepted. Its draft tests both key types; with SCR-084 a P-256 pin is a refusal there (rule 6).
 - **SCR-037, group D,** is answered for gap 10. For gap 11, the caller's half of the signature, see SCR-084.
 - **T17b and T20** take the vault's TLS configuration from this module.
 - **T44d** (`doctor`) and the card of the expiry alert leave EVP certificates out.
@@ -160,7 +160,7 @@ How the configuration writes a pin (SCR-033). Who makes the certificates, and wh
 |---|---|---|---|
 | P1 | The home of the pins | `inkfold-evp`, feature `tls`, three additions (ruled: Q1) | High |
 | P2 | Dates | Not looked at (ruled: Q2) | High |
-| P3 | A pin is the whole DER, not its SHA-256 | Yes. It is 44 bytes for Ed25519, so a hash saves nothing | High |
+| P3 | A pin is the whole DER, not its SHA-256 | **Ruled yes.** It is 44 bytes for Ed25519, so a hash saves nothing | High |
 | P4 | Is a protected part touched? The note that asked for this request found none | Treat B5.3 as touched, so an independent check comes first. It is done | High |
 | P5 | The date sentences of B3.3 and B5.12 | They leave EVP certificates out (**ruled**) | – |
 
@@ -168,6 +168,4 @@ How the configuration writes a pin (SCR-033). Who makes the certificates, and wh
 
 No Rust code ran. That cargo joins features across a workspace is *recalled*. What the library refuses when it reads a certificate was read, not run; so was that it reads one with a filler as its signature.
 
-## Row for `docs/company/decisions.md`, once accepted
-
-> | DATE | SCR-083 accepted: the pins of the edge-to-vault link live in `inkfold-evp`, behind the feature `tls`, which only `edge-spool` and `vault-core` turn on; a CI step builds the crate without it. A pin is the whole SubjectPublicKeyInfo. An EVP certificate is judged by its key alone, and its dates are not looked at; the expiry alert of B3.3 and `doctor` leave it out. | CTO, under the CEO's delegation | One check in one place for both sides (INV-9). Whoever has the key can make a certificate with any dates, so a date stops no thief and can stop the mail. | A copy in each binary; a new crate; refusing an expired certificate. | A key stays good until its pin leaves the configuration. Not reviewed by a cryptographer. |
+The row of the acceptance is in `docs/company/decisions.md`.

@@ -42,6 +42,8 @@ material reaches the edge and comes into force, and the restricted vault.
 
 The later requests have no list here; their files are in this folder. [SCR-049](049-keybundle-format.md) (B5.1, B6.2, B6.10: the bytes of a KeyBundle and its signature) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with test keys only, and takes one point of O-15 and the KeyBundle's part of B5.3 out of 004; not reviewed by a cryptographer.
 
+[SCR-083](083-link-pins-and-certificate-dates.md) (B4, B5.3, B3.3, B5.12: the home of the link's pins, and an EVP certificate judged by its key alone) and [SCR-084](084-link-client-signature.md) (B2.4, B3, B3.4, B5.3: the client's handshake signature between `edge-spool` and `edge-keyd`) are accepted by the CTO under the CEO's delegation on 2026-12-29; not reviewed by a cryptographer.
+
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.
 

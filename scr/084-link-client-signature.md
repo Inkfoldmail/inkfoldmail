@@ -1,13 +1,13 @@
 # SCR-084: The client's handshake signature between `edge-spool` and `edge-keyd`
 
-- Status: **proposed.** Nothing here is in force. An independent check (Fable 5.2, 2026-12-29) confirmed every byte and said "accept after changes"; its findings and the CTO's rulings on them are in this text. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 27ddb1a; not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B2.4, one sentence; B3, one line of the drawing; B3.4 (the section of SCR-051); B5.3, three sentences in the text of SCR-055. Outside the spec: one sentence of SCR-051, section 5, for three deadlines (decision 6)
 - Protected parts touched: **EVP semantics (B5.3, in B0.9), by Change 4,** the type of the two keys and their certificates. SCR-055's sentence "The EVP keys are used for nothing else." stays as it is. The rest is not in B0.9's list, but it fixes what a key signs, so it is handled as protected. INV-2, INV-5, INV-7 and INV-9 and B6.5 are applied and not changed
-- Human review needed: the CTO under the CEO's delegation, after an independent check of the whole text. A cryptographer's (B6.9), owed before real mail
-- Sources, **accepted**: B2.4, B3, B5.3, B6.5; SCR-036; SCR-051, Parts 1 and 2; SCR-055; SCR-057; SCR-059; the CTO's rulings of 2026-12-29 on T15g (OP-10) and on the link cards (Q5, Q7, Q8; no row in the decisions log yet)
-- Sources, **no authority**: SCR-083 (proposed with this one); cards T13 and T15; `spec/crypto.md`, K-44, K-54, O-31, O-42 (a draft)
+- Human review: the CTO's under the CEO's delegation, after an independent check of the whole text: done on 2026-12-29. A cryptographer's (B6.9), owed before real mail
+- Sources, **accepted**: B2.4, B3, B5.3, B6.5; SCR-036; SCR-051, Parts 1 and 2; SCR-055; SCR-057; SCR-059; SCR-083 (accepted with this one); the CTO's rulings of 2026-12-29 on T15g (OP-10) and on the link cards (Q5, Q7, Q8; the decisions row of this request holds them)
+- Sources, **no authority**: cards T13 and T15; `spec/crypto.md`, K-44, K-54, O-31, O-42 (a draft)
 - Sources, **outside**, read on rfc-editor.org on 2026-12-29: RFC 9846, 4.5.2, and RFC 8446, 4.4.3; RFC 8448, 6; RFC 8032. The repository quotes none of the first three. `rustls` 0.23.49, read and not run
 
 *Measured*: a result of the drafter's script. *Read*: in the source named. *Worked out*: a sum or a step of logic. *Recalled*: memory. *Judgment*: opinion. Bytes are hexadecimal.
@@ -69,7 +69,7 @@ The form, the order of checks and the turn are those of SCR-051, sections 1, 5 a
 - **It has its own limit, connections and audit entry** (operation `SignLink`). Requests of one role never use up the limit of another.
 - **There is no exception, not even for its own certificate** (P4, ruled by the CTO). So SCR-055's "The EVP keys are used for nothing else" and "only that one" hold to the letter.
 
-**The certificates of both sides.** TLS needs one from each side, and a certificate has a field for a signature. **For the edge's key and for the vault's that field is a fixed filler, 64 bytes `00`, and no verifier reads it** (SCR-083, decision 2).
+**The certificates of both sides.** TLS needs one from each side, and a certificate has a field for a signature. **For the edge's key and for the vault's that field is a fixed filler, 64 bytes `00`, that no verifier checks** (SCR-083, decision 2).
 
 | | Who makes the certificate |
 |---|---|
@@ -77,7 +77,7 @@ The form, the order of checks and the turn are those of SCR-051, sections 1, 5 a
 | The vault | The step that makes the vault's key, on the vault, in the same way. No card has it yet, and where that key rests stays open (O-31) |
 
 - Both algorithm fields name Ed25519, because the library compares them (*read*: `rustls-webpki` 0.103.17, `cert.rs:90`). It does not check the signature when it reads a certificate (*read*, not run).
-- Only the public key varies: serial number, names and dates are fixed, and there is no extension. T13d gives the bytes.
+- Only the public key varies: serial number, names and dates are fixed, and there is no extension. **The certificate is written as version 3 although it has no extension:** the library refuses any other version (*read*: `rustls-webpki`, `cert.rs`). T13d gives the bytes.
 - **A condition for T15b1 and T13d:** a test shows that the pin verifier accepts such a certificate. **If the locked `rustls` cannot, the card stops and reports.**
 - *The cost:* common tools call such a certificate broken. The operator's guide says so.
 
@@ -225,7 +225,7 @@ After the line that ends in "══ EVP ══► vault-core" (`:287`):
 
 "The EVP keys are used for nothing else." **stays as it is.** Added after it:
 
-> Each side's EVP key is an Ed25519 key (B6.5). Its certificate is made together with it, on the side that holds the key. The certificate's signature field is a fixed filler of 64 zero bytes that no verifier reads.
+> Each side's EVP key is an Ed25519 key (B6.5). Its certificate is made together with it, on the side that holds the key. The certificate's signature field is a fixed filler of 64 zero bytes that no verifier checks.
 
 ## The tests
 
@@ -255,7 +255,7 @@ After the line that ends in "══ EVP ══► vault-core" (`:287`):
 
 **The certificate** (T13d; T15b1 has its half in SCR-083, test 7):
 
-16. The certificate that T13d makes has the filler and is accepted by the pin verifier. Making it signs nothing.
+16. The certificate that T13d makes is version 3, has the filler and is accepted by the pin verifier. Making it signs nothing.
 
 **By hand:** the server's text in the daemon must fail test 7; a limit for each read in place of one for all must fail test 6.
 
@@ -271,25 +271,23 @@ How the file keeps the edge's key and certificate, and the other bytes of the ce
 - **T13d** makes the certificate with the filler. **T15b1's** test certificate has the same form.
 - **T12c4:** the session's wait for `Stored` counts 5 s more. **T15g3b** holds by a test that a daemon that never answers holds up the listener for `S` and no longer.
 - **SCR-051 and SCR-057:** no byte and no answer changes. One sentence of SCR-051, section 5, no longer holds for `R`, `W` and `S` (decision 6). **SCR-059** has the directory `keyd-spool` already.
-- **`spec/crypto.md`,** K-44 and K-54: the type is stated once this is accepted.
+- **`spec/crypto.md`,** K-44 and K-54: decision 2 states the type. That file still says "not stated"; it is not edited here.
 - **`contracts.lock`:** no line. The example goes into the tests as literal bytes, as SCR-051's did. If it goes into the file `vectors/evp.json` that SCR-055 still owes, that file's line comes with it.
 
 ## Points for the CTO
 
 | # | Point | Recommended | Confidence |
 |---|---|---|---|
-| P1 | A number of its own, `0x15` and `0x95` | Yes | High |
-| P2 | Both keys Ed25519, from B6.5 | Yes. What would change it: a key that must live in a TPM | Medium |
-| P3 | No `scheme` in the frame | Yes, it follows from P2. With P-256 the answer needs a varying length | High |
+| P1 | A number of its own, `0x15` and `0x95` | **Ruled yes** | High |
+| P2 | Both keys Ed25519, from B6.5 | **Ruled yes.** What would change it: a key that must live in a TPM | Medium |
+| P3 | No `scheme` in the frame | **Ruled yes.** It follows from P2. With P-256 the answer needs a varying length | High |
 | P4 | May the key sign its own certificate once, when it is made? | **Ruled: no.** The signature field is a fixed filler, for both keys. The draft had leaned to yes; the filler needs no change of SCR-055's sentence | – |
 | P5 | 1, 2 and 1 s in the daemon, 5 s in the signer, on the same thread | Yes. The sum is 4 s, and the signer's 5 s are half of the listener's 10 s, so no thread of its own. **Ruled:** `R`, `W` and `S` are constants, `A` is a setting with a check at the start | Medium |
-| P6 | Do `R`, `W` and `A` hold for all roles of the daemon? | Yes, one set. The largest request of `edge-out`, 65,831 bytes, also stays on the host. This answers the deadlines of T13, OP-B5, and not its limits | Medium |
-| P7 | 20 requests in 60 s, 2 connections | Yes, as starting values | Medium |
+| P6 | Do `R`, `W` and `A` hold for all roles of the daemon? | **Ruled yes:** one set. The largest request of `edge-out`, 65,831 bytes, also stays on the host. This answers the deadlines of T13, OP-B5, and not its limits | Medium |
+| P7 | 20 requests in 60 s, 2 connections | **Ruled yes,** as starting values | Medium |
 
 ## What was not checked
 
 No Rust code ran: the frames were not read by `inkfold-evp`, and no `rustls` handshake was made with this key. No certificate with a filler was read by the library. No time was measured: not the audit, which does not exist yet, nor a signature. No other person's or tool's Ed25519 checked the two signatures beside `cryptography` (OpenSSL) and the drafter's own code. The statements about TPMs, about random numbers in ECDSA and about signatures made ahead are *recalled*.
 
-## Row for `docs/company/decisions.md`, once accepted
-
-> | DATE | SCR-084 accepted: the client's handshake signature for the edge-to-vault link. `edge-spool` sends `edge-keyd` the 32 or 48 bytes of the transcript hash in a frame of its own (`0x15`, answer `0x95`); the daemon builds TLS 1.3's client text and signs it with a key that serves nothing else. Both EVP keys are Ed25519. The key signs nothing else; the signature field of both sides' certificates is a fixed filler. The daemon has 1 s to read, 2 s for the audit (a setting, checked at the start) and 1 s to write; the signer waits 5 s for all, on the one thread of `edge-spool`. For these constants a sentence of SCR-051, section 5, is replaced. | CTO, under the CEO's delegation | No accepted frame gave this signature: `SignTls` is the server's, with the key of port 25. | `SignTls` read by the caller's role; P-256; a certificate signed by its own key; a thread of its own for the link. | Not reviewed by a cryptographer. Known: a taken-over `edge-spool` can act as the edge towards the vault while it reaches the daemon; the listener of `edge-spool` can stand still for up to 5 s in an attempt. The times are judgment and not measured. A condition for the audit chain (T13, OP-B3): its writer must not be the thread that waits in the signer. |
+The row of the acceptance is in `docs/company/decisions.md`.

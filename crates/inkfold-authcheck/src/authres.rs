@@ -56,8 +56,11 @@ pub fn find_own_headers(
         } else {
             None
         };
-        let unreadable = named.is_none();
-        if named.is_none_or(|named| undotted(&named) == identifier) {
+        // A careless reader joins the name and the version: `mx.example 1` for `mx.example1`.
+        let unreadable = named.as_ref().is_none_or(|(name, version)| {
+            !version.is_empty() && undotted(&[&name[..], version].concat()) == identifier
+        });
+        if unreadable || named.is_some_and(|(name, _)| undotted(&name) == identifier) {
             found.push(Found {
                 range: field.range,
                 unreadable,
@@ -82,8 +85,9 @@ impl Reader<'_> {
         Some(byte)
     }
 
-    /// `[CFWS] authserv-id [CFWS]`, and then the end, a version or the ";" before the results.
-    fn identifier(&mut self) -> Option<Vec<u8>> {
+    /// `[CFWS] authserv-id [CFWS]`, and then the end, a version or the ";" before the results. Gives the
+    /// identifier and the digits of the version.
+    fn identifier(&mut self) -> Option<(Vec<u8>, Vec<u8>)> {
         self.skip_comments()?;
         let quoted = self.rest.first() == Some(&b'"');
         let value = if quoted {
@@ -91,6 +95,7 @@ impl Reader<'_> {
         } else {
             self.token()?
         };
+        let mut version = Vec::new();
         let after = self.rest;
         self.skip_comments()?;
         if self.rest.first().is_some_and(u8::is_ascii_digit) {
@@ -101,13 +106,13 @@ impl Reader<'_> {
                 return None;
             }
             while self.rest.first().is_some_and(u8::is_ascii_digit) {
-                self.next()?;
+                version.push(self.next()?);
             }
             self.skip_comments()?;
         }
         let ends = matches!(self.rest.first(), None | Some(b';'));
         // A name that is not ASCII may be the U-label form of ours.
-        (ends && !value.is_empty() && value.is_ascii()).then_some(value)
+        (ends && !value.is_empty() && value.is_ascii()).then_some((value, version))
     }
 
     /// Skips spaces, folds and nested comments.
@@ -130,18 +135,11 @@ impl Reader<'_> {
         (depth == 0).then_some(())
     }
 
+    /// A quoted string that holds a plain token. In any other, a careless reader could find our name.
     fn quoted(&mut self) -> Option<Vec<u8>> {
         self.next()?;
-        let mut value = Vec::new();
-        loop {
-            match self.next()? {
-                b'"' => return Some(value),
-                b'\\' => value.push(self.next()?),
-                // Folded: the line end is not part of the value.
-                b'\r' | b'\n' => {}
-                byte => value.push(byte),
-            }
-        }
+        let value = self.token()?;
+        (self.next()? == b'"').then_some(value)
     }
 
     /// A MIME token.

@@ -185,7 +185,6 @@ fn our_identifier_is_found_however_it_is_written() {
         " (a (nested) \\) comment) mx.inkfold.example 1 (more); none",
         " (a)\r\n\t(b) mx.inkfold.example",
         " \"mx.inkfold.example\"; none",
-        " \"mx.\\inkfold.example\"; none",
         " mx.inkfold.example(x); none",
     ] {
         for field in [
@@ -227,6 +226,14 @@ fn an_identifier_that_cannot_be_read_is_marked() {
         " \"open",
         " \"open\\",
         " \"\"; none",
+        " \"mx.inkfold(c).example\"; x",
+        " \"mx.\\inkfold.example\"; x",
+        " \" mx.inkfold.example\"; x",
+        " \"mx.inkfold.example \"; x",
+        " \"mx.inkfold.\r\n example\"; x",
+        " \"mx.inkfold.example\r\n \"; x",
+        " \"mx.inkfold.example\0\"; x",
+        " \"mx.inkfold.example;\"; x",
         " mx.inkfold.example/x; none",
         " \"mx.inkfold.example\"x; none",
         " ) mx.inkfold.example",
@@ -290,6 +297,13 @@ fn a_digit_of_our_identifier_does_not_pass_for_a_version() {
         ("mx.inkfold.example1", "mx.inkfold.example(c)1"),
         ("mx.inkfold.example1", "mx.inkfold.example (c) 1"),
         ("mx.inkfold.example1", "\"mx.inkfold.example\"1"),
+        ("mx.inkfold.example1", "\"mx.inkfold.example(c)1\""),
+        // Nor when a reader drops the space.
+        ("mx.inkfold.example1", "mx.inkfold.example 1"),
+        ("mx.inkfold.example1", "mx.inkfold.example\r\n 1"),
+        ("mx.inkfold.example1", "MX.inkfold.example 1"),
+        ("mx.inkfold.example1", "\"mx.inkfold.example\" 1"),
+        ("mx.inkfold.example.1", "mx.inkfold.example. 1"),
     ] {
         let block = format!("Authentication-Results: {value}; dmarc=pass\r\n");
         let found = find_own_headers(block.as_bytes(), ours, TEXT).unwrap();

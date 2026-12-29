@@ -1,6 +1,6 @@
 # SCR-089: The bytes under the edge seal, and who checks it
 
-- Status: **proposed.** The CTO took every recommendation below as the working reading on 2026-12-29 ("The CTO's rulings"). It is accepted only after a Fable 5.2 check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B5.2 step 7, B4 (one library crate more), B6.2 (one label, and who holds the registry), B5.5 (`fsck`), B5.1 (one sentence)
@@ -16,7 +16,7 @@ B5.2 step 7 can be read in more than one way (O-13), so `edge-keyd` signs nothin
 
 *Judgment* marks an opinion or a value that no text gives. *Computed* marks what the script gave.
 
-**The CTO's rulings (2026-12-29, *judgment*):** P1 to P6 in the last table are taken as recommended, as the working reading. The crate is named `inkfold-signed`.
+**The CTO's rulings (2026-12-29, *judgment*):** P1 to P6 in the last table are taken as recommended. The crate is named `inkfold-signed`.
 
 ## The decisions
 
@@ -199,9 +199,9 @@ T13c's other half, the submission key, stays with O-23.
 | P5 | No check at ingest? | None; `fsck` and clients | high | A way to set mail aside at the vault without losing it |
 | P6 | `edge.seal_keys[]` in place of `edge.seal_epoch`? | Yes, at most 32 | medium | O-24 puts the key into the device list alone |
 
-## Draft decisions row
+## Decisions row
 
-> | 2026-12-29 | SCR-089 accepted, for test keys only: the edge seal is Ed25519 over a label, the install, the epoch and a BLAKE3 hash in key-derivation mode. `edge-keyd` builds the signed bytes. Clients and `fsck` check it; the vault does not when it stores. Labels, field codec and signatures move to a crate of their own, `inkfold-signed`, which the vault may link. | CTO, under the CEO's delegation | O-13 had no answer and `edge-keyd` signed no seal. | Signing the bare hash; a check at ingest that holds mail back; copies of the signature code. | Not reviewed by a cryptographer (B6.9). |
+In `docs/company/decisions.md`, 2026-12-29. The G3 row for the five crates stands beside it.
 
 ## Not checked
 

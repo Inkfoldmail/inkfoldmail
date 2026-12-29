@@ -1,6 +1,6 @@
 # SCR-088: The bytes of the Directory, and how the edge takes it
 
-- Status: **proposed.** The CTO took every recommendation below as the working reading on 2026-12-29 ("The CTO's rulings"). It is accepted only after a Fable 5.2 check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** P3, P8 and P9 hold for test installs only, and P8 is not open for real mail until the CEO is asked. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B5.1 ("Recipients", "Directory", one of the "Rules"), B5.3 (the content of one frame), B2.3 (one row), B3.1 (two rows), B6.2 (one label), the glossary
@@ -18,10 +18,10 @@ It takes from the unwritten SCR-004 the bytes, the lookup, the versions and the 
 
 ## The CTO's rulings (2026-12-29, *judgment*)
 
-P1 to P9 in the last table are taken as recommended, as the working reading. Three marks:
+P1 to P9 in the last table are taken as recommended. The marks:
 
 - **P3, P8 and P9 hold for test installs only and are reopened before real mail.** P8 is stricter: it is **not open for an install that carries real mail** until the CEO has been asked whether his row on AF-06 / R-14 reaches `dir_key` ("What an attacker gains", fault 1).
-- After the Fable 5.2 check: the vault never issues a version above its own clock; the folder has mode 0710 and the file 0640; the readings of INV-2 and INV-3 are written down.
+- After the Fable 5.2 check: the vault never issues a version above its own clock; the folder has mode 0710 and is the only fence, the file has mode 0644; the readings of INV-2 and INV-3 are written down.
 - **P2: catch-all is not in this request.** FR-1 names it, and the CEO's directive uses one: "Use two accounts and a catch-all" (demonstration 3). So this Directory alone cannot carry that demonstration. The CEO is told. Nothing about it is decided here.
 - The two faults of B2.3 ("What an attacker gains") are written as proposed spec text below.
 
@@ -93,7 +93,7 @@ After a restore it issues none until an owner has confirmed the addresses (SCR-0
 - **`version` is the vault's clock at the issue, in whole seconds since 1970, and always higher than the last one issued. The vault never issues a version above its own clock.** If the clock has not passed the last version, the vault waits. So there is at most one issue a second, and all changes that come meanwhile go out together in the next one.
   - *Why no `last version + 1`.* A bulk import with one issue for each alias would run ahead of the clock. More than 300 seconds ahead, the edge refuses every Directory (`FromTheFuture`), and new addresses get a permanent `550` until the clock catches up.
   - *Difference from SCR-078 (proposed), R3,* which has `max(last + 1, seconds since 1970)`. For a restored vault both give the clock, unless the backup's last version is ahead of it. R3 should take this rule.
-  - *A clock that was set back.* The vault waits until it passes the last version, and raises an alert if that is more than 300 seconds away. A clock that once stood far ahead would block issuing for as long. The way out needs an owner's act and is T17d's to propose (*open*).
+  - *A clock that was set back.* The vault waits until it passes the last version, and raises an alert if that is more than 300 seconds away. A clock that once stood far ahead would block issuing for as long. The way out needs an owner's act. **T17d is not released before that way out is ruled** (*open*).
 - The edge takes a Directory only if all of this holds, with `now` from its own clock:
 
 | Check | Name | Why |
@@ -149,9 +149,7 @@ Frame `0x84`, `Directory { signed: Vec<u8> }` (SCR-036 reserves the number). `si
 2. It writes a temporary file, syncs, renames it to **`/var/lib/inkfoldmail/routes/directory`**, and syncs the directory. The file is the whole container and is also the mark for "highest version": there is no second one.
 3. `edge-smtpd` opens the file at its start and looks every 10 seconds whether it is another one (*judgment*). It checks everything again itself and never goes below the version in its memory.
 
-The folder is made by the deployment and checked by both daemons, not repaired, as in SCR-059: owner `edge-spool`, group `edge-smtpd`, exactly mode 0710. The caller can open the file by its fixed name and cannot list the folder. The file has owner `edge-spool`, group `edge-smtpd` and mode 0640, because it holds `dir_key`. The temporary file is made with 0600 and gets group and mode before the rename.
-
-*A consequence.* SCR-059 refuses the setgid bit (2710), so a new file does not take the folder's group by itself. `edge-spool` sets it with `fchown`, and may do so without a privilege only if `edge-smtpd`'s group is one of its supplementary groups. The deployment gives it that. *Its cost (worked out):* `edge-spool` can then also reach the socket folder `keyd-smtpd`, where `edge-keyd` checks the UID and closes (SCR-059, S5). KeyBundles and pins can live beside it (T33, OP-9); that is T33c's request.
+The folder is made by the deployment and checked by both daemons, not repaired, as in SCR-059: owner `edge-spool`, group `edge-smtpd`, exactly mode 0710. The caller can open the file by its fixed name and cannot list the folder. The file has mode 0644, set before the rename whatever the `umask` is, and the owner and group that `edge-spool` gives it by default. **The folder is the only fence, and 0644 is enough behind it, because nobody outside its owner and its group can pass a folder with mode 0710.**
 
 | Option | Cost |
 |---|---|
@@ -224,7 +222,7 @@ It cannot read mail, have mail sealed to a key that no device signed (INV-16), m
 9. The vault: an address with a filter or of kind `catchall` means that nothing is issued; a killed address is gone from the next one.
 10. **A burst:** 1,000 aliases imported at once. The edge accepts every Directory that is issued, no version is above the vault's clock, and the last one has all 1,000.
 11. **Clocks:** a vault 4 minutes ahead is accepted; 6 minutes ahead is refused, the old Directory stays in use, and the alert is raised at the edge. A vault clock that was set back: nothing is issued until it passes the last version.
-12. The folder with mode 0750, 0700 and 2710, or another owner or group: neither daemon uses it. The file has 0640 and the right group after each replacement, under any `umask`.
+12. The folder with mode 0750, 0700 and 2710, or another owner or group: neither daemon uses it. The file has 0644 after each replacement, under any `umask`.
 13. The fuzz target `directory_decode` (B10.3 names it). `inv_7_`: no address, HMAC or key in any log line.
 
 ## Text the spec gains
@@ -263,8 +261,8 @@ The routing snapshot of ADR-016 (proposed), a larger object with its own label `
 | SCR-074 (draft) | A second test key for `vault-core` |
 | SCR-072 (draft) | `system.db` needs a place for `dir_key` and the last version: one row in a table of its own (*recommended*, medium). Not an account field. How `dir_key` is protected beside the HMACs is O-31's |
 | SCR-073, SCR-003 | Who makes an address, and so who applies the normal form and sees the text (decision 2) |
-| SCR-075 (draft) | The new folder for both programs, and `fchown` for `edge-spool` |
-| SCR-059 (accepted) | Unchanged. `edge-spool` gets one supplementary group (decision 7) |
+| SCR-075 (draft) | The new folder for both programs |
+| SCR-059 (accepted) | Unchanged. The folder follows its S1 and S2 |
 | SCR-078 (draft) | R3's rule for the version (decision 4) |
 | T12c3 | The trait `Recipients` answers "accepted" without an account today; it must give the `account_uuid` on |
 | `xtask/layers.txt` | `inkfold-signed` for `edge-smtpd`, `edge-spool`, `vault-core` |
@@ -296,9 +294,9 @@ The routing snapshot of ADR-016 (proposed), a larger object with its own label `
 | P8 | `dir_key` in the Directory, with honest words in B2.3, until ADR-013 is ruled? | Yes, for test installs only. It goes against AF-06's resolution (a), "Keys never go in the Directory file". **Not open for an install with real mail** until the CEO is asked whether his row on AF-06 / R-14 reaches `dir_key` | medium | The CEO's answer; or ADR-013's key in `edge-keyd` is accepted before T12c3a is built |
 | P9 | Working reading: the vault sees an address's text once, when it is made? | Yes, for test installs only, until SCR-003 | low | SCR-003; and whether a login is an address, which the vault keeps as text |
 
-## Draft decisions row
+## Decisions row
 
-> | 2026-12-29 | SCR-088 accepted, for test keys only: the Directory is a signed list of keyed address hashes and account ids, in the form of SCR-007, at most 8,192 rows and 398,640 bytes, valid up to 16 days. It has no catch-all and no sender filter: a vault with one of these issues none. `edge-spool` checks and stores it, `edge-smtpd` checks it again and answers from it. | CTO, under the CEO's delegation | `edge-smtpd` may not listen without a Directory, and its bytes had no text. | The postcard map of B5.1; all of SCR-004 first. | Not reviewed by a cryptographer (B6.9). A vault that is taken over can still send one member's mail to another: owed before real mail (ADR-013, proposed). |
+In `docs/company/decisions.md`, 2026-12-29.
 
 ## Not checked
 

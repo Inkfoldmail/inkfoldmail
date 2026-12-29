@@ -172,9 +172,10 @@ fn inv_5_ten_minutes_for_the_next_bytes_of_a_chunk() {
 #[test]
 fn inv_5_a_client_that_never_reads_is_closed() {
     paused(async {
-        // The greeting does not fit, or the last reply does not.
+        // The greeting does not fit, or the last reply does not: after a deadline it gets one try.
         for (pipe, sent) in [
             (8, ""),
+            (20, ""),
             (20, "QUIT\r\n"),
             (20, "BDAT\r\n"),
             (20, "NOOP\r\n"),

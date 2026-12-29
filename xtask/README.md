@@ -132,7 +132,8 @@ a file or a token counts as product code.
 
 In the crate that defines it, a sealed type may stand only directly after `struct`, `impl` or `for`, and in
 a `pub use` without `as`. So it has no type parameters, it is written without a path, and it stands in no
-macro. In its `impl` blocks, heads included, `Self` may stand only in `made_by_vault_core` and before `::`.
+macro. In its `impl` blocks, heads included, `Self` may stand only in `made_by_vault_core` and before `::`, and in no
+macro call at all.
 It may derive `Debug` only, and no `use` may rename `derive` or make another name `Debug`. In the whole
 crate, `made_by_vault_core` may stand only directly after `fn`, so nothing in the crate calls it, and no
 `macro_rules!` may say `Self`.
@@ -155,7 +156,6 @@ It reads text and does not compile it. It cannot see:
 - another name that an allowed crate gives a type: `pub use … as`, `pub type`, a field or a function that
   returns it. `sealed` closes this in the store for its four types. It does not for `AuthContext` and
   `AccountDbPool`, nor in `vault-core` and `inkfold-ingest`;
-- `Self` that an `impl` of the store gives to a macro as `m!(Self::)`, if the macro puts it in a type;
 - a build that sets `test` itself: a build script that prints `cargo:rustc-cfg=test`, or `rustflags`. Then the code of
   `#[cfg(test)]` items ships. *Measured* on 2026-12-29: Cargo builds that without a word;
 - three functions. It does not see `open`, `create` and `copy` of `inkfold-tenancy`. They reach a database

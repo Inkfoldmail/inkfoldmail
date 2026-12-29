@@ -292,6 +292,17 @@ fn handed_out(tokens: &[&str], types: &BTreeSet<&str>) -> BTreeSet<String> {
             }
             [name, ..] if types.contains(name) => {
                 if ["impl", "for"].contains(&before) {
+                    // The macro could write the type of a function with it.
+                    let block = &tokens[at..block_end(tokens, at)];
+                    let given = |at| {
+                        let length = rust::macro_length(&block[at..]);
+                        length.is_some_and(|length| block[at..at + length].contains(&"Self"))
+                    };
+                    if (0..block.len()).any(given) {
+                        found.insert(format!(
+                            "`Self` stands in a macro call in an impl of {name}, which is sealed"
+                        ));
+                    }
                     if self_escapes(tokens, at) {
                         found.insert(format!(
                             "`Self` in an impl of {name}, which is sealed, stands outside {MAKER}"
@@ -1077,6 +1088,18 @@ mod tests {
             ),
             ("m! { macro_rules! a { () => { Self } } }", own.into()),
         ]);
+        let given = "`Self` stands in a macro call in an impl of InsertDelivery, which is sealed";
+        for text in [
+            "macro_rules! giver { ($s:ident ::) => { pub fn give(b: B) -> $s { $s { b } } } }
+             impl InsertDelivery { giver!(Self::); }",
+            "impl Give for InsertDelivery { fn a(&self) { b::m! { c [Self::D] } } }",
+            "impl InsertDelivery { fn made_by_vault_core() -> Self { m!(Self::A) } }",
+        ] {
+            assert_refused(&[(text, given.into())]);
+        }
+        let free =
+            "impl InsertDelivery { fn a(&self) { m!(self); Self::B } } impl A { m!(Self::); }";
+        assert_eq!(named("inkfold-store", free), [""; 0]);
         // Another crate, and a macro without `Self`, are free.
         assert_eq!(
             named(

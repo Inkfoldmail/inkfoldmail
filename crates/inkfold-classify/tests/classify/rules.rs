@@ -156,6 +156,26 @@ fn each_rule_fires_alone_on_its_own_input() {
 }
 
 #[test]
+fn header_counts_that_are_not_known_hide_no_other_fact() {
+    let leaves = [leaf(FileName::Named(b"a.exe"))];
+    let facts = Facts {
+        spf: Spf::Fail,
+        damaged: true,
+        leaves: &leaves,
+        ..NOT_KNOWN
+    };
+    assert_eq!(
+        reasons(&facts),
+        [
+            Reason::SpfFail,
+            Reason::BlockedAttachment,
+            Reason::Damaged,
+            Reason::HeaderCountsNotKnown
+        ]
+    );
+}
+
+#[test]
 fn a_message_without_lists_signatures_subject_or_parts_fires_nothing() {
     let facts = Facts {
         block_lists: &[],

@@ -2,6 +2,8 @@
 //! Two lists, so that a handler cannot answer a whole call with `mailboxHasChild`. None has a `description`,
 //! so no input comes back in one (INV-7).
 
+use core::fmt;
+
 use serde::{Deserialize, Serialize};
 
 use super::{closed_list, never_null};
@@ -45,16 +47,27 @@ closed_list! {
 }
 
 /// Why one entry of a `/set` failed.
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Parts", into = "Parts")]
 pub enum SetError {
     /// `{"type":"notFound"}`
     Only(SetErrorName),
-    /// `{"type":"invalidProperties","properties":["parentId"]}`. The names are those of our own members and
-    /// never a text of the input (INV-7).
+    /// `{"type":"invalidProperties","properties":["parentId"]}`. Whoever writes one gives the names of
+    /// our own members and never a text of the input (INV-7).
     InvalidProperties { properties: Vec<String> },
     /// `{"type":"alreadyExists","existingId":"…"}`
     AlreadyExists { existing_id: SubmissionId },
+}
+
+/// Without the `properties`: in an error that was read they are text of the input (INV-7).
+impl fmt::Debug for SetError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Only(name) => name.fmt(f),
+            Self::InvalidProperties { .. } => f.write_str("InvalidProperties"),
+            Self::AlreadyExists { .. } => f.write_str("AlreadyExists"),
+        }
+    }
 }
 
 /// A set error in JSON.

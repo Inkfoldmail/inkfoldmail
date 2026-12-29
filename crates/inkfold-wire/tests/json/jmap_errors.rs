@@ -72,6 +72,23 @@ fn two_set_errors_have_a_second_member() {
 }
 
 #[test]
+fn inv_7_the_debug_text_shows_no_property_and_no_id() {
+    for (text, shown) in [
+        (r#"{"type":"forbidden"}"#, "Forbidden"),
+        (
+            r#"{"type":"invalidProperties","properties":["MARKER"]}"#,
+            "InvalidProperties",
+        ),
+        (
+            r#"{"type":"alreadyExists","existingId":"07070707070707070707070707070707"}"#,
+            "AlreadyExists",
+        ),
+    ] {
+        assert_eq!(format!("{:?}", read_as::<SetError>(text).unwrap()), shown);
+    }
+}
+
+#[test]
 fn a_name_of_one_level_is_refused_at_the_other() {
     let set_only = SET.iter().filter(|(_, name)| *name != "forbidden");
     for (_, name) in set_only {

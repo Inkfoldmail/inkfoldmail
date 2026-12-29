@@ -5,12 +5,20 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Only checks here; signing is in tests. Never `legacy_compatibility`: it weakens the check (SCR-045).
+ed25519-dalek = { version = "3.0.0", default-features = false }
+inkfold-wire = { path = "../inkfold-wire" }
 # Without the default `serde` feature, which this crate does not use.
 opaque-ke = { version = "=4.0.1", default-features = false, features = ["argon2", "ristretto255"] }
 # The versions that opaque-ke 4.0.1 takes its traits from.
 rand_core = { version = "0.6", default-features = false, features = ["getrandom"] }
+serde = { version = "1.0.230", features = ["derive"] }
 sha2 = { version = "0.10", default-features = false }
+subtle = { version = "2.6.1", default-features = false }
 zeroize = "1"
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

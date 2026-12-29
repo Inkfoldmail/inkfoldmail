@@ -323,6 +323,12 @@ fn the_row_beyond_the_maximum_is_checked_too() {
 }
 
 #[test]
+fn the_state_never_passes_the_last_change() {
+    let rows = [(1, 1, CREATED), (2, 2, CREATED), (3, 3, CREATED)];
+    assert_eq!(page(0, 2, 1, &rows), Err(ChangesError::BrokenLog));
+}
+
+#[test]
 fn the_largest_numbers_do_not_overflow() {
     let (last, before) = (i64::MAX, i64::MAX - 1);
     let largest = usize::MAX;

@@ -44,19 +44,42 @@ fn a_new_nonce_is_made_when_the_present_one_is_older_than_the_period() {
     assert!(serves(&account, "e", &third, 1602));
 }
 
-// A reading: only `nonce` makes one, so a long silence is one change and not many.
+// Only `nonce` makes one, so a long silence is one change and not many.
 #[test]
 fn a_jump_over_many_periods_is_one_change() {
     let account = proofs(9).account(ALICE);
     let first = account.nonce(1000).unwrap();
     let second = account.nonce(1301).unwrap();
-    let later = 1301 + 100 * PERIOD;
+    // The last second of the second one.
+    let later = 1301 + 1200;
     assert!(serves(&account, "a", &second, later));
     let third = account.nonce(later).unwrap();
     assert_ne!(third.as_str(), second.as_str());
     assert!(!serves(&account, "b", &first, later));
     assert!(serves(&account, "c", &second, later));
     assert!(serves(&account, "d", &third, later));
+}
+
+#[test]
+fn inv_4_no_nonce_serves_longer_than_1200_seconds() {
+    // The present one.
+    let account = proofs(9).account(ALICE);
+    let present = account.nonce(1000).unwrap();
+    assert!(serves(&account, "a", &present, 2200));
+    assert!(!serves(&account, "b", &present, 2201));
+
+    // The one before, which counts from its own making.
+    let account = proofs(9).account(ALICE);
+    let before = account.nonce(1000).unwrap();
+    let present = account.nonce(1301).unwrap();
+    assert!(serves(&account, "a", &before, 2200));
+    assert!(!serves(&account, "b", &before, 2201));
+    assert!(serves(&account, "c", &present, 2501));
+    assert!(!serves(&account, "d", &present, 2502));
+
+    // The way out: a nonce that is given out is never one that is too old.
+    let next = account.nonce(2502).unwrap();
+    assert!(serves(&account, "e", &next, 2502));
 }
 
 #[test]

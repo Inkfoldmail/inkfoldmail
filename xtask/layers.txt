@@ -32,6 +32,8 @@ allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix
 allow inkfold-ingest inkfold-store inkfold-evp
 allow inkfold-store rusqlite
+# Dev-dependency of its tests (card T16a); this file does not tell the two kinds apart.
+allow inkfold-store proptest
 allow inkfold-tenancy rusqlite
 allow inkfold-jmap inkfold-store inkfold-tenancy axum
 allow inkfold-admin-api inkfold-tenancy

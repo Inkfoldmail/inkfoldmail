@@ -1,5 +1,7 @@
 //! One device with its tokens and *spent* tokens in memory, and a clock.
 
+use std::convert::Infallible;
+
 use super::*;
 
 pub const NOW: u64 = 1_798_502_400;
@@ -65,14 +67,27 @@ impl Store {
         (store, pair)
     }
 
-    fn keep<T>(&mut self, step: Step<T>) -> T {
-        self.tokens = step.tokens;
-        match step.spent {
-            SpentChange::Keep => {}
-            SpentChange::Add(token) => self.spent.push(token),
-            SpentChange::ForgetAll => self.spent.clear(),
-        }
-        step.answer
+    pub fn keep<T>(&mut self, step: Step<T>) -> T {
+        let stored = step.store(|tokens, spent| {
+            self.tokens = tokens;
+            match spent {
+                SpentChange::Keep => {}
+                SpentChange::Add(token) => self.spent.push(token),
+                SpentChange::ForgetAll => self.spent.clear(),
+            }
+            Ok::<_, Infallible>(())
+        });
+        stored.unwrap()
+    }
+
+    /// Drops what has expired, as the caller may do in any transaction of the device.
+    pub fn prune(&mut self) {
+        let now = self.now;
+        let lives = |token: &RefreshToken| now < token.end;
+        self.tokens.newest = self.tokens.newest.filter(lives);
+        self.tokens.replaced = self.tokens.replaced.filter(lives);
+        self.tokens.access.retain(|token| now < token.end);
+        self.spent.retain(|token| now < token.end);
     }
 
     fn spent(&self, token: &TokenHash) -> Option<SpentToken> {

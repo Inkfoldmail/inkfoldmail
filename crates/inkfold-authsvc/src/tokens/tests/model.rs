@@ -3,7 +3,17 @@
 //!
 //! The client keeps the rules of SCR-060, decision 5, "The client's half". The vault refuses a proof that is
 //! more than 60 s old or ahead by its own clock (the starting values of SCR-045), and that clock may jump.
-//! With the vault's clock 60 s behind, a request can be handled 120 s after it was sent.
+//! With the vault's clock 60 s behind, a request can be handled 120 s after it was sent. After a refused proof
+//! the client takes the vault's time from `Date` (SCR-060, decision 4).
+//!
+//! **A known limit.** The vault's clock is behind, and a refresh is slow and given up. The client takes the
+//! vault's time, refreshes and uses the new pair. The vault's clock is set right, and the slow copy arrives:
+//! its proof is good, and its token is spent for longer than 120 s. The copy was sent before the request that
+//! spent its token and is signed with a later time. The model counts these apart, as `overtaken`.
+//!
+//! One client rule here is accepted by the CTO and not yet in SCR-060: see [`World::pair_expired`].
+
+use std::collections::HashMap;
 
 use proptest::collection::vec;
 use proptest::prelude::*;
@@ -33,6 +43,8 @@ struct Answer {
     call: Call,
     token: Text,
     what: What,
+    /// The vault's time when it answered.
+    date: u64,
 }
 
 enum What {
@@ -42,6 +54,16 @@ enum What {
     TooOften,
     /// The proof was refused. The client tries again.
     Proof,
+}
+
+/// The rule that the client does not keep.
+#[derive(Clone, Copy, PartialEq)]
+enum Breaks {
+    Nothing,
+    /// Only the answer to the latest refresh counts.
+    LateAnswers,
+    /// [`World::pair_expired`].
+    Expiry,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -79,11 +101,18 @@ struct World {
     waiting: Option<usize>,
     access_invalid: bool,
     refresh_invalid: bool,
-    /// Breaks the rule that only the answer to the latest refresh counts.
-    takes_late: bool,
+    /// The `Date` of the answer that brought the pair.
+    pair_date: u64,
+    /// How far the client signs ahead of its own clock.
+    offset: i64,
+    breaks: Breaks,
 
-    /// How often the vault gave the verdict, and how often the password was asked for.
+    /// The id and the signed time of the request that made a token spent.
+    spenders: HashMap<[u8; 32], (usize, u64)>,
+    /// How often the vault gave the verdict: by the known limit, and in any other way.
+    overtaken: usize,
     revoked: usize,
+    /// How often the password was asked for.
     asked: usize,
 }
 
@@ -102,7 +131,11 @@ impl World {
             waiting: None,
             access_invalid: false,
             refresh_invalid: false,
-            takes_late: false,
+            pair_date: NOW,
+            offset: 0,
+            breaks: Breaks::Nothing,
+            spenders: HashMap::new(),
+            overtaken: 0,
             revoked: 0,
             asked: 0,
         }
@@ -159,7 +192,7 @@ impl World {
             id: self.next,
             call,
             token,
-            signed: self.now,
+            signed: self.now.checked_add_signed(self.offset).unwrap(),
         });
     }
 
@@ -189,19 +222,28 @@ impl World {
 
     fn login(&mut self) {
         self.waiting = None;
-        self.take(None, Store::login);
+        let pair = self.vault.login();
+        self.take(None, pair, self.vault.now);
     }
 
-    fn take(&mut self, kept: Option<Text>, pair: impl FnOnce(&mut Store) -> Pair) {
-        self.pair = pair(&mut self.vault);
+    fn take(&mut self, kept: Option<Text>, pair: Pair, date: u64) {
+        self.pair = pair;
+        self.pair_date = date;
         self.kept = kept;
         self.access_invalid = false;
         self.refresh_invalid = false;
     }
 
+    /// The pair may have reached its 30 days by the vault's clock. Then the kept token is not sent: it may be
+    /// spent, and alive again when that clock is set right.
+    fn pair_expired(&self, date: u64) -> bool {
+        self.breaks != Breaks::Expiry && date + 120 >= self.pair_date + 30 * DAY
+    }
+
     /// The vault: a dead token, the proof, then the rules.
     fn handle(&mut self, request: Request) {
         let (token, call) = (request.token, request.call);
+        let (date, spent) = (self.vault.now, self.vault.spent.len());
         let dead = match call {
             Call::Use => self.vault.origin(&token).is_none(),
             Call::Refresh => self.vault.judge(&token) == Judgment::Unknown,
@@ -219,16 +261,29 @@ impl World {
                 Refreshed::InvalidToken => What::Invalid,
                 Refreshed::TooOften { .. } => What::TooOften,
                 Refreshed::Reused => {
-                    self.revoked += 1;
+                    let (id, signed) = self.spenders[&TokenHash::of(&token).0];
+                    if request.id < id && request.signed > signed {
+                        self.overtaken += 1;
+                    } else {
+                        self.revoked += 1;
+                    }
                     What::Invalid
                 }
             }
         };
+        if let Some(new) = self.vault.spent.get(spent) {
+            self.spenders
+                .insert(new.sha256.0, (request.id, request.signed));
+        }
+        if matches!(what, What::Accepted | What::Pair(_)) {
+            self.vault.prune();
+        }
         self.answers.push(Answer {
             id: request.id,
             call,
             token,
             what,
+            date,
         });
     }
 
@@ -236,7 +291,7 @@ impl World {
         if answer.call == Call::Refresh {
             if self.waiting == Some(answer.id) {
                 self.waiting = None;
-            } else if !self.takes_late {
+            } else if self.breaks != Breaks::LateAnswers {
                 return;
             }
         }
@@ -244,18 +299,32 @@ impl World {
             *answer.token == *self.pair.access_token || *answer.token == *self.pair.refresh_token;
         match (answer.what, answer.call) {
             // The token that was sent is the one before the new pair.
-            (What::Pair(pair), _) => self.take(Some(answer.token), |_| pair),
+            (What::Pair(pair), _) => self.take(Some(answer.token), pair, answer.date),
+            (What::Proof, _) => self.offset = answer.date.cast_signed() - self.now.cast_signed(),
             (What::Accepted | What::TooOften, _) if of_pair => self.kept = None,
             (What::Invalid, Call::Use) if of_pair => self.access_invalid = true,
-            (What::Invalid, Call::Refresh) if of_pair => self.refresh_invalid = true,
-            // The kept one was the last.
+            (What::Invalid, Call::Refresh) if of_pair && !self.pair_expired(answer.date) => {
+                self.refresh_invalid = true;
+            }
+            // The kept one was the last, or it must not be sent.
             (What::Invalid, Call::Refresh) => self.ask(),
             _ => {}
         }
     }
 }
 
-fn event() -> impl Strategy<Value = Event> {
+/// Short waits, and a clock that is wrong by an hour at most.
+const HOURS: (&[u64], &[i64]) = (
+    &[1, 60, 119, 120, 120, 120, 121, 900],
+    &[-3600, -60, -60, -60, -60, 0, 60, 3600],
+);
+/// Waits and jumps around the 30 days.
+const WEEKS: (&[u64], &[i64]) = (
+    &[1, 120, 121, 900, 30 * DAY - 100, 30 * DAY, 31 * DAY],
+    &[-3_024_000, -3600, -200, 0, 0, 0, 200, 3600, 3_024_000],
+);
+
+fn event((waits, clocks): (&'static [u64], &'static [i64])) -> impl Strategy<Value = Event> {
     let at = 0..4_usize;
     prop_oneof![
         2 => Just(Event::Use),
@@ -268,14 +337,27 @@ fn event() -> impl Strategy<Value = Event> {
         1 => at.prop_map(Event::LoseAnswer),
         4 => Just(Event::WholeUse),
         5 => Just(Event::WholeRefresh),
-        2 => prop::sample::select(vec![1, 60, 119, 120, 120, 120, 121, 900]).prop_map(Event::Wait),
-        1 => prop::sample::select(vec![-3600, -60, -60, -60, -60, 0, 60, 3600]).prop_map(Event::Clock),
+        2 => prop::sample::select(waits).prop_map(Event::Wait),
+        1 => prop::sample::select(clocks).prop_map(Event::Clock),
         1 => Just(Event::Login),
     ]
 }
 
+/// A lost answer to a first use, then a wait and a jump of the clock, and then anything.
+fn weeks() -> impl Strategy<Value = Vec<Event>> {
+    let (waits, clocks) = WEEKS;
+    let wait = prop::sample::select(waits).prop_map(Event::Wait);
+    let clock = prop::sample::select(clocks).prop_map(Event::Clock);
+    let event = prop_oneof![1 => clock.clone(), 3 => event(WEEKS)];
+    (wait, clock, vec(event, 1..30))
+        .prop_map(|(wait, clock, events)| [&LOST_USE[..], &[wait, clock], &events].concat())
+}
+
 fn histories() -> impl Strategy<Value = (usize, Vec<Event>)> {
-    (prop_oneof![Just(3_usize), Just(32)], vec(event(), 1..60))
+    (
+        prop_oneof![Just(3_usize), Just(32)],
+        vec(event(HOURS), 1..60),
+    )
 }
 
 /// Runs a history and then lets the client come to rest: its calls arrive until one is accepted.
@@ -305,18 +387,98 @@ proptest! {
     }
 }
 
-/// The histories reach the late copy: one second less, and honest devices are revoked.
+/// The histories reach the late copy: one second less, and honest devices are revoked. The known limit is
+/// printed too.
 #[test]
 fn with_119_s_the_same_histories_revoke_honest_devices() {
     let mut runner = TestRunner::deterministic();
-    let revoked = (0..2000).filter(|_| {
+    let (mut revoked, mut overtaken) = (0, 0);
+    for _ in 0..2000 {
         let (max_access, events) = histories().new_tree(&mut runner).unwrap().current();
-        let world = outcome(119, max_access, &events);
-        assert_eq!(outcome(120, max_access, &events).revoked, 0);
-        world.revoked > 0
-    });
-    let revoked = revoked.count();
-    println!("{revoked} of 2000 honest devices revoked with 119 s");
+        let world = outcome(120, max_access, &events);
+        assert_eq!(world.revoked, 0);
+        overtaken += usize::from(world.overtaken > 0);
+        revoked += usize::from(outcome(119, max_access, &events).revoked > 0);
+    }
+    println!(
+        "of 2000 honest devices: {revoked} revoked with 119 s, {overtaken} by the known limit"
+    );
+    assert!(revoked > 0);
+}
+
+/// The known limit, in its shortest order.
+#[test]
+fn a_slow_copy_from_before_the_client_took_the_vaults_time_still_revokes() {
+    let world = outcome(
+        120,
+        32,
+        &[
+            Event::Clock(-3600),
+            Event::GivenUp,
+            Event::WholeUse,
+            Event::WholeRefresh,
+            Event::WholeUse,
+            Event::Clock(0),
+            Event::Request(0),
+        ],
+    );
+    assert_eq!((world.overtaken, world.revoked), (1, 0));
+}
+
+/// The new pair is used and that answer is lost. Then the vault's clock is ahead for a while and says that
+/// the pair has expired: by 35 days, or by 200 s as the 30 days end.
+const LOST_USE: [Event; 4] = [
+    Event::WholeRefresh,
+    Event::Use,
+    Event::Request(0),
+    Event::LoseAnswer(0),
+];
+
+#[test]
+fn inv_4_a_pair_that_expired_by_a_wrong_clock_revokes_nobody() {
+    for (wait, ahead) in [(121, 35 * 86_400), (30 * DAY - 100, 200)] {
+        for breaks in [Breaks::Nothing, Breaks::Expiry] {
+            let mut world = World::new();
+            world.breaks = breaks;
+            world.run(&LOST_USE);
+            world.run(&[Event::Wait(wait), Event::Clock(ahead)]);
+            world.run(&[Event::WholeUse, Event::WholeRefresh]);
+            world.run(&[Event::Clock(0), Event::WholeRefresh]);
+            let keeps = breaks == Breaks::Nothing;
+            assert_eq!(world.revoked, usize::from(!keeps));
+            assert_eq!(world.asked, 1);
+        }
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(2000))]
+
+    /// The password may be asked for here, because the 30 days end.
+    #[test]
+    fn inv_4_weeks_of_sleep_and_of_a_wrong_clock_revoke_nobody(events in weeks()) {
+        prop_assert_eq!(outcome(120, 32, &events).revoked, 0);
+    }
+}
+
+/// Those histories reach the case: without the client's rule honest devices are revoked.
+#[test]
+fn without_the_rule_on_expired_pairs_weeks_revoke_honest_devices() {
+    let mut runner = TestRunner::deterministic();
+    let (mut revoked, mut overtaken) = (0, 0);
+    for _ in 0..2000 {
+        let events = weeks().new_tree(&mut runner).unwrap().current();
+        let world = outcome(120, 32, &events);
+        assert_eq!(world.revoked, 0);
+        overtaken += usize::from(world.overtaken > 0);
+        let mut world = World::new();
+        world.breaks = Breaks::Expiry;
+        world.run(&events);
+        revoked += usize::from(world.revoked > 0);
+    }
+    println!(
+        "of 2000 honest devices, weeks: {revoked} revoked without the rule, {overtaken} by the known limit"
+    );
     assert!(revoked > 0);
 }
 
@@ -344,14 +506,15 @@ fn a_late_answer_is_dropped() {
     let retry = [Event::WholeRefresh, Event::WholeUse];
     let login = [Event::Login, Event::WholeUse];
     for between in [retry, login] {
-        for takes_late in [false, true] {
+        for breaks in [Breaks::Nothing, Breaks::LateAnswers] {
             let mut world = World::new();
-            world.takes_late = takes_late;
+            world.breaks = breaks;
             world.run(&[Event::Refresh, Event::Request(0), Event::GiveUp]);
             world.run(&between);
             world.step(Event::Answer(0));
             world.run(&[Event::WholeUse, Event::WholeRefresh, Event::WholeRefresh]);
-            assert_eq!((world.asked, world.revoked), (usize::from(takes_late), 0));
+            let asked = usize::from(breaks == Breaks::LateAnswers);
+            assert_eq!((world.asked, world.revoked), (asked, 0));
         }
     }
 }

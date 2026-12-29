@@ -96,27 +96,35 @@ proptest! {
         }
     }
 
+    /// At any time a new pair is alive, unless its life is 0 or the last second there is has come.
     #[test]
     fn any_time_and_any_numbers_are_taken(
         times in vec(any::<u64>(), 4),
         life in any::<u64>(),
         max_access in 0..3_usize,
     ) {
-        let (mut store, first) = Store::logged_in();
+        let mut store = Store::new();
         store.rules = Rules {
             access_seconds: life,
             refresh_seconds: life,
             late_seconds: life,
             max_access,
         };
-        let mut token = first.refresh_token;
+        store.now = times[0];
+        let mut pair = store.login();
+        let mut made = true;
         for now in times {
-            store.now = now;
-            if let Refreshed::Pair(pair) = store.answer(&token) {
-                store.uses(&pair.access_token);
-                token = pair.refresh_token;
+            if made && life > 0 && store.now < u64::MAX {
+                prop_assert_eq!(store.judge(&pair.refresh_token), Judgment::Live);
+                prop_assert!(store.uses(&pair.access_token));
             }
-            prop_assert_ne!(store.judge(&token), Judgment::Reused);
+            store.now = now;
+            made = false;
+            if let Refreshed::Pair(next) = store.answer(&pair.refresh_token) {
+                pair = next;
+                made = true;
+            }
+            prop_assert_ne!(store.judge(&pair.refresh_token), Judgment::Reused);
         }
     }
 }

@@ -4,7 +4,7 @@
 //!
 //! [`Tokens`] is the state of one device. Each event takes it and gives a [`Step`]: the new state, what
 //! happened to the *spent* tokens, and the answer. The caller reads the state, calls the event and stores the
-//! whole step in one transaction, before the request has any other effect.
+//! step in one transaction, before the request has any other effect. [`Step::store`] gives the answer after that.
 //!
 //! Four words for a refresh token. The *newest* is the last one made. The *replaced* one was sent to make the
 //! newest pair, and is kept until that pair is used, because the answer may have been lost. A *spent* one
@@ -102,12 +102,33 @@ pub struct Pair {
     pub expires_in: u64,
 }
 
-/// What an event gives. All of it is stored, or nothing.
+/// What an event gives. The answer comes out only through [`Step::store`].
+///
+/// ```compile_fail,E0616
+/// # use inkfold_authsvc::tokens::{Pair, Step};
+/// fn careless(step: Step<Pair>) -> Pair {
+///     step.answer
+/// }
+/// ```
 #[must_use]
 pub struct Step<T> {
-    pub tokens: Tokens,
-    pub spent: SpentChange,
-    pub answer: T,
+    tokens: Tokens,
+    spent: SpentChange,
+    answer: T,
+}
+
+impl<T> Step<T> {
+    /// Gives the new state and the change of the *spent* tokens to `store`, which writes both and commits.
+    ///
+    /// # Errors
+    /// That of `store`. The answer is dropped then, because nobody may act on it.
+    pub fn store<E>(
+        self,
+        store: impl FnOnce(Tokens, SpentChange) -> Result<(), E>,
+    ) -> Result<T, E> {
+        store(self.tokens, self.spent)?;
+        Ok(self.answer)
+    }
 }
 
 /// What a refresh token is worth at this moment.
@@ -235,8 +256,12 @@ impl Tokens {
             Judgment::Live => {}
         }
 
+        // The caller may have dropped an expired newest token, so ask for the replaced one itself.
+        let again = self
+            .replaced
+            .is_some_and(|replaced| replaced.sha256.is(hash));
         // Sending the replaced token says that the newest pair never arrived, so that pair ends.
-        let lost = self.newest.filter(|newest| !newest.sha256.is(hash));
+        let lost = self.newest.filter(|_| again);
         let stays = |token: &AccessToken| {
             now < token.end && !lost.is_some_and(|lost| token.pair.is(&lost.sha256))
         };
@@ -248,9 +273,10 @@ impl Tokens {
         }
 
         // The newest token is used by being sent, also when no new pair is made.
-        let spent = match lost {
-            None => self.spend_replaced(now),
-            Some(_) => SpentChange::Keep,
+        let spent = if again {
+            SpentChange::Keep
+        } else {
+            self.spend_replaced(now)
         };
         let answer = if too_often {
             // The longest wait is one life, also after the clock was set back.
@@ -258,7 +284,7 @@ impl Tokens {
             let wait = wait.map_or(rules.access_seconds, |wait| wait.min(rules.access_seconds));
             Refreshed::TooOften { wait }
         } else {
-            if lost.is_none() {
+            if !again {
                 self.replaced = self.newest;
             }
             Refreshed::Pair(self.add_pair(Origin::Refresh, jkt, now, rules)?)

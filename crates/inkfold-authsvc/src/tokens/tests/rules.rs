@@ -333,8 +333,9 @@ fn a_spent_record_counts_for_its_own_token_only() {
 fn a_token_keeps_its_key_and_the_state_its_device() {
     let (mut store, first) = Store::logged_in();
     let sent = TokenHash::of(&first.refresh_token);
-    let step = store.tokens.refresh(&sent, None, "key-2", NOW, &RULES);
-    store.tokens = step.unwrap().tokens;
+    let tokens = store.tokens.clone();
+    let step = tokens.refresh(&sent, None, "key-2", NOW, &RULES);
+    assert_eq!(kind(&store.keep(step.unwrap())), Kind::Pair);
     let keys = store.tokens.access.iter().map(|token| &token.jkt);
     assert_eq!(keys.collect::<Vec<_>>(), ["key-1", "key-2"]);
     let ids = |tokens: &Tokens| (tokens.account.0, tokens.device.0);
@@ -375,4 +376,35 @@ fn inv_4_a_phone_that_slept_for_30_days_is_not_revoked() {
     assert!(!store.uses(&second.access_token));
     assert_eq!(store.kind(&second.refresh_token), Kind::Invalid);
     assert_eq!(store.kind(&first.refresh_token), Kind::Invalid);
+}
+
+/// The clock goes back 35 days between two refreshes. The newest token expires while the phone sleeps, and
+/// the caller drops its row. The replaced one is accepted, and stays good when that answer is lost too.
+#[test]
+fn inv_4_a_replaced_token_without_a_newest_one_survives_a_lost_answer() {
+    let (mut store, first) = Store::logged_in();
+    store.now -= 35 * DAY;
+    store.refresh(&first.refresh_token);
+    store.now += 31 * DAY;
+    store.prune();
+    assert!(store.tokens.newest.is_none());
+    let lost = store.refresh(&first.refresh_token);
+    store.now += 121;
+    let arrived = store.refresh(&first.refresh_token);
+    assert!(!store.uses(&lost.access_token));
+    assert!(store.uses(&arrived.access_token));
+}
+
+#[test]
+fn a_step_that_was_not_stored_gives_no_answer() {
+    let (store, first) = Store::logged_in();
+    let hash = TokenHash::of(&first.access_token);
+    let step = || store.tokens.clone().logout(&hash, NOW);
+    assert_eq!(step().store(|_, _| Err("disk")), Err("disk"));
+    let stored = step().store(|tokens, spent| {
+        assert!(tokens.newest.is_none() && tokens.access.is_empty());
+        assert!(matches!(spent, SpentChange::ForgetAll));
+        Ok::<_, &str>(())
+    });
+    assert_eq!(stored, Ok(Ok(())));
 }

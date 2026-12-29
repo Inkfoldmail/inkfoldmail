@@ -10,11 +10,11 @@
 - Sources: card T15, OP-7, OP-8, OP-11 and OP-12, and its rulings for T15a; the code of T15a (branch
   `44-t15a-evp-sending`, commit a5da007); the review of pull request 22, "Poison record"; the check of SCR-036;
   decisions 9 to 12 of the first draft of SCR-036; SCR-036 and SCR-042 (accepted); SCR-038 (draft); findings AF-11 and
-  VB-20; two Fable 5.2 checks of this request: the first refuted its first rule, the second ("accept after fixes") led to this version;
+  VB-20; three Fable 5.2 checks of this request: the first refuted its first rule, the second ("accept after fixes") led to this version, the third ("accept after fixes", text only) corrected figures;
   the CTO's rulings on the second, and on the last byte and the spread
 
 *Measured* means shown by a simulation that drives the real `Window` and `Backoff` of T15a. *The check's figure* means that the second
-check ran it and this author did not. *Judgment* is the author's opinion. A **bad record** is one that makes the vault close the link.
+check ran it and this author did not. Where the text counts five or six sets of random numbers, two of them are the third check's runs. *Judgment* is the author's opinion. A **bad record** is one that makes the vault close the link.
 
 ## Summary
 
@@ -23,10 +23,10 @@ delivered. This request adds three rules:
 
 1. **When a link is lost, the record that was sent first of those without an answer waits one step of its own backoff, goes
    behind all others, and is marked.**
-2. **A marked record is not sent while another marked record has no answer, until 10 minutes after the last byte of that other one.**
+2. **A marked record is not sent while another marked record has no answer, until 10 minutes after the edge's write of the last byte of that other one returned.**
 3. **That wait after a loss is a new random time each time: from half of the step to the whole of it.**
 
-With them a bad record is sent 8 or 9 times an hour in the steady state, with a good record a minute (*measured*, four sets of random numbers). The first version of this request had
+With them one bad record is sent 7 to 10 times an hour in the steady state in the runs (*measured*, four sets of random numbers), and 6 to 12 by the rule. With many bad records each goes less often: 3.8 times with 150 in a table of 256. The first version of this request had
 only rule 1. Its check found that a vault that closes at once can then keep one good record with a long body from ever
 being delivered. That is reproduced here, and rule 2 is the cure on the edge's side.
 
@@ -133,7 +133,7 @@ It is driven by events, reads no clock and sends no byte. Each run has these par
   every record of a run the same transfer time, and that hid the fault.
 - *Mail.* The reviewer's records, and one good record a minute for 24 h: 1,455 good ones. Table capacity 64.
 - *Random numbers.* Each run of the recommended rule starts its random numbers from a seed of its own. The tables show one set. The whole program ran with four sets, and the text gives the range of the four
-  where they differ. "Four seeds" are four sets of random days.
+  where they differ. A range is what four sets gave and is no bound; the third check's two further sets fell outside some of them by a little. "Four seeds" are four sets of random days.
 - With all candidates off, it gives the reviewer's 720 sends an hour, 17,280 links and 0, 2, 6 and 12 of 16. Its counts of
   deliveries started and thrown away differ from the reviewer's by at most 3 in a day. The largest number on one link differs too
   (vault A at places 2 and 6: 6 and 10, the reviewer's 4 and 7), because it orders events of the same instant in another way.
@@ -204,7 +204,7 @@ Every candidate went through every run. A rule must pass all three:
 - **Six rules pass: "one marked" with 300 s, with 600 s, with 600 s from the last byte, and the three with a spread.** The recommended one passes with each of the four sets of random numbers.
 - **First or last byte** (measured without a spread). The two rows are equal in every cell. Behind the cells the last byte is worse by about a second, because its count starts later: the longest wait
   in (b) is 2,083.8 s against 2,083.2 s without other mail, and 658.9 s against 657.8 s with it. On three other seeds the first of these is 0.6 s more each time. On the
-  check's four seeds, run again here, it is up to 49.7 s more: 2,094.0 to 2,144.2 s against 2,059.1 to 2,094.5 s. In the harder days it is 0.4 to 0.6 s more, with the
+  check's four seeds, run again here, it is up to 60.5 s more on one seed: 2,094.0 to 2,144.2 s against 2,059.1 to 2,094.5 s. In the harder days it is 0.4 to 0.6 s more, with the
   same number of late days. On the slow link one of four seeds has one late day less. For that it removes the limit on the body: 610, 700, 1,000 and 1,700 s are delivered beside a new bad record
   after 1,232.9, 1,412.9, 2,012.9 and 3,412.9 s, where the count from the first byte never delivers them. With the random spread these four are the same. **The last byte is recommended**, as the CTO ruled on the check's advice.
 - **600 s or 300 s is a trade** (measured without a spread; 300 s was not run with one). 300 s is better on a withheld `Ack`: without other mail the longest wait is about 1,200 s, not 2,100 s (seeds: 1,183.2 to 1,218.0 s and
@@ -478,11 +478,11 @@ Connect 1 s, work 0.5 s. In the first four columns the link breaks 30 s after ea
 ## Recommendation
 
 **"One marked, 600 s, last byte, random spread", and the link's wait as ruled.** *Judgment* on these measurements, high confidence for the record's rule. What would
-change it: a real count of bad records above about a hundred, or a vault for which 8 or 9 closed links an hour are too many.
+change it: a real count of bad records above about a hundred, or a vault for which 7 to 10 closed links an hour are too many.
 
 The CTO's reasons (*judgment*):
 
-- **The last byte.** It costs up to 49.7 s more on a withheld `Ack` (the check's seeds), and it removes the limit on the body.
+- **The last byte.** On a withheld `Ack` it is up to 60.5 s more on one seed (the check's seeds), and it removes the limit on the body.
 - **The spread.** Without it, on a link that breaks at a regular interval, good records are never delivered with no bad record at all: in 14 of 120 cases, where today's rule leaves none, also on links of 45 s and with bodies of 12 s.
   A middlebox that cuts connections on a fixed timer is an ordinary thing on a home network. "Never delivered" is worse than the measured cost of the spread. The figures stand side by side under "Costs", so that the choice can be reopened.
 
@@ -491,15 +491,15 @@ The CTO ruled on the figures of the spread that is worked out from the id. The r
 | *Measured* | Today | First version (R4b+last) | Recommended |
 |---|---|---|---|
 | Long record never delivered, (a), of 586 | 298 | 170 | 0 |
-| Sends of one bad record per hour, last hour; worst hour | 720; 720 | 6; 12 (vault C: 18) | 8 or 9; 14 to 16 (vault C: 17 or 18) |
+| Sends of one bad record per hour, last hour; worst hour | 720; 720 | 6; 12 (vault C: 18) | 7 to 10; 14 to 16 (vault C: 17 or 18) |
 | Good records delivered in 24 h, one bad record, vault O or C | 0 of 1,455 | 1,455 | 1,455 |
 | The same, vault A | 1,455 of 1,455 | 1,455 | 1,455 |
 | Longest wait of a good record, one bad record, all bodies equal and of 5 s or less | without end | 73 s | 73 s |
 | The same, one good record with a body of up to 120 s among small ones | without end | without end | 253.3 s |
 | Longest wait on the random slow days, bodies to 604 s, 1 to 6 bad records, four seeds | without end | without end | 5,490.3 s |
 | Periodic link (30 s), no bad record, 200 records of 20 s, table of 64: delivered in 48 h; the last after | 200; 7,185.5 s | 191; never | 200; 8,697.5 to 10,353.5 s |
-| Good bodies thrown away in the last hour, one bad record | 2,160 | at most 1 | at most 1 |
-| Links lost in the last hour, one bad record | 720 | 6 | 8 or 9 |
+| Good bodies thrown away in the last hour, one bad record | 2,160 | at most 1 | 0 to 3 (six sets of random numbers) |
+| Links lost in the last hour, one bad record | 720 | 6 | 7 to 10 |
 | Two bad records: good ones left; longest wait | 1,395; without end | 0; 197 s | 0; 89.5 s |
 | Twenty: longest wait, O / A / C | without end | 292.4 / 311.9 / 1,226.7 s | 292.4 / 298 / 292.4 s |
 | 150 in a table of 256, vault C: good ones left | 1,380 | 912 | 0 (longest wait 2,068 s) |
@@ -533,7 +533,7 @@ Change 2 adds two sentences that bind the vault.
 >   them by its last send waits as (6) says, counted from the loss, goes behind all other records, and is marked. The
 >   others keep their place and may go as soon as a link is up. A record stays marked until its `Ack` or a restart of the edge's
 >   process; a `Nack` does not clear the mark. A marked record is not sent while another marked record is in flight,
->   until 10 minutes have passed since the edge handed the last byte of that other record's `Deliver` to the connection;
+>   until 10 minutes have passed since the edge's write of the last byte of that other record's `Deliver` to the connection returned;
 > - (4) of the records that may go, the edge sends the one that is first in its table. A new record goes to the end, also behind
 >   a record that went there under (3);
 > - (5) after a `Nack` the record waits for `retry_after_s` or for one step of its own backoff, whichever is longer, counted from the
@@ -560,7 +560,7 @@ Change 2 adds two sentences that bind the vault.
   - a record that is offered after the loss goes behind the record that took the step, and is sent before it only because that one still waits;
   - a record that was refused and sent again on the same link counts by its last send;
   - with one marked record in flight a second marked one does not go, and an unmarked one does. While the body is going `next_send` names no
-    time for the second one. Once `body_sent` was called, it names the moment 10 minutes later. The caller wakes then, and the second one goes;
+    time for the second one. Once `body_sent` was called, when the edge's write of the last byte returned, it names the moment 10 minutes later. The caller wakes then, and the second one goes;
   - a second `body_sent`, or one for a record that is not in flight, changes nothing;
   - a `Nack` leaves the mark, and the `Ack` of the marked record in flight lets the next marked one go at once;
   - a link that the edge closes itself has the same effect as one that breaks;
@@ -609,7 +609,7 @@ that was measured (91,441 sends), its random waits included, a second `link_up` 
 
 | Where | Change |
 |---|---|
-| `State::InFlight` | Carries a `u64`, its place in the order of the sends, and an `Option<Duration>`: when the last byte went, `None` while the body is going |
+| `State::InFlight` | Carries a `u64`, its place in the order of the sends, and an `Option<Duration>`: when the edge's write of the last byte returned, `None` while the body is going |
 | `Record` | A new field `marked: bool`, false in `offer` |
 | `Window` | Two new fields: `sends: u64`, 0 at first, and `seed: u64`. `new(capacity, seed)` takes the seed from the caller, because the crate has no source of random numbers. The comment on `records` says that a record may go to the end |
 | `body_sent(key, now)`, new and public | Sets that time for a record in flight, if it has none yet |
@@ -660,7 +660,7 @@ model is one of these 20 and passes 20,000 random cases, so delivery stays at-le
 **The caller on the edge (T15d):**
 
 1. Give `Window::new` a seed that differs from one start of the process to the next, from any source; it is no secret. A constant seed still spreads the waits, but repeats them after each restart. Call `Backoff::succeeded` and `Window::link_up` after `Welcome`; at a loss, `Window::link_down(now)` and `Backoff::failed`. Call `Window::body_sent` when
-   the last byte of a `Deliver` was handed to the connection: if that call is forgotten, a marked record without an answer holds back the other marked ones until the link is lost. If the vault
+   the edge's write of the last byte of a `Deliver` to the connection returned: if that call is forgotten, a marked record without an answer holds back the other marked ones until the link is lost. If the vault
    withholds that `Ack` and still answers `Ping`, nothing else ends this, so a missed call can hold them for hours. Wake at the time that
    `next_send` gives: it now also covers the end of the 10 minutes.
 2. Report a loss before the next `link_up`. If it does not, `link_up` now treats the old link as lost.
@@ -724,8 +724,8 @@ model is one of these 20 and passes 20,000 random cases, so delivery stays at-le
   590 s of work all are delivered (a body of 60 s after 722.4 s), with 700 s none. The length of the body does not matter: 3,000 s are delivered after 6,012.9 s. In the
   second version body and work together had to stay under 600 s (the check's figures: 580 s and 30 s of work, never; 60 s and 590 s of work, never).
 - **A bad record that closes the link only beside another record stops that other one for ever** (the check's note D) **without the spread. With it the other one is late, and is delivered.** Such a record gets a `Nack` with retry 0 when it is alone. *Measured*, bodies of 8 to 300 s, 3 days:
-  without the spread the good record beside it is never delivered. It is always first, so it takes every step, and the bad one is never marked. With the recommended rule it is delivered after 37.3 s to 39,888.5 s (24 runs, three sets of
-  random numbers). Other mail waits at most 304.1 s. So 11 h are possible, and the first notice of duty 5 can name the good record. No bound is claimed here.
+  without the spread the good record beside it is never delivered. It is always first, so it takes every step, and the bad one is never marked. With the recommended rule it is delivered after 37.3 s to 77,866.2 s (40 runs, five sets of
+  random numbers). Other mail waits at most 304.1 s. So 21 h are seen, and no bound is claimed. The first notice of duty 5 can name the good record.
 - **A stream of new bad records is worse than a fixed number** (the check's note E, run for the recommended rule with three sets of random numbers). Vault C, a table of 4,096, one good record a minute, a day. "Left" does not count records offered in the last hour:
 
   | A new bad record every | Good records left at the end, of 1,440 | Longest wait of the others |
@@ -737,7 +737,7 @@ model is one of these 20 and passes 20,000 random cases, so delivery stays at-le
 
   A marked good record is starved only when a new bad one comes more often than its body takes: with one a minute 25 s are delivered after 106.7 s, 120 s and 300 s never. With one every 10 minutes a table of 64 is full of bad records after 10.7 h, and
   none of the next day's 1,440 good records is delivered. It takes records that each make the vault close, so a fault of the vault and not a sender alone. Not bounded here: open question 1.
-- **A good record can take the blame.** It then waits 5 s or more, goes behind all others, and from then on waits its turn among the marked
+- **A good record can take the blame.** It then waits 2.5 s or more, goes behind all others, and from then on waits its turn among the marked
   ones. With one bad record and vault C a body of 25 s is acknowledged after 63.1 s and one of 120 s after 253.3 s, about twice the body. Its steps never go back, so it waits longer each time.
 - **Worse than the first version**, all *measured*:
 
@@ -818,13 +818,13 @@ So does the vault's removal of repeats, which SCR-038 rewrites. Whoever applies 
 - Anything real: TCP, TLS, WireGuard, frames, disks, a vault. T15d's turmoil tests owe that. Whether a real vault can close with a good
   frame in work for a time that matters is not known either.
 - The limit of about 10 minutes of work in random runs: their longest work is 3 s. Only the runs under "Costs" show it.
-- How long a last byte stays in the buffers of the edge's system after it was handed over. The 10 minutes start that much too early. In the runs it is no time.
+- How long a last byte stays in the buffers of the edge's system after the edge's write of it returned. The 10 minutes start that much too early. In the runs it is no time.
 - Bytes. The runs count bodies and their transfer times. The MiB above are worked out from B5.3's limit.
 - `Ping`: the runs have none. Nor a silent-link timer with a body that takes longer than the timer.
 - That the edge learns of a close late. In the runs it knows at once.
 - The mark together with R2 or R3, and R3 with 30 s.
 - A spread of another width, or on the 600 s step only; a spread on the link's own wait or on the wait after a `Nack`; 300 s together with a spread; a link whose period is nearly but not quite regular.
-- More than four sets of random numbers. The delivery of every record on a periodic link is seen in the runs and not proven.
+- More than six sets of random numbers. The delivery of every record on a periodic link is seen in the runs and not proven.
 - One record in flight for each account (ADR-019, proposed).
 - A restart that fills the table in another order than that of the offers.
 - What makes the mail late in a stream of bad records. Neither the check nor this author traced it.

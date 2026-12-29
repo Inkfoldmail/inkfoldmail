@@ -7,7 +7,7 @@ The checks of spec B10.4, run with `cargo xtask <command>`. Exit code 0 is succe
 |---|---|
 | `ci-local` | Runs every gate and prints one line for each. A tool that is not installed skips its gate |
 | `ci` | The same, but a gate that skips fails, unless `gates.txt` names that skip and its reason, and the advisory database is downloaded. The CI workflow runs this |
-| `check-layers` | Compares every declared dependency with `layers.txt` |
+| `check-layers` | Compares every declared dependency with `layers.txt`, and who names the types that open an account |
 | `spec-trace` | Fails when an id in `spec/requirements.md` has no test that names it and is not on the pending list |
 | `codeowners-paths` | Prints the owners of what the branch changed. Fails on a path with no owner, and on a task card's change to a file of the human |
 | `test-deletion` | Fails when the branch loses a test and no SCR in the same change names the path |
@@ -115,6 +115,51 @@ features are pinned in the manifests and in `Cargo.lock`, and reviewed there. A 
 Two parts of the layering rules in B4 cannot be seen in a dependency graph and stay with review: that
 `inkfold-admin-api` uses `inkfold-tenancy` at system scope only, and where inside `inkfold-crypto` the
 ARK unwrap code sits. The check refuses the whole of `inkfold-crypto` in the vault binaries instead.
+
+## Guarding a name
+
+Two statements of `layers.txt` keep code without a user away from an account's data (SCR-038, decision 6).
+`names` says which crates may name a word, and `sealed` keeps a crate from handing out a type that only
+`made_by_vault_core` may make. The source files are read only while the file has one of the two.
+
+Test code is free: `#[cfg(test)]` items, in exactly these words, the files of a `#[cfg(test)] mod x;`, and the
+crate's own `tests/`. Everything else that git tracks below the crate's folder is product code: `build.rs`,
+examples, benches, the fuzz crate, `#[cfg(any(test, …))]`, a `#[test]` outside such a module, and a file that no
+`mod` line names. A file that product code takes in as a module is product code too, also one in `tests/`.
+In doubt a file or a token counts as product code.
+
+In the crate that defines it, a sealed type may stand only directly after `struct`, `impl` or `for`, and in a
+`pub use` without `as`. So it has no type parameters, it is written without a path, and it stands in no
+macro. In its `impl` blocks, heads included, `Self` may stand only in `made_by_vault_core` and before `::`. It
+may derive `Debug` only.
+
+The file of a `mod` line is looked for beside the file and in the folder of its name, and both count. A `mod` line
+whose file stays in doubt fails: a `#[path]` in a `cfg_attr`, on or inside a `mod a { … }`, a `mod` line in a macro, a
+file outside the crate's folder. So does a `#!` line at the start of a file. A
+word that the first crate does not define fails, so a rename cannot switch a line off.
+
+The words are compared without their crate: another type with the same name fails too, and needs another name.
+
+It reads text and does not compile it. It cannot see:
+- a macro that builds a name (`paste!`, `$a`), what an attribute or derive macro writes, and a macro of an allowed
+  crate that names the word for its caller, such as one of the store that calls `made_by_vault_core`;
+- a call that `vault-core` wraps in a closure or a trait object and hands on. **The review of card T20d has
+  to look for that**;
+- another name that an allowed crate gives a type: `pub use … as`, `pub type`, a field or a function that
+  returns it. `sealed` closes this in the store for its four types. It does not for `AuthContext` and
+  `AccountDbPool`, nor in `vault-core` and `inkfold-ingest`;
+- a type that the store hands out without its name: a `Box<dyn Trait>` or a closure that a function in its `impl`
+  makes with `Self::made_by_vault_core(…)`, or a macro of the store that writes `Self`;
+- a build that sets `test` itself: a build script that prints `cargo:rustc-cfg=test`, or `rustflags`. Then the code of
+  `#[cfg(test)]` items ships. *Measured* on 2026-12-29: Cargo builds that without a word;
+- three functions. It does not see `open`, `create` and `copy` of `inkfold-tenancy`. They reach a database
+  file without the pool. Who may call them is in card T16;
+- a target that a `Cargo.toml` puts elsewhere: a `[[bin]]` or `[lib]` whose `path` is in `tests/`, in a file
+  of a `#[cfg(test)] mod`, outside the crate or not `.rs`;
+- `include!`. A test in `src/repository.rs` refuses it below `crates/`;
+- a file that git does not track, unless a `mod` line of product code names it, and a crate that is neither in
+  the workspace nor below one that is;
+- a second definition of the word that hides the loss of the first.
 
 ## Naming a requirement in a test
 

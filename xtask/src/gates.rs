@@ -440,12 +440,19 @@ pub fn check_layers(root: &Path) -> Outcome {
         let path = root.join(layers::FILE);
         let text = std::fs::read_to_string(&path).map_err(Error::io(&path))?;
         let packages = cargo::metadata(root)?.packages;
-        let found = Layers::parse(&text)?.violations(&packages);
+        let layers = Layers::parse(&text)?;
+        let mut found = layers.violations(&packages);
         let edges: usize = packages
             .iter()
             .map(|package| package.dependencies.len())
             .sum();
-        let passed = format!("{} crates, {edges} dependencies", packages.len());
+        let mut passed = format!("{} crates, {edges} dependencies", packages.len());
+        if layers.reads_sources() {
+            let (sources, doubts) = layers::product_sources(root, &packages)?;
+            found.extend(doubts);
+            found.extend(layers.name_violations(&sources));
+            passed = format!("{passed}, {} files of product code", sources.len());
+        }
         Ok(findings(&found, passed))
     };
     verdict(check())

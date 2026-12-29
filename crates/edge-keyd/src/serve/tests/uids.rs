@@ -25,8 +25,17 @@ fn call(socket: PathBuf, uid: u32) {
     // The file belongs to root, so its `Drop` must not run.
     std::mem::forget(running);
     match uid {
-        SMTPD => assert!(client.signs()),
+        SMTPD => {
+            assert!(client.signs());
+            // Longer than any request of its own.
+            client.send(&dkim::example());
+            assert_eq!(client.reply(), Reply::Closed);
+        }
         OUT => {
+            assert!(matches!(
+                client.ask_dkim(&dkim::example()),
+                dkim::DkimReply::Fields(_)
+            ));
             assert_eq!(client.ask(SCHEME, &HASH), NOT_ALLOWED);
             assert_eq!(client.reply(), Reply::Closed);
         }
@@ -45,7 +54,7 @@ fn each_real_uid_gets_what_its_role_may_have() {
         fs::remove_file(&own).unwrap();
         return call(socket.into(), uid);
     }
-    let running = start(|settings| {
+    let running = dkim::start(FakeAudit::default(), |settings| {
         settings.edge_smtpd.uid = SMTPD;
         settings.edge_out.uid = OUT;
     });
@@ -60,7 +69,7 @@ fn each_real_uid_gets_what_its_role_may_have() {
             .unwrap();
         assert!(child.status.success(), "{uid}: {child:?}");
     }
-    wait_until(|| running.entries().len() == 3);
+    wait_until(|| running.entries().len() == 5);
     let entry = |caller, operation, outcome| Entry {
         caller,
         operation,
@@ -70,6 +79,12 @@ fn each_real_uid_gets_what_its_role_may_have() {
     let sign = Some(Operation::SignTls);
     let expected = [
         entry(Caller::Known(Role::EdgeSmtpd), sign, Outcome::Signed),
+        entry(Caller::Known(Role::EdgeSmtpd), None, Outcome::OverBudget),
+        entry(
+            Caller::Known(Role::EdgeOut),
+            Some(Operation::SignDkim),
+            Outcome::Signed,
+        ),
         entry(Caller::Known(Role::EdgeOut), sign, Outcome::NotAllowed),
         entry(Caller::Uid(NOBODY), None, Outcome::UnknownCaller),
     ];

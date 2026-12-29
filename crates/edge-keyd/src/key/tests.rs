@@ -37,7 +37,11 @@ pub const SCHEMES: [u16; 16] = [
 
 impl Kind {
     pub fn pkcs8(self, seed: u8) -> Vec<u8> {
-        [self.header, &[seed; 32]].concat()
+        self.pkcs8_of(&[seed; 32])
+    }
+
+    pub fn pkcs8_of(self, key: &[u8]) -> Vec<u8> {
+        [self.header, key].concat()
     }
 
     pub fn load(self, seed: u8) -> TlsKey {

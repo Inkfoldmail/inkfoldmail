@@ -1048,6 +1048,8 @@ version = "0.0.0"
 name = "edge-keyd"
 version = "0.0.0"
 dependencies = [
+ "aws-lc-rs",
+ "inkfold-authcheck",
  "inkfold-evp",
  "inkfold-obs",
  "proptest",
@@ -1907,6 +1909,7 @@ version = "0.0.0"
 name = "inkfold-jmap"
 version = "0.0.0"
 dependencies = [
+ "inkfold-wire",
  "proptest",
 ]
 

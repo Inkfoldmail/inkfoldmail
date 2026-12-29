@@ -30,8 +30,9 @@ pub struct Migration<'a> {
 /// it. The migrations may have been applied, or one may have failed; the next run on a new connection tells.
 /// Only [`Error::MigrationEndedTransaction`] goes before it, since no later run would tell that.
 ///
-/// Before it returns either of these two, the call sets the five settings again; if that fails, it returns
-/// that failure instead. The caller should still close the connection: the migration did something it must not
+/// Before it returns either of these two, the call sets the five settings again. If that fails, it returns
+/// that failure in place of [`Error::Setting`], but drops it and still returns
+/// [`Error::MigrationEndedTransaction`]. The caller should still close the connection: the migration did something it must not
 /// do, and only the five settings are put back, not what else it may have changed on the connection.
 pub fn migrate(
     conn: &Connection,
@@ -51,14 +52,16 @@ pub(crate) fn migrate_in_steps(
     step: &mut dyn FnMut(),
 ) -> Result<(), Error> {
     let ran = run_list(conn, db, applied, list, step);
-    let refusal = match (ran, in_force(conn)) {
-        (Err(ended @ Error::MigrationEndedTransaction { .. }), _) => ended,
-        (_, Err(setting @ Error::Setting(_))) => setting,
-        (ran, checked) => return ran.and(checked),
-    };
-    // For a caller that goes on with the connection all the same.
-    configure(conn)?;
-    Err(refusal)
+    // The settings are put back for a caller that goes on with the connection all the same.
+    match (ran, in_force(conn)) {
+        (Err(ended @ Error::MigrationEndedTransaction { .. }), _) => {
+            // Its failure is dropped: it matters less than a database between two versions.
+            configure(conn).ok();
+            Err(ended)
+        }
+        (_, Err(setting @ Error::Setting(_))) => configure(conn).and(Err(setting)),
+        (ran, checked) => ran.and(checked),
+    }
 }
 
 fn run_list(

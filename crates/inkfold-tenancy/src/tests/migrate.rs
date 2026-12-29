@@ -273,3 +273,28 @@ fn an_ended_transaction_is_told_before_a_changed_setting() {
     );
     super::open::assert_five(&conn);
 }
+
+/// A database in memory refuses WAL, so the settings cannot be put back.
+#[test]
+fn an_ended_transaction_is_told_also_when_the_settings_cannot_be_put_back() {
+    let conn = Connection::open_in_memory().unwrap();
+    assert_eq!(
+        migrate(&conn, DB, 5, &list(&["CREATE TABLE a(x); COMMIT"])),
+        Err(Error::MigrationEndedTransaction { version: 1 })
+    );
+    // The reason why it must be told: the database is between two versions.
+    assert_eq!(tables(&conn), ["a"]);
+}
+
+/// `SQLite` does not set `synchronous` inside a transaction, here one of the caller. 1 is `SQLITE_ERROR`.
+#[test]
+fn a_changed_setting_that_cannot_be_put_back_gives_the_failure_of_that() {
+    let dir = Dir::new();
+    let conn = create(&dir.file("a.db")).unwrap();
+    conn.execute_batch("PRAGMA secure_delete=OFF; BEGIN")
+        .unwrap();
+    assert_eq!(
+        migrate(&conn, DB, 5, &list(&FILES)),
+        Err(Error::Sqlite { code: 1 })
+    );
+}

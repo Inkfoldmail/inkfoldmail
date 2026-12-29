@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
-//! The `edge-smtpd` binary (spec B4, B5.1). The SMTP session is built (card T12a) and nothing starts it
-//! yet: the process refuses to run until it can verify a signed configuration (INV-8, card T12c).
+//! The `edge-smtpd` binary (spec B4, B5.1). The SMTP session (card T12a) and its listener (card T12c1)
+//! are built and nothing starts them yet: the process refuses to run until it can verify a signed configuration (INV-8, card T12c).
 
 use std::process::ExitCode;
 
@@ -14,6 +14,11 @@ mod admission;
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod envelope;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "card T12c starts the first session")
+)]
+mod listener;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T12c starts the first session")

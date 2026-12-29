@@ -9,6 +9,7 @@ use std::time::Duration;
 use inkfold_obs::{IpPrefix, claim_carries_no_mail_data, info};
 use inkfold_smtp_codec::{Budget, Codec, Command, Error, Event};
 use tokio::io::{self, AsyncReadExt, AsyncWriteExt, ReadBuf};
+use tokio::task::unconstrained;
 use tokio::time::{Instant, timeout_at};
 
 use crate::admission::Admission;
@@ -27,9 +28,14 @@ const MESSAGE_WAIT: Duration = Duration::from_mins(10);
 
 /// The read buffer.
 const READ: usize = 4096;
-/// Replies are written out before more bytes are awaited, and at the latest when there are this many
-/// bytes of them.
+/// Replies are written out before more bytes are awaited, right after each `250 2.6.0`, and at the latest when
+/// there are this many bytes of them.
 const UNWRITTEN: usize = 1024;
+
+/// After the last reply: how long the client is still read, and how much of it, before the socket is closed.
+/// Both are starting values (the CTO, 2026-12-29).
+const LINGER: Duration = Duration::from_secs(1);
+const LINGER_BYTES: u64 = 65_536;
 
 /// The same for every session.
 pub struct Settings {
@@ -98,7 +104,7 @@ pub async fn serve<R: Recipients, M: Messages, U: Upgrade>(
     let Some(_place) = settings.admission.enter(peer) else {
         let mut out = Vec::new();
         reply::TOO_MANY_SESSIONS.write(&settings.name, &mut out);
-        // One try: a client that has no place must not hold anything open.
+        // One try and no `linger`: a client that has no place must not hold anything open.
         within(record.started, close(&mut stream, &out)).await;
         record.end = End::TooManySessions;
         return;
@@ -202,7 +208,11 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             if end != End::TimedOut {
                 self.renew_deadline();
             }
-            within(self.deadline, close(stream, &self.out)).await;
+            // Noted now: the caller may drop the session while it lingers.
+            self.record.end = end;
+            if let Some(Ok(())) = within(self.deadline, close(stream, &self.out)).await {
+                linger(stream).await;
+            }
         }
         Some(end)
     }
@@ -224,6 +234,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                 let Some(event) = event.map_err(stop)? else {
                     break;
                 };
+                let stored = self.record.stored;
                 let step = self.event(event).await?;
                 let unread = match step {
                     Step::Next => &[],
@@ -260,7 +271,8 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     codec.reset_message();
                 }
                 self.renew_deadline();
-                if self.out.len() >= UNWRITTEN {
+                // `250 2.6.0` does not wait for what the client sent behind the message.
+                if self.record.stored > stored || self.out.len() >= UNWRITTEN {
                     self.write_out(stream).await?;
                 }
             }
@@ -530,12 +542,23 @@ async fn close(stream: &mut impl Stream, last: &[u8]) -> io::Result<()> {
     stream.shutdown().await
 }
 
-/// What the client has sent already, without waiting for more.
+/// Reads what the client still sends, and drops it: a socket that is closed with unread bytes can take the
+/// last reply with it. The session holds its place until this is over.
+async fn linger(stream: &mut impl Stream) {
+    let mut rest = stream.take(LINGER_BYTES);
+    let mut nowhere = io::sink();
+    let read = io::copy(&mut rest, &mut nowhere);
+    // Whichever way it ends, the socket is closed now.
+    within(Instant::now() + LINGER, read).await;
+}
+
+/// What the client has sent already, without waiting for more. Outside tokio's cooperative budget: with none
+/// left, the stream would say that nothing is there.
 async fn poll_once<'a>(stream: &mut impl Stream, unread: &'a mut [u8]) -> Result<&'a [u8], Stop> {
     let mut buffer = ReadBuf::new(unread);
     let read =
         poll_fn(|context| Poll::Ready(Pin::new(&mut *stream).poll_read(context, &mut buffer)));
-    match read.await {
+    match unconstrained(read).await {
         Poll::Ready(Err(_)) => return Err(Stop(End::Closed, None)),
         // The end of the connection shows again at the next read.
         Poll::Ready(Ok(())) | Poll::Pending => {}
@@ -557,4 +580,4 @@ fn stop(error: Error) -> Stop {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

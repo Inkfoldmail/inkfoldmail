@@ -2,7 +2,7 @@
 #![expect(clippy::unused_async_trait_impl, reason = "the fakes answer at once")]
 
 mod deadlines;
-mod fakes;
+pub mod fakes;
 mod limits;
 mod log;
 mod messages;

@@ -64,6 +64,8 @@ pub struct Inner {
     pub taken: usize,
     /// How many replies the client is owed for what it sent, the greeting included.
     pub owed: usize,
+    /// The session has said its last words. What it reads after them does not count as `taken`.
+    closing: bool,
     waiting: Option<Waker>,
 }
 
@@ -183,11 +185,14 @@ impl Message for FakeMessage {
             replies.iter().filter(accepted).count()
         };
         let before = written(&self.world);
-        // Fewer if the message before came in the same read: its reply is not written yet.
-        assert!(
-            before <= self.world.stored(),
-            "a 250 without a stored message"
-        );
+        // Only a script puts its replies in the world.
+        if self.world.lock().owed > 0 {
+            assert_eq!(
+                before,
+                self.world.stored(),
+                "each stored message has its 250 before the next one ends"
+            );
+        }
         if !self.delay.is_zero() {
             tokio::time::sleep(self.delay).await;
         }
@@ -331,7 +336,11 @@ impl AsyncRead for Script {
         let size = rest.len().min(cut).min(buffer.remaining());
         buffer.put_slice(&rest[..size]);
         this.sent += size;
-        this.world.lock().taken += size;
+        let mut world = this.world.lock();
+        if !world.closing {
+            world.taken += size;
+        }
+        drop(world);
         Poll::Ready(Ok(()))
     }
 }
@@ -361,6 +370,7 @@ impl AsyncWrite for Script {
     }
 
     fn poll_shutdown(self: Pin<&mut Self>, _: &mut Context<'_>) -> Poll<io::Result<()>> {
+        self.world.lock().closing = true;
         Poll::Ready(Ok(()))
     }
 }

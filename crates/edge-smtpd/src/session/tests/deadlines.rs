@@ -203,6 +203,54 @@ fn inv_5_a_client_that_never_reads_is_closed() {
     });
 }
 
+/// After the last reply: what the client still sends is read, so that the reply is not lost with it, but not
+/// for long and not without end.
+#[test]
+fn inv_5_the_end_of_a_connection_is_bounded() {
+    const SECOND: Duration = Duration::from_secs(1);
+    paused(async {
+        // A client that says nothing more, and one that goes on byte by byte.
+        for trickle in [false, true] {
+            let mut client = Client::greeted().await;
+            client.send("QUIT\r\n").await;
+            client.expect("221 2.0.0 edge.example").await;
+            assert_eq!(client.stream.read(&mut [0; 1]).await.unwrap(), 0);
+            let start = Instant::now();
+            while trickle && client.stream.write_all(b"a").await.is_ok() {
+                sleep(SECOND / 7).await;
+            }
+            if !trickle {
+                client.session.await.unwrap();
+            }
+            let waited = start.elapsed();
+            let most = if trickle { SECOND + SECOND / 7 } else { SECOND } + TICK;
+            assert!(waited >= SECOND && waited <= most, "{waited:?}");
+        }
+
+        // One that sends as fast as it can.
+        let mut client = Client::new(1);
+        client.expect("220 edge.example").await;
+        client.send("\n").await;
+        client.expect("554 5.5.2").await;
+        let start = Instant::now();
+        let mut sent = 0;
+        while client.stream.write_all(b"a").await.is_ok() {
+            sent += 1;
+        }
+        assert_eq!(sent, 65_536);
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        client.session.await.unwrap();
+
+        // One that closes.
+        let mut client = Client::greeted().await;
+        client.send("QUIT\r\n").await;
+        client.expect("221 2.0.0 edge.example").await;
+        drop(client.stream);
+        client.session.await.unwrap();
+        assert_eq!(start.elapsed(), Duration::ZERO);
+    });
+}
+
 /// The sender will send it again (FR-2).
 #[test]
 fn a_message_stays_stored_when_its_reply_cannot_be_written() {

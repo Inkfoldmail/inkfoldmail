@@ -6,7 +6,8 @@ The checks of spec B10.4, run with `cargo xtask <command>`. Exit code 0 is succe
 | Command | What it does |
 |---|---|
 | `ci-local` | Runs every gate and prints one line for each. A tool that is not installed skips its gate |
-| `ci` | The same, but a gate that skips fails, unless `gates.txt` names that skip and its reason, and the advisory database is downloaded. The CI workflow runs this |
+| `ci` | The same, but a gate that skips fails, unless `gates.txt` names that skip and its reason, and the advisory database is downloaded. The CI workflow runs this in two jobs |
+| `ci <gate>`, `ci --without <gate>` | `ci` for that gate only, and for all the others |
 | `check-layers` | Compares every declared dependency with `layers.txt`, and who names the types that open an account |
 | `spec-trace` | Fails when an id in `spec/requirements.md` has no test that names it and is not on the pending list |
 | `codeowners-paths` | Prints the owners of what the branch changed. Fails on a path with no owner, and on a task card's change to a file of the human |
@@ -23,6 +24,14 @@ crates.io. `ci` downloads it. `ci-local` never does: it uses the copy that an ea
 left on the machine, and without one it reports the gate as skipped.
 
 ## Gates
+
+CI runs `fuzz-smoke` in the job of that name and every other gate in the job `gates` (card T01c). Both have
+to pass before a merge. A test reads the `run: cargo xtask ci …` lines of `ci.yml` and fails unless each gate
+is in exactly one of them. It also refuses `if:` and `continue-on-error:` in that file. It does not see what
+starts the workflow (`on:`).
+
+All fuzz crates build in `target/fuzz`, so they share the dependencies that their lock files have in common.
+The name of a fuzz target is therefore unique in the repository.
 
 `gates.txt` lists the live and the pending gates, what each live gate runs, and the skips that `ci`
 accepts. A test compares it with the code, so a card that changes a gate changes both. The change that

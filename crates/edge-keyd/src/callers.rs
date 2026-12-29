@@ -11,14 +11,27 @@ inkfold_obs::claim_carries_no_mail_data! {
 inkfold_obs::claim_carries_no_mail_data! {
     /// What a request asks for.
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Operation { SignTls }
+    pub enum Operation { SignTls, SignSeal }
 }
 
 impl Role {
     /// The one table. What it does not name is refused.
     pub fn may(self, operation: Operation) -> bool {
-        matches!((self, operation), (Self::EdgeSmtpd, Operation::SignTls))
+        matches!(
+            (self, operation),
+            (Self::EdgeSmtpd, Operation::SignTls | Operation::SignSeal)
+        )
     }
+}
+
+/// Whom an audit entry is about.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Caller {
+    Known(Role),
+    /// A UID without a role.
+    Uid(u32),
+    /// Other or no UID: callers without a place of their own in the counts, and peers without a UID.
+    OtherUid,
 }
 
 /// The UID of each role.
@@ -85,6 +98,12 @@ mod tests {
     fn only_edge_smtpd_may_ask_for_a_tls_signature() {
         assert!(Role::EdgeSmtpd.may(Operation::SignTls));
         assert!(!Role::EdgeOut.may(Operation::SignTls));
+    }
+
+    #[test]
+    fn only_edge_smtpd_may_ask_for_a_seal() {
+        assert!(Role::EdgeSmtpd.may(Operation::SignSeal));
+        assert!(!Role::EdgeOut.may(Operation::SignSeal));
     }
 
     #[test]

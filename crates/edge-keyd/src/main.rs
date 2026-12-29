@@ -1,18 +1,22 @@
 #![forbid(unsafe_code)]
 //! The `edge-keyd` binary (spec B4, B5.4): the one process of the edge that holds private keys (INV-2). It gives out
-//! signatures, never a key. Its core (card T13a) is built and nothing starts it yet: the process refuses to run
-//! until it can verify a signed configuration (INV-8, card T13b).
+//! signatures, never a key. Its core (cards T13a and T13b1) is built and nothing starts it yet: the process refuses to run
+//! until it can verify a signed configuration (INV-8, card T13b2).
 
 use std::process::ExitCode;
 
-#[cfg_attr(not(test), expect(dead_code, reason = "card T13b starts the daemon"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod callers;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T13b starts the daemon"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
+mod frames;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod key;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T13b starts the daemon"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod limits;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
+mod refusals;
 mod sandbox;
-#[cfg_attr(not(test), expect(dead_code, reason = "card T13b starts the daemon"))]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod serve;
 
 fn main() -> ExitCode {

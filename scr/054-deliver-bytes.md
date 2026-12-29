@@ -1,7 +1,7 @@
 # SCR-054: The bytes of `Deliver`
 
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-29**, after an independent check (Opus 5.6), a delta read by the same checker, and the CTO's own read of the whole text. Not reviewed by a cryptographer
-- Date: 2026-12-29
+- Date: 2026-12-29. Amended by the CTO on 2026-12-29: two sentences at the end of the list in decision 5
 - Author: an agent (Opus 5.6), for the CTO
 - Spec sections changed: B5.3 (the frame list, the `len` limits, "Semantics", one sentence at the spool file)
 - Protected parts touched: B0.9, "the spool write order and EVP semantics (B5.3)". Not touched by this request: the sealing format (B5.2), the spool's
@@ -166,6 +166,8 @@ Records sent again may have ids that the vault has already; it answers those wit
 - **The edge takes an `Ack` only for a record that it wrote whole.** An `Ack` for one that is still going, or was stopped, closes the link and deletes nothing.
   This keeps half of ruling R7 of T15d1; the other half, on `Nack`, is replaced.
 
+**Amendment by the CTO, 2026-12-29 (card T15d2):** An `Ack` for a record that already had its `Nack`, and was then stopped or finished, is counted, deletes nothing and does not close the link. `Window` gains one method, which counts the records that have taken eight steps or more (SCR-043, the edge's duty 5) and changes nothing.
+
 | Option | Cost |
 |---|---|
 | **(a) `Nack` early, `Ack` late (recommended)** | A repeat of a stored record travels whole once more. That happens only after a lost `Ack` |
@@ -328,7 +330,7 @@ No test is dropped, and each keeps its name. Searched on `main` and on `90-t15d1
 
 **Effect on T15d1.** None on the card as built: its port stands for `Deliver` and its tests choose no byte. T15d2 then changes these things:
 1. *deliver* gets a third way to end, "stopped, the connection can go on", beside "written" and "left unfinished". `body_sent` is called after it too;
-2. a `Nack` for the record being written no longer ends the link: `Window::nack` is called, the port is told, and it stops at the next frame. `Window` needs no change;
+2. a `Nack` for the record being written no longer ends the link: `Window::nack` is called, the port is told, and it stops at the next frame. `Window` needs no change for this; for the notice of SCR-043, duty 5, it gains one method (the amendment at decision 5);
 3. the first read of the whole file becomes a step of its own in the port, before the writer is taken (SCR-055, decision 5, rule 1). A `Ping` never waits for it;
 4. if that step fails, the link stays: `Window::nack(key, 0, now)`. Nothing was written, so `deliver` has no failure before its first byte any more;
 5. the port gets a way to report a stopped spool that also works while no record is offered or going out; `serve` then returns an end of its own, and `edge-spool` exits. Tests: the stop is met in the listing, in the first read, between two pieces, and in a deletion; each time one connection ends and no second one is opened.

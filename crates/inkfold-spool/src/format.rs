@@ -16,9 +16,12 @@ const PREFIX: usize = 4 + 2;
 const FIXED: usize = 1 + 16 + 16 + 4 + 4 * 4;
 const SIG: usize = 64;
 const TRAILER: usize = blake3::OUT_LEN;
-/// The largest EVP frame (B5.3, 72 MiB). It binds the writer only: a reader with it could strand stored mail
-/// if the number is ever lowered.
+/// The most bytes in the four parts of a record (SCR-044, 72 MiB). It binds the writer only: a reader with it
+/// could strand stored mail if the number is ever lowered.
 const MAX_PARTS: u64 = 75_497_472;
+/// The most bytes in `pkesk` and `envelope` together (SCR-054, decision 3): the vault holds both in memory, and
+/// takes no record above it. It binds the writer only, as [`MAX_PARTS`].
+const MAX_PKESK_AND_ENVELOPE: u64 = 1_048_576;
 /// The longest `routing`. It binds the writer only, as [`MAX_PARTS`]: the link takes no longer one.
 const MAX_ROUTING: usize = 65_418;
 /// The most bytes of the parts that a check holds.
@@ -50,12 +53,17 @@ impl VspHeader {
     ///
     /// # Errors
     ///
-    /// [`Error::BadRecord`] if `routing` is too long, or the parts are too large for a frame.
+    /// [`Error::BadRecord`] if `routing` is longer than 65,418 bytes, if `pkesk` and `envelope` together are above
+    /// 1,048,576, or if the four parts are above 75,497,472.
     #[doc(hidden)]
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         let hdr_len = FIXED + self.routing.len();
         let prefix = u16::try_from(hdr_len).map_err(|_| Error::BadRecord)?;
-        if self.routing.len() > MAX_ROUTING || self.parts_len() > MAX_PARTS {
+        let [pkesk, envelope, ..] = self.lens.map(u64::from);
+        if self.routing.len() > MAX_ROUTING
+            || pkesk + envelope > MAX_PKESK_AND_ENVELOPE
+            || self.parts_len() > MAX_PARTS
+        {
             return Err(Error::BadRecord);
         }
         let mut bytes = Vec::with_capacity(PREFIX + hdr_len);

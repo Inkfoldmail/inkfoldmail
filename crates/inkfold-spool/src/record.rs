@@ -27,10 +27,11 @@ impl<'a> Message<'a> {
     ///
     /// # Errors
     ///
-    /// Before a file is made: [`Error::BadRecord`] if `routing` is longer than 65,418 bytes, if `lens` add up
-    /// to more than 75,497,472, or for a record after the hundredth, and [`Error::NoRoom`] if the parts of all
-    /// records would add up to more than 512 MiB. [`Error::NameTaken`] if a record of these ids is being
-    /// written or is stored. [`Error::NoRoom`] also if the header would pass the limit or the disk is full.
+    /// Before a file is made: [`Error::BadRecord`] if `routing` is longer than 65,418 bytes, if `pkesk` and
+    /// `envelope` add up to more than 1,048,576, if `lens` add up to more than 75,497,472, or for a record after
+    /// the hundredth, and [`Error::NoRoom`] if the parts of all records would add up to more than 512 MiB.
+    /// [`Error::NameTaken`] if a record of these ids is being written or is stored. [`Error::NoRoom`] also if the
+    /// header would pass the limit or the disk is full.
     pub fn create(self, header: &VspHeader) -> Result<RecordWriter<'a>, Error> {
         let bytes = header.encode()?;
         let file = self.create_raw(header.name(), header.parts_len())?;

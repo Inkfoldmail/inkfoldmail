@@ -115,7 +115,7 @@ allow vault-core hyper inkfold-obs sha2 tokio
 allow xtask serde serde_json
 
 # Not in B4: task card T12a, proptest for its tests.
-allow edge-smtpd inkfold-smtp-codec inkfold-obs inkfold-mime-guard inkfold-authcheck tokio
+allow edge-smtpd inkfold-smtp-codec inkfold-obs inkfold-mime-guard inkfold-authcheck inkfold-classify tokio
 dev-allow edge-smtpd proptest
 # Card T12c4a: the frames of SCR-051, Part 3.
 allow edge-smtpd inkfold-evp

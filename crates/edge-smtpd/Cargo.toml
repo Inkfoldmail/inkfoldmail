@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 inkfold-authcheck = { path = "../inkfold-authcheck" }
+inkfold-classify = { path = "../inkfold-classify" }
 inkfold-evp = { path = "../inkfold-evp" }
 inkfold-mime-guard = { path = "../inkfold-mime-guard" }
 inkfold-obs = { path = "../inkfold-obs" }

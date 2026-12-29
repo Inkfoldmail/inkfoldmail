@@ -432,7 +432,7 @@ of it carries. A client that refreshes every 15 minutes leaves 2,880 in 30 days 
 
 **Logout.** `POST /auth/logout`, no body. `204`. All tokens of this device end, and its WebSocket closes. The device stays registered.
 *Corrected:* **with an expired access token the client refreshes first and then logs out with the new one.** The same if a logout gets *`invalid_token`*, because that answer does not tell an expired token from one that has ended. If the refresh, done as "The client's half" says, ends in *`invalid_token`* too, with the kept token and the exception above, the client takes the logout as done.
-**After `204`, or when the logout is taken as done, the client deletes every stored token,** the kept one included. **With no answer, `429`, `403` `x:accountSuspended` or `forbidden`, `500` or `503`, to the logout or to the refresh before it, the logout has not happened:** the client keeps the tokens, says so and tries again. If it deleted them, the refresh token would live on for up to 30 days.
+**After `204`, or when the logout is taken as done, the client deletes every stored token,** the kept one included. **With `429`, `403` `x:accountSuspended` or `forbidden`, or `503`, to the logout or to the refresh before it, the logout has not happened. With no answer or `500` it is not known** (SCR-064, decision 4: `500` also when the question was sent and no good answer came). In all these cases the client keeps the tokens, says so and tries again; a logout that did happen then ends in *`invalid_token`* and counts as done. If the client deleted them, the refresh token could live on for up to 30 days.
 *Known limit* (*worked out* by the check): a logout that is taken as done is no proof that no token lives. If the vault's clock is weeks ahead, both tokens look expired and the kept one is not sent; when the clock is right again the refresh token lives. The same within the 120 s after a theft. The next login of the device ends all of it.
 (It was: "A client that gets *`invalid_token`* to a logout takes it as done." After 15 idle minutes the refresh token would then live on, for up to 30 days.)
 
@@ -702,7 +702,7 @@ Names carry the ids of the invariants. *Each side* means just below and just abo
 
 **The client library (it needs a card)**
 
-21. The answer to a refresh that was given up, or that began before a login, arrives late: it is dropped. Both tokens of the new pair get *`invalid_token`*: the kept one is sent once, and only then the password is asked for, unless the `Date` rule of decision 5 holds: then the kept one is not sent (*corrected*). Two processes of one client that want to refresh together send one refresh. After a refresh with the token of the newest pair only that token is kept. A logout that gets no answer, `429`, `403` or `503`: the tokens are still stored; after `204` none is, the kept one included.
+21. The answer to a refresh that was given up, or that began before a login, arrives late: it is dropped. Both tokens of the new pair get *`invalid_token`*: the kept one is sent once, and only then the password is asked for, unless the `Date` rule of decision 5 holds: then the kept one is not sent (*corrected*). Two processes of one client that want to refresh together send one refresh. After a refresh with the token of the newest pair only that token is kept. A logout that gets no answer, `429`, `403`, `500` or `503`: the tokens are still stored; after `204` none is, the kept one included.
 
 ## What this does not decide
 

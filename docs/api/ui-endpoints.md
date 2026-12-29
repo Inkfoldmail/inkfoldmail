@@ -256,8 +256,9 @@ DPoP: <proof>
 after steps 6 and 7 of 6.2, take the logout as done and do not ask for the password.
 
 - **After `204`, or when you take the logout as done, delete every stored token,** the kept older one included.
-- **No answer, `429`, `403` `accountSuspended` or `forbidden`, `500` or `503`, to the logout or to the refresh before it: the logout has not
-  happened.** Keep the tokens, say so and try again. If you delete them here, the refresh token stays good on the server for up to 30 days.
+- **`429`, `403` `accountSuspended` or `forbidden`, or `503`, to the logout or to the refresh before it: the logout has not happened. No answer
+  or `500`: you cannot know.** In all these cases keep the tokens, say so and try again. If the logout did happen, the new try ends in
+  `invalid_token` and counts as done. If you delete the tokens here, the refresh token can stay good on the server for up to 30 days.
 - A logout that you only take as done is no proof that every token is dead: when the server's clock was wrong, or a token was stolen, one can
   live on until the next login on this device.
 

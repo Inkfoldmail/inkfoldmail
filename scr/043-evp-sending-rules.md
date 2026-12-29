@@ -1,6 +1,6 @@
 # SCR-043: The EVP sending rules
 
-- Status: Draft
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after three Fable 5.2 checks (the first refuted the first rule; the second and third each said "accept after fixes"), a diff-only read of the last fixes by the third checker, and the CTO's read of the whole text. Every figure is from a simulation: no real link, vault or disk has run this rule. `spec/SPEC.md` is not edited here
 - Date: 2026-12-28
 - Author: an agent (Opus 5.6), for the CTO
 - Spec sections changed: B5.3, the list "Semantics"

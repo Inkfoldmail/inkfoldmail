@@ -1,6 +1,6 @@
 # SCR-074: The order of a start, and how disposable keys reach a daemon in a test install
 
-- Status: **Proposed.** The CTO ruled on 2026-12-29 that it is the working reading, for building with disposable keys only. It is accepted when he has read it whole and a Fable 5.2 check is back. One such check, of 2026-12-29, said "accept after changes"; this text has the changes, and nobody has checked them yet
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B3.2 item 1 (one sentence); B4, "features"; B10.4 (one gate, and two checks in the release build)
@@ -72,9 +72,9 @@ Rules for (a):
 
    | Daemon | Items, in order |
    |---|---|
-   | `edge-keyd` | the port-25 key; the link's key; for each `dkim` entry its Ed25519 and its RSA key, all PKCS#8. The seal key joins with T13c |
+   | `edge-keyd` | the port-25 key; the link's key; for each `dkim` entry its Ed25519 and its RSA key, all PKCS#8. The seal key joins with T13c1 (SCR-089) |
    | `vault-auth` | the 128 bytes of `ServerSetup::from_bytes` |
-   | `vault-core` | the link's key, PKCS#8. No key for clients is in this list: who makes it is open (O-31) |
+   | `vault-core` | the link's key, PKCS#8. The key that signs the Directory joins with T17d (SCR-088). No key for clients is in this list: who makes it is open (O-31) |
 
 7. **Order of refusals** at step 6 (another install was refused at step 2): too many or too long items; a cut item; a wrong count; a key that its own `load` refuses; a public key that is not the one in the configured certificate (link). Each one constant line; no byte of the input in any output.
 8. **The audit.** B2.4 wants an entry before a signature, and the durable audit of the edge (T27d) has no card yet. In a test build `edge-keyd` counts entries and logs them; without the feature it refuses to start until T27d exists.
@@ -114,10 +114,6 @@ The sealed file (O-25); live keys; the first setup; the service units (T44, T45)
 
 - **T15g4** (outline in `plan/tasks/T15.md`) and **T27e's handoff**: the order changes. **SCR-058, SCR-059, SCR-064:** unchanged; their steps get a place.
 - **T22d3:** the ids. **T45a (the release build):** T01h2 adds the checks of rule 4 to it. **T45b and T45c (images):** T01h3.
-
-## Draft decisions row
-
-> | 2026-12-29 | SCR-074 accepted: one order for every start (memory, configuration, confinement, log, keys, disk, sockets), and a test-only cargo feature through which three daemons take disposable keys on standard input. A release has no such way and refuses to start. **The CEO's row of 2026-12-28 on edge keys says that a plain-key fallback is out of V1. The CTO reads that as not covering a test-only build with throwaway keys that a release cannot contain. The CEO was told on 2026-12-29 and has not answered.** | CTO, under the CEO's delegation; the reading of the CEO's row is the CTO's | Without it no daemon with a key can start in a test. What keeps it out of a release is the search for a marker in every finished program; the compile error only stops the plain mistake. | Tests that skip `main`; a plain key file; waiting for the sealed file. | If the CEO reads his row otherwise, the feature goes and with it the starts of the three daemons in tests. |
 
 ## Not checked
 

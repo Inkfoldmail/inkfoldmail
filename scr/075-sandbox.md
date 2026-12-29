@@ -1,12 +1,12 @@
 # SCR-075: The sandbox: its crates, the views that B3.1 leaves out, and a kernel without Landlock
 
-- Status: **Proposed.** The CTO ruled on 2026-12-29 that it is the working reading, for building with disposable keys only. It is accepted when he has read it whole and a Fable 5.2 check is back. One such check, of 2026-12-29, said "accept after changes"; this text has the changes, and nobody has checked them yet
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: the table of B3.1, the note of `edge-gate` in it included; B4, layering rule 2 and the rows of the binaries; one sentence under the table
 - Protected parts touched: none found (B4 and B3.1 are not in B0.9, as this request reads it). INV-1 and INV-13 are served and not changed
 - Human review needed: none beyond the CTO
-- Sources: `spec/SPEC.md:194, 305-316, 880, 1436`; SCR-058, SCR-059, SCR-064, SCR-074 (proposed); status files of T14a, T14b, T14c1, T15f, T15g1, T15g2; `landlock` 0.4.8, `seccompiler` 0.5.0 and `rustix` 1.1.6, read in part; landlock(7) on man7.org, 2026-12-29
+- Sources: `spec/SPEC.md:194, 305-316, 880, 1436`; SCR-058, SCR-059, SCR-064, SCR-074 (accepted); status files of T14a, T14b, T14c1, T15f, T15g1, T15g2; `landlock` 0.4.8, `seccompiler` 0.5.0 and `rustix` 1.1.6, read in part; landlock(7) on man7.org, 2026-12-29
 
 ## What is open or wrong
 
@@ -98,10 +98,6 @@ The lists of system calls (measured per card, by `strace` on both processors); s
 
 - **T39**: two crates and `libc` more, and its test over the dependency tree. **SCR-033, decision 9**, changes the same rule 2; the sentence above is the final form of both.
 - **SCR-074**, step 4. **T45:** the settings of systemd are a second wall; their lists follow the ones measured here.
-
-## Draft decisions row
-
-> | 2026-12-29 | SCR-075 accepted: every process confines itself with `landlock` and `seccompiler`, `edge-gate` too; the views of B3.1 gain the sockets and the files that the accepted requests need; an unlisted system call ends the process; without Landlock no process starts. Below Linux 7.1 the views are not whole: file modes, the UID check of each socket and seccomp hold in their place, and each start logs it. | CTO, under the CEO's delegation | The gate could not confine itself with `rustix` and `tokio`, and three views forbade the daemon's own socket. | Leaving it to the service manager; a warning in place of a refusal. | — |
 
 ## Not checked
 

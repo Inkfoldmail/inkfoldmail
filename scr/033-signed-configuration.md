@@ -1,12 +1,12 @@
 # SCR-033: The signed configuration: bytes, signature, trusted key, version rule and fields
 
-- Status: **Proposed.** The CTO ruled on 2026-12-29 that it is the working reading, for building with disposable keys only. It is accepted when he has read it whole and a Fable 5.2 check is back. One such check, of 2026-12-29, said "accept after changes"; this text has the changes, and nobody has checked them yet. **Second version:** it replaces the draft on the branch `36-scr-config` (eab94b8) whole. Only that draft's tables of refused options are not repeated here
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here. **Second version:** it replaces the draft on the branch `36-scr-config` (eab94b8) whole. Only that draft's tables of refused options are not repeated here
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B3.1, B3.2, B4 (the row of `inkfold-config`, layering rule 2), B5.9 "Configuration", B6.2, B6.9
 - Protected parts touched: the cryptographic design (B0.9), by the label and the signed bytes. B6.2, by the sentence on the registry of labels. INV-8's words do not change; decisions 8 and 9 read them, and decision 8 reads them narrowly
-- Human review needed: the cryptographer of B6.9, before real mail, for decisions 2, 3, 4 and 6. **Not reviewed by a cryptographer.** Before the CTO accepts: his own whole read and a Fable 5.2 check (CLAUDE.md, "SCRs")
-- Sources: the first version, one check of it and the G3 check of `toml`, all 2026-12-28; SCR-007 Changes 1 and 2, SCR-049, SCR-058, SCR-059 (accepted); ADR-014, ADR-015 (proposed); cards T12, T13, T15g, T20, T39. Cited and not on `main` on that day: T15b1 (branch `154-t15b1-pins`); SCR-072 (`161-admin-docs`); SCR-079 (`152-operate-docs`); SCR-082 (`146-web-page-client`); SCR-084 (`149-link-requests`); SCR-085 (`151-ingest-cards`); SCR-089 (`169-directory-seal`)
+- Human review needed: the cryptographer of B6.9, before real mail, for decisions 2, 3, 4 and 6. **Not reviewed by a cryptographer.** The points under "Open, and the CEO's" stay his
+- Sources: the first version, one check of it and the G3 check of `toml`, all 2026-12-28; SCR-007 Changes 1 and 2, SCR-049, SCR-058, SCR-059 (accepted); ADR-014, ADR-015 (proposed); cards T12, T13, T15g, T20, T39. Cited and not on `main` on that day: T15b1 (branch `154-t15b1-pins`); SCR-072 (`161-admin-docs`); SCR-079 (`152-operate-docs`); SCR-082 (`146-web-page-client`); SCR-084 (`149-link-requests`); SCR-085 (`151-ingest-cards`); SCR-088 and SCR-089 (accepted, `169-directory-seal`, pull request 133)
 
 ## Why it was parked, and what unparks it
 
@@ -18,18 +18,18 @@
 | `toml` at G3 | Accepted at 1.2.3 (`:66`). `cargo vet` and the feature guard are owed in the card's pull request |
 | "Freeze no field list" (O-40), the roster (ADR-014), the commands (WB-09) | Not needed: below, the list is a **working list for test installs**, and no command is built |
 
-No text gives "parked" a reason in one sentence (only SCR-055, line 14, uses the word); the table is *worked out* from the first version. **What unparks it is the CTO's acceptance.** That nothing in it waits for the CEO as long as every key is disposable is the CTO's reading of the delegation, not the CEO's word.
+No text gives "parked" a reason in one sentence (only SCR-055, line 14, uses the word); the table is *worked out* from the first version. **What unparked it is the CTO's acceptance of 2026-12-29.** That nothing in it waits for the CEO as long as every key is disposable is the CTO's reading of the delegation, not the CEO's word.
 
 ## Decisions
 
 Those marked *ruled* are the CTO's rulings recorded in the first version, unchanged. On 2026-12-29 he also ruled: the form of `install_id`, decision 9, the certificates in place of pins, the two certificates outside the file, and after the check: that an accepted version raises the mark, the sentence for B6.2, a `Budget` for the reader, and the reserved ids of test installs.
 
 1. **Reader** (*ruled*). `toml` at `=1.2.3`, default features off, `parse` and `serde` only. The file is 65 to 65,536 bytes. Strict structs, `deny_unknown_fields` on each, no map, `flatten`, `Value` or `Table`. One schema, in `inkfold-config`.
-   **The `Budget`** (*ruled*; the numbers are *judgment*, confirmed by the CTO on 2026-12-29 as starting values). The file is read with a limit of 65,537 bytes, so a longer one is never held. After the signature and before `toml`, one pass over the events of `toml_parser` (the parser under `toml`, already in its tree; as a direct dependency it is new, since the row of 2026-12-28 names `toml` only. The CTO rules on it at G3 with the card that adds it, T27c1: pinned to the one version that cargo resolves under `toml`, so that no second one enters) charges a `Budget`: at most **512 items** (each part of a key, each table header, each value, each element of an array), at most **4 parts in one key or header**, and at most **4 arrays and inline tables open at once**. Over any of them: refused, before a structure is built. So `toml` never sees more than 24 nested tables (*worked out*: a header of 4 parts and five keys of 4); its own limit is 80 parts and 80 levels (*read*). The working list needs 2 parts at most, and 104 items with 7 `dkim` entries and 2 certificates (*worked out*: 40 for the 19 other fields, 8 for four headers, 56 for `dkim`).
-   **One meaning, one text.** The derived reader of `serde` takes an array where a struct is meant, its fields by position (SCR-048 refuses that in JSON). The same pass refuses it here: `[` as a value is allowed only after a key whose last part is the bare word `edge_certificates`; anywhere else it is `Shape`. `dkim` is written `[[dkim]]`, and `[[…]]` on any other table is `Shape` too.
+   **The `Budget`** (*ruled*; the numbers are *judgment*, confirmed by the CTO on 2026-12-29 as starting values). The file is read with a limit of 65,537 bytes, so a longer one is never held. After the signature and before `toml`, one pass over the events of `toml_parser` (the parser under `toml`, already in its tree; as a direct dependency it is new, since the row of 2026-12-28 names `toml` only. The CTO rules on it at G3 with the card that adds it, T27c1: pinned to the one version that cargo resolves under `toml`, so that no second one enters) charges a `Budget`: at most **512 items** (each part of a key, each table header, each value, each element of an array), at most **4 parts in one key or header**, and at most **4 arrays and inline tables open at once**. Over any of them: refused, before a structure is built. So `toml` never sees more than 24 nested tables (*worked out*: a header of 4 parts and five keys of 4); its own limit is 80 parts and 80 levels (*read*). The working list needs 2 parts at most, and 330 items at its largest (*worked out*: 40 for the 19 fields outside the two lists, with 2 certificates; 10 for five headers; 56 for 7 `dkim` entries; 224 for 32 seal keys, 7 each).
+   **One meaning, one text.** The derived reader of `serde` takes an array where a struct is meant, its fields by position (SCR-048 refuses that in JSON). The same pass refuses it here: `[` as a value is allowed only after a key whose last part is the bare word `edge_certificates`; anywhere else it is `Shape`. The two lists of tables are written `[[dkim]]` and `[[edge.seal_keys]]`; `[[…]]` on any other table is `Shape` too.
 2. **Signed bytes** (*ruled*). `inkfoldmail/v1/sig/config` (25 bytes ASCII) ‖ the length of the TOML as 8 bytes big-endian ‖ the TOML.
 3. **Scheme** (*ruled*). Plain Ed25519, `verify_strict`; a key of small order is refused. The crate has no signing function.
-   **Where the label and the check live** (*ruled*). In `inkfold-config`, and not in `inkfold-crypto`, which B6.2 calls "the only registry of labels". The reason: every process checks the configuration, and `xtask/layers.txt` says `never vault-core inkfold-crypto` and `never vault-auth inkfold-crypto`. So B6.2's sentence changes (below), and a test reads both lists and fails if a label of one is in the other, or is the start of a label of the other. **If SCR-089's crate `inkfold-signed` (proposed, pull request 133) is accepted first, the label and the strict check move there; the bytes stay.**
+   **Where the label and the check live** (*ruled*). In `inkfold-signed`, the crate of SCR-089. The CTO's ruling was: in `inkfold-config`, unless SCR-089 is accepted first; it was, on the same day. `inkfold-config` links that crate and has no label and no check of its own. It cannot take them from `inkfold-crypto`: every process checks the configuration, and `xtask/layers.txt` says `never vault-core inkfold-crypto` and `never vault-auth inkfold-crypto`. A test holds that no other label of the registry equals this one, is its start, or starts with it. The bytes are the same in either place.
 4. **One file** (*ruled*). 64 bytes of signature, then the TOML. Exactly one signature. Replaced by a temporary file, a sync, a rename and a sync of the directory.
 5. **Three files of the host and one of each program** (*new, judgment*):
 
@@ -59,7 +59,7 @@ Those marked *ruled* are the CTO's rulings recorded in the first version, unchan
    *That the hash covers the signature is meant:* a signer that is not deterministic makes a second file of the same TOML and version, and that is `Replaced`. The remedy is a higher version.
    *"Higher: accepted" and WB-09.* This is what a **test install** does. Whether a file that an owner signed and an operator placed by hand may change a real host is WB-09, the CEO's, and this row does not answer it.
 7. **A failure** ends the process with a failure code and one constant line that names the kind. The line is written with a time limit, so that a full pipe cannot hold up the end (SCR-074, part 1). No byte of the file, no path, no text of the reader.
-8. **Who checks.** The 8 processes of B3.1, and every command of `inkfoldmail-admin`, except this closed list. `inkfold-relay` is outside: it serves many installs and has no owner whose key it could trust. **Both, the relay outside and the six exempt commands, are a reading of an invariant** that makes its reach smaller than "every process"; the draft decisions row says so.
+8. **Who checks.** The 8 processes of B3.1, and every command of `inkfoldmail-admin`, except this closed list. `inkfold-relay` is outside: it serves many installs and has no owner whose key it could trust. **Both, the relay outside and the six exempt commands, are a reading of an invariant** that makes its reach smaller than "every process"; the decisions row says so.
 
    | Exempt command | Why it cannot call `load()` first | What it may change |
    |---|---|---|
@@ -142,7 +142,8 @@ Computed on 2026-12-29 by [`033-signed-configuration.py`](033-signed-configurati
 | `edge.resolver` | address and port | `edge-smtpd`, `edge-out` | the local DNS of B3.1 |
 | `edge.spool_bytes` | default 8 GB (B5.3) | `edge-spool` | T15g4 |
 | `edge.postmaster` | an address of the install | `edge-smtpd` | T12, OP-30 |
-| `edge.seal_epoch` | unsigned integer | `edge-keyd` | B5.2 |
+| `edge.seal_keys[]`: `epoch`, `key` | `epoch` from 1 to 2^32 − 1; `key`, the public half, 64 lower-case hex digits. At most 32, ascending by `epoch`, none twice; the last is the current one. The list may be empty | `edge-keyd` | SCR-089, decision 3 (accepted). Old entries stay, because old mail stays |
+| `vault.directory_key` | the public key, 64 lower-case hex digits | `edge-spool`, `edge-smtpd`, `vault-core` | SCR-088, decision 5 (accepted): who may sign the Directory |
 | `dkim[]`: `domain`, `ed25519_selector`, `rsa_selector` | names | `edge-keyd` | the call of T13e |
 | `link.vault` | address and port, `wg0:7443` | `edge-spool`, `vault-core` | SCR-055 |
 | `link.vault_certificate` | DER in hex | both | own certificate and, by its key, the peer's pin |
@@ -181,13 +182,9 @@ The clauses on provisioning, placing, restoring and wiping take effect only with
 
 > The configuration, the owner's public key, and the expected install lie in `/etc/inkfoldmail` and belong to root. The version mark of each program lies in `/var/lib/inkfoldmail/<program>`, which belongs to that program's user. All are read, and the mark is raised, before the filesystem view is applied; no view contains them.
 
-**B4:** the row of `inkfold-config` becomes `ed25519-dalek`, `toml`, `toml_parser`, `serde`, `sha2`. Rule 2 becomes: "`edge-gate` depends on `rustix`, `tokio`, `inkfold-config` and `inkfold-obs` only, and on no TLS library through any chain." (SCR-075 adds the sandbox crates.)
+**B4:** the row of `inkfold-config` becomes `inkfold-signed`, `toml`, `toml_parser`, `serde`, `sha2`. Rule 2 becomes: "`edge-gate` depends on `rustix`, `tokio`, `inkfold-config` and `inkfold-obs` only, and on no TLS library through any chain." (SCR-075 adds the sandbox crates.)
 
-**B6.2:** the list gains `inkfoldmail/v1/sig/config`, and "`inkfold-crypto` holds the only registry of labels." becomes:
-
-> `inkfold-crypto` holds the registry of labels, except the label of the signed configuration, which `inkfold-config` holds together with its strict Ed25519 check, because `vault-core` and `vault-auth` verify the configuration and must not link `inkfold-crypto`. No label is in both lists, and none in one is the start of one in the other.
-
-SCR-089, if accepted, puts its own sentence in this place.
+**B6.2:** the list gains `inkfoldmail/v1/sig/config`. The sentence on the registry becomes that of SCR-089: "`inkfold-signed` holds the only registry of labels, and `inkfold-crypto` re-exports it."
 
 **B6.9** gains "the configuration's signature: its bytes, label and trusted key, and the hash in the version mark".
 
@@ -206,15 +203,11 @@ Thresholds, the roster, an expiry (R-17), the first setup of a real install, and
 
 ## Effects elsewhere
 
-- **`spec/crypto.md`**, B6.2 and O-37, quote the old sentence on the registry; they follow when this is accepted.
+- **`spec/crypto.md`**, B6.2 and O-37, quote the old sentence on the registry; they follow SCR-089.
 - **T12c2** (`plan/tasks/T12.md:710`): "with the certificate from the configuration" changes: that certificate lies outside the signed file.
 - **T39**: rule 2 of B4 and its line in `xtask/layers.txt`. **T15b1**: the pin is worked out from a configured certificate. **`doctor`** gains the comparison of the marks. **The volumes of T45** must hold `/var/lib/inkfoldmail` across a restart, and no backup set contains it. **SCR-055** says "at least one edge"; the list allows 1 or 2.
 - **SCR-074** (order of a start), **SCR-075** (sandbox crates in rule 2), and the drafts **SCR-079** and **SCR-082** (names).
 
-## Draft decisions row
-
-> | 2026-12-29 | SCR-033 accepted for building with disposable keys: the signed configuration. One file, 64 bytes of Ed25519 signature and then at most 65,472 bytes of TOML; `install_id` is the 16 bytes of SCR-049 in hex; each program keeps a mark of the highest version it has accepted on its host, raised before the file is used, and refuses a lower one; this does not hold against root, a program that never saw the newer file, or a copy of the disk. Ids that begin with 12 zero bytes are for test builds only. `edge-gate` links `inkfold-config`; the label of the configuration lives there and not in `inkfold-crypto` (B6.2). INV-8's "every process" is read as the 8 daemons and every admin command but six, without `inkfold-relay`. The fields are a working list. | CTO, under the CEO's delegation | The CTO's whole read and a Fable 5.2 check. Protected parts: the cryptographic design and B6.2. That no point waits for the CEO while keys are disposable is the CTO's reading of the delegation. Not reviewed by a cryptographer; owed before real mail. | The options of the first version. | — |
-
 ## Not checked
 
-The G3 facts on `toml` are the report's. No Rust was run: `verify_strict` and the stack need of a deeply nested file on musl are owed by T27c1. `toml_parser`'s events were read in its source and not run. The numbers 512, 4 and 4 are *judgment*. A Fable 5.2 agent recomputed the worked example with code of its own and got the same bytes; it has not seen the changes made after its check.
+The G3 facts on `toml` are the report's. No Rust was run: `verify_strict` and the stack need of a deeply nested file on musl are owed by T27c1. `toml_parser`'s events were read in its source and not run. The numbers 512, 4 and 4 are *judgment*. A Fable 5.2 agent recomputed the worked example with code of its own and got the same bytes. The fields `edge.seal_keys[]` and `vault.directory_key`, and the move of label and check to `inkfold-signed`, came in with the acceptance, after both checks.

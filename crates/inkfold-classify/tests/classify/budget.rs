@@ -113,7 +113,10 @@ fn inv_5_with_no_budget_the_facts_that_are_no_list_still_count() {
         steps: 0,
     };
     let facts = Facts {
+        block_lists: &[BlockList::NoAnswer],
         spf: Spf::Fail,
+        dkim: &[Dkim::Stopped],
+        leaves: &[content(Content::EncodedMessage)],
         ..CLEAN
     };
     assert_eq!(

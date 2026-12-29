@@ -39,6 +39,10 @@ runs itself: whoever reviews a change to `ci.yml` reads every `run: cargo xtask 
 All fuzz crates build in `target/fuzz`, so they share the dependencies that their lock files have in common.
 The name of a fuzz target is therefore unique in the repository.
 
+`cargo fmt --all` does not reach the fuzz crates, which are workspaces of their own, so the `fmt` gate also runs in
+each of them. It takes the crates from `FUZZ_TARGETS`. A known limit: a fuzz crate outside `crates/`, or one with no
+file in `fuzz/fuzz_targets`, is in no list, and neither this gate nor a test notices it.
+
 `gates.txt` lists the live and the pending gates, what each live gate runs, and the skips that `ci`
 accepts. A test compares it with the code, so a card that changes a gate changes both. The change that
 adds `spec/requirements.md` also removes the skip of `spec-trace`, here and in `MAY_SKIP`.

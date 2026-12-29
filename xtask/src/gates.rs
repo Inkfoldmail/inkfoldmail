@@ -99,6 +99,8 @@ pub enum Gate {
     Check(fn(&Path) -> Outcome),
     /// `cargo deny check advisories`, which needs a database from outside crates.io.
     Advisories,
+    /// `cargo fmt` on the workspace and on each fuzz crate, which is a workspace of its own.
+    Format,
     /// The smoke test of `FUZZ_TARGETS`, on `FUZZ_TOOLCHAIN`.
     Fuzz,
     /// `cargo mutants` on `MUTATED_CRATES`.
@@ -107,7 +109,7 @@ pub enum Gate {
 }
 
 pub const GATES: [(&str, Gate); 19] = [
-    ("fmt", Gate::Cargo(&["fmt", "--all", "--check"])),
+    ("fmt", Gate::Format),
     (
         "clippy",
         Gate::Cargo(&[
@@ -240,6 +242,7 @@ fn judge(root: &Path, mode: Mode, gate: Gate) -> Outcome {
                 failed => failed,
             }
         }
+        Gate::Format => format(root, mode),
         Gate::Fuzz => fuzz(root, mode),
         Gate::Mutants => {
             if !succeeds_quietly(root, "cargo", &["mutants", "--version"]) {
@@ -284,6 +287,39 @@ pub fn cargo_home() -> Option<PathBuf> {
         .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")))
+}
+
+/// The crates of `FUZZ_TARGETS`, each once.
+fn fuzz_packages() -> Vec<&'static str> {
+    let mut packages: Vec<&str> = Vec::new();
+    for (package, _) in FUZZ_TARGETS {
+        if !packages.contains(&package) {
+            packages.push(package);
+        }
+    }
+    packages
+}
+
+fn format(root: &Path, mode: Mode) -> Outcome {
+    if !succeeds_quietly(root, "cargo", &["fmt", "--version"]) {
+        return missing(mode, "cargo fmt");
+    }
+    let mut outcome = cargo_gate(root, &["fmt", "--all", "--check"]);
+    let packages = fuzz_packages();
+    for package in &packages {
+        if !matches!(outcome, Outcome::Pass(_)) {
+            return outcome;
+        }
+        let manifest = format!("crates/{package}/fuzz/Cargo.toml");
+        // Without `--all`, which follows path dependencies into the workspace again.
+        outcome = cargo_gate(root, &["fmt", "--check", "--manifest-path", &manifest]);
+    }
+    match outcome {
+        Outcome::Pass(_) => {
+            Outcome::Pass(format!("the workspace and {} fuzz crates", packages.len()))
+        }
+        failed => failed,
+    }
 }
 
 /// Ten minutes for all targets together in `ci` (B10.4), and a quick look in `ci-local`.
@@ -621,6 +657,10 @@ mod tests {
                 Gate::Star(target) => cargo(&star_command(target)),
                 Gate::Advisories => cargo(advisories_command(Mode::Ci, false).unwrap()),
                 Gate::Check(_) => cargo(&["xtask", name]),
+                Gate::Format => format!(
+                    "cargo fmt --all --check, and in the fuzz folder of each: {}",
+                    fuzz_packages().join(" ")
+                ),
                 Gate::Fuzz => {
                     let targets =
                         FUZZ_TARGETS.map(|(package, target)| format!("{package}/{target}"));
@@ -684,6 +724,54 @@ mod tests {
             assert!(matches!(judge(root, Mode::Local, gate), Outcome::Skip(_)));
             assert!(matches!(judge(root, Mode::Ci, gate), Outcome::Fail(_)));
         }
+    }
+
+    /// Removes its folder also when a test fails midway.
+    struct Folder(PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    /// A small repository with the crates of `FUZZ_TARGETS`. One file at a time is not formatted: that of
+    /// the workspace, then that of each fuzz crate.
+    #[test]
+    fn a_fuzz_crate_that_is_not_formatted_fails_the_format_gate() {
+        let folder = format!("xtask-format-{}", std::process::id());
+        let folder = Folder(std::env::temp_dir().join(folder));
+        let root = &folder.0;
+        let write = |path: &str, text: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        };
+        let package = "[package]\nname = \"a\"\nedition = \"2024\"\n[workspace]\n";
+        write("Cargo.toml", package);
+        write("src/lib.rs", "fn a() {}\n");
+        for name in fuzz_packages() {
+            write(&format!("crates/{name}/fuzz/Cargo.toml"), package);
+            write(&format!("crates/{name}/fuzz/src/main.rs"), "fn main() {}\n");
+        }
+        let formatted = judge(root, Mode::Ci, Gate::Format);
+        assert!(matches!(formatted, Outcome::Pass(_)), "{formatted}");
+
+        let workspace = ("src/lib.rs".to_owned(), "fn a() {}\n", "fmt --all --check");
+        let fuzz = fuzz_packages().into_iter().map(|name| {
+            let file = format!("crates/{name}/fuzz/src/main.rs");
+            (file, "fn main() {}\n", name)
+        });
+        let mut missed = Vec::new();
+        for (file, text, named) in std::iter::once(workspace).chain(fuzz) {
+            write(&file, &text.replace("fn ", "fn  "));
+            let outcome = judge(root, Mode::Ci, Gate::Format);
+            if !matches!(outcome, Outcome::Fail(why) if why.contains(named)) {
+                missed.push(file.clone());
+            }
+            write(&file, text);
+        }
+        assert_eq!(missed, [""; 0]);
     }
 
     #[test]

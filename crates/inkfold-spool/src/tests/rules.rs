@@ -6,12 +6,22 @@ use std::time::Duration;
 use super::*;
 use crate::fake::Fault;
 
+/// The name of the two example files of SCR-044.
+pub(super) const EXAMPLE: &str =
+    "000102030405060708090a0b0c0d0e0f-a0a1a2a3-a4a5-a6a7-a8a9-aaabacadaeaf.vsp";
+
+fn is_no_name(bad: &str) {
+    assert!(matches!(Name::new(bad), Err(Error::BadName)), "{bad:?}");
+}
+
 #[test]
 fn a_name_is_letters_digits_and_hyphens_before_the_ending() {
-    let longest = format!("{}.vsp", "a".repeat(251));
-    for good in ["a.vsp", "0az-9.vsp", "-.vsp", &longest] {
-        assert_eq!(Name::new(good).unwrap().as_str(), good);
+    assert_eq!(Name::new(EXAMPLE).unwrap().as_str(), EXAMPLE);
+    // Good names before SCR-044.
+    for bad in ["a.vsp", "0az-9.vsp", "-.vsp"] {
+        is_no_name(bad);
     }
+    is_no_name(&format!("{}.vsp", "a".repeat(251)));
     let too_long = format!("{}.vsp", "a".repeat(252));
     let bad = [
         "",
@@ -31,7 +41,16 @@ fn a_name_is_letters_digits_and_hyphens_before_the_ending() {
         &too_long,
     ];
     for bad in bad {
-        assert!(matches!(Name::new(bad), Err(Error::BadName)), "{bad:?}");
+        is_no_name(bad);
+    }
+    // The same faults in a name that is right but for them. The last one keeps the length in bytes.
+    for bad in [".", "/", "\\", "\0", "_", " ", "\u{e9}"] {
+        is_no_name(&EXAMPLE.replacen(&"0".repeat(bad.len()), bad, 1));
+    }
+    is_no_name(&EXAMPLE.replacen("000", "../", 1));
+    let stem = EXAMPLE.strip_suffix(".vsp").unwrap();
+    for ending in ["", ".VSP", ".vsp\n", ".vsp.vsp"] {
+        is_no_name(&format!("{stem}{ending}"));
     }
 }
 
@@ -39,15 +58,18 @@ fn a_name_is_letters_digits_and_hyphens_before_the_ending() {
 #[test]
 fn an_upper_case_name_is_refused() {
     for bad in ["A.vsp", "aBc.vsp", "0AZ-9.vsp"] {
-        assert!(matches!(Name::new(bad), Err(Error::BadName)), "{bad:?}");
+        is_no_name(bad);
     }
+    let stem = EXAMPLE.strip_suffix(".vsp").unwrap();
+    is_no_name(&format!("{}.vsp", stem.to_uppercase()));
+    is_no_name(&EXAMPLE.to_uppercase());
 }
 
 #[test]
 fn a_name_in_use_is_refused_in_every_directory() {
     let (fs, spool) = empty_spool(PLENTY);
-    let taken = |spool: &Spool| matches!(spool.create(name("a")), Err(Error::NameTaken));
-    let writer = spool.create(name("a")).unwrap().write(b"one").unwrap();
+    let taken = |spool: &Spool| matches!(spool.create_raw(name("a")), Err(Error::NameTaken));
+    let writer = spool.create_raw(name("a")).unwrap().write(b"one").unwrap();
     assert!(taken(&spool));
     writer.commit().unwrap();
     assert!(taken(&spool));
@@ -61,7 +83,7 @@ fn a_name_in_use_is_refused_in_every_directory() {
 #[test]
 fn a_record_is_read_as_it_was_written() {
     let (_, spool) = empty_spool(PLENTY);
-    let writer = spool.create(name("a")).unwrap();
+    let writer = spool.create_raw(name("a")).unwrap();
     writer
         .write(b"on")
         .unwrap()
@@ -73,9 +95,9 @@ fn a_record_is_read_as_it_was_written() {
         .unwrap();
     store(&spool, "empty", b"").unwrap();
 
-    let mut taken = spool.take(&name("a")).unwrap();
+    let taken = spool.take(&name("a")).unwrap();
     let mut bytes = Vec::new();
-    taken.read_to_end(&mut bytes).unwrap();
+    taken.open().unwrap().read_to_end(&mut bytes).unwrap();
     assert_eq!(
         (bytes.as_slice(), taken.len(), taken.is_empty()),
         (b"one".as_slice(), 3, false)
@@ -100,7 +122,7 @@ fn a_record_is_taken_once_until_it_is_dropped() {
 #[test]
 fn fr_3_nobody_takes_a_record_before_its_directory_is_synced() {
     let (fs, spool) = empty_spool(PLENTY);
-    let writer = spool.create(name("a")).unwrap().write(b"one").unwrap();
+    let writer = spool.create_raw(name("a")).unwrap().write(b"one").unwrap();
     fs.block_syncs();
     thread::scope(|scope| {
         let commit = scope.spawn(|| writer.commit());
@@ -126,12 +148,12 @@ fn inv_5_the_limit_holds_at_the_byte() {
     let (fs, spool) = empty_spool(5);
     assert_eq!(spool.limit_bytes(), 5);
     store(&spool, "a", b"1234").unwrap();
-    let writer = spool.create(name("b")).unwrap();
+    let writer = spool.create_raw(name("b")).unwrap();
     assert!(matches!(writer.write(b"56"), Err(Error::NoRoom)));
     assert_eq!(spool.used_bytes().unwrap(), 4);
     store(&spool, "b", b"5").unwrap();
     assert_eq!(spool.used_bytes().unwrap(), 5);
-    let writer = spool.create(name("c")).unwrap();
+    let writer = spool.create_raw(name("c")).unwrap();
     assert!(matches!(writer.write(b"6"), Err(Error::NoRoom)));
 
     // A taken record still counts; a removed one does not.
@@ -146,7 +168,7 @@ fn inv_5_the_limit_holds_at_the_byte() {
 #[test]
 fn inv_5_a_dropped_writer_gives_its_bytes_back() {
     let (fs, spool) = empty_spool(3);
-    drop(spool.create(name("a")).unwrap().write(b"one").unwrap());
+    drop(spool.create_raw(name("a")).unwrap().write(b"one").unwrap());
     assert_eq!(spool.used_bytes().unwrap(), 0);
     assert_eq!(live(&fs), Disk::new());
     store(&spool, "a", b"two").unwrap();
@@ -174,7 +196,7 @@ fn inv_5_a_removal_gives_its_bytes_back_only_after_its_sync() {
 fn inv_5_one_of_two_writers_gets_the_last_bytes() {
     for _ in 0..200 {
         let (fs, spool) = empty_spool(3);
-        let writers = ["a", "b"].map(|stem| spool.create(name(stem)).unwrap());
+        let writers = ["a", "b"].map(|stem| spool.create_raw(name(stem)).unwrap());
         let start = std::sync::Barrier::new(2);
         let results = thread::scope(|scope| {
             writers
@@ -203,7 +225,7 @@ fn inv_5_a_spool_above_its_limit_opens_keeps_everything_and_takes_nothing_new() 
         5,
     );
     assert_eq!(spool.used_bytes().unwrap(), 6);
-    assert!(matches!(spool.create(name("c")), Err(Error::NoRoom)));
+    assert!(matches!(spool.create_raw(name("c")), Err(Error::NoRoom)));
     assert_eq!(live(&fs), left);
     spool.take(&name("a")).unwrap().remove().unwrap();
     store(&spool, "c", b"34").unwrap();
@@ -284,7 +306,7 @@ fn a_record_costs_three_syncs_and_a_failed_delivery_none() {
 fn what_is_no_record_is_left_alone() {
     let mut left = disk(&[(Dir::Tmp, "a.txt", b"12"), (Dir::Ready, "a.txt", b"345")]);
     for dir in Dir::ALL {
-        left.insert((dir, "link.vsp".to_owned()), Node::Foreign);
+        left.insert((dir, name("link").as_str().to_owned()), Node::Foreign);
     }
     let fs = FakeFs::new(&left);
     let (spool, found) = open(&fs, PLENTY).unwrap();
@@ -297,7 +319,10 @@ fn what_is_no_record_is_left_alone() {
     assert_eq!(spool.used_bytes().unwrap(), 5);
     assert!(listed(&spool).is_empty());
     assert!(matches!(spool.take(&name("link")), Err(Error::NotFound)));
-    assert!(matches!(spool.create(name("link")), Err(Error::NameTaken)));
+    assert!(matches!(
+        spool.create_raw(name("link")),
+        Err(Error::NameTaken)
+    ));
     assert_eq!(live(&fs), left);
 }
 

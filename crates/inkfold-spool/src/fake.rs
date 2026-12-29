@@ -232,6 +232,17 @@ impl FakeFs {
         }
     }
 
+    /// Changes the bytes of a file in `ready` in place, so that an open handle sees it too.
+    pub(crate) fn change(&self, name: &str, act: impl FnOnce(&mut Vec<u8>)) {
+        let mut state = self.state();
+        let Some(Place::File(inode)) = state.seen(Dir::Ready, name) else {
+            panic!("no such file");
+        };
+        let inode = &mut state.inodes[inode];
+        act(&mut inode.bytes);
+        inode.synced = inode.bytes.len();
+    }
+
     fn operation<T>(&self, act: impl FnOnce(&mut State) -> io::Result<T>) -> io::Result<T> {
         let mut state = self.state();
         let number = state.operations;
@@ -309,8 +320,8 @@ impl Fs for FakeFs {
     fn open(&self, dir: Dir, name: &str) -> io::Result<Box<dyn Read + Send>> {
         self.operation(|state| match state.seen(dir, name) {
             Some(Place::File(inode)) => {
-                let bytes = state.inodes[inode].bytes.clone();
-                Ok(Box::new(io::Cursor::new(bytes)) as Box<dyn Read + Send>)
+                let fs = self.clone();
+                Ok(Box::new(FakeReader { fs, inode, at: 0 }) as Box<dyn Read + Send>)
             }
             _ => Err(ErrorKind::NotFound.into()),
         })
@@ -357,6 +368,29 @@ impl Fs for FakeFs {
             });
             Ok(())
         })
+    }
+}
+
+/// The most bytes that one read gives, so that a reader has to go on after a short one.
+const MOST_READ: usize = 50;
+
+struct FakeReader {
+    fs: FakeFs,
+    inode: usize,
+    at: usize,
+}
+
+impl Read for FakeReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.fs.operation(|state| {
+            let left = state.inodes[self.inode].bytes.get(self.at..);
+            let left = left.unwrap_or_default();
+            let len = left.len().min(buffer.len()).min(MOST_READ);
+            buffer[..len].copy_from_slice(&left[..len]);
+            Ok(len)
+        })?;
+        self.at += read;
+        Ok(read)
     }
 }
 

@@ -66,10 +66,10 @@ fn run(script: Script, faults: &[(usize, Fault)]) -> (FakeFs, Expected, usize) {
 
 /// Starts on every one of these disks, and again after a fault at every operation of that start, until
 /// no disk is new.
-fn check_every_start(mut left: BTreeSet<(Disk, Expected)>) {
+fn check_every_start(mut left: BTreeSet<(Disk, Expected)>, check: impl Fn(&Spool)) {
     let mut done = BTreeSet::new();
     while let Some((disk, expected)) = left.pop_first() {
-        check_start(&disk, &expected, PLENTY);
+        check(&check_start(&disk, &expected, PLENTY).1);
         let fs = FakeFs::new(&disk);
         assert!(open(&fs, PLENTY).is_ok());
         for operation in 0..fs.operations() {
@@ -89,11 +89,16 @@ fn check_every_start(mut left: BTreeSet<(Disk, Expected)>) {
     }
 }
 
-fn check_every_fault(script: Script) {
-    let (_, _, operations) = run(script, &[]);
+/// `run` runs a program with these faults and gives what it left, what it was told, and its number of
+/// operations. `check` looks at the spool after every start.
+pub(super) fn check_every_fault(
+    run: impl Fn(&[(usize, Fault)]) -> (FakeFs, Expected, usize),
+    check: impl Fn(&Spool),
+) {
+    let (_, _, operations) = run(&[]);
     let mut left = BTreeSet::new();
     let mut add = |faults: &[(usize, Fault)]| {
-        let (fs, expected, _) = run(script, faults);
+        let (fs, expected, _) = run(faults);
         left.extend(
             fs.all_crashes()
                 .into_iter()
@@ -115,27 +120,27 @@ fn check_every_fault(script: Script) {
             }
         }
     }
-    check_every_start(left);
+    check_every_start(left, check);
 }
 
 #[test]
 fn fr_3_one_record_survives_a_fault_at_every_step() {
-    check_every_fault(ONE_RECORD);
+    check_every_fault(|faults| run(ONE_RECORD, faults), |_| ());
 }
 
 #[test]
 fn fr_3_two_records_survive_a_fault_at_every_step() {
-    check_every_fault(TWO_RECORDS);
+    check_every_fault(|faults| run(TWO_RECORDS, faults), |_| ());
 }
 
 /// The fake has to see a store that reports success too early, or the tests above prove nothing.
 #[test]
 fn fr_3_the_fake_catches_a_success_before_the_sync_of_ready() {
     let fs = FakeFs::new(&Disk::new());
-    let mut file = fs.create(Dir::Tmp, "a.vsp").unwrap();
+    let mut file = fs.create(Dir::Tmp, name("a").as_str()).unwrap();
     file.write(b"one").unwrap();
     file.sync().unwrap();
-    fs.publish("a.vsp").unwrap();
+    fs.publish(name("a").as_str()).unwrap();
     let whole: &[u8] = b"one";
     let (tmp, ready) = ((Dir::Tmp, "a.vsp", whole), (Dir::Ready, "a.vsp", whole));
     // In neither directory, in one of them, or in both.

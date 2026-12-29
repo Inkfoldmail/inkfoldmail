@@ -1,14 +1,17 @@
 #![forbid(unsafe_code)]
-//! Crash-safe ciphertext spool (spec B5.3): the write order, the two directories, what a start does, and
-//! the byte limit. A record is opaque bytes here.
+//! Crash-safe ciphertext spool (spec B5.3): the write order, the two directories, what a start does, the
+//! byte limit, and the bytes of a record's file (SCR-044). The parts of a record are opaque ciphertext here.
 //!
 //! `tmp` holds what is being written and `ready` what is stored. A file in `ready` is never renamed: until
 //! both directories were synced, a power cut could leave it in neither. Which records are taken, on their
 //! way to the vault, is known in memory only. The calls block, on the disk and on each other.
 
+mod budget;
 mod error;
+mod format;
 mod fs;
 mod name;
+mod record;
 
 #[cfg(test)]
 mod fake;
@@ -21,8 +24,13 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
 use std::sync::{Mutex, MutexGuard};
 
+pub use budget::Budget;
 pub use error::Error;
+#[doc(hidden)]
+pub use format::{Checked, check};
+pub use format::{Parts, VspHeader};
 pub use name::Name;
+pub use record::{Record, RecordWriter};
 
 use fs::{Dir, Entry, Fs, NewFile, StdFs};
 
@@ -103,12 +111,8 @@ impl Spool {
         Ok((spool, found))
     }
 
-    /// Starts a record. Nothing is stored before [`Writer::commit`] returns.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NameTaken`] if a record of that name is being written or is stored.
-    pub fn create(&self, name: Name) -> Result<Writer<'_>, Error> {
+    /// Starts a file of any bytes. Nothing is stored before [`Writer::commit`] returns.
+    fn create_raw(&self, name: Name) -> Result<Writer<'_>, Error> {
         let _taken = self.taken()?;
         // A spool above its limit takes no record, not even an empty one.
         self.charge(0)?;
@@ -145,7 +149,7 @@ impl Spool {
         }))
     }
 
-    /// Marks a stored record as taken and opens it. Dropping it ends the mark. Nothing changes on the disk.
+    /// Marks a stored record as taken. Dropping it ends the mark. Nothing changes on the disk.
     ///
     /// The marks have no bound of their own: there are as many as the caller holds.
     ///
@@ -160,10 +164,8 @@ impl Spool {
         let Some(Entry::File(len)) = self.fs.stat(Dir::Ready, name.as_ref())? else {
             return Err(Error::NotFound);
         };
-        let file = self.fs.open(Dir::Ready, name.as_str())?;
         taken.insert(name.clone());
         Ok(Taken {
-            file,
             mark: Mark {
                 spool: self,
                 name: name.clone(),
@@ -252,8 +254,8 @@ impl Spool {
     }
 }
 
-/// A record that is being written. Dropping it before [`Writer::commit`] removes what was written.
-pub struct Writer<'a> {
+/// A file that is being written. Dropping it before [`Writer::commit`] removes what was written.
+struct Writer<'a> {
     // Declared first, so that it is closed before its file is removed.
     file: Box<dyn NewFile>,
     entry: Unstored<'a>,
@@ -261,13 +263,7 @@ pub struct Writer<'a> {
 
 impl Writer<'_> {
     /// Adds a piece. A failure ends the record, so the writer comes back only after a success.
-    ///
-    /// # Errors
-    ///
-    /// [`Error::NoRoom`] if the piece would pass the limit or the disk is full. If the file cannot be
-    /// removed after a failure, the caller gets that error, and the bytes stay counted until the next start
-    /// empties `tmp`, even if the file is gone. The limit then errs on the safe side.
-    pub fn write(self, bytes: &[u8]) -> Result<Self, Error> {
+    fn write(self, bytes: &[u8]) -> Result<Self, Error> {
         let Self {
             mut file,
             mut entry,
@@ -287,14 +283,14 @@ impl Writer<'_> {
         }
     }
 
-    /// Stores the record: only after a success is it safe to tell the sender so. After an error it is not
-    /// stored, unless the spool has stopped: then the record may be there at the next start.
-    ///
-    /// # Errors
-    ///
-    /// A step failed. It is not tried again. [`Error::NameTaken`] if `ready` has the name: a store never
-    /// replaces a file.
-    pub fn commit(self) -> Result<(), Error> {
+    /// Ends the record without storing it, and returns what the caller has to know.
+    fn fail(self, cause: Error) -> Error {
+        let Self { file, entry } = self;
+        drop(file);
+        entry.fail(cause)
+    }
+
+    fn commit(self) -> Result<(), Error> {
         let Self {
             mut file,
             mut entry,
@@ -354,14 +350,14 @@ impl Drop for Unstored<'_> {
     }
 }
 
-/// A record on its way to the vault. Reading it gives its bytes. Dropping it lets it be taken again.
+/// A record on its way to the vault. [`Taken::check`] gives its content. Dropping it lets it be taken again.
 pub struct Taken<'a> {
-    file: Box<dyn Read + Send>,
     mark: Mark<'a>,
     len: u64,
 }
 
 impl Taken<'_> {
+    /// The length of the whole file.
     #[must_use]
     pub fn len(&self) -> u64 {
         self.len
@@ -372,6 +368,13 @@ impl Taken<'_> {
         self.len == 0
     }
 
+    fn open(&self) -> Result<Reading<'_>, Error> {
+        let spool = self.mark.spool;
+        spool.running()?;
+        let file = spool.fs.open(Dir::Ready, self.mark.name.as_str())?;
+        Ok(Reading { spool, file })
+    }
+
     /// Ends the record, after the vault's `Ack`. After a success it never comes back.
     ///
     /// # Errors
@@ -379,8 +382,7 @@ impl Taken<'_> {
     /// The file could not be removed, and the record can be taken again. Or nobody knows whether it was
     /// removed, or the directory could not be synced, and the spool has stopped.
     pub fn remove(self) -> Result<(), Error> {
-        let Self { file, mark, len } = self;
-        drop(file);
+        let Self { mark, len } = self;
         let spool = mark.spool;
         // Declared after `mark`, so that the lock is free again when `mark` ends.
         let _taken = spool.taken()?;
@@ -398,9 +400,15 @@ impl Taken<'_> {
     }
 }
 
-impl Read for Taken<'_> {
+/// The bytes of a taken file, from the first on, until the spool stops.
+struct Reading<'a> {
+    spool: &'a Spool,
+    file: Box<dyn Read + Send>,
+}
+
+impl Read for Reading<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.mark.spool.running().map_err(io::Error::other)?;
+        self.spool.running().map_err(io::Error::other)?;
         self.file.read(buffer)
     }
 }

@@ -250,8 +250,8 @@ pilot that matters, or a promise to members that deletion leaves no trace.
 - **B (recommended).** A read in front of step 1, and the same check again inside the transaction. The four steps and their order stay.
   - *Before step 1*, the store asks in this order: is the delivery id known; is there a mailbox for it; would it pass the limit?
     A known id, a missing mailbox or a full quota ends the call before the body is read.
-  - *Inside the transaction*, which takes the write lock at its start, the store asks for the id again. This check and the `CHECK` on `quota`
-    decide. The first read only saves work. (B9 wants the quota inside the transaction, and it is.)
+  - *Inside the transaction*, which takes the write lock at its start, the store asks for the id and the mailbox again. These checks and the `CHECK` on
+    `quota` decide. The first read only saves work. (B9 wants the quota inside the transaction, and it is.)
 
   Cost: one short read for each delivery. Two deliveries of one id at the same moment can still both write a blob; the
   second one rolls back and deletes its own. Invariant: none.
@@ -614,9 +614,9 @@ The request does not fix these. The card of T16b, or of T17a where it says so, d
 - the time for `ingest_dedupe.at`: the caller passes the time, and the store rounds it;
 - a full disk in a test (T17 OP-6): no test feature (card T16b); a record whose two ids differ (T17 OP-7): as T17 recommends.
 
-## The proposed `spec/account.sql` for the subset
+## `spec/account.sql` for the subset
 
-This is a proposal inside this request. The file is not created and `contracts.lock` is not touched. The `CREATE` lines are B5.5, word for word, except the one of `quota`. The card says that the comments marked "SCR-038" are part of the contract. What it holds is a choice too:
+`spec/account.sql` holds this text, and `contracts.lock` has its line; both came with the pull request that accepted this request. The `CREATE` lines are B5.5, word for word, except the one of `quota`. The card says that the comments marked "SCR-038" are part of the contract. What it holds is a choice too:
 
 - **A (recommended).** The nine statements that a delivery uses. Cost: T16c adds the rest (`meta`, `email_keyword`, `push_outbox` and the others) through an accepted request and a
   new line in `contracts.lock`. Until the first real install, the file is rewritten and stays version 1, and databases made by tests are thrown away. After it, every change is a

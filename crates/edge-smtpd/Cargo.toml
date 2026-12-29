@@ -7,11 +7,11 @@ publish.workspace = true
 [dependencies]
 inkfold-obs = { path = "../inkfold-obs" }
 inkfold-smtp-codec = { path = "../inkfold-smtp-codec" }
-tokio = { version = "1.55.1", default-features = false, features = ["io-util", "time"] }
+tokio = { version = "1.55.1", default-features = false, features = ["io-util", "net", "rt", "time"] }
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
-tokio = { version = "1.55.1", default-features = false, features = ["rt", "test-util"] }
+tokio = { version = "1.55.1", default-features = false, features = ["test-util"] }
 
 [lints]
 workspace = true

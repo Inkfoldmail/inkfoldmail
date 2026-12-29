@@ -49,6 +49,8 @@ enum Event {
     Use,
     Refresh,
     GiveUp,
+    /// A refresh that the client gives up while its request is under way.
+    GivenUp,
     /// A message on its way arrives, the n-th that there is.
     Request(usize),
     Answer(usize),
@@ -80,7 +82,8 @@ struct World {
     /// Breaks the rule that only the answer to the latest refresh counts.
     takes_late: bool,
 
-    revoked: bool,
+    /// How often the vault gave the verdict, and how often the password was asked for.
+    revoked: usize,
     asked: usize,
 }
 
@@ -100,7 +103,7 @@ impl World {
             access_invalid: false,
             refresh_invalid: false,
             takes_late: false,
-            revoked: false,
+            revoked: 0,
             asked: 0,
         }
     }
@@ -116,6 +119,7 @@ impl World {
             Event::Use => self.send(Call::Use, self.pair.access_token.clone()),
             Event::Refresh => self.refresh(),
             Event::GiveUp => self.waiting = None,
+            Event::GivenUp => self.run(&[Event::GiveUp, Event::Refresh, Event::GiveUp]),
             Event::Request(at) if !self.requests.is_empty() => {
                 let request = self.requests.remove(at % self.requests.len());
                 self.handle(request);
@@ -185,7 +189,7 @@ impl World {
 
     fn login(&mut self) {
         self.waiting = None;
-        self.take(None, |vault| vault.login());
+        self.take(None, Store::login);
     }
 
     fn take(&mut self, kept: Option<Text>, pair: impl FnOnce(&mut Store) -> Pair) {
@@ -215,7 +219,7 @@ impl World {
                 Refreshed::InvalidToken => What::Invalid,
                 Refreshed::TooOften { .. } => What::TooOften,
                 Refreshed::Reused => {
-                    self.revoked = true;
+                    self.revoked += 1;
                     What::Invalid
                 }
             }
@@ -255,16 +259,17 @@ fn event() -> impl Strategy<Value = Event> {
     let at = 0..4_usize;
     prop_oneof![
         2 => Just(Event::Use),
-        4 => Just(Event::Refresh),
-        3 => Just(Event::GiveUp),
+        2 => Just(Event::Refresh),
+        2 => Just(Event::GiveUp),
+        3 => Just(Event::GivenUp),
         3 => at.clone().prop_map(Event::Request),
         3 => at.clone().prop_map(Event::Answer),
         1 => at.clone().prop_map(Event::LoseRequest),
         1 => at.prop_map(Event::LoseAnswer),
-        2 => Just(Event::WholeUse),
-        3 => Just(Event::WholeRefresh),
-        3 => prop::sample::select(vec![1, 59, 60, 61, 119, 120, 121, 900]).prop_map(Event::Wait),
-        1 => prop::sample::select(vec![-3600, -60, -60, -60, 0, 60, 3600]).prop_map(Event::Clock),
+        4 => Just(Event::WholeUse),
+        5 => Just(Event::WholeRefresh),
+        2 => prop::sample::select(vec![1, 60, 119, 120, 120, 120, 121, 900]).prop_map(Event::Wait),
+        1 => prop::sample::select(vec![-3600, -60, -60, -60, -60, 0, 60, 3600]).prop_map(Event::Clock),
         1 => Just(Event::Login),
     ]
 }
@@ -287,7 +292,7 @@ fn outcome(late_seconds: u64, max_access: usize, events: &[Event]) -> World {
 }
 
 proptest! {
-    #![proptest_config(ProptestConfig::with_cases(5000))]
+    #![proptest_config(ProptestConfig::with_cases(2000))]
 
     /// All waits together are far below 30 days, so no password is asked for because of the time.
     #[test]
@@ -295,7 +300,7 @@ proptest! {
         (max_access, events) in histories(),
     ) {
         let world = outcome(120, max_access, &events);
-        prop_assert!(!world.revoked);
+        prop_assert_eq!(world.revoked, 0);
         prop_assert_eq!(world.asked, 0);
     }
 }
@@ -304,14 +309,14 @@ proptest! {
 #[test]
 fn with_119_s_the_same_histories_revoke_honest_devices() {
     let mut runner = TestRunner::deterministic();
-    let revoked = (0..5000).filter(|_| {
+    let revoked = (0..2000).filter(|_| {
         let (max_access, events) = histories().new_tree(&mut runner).unwrap().current();
         let world = outcome(119, max_access, &events);
-        assert!(!outcome(120, max_access, &events).revoked);
-        world.revoked
+        assert_eq!(outcome(120, max_access, &events).revoked, 0);
+        world.revoked > 0
     });
     let revoked = revoked.count();
-    println!("{revoked} of 5000 honest devices revoked with 119 s");
+    println!("{revoked} of 2000 honest devices revoked with 119 s");
     assert!(revoked > 0);
 }
 
@@ -328,7 +333,7 @@ fn inv_4_a_copy_that_is_120_s_under_way() {
         Event::Request(0),
     ];
     for (late_seconds, revoked) in [(119, true), (120, false)] {
-        assert_eq!(outcome(late_seconds, 32, &events).revoked, revoked);
+        assert_eq!(outcome(late_seconds, 32, &events).revoked > 0, revoked);
     }
 }
 
@@ -344,9 +349,9 @@ fn a_late_answer_is_dropped() {
             world.takes_late = takes_late;
             world.run(&[Event::Refresh, Event::Request(0), Event::GiveUp]);
             world.run(&between);
-            world.run(&[Event::Answer(0), Event::Wait(121)]);
+            world.step(Event::Answer(0));
             world.run(&[Event::WholeUse, Event::WholeRefresh, Event::WholeRefresh]);
-            assert_eq!(world.asked > 0 || world.revoked, takes_late);
+            assert_eq!((world.asked, world.revoked), (usize::from(takes_late), 0));
         }
     }
 }

@@ -171,26 +171,26 @@ impl Tokens {
 
     /// The access token with this hash, if it is alive. Changes nothing, so it is no use of the token.
     #[must_use]
-    pub fn access(&self, sent: &TokenHash, now: u64) -> Option<&AccessToken> {
+    pub fn access(&self, hash: &TokenHash, now: u64) -> Option<&AccessToken> {
         self.access
             .iter()
-            .find(|token| token.sha256.is(sent) && now < token.end)
+            .find(|token| token.sha256.is(hash) && now < token.end)
     }
 
     /// What a refresh with this token would meet. Changes nothing. `spent` is the caller's record of this
     /// hash, if it has one for this device.
     pub fn judge(
         &self,
-        sent: &TokenHash,
+        hash: &TokenHash,
         spent: Option<&SpentToken>,
         now: u64,
         rules: &Rules,
     ) -> Judgment {
         let mut live = self.newest.iter().chain(&self.replaced);
-        if live.any(|token| token.sha256.is(sent) && now < token.end) {
+        if live.any(|token| token.sha256.is(hash) && now < token.end) {
             return Judgment::Live;
         }
-        match spent.filter(|token| token.sha256.is(sent) && now < token.end) {
+        match spent.filter(|token| token.sha256.is(hash) && now < token.end) {
             None => Judgment::Unknown,
             // A clock that was set back gives 0.
             Some(token) if now.saturating_sub(token.since) <= rules.late_seconds => {
@@ -221,13 +221,13 @@ impl Tokens {
     /// [`NoRandomness`].
     pub fn refresh(
         mut self,
-        sent: &TokenHash,
+        hash: &TokenHash,
         spent: Option<&SpentToken>,
         jkt: &str,
         now: u64,
         rules: &Rules,
     ) -> Result<Step<Refreshed>, NoRandomness> {
-        match self.judge(sent, spent, now, rules) {
+        match self.judge(hash, spent, now, rules) {
             Judgment::Unknown | Judgment::LateCopy => {
                 return Ok(self.unchanged(Refreshed::InvalidToken));
             }
@@ -236,7 +236,7 @@ impl Tokens {
         }
 
         // Sending the replaced token says that the newest pair never arrived, so that pair ends.
-        let lost = self.newest.filter(|newest| !newest.sha256.is(sent));
+        let lost = self.newest.filter(|newest| !newest.sha256.is(hash));
         let stays = |token: &AccessToken| {
             now < token.end && !lost.is_some_and(|lost| token.pair.is(&lost.sha256))
         };
@@ -271,8 +271,8 @@ impl Tokens {
     }
 
     /// A request with this access token has passed both steps of its proof, for an active account.
-    pub fn use_access(mut self, sent: &TokenHash, now: u64) -> Step<Result<(), InvalidToken>> {
-        let Some(token) = self.access(sent, now) else {
+    pub fn use_access(mut self, hash: &TokenHash, now: u64) -> Step<Result<(), InvalidToken>> {
+        let Some(token) = self.access(hash, now) else {
             return self.unchanged(Err(InvalidToken));
         };
         let pair = token.pair;
@@ -289,8 +289,8 @@ impl Tokens {
     }
 
     /// A logout with this access token. One that a login has overtaken changes nothing.
-    pub fn logout(self, sent: &TokenHash, now: u64) -> Step<Result<(), InvalidToken>> {
-        if self.access(sent, now).is_none() {
+    pub fn logout(self, hash: &TokenHash, now: u64) -> Step<Result<(), InvalidToken>> {
+        if self.access(hash, now).is_none() {
             return self.unchanged(Err(InvalidToken));
         }
         Step {

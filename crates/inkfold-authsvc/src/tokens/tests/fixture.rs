@@ -30,11 +30,13 @@ pub fn kind(answer: &Refreshed) -> Kind {
     }
 }
 
+type Access = ([u8; 32], String, u64, [u8; 32], Origin);
+
 /// All that is stored, as numbers.
 #[derive(Debug, PartialEq)]
 pub struct Stored {
     refresh: [Option<([u8; 32], u64)>; 2],
-    access: Vec<([u8; 32], String, u64, [u8; 32], Origin)>,
+    access: Vec<Access>,
     spent: Vec<([u8; 32], u64, u64)>,
 }
 
@@ -96,12 +98,12 @@ impl Store {
     }
 
     pub fn answer(&mut self, token: &str) -> Refreshed {
-        let sent = TokenHash::of(token);
-        let spent = self.spent(&sent);
+        let hash = TokenHash::of(token);
+        let spent = self.spent(&hash);
         let step = self
             .tokens
             .clone()
-            .refresh(&sent, spent.as_ref(), "key-1", self.now, &self.rules)
+            .refresh(&hash, spent.as_ref(), "key-1", self.now, &self.rules)
             .unwrap();
         self.keep(step)
     }

@@ -6,16 +6,15 @@ use super::*;
 #[test]
 fn inv_4_a_lost_answer_costs_nothing() {
     let (mut store, first) = Store::logged_in();
-    let lost = [(); 3].map(|()| {
+    let [one, two, arrived] = [(); 3].map(|()| {
         store.now += 1000;
         store.refresh(&first.refresh_token)
     });
-    let [one, two, last] = lost;
     for unused in [one, two] {
         assert_eq!(store.unchanged(&unused.refresh_token), Kind::Invalid);
         assert!(!store.uses(&unused.access_token));
     }
-    assert!(store.uses(&last.access_token));
+    assert!(store.uses(&arrived.access_token));
 }
 
 /// refresh(R1), again refresh(R1), the second pair is used, and then the first copy arrives.

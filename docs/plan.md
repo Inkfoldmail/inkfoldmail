@@ -138,7 +138,7 @@ card's own branch and arrives here when that card merges.
 | [T23b](../plan/tasks/T23.md) | the queue, the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
-| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; merges after SCR-033 is accepted |
+| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; waits for T01h; merges after SCR-033 is accepted |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | none | none | waits for T27c1, T01h and T27e |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | none | none | not released; waits for T27e and SCR-075 |
 | [T28b to T28f](../plan/tasks/T28.md) | the sandboxes of the other processes that start | none | none | each waits for T28a and the start of its process |

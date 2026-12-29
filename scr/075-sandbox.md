@@ -86,7 +86,7 @@ At step 4: no Landlock; the ruleset is not fully in force at ABI 1; a path of th
 
 The table of B3.1 takes decision 4's views. **In the row of `edge-gate`,** "links only `rustix` and `tokio`; no TLS library" becomes "links only the crates of layering rule 2 (B4); no TLS library". Rule 2 of B4 becomes the sentence of decision 2. Under the table:
 
-> Each process confines itself with Landlock and seccomp before it starts a second thread, reads a key or opens a socket that can receive, and does not start if the kernel refuses. The filter is a list of allowed calls; any other ends the process. Landlock's first version (Linux 5.13) is required. Older kernels do not enforce the limits on truncation, TCP ports and Unix sockets by path; there file owners and modes, the UID check of each socket and the filter hold, and each process logs at its start which version it found.
+> Each process confines itself with Landlock and seccomp before it starts a second thread, reads a key or opens a socket that can receive, and does not start if the kernel refuses. The filter is a list of allowed calls; any other ends the process. Landlock's first version (Linux 5.13) is required, or the process does not start. The limits on truncation are enforced from Linux 6.2, on TCP ports from 6.7, on Unix sockets by path from 7.1. On a kernel between 5.13 and those, file owners and modes, the UID check of each socket and the filter hold, and each process logs at its start which version it found.
 
 ## What this does not decide
 

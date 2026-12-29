@@ -13,7 +13,7 @@ use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
-use crate::link::{Ended, Link, NotWhole, Port};
+use crate::link::{Ended, Link, NotWhole, Port, Stream};
 
 /// The time for a frame in these tests.
 pub const WAIT: Duration = Duration::from_secs(20);
@@ -162,12 +162,23 @@ pub struct Vault {
 
 impl Vault {
     /// Connects `link`. `pipe` is how many bytes fit into each direction.
-    pub fn connect(mut link: Link, port: &Arc<FakePort>, pipe: usize) -> Self {
+    pub fn connect(link: Link, port: &Arc<FakePort>, pipe: usize) -> Self {
+        Self::connect_over(link, port, pipe, join)
+    }
+
+    /// Connects `link` over what `stream` makes of its reading and its writing pipe.
+    pub fn connect_over<S: Stream + 'static>(
+        mut link: Link,
+        port: &Arc<FakePort>,
+        pipe: usize,
+        stream: impl FnOnce(DuplexStream, DuplexStream) -> S,
+    ) -> Self {
         let (to_edge, input) = duplex(pipe);
         let (from_edge, output) = duplex(pipe);
+        let stream = stream(input, output);
         let shared = Arc::clone(port);
         let link = tokio::spawn(async move {
-            let ended = link.serve(join(input, output), &*shared).await;
+            let ended = link.serve(stream, &*shared).await;
             (link, ended)
         });
         Self {

@@ -1,12 +1,16 @@
 //! What comes in: the pieces, the time for a frame, and what is refused.
 
+use std::pin::Pin;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use inkfold_evp::{FrameError, KeyBundle, VaultToEdge};
-use tokio::io::AsyncWriteExt;
+use tokio::io::{self, AsyncRead, DuplexStream, ReadBuf, join};
 use tokio::time::{Instant, advance, sleep};
 
-use super::fakes::{TICK, WAIT, ack, bytes, paused, pong, seconds, soon, start};
+use super::fakes::{FakePort, TICK, Vault, WAIT, ack, bytes, link, paused, pong, seconds, start};
 use crate::link::{End, Ended};
 
 const PIPE: usize = 8192;
@@ -116,6 +120,23 @@ fn four_records_without_an_answer_for_three_days_do_not_end_the_link() {
     });
 }
 
+/// Counts the bytes that the link takes from the stream.
+struct Counted(DuplexStream, Arc<AtomicUsize>);
+
+impl AsyncRead for Counted {
+    fn poll_read(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        buffer: &mut ReadBuf<'_>,
+    ) -> Poll<io::Result<()>> {
+        let before = buffer.filled().len();
+        let read = Pin::new(&mut self.0).poll_read(context, buffer);
+        self.1
+            .fetch_add(buffer.filled().len() - before, Ordering::Relaxed);
+        read
+    }
+}
+
 #[test]
 fn inv_5_a_refused_frame_ends_the_link_and_what_is_behind_it_stays_unread() {
     for (frame, error) in [
@@ -126,15 +147,17 @@ fn inv_5_a_refused_frame_ends_the_link_and_what_is_behind_it_stays_unread() {
         (&[0, 0, 0, 3, 0x85, 0, 0xaa], FrameError::Body),
     ] {
         paused(async {
-            let mut vault = start([], PIPE);
+            // The pipe holds all of it, so only the size of a read limits what is taken.
             let stream = [frame, &vec![0; 1 << 20]].concat();
-            let mut sent = 0;
-            // It fails once the link has ended. Until then it takes what the pipe holds and what was read.
-            while let Ok(length) = soon(vault.to_edge.write(&stream[sent..])).await {
-                sent += length;
-            }
+            let port = Arc::new(FakePort::default());
+            let taken = Arc::new(AtomicUsize::new(0));
+            let counter = Arc::clone(&taken);
+            let counted = |input, output| join(Counted(input, counter), output);
+            let mut vault = Vault::connect_over(link(), &port, stream.len(), counted);
+            vault.say(&stream).await;
             assert_eq!(vault.ended().await.1, quietly(End::Refused(error)));
-            assert!(sent <= PIPE + 4096, "{sent}");
+            let taken = taken.load(Ordering::Relaxed);
+            assert!((frame.len()..=4096).contains(&taken), "{taken}");
         });
     }
 }

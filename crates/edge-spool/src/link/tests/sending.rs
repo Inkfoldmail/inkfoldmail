@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use inkfold_evp::{Key, Uuid};
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, BufWriter, join};
 use tokio::time::{Instant, sleep};
 
 use super::fakes::{
@@ -51,6 +51,50 @@ fn a_long_body_and_many_frames_do_not_block_each_other() {
         vault.ack(2).await;
         sleep(TICK).await;
         assert_eq!(vault.port.delivered(), [1, 2]);
+        assert_eq!(vault.close().await.1.not_in_flight, 0);
+    });
+}
+
+/// A stream that buffers, as TLS may, would keep the end of a record back.
+#[test]
+fn a_record_is_flushed_out_of_a_stream_that_buffers() {
+    paused(async {
+        let port = Arc::new(FakePort::default());
+        port.add([1]);
+        let buffered = |input, output| join(input, BufWriter::new(output));
+        let mut vault = Vault::connect_over(link(), &port, PIPE, buffered);
+        assert_eq!(vault.record().await, 1);
+        vault.ack(1).await;
+        sleep(TICK).await;
+        assert_eq!(port.delivered(), [1]);
+    });
+}
+
+/// SCR-042, open point 1: the deletion after the `Ack` failed, so the port gives the record again.
+#[test]
+fn a_record_whose_deletion_failed_goes_again() {
+    paused(async {
+        let mut vault = start([1, 2], PIPE);
+        let port = Arc::clone(&vault.port);
+        assert_eq!(vault.records(2).await, [1, 2]);
+        vault.ack(1).await;
+        sleep(seconds(60)).await;
+        port.add([1]);
+        assert_eq!(vault.record().await, 1);
+        vault.ack(1).await;
+        sleep(TICK).await;
+        assert_eq!(port.delivered(), [1, 1]);
+
+        // And over the next connection, where 2 was lost and waits its step.
+        let (link, ended) = vault.close().await;
+        assert_eq!(ended.not_in_flight, 0);
+        port.add([1]);
+        let mut vault = Vault::connect(link, &port, PIPE);
+        assert_eq!(vault.records(2).await, [1, 2]);
+        vault.ack(1).await;
+        vault.ack(2).await;
+        sleep(TICK).await;
+        assert_eq!(port.delivered(), [1, 1, 1, 2]);
         assert_eq!(vault.close().await.1.not_in_flight, 0);
     });
 }

@@ -95,3 +95,6 @@ dev-allow edge-smtpd proptest
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.
 dev-allow inkfold-classify proptest
+# Not in B4: task card T13a. The provider is a feature of rustls and has no name here.
+allow edge-keyd inkfold-obs tokio rustls
+dev-allow edge-keyd proptest

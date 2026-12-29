@@ -1178,7 +1178,10 @@ fn the_transaction_holds_the_write_lock_from_its_start() {
             Ok(())
         });
         assert_eq!(send(&store, 2, b"body"), Inserted::Committed);
-        assert_eq!(*locked.lock().unwrap(), STEPS[4..13]);
+        assert_eq!(std::mem::take(&mut *locked.lock().unwrap()), STEPS[4..13]);
+        let again = store.add_mailbox(ALICE, Role::Inbox, b"");
+        assert_eq!(again, Err(StoreError::MailboxExists));
+        assert_eq!(*locked.lock().unwrap(), [Step::Begun, Step::RollBack]);
     });
 }
 

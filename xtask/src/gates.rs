@@ -281,6 +281,7 @@ fn advisory_database_present() -> bool {
 
 pub fn cargo_home() -> Option<PathBuf> {
     std::env::var_os("CARGO_HOME")
+        .filter(|home| !home.is_empty())
         .map(PathBuf::from)
         .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")))
 }

@@ -437,6 +437,60 @@ fn a_database_whose_wal_cannot_be_written_does_not_open() {
     }
 }
 
+/// The length of the log beside the database, 0 if there is none.
+fn log_length(dir: &Dir) -> u64 {
+    fs::metadata(dir.0.join("system.db-wal")).map_or(0, |file| file.len())
+}
+
+#[test]
+fn what_stands_in_the_log_is_settled_by_open_also_beside_an_idle_connection() {
+    let dir = Dir::new();
+    let first = dir.with_devices();
+    assert_eq!(revoke(&first, ANNAS), Revoked::Now);
+    assert!(log_length(&dir) > 0);
+
+    let second = SystemDb::open(&dir.file(), 5).unwrap();
+    assert_eq!(log_length(&dir), 0);
+    assert_eq!(revoke(&second, ANNAS), Revoked::Already);
+    // The first goes on as before, and each sees what the other writes.
+    assert!(revoked(&first, ANNAS));
+    assert_eq!(revoke(&first, BENS), Revoked::Now);
+    assert!(revoked(&second, BENS));
+}
+
+/// Takes the 5 seconds that `SQLite` waits for the reader.
+#[test]
+fn a_log_that_cannot_be_settled_is_an_error_of_open() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+    let reader = crate::open(&dir.file()).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT * FROM device_index;")
+        .unwrap();
+    let code = ffi::SQLITE_BUSY;
+    let busy = Some(SystemError::Database(Error::Sqlite { code }));
+    assert_eq!(SystemDb::open(&dir.file(), 5).err(), busy);
+
+    reader.execute_batch("COMMIT").unwrap();
+    let again = SystemDb::open(&dir.file(), 5).unwrap();
+    assert_eq!(revoke(&again, ANNAS), Revoked::Already);
+}
+
+/// A revocation is on disk before `revoke` returns only with `synchronous=FULL`, which is 2.
+#[test]
+fn a_database_syncs_each_commit() {
+    let dir = Dir::new();
+    let made = SystemDb::create(&dir.file(), 5).unwrap();
+    let opened = SystemDb::open(&dir.file(), 5).unwrap();
+    for db in [&made, &opened] {
+        let mode: i64 = lock(&db.writer)
+            .pragma_query_value(None, "synchronous", |row| row.get(0))
+            .unwrap();
+        assert_eq!(mode, 2);
+    }
+}
+
 /// At every step of `revoke`, which holds the writer from the first to the last.
 #[test]
 fn a_lookup_does_not_wait_for_a_revoke() {
@@ -581,7 +635,10 @@ fn a_crash_before_the_commit_revokes_nothing_and_one_after_it_does() {
             assert_eq!(child.status.signal(), Some(SIGABRT), "{child:?}");
         }
 
+        // The change of a process that died after its commit stands only in the log until then.
+        assert_eq!(log_length(&dir) > 0, step == 2, "step {step}");
         let db = SystemDb::open(&dir.file(), 5).unwrap();
+        assert_eq!(log_length(&dir), 0, "step {step}");
         expected[2][3] = Value::Integer(is_revoked.into());
         assert_eq!(rows(&db), expected, "step {step}");
         assert_eq!(revoked(&db, ANNAS), is_revoked, "step {step}");

@@ -50,6 +50,8 @@ impl Fault {
 struct Inode {
     bytes: Vec<u8>,
     synced: usize,
+    /// A removal frees the file, whatever other name it has.
+    one_link: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -69,8 +71,6 @@ struct State {
     before: BTreeMap<usize, Box<dyn FnOnce() + Send>>,
     error: Option<ErrorKind>,
     no_rename: Option<String>,
-    /// A removal frees the file, whatever other name it has.
-    one_link: bool,
     crashed: bool,
     most_bytes: u64,
     syncs: usize,
@@ -117,6 +117,7 @@ impl FakeFs {
                     state.inodes.push(Inode {
                         bytes: bytes.clone(),
                         synced: bytes.len(),
+                        one_link: false,
                     });
                     Place::File(state.inodes.len() - 1)
                 }
@@ -133,9 +134,10 @@ impl FakeFs {
     pub(crate) fn with_one_link(disk: &Disk) -> Self {
         let fs = Self::new(disk);
         let mut state = fs.state();
-        state.one_link = true;
         for (dir, name) in disk.keys().filter(|(dir, _)| *dir == Dir::Tmp) {
-            if let (Some(tmp), Some(_)) = (state.seen(*dir, name), state.seen(Dir::Ready, name)) {
+            let both = (state.seen(*dir, name), state.seen(Dir::Ready, name));
+            if let (Some(tmp @ Place::File(inode)), Some(_)) = both {
+                state.inodes[inode].one_link = true;
                 state
                     .names
                     .insert((Dir::Ready, name.clone()), vec![Some(tmp)]);
@@ -351,6 +353,7 @@ impl Fs for FakeFs {
             state.inodes.push(Inode {
                 bytes: Vec::new(),
                 synced: 0,
+                one_link: false,
             });
             let inode = state.inodes.len() - 1;
             state.set(dir, name, Some(Place::File(inode)));
@@ -391,7 +394,9 @@ impl Fs for FakeFs {
             let Some(place) = state.seen(dir, name) else {
                 return Err(ErrorKind::NotFound.into());
             };
-            if let (true, Place::File(inode)) = (state.one_link, place) {
+            if let Place::File(inode) = place
+                && state.inodes[inode].one_link
+            {
                 state.inodes[inode].bytes.clear();
                 state.inodes[inode].synced = 0;
             }

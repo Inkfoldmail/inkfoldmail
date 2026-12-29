@@ -2,7 +2,9 @@
 //! The sending rules, seen through the public interface only. No test sleeps or reads a clock.
 
 mod backoff;
+mod bad_record;
 mod link;
+mod loss;
 mod window;
 
 use core::time::Duration;
@@ -21,3 +23,10 @@ fn key(n: u8) -> Key {
 fn s(seconds: u64) -> Duration {
     Duration::from_secs(seconds)
 }
+
+fn ms(milliseconds: u64) -> Duration {
+    Duration::from_millis(milliseconds)
+}
+
+/// The seed of the random waits, where a test does not depend on it.
+const SEED: u64 = 43;

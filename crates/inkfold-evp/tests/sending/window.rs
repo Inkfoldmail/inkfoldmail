@@ -4,11 +4,11 @@ use core::time::Duration;
 
 use inkfold_evp::{Answer, IN_FLIGHT, Offer, Window};
 
-use crate::{key, s};
+use crate::{SEED, key, ms, s};
 
 /// A window with the link up that holds the records `0..records`, and has room for as many again.
-fn holding(records: u8) -> Window {
-    let mut window = Window::new(2 * usize::from(records));
+pub fn holding(records: u8) -> Window {
+    let mut window = Window::new(2 * usize::from(records), SEED);
     for n in 0..records {
         assert_eq!(window.offer(key(n)), Offer::Held);
     }
@@ -17,7 +17,7 @@ fn holding(records: u8) -> Window {
 }
 
 /// Everything that may go at `now`, by number.
-fn send_all(window: &mut Window, now: Duration) -> Vec<u8> {
+pub fn send_all(window: &mut Window, now: Duration) -> Vec<u8> {
     let mut sent = Vec::new();
     while let Some(record) = window.send(now) {
         sent.extend((0..=u8::MAX).find(|n| key(*n) == record));
@@ -27,7 +27,7 @@ fn send_all(window: &mut Window, now: Duration) -> Vec<u8> {
 
 #[test]
 fn a_full_window_takes_nothing_more_until_a_record_is_delivered() {
-    let mut window = Window::new(2);
+    let mut window = Window::new(2, SEED);
     assert!(window.is_empty());
     assert_eq!(window.offer(key(0)), Offer::Held);
     assert_eq!(window.offer(key(1)), Offer::Held);
@@ -47,17 +47,17 @@ fn a_full_window_takes_nothing_more_until_a_record_is_delivered() {
 
 #[test]
 fn a_window_without_room_holds_nothing() {
-    assert_eq!(Window::new(0).offer(key(0)), Offer::Full);
+    assert_eq!(Window::new(0, SEED).offer(key(0)), Offer::Full);
 }
 
 #[test]
 fn the_largest_capacity_reserves_nothing_up_front() {
-    assert_eq!(Window::new(usize::MAX).offer(key(0)), Offer::Held);
+    assert_eq!(Window::new(usize::MAX, SEED).offer(key(0)), Offer::Held);
 }
 
 #[test]
 fn a_record_that_is_there_already_is_not_held_twice() {
-    let mut window = Window::new(1);
+    let mut window = Window::new(1, SEED);
     assert_eq!(window.offer(key(0)), Offer::Held);
     assert_eq!(
         window.offer(key(0)),
@@ -92,11 +92,11 @@ fn the_4th_record_goes_and_the_5th_waits_for_an_answer() {
 
 #[test]
 fn nothing_goes_while_the_link_is_down() {
-    let mut window = Window::new(1);
+    let mut window = Window::new(1, SEED);
     assert_eq!(window.offer(key(0)), Offer::Held);
     assert!(window.send(s(0)).is_none(), "a new window has no link yet");
     window.link_up();
-    window.link_down();
+    window.link_down(s(0));
     assert!(window.send(s(0)).is_none());
     window.link_up();
     assert_eq!(send_all(&mut window, s(0)), [0]);
@@ -114,10 +114,11 @@ fn an_answer_for_a_record_that_is_not_in_flight_changes_nothing() {
     refused(&mut window, 0); // never sent
     assert_eq!(send_all(&mut window, s(0)), [0]);
     refused(&mut window, 1); // unknown, with another one in flight
-    window.link_down();
+    window.link_down(s(0));
     refused(&mut window, 0); // waiting again
     window.link_up();
-    assert_eq!(send_all(&mut window, s(0)), [0]);
+    assert!(window.send(ms(2_499)).is_none());
+    assert_eq!(send_all(&mut window, s(5)), [0]);
     assert_eq!(window.ack(key(0)), Answer::Delivered);
     assert_eq!(window.ack(key(0)), Answer::NotInFlight, "a repeat");
     assert!(window.is_empty());
@@ -127,18 +128,29 @@ fn an_answer_for_a_record_that_is_not_in_flight_changes_nothing() {
 fn a_lost_link_frees_the_places_and_the_records_go_again_at_once() {
     let mut window = holding(5);
     assert_eq!(send_all(&mut window, s(7)), [0, 1, 2, 3]);
-    window.link_down();
+    window.link_down(s(7));
     assert_eq!(window.len(), 5);
     window.link_up();
-    assert_eq!(send_all(&mut window, s(7)), [0, 1, 2, 3]);
+    let again = send_all(&mut window, s(7));
+    assert_eq!(again, [1, 2, 3, 4], "all but the first one sent");
+    assert_eq!(window.ack(key(1)), Answer::Delivered);
+    assert!(window.send(ms(9_499)).is_none(), "half of 5 s is the least");
+    assert_eq!(send_all(&mut window, s(12)), [0], "5 s is the most");
 }
 
 #[test]
 fn a_link_that_is_reported_up_twice_keeps_what_is_in_flight() {
     let mut window = holding(5);
-    assert_eq!(send_all(&mut window, s(0)), [0, 1, 2, 3]);
+    assert_eq!(send_all(&mut window, s(9)), [0, 1, 2, 3]);
     window.link_up();
-    assert!(window.send(s(0)).is_none());
+    assert_eq!(window.len(), 5, "in the window, but the old link is lost");
+    assert_eq!(send_all(&mut window, s(9)), [1, 2, 3, 4]);
+    assert_eq!(window.ack(key(1)), Answer::Delivered);
+    assert!(
+        window.send(ms(11_499)).is_none(),
+        "counted from the last time"
+    );
+    assert_eq!(send_all(&mut window, s(14)), [0]);
 }
 
 #[test]
@@ -196,33 +208,39 @@ fn a_record_that_waits_after_a_nack_holds_back_no_other() {
 
 #[test]
 fn a_lost_link_keeps_the_steps_and_the_wait_of_a_refused_record() {
-    let mut window = holding(2);
-    assert_eq!(send_all(&mut window, s(0)), [0, 1]);
-    assert_eq!(window.nack(key(0), 0, s(0)), Answer::WaitsAgain);
-    window.link_down();
+    let mut window = holding(3);
+    assert_eq!(send_all(&mut window, s(0)), [0, 1, 2]);
+    assert_eq!(window.nack(key(1), 0, s(0)), Answer::WaitsAgain);
+    window.link_down(s(0));
     window.link_up();
-    assert_eq!(
-        send_all(&mut window, s(0)),
-        [1],
-        "only what was in flight goes at once"
-    );
+    let again = send_all(&mut window, s(0));
+    assert_eq!(again, [2], "0 waits for the loss and 1 for its Nack");
+    assert!(window.send(ms(2_499)).is_none());
+    assert_eq!(send_all(&mut window, s(5)), [1, 0]);
+    assert_eq!(window.ack(key(2)), Answer::Delivered);
+
+    window.link_down(s(5));
+    window.link_up();
     assert_eq!(send_all(&mut window, s(5)), [0]);
-    window.link_down();
-    window.link_up();
-    assert_eq!(send_all(&mut window, s(5)), [0, 1]);
-    assert_eq!(window.nack(key(0), 0, s(5)), Answer::WaitsAgain);
-    assert_eq!(window.next_send(s(0)), Some(s(15)), "the second step");
+    assert_eq!(window.ack(key(0)), Answer::Delivered);
+    assert!(
+        window.send(ms(9_999)).is_none(),
+        "the loss is the second step"
+    );
+    assert_eq!(send_all(&mut window, s(15)), [1]);
+    assert_eq!(window.nack(key(1), 0, s(15)), Answer::WaitsAgain);
+    assert_eq!(window.next_send(s(15)), Some(s(35)), "the third step");
 }
 
 #[test]
 fn next_send_is_none_when_only_an_event_can_let_a_record_go() {
-    let mut window = Window::new(5);
+    let mut window = Window::new(5, SEED);
     window.link_up();
     assert_eq!(window.next_send(s(0)), None, "empty");
     for n in 0..5 {
         assert_eq!(window.offer(key(n)), Offer::Held);
     }
-    window.link_down();
+    window.link_down(s(0));
     assert_eq!(window.next_send(s(0)), None, "the link is down");
     window.link_up();
     assert_eq!(send_all(&mut window, s(9)), [0, 1, 2, 3]);

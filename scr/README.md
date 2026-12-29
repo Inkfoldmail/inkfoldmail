@@ -42,6 +42,10 @@ material reaches the edge and comes into force, and the restricted vault.
 
 The later requests have no list here; their files are in this folder. [SCR-049](049-keybundle-format.md) (B5.1, B6.2, B6.10: the bytes of a KeyBundle and its signature) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with test keys only, and takes one point of O-15 and the KeyBundle's part of B5.3 out of 004; not reviewed by a cryptographer.
 
+[SCR-072](072-system-db-intents-migrations.md) (B5.5, B5.9, B3.2, B1.3: `system.db` version 2, orders between databases, the audit chain, the start) is accepted by the CTO under the CEO's delegation on 2026-12-29: changes 1 to 5, and change 6 for `system.db`. Change 6 for account databases and change 7 are not accepted: asked of the CEO (question A), not answered. Not reviewed by a cryptographer.
+
+[SCR-073](073-admin-methods.md) (B5.10, B5.6, B2.1, INV-11: the administration methods) is accepted by the CTO under the CEO's delegation on 2026-12-29. It replaces the key of the authorisation table in SCR-061, section 15. What rests on question B (revoking another account's devices, stopping its addresses) is not in force: asked of the CEO, not answered.
+
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.
 

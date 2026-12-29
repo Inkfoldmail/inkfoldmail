@@ -1,13 +1,13 @@
 # SCR-073: The administration methods
 
-- Status: **proposed.** A Fable 5.2 check of 2026-12-29 says "accept after changes"; its changes and the CTO's rulings on them are worked in. **The second sentence of change 5, and every row, shape and effect of `Device/revoke` with `"install"` and of `Account/offboard`, take effect only with the CEO's yes on question B: asked, not answered.** Change 7 is SCR-082's
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check.** **Not in force: the second sentence of change 5, and every row, shape and effect of `Device/revoke` with `"install"` and of `Account/offboard`. They rest on question B: asked of the CEO, not answered. No card builds them before the answer.** Change 7 is SCR-082's
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.10 (which methods V1 has, their shapes, who may act on whom, the example), B5.6 (the authorisation table for administration), B2.1 row A9 and INV-11 (words)
 - Protected parts touched: "JSON strictness and the error model (B5.6)": no new error name, one new member object. **INV-11: change 5**
 - Human review needed: the CEO for question B (change 5). No cryptography
 - Replaces: SCR-061, section 15 (`scr/061-jmap-methods.md:607`), and the row on AF-33 (`:682`): the key of the authorisation table (change 2)
-- Sources: B0.2, B2.1, B5.6, B5.10; SCR-038 decision 2, 053, 060, 061 (accepted), 072 (**proposed**, this one rests on it); T18 OP-11; AF-33; the decisions rows of 2026-12-28 on organisation recovery and on suspension; the CEO's answers of 2026-12-29 on the web app. ADR-013, 017, 018, 019 are **Proposed**
+- Sources: B0.2, B2.1, B5.6, B5.10; SCR-038 decision 2, 053, 060, 061, 072 (accepted; 072 not whole, see its status); T18 OP-11; AF-33; the decisions rows of 2026-12-28 on organisation recovery and on suspension; the CEO's answers of 2026-12-29 on the web app. ADR-013, 017, 018, 019 are **Proposed**
 
 It takes over the part of SCR-009 (not written) that T34 and T35 need. *Observed*, *worked out*, *judgment*, *recalled* as in SCR-061.
 
@@ -163,12 +163,8 @@ For the member's own methods (T47), with the same mark: `Quota/get`, `Alias/get`
 
 Routes and successors; making an account; the deletion of an account and what the owners sign for it (ADR-019, proposed); what the edge is told; the command line's way in (`inkfoldmail-admin`, T30); the web session itself (SCR-082).
 
+`Key/set` with `wrappedOpenpgp` and a token from a refresh is `forbidden`, as SCR-081 (proposed) has it. SCR-060 uses `x:passwordLoginNeeded` for the same condition elsewhere; whether the two become one name is not decided here.
+
 ## Not checked
 
 No Rust was run, and the examples were written by hand, not by our code; the Fable 5.2 check parsed them. Whether 10 s fits the time limit of a request was not compared with T20c.
-
-## Draft row for `docs/company/decisions.md`
-
-| Date | Decision | Who | Why | Rejected alternative | Dissent |
-|---|---|---|---|---|---|
-| — | **SCR-073 accepted: the administration methods.** Five methods in V1, and `Device/revoke` for others and `Account/offboard` only if the CEO says yes to question B; the rest of B5.10 answers `unknownMethod`, organisation recovery without code. `"install"` chooses the list. An administrator acts on members only; nobody changes the own role or state. No method shows the storage used, device ids or labels. | CTO, under the CEO's delegation. Suspension: the CEO, 2026-12-28. **Not in force by this row:** what rests on question B, which the CEO has not answered | B5.10 names the methods and shows one call | An administrator who can suspend an owner; a count of owners | An administrator cannot see how full a mailbox is |

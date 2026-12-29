@@ -5,7 +5,8 @@
   the whole text. The lines for `xtask/layers.txt` below are accepted with it. Not reviewed by a cryptographer: B6.9
   stays owed before real mail. `spec/SPEC.md` is not edited here: the block below is the text B5.7 gains. Amended on
   2026-12-29 after the Fable review of pull request 42 (the key at step 2; the limits fixed with the cache), with a
-  second Fable read of that diff owed before it merges.
+  second Fable read of that diff done on 2026-12-29 ("accept"). The wording of tests 13, 24 and 25 and the one note on
+  comparing the keys at step 2 that followed are the checker's own words.
 - Date: 2026-12-29
 - Author: CTO (Fable 5.2), drafted by an agent (Opus 5.6)
 - Spec sections changed: B5.7, "Devices and tokens", one added block. No sentence is changed or removed
@@ -377,8 +378,9 @@ step 1**, so that nobody without the device key can fill it.
 
 There are two steps, because `bh` is known only after the whole body. Step 1 runs before a byte of the body is read.
 Step 2 takes the result of step 1, the hash of the body, and the standing of the device, looked up again (ruling 1). The
-device must still have the key that the proof was checked with at step 1 (ruling 6). Whether a device may ever change
-its key under its id is not decided here; line 25 makes the check safe either way.
+device must still have the key that the proof was checked with at step 1 (ruling 6). The two keys are compared as 32
+bytes; nothing is decoded at step 2. Whether a device may ever change its key under its id is not decided here; line 25
+makes the check safe either way.
 
 | # | Step | Reason | Refused when | Protects (B1.2) |
 |---|---|---|---|---|
@@ -662,8 +664,9 @@ that only the named fault is left.
     (`Replay`) and *t* + 121 (`TooOld`).
 13. Replay: the same `jti` in a new proof; the same `jti` spelled with a JSON escape; two accounts with the same `jti`
     both pass; the clock set back after an entry has gone; the clock set back after an entry has gone, where the call
-    that dropped the entry was itself refused; and an entry made while the clock was set back, which counts for 120 s of
-    `now`.
+    that dropped the entry was itself refused: with the limits 60 and 60, proof a with `iat` 60 is accepted at 0 and
+    proof b at 100; b again at 121 gives `Replay`; then the clock gives 100, and a again gives `TooOld`, because `now`
+    is still 121. And an entry made while the clock was set back, which counts for 120 s of `now` (test 24).
 14. A full cache: `CacheFull`, no entry dropped, and room again when the oldest entry has gone. A replay on a full cache
     gives `Replay`.
 15. Every refusal of lines 1 to 21 leaves the entries of the cache as they were. The latest time is kept by every call,
@@ -685,13 +688,13 @@ that only the named fault is left.
 22. proptest: any bytes never panic and are never accepted; in any order of proofs and times no `jti` of one account is
     accepted twice while its proof is young enough.
 23. The fuzz target `dpop_proof` (B10.2), with raw bytes and with signed raw claims, as card T22 describes it.
-24. The clock set back from 1000 to 900, with the limits 60 and 60. The cache has seen 1000, and the call gives 900, so
-    `now` is 1000. A proof with `iat` 1060 is accepted, and its entry is made at 1000 and not at 900. The same proof
-    again gives `Replay` while the time given is below 1000, at 1021 and at 1120, and `TooOld` at 1121.
-25. Two pairs of limits on one cache. A proof with `iat` *t* + 120 is accepted at *t* under the limits 0 (age) and 120
-    (ahead), and is sent again at *t* + 121, where the limits 120 and 0 would find it young and its entry gone. With the
-    limits fixed this cannot be built: the test shows that the type has no limits per call. If a constructor check is
-    kept, it shows that the second call uses the cache's limits and answers `TooOld`.
+24. The clock set back from 1000 to 900, with the limits 60 and 60. The cache has seen 1000 through a call that was
+    refused (a revoked device), so that it holds no other entry. The next call gives 900, so `now` is 1000. A proof with
+    `iat` 1060 is accepted, and its entry is made at 1000 and not at 900. The same proof again gives `Replay` while the
+    time given is below 1000, at 1021 and at 1120, and `TooOld` at 1121.
+25. One pair of limits for a cache. A cache made with the limits 0 (age) and 120 (ahead) accepts a proof with `iat`
+    *t* + 120 at *t* and answers `TooOld` to it at *t* + 121. A cache made with 120 and 0 answers `TooFarAhead` to that
+    proof at *t*. No call takes limits, so the sequence of ruling 7 cannot be written.
 
 *Test keys.* The key of RFC 8037, A.1, and keys derived from it by SHA-256 in the test. `spec/crypto.md` (draft) wants
 every fixture key "derived from a public seed listed in `vectors/`"; the placed RFC is taken as that seed (*judgment*).

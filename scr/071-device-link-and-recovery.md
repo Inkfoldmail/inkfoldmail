@@ -54,7 +54,7 @@ Same rules as SCR-070, decision 2; 287 characters in the example (*run*). `aik` 
 - **The hand-over** is made and signed by N with the link key: label `inkfoldmail/v1/sig/link-handover`, then `LP` of `install_id`, `account_uuid`, `device_id` (16 bytes from the operating system's random source), `device_pub` (32), `handover_pub` (X-Wing, 1,216: `crates/inkfold-crypto/src/hpke.rs:46`). 1,368 bytes and 64 of signature.
 - **The code:** the first 8 bytes of `SHA-256("inkfoldmail/v1/link/code" ‖ LP(SHA-256(the signed part of the hand-over)) ‖ LP(r))`, as a big-endian number, modulo 1,000,000, always six digits.
 - *Why `r` comes late:* somebody who photographed the code and sits in the vault could put a hand-over of their own in the place of N's. They would have to choose it before they know `r`, and `c` was fixed in the QR code. So one try fits with a chance of 1 in 1,000,000 (*worked out*).
-- *Why typed and not confirmed:* the same reason as in SCR-082, 2.1. T never shows its own result. If a stranger used the QR code first, the member's own N says `x:linkUsed`, and there are no digits to type.
+- *Why typed and not confirmed:* people tap "the same" without looking (*judgment*). T never shows its own result. If a stranger used the QR code first, the member's own N says `x:linkUsed`, and there are no digits to type.
 - New error names here: `x:linkUsed`, `x:deviceExists`, `x:tooManyDevices`; in SCR-070 `x:inviteUsed` and `x:edgeUnreachable`.
 - N asks `collect` every 2 s, as in SCR-082. Steps 1, 3, 4 and 7 are state-changing or read secrets of the link, so all are `POST` with the usual proof.
 
@@ -103,7 +103,10 @@ For a member who has lost all devices, or the only one, and has the words. The w
 - **SCR-060 had `/recovery/password/finish` as a call of its own. It becomes part of `/recovery/device`,** so that new device, new password and new list are one write. A new password is always set: otherwise a member who lost it could recover and still not log in.
 - `/recovery/wrap` changes nothing. It answers for `active` and `suspended` accounts; `/recovery/device` for `active` ones only.
 - **The write,** in the order of SCR-070: `auth.db` `Recover`, one transaction: the record is replaced, the device inserted, **every token of the account ended and every web session with it**; then `account.db` (the same call of SCR-081, "A further device"); then `system.db` (the new device, the revocations). Sent again with the same bytes it finishes.
-- **Order of refusals for `/recovery/device`,** all under the lock of decision 5 and before `Recover`: the proof; the body (32,768 bytes); the account is not `active`, `x:accountSuspended`; the edge; the new id, as above; an equal list passes, else `ifUnchanged`, *`stateMismatch`*; the number of devices left after `revoke`. Then the writes.
+- **First of all, a recovery that is done** (ruled by the CTO, 2026-12-29). If `deviceId` is in `device_index` for this account, with this key and not revoked, the answer is `204` at once: after the proof and the shape of the body, before every other check, and **nothing is written**. The member may have changed the password since, and an old body must not bring the former one back or end the tokens.
+- **The same in `auth.db`, for a stop on the way:** the record and the device are written in one transaction. So if the account has this device with this key there, `Recover` has been done: it answers `Done` and changes nothing. The other two writes then finish.
+- **Every new recovery draws a new device id and key,** also on a phone that is still registered, and also if the app has lost its body or changes anything in it. The vault keeps no hash of the body and knows a repeat by id and key alone: another body under a finished id would get `204` and set no password.
+- **Order of refusals for `/recovery/device`** when it is not done yet, all under the lock of decision 5 and before `Recover`: the proof; the body (32,768 bytes); the account is not `active`, `x:accountSuspended`; the edge; the new id, as in decision 5; an equal list passes, else `ifUnchanged`, *`stateMismatch`*; the number of devices left after `revoke`. Then the writes.
 - `Recover` replaces a login record, and it is the only call beside the password change that may.
 - `revoke` is chosen in the app. Its default is every other device and always the web device; web access is off afterwards.
 - N opens the ARK with the words, the AIK with the ARK, and checks the list with it. **A vault can show an older list here,** because N has nothing to compare with. The app shows the devices of the list and asks whether one is missing.
@@ -137,7 +140,7 @@ So a member's only device is not locked out for ever once recovery is built, pro
 
 SCR-082 owns the web login. This is the seam, and it is the same under form A and form B:
 
-| | A web session (SCR-082, 1.7: at most 180 days in a remembered browser, 12 hours in one that forgets) |
+| | A web session (how long it lives: SCR-082, 1.7) |
 |---|---|
 | Device list, the 16 | Not in it. The *web device* is, once (SCR-069) |
 | Blocking a device | Revoking **any** app device ends all web sessions of the account. Simple, and a session that the lost phone approved goes with it. Ruled by the CTO for SCR-082 |
@@ -147,9 +150,9 @@ SCR-082 owns the web login. This is the seam, and it is the same under form A an
 | Recovery, suspension | End all sessions. Recovery also switches web access off |
 | A member who has only a browser | Begins on a borrowed app (SCR-070, 9), keeps the 24 words, and comes back by recovery on a borrowed app. Afterwards the app is deleted from the borrowed device. **Its entry stays in the list and is not revoked:** SCR-069 wants one app in every list. The next recovery revokes it |
 
-**The confirmation that the apps offer.** The installed app must be able to confirm a web login: fetch the open request, take six typed digits, compare, seal, send. The protocol is SCR-082's (2.1). The function is card T51q, beside the one that approves a link (T51o), because both take typed digits, count three tries and seal once. They share the arithmetic of the six digits and `seal_once`, and nothing else: the web one takes web keys and has no way to be given an ARK.
+**The confirmation that the apps offer.** The installed app must be able to confirm a web login. The protocol is SCR-082's alone (2.1; **proposed** and still being amended, so nothing of it is repeated here but this): the app takes the page's picture, or its text as a copy, and compares **all 32 bytes** of the hash in it. No digits are typed. The function is card T51q. It shares `seal_once` with the approval of a link (T51o) and nothing else: it takes web keys and has no way to be given an ARK.
 
-*A difference to know:* SCR-082's code has no commitment. There the vault picks `request` and could try values until its own keys give the member's code. SCR-082 says that its code gives "no protection against the vault, which sends the page", so this is consistent and not a fault.
+*Why a link keeps its six digits and a web login has none* (the CTO, 2026-12-29): digits are enough only if a commitment comes first. For a link, `c` stands in the QR code before anybody can choose a hand-over (decision 3). A web login has no such step, so the vault could try key pairs until one gives the same six digits (SCR-082, 2.1).
 
 ## Options for the whole
 
@@ -175,7 +178,7 @@ SCR-082 owns the web login. This is the seam, and it is the same under form A an
 5. `approve` with a token from a refresh or older than 15 minutes, from a web session, with an old `ifUnchanged`, as the 17th device: refused, and **none of the three files has changed**. The same list again with an old `ifUnchanged` passes. Each neighbouring pair of the order of refusals. A `Key/set` at the same moment: one of the two is refused whole.
 6. N with an approval for another hand-over, list, `sealed`, install or account; under another AIK; a list without N: stops. Each neighbouring pair of checks.
 7. A link approval presented as a web approval and the other way round: refused by label and by type.
-8. A crash at each step of decision 5, and a lost answer to N: a second link with the same id and key ends with one device and a list of the same version. A crash at each step of decision 6; the recovery body sent again finishes; another body after it: a second recovery, whole.
+8. A crash at each step of decision 5, and a lost answer to N: a second link with the same id and key ends with one device and a list of the same version. A crash at each step of decision 6; the recovery body sent again finishes; another body with a new id after it: a second recovery, whole. **Recover, change the password, send the old body again: `204`, the new password still works and the tokens live on.** The same body after a stop between the first and the second write: the record is not replaced again.
 9. `/recovery/device` with an old `ifUnchanged` or as the 17th device: the old password and all tokens still work. After a recovery: old tokens, old sessions, revoked devices and the old password are refused; the web page is off; the 24 words still work.
 10. A revoked id at `/link/device` and `/recovery/device`: refused. A reused token on the only device, then recovery on the same phone: it works again with a new id.
 11. `Key/set` with `wrappedArks`, with a token from a login: `forbidden`.
@@ -197,6 +200,8 @@ The reset (O-12); how a device keeps the ARK (O-08); public mode (SCR-070, 8); t
 2. One lock for each account in `vault-core`. It binds T47 (`Key/set`, `Device/revoke`) too.
 3. For SCR-082: the web device's key is wrapped under the ARK, and revoking an app device ends all web sessions.
 4. No real account before the recovery calls (T37g) are on `main`.
+5. A web login compares all 32 bytes, as SCR-082 has it; a link keeps its digits, because the commitment comes first.
+6. A repeated `/recovery/device` whose device is in `device_index` gets `204` and writes nothing. *Worked out from it, not ruled by itself:* the same rule inside `Recover`, and a new id for each new recovery.
 
 Not ruled one by one, and written here as recommended: no password step under a link (*high*); typed digits, and the AIK that signs the approval (*high*); the last app device cannot be revoked by its member, also when web access is on (*high*). The last one loses this: a member with only a browser cannot block a borrowed phone that was not wiped, except by a recovery on another device.
 

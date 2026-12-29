@@ -371,6 +371,33 @@ fn inv_11_check_layers_is_not_led_to_another_file() -> Test {
             door_named_in("jmap/src/d/inner.rs"),
         ),
         (
+            "names-review",
+            [
+                ("jmap/src/lib.rs", "mod a; #[cfg(test)] mod new;"),
+                ("jmap/src/c.rs", "mod new;"),
+                ("jmap/src/new.rs", USE),
+                ("jmap/src/c/new.rs", ""),
+                ("jmap/src/dead.rs", ""),
+                ("jmap/src/dead2.rs", ""),
+            ],
+            door_named_in("jmap/src/new.rs"),
+        ),
+        (
+            "names-review-folder",
+            [
+                (
+                    "jmap/src/dead.rs",
+                    "#[path = \"../tests\"] mod a { mod it; }",
+                ),
+                ("jmap/src/dead/a/it.rs", ""),
+                ("jmap/src/a/it.rs", ""),
+                ("jmap/src/dead2.rs", ""),
+                ("jmap/src/dead3.rs", ""),
+                ("jmap/src/dead4.rs", ""),
+            ],
+            "jmap/src/dead.rs: cannot tell which file `mod it;` is".into(),
+        ),
+        (
             "names-root-name",
             [
                 (
@@ -416,12 +443,12 @@ fn inv_11_check_layers_is_not_led_to_another_file() -> Test {
 #[test]
 fn inv_11_check_layers_reads_what_the_compiler_would() -> Test {
     let root = doors("names-git")?;
-    // Not in git, and a module of a file that is.
+    // Not in git, and a module of a file that is. A `#[path]` named that file, so it lies beside it.
     write(&root, "jmap/src/c.rs", "mod new;\n")?;
-    write(&root, "jmap/src/c/new.rs", USE)?;
+    write(&root, "jmap/src/new.rs", USE)?;
     let (code, text) = xtask(&root, &["check-layers"])?;
     assert_eq!(code, Some(1), "{text}");
-    assert!(text.contains(&door_named_in("jmap/src/c/new.rs")), "{text}");
+    assert!(text.contains(&door_named_in("jmap/src/new.rs")), "{text}");
     // In git, and not there any more.
     write(&root, "jmap/src/c.rs", "")?;
     fs::remove_file(root.join("jmap/tests/it.rs"))?;

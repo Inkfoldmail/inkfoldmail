@@ -9,7 +9,8 @@
   No byte on the wire changes and nothing here is cryptographic
 - Sources: card T15, OP-7, OP-8, OP-11 and OP-12, and its rulings for T15a; the code of T15a (branch
   `44-t15a-evp-sending`, commit a5da007); the review of pull request 22, "Poison record"; the check of SCR-036;
-  decisions 9 to 12 of the first draft of SCR-036; SCR-038 and SCR-042 (drafts); findings AF-11 and VB-20
+  decisions 9 to 12 of the first draft of SCR-036; SCR-036 and SCR-042 (accepted); SCR-038 (draft); findings AF-11 and
+  VB-20; the Fable 5.2 check of the first version of this request, which refuted its first rule
 
 *Measured* means shown by a simulation that drives the real `Window` and `Backoff` of T15a. *Judgment* is the author's
 opinion. A **bad record** is one that makes the vault close the link.
@@ -17,9 +18,19 @@ opinion. A **bad record** is one that makes the vault close the link.
 ## Summary
 
 Today one bad record is sent 720 times an hour for ever, and with a vault that works in order no mail behind it is
-delivered. This request adds one rule: **when a link is lost, the record that was sent first of those without an
-answer waits one step of its own backoff and goes behind all others.** With it a bad record is sent 6 times an hour
-in the steady state, and in every run with up to 20 bad records no good record older than an hour was left (*measured*).
+delivered. This request adds two rules:
+
+1. **When a link is lost, the record that was sent first of those without an answer waits one step of its own backoff, goes
+   behind all others, and is marked.**
+2. **A marked record is not sent while another marked record, sent less than 10 minutes ago, has no answer.**
+
+With them a bad record is sent 6 times an hour in the steady state (*measured*). The first version of this request had
+only rule 1. Its check found that a vault that closes at once can then keep one good record with a long body from ever
+being delivered. That is reproduced here, and rule 2 is the cure on the edge's side.
+
+The rule passes the three tests that were set: the long record, the withheld `Ack`, and a vault that dies on the bad frame.
+It has one limit: **on an otherwise quiet link, a good record whose body takes about 10 minutes or longer to send is still
+never delivered beside a bad record** if the vault closes at once. 72 MiB take 10 minutes at 1 Mbit/s. See "Costs".
 
 The link's own backoff stays as the CTO ruled: it starts again at 5 s after `Welcome`. The fault was thought to lie
 there too. The measurement says otherwise: every rule that restarts it later stops or delays good mail.
@@ -43,7 +54,7 @@ Three rules of card T15 cause it together:
 2. The oldest record goes first, so the bad one leads every link.
 3. The link's wait starts again at 5 s at every `Welcome`.
 
-One change to 1 and 2 is enough. Rule 3 is what lets the good mail pass while the bad record waits.
+Changing 1 and 2 is enough. Rule 3 is what lets the good mail pass while the bad record waits.
 
 ### Why the edge cannot simply blame the bad record
 
@@ -54,14 +65,28 @@ traced four rules by hand and found that each stops mail or leaves records stuck
   too, and it is first again.
 - *All four step together.* Then the three good ones fall due with the bad one each time, and fly with it for ever.
 
-What separates them is order. A vault that works in order has answered everything before the bad record. A
+Order separates them, but not always. A vault that works in order has answered everything before the bad record. A
 vault that answers the good ones first leaves only the bad one. In both, **the first record without an answer is the
-bad one**. A vault that closes at once, with good frames still in work, can put the blame on a good record. That
-record waits 5 s, and it is no longer in front of the bad one next time.
+bad one**. A vault that closes at once, with good frames still in work, can put the blame on a good record. So the edge
+only suspects a record; it never knows.
+
+### Why the first version of this request starved a long record
+
+Its rule was rule 1 alone ("R4b+last" below). *Measured*, vault "closes at once", connect 1 s, other frames 0.2 s, work 0.5 s:
+
+- A good record whose body takes 6 s or longer and one bad record, both offered at time 0: the good one is never
+  acknowledged in 24 h. With 2 s and 4 s it is acknowledged after 32.3 s and 62.5 s.
+- 500 random runs (body 1 to 60 s, the bad record 0 to 60 s after it): never acknowledged in 147.
+
+The bad frame arrives just behind the long one, so the long one is first without an answer and takes the step. On the next
+link the bad one goes alone and takes the same step. Their waits stay equal and about 6 s apart, which is shorter than
+the body. So they meet on every try, for ever. Rule 2 breaks this: once both are marked, they never share a link, unless
+the first of them was sent 10 minutes ago or more.
 
 ## The candidates
 
-All waits have the steps of B5.3: 5 s, doubling, at most 600 s.
+All waits have the steps of B5.3: 5 s, doubling, at most 600 s. The first group is the first version's table. The second
+was added after the check, and each is R4b+last with one thing changed.
 
 | Name | Rule |
 |---|---|
@@ -76,7 +101,17 @@ All waits have the steps of B5.3: 5 s, doubling, at most 600 s.
 | due | The record that has been allowed to go for longest goes first |
 | last | A record that took a step at a loss goes behind all others; otherwise the oldest first |
 | probe | One record in flight until the first answer on a link, then four |
-| one at a time | After a loss the records that were in flight go one at a time. One that is lost alone takes a step and goes last. (The check's fifth rule, which it did not trace) |
+| one at a time | After a loss the records that were in flight go one at a time. One that is lost alone takes a step and goes last. (The fifth rule of the check of SCR-036, which it did not trace) |
+| blame last | The record sent last takes the step, not the first |
+| blame alternates | The first and the last in turn, loss by loss |
+| grows alone | The step grows only when the record was alone in flight |
+| spread | Each wait is 50 to 100 % of its step, worked out from the record's id |
+| empty | A marked record is sent only when nothing is in flight without an answer |
+| one marked | A marked record is not sent while another marked one is in flight |
+| ... 300 s, 600 s, 1800 s | The same, but one that was sent that long ago no longer holds others back |
+| ... passed | The same, but one that a later record has overtaken with its answer no longer holds others back; "passed 600 s": 600 s after that |
+| ... it steps | At a loss a marked record in flight takes the step before an unmarked one |
+| ... first marked | And the first without an answer is marked even if another takes the step |
 
 ### The simulation
 
@@ -84,13 +119,141 @@ It is driven by events, reads no clock and sends no byte. Each run has these par
 
 - *Vault.* **O** (in order): handles frames in order and closes at the bad one. **A** (answers first): answers every
   good frame it was sent, then closes. **C** (closes at once): closes when the bad frame has arrived; good frames still
-  in work get no answer. The first two are the reviewer's.
+  in work get no answer. The first two are the reviewer's. In some runs the vault also dies: it is away for a time after the close.
 - *Times.* Connect, transfer of a frame, work on a frame, in seconds: 0, 0, 0; 1, 0, 0; 1, 0.2, 0.5; 1, 5, 0.5.
   Frames travel one after another. The tables give the worst of the four, except where a time is named.
+- *A time for each record.* Since the check, each record can have its own transfer time and its own work time. The first version gave
+  every record of a run the same transfer time, and that hid the fault.
 - *Mail.* The reviewer's records, and one good record a minute for 24 h: 1,455 good ones. Table capacity 64.
 - With all candidates off, it gives the reviewer's 720 sends an hour, 17,280 links and 0, 2, 6 and 12 of 16. Its counts of
-  deliveries started and thrown away differ from the reviewer's by at most 3 in a day, and so does the largest number on one link (4
-  and not 6 at place 2), because it orders events of the same instant in another way. The reviewer's own program reproduced exactly.
+  deliveries started and thrown away differ from the reviewer's by at most 3 in a day. The largest number on one link differs too
+  (vault A at places 2 and 6: 6 and 10, the reviewer's 4 and 7), because it orders events of the same instant in another way.
+  No verdict hangs on it.
+
+### The three tests (*measured*)
+
+Every candidate went through every run. A rule must pass all three:
+
+- **(a) The long record**, vault C or all three: both offered together, the bad one first, the bad one during the body, a sweep of
+  work time against frame time, and 500 random runs; 586 runs, bodies of 2 to 120 s. And random days: 1 to 6 bad and 200
+  good records, every body from 0.01 s to 72 MiB, all three vaults. *Fast*: 10 Mbit/s, 1,500 days. *Slow*: 1 Mbit/s, 600 days.
+- **(b) The withheld `Ack`** for 6 h, with and without bad records: one lost link; 300 random runs with a good record a
+  minute; 500 random runs without other mail, vault C.
+- **(c) The vault dies** on the bad frame and is away for 0, 5, 30 or 120 s: 48 runs.
+
+| Rule | (a) long record never delivered, of 586; longest wait, s | (a) random days with a good record left or later than 1 h, fast O / A / C, of 500 each | (a) the same, slow, of 200 each | (b) one lost link: longest wait of the others, s | (b) random runs with a good record later than 1 h, of 300; of 500 without other mail | (c) never delivered, of 48; longest wait, s | Passes |
+|---|---|---|---|---|---|---|---|
+| today | 298; 120.5 | 500 / 248 / 500 | 200 / 107 / 200 | 0.8 | 171; 468 | 48; – | no |
+| R1 | 292; 177.5 | 44 / 0 / 60 | 56 / 2 / 95 | 0.8 | 1; 204 | 48; – | no |
+| R2 | 298; 120.5 | 500 / 248 / 500 | 200 / 107 / 200 | 0.8 | 171; 468 | 48; – | no |
+| R3 60 s | 298; 120.5 | 500 / 324 / 500 | 200 / 115 / 200 | 0.8 | 182; 468 | 48; – | no |
+| R3 600 s | 298; 120.5 | 500 / 340 / 500 | 200 / 150 / 200 | 0.8 | 187; 468 | 48; – | no |
+| R2 or R3 60 s | 298; 120.5 | 500 / 248 / 500 | 200 / 107 / 200 | 0.8 | 171; 468 | 48; – | no |
+| R4 | 119; 887.2 | 5 / 0 / 26 | 22 / 6 / 50 | 0.8 | 0; 70 | 12; 4,043.9 | no |
+| R4b | 207; 1,753.5 | 3 / 0 / 20 | 18 / 6 / 50 | 0.8 | 0; 62 | 18; 3,763.7 | no |
+| R5 | 298; 120.5 | 500 / 248 / 500 | 200 / 107 / 200 | 0.8 | 171; 468 | 48; – | no |
+| R1+R2 | 298; 120.5 | 500 / 216 / 500 | 200 / 66 / 200 | 0.8 | 152; 468 | 48; – | no |
+| R1+R3 60 s | 298; 120.5 | 500 / 289 / 500 | 180 / 62 / 191 | 0.8 | 165; 468 | 48; – | no |
+| R1+R5 | 292; 202.7 | 43 / 0 / 64 | 62 / 0 / 104 | 0.8 | 1; 196 | 48; – | no |
+| R1+R2+R5 | 292; 218.7 | 121 / 0 / 225 | 74 / 0 / 128 | 0.8 | 6; 263 | 48; – | no |
+| R4b+R2 | 298; 120.5 | 500 / 248 / 500 | 200 / 95 / 200 | 0.8 | 166; 468 | 48; – | no |
+| R4b+R3 60 s | 295; 839.7 | 500 / 310 / 500 | 170 / 74 / 184 | 0.8 | 167; 466 | 36; 5,251.1 | no |
+| R4b+R5 | 90; 59,303.7 | 0 / 0 / 41 | 0 / 0 / 125 | 0.8 | 0; 190 | 6; 216,235.7 | no |
+| R4b+due | 166; 18,510.8 | 0 / 0 / 17 | 0 / 0 / 47 | 0.8 | 0; 169 | 18; 3,751.7 | no |
+| R4b+last | 170; 18,510.8 | 0 / 0 / 18 | 1 / 0 / 41 | 0.8 | 0; 154 | 24; 561.3 | no |
+| R4b+last+R2 | 132; 713.5 | 127 / 0 / 363 | 57 / 4 / 138 | 0.8 | 14; 340 | 24; 668.1 | no |
+| R4b+last+R3 60 s | 7; 2,386.7 | 171 / 62 / 431 | 19 / 3 / 114 | 0.8 | 38; 373 | 12; 1,887.7 | no |
+| R4b+last+R3 600 s | 0; 2,386.7 | 171 / 82 / 460 | 115 / 84 / 178 | 0.8 | 55; 459 | 0; 1,887.7 | no |
+| R4b+last+(R2 or R3 60 s) | 132; 713.5 | 78 / 0 / 300 | 10 / 0 / 93 | 0.8 | 8; 342 | 24; 668.1 | no |
+| R4b+last+probe | 74; 148.9 | 0 / 0 / 0 | 0 / 0 / 5 | 20,940.6 | 152; 413 | 18; 561.8 | no |
+| one at a time | 0; 246.7 | 0 / 0 / 0 | 1 / 0 / 0 | 20,940.6 | 151; 407 | 0; 400.7 | no |
+| blame last | 262; 135.7 | 262 / 0 / 246 | 158 / 34 / 175 | 0.8 | 17; 20 | 42; 93.9 | no |
+| blame alternates | 4; 13,547.5 | 17 / 0 / 41 | 32 / 9 / 60 | 0.8 | 0; 5 | 6; 2,117.9 | no |
+| grows alone | 0; 14,223.2 | 0 / 0 / 169 | 0 / 0 / 116 | 0.8 | 32; 400 | 0; 1,599.1 | no |
+| spread | 0; 1,094.9 | 0 / 0 / 26 | 0 / 0 / 64 | 0.8 | 0; 0 | 0; 1,094.9 | no |
+| empty | 0; 253.8 | 0 / 0 / 0 | 0 / 0 / 0 | 0.8 | 0; 122 | 0; 563 | no |
+| empty+passed | 0; 253.8 | 0 / 0 / 0 | 0 / 0 / 0 | 0.8 | 0; 65 | 0; 563 | no |
+| one marked | 0; 253.3 | 0 / 0 / 0 | 1 / 0 / 2 | 0.8 | 0; 117 | 0; 561.3 | no |
+| one marked+passed | 0; 253.3 | 0 / 0 / 2 | 1 / 0 / 3 | 0.8 | 0; 67 | 0; 561.3 | no |
+| one marked, it steps | 0; 259.5 | 0 / 0 / 1 | 5 / 0 / 11 | 0.8 | 0; 56 | 0; 722.1 | no |
+| one marked, it steps+passed | 0; 259.5 | 0 / 0 / 1 | 5 / 2 / 11 | 0.8 | 0; 45 | 0; 722.1 | no |
+| one marked, it steps, first marked+passed | 0; 259.5 | 0 / 0 / 0 | 1 / 0 / 0 | 0.8 | 0; 51 | 0; 722.1 | no |
+| one marked, it steps, first marked+passed 600 s | 0; 259.5 | 0 / 0 / 0 | 1 / 0 / 0 | 0.8 | 0; 54 | 0; 722.1 | no |
+| one marked+passed 600 s | 0; 253.3 | 0 / 0 / 0 | 1 / 0 / 2 | 0.8 | 0; 66 | 0; 561.3 | no |
+| one marked 300 s | 0; 253.3 | 0 / 0 / 0 | 1 / 0 / 6 | 0.8 | 0; 0 | 0; 561.3 | **yes** |
+| **one marked 600 s** | 0; 253.3 | 0 / 0 / 0 | 1 / 0 / 2 | 0.8 | 0; 0 | 0; 561.3 | **yes** |
+| one marked 1800 s | 0; 253.3 | 0 / 0 / 0 | 1 / 0 / 2 | 0.8 | 0; 36 | 0; 561.3 | no |
+| empty 600 s | 0; 253.8 | 0 / 0 / 0 | 0 / 0 / 0 | 0.8 | 0; 26 | 0; 563 | no |
+| R4+last | 173; 13,027.4 | 0 / 0 / 28 | 6 / 0 / 59 | 0.8 | 0; 171 | 30; 842.5 | no |
+
+"Passes" means: no long record lost in (a) and (c), no random day of the fast link over 1 h, and nobody later than 1 h in (b).
+
+- **Two rules pass: "one marked" with 300 s and with 600 s.** They differ in the length of body that they protect and in how long a
+  withheld `Ack` can hold back a marked record: without other mail at most 1,183.2 s with 300 s, and 2,083.2 s with 600 s. On the slow link
+  300 s is worse: over four seeds 27 of 2,400 days with a good record later than 1 h, and 5 with one left at the end. With 600 s it is 12 days, and none left. So
+  600 s is recommended.
+- **On the slow link the recommended rule is not clean.** Those 12 days had a good record later than 1 h, at most 5,490.3 s; 11 of them with vault C. On the fast
+  link and in the runs of (b) without other mail, four seeds gave none.
+- **Why R4 is not the cure.** It lost the first table because it blames nobody when the first record sent was answered: the
+  bad record is sent 12 times an hour and not 6, and 150 bad records stop all mail. That reason stands. The new runs add a stronger
+  one: it loses the long record in 119 of 586 runs, and in 12 of 48 when the vault dies. The check had tried it on one case, where it passes.
+- **Probe and one at a time** still fail (b), as in the first version: one withheld `Ack` stops everybody's mail for 5.8 h.
+- **"Empty"**, with 600 s too, lets a withheld `Ack` or a busy link hold back a marked record for hours (21,501.1 s with 2 and with 4 good records a second).
+- **"One marked" without a time** does the same to marked records: up to 6 h.
+- **"Spread", "blame alternates", "grows alone"** only make the meeting less likely. "Spread" fails nothing in (b) and (c), and leaves 26 fast days and 64 slow ones with vault C.
+- **"It steps", "first marked", passed 600 s** is the best of the longer rules: 0 / 0 / 0 and 1 / 0 / 0 in the random days, and it has no limit on
+  the body. It fails (b) without other mail: 54 of 500, up to 6 h.
+
+### Harder runs (*measured*)
+
+"Harder days" are 12 h with vault C: long bodies, new bad records, breaks and withheld answers, all in the first 40 minutes.
+
+| Rule | Harder days, none withheld: a good record later than 1 h, of 1,500; longest wait, s | The same with 1 or 2 withheld | 40 bad records and a long good one offered at 1,000 s: acknowledged after, s | 150 bad records in a table of 256: left, O / C | The vault needs 30 s after each close: left; longest wait, s | 3,000 random days, one transfer time for all: days with a good record later than 1 h; longest wait, s; good bodies thrown away |
+|---|---|---|---|---|---|---|
+| today | 1,500; 43,187.5 | 1,500; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,516; –; 35,209,516 |
+| R1 | 551; 43,187.5 | 509; 43,193.7 | 66 | 1 / 1 | 1; – | 83; –; 27,622 |
+| R2 | 1,500; 43,187.5 | 1,500; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,516; –; 707,092 |
+| R3 60 s | 1,500; 43,187.5 | 1,500; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,715; –; 716,235 |
+| R3 600 s | 1,500; 43,187.5 | 1,500; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,715; –; 715,354 |
+| R2 or R3 60 s | 1,500; 43,187.5 | 1,500; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,516; –; 707,270 |
+| R4 | 34; 43,187.5 | 19; 42,939.4 | 5,385.8 | 1,380 / 1,380 | 0; 233.5 | 0; 145.9; 56,256 |
+| R4b | 35; 43,187.5 | 15; 42,939.4 | never | 1,380 / 1,380 | 0; 233.5 | 0; 145.9; 17,851 |
+| R5 | 1,500; 43,187.5 | 1,500; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,516; –; 35,209,516 |
+| R1+R2 | 1,499; 43,187.5 | 1,500; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,471; –; 704,631 |
+| R1+R3 60 s | 1,499; 43,187.5 | 1,500; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,715; –; 716,235 |
+| R1+R5 | 548; 43,187.5 | 508; 43,193.7 | 66 | 0 / 0 | 1; – | 82; –; 25,188 |
+| R1+R2+R5 | 604; 43,187.5 | 559; 43,193.7 | 1,554 | 0 / 6 | 1; – | 475; –; 97,109 |
+| R4b+R2 | 1,500; 43,187.5 | 1,500; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,516; –; 704,718 |
+| R4b+R3 60 s | 1,499; 43,187.5 | 1,498; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 2,715; –; 716,235 |
+| R4b+R5 | 34; 43,174.1 | 39; 42,839.9 | 1,672 | 0 / 34 | 5; – | 0; 499; 14,600 |
+| R4b+due | 41; 43,174.1 | 43; 43,034.7 | never | 0 / 581 | 0; 272.7 | 0; 116.1; 14,452 |
+| R4b+last | 43; 43,174.1 | 37; 43,152.2 | 1,411 | 0 / 912 | 0; 388.7 | 0; 94.5; 17,574 |
+| R4b+last+R2 | 98; 43,187.5 | 138; 43,172.3 | never | 1,380 / 1,380 | 0; 568.2 | 572; –; 311,058 |
+| R4b+last+R3 60 s | 906; 43,139.9 | 958; 43,139.9 | never | 1,380 / 1,380 | 0; 2,533 | 938; –; 533,985 |
+| R4b+last+R3 600 s | 917; 43,139.9 | 972; 43,139.9 | never | 1,380 / 1,380 | 0; 2,533 | 939; –; 534,792 |
+| R4b+last+(R2 or R3 60 s) | 97; 43,187.5 | 139; 43,172.3 | never | 1,380 / 1,380 | 0; 568.2 | 323; –; 111,001 |
+| R4b+last+probe | 17; 43,093.4 | 1,282; 43,172.3 | 330 | 0 / 0 | 0; 215.1 | 0; 75.7; 6,499 |
+| one at a time | 0; 2,861 | 1,500; 21,621.6 | 329.5 | 0 / 0 | 0; 81.8 | 0; 82.2; 3,782 |
+| blame last | 1,086; 43,187.5 | 1,042; 43,193.7 | never | 1,380 / 1,380 | 1,395; – | 0; 2,628.2; 54,587 |
+| blame alternates | 4; 42,520 | 5; 41,608.8 | 2,510 | 3 / 988 | 0; 383.8 | 0; 238.6; 22,593 |
+| grows alone | 346; 43,142.5 | 586; 43,172.3 | never | 0 / 912 | 0; 852.2 | 33; –; 618,587 |
+| spread | 0; 3,577.9 | 1; 3,750.2 | 25,413 | 0 / 912 | 0; 504.3 | 0; 132.4; 21,922 |
+| empty | 0; 2,864.2 | 53; 21,633.5 | 117.8 | 0 / 0 | 0; 59.1 | 0; 77.1; 16,530 |
+| empty+passed | 10; 9,488.1 | 3; 42,674.9 | 436.8 | 0 / 0 | 0; 59.1 | 0; 77.1; 16,530 |
+| one marked | 0; 2,863 | 76; 21,633.3 | 655.6 | 0 / 0 | 0; 157.8 | 0; 75.3; 16,939 |
+| one marked+passed | 10; 8,830.1 | 2; 42,100.9 | 1,411 | 0 / 0 | 0; 157.8 | 0; 75.3; 16,939 |
+| one marked, it steps | 0; 2,810.2 | 55; 21,621.6 | never | 0 / 0 | 0; 157.9 | 0; 82.4; 16,816 |
+| one marked, it steps+passed | 0; 3,040.3 | 0; 2,874.1 | never | 0 / 0 | 0; 157.9 | 0; 82.4; 16,816 |
+| one marked, it steps, first marked+passed | 0; 3,040.3 | 0; 2,822.7 | never | 0 / 0 | 0; 119.4 | 0; 75.3; 16,788 |
+| one marked, it steps, first marked+passed 600 s | 0; 2,804.6 | 8; 5,221.4 | 394.8 | 0 / 0 | 0; 119.4 | 0; 75.3; 16,788 |
+| one marked+passed 600 s | 0; 2,863 | 3; 3,801.7 | 655.6 | 0 / 0 | 0; 157.8 | 0; 75.3; 16,939 |
+| one marked 300 s | 0; 2,863 | 0; 3,193 | 655.6 | 0 / 0 | 0; 157.8 | 0; 75.3; 16,939 |
+| **one marked 600 s** | 0; 2,863 | 1; 3,708.3 | 655.6 | 0 / 0 | 0; 157.8 | 0; 75.3; 16,939 |
+| one marked 1800 s | 0; 2,863 | 31; 6,529.8 | 655.6 | 0 / 0 | 0; 157.8 | 0; 75.3; 16,939 |
+| empty 600 s | 0; 2,864.2 | 1; 3,705.7 | 117.8 | 0 / 0 | 0; 59.1 | 0; 77.1; 16,530 |
+| R4+last | 46; 43,187.5 | 42; 43,070.1 | 3,789.2 | 0 / 976 | 0; 384.4 | 0; 143.7; 55,621 |
+
+With three other seeds the recommended rule gave 0, 0, 0 and 1, 0, 2 late harder days, at most 4,237.5 s. It left no good record undelivered in any of them.
 
 ### Bad records (*measured*)
 
@@ -99,45 +262,63 @@ end. It must be 0. Each cell gives the vaults O / A / C.
 
 | Rule | Left: one bad record, at place 0, 2, 6 or 12 | Left: it comes after 30 min on an up link | Left: two bad records | Left: twenty | Sends per hour of the bad record, last hour | Good bodies thrown away, last hour |
 |---|---|---|---|---|---|---|
-| today | 1395 / 0 / 1395 | 1354 / 0 / 1354 | 1395 / 0 / 1395 | 1395 / 1395 / 1395 | 720 / 720 / 720 | 2160 / 0 / 2160 |
+| today | 1,395 / 0 / 1,395 | 1,354 / 0 / 1,354 | 1,395 / 0 / 1,395 | 1,395 / 1,395 / 1,395 | 720 / 720 / 720 | 2,160 / 0 / 2,160 |
 | R1 | 3 / 0 / 3 | 1 / 0 / 1 | 4 / 0 / 6 | 0 / 0 / 0 | 6 / 6 / 6 | 18 / 0 / 18 |
-| R2 | 1395 / 0 / 1395 | 1354 / 0 / 1354 | 1395 / 0 / 1395 | 1395 / 1395 / 1395 | 6 / 218 / 6 | 18 / 0 / 18 |
-| R3 60 s | 1395 / 962 / 1395 | 1354 / 942 / 1354 | 1395 / 1105 / 1395 | 1395 / 1395 / 1395 | 6 / 6 / 6 | 18 / 12 / 18 |
-| R3 600 s | 1395 / 962 / 1395 | 1354 / 942 / 1354 | 1395 / 1105 / 1395 | 1395 / 1395 / 1395 | 6 / 6 / 6 | 18 / 12 / 18 |
-| R2 or R3 60 s | 1395 / 0 / 1395 | 1354 / 0 / 1354 | 1395 / 0 / 1395 | 1395 / 1395 / 1395 | 6 / 218 / 6 | 18 / 0 / 18 |
+| R2 | 1,395 / 0 / 1,395 | 1,354 / 0 / 1,354 | 1,395 / 0 / 1,395 | 1,395 / 1,395 / 1,395 | 6 / 218 / 6 | 18 / 0 / 18 |
+| R3 60 s | 1,395 / 962 / 1,395 | 1,354 / 942 / 1,354 | 1,395 / 1,105 / 1,395 | 1,395 / 1,395 / 1,395 | 6 / 6 / 6 | 18 / 12 / 18 |
+| R3 600 s | 1,395 / 962 / 1,395 | 1,354 / 942 / 1,354 | 1,395 / 1,105 / 1,395 | 1,395 / 1,395 / 1,395 | 6 / 6 / 6 | 18 / 12 / 18 |
+| R2 or R3 60 s | 1,395 / 0 / 1,395 | 1,354 / 0 / 1,354 | 1,395 / 0 / 1,395 | 1,395 / 1,395 / 1,395 | 6 / 218 / 6 | 18 / 0 / 18 |
 | R4 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 12 / 12 / 12 | 2 / 0 / 2 |
 | R4b | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
-| R5 | 1395 / 0 / 1395 | 1354 / 0 / 1354 | 1395 / 0 / 1395 | 1395 / 1395 / 1395 | 720 / 720 / 720 | 2160 / 0 / 2160 |
-| R1+R2 | 1395 / 0 / 1395 | 1354 / 0 / 1354 | 1395 / 0 / 1395 | 1395 / 1395 / 1395 | 6 / 6 / 6 | 18 / 0 / 18 |
-| R1+R3 60 s | 1395 / 962 / 1395 | 1354 / 942 / 1354 | 1395 / 1105 / 1395 | 1395 / 1395 / 1395 | 6 / 6 / 6 | 18 / 12 / 18 |
+| R5 | 1,395 / 0 / 1,395 | 1,354 / 0 / 1,354 | 1,395 / 0 / 1,395 | 1,395 / 1,395 / 1,395 | 720 / 720 / 720 | 2,160 / 0 / 2,160 |
+| R1+R2 | 1,395 / 0 / 1,395 | 1,354 / 0 / 1,354 | 1,395 / 0 / 1,395 | 1,395 / 1,395 / 1,395 | 6 / 6 / 6 | 18 / 0 / 18 |
+| R1+R3 60 s | 1,395 / 962 / 1,395 | 1,354 / 942 / 1,354 | 1,395 / 1,105 / 1,395 | 1,395 / 1,395 / 1,395 | 6 / 6 / 6 | 18 / 12 / 18 |
 | R1+R5 | 3 / 0 / 3 | 1 / 0 / 1 | 6 / 0 / 6 | 0 / 0 / 1 | 6 / 6 / 6 | 18 / 0 / 18 |
 | R1+R2+R5 | 3 / 0 / 3 | 1 / 0 / 1 | 6 / 0 / 6 | 0 / 0 / 2 | 6 / 6 / 6 | 18 / 0 / 18 |
-| R4b+R2 | 1395 / 0 / 1395 | 1354 / 0 / 1354 | 1395 / 0 / 1395 | 1395 / 1395 / 1395 | 6 / 6 / 6 | 18 / 0 / 18 |
-| R4b+R3 60 s | 1395 / 962 / 1395 | 1354 / 942 / 1354 | 1395 / 1105 / 1395 | 1395 / 1395 / 1395 | 6 / 6 / 6 | 18 / 12 / 18 |
+| R4b+R2 | 1,395 / 0 / 1,395 | 1,354 / 0 / 1,354 | 1,395 / 0 / 1,395 | 1,395 / 1,395 / 1,395 | 6 / 6 / 6 | 18 / 0 / 18 |
+| R4b+R3 60 s | 1,395 / 962 / 1,395 | 1,354 / 942 / 1,354 | 1,395 / 1,105 / 1,395 | 1,395 / 1,395 / 1,395 | 6 / 6 / 6 | 18 / 12 / 18 |
 | R4b+R5 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 0 / 0 / 0 |
 | R4b+due | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
-| **R4b+last** | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
-| R4b+last+R2 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 195 / 0 / 1220 | 6 / 6 / 6 | 1 / 0 / 1 |
-| R4b+last+R3 60 s | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 432 | 1089 / 1092 / 1311 | 6 / 6 / 6 | 12 / 12 / 18 |
-| R4b+last+R3 600 s | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 432 | 1114 / 1092 / 1311 | 6 / 6 / 6 | 15 / 12 / 18 |
-| R4b+last+(R2 or R3 60 s) | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 195 / 0 / 1220 | 6 / 6 / 6 | 1 / 0 / 1 |
+| R4b+last | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| R4b+last+R2 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 195 / 0 / 1,220 | 6 / 6 / 6 | 1 / 0 / 1 |
+| R4b+last+R3 60 s | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 432 | 1,089 / 1,092 / 1,311 | 6 / 6 / 6 | 12 / 12 / 18 |
+| R4b+last+R3 600 s | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 432 | 1,114 / 1,092 / 1,311 | 6 / 6 / 6 | 15 / 12 / 18 |
+| R4b+last+(R2 or R3 60 s) | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 195 / 0 / 1,220 | 6 / 6 / 6 | 1 / 0 / 1 |
 | R4b+last+probe | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
 | one at a time | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 0 / 0 / 0 |
+| blame last | 1,395 / 0 / 1,395 | 0 / 0 / 0 | 1,395 / 0 / 1,395 | 1,395 / 0 / 1,395 | 327 / 6 / 327 | 984 / 0 / 984 |
+| blame alternates | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| grows alone | 0 / 0 / 3 | 0 / 0 / 0 | 0 / 0 / 6 | 0 / 0 / 817 | 6 / 6 / 720 | 1 / 0 / 2,160 |
+| spread | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 9 / 9 / 9 | 1 / 0 / 1 |
+| empty | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| empty+passed | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| one marked | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| one marked+passed | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| one marked, it steps | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| one marked, it steps+passed | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| one marked, it steps, first marked+passed | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| one marked, it steps, first marked+passed 600 s | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| one marked+passed 600 s | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| one marked 300 s | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| **one marked 600 s** | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| one marked 1800 s | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| empty 600 s | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 6 / 6 / 6 | 1 / 0 / 1 |
+| R4+last | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 0 / 0 / 0 | 12 / 12 / 12 | 3 / 0 / 3 |
 
 The same runs with one and with two bad records: how long good mail waits, and what is started. With a record every
 minute, the longest wait stands for the time until the last good record. "–" means that good records were left.
 
 | Rule | One bad record: good ones acknowledged, of 1,455 | One: longest wait, s | One: deliveries started, last hour (60 are the good mail) | Two: longest wait, s | Twenty: longest wait, s |
 |---|---|---|---|---|---|
-| today | 0 / 1455 / 0 | – / 101 / – | 2880 / 780 / 2880 | – / 154 / – | – / – / – |
+| today | 0 / 1455 / 0 | – / 101 / – | 2,880 / 780 / 2,880 | – / 154 / – | – / – / – |
 | R1 | 1452 / 1455 / 1452 | – / 89.5 / – | 84 / 66 / 84 | – / 111 / – | 369.5 / 369.5 / 369.5 |
 | R2 | 0 / 1455 / 0 | – / 101 / – | 24 / 278 / 24 | – / 154 / – | – / – / – |
 | R3 60 s | 0 / 433 / 0 | – / – / – | 24 / 36 / 24 | – / – / – | – / – / – |
 | R3 600 s | 0 / 433 / 0 | – / – / – | 24 / 36 / 24 | – / – / – | – / – / – |
 | R2 or R3 60 s | 0 / 1455 / 0 | – / 101 / – | 24 / 278 / 24 | – / 154 / – | – / – / – |
-| R4 | 1455 / 1455 / 1455 | 127.5 / 96 / 320 | 73 / 72 / 73 | 182.5 / 132.5 / 340 | 1810.5 / 1755.5 / 1810.5 |
-| R4b | 1455 / 1455 / 1455 | 105.5 / 89.5 / 170 | 67 / 66 / 67 | 160.5 / 127.5 / 343 | 1799.5 / 1755.5 / 1799.5 |
-| R5 | 0 / 1455 / 0 | – / 101 / – | 2880 / 780 / 2880 | – / 154 / – | – / – / – |
+| R4 | 1455 / 1455 / 1455 | 127.5 / 96 / 320 | 73 / 72 / 73 | 182.5 / 132.5 / 340 | 1,810.5 / 1,755.5 / 1,810.5 |
+| R4b | 1455 / 1455 / 1455 | 105.5 / 89.5 / 170 | 67 / 66 / 67 | 160.5 / 127.5 / 343 | 1,799.5 / 1,755.5 / 1,799.5 |
+| R5 | 0 / 1455 / 0 | – / 101 / – | 2,880 / 780 / 2,880 | – / 154 / – | – / – / – |
 | R1+R2 | 0 / 1455 / 0 | – / 89.5 / – | 24 / 66 / 24 | – / 111 / – | – / – / – |
 | R1+R3 60 s | 0 / 433 / 0 | – / – / – | 24 / 36 / 24 | – / – / – | – / – / – |
 | R1+R5 | 1452 / 1455 / 1452 | – / 78 / – | 84 / 66 / 84 | – / 111 / – | 257.4 / 116.5 / – |
@@ -145,26 +326,44 @@ minute, the longest wait stands for the time until the last good record. "–" m
 | R4b+R2 | 0 / 1455 / 0 | – / 89.5 / – | 24 / 66 / 24 | – / 127.5 / – | – / – / – |
 | R4b+R3 60 s | 0 / 433 / 0 | – / – / – | 24 / 36 / 24 | – / – / – | – / – / – |
 | R4b+R5 | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 66 / 66 / 66 | 83.5 / 89.5 / 251 | 281.5 / 298 / 922.2 |
-| R4b+due | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 203 | 292.4 / 311.9 / 1421.8 |
-| **R4b+last** | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 197 | 292.4 / 311.9 / 1226.7 |
-| R4b+last+R2 | 1455 / 1455 / 1455 | 108.6 / 73 / 1250 | 67 / 66 / 67 | 282.2 / 89.5 / 3082.9 | – / 9016.9 / – |
-| R4b+last+R3 60 s | 1436 / 1439 / 1413 | 1235.4 / 1145.4 / 3184.9 | 79 / 78 / 105 | 1869.4 / 1749.1 / – | – / – / – |
-| R4b+last+R3 600 s | 1436 / 1439 / 1413 | 1267.4 / 1145.4 / 3184.9 | 79 / 78 / 105 | 1928.4 / 1749.4 / – | – / – / – |
-| R4b+last+(R2 or R3 60 s) | 1455 / 1455 / 1455 | 108.6 / 73 / 1250 | 67 / 66 / 67 | 282.2 / 89.5 / 3082.9 | – / 9016.9 / – |
+| R4b+due | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 203 | 292.4 / 311.9 / 1,421.8 |
+| R4b+last | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 197 | 292.4 / 311.9 / 1,226.7 |
+| R4b+last+R2 | 1455 / 1455 / 1455 | 108.6 / 73 / 1,250 | 67 / 66 / 67 | 282.2 / 89.5 / 3,082.9 | – / 9,016.9 / – |
+| R4b+last+R3 60 s | 1436 / 1439 / 1413 | 1,235.4 / 1,145.4 / 3,184.9 | 79 / 78 / 105 | 1,869.4 / 1,749.1 / – | – / – / – |
+| R4b+last+R3 600 s | 1436 / 1439 / 1413 | 1,267.4 / 1,145.4 / 3,184.9 | 79 / 78 / 105 | 1,928.4 / 1,749.4 / – | – / – / – |
+| R4b+last+(R2 or R3 60 s) | 1455 / 1455 / 1455 | 108.6 / 73 / 1,250 | 67 / 66 / 67 | 282.2 / 89.5 / 3,082.9 | – / 9,016.9 / – |
 | R4b+last+probe | 1455 / 1455 / 1455 | 73.5 / 74 / 73.5 | 67 / 66 / 67 | 84.5 / 90 / 84.5 | 293.9 / 293.9 / 392.7 |
 | one at a time | 1455 / 1455 / 1455 | 85 / 85 / 85 | 66 / 66 / 66 | 108.5 / 108.5 / 108.5 | 336.5 / 336.5 / 336.5 |
+| blame last | 0 / 1455 / 0 | – / 133.5 / – | 1,308 / 66 / 1,308 | – / 208 / – | – / 876 / – |
+| blame alternates | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 116.5 / 106 / 510.5 | 1,079.4 / 568.5 / 2,145 |
+| grows alone | 1455 / 1455 / 1452 | 72.5 / 73 / – | 67 / 66 / 2,940 | 83.5 / 89.5 / – | 292.4 / 320.4 / – |
+| spread | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 69 / 69 / 69 | 83.5 / 89.5 / 304.6 | 292.4 / 311.9 / 1,490.2 |
+| empty | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 281.5 / 298 / 281.5 |
+| empty+passed | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 281.5 / 298 / 281.5 |
+| one marked | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 292.4 / 298 / 292.4 |
+| one marked+passed | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 292.4 / 298 / 292.4 |
+| one marked, it steps | 1455 / 1455 / 1455 | 72.5 / 73 / 83 | 67 / 66 / 67 | 83.5 / 89.5 / 97 | 292.4 / 298 / 301 |
+| one marked, it steps+passed | 1455 / 1455 / 1455 | 72.5 / 73 / 83 | 67 / 66 / 67 | 83.5 / 89.5 / 97 | 292.4 / 298 / 301 |
+| one marked, it steps, first marked+passed | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 292.4 / 298 / 292.4 |
+| one marked, it steps, first marked+passed 600 s | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 292.4 / 298 / 292.4 |
+| one marked+passed 600 s | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 292.4 / 298 / 292.4 |
+| one marked 300 s | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 292.4 / 298 / 292.4 |
+| **one marked 600 s** | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 292.4 / 298 / 292.4 |
+| one marked 1800 s | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 292.4 / 298 / 292.4 |
+| empty 600 s | 1455 / 1455 / 1455 | 72.5 / 73 / 72.5 | 67 / 66 / 67 | 83.5 / 89.5 / 83.5 | 281.5 / 298 / 281.5 |
+| R4+last | 1455 / 1455 / 1455 | 83.5 / 84.5 / 83.5 | 73 / 72 / 73 | 94.5 / 106 / 227 | 325.4 / 322.9 / 1,241.3 |
 
-- With 0 and 1 s, and also with 4 and 6 s to connect, each rule passes or fails in the same way. No verdict in the first
-  column hangs on two waits of 5 s that end together.
+- With 0 and 1 s, and also with 4 and 6 s to connect, the recommended rule leaves nothing. The verdict does not hang on two waits of 5 s
+  that end together.
 - R1 looks good in the rate, and leaves up to 6 good records stuck for ever. That is the "three records" of the check.
-- R4 passes, but the bad record is sent twice as often: when a good record went first and was answered, R4 blames
-  nobody, so the bad one gets another try without a step.
 - R5 alone changes nothing, because a lost link counts as no failure.
 - Each rule with R2 or R3 is worse than the same rule without. A bad record is then alone on its link, no `Ack`
   comes, and the link's wait grows for all mail.
 
 **Little mail** (one bad record, a good one every 47 minutes, 10 days; connect 1 s): the longest wait of a good record is
-6.7 s with R4b+last. With R4b+last+R2 it is 831 s, 230 s and 6,324 s for the vaults O, A and C.
+6.7 s with the recommended rule. With R4b+last+R2 it is 831 s, 230 s and 6,324 s for the vaults O, A and C.
+
+**A busy link** (one bad record, vault C, 1, 2 and 4 good records a second for 6 h): all delivered, longest wait 33.7, 42.2 and 69.2 s.
 
 ### No bad record (*measured*)
 
@@ -172,96 +371,90 @@ Connect 1 s, work 0.5 s. In the first four columns the link breaks 30 s after ea
 
 | Rule | 200 records of 5 s each: the last is acknowledged, s | 60 records of 1 s behind one of 40 s, which can never pass: s | One record a minute: longest wait, s | One every 10 min: longest wait, s | Quiet link lost once a day, then a record: wait, s | Three days without a vault: last of 104 records, s after its return | A full account (20 records) and a link that breaks every 30 s: longest wait of others, s | Silent for an hour, timer 60 s: backlog gone, s after | Every link breaks after 1 s: deliveries started per hour, capacity 32 / 1,024 |
 |---|---|---|---|---|---|---|---|---|---|
-| today | 1430.5 | 0 of 60 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.2 | 2056 / 2056 |
-| R1 | 1430.5 | 57 of 60 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 624.7 | 192 / 2056 |
-| R2 | 1430.5 | 0 of 60 | 11.6 | 307.6 | 601.7 | 526.2 | 21.6 | 136.2 | 24 / 24 |
+| today | 1,430.5 | 0 of 60 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.2 | 2,056 / 2,056 |
+| R1 | 1,430.5 | 57 of 60 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 624.7 | 192 / 2,056 |
+| R2 | 1,430.5 | 0 of 60 | 11.6 | 307.6 | 601.7 | 526.2 | 21.6 | 136.2 | 24 / 24 |
 | R3 60 s | 90 of 200 | 0 of 60 | 592.6 | 532.6 | 6.7 | 526.2 | 611.6 | 60.2 | 24 / 24 |
 | R3 600 s | 90 of 200 | 0 of 60 | 592.6 | 532.6 | 6.7 | 526.2 | 611.6 | 136.2 | 24 / 24 |
-| R2 or R3 60 s | 1430.5 | 0 of 60 | 11.6 | 307.6 | 6.7 | 526.2 | 21.6 | 60.2 | 24 / 24 |
-| R4 | 1430.5 | 60 by 296.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 624.7 | 191 / 2056 |
-| R4b | 1430.5 | 60 by 224.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 624.7 | 191 / 2056 |
-| R5 | 1430.5 | 0 of 60 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.2 | 2056 / 2056 |
-| R1+R2 | 1430.5 | 0 of 60 | 11.6 | 307.6 | 601.7 | 526.2 | 21.6 | 136.2 | 24 / 24 |
+| R2 or R3 60 s | 1,430.5 | 0 of 60 | 11.6 | 307.6 | 6.7 | 526.2 | 21.6 | 60.2 | 24 / 24 |
+| R4 | 1,430.5 | 60 by 296.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 624.7 | 191 / 2,056 |
+| R4b | 1,430.5 | 60 by 224.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 624.7 | 191 / 2,056 |
+| R5 | 1,430.5 | 0 of 60 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.2 | 2,056 / 2,056 |
+| R1+R2 | 1,430.5 | 0 of 60 | 11.6 | 307.6 | 601.7 | 526.2 | 21.6 | 136.2 | 24 / 24 |
 | R1+R3 60 s | 90 of 200 | 0 of 60 | 592.6 | 532.6 | 6.7 | 526.2 | 611.6 | 624.7 | 24 / 24 |
-| R1+R5 | 1446.5 | 57 of 60 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2056 |
-| R1+R2+R5 | 1446.5 | 57 of 60 | 11.6 | 307.6 | 601.7 | 526.2 | 11.6 | 137.7 | 24 / 24 |
-| R4b+R2 | 1430.5 | 0 of 60 | 11.6 | 307.6 | 601.7 | 526.2 | 21.6 | 136.2 | 24 / 24 |
+| R1+R5 | 1,446.5 | 57 of 60 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2,056 |
+| R1+R2+R5 | 1,446.5 | 57 of 60 | 11.6 | 307.6 | 601.7 | 526.2 | 11.6 | 137.7 | 24 / 24 |
+| R4b+R2 | 1,430.5 | 0 of 60 | 11.6 | 307.6 | 601.7 | 526.2 | 21.6 | 136.2 | 24 / 24 |
 | R4b+R3 60 s | 90 of 200 | 0 of 60 | 592.6 | 532.6 | 6.7 | 526.2 | 611.6 | 624.7 | 24 / 24 |
-| R4b+R5 | 1430.5 | 60 by 147.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2056 |
-| R4b+due | 1430.5 | 60 by 147.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2056 |
-| **R4b+last** | 1430.5 | 60 by 147.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2056 |
-| R4b+last+R2 | 1430.5 | 60 by 152.5 | 11.6 | 307.6 | 601.7 | 526.2 | 21.6 | 136.2 | 24 / 24 |
+| R4b+R5 | 1,430.5 | 60 by 147.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2,056 |
+| R4b+due | 1,430.5 | 60 by 147.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2,056 |
+| R4b+last | 1,430.5 | 60 by 147.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2,056 |
+| R4b+last+R2 | 1,430.5 | 60 by 152.5 | 11.6 | 307.6 | 601.7 | 526.2 | 21.6 | 136.2 | 24 / 24 |
 | R4b+last+R3 60 s | 90 of 200 | 60 by 202.5 | 592.6 | 532.6 | 6.7 | 526.2 | 611.6 | 60.7 | 24 / 24 |
 | R4b+last+R3 600 s | 90 of 200 | 60 by 202.5 | 592.6 | 532.6 | 6.7 | 526.2 | 611.6 | 136.2 | 24 / 24 |
-| R4b+last+(R2 or R3 60 s) | 1430.5 | 60 by 152.5 | 11.6 | 307.6 | 6.7 | 526.2 | 21.6 | 60.7 | 24 / 24 |
-| R4b+last+probe | 1431 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.4 | 11.8 | 60.9 | 192 / 514 |
-| one at a time | 1432.5 | 60 by 152.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 71 | 192 / 514 |
+| R4b+last+(R2 or R3 60 s) | 1,430.5 | 60 by 152.5 | 11.6 | 307.6 | 6.7 | 526.2 | 21.6 | 60.7 | 24 / 24 |
+| R4b+last+probe | 1,431 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.4 | 11.8 | 60.9 | 192 / 514 |
+| one at a time | 1,432.5 | 60 by 152.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 71 | 192 / 514 |
+| blame last | 1,430.5 | 0 of 60 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2,056 |
+| blame alternates | 1,430.5 | 60 by 183.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2,056 |
+| grows alone | 1,430.5 | 60 by 147.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 2,056 / 2,056 |
+| spread | 1,430.5 | 60 by 147.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 361 / 2,056 |
+| empty | 1,432.5 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 67.1 | 192 / 514 |
+| empty+passed | 1,432.5 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 67.1 | 192 / 514 |
+| one marked | 1,432.5 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 514 |
+| one marked+passed | 1,432.5 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 514 |
+| one marked, it steps | 1,432.5 | 60 by 111.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 2,056 |
+| one marked, it steps+passed | 1,432.5 | 60 by 111.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 2,056 |
+| one marked, it steps, first marked+passed | 1,432.5 | 60 by 112 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 514 |
+| one marked, it steps, first marked+passed 600 s | 1,432.5 | 60 by 112 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 514 |
+| one marked+passed 600 s | 1,432.5 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 514 |
+| one marked 300 s | 1,432.5 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 514 |
+| **one marked 600 s** | 1,432.5 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 514 |
+| one marked 1800 s | 1,432.5 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 64.4 | 192 / 514 |
+| empty 600 s | 1,432.5 | 60 by 148 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 67.1 | 192 / 514 |
+| R4+last | 1,430.5 | 60 by 111.5 | 1.6 | 1.6 | 6.7 | 526.2 | 11.6 | 60.7 | 192 / 2,056 |
 
-- *Honest flapping link.* R4b+last costs nothing for ordinary mail: 1,430.5 s against 1,430.5 s for 200 records of 5 s,
-  and 120.7 s against 120.7 s for 200 records of 0.2 s.
+- *Honest flapping link.* The recommended rule costs almost nothing for ordinary mail: 1,432.5 s against 1,430.5 s today for 200
+  records of 5 s, and 120.7 s against 120.7 s for 200 records of 0.2 s.
 - *One long record on a flapping link pays.* 25 s of transfer on links of 30 s, among 199 records of 2 s: acknowledged
   after 638.5 s, today 282.5 s. With 20 s: 423.5 s against 277.5 s. With one other record a minute: 39.5 s
   against 38.5 s.
-- *A record that is too long for the link* stops all mail today, as a bad record does. With R4b+last the other 60 pass.
+- *A record that is too long for the link* stops all mail today, as a bad record does. With the recommended rule the other 60 pass.
 - *The outage.* 474.7 s of the 526.2 s are the wait for the next attempt, for every rule. B5.3's 10 minutes set that.
-- *A full account.* On a steady link all 1,430 others are delivered under every rule, with a longest wait of 11.6 s (probe:
-  11.8 s).
+- *The random days without their bad records*: longest wait 171.0 s on the fast link and 1,881.2 s on the slow one, the same as with R4b+last.
 - *A silent link without a timer:* no rule helps. 10 of 1,430 records are delivered and the rest wait for ever.
-
-### Between the rules that pass
-
-R4, R4b, R4b+R5, R4b+due, R4b+last, R4b+last+probe and "one at a time" leave nothing. These runs separate them (*measured*):
-
-| Rule | 150 bad records in a table of 256: left, O / C | The vault needs 30 s to come back after each close: left; longest wait, s | One `Ack` withheld for 6 h, one lost link: longest wait of the others, s | 3,000 random runs: runs with a good record left or later than 1 h; longest wait, s; good bodies thrown away |
-|---|---|---|---|---|
-| today | 1,380 / 1,380 | 1,395; – | 1.6 | 2,516; –; 35,209,516 |
-| R1 | 1 / 1 | 1; 195.1 | 1.6 | 83; –; 27,622 |
-| R4 | 1,380 / 1,380 | 0; 233.5 | 1.6 | 0; 145.9; 56,256 |
-| R4b | 1,380 / 1,380 | 0; 233.5 | 1.6 | 0; 145.9; 17,851 |
-| R4b+R5 | 0 / 34 | 5; 9,907.0 | 1.6 | 0; 499.0; 14,600 |
-| R4b+due | 0 / 581 | 0; 272.7 | 1.6 | 0; 116.1; 14,452 |
-| **R4b+last** | 0 / 912 | 0; 388.7 | 1.6 | 0; 94.5; 17,574 |
-| R4b+last+probe | 0 / 0 | 0; 215.1 | **20,940.6** | 0; 75.7; 6,499 |
-| one at a time | 0 / 0 | 0; 81.8 | **20,940.6** | 0; 82.2; 3,782 |
-
-The random runs last 24 h each: 1 to 6 bad records and 200 good ones at random times, connect and transfer 0 to 8 s, work 0
-to 3 s, any of the three vaults; in half of them the link also breaks every 45 to 600 s.
-
-- "Probe" and "one at a time" waste least, and they are refused for one reason: a single `Ack` that the vault
-  withholds stops everybody's mail, for 5.8 h in the run. B5.3 lets the vault withhold it.
-- R4b+R5 fails when the vault is slow to come back.
-- R4b+due and R4b+last differ little. "Last" needs no time in `offer` and no second time in each record (*judgment*).
-- R4b alone is the smallest change. "Last" is worth one line more: with 150 bad records R4b delivers nothing,
-  and after a silent hour with a 60 s timer the backlog is gone after 60.7 s and not after 624.7 s.
 
 ## Recommendation
 
-**R4b+last, and the link's wait as ruled.** *Judgment* on these measurements, high confidence for the record's rule. What would
-change it: a vault that often closes with good frames in work, or a real count of bad records above about a hundred.
+**"One marked, 600 s", and the link's wait as ruled.** *Judgment* on these measurements, high confidence for the record's rule. What would
+change it: bodies that take longer than 10 minutes to send in a real install, or a real count of bad records above about a hundred.
 
-| *Measured* | Today | Recommended |
-|---|---|---|
-| Sends of one bad record per hour, last hour; worst hour | 720; 720 | 6; 12 (vault C: 18) |
-| Good records delivered in 24 h, one bad record, vault O or C | 0 of 1,455 | 1,455 of 1,455 |
-| The same, vault A | 1,455 of 1,455 | 1,455 of 1,455 |
-| Longest wait of a good record, one bad record | without end | 73 s |
-| Good bodies thrown away in the last hour, one bad record | 2,160 | at most 1 |
-| Links per hour, one bad record | 720 | 6 |
-| Two bad records: good ones left; longest wait | 1,395; without end | 0; 197 s |
-| Flapping link, 200 good records of 5 s | 1,430.5 s | 1,430.5 s |
-| Three-day outage, last record after the return | 526.2 s | 526.2 s |
+| *Measured* | Today | First version (R4b+last) | Recommended |
+|---|---|---|---|
+| Long record never delivered, (a), of 586 | 298 | 170 | 0 |
+| Sends of one bad record per hour, last hour; worst hour | 720; 720 | 6; 12 (vault C: 18) | 6; 12 (vault C: 15) |
+| Good records delivered in 24 h, one bad record, vault O or C | 0 of 1,455 | 1,455 | 1,455 |
+| The same, vault A | 1,455 of 1,455 | 1,455 | 1,455 |
+| Longest wait of a good record, one bad record | without end | 73 s | 73 s |
+| Good bodies thrown away in the last hour, one bad record | 2,160 | at most 1 | at most 1 |
+| Links per hour, one bad record | 720 | 6 | 6 |
+| Two bad records: good ones left; longest wait | 1,395; without end | 0; 197 s | 0; 89.5 s |
+| Twenty: longest wait, O / A / C | without end | 292.4 / 311.9 / 1,226.7 s | 292.4 / 298 / 292.4 s |
+| 150 in a table of 256, vault C: good ones left | 1,380 | 912 | 0 (longest wait 2,068 s) |
+| Flapping link, 200 good records of 5 s | 1,430.5 s | 1,430.5 s | 1,432.5 s |
+| Three-day outage, last record after the return | 526.2 s | 526.2 s | 526.2 s |
+
+What got worse against the first version is listed under "Costs".
 
 The bound for one bad record in the steady state: one send every 600 s, and at most three other deliveries lost with it
 (worked out from the rule). At B5.3's 72 MiB that is up to 288 MiB begun every 600 s, in place of every 5 s.
 
 ## Changes
 
-The list "Semantics" is protected. Change 1 replaces one sentence. Change 2 adds two that bind the vault. They may instead go
-into SCR-004 and card T17 as the duties below; change 1 works without them.
+The list "Semantics" is protected. Change 1 replaces one sentence. It is the cure and it needs no duty of the vault.
+Change 2 adds two sentences that bind the vault.
 
 ### Change 1: B5.3, "Semantics", the backoff
-
-This change is the cure and can be accepted alone.
 
 - **Now:** "backoff from 5 s, doubling to 10 minutes;"
 - **Proposed**, in its place. The numbers in brackets are for this request and are not part of the text:
@@ -269,25 +462,47 @@ This change is the cure and can be accepted alone.
 > - (1) backoff from 5 s, doubling to 10 minutes, for the link: the side that opens the connection waits this long after
 >   each failed attempt. A link that is lost counts as a failed attempt. The wait starts again at 5 s after
 >   `Welcome`, and not before;
-> - (2) a record leaves the edge's table only on its `Ack`. A lost link or a `Nack` never removes it;
-> - (3) when a link is lost, every record in flight waits again. The one that was sent first of them waits one step of
->   its own backoff, counted from the loss, and goes behind all other records. The others keep their place and may go
->   as soon as a link is up;
-> - (4) of the records that may go, the edge sends the one that is first in its table. A new record goes to the end;
-> - (5) after a `Nack` the record waits for `retry_after_s` or for one step of its own backoff, whichever is longer. It
->   keeps its place. Other records do not wait for it;
-> - (6) a record's own backoff has the steps 5 s, doubling to 10 minutes: one step for each `Nack` of it and one for each
->   loss under (3). `Welcome` does not reset it. A restart of the edge's process does;
+> - (2) the edge keeps a table of the ids of the records it is delivering, with a fixed number of places. A record that does not fit stays
+>   in the spool until a place is free. A record leaves the table only on its `Ack`: a lost link or a `Nack` never removes it. What the
+>   edge has taken from the spool for sending ends with the connection; the id stays in the table. After a restart of the
+>   edge's process the table is filled in the order in which the spool lists its records;
+> - (3) a record is in flight from the first byte of its `Deliver` until its `Ack`, its `Nack` or the loss of the link. A link that
+>   the edge closes itself, for whatever reason, counts as lost. When a link is lost, every record in flight waits again. The one that comes first of
+>   them by its last send waits one step of its own backoff, counted from the loss, goes behind all other records, and is marked. The
+>   others keep their place and may go as soon as a link is up. A record stays marked until its `Ack` or a restart of the edge's
+>   process; a `Nack` does not clear the mark. A marked record is not sent while another marked record is in flight
+>   whose last send began less than 10 minutes ago;
+> - (4) of the records that may go, the edge sends the one that is first in its table. A new record goes to the end, also behind
+>   a record that went there under (3);
+> - (5) after a `Nack` the record waits for `retry_after_s` or for one step of its own backoff, whichever is longer, counted from the
+>   arrival of the `Nack`. It keeps its place. Other records do not wait for it;
+> - (6) a record's own backoff has the steps 5, 10, 20, 40, 80, 160, 320, 600 and then always 600 seconds: one step for each
+>   `Nack` of it and one for each loss at which it was the first under (3). `Welcome` does not reset it. A restart of the edge's process does;
 > - (7) until a table of codes exists, the edge treats every `code` as "try later".
 
 - **Why.** (3) is the cure. (1), (5) and (7) are decisions 9, 10 and 11 of the first draft of SCR-036. (2) states
-  "at-least-once delivery" as a rule for the edge. (4) says what T15a does. (6) replaces "may" by "does", as the check asked.
+  "at-least-once delivery" as a rule for the edge, and says what the table is, in line with SCR-042: the taken records belong to a
+  connection, the ids do not. (2) also means that the edge never gives up a bad record. **That holds until SCR-004 rules on what ends a
+  bad record** (open question 1). (4) says what T15a does. (6) replaces "may" by "does", as the check asked, and settles that the eighth step is
+  600 s and not 640 s.
 - **Invariants and tests.** No invariant changes. "No ordering guarantee" already allows (3) and (4).
-  Each sentence is one test. The new ones: with four in flight and a lost link, records 2 to 4 go at once on the next link,
-  and record 1 goes 5 s after the loss and after all others; the same after `Ack` of record 1, when record 2 takes
-  the step. The simulated link gains a bad record, with the vaults O, A and C, and the check that every other record is delivered.
+  Each sentence is one test. The new ones:
+  - four in flight and a lost link: records 2 to 4 go at once on the next link, and record 1 goes 5 s after the loss and after all
+    others. After an `Ack` of record 1, record 2 takes the step;
+  - a record that is offered after the loss goes behind the record that took the step, and is sent before it only because that one still waits;
+  - a record that was refused and sent again on the same link counts by its last send;
+  - with one marked record in flight a second marked one does not go, an unmarked one does, and `next_send` names the moment
+    at which the 10 minutes end. The caller wakes then, and the second one goes;
+  - a `Nack` leaves the mark, and the `Ack` of the marked record in flight lets the next marked one go at once;
+  - a link that the edge closes itself has the same effect as one that breaks;
+  - the steps by name: 5, 10, 20, 40, 80, 160, 320, 600, 600;
+  - the simulated link gains a bad record, bodies with transfer times of their own, and the vaults O, A and C, with the check that
+    every other record is delivered. One case is a body of 25 s with a bad record 1 s later and vault C.
 
 ### Change 2: B5.3, "Semantics", the vault's answers
+
+**It binds from card T17b.** T17a leaves nine cases without an answer (SCR-038, a draft, rows 5 to 13), which SCR-038 calls right for
+T17a only. The cure does not rest on this change.
 
 - **Now:** "during a migration the vault withholds `Ack`, so the edge keeps the mail."
 - **Proposed:** the sentence stays, and these follow it:
@@ -296,17 +511,18 @@ This change is the cure and can be accepted alone.
 > - (9) when a migration ends, the vault closes the link once, so that the edge sends again what had no answer.
 
 - **Why.** No timer ends the wait for an `Ack` (T15, OP-8). Four records without an answer stop all mail while the link
-  stands. *Measured*: after a migration of 6 h and one close, the backlog of 360 records, one a minute, is gone
-  186.2 s later, under the recommended rule and under today's.
-- **Tests:** T17's: every refusal of the store gives a `Nack` or a closed link; the end of a migration closes it.
+  stands: 9 of 1,439 delivered, under every rule in the table (*measured*). With one or three such records
+  all others pass, with a longest wait of 0.8 s and 1.2 s. After a migration of 6 h and one close, the backlog of 360 records, one a minute, is gone
+  186.2 s later (*measured*).
+- **Tests:** T17b's: every refusal of the store gives a `Nack` or a closed link; the end of a migration closes it.
 
 ## Rulings of card T15
 
 - **OP-11, ruling 1** (the link's wait starts again after `Welcome`): **kept**, as sentence (1). This request was
   asked to replace it. The measurement does not support that:
   - alone, neither R2 nor R3 lets mail pass with vault O or C;
-  - added to the recommended rule, R2 leaves 195 (O) and 1,220 (C) good records waiting with twenty bad ones, and R3 at 60 s
-    leaves 432 with two (C);
+  - added to R4b+last, R2 leaves 195 (O) and 1,220 (C) good records waiting with twenty bad ones, and R3 at 60 s
+    leaves 432 with two (C). Neither was tried together with the mark;
   - after a loss on a quiet link the next mail waits 601.7 s with R2, and 6.7 s as ruled.
 
   Its stated cost, "a small load", is wrong and is corrected under "Costs".
@@ -317,22 +533,25 @@ This change is the cure and can be accepted alone.
 ## Code changes in `crates/inkfold-evp/src/sending.rs`
 
 A trial version was written outside the repository. In 2,000 random runs of 500 steps it never differed from the rule
-that was measured (*measured*).
+that was measured, a second `link_up` on an up link included (*measured*).
 
 | Where | Change |
 |---|---|
-| `State::InFlight` | Carries a `u64`: its place in the order of the sends |
+| `State::InFlight` | Carries a `u64`, its place in the order of the sends, and the time of the send |
+| `Record` | A new field `marked: bool`, false in `offer` |
 | `Window` | A new field `sends: u64`, and `new` sets it to 0. The comment on `records` says that a record may go to the end |
-| `send` | Writes `sends` into the state and adds one. The search stays: the first record that may go |
-| `link_down` | Takes `now`. Every record in flight waits from time zero, as today. The one with the lowest number then calls `refusals.failed()`, waits from `now` plus that wait, and moves to the end: `remove`, then `push`, which needs no new memory |
+| `marked_from`, new and private | The latest "sent plus 600 s" of the marked records in flight, or zero |
+| `send` | Writes `sends` and the time into the state and adds one. The search stays: the first record that may go. A marked one may not before `marked_from` |
+| `next_send` | For a marked record the later of its own time and `marked_from` |
+| `link_down` | Takes `now`. Every record in flight waits from time zero, as today. The one with the lowest number is then marked, calls `refusals.failed()`, waits from `now` plus that wait, and moves to the end: `remove`, then `push`, which needs no new memory |
 | `link_up` | If the link is up already, calls `link_down` with the last time first. This removes the stall that the review found: four in flight and a second `Welcome` |
-| `next_send`, `in_flight`, `may_send` | Only the pattern `InFlight(_)` |
-| `ack`, `nack`, `offer`, `Backoff` | No change |
+| `in_flight`, `may_send` | Only the pattern `InFlight(..)` |
+| `ack`, `nack`, `Backoff` | No change |
 
 Of the 24 tests of T15a, 19 pass unchanged but for the new argument of `link_down`. Five state the old rule and must be
 rewritten (*measured*). None may be deleted:
 
-- `every_accepted_record_is_stored_exactly_once`: its model of a lost link. With the model changed to sentence (3)
+- `every_accepted_record_is_stored_exactly_once`: its model of a lost link. With the model changed to sentence (3), the mark included,
   it passes 20,000 random cases, so delivery stays at-least-once and the vault stores each record once;
 - `a_lost_link_frees_the_places_and_the_records_go_again_at_once`;
 - `a_link_that_is_reported_up_twice_keeps_what_is_in_flight`;
@@ -344,41 +563,76 @@ rewritten (*measured*). None may be deleted:
 **The vault (T17):**
 
 1. Answer every `Deliver`, or close: sentence (8). SCR-038 has nine cases with "no answer" while the link stands, "over the
-   quota" among them. Four such records stop everybody's mail. Each needs a `Nack` or a close before T17b.
-2. Answer a record that it can name but not take with `Nack`, and do not close. *Measured*, today's rules and a `Nack` with
+   quota" among them. Four such records stop everybody's mail. Each needs a `Nack` or a close in T17b.
+2. Answer a record that it can name but not take with `Nack`, and do not close. *Measured*, a `Nack` with
    `retry_after_s` 0: 6 sends an hour, no lost link, nothing thrown away, all 1,455 good records delivered. Closing is
    for a frame whose ids cannot be read.
-3. Answer the good frames it has finished before it closes. The rule holds without this. It saves blame on good
-   records: 20 bad ones give a longest wait of 312 s with vault A and 1,227 s with vault C.
+3. Before it closes, answer every frame that it received in full before the bad one. The edge's rule does not need this up to its limit, and
+   a vault process that dies cannot do it. It is worth having: such a vault delivers the long record at once (*measured* for bodies up
+   to 120 s: the body plus 0.5 s), so the limit under "Costs" would only remain for a vault that dies.
 4. Close the link when a migration ends: sentence (9).
 5. Recognise a repeat and answer `Ack`. A record that was stored and whose `Ack` was lost comes again.
 
 **The caller on the edge (T15d):**
 
-1. Call `Backoff::succeeded` and `Window::link_up` after `Welcome`; at a loss, `Window::link_down(now)` and `Backoff::failed`.
+1. Call `Backoff::succeeded` and `Window::link_up` after `Welcome`; at a loss, `Window::link_down(now)` and `Backoff::failed`. Wake at the time that
+   `next_send` gives: it now also covers the end of the 10 minutes.
 2. Report a loss before the next `link_up`. If it does not, `link_up` now treats the old link as lost.
 3. Drop a silent link with a timer, and call `link_down` then. `Window` has no timer of its own, and without one a silent
    link stops all mail for ever (*measured*). *Measured* for a silent hour, a timer that ends when no byte has arrived for
-   30, 60 or 120 s: the backlog is gone 162.7, 60.7 and 84.7 s after the vault is back, and 391, 216 and 114
+   30, 60 or 120 s: the backlog is gone 162.7, 64.4 and 86.2 s after the vault is back, and 385, 216 and 114
    deliveries are started in vain. No number is proposed for B5.3 here: SCR-004 sets it, with the interval of `Ping`.
    It must allow for a long body, during which the vault has nothing to say, and a missing `Ack` alone must never end the link.
 4. Drop the taken records of a connection when it ends (SCR-042). An `Ack` without a matching record gives `NotInFlight`: ignore it, delete nothing.
-5. Tell the operator about a record that fails again and again. See open question 1.
+5. Tell the operator, in two cases:
+   - **A record has taken 8 steps while other records were acknowledged.** The number is *judgment*. A bad record that is lost alone
+     reaches it after 635 s of waits. *Measured*, in the random days of four seeds good records had taken at most 5 steps at their `Ack`.
+     In the harder days, where the link breaks during long bodies, they had taken up to 10, so the notice can name a good record. It says "this record
+     may be bad, or too long for the link", and nothing is deleted.
+   - **All four places have been without an answer for a stated time.** Nothing on the edge ends that state while the link answers
+     `Ping`, and sentence (8) binds only our own vault. T15d sets the time. None is proposed here.
 
 ## Costs
 
-- **A fault that breaks every link soon after `Welcome` is not cured.** The edge still tries every 5 s: 514 links an hour
-  in the run. The deliveries started fall from 2,056 to 192 an hour with a table of 32, and stay at 2,056 with a table of
-  1,024 while it is full of records that have not failed yet. R2 or R3 would give 24, at the price shown above. A small table bounds this (OP-12).
-- A good record can take the blame. It waits 5 s, longer if it happens again. The longest wait in the random runs was 94.5 s.
-- A long record on a flapping link arrives later: 638.5 s against 282.5 s in the worst run.
-- With 20 bad records about 1,300 to 1,600 good bodies a day are thrown away (vaults C and O), against about 340 for R4b+due and R4b alone at 674.
-- There is a limit. Each bad record costs 6 links an hour, and the edge makes at most 720. With 150 bad records and
-  vault O all mail passes with a longest wait of 944 s; with vault C 912 of 1,430 good records were still waiting. There each bad record went up to
-  13.8 times an hour and not 6: only the first of the four in flight takes a step.
-- A bad record keeps its place in the table. As many bad records as the table has places stop all mail (OP-12).
+- **The limit: a body that takes about 10 minutes or longer.** *Measured*, vault C and no other mail: with a new bad record that arrives during the body, a good record of 590 s is
+  acknowledged after 1,192.9 s, and one of 610 s is never acknowledged in 6 days. Beside an old bad record, whose own wait is 600 s, the line lies between 580 s and
+  600 s. At 1 Mbit/s 72 MiB take 604 s, so only a link of about that speed or slower is concerned. With one other good record a minute the
+  same bodies passed, up to 1,700 s, but only because the other mail filled the four places; that is luck and no protection. With 300 s in place of 600 s
+  the line lies between 290 s and 310 s, and with 1800 s a body of 1,700 s passes, at the price shown under (b).
+  The operator's notice of duty 5 is what remains, and the vault's duty 3 avoids the case unless the vault dies.
+- **A good record can take the blame.** It then waits 5 s or more, goes behind all others, and from then on waits its turn among the marked
+  ones. With one bad record and vault C a body of 25 s is acknowledged after 63.1 s and one of 120 s after 253.3 s, about twice the body. Its steps never go back, so it waits longer each time.
+- **Worse than the first version**, all *measured*:
 
-## Found by the check of SCR-036, and where it stands
+  | | First version | Recommended |
+  |---|---|---|
+  | Good bodies thrown away a day, 150 bad records in a table of 256, vault O; C | 4,275; 21,215 | 39,592; 21,437 |
+  | The same, twenty bad records, vault O; C | 1,631; 1,281 | 1,768; 1,658 |
+  | Withheld `Ack`s, 300 random runs: longest wait of a good record | 289.7 s | 657.8 s |
+  | Every link lost for 24 h, table of 1,024: the 200 oldest records are gone after | 2,047.5 to 2,050.5 s | 3,791.1 to 3,794.6 s |
+  | Migration of 6 h with a link that breaks every 60 s: backlog gone after | 186.2 s | 209.4 s |
+  | Silent hour, timer 60 s; 120 s: backlog gone after | 60.7; 84.7 s | 64.4; 86.2 s |
+  | Flapping link, 200 records of 5 s | 1,430.5 s | 1,432.5 s |
+
+  And the window holds one more flag and one more time for each record.
+- **A fault that breaks every link soon after `Welcome` is not cured.** The edge still tries every 5 s: 514 links an hour
+  in the run. The deliveries started fall from 2,056 to 192 an hour with a table of 32, and to 514 with a table of
+  1,024 after 24 h. In the first hour they stay at 2,060 with 1,024, while the table is full of records that have not failed yet.
+  R2 or R3 would give 24, at the price shown above. A small table bounds this (OP-12).
+- **After such a fault ends, mail waits longer than today**, because no record's steps start again. *Measured*, links
+  lost 0 or 1 s after `Welcome` for 1 or 24 h, tables of 4 to 1,024, 200 records waiting: the first `Ack` comes 3.5 to 381.5 s after the end of
+  the fault, today 3.5 to 8.5 s. The 200 oldest are gone after 486.5 to 3,794.6 s, today 401.5 to 406.5 s. In another run with a table
+  of 32 and frames of 5 s: 153.5 s against 7.5 s.
+- A long record on a flapping link arrives later: 638.5 s against 282.5 s in the worst run.
+- **There is a limit in the number of bad records.** Each costs up to 6 links an hour, and the edge makes at most 720. With 150 bad records and a table of 256
+  all mail still passes, also over 7 days, with a longest wait of 944.2 s (vault O), 859.8 s (A) and 2,070.0 s (C). Each bad
+  record goes 3.8 times an hour. (Under the first version it went 13.8 times with vault O and 9.1 times with vault C, and with C the mail never recovered:
+  2,279 of 10,079 in 7 days.)
+- **Above the limit the mail does not recover.** With 255 bad records in a table of 256: 382 (vault O) and 190 (C) of 10,079 good records in 7 days, none of
+  the last day's. Vault A delivers all.
+- A bad record keeps its place in the table. As many bad records as the table has places stop all mail: 0 delivered, with every vault (OP-12).
+
+## Found by the checks, and where it stands
 
 The first draft of SCR-036 had these rules as decisions 9 to 12. The check read the code and traced by hand.
 
@@ -388,8 +642,9 @@ The first draft of SCR-036 had these rules as decisions 9 to 12. The check read 
 | Decision 9 against decision 4 (every broken frame closes the link): each new link starts up to four records again, up to 288 MiB every 5 s. A network fault that breaks each link soon after `Welcome` gives the same load | The first is cured. The second is not: see "Costs" |
 | Decision 10: a restart of the edge's process "may" reset a record's steps, so an engineer has to guess | Sentence (6): it does |
 | Decision 10: with a full vault disk every record is refused, and each is sent whole again every 600 s unless `retry_after_s` is longer. No code tells "this record" from "the whole vault" | Open. SCR-004 owes the codes. Until then the vault's brake is a long `retry_after_s` |
-| Decision 11: `retry_after_s` has no bound: 136 years at most. If the "14 days" of B5.3 count the age of the oldest record, one wrong `Nack` makes the edge refuse all mail after 14 days. The spec does not say what they count | Open. SCR-004 |
+| Decision 11: `retry_after_s` has no bound: 136 years at most. One wrong `Nack` keeps a record in the table and in the spool for that long | Open. SCR-004 |
 | Decision 12 and SCR-038: "The next delivery finds the id or stores the mail", but nothing starts a next delivery while the link stands. To be settled before T15d and T17 | Sentences (8) and (9), and duty 3 of the caller. The times stay open for SCR-004 |
+| The first version of this request: a good record with a long body is starved for ever by one bad record if the vault closes at once | Cured by the mark in sentence (3), for bodies under about 10 minutes. The rest is a stated limit |
 
 ## What this does not change
 
@@ -398,29 +653,37 @@ So does the vault's removal of repeats, which SCR-038 rewrites. Whoever applies 
 
 ## Effects elsewhere
 
-- **SCR-036's branch** (`41-scr-evp-frames`) holds a stub under this file name. This file replaces it; keep this one.
+- **This file wins.** `main` and the branches `41-scr-evp-frames`, `54-scrs-accepted-2` and `57-scrs-accepted-3` hold a stub under this file name ("Draft, not proposed"). The file
+  on `53-scr043-sending` replaces it everywhere. Whoever merges keeps this one.
 - **T15a** changes as above before it merges, or in a change of its own before T15d (the CTO decides).
 - **Card T15**: deliverables 1 and 3, and the note "`link_up` on a link that is already up changes nothing" in `plan/status/T15a.md`.
-- **T17, SCR-038**: the vault's duties. **T15d**: the caller's. **SCR-004**: codes, a bound on `retry_after_s`, and the times of the silent-link timer.
+- **T17, SCR-038**: the vault's duties, (8) and (9) from T17b. **T15d**: the caller's. **SCR-004**: codes, a bound on `retry_after_s`, what ends a
+  bad record, and the times of the silent-link timer.
+- **SCR-042**: agrees. Its rule that the taken records end with the connection is in sentence (2).
 - **The decisions log**: the row on T15a's rulings names SCR-036. They are here.
 
 ## Open questions
 
-1. **What ends a bad record?** Under this rule it is tried every 10 minutes for ever. If the "14 days" of B5.3 are the age of
-   the oldest record, one bad record makes the edge refuse all mail after 14 days. Recommendation: the edge never deletes
-   it, reports it after a stated number of failures, and it does not count for the 14 days. SCR-004. *Judgment*.
+1. **What ends a bad record?** Under this rule it is tried every 10 minutes for ever and keeps its place. SCR-042 reads the "14 days" of B5.3 as the time for which
+   the edge goes on receiving, and no text gives an age at which a stored record is deleted. Recommendation: the edge never deletes
+   it by itself, and reports it (duty 5). SCR-004 rules. *Judgment*.
 2. **The table's capacity** (OP-12). It bounds the load of the fault under "Costs" and the number of bad records that stop
    the mail. Recommendation: T15d sets it, and measures both.
 3. **The times for `Ping` and for a silent link.** Recommendation: SCR-004 sets them before T15d, from the runs under duty 3 and a
    run with long bodies.
+4. **The limit of 10 minutes.** Counting it from the last byte of the body, not the first, might remove the limit. The caller would then have to tell `Window` when a body has
+   gone. This was not measured. Recommendation: accept the limit now, and look again if an install has a link slower than about 1 Mbit/s. *Judgment*.
 
 ## Not measured
 
-- Anything real: TCP, TLS, WireGuard, frames, disks, a vault. T15d's turmoil tests owe that.
+- Anything real: TCP, TLS, WireGuard, frames, disks, a vault. T15d's turmoil tests owe that. Whether a real vault can close with a good
+  frame in work for a time that matters is not known either.
+- The limit in random runs. Their longest body takes 604 s, so they hardly touch it. Only the runs under "Costs" show it.
 - Bytes. The runs count bodies and their transfer times. The MiB above are worked out from B5.3's limit.
 - `Ping`: the runs have none. Nor a silent-link timer with a body that takes longer than the timer.
-- R3 with 30 s, and any random spread of the waits.
+- That the edge learns of a close late. In the runs it knows at once.
+- The mark together with R2 or R3, R3 with 30 s, and the 10 minutes counted from the last byte.
 - One record in flight for each account (ADR-019, proposed).
-- More than one restart of the edge's process, which resets every step.
+- A restart of the edge's process, which resets every step and every mark.
 - A bad record that closes the link only sometimes, or only together with another one.
 - `cargo mutants`, clippy and `ci-local` on the trial version.

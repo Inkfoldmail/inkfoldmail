@@ -1,6 +1,6 @@
 # SCR-067: A client library and a command-line client in the workspace
 
-- Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. It is accepted only after a Fable 5.2 check. Card T51a is built on it as a working reading and merges after the acceptance. Not reviewed by a cryptographer
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 59a29fc.** The CTO's rulings of that day are worked in. Not reviewed by a cryptographer
 - Date: 2026-12-29
 - Author: an agent (Opus 5.6), for the CTO
 - Spec sections changed: B4 (one row, the list of binaries, one layering rule), B0.7 (one row)
@@ -141,4 +141,4 @@ binaries" in `CLAUDE.md` (the CEO's or the CTO's to edit), and the sentence on t
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| 2026-12-29 | SCR-067: a shared client library, `inkfold-client` ★, and the command-line client `inkfoldmail-client` join B4; no program of the install may link the library outside its tests | CTO, under the CEO's delegation (proposed) | The rules on tokens and lost answers are written and tested once for all platforms | The client half inside `inkfold-authsvc`; two libraries; the client as a binary only | None known |
+| 2026-12-29 | SCR-067: a shared client library, `inkfold-client` ★, and the command-line client `inkfoldmail-client` join B4; no program of the install may link the library outside its tests | CTO, under the CEO's delegation | The rules on tokens and lost answers are written and tested once for all platforms | The client half inside `inkfold-authsvc`; two libraries; the client as a binary only | None known |

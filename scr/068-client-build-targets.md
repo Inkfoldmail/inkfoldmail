@@ -1,6 +1,6 @@
 # SCR-068: The build targets of the shared crates
 
-- Status: **proposed.** Nothing here is in force. The CTO's rulings of 2026-12-29 are worked in; it is accepted only after a Fable 5.2 check
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 59a29fc.** The CTO's rulings of that day are worked in. No new target is a gate yet: each joins B4 once it has been measured (T51m)
 - Date: 2026-12-29
 - Author: an agent (Opus 5.6), for the CTO
 - Spec sections changed: B4 (the sentence on ★), B10.4 (the words "wasm and iOS builds of ★ crates")
@@ -92,4 +92,4 @@ The three new targets are compiled on the runner that the project has. A runner 
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| 2026-12-29 | SCR-068: the shared crates are also compiled for the iOS simulator, Android and Windows, each once it has been measured, on the runner that exists | CTO, under the CEO's delegation (proposed) | The CEO's platforms; a broken dependency is seen at once | Runners for each system; waiting for the first app | None known |
+| 2026-12-29 | SCR-068: the shared crates are also compiled for the iOS simulator, Android and Windows, each once it has been measured, on the runner that exists | CTO, under the CEO's delegation | The CEO's platforms; a broken dependency is seen at once | Runners for each system; waiting for the first app | None known |

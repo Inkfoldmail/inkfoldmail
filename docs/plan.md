@@ -139,7 +139,7 @@ card's own branch and arrives here when that card merges.
 | [T44c](../plan/tasks/T44.md) | the DNS records whose right value only the edge knows (outline) | none | none | card on `main`, not started |
 | [T44d](../plan/tasks/T44.md) | the facts of running hosts (outline) | none | none | card on `main`, not started |
 | [T44e](../plan/tasks/T44.md) | `init` (outline) | none | none | card on `main`, not started |
-| [T51a](../plan/tasks/T51.md) | the crate `inkfold-client`, its traits and the signed request | none | none | released, not started; merges after SCR-067 is accepted |
+| [T51a](../plan/tasks/T51.md) | the crate `inkfold-client`, its traits and the signed request | none | none | released, not started |
 | [T51b](../plan/tasks/T51.md) | the client half of OPAQUE, measured in WebAssembly | none | none | waits for T51a |
 | [T51c](../plan/tasks/T51.md) | the keeper of the tokens: refresh | none | none | waits for T51a |
 | [T51d](../plan/tasks/T51.md) | login, logout, a new password, a revoked device | none | none | waits for T51b and T51c |
@@ -147,11 +147,11 @@ card's own branch and arrives here when that card merges.
 | [T51f](../plan/tasks/T51.md) | mailboxes, the message list, `/changes` | none | none | waits for T51e |
 | [T51g](../plan/tasks/T51.md) | upload and download | none | none | waits for T51a; against our server for T20c3 |
 | [T51h](../plan/tasks/T51.md) | reading a message in three stages | none | none | first half waits for T51a; the rest for T05d, O-13, O-15 and O-24 |
-| [T51i](../plan/tasks/T51.md) | the outbox | none | none | waits for T51e and T51g; sealing for O-23 |
+| [T51i](../plan/tasks/T51.md) | the outbox | none | none | waits for T51e, T51g and SCR-005 accepted; sealing for O-23 |
 | [T51j](../plan/tasks/T51.md) | the command-line client: TLS with the pin, the file, the session | none | none | waits for T51d and G3; keys that last for O-08 |
 | [T51k](../plan/tasks/T51.md) | its mail commands | none | none | waits for T51j and T51e, then T51f to T51i |
 | [T51l](../plan/tasks/T51.md) | the library against the vault's own listener | none | none | waits for T51d and T51e; login over HTTP for T22d4 |
-| [T51m](../plan/tasks/T51.md) | the shared crates on the other platforms | none | none | waits for T51a and SCR-068 |
+| [T51m](../plan/tasks/T51.md) | the shared crates on the other platforms | none | none | waits for T51a |
 
 | No card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -209,7 +209,7 @@ here, so the heading stands for every split.
   no T44b.
 - **T51** (the client library and the command-line client) is not in the spec's list, which ends at T50. The CTO numbered it on
   2026-12-29. Its card splits it into T51a to T51m. T51n to T51q (enrol, link, recover, confirm a web login) are written in the card of T37 on
-  `163-enrolment-docs`, which has their rows. Its crate and binary are in SCR-067 (proposed).
+  `163-enrolment-docs`, which has their rows. Its crate and binary are in SCR-067 (accepted).
 - **T18** is split into T18a1, T18a2, T18a3 (the `/changes` calculation, which T18's card on `main` still lists under
   T18a2 too) and T18b.
 - The draft of **T17**, on its own branch, proposes a split of its own. It has one row here until its card is on

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! Crash-safe ciphertext spool (spec B5.3): the write order, the two directories, what a start does, the
-//! byte limit, the bytes of a record's file (SCR-044), and the commit of all records of a message (SCR-050).
+//! byte limit, the bytes of a record's file (SCR-044, SCR-056), and the commit of all records of a message (SCR-050).
 //! The parts of a record are opaque ciphertext here.
 //!
 //! `tmp` holds what is being written and `ready` what is stored. A file in `ready` is never renamed: until

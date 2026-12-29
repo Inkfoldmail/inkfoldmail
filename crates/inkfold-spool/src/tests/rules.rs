@@ -6,7 +6,7 @@ use std::time::Duration;
 use super::*;
 use crate::fake::Fault;
 
-/// The name of the two example files of SCR-044.
+/// The name of the two example files of SCR-056.
 pub(super) const EXAMPLE: &str =
     "000102030405060708090a0b0c0d0e0f-a0a1a2a3-a4a5-a6a7-a8a9-aaabacadaeaf.vsp";
 

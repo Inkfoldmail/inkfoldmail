@@ -1,10 +1,10 @@
 use inkfold_classify::{
     Arc, BlockList, Budget, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, Leaf, Macros,
-    Policy, Spf, classify,
+    Policy, Reason, Spf, classify,
 };
 use proptest::{collection::vec, option, prelude::*, sample::select};
 
-use crate::ENOUGH;
+use crate::{CLEAN, ENOUGH};
 
 type OwnedLeaf = (Option<Option<Vec<u8>>>, Content);
 
@@ -122,7 +122,7 @@ proptest! {
         points in 0..1_000u32,
     ) {
         let leaves = borrow(&leaves);
-        let facts = Facts { block_lists: &block_lists, spf, dkim: &dkim, arc: Arc::Pass, dmarc, headers, damaged, leaves: &leaves };
+        let facts = Facts { block_lists: &block_lists, spf, dkim: &dkim, arc: Arc::Pass, dmarc, headers: Some(headers), damaged, leaves: &leaves };
         let outcome = classify(&facts, |_| points, budget);
         prop_assert!(outcome.used.block_lists <= budget.block_lists);
         prop_assert!(outcome.used.signatures <= budget.signatures);
@@ -133,6 +133,17 @@ proptest! {
         // Not cut means the same as with all the budget there is.
         if !outcome.cut {
             prop_assert_eq!(outcome, classify(&facts, |_| points, ENOUGH));
+        }
+    }
+
+    #[test]
+    fn header_counts_are_either_not_known_or_judged(headers in option::of(headers())) {
+        let outcome = classify(&Facts { headers, ..CLEAN }, |_| 1, ENOUGH);
+        let fired: Vec<_> = outcome.reasons.iter().map(|(reason, _)| *reason).collect();
+        if headers.is_none() {
+            prop_assert_eq!(fired, [Reason::HeaderCountsNotKnown]);
+        } else {
+            prop_assert!(!fired.contains(&Reason::HeaderCountsNotKnown));
         }
     }
 

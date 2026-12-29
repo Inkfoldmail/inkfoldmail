@@ -1,11 +1,11 @@
 # SCR-091: A logout keeps the evidence of a reuse, and each device has its own `jti` cache
 
-- Status: **proposed.** The Fable 5.2 check of `147cbc9` and its second check of `0875958` say accept after changes; they are worked in, as the CTO ruled ("Ruled", below). It holds only once the CTO accepts it. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after three Fable 5.2 checks (the last a read of `bf52a19`) and the CTO's whole read of `62fbda3`; for building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.7, "Devices and tokens": the texts that SCR-045, SCR-060 and SCR-062 add to it, and its sentence on the `jti` cache
 - Protected parts touched: the cryptographic design (B0.9), in B5.7. INV-4 and INV-5 are applied and not changed. No new primitive, no byte on the wire, no table and no frame changes
-- Human review needed: the CTO accepts it under the CEO's delegation, after a Fable 5.2 check. The review of B6.9 stays owed before real mail
+- Human review needed: none beyond the CTO, who has accepted it. The review of B6.9 stays owed before real mail
 - Sources: the Fable 5.2 re-read of the login code at `783eb9e`, finding 1 and its first note; SCR-045, 060, 062, 063, 064 and 065 at `e471fdb`; `crates/inkfold-authsvc` there. *Run* marks what a throwaway model in Python did (not in the repository); its rules were compared with `spec/auth.sql` in SQLite over 393,051 events, all equal
 
 ## Summary
@@ -327,7 +327,7 @@ After the third read, of `bf52a19`:
 - SCR-082 was read in part, on its branch at `b49065b` (1.6, 1.7 and 1.10), and may still change. Of a remembered browser that rests only one order was run, by the second check: the lost answer in part 1, "What it costs". No model has `/web/end` itself, a restore or the entry for web words.
 - The drop of a cache, and the corner beside it, are worked out and not run. The 256 revoked ids are taken from SCR-082.
 
-## Row for the decisions log (draft, for when it is accepted)
+## Row for the decisions log
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
 | 2026-12-29 | **SCR-091 accepted: a logout ends the live tokens and leaves the spent ones until their own end; a client keeps no older refresh token from a logout of unknown outcome until its next login; the `jti` cache is one of 1,024 for each device. A remembered browser of SCR-082 that rests keeps its spent rows.** | CTO, under the CEO's delegation | A thief could log out and so hide a reuse; one registered device could shut out the account's others | As before; the live tokens become spent too; a `jti` stored later; a share of one cache | Inside the 120 s a theft is still not reported. **When the vault's clock steps ahead, more honest devices are revoked than before.** **An honest remembered browser is revoked** if the answer to its first request with a new pair was lost, its login was then ended from elsewhere, and it comes back more than 120 s later: one of the 256 revoked ids, a new entry signed by an app, and a false alarm. 1,024 is a judgment; the worst case, 370 to 625 MB, is above the memory budget, and the limit of 16 devices is not enforced yet: a ruled number is owed before real mail. Not reviewed by a cryptographer |

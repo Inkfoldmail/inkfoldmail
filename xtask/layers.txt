@@ -40,6 +40,8 @@ allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
 # SCR-037, group C: postcard works on serde's types (card T15c).
 allow inkfold-evp serde
+# SCR-064, decision 4: the codec wipes the copies that it makes (card T22d2).
+allow inkfold-evp zeroize
 # Card T15a, for its tests.
 dev-allow inkfold-evp proptest
 # B4 says "core only", so nothing but this (task card T08).

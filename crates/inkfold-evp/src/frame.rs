@@ -1,9 +1,11 @@
 //! The bytes of a frame (SCR-036): `u32 len | u8 type | body`. No I/O: the caller passes in what has
 //! arrived so far, and closes the connection on any error (spec B7).
 
-use alloc::vec::Vec;
+use alloc::{vec, vec::Vec};
 
+use postcard::ser_flavors::Size;
 use serde::{Deserialize, Serialize};
+use zeroize::Zeroizing;
 
 use crate::handover::{LARGEST_ROUTING, routing};
 
@@ -378,10 +380,11 @@ fn split_within<'a>(
 }
 
 /// Encoding again finds what postcard lets pass: bytes left over, and numbers longer than needed (SCR-036,
-/// decision 7).
+/// decision 7). The second encoding is wiped, and never grows (SCR-064, decision 4).
 pub(crate) fn decode<'a, T: Deserialize<'a> + Serialize>(body: &'a [u8]) -> Result<T, FrameError> {
     let frame = postcard::from_bytes(body).map_err(|_| FrameError::Body)?;
-    let again = postcard::to_allocvec(&frame).map_err(|_| FrameError::Body)?;
+    let mut room = Zeroizing::new(vec![0; body.len()]);
+    let again = postcard::to_slice(&frame, &mut room).map_err(|_| FrameError::Body)?;
     if again == body {
         Ok(frame)
     } else {
@@ -389,23 +392,27 @@ pub(crate) fn decode<'a, T: Deserialize<'a> + Serialize>(body: &'a [u8]) -> Resu
     }
 }
 
-/// Refuses a frame outside the limits of its own type. Then nothing is appended.
+/// Refuses a frame outside the limits of its own type, or with a value that its type does not encode. Then
+/// nothing is appended. The copy of the body is wiped, and never grows (SCR-064, decision 4).
 pub(crate) fn encode(
     table: &Table,
     kind: u8,
     frame: &impl Serialize,
     out: &mut Vec<u8>,
 ) -> Result<(), FrameError> {
-    // Encoding these types into memory does not fail, so callers are not told of this error.
-    let body = postcard::to_allocvec(frame).map_err(|_| FrameError::Body)?;
-    let len = body.len() + 1;
+    let size = postcard::serialize_with_flavor(frame, Size::default());
+    let size: usize = size.map_err(|_| FrameError::Body)?;
+    let len = size + 1;
     let (smallest, largest) = (table.limits)(kind).ok_or(FrameError::UnknownType)?;
     if !(smallest..=largest).contains(&len) {
         return Err(FrameError::Length);
     }
     let len = u32::try_from(len).map_err(|_| FrameError::Length)?;
+    let mut body = Zeroizing::new(vec![0; size]);
+    postcard::to_slice(frame, &mut body).map_err(|_| FrameError::Body)?;
+    out.reserve(HEADER + size);
     out.extend(len.to_be_bytes());
     out.push(kind);
-    out.extend(body);
+    out.extend_from_slice(&body);
     Ok(())
 }

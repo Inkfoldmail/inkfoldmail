@@ -169,6 +169,7 @@ pub trait Handlers {
 
     /// Whether `name` is an administration method. It decides only for a call with `accountId` `"install"` and
     /// the admin capability in `using`. After a no the call is judged like any other.
+    #[must_use]
     fn administers(&self, _name: &str) -> bool {
         false
     }

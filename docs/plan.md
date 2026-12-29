@@ -99,7 +99,7 @@ card's own branch and arrives here when that card merges.
 | [T16b3](../plan/tasks/T16.md) | create, sweep, set the limit | `127-t16b3-create-sweep-limit` | none | released, being built |
 | [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | `93-t16b4-names` | 66 | merged (66) |
 | [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | none | none | waits for T16b3 |
-| [T16c4](../plan/tasks/T16.md) | the tables of uploads and submissions | none | none | waits for SCR-005 and T16b5 |
+| [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | none | none | waits for SCR-005 and T16b5 |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | T17 | ingest | `37-card-t17` (local, not pushed) | none | card drafted on branch `37-card-t17`, not on `main` |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
@@ -137,9 +137,9 @@ card's own branch and arrives here when that card merges.
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (outline) | none | none | waits for the text of RFC 3464, a request for the seal, T12c4 and T13c |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (outline) | none | none | waits for O-23, SCR-003 and SCR-004 |
 | [T24f](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b and T24a to T24e |
-| [T25a](../plan/tasks/T25.md) | `EmailSubmission/get` and `/set` | none | none | waits for T16c4 and T19 |
+| [T25a](../plan/tasks/T25.md) | `EmailSubmission/get` and `/set` | none | none | waits for T16c5 and T19 |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | none | none | waits for SCR-005 |
-| [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for SCR-005 and T16c4 |
+| [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for SCR-005 and T16c5 |
 | [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for SCR-005, T25b2, T25b1, T15h and T17 |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
@@ -203,7 +203,7 @@ here, so the heading stands for every split.
 - **T20** is split into T20a to T20d, **T23** into T23a to T23d, and **T33** into T33a, T33b and T33c, each by
   its card. T20c is split into T20c1 to T20c5.
 - **T24** is split into T24a to T24f and **T25** into T25a, T25b1, T25b2 and T25c, each by its card. T08b, T15h, T15i and
-  T16c4 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
+  T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b5 and T22d into T22d1 to T22d4. The card on `main` still
   has T22b and T22d as one row each.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit

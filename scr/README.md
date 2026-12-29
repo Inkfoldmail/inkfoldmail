@@ -9,7 +9,10 @@
 - anything under `spec/wire`, `spec/*.sql`, `spec/jmap` or `vectors/` once the contracts are frozen
   (B11.4).
 
-An SCR is a proposal. **It changes nothing until the CEO accepts it**, and a change to cryptography or
+An SCR is a proposal. **It changes nothing until it is accepted.** Since 2026-12-28 the CTO accepts
+SCRs under the CEO's delegation (`CLAUDE.md`, the SCR rule; the decisions log); this replaces "the CEO
+accepts" and "needs the CEO's yes through an SCR" wherever an older SCR or ADR says so. Money, accounts,
+anything public, the G5 items, new licences and approval to carry real mail stay the CEO's. Still, a change to cryptography or
 to a wire format also needs the human review of B6.9. Nobody edits `spec/SPEC.md` to apply one: the CEO
 owns `spec/`. An agent that finds the spec ambiguous or wrong while building stops, writes an SCR and
 says what is blocked.
@@ -49,12 +52,12 @@ Three digits, in order of filing: `scr/NNN-short-name.md`. Numbers are never reu
 ```markdown
 # SCR-NNN: <title>
 
-- Status: Draft | Submitted | Accepted | Rejected | Withdrawn
+- Status: Draft | Submitted | accepted by the CEO | accepted by the CTO under the CEO's delegation | Rejected | Withdrawn
 - Date: YYYY-MM-DD
 - Author: <role and model>
 - Spec sections changed: <B-numbers>
 - Protected parts touched: <B0.9 part, invariant or design-history entry, or "none">
-- Human review needed: <CEO only | CEO and B6.9 cryptographer>
+- Human review needed: <none beyond the CTO | B6.9 cryptographer | CEO (money, public, G5, licence)>
 - Sources: <findings (AF-nn, R-nn), decision records, CEO decisions, facts>
 
 ## Summary

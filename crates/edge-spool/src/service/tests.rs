@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File, Permissions};
 use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -199,6 +200,11 @@ impl Place {
     fn start(&self, program: &str) -> Program<'_> {
         let log = format!("log-{}", self.started.fetch_add(1, SeqCst));
         let log = self.root.join(log);
+        let file = File::create(&log).unwrap();
+        self.start_into(program, log, file)
+    }
+
+    fn start_into(&self, program: &str, log: PathBuf, stderr: File) -> Program<'_> {
         let (_, module) = module_path!().split_once("::").unwrap();
         let child = Command::new(std::env::current_exe().unwrap())
             .args([&*format!("{module}::the_program"), "--exact", "--nocapture"])
@@ -207,7 +213,7 @@ impl Place {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             // No pipe: another child could inherit it.
-            .stderr(File::create(&log).unwrap())
+            .stderr(stderr)
             .spawn()
             .unwrap();
         Program {
@@ -328,6 +334,28 @@ impl Drop for Program<'_> {
         self.child.kill().ok();
         self.child.wait().ok();
     }
+}
+
+/// A pipe that takes not one byte more. The first end gives what is in it and does not wait.
+fn full_pipe() -> (File, File) {
+    let (out, into) = io::pipe().unwrap();
+    // Only a socket has the call that turns the waiting off and on, and it works on every descriptor.
+    let [out, into] = [OwnedFd::from(out), OwnedFd::from(into)]
+        .map(|end| (UnixStream::from(end.try_clone().unwrap()), File::from(end)));
+    out.0.set_nonblocking(true).unwrap();
+    into.0.set_nonblocking(true).unwrap();
+    // Byte by byte: a longer write is refused while there is still some room.
+    while (&into.1).write(b".").is_ok() {}
+    into.0.set_nonblocking(false).unwrap();
+    (out.1, into.1)
+}
+
+/// The program never got a byte into the pipe, so it ended with all of its lines still waiting.
+fn is_still_full(mut pipe: File) {
+    let mut held = Vec::new();
+    // It ends with `WouldBlock`, because this side has an end to write into.
+    pipe.read_to_end(&mut held).ok();
+    assert!(!held.is_empty() && held.iter().all(|byte| *byte == b'.'));
 }
 
 /// Sends, says that nothing more comes, and gives all that is heard until the end.
@@ -586,6 +614,30 @@ fn inv_7_a_stopped_spool_always_ends_the_process_with_its_line_in_the_log() {
             });
         }
     });
+}
+
+#[test]
+fn a_stopped_spool_ends_the_process_while_its_log_is_stuck() {
+    let place = Place::new();
+    let (pipe, full) = full_pipe();
+    let mut program = place.start_into("run", PathBuf::new(), full);
+    program.stop_the_spool();
+    assert_eq!(program.end(), Some(1));
+    is_still_full(pipe);
+    place.works();
+}
+
+#[test]
+fn a_planned_stop_ends_the_process_while_its_log_is_stuck() {
+    let place = Place::new();
+    let (pipe, full) = full_pipe();
+    let mut program = place.start_into("run", PathBuf::new(), full);
+    assert_eq!(program.hand_over(&message(1)), STORED);
+    assert_eq!(program.quit(), Some(0));
+    is_still_full(pipe);
+    assert_eq!(place.files("ready").len(), 1);
+    place.remove("quit");
+    place.works();
 }
 
 #[test]

@@ -5,6 +5,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
 use crate::Error;
 use crate::error::code;
+use crate::open::in_force;
 
 /// One migration file: `system/NNN.sql` or `account/NNN.sql`.
 #[derive(Clone, Copy)]
@@ -24,6 +25,11 @@ pub struct Migration<'a> {
 /// [`Error::MigrationList`], [`Error::MigrationLog`] and [`Error::DatabaseNewer`] before anything is
 /// changed; [`Error::Migration`] or [`Error::MigrationEndedTransaction`] for the file that failed; or
 /// another failure of `SQLite`.
+///
+/// [`Error::Setting`] if one of the five settings is not in force at the end, because a migration changed
+/// it: the caller must close the connection. The migrations may have been applied, or one may have failed;
+/// the next run on a new connection tells. Only [`Error::MigrationEndedTransaction`] goes before it, since no
+/// later run would tell that.
 pub fn migrate(
     conn: &Connection,
     db: &str,
@@ -35,6 +41,21 @@ pub fn migrate(
 
 /// `step` is called between the steps, for the crash test.
 pub(crate) fn migrate_in_steps(
+    conn: &Connection,
+    db: &str,
+    applied: i64,
+    list: &[Migration<'_>],
+    step: &mut dyn FnMut(),
+) -> Result<(), Error> {
+    let ran = run_list(conn, db, applied, list, step);
+    match (ran, in_force(conn)) {
+        (Err(ended @ Error::MigrationEndedTransaction { .. }), _) => Err(ended),
+        (_, Err(setting @ Error::Setting(_))) => Err(setting),
+        (ran, checked) => ran.and(checked),
+    }
+}
+
+fn run_list(
     conn: &Connection,
     db: &str,
     applied: i64,

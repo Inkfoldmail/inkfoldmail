@@ -13,9 +13,10 @@ use std::path::PathBuf;
 use std::process::{Command, Output};
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use rusqlite::Connection;
 use rusqlite::types::Value;
 
-use crate::{Connection, Migration, create, open as open_database};
+use crate::{Migration, create, open as open_database};
 
 /// Word for word from spec B5.5.
 const MIGRATION_TABLE: &str = "CREATE TABLE migration(db TEXT, version INTEGER, applied INTEGER, \

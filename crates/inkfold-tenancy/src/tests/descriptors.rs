@@ -150,8 +150,21 @@ fn memory_of_open_accounts() {
         "kB for each account, just opened: {:.0}",
         (kilobytes() - before) / accounts
     );
+    // Only the measurement sets it: B5.5 gives no value (OP-10).
+    let cache = std::env::var("TENANCY_CACHE_SIZE").ok();
+    let mut reading = Duration::ZERO;
     for (writer, readers) in &leases {
         for conn in [writer, &readers[0], &readers[1]] {
+            if let Some(size) = &cache {
+                conn.execute_batch(&format!("PRAGMA cache_size={size}"))
+                    .unwrap();
+            }
+            let started = std::time::Instant::now();
+            conn.query_row("SELECT sum(length(x)) FROM t", [], |row| {
+                row.get::<_, i64>(0)
+            })
+            .unwrap();
+            reading += started.elapsed();
             let sum = "SELECT sum(length(hex(x))) FROM t";
             conn.query_row(sum, [], |row| row.get::<_, i64>(0)).unwrap();
         }
@@ -160,6 +173,8 @@ fn memory_of_open_accounts() {
         "kB for each account, after reading 8 MB on each connection: {:.0}",
         (kilobytes() - before) / accounts
     );
+
+    println!("reading 8 MB on one connection: {:?}", reading / 384);
 
     let started = std::time::Instant::now();
     drop(leases);

@@ -1,3 +1,5 @@
+use std::cell::Cell;
+use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, mpsc};
 use std::thread;
@@ -344,4 +346,151 @@ fn many_threads_on_more_accounts_than_places_lose_no_row_and_never_share_a_write
             .unwrap();
         assert_eq!((rows, count(&reader, "t")), (16, 16), "account {key}");
     }
+}
+
+#[test]
+fn what_a_lease_did_to_its_connection_does_not_reach_the_next() {
+    let f = Fixture::new(2);
+    let other = f.dir.file("1");
+    let attach = format!("ATTACH '{}' AS other", other.to_str().unwrap());
+    let state = |conn: &Connection| -> (usize, i64, String) {
+        let databases = conn
+            .prepare("PRAGMA database_list")
+            .unwrap()
+            .query_map([], |_| Ok(()))
+            .unwrap()
+            .count();
+        let read = |name| conn.query_row(name, [], |row| row.get(0)).unwrap();
+        let locking = "PRAGMA main.locking_mode";
+        let locking = conn.query_row(locking, [], |row| row.get(0)).unwrap();
+        (databases, read("PRAGMA query_only"), locking)
+    };
+    for sql in [
+        &attach,
+        "PRAGMA query_only=ON",
+        "PRAGMA locking_mode=EXCLUSIVE; INSERT INTO t VALUES(1)",
+        "PRAGMA main.locking_mode=EXCLUSIVE; INSERT INTO t VALUES(1)",
+        // The attached database is in the transaction that is left open.
+        &format!("{attach}; BEGIN; INSERT INTO other.t VALUES(1)"),
+    ] {
+        // Without an open reader, or SQLite does not give the exclusive lock.
+        f.pass(TEN_MINUTES);
+        f.pool.close_idle();
+        f.pool.writer(&0, NOW).unwrap().execute_batch(sql).unwrap();
+        let reader = f.pool.reader(&0, NOW).unwrap();
+        count(&reader, "t");
+        let writer = f.pool.writer(&0, NOW).unwrap();
+        writer.execute_batch("INSERT INTO t VALUES(2)").unwrap();
+        for lease in [&reader, &writer] {
+            assert_eq!(state(lease), (1, 0, "normal".into()), "{sql}");
+        }
+    }
+    let reader = f.pool.reader(&0, NOW).unwrap();
+    reader.execute_batch(&attach).unwrap();
+    drop(reader);
+    assert_eq!(state(&f.pool.reader(&0, NOW).unwrap()).0, 1);
+    assert_eq!(count(&open_database(&other).unwrap(), "t"), 0);
+}
+
+/// A temporary table is no reason to close the connection: it opens no other database.
+#[test]
+fn a_connection_with_a_temporary_table_is_used_again() {
+    let f = Fixture::new(1);
+    for sql in ["CREATE TEMP TABLE kept(x)", "INSERT INTO kept VALUES(1)"] {
+        f.pool.writer(&0, NOW).unwrap().execute_batch(sql).unwrap();
+    }
+}
+
+thread_local! {
+    /// How many more times this thread may clone a [`Fused`]. The next one panics.
+    static CLONES: Cell<u32> = const { Cell::new(u32::MAX) };
+}
+
+#[derive(PartialEq, Eq, Hash)]
+struct Fused(usize);
+
+impl Clone for Fused {
+    fn clone(&self) -> Self {
+        let left = CLONES.get();
+        assert!(left > 0, "the clone of the test");
+        CLONES.set(left - 1);
+        Self(self.0)
+    }
+}
+
+#[test]
+fn a_panic_in_the_clone_of_a_key_leaves_no_account_marked() {
+    let dir = Dir::new();
+    for key in 0..=128 {
+        dir.database(&key.to_string());
+    }
+    let clock = Arc::new(AtomicU64::new(0));
+    let (home, time) = (dir.0.clone(), Arc::clone(&clock));
+    let pool = AccountDbPool::new(
+        8192,
+        move |key: &Fused| home.join(key.0.to_string()),
+        move || Duration::from_millis(time.fetch_add(1, Ordering::SeqCst)),
+    )
+    .unwrap();
+    // Panics at the first clone, then at the second, until the call needs no more. Every account answers
+    // after each panic.
+    let at_every_clone = |call: &dyn Fn(), accounts: usize| {
+        for clones in 0.. {
+            CLONES.set(clones);
+            let done = catch_unwind(AssertUnwindSafe(call)).is_ok();
+            CLONES.set(u32::MAX);
+            if done {
+                return clones;
+            }
+            for key in (0..accounts).map(Fused) {
+                assert!(pool.writer(&key, NOW).is_ok(), "account {}", key.0);
+            }
+        }
+        0
+    };
+    let lease = |key| drop(pool.writer(&Fused(key), NOW).unwrap());
+
+    // An account that is closed, and one that is open.
+    assert_eq!(at_every_clone(&|| lease(0), 0), 2);
+    assert_eq!(at_every_clone(&|| lease(0), 1), 1);
+    // The 129th, which takes the place of another.
+    (0..128).for_each(lease);
+    assert_eq!(at_every_clone(&|| lease(128), 128), 3);
+    // The close of the idle ones.
+    clock.fetch_add(TEN_MINUTES, Ordering::SeqCst);
+    let close = || pool.close_idle();
+    CLONES.set(0);
+    assert!(catch_unwind(AssertUnwindSafe(close)).is_err());
+    CLONES.set(u32::MAX);
+    assert_eq!(pool.close_idle().accounts, 128);
+}
+
+/// The ceiling on open files holds at every moment. A reader outside the pool keeps the replaced account from
+/// closing for 5 seconds, and the new one must not be open during that time.
+#[test]
+fn the_129th_account_opens_after_the_replaced_one_is_closed() {
+    let f = Fixture::new(129);
+    let outside = open_database(&f.dir.file("0")).unwrap();
+    outside.execute_batch("BEGIN").unwrap();
+    count(&outside, "t");
+    for key in 0..128 {
+        f.write(key);
+        f.pass(1);
+    }
+    thread::scope(|scope| {
+        let new = scope.spawn(|| f.write(128));
+        f.wait_until_moving(0);
+        let start = Instant::now();
+        while f.pool.is_moving(&0) {
+            let open = f.is_open(128);
+            assert!(!open || !f.pool.is_moving(&0), "129 accounts are open");
+            thread::yield_now();
+        }
+        assert!(
+            start.elapsed() > Duration::from_secs(1),
+            "it closed at once"
+        );
+        new.join().unwrap();
+    });
+    assert!(f.is_open(128));
 }

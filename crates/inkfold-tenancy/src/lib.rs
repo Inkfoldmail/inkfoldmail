@@ -20,5 +20,3 @@ pub use error::{Error, Setting};
 pub use migrate::{Migration, migrate};
 pub use open::{create, open};
 pub use pool::{AccountDbPool, IdleClosed, Lease};
-/// The connection that [`open`], [`create`] and a [`Lease`] give.
-pub use rusqlite::Connection;

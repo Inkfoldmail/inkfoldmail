@@ -1,5 +1,5 @@
 use super::*;
-use crate::{Error, migrate};
+use crate::{Error, Setting, migrate};
 
 const DB: &str = "system";
 
@@ -211,4 +211,61 @@ fn a_migration_that_another_connection_ran_first_does_not_run_twice() {
     crate::migrate::migrate_in_steps(&conn, DB, 6, &list(&FILES), &mut faster).unwrap();
     assert_eq!(steps, 1);
     assert_eq!(log(&conn), [log_row(1), log_row(2), log_row(3)]);
+}
+
+/// The file writes nothing, so only the start of the transaction can have taken the write lock.
+#[test]
+fn a_migration_holds_the_write_lock_from_its_start() {
+    let dir = Dir::new();
+    let path = dir.file("a.db");
+    let conn = create(&path).unwrap();
+    migrate(&conn, DB, 5, &list(&FILES[..1])).unwrap();
+    let other = open_database(&path).unwrap();
+    other.busy_timeout(std::time::Duration::ZERO).unwrap();
+
+    let mut could_write = Vec::new();
+    let mut step = || could_write.push(other.execute_batch("BEGIN IMMEDIATE; ROLLBACK").is_ok());
+    let files = list(&[FILES[0], "SELECT count(*) FROM a"]);
+    crate::migrate::migrate_in_steps(&conn, DB, 5, &files, &mut step).unwrap();
+    // Before the transaction, after the SQL, after the row, after the commit.
+    assert_eq!(could_write, [true, false, false, true]);
+}
+
+#[test]
+fn a_migration_that_changes_a_setting_is_told_whether_it_fails_or_not() {
+    let changed = "PRAGMA secure_delete=OFF; INSERT INTO a VALUES(1)";
+    let failing = format!("{changed}; INSERT INTO nowhere VALUES(1)");
+    for (sql, rows) in [(changed, 1), (&failing, 0)] {
+        let dir = Dir::new();
+        let conn = create(&dir.file("a.db")).unwrap();
+        assert_eq!(
+            migrate(&conn, DB, 5, &list(&[FILES[0], sql])),
+            Err(Error::Setting(Setting::SecureDelete))
+        );
+        assert_eq!(count(&conn, "a"), rows);
+        // Also when there is nothing left to do, and when the list is refused.
+        for files in [&FILES[..1], &["\0"]] {
+            conn.execute_batch("DELETE FROM migration WHERE version=2")
+                .unwrap();
+            assert_eq!(
+                migrate(&conn, DB, 5, &list(files)),
+                Err(Error::Setting(Setting::SecureDelete))
+            );
+        }
+    }
+}
+
+#[test]
+fn an_ended_transaction_is_told_before_a_changed_setting() {
+    let dir = Dir::new();
+    let conn = create(&dir.file("a.db")).unwrap();
+    assert_eq!(
+        migrate(
+            &conn,
+            DB,
+            5,
+            &list(&[FILES[0], "PRAGMA secure_delete=OFF; COMMIT"])
+        ),
+        Err(Error::MigrationEndedTransaction { version: 2 })
+    );
 }

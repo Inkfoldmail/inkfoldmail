@@ -159,6 +159,7 @@ impl<K: Clone + Eq + Hash> AccountDbPool<K> {
 
     fn lease(&self, key: &K, kind: Kind, wait: Duration) -> Result<Lease<'_, K>, Error> {
         // Before the claim: these are the caller's code, and a panic there must not leave a mark behind.
+        let own_key = key.clone();
         let path = (self.path)(key);
         let now = (self.now)();
 
@@ -190,7 +191,7 @@ impl<K: Clone + Eq + Hash> AccountDbPool<K> {
         };
         Ok(Lease {
             pool: self,
-            key: key.clone(),
+            key: own_key,
             kind,
             conn,
         })
@@ -276,6 +277,8 @@ impl<K: Clone + Eq + Hash> Table<K> {
         if let Some(account) = self.accounts.get_mut(key) {
             return account.claim(kind);
         }
+        // Before an account is marked to make room: a panic in `clone` must not leave that mark behind.
+        let own_key = key.clone();
         let filled = self
             .accounts
             .values()
@@ -293,7 +296,7 @@ impl<K: Clone + Eq + Hash> Table<K> {
             readers_out: usize::from(kind == Kind::Reader),
             last_used: now,
         };
-        self.accounts.insert(key.clone(), account);
+        self.accounts.insert(own_key, account);
         Some(Claim::NewAccount(replaced))
     }
 
@@ -315,8 +318,10 @@ impl<K: Clone + Eq + Hash> Table<K> {
             .iter_mut()
             .filter(|(_, account)| account.unused() && due(account))
             .min_by_key(|(_, account)| account.last_used)?;
+        // Before the mark, as in `claim`.
+        let key = key.clone();
         account.state = mark;
-        Some((key.clone(), std::mem::take(&mut account.idle)))
+        Some((key, std::mem::take(&mut account.idle)))
     }
 }
 
@@ -369,7 +374,9 @@ fn checkpoint_and_close(idle: Idle) -> bool {
 /// It gives the connection by shared reference only: a caller that could move it out could swap the
 /// connections of two leases. [`rusqlite::Transaction::new_unchecked`] starts a transaction on it.
 ///
-/// The bound on open files counts what the pool opens. A caller must not `ATTACH` another database.
+/// The bound on open files counts what the pool opens. A caller must not `ATTACH` another database. The next
+/// lease does not get it, but nothing stops this one from writing to another account through it: the layer
+/// above must not hand a lease to SQL it does not trust.
 pub struct Lease<'a, K: Eq + Hash> {
     pool: &'a AccountDbPool<K>,
     key: K,
@@ -403,9 +410,24 @@ impl<K: Eq + Hash> Drop for Lease<'_, K> {
     }
 }
 
-/// Rolls back what the caller left open. Closes the connection if that fails, or if the caller changed one of
-/// the five settings.
+/// Rolls back what the caller left open. Closes the connection if that fails, or if the caller left it in a
+/// state that the next one must not get.
 fn ready_for_next(conn: Connection) -> Option<Connection> {
     let rolled_back = conn.is_autocommit() || conn.execute_batch("ROLLBACK").is_ok();
-    (rolled_back && in_force(&conn).is_ok()).then_some(conn)
+    (rolled_back && in_force(&conn).is_ok() && as_opened(&conn) == Ok(true)).then_some(conn)
+}
+
+/// Whether no other database is attached, the writer may still write, and the connection gives up its locks.
+fn as_opened(conn: &Connection) -> rusqlite::Result<bool> {
+    let mut attached = false;
+    conn.pragma_query(None, "database_list", |row| {
+        let name: String = row.get(1)?;
+        attached |= name != "main" && name != "temp";
+        Ok(())
+    })?;
+    let query_only: bool = conn.pragma_query_value(None, "query_only", |row| row.get(0))?;
+    // With the name: without it, SQLite tells the default for databases attached later.
+    let locking: String =
+        conn.pragma_query_value(Some("main"), "locking_mode", |row| row.get(0))?;
+    Ok(!attached && !query_only && locking == "normal")
 }

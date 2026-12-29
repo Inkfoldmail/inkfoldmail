@@ -111,6 +111,28 @@ fn an_empty_file_is_no_database() {
 }
 
 #[test]
+fn a_file_shorter_than_a_header_is_no_database_and_is_not_changed() {
+    let dir = Dir::new();
+    let real = fs::read(dir.database("real.db")).unwrap();
+    let path = dir.file("a.db");
+    for length in (0..=14).chain([99]) {
+        for bytes in [&real[..length], &vec![b'x'; length]] {
+            fs::write(&path, bytes).unwrap();
+            assert_eq!(open_database(&path).unwrap_err(), Error::NoDatabase);
+            assert_eq!(open_reader(&path).unwrap_err(), Error::NoDatabase);
+            assert_eq!(fs::read(&path).unwrap(), bytes, "{length} bytes");
+            assert_eq!(dir.names(), ["a.db", "real.db"]);
+        }
+    }
+    // From the header on it is for SQLite to say. 26 is SQLITE_NOTADB.
+    fs::write(&path, [b'x'; 100]).unwrap();
+    assert_eq!(
+        open_database(&path).unwrap_err(),
+        Error::Sqlite { code: 26 }
+    );
+}
+
+#[test]
 fn a_file_that_is_no_database_is_refused_and_not_changed() {
     let dir = Dir::new();
     let path = dir.file("a.db");

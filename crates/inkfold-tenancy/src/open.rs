@@ -8,8 +8,12 @@ use rusqlite::{Connection, OpenFlags};
 
 use crate::{Error, Setting};
 
+/// The length of the header that every `SQLite` database starts with.
+const HEADER: u64 = 100;
+
 /// Opens a database that must exist, for reading and writing. A missing file is an error and stays
-/// missing. An empty file counts as missing, so that a lost database never comes back empty.
+/// missing. A file shorter than the header of a database counts as missing and is not changed: `SQLite`
+/// would take one of 0 or 1 bytes for a new database, and a lost one would come back empty.
 ///
 /// # Errors
 ///
@@ -47,7 +51,7 @@ pub fn create(path: &Path) -> Result<Connection, Error> {
 fn connect(path: &Path, access: OpenFlags) -> Result<Connection, Error> {
     absolute(path)?;
     match fs::metadata(path) {
-        Ok(file) if file.len() == 0 => return Err(Error::NoDatabase),
+        Ok(file) if file.len() < HEADER => return Err(Error::NoDatabase),
         Err(error) if error.kind() == ErrorKind::NotFound => return Err(Error::NoDatabase),
         other => other?,
     };

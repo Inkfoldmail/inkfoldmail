@@ -1,4 +1,4 @@
-# Pieces that decide the structure of a message. Use: cargo +nightly fuzz run mime_guard -- -dict=mime_guard.dict
+# Pieces that decide the structure of a message. Use: cargo +nightly fuzz run mime_guard -- -dict=words.dict
 "\x0d\x0a"
 "\x0d\x0a\x0d\x0a"
 "\x0d\x0a "

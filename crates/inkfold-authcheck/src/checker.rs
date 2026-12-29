@@ -13,8 +13,8 @@ use std::net::IpAddr;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
-/// More passes than any check can need: the largest found took 129. The loop ends without it, because each pass
-/// settles a name; this holds if that ever slips.
+/// More passes than any check can need: the costliest SPF record found takes 112. The loop ends without this,
+/// because each pass settles a name; it holds if that ever slips.
 const MOST_PASSES: usize = 256;
 
 /// Checks messages. One is enough for the whole process.

@@ -15,6 +15,7 @@ fn with_rows() -> (Dir, AuthDb) {
 
 /// SCR-062, test 1, gives the number of its wrong rows and not the rows. These are ours.
 #[test]
+#[allow(clippy::too_many_lines, reason = "a list")]
 fn the_tables_refuse_every_wrong_row() {
     let (_dir, db) = with_rows();
     let conn = &db.conn;
@@ -224,7 +225,7 @@ fn a_device_with_2880_spent_tokens() {
             measure(0, &mut || last = pair(db.refresh(PHONE, &sent, now)));
             let sent = hash(&last.access_token);
             measure(1, &mut || {
-                assert!(db.find_access(&sent, now).unwrap().is_some())
+                assert!(db.find_access(&sent, now).unwrap().is_some());
             });
             measure(2, &mut || assert_eq!(db.use_access(&sent, now), Ok(Ok(()))));
             now += 1;

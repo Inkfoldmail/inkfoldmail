@@ -4,7 +4,9 @@ mod client;
 mod crash;
 mod events;
 mod files;
+#[allow(clippy::duplicate_mod, reason = "the tests of T22b3 run here again")]
 mod model_on_disk;
+#[allow(clippy::duplicate_mod, reason = "the tests of T22b3 run here again")]
 mod rules_on_disk;
 mod tables;
 mod together;

@@ -26,14 +26,18 @@ pub const NEW_PASSWORD: &[u8] = b"throwaway-2";
 
 /// `vault-auth` without its database.
 pub struct Vault {
-    setup: ServerSetup,
+    pub setup: ServerSetup,
     logins: Logins,
 }
 
 impl Vault {
     pub fn new() -> Self {
+        Self::with(ServerSetup::generate().unwrap())
+    }
+
+    pub fn with(setup: ServerSetup) -> Self {
         Self {
-            setup: ServerSetup::generate().unwrap(),
+            setup,
             logins: Logins::new(60),
         }
     }

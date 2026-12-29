@@ -1,6 +1,6 @@
 # SCR-062: The tokens, and the tables of `auth.db`
 
-- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-29; checked by an Opus 5.6 agent under the CEO's interim rule, whose findings are in the text as the CTO ruled on them. The Fable 5.2 read is owed. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-29; checked by an Opus 5.6 agent under the CEO's interim rule, whose findings are in the text as the CTO ruled on them. The Fable 5.2 read is owed. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the review of card T22b3: `expires` of a spent token (change 1, and test 6b). The SQL does not change
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.5 (a new block of SQL), B5.7 ("OPAQUE", "Devices and tokens", "Rate limiting"), B2.4 (one sentence). The new file `spec/auth.sql`
@@ -35,13 +35,14 @@ CREATE INDEX access_device ON access_token(device_id);
 
 > `auth.db` belongs to `vault-auth`, which alone opens it and migrates it before it listens. Its `migration` rows have `db` = `auth`, and `applied` is the time in seconds since 1970. A missing file is an error at the start, never a new file.
 >
-> A refresh token is `newest`, `replaced` or `spent`; `spent` is also the time when it became so. A token that has *ended* has no row. A first use changes something only while a `replaced` token stands beside the newest pair. Each of these is one transaction, which takes the write lock before it reads, reads the state again and is on disk before the answer: a login, a refresh, a first use, a logout, a new password. A refresh that is refused for too many access tokens is a use, and that is stored too.
+> A refresh token is `newest`, `replaced` or `spent`; `spent` is also the time when it became so. When a token becomes `spent`, its `expires` becomes the earlier of its own and that of the token that replaced it. A token that has *ended* has no row. A first use changes something only while a `replaced` token stands beside the newest pair. Each of these is one transaction, which takes the write lock before it reads, reads the state again and is on disk before the answer: a login, a refresh, a first use, a logout, a new password. A refresh that is refused for too many access tokens is a use, and that is stored too.
 >
 > `access_token.origin` is `login` until the token's account gets a new password, then `refresh`. A new password is stored only if the access token of the request still lives and has the origin `login`. A login makes tokens only if `credential.record` is still the one with which it started.
 >
 > `vault-auth` does not learn of a revocation. The rows of a revoked device stay, so that it can be told. Expired rows go in the next transaction of their device, and those of every device when `vault-auth` starts. When an account is offboarded its tokens go (B5.10); when it is deleted, its `device_key` and `credential` rows go too. The calls for these two come with T35.
 
 - **Why:** T22, OP-8. The states are those of SCR-060, decision 5. `refresh_sha256` names the pair and is no reference: the rules end both together, and a reference would need one more index.
+- **Why `expires` changes** (*corrected* on 2026-12-29; nothing was said): the vault remembers a spent token only until the earlier of the two ends (SCR-060, decision 5). After a clock was set back the older token can have the later end, and a phone that slept until the newer one had expired would be revoked.
 - **Why the key of `refresh_token` begins with the device:** ruled on the check. Every question about a refresh token has the device, and the hash is random, so with the hash alone as key the rows of one device lie all over the file. With 2.16 million rows the check measured (*run*, a laptop's SSD) 297 MB against 165 MB, and 28 ms against 2.5 ms for a login that ends 2,880 rows, all under the one write lock.
 - **Why `STRICT`:** `length()` also counts letters and digits. Without it SQLite takes an id as text, and `expires` = 'never', which is alive at every time (*run* by the check). The four new tables have it; `migration` stays as B5.5 has it.
 - **Why `device_key`:** a proof is checked before there is a caller, and `account.db`, which has the key in `device`, opens only for one. Ruled: "a device's public key for the proof is login material of vault-auth, like the OPAQUE record that B5.5 already puts beside `account.db`, and no call gives it to a member". So INV-11 holds as it stands. Told to the CEO.
@@ -115,6 +116,7 @@ CREATE INDEX access_device ON access_token(device_id);
 | 5 | The table of T22b3 over these tables: lost, late and doubled refreshes; 120 s and 121 s; a thief before and after; a login; the limit | As in the card | *Run*: 30,000 random histories, no honest device revoked or asked for the password. With 119 s in place of 120: 33 revoked |
 | 6 | A process killed before and after the commit; two connections at once, 300 rounds for each pair of events | Before: nothing changed. After: a refresh can be sent again. At most one newest pair, never *reused* | *Run* by the check, not in our code; T22b5 |
 | 6a | The writes of one refresh: *replaced* to *spent*, *newest* to *replaced*, new row; then with the second or the third of them first | Taken; refused by `refresh_live` | *Run* |
+| 6b | A token becomes `spent` whose own end is later than that of the token that replaced it, and one whose end is earlier | `expires` is the end of the newer one; its own | Not run; T22b5 |
 | 7 | The stored file holds no text of a token | None found | Not run; T22b5 |
 | 8 | Two devices of one account; login starts and password starts of one device | They share no wait; one count | Not run; T22d1 |
 

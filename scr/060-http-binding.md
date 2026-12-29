@@ -1,7 +1,7 @@
 # SCR-060: The HTTP binding of the client API
 
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-29**; checked by Opus 5.6 agents under the CEO's interim rule (decisions row of 2026-12-29), the Fable 5.2 read is owed; not reviewed by a cryptographer.
-  `spec/SPEC.md` is not edited here
+  `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the reviews of cards T22b3 and T22d1: the texts of decision 5 that are marked *Corrected*, with their lines in decision 4, in the text for B5.7 and in the tests
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B4 (the row of `inkfold-jmap`) and Appendix B (the row HTTP); B5.6 ("Capabilities", "Errors", "Endpoints": added text; one phrase corrected); B5.7 ("OPAQUE", "Devices and tokens": added text);
@@ -336,7 +336,7 @@ DPoP-Nonce: example-nonce-2
   has one. A client keeps the one it received last. A nonce serves for many requests and for every endpoint of the base address, those under `/auth` too.
 - **A second `use_dpop_nonce` in a row** means a full cache. The client waits 5 s, then doubles the wait up to 120 s. The 120 is the life of an entry (B5.7); the 5 is
   *judgment*. The server sends no `Retry-After` here, because that would make a fourth class.
-- **The clock.** SCR-045 refuses a proof that is 60 s off (its starting value) and does not say that this was the reason. `Date`, which comes over TLS, is how a client with a wrong clock helps itself.
+- **The clock.** SCR-045 refuses a proof that is 60 s off (its starting value) and does not say that this was the reason. `Date`, which comes over TLS, is how a client with a wrong clock helps itself. It also tells a client when it must not send a kept refresh token (*corrected*, "The client's half" in decision 5).
 - **Tokens are opaque.** A client stores and sends the text and reads nothing in it. The text is a `token68` (RFC 9449, 7.1).
 - *Observed.* RFC 9449, 7.1 (lines 917-934), has the `algs` parameter and the values `use_dpop_nonce` and `invalid_dpop_proof`; its figure 16 has `invalid_token`. Its section 9 (line 1211) has `401` for the nonce of a
   resource server, and its section 8 (line 1092) `400` with a JSON body for an authorization server. We use the first for both, `/auth` included.
@@ -412,7 +412,7 @@ has shown no token, and SCR-045 never tells such a sender that a device is revok
 | a logout | none | none was sent | ended |
 
 An *ended* token is unknown: row 1. **A *spent* one that is sent again more than 120 s after it became spent is the reuse of B5.7: row 3.** Before that it may be a late copy of an honest request: a proof whose time was within the limits when it was signed, before the token became spent, is too old
-120 s later (SCR-045, decision 6). The 120 s are measured with the same `now` as the proof, and a stored time that lies ahead of `now`, after a restart, counts as inside the 120 s. The vault remembers a spent token until its 30 days are over, and **the 30 days of a refresh token count from its own making.** How it remembers them is T22b's: a row for each, or a mark of the login that every token
+120 s later (SCR-045, decision 6). The 120 s are measured with the same `now` as the proof, and a stored time that lies ahead of `now`, after a restart, counts as inside the 120 s. The vault remembers a spent token until its own end or that of the token that replaced it, whichever is earlier, and **the 30 days of a refresh token count from its own making.** (*Corrected:* it was "until its 30 days are over". After a clock was set back the older token can have the later end. A phone that slept until the newer one had expired would then send the older one and be revoked.) How it remembers them is T22b's: a row for each, or a mark of the login that every token
 of it carries. A client that refreshes every 15 minutes leaves 2,880 in 30 days (*worked out*).
 
 - *Why.* B5.7 (`spec/SPEC.md:729`): "Reuse revokes the device." Read by the letter, a phone that loses one answer is locked out and must be linked again (T22, OP-7).
@@ -422,11 +422,19 @@ of it carries. A client that refreshes every 15 minutes leaves 2,880 in 30 days 
 - *Corner left open* (*worked out*): a device whose clock is ahead by more than the limit can sign a proof that is refused now and accepted later, so its late copy could still revoke it.
 - *Checked with a model:* a throwaway search over this table, with a clock, retries, lost and late answers and a thief with the key, up to 11 steps (7 with the thief), and a second one by the check, with suspension, a login during a refresh, clock jumps and a restart, up to 9 steps; run once more with the rule on late answers below, up to 10 steps. **If the client drops late answers**, they find no order in which an honest device is revoked or asked for the password. Without the 120 s, without the kept token, or if the client takes a late answer, they find one.
 - *Why the proof comes first:* a stolen refresh token without the device key must not be enough to revoke a device.
-- *The client's half:* one refresh at a time, and a retry only after a timeout. The new pair is stored safely before it is used, **and the refresh token before it is kept until a request with the new pair has been accepted.** If both tokens of the new pair get *`invalid_token`*, the client sends the kept one
+- *The client's half:* **one refresh at a time for the device, over all windows and processes, with one shared store of tokens,** and a retry only after a timeout. The new pair is stored safely before it is used, **and exactly one older refresh token is kept, the one that was sent to get this pair, until a request with the new pair has been accepted,** a refresh included. Any kept before it is deleted. If both tokens of the new pair get *`invalid_token`*, the client sends the kept one
   once, and only then asks for the password. **Only the answer to its latest refresh counts.** The client drops an answer to a refresh that it gave up, or that it began before a login.
+  *Corrected:* it said "one refresh at a time" without "for the device", and "the refresh token before it". *Worked out* by the check of this correction: two windows both send R1, one gets pair 2 and the other pair 3, and pair 3 is used. The window with pair 2 gets *`invalid_token`* for both tokens and sends R1, and after 120 s that revokes the device. A client that keeps two older tokens and sends the oldest is revoked in the same way.
+- *The client's half, one exception* (*corrected*, new): the client stores with each pair the `Date` of the answer that brought it. If the refresh token of that pair gets *`invalid_token`*, and the `Date` of that answer is 30 days less 120 s (2,592,000 − 120 = 2,591,880 s) or more after the stored one, **the client does not send the kept token** and asks for the password.
+  *Why:* a token that has expired is refused before the proof is looked at. If the vault's clock was weeks ahead for a while, both tokens of a pair in use look expired; when the clock is right again the kept token is a reuse, and an honest device would be revoked. A search in a throwaway model by the review of T22b3, 8,000 histories aimed at this: 22 revoked without the rule, none with it.
+  *What it costs:* in some cases the member types the password where the kept token would have worked. *What it does not cure:* a vault whose clock was behind and is set right, with a late copy under way. 3 of 6,000 short histories still revoked (*run* by the same review).
 - *A lost answer to a login* costs the member the password once more: the older refresh tokens have ended and the open login is used up. Nothing is revoked.
 
-**Logout.** `POST /auth/logout`, no body. `204`. All tokens of this device end, and its WebSocket closes. The device stays registered. A client that gets *`invalid_token`* to a logout takes it as done.
+**Logout.** `POST /auth/logout`, no body. `204`. All tokens of this device end, and its WebSocket closes. The device stays registered.
+*Corrected:* **with an expired access token the client refreshes first and then logs out with the new one.** The same if a logout gets *`invalid_token`*, because that answer does not tell an expired token from one that has ended. If the refresh, done as "The client's half" says, ends in *`invalid_token`* too, with the kept token and the exception above, the client takes the logout as done.
+**After `204`, or when the logout is taken as done, the client deletes every stored token,** the kept one included. **With `429`, `403` `x:accountSuspended` or `forbidden`, or `503`, to the logout or to the refresh before it, the logout has not happened. With no answer or `500` it is not known** (SCR-064, decision 4: `500` also when the question was sent and no good answer came). In all these cases the client keeps the tokens, says so and tries again; a logout that did happen then ends in *`invalid_token`* and counts as done. If the client deleted them, the refresh token could live on for up to 30 days.
+*Known limit* (*worked out* by the check): a logout that is taken as done is no proof that no token lives. If the vault's clock is weeks ahead, both tokens look expired and the kept one is not sent; when the clock is right again the refresh token lives. The same within the 120 s after a theft. The next login of the device ends all of it.
+(It was: "A client that gets *`invalid_token`* to a logout takes it as done." After 15 idle minutes the refresh token would then live on, for up to 30 days.)
 
 **A new password.** It needs the old one: the access token must come **from a login, not from a refresh**. Otherwise `403` `x:passwordLoginNeeded`, in row 9. So the client logs in first and
 then sends, with a token:
@@ -645,7 +653,7 @@ A refused API request, and one call refused among others:
 
 > **A proof without a token** is used by login and by `/auth/refresh`. It has the claims of the proof above without `ath`, and one with `ath` is refused. Its key is that of the registered device that the body names, so the body, at most 4,096 bytes, is read before the proof is checked. A login never tells that a device is revoked, and it ends every earlier access and refresh token of the device. A refresh token counts as reused when it is sent,
 > with a proof that holds, more than 120 s after a token of the pair that replaced it was first used. Within the 120 s it is refused and nothing is revoked. Before that first use the vault answers it with another pair, and the unused pair ends. A client takes only the answer to its latest refresh. A reuse revokes the device whatever the state of the
-> account is. The 30 days of a refresh token count from its own making. A suspension ends no token.
+> account is. The 30 days of a refresh token count from its own making, and the vault remembers a spent one until its own end or that of the token that replaced it, whichever is earlier. A client whose newest refresh token is refused 30 days less 120 s or more after it got it, by the `Date` of the two answers, does not send an older one. A client runs one refresh at a time for the whole device, and keeps one older refresh token, the one that it sent to get its newest pair. A client whose access token has expired refreshes before it logs out, and it deletes its tokens only after the logout is done. A suspension ends no token.
 
 **Appendix A**, added to the JMAP and authentication lines:
 
@@ -683,6 +691,7 @@ Names carry the ids of the invariants. *Each side* means just below and just abo
 16. Refresh: every row of the table of live tokens. The answer lost once and twice; then the newest access token used, or in a second run the newest refresh token, and the old token sent 120 s later (refused, nothing revoked) and 121 s later (revoked). The same with a proof that does not hold: not revoked, and a pair
     "used" with a proof or a body that does not hold does not count as used. A token of an ended pair: *`invalid_token`*. Another device's token. After a logout and after a login: *`invalid_token`* and no revocation; after a login the older access token too.
     A refresh sent twice, the first copy handled after the second's pair was used: not revoked. Two refreshes at once with one token: one live pair. A reuse on a suspended account: revoked, `x:deviceRevoked`; an honest refresh there: `x:accountSuspended`, and the same token works when the account is `active` again. A token 30 days after its own making.
+    *Corrected, new:* a spent token whose own end is later than that of the token that replaced it, sent after the end of the newer one: *`invalid_token`*, not revoked. With the test client: the vault's clock jumps 35 days ahead after a lost answer and is then set right: the kept token is not sent, and nothing is revoked. A logout with an expired access token: *`invalid_token`*; after a refresh the logout is `204`, and then no refresh token of the device works.
 17. After a restart no old nonce is accepted (SCR-045).
 
 **T22d**
@@ -693,7 +702,7 @@ Names carry the ids of the invariants. *Each side* means just below and just abo
 
 **The client library (it needs a card)**
 
-21. The answer to a refresh that was given up, or that began before a login, arrives late: it is dropped. Both tokens of the new pair get *`invalid_token`*: the kept one is sent once, and only then the password is asked for.
+21. The answer to a refresh that was given up, or that began before a login, arrives late: it is dropped. Both tokens of the new pair get *`invalid_token`*: the kept one is sent once, and only then the password is asked for, unless the `Date` rule of decision 5 holds: then the kept one is not sent (*corrected*). Two processes of one client that want to refresh together send one refresh. After a refresh with the token of the newest pair only that token is kept. A logout that gets no answer, `429`, `403`, `500` or `503`: the tokens are still stored; after `204` none is, the kept one included.
 
 ## What this does not decide
 

@@ -1,34 +1,67 @@
 #![forbid(unsafe_code)]
-//! The door from outside: who gets through to the handlers, over a fake store.
+//! The door from outside: whole requests, who gets through to the handlers, and the bytes of the answers, over
+//! a fake store.
 
-use inkfold_jmap::{AllowedCall, Caller, DeviceStanding, Handlers, Method, Refusal, Role, call};
+use std::collections::BTreeMap;
 
-/// The methods of B5.6, written out here and not taken from the product code.
-const METHODS: [(&str, Method); 23] = [
-    ("Mailbox/get", Method::MailboxGet),
-    ("Mailbox/changes", Method::MailboxChanges),
-    ("Mailbox/set", Method::MailboxSet),
-    ("EncryptedEmail/get", Method::EncryptedEmailGet),
-    ("EncryptedEmail/query", Method::EncryptedEmailQuery),
-    ("EncryptedEmail/changes", Method::EncryptedEmailChanges),
-    ("EncryptedEmail/set", Method::EncryptedEmailSet),
-    ("EncryptedEmail/import", Method::EncryptedEmailImport),
-    ("Thread/get", Method::ThreadGet),
-    ("EmailSubmission/set", Method::EmailSubmissionSet),
-    ("Key/get", Method::KeyGet),
-    ("Key/set", Method::KeySet),
-    ("Device/get", Method::DeviceGet),
-    ("Device/set", Method::DeviceSet),
-    ("Device/revoke", Method::DeviceRevoke),
-    ("Device/renewCert", Method::DeviceRenewCert),
-    ("Alias/get", Method::AliasGet),
-    ("Alias/set", Method::AliasSet),
-    ("KeyLookup/query", Method::KeyLookupQuery),
-    ("Feedback/set", Method::FeedbackSet),
-    ("PushSubscription/get", Method::PushSubscriptionGet),
-    ("PushSubscription/set", Method::PushSubscriptionSet),
-    ("Quota/get", Method::QuotaGet),
+use inkfold_jmap::{
+    AllowedCall, Caller, DeviceStanding, Handlers, Method, RequestRefusal, Role, serve,
+};
+use inkfold_wire::{
+    Answer, Arguments, Budget, ChangesArgs, EmailId, Error, FixedBytes, Get, MethodErrorType,
+};
+
+const CORE: &str = "urn:ietf:params:jmap:core";
+const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
+const CRYPTO: &str = "urn:x-inkfoldmail:crypto";
+const SERVED: [&str; 3] = [CORE, SUBMISSION, CRYPTO];
+
+/// The methods of B5.6 and SCR-061, each with its capability, written out here and not taken from the product code.
+const METHODS: [(&str, Method, &str); 24] = [
+    ("Mailbox/get", Method::MailboxGet, CRYPTO),
+    ("Mailbox/changes", Method::MailboxChanges, CRYPTO),
+    ("Mailbox/set", Method::MailboxSet, CRYPTO),
+    ("EncryptedEmail/get", Method::EncryptedEmailGet, CRYPTO),
+    ("EncryptedEmail/query", Method::EncryptedEmailQuery, CRYPTO),
+    (
+        "EncryptedEmail/changes",
+        Method::EncryptedEmailChanges,
+        CRYPTO,
+    ),
+    ("EncryptedEmail/set", Method::EncryptedEmailSet, CRYPTO),
+    (
+        "EncryptedEmail/import",
+        Method::EncryptedEmailImport,
+        CRYPTO,
+    ),
+    ("Thread/get", Method::ThreadGet, CRYPTO),
+    (
+        "EmailSubmission/get",
+        Method::EmailSubmissionGet,
+        SUBMISSION,
+    ),
+    (
+        "EmailSubmission/set",
+        Method::EmailSubmissionSet,
+        SUBMISSION,
+    ),
+    ("Key/get", Method::KeyGet, CRYPTO),
+    ("Key/set", Method::KeySet, CRYPTO),
+    ("Device/get", Method::DeviceGet, CRYPTO),
+    ("Device/set", Method::DeviceSet, CRYPTO),
+    ("Device/revoke", Method::DeviceRevoke, CRYPTO),
+    ("Device/renewCert", Method::DeviceRenewCert, CRYPTO),
+    ("Alias/get", Method::AliasGet, CRYPTO),
+    ("Alias/set", Method::AliasSet, CRYPTO),
+    ("KeyLookup/query", Method::KeyLookupQuery, CRYPTO),
+    ("Feedback/set", Method::FeedbackSet, CRYPTO),
+    ("PushSubscription/get", Method::PushSubscriptionGet, CORE),
+    ("PushSubscription/set", Method::PushSubscriptionSet, CORE),
+    ("Quota/get", Method::QuotaGet, CRYPTO),
 ];
+
+/// In the list, but not in version 1 (SCR-061, 3.5 and 14).
+const DEFERRED: [Method; 2] = [Method::EncryptedEmailImport, Method::FeedbackSet];
 
 /// Accounts that exist, each with the role of its holder. `OTHERS` has a second one of each.
 const CALLERS: [(&str, Role); 3] = [
@@ -38,20 +71,44 @@ const CALLERS: [(&str, Role); 3] = [
 ];
 const OTHERS: [&str; 3] = ["m2", "a2", "o2"];
 
-/// A store that only notes which account each call touched.
+const AMPLE: Budget = Budget {
+    bytes: 1 << 20,
+    items: 1 << 16,
+    depth: 16,
+};
+
+/// SCR-060, decision 2.
+const MAX_ANSWERED: usize = 8_388_608;
+
+/// A store that only notes which account each call touched, and answers `{}`.
 #[derive(Default)]
 struct FakeStore {
     touched: Vec<(String, Method)>,
 }
 
 impl Handlers for FakeStore {
-    type Answer = Method;
-
-    fn handle(&mut self, call: AllowedCall<'_>) -> Method {
+    fn handle(&mut self, call: AllowedCall<'_>, _: Arguments) -> Result<Answer, MethodErrorType> {
         self.touched
             .push((call.account().to_owned(), call.method()));
-        call.method()
+        Ok(empty())
     }
+}
+
+/// Handlers made of a function.
+struct With<F>(F);
+
+impl<F: FnMut(Method, Arguments) -> Result<Answer, MethodErrorType>> Handlers for With<F> {
+    fn handle(
+        &mut self,
+        call: AllowedCall<'_>,
+        arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType> {
+        self.0(call.method(), arguments)
+    }
+}
+
+fn empty() -> Answer {
+    Answer::of(&BTreeMap::<String, String>::new()).unwrap()
 }
 
 fn registered(account: &str, role: Role) -> Caller<'_> {
@@ -62,12 +119,79 @@ fn registered(account: &str, role: Role) -> Caller<'_> {
     }
 }
 
-/// A device that is not registered gets nowhere, whatever its role and whatever else is wrong.
+const MEMBER: Caller<'static> = Caller {
+    account: "m1",
+    role: Role::Member,
+    device: DeviceStanding::Registered,
+};
+
+/// A request that uses these capabilities, with these calls as JSON.
+fn request(using: &[&str], calls: &[String]) -> String {
+    let calls = calls.join(",");
+    format!(r#"{{"using":{using:?},"methodCalls":[{calls}]}}"#)
+}
+
+/// A call with the id `c0`. `more` is what stands behind the account, with its comma.
+fn call(name: &str, account: Option<&str>, more: &str) -> String {
+    let account = account.map(|id| format!(r#""accountId":"{id}""#));
+    let account = account.unwrap_or_default();
+    format!(r#"["{name}",{{{account}{more}}},"c0"]"#)
+}
+
+/// The entries of the response, without what stands around them.
+fn ask(
+    caller: Caller<'_>,
+    body: &str,
+    handlers: &mut impl Handlers,
+) -> Result<String, RequestRefusal> {
+    let response = serve(
+        caller,
+        body.as_bytes(),
+        &mut AMPLE.clone(),
+        &SERVED,
+        handlers,
+    )?;
+    let body = String::from_utf8(response.finish(&FixedBytes([0; 32])).unwrap()).unwrap();
+    let body = body.strip_prefix(r#"{"methodResponses":["#).unwrap();
+    let (entries, _) = body.rsplit_once(r#"],"sessionState":"#).unwrap();
+    Ok(entries.to_owned())
+}
+
+/// Asks for one call, with every capability in `using`.
+fn ask_one(caller: Caller<'_>, call: String, handlers: &mut impl Handlers) -> String {
+    ask(caller, &request(&SERVED, &[call]), handlers).unwrap()
+}
+
+fn error(kind: &str) -> String {
+    format!(r#"["error",{{"type":"{kind}"}},"c0"]"#)
+}
+
+/// What a call that the door lets through gives with the `FakeStore`.
+fn passed(name: &str, method: Method) -> String {
+    if DEFERRED.contains(&method) {
+        return error("unknownMethod");
+    }
+    format!(r#"["{name}",{{}},"c0"]"#)
+}
+
+/// `count` texts of a list, all alike and none an id.
+fn list(count: usize) -> String {
+    vec![r#""?""#; count].join(",")
+}
+
+/// `count` members of an object.
+fn members(count: usize) -> String {
+    let members: Vec<_> = (0..count).map(|n| format!(r#""k{n}":{{}}"#)).collect();
+    members.join(",")
+}
+
+/// A device that is not registered gets nowhere, whatever its role and whatever else is wrong. Nothing of the
+/// body is read.
 fn only_a_registered_device_may_call(method: &str) {
     for (own, role) in CALLERS {
         for (device, refusal) in [
-            (DeviceStanding::Revoked, Refusal::RevokedDevice),
-            (DeviceStanding::NotProven, Refusal::UnprovenDevice),
+            (DeviceStanding::Revoked, RequestRefusal::RevokedDevice),
+            (DeviceStanding::NotProven, RequestRefusal::UnprovenDevice),
         ] {
             let mut store = FakeStore::default();
             let caller = Caller {
@@ -75,9 +199,13 @@ fn only_a_registered_device_may_call(method: &str) {
                 role,
                 device,
             };
-            for account in [Some(own), Some("m2"), None] {
-                let answer = call(caller, method, account, &mut store);
-                assert_eq!(answer, Err(refusal), "{role:?}");
+            let calls = [Some(own), Some("m2"), None].map(|account| call(method, account, ""));
+            let bodies = calls.map(|call| request(&SERVED, &[call]));
+            for body in bodies.into_iter().chain([method.to_owned()]) {
+                let mut left = AMPLE;
+                let answer = serve(caller, body.as_bytes(), &mut left, &SERVED, &mut store);
+                assert_eq!(answer.err(), Some(refusal), "{role:?}");
+                assert_eq!(left, AMPLE, "{role:?}");
             }
             assert_eq!(store.touched, [], "{role:?}");
         }
@@ -93,7 +221,7 @@ macro_rules! inv_4 {
 
         #[test]
         fn inv_4_has_a_test_for_every_method() {
-            assert_eq!([$($method),*], METHODS.map(|(name, _)| name));
+            assert_eq!([$($method),*], METHODS.map(|(name, ..)| name));
         }
     };
 }
@@ -108,6 +236,7 @@ inv_4! {
     inv_4_encrypted_email_set: "EncryptedEmail/set",
     inv_4_encrypted_email_import: "EncryptedEmail/import",
     inv_4_thread_get: "Thread/get",
+    inv_4_email_submission_get: "EmailSubmission/get",
     inv_4_email_submission_set: "EmailSubmission/set",
     inv_4_key_get: "Key/get",
     inv_4_key_set: "Key/set",
@@ -126,7 +255,7 @@ inv_4! {
 
 #[test]
 fn inv_11_every_method_reaches_only_the_callers_own_account() {
-    for (name, method) in METHODS {
+    for (name, method, _) in METHODS {
         for (own, role) in CALLERS {
             let caller = registered(own, role);
             let mut store = FakeStore::default();
@@ -134,21 +263,33 @@ fn inv_11_every_method_reaches_only_the_callers_own_account() {
             let near = [own.to_uppercase(), format!("{own} "), own[..1].to_owned()];
             let foreign = CALLERS.map(|(id, _)| id).into_iter().chain(OTHERS);
             let foreign = foreign.filter(|id| *id != own);
-            let foreign = foreign.chain(["nobody", "install", ""]);
+            let foreign = foreign.chain(["nobody", "install", "", "?/\u{e9}"]);
             for id in foreign.chain(near.iter().map(String::as_str)) {
-                let answer = call(caller, name, Some(id), &mut store);
+                let answer = ask_one(caller, call(name, Some(id), ""), &mut store);
+                assert_eq!(answer, error("forbidden"), "{name}, {role:?}, {id:?}");
+            }
+            let no_text = [
+                "null".to_owned(),
+                "1".to_owned(),
+                format!(r#"["{own}"]"#),
+                format!(r#"{{"{own}":"{own}"}}"#),
+            ];
+            let no_text = no_text.map(|value| format!(r#""accountId":{value}"#));
+            for wrong in no_text.iter().map(String::as_str).chain([""]) {
+                let answer = ask_one(caller, call(name, None, wrong), &mut store);
                 assert_eq!(
                     answer,
-                    Err(Refusal::NotOwnAccount),
-                    "{name}, {role:?}, {id:?}"
+                    error("invalidArguments"),
+                    "{name}, {role:?}, {wrong}"
                 );
             }
-            let answer = call(caller, name, None, &mut store);
-            assert_eq!(answer, Err(Refusal::NoAccount), "{name}, {role:?}");
             assert_eq!(store.touched, [], "{name}, {role:?}");
 
-            assert_eq!(call(caller, name, Some(own), &mut store), Ok(method));
-            assert_eq!(store.touched, [(own.to_owned(), method)]);
+            let answer = ask_one(caller, call(name, Some(own), ""), &mut store);
+            assert_eq!(answer, passed(name, method));
+            let reached = [(own.to_owned(), method)];
+            let reached = &reached[..usize::from(!DEFERRED.contains(&method))];
+            assert_eq!(store.touched, reached, "{name}, {role:?}");
         }
     }
 }
@@ -168,8 +309,12 @@ fn a_method_outside_the_list_is_refused() {
         "Install/get",
     ] {
         for account in [Some("o1"), Some("m2"), None] {
-            let answer = call(registered("o1", Role::Owner), name, account, &mut store);
-            assert_eq!(answer, Err(Refusal::UnknownMethod), "{name:?}");
+            let answer = ask_one(
+                registered("o1", Role::Owner),
+                call(name, account, ""),
+                &mut store,
+            );
+            assert_eq!(answer, error("unknownMethod"), "{name:?}");
         }
     }
     assert_eq!(store.touched, []);
@@ -178,41 +323,389 @@ fn a_method_outside_the_list_is_refused() {
 #[test]
 fn a_device_is_judged_before_the_method() {
     for (device, refusal) in [
-        (DeviceStanding::Revoked, Refusal::RevokedDevice),
-        (DeviceStanding::NotProven, Refusal::UnprovenDevice),
+        (DeviceStanding::Revoked, RequestRefusal::RevokedDevice),
+        (DeviceStanding::NotProven, RequestRefusal::UnprovenDevice),
     ] {
-        let caller = Caller {
-            device,
-            ..registered("m1", Role::Member)
-        };
-        let answer = call(caller, "Email/get", None, &mut FakeStore::default());
+        let caller = Caller { device, ..MEMBER };
+        let body = request(&SERVED, &[call("Email/get", None, "")]);
+        let answer = ask(caller, &body, &mut FakeStore::default());
         assert_eq!(answer, Err(refusal));
     }
 }
 
+/// The marker as method, capability, account, name and value of an argument, member of the request, and call id.
 #[test]
 fn inv_7_a_refusal_shows_nothing_of_the_input() {
     const MARKER: &str = "canary";
-    let caller = registered("m1", Role::Member);
     let mut store = FakeStore::default();
-    for (method, account) in [(MARKER, None), ("Mailbox/get", Some(MARKER))] {
-        let refusal = call(caller, method, account, &mut store).unwrap_err();
+    let argument = format!(r##","ids":{{}},"#{MARKER}":"{MARKER}""##);
+    for call in [
+        call(MARKER, None, ""),
+        call("Mailbox/get", Some(MARKER), ""),
+        call("Mailbox/get", None, &argument[1..]),
+        call("Feedback/set", Some("m1"), &argument),
+    ] {
+        let entry = ask_one(MEMBER, call.clone(), &mut store);
+        assert!(entry.starts_with(r#"["error","#), "{entry}");
+        assert!(!entry.contains(MARKER), "{entry}");
+
+        let call = call.replace(r#""c0""#, &format!(r#""{MARKER}""#));
+        let entry = ask_one(MEMBER, call, &mut store);
+        let end = format!(r#","{MARKER}"]"#);
+        let start = entry.strip_suffix(&end).unwrap();
+        assert!(!start.contains(MARKER), "{entry}");
+    }
+    for body in [
+        MARKER.to_owned(),
+        request(&[MARKER], &[]),
+        format!(r#"{{"using":[],"methodCalls":[],"{MARKER}":"{MARKER}"}}"#),
+    ] {
+        let refusal = ask(MEMBER, &body, &mut store).unwrap_err();
         let text = format!("{refusal:?} {refusal}");
         assert!(!text.contains(MARKER), "{text}");
     }
+    assert_eq!(store.touched, []);
 }
 
 #[test]
 fn a_refusal_says_which_check_failed() {
     for (refusal, text) in [
-        (Refusal::RevokedDevice, "the device is revoked"),
-        (Refusal::UnprovenDevice, "the device is not proven"),
-        (Refusal::UnknownMethod, "no such method"),
-        (Refusal::NoRow, "the method has no authorisation row"),
-        (Refusal::RoleTooLow, "the role is too low"),
-        (Refusal::NoAccount, "the call names no account"),
-        (Refusal::NotOwnAccount, "the account is not the caller's"),
+        (RequestRefusal::RevokedDevice, "the device is revoked"),
+        (RequestRefusal::UnprovenDevice, "the device is not proven"),
+        (
+            RequestRefusal::Json(Error::Malformed),
+            "the input is not one JSON value",
+        ),
+        (
+            RequestRefusal::TooManyCalls,
+            "the request has too many calls",
+        ),
+        (
+            RequestRefusal::UnknownCapability,
+            "the request uses an unknown capability",
+        ),
     ] {
         assert_eq!(refusal.to_string(), text);
     }
+}
+
+/// B5.6, with an account id in the form of SCR-053. The handler gets the arguments as they were sent.
+#[test]
+fn the_example_of_the_spec_reaches_the_handler() {
+    const OWN: &str = "00010203-0405-0607-0809-0a0b0c0d0e0f";
+    let ids = r#","ids":["e7Q"],"properties":["id","keywords"]"#;
+    let body = request(
+        &[CORE, CRYPTO],
+        &[call("EncryptedEmail/get", Some(OWN), ids)],
+    );
+    let mut seen = Vec::new();
+    let mut handlers = With(|method, arguments: Arguments| {
+        let get: Get<Vec<EmailId>, String> = arguments.into_type().unwrap();
+        seen.push((method, get.account_id.to_text(), get.ids[0].to_text()));
+        Ok(empty())
+    });
+    let answer = ask(registered(OWN, Role::Member), &body, &mut handlers);
+    assert_eq!(answer.unwrap(), r#"["EncryptedEmail/get",{},"c0"]"#);
+    let expected = (Method::EncryptedEmailGet, OWN.to_owned(), "e7Q".to_owned());
+    assert_eq!(seen, [expected]);
+}
+
+/// The door leaves types and values to the handler, whose errors come back by their names.
+#[test]
+fn what_the_door_does_not_judge_is_the_handlers() {
+    const OWN: &str = "00010203-0405-0607-0809-0a0b0c0d0e0f";
+    let mut handlers = With(|_, arguments: Arguments| {
+        let read = arguments.into_type::<ChangesArgs>();
+        read.map_err(|_| MethodErrorType::InvalidArguments)?;
+        Err(MethodErrorType::StateMismatch)
+    });
+    for (more, kind) in [
+        (r#","sinceState":"s1""#, "stateMismatch"),
+        (r#","sinceState":"s1","maxChanges":0"#, "invalidArguments"),
+        (r##","#sinceState":"s1""##, "invalidArguments"),
+        (r#","sinceState":"s1","more":1"#, "invalidArguments"),
+    ] {
+        let call = call("Mailbox/changes", Some(OWN), more);
+        let answer = ask_one(registered(OWN, Role::Member), call, &mut handlers);
+        assert_eq!(answer, error(kind), "{more}");
+    }
+}
+
+#[test]
+fn a_request_has_at_most_16_calls() {
+    let calls = |count| vec![call("Quota/get", Some("m1"), ""); count];
+    let mut store = FakeStore::default();
+    let answer = ask(MEMBER, &request(&SERVED, &calls(16)), &mut store).unwrap();
+    assert_eq!(answer, [r#"["Quota/get",{},"c0"]"#; 16].join(","));
+    assert_eq!(store.touched.len(), 16);
+
+    let mut store = FakeStore::default();
+    let answer = ask(MEMBER, &request(&SERVED, &calls(17)), &mut store);
+    assert_eq!(answer, Err(RequestRefusal::TooManyCalls));
+    assert_eq!(store.touched, []);
+}
+
+#[test]
+fn the_checks_of_the_request_come_in_their_order() {
+    let mut store = FakeStore::default();
+    let calls = vec![call("Quota/get", Some("m1"), ""); 17];
+    let too_many = request(&["urn:other"], &calls);
+    let shape = too_many.replacen('{', r#"{"more":1,"#, 1);
+    let wrong_shape = Err(RequestRefusal::Json(Error::WrongShape));
+    assert_eq!(ask(MEMBER, &shape, &mut store), wrong_shape);
+    let too_many = ask(MEMBER, &too_many, &mut store);
+    assert_eq!(too_many, Err(RequestRefusal::TooManyCalls));
+    let unknown = ask(MEMBER, &request(&["urn:other"], &calls[..1]), &mut store);
+    assert_eq!(unknown, Err(RequestRefusal::UnknownCapability));
+    assert_eq!(store.touched, []);
+}
+
+#[test]
+fn using_names_only_what_the_session_shows() {
+    let mut store = FakeStore::default();
+    let calls = [call("Quota/get", Some("m1"), "")];
+    for (using, served, known) in [
+        (&[CRYPTO, CORE][..], &[CORE, CRYPTO][..], true),
+        (&[CRYPTO, CRYPTO], &[CORE, CRYPTO], true),
+        (&[CORE, CRYPTO], &[CRYPTO], false),
+        (&[CRYPTO, SUBMISSION], &[CORE, CRYPTO], false),
+        (&[CRYPTO], &[], false),
+        (&[CRYPTO, "URN:IETF:PARAMS:JMAP:CORE"], &SERVED, false),
+    ] {
+        let body = request(using, &calls);
+        let mut left = AMPLE;
+        let answer = serve(MEMBER, body.as_bytes(), &mut left, served, &mut store);
+        let refused = (!known).then_some(RequestRefusal::UnknownCapability);
+        assert_eq!(answer.err(), refused, "{using:?}");
+    }
+    assert_eq!(store.touched.len(), 2);
+}
+
+/// The account is another's: a method that is known gives `forbidden`, and the two deferred ones do too.
+#[test]
+fn every_method_needs_its_one_capability() {
+    let mut store = FakeStore::default();
+    for (name, _, own) in METHODS {
+        let calls = [call(name, Some("m2"), "")];
+        let answer = ask(MEMBER, &request(&[own], &calls), &mut store).unwrap();
+        assert_eq!(answer, error("forbidden"), "{name}");
+        let others: Vec<_> = SERVED.into_iter().filter(|other| *other != own).collect();
+        for using in [&others[..], &[]] {
+            // As for a method that does not exist, whatever the account.
+            for account in ["m1", "m2"] {
+                let body = request(using, &[call(name, Some(account), "")]);
+                let answer = ask(MEMBER, &body, &mut store).unwrap();
+                assert_eq!(answer, error("unknownMethod"), "{name}");
+            }
+        }
+    }
+    assert_eq!(store.touched, []);
+}
+
+/// The example of SCR-061, 3.5, with a short account id.
+#[test]
+fn a_deferred_method_is_unknown_behind_the_door() {
+    let mut store = FakeStore::default();
+    for name in ["EncryptedEmail/import", "Feedback/set"] {
+        for more in ["", r#","emails":{}"#, r##","#x":[1,null],"create":7"##] {
+            let own = ask_one(MEMBER, call(name, Some("m1"), more), &mut store);
+            assert_eq!(own, r#"["error",{"type":"unknownMethod"},"c0"]"#);
+            let foreign = ask_one(MEMBER, call(name, Some("m2"), more), &mut store);
+            assert_eq!(foreign, error("forbidden"));
+        }
+    }
+    let many = format!(r#","create":{{{}}}"#, members(257));
+    let many = ask_one(MEMBER, call("Feedback/set", Some("m1"), &many), &mut store);
+    assert_eq!(many, error("requestTooLarge"));
+    assert_eq!(store.touched, []);
+}
+
+#[test]
+fn a_call_names_at_most_256_objects() {
+    let ids = |count| format!(r#","ids":[{}]"#, list(count));
+    let set = |create, update, destroy| {
+        let (create, update) = (members(create), members(update));
+        let destroy = list(destroy);
+        format!(r#","create":{{{create}}},"update":{{{update}}},"destroy":[{destroy}]"#)
+    };
+    for (name, method, _) in METHODS {
+        let (fits, too_many) = if name.ends_with("/get") || name == "Device/revoke" {
+            (vec![ids(0), ids(256)], vec![ids(257)])
+        } else if name.ends_with("/set") {
+            (
+                vec![
+                    set(256, 0, 0),
+                    set(0, 256, 0),
+                    set(0, 0, 256),
+                    set(100, 100, 56),
+                ],
+                vec![
+                    set(257, 0, 0),
+                    set(0, 257, 0),
+                    set(0, 0, 257),
+                    set(100, 100, 57),
+                    set(256, 1, 0),
+                    set(0, 256, 1),
+                    set(1, 0, 256),
+                ],
+            )
+        } else {
+            // No count of these: what they do not know is for the reader of their arguments.
+            (vec![ids(257), set(257, 0, 0)], vec![])
+        };
+        for more in fits {
+            let mut store = FakeStore::default();
+            let answer = ask_one(MEMBER, call(name, Some("m1"), &more), &mut store);
+            assert_eq!(answer, passed(name, method));
+        }
+        for more in too_many {
+            let mut store = FakeStore::default();
+            let answer = ask_one(MEMBER, call(name, Some("m1"), &more), &mut store);
+            assert_eq!(answer, error("requestTooLarge"), "{name}");
+            assert_eq!(store.touched, [], "{name}");
+        }
+    }
+}
+
+#[test]
+fn an_id_that_stands_twice_counts_twice() {
+    let twice: Vec<_> = (0..129).map(|n| format!(r#""m{n}","m{n}""#)).collect();
+    let more = format!(r#","destroy":[{}]"#, twice.join(","));
+    let call = call("Mailbox/set", Some("m1"), &more);
+    let answer = ask_one(MEMBER, call, &mut FakeStore::default());
+    assert_eq!(answer, error("requestTooLarge"));
+}
+
+#[test]
+fn ids_that_are_no_list_are_the_handlers() {
+    for more in ["", r#","ids":null"#, r#","ids":257"#] {
+        let mut store = FakeStore::default();
+        let answer = ask_one(MEMBER, call("Quota/get", Some("m1"), more), &mut store);
+        assert_eq!(answer, r#"["Quota/get",{},"c0"]"#);
+        assert_eq!(store.touched.len(), 1);
+    }
+}
+
+/// SCR-061, 1.7: the method, the account, the number of objects.
+#[test]
+fn the_checks_of_a_call_come_in_their_order() {
+    let many = format!(r#""ids":[{}]"#, list(257));
+    let behind = format!(",{many}");
+    for (call, kind) in [
+        (call("Mailbox/query", Some("m2"), &behind), "unknownMethod"),
+        (call("Mailbox/get", Some("m2"), &behind), "forbidden"),
+        (call("Mailbox/get", None, &many), "invalidArguments"),
+        (call("Mailbox/get", Some("m1"), &behind), "requestTooLarge"),
+    ] {
+        let mut store = FakeStore::default();
+        assert_eq!(ask_one(MEMBER, call, &mut store), error(kind));
+        assert_eq!(store.touched, []);
+    }
+}
+
+#[test]
+fn a_refused_call_does_not_stop_the_next() {
+    for bad in [
+        call("Email/get", Some("m1"), ""),
+        call("Mailbox/get", Some("m2"), ""),
+        call("Feedback/set", Some("m1"), ""),
+    ] {
+        let mut store = FakeStore::default();
+        let calls = [
+            r#"["Mailbox/get",{"accountId":"m1"},"b"]"#.to_owned(),
+            bad.replace("c0", r#"\"\u0061"#),
+            r#"["Quota/get",{"accountId":"m1"},""]"#.to_owned(),
+        ];
+        let answer = ask(MEMBER, &request(&SERVED, &calls), &mut store).unwrap();
+        let (first, rest) = answer.split_once(r#"["error","#).unwrap();
+        assert_eq!(first, r#"["Mailbox/get",{},"b"],"#);
+        assert!(rest.ends_with(r#","\"a"],["Quota/get",{},""]"#), "{rest}");
+        let ran: Vec<_> = store.touched.iter().map(|(_, method)| *method).collect();
+        assert_eq!(ran, [Method::MailboxGet, Method::QuotaGet]);
+    }
+}
+
+/// SCR-060, decisions 2 and 3: a call behind more than 8,388,608 bytes of answers is not run, and whatever else
+/// is wrong with it is not said.
+#[test]
+fn no_call_runs_behind_too_many_bytes_of_answers() {
+    let around = r#"["Quota/get",{"a":""},"c0"]"#.len();
+    let second = [
+        ("Mailbox/set", Some("m1"), r#"["Mailbox/set",{},"c0"]"#),
+        ("Email/get", Some("m1"), &error("unknownMethod")),
+        ("Mailbox/set", Some("m2"), &error("forbidden")),
+        ("Mailbox/set", None, &error("invalidArguments")),
+        ("Feedback/set", Some("m1"), &error("unknownMethod")),
+    ];
+    for (written, runs) in [
+        (MAX_ANSWERED - 1, true),
+        (MAX_ANSWERED, true),
+        (MAX_ANSWERED + 1, false),
+    ] {
+        for (name, account, small) in second {
+            let mut ran = Vec::new();
+            let mut handlers = With(|method, _| {
+                ran.push(method);
+                if method != Method::QuotaGet {
+                    return Ok(empty());
+                }
+                let filler = "x".repeat(written - around);
+                Ok(Answer::of(&BTreeMap::from([("a", filler)])).unwrap())
+            });
+            let calls = [call("Quota/get", Some("m1"), ""), call(name, account, "")];
+            let answer = ask(MEMBER, &request(&SERVED, &calls), &mut handlers).unwrap();
+            let (first, last) = answer.split_at(written);
+            assert!(first.ends_with(r#"x"},"c0"]"#));
+            let too_large = error("requestTooLarge");
+            let expected = if runs { small } else { &too_large };
+            assert_eq!(last, format!(",{expected}"), "{written}");
+            let set_runs = runs && small.starts_with(r#"["Mailbox/set""#);
+            assert_eq!(ran.contains(&Method::MailboxSet), set_runs, "{written}");
+        }
+    }
+}
+
+#[test]
+fn inv_5_no_call_runs_when_the_request_is_over_the_budget() {
+    let body = request(&[CRYPTO], &[call("Quota/get", Some("m1"), "")]);
+    // Items: 2 members of the request, 1 name, 1 call with 3 parts, 1 argument. Depth: the request, the list, the
+    // call, its arguments.
+    let exact = Budget {
+        bytes: body.len(),
+        items: 8,
+        depth: 4,
+    };
+    let less = [
+        (
+            Budget {
+                bytes: exact.bytes - 1,
+                ..exact
+            },
+            Error::BytesSpent,
+        ),
+        (
+            Budget {
+                items: exact.items - 1,
+                ..exact
+            },
+            Error::ItemsSpent,
+        ),
+        (
+            Budget {
+                depth: exact.depth - 1,
+                ..exact
+            },
+            Error::DepthSpent,
+        ),
+    ];
+    let mut store = FakeStore::default();
+    for (mut left, error) in less {
+        let answer = serve(MEMBER, body.as_bytes(), &mut left, &SERVED, &mut store);
+        assert_eq!(answer.err(), Some(RequestRefusal::Json(error)));
+    }
+    assert_eq!(store.touched, []);
+    let mut left = exact;
+    let answer = serve(MEMBER, body.as_bytes(), &mut left, &SERVED, &mut store);
+    assert_eq!(answer.err(), None);
+    assert_eq!((left.bytes, left.items, store.touched.len()), (0, 0, 1));
 }

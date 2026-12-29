@@ -1,10 +1,12 @@
 //! The table and what only a table other than the real one can show.
 
+use inkfold_wire::MethodErrorType;
+
 use super::{Caller, DeviceStanding, Refusal, Role, Row, Scope, TABLE, judge};
 use crate::method::{METHODS, Method};
 
 /// The rows as the card has them, written out here and not taken from the product code.
-const ROWS: [Row; 23] = [
+const ROWS: [Row; 24] = [
     (Method::MailboxGet, Role::Member, Scope::OwnAccount),
     (Method::MailboxChanges, Role::Member, Scope::OwnAccount),
     (Method::MailboxSet, Role::Member, Scope::OwnAccount),
@@ -22,6 +24,7 @@ const ROWS: [Row; 23] = [
         Scope::OwnAccount,
     ),
     (Method::ThreadGet, Role::Member, Scope::OwnAccount),
+    (Method::EmailSubmissionGet, Role::Member, Scope::OwnAccount),
     (Method::EmailSubmissionSet, Role::Member, Scope::OwnAccount),
     (Method::KeyGet, Role::Member, Scope::OwnAccount),
     (Method::KeySet, Role::Member, Scope::OwnAccount),
@@ -51,7 +54,9 @@ fn verdict(
         role,
         device: DeviceStanding::Registered,
     };
-    judge(table, caller, method, account).map(|allowed| allowed.method())
+    let using = METHODS.iter().map(|row| row.2.to_owned());
+    let using: Vec<_> = using.collect();
+    judge(table, caller, &using, method, account).map(|allowed| allowed.method())
 }
 
 #[test]
@@ -61,8 +66,8 @@ fn the_table_has_the_expected_rows() {
 
 #[test]
 fn every_method_has_exactly_one_row_and_one_name() {
-    assert_eq!(METHODS.len(), 23);
-    for (name, method) in METHODS {
+    assert_eq!(METHODS.len(), 24);
+    for (name, method, _) in METHODS {
         let rows = TABLE.iter().filter(|row| row.0 == *method).count();
         assert_eq!(rows, 1, "rows of {name}");
         let names = METHODS.iter().filter(|known| known.1 == *method).count();
@@ -113,5 +118,39 @@ fn the_row_and_the_role_come_before_the_account() {
     for account in [None, Some("b2")] {
         let found = ["Key/get", "Key/set"].map(|name| verdict(&table, Role::Admin, name, account));
         assert_eq!(found, [Err(Refusal::NoRow), Err(Refusal::RoleTooLow)]);
+    }
+}
+
+#[test]
+fn a_refusal_says_which_check_failed() {
+    for (refusal, text, name) in [
+        (
+            Refusal::UnknownMethod,
+            "no such method",
+            MethodErrorType::UnknownMethod,
+        ),
+        (
+            Refusal::NoRow,
+            "the method has no authorisation row",
+            MethodErrorType::ServerFail,
+        ),
+        (
+            Refusal::RoleTooLow,
+            "the role is too low",
+            MethodErrorType::Forbidden,
+        ),
+        (
+            Refusal::NoAccount,
+            "the call names no account",
+            MethodErrorType::InvalidArguments,
+        ),
+        (
+            Refusal::NotOwnAccount,
+            "the account is not the caller's",
+            MethodErrorType::Forbidden,
+        ),
+    ] {
+        assert_eq!(refusal.to_string(), text);
+        assert_eq!(MethodErrorType::from(refusal), name);
     }
 }

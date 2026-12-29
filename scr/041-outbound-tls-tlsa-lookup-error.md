@@ -1,11 +1,11 @@
 # SCR-041: A TLSA lookup that fails
 
-- Status: draft, checked once; not accepted
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first text, then the corrected text) and the CTO's read of the whole text. The seven small fixes after the second check were read by the CTO only. Not used for real mail before gate G3 has chosen a resolver that validates DNSSEC itself. `spec/SPEC.md` is not edited here
 - Date: 2026-12-28
 - Author: drafted for the CTO (Opus 5.6); corrected after a Fable 5.2 check
 - Spec sections changed: B5.4, "TLS decision table": one added row and the rules under it
 - Protected parts touched: the outbound TLS decision table (B5.4), B0.9
-- Human review needed: none beyond the CTO, who accepts it after a Fable 5.2 check
+- Human review needed: none beyond the CTO, who accepts it under the CEO's delegation (`CLAUDE.md`, the SCR rule) after a Fable 5.2 check
 - Sources: SCR-028, "Known gap"; SCR-021; the draft of task card T23 at commit `4d9c75f`, deliverable 1 and open points
   4 and 6; RFC 7672 sections 2.1.1 to 2.1.3 and 2.2 to 2.2.3; RFC 8461 sections 2 and 5; RFC 6698 section 4.1; RFC
   5321 section 5.1. The RFC texts are not in the repository. "Line" after an RFC section is the line in the plain

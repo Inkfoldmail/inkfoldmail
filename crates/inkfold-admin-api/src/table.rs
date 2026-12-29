@@ -43,6 +43,14 @@ pub const ADMIN_TABLE: &[(AdminMethod, Role, Reach)] = &[
     (AdminMethod::DomainGet, Role::Owner, Reach::All),
     (AdminMethod::DomainGet, Role::Admin, Reach::All),
     (AdminMethod::DomainGet, Role::Member, Reach::All),
+    // The CEO allowed these two on 2026-12-29 (SCR-073, question B): revoke the devices of another account
+    // and stop its addresses. No more than that: not adding a device, no password, no recovery, no reading.
+    (AdminMethod::DeviceRevoke, Role::Owner, Reach::AllButSelf),
+    (AdminMethod::DeviceRevoke, Role::Admin, Reach::Members),
+    (AdminMethod::DeviceRevoke, Role::Member, Reach::None),
+    (AdminMethod::AccountOffboard, Role::Owner, Reach::AllButSelf),
+    (AdminMethod::AccountOffboard, Role::Admin, Reach::Members),
+    (AdminMethod::AccountOffboard, Role::Member, Reach::None),
 ];
 
 /// A call that [`judge`] let through. Nothing else makes one.

@@ -7,6 +7,8 @@ pub enum AdminMethod {
     AccountSet,
     AuditLogQuery,
     DomainGet,
+    DeviceRevoke,
+    AccountOffboard,
 }
 
 /// Every method with its name in a request.
@@ -16,6 +18,8 @@ static METHODS: &[(&str, AdminMethod)] = &[
     ("Account/set", AdminMethod::AccountSet),
     ("AuditLog/query", AdminMethod::AuditLogQuery),
     ("Domain/get", AdminMethod::DomainGet),
+    ("Device/revoke", AdminMethod::DeviceRevoke),
+    ("Account/offboard", AdminMethod::AccountOffboard),
 ];
 
 impl AdminMethod {

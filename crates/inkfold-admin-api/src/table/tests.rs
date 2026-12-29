@@ -4,7 +4,7 @@ const ROLES: [Role; 3] = [Role::Owner, Role::Admin, Role::Member];
 
 /// SCR-073, change 2, written out by hand: each method with its reach for an owner, an administrator and a
 /// member.
-const EXPECTED: [(&str, AdminMethod, [Reach; 3]); 5] = [
+const EXPECTED: [(&str, AdminMethod, [Reach; 3]); 7] = [
     (
         "Account/get",
         AdminMethod::AccountGet,
@@ -30,6 +30,16 @@ const EXPECTED: [(&str, AdminMethod, [Reach; 3]); 5] = [
         AdminMethod::DomainGet,
         [Reach::All, Reach::All, Reach::All],
     ),
+    (
+        "Device/revoke",
+        AdminMethod::DeviceRevoke,
+        [Reach::AllButSelf, Reach::Members, Reach::None],
+    ),
+    (
+        "Account/offboard",
+        AdminMethod::AccountOffboard,
+        [Reach::AllButSelf, Reach::Members, Reach::None],
+    ),
 ];
 
 #[test]
@@ -54,8 +64,6 @@ fn inv_12_every_other_name_is_an_unknown_method() {
     for name in [
         "OrgRecovery/get",
         "OrgRecovery/set",
-        "Device/revoke",
-        "Account/offboard",
         "Domain/set",
         "Address/get",
         "Address/set",
@@ -65,6 +73,7 @@ fn inv_12_every_other_name_is_an_unknown_method() {
         // What an administrator never does to another account, and names that only look like one of ours.
         "Device/get",
         "Device/set",
+        "Device/renewCert",
         "Key/get",
         "Key/set",
         "EncryptedEmail/get",

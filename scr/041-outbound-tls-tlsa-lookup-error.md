@@ -35,7 +35,8 @@ MX host whose name is an alias is skipped.
 
 > - **States.** Secure and insecure are DNSSEC states that `edge-out` has validated itself from the root trust anchor.
 >   An answer whose state it cannot prove is a lookup error; so are missing signatures without proof that the zone is
->   unsigned.
+>   unsigned. An answer reached through a CNAME is secure only if every step is secure; if one step is insecure, the
+>   answer is insecure.
 > - **Errors.** A lookup error is a lookup that ends without a definite answer: a bogus or indeterminate state, a
 >   timeout, a DNS message that cannot be read, SERVFAIL or another DNS error, also while following a CNAME of an MX
 >   or TLSA lookup. Passing the limit on the length of a CNAME chain is a lookup error too. An insecure answer is not
@@ -44,15 +45,17 @@ MX host whose name is an alias is skipped.
 > - **Unusable is not an error.** A secure TLSA record that can be read but has bad contents is unusable. Only secure
 >   TLSA answers reach the row for unusable records.
 > - **Hosts.** A domain without MX records is its own MX host, and all these rules cover it.
-> - **MX lookup.** An MX lookup error delays the message. A domain that does not exist, and a domain with no usable MX
->   host, are not lookup errors: RFC 5321 section 5.1 decides.
+> - **MX lookup.** An MX lookup error delays the message. A domain that does not exist is not a lookup error: RFC 5321
+>   section 5.1 decides (a bounce). So does it when every host was skipped because it has no address record. A host that
+>   was tried and failed is not such a host; the retry schedule covers it.
 > - **Addresses first.** `edge-out` asks for both the A and the AAAA records of an MX host before it asks for TLSA
 >   records. An error on either is an error for the host, and the host is skipped. A host without address records is
 >   skipped. If the address answers are insecure, `edge-out` does not ask for TLSA records, and the host counts as
 >   having none. If only one of the two is insecure, it does ask.
 > - **Aliases.** `edge-out` does not follow a CNAME at the name of an MX host. Such a host is skipped as unreachable,
->   and the next one is tried. The same holds for a domain without MX records whose own name is an alias. A counter
->   counts the hosts skipped for this reason, without a name or an address.
+>   and the next one is tried. The same holds for a domain without MX records whose own name is an alias. MX
+>   records that the MX lookup finds behind such an alias are used, and then nothing is skipped. A counter counts the
+>   hosts skipped for this reason, without a name or an address.
 > - **Insecure MX records.** DANE is used for each MX host also when the MX records are insecure, and so is the row for
 >   a lookup error. A delivery through an MX host that was found insecurely is never logged as a secure delivery to the
 >   domain.
@@ -63,13 +66,14 @@ MX host whose name is an alias is skipped.
 - **Why**: the row needs a meaning for "error" and for "insecure". Without the first rule an attacker who strips
   signatures gets "insecure", and DANE is gone. Without "addresses first" the row would stop mail to working hosts.
 - **Resolver**: which crate validates stays with gate G3. The row is not used for real mail before that.
-- **Invariants and tests**: INV-7 for the counter and the log. Tests 5 to 20 below.
+- **Invariants and tests**: INV-7 for the counter and the log. Tests 5 to 25 below.
 
 ## Tests
 
-All run against a fake resolver and a fake connector, with no network. "No connection" means that the fake connector
-was not called for that host. T23b owns the tests of lookups and hosts, and T24 those of the queue (5, 8, 9 and 10).
-The names can be improved; the cases cannot be dropped.
+All run with no network: against a fake resolver, a fake connector and a fake clock, except test 16. Test 16 runs the
+real validator on recorded DNS messages from a signed zone with the signatures removed, and belongs to the work of
+gate G3. "No connection" means that the fake connector was not called for that host. T23b owns the tests of lookups
+and hosts, and T24 those of the queue (5, 8, 9, 10, 22 and 23). The names can be improved; the cases cannot be dropped.
 
 | # | Name | What it shows |
 |---|---|---|
@@ -93,6 +97,11 @@ The names can be improved; the cases cannot be dropped.
 | 18 | `fr_5_an_unreadable_reply_is_an_error_and_a_bad_record_is_unusable` | the line to SCR-028 |
 | 19 | `fr_5_dane_is_used_with_insecure_mx_records` | usable records: DANE. A lookup error: no connection. The log does not say "secure" |
 | 20 | `fr_5_a_host_without_addresses_is_skipped` | the next host is tried; it is not a lookup error |
+| 21 | `fr_5_only_one_insecure_address_answer_still_asks_for_tlsa` | A insecure and AAAA secure, and the reverse: a TLSA query is made |
+| 22 | `fr_5_a_domain_that_does_not_exist_bounces_at_once` | not delayed; RFC 5321 section 5.1 |
+| 23 | `fr_5_no_host_left_bounces_only_when_every_host_has_no_address` | all hosts without addresses: a bounce. One without addresses and one in error, or one an alias, or one that was tried and refused the connection: delayed |
+| 24 | `fr_5_mx_records_behind_an_alias_of_the_domain_are_used` | nothing is skipped, and the counter does not move |
+| 25 | `fr_5_an_insecure_cname_step_makes_the_answer_insecure` | for an MX lookup (the log does not say "secure") and for a TLSA lookup ("Otherwise", no DANE) |
 
 ## How long before a bounce
 
@@ -157,7 +166,7 @@ Why the addresses come first:
   'the SMTP client SHOULD NOT proceed to search for any associated TLSA records.' The reason is name servers of some
   large providers that do not answer TLSA queries properly. For them 'TLSA queries would lead to DNS lookup errors and
   would cause messages to be consistently delayed and ultimately returned to the sender.'
-- A host that is not an alias has its A and AAAA records in one zone. So both answers should have the same state, and
+- *Judgment*, not read in a text: a host that is not an alias has its A and AAAA records in one zone. So both answers should have the same state, and
   no order matters. That `edge-out` asks for TLSA when they differ is *judgment*: it is the side that keeps DANE.
 
 Domains without MX records, and domains that do not exist:
@@ -196,11 +205,13 @@ RFC 7672 has three cases for such a name. There are two ways to deal with them.
 - It is less code. There is one TLSA base name for each host, the host's own name, and not two (section 2.2.3).
 - **The cost**: mail to a domain whose hosts are all aliases never leaves this server. The sender gets notices at 1 and
   3 days and a bounce at 5 days. How many such domains exist is not measured.
-- **A domain without MX records.** RFC 7672 section 2.2.2 covers it too (from line 914): 'When the DNS queries for A
-  and/or AAAA records yield neither a list of addresses nor a CNAME (or CNAME expansion is not supported), the
-  destination is unreachable.' RFC 5321 section 5.1 asks for more: 'If a CNAME record is found, the resulting name is
-  processed as if it were the initial name.' So for such a domain this rule departs from RFC 5321, to keep one rule.
-  If the domain's name is an alias and the MX lookup finds MX records behind it, nothing is skipped: those are used.
+- **A domain without MX records whose own name is an alias.** RFC 7672 section 2.2.2 (from line 915) calls a host
+  unreachable when its lookup gives no address 'nor a CNAME (or CNAME expansion is not supported)'. But both RFCs
+  replace the domain's name before that. RFC 5321 section 5.1: 'If a CNAME record is found, the resulting name is
+  processed as if it were the initial name.' RFC 7672 section 2.2.1 (from line 796): 'the MTA replaces the initial name
+  with the resulting name and performs a new lookup with the new name.' So for such a domain this rule departs from RFC
+  5321 section 5.1 and from RFC 7672 section 2.2.1, to keep one rule. It fails closed: no connection is made, so it
+  costs mail and no security. If the MX lookup finds MX records behind the alias, nothing is skipped: those are used.
 - Delayed and not bounced at once: RFC 5321 calls a domain with no usable MX host an error. The delay is *judgment*. The
   owner can repair the name within the 5 days.
 - An alias made by a DNAME record is an alias too (RFC 7672 section 2.1.3).

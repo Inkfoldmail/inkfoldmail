@@ -1,8 +1,8 @@
 # SCR-078: Backup sets, and what a restored vault may still trust
 
-- Status: **proposed.** Nothing here is in force and nothing here is built. The CTO took decisions 1 to 4 as the working reading on 2026-12-29; they are accepted only after a Fable 5.2 check. Decision 5 becomes a request of its own, SCR-087, to be written with card T30d. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and its delta reads (the last of 20b5da0) and the CTO's whole read of 20b5da0; for building with disposable test keys only. Not reviewed by a cryptographer.** Accepted are decisions 1 to 4. Decision 5 becomes a request of its own, SCR-087, to be written with card T30d. Nothing is built, and the points under "Open" are owed before real mail. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
-- Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". A delta check at `13151b0`: "accept after changes", three musts. A second one at `91bfaff`: "accept after one change", the ruling on the mark `unserved` (decision 4). The changes of all three and the CTO's rulings on them (2026-12-29, *judgment*) are worked in; **the text after `91bfaff` has not been checked again**
+- Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". A delta check at `13151b0`: "accept after changes", three musts. A second one at `91bfaff`: "accept after one change", the ruling on the mark `unserved` (decision 4). The changes of all three and the CTO's rulings on them (2026-12-29, *judgment*) are worked in; a third one at `20b5da0`: "accept"
 - Spec sections changed: B3.1 (rows `vault-core` and `vault-auth`), B3.2 (step 3), B3.3 ("Migration failure"), B5.5 ("Backup"). "Migrations" is SCR-072's. New: the bytes of the manifest. **SCR-063 (accepted) is changed too:** a second function writes `device_index.revoked` (R1)
 - Protected parts touched: none in B0.9 by decisions 1 to 4. INV-4 and INV-11 are applied and not changed. *Near one:* R3 lives with B5.1's "It rejects lower versions", and "Incoming mail" uses a `Nack` of SCR-085 (accepted); no line of either changes. Decision 5, which touches EVP, is only named here
 - **It leans on the recovery route:** SCR-070 and SCR-071 (accepted for test keys only, not on `main`, pull request 128). Without it nobody comes back after a restore, so no restore with real accounts before it is on `main`
@@ -26,7 +26,7 @@ A backup is old. Put back, it makes a revoked phone valid again, and a spent tok
 | `web_session` with `part`: a remembered browser | A browser that the member, or the loss of a phone, had signed out gets its half of the key back and opens the mail, with no longest life | R2 |
 | `web_access`, `web_wrap` | Old web words open the mail again, with the old password | R2: without a password record they open nothing, and the recovery deletes them (SCR-071; SCR-082, 1.8) |
 | `recovery_key` (`auth.db`, SCR-070) | None: a member's 24 words cannot be replaced in V1 (H34), so it is the same key. **It must stay, or nobody comes back** | R2 keeps it |
-| `/data/tls` (SCR-079, proposed): web key, certificate, account key at the authority | They come back as they were. They let nobody in: they prove the vault to others. A certificate that was renewed since is older again, and the vault renews it | none |
+| `/data/tls` (SCR-079): web key, certificate, account key at the authority | They come back as they were. They let nobody in: they prove the vault to others. A certificate that was renewed since is older again, and the vault renews it | none |
 | `address`, `account.state` | An address that was retired or moved gets its old route; a suspended member is active | R3 |
 | `submission` in `held`, `queued`, `sending` | A cancelled message goes out; one that was sent goes out twice | R4 |
 | `changelog`, `email.id` | Ids are given a second time (SCR-038, decision 3) and an app shows wrong mail | R5 |
@@ -137,9 +137,9 @@ A crash between the transaction and the removal repeats the closing. That is har
 
 While `restoring` is there `vault-core` does not start. `vault-auth` cannot see the mark and need not: alone it serves nobody, and all it can do to a restored file is the closing. A second `restore` reads the mark and does step 3 to 5 again from the word it finds: with `out` everything that is not on the list still has to go, with `in` everything in `incoming` still has to come. **Nothing is deleted:** `replaced-<time>` may hold the only copy of newer mail, and the operator removes it by hand.
 
-## Decision 4. A rollback right after a failed upgrade closes nobody
+## Decision 4. Only a rollback to the copy of a migration that did not end closes nobody; a rollback to a backup closes everything
 
-**The copy before a migration is not this request's.** *Ruled by the CTO, 2026-12-29:* SCR-072, change 6, stands. Before a migration `vault-core` itself copies the databases into a folder under `/data/snapshots`. In force today for `system.db`; for the account databases it waits for the CEO's answer (question A there). No second copy is made here, and **no program asks for a `backup` before it migrates.** `backup` stays the operator's own act. Before an upgrade it is recommended: SCR-072's folder has no blobs and no `auth.db`.
+**The copy before a migration is not this request's.** *Ruled by the CTO, 2026-12-29:* SCR-072, change 6, stands. Before a migration `vault-core` itself copies the databases into a folder under `/data/snapshots`. It copies `system.db` and the account databases. The second half waited for the CEO (question A there), **who answered yes on 2026-12-29.** The CTO asked: "May the vault open every mailbox database before it starts serving? I recommend yes." The CEO's answer, whole: "yes to all three questions"; the other two were on the push handle and on an administrator's revocations. *The CTO's reading, beyond the quoted words:* that the opening is there to read each version, to copy and to migrate, as change 6 has it, so change 6 now holds for the account databases too. No second copy is made here, and **no program asks for a `backup` before it migrates.** `backup` stays the operator's own act. Before an upgrade it is recommended: SCR-072's folder has no blobs and no `auth.db`.
 
 **Two kinds of folder in `/data/snapshots`:**
 
@@ -227,20 +227,12 @@ The edge can lie, and gets only that members are shut out; it can stop all mail 
 
 ## Effects elsewhere
 
-1. **SCR-072, change 6,** makes the copy before a migration (*ruled by the CTO*, decision 4). For its cards: `/data/snapshots` is `vault-core`'s, and `rollback` relies on `.open` being gone before anybody is served. **It also relies on the folder holding every database that the start migrates** (step 4 there). The account databases wait for question A. If the answer lets the start migrate them without a copy, decision 4, point 1, has to be read again: it would put `system.db` back beside newer account databases.
+1. **SCR-072, change 6,** makes the copy before a migration (*ruled by the CTO*, decision 4). For its cards: `/data/snapshots` is `vault-core`'s, and `rollback` relies on `.open` being gone before anybody is served. **It also relies on the folder holding every database that the start migrates** (step 4 there). That holds for the account databases too: question A was answered yes on 2026-12-29 (the words are in decision 4), and by the CTO's reading change 6 copies them before it migrates them. SCR-072's own text is brought up to date in its pull request, not here. If a later text lets the start migrate them without a copy, decision 4, point 1, has to be read again: it would put `system.db` back beside newer account databases.
 2. **SCR-082 and R1.** *Ruled by the CTO, 2026-12-29:* R1 may revoke remembered browsers in `device_index`, since a recovery revokes every browser anyway (SCR-082, 1.10).
 3. **SCR-070.** `recovery_key` must survive R2, which is why the record is overwritten and not deleted. If that table ever hangs on something else, R2 has to be read again.
 4. **SCR-069 and SCR-071** have no answer for the two points under "Open", and SCR-071 leaves the reset out (O-12).
 5. **SCR-063** gains the second writer (R1). **SCR-074** has the locks first in its step 7, as S1 needs them.
 6. **Cards:** T22d3 and T20d1 (locks, closing, marks), T25 (R4), T17 (`Nack` 3), T34 (R3), T37 (R6 and the recovery).
-
-## Draft of the row for `docs/company/decisions.md`
-
-To be placed by the CTO when he accepts this request.
-
-| Date | Decision | Who | Why | Rejected alternative | Dissent |
-|---|---|---|---|---|---|
-| (date) | SCR-078 accepted: a backup is made by `inkfoldmail-admin backup` while the vault is stopped. What comes out of it is stored mail and never a permission: `restore`, and `rollback` to a backup, always log every device out, and each member comes back with the 24 words. Only `rollback` to the copy of a migration that did not end (`<time>.open`, SCR-072) closes nobody. No mark says that nobody was served since a backup | CTO, under the CEO's delegation | An old set wakes revoked devices, spent tokens and old passwords. A taken-over `vault-core` could forge such a mark and keep an old `auth.db` open. **Cost:** an upgrade that ends its migration and then does not start, or a rollback to a backup before the first start, also costs each member the 24 words | A mark that `vault-core` removes; a mark that only root can write | None |
 
 ## What it does not decide
 

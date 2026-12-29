@@ -1,12 +1,12 @@
 # SCR-086: What `doctor` holds up, and the first DNS records
 
-- Status: **proposed.** Nothing here is in force and nothing here is built. `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and its delta reads (the last of 20b5da0) and the CTO's whole read of 20b5da0; for building with disposable test keys only. Not reviewed by a cryptographer.** What the CEO keeps is in "Human review needed". Nothing is built. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
-- Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". The changes are worked in; a delta check at `13151b0` says "accept", its points are worked in too, and a second one at `91bfaff` says "accept"
+- Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". The changes are worked in; a delta check at `13151b0` says "accept", its points are worked in too, and two more, at `91bfaff` and `20b5da0`, say "accept"
 - Spec sections changed: B0.6 (one line), B2.1 (A16), B5.10 ("Domains"), B5.12 (`init`, `doctor`). It changes the text that [SCR-040](040-doctor-not-checked.md) (accepted) gave B5.12
 - Protected parts touched: none. `doctor`, B5.10 and B5.12 are not in the list of B0.9, and no invariant changes
 - Human review needed: the CTO. **The CEO's:** the records of the real domain (G5), and a mailbox outside the install for the test mail
-- Sources: card [T44](../plan/tasks/T44.md), OP-7, 8, 9, 12, 15, 16, 19 and 22; SCR-021, SCR-040; SCR-082 (accepted, pull request 117); [SCR-079](079-web-address.md) (proposed); finding AF-24; RFC 6376, 7208, 8463 and 9989 (`vectors/third-party/authcheck/`)
+- Sources: card [T44](../plan/tasks/T44.md), OP-7, 8, 9, 12, 15, 16, 19 and 22; SCR-021, SCR-040; SCR-082 (accepted, pull request 117); [SCR-079](079-web-address.md) (accepted); finding AF-24; RFC 6376, 7208, 8463 and 9989 (`vectors/third-party/authcheck/`)
 
 *Observed*: read in the named text. *Worked out*: a step of logic. *Judgment*: an opinion. *Recalled*: from memory. Nothing was run and no DNS was asked.
 
@@ -33,7 +33,7 @@ inkfoldmail doctor --host edge --domain <domain> --edge-ipv4 <address> [--edge-i
 inkfoldmail doctor --host vault --data /data [--web-name <name> --ca-account <uri> --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address>]
 ```
 
-T45b's unit has the first one, T45c's service the second, letter for letter. On the vault, `--ca-account`, `--edge-ipv4` and `--resolver` are required together with `--web-name` and refused without it, because only the web checks use them (*ruled by the CTO, 2026-12-29*). An option of the other host, or one that is missing, gives exit code 2; only a missing `--port25-to` is a FAIL (decision 3). Until this request is accepted, the forms that the program has today hold, `doctor --data <dir>` of T44d1 among them; T44d4 changes them to these.
+T45b's unit has the first one, T45c's service the second, letter for letter. On the vault, `--ca-account`, `--edge-ipv4` and `--resolver` are required together with `--web-name` and refused without it, because only the web checks use them (*ruled by the CTO, 2026-12-29*). An option of the other host, or one that is missing, gives exit code 2; only a missing `--port25-to` is a FAIL (decision 3). Until T44d4 is merged, the forms that the program has today hold, `doctor --data <dir>` of T44d1 among them; T44d4 changes them to these.
 
 **The rule for "start":** only what can be read on this host, without the network. So neither a block list, nor a DNS server, nor a time server can keep a mail server down after a power cut (OP-8). *Judgment*, high confidence.
 

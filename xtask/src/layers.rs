@@ -1143,6 +1143,7 @@ mod tests {
             "impl InsertDelivery { fn give(&self) { d(Self::Me { b }) } }",
             "impl A for InsertDelivery { const ONE: B = Self::ONE; }",
             "impl G<m!(Self::)> for InsertDelivery {}",
+            "impl InsertDelivery { fn a(&self) { Self::b(c) } fn d() -> Self { e } }",
         ] {
             let found = named("inkfold-store", text);
             assert!(

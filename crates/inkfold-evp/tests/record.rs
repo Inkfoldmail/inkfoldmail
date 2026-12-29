@@ -423,6 +423,9 @@ fn inv_5_a_record_over_the_limits_is_marked_and_counted() {
         ([1_048_576, 1, 0, 0], true),
         ([0, 1_048_577, 0, 0], true),
         ([0, 0, 75_497_472, 1], true),
+        // 0 in 32 bits.
+        ([u32::MAX, 1, 0, 0], true),
+        ([0, 0, u32::MAX, 1], true),
         ([u32::MAX; 4], true),
     ] {
         let sent = EdgeToVault::Deliver(deliver(lens));

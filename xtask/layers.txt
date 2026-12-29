@@ -75,6 +75,8 @@ allow inkfold-obs tracing
 allow inkfoldmail inkfold-authcheck tokio
 
 dev-only inkfold-testkit
+# Card T07a1, for its tests.
+dev-allow inkfold-testkit proptest
 
 # Layering rule 1: admin code never sees account-database types.
 never inkfold-admin-api inkfold-store

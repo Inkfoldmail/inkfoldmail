@@ -339,7 +339,7 @@ fn hand_over(stream: UnixStream, message: &[u8]) -> Vec<u8> {
 
 /// Also says whether the end came. If nothing at all comes for `limit`, it did not.
 fn try_hand_over(mut stream: UnixStream, message: &[u8], limit: Duration) -> (Vec<u8>, bool) {
-    // macOS refuses it once the other side is gone, and then the read ends by itself.
+    // It can fail if the other side is gone already, and then the read ends by itself.
     stream.set_read_timeout(Some(limit)).ok();
     // The program can be gone in the middle of it.
     stream.write_all(message).ok();
@@ -429,9 +429,8 @@ fn inv_7_a_second_start_is_refused_while_the_first_one_serves() {
 /// Kills the program while sessions hand over messages. What was answered is there after the next start. A killed process
 /// loses nothing that it has written, so this shows nothing about a power cut.
 ///
-/// macOS can lose the end of a connection that is made while the listener's process dies: `connect` works, no process
-/// has the other end, and a read waits for ever (card T15g1, "The hang of the kill test"). Only such a connection may
-/// stay without an end.
+/// On some platforms a connection made while the listener is closing may get no end. So one that was made after the kill
+/// may stay without it, and one that was open before must end within [`GUARD`].
 #[test]
 fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
     const ROUNDS: u32 = 20;
@@ -451,7 +450,7 @@ fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
                         let number = numbers.fetch_add(1, SeqCst);
                         let limit = if late { SLOW } else { GUARD };
                         let (heard, ended) = try_hand_over(stream, &message(number), limit);
-                        assert!(ended || late, "no end, and no kill when it connected");
+                        assert!(ended || late, "no end of a connection that was open before the kill");
                         if heard == STORED {
                             stored.lock().unwrap().insert(number);
                         }

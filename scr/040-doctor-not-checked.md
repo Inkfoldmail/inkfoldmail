@@ -1,6 +1,6 @@
 # SCR-040: `doctor`, checks that could not be made
 
-- Status: draft, checked once; not accepted
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after one Fable 5.2 check of the first draft and the CTO's read of the whole corrected text. The corrected text had no second check (no protected part is touched). `spec/SPEC.md` is not edited here
 - Date: 2026-12-28
 - Author: drafted for the CTO by a subagent (Opus 5.6)
 - Spec sections changed: B5.12, the paragraph and list on `inkfoldmail doctor`. Affected, its text not changed: B5.10, what "once `doctor` passes" means
@@ -118,8 +118,9 @@ NOT CHECKED YET  DKIM: this version cannot make this check
 
 ## The choices
 
-The CTO ruled on all four on 2026-12-28: A1, and the first option of B, C and D. The request as a whole is not
-accepted yet.
+The CTO ruled on all four on 2026-12-28: A1, and the first option of B, C and D. The request is accepted with
+them. The two texts the drafter added after the check (a reached limit on a number has its own text; test 9) are
+taken.
 
 ### Choice A: does NOT CHECKED make the exit code non-zero?
 

@@ -1,6 +1,7 @@
 //! Tests at the public operations. No test opens a socket: DNS is the table in `FakeDns`.
 
 mod caps;
+mod counts;
 mod dkim;
 mod dmarc;
 mod failures;

@@ -87,6 +87,14 @@ proptest! {
         let results = wait(second.finish());
 
         let used = results.used;
+        if results.header_counts.is_some() {
+            let message = message.concat();
+            let end = message.windows(4).position(|four| four == b"\r\n\r\n");
+            let size = end.map_or(message.len(), |at| at + 4);
+            prop_assert!(size <= TIGHT.header_bytes && used.header_bytes == size);
+        }
+        let one_from = results.header_counts.is_some_and(|counts| counts.from == 1);
+        prop_assert!(one_from || results.dmarc.result != DmarcResult::Pass);
         prop_assert!(used.queries <= TIGHT.queries && used.queries == dns.asked().len());
         prop_assert!(used.signatures <= TIGHT.signatures);
         prop_assert!(used.time < TIGHT.total_time + TIGHT.query_time);

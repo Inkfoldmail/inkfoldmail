@@ -690,3 +690,84 @@ fn calls_are_counted_while_they_run() {
     assert!(std::panic::catch_unwind(panics).is_err());
     assert_eq!(calls.longer_than(Duration::ZERO), (0, Duration::ZERO));
 }
+
+// TEMPORARY EXPERIMENT, not to be merged.
+#[test]
+fn tmp_race_child() {
+    let Some(path) = std::env::var_os("TMP_RACE") else { return };
+    let l = std::os::unix::net::UnixListener::bind(path).unwrap();
+    loop {
+        let (mut s, _) = l.accept().unwrap();
+        thread::spawn(move || { let mut b = [0; 4096]; s.read(&mut b).ok(); s.write_all(b"hello").ok(); });
+    }
+}
+
+/// Ended, late without an end, early without an end.
+fn tmp_clients(path: &Path, killing: &AtomicBool, n: &[AtomicUsize; 3], act: impl FnOnce()) {
+    thread::scope(|scope| {
+        for _ in 0..4 {
+            scope.spawn(|| while let Ok(stream) = UnixStream::connect(path) {
+                let late = killing.load(SeqCst);
+                static NUMBER: AtomicU16 = AtomicU16::new(0);
+                let (_, ended) = try_hand_over(stream, &message(NUMBER.fetch_add(1, SeqCst)), 3 * SLOW);
+                n[if ended { 0 } else if late { 1 } else { 2 }].fetch_add(1, SeqCst);
+            });
+        }
+        thread::sleep(MS * 3);
+        killing.store(true, SeqCst);
+        act();
+    });
+}
+
+pub fn tmp_experiment() {
+    let secs = std::env::var("TMP_SECS").map_or(150, |s| s.parse().unwrap());
+    let mut report = String::new();
+    for what in ["std kill", "std close", "service kill", "service quit"] {
+        let n = [const { AtomicUsize::new(0) }; 3];
+        let began = Instant::now();
+        let mut rounds = 0;
+        while began.elapsed() < Duration::from_secs(secs) {
+            rounds += 1;
+            let place = Place::new();
+            let path = place.root.join("s");
+            let killing = AtomicBool::new(false);
+            match what {
+                "std kill" => {
+                    let (_, module) = module_path!().split_once("::").unwrap();
+                    let mut child = Command::new(std::env::current_exe().unwrap())
+                        .args([&*format!("{module}::tmp_race_child"), "--exact"])
+                        .env("TMP_RACE", &path).stdout(Stdio::null()).spawn().unwrap();
+                    until("tmp", || UnixStream::connect(&path).is_ok());
+                    tmp_clients(&path, &killing, &n, || { child.kill().unwrap(); child.wait().unwrap(); });
+                }
+                "std close" => {
+                    let l = std::os::unix::net::UnixListener::bind(&path).unwrap();
+                    l.set_nonblocking(true).unwrap();
+                    thread::scope(|scope| {
+                        let k = &killing;
+                        scope.spawn(move || while !k.load(SeqCst) {
+                            if let Ok((mut s, _)) = l.accept() {
+                                s.set_nonblocking(false).unwrap();
+                                s.read(&mut [0; 4096]).ok(); s.write_all(b"hello").ok();
+                            }
+                        });
+                        tmp_clients(&path, k, &n, || ());
+                    });
+                }
+                _ => {
+                    let mut program = place.start("run");
+                    drop(program.connect());
+                    tmp_clients(&path, &killing, &n, || {
+                        if what == "service kill" { program.kill(); } else { assert_eq!(program.quit(), Some(0)); }
+                    });
+                }
+            }
+        }
+        report += &format!("\n{what}: rounds {rounds}, ended {:?}, late without end {:?}, early without end {:?}", n[0], n[1], n[2]);
+    }
+    panic!("TMP {report}");
+}
+
+#[test]
+#[ignore]
+fn tmp_here() { tmp_experiment(); }

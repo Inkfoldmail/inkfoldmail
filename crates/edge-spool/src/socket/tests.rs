@@ -508,6 +508,7 @@ fn give(path: &Path, uid: u32, gid: u32) {
 #[test]
 #[ignore = "needs root"]
 fn a_directory_that_really_has_another_owner_or_group_is_refused() {
+    crate::service::tests::tmp_experiment();
     let place = Place::new();
     place.leave_a_socket();
     let directory = place.directory();

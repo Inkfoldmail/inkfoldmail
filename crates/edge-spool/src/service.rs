@@ -270,4 +270,4 @@ impl<S: Store> Store for Timed<S> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

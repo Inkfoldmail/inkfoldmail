@@ -1,6 +1,6 @@
 # SCR-021: sender authentication does no DNSSEC validation of its own
 
-- Status: Draft
+- Status: accepted by the CEO on 2026-12-28 ("yes accept SCR-021 and SCR-014"). `spec/SPEC.md` is not edited: this file carries the change to Appendix B
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: Appendix B
@@ -31,6 +31,5 @@ SPF, DKIM, ARC or DMARC needs a validated answer. This request asks for the row 
 ## Working reading
 
 T10 is built as the card says. This changes no protocol, cryptography or schema, and it does not touch
-DANE, which stays with the outbound card (T23, `inkfold-mta`) and needs validated answers there. Whether
-this needs the CEO's yes before the T10 pull request merges: the CTO holds that merge until the CEO has
-answered.
+DANE, which stays with the outbound card (T23, `inkfold-mta`) and needs validated answers there. The CTO held
+the merge of the T10 pull request for the CEO's answer, which came on 2026-12-28: accepted.

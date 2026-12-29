@@ -166,10 +166,11 @@ pub(crate) fn commit_one(mut entry: Unstored<'_>) -> Result<(), Error> {
     spool.sync_dir(Dir::Ready)
 }
 
-/// Undoes a store whose list may be there and whose first `renamed` records are in `ready`. The order binds, and
-/// from the look before the renames on the caller holds the lock: otherwise the list could name a record that
-/// another store has made since, and a start would delete it. Returns what the caller of the store has to know: `cause`, or that a step failed
-/// here too, and then the spool has stopped.
+/// Undoes a store whose list may be there and whose first `renamed` records are in `ready`. Returns what the
+/// caller of the store has to know: `cause`, or that a step failed here too, and then the spool has stopped.
+///
+/// The order binds, and from the look before the renames on the caller holds the lock. Otherwise the list
+/// could name a record that another store has made since, and a start would delete it.
 fn undo(
     records: &mut [Unstored<'_>],
     renamed: usize,

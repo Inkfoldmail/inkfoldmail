@@ -11,9 +11,9 @@ use inkfold_evp::{
     Budget, EdgeSig, LARGEST_PIECE, MOST_RECORDS, Order, Piece, Record, SessionToSpool,
     SpoolRefusal, SpoolToSession, Verdict,
 };
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::UnixStream;
-use tokio::net::unix::{ReadHalf, WriteHalf};
+use tokio::net::unix::ReadHalf;
 use tokio::select;
 use tokio::time::timeout;
 
@@ -28,7 +28,7 @@ pub enum HandedOver {
     /// `Commit` was sent.
     NotStored,
     /// `Commit` was sent and no `Stored` came, or code 3. Stored whole or not at all, and nobody knows which. It allows
-    /// no `250`, no permanent reply and no second hand-over.
+    /// no `250`, no permanent reply and no second hand-over. **A [`hand_over`] that was dropped counts as this too.**
     MayBeStored,
 }
 
@@ -69,6 +69,9 @@ pub trait Sealed: Send {
 }
 
 /// Hands over one message: a record for each of `accounts` accounts.
+///
+/// Dropping the future closes the connection. **The caller then has to count the message as
+/// [`HandedOver::MayBeStored`]:** `Commit` may have gone out, and nobody is left to say so.
 pub async fn hand_over<R: Sealed>(
     spool: Spool<'_>,
     accounts: usize,
@@ -161,7 +164,7 @@ const NOT_IN_ORDER: Failed = Failed::Ours(HandedOver::NotStored);
 
 /// Sends everything but `Commit`.
 async fn send<R: Sealed>(
-    out: &mut Out<'_>,
+    out: &mut Out<impl AsyncWrite + Send + Unpin>,
     accounts: usize,
     records: impl IntoIterator<Item = R, IntoIter: Send> + Send,
 ) -> Result<(), Failed> {
@@ -218,14 +221,14 @@ async fn send<R: Sealed>(
     }
 }
 
-struct Out<'a> {
-    stream: WriteHalf<'a>,
+struct Out<W> {
+    stream: W,
     room: Duration,
     order: Order,
     frame: Vec<u8>,
 }
 
-impl Out<'_> {
+impl<W: AsyncWrite + Send + Unpin> Out<W> {
     /// Puts the frame into `self.frame` if it may come now.
     fn prepare(&mut self, frame: &SessionToSpool<'_>) -> Result<(), Failed> {
         match self.order.next(frame) {

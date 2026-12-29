@@ -79,7 +79,7 @@ next level. Where a struct or a struct variant is asked for, it refuses an array
 - 63 structs inside each other, 126 levels, are read in a debug build. 64, 128 levels, are `Malformed`: the stop of `serde_json`.
 - With each of the five features of `tests/json/features.rs` turned on alone, the test with its name still fails.
 - `cargo clippy -p inkfold-wire --lib --all-features --locked -- -D warnings` passes. The library builds for wasm32 and iOS.
-- Size: one new file of 217 lines without its test, and 6 changed lines elsewhere.
+- Size: one new file of 217 lines without its test, and 6 lines added and 1 removed elsewhere.
 
 **Where it does not reach.** For an internally tagged or untagged enum, for `flatten`, and for an adjacently tagged enum whose content comes
 before its tag, `serde` first stores the value in a type of its own and then reads from that (*observed*, `serde`, `src/private/de.rs`). The

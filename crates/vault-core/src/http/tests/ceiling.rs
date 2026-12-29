@@ -208,11 +208,15 @@ fn an_account_holds_one_answers_share_and_only_the_length_of_the_answer() {
         vault.until_read(4).await;
         let reply = vault.ask(&of("other", api())).await;
         assert_eq!(short(&reply), (OK, EIGHT));
+        // At once: a request that has waited is asked once more who it is.
+        let calls = vault.world.calls();
+        let waited = |call: &Call| matches!(call, Call::StillAllowed(_));
+        assert!(!calls.iter().any(waited), "{calls:?}");
+        assert_eq!(calls.iter().filter(|call| is_work(call)).count(), 2);
         for client in &mut waiting {
             assert_eq!(client.reply().await, unavailable());
         }
-        let works = vault.world.calls();
-        assert_eq!(works.iter().filter(|call| is_work(call)).count(), 2);
+        assert_eq!(vault.world.calls(), []);
         drop(first);
     });
 }
@@ -267,7 +271,7 @@ fn whoever_loses_the_right_while_an_answer_waits_gets_the_reason_and_nothing_run
 #[test]
 fn a_body_that_says_nothing_does_not_wait_for_an_answers_share() {
     on_loopback(async {
-        let vault = Vault::with(long_answers(2 * EIGHT), limits(ONE_REQUEST, LONG)).await;
+        let vault = Vault::with(long_answers(2 * EIGHT), limits(ONE_REQUEST, SHORT)).await;
         let _first = vault.stuck(of("a", api())).await;
         vault
             .world

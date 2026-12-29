@@ -205,6 +205,9 @@ fn inv_7_an_error_shows_a_number_at_most() {
     let error = conn.execute("SELECT 'marker' FROM marker", []).unwrap_err();
     let error = Error::from(error);
     assert_eq!(error, Error::Database(Tenancy::Sqlite { code: 1 }));
+    assert_eq!(error.to_string(), "SQLite failed with code 1");
+    let read_only = Error::ReadOnly.to_string();
+    assert_eq!(read_only, "the login database cannot be written");
     for text in [error.to_string(), format!("{error:?}")] {
         assert!(!text.contains("marker"));
     }

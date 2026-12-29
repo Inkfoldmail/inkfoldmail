@@ -396,6 +396,40 @@ pub fn product_sources(root: &Path, packages: &[Package]) -> Result<(Vec<Source>
     open.retain(|path| !tests.contains(path));
     let mut product = BTreeSet::new();
     let mut doubts = Vec::new();
+    // Cargo builds a target wherever its manifest puts it.
+    let real = root.canonicalize().map_err(Error::io(root))?;
+    for package in packages {
+        for target in &package.targets {
+            if target.kind == ["test"] {
+                continue;
+            }
+            let path = target
+                .src_path
+                .strip_prefix(&real)
+                .unwrap_or(&target.src_path);
+            let path = without_dots(path);
+            if folders
+                .owner(&path)
+                .is_some_and(|(name, _)| name == package.name)
+            {
+                open.push(path);
+            } else {
+                doubts.push(format!(
+                    "{} has a target outside its folder: {path}",
+                    package.name
+                ));
+            }
+        }
+    }
+    // The compiler would find a file under a second path.
+    for entry in git::files(root, &["--stage"])? {
+        let path = entry
+            .strip_prefix("120000 ")
+            .and_then(|rest| rest.split_once('\t'));
+        if let Some((_, path)) = path.filter(|(_, path)| folders.owner(path).is_some()) {
+            doubts.push(format!("{path}: a link below a crate is not followed"));
+        }
+    }
     while let Some(path) = open.pop() {
         if !product.insert(path.clone()) {
             continue;
@@ -519,19 +553,20 @@ fn either_place(root: &Path, path: &str, module: &Module) -> Vec<String> {
 /// The files of `module`, which the file at `path` declares, without `..` in their paths.
 fn reached(root: &Path, path: &str, module: &Module) -> Vec<String> {
     let files = module_files(root, path, module).into_iter();
-    let files = files.map(|file| {
-        let mut parts: Vec<&str> = Vec::new();
-        for part in Path::new(&file).components() {
-            match part {
-                Component::ParentDir if parts.last().is_some_and(|last| *last != "..") => {
-                    parts.pop();
-                }
-                part => parts.extend(part.as_os_str().to_str()),
+    files.map(|file| without_dots(Path::new(&file))).collect()
+}
+
+fn without_dots(path: &Path) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    for part in path.components() {
+        match part {
+            Component::ParentDir if parts.last().is_some_and(|last| *last != "..") => {
+                parts.pop();
             }
+            part => parts.extend(part.as_os_str().to_str()),
         }
-        parts.join("/")
-    });
-    files.collect()
+    }
+    parts.join("/")
 }
 
 /// How `from` reaches `to` through dependencies that end up in a binary, if it does.

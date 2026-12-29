@@ -125,7 +125,9 @@ Two statements of `layers.txt` keep code without a user away from an account's d
 Test code is free: `#[cfg(test)]` items, in exactly these words, the files of a `#[cfg(test)] mod x;`, and the
 crate's own `tests/`. Everything else that git tracks below the crate's folder is product code: `build.rs`,
 examples, benches, the fuzz crate, `#[cfg(any(test, …))]`, a `#[test]` outside such a module, and a file that no
-`mod` line names. A file that product code takes in as a module is product code too, also one in `tests/`.
+`mod` line names. A file that product code takes in as a module is product code too, also one in `tests/`. So is every target that `cargo metadata` lists with
+another kind than `test`, wherever its `path` lies. A target outside the crate's folder fails, and so does a symbolic
+link below a crate.
 In doubt a file or a token counts as product code.
 
 In the crate that defines it, a sealed type may stand only directly after `struct`, `impl` or `for`, and in a
@@ -155,8 +157,7 @@ It reads text and does not compile it. It cannot see:
   `#[cfg(test)]` items ships. *Measured* on 2026-12-29: Cargo builds that without a word;
 - three functions. It does not see `open`, `create` and `copy` of `inkfold-tenancy`. They reach a database
   file without the pool. Who may call them is in card T16;
-- a target that a `Cargo.toml` puts elsewhere: a `[[bin]]` or `[lib]` whose `path` is in `tests/`, in a file
-  of a `#[cfg(test)] mod`, outside the crate or not `.rs`;
+- a target of a fuzz crate whose `path` leaves the `fuzz/` folder: `cargo metadata` does not list fuzz crates;
 - `include!`. A test in `src/repository.rs` refuses it below `crates/`;
 - a file that git does not track, unless a `mod` line of product code names it, and a crate that is neither in
   the workspace nor below one that is;

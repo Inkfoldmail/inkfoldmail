@@ -64,10 +64,10 @@ fn length(text: &str, first: char) -> usize {
             let inside = next.next().map_or(0, char::len_utf8);
             if next.next() == Some('\'') {
                 suffixed(inside + 2)
-            } else if text.starts_with("'r#") {
-                3 + name(&text[3..])
             } else {
-                suffixed(1)
+                // `'r#a` is one lifetime.
+                let start = if text.starts_with("'r#") { 3 } else { 1 };
+                suffixed(start)
             }
         }
         _ => first.len_utf8(),

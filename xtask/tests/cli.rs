@@ -347,6 +347,108 @@ fn inv_11_check_layers_follows_a_mod_line_or_refuses_it() -> Test {
     )
 }
 
+/// A target of Cargo is product code wherever it lies, and so is what it takes in.
+#[test]
+fn inv_11_check_layers_reads_every_target_of_cargo() -> Test {
+    let start = "[package]\nname = \"jmap\"\nedition = \"2024\"\n";
+    let bin = |path: &str| format!("{start}[[bin]]\nname = \"j\"\npath = \"{path}\"\n");
+    let manifest = "jmap/Cargo.toml";
+    for (name, files, expected) in [
+        (
+            "names-bin",
+            [
+                (manifest, bin("tests/j.rs")),
+                ("jmap/tests/j.rs", USE.into()),
+            ],
+            door_named_in("jmap/tests/j.rs"),
+        ),
+        (
+            "names-bin-module",
+            [
+                (manifest, bin("tests/j.rs")),
+                ("jmap/tests/j.rs", "mod it;".into()),
+            ],
+            door_named_in("jmap/tests/it.rs"),
+        ),
+        (
+            "names-bin-unit",
+            [
+                (manifest, bin("src/unit.rs")),
+                ("jmap/src/deep.rs", String::new()),
+            ],
+            door_named_in("jmap/src/unit.rs"),
+        ),
+        (
+            "names-lib",
+            [
+                (manifest, format!("{start}[lib]\npath = \"tests/it.rs\"\n")),
+                ("jmap/src/dead.rs", String::new()),
+            ],
+            door_named_in("jmap/tests/it.rs"),
+        ),
+        (
+            "names-bench",
+            [
+                (
+                    manifest,
+                    format!("{start}[[bench]]\nname = \"b\"\npath = \"tests/it.rs\"\n"),
+                ),
+                ("jmap/src/dead.rs", String::new()),
+            ],
+            door_named_in("jmap/tests/it.rs"),
+        ),
+        (
+            "names-bin-text",
+            [(manifest, bin("src/j.txt")), ("jmap/src/j.txt", USE.into())],
+            door_named_in("jmap/src/j.txt"),
+        ),
+        (
+            "names-bin-outside",
+            [
+                (manifest, bin("../core/src/j.rs")),
+                ("core/src/j.rs", USE.into()),
+            ],
+            "jmap has a target outside its folder: core/src/j.rs".into(),
+        ),
+    ] {
+        let root = doors(name)?;
+        for (path, text) in &files {
+            write(&root, path, text)?;
+        }
+        git(&root, &["add", "."])?;
+        let (code, text) = xtask(&root, &["check-layers"])?;
+        assert_eq!(code, Some(1), "{name}: {text}");
+        assert!(text.contains(&expected), "{name}: {text}");
+    }
+    // A target for tests stays one.
+    let root = doors("names-test")?;
+    let unit = format!("{start}[[test]]\nname = \"t\"\npath = \"tests/it.rs\"\n");
+    write(&root, manifest, &unit)?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn inv_11_check_layers_refuses_a_link_below_a_crate() -> Test {
+    let root = doors("names-link")?;
+    // Outside of the crates a link is free.
+    std::os::unix::fs::symlink("xtask", root.join("link"))?;
+    git(&root, &["add", "."])?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(0), "{text}");
+    std::os::unix::fs::symlink("../tests", root.join("jmap/src/bin"))?;
+    git(&root, &["add", "."])?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("jmap/src/bin: a link below a crate is not followed"),
+        "{text}"
+    );
+    Ok(())
+}
+
 /// Each file starts so that a reader of text can lose its place, and the compiler does not.
 #[test]
 fn inv_11_check_layers_reads_a_file_from_its_first_byte() -> Test {

@@ -245,6 +245,8 @@ fn a_start_empties_tmp_and_takes_nothing() {
     let expected = Recovered {
         removed: 3,
         foreign: 0,
+        taken_back: 0,
+        broken_lists: 0,
     };
     assert_eq!(found, expected);
     assert_eq!(spool.used_bytes().unwrap(), 4);
@@ -313,6 +315,8 @@ fn what_is_no_record_is_left_alone() {
     let expected = Recovered {
         removed: 0,
         foreign: 4,
+        taken_back: 0,
+        broken_lists: 0,
     };
     assert_eq!(found, expected);
     // The bytes of a regular file count, whatever its name.

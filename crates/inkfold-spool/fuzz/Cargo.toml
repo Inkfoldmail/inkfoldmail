@@ -23,5 +23,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "spool_list"
+path = "fuzz_targets/spool_list.rs"
+test = false
+doc = false
+bench = false
+
 [lints.rust]
 unsafe_code = "forbid"

@@ -5,7 +5,7 @@ use rusqlite::{Connection, Transaction, TransactionBehavior, params};
 
 use crate::Error;
 use crate::error::code;
-use crate::open::in_force;
+use crate::open::{configure, in_force};
 
 /// One migration file: `system/NNN.sql` or `account/NNN.sql`.
 #[derive(Clone, Copy)]
@@ -27,9 +27,12 @@ pub struct Migration<'a> {
 /// another failure of `SQLite`.
 ///
 /// [`Error::Setting`] if one of the five settings is not in force at the end, because a migration changed
-/// it: the caller must close the connection. The migrations may have been applied, or one may have failed;
-/// the next run on a new connection tells. Only [`Error::MigrationEndedTransaction`] goes before it, since no
-/// later run would tell that.
+/// it. The migrations may have been applied, or one may have failed; the next run on a new connection tells.
+/// Only [`Error::MigrationEndedTransaction`] goes before it, since no later run would tell that.
+///
+/// Before it returns either of these two, the call sets the five settings again; if that fails, it returns
+/// that failure instead. The caller should still close the connection: the migration did something it must not
+/// do, and only the five settings are put back, not what else it may have changed on the connection.
 pub fn migrate(
     conn: &Connection,
     db: &str,
@@ -48,11 +51,14 @@ pub(crate) fn migrate_in_steps(
     step: &mut dyn FnMut(),
 ) -> Result<(), Error> {
     let ran = run_list(conn, db, applied, list, step);
-    match (ran, in_force(conn)) {
-        (Err(ended @ Error::MigrationEndedTransaction { .. }), _) => Err(ended),
-        (_, Err(setting @ Error::Setting(_))) => Err(setting),
-        (ran, checked) => ran.and(checked),
-    }
+    let refusal = match (ran, in_force(conn)) {
+        (Err(ended @ Error::MigrationEndedTransaction { .. }), _) => ended,
+        (_, Err(setting @ Error::Setting(_))) => setting,
+        (ran, checked) => return ran.and(checked),
+    };
+    // For a caller that goes on with the connection all the same.
+    configure(conn)?;
+    Err(refusal)
 }
 
 fn run_list(

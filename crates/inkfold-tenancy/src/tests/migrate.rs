@@ -243,14 +243,17 @@ fn a_migration_that_changes_a_setting_is_told_whether_it_fails_or_not() {
             Err(Error::Setting(Setting::SecureDelete))
         );
         assert_eq!(count(&conn, "a"), rows);
+        super::open::assert_five(&conn);
         // Also when there is nothing left to do, and when the list is refused.
         for files in [&FILES[..1], &["\0"]] {
+            conn.execute_batch("PRAGMA secure_delete=OFF").unwrap();
             conn.execute_batch("DELETE FROM migration WHERE version=2")
                 .unwrap();
             assert_eq!(
                 migrate(&conn, DB, 5, &list(files)),
                 Err(Error::Setting(Setting::SecureDelete))
             );
+            super::open::assert_five(&conn);
         }
     }
 }
@@ -268,4 +271,5 @@ fn an_ended_transaction_is_told_before_a_changed_setting() {
         ),
         Err(Error::MigrationEndedTransaction { version: 2 })
     );
+    super::open::assert_five(&conn);
 }

@@ -372,11 +372,14 @@ fn checkpoint_and_close(idle: Idle) -> bool {
 /// A connection of its own for one caller, until it is dropped. A transaction left open is rolled back then.
 ///
 /// It gives the connection by shared reference only: a caller that could move it out could swap the
-/// connections of two leases. [`rusqlite::Transaction::new_unchecked`] starts a transaction on it.
+/// connections of two leases. Its method `unchecked_transaction()` starts a transaction.
 ///
 /// The bound on open files counts what the pool opens. A caller must not `ATTACH` another database. The next
-/// lease does not get it, but nothing stops this one from writing to another account through it: the layer
-/// above must not hand a lease to SQL it does not trust.
+/// lease does not get it, but nothing stops this one from writing to another account through it.
+///
+/// A lease trusts its holder, and the next lease can get what this one left, such as a temporary trigger. So the
+/// layer above has a duty: no SQL from outside reaches a lease, and no code that holds a lease creates temporary
+/// objects or sets pragmas.
 pub struct Lease<'a, K: Eq + Hash> {
     pool: &'a AccountDbPool<K>,
     key: K,

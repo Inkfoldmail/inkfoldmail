@@ -362,16 +362,20 @@ fn seal_key_from(input: &KeyToSeal<'_>, random: impl Random) -> Result<Vec<u8>, 
     at_least(1, input.ark_version)?;
     at_least(1, input.key_version)?;
     let key_type = input.key.key_type();
-    // Each arm allocates once, at the full length.
-    let plaintext = Zeroizing::new(match input.key {
+    let number;
+    let (prefix, key): (&[u8], _) = match input.key {
         Key::Mek { suite, private_key } => {
-            [&(suite as u16).to_be_bytes()[..], private_key].concat()
+            number = (suite as u16).to_be_bytes();
+            (&number, private_key)
         }
-        Key::Openpgp(key) | Key::ThreadHmac(key) | Key::Aik(key) => key.to_vec(),
-    });
-    if !key_type.lengths().contains(&plaintext.len()) {
+        Key::Openpgp(key) | Key::ThreadHmac(key) | Key::Aik(key) => (&[], key),
+    };
+    // Before the key is copied, so that a caller cannot make this allocate more than the largest key.
+    if !key_type.lengths().contains(&(prefix.len() + key.len())) {
         return Err(Error::Refused);
     }
+    // Allocates once, at the full length.
+    let plaintext = Zeroizing::new([prefix, key].concat());
     seal(
         &derive(input.ark, input.account_uuid, key_type.label(), SECRET_LEN).ok_or(Error::Seal)?,
         &key_aad(

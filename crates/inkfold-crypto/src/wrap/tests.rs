@@ -998,6 +998,26 @@ fn inv_5_an_input_above_the_largest_length_is_not_charged() {
     }
 }
 
+/// The layout byte comes before the budget too. The input has the right length, so only its first byte is wrong.
+#[test]
+fn inv_5_an_input_with_another_first_byte_is_not_charged() {
+    let mut stored = known_wrap();
+    stored[0] = 2;
+    let mut budget = covers(&stored);
+    let found = open_ark(&Recovery::known().to_open(&stored), &mut budget);
+    assert_eq!(found.unwrap_err(), Error::Refused);
+    assert_eq!(budget, covers(&stored));
+
+    for case in ARK_JSON["keys"].as_array().unwrap() {
+        let mut stored = hex(case, "stored");
+        stored[0] = 2;
+        let mut budget = covers(&stored);
+        let found = open_key(&Under::known(case).to_open(&stored), &mut budget);
+        assert_eq!(found.unwrap_err(), Error::Refused);
+        assert_eq!(budget, covers(&stored));
+    }
+}
+
 // Randomness.
 
 #[test]

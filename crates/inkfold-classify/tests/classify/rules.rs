@@ -1,8 +1,8 @@
 use std::collections::HashSet;
 
 use inkfold_classify::{
-    BlockList, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, Macros, Policy, Reason, Spf,
-    classify,
+    Arc, BlockList, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, JunkThreshold, Leaf,
+    Macros, Policy, Reason, Spf, classify,
 };
 
 use crate::{CLEAN, ENOUGH, content, leaf, one_each, reasons};
@@ -288,8 +288,28 @@ fn the_name_of_an_unopened_part_is_looked_at_too() {
 }
 
 #[test]
-fn inv_7_debug_output_holds_no_file_name() {
-    let leaves = [leaf(FileName::Named(b"zebra.exe"))];
+fn an_arc_result_and_a_content_type_change_nothing() {
+    let clean = one_each(&CLEAN, ENOUGH);
+    for arc in [Arc::None, Arc::Pass, Arc::Fail, Arc::Stopped] {
+        assert_eq!(one_each(&Facts { arc, ..CLEAN }, ENOUGH), clean);
+    }
+    let leaves = [Leaf {
+        content_type: Some(b"application/x-msdownload"),
+        ..CLEAN.leaves[0]
+    }];
+    let facts = Facts {
+        leaves: &leaves,
+        ..CLEAN
+    };
+    assert_eq!(one_each(&facts, ENOUGH), clean);
+}
+
+#[test]
+fn inv_7_debug_output_and_errors_hold_no_message_data() {
+    let leaves = [Leaf {
+        content_type: Some(b"zebra/zebra"),
+        ..leaf(FileName::Named(b"zebra.exe"))
+    }];
     let facts = Facts {
         leaves: &leaves,
         ..CLEAN
@@ -297,6 +317,8 @@ fn inv_7_debug_output_holds_no_file_name() {
     let input = format!("{facts:?}");
     assert!(input.contains("name: Named(..)"), "{input}");
     let output = format!("{:?}", one_each(&facts, ENOUGH));
+    let error = JunkThreshold::new(122_101).expect_err("above 10");
+    assert_eq!(format!("{error:?}"), "ThresholdOutOfRange");
     for shown in [input, output] {
         assert!(!shown.contains("zebra"), "{shown}");
         // The bytes of "ze", as a slice prints them.

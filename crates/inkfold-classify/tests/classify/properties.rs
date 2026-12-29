@@ -1,6 +1,6 @@
 use inkfold_classify::{
-    BlockList, Budget, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, Leaf, Macros, Policy,
-    Spf, classify,
+    Arc, BlockList, Budget, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, Leaf, Macros,
+    Policy, Spf, classify,
 };
 use proptest::{collection::vec, option, prelude::*, sample::select};
 
@@ -86,6 +86,7 @@ fn borrow(leaves: &[OwnedLeaf]) -> Vec<Leaf<'_>> {
     leaves
         .iter()
         .map(|(name, content)| Leaf {
+            content_type: None,
             name: match name {
                 None => FileName::Absent,
                 Some(None) => FileName::Undetermined,
@@ -120,7 +121,7 @@ proptest! {
         points in 0..1_000u32,
     ) {
         let leaves = borrow(&leaves);
-        let facts = Facts { block_lists: &block_lists, spf, dkim: &dkim, dmarc, headers, leaves: &leaves };
+        let facts = Facts { block_lists: &block_lists, spf, dkim: &dkim, arc: Arc::Pass, dmarc, headers, leaves: &leaves };
         let outcome = classify(&facts, |_| points, budget);
         prop_assert!(outcome.used.block_lists <= budget.block_lists);
         prop_assert!(outcome.used.signatures <= budget.signatures);

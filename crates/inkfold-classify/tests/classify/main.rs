@@ -9,8 +9,8 @@ mod rules;
 mod verdict;
 
 use inkfold_classify::{
-    BlockList, Budget, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, Leaf, Macros, Outcome,
-    Reason, Spf, classify,
+    Arc, BlockList, Budget, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, Leaf, Macros,
+    Outcome, Reason, Spf, classify,
 };
 
 const ENOUGH: Budget = Budget {
@@ -25,6 +25,7 @@ const CLEAN: Facts<'static> = Facts {
     block_lists: &[BlockList::NotListed],
     spf: Spf::Pass,
     dkim: &[Dkim::Pass],
+    arc: Arc::None,
     dmarc: Dmarc::Pass,
     headers: HeaderCounts {
         date: 1,
@@ -37,6 +38,7 @@ const CLEAN: Facts<'static> = Facts {
 
 const fn leaf(name: FileName<'_>) -> Leaf<'_> {
     Leaf {
+        content_type: None,
         name,
         content: Content::Opened(Macros::NotFound),
     }
@@ -44,6 +46,7 @@ const fn leaf(name: FileName<'_>) -> Leaf<'_> {
 
 const fn content(content: Content) -> Leaf<'static> {
     Leaf {
+        content_type: None,
         name: FileName::Absent,
         content,
     }

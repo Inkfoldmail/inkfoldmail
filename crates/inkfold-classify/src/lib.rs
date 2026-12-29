@@ -12,7 +12,7 @@ mod rules;
 mod verdict;
 
 pub use facts::{
-    BlockList, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, Leaf, Macros, Policy, Spf,
+    Arc, BlockList, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, Leaf, Macros, Policy, Spf,
 };
 pub use rules::{Budget, Outcome, Reason, classify};
 pub use verdict::{JunkThreshold, ThresholdOutOfRange, Verdict, verdict};

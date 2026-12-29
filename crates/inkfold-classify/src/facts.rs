@@ -12,6 +12,8 @@ pub struct Facts<'a> {
     pub spf: Spf,
     /// One result for each signature. Empty for a message that has none, and then no DKIM rule fires.
     pub dkim: &'a [Dkim],
+    /// Adds no points, whatever it is: an ARC result overrides nothing.
+    pub arc: Arc,
     pub dmarc: Dmarc,
     pub headers: HeaderCounts,
     /// The parts that hold no other part.
@@ -52,6 +54,17 @@ pub enum Dkim {
     Stopped,
 }
 
+/// The result of the whole ARC chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Arc {
+    /// The message has no ARC field.
+    None,
+    Pass,
+    Fail,
+    /// The check ran into a limit of its own.
+    Stopped,
+}
+
 /// The DMARC result.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Dmarc {
@@ -87,10 +100,22 @@ pub struct HeaderCounts {
 }
 
 /// A part that holds no other part.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Leaf<'a> {
+    /// The content type, if the part declares one. The bytes are the sender's. No rule reads them yet.
+    pub content_type: Option<&'a [u8]>,
     pub name: FileName<'a>,
     pub content: Content,
+}
+
+/// Shows no message data (INV-7).
+impl fmt::Debug for Leaf<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Leaf")
+            .field("name", &self.name)
+            .field("content", &self.content)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The file name of a part.

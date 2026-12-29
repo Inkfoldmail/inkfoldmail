@@ -63,6 +63,8 @@ For tests only: `inkfold-authsvc`, `inkfold-testkit`, `proptest`, `serde_json`. 
 
   > - No edge or vault binary, and neither `inkfoldmail` nor `inkfoldmail-admin`, links `inkfold-client`. Their tests may.
 
+- **The page is data, not linking.** By SCR-066 (as amended, proposed) `vault-core` carries the page's files as bytes, `/app.wasm` among them, and that file has this library compiled in. The vault never runs those bytes, so the rule holds.
+  **The way the page is built must keep it so:** the page is built on its own first, for wasm32, and `vault-core` takes the finished file. `inkfold-client` never becomes a normal or a build dependency of `vault-core`, and no build script of `vault-core` compiles it. `check-layers` sees the first two. The card that builds the page shows the third.
 - **Why:** the client opens keys. INV-3 is kept for the vault by the lines on `inkfold-crypto`. This line says the same for the client by name, and covers
   the programs that have no such line.
 

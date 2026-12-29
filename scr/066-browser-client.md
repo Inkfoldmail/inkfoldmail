@@ -171,7 +171,7 @@ SCR-045 stands without a change: Ed25519, `EdDSA`, the same claims.
 | Invariant | With the extension |
 |---|---|
 | INV-3 | Holds. The vault sends no client code and links no unwrap code |
-| INV-4 | Holds. Every call has a proof by a registered key. The handshake with a ticket changes nothing in the account, and the ticket was fetched with a proof |
+| INV-4 | "Every state-changing call is bound to a registered, non-revoked device key". Holds. The handshake with a ticket has no proof of its own, but it changes no stored state: it opens a socket that only says that something changed. It is still bound to the device, which signed for the ticket, and the device is looked up again. The second column of INV-4 ("DPoP-verifying middleware (RFC 9449) before routing") does not hold for that one handshake, as SCR-060 has it for login and refresh. If the CTO reads INV-4 as covering the handshake too, option (6) of point c, asking on a timer, is the choice without that question |
 | INV-5 | One more JSON reader, behind the proof, with a budget |
 | INV-7 | The ticket is a secret in a header field. No field is logged |
 | INV-11 | Holds. The socket carries the account of the ticket and no other |
@@ -295,6 +295,9 @@ The document for clients spoke of a "client app" and excluded nobody but the bro
 
 ### Change 7: `spec/crypto.md`, K-48
 - **Now:** "FR-7; no web client in V1 (CTO H40)". **Proposed:** "FR-7; Web Push comes later (SCR-066, point h)".
+
+### Change 8: mentions elsewhere
+Not edited here. `plan/tasks/T20.md:528`, "no web client in V1": to read "Web Push comes later (SCR-066)". `adr/010-previews-and-edge-seal.md:68`, "Web Push to the web client carries the same signed preview": holds only once Web Push is built. `adr/009-enrolment-before-certificate.md:365` (passkeys for a web client) stays a trigger to look again.
 
 ### Unchanged
 SCR-045, 053, 062, 064 and 065; `spec/auth.sql`; the Session object. The path of the ticket is fixed: the `https` form of `url` with `/ticket` behind it.

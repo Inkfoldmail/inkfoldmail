@@ -19,15 +19,10 @@ use crate::support::{assert_error_hides, assert_refused, assert_same_text, read_
 
 const ACCOUNT: &str = r#""accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f""#;
 
-/// Each name stands beside its variant, so two that changed places are seen.
-fn assert_list<T>(list: &[(&str, T)])
-where
-    T: Copy + Debug + PartialEq + Serialize + DeserializeOwned,
-{
-    for (name, variant) in list {
-        let text = format!(r#""{name}""#);
-        assert_eq!(read_as::<T>(&text), Ok(*variant), "{name}");
-        assert_eq!(write(variant).as_deref(), Ok(text.as_bytes()), "{name}");
+/// Which variant each name is stands in `object_limits.rs`.
+fn assert_names<T: Serialize + DeserializeOwned>(names: &[&str]) {
+    for name in names {
+        assert_same_text::<T>(&format!(r#""{name}""#));
         // A derived enum would take the first one.
         assert_refused::<T>(&[
             &format!(r#"{{"{name}":null}}"#),
@@ -40,37 +35,21 @@ where
 
 #[test]
 fn inv_7_a_closed_list_has_its_names_and_no_other() {
-    assert_list(&[
-        ("id", QuotaProperty::Id),
-        ("used", QuotaProperty::Used),
-        ("hardLimit", QuotaProperty::HardLimit),
+    assert_names::<QuotaProperty>(&["id", "used", "hardLimit"]);
+    assert_names::<KeyProperty>(&[
+        "id",
+        "submissionKey",
+        "keyBundle",
+        "signedDeviceList",
+        "wrappedArks",
     ]);
-    assert_list(&[
-        ("id", KeyProperty::Id),
-        ("submissionKey", KeyProperty::SubmissionKey),
-        ("keyBundle", KeyProperty::KeyBundle),
-        ("signedDeviceList", KeyProperty::SignedDeviceList),
-        ("wrappedArks", KeyProperty::WrappedArks),
-    ]);
-    assert_list(&[
-        ("id", DeviceProperty::Id),
-        ("encName", DeviceProperty::EncName),
-        ("created", DeviceProperty::Created),
-        ("revoked", DeviceProperty::Revoked),
-        ("cert", DeviceProperty::Cert),
-    ]);
-    assert_list(&[("id", PushProperty::Id)]);
+    assert_names::<DeviceProperty>(&["id", "encName", "created", "revoked", "cert"]);
+    assert_names::<PushProperty>(&["id"]);
     assert_refused::<PushProperty>(&[r#""handle""#]);
-    assert_list(&[
-        ("id", AliasProperty::Id),
-        ("state", AliasProperty::State),
-        ("encLabel", AliasProperty::EncLabel),
-    ]);
-    assert_list(&[
-        ("active", AliasState::Active),
-        ("killed", AliasState::Killed),
-    ]);
-    assert_list(&[("killed", Kill::Killed)]);
+    assert_names::<AliasProperty>(&["id", "state", "encLabel"]);
+    assert_names::<AliasState>(&["active", "killed"]);
+    assert_names::<Kill>(&["killed"]);
+    assert_refused::<Kill>(&[r#""active""#]);
 }
 
 /// So many letters `A`, which are bytes of zero.

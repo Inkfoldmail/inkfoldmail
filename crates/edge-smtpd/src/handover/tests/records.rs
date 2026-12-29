@@ -91,10 +91,10 @@ fn a_part_of_another_length_ends_it_at_the_end_of_that_part() {
             refuses(announced, real, full[part]);
             announced[part] -= 2;
             refuses(announced, real, full[part]);
-            for other in 0..part {
+            for (other, &pieces) in full.iter().enumerate().take(part) {
                 let mut exchanged = real;
                 exchanged.swap(part, other);
-                refuses(exchanged, real, full[other]);
+                refuses(exchanged, real, pieces);
             }
         }
     }

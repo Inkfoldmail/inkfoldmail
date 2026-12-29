@@ -138,12 +138,12 @@ impl Spool {
     /// [`Error::Stopped`], or the directory cannot be read. Each item can fail in the same way.
     pub fn ready(&self) -> Result<impl Iterator<Item = Result<Name, Error>> + '_, Error> {
         self.running()?;
-        Ok(self.entries(Dir::Ready)?.filter_map(|entry| {
-            match self.running().and(entry) {
+        Ok(self
+            .entries(Dir::Ready)?
+            .filter_map(|entry| match self.running().and(entry) {
                 Ok((name, _)) => name.map(Ok),
                 Err(error) => Some(Err(error)),
-            }
-        }))
+            }))
     }
 
     /// Moves a stored record to `inflight` and opens it. Dropping it moves it back.
@@ -256,11 +256,7 @@ impl Spool {
     }
 
     /// Calls `act` on the records of a directory and counts those it moved away.
-    fn clear(
-        &self,
-        dir: Dir,
-        act: impl Fn(&Name) -> Result<bool, Error>,
-    ) -> Result<u64, Error> {
+    fn clear(&self, dir: Dir, act: impl Fn(&Name) -> Result<bool, Error>) -> Result<u64, Error> {
         let mut total = 0;
         loop {
             let mut moved = 0;

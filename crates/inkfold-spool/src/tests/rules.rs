@@ -1,0 +1,266 @@
+//! Names, the byte limit, taking, and what a start finds.
+
+use std::thread;
+use std::time::Duration;
+
+use super::*;
+use crate::fake::Fault;
+
+#[test]
+fn a_name_is_letters_digits_and_hyphens_before_the_ending() {
+    let longest = format!("{}.vsp", "a".repeat(251));
+    for good in ["a.vsp", "0Az-9.vsp", "-.vsp", &longest] {
+        assert_eq!(Name::new(good).unwrap().as_str(), good);
+    }
+    let too_long = format!("{}.vsp", "a".repeat(252));
+    let bad = [
+        "",
+        ".vsp",
+        "a",
+        "a.vsp.vsp",
+        "a.b.vsp",
+        "../a.vsp",
+        "a/b.vsp",
+        "a\\b.vsp",
+        "a\0.vsp",
+        "a_b.vsp",
+        "a b.vsp",
+        "\u{e9}.vsp",
+        "a.VSP",
+        "a.vsp\n",
+        &too_long,
+    ];
+    for bad in bad {
+        assert!(matches!(Name::new(bad), Err(Error::BadName)), "{bad:?}");
+    }
+}
+
+#[test]
+fn a_name_in_use_is_refused_in_every_directory() {
+    let (fs, spool) = empty_spool(PLENTY);
+    let taken = |spool: &Spool| matches!(spool.create(name("a")), Err(Error::NameTaken));
+    let writer = spool.create(name("a")).unwrap().write(b"one").unwrap();
+    assert!(taken(&spool));
+    writer.commit().unwrap();
+    assert!(taken(&spool));
+    let record = spool.take(&name("a")).unwrap();
+    assert!(taken(&spool));
+    assert_eq!(live(&fs), disk(&[(Dir::Inflight, "a.vsp", b"one")]));
+    record.remove().unwrap();
+    store(&spool, "a", b"two").unwrap();
+}
+
+#[test]
+fn a_record_is_read_as_it_was_written() {
+    let (_, spool) = empty_spool(PLENTY);
+    let writer = spool.create(name("a")).unwrap();
+    writer
+        .write(b"on")
+        .unwrap()
+        .write(b"")
+        .unwrap()
+        .write(b"e")
+        .unwrap()
+        .commit()
+        .unwrap();
+    store(&spool, "empty", b"").unwrap();
+
+    let mut taken = spool.take(&name("a")).unwrap();
+    let mut bytes = Vec::new();
+    taken.read_to_end(&mut bytes).unwrap();
+    assert_eq!(
+        (bytes.as_slice(), taken.len(), taken.is_empty()),
+        (b"one".as_slice(), 3, false)
+    );
+    assert!(spool.take(&name("empty")).unwrap().is_empty());
+}
+
+#[test]
+fn a_record_is_taken_once_until_it_is_dropped() {
+    let (_, spool) = empty_spool(PLENTY);
+    assert!(matches!(spool.take(&name("a")), Err(Error::NotFound)));
+    store(&spool, "a", b"one").unwrap();
+    let taken = spool.take(&name("a")).unwrap();
+    assert!(matches!(spool.take(&name("a")), Err(Error::NotFound)));
+    assert!(listed(&spool).is_empty());
+    drop(taken);
+    assert_eq!(listed(&spool), [name("a")].into());
+    spool.take(&name("a")).unwrap().remove().unwrap();
+    assert!(matches!(spool.take(&name("a")), Err(Error::NotFound)));
+}
+
+#[test]
+fn fr_3_nobody_takes_a_record_before_its_directory_is_synced() {
+    let (fs, spool) = empty_spool(PLENTY);
+    let writer = spool.create(name("a")).unwrap().write(b"one").unwrap();
+    fs.block_syncs();
+    thread::scope(|scope| {
+        let commit = scope.spawn(|| writer.commit());
+        fs.wait_for_a_blocked_sync();
+        // The rename is done and the sync is not.
+        assert_eq!(live(&fs), disk(&[(Dir::Ready, "a.vsp", b"one")]));
+        let next = fs.operations();
+        let take = scope.spawn(|| spool.take(&name("a")).err());
+        thread::sleep(Duration::from_millis(100));
+        assert_eq!(fs.operations(), next, "take did not wait");
+        fs.fail(next, Fault::ErrorBefore);
+        fs.let_sync_go();
+        assert!(matches!(commit.join().unwrap(), Err(Error::Io(_))));
+        assert!(matches!(take.join().unwrap(), Some(Error::Stopped)));
+    });
+}
+
+#[test]
+fn inv_5_the_limit_holds_at_the_byte() {
+    let (fs, spool) = empty_spool(5);
+    assert_eq!(spool.limit_bytes(), 5);
+    store(&spool, "a", b"1234").unwrap();
+    let writer = spool.create(name("b")).unwrap();
+    assert!(matches!(writer.write(b"56"), Err(Error::NoRoom)));
+    assert_eq!(spool.used_bytes().unwrap(), 4);
+    store(&spool, "b", b"5").unwrap();
+    assert_eq!(spool.used_bytes().unwrap(), 5);
+    let writer = spool.create(name("c")).unwrap();
+    assert!(matches!(writer.write(b"6"), Err(Error::NoRoom)));
+
+    // A taken record still counts; a removed one does not.
+    let taken = spool.take(&name("a")).unwrap();
+    assert_eq!(spool.used_bytes().unwrap(), 5);
+    taken.remove().unwrap();
+    assert_eq!(spool.used_bytes().unwrap(), 1);
+    store(&spool, "c", b"6789").unwrap();
+    assert_eq!(fs.most_bytes(), 5);
+}
+
+#[test]
+fn inv_5_a_dropped_writer_gives_its_bytes_back() {
+    let (fs, spool) = empty_spool(3);
+    drop(spool.create(name("a")).unwrap().write(b"one").unwrap());
+    assert_eq!(spool.used_bytes().unwrap(), 0);
+    assert_eq!(live(&fs), Disk::new());
+    store(&spool, "a", b"two").unwrap();
+}
+
+#[test]
+fn inv_5_one_of_two_writers_gets_the_last_bytes() {
+    for _ in 0..200 {
+        let (fs, spool) = empty_spool(3);
+        let writers = ["a", "b"].map(|stem| spool.create(name(stem)).unwrap());
+        let start = std::sync::Barrier::new(2);
+        let results = thread::scope(|scope| {
+            writers
+                .map(|writer| {
+                    scope.spawn(|| {
+                        start.wait();
+                        writer.write(b"12")
+                    })
+                })
+                .map(|writer| writer.join().unwrap())
+        });
+        assert_eq!(results.iter().filter(|result| result.is_ok()).count(), 1);
+        assert_eq!(fs.most_bytes(), 2);
+    }
+}
+
+#[test]
+fn inv_5_a_spool_above_its_limit_opens_keeps_everything_and_takes_nothing_new() {
+    let left = disk(&[(Dir::Ready, "a.vsp", b"one"), (Dir::Ready, "b.vsp", b"two")]);
+    let (fs, spool) = check_start(
+        &left,
+        &Expected::from([
+            (name("a"), Expect::Stored(b"one".to_vec())),
+            (name("b"), Expect::Stored(b"two".to_vec())),
+        ]),
+        5,
+    );
+    assert_eq!(spool.used_bytes().unwrap(), 6);
+    assert!(matches!(spool.create(name("c")), Err(Error::NoRoom)));
+    assert_eq!(live(&fs), left);
+    spool.take(&name("a")).unwrap().remove().unwrap();
+    store(&spool, "c", b"34").unwrap();
+}
+
+#[test]
+fn a_start_empties_tmp_and_returns_what_was_inflight() {
+    let left = disk(&[
+        (Dir::Tmp, "a.vsp", b"o"),
+        (Dir::Tmp, "b.vsp", b"on"),
+        (Dir::Tmp, "c.vsp", b"one"),
+        (Dir::Inflight, "d.vsp", b"4"),
+        (Dir::Inflight, "e.vsp", b"5"),
+        (Dir::Inflight, "f.vsp", b"6"),
+        (Dir::Ready, "g.vsp", b"7"),
+    ]);
+    let fs = FakeFs::new(&left);
+    let (spool, found) = open(&fs, PLENTY).unwrap();
+    let expected = Recovered {
+        removed: 3,
+        returned: 3,
+        ..Recovered::default()
+    };
+    assert_eq!(found, expected);
+    assert_eq!(spool.used_bytes().unwrap(), 4);
+    assert_eq!(listed(&spool), ["d", "e", "f", "g"].map(name).into());
+}
+
+#[test]
+fn a_name_in_two_places_stays_there_and_counts_twice() {
+    let left = disk(&[
+        (Dir::Ready, "a.vsp", b"one"),
+        (Dir::Inflight, "a.vsp", b"four"),
+    ]);
+    let fs = FakeFs::new(&left);
+    let (spool, found) = open(&fs, PLENTY).unwrap();
+    let expected = Recovered {
+        in_two_places: 1,
+        ..Recovered::default()
+    };
+    assert_eq!(found, expected);
+    assert_eq!(spool.used_bytes().unwrap(), 7);
+    assert!(matches!(spool.take(&name("a")), Err(Error::NameTaken)));
+    assert!(matches!(spool.create(name("a")), Err(Error::NameTaken)));
+    assert_eq!(live(&fs), left);
+}
+
+#[test]
+fn what_is_no_record_is_left_alone() {
+    let mut left = disk(&[
+        (Dir::Tmp, "a.txt", b"12"),
+        (Dir::Ready, "a.txt", b"345"),
+        (Dir::Inflight, "a.txt", b"6789"),
+    ]);
+    for dir in Dir::ALL {
+        left.insert((dir, "link.vsp".to_owned()), Node::Foreign);
+    }
+    let fs = FakeFs::new(&left);
+    let (spool, found) = open(&fs, PLENTY).unwrap();
+    let expected = Recovered {
+        foreign: 6,
+        ..Recovered::default()
+    };
+    assert_eq!(found, expected);
+    // The bytes of a regular file count, whatever its name.
+    assert_eq!(spool.used_bytes().unwrap(), 9);
+    assert!(listed(&spool).is_empty());
+    assert!(matches!(spool.take(&name("link")), Err(Error::NotFound)));
+    assert!(matches!(spool.create(name("link")), Err(Error::NameTaken)));
+    assert_eq!(live(&fs), left);
+}
+
+#[test]
+fn a_missing_directory_or_one_on_another_file_system_is_refused() {
+    let left = disk(&[(Dir::Tmp, "a.vsp", b"one")]);
+    for dir in Dir::ALL {
+        for device in [None, Some(2)] {
+            let fs = FakeFs::new(&left);
+            fs.set_device(dir, device);
+            assert!(matches!(open(&fs, PLENTY), Err(Error::BadDirectory)));
+            assert_eq!(live(&fs), left);
+        }
+    }
+    let fs = FakeFs::new(&left);
+    for dir in Dir::ALL {
+        fs.set_device(dir, None);
+    }
+    assert!(matches!(open(&fs, PLENTY), Err(Error::BadDirectory)));
+}

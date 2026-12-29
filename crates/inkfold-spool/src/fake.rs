@@ -8,7 +8,7 @@
 //! - different files are independent of each other.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::ffi::{OsStr, OsString};
+use std::ffi::OsStr;
 use std::io::{self, ErrorKind, Read};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
@@ -199,6 +199,10 @@ impl FakeFs {
         self.state().most_bytes
     }
 
+    pub(crate) fn forget_most_bytes(&self) {
+        self.state().most_bytes = 0;
+    }
+
     /// From now on a sync of a directory waits for [`FakeFs::let_sync_go`].
     pub(crate) fn block_syncs(&self) {
         self.state().syncs_blocked = true;
@@ -298,7 +302,9 @@ impl Fs for FakeFs {
         Ok(Box::new(std::iter::from_fn(move || {
             let next = fs.operation(|state| {
                 let mut names = state.names.iter();
-                let mut here = names.by_ref().filter(|(_, name)| name.seen.contains_key(&dir));
+                let mut here = names
+                    .by_ref()
+                    .filter(|(_, name)| name.seen.contains_key(&dir));
                 Ok(here.nth(position).map(|(name, _)| name.into()))
             });
             position += 1;
@@ -374,7 +380,10 @@ impl Fs for FakeFs {
         drop(free.unwrap());
         self.operation(|state| {
             for history in state.names.values_mut() {
-                let last = history.pending.iter().rposition(|change| change.touches(dir));
+                let last = history
+                    .pending
+                    .iter()
+                    .rposition(|change| change.touches(dir));
                 for change in history.pending.drain(..last.map_or(0, |last| last + 1)) {
                     change.apply(&mut history.on_disk);
                 }

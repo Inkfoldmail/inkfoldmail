@@ -275,6 +275,16 @@ fn a_link_in_place_of_a_file_is_not_replaced() {
 }
 
 #[test]
+fn no_file_is_made_beside_a_log_that_cannot_be_removed() {
+    on_both(|_, source| {
+        let data = Data::new();
+        fs::create_dir(data.file().with_file_name("account.db-wal")).unwrap();
+        assert_eq!(data.on(source).create(ALICE, LIMIT), Created::Failed);
+        assert!(!data.file().exists());
+    });
+}
+
+#[test]
 fn a_failure_at_every_step_can_be_repeated() {
     on_both(|_, source| {
         for (step, times) in [

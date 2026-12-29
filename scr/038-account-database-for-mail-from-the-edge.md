@@ -416,7 +416,7 @@ Migration, copies and `fsck` also open databases without a user; that is T32 OP-
 
 Confidence: high on the shape, medium on the CI check. What would change it: a type arrangement that lets the compiler enforce it.
 
-**Amendment by the CTO, 2026-12-29 (card T16b4), stricter only:** in product code of `inkfold-store` the name of a making function stands only in its definition, no `macro_rules!` there says `Self`, and no macro call inside an `impl` of a sealed type contains `Self`. Outside the making function, `Self` stands in such an `impl` only as `Self::name(`, a call.
+**Amendment by the CTO, 2026-12-29 (card T16b4), stricter only:** in product code of `inkfold-store` the name of a making function stands only in its definition, no `macro_rules!` there says `Self`, and no macro call inside an `impl` of a sealed type contains `Self`. Outside the making function, `Self` stands in such an `impl` only as `Self::name(`, a call. A sealed struct has a body in braces and no `pub` field.
 
 ### 7. `received_hour`, `size_bucket` and the mailbox
 

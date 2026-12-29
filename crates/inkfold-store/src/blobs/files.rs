@@ -231,6 +231,24 @@ fn every_error_has_a_text_of_its_own() {
     let kind = ErrorKind::PermissionDenied;
     let texts = [
         (StoreError::OverBudget, "blob over the budget"),
+        (
+            StoreError::SecondStore,
+            "the data directory has a store already",
+        ),
+        (StoreError::NotYourAccount, "not the account of this user"),
+        (StoreError::NoSuchMessage, "no such message"),
+        (
+            StoreError::CannotCalculateChanges,
+            "cannot calculate the changes",
+        ),
+        (
+            StoreError::MailboxExists,
+            "there is a mailbox with this role",
+        ),
+        (
+            StoreError::WrongDatabase,
+            "the connection leads to another database",
+        ),
         (StoreError::NoSpace, "no space left"),
         (StoreError::NoSuchAccount, "no such account"),
         (StoreError::NoSuchBlob, "no such blob"),

@@ -6,13 +6,14 @@ use std::fs;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::Command;
+use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use rusqlite::types::Value;
 use rusqlite::{Connection, ffi};
 
 use super::sources::{Access, KeepsOpen, OneAtATime, configure, open};
-use super::{AccountStore, Databases, Lease, LeaseError, TABLES};
+use super::{AccountStore, Created, Databases, Lease, LeaseError, LimitSet, TABLES};
 use crate::names::database_path;
 use crate::{AccountUuid, StoreError};
 
@@ -70,7 +71,13 @@ impl Data {
     }
 
     fn store(&self, source: impl Databases + 'static) -> AccountStore {
-        AccountStore::new(&self.0, source).unwrap()
+        AccountStore::open(&self.0, source, false).unwrap()
+    }
+}
+
+impl AccountStore {
+    fn make_tables(&self, a: AccountUuid, limit: i64) -> Result<(), StoreError> {
+        self.make_tables_in_steps(a, limit, &mut |_| ())
     }
 }
 
@@ -245,6 +252,103 @@ fn a_connection_with_temporary_objects_is_refused() {
     ] {
         assert_refused(sql, StoreError::TemporaryObjects);
     }
+}
+
+const BOB: AccountUuid = AccountUuid([0xb0; 16]);
+
+/// Gives the connection of another account, or a writer in place of a reader.
+struct Mistaken {
+    source: OneAtATime,
+    account: AccountUuid,
+}
+
+impl Databases for Mistaken {
+    fn writer(&self, _: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        self.source.writer(self.account)
+    }
+
+    fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        self.writer(a)
+    }
+}
+
+#[test]
+fn inv_11_a_connection_to_another_account_is_refused() {
+    let data = Data::new();
+    let bobs = database_path(&data.0, BOB);
+    fs::create_dir(bobs.parent().unwrap()).unwrap();
+    for a in [ALICE, BOB] {
+        assert_eq!(data.stores()[0].create(a, LIMIT), Created::Made);
+    }
+    let mistaken = |account| {
+        let data = data.0.clone();
+        let source = OneAtATime { data };
+        Mistaken { source, account }
+    };
+    let assert_refused = |store: &AccountStore| {
+        let expected = StoreError::WrongDatabase;
+        assert_eq!(store.writer(ALICE).err(), Some(expected));
+        assert_eq!(store.reader(ALICE).err(), Some(expected));
+        assert_eq!(store.make_tables(ALICE, 1), Err(expected));
+        assert_eq!(store.set_limit(ALICE, 1), LimitSet::Failed);
+        assert!(!store.is_settled(ALICE));
+        // The reader's own check, without the writer that settles in front of it.
+        store.settled().insert(ALICE);
+        assert_eq!(store.reader(ALICE).err(), Some(expected));
+    };
+    assert_refused(&data.store(mistaken(BOB)));
+    // A directory that leads to the other account, with a source that does as it should.
+    let directory = data.file().parent().unwrap().to_owned();
+    fs::remove_dir_all(&directory).unwrap();
+    std::os::unix::fs::symlink(bobs.parent().unwrap(), &directory).unwrap();
+    for store in data.stores() {
+        assert_refused(&store);
+    }
+    let conn = open(&data.0, BOB, Access::Writer).unwrap();
+    assert_eq!(text(&conn, "SELECT limit_bytes FROM quota"), "1000");
+}
+
+#[test]
+fn a_reader_that_can_write_is_refused() {
+    let data = Data::new();
+    data.empty().stores()[0].make_tables(ALICE, LIMIT).unwrap();
+    let source = OneAtATime {
+        data: data.0.clone(),
+    };
+    let store = data.store(Mistaken {
+        source,
+        account: ALICE,
+    });
+    assert_eq!(store.writer(ALICE).err(), None);
+    let expected = StoreError::Setting("read_only");
+    assert_eq!(store.reader(ALICE).err(), Some(expected));
+}
+
+/// Only the store in which a commit failed knows that its account is not settled.
+#[test]
+fn a_data_directory_has_one_store_at_a_time() {
+    let data = Data::new();
+    let link = data.0.with_extension("link");
+    fs::remove_file(&link).ok();
+    std::os::unix::fs::symlink(&data.0, &link).unwrap();
+    let new = |path: &PathBuf| {
+        let source = OneAtATime {
+            data: data.0.clone(),
+        };
+        AccountStore::new(path, source)
+    };
+    let store = new(&data.0).unwrap();
+    for path in [&data.0, &link] {
+        assert_eq!(new(path).err(), Some(StoreError::SecondStore));
+    }
+    let shared = Arc::clone(&store);
+    drop(store);
+    assert_eq!(new(&data.0).err(), Some(StoreError::SecondStore));
+    drop(shared);
+    assert!(new(&link).is_ok());
+    fs::remove_file(&link).unwrap();
+    let gone = StoreError::Disk(std::io::ErrorKind::NotFound);
+    assert_eq!(new(&link).err(), Some(gone));
 }
 
 /// The reviewer of T32a left such a trigger on a lease of the pool, and it deleted the rows of the next one.

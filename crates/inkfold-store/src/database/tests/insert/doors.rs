@@ -1,0 +1,704 @@
+//! The doors to an account (INV-11), on real files and on both sources.
+
+use std::collections::BTreeSet;
+use std::sync::atomic::AtomicU8;
+
+use super::super::super::read::{Change, Usage};
+use super::sweep::everything;
+use super::*;
+use crate::{
+    AccountHandle, AuthContext, CreateAccount, InsertDelivery, MessageStore, SetQuotaLimit,
+    SweepAccount,
+};
+
+/// An administrator's own account. To the store it is one like the others.
+const ADMIN: AccountUuid = AccountUuid([0xad; 16]);
+const NOBODY: AccountUuid = AccountUuid([0xee; 16]);
+const EVERYBODY: [AccountUuid; 3] = [ALICE, BOB, ADMIN];
+
+/// The four calls without a user, and the store that they share.
+struct Doors {
+    store: Arc<AccountStore>,
+    insert: InsertDelivery,
+    create: CreateAccount,
+    sweep: SweepAccount,
+    limit: SetQuotaLimit,
+}
+
+impl Doors {
+    /// Names the blob of a delivery after its id, so two accounts have the same names.
+    fn new(store: AccountStore, next: &Arc<AtomicU8>) -> Self {
+        let store = Arc::new(store);
+        let next = Arc::clone(next);
+        let random = move || Some([next.load(Ordering::Relaxed); 16]);
+        Self {
+            insert: InsertDelivery::made_by_vault_core(Arc::clone(&store), random),
+            create: CreateAccount::made_by_vault_core(Arc::clone(&store)),
+            sweep: SweepAccount::made_by_vault_core(Arc::clone(&store)),
+            limit: SetQuotaLimit::made_by_vault_core(Arc::clone(&store)),
+            store,
+        }
+    }
+
+    fn own(&self, a: AccountUuid) -> AccountHandle {
+        let auth = AuthContext::made_by_vault_core(a);
+        self.store.account(a, &auth).ok().unwrap()
+    }
+}
+
+fn directory(data: &Data, a: AccountUuid) -> PathBuf {
+    database_path(&data.0, a).parent().unwrap().to_owned()
+}
+
+/// The body of a delivery to an account, of another length in each.
+fn body(to: AccountUuid, id: u8) -> Vec<u8> {
+    let place = EVERYBODY.iter().position(|a| *a == to).unwrap();
+    [to.0[0], id].repeat(1 + place)
+}
+
+fn deliver(doors: &Doors, next: &AtomicU8, to: AccountUuid, id: u8) -> Inserted {
+    next.store(id, Ordering::Relaxed);
+    let body = body(to, id);
+    let mail = Mail {
+        to,
+        ..mail(id, &body)
+    };
+    insert(doors, &mail, &body)
+}
+
+fn insert(doors: &Doors, mail: &Mail, mut body: &[u8]) -> Inserted {
+    let mut budget = Budget::new(mail.budget);
+    let delivery = mail.delivery(&mut body, &mut budget);
+    doors.insert.insert(mail.to, delivery)
+}
+
+/// The three accounts, each with an inbox and with message 1, whose blob has the same name in all.
+fn three(source: usize) -> (Data, Doors, Arc<AtomicU8>) {
+    let data = Data::new();
+    let next = Arc::default();
+    let doors = Doors::new(data.on(source), &next);
+    for a in EVERYBODY {
+        fs::create_dir_all(directory(&data, a)).unwrap();
+        assert_eq!(doors.create.create(a, 1_000), Created::Made);
+        let inbox = doors.own(a).add_mailbox(Role::Inbox, &a.0);
+        assert_eq!(inbox, Ok(1));
+        assert_eq!(deliver(&doors, &next, a, 1), Inserted::Committed);
+    }
+    (data, doors, next)
+}
+
+fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
+    let mut bytes = Vec::new();
+    handle.body(id)?.read_to_end(&mut bytes).unwrap();
+    Ok(bytes)
+}
+
+type Method = fn(&AccountHandle) -> Vec<i64>;
+
+/// Every method of the handle, with what it says of the account that is asked, as numbers.
+const METHODS: [(&str, Method); 5] = [
+    ("changes", |handle| {
+        let changes = handle.changes(ItemType::EncryptedEmail, 0, 9).ok().unwrap();
+        let ids = changes.rows.iter().map(|row| row.item_id);
+        ids.chain([changes.last_change]).collect()
+    }),
+    ("message", |handle| {
+        let message = handle.message(1).ok().unwrap();
+        assert_eq!(handle.message(2).err(), Some(StoreError::NoSuchMessage));
+        vec![message.size_bytes]
+    }),
+    ("body", |handle| {
+        assert_eq!(read(handle, 2), Err(StoreError::NoSuchMessage));
+        read(handle, 1)
+            .unwrap()
+            .into_iter()
+            .map(i64::from)
+            .collect()
+    }),
+    ("usage", |handle| {
+        let Usage { used, limit } = handle.usage().ok().unwrap();
+        vec![used, limit]
+    }),
+    ("add_mailbox", |handle| {
+        vec![handle.add_mailbox(Role::Junk, b"").unwrap()]
+    }),
+];
+
+/// Counts the connections that are asked for.
+struct Counted(OneAtATime, Arc<AtomicUsize>);
+
+impl Databases for Counted {
+    fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.writer(a)
+    }
+
+    fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        self.1.fetch_add(1, Ordering::Relaxed);
+        self.0.reader(a)
+    }
+}
+
+#[test]
+fn inv_11_every_method_with_own_other_and_admin_auth() {
+    on_both(|_, source| {
+        let (data, doors, _) = three(source);
+        for (place, a) in EVERYBODY.into_iter().enumerate() {
+            let size = i64::try_from(SMALL + 2 * (1 + place)).unwrap();
+            let handle = doors.own(a);
+            for (name, method) in METHODS {
+                let others = || {
+                    let others = EVERYBODY.into_iter().filter(|other| *other != a);
+                    others.map(|b| everything(&data, b)).collect::<Vec<_>>()
+                };
+                let before = others();
+                let expected = match name {
+                    "changes" => vec![1, 1],
+                    "message" => vec![size],
+                    "body" => body(a, 1).into_iter().map(i64::from).collect(),
+                    "usage" => vec![size, 1_000],
+                    _ => vec![2],
+                };
+                assert_eq!(method(&handle), expected, "{name}");
+                assert!(before == others(), "{name} changed another account");
+            }
+        }
+
+        // Another account is refused before anything is opened, and one that does not exist the same way.
+        let asked = Arc::new(AtomicUsize::new(0));
+        let real = OneAtATime {
+            data: data.0.clone(),
+        };
+        let store = Arc::new(data.store(Counted(real, Arc::clone(&asked))));
+        for who in EVERYBODY {
+            let auth = AuthContext::made_by_vault_core(who);
+            assert_eq!(format!("{auth:?}"), "AuthContext");
+            for id in [ALICE, BOB, ADMIN, NOBODY] {
+                if id != who {
+                    let refused = store.account(id, &auth).err();
+                    assert_eq!(refused, Some(StoreError::NotYourAccount));
+                }
+            }
+        }
+        assert_eq!(asked.load(Ordering::Relaxed), 0);
+        let auth = AuthContext::made_by_vault_core(NOBODY);
+        let own = store.account(NOBODY, &auth).err();
+        assert_eq!(own, Some(StoreError::NoSuchAccount));
+    });
+}
+
+/// The public functions that are no way to an account's data, by file.
+const HARMLESS: [&str; 14] = [
+    "budget new",
+    "budget remaining",
+    "database new", // of a lease
+    "database new", // of the store
+    // What a source of connections has to have. Nobody outside can run SQL on what it gives.
+    "database reader",
+    "database writer",
+    // The makers, which `cargo xtask check-layers` guards.
+    "doors made_by_vault_core",
+    "doors made_by_vault_core",
+    "doors made_by_vault_core",
+    "doors made_by_vault_core",
+    "doors made_by_vault_core",
+    // Two of a type that is private to the crate.
+    "names blob",
+    "names database_path",
+    "names new",
+];
+
+/// A new public function fails here until it is in the matrix. This reads lines, not Rust: it does not see one
+/// that a macro makes, nor the methods of a public trait of another crate.
+#[test]
+fn inv_11_every_public_call_is_in_the_matrix() {
+    let mut found = Vec::new();
+    let mut open = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
+    while let Some(path) = open.pop() {
+        let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
+        if path.is_dir() {
+            if name != "tests" {
+                open.extend(
+                    fs::read_dir(path)
+                        .unwrap()
+                        .map(|entry| entry.unwrap().path()),
+                );
+            }
+            continue;
+        }
+        // The files of `#[cfg(test)]` modules.
+        if ["tests", "sources", "model", "files"].contains(&name.as_str()) {
+            continue;
+        }
+        let mut in_public_trait = false;
+        for line in fs::read_to_string(&path).unwrap().lines() {
+            if line.starts_with(|first: char| first.is_alphabetic()) {
+                in_public_trait = line.starts_with("pub trait ");
+            }
+            let line = line.trim_start();
+            let Some((before, after)) = line.split_once("fn ") else {
+                continue;
+            };
+            if before.starts_with("pub ") || (in_public_trait && before.is_empty()) {
+                let function = after.split(['(', '<']).next().unwrap();
+                found.push(format!("{name} {function}"));
+            }
+        }
+    }
+    found.sort();
+    let calls: BTreeSet<_> = cases().iter().map(|case| case.call.0).collect();
+    let methods = METHODS.iter().map(|(name, _)| *name);
+    let matrix = methods.chain(calls).chain(["account"]);
+    let mut expected: Vec<_> = matrix.map(|name| format!("doors {name}")).collect();
+    expected.extend(HARMLESS.map(str::to_owned));
+    expected.sort();
+    assert_eq!(found, expected);
+}
+
+/// The four calls for Alice's account, and what each says.
+type FourCall = (&'static str, fn(&Doors, &AtomicU8) -> &'static str);
+
+const INSERT: FourCall = ("insert", |doors, next| {
+    name_of_insert(deliver(doors, next, ALICE, 2))
+});
+const REPEAT: FourCall = ("insert", |doors, next| {
+    name_of_insert(deliver(doors, next, ALICE, 1))
+});
+const LARGE: FourCall = ("insert", |doors, _| {
+    let budget = SMALL;
+    let mail = Mail {
+        budget,
+        ..mail(2, b"body")
+    };
+    name_of_insert(insert(doors, &mail, b"body"))
+});
+const SHORT: FourCall = ("insert", |doors, _| {
+    name_of_insert(insert(doors, &mail(2, b"body"), b"bod"))
+});
+const CREATE: FourCall = ("create", |doors, _| {
+    name_of_create(doors.create.create(ALICE, 500))
+});
+const NEGATIVE_CREATE: FourCall = ("create", |doors, _| {
+    name_of_create(doors.create.create(ALICE, -1))
+});
+const SWEEP: FourCall = ("sweep", |doors, _| {
+    name_of_sweep(doors.sweep.sweep(ALICE, later()))
+});
+const SET: FourCall = ("set", |doors, _| name_of_set(doors.limit.set(ALICE, 500)));
+const LOW: FourCall = ("set", |doors, _| name_of_set(doors.limit.set(ALICE, 1)));
+const NEGATIVE: FourCall = ("set", |doors, _| name_of_set(doors.limit.set(ALICE, -1)));
+
+// `inv_11_no_result_carries_data`: these take every result apart, without `..` and `_`. A new variant, or a field
+// in one, does not compile, and whoever adds it has to think of INV-11 here.
+fn name_of_insert(result: Inserted) -> &'static str {
+    match result {
+        Inserted::Committed => "Committed",
+        Inserted::StoredAlready => "StoredAlready",
+        Inserted::NoSpace => "NoSpace",
+        Inserted::NotMigrated => "NotMigrated",
+        Inserted::OverQuota => "OverQuota",
+        Inserted::NoMailbox => "NoMailbox",
+        Inserted::NoSuchAccount => "NoSuchAccount",
+        Inserted::Busy => "Busy",
+        Inserted::OverBudget => "OverBudget",
+        Inserted::BodyFailed => "BodyFailed",
+        Inserted::BlobGone => "BlobGone",
+        Inserted::CommitFailed => "CommitFailed",
+        Inserted::Failed => "Failed",
+    }
+}
+
+fn name_of_create(result: Created) -> &'static str {
+    match result {
+        Created::Made => "Made",
+        Created::ExistsAlready => "ExistsAlready",
+        Created::NoSuchAccount => "NoSuchAccount",
+        Created::NoSpace => "NoSpace",
+        Created::Failed => "Failed",
+    }
+}
+
+fn name_of_sweep(result: Sweeping) -> &'static str {
+    match result {
+        Sweeping::Done { deleted, strange } => {
+            // Two counts, of Alice's files only: Bob has a leftover too.
+            let counts: [u64; 2] = [deleted, strange];
+            assert_eq!(counts, [1, 0]);
+            "Done"
+        }
+        Sweeping::NotMigrated => "NotMigrated",
+        Sweeping::NoSuchAccount => "NoSuchAccount",
+        Sweeping::Busy => "Busy",
+        Sweeping::Failed => "Failed",
+    }
+}
+
+fn name_of_set(result: LimitSet) -> &'static str {
+    match result {
+        LimitSet::Set => "Set",
+        LimitSet::BelowUse => "BelowUse",
+        LimitSet::NotMigrated => "NotMigrated",
+        LimitSet::NoSuchAccount => "NoSuchAccount",
+        LimitSet::Busy => "Busy",
+        LimitSet::NoSpace => "NoSpace",
+        LimitSet::Failed => "Failed",
+    }
+}
+
+/// What is done to Alice's account before the call.
+#[derive(Clone, Copy)]
+enum Before {
+    Nothing,
+    Sql(&'static str),
+    NoFiles,
+    NoDirectory,
+    Fail(Step, StoreError),
+    /// No files, and then this failure.
+    NewAndFail(Step, StoreError),
+}
+
+struct Case {
+    call: FourCall,
+    before: Before,
+    result: &'static str,
+}
+
+fn cases() -> Vec<Case> {
+    use Before::{Fail, NewAndFail, NoDirectory, NoFiles, Nothing, Sql};
+    let old = Sql("PRAGMA user_version=0");
+    let full = StoreError::NoSpace;
+    let cases = [
+        (INSERT, Nothing, "Committed"),
+        (REPEAT, Nothing, "StoredAlready"),
+        (INSERT, Fail(Step::Commit, full), "NoSpace"),
+        (INSERT, old, "NotMigrated"),
+        (
+            INSERT,
+            Sql("UPDATE quota SET limit_bytes=used_bytes"),
+            "OverQuota",
+        ),
+        (INSERT, Sql("UPDATE mailbox SET role=NULL"), "NoMailbox"),
+        (INSERT, NoDirectory, "NoSuchAccount"),
+        (INSERT, Fail(Step::Begin, StoreError::Busy), "Busy"),
+        (LARGE, Nothing, "OverBudget"),
+        (SHORT, Nothing, "BodyFailed"),
+        (
+            INSERT,
+            Fail(Step::FindBlob, StoreError::NoSuchBlob),
+            "BlobGone",
+        ),
+        (INSERT, Fail(Step::Commit, BROKEN), "CommitFailed"),
+        (INSERT, Fail(Step::Email, BROKEN), "Failed"),
+        (CREATE, NoFiles, "Made"),
+        (CREATE, Nothing, "ExistsAlready"),
+        (CREATE, NoDirectory, "NoSuchAccount"),
+        (CREATE, NewAndFail(Step::MakeFile, full), "NoSpace"),
+        (NEGATIVE_CREATE, NoFiles, "Failed"),
+        (SWEEP, Nothing, "Done"),
+        (SWEEP, old, "NotMigrated"),
+        (SWEEP, NoDirectory, "NoSuchAccount"),
+        (SWEEP, Fail(Step::Checkpoint, StoreError::Busy), "Busy"),
+        (SWEEP, Fail(Step::DropBlob, BROKEN), "Failed"),
+        (SET, Nothing, "Set"),
+        (LOW, Nothing, "BelowUse"),
+        (SET, old, "NotMigrated"),
+        (SET, NoDirectory, "NoSuchAccount"),
+        (SET, Fail(Step::Begin, StoreError::Busy), "Busy"),
+        (SET, Fail(Step::Commit, full), "NoSpace"),
+        (NEGATIVE, Nothing, "Failed"),
+    ];
+    let case = |(call, before, result)| Case {
+        call,
+        before,
+        result,
+    };
+    cases.map(case).into()
+}
+
+#[test]
+fn inv_11_each_call_for_a_leaves_b_byte_for_byte() {
+    // Every result of every call is in the list.
+    let results = |call: &str| {
+        let cases = cases().into_iter().filter(|case| case.call.0 == call);
+        cases.map(|case| case.result).collect::<BTreeSet<_>>().len()
+    };
+    let numbers = ["insert", "create", "sweep", "set"].map(results);
+    assert_eq!(numbers, [13, 5, 5, 7]);
+
+    on_both(|_, source| {
+        for Case {
+            call: (name, call),
+            before,
+            result,
+        } in cases()
+        {
+            let (data, doors, next) = three(source);
+            drop(doors);
+            // A leftover of the same name in both, which a sweep takes.
+            for a in [ALICE, BOB] {
+                let left = AccountPaths::new(&data.0, a).blob(BlobId([9; 16]));
+                fs::create_dir_all(&left.second).unwrap();
+                fs::write(left.file, b"left").unwrap();
+            }
+            let mut store = data.on(source);
+            match before {
+                Before::Nothing => {}
+                Before::Sql(sql) => data.sql(sql),
+                Before::NoDirectory | Before::NoFiles | Before::NewAndFail(..) => {
+                    fs::remove_dir_all(directory(&data, ALICE)).unwrap();
+                }
+                Before::Fail(step, error) => drop(fail_at(&mut store, &[step], error)),
+            }
+            if matches!(before, Before::NoFiles | Before::NewAndFail(..)) {
+                fs::create_dir(directory(&data, ALICE)).unwrap();
+            }
+            if let Before::NewAndFail(step, error) = before {
+                fail_at(&mut store, &[step], error);
+            }
+            let doors = Doors::new(store, &next);
+            let others = || [BOB, ADMIN].map(|a| everything(&data, a));
+            let files = others();
+            assert_eq!(call(&doors, &next), result, "{name}");
+            assert!(
+                files == others(),
+                "{name}, {result}: another account changed"
+            );
+            assert_eq!(read(&doors.own(BOB), 1).unwrap(), body(BOB, 1));
+        }
+    });
+}
+
+proptest! {
+    // Each case makes three accounts on both sources.
+    #![proptest_config(ProptestConfig::with_cases(24))]
+
+    /// INV-11: "fuzzing with swapped ids".
+    #[test]
+    fn inv_11_swapped_ids_never_reach_another_account(
+        calls in prop::collection::vec((0..4_u8, 0..3_usize, 0..3_usize, 1..6_u8), 1..16),
+    ) {
+        on_both(|_, source| {
+            let (_data, doors, next) = three(source);
+            // The delivery ids of each account, in the order of its messages.
+            let mut stored = [vec![1], vec![1], vec![1]];
+            for (call, target, who, id) in &calls {
+                let a = EVERYBODY[*target];
+                match call {
+                    0 => drop(doors.sweep.sweep(a, later())),
+                    1 => assert_eq!(doors.limit.set(a, 5_000), LimitSet::Set),
+                    2 => assert_eq!(doors.create.create(a, 1), Created::ExistsAlready),
+                    _ => {
+                        let known = stored[*target].contains(id);
+                        let expected = if known { Inserted::StoredAlready } else { Inserted::Committed };
+                        assert_eq!(deliver(&doors, &next, a, *id), expected);
+                        if !known {
+                            stored[*target].push(*id);
+                        }
+                    }
+                }
+                let auth = AuthContext::made_by_vault_core(EVERYBODY[*who]);
+                let handle = match doors.store.account(a, &auth) {
+                    Ok(handle) => handle,
+                    Err(error) => {
+                        assert!(who != target && error == StoreError::NotYourAccount);
+                        continue;
+                    }
+                };
+                assert_eq!(who, target);
+                let own = &stored[*target];
+                for n in 1..8 {
+                    let expected = own.get(n - 1).map(|id| body(a, *id));
+                    let n = i64::try_from(n).unwrap();
+                    assert_eq!(read(&handle, n).ok(), expected);
+                    assert_eq!(handle.message(n).is_ok(), expected.is_some());
+                }
+                let changes = handle.changes(ItemType::EncryptedEmail, 0, 9).ok().unwrap();
+                assert_eq!(changes.rows.len(), own.len());
+                let used = own.len() * (SMALL + 2 * (1 + target));
+                assert_eq!(handle.usage().ok().unwrap().used, i64::try_from(used).unwrap());
+            }
+        });
+    }
+}
+
+#[test]
+fn a_message_is_read_as_it_was_stored() {
+    on_both(|_, source| {
+        let (data, doors, _) = three(source);
+        let handle = doors.own(ALICE);
+        let message = handle.message(1).ok().unwrap();
+        assert_eq!(message.pkesk.as_deref(), Some(PKESK));
+        assert_eq!(message.envelope, ENVELOPE);
+        assert_eq!(message.routing, ROUTING);
+        assert_eq!(message.edge_sig, [0xe5; 64]);
+        assert_eq!((message.seal_epoch, message.received_hour), (7, 494_112));
+        assert_eq!((message.size_bucket, message.size_bytes), (3, 74));
+        assert_eq!(message.mailboxes, [1]);
+        // The body is lost: that is no message without one.
+        fs::remove_file(AccountPaths::new(&data.0, ALICE).blob(BlobId([1; 16])).file).unwrap();
+        assert_eq!(read(&handle, 1), Err(StoreError::NoSuchBlob));
+    });
+}
+
+#[test]
+fn changes_loses_nothing_at_any_page_size() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        for id in 1..8 {
+            assert_eq!(send(&store, id, b"body"), Inserted::Committed);
+        }
+        // Message 3 is changed, and then message 1 destroyed.
+        data.sql(
+            "INSERT INTO changelog VALUES(2,8,3,2),(2,9,1,3);
+             UPDATE state SET last_change=9 WHERE type=2",
+        );
+        let row = |row: &Change| (row.change_id, row.item_id, row.op);
+        let mut all: Vec<_> = (1..8).map(|n| (n, n, 1)).collect();
+        all.extend([(8, 3, 2), (9, 1, 3)]);
+        for max in (1..11).chain([usize::MAX]) {
+            let (mut since, mut seen) = (0, Vec::new());
+            while seen.len() < all.len() {
+                let changes = store.changes(ALICE, ItemType::EncryptedEmail, since, max);
+                let changes = changes.ok().unwrap();
+                assert_eq!((changes.last_change, changes.min_retained), (9, 0));
+                // One more than the page, while there is one.
+                let left = all.len() - seen.len();
+                assert_eq!(changes.rows.len(), left.min(max.saturating_add(1)));
+                seen.extend(changes.rows.iter().take(max).map(row));
+                since = seen.last().unwrap().0;
+            }
+            assert_eq!(seen, all, "{max}");
+        }
+        // The other type has a log of its own.
+        let mailboxes = store.changes(ALICE, ItemType::Mailbox, 0, 9).ok().unwrap();
+        let rows: Vec<_> = mailboxes.rows.iter().map(row).collect();
+        assert_eq!(
+            (rows, mailboxes.last_change),
+            (vec![(1, 1, 1), (2, 2, 1)], 2)
+        );
+    });
+}
+
+/// A delivery between the two reads would show a change that the state does not know.
+#[test]
+fn changes_and_state_are_read_together() {
+    on_both(|data, source| {
+        let mut store = data.on(source);
+        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        let other = data.on(source);
+        // Settled now: it could not empty the log beside the reader below.
+        drop(other.writer(ALICE).unwrap());
+        meanwhile(&mut store, Step::Ask, move || {
+            assert_eq!(send(&other, 2, b"body"), Inserted::Committed);
+        });
+        for expected in [1, 2] {
+            let changes = store.changes(ALICE, ItemType::EncryptedEmail, 0, 9);
+            let changes = changes.ok().unwrap();
+            assert_eq!(changes.rows.len(), expected);
+            assert_eq!(changes.last_change, i64::try_from(expected).unwrap());
+        }
+    });
+}
+
+#[test]
+fn an_id_ahead_is_refused() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        for id in 1..4 {
+            assert_eq!(send(&store, id, b"body"), Inserted::Committed);
+        }
+        let rows = |since| {
+            let changes = store.changes(ALICE, ItemType::EncryptedEmail, since, 9);
+            changes.map(|changes| changes.rows.len())
+        };
+        let refused = Err(StoreError::CannotCalculateChanges);
+        assert_eq!([rows(0), rows(2), rows(3)], [Ok(3), Ok(1), Ok(0)]);
+        assert_eq!([rows(4), rows(i64::MAX), rows(-1)], [refused; 3]);
+        data.sql("UPDATE state SET min_retained=2 WHERE type=2");
+        assert_eq!([rows(1), rows(2)], [refused, Ok(1)]);
+    });
+}
+
+/// Everything about the mailboxes of Alice.
+fn mailboxes(data: &Data) -> String {
+    let sql = "SELECT concat_ws(' ',
+        (SELECT group_concat(concat_ws('|', id, role, hex(enc_name), parent_id, sort)) FROM mailbox),
+        (SELECT group_concat(concat_ws('|', change_id, item_id, op)) FROM changelog WHERE type=1),
+        (SELECT last_change FROM state WHERE type=1))";
+    text(&data.connection(), sql)
+}
+
+#[test]
+fn a_second_inbox_is_refused() {
+    on_both(|_, source| {
+        let data = Data::new();
+        data.empty().stores()[0].make_tables(ALICE, LIMIT).unwrap();
+        let store = data.on(source);
+        let one = "1|junk|0A0B|0 1|1|1 1";
+        let both = "1|junk|0A0B|0,2|inbox||0 1|1|1,2|2|1 2";
+        for (role, name, answer, after) in [
+            (Role::Junk, &[10, 11][..], Ok(1), one),
+            (Role::Junk, &[], Err(StoreError::MailboxExists), one),
+            (Role::Inbox, &[], Ok(2), both),
+            (Role::Inbox, &[1], Err(StoreError::MailboxExists), both),
+        ] {
+            assert_eq!(store.add_mailbox(ALICE, role, name), answer);
+            assert_eq!(mailboxes(&data), after);
+            assert!(store.is_settled(ALICE));
+        }
+    });
+}
+
+#[test]
+fn one_of_many_makes_the_inbox() {
+    on_both(|_, source| {
+        let data = Data::new();
+        data.empty().stores()[0].make_tables(ALICE, LIMIT).unwrap();
+        let store = data.on(source);
+        drop(store.writer(ALICE).unwrap());
+        let made = AtomicUsize::new(0);
+        thread::scope(|scope| {
+            for _ in 0..6 {
+                scope.spawn(|| match store.add_mailbox(ALICE, Role::Inbox, b"") {
+                    Ok(1) => drop(made.fetch_add(1, Ordering::Relaxed)),
+                    other => assert_eq!(other, Err(StoreError::MailboxExists)),
+                });
+            }
+        });
+        assert_eq!(made.into_inner(), 1);
+        assert_eq!(mailboxes(&data), "1|inbox||0 1|1|1 1");
+    });
+}
+
+#[test]
+fn a_mailbox_that_fails_is_there_whole_or_not_at_all() {
+    on_both(|_, source| {
+        for step in [
+            Step::Begin,
+            Step::Begun,
+            Step::State,
+            Step::Log,
+            Step::Commit,
+            Step::Committed,
+        ] {
+            let data = Data::new();
+            data.empty().stores()[0].make_tables(ALICE, LIMIT).unwrap();
+            let mut store = data.on(source);
+            fail_at(&mut store, &[step], BROKEN);
+            assert_eq!(store.add_mailbox(ALICE, Role::Inbox, b""), Err(BROKEN));
+            let sent = [Step::Commit, Step::Committed].contains(&step);
+            assert_eq!(store.is_settled(ALICE), !sent, "{step:?}");
+            let made = step == Step::Committed;
+            let whole = "1|inbox||0 1|1|1 1";
+            assert_eq!(mailboxes(&data), if made { whole } else { "0" }, "{step:?}");
+            let again = store.add_mailbox(ALICE, Role::Inbox, b"");
+            let expected = if made {
+                Err(StoreError::MailboxExists)
+            } else {
+                Ok(1)
+            };
+            assert_eq!(again, expected, "{step:?}");
+            assert_eq!(mailboxes(&data), whole);
+        }
+    });
+}

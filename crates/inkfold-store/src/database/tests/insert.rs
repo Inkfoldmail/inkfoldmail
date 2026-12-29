@@ -14,6 +14,7 @@ use super::super::Step;
 use super::super::create::Created;
 use super::super::insert::{Delivery, Inserted, Role};
 use super::super::limit::LimitSet;
+use super::super::read::ItemType;
 use super::super::sweep::Sweeping;
 use super::*;
 use crate::blobs::model::{ModelDisk, Trouble};
@@ -22,10 +23,13 @@ use crate::names::AccountPaths;
 use crate::{BlobId, Budget};
 
 mod create;
+// The path because `check-layers` looks for a module of a file in `tests/` beside that file, and would take this
+// one for product code.
+#[path = "insert/doors.rs"]
+mod doors;
 mod limit;
 mod sweep;
 
-const BOB: AccountUuid = AccountUuid([0xb0; 16]);
 const HOUR: Duration = Duration::from_hours(1);
 const MARKER: &str = "xyzzy-marker";
 /// 12 + 21 + 39 bytes.
@@ -251,7 +255,12 @@ impl Mail {
         body: &mut dyn Read,
         random: &dyn Fn() -> Option<[u8; 16]>,
     ) -> Inserted {
-        let delivery = Delivery {
+        let mut budget = Budget::new(self.budget);
+        store.insert(self.to, self.delivery(body, &mut budget), random)
+    }
+
+    fn delivery<'a>(&self, body: &'a mut dyn Read, budget: &'a mut Budget) -> Delivery<'a> {
+        Delivery {
             id: self.id,
             routing: ROUTING,
             pkesk: PKESK,
@@ -263,10 +272,9 @@ impl Mail {
             mailbox: self.role,
             body_length: self.announced,
             body,
-            budget: &mut Budget::new(self.budget),
+            budget,
             now: self.now,
-        };
-        store.insert(self.to, delivery, random)
+        }
     }
 
     /// Sends it with a body that must not be asked for.
@@ -918,7 +926,7 @@ type Call = fn(&AccountStore) -> String;
 
 /// Every call there is, but for the insert. For each its answer while the checkpoint is busy, its answer when
 /// it goes through, and how many steps it makes after the checkpoint.
-fn calls() -> [(Call, &'static str, &'static str, usize); 6] {
+fn calls() -> [(Call, &'static str, &'static str, usize); 11] {
     [
         (
             |store| format!("{:?}", store.writer(ALICE).err()),
@@ -956,6 +964,45 @@ fn calls() -> [(Call, &'static str, &'static str, usize); 6] {
             |store| format!("{:?}", store.set_limit(ALICE, 900)),
             "Busy",
             "Set",
+            3,
+        ),
+        // What the handle of the user asks.
+        (
+            |store| {
+                let changes = store.changes(ALICE, ItemType::EncryptedEmail, 0, 9);
+                format!("{:?}", changes.map(|changes| changes.rows.len()))
+            },
+            "Err(Busy)",
+            "Ok(1)",
+            1,
+        ),
+        (
+            |store| {
+                format!(
+                    "{:?}",
+                    store.message(ALICE, 1).map(|found| found.size_bytes)
+                )
+            },
+            "Err(Busy)",
+            "Ok(78)",
+            0,
+        ),
+        (
+            |store| format!("{:?}", store.body(ALICE, 1).err()),
+            "Some(Busy)",
+            "None",
+            0,
+        ),
+        (
+            |store| format!("{:?}", store.usage(ALICE).map(|usage| usage.used)),
+            "Err(Busy)",
+            "Ok(78)",
+            0,
+        ),
+        (
+            |store| format!("{:?}", store.add_mailbox(ALICE, Role::Junk, b"")),
+            "Err(Busy)",
+            "Err(MailboxExists)",
             3,
         ),
     ]

@@ -1,0 +1,232 @@
+//! Every way to an account's data (INV-11): [`MessageStore::account`] for its own user, and the four calls
+//! without a user that the CEO allowed (SCR-038, decision 6).
+//!
+//! `vault-core` alone may call `made_by_vault_core`, and `cargo xtask check-layers` says who may name the types.
+//! No value of the five types can be written outside this file. What does not compile below fails for that
+//! reason only, as this shows, which has the same names and compiles:
+//!
+//! ```
+//! use std::sync::Arc;
+//! use inkfold_store::{AccountStore, AccountUuid, AuthContext};
+//! use inkfold_store::{CreateAccount, InsertDelivery, SetQuotaLimit, SweepAccount};
+//! type Random = Box<dyn Fn() -> Option<[u8; 16]> + Send + Sync>;
+//! fn auth(account: AccountUuid) -> AuthContext { AuthContext::made_by_vault_core(account) }
+//! fn insert(store: Arc<AccountStore>, random: Random) -> InsertDelivery {
+//!     InsertDelivery::made_by_vault_core(store, random)
+//! }
+//! fn create(store: Arc<AccountStore>) -> CreateAccount { CreateAccount::made_by_vault_core(store) }
+//! fn sweep(store: Arc<AccountStore>) -> SweepAccount { SweepAccount::made_by_vault_core(store) }
+//! fn limit(store: Arc<AccountStore>) -> SetQuotaLimit { SetQuotaLimit::made_by_vault_core(store) }
+//! ```
+
+use std::fmt;
+use std::io::Read;
+use std::sync::Arc;
+use std::time::SystemTime;
+
+use crate::database::{
+    AccountStore, Changes, Created, Delivery, Inserted, ItemType, LimitSet, Message, Role,
+    Sweeping, Usage,
+};
+use crate::{AccountUuid, StoreError};
+
+/// Who is signed in: one account, and no role.
+///
+/// ```compile_fail,E0451
+/// use inkfold_store::{AccountUuid, AuthContext};
+/// fn auth(account: AccountUuid) -> AuthContext { AuthContext { account } }
+/// ```
+pub struct AuthContext {
+    account: AccountUuid,
+}
+
+impl AuthContext {
+    /// `account` comes from a checked token only.
+    #[must_use]
+    pub fn made_by_vault_core(account: AccountUuid) -> Self {
+        Self { account }
+    }
+}
+
+impl fmt::Debug for AuthContext {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("AuthContext")
+    }
+}
+
+/// The one way from a user to an account (spec B5.5).
+pub trait MessageStore: Send + Sync {
+    /// The account `id`, if it is the one of `auth`.
+    ///
+    /// # Errors
+    /// [`StoreError::NotYourAccount`], whether that account exists or not. Otherwise why the own account
+    /// cannot be used now.
+    fn account(&self, id: AccountUuid, auth: &AuthContext) -> Result<AccountHandle, StoreError>;
+}
+
+impl MessageStore for Arc<AccountStore> {
+    fn account(&self, id: AccountUuid, auth: &AuthContext) -> Result<AccountHandle, StoreError> {
+        // Before the disk is touched, so that the answer tells nothing about the account.
+        if id != auth.account {
+            return Err(StoreError::NotYourAccount);
+        }
+        self.usage(id)?;
+        Ok(AccountHandle {
+            store: Self::clone(self),
+            account: id,
+        })
+    }
+}
+
+/// The account of the signed-in user. It holds no connection: each call takes one and gives it back.
+///
+/// Any call can also fail with [`StoreError::Busy`] or another failure of the account's database.
+pub struct AccountHandle {
+    store: Arc<AccountStore>,
+    account: AccountUuid,
+}
+
+impl AccountHandle {
+    /// The changes after the state `since`, up to `max` of them and one more, which tells that there is more.
+    ///
+    /// # Errors
+    /// [`StoreError::CannotCalculateChanges`]
+    pub fn changes(&self, of: ItemType, since: i64, max: usize) -> Result<Changes, StoreError> {
+        self.store.changes(self.account, of, since, max)
+    }
+
+    /// # Errors
+    /// [`StoreError::NoSuchMessage`]
+    pub fn message(&self, id: i64) -> Result<Message, StoreError> {
+        self.store.message(self.account, id)
+    }
+
+    /// The encrypted body of a message.
+    ///
+    /// # Errors
+    /// [`StoreError::NoSuchMessage`], and [`StoreError::NoSuchBlob`] if its file is lost.
+    pub fn body(&self, id: i64) -> Result<Box<dyn Read>, StoreError> {
+        self.store.body(self.account, id)
+    }
+
+    /// # Errors
+    /// Only those of every call.
+    pub fn usage(&self) -> Result<Usage, StoreError> {
+        self.store.usage(self.account)
+    }
+
+    /// Makes the inbox or the junk mailbox and returns its id. `enc_name` is stored as it is.
+    ///
+    /// # Errors
+    /// [`StoreError::MailboxExists`]. After any other error the mailbox may be there all the same.
+    pub fn add_mailbox(&self, role: Role, enc_name: &[u8]) -> Result<i64, StoreError> {
+        self.store.add_mailbox(self.account, role, enc_name)
+    }
+}
+
+/// *Insert a delivery* from the edge.
+///
+/// ```compile_fail,E0451
+/// use std::sync::Arc;
+/// use inkfold_store::{AccountStore, InsertDelivery};
+/// type Random = Box<dyn Fn() -> Option<[u8; 16]> + Send + Sync>;
+/// fn insert(store: Arc<AccountStore>, random: Random) -> InsertDelivery {
+///     InsertDelivery { store, random }
+/// }
+/// ```
+pub struct InsertDelivery {
+    store: Arc<AccountStore>,
+    random: Box<dyn Fn() -> Option<[u8; 16]> + Send + Sync>,
+}
+
+impl InsertDelivery {
+    /// `random` gives 16 random bytes for the name of a blob, or `None` if it has none.
+    #[must_use]
+    pub fn made_by_vault_core(
+        store: Arc<AccountStore>,
+        random: impl Fn() -> Option<[u8; 16]> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            store,
+            random: Box::new(random),
+        }
+    }
+
+    /// Stores a delivery once.
+    #[must_use]
+    pub fn insert(&self, a: AccountUuid, delivery: Delivery<'_>) -> Inserted {
+        self.store.insert(a, delivery, &self.random)
+    }
+}
+
+/// *Create*: the database of a new account.
+///
+/// ```compile_fail,E0451
+/// use std::sync::Arc;
+/// use inkfold_store::{AccountStore, CreateAccount};
+/// fn create(store: Arc<AccountStore>) -> CreateAccount { CreateAccount { store } }
+/// ```
+pub struct CreateAccount {
+    store: Arc<AccountStore>,
+}
+
+impl CreateAccount {
+    #[must_use]
+    pub fn made_by_vault_core(store: Arc<AccountStore>) -> Self {
+        Self { store }
+    }
+
+    /// `limit` is the quota in bytes. A negative one is a failure. The account's directory must be there.
+    #[must_use]
+    pub fn create(&self, a: AccountUuid, limit: i64) -> Created {
+        self.store.create(a, limit)
+    }
+}
+
+/// *Sweep*: deletes what deliveries that did not end have left.
+///
+/// ```compile_fail,E0451
+/// use std::sync::Arc;
+/// use inkfold_store::{AccountStore, SweepAccount};
+/// fn sweep(store: Arc<AccountStore>) -> SweepAccount { SweepAccount { store } }
+/// ```
+pub struct SweepAccount {
+    store: Arc<AccountStore>,
+}
+
+impl SweepAccount {
+    #[must_use]
+    pub fn made_by_vault_core(store: Arc<AccountStore>) -> Self {
+        Self { store }
+    }
+
+    /// Deletes only what is at least 1 hour old at `now`.
+    #[must_use]
+    pub fn sweep(&self, a: AccountUuid, now: SystemTime) -> Sweeping {
+        self.store.sweep(a, now)
+    }
+}
+
+/// *Set the limit*: gives one account another quota.
+///
+/// ```compile_fail,E0451
+/// use std::sync::Arc;
+/// use inkfold_store::{AccountStore, SetQuotaLimit};
+/// fn limit(store: Arc<AccountStore>) -> SetQuotaLimit { SetQuotaLimit { store } }
+/// ```
+pub struct SetQuotaLimit {
+    store: Arc<AccountStore>,
+}
+
+impl SetQuotaLimit {
+    #[must_use]
+    pub fn made_by_vault_core(store: Arc<AccountStore>) -> Self {
+        Self { store }
+    }
+
+    /// `limit` is in bytes. A negative one is a failure.
+    #[must_use]
+    pub fn set(&self, a: AccountUuid, limit: i64) -> LimitSet {
+        self.store.set_limit(a, limit)
+    }
+}

@@ -1,24 +1,33 @@
 //! The file `account.db`: where its connections come from, the check of each one, its tables and its version
 //! (SCR-038, decision 1).
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
 use crate::blobs::FsBlobStore;
+use crate::names::database_path;
 use crate::{AccountUuid, StoreError};
 
 mod create;
 mod insert;
 mod limit;
+mod mailbox;
+mod read;
 #[cfg(test)]
 mod sources;
 mod sweep;
 #[cfg(test)]
 mod tests;
+
+pub use create::Created;
+pub use insert::{Delivery, Inserted, Role};
+pub use limit::LimitSet;
+pub use read::{Change, Changes, ItemType, Message, Usage};
+pub use sweep::Sweeping;
 
 /// The one copy of the contract. It makes the tables and the first rows of `state`.
 const TABLES: &str = include_str!("../../../spec/account.sql");
@@ -28,9 +37,9 @@ const VERSION: i64 = 1;
 /// Where the connections to the account databases come from. `vault-core` joins the pool to the store
 /// with it.
 ///
-/// A source opens only a file that is there, at [`database_path`](crate::names::database_path), with the five
-/// settings of B5.5 and a busy timeout. It does not ask who wants the connection: the caller has checked that.
-pub(crate) trait Databases: Send + Sync {
+/// A source opens only a file that is there, at [`database_path`], with the five
+/// settings of B5.5 and a busy timeout. The store checks all of that. The source does not ask who wants the connection: the caller has checked that.
+pub trait Databases: Send + Sync {
     /// The only writer of an account.
     ///
     /// # Errors
@@ -45,17 +54,18 @@ pub(crate) trait Databases: Send + Sync {
 }
 
 /// A connection for a time. Only this crate can run SQL through it.
-pub(crate) struct Lease<'a>(Box<dyn Deref<Target = Connection> + 'a>);
+pub struct Lease<'a>(Box<dyn Deref<Target = Connection> + 'a>);
 
 impl<'a> Lease<'a> {
-    pub(crate) fn new(connection: impl Deref<Target = Connection> + 'a) -> Self {
+    #[must_use]
+    pub fn new(connection: impl Deref<Target = Connection> + 'a) -> Self {
         Self(Box::new(connection))
     }
 }
 
 /// Why there is no connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LeaseError {
+pub enum LeaseError {
     /// None became free in time.
     Busy,
     NoDatabase,
@@ -104,12 +114,38 @@ enum Step {
 /// Hears of each step. An error of it counts as an error of that step.
 type Hook = Box<dyn Fn(Step, Option<&Connection>) -> Result<(), StoreError> + Send + Sync>;
 
-/// The account databases. Every connection that the store uses comes out of here, checked.
+/// The data directories that have a store in this process.
+static OPEN: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
+
+/// Holds the place of the one store of a data directory.
+struct Only(PathBuf);
+
+impl Only {
+    fn new(data: &Path) -> Result<Self, StoreError> {
+        let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        if open.insert(data.to_owned()) {
+            Ok(Self(data.to_owned()))
+        } else {
+            Err(StoreError::SecondStore)
+        }
+    }
+}
+
+impl Drop for Only {
+    fn drop(&mut self) {
+        let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        open.remove(&self.0);
+    }
+}
+
+/// The account databases. Every connection that the store uses comes out of here, checked. By itself it gives
+/// nobody anything: [`MessageStore`](crate::MessageStore) and the four types of calls do.
 ///
 /// A process has exactly one for a data directory, and every way into the store shares it. Only the store in
 /// which a commit failed knows that the account is not settled: the sweep of a second one would delete the
 /// blob, and the row that names it can come back after a crash.
-pub(crate) struct AccountStore {
+pub struct AccountStore {
+    /// Without a link in it, as `SQLite` names its files.
     data: PathBuf,
     databases: Box<dyn Databases>,
     blobs: FsBlobStore,
@@ -118,26 +154,39 @@ pub(crate) struct AccountStore {
     settled: Mutex<HashSet<AccountUuid>>,
     /// `None` outside the tests of this module.
     hook: Option<Hook>,
+    /// `None` only in tests, which open several stores in place of several processes.
+    _only: Option<Only>,
 }
 
 impl AccountStore {
     /// `data` is the vault's `/data`.
     ///
     /// # Errors
-    /// [`StoreError::RelativePath`]: the bundled `SQLite` reads a name that starts with `file:` as a URI.
-    pub(crate) fn new(
+    /// [`StoreError::SecondStore`] while there is another one for this directory in this process, also under
+    /// another name. [`StoreError::RelativePath`]: the bundled `SQLite` reads a name that starts with `file:`
+    /// as a URI. [`StoreError::Disk`] if the directory is not there.
+    pub fn new(data: &Path, databases: impl Databases + 'static) -> Result<Arc<Self>, StoreError> {
+        Self::open(data, databases, true).map(Arc::new)
+    }
+
+    /// Tests open several, in place of several processes. Then `only` is false.
+    fn open(
         data: &Path,
         databases: impl Databases + 'static,
+        only: bool,
     ) -> Result<Self, StoreError> {
         if !data.is_absolute() {
             return Err(StoreError::RelativePath);
         }
+        let data = data.canonicalize()?;
+        let only = only.then(|| Only::new(&data)).transpose()?;
         Ok(Self {
-            data: data.to_owned(),
             databases: Box::new(databases),
-            blobs: FsBlobStore::new(data.to_owned()),
+            blobs: FsBlobStore::new(data.clone()),
+            data,
             settled: Mutex::default(),
             hook: None,
+            _only: only,
         })
     }
 
@@ -205,10 +254,27 @@ impl AccountStore {
         Ok(())
     }
 
+    /// The writer of the source, if it leads to the file of this account and its settings are in force.
+    fn checked_writer(&self, a: AccountUuid) -> Result<Lease<'_>, StoreError> {
+        let lease = self.databases.writer(a)?;
+        self.check_file(a, &lease.0)?;
+        check_connection(&lease.0)?;
+        Ok(lease)
+    }
+
+    /// `SQLite` gives the path without links, so an account's directory that is a link to another account is
+    /// refused too.
+    fn check_file(&self, a: AccountUuid, conn: &Connection) -> Result<(), StoreError> {
+        if conn.path().map(Path::new) == Some(&database_path(&self.data, a)) {
+            Ok(())
+        } else {
+            Err(StoreError::WrongDatabase)
+        }
+    }
+
     /// A connection for writing to a settled database of this version.
     fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, StoreError> {
-        let lease = self.databases.writer(a)?;
-        check_connection(&lease.0)?;
+        let lease = self.checked_writer(a)?;
         check_version(&lease.0)?;
         self.settle(a, &lease.0)?;
         Ok(lease)
@@ -220,29 +286,28 @@ impl AccountStore {
             drop(self.writer(a)?);
         }
         let lease = self.databases.reader(a)?;
+        self.check_file(a, &lease.0)?;
+        if !lease.0.is_readonly("main")? {
+            return Err(StoreError::Setting("read_only"));
+        }
         check_connection(&lease.0)?;
         check_version(&lease.0)?;
         Ok(lease)
     }
 
     /// Makes the tables in the empty database of an account, in one transaction. `limit` is its quota in bytes.
+    /// `step` gets the connection before the transaction, after each part of it and after the commit.
     ///
     /// # Errors
     /// [`StoreError::DatabaseInUse`] if the database has a version or holds anything; it is not changed. After
     /// any other error the tables may be there: a `COMMIT` that failed can still have taken effect.
-    fn make_tables(&self, a: AccountUuid, limit: i64) -> Result<(), StoreError> {
-        self.make_tables_in_steps(a, limit, &mut |_| ())
-    }
-
-    /// `step` gets the connection before the transaction, after each part of it and after the commit.
     fn make_tables_in_steps(
         &self,
         a: AccountUuid,
         limit: i64,
         step: &mut dyn FnMut(&Connection),
     ) -> Result<(), StoreError> {
-        let lease = self.databases.writer(a)?;
-        check_connection(&lease.0)?;
+        let lease = self.checked_writer(a)?;
         self.settle(a, &lease.0)?;
         let made = make_tables_on(&lease.0, limit, step);
         if made.is_err() {

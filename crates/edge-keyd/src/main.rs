@@ -1,6 +1,32 @@
 #![forbid(unsafe_code)]
-//! The `edge-keyd` binary (spec B4). Does nothing until its task card.
+//! The `edge-keyd` binary (spec B4, B5.4): the one process of the edge that holds private keys (INV-2). It gives out
+//! signatures, never a key. Its core (card T13a) is built and nothing starts it yet: the process refuses to run
+//! until it can verify a signed configuration (INV-8, card T13b).
 
+use std::process::ExitCode;
+
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b starts the daemon"))]
+mod callers;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b starts the daemon"))]
+mod key;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b starts the daemon"))]
+mod limits;
 mod sandbox;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b starts the daemon"))]
+mod serve;
 
-fn main() {}
+fn main() -> ExitCode {
+    eprintln!("edge-keyd: refusing to start: this version cannot read a signed configuration");
+    ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A unit test and not one that runs the program: the musl job expects one test program in this package.
+    #[test]
+    fn the_program_does_not_start() {
+        assert_eq!(main(), ExitCode::FAILURE);
+    }
+}

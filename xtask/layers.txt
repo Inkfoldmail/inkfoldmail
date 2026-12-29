@@ -6,6 +6,8 @@
 #   dev-only <crate>                any crate may use <crate> as a dev-dependency, and in no other way.
 #   never <crate> <target>          <crate> must not reach <target> through any chain of first-party
 #                                   crates, whatever the allow lines say. Dev-dependencies don't count.
+# names <crate> <word> <crate>...   besides the first crate, which defines it, only these may name <word> in product code.
+# sealed <crate> <type>...          no product code of <crate> but `made_by_vault_core` may hand out a <type>.
 #
 # A crate with no allow line may depend on nothing. Changing this file changes the architecture: a
 # task card must ask for the line. A comment has a line of its own.
@@ -103,3 +105,6 @@ allow edge-spool inkfold-evp tokio
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.
 dev-allow inkfold-classify proptest
+# Not in B4: task card T13a. The provider is a feature of rustls and has no name here.
+allow edge-keyd inkfold-obs tokio rustls
+dev-allow edge-keyd proptest

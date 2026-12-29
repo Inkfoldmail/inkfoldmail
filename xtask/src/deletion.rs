@@ -107,7 +107,7 @@ fn switched_off<'c>(
 
 /// The file that holds `module`, which the file at `path` declares. Two, if both places have one: the
 /// compiler refuses that, but only while the `mod` line is there.
-fn module_files(root: &Path, path: &str, module: &Module) -> Vec<String> {
+pub fn module_files(root: &Path, path: &str, module: &Module) -> Vec<String> {
     let (folder, file) = path.rsplit_once('/').unwrap_or(("", path));
     let stem = file.trim_end_matches(".rs");
     let crate_root = ["main", "lib", "mod"].contains(&stem)

@@ -22,7 +22,6 @@ pub struct Package {
     pub manifest_path: PathBuf,
     #[cfg(test)]
     pub publish: Option<Vec<String>>,
-    #[cfg(test)]
     pub targets: Vec<Target>,
 }
 
@@ -39,7 +38,6 @@ pub struct Dependency {
     pub kind: Option<String>,
 }
 
-#[cfg(test)]
 #[derive(Deserialize)]
 pub struct Target {
     pub kind: Vec<String>,

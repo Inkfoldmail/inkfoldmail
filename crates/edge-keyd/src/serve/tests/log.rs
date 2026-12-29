@@ -45,7 +45,7 @@ fn assert_not_in(text: &str, byte: u8) {
 
 /// The daemon is new each time, because it writes one line a second.
 fn refuse(audit: FakeAudit, change: impl FnOnce(&mut Settings), bytes: &[u8]) -> u32 {
-    let running = start_with(TestFrames, P256.load(7), audit, change);
+    let running = start_with(IpcFrames, P256.load(7), audit, change);
     let mut client = running.connect();
     client.send(bytes);
     client.0.shutdown(std::net::Shutdown::Write).ok();
@@ -60,21 +60,22 @@ fn inv_7_a_line_for_each_kind_of_refusal_and_no_secret() {
     let ok = FakeAudit::default;
     let mine = refuse(ok(), as_nobody, &good);
     refuse(ok(), |settings| settings.edge_smtpd.connections = 0, &good);
-    refuse(ok(), |_| {}, &[0, 1, 9]);
+    refuse(ok(), |_| {}, &[0, 0, 0, 36, 9]);
     refuse(ok(), |_| {}, &[9; 40]);
     refuse(ok(), as_edge_out, &good);
-    refuse(ok(), |settings| settings.edge_smtpd.requests = 0, &good);
+    refuse(ok(), |settings| settings.sign_tls_requests = 0, &good);
     refuse(ok(), |_| {}, &frame(0x0807, &HASH));
+    refuse(ok(), |_| {}, &seal_frame(EPOCH));
     let fails = FakeAudit {
         fails: true,
         ..ok()
     };
     refuse(fails, |_| {}, &good);
-    let daemon = Daemon::new(settings(71), P256.load(7), TestFrames, ok()).unwrap();
-    runtime().block_on(daemon.admit(None));
+    let daemon = Daemon::new(settings(71), P256.load(7), IpcFrames, ok()).unwrap();
+    daemon.admit(None);
     // A signature is given, and then a line is written.
     let key = TlsKey::with(Box::new(FakeSigner::default()));
-    let running = start_with(TestFrames, key, ok(), |_| {});
+    let running = start_with(IpcFrames, key, ok(), |_| {});
     let mut client = running.connect();
     assert!(client.signs());
     assert_eq!(client.ask(0, &HASH), WRONG_VALUE);
@@ -88,6 +89,7 @@ fn inv_7_a_line_for_each_kind_of_refusal_and_no_secret() {
         ("role=\"EdgeOut\"".into(), "NotAllowed"),
         ("role=\"EdgeSmtpd\"".into(), "OverLimit"),
         ("role=\"EdgeSmtpd\"".into(), "WrongValue"),
+        ("role=\"EdgeSmtpd\"".into(), "NoSealKey"),
         ("role=\"EdgeSmtpd\"".into(), "AuditFailed"),
     ] {
         let line = format!(
@@ -111,8 +113,79 @@ fn inv_7_no_debug_text_holds_a_hash_or_a_signature() {
         format!("{request:?}"),
         "SignTls { scheme: 1027, transcript_hash: [redacted] }"
     );
+    let request = Request::SignSeal { seal_epoch: 6 };
+    assert_eq!(format!("{request:?}"), "SignSeal { seal_epoch: 6 }");
     let answer = Answer::TlsSignature(Redacted::new(FAKE_SIGNATURE.to_vec()));
     assert_eq!(format!("{answer:?}"), "TlsSignature([redacted])");
+}
+
+/// The number of refusals tells the line from those of other tests.
+#[test]
+fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
+    capture();
+    for (refusals, act) in [
+        (977, Act::Fails),
+        (983, Act::IsLate(Duration::from_millis(200))),
+    ] {
+        let mut settings = settings(71);
+        settings.audit_deadline = Duration::from_millis(20);
+        let audit = FakeAudit::at_first([act]);
+        let kept = Arc::clone(&audit.kept);
+        let daemon = Arc::new(Daemon::new(settings, P256.load(7), IpcFrames, audit).unwrap());
+        for _ in 0..refusals {
+            assert!(daemon.admit(Some(1)).is_none());
+        }
+        runtime().block_on(async {
+            let mut writer = JoinSet::new();
+            writer.spawn(Arc::clone(&daemon).write_refusals());
+            let flood = async {
+                let kept = |uid| {
+                    lock(&kept)
+                        .iter()
+                        .any(|entry| entry.caller == Caller::Uid(uid))
+                };
+                // Another caller, so that the first count stays as it is. Its entry comes when that of the first has
+                // ended.
+                while !(kept(1) && kept(2)) {
+                    daemon.admit(Some(2));
+                    sleep(Duration::from_millis(1)).await;
+                }
+            };
+            timeout(LONG, flood).await.unwrap();
+        });
+        let line = format!(
+            "message=\"refused connections not recorded\" connections=\"{refusals}\" reason=\"AuditFailed\" left_out=\"0\"\n"
+        );
+        assert_eq!(output().matches(&line).count(), 1, "{line}");
+    }
+}
+
+/// The audit fails for the first count, which is logged, and panics on the second right after.
+#[test]
+fn the_end_of_the_writing_task_is_logged_behind_another_line() {
+    const LINE: &str = "message=\"the audit of refused connections ended\" left_out=\"0\"\n";
+    let _alone = lock(&ENDS_THE_TASK);
+    capture();
+    let before = output().matches(LINE).count();
+    let audit = FakeAudit::at_first([Act::Fails, Act::Panics]);
+    // No process here has these UIDs.
+    let daemon = Daemon::new(settings(u32::MAX - 2), P256.load(7), IpcFrames, audit);
+    let daemon = Arc::new(daemon.unwrap());
+    assert!(daemon.admit(Some(1)).is_none() && daemon.admit(Some(2)).is_none());
+    let path = new_path();
+    runtime().block_on(async {
+        let listener = UnixListener::bind(&path).unwrap();
+        let mut serving = JoinSet::new();
+        serving.spawn(async move { serve(listener, daemon).await });
+        let logged = async {
+            while output().matches(LINE).count() == before {
+                UnixStream::connect(&path).await.unwrap();
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        timeout(LONG, logged).await.unwrap();
+    });
+    fs::remove_file(&path).unwrap();
 }
 
 /// A socket that takes datagrams: it looks ready and cannot accept.
@@ -133,7 +206,7 @@ const ENOUGH: usize = 10;
 fn polls_with(accept_pause: Duration, time: Duration) -> usize {
     let mut settings = settings(71);
     settings.accept_pause = accept_pause;
-    let daemon = Daemon::new(settings, P256.load(7), TestFrames, FakeAudit::default());
+    let daemon = Daemon::new(settings, P256.load(7), IpcFrames, FakeAudit::default());
     let daemon = Arc::new(daemon.unwrap());
     let mut polls = 0;
     runtime().block_on(async {

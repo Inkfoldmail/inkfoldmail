@@ -6,45 +6,61 @@ use proptest::sample::select;
 
 use super::*;
 
-/// The answers that `bytes` are owed, read a second time from a slice.
+/// The answers that `bytes` are owed. `inkfold-evp` says what is a frame.
 fn owed(mut bytes: &[u8]) -> Vec<Reply> {
     let mut replies = Vec::new();
-    while let [high, low, rest @ ..] = bytes {
-        let length = usize::from(u16::from_be_bytes([*high, *low]));
-        if length + 2 > BUDGET || length < 3 || rest.len() < length || rest[0] != 1 {
+    loop {
+        let mut budget = inkfold_evp::Budget::new(SessionToKeyd::LARGEST_FRAME);
+        let Ok(Some((request, used))) = SessionToKeyd::read(bytes, &mut budget) else {
             break;
-        }
-        let good = rest[1..3] == [4, 3] && [35, 51].contains(&length);
-        replies.push(if good {
-            Reply::Signature(FAKE_SIGNATURE.to_vec())
-        } else {
-            WRONG_VALUE
+        };
+        replies.push(match request {
+            SessionToKeyd::SignTls(SignTls {
+                scheme: SCHEME,
+                transcript_hash,
+            }) if [32, 48].contains(&transcript_hash.len()) => {
+                Reply::Signature(FAKE_SIGNATURE.to_vec())
+            }
+            SessionToKeyd::SignSeal(SignSeal {
+                seal_epoch: EPOCH, ..
+            }) => FAILED,
+            _ => WRONG_VALUE,
         });
-        bytes = &rest[length..];
+        bytes = &bytes[used..];
     }
     replies.push(Reply::Closed);
     replies
 }
 
 fn piece() -> impl Strategy<Value = Vec<u8>> {
-    let length = select(&[0, 1, 31, 32, 33, 47, 48, 49][..]);
-    let whole = (select(&[SCHEME, SCHEME, SCHEME, 0x0807][..]), length)
+    let length = select(&[31, 32, 33, 47, 48][..]);
+    let tls = (select(&[SCHEME, SCHEME, SCHEME, 0x0807][..]), length)
         .prop_map(|(scheme, length)| frame(scheme, &vec![9; length]));
-    prop_oneof![6 => whole, 1 => vec(any::<u8>(), 0..60), 1 => vec(0..5_u8, 0..60)]
+    let seal = select(&[EPOCH, EPOCH, EPOCH + 1, u32::MAX][..]).prop_map(seal_frame);
+    // One byte of a whole frame is another one, so most of these break behind the header.
+    let spoilt = (0..37_usize, any::<u8>()).prop_map(|(at, byte)| {
+        let mut bytes = frame(SCHEME, &HASH);
+        bytes[at] = byte;
+        bytes
+    });
+    let any_bytes = vec(any::<u8>(), 0..60);
+    prop_oneof![6 => tls, 3 => seal, 1 => spoilt, 1 => any_bytes, 1 => vec(0..5_u8, 0..60)]
 }
 
 #[test]
 fn inv_5_any_bytes_get_what_they_are_owed_and_the_next_caller_is_served() {
     let running = start_with(
-        TestFrames,
+        IpcFrames,
         TlsKey::with(Box::new(FakeSigner::default())),
         FakeAudit::default(),
         |_| {},
     );
-    proptest!(|(pieces in vec(piece(), 0..6))| {
+    proptest!(|(pieces in vec(piece(), 0..6), cut in 1..80_usize)| {
         let bytes = pieces.concat();
         let mut client = running.connect();
-        client.send(&bytes);
+        for part in bytes.chunks(cut) {
+            client.send(part);
+        }
         client.0.shutdown(std::net::Shutdown::Write).ok();
         for reply in owed(&bytes) {
             prop_assert_eq!(client.reply(), reply);

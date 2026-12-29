@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The store over the real file system, in a temporary directory under `target/`.
 
 // Always on here. Clippy allows `unwrap` in helpers only where it sees this.

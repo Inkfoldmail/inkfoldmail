@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The measurements of task card T14a: `cargo run --release -p inkfold-spool --example measure -- <new dir>`.
 //! It needs about 1 GB on the disk that it measures, and leaves the directory for the caller to delete.
 

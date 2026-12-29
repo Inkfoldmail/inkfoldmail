@@ -1,7 +1,10 @@
 # SCR-060: The HTTP binding of the client API
 
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-29**; checked by Opus 5.6 agents under the CEO's interim rule (decisions row of 2026-12-29), the Fable 5.2 read is owed; not reviewed by a cryptographer.
-  `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the reviews of cards T22b3 and T22d1: the texts of decision 5 that are marked *Corrected*, with their lines in decision 4, in the text for B5.7 and in the tests
+  `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the reviews of cards T22b3 and T22d1: the texts of decision 5 that are marked *Corrected*, with their lines in decision 4, in the text for B5.7 and in the tests.
+  **Corrected again on the same day, accepted by the CTO in the same way,** with card T18a2 (pull request 98): the name of a type in test 2 of T18b, and the place of the two refusals of the device in decision 3; and, found while SCR-065 was written, when a client may repeat a refresh (decision 5, "The client's half").
+  **Corrected once more on the same day, accepted by the CTO in the same way,** after the check of pull request 101: the full list of when a refresh may be repeated, and the repeat of the kept token (decision 5); the names in the table "The request", a deferred method with a `#` argument (pull request 98) and `Transfer-Encoding` (row 11, pull request 99) in decision 3.
+  **And after the review of pull request 99, accepted by the CTO in the same way:** the connection that is closed without an answer in row 16 (decision 3)
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B4 (the row of `inkfold-jmap`) and Appendix B (the row HTTP); B5.6 ("Capabilities", "Errors", "Endpoints": added text; one phrase corrected); B5.7 ("OPAQUE", "Devices and tokens": added text);
@@ -209,10 +212,11 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 | 14 | after its last byte | the token has expired or ended; the proof, step 2 (lines 24 to 26); the account is not `active` now | rows 6, 8 and 9 |
 | 15 | the JSON | see "The request" below | see there |
 | 15a | a share for the answer (`/jmap` only) | none free within 5 s; after a wait: the token has ended, the device or the account is no longer in order | `503` `serverUnavailable`; rows 6, 8 and 9 |
-| 16 | the work | see "The API", "Upload and download" and decision 5 | see there |
+| 16 | the work | see "The API", "Upload and download" and decision 5; the work panics or passes its deadline (*corrected*, new) | see there; the connection is closed without an answer |
 
 - *Two rules behind the order.* No byte of a body is read before row 13 (decision 5 has the three calls without a token), and nothing takes effect before row 14 has passed.
 - *Row 1b* is ours, so it has a body and the fields of rule 5. The value of `Host` is not compared and not used. RFC 9110, 7.4 (`rfc9110.txt:2501-2519`), wants a request for another host refused (`421`); here the proof does that, because `htu` holds the base address. For the three calls without a token the same holds.
+- *`Transfer-Encoding`, in row 11* (*corrected*, new; card T20c2): where a body belongs, the field may be left out, or be there exactly once with exactly `chunked`. Anything else is `400` `notRequest`: another coding in the list, `Chunked`, or `chunked` sent twice. Where no body belongs, `chunked` is `notRequest` too. What the HTTP library itself does not take, such as `gzip` alone, is row 1a. For the three calls without a token the same rule holds, at the place of their `Content-Encoding`.
 - *Rows 1 to 7 tell a stranger nothing* about accounts or devices. Row 9 comes after the signature, so only the device itself hears it. A device that is revoked and
   whose account is suspended hears the first.
 - **A revocation does not make the device's tokens unknown.** Until they expire they lead to row 8 and `deviceRevoked`, so the app can say what happened. A logout does make
@@ -220,6 +224,7 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 - **In public mode a new connection of a revoked device fails in row 1, without a reason** (B5.11: the vault checks `device_index` at the handshake). The client then shows "the server refuses this device" and keeps its keys, as for `deviceRevoked`; it must not take a failed handshake for a
   revocation. It does not try again in a loop: "Repeated failed handshakes ban the address for 15 minutes" (B5.11).
 - After a refusal in rows 1b to 13 the server may close the connection rather than read the rest. **Every refusal after which the server closes has `Connection: close`** (RFC 9110, 10.1.1, SHOULD, `rfc9110.txt:4494-4497`).
+- *Closed without an answer* (*corrected*, new; card T20c2): besides rows 1, 1a and 13, only row 16. **When the work panics or passes its deadline, the vault closes the connection without an answer, because it cannot say whether anything changed.** Work that has begun may still end after that. Work that had not begun when the connection closed never begins. A panic or a late end while the vault reads the JSON of a whole body (row 15), before the work, is `500` `serverFail`: there nothing has changed. A client cannot tell this `500` from one that comes after the work, such as `Json(Unwritable)` below, so no `500` tells it that nothing changed.
 
 **The proof.** All 24 names of `dpop::Refusal` and the one other error. Three classes, as SCR-045 has them, and no more:
 
@@ -232,27 +237,28 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 
 **The request** (`POST /jmap`). The object has exactly `using` and `methodCalls`. `createdIds` and any other member are refused, as T18 (deliverable 7) has it.
 
-| Case | In code | Answer |
+| Case | In code (`door::RequestRefusal`) | Answer |
 |---|---|---|
-| not one JSON value, or a key twice | `Malformed`, `DuplicateKey` | `400` `notJSON` |
-| too many bytes, items or levels | `BytesSpent`, `ItemsSpent`, `DepthSpent` | `400` `limit`, `"limit":"maxSizeRequest"` |
-| not the object above | `WrongShape` | `400` `notRequest` |
-| more than 16 calls | T18a2 | `400` `limit`, `"limit":"maxCallsInRequest"` |
-| a name in `using` that the Session does not have | T18a2 | `400` `unknownCapability` |
-| the server cannot write its own answer | `Unwritable` | `500` `serverFail` |
+| the device is revoked; the device is not proven (*corrected*: they stood in the table of the errors of one call) | `RevokedDevice`; `UnprovenDevice` | as row 8: `403` `x:deviceRevoked`; `401` *`invalid_dpop_proof`* |
+| not one JSON value, or a key twice | `Json(Malformed)`, `Json(DuplicateKey)` | `400` `notJSON` |
+| too many bytes, items or levels | `Json(BytesSpent)`, `Json(ItemsSpent)`, `Json(DepthSpent)` | `400` `limit`, `"limit":"maxSizeRequest"` |
+| not the object above | `Json(WrongShape)` | `400` `notRequest` |
+| more than 16 calls | `TooManyCalls` | `400` `limit`, `"limit":"maxCallsInRequest"` |
+| a name in `using` that the Session does not have | `UnknownCapability` | `400` `unknownCapability` |
+| the server cannot write its own answer | `Json(Unwritable)` | `500` `serverFail` |
 
-**The API: errors of one call.** The order is: the size of the answers so far; `door::Refusal` in its own order (method, row, role, account); the number of objects; the arguments; the state; the handler. The status is `200`, and the entry is `["error",{"type":"…"},"<call id>"]` with no other member. The other calls run (RFC 8620, 3.6.2).
+**The API: errors of one call.** The order is: the size of the answers so far; `door::Refusal` in its own order (method, row, role, account); the number of objects; a deferred method; the arguments; the state; the handler. The status is `200`, and the entry is `["error",{"type":"…"},"<call id>"]` with no other member. The other calls run (RFC 8620, 3.6.2).
 
 | Case | In code (`door::Refusal`) | `type` |
 |---|---|---|
 | the answers before this call are above 8,388,608 bytes (decision 2) | T18a2 | `requestTooLarge` |
-| the device is revoked; the device is not proven | `RevokedDevice`; `UnprovenDevice` | **none: the whole request** gets row 8, `403` `x:deviceRevoked` or `401` *`invalid_dpop_proof`* |
 | no such method, or its capability is not in `using` | `UnknownMethod` | `unknownMethod` |
 | the method has no row: a fault of ours | `NoRow` | `serverFail` |
 | the role is too low | `RoleTooLow` | `forbidden` |
 | no `accountId`, or it is no string | `NoAccount` | `invalidArguments` |
 | **any account but the caller's: another's, nobody's, malformed, `install`** | `NotOwnAccount` | `forbidden` |
 | more than 256 objects | T18a2 | `requestTooLarge` |
+| a deferred method (`EncryptedEmail/import`, `Feedback/set`), whatever arguments pass the rows above, a name with `#` in front included (*corrected*, new) | T18a2 | `unknownMethod` |
 | arguments of the wrong type; a name with `#` in front | T18a2 | `invalidArguments` |
 | `ifInState` does not fit; a state that is not kept | the handlers | `stateMismatch`; `cannotCalculateChanges` |
 | too many calls of a method that has a limit of its own (`KeyLookup/query`: SCR-061) | the handler | `rateLimit` |
@@ -422,8 +428,9 @@ of it carries. A client that refreshes every 15 minutes leaves 2,880 in 30 days 
 - *Corner left open* (*worked out*): a device whose clock is ahead by more than the limit can sign a proof that is refused now and accepted later, so its late copy could still revoke it.
 - *Checked with a model:* a throwaway search over this table, with a clock, retries, lost and late answers and a thief with the key, up to 11 steps (7 with the thief), and a second one by the check, with suspension, a login during a refresh, clock jumps and a restart, up to 9 steps; run once more with the rule on late answers below, up to 10 steps. **If the client drops late answers**, they find no order in which an honest device is revoked or asked for the password. Without the 120 s, without the kept token, or if the client takes a late answer, they find one.
 - *Why the proof comes first:* a stolen refresh token without the device key must not be enough to revoke a device.
-- *The client's half:* **one refresh at a time for the device, over all windows and processes, with one shared store of tokens,** and a retry only after a timeout. The new pair is stored safely before it is used, **and exactly one older refresh token is kept, the one that was sent to get this pair, until a request with the new pair has been accepted,** a refresh included. Any kept before it is deleted. If both tokens of the new pair get *`invalid_token`*, the client sends the kept one
-  once, and only then asks for the password. **Only the answer to its latest refresh counts.** The client drops an answer to a refresh that it gave up, or that it began before a login.
+- *The client's half:* **one refresh at a time for the device, over all windows and processes, with one shared store of tokens,** and a retry only after a timeout, `500` or `503`, after the wait of a `429`, after *`use_dpop_nonce`* with the new nonce, or once after *`invalid_dpop_proof`* with the corrected clock; always with the same refresh token and a new proof. The new pair is stored safely before it is used, **and exactly one older refresh token is kept, the one that was sent to get this pair, until a request with the new pair has been accepted,** a refresh included. Any kept before it is deleted. If both tokens of the new pair get *`invalid_token`*, the client sends the kept one. The rule for a retry above holds for it too, and its retries are the same try. Only when it gets *`invalid_token`* does the client delete it and ask for the password. **Only the answer to its latest refresh counts.** The client drops an answer to a refresh that it gave up, or that it began before a login.
+  *Worked out* by the check of pull request 101, and *run* there in a throwaway model, 400,000 random histories for each rule (the kept token sent once, and with retries): no honest device revoked. Wrong clocks were not in the model.
+  *Corrected again:* it said "a retry only after a timeout", so it forbade the repeats that decision 4, the wait of a `429` above and the other statuses ask for. A try that got *`use_dpop_nonce`* or *`invalid_dpop_proof`* used no token: what is looked up before the proof changes nothing, and a token is used only after both steps of the proof. An earlier try without an answer may have used it.
   *Corrected:* it said "one refresh at a time" without "for the device", and "the refresh token before it". *Worked out* by the check of this correction: two windows both send R1, one gets pair 2 and the other pair 3, and pair 3 is used. The window with pair 2 gets *`invalid_token`* for both tokens and sends R1, and after 120 s that revokes the device. A client that keeps two older tokens and sends the oldest is revoked in the same way.
 - *The client's half, one exception* (*corrected*, new): the client stores with each pair the `Date` of the answer that brought it. If the refresh token of that pair gets *`invalid_token`*, and the `Date` of that answer is 30 days less 120 s (2,592,000 − 120 = 2,591,880 s) or more after the stored one, **the client does not send the kept token** and asks for the password.
   *Why:* a token that has expired is refused before the proof is looked at. If the vault's clock was weeks ahead for a while, both tokens of a pair in use look expired; when the clock is right again the kept token is a reuse, and an honest device would be revoked. A search in a throwaway model by the review of T22b3, 8,000 histories aimed at this: 22 revoked without the rule, none with it.
@@ -667,7 +674,7 @@ Names carry the ids of the invariants. *Each side* means just below and just abo
 
 **T18b**
 1. Each row of "A request with a token" by itself, with its exact status, header fields and body; and each neighbouring pair of rows that can occur together gives the earlier one. HTTP/1.0; no `Host`, two; a head too large, too late, and no HTTP: status, no body, or closed. `/jmap#x` is `/jmap`; `GET http://other/jmap` and `*` are unknown paths. Names of fields compare without case, in any order. `HEAD` on each path: `405`. A refusal after which the server closes has `Connection: close`, one after which it does not has none. Row 9 with each of the four account states that are not `active`. The order of the errors of one call, with calls that are wrong in two ways.
-2. A match over all variants of `door::Refusal`, `dpop::Refusal`, `dpop::Error` and `inkfold_wire::Error`, without a wildcard arm, so that a new variant does not compile until it has an answer.
+2. A match over all variants of `door::RequestRefusal` (*corrected*: it said `door::Refusal`), `dpop::Refusal`, `dpop::Error` and `inkfold_wire::Error`, without a wildcard arm, so that a new variant does not compile until it has an answer.
 3. `inv_11_…`: another member's id, an unknown one, a malformed one and `install` give **equal bytes** but for `DPoP-Nonce` and `Date`, for each method of the table.
 4. `inv_4_…`: each endpoint of decision 1 with a revoked, an unknown and a suspended caller; nothing behind row 14 has run. In public mode the revoked one fails at the handshake.
 5. The Session: the writer, given all five names, gives the example byte for byte. The running server names only what it serves. `state` changes when the login name changes and not otherwise; a capability without a method is not there, and `using` with it is refused.
@@ -702,7 +709,7 @@ Names carry the ids of the invariants. *Each side* means just below and just abo
 
 **The client library (it needs a card)**
 
-21. The answer to a refresh that was given up, or that began before a login, arrives late: it is dropped. Both tokens of the new pair get *`invalid_token`*: the kept one is sent once, and only then the password is asked for, unless the `Date` rule of decision 5 holds: then the kept one is not sent (*corrected*). Two processes of one client that want to refresh together send one refresh. After a refresh with the token of the newest pair only that token is kept. A logout that gets no answer, `429`, `403`, `500` or `503`: the tokens are still stored; after `204` none is, the kept one included.
+21. The answer to a refresh that was given up, or that began before a login, arrives late: it is dropped. Both tokens of the new pair get *`invalid_token`*: the kept one is sent, with the retries of decision 5, and the password is asked for only when it gets *`invalid_token`*, unless the `Date` rule of decision 5 holds: then the kept one is not sent (*corrected*). Two processes of one client that want to refresh together send one refresh. After a refresh with the token of the newest pair only that token is kept. A logout that gets no answer, `429`, `403`, `500` or `503`: the tokens are still stored; after `204` none is, the kept one included.
 
 ## What this does not decide
 

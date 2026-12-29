@@ -105,7 +105,8 @@ allow edge-gate rustix tokio
 never vault-core inkfold-crypto
 never vault-auth inkfold-crypto
 # Card T20c1: the HTTP connection of the vault. hyper without axum is the CTO's decision at gate G3.
-allow vault-core hyper inkfold-obs tokio
+# Card T20c2: sha2, for the hash of a body that the proof has signed.
+allow vault-core hyper inkfold-obs sha2 tokio
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

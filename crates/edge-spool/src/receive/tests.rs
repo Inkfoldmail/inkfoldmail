@@ -26,6 +26,7 @@ mod bytes;
 mod deadlines;
 mod failures;
 mod stops;
+mod stress;
 
 const ACCOUNT: [u8; 16] = [
     0xa0, 0xa1, 0xa2, 0xa3, 0xa4, 0xa5, 0xa6, 0xa7, 0xa8, 0xa9, 0xaa, 0xab, 0xac, 0xad, 0xae, 0xaf,
@@ -100,16 +101,25 @@ struct Dir(PathBuf);
 impl Dir {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let name = format!(
-            "{PLACE}-{}-{}",
-            std::process::id(),
-            NEXT.fetch_add(1, SeqCst)
-        );
-        let root = std::env::temp_dir().join(name);
-        for dir in ["tmp", "ready"] {
-            fs::create_dir_all(root.join(dir)).unwrap();
+        loop {
+            if let Some(dir) = Self::with_number(NEXT.fetch_add(1, SeqCst)) {
+                return dir;
+            }
         }
-        Self(root)
+    }
+
+    /// None if a directory of this name is there: an earlier process with the same id was killed and left it.
+    fn with_number(number: usize) -> Option<Self> {
+        let name = format!("{PLACE}-{}-{number}", std::process::id());
+        let root = std::env::temp_dir().join(name);
+        match fs::create_dir(&root) {
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => return None,
+            made => made.unwrap(),
+        }
+        for dir in ["tmp", "ready"] {
+            fs::create_dir(root.join(dir)).unwrap();
+        }
+        Some(Self(root))
     }
 
     fn files(&self, dir: &str) -> Vec<PathBuf> {
@@ -155,6 +165,13 @@ impl Drop for Dir {
     fn drop(&mut self) {
         fs::remove_dir_all(&self.0).ok();
     }
+}
+
+#[test]
+fn a_directory_that_was_left_is_not_used_again() {
+    let left = Dir::with_number(usize::MAX).unwrap();
+    assert!(Dir::with_number(usize::MAX).is_none());
+    assert_eq!(left.count(), (0, 0));
 }
 
 // The store.

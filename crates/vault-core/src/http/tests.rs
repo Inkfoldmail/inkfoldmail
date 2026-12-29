@@ -1,6 +1,8 @@
 //! Real requests: a listener on loopback, and a client that writes and compares raw bytes. Every expected byte is
 //! typed from SCR-060 and card T20c1, and none is taken from the code.
 
+mod bodies;
+mod ceiling;
 mod fakes;
 mod library;
 mod limits;

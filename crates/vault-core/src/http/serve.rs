@@ -1,12 +1,17 @@
 //! The accept loop, the limits of a connection, and the one order of the checks (SCR-060, decision 3).
 
+use std::fmt;
+use std::future::poll_fn;
 use std::io::{self, ErrorKind};
+use std::pin::pin;
 use std::sync::Arc;
+use std::task::Poll;
 use std::time::Duration;
 
 use hyper::body::{Body, Incoming};
 use hyper::header::{
     AUTHORIZATION, CONTENT_ENCODING, CONTENT_TYPE, HOST, HeaderMap, HeaderName, HeaderValue,
+    TRANSFER_ENCODING,
 };
 use hyper::http::request::Parts;
 use hyper::server::conn::http1::Builder;
@@ -16,11 +21,15 @@ use inkfold_obs::warn;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::Semaphore;
-use tokio::time::{Instant, sleep};
+use tokio::task::JoinSet;
+use tokio::time::{Instant, sleep, timeout};
 
 use super::answer::{Answer, Nonce, Refusal, Whole, respond};
+use super::body::{Failure, gather};
+use super::ceiling::{AnswerShare, Ceiling, MOST_ANSWER};
 use super::io::{Io, Timer};
 use super::path::{Route, route};
+use crate::places::Places;
 
 const DPOP: HeaderName = HeaderName::from_static("dpop");
 
@@ -30,13 +39,17 @@ const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
 const FULL_PAUSE: Duration = Duration::from_secs(1);
 
 /// `maxSizeRequest` (SCR-060, decision 2).
-const MOST_REQUEST: u64 = 1_048_576;
+const MOST_REQUEST: usize = 1_048_576;
 /// `maxSizeUpload`: 72 MiB (B5.6).
-const MOST_UPLOAD: u64 = 75_497_472;
+const MOST_UPLOAD: usize = 75_497_472;
 /// A body of `/auth/password/*` (SCR-060, decision 3, row 12).
-const MOST_PASSWORD: u64 = 4_096;
+const MOST_PASSWORD: usize = 4_096;
+/// `maxConcurrentRequests`, for each account and for the API only (SCR-060, decision 2).
+const REQUESTS: usize = 4;
+/// What one request of the API can take of the ceiling: its body and the values read from it, and its answer.
+const MOST_OF_ONE: usize = 2 * MOST_REQUEST + MOST_ANSWER;
 
-/// The limits of the connections.
+/// The limits of the connections and of what they hold.
 #[derive(Clone, Copy, Debug)]
 pub struct Limits {
     /// Bytes of a request line and its fields.
@@ -48,19 +61,41 @@ pub struct Limits {
     pub read: Duration,
     /// For a write that cannot go on.
     pub write: Duration,
+    /// For a whole answer, from its first byte to its last.
+    pub answer: Duration,
+    /// For the next bytes of a body, the first ones included.
+    pub piece: Duration,
+    /// For a whole body, from its first bytes to its last.
+    pub body: Duration,
+    /// For each question to [`Checks`].
+    pub check: Duration,
+    /// For [`Work`]. The answer is given up then, and work that has begun goes on.
+    pub work: Duration,
+    /// For the share of an answer.
+    pub share: Duration,
     /// Open at once.
     pub connections: usize,
+    /// Bytes in all connections together, of bodies held in memory, of the values read from them and of unsent
+    /// answers of the API.
+    pub ceiling: usize,
 }
 
 impl Limits {
-    /// Starting values (card T20c1), to be measured again before real mail.
+    /// Starting values (cards T20c1 and T20c2), to be measured again before real mail.
     pub const START: Self = Self {
         head: 8_192,
         fields: 32,
         buffer: 16_384,
         read: Duration::from_secs(30),
         write: Duration::from_secs(30),
+        answer: Duration::from_mins(5),
+        piece: Duration::from_secs(30),
+        body: Duration::from_mins(1),
+        check: Duration::from_secs(10),
+        work: Duration::from_mins(1),
+        share: Duration::from_secs(5),
         connections: 1_000,
+        ceiling: 75_497_472,
     };
 }
 
@@ -73,16 +108,26 @@ pub struct Settings {
 impl Settings {
     /// `None` if a limit is zero, or so far off that `hyper` or `tokio` would panic on it: a buffer outside
     /// 8,192 to 65,536 bytes, a head above the buffer, more fields than the head has bytes, a deadline above
-    /// an hour.
+    /// an hour. Nor may the ceiling be too low for one request of the API, which would then never be served.
     pub fn new(base: String, limits: Limits) -> Option<Self> {
         let hour = Duration::from_hours(1);
         let fits = (8_192..=65_536).contains(&limits.buffer)
             && (1..=limits.buffer).contains(&limits.head)
             && (1..=limits.head).contains(&limits.fields)
             && (1..=Semaphore::MAX_PERMITS).contains(&limits.connections)
-            && [limits.read, limits.write]
-                .iter()
-                .all(|wait| !wait.is_zero() && *wait <= hour);
+            && limits.ceiling >= MOST_OF_ONE
+            && [
+                limits.read,
+                limits.write,
+                limits.answer,
+                limits.piece,
+                limits.body,
+                limits.check,
+                limits.work,
+                limits.share,
+            ]
+            .iter()
+            .all(|wait| !wait.is_zero() && *wait <= hour);
         fits.then_some(Self { base, limits })
     }
 }
@@ -104,15 +149,22 @@ impl Listener for TcpListener {
 }
 
 /// Who asks, once the first step of the proof has passed.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Caller {
+pub struct Caller<S> {
     /// The text of the account's id.
     pub account: String,
+    /// What the second step needs of the first.
+    pub step: S,
+}
+
+impl<S> fmt::Debug for Caller<S> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("Caller")
+    }
 }
 
 /// What the first step of a proof says, and the state of the account.
-pub enum FirstStep {
-    Passed(Caller, Nonce),
+pub enum FirstStep<S> {
+    Passed(Caller<S>, Nonce),
     Revoked,
     WantsNonce(Nonce),
     NotValid,
@@ -124,9 +176,48 @@ pub enum FirstStep {
     PasswordLoginNeeded(Nonce),
 }
 
-/// The check of the caller. Provisional: card T22b4 puts the real one here, and T20c2 adds the second step.
+/// Why a caller whose first step has passed is let in no further: rows 6, 8 and 9, looked up again.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ended {
+    TokenNotValid,
+    Revoked,
+    WantsNonce,
+    NotValid,
+    Suspended,
+    /// Neither active nor suspended.
+    NotActive,
+    PasswordLoginNeeded,
+    /// Nobody could be asked (SCR-064, decision 4).
+    Away,
+    /// Somebody was asked and gave no good answer.
+    Fault,
+}
+
+impl From<Ended> for Refusal {
+    fn from(ended: Ended) -> Self {
+        match ended {
+            Ended::TokenNotValid => Self::TokenNotValid,
+            Ended::Revoked => Self::Revoked,
+            Ended::WantsNonce => Self::WantsNonce,
+            Ended::NotValid => Self::ProofNotValid,
+            Ended::Suspended => Self::Suspended,
+            Ended::NotActive => Self::Forbidden,
+            Ended::PasswordLoginNeeded => Self::PasswordLoginNeeded,
+            Ended::Away => Self::NotServing,
+            Ended::Fault => Self::Fault,
+        }
+    }
+}
+
+/// The check of the caller. Provisional: card T22b4 has the real one, and T22d4 joins it.
+///
+/// Each call has a deadline, and is dropped where it waits when that passes or the client leaves.
 pub trait Checks: Send + Sync + 'static {
     type Token: Send;
+    /// What the second step needs of the first.
+    type Step: Send;
+    /// A caller whose second step has passed. Only this trait makes one, and only one of these runs a request.
+    type Accepted: Send + Sync + 'static;
 
     /// Whether the vault serves accounts now.
     fn serving(&self) -> impl Future<Output = bool> + Send;
@@ -141,32 +232,84 @@ pub trait Checks: Send + Sync + 'static {
         proof: &str,
         method: &str,
         url: &str,
-    ) -> impl Future<Output = FirstStep> + Send;
+    ) -> impl Future<Output = FirstStep<Self::Step>> + Send;
+
+    /// Row 14, after the last byte of the body: the token, the device and the account looked up again, the proof's
+    /// second step, and the first use of the pair of tokens stored for good. `sha256` is that of the body as sent.
+    fn second_step(
+        &self,
+        caller: Caller<Self::Step>,
+        sha256: [u8; 32],
+    ) -> impl Future<Output = Result<Self::Accepted, Ended>> + Send;
+
+    /// Row 15a, after a wait: the token, the device and the account looked up once more. No proof is checked and
+    /// nothing is stored.
+    fn still_allowed(
+        &self,
+        caller: &Self::Accepted,
+    ) -> impl Future<Output = Result<(), Ended>> + Send;
 }
 
-/// What runs a request. Provisional: until T20c2 puts the second step of the proof in front of it, no real work
-/// may stand here.
+/// What runs a request. `read` and `run` may block: each runs in a blocking thread, and once it has begun to its end,
+/// also when the client has left or the deadline has passed. One that has not begun by then never does.
 pub trait Work: Send + Sync + 'static {
-    /// The body is unread. `None` closes the connection without an answer.
+    type Accepted;
+    /// What a body says.
+    type Request: Send + 'static;
+
+    /// Row 15: what the body says. It changes nothing.
     ///
-    /// If the client leaves, this is dropped where it waits. Work that must end needs a task of its own.
-    fn run(
-        &self,
-        route: Route<'_>,
-        caller: Caller,
-        body: Incoming,
-    ) -> impl Future<Output = Option<Answer>> + Send;
+    /// # Errors
+    /// The refusal of a body that says nothing that this route takes.
+    fn read(&self, route: &Route, body: Vec<u8>) -> Result<Self::Request, Refusal>;
+
+    /// Row 16. An answer of the API has at most [`MOST_ANSWER`] bytes. `None` closes the connection without an answer.
+    fn run(&self, route: Route, caller: Self::Accepted, request: Self::Request) -> Option<Answer>;
+
+    /// An upload, with its body unread. **Provisional: no second step stands in front of it, so no real work may stand
+    /// here.** Card T20c3 replaces it.
+    fn upload(&self, account: &str, body: Incoming) -> impl Future<Output = Option<Answer>> + Send;
 }
 
 /// An error, and so for `hyper` the word to close the connection without an answer. Nobody reads the text.
 type Closed = &'static str;
 
+/// Why there is no answer from the work.
+enum Stop {
+    Refused(Refusal),
+    Closed,
+}
+
+impl From<Refusal> for Stop {
+    fn from(refusal: Refusal) -> Self {
+        Self::Refused(refusal)
+    }
+}
+
+/// What the fields of an answer say about the way to it.
+struct Way {
+    /// There once the first step has passed.
+    nonce: Option<Nonce>,
+    /// Nobody will read the rest of the request.
+    closes: bool,
+}
+
+struct Server<C, W> {
+    base: String,
+    limits: Limits,
+    checks: C,
+    work: W,
+    /// The requests of the API that run now.
+    places: Places<String>,
+    ceiling: Arc<Ceiling>,
+}
+
 /// Accepts connections and serves each in a task of its own. If this is dropped, the open ones go on.
-pub async fn listen<L: Listener>(
+pub async fn listen<L: Listener, C: Checks>(
     mut listener: L,
     settings: Settings,
-    checks: impl Checks,
-    work: impl Work,
+    checks: C,
+    work: impl Work<Accepted = C::Accepted>,
 ) -> ! {
     let Settings { base, limits } = settings;
     let mut builder = Builder::new();
@@ -177,7 +320,14 @@ pub async fn listen<L: Listener>(
         .max_headers(limits.fields)
         .max_buf_size(limits.buffer);
     let places = Arc::new(Semaphore::new(limits.connections));
-    let behind = Arc::new((base, checks, work));
+    let server = Arc::new(Server {
+        base,
+        limits,
+        checks,
+        work,
+        places: Places::new(REQUESTS),
+        ceiling: Ceiling::new(limits.ceiling),
+    });
     let mut said_full: Option<Instant> = None;
     loop {
         let stream = match listener.accept().await {
@@ -206,15 +356,10 @@ pub async fn listen<L: Listener>(
             }
             continue;
         };
-        let behind = Arc::clone(&behind);
-        let service = service_fn(move |request| {
-            let behind = Arc::clone(&behind);
-            async move {
-                let (base, checks, work) = &*behind;
-                serve(request, base, checks, work).await
-            }
-        });
-        let connection = builder.serve_connection(Io::new(stream, limits.write), service);
+        let server = Arc::clone(&server);
+        let service = service_fn(move |request| serve(Arc::clone(&server), request));
+        let stream = Io::new(stream, limits.write, limits.answer);
+        let connection = builder.serve_connection(stream, service);
         tokio::spawn(async move {
             // The error can quote the peer (INV-7), and there is nobody to tell.
             drop(connection.await);
@@ -223,85 +368,219 @@ pub async fn listen<L: Listener>(
     }
 }
 
-/// One request: the checks in their order, and then the work.
-async fn serve(
+/// One request, and the answer to it.
+async fn serve<C: Checks, W: Work<Accepted = C::Accepted>>(
+    server: Arc<Server<C, W>>,
     request: Request<Incoming>,
-    base: &str,
-    checks: &impl Checks,
-    work: &impl Work,
 ) -> Result<Response<Whole>, Closed> {
     let (head, body) = request.into_parts();
-    // Nobody will read the body of a request that is refused, however small it is. `hyper` also closes after
-    // HTTP/1.0, and says neither.
-    let closes = head.version != Version::HTTP_11 || length(&body) != Some(0);
-    let refused = |refusal, nonce| Ok(respond(Answer::Refused(refusal), nonce, closes));
+    let mut way = Way {
+        nonce: None,
+        // Nobody will read the body of a request that is refused, however small it is. `hyper` also closes after
+        // HTTP/1.0, and says neither.
+        closes: head.version != Version::HTTP_11 || length(&body) != Some(0),
+    };
+    let (answer, share) = match server.answer(&head, body, &mut way).await {
+        Ok(answered) => answered,
+        Err(Stop::Refused(refusal)) => (Answer::Refused(refusal), None),
+        Err(Stop::Closed) => return Err("closed without an answer"),
+    };
+    let mut response = respond(answer, share, way.nonce, way.closes);
+    // In the version of the request, or an old client that asks to keep the connection hears that it is kept.
+    *response.version_mut() = head.version;
+    Ok(response)
+}
 
-    let (route, token, proof) = match before_the_proof(&head, checks).await {
-        Ok(passed) => passed,
-        Err(refusal) => return refused(refusal, None),
-    };
-    // The path is all of the target: there is no query, and `hyper` has dropped a `#` and what is behind it.
-    let url = format!("{base}{}", head.uri.path());
-    let first = checks.first_step(token, proof, head.method.as_str(), &url);
-    let (caller, nonce) = match first.await {
-        FirstStep::Passed(caller, nonce) => (caller, nonce),
-        FirstStep::Revoked => return refused(Refusal::Revoked, None),
-        FirstStep::WantsNonce(nonce) => return refused(Refusal::WantsNonce, Some(nonce)),
-        FirstStep::NotValid => return refused(Refusal::ProofNotValid, None),
-        FirstStep::Fault => return refused(Refusal::Fault, None),
-        FirstStep::Suspended(nonce) => return refused(Refusal::Suspended, Some(nonce)),
-        FirstStep::NotActive(nonce) => return refused(Refusal::Forbidden, Some(nonce)),
-        FirstStep::PasswordLoginNeeded(nonce) => {
-            return refused(Refusal::PasswordLoginNeeded, Some(nonce));
-        }
-    };
-    if let Err(refusal) = after_the_proof(route, &caller, &head.headers, length(&body)) {
-        return refused(refusal, Some(nonce));
+impl<C: Checks, W: Work<Accepted = C::Accepted>> Server<C, W> {
+    /// The checks in their order, and then the work.
+    async fn answer(
+        self: &Arc<Self>,
+        head: &Parts,
+        body: Incoming,
+        way: &mut Way,
+    ) -> Result<(Answer, Option<AnswerShare>), Stop> {
+        let (route, token, proof) = self.before_the_proof(head).await?;
+        // The path is all of the target: there is no query, and `hyper` has dropped a `#` and what is behind it.
+        let url = format!("{}{}", self.base, head.uri.path());
+        let first = self
+            .checks
+            .first_step(token, proof, head.method.as_str(), &url);
+        let (refusal, nonce) = match self.in_time(first).await? {
+            FirstStep::Passed(caller, nonce) => {
+                way.nonce = Some(nonce);
+                return self.with_a_caller(route, caller, head, body, way).await;
+            }
+            FirstStep::Revoked => (Refusal::Revoked, None),
+            FirstStep::WantsNonce(nonce) => (Refusal::WantsNonce, Some(nonce)),
+            FirstStep::NotValid => (Refusal::ProofNotValid, None),
+            FirstStep::Fault => (Refusal::Fault, None),
+            FirstStep::Suspended(nonce) => (Refusal::Suspended, Some(nonce)),
+            FirstStep::NotActive(nonce) => (Refusal::Forbidden, Some(nonce)),
+            FirstStep::PasswordLoginNeeded(nonce) => (Refusal::PasswordLoginNeeded, Some(nonce)),
+        };
+        way.nonce = nonce;
+        Err(refusal.into())
     }
-    let answer = work
-        .run(route, caller, body)
+
+    /// Rows 1b to 7, and of row 8 the bytes of the field.
+    async fn before_the_proof<'a>(
+        &self,
+        head: &'a Parts,
+    ) -> Result<(Route, C::Token, &'a str), Refusal> {
+        if head.version != Version::HTTP_11 || only(&head.headers, HOST).is_none() {
+            return Err(Refusal::NotRequest);
+        }
+        if !self.in_time(self.checks.serving()).await? {
+            return Err(Refusal::NotServing);
+        }
+        let route = route(&head.method, &head.uri)?;
+        let token = only(&head.headers, AUTHORIZATION)
+            .and_then(credentials)
+            .ok_or(Refusal::NoCredentials)?;
+        let token = self.in_time(self.checks.token(token)).await?;
+        let token = token.ok_or(Refusal::TokenNotValid)?;
+        let proof = only(&head.headers, DPOP)
+            .and_then(|proof| proof.to_str().ok())
+            .filter(|proof| proof.bytes().all(|byte| byte.is_ascii_graphic()))
+            .ok_or(Refusal::ProofNotValid)?;
+        Ok((route, token, proof))
+    }
+
+    /// Rows 10 to 16. Whatever ends it before the work gives the place and the shares back.
+    async fn with_a_caller(
+        self: &Arc<Self>,
+        route: Route,
+        caller: Caller<C::Step>,
+        head: &Parts,
+        body: Incoming,
+        way: &mut Way,
+    ) -> Result<(Answer, Option<AnswerShare>), Stop> {
+        let declared = length(&body);
+        let (most, too_long) = after_the_proof(&route, &caller.account, &head.headers, declared)?;
+        if let Route::Upload { account } = &route {
+            let upload = timeout(self.limits.work, self.work.upload(account, body));
+            let answer = upload.await.ok().flatten().ok_or(Stop::Closed)?;
+            return Ok((answer, None));
+        }
+        let is_api = route == Route::Api;
+        let account = caller.account.clone();
+        // Of row 12 what is behind the length: a place, and the share for the body and the values read from it.
+        let place = if is_api {
+            let place = self.places.take(account.clone());
+            Some(place.ok_or(Refusal::TooManyRequests)?)
+        } else {
+            None
+        };
+        let most = declared.unwrap_or(most);
+        let share = self.ceiling.take(2 * most).ok_or(Refusal::NotServing)?;
+
+        let Limits {
+            piece, body: whole, ..
+        } = self.limits;
+        let body = match gather(body, most, piece, whole).await {
+            Ok(body) => body,
+            Err(Failure::TooLong) => return Err(too_long.into()),
+            Err(Failure::Gone) => return Err(Stop::Closed),
+        };
+        way.closes = false;
+
+        let second = self.checks.second_step(caller, body.sha256);
+        let accepted = self.in_time(second).await?.map_err(Refusal::from)?;
+
+        // The thread owns the place and the share while it runs, and gives them back only if it comes to an end.
+        let owned = (place, share);
+        let (owned, route, request) = self
+            .blocking(move |server| {
+                let request = server.work.read(&route, body.bytes);
+                (owned, route, request)
+            })
+            .await
+            // Nothing can have changed yet, so the client may know.
+            .ok_or(Refusal::Fault)?;
+        let request = request?;
+
+        let mut share = if is_api {
+            Some(self.answers_share(&account, &accepted).await?)
+        } else {
+            None
+        };
+        self.blocking(move |server| {
+            let mut answer = server.work.run(route, accepted, request)?;
+            drop(owned);
+            match (&mut answer, &mut share) {
+                (Answer::Done(bytes), Some(share)) if bytes.len() <= MOST_ANSWER => {
+                    // Room that the bytes do not fill would be held and not counted.
+                    bytes.shrink_to_fit();
+                    share.shrink(bytes.len());
+                }
+                (Answer::Done(_), Some(_)) => {
+                    return Some((Answer::Refused(Refusal::Fault), None));
+                }
+                _ => {}
+            }
+            Some((answer, share))
+        })
         .await
-        .ok_or("closed without an answer")?;
-    Ok(respond(answer, Some(nonce), closes))
+        .flatten()
+        // Whether work that panics or takes too long has changed anything is not known, and `serverFail` would say
+        // that it has not (RFC 8620, 3.6.2).
+        .ok_or(Stop::Closed)
+    }
+
+    /// Row 15a.
+    async fn answers_share(
+        &self,
+        account: &str,
+        caller: &C::Accepted,
+    ) -> Result<AnswerShare, Refusal> {
+        let mut share = pin!(self.ceiling.answer(account));
+        if let Poll::Ready(share) = poll_fn(|cx| Poll::Ready(share.as_mut().poll(cx))).await {
+            return Ok(share);
+        }
+        let share = timeout(self.limits.share, share).await;
+        let share = share.map_err(|_| Refusal::NotServing)?;
+        self.in_time(self.checks.still_allowed(caller)).await??;
+        Ok(share)
+    }
+
+    /// The answer of a check. One that does not come in time is a fault of ours (SCR-064, decision 4).
+    async fn in_time<T>(&self, check: impl Future<Output = T>) -> Result<T, Refusal> {
+        let answer = timeout(self.limits.check, check).await;
+        answer.map_err(|_| Refusal::Fault)
+    }
+
+    /// Runs `work` in a blocking thread, and waits for it as long as the limits say. `None` if it panics or takes
+    /// longer. Work that has begun then goes on to its end. Work that still waits for a thread never begins, also when
+    /// the client has left: the right to it may have ended since.
+    async fn blocking<T: Send + 'static>(
+        self: &Arc<Self>,
+        work: impl FnOnce(&Self) -> T + Send + 'static,
+    ) -> Option<T> {
+        let server = Arc::clone(self);
+        // Unlike the handle of a task, a set that is dropped takes back what has not begun.
+        let mut running = JoinSet::new();
+        running.spawn_blocking(move || work(&server));
+        let done = timeout(self.limits.work, running.join_next()).await;
+        done.ok()??.ok()
+    }
 }
 
 /// The declared length of a body, 0 for a request without one, and `None` for a chunked one.
-fn length(body: &Incoming) -> Option<u64> {
-    body.size_hint().exact()
+fn length(body: &Incoming) -> Option<usize> {
+    let bytes = body.size_hint().exact()?;
+    Some(usize::try_from(bytes).unwrap_or(usize::MAX))
 }
 
-/// Rows 1b to 7, and of row 8 the bytes of the field.
-async fn before_the_proof<'a, C: Checks>(
-    head: &'a Parts,
-    checks: &C,
-) -> Result<(Route<'a>, C::Token, &'a str), Refusal> {
-    if head.version != Version::HTTP_11 || only(&head.headers, HOST).is_none() {
-        return Err(Refusal::NotRequest);
-    }
-    if !checks.serving().await {
-        return Err(Refusal::NotServing);
-    }
-    let route = route(&head.method, &head.uri)?;
-    let token = only(&head.headers, AUTHORIZATION)
-        .and_then(credentials)
-        .ok_or(Refusal::NoCredentials)?;
-    let token = checks.token(token).await.ok_or(Refusal::TokenNotValid)?;
-    let proof = only(&head.headers, DPOP)
-        .and_then(|proof| proof.to_str().ok())
-        .filter(|proof| proof.bytes().all(|byte| byte.is_ascii_graphic()))
-        .ok_or(Refusal::ProofNotValid)?;
-    Ok((route, token, proof))
-}
-
-/// Rows 10 to 12: the account in the path, the fields of the body, the declared length.
+/// Rows 10 to 12: the account in the path, the fields of the body, the declared length. The most bytes that the body
+/// may have, and the refusal of a longer one.
 fn after_the_proof(
-    route: Route<'_>,
-    caller: &Caller,
+    route: &Route,
+    caller: &str,
     headers: &HeaderMap,
-    length: Option<u64>,
-) -> Result<(), Refusal> {
+    length: Option<usize>,
+) -> Result<(usize, Refusal), Refusal> {
     if let Route::Upload { account } | Route::Download { account, .. } = route
-        && account != caller.account
+        && account != caller
     {
         return Err(Refusal::Forbidden);
     }
@@ -326,7 +605,7 @@ fn after_the_proof(
         ),
         Route::Session | Route::Download { .. } | Route::WebSocket | Route::Logout => {
             return if length == Some(0) && !headers.contains_key(CONTENT_ENCODING) {
-                Ok(())
+                Ok((0, Refusal::NotRequest))
             } else {
                 Err(Refusal::NotRequest)
             };
@@ -335,13 +614,18 @@ fn after_the_proof(
     if only(headers, CONTENT_TYPE).is_none_or(|here| here != kind) {
         return Err(wrong_kind);
     }
-    if headers.contains_key(CONTENT_ENCODING) {
+    // A coding of the transfer is one of the body by another door.
+    let chunked = |value: &HeaderValue| value == "chunked";
+    if headers.contains_key(CONTENT_ENCODING)
+        || headers.contains_key(TRANSFER_ENCODING)
+            && !only(headers, TRANSFER_ENCODING).is_some_and(chunked)
+    {
         return Err(Refusal::NotRequest);
     }
     if length.is_some_and(|bytes| bytes > most) {
         return Err(too_long);
     }
-    Ok(())
+    Ok((most, too_long))
 }
 
 /// The value of a field that is there exactly once.

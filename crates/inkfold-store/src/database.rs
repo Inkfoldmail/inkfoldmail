@@ -3,7 +3,7 @@
 
 use std::collections::HashSet;
 use std::ops::Deref;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
@@ -11,9 +11,12 @@ use rusqlite::{Connection, Transaction, TransactionBehavior};
 use crate::blobs::FsBlobStore;
 use crate::{AccountUuid, StoreError};
 
+mod create;
 mod insert;
+mod limit;
 #[cfg(test)]
 mod sources;
+mod sweep;
 #[cfg(test)]
 mod tests;
 
@@ -91,13 +94,23 @@ enum Step {
     Committed,
     RollBack,
     DropBlob,
+    DropFile,
+    MakeFile,
+    StartLog,
+    SyncName,
+    Tables,
 }
 
 /// Hears of each step. An error of it counts as an error of that step.
 type Hook = Box<dyn Fn(Step, Option<&Connection>) -> Result<(), StoreError> + Send + Sync>;
 
 /// The account databases. Every connection that the store uses comes out of here, checked.
+///
+/// A process has exactly one for a data directory, and every way into the store shares it. Only the store in
+/// which a commit failed knows that the account is not settled: the sweep of a second one would delete the
+/// blob, and the row that names it can come back after a crash.
 pub(crate) struct AccountStore {
+    data: PathBuf,
     databases: Box<dyn Databases>,
     blobs: FsBlobStore,
     /// The accounts in which every row that can be seen is on the disk. A process starts with none: the one
@@ -120,6 +133,7 @@ impl AccountStore {
             return Err(StoreError::RelativePath);
         }
         Ok(Self {
+            data: data.to_owned(),
             databases: Box::new(databases),
             blobs: FsBlobStore::new(data.to_owned()),
             settled: Mutex::default(),
@@ -143,6 +157,33 @@ impl AccountStore {
     /// After a commit or a rollback that failed. The caller still holds the writer.
     fn unsettle(&self, a: AccountUuid) {
         self.settled().remove(&a);
+    }
+
+    /// Ends a transaction that changes nothing. The caller still holds the writer.
+    ///
+    /// # Errors
+    /// If it fails, the account is not settled any more.
+    fn roll_back(&self, a: AccountUuid, transaction: Transaction<'_>) -> Result<(), StoreError> {
+        self.step(Step::RollBack, Some(&transaction))
+            // Asks first whether a transaction is open: on a full disk SQLite has rolled back by itself.
+            .and_then(|()| Ok(transaction.finish()?))
+            .inspect_err(|_| self.unsettle(a))
+    }
+
+    /// `writer` is the connection of `transaction`. The caller still holds it.
+    ///
+    /// # Errors
+    /// If it fails, the commit may have taken effect all the same, and the account is not settled any more.
+    fn commit(
+        &self,
+        a: AccountUuid,
+        writer: &Connection,
+        transaction: Transaction<'_>,
+    ) -> Result<(), StoreError> {
+        self.step(Step::Commit, Some(&transaction))
+            .and_then(|()| Ok(transaction.commit()?))
+            .and_then(|()| self.step(Step::Committed, Some(writer)))
+            .inspect_err(|_| self.unsettle(a))
     }
 
     /// Brings every row that can be seen onto the disk, unless that is known already. `writer` is the only

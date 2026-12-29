@@ -4,6 +4,7 @@
 
 pub mod database;
 pub mod dpop;
+pub mod gate;
 pub mod login;
 pub mod opaque;
 pub mod proofs;

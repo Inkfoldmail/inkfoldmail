@@ -1,6 +1,6 @@
 # SCR-076: The protocol of the push relay, for more than Apple
 
-- Status: **proposed.** Not in force. A Fable 5.2 check of 2026-12-29 (pull request 121) said "accept after changes". This version has its findings and the CTO's rulings on them worked in, and has not been checked again. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. Not reviewed by a cryptographer.** **Not settled by this:** the `fcm` row stays a proposal, because RS256 is not ruled, and card T40e stays held; how an install signs up (H11) stays the CEO's and open. The acceptance releases no card. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.8 ("Protocol", "Payload size", "Relay behaviour", "Web Push", "Fallbacks"); B1.1 (FR-7); B2.1 (A12); B2.3 (the row "Push handles", the relay's half); B2.4 ("Push"); B6.2 (two labels); Appendix B (the row "APNs")
@@ -9,7 +9,7 @@
 - Human review needed: B6.9 before real mail. The CEO: H11 (how an install signs up), every provider account, and the relay's host (questions at the end)
 - Sources: B5.8, B2.3, INV-14; O-32 (`spec/crypto.md:1071`); H11 and finding R-31 (`adr/000-decisions.md:246`); R-32; ADR-005, 010 and 020 (**proposed**); SCR-053, 061; SCR-066, points h and i (accepted by the CTO on 2026-12-29 in pull request 117, not on `main` when this was written); the providers' pages, read 2026-12-29 and listed at the end
 
-*Observed*: read in the named text or page. *Computed*: by [`076-relay-protocol.py`](076-relay-protocol.py), beside this file. It is not under `vectors/`, because a file there is a frozen contract with a line in `contracts.lock`; whoever accepts this request decides whether it moves there. *Worked out*, *judgment*, *recalled*: as in the other requests.
+*Observed*: read in the named text or page. *Computed*: by [`076-relay-protocol.py`](076-relay-protocol.py), beside this file. It is not under `vectors/`, because a file there is a frozen contract with a line in `contracts.lock`; whether it moves there is not decided. *Worked out*, *judgment*, *recalled*: as in the other requests.
 This takes the relay's protocol out of SCR-008, which is not written. The feature table stays there. It stands in for `spec/relay.md` (B11.3) until that is written.
 
 ## Summary
@@ -89,7 +89,7 @@ INV-14: the relay "receives only `{handle, ct, prio, ttl}`". B5.8 puts `install_
 
 ### 3. A handle belongs to one install
 
-**The CTO ruled on 2026-12-29 that the relay binds a handle to an install.** R-31 asks for that and for an expiry, and the recommendation under H11 has both. H11 itself stays open for the CEO on what it asks, how an install signs up. Not ruled: how the handle is bound.
+**The CTO ruled on 2026-12-29 that the relay binds a handle to an install.** R-31 asks for that and for an expiry, and the recommendation under H11 has both. H11 itself stays open for the CEO on what it asks, how an install signs up. How it is bound: option (a), accepted with this request.
 
 | Option | For | Against |
 |---|---|---|
@@ -210,7 +210,7 @@ The relay waits for the provider's answer and keeps no push. **The queue is the 
 
 Where the vault keeps a handle and what wakes a device (SCR-077); the relay's own keys and files, its name and its certificate; the app's side of each provider; previews; Web Push and UnifiedPush; a relay that somebody else runs (B5.8 allows it, with an app of their own).
 
-**RS256 for Google's service is not ruled.** The spec names RSA with SHA-256 for DKIM only (B5.4). The pilot has no push through Google (the CTO, 2026-12-29), so the row `fcm` stays a proposal and card T40e is held. The rest of this request does not need it.
+**RS256 for Google's service is not ruled.** The spec names RSA with SHA-256 for DKIM only (B5.4). The pilot has no push through Google (the CTO, 2026-12-29), so the row `fcm` stays a proposal, outside the acceptance of this request, and card T40e is held. The rest of this request does not need it.
 
 ## The CTO's rulings that this request rests on (2026-12-29)
 
@@ -238,9 +238,9 @@ B6.2: `inkfoldmail/v1/sig/relay-push`, `inkfoldmail/v1/relay-work`.
 Appendix B, "APNs (relay only)": "`hyper` with HTTP/2, at G3".
 `spec/crypto.md`: labels `inkfoldmail/v1/sig/relay-push` and `inkfoldmail/v1/relay-work`; O-32 answered, K-66 falls away.
 
-## Draft row for `docs/company/decisions.md`
+## The row in `docs/company/decisions.md`
 
-| 2026-12-29 | SCR-076 accepted, for building with test keys only: the relay's protocol. A device registers with its push service (`apns`, `apns-sandbox`, `fcm`, `wns`); a push is the four members of INV-14, `ct` all zero bytes, and is signed in header fields; the first valid push binds a handle to its install, and one with `ttl` 0 goes to no service; the relay stores the hash of a handle, and which install a device belongs to, and sends every service a constant text. How an install signs up (H11) and every provider account stay the CEO's. | CTO, under the CEO's delegation | The CEO named four native platforms and B5.8 knows Apple only. | The vault registers for the app; a seal inside TLS; Web Push. | Not reviewed by a cryptographer (B6.9). A copy of the relay's table shows which devices share an install. |
+| 2026-12-29 | SCR-076 accepted, for building with test keys only: the relay's protocol. A device registers with its push service (`apns`, `apns-sandbox`, `fcm`, `wns`); a push is the four members of INV-14, `ct` all zero bytes, and is signed in header fields; the first valid push binds a handle to its install, and one with `ttl` 0 goes to no service; the relay stores the hash of a handle, and which install a device belongs to, and sends every service a constant text. **Not settled:** the `fcm` row stays a proposal, because RS256 is not ruled, and card T40e stays held; how an install signs up (H11) is open and the CEO's, and so is every provider account. No card is released. | CTO, under the CEO's delegation | The CEO named four native platforms and B5.8 knows Apple only. | The vault registers for the app; a seal inside TLS; Web Push. | Not reviewed by a cryptographer (B6.9). A copy of the relay's table shows which devices share an install. |
 
 ## Not checked
 

@@ -1,6 +1,6 @@
 # SCR-077: What wakes a device, and where the vault keeps a push handle
 
-- Status: **proposed.** Not in force. A Fable 5.2 check of 2026-12-29 (pull request 121) said "accept after changes". This version has its findings and the CTO's rulings on them worked in, and has not been checked again. The CEO allowed the vault to **store** the handle. **Decision 3(a), a call without a user that reads the handle and hands it out, is asked of the CEO, not answered**; nothing is built on it before that. `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. Not reviewed by a cryptographer.** **Decision 3(a) is NOT accepted: asked of the CEO, not answered; card T26c1 waits.** The CEO allowed the vault to **store** the handle, and no more. The acceptance releases no card. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.5 (`device`, `push_outbox`, commit step 2), B5.8 ("Vault behaviour", "Fallbacks"), B11.6 (T26). **B2.3 stays as it is**, and decision 4 departs from it for a time. Also SCR-038, decision 6 (accepted), if the CEO says yes; and `spec/crypto.md`, K-25, K-47 and O-10
@@ -131,9 +131,9 @@ Row 1 of `relay_registration` (B5.5). It is made when a relay is configured and 
 
 1. **The CEO: asked of the CEO, not answered.** May *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? It reads nothing else, and only when it has just stored a new message in that account's Inbox. **Told to the CEO with the question, not answered:** the handle lies unencrypted in the account's file and in its backups. Recommendation: yes. *High confidence.* With no, handles are kept in memory only, and after a restart of the vault a closed app gets no notice until it is opened.
 
-## Draft row for `docs/company/decisions.md`
+## The row in `docs/company/decisions.md`
 
-| 2026-12-29 | SCR-077 accepted: a new message in the Inbox wakes each device with a handle; one waiting push for each device, in memory, 24 hours at most; the handle lies in a table of its own in the account's file, **not encrypted**, until O-31 is answered. That *insert a delivery* gives the handles back is not accepted by this row: asked of the CEO, not answered. | CTO, under the CEO's delegation. The CEO's answer on storing the handle has a row of its own | `push_outbox` was for previews, and draining it would need a new way into every account. | The table of B5.5; a fifth call; an encrypted column whose key lies beside it; handles in memory only. | **The handle is not encrypted at rest:** it lies in the clear in the account's file and in every copy of it, against B2.3 as it stands. A restart of the vault loses the pushes that wait. |
+| 2026-12-29 | SCR-077 accepted, for building with test keys only: a new message in the Inbox wakes each device with a handle; one waiting push for each device, in memory, 24 hours at most; the handle lies in a table of its own in the account's file, **not encrypted**, until O-31 is answered. **Decision 3(a), that *insert a delivery* gives the handles back, is NOT accepted: asked of the CEO, not answered; card T26c1 waits.** No card is released. | CTO, under the CEO's delegation. The CEO's answer on storing the handle has a row of its own | `push_outbox` was for previews, and draining it would need a new way into every account. | The table of B5.5; a fifth call; an encrypted column whose key lies beside it; handles in memory only. | **The handle is not encrypted at rest:** it lies in the clear in the account's file and in every copy of it, against B2.3 as it stands. Not reviewed by a cryptographer. A restart of the vault loses the pushes that wait. |
 
 ## Not checked
 

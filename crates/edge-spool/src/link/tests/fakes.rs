@@ -83,7 +83,9 @@ pub struct Reading {
 /// A record that was read, or one that was written whole.
 pub struct Held {
     record: u8,
-    _held: Arc<()>,
+    /// Only counted, by [`FakePort::held`].
+    #[expect(dead_code, reason = "its life is what counts")]
+    mark: Arc<()>,
 }
 
 #[derive(Default)]
@@ -170,8 +172,8 @@ impl FakePort {
     }
 
     fn hold(&self, record: u8) -> Held {
-        let _held = Arc::clone(&self.held);
-        Held { record, _held }
+        let mark = Arc::clone(&self.held);
+        Held { record, mark }
     }
 }
 

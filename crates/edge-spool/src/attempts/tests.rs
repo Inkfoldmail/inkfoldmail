@@ -505,6 +505,59 @@ enum Stops {
     InTheRecord,
 }
 
+impl Stops {
+    /// Its port, and how many bytes go out behind the `Hello`.
+    fn port(self) -> (FakePort, usize) {
+        let port = FakePort::default();
+        let mut written = 0;
+        match self {
+            Self::Reading => port.reading(
+                1,
+                Reading {
+                    takes: seconds(100),
+                    fails: None,
+                },
+            ),
+            Self::InTheRead => {
+                let fails = Some(NotRead::Spool);
+                port.reading(
+                    1,
+                    Reading {
+                        takes: seconds(3),
+                        fails,
+                    },
+                );
+            }
+            Self::Writing | Self::WritingGoesOn => {
+                port.body(
+                    1,
+                    Body {
+                        size: 3 * PIPE,
+                        piece: 100,
+                        ..SMALL
+                    },
+                );
+                written = PIPE;
+            }
+            Self::InTheRecord => {
+                let breaks = Some((4, Some(NotWhole::Spool)));
+                port.body(
+                    1,
+                    Body {
+                        piece: 4,
+                        breaks,
+                        ..SMALL
+                    },
+                );
+                written = 4;
+            }
+            Self::Unanswered => written = 4 * SMALL.size,
+            _ => {}
+        }
+        (port, written)
+    }
+}
+
 /// SCR-054, decision 4: "no attempt follows in this process".
 #[test]
 fn a_stopped_spool_ends_one_connection_at_most_and_no_other_is_opened() {
@@ -528,55 +581,14 @@ fn a_stopped_spool_ends_one_connection_at_most_and_no_other_is_opened() {
     for stops in [&up[..], &down].concat().repeat(50) {
         paused(async {
             let dial = Dial::new(false);
-            let port = FakePort::default();
-            let takes = seconds(100);
+            let (port, mut written) = stops.port();
             let mut vault = None;
-            // How many bytes go out behind the `Hello`.
-            let mut written = 0;
             match stops {
                 Stops::BeforeTheFirstAttempt => port.stop_the_spool(),
                 Stops::Opening => dial.meets(Meets::Silence),
                 Stops::Greeting => vault = Some(dial.vault(&[]).await),
                 Stops::Waiting => {}
                 _ => vault = Some(dial.vault(&welcome(1)).await),
-            }
-            match stops {
-                Stops::Reading => port.reading(1, Reading { takes, fails: None }),
-                Stops::InTheRead => {
-                    let fails = Some(NotRead::Spool);
-                    port.reading(
-                        1,
-                        Reading {
-                            takes: seconds(3),
-                            fails,
-                        },
-                    );
-                }
-                Stops::Writing | Stops::WritingGoesOn => {
-                    port.body(
-                        1,
-                        Body {
-                            size: 3 * PIPE,
-                            piece: 100,
-                            ..SMALL
-                        },
-                    );
-                    written = PIPE;
-                }
-                Stops::InTheRecord => {
-                    let breaks = Some((4, Some(NotWhole::Spool)));
-                    port.body(
-                        1,
-                        Body {
-                            piece: 4,
-                            breaks,
-                            ..SMALL
-                        },
-                    );
-                    written = 4;
-                }
-                Stops::Unanswered => written = 4 * SMALL.size,
-                _ => {}
             }
             let work = async {
                 if let Some(vault) = &mut vault {

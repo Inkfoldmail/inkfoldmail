@@ -173,7 +173,8 @@ impl Link {
     ) -> Ended {
         self.window.link_up();
         let mut not_in_flight = 0;
-        let run = self.run(stream, port, notice, &mut not_in_flight);
+        // In a box, because each future around it would hold its buffer twice.
+        let run = Box::pin(self.run(stream, port, notice, &mut not_in_flight));
         let why = match unless_stopped(port, run).await {
             Ok(Err(why)) => why,
             Err(SpoolStopped) => End::SpoolStopped,
@@ -196,12 +197,7 @@ impl Link {
             record: up,
         });
         let (mut input, output) = io::split(stream);
-        let output = Watched {
-            inner: output,
-            notes: &notes,
-            start: self.start,
-            record: false,
-        };
+        let output = Watched::new(output, &notes, self.start);
         let mut incoming = Incoming::new();
         let mut buffer = [0; READ];
         // When the last byte arrived.
@@ -213,11 +209,7 @@ impl Link {
         let mut reading = pin!(None);
         let mut read: Option<(Key, P::Record)> = None;
         let stop = AtomicBool::new(false);
-        let mut sent = Sent {
-            going: None,
-            unanswered: Vec::with_capacity(IN_FLIGHT),
-            tell_at: None,
-        };
+        let mut sent = Sent::new(&stop, not_in_flight);
         // Either the writing half is free, or `writing` has it and `sent.going` names the record, none for a `Ping`.
         let mut free = Some(output);
         let mut writing = pin!(None);
@@ -272,7 +264,7 @@ impl Link {
             select! {
                 arrived = within(self.start, Some(late), input.read(&mut buffer)), if !stuck => {
                     let now = self.start.elapsed();
-                    let mut unread = match arrived {
+                    let unread = match arrived {
                         Some(Ok(length @ 1..)) => buffer.get(..length).unwrap_or_default(),
                         Some(_) => return Err(End::Closed),
                         None => match look(&notes).late(heard, stalled, times.silent, now) {
@@ -281,26 +273,12 @@ impl Link {
                         },
                     };
                     heard = now;
-                    while let Some(frame) = incoming
-                        .next(&mut unread, now, &mut Budget::new(LARGEST_FRAME))
-                        .map_err(End::Refused)?
-                    {
-                        if self.frame(frame, now, &mut sent, &stop, port, notice)? == Some(Answer::NotInFlight) {
-                            *not_in_flight = not_in_flight.saturating_add(1);
-                        }
-                    }
+                    self.arrived(unread, now, &mut incoming, &mut sent, port, notice)?;
                 }
                 key = port.next(), if room && !stuck => self.offer(key),
                 (key, done) = turn(reading.as_mut()), if !stuck => {
                     reading.set(None);
-                    match done {
-                        Ok(record) => read = Some((key, record)),
-                        // No byte went out, and the record takes its step (SCR-054, decision 4).
-                        Err(NotRead::Record) => {
-                            let _waits_again = self.window.nack(key, 0, self.start.elapsed());
-                        }
-                        Err(NotRead::Spool) => return Err(End::SpoolStopped),
-                    }
+                    read = self.was_read(key, done)?;
                 }
                 // Not a time in the past: tokio would end the wait before its driver has seen that a socket has room.
                 written = within(self.start, stuck.then_some(now), turn(writing.as_mut())) => {
@@ -313,17 +291,7 @@ impl Link {
                     let (output, whole) = written?;
                     free = Some(output);
                     writing.set(None);
-                    if let Some((key, refused)) = sent.going.take() {
-                        let now = self.start.elapsed();
-                        self.window.body_sent(key, now);
-                        // One that had its `Nack` waits again, and what it `whole` holds is dropped.
-                        if !refused {
-                            sent.unanswered.push((key, whole));
-                            if sent.unanswered.len() >= IN_FLIGHT {
-                                sent.tell_at = Some(now.saturating_add(NO_ANSWER));
-                            }
-                        }
-                    }
+                    self.was_written(&mut sent, whole);
                 }
                 _ = within(self.start, wake, pending::<()>()), if !stuck => {}
             }
@@ -336,25 +304,73 @@ impl Link {
         }
     }
 
+    /// What bytes do that arrived.
+    fn arrived<P: Port>(
+        &mut self,
+        mut unread: &[u8],
+        now: Duration,
+        incoming: &mut Incoming,
+        sent: &mut Sent<'_, P::Sent>,
+        port: &P,
+        notice: &impl Fn(Notice),
+    ) -> Result<(), End> {
+        while let Some(frame) = incoming
+            .next(&mut unread, now, &mut Budget::new(LARGEST_FRAME))
+            .map_err(End::Refused)?
+        {
+            self.frame(frame, now, sent, port, notice)?;
+        }
+        Ok(())
+    }
+
+    /// The first read of a record is over. Gives the record, if it can go.
+    fn was_read<R>(&mut self, key: Key, read: Result<R, NotRead>) -> Result<Option<(Key, R)>, End> {
+        match read {
+            Ok(record) => Ok(Some((key, record))),
+            Err(NotRead::Record) => {
+                // No byte went out, and the record takes its step (SCR-054, decision 4).
+                let _waits_again = self.window.nack(key, 0, self.start.elapsed());
+                Ok(None)
+            }
+            Err(NotRead::Spool) => Err(End::SpoolStopped),
+        }
+    }
+
+    /// The writing half is free again. If it was lent for a record, its body is over; without a `whole` it was
+    /// stopped.
+    fn was_written<S>(&mut self, sent: &mut Sent<'_, S>, whole: Option<S>) {
+        let Some((key, refused)) = sent.going.take() else {
+            return;
+        };
+        let now = self.start.elapsed();
+        self.window.body_sent(key, now);
+        // One that had its `Nack` waits again already, and the right to delete it is dropped here.
+        if !refused {
+            sent.unanswered.push((key, whole));
+            if sent.unanswered.len() >= IN_FLIGHT {
+                sent.tell_at = Some(now.saturating_add(NO_ANSWER));
+            }
+        }
+    }
+
     /// What a frame does.
     fn frame<P: Port>(
         &mut self,
         frame: VaultToEdge<'_>,
         now: Duration,
-        sent: &mut Sent<P::Sent>,
-        stop: &AtomicBool,
+        sent: &mut Sent<'_, P::Sent>,
         port: &P,
         notice: &impl Fn(Notice),
-    ) -> Result<Option<Answer>, End> {
+    ) -> Result<(), End> {
         // `code` has no meaning yet: every one is "try later" (SCR-043, sentence 7).
         let (delivery_id, account, refused) = match frame {
             VaultToEdge::Ack(ack) => (ack.delivery_id, ack.account.0, None),
             VaultToEdge::Nack(nack) => (nack.delivery_id, nack.account.0, Some(nack.retry_after_s)),
             VaultToEdge::KeyBundle(bundle) => {
                 port.key_bundle(bundle.signed);
-                return Ok(None);
+                return Ok(());
             }
-            VaultToEdge::Pong => return Ok(None),
+            VaultToEdge::Pong => return Ok(()),
             VaultToEdge::Welcome(_) => return Err(End::SecondWelcome),
         };
         let key = Key {
@@ -362,65 +378,82 @@ impl Link {
             account,
         };
         let answer = if let Some(retry_after_s) = refused {
-            if !sent.refuse(key, stop) {
-                return Ok(Some(Answer::NotInFlight));
+            if sent.refuse(key) {
+                self.window.nack(key, retry_after_s, now)
+            } else {
+                Answer::NotInFlight
             }
-            self.window.nack(key, retry_after_s, now)
-        } else {
-            let Some(whole) = sent.accept(key)? else {
-                return Ok(Some(Answer::NotInFlight));
-            };
+        } else if let Some(whole) = sent.accept(key)? {
             let answer = self.window.ack(key);
             if answer == Answer::Delivered {
                 port.delivered(whole);
                 let may_be_bad = self.window.may_be_bad();
+                // It falls when such a record arrives after all, so that the next one is told again.
                 if may_be_bad > mem::replace(&mut self.may_be_bad, may_be_bad) {
                     notice(Notice::MayBeBad(may_be_bad));
                 }
             }
             answer
+        } else {
+            Answer::NotInFlight
         };
-        Ok(Some(answer))
+        if answer == Answer::NotInFlight {
+            *sent.not_in_flight = sent.not_in_flight.saturating_add(1);
+        }
+        Ok(())
     }
 }
 
 /// The records that were begun on this connection and have no answer. It is dropped with the connection
 /// (SCR-042). The window counts a record from [`Window::send`] on, before its first byte, so an answer is looked
 /// up here first, and the window hears only of one that is here.
-struct Sent<S> {
+struct Sent<'a, S> {
     /// The record that is being written, until its last flush returned, and whether it had its `Nack`.
     going: Option<(Key, bool)>,
     /// Those whose body is over, at most [`IN_FLIGHT`]. None in place of the `S` if it was stopped.
     unanswered: Vec<(Key, Option<S>)>,
     /// When to tell the operator that no answer comes: none before all places are taken, and after it was told.
     tell_at: Option<Duration>,
+    /// Tells the port to stop the record that is being written.
+    stop: &'a AtomicBool,
+    not_in_flight: &'a mut u64,
 }
 
-impl<S> Sent<S> {
+impl<'a, S> Sent<'a, S> {
+    fn new(stop: &'a AtomicBool, not_in_flight: &'a mut u64) -> Self {
+        Self {
+            going: None,
+            unanswered: Vec::with_capacity(IN_FLIGHT),
+            tell_at: None,
+            stop,
+            not_in_flight,
+        }
+    }
+
     /// An `Ack`: the right to delete the record, or none if it is not here.
     fn accept(&mut self, key: Key) -> Result<Option<S>, End> {
         if self.going.is_some_and(|(going, _)| going == key) {
             return Err(End::EarlyAnswer);
         }
         match self.answered(key) {
-            Some(whole) => whole.map(Some).ok_or(End::EarlyAnswer),
+            Some((_, whole)) => whole.map(Some).ok_or(End::EarlyAnswer),
             None => Ok(None),
         }
     }
 
-    /// A `Nack`: whether the record is here and had none yet. What is still being written is told to `stop`.
-    fn refuse(&mut self, key: Key, stop: &AtomicBool) -> bool {
+    /// A `Nack`: whether the record is here and had none yet. The port is told to stop what is still being written.
+    fn refuse(&mut self, key: Key) -> bool {
         if let Some((_, refused)) = self.going.as_mut().filter(|(going, _)| *going == key) {
-            stop.store(true, Ordering::Relaxed);
+            self.stop.store(true, Ordering::Relaxed);
             return !mem::replace(refused, true);
         }
         self.answered(key).is_some()
     }
 
-    fn answered(&mut self, key: Key) -> Option<Option<S>> {
+    fn answered(&mut self, key: Key) -> Option<(Key, Option<S>)> {
         let index = self.unanswered.iter().position(|(sent, _)| *sent == key)?;
         self.tell_at = None;
-        Some(self.unanswered.swap_remove(index).1)
+        Some(self.unanswered.swap_remove(index))
     }
 }
 
@@ -478,7 +511,16 @@ struct Watched<'a, W> {
     record: bool,
 }
 
-impl<W> Watched<'_, W> {
+impl<'a, W> Watched<'a, W> {
+    fn new(inner: W, notes: &'a Mutex<Notes>, start: Instant) -> Self {
+        Self {
+            inner,
+            notes,
+            start,
+            record: false,
+        }
+    }
+
     /// After each write and flush that did not fail: whether it `waits`, or bytes were taken.
     fn note(&self, waits: bool) {
         let now = self.start.elapsed();

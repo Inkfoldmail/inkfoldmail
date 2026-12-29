@@ -295,6 +295,36 @@ fn a_nack_deletes_nothing_and_counts_only_for_a_record_without_an_answer() {
     }
 }
 
+/// The window counts it as in flight already, so it must not hear of the answer.
+#[test]
+fn an_answer_during_the_first_read_leaves_the_record_as_it_is() {
+    for at in [At::Reading, At::Read] {
+        for ack in [true, false] {
+            paused(async {
+                let mut vault = stands(at).await;
+                let port = Arc::clone(&vault.port);
+                if ack {
+                    vault.ack(1).await;
+                } else {
+                    vault.nack(1, 900).await;
+                }
+                let answered = Instant::now();
+                if at == At::Read {
+                    // The one that has the writer, and the one that fell due meanwhile.
+                    vault.ping().await;
+                    vault.ping().await;
+                }
+                assert_eq!(vault.record().await, 1);
+                assert!(answered.elapsed() <= seconds(20));
+                vault.ack(1).await;
+                sleep(TICK).await;
+                assert_eq!(port.delivered(), [1]);
+                assert_eq!(vault.close().await.1.not_in_flight, 1);
+            });
+        }
+    }
+}
+
 /// SCR-042: "own the taken records for each connection, and drop them when the connection ends".
 #[test]
 fn a_cut_in_every_state_drops_what_the_link_held_and_the_record_arrives_once() {

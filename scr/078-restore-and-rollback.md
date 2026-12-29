@@ -196,7 +196,7 @@ The edge can lie, and gets only that members are shut out; it can stop all mail 
    With SCR-082's tables: a session that forgets has no row; a remembered browser has both rows, no `part` and no token, and `/auth/login/*` refuses its id; after the recovery it is revoked.
    An upload of 192 zero bytes is refused at a password change and at a recovery. A record of zeros in the file: a login ends like one with a wrong password, on the same path.
 5. A kill between the closing and the removal of the mark; then a start.
-6. `rollback` to a `backup-<time>` closes everything, also when nobody was served since, and **also with a forged file `/data/unserved` that names the set.** `rollback` to a `.open` keeps every login too, with a kill at every step, and the old `-wal` is not played into the copy.
+6. `rollback` to a `backup-<time>` closes everything, also when nobody was served since, and **also with a forged file `/data/unserved` that names the set.** Only `rollback` to a `.open` keeps every login, with a kill at every step, and the old `-wal` is not played into the copy.
 7. A migration runs without a `backup`. `rollback` to a `<time>` without an ending is refused and changes nothing. After a `restore` with a `.open` present the next migration makes a new copy. `backup` leaves SCR-072's folders alone, also those older than 35 days. A backup made after a restore and before the next start, then a rollback to it: everything is still closed.
 8. `restore` refuses while either lock is held, and has then changed nothing. The set is still whole after it.
    A failed upgrade, then `backup`: refused with its reason, nothing made, and the `.open` is still there. Then `rollback` to it, a start of the old program, and `backup` works again.

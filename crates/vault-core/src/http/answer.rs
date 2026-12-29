@@ -250,16 +250,16 @@ impl AsRef<[u8]> for Held {
 /// The bytes of a blob, as its reader gives them.
 pub struct Pieces {
     left: u64,
-    pieces: Receiver<Bytes>,
+    from: Receiver<Bytes>,
     /// For the whole blob. The deadline of an answer in `Io` starts again whenever everything so far is sent.
     end: Pin<Box<Sleep>>,
 }
 
 impl Pieces {
     /// `left` is the length of the blob.
-    pub fn new(left: u64, pieces: Receiver<Bytes>, longest: Duration) -> Self {
+    pub fn new(left: u64, from: Receiver<Bytes>, longest: Duration) -> Self {
         let end = Box::pin(sleep(longest));
-        Self { left, pieces, end }
+        Self { left, from, end }
     }
 }
 
@@ -289,7 +289,7 @@ impl Body for Content {
         if blob.end.as_mut().poll(cx).is_ready() {
             return Poll::Ready(Some(Err("too slow")));
         }
-        let piece = ready!(blob.pieces.poll_recv(cx));
+        let piece = ready!(blob.from.poll_recv(cx));
         // The connection ends before the length that is said, so the client knows that it has not got everything.
         let left = piece.as_ref().and_then(|piece| {
             let bytes = u64::try_from(piece.len()).ok()?;

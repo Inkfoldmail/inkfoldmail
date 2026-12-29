@@ -6,14 +6,6 @@ use std::process::Command;
 
 use inkfold_wire::{Budget, Request, read};
 
-/// The memory of this process that is in use, in bytes. An allocator that counts would take `unsafe`.
-fn resident() -> usize {
-    let id = std::process::id().to_string();
-    let output = Command::new("ps").args(["-o", "rss=", "-p", &id]).output();
-    let text = String::from_utf8(output.unwrap().stdout).unwrap();
-    text.trim().parse::<usize>().unwrap() * 1_024
-}
-
 /// The starting values of SCR-060, decision 2: 65,536 items. 32,000 objects with one member each are 64,000.
 #[test]
 fn many_small_objects_take_far_more_than_twice_their_length() {
@@ -23,6 +15,13 @@ fn many_small_objects_take_far_more_than_twice_their_length() {
         bytes: 1_048_576,
         items: 65_536,
         depth: 16,
+    };
+    // The memory of this process that is in use, in bytes. An allocator that counts would take `unsafe`.
+    let resident = || {
+        let id = std::process::id().to_string();
+        let output = Command::new("ps").args(["-o", "rss=", "-p", &id]).output();
+        let text = String::from_utf8(output.unwrap().stdout).unwrap();
+        text.trim().parse::<usize>().unwrap() * 1_024
     };
     let before = resident();
     let request: Request = read(body.as_bytes(), &mut budget).unwrap();

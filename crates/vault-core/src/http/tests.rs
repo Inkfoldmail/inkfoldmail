@@ -103,7 +103,7 @@ impl Client {
 
     /// So many bytes, of which it holds a few at a time.
     async fn send_many(&mut self, mut bytes: usize) {
-        let piece = [b'a'; 0x1_0000];
+        let piece = vec![b'a'; 0x1_0000];
         while bytes > 0 {
             let now = bytes.min(piece.len());
             self.send(&piece[..now]).await;

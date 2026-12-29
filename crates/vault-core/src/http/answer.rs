@@ -187,7 +187,7 @@ pub fn respond(
         Answer::Done(bytes) => {
             let body = Bytes::from_owner(Held {
                 bytes,
-                _share: share,
+                _holds: share,
             });
             let mut response = finish(StatusCode::OK, Content::Whole(Some(body)), nonce);
             response.headers_mut().insert(CONTENT_TYPE, JSON);
@@ -234,14 +234,14 @@ fn finish(status: StatusCode, body: Content, nonce: Option<Nonce>) -> Response<C
     response
 }
 
-/// The bytes of an answer with their share. `hyper` drops a body once it has taken its bytes and long before it has
-/// sent them, so the share goes with the bytes.
-struct Held {
-    bytes: Vec<u8>,
-    _share: Option<AnswerShare>,
+/// Bytes of an answer with the share or the places that end when they are sent. `hyper` drops a body once it has taken
+/// its bytes and long before it has sent them, so these go with the bytes.
+pub struct Held<H> {
+    pub bytes: Vec<u8>,
+    pub _holds: H,
 }
 
-impl AsRef<[u8]> for Held {
+impl<H> AsRef<[u8]> for Held<H> {
     fn as_ref(&self) -> &[u8] {
         &self.bytes
     }

@@ -15,7 +15,7 @@ use tokio::sync::{Notify, mpsc, oneshot};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, timeout};
 
-use super::answer::{Answer, Pieces, Refusal};
+use super::answer::{Answer, Held, Pieces, Refusal};
 use super::body::next;
 use super::serve::{Caller, Checks, Server, Stop, Way, Work};
 use crate::download::download;
@@ -219,13 +219,14 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         }
     }
 
-    /// Row 16 of a download. `places` are held until the store has read the last byte or the client has left.
+    /// Row 16 of a download. `places` are held until every byte that the store has read is sent or given up, so
+    /// they bound the bytes that wait and not only the threads.
     pub(super) async fn download(
         self: &Arc<Self>,
         _accepted: C::Accepted,
         account: &str,
         blob: &str,
-        places: impl Send + 'static,
+        places: impl Send + Sync + 'static,
     ) -> Result<Answer, Stop> {
         let account = own(account)?;
         let blob = BlobId::from_text(blob, &mut of_text(32)).map_err(|_| Refusal::UnknownPath)?;
@@ -234,7 +235,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         let (server, runtime) = (Arc::clone(self), Handle::current());
         let mut reading = JoinSet::new();
         reading.spawn_blocking(move || {
-            let mut places = Some(places);
+            let mut places = Some(Arc::new(places));
             let (mut left, mut bytes) = match download(&Own(account), &server.store, account, blob)
             {
                 Ok(blob) => blob,
@@ -244,7 +245,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
                     return;
                 }
             };
-            // Given back before the client can have the last byte, so that its next request finds them free.
+            // Nothing is sent of an empty blob, and the next request finds the places free.
             if left == 0 {
                 drop(places.take());
             }
@@ -262,10 +263,16 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
                     return;
                 }
                 left = left.saturating_sub(u64::try_from(piece.len()).unwrap_or(left));
-                if left == 0 {
-                    drop(places.take());
-                }
-                room.send(piece.into());
+                // The last piece takes them along, whatever this thread still has to close.
+                let holds = if left == 0 {
+                    places.take()
+                } else {
+                    places.clone()
+                };
+                room.send(Bytes::from_owner(Held {
+                    bytes: piece,
+                    _holds: holds,
+                }));
             }
         });
         let length = timeout(self.limits.work, length).await;

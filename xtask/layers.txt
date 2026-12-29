@@ -39,6 +39,8 @@ allow inkfold-mime-guard mail-parser
 dev-allow inkfold-mime-guard proptest
 allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix
+# SCR-037, group E: the trailer of a spool file (SCR-044).
+allow inkfold-spool blake3
 # Card T14a, for its tests.
 dev-allow inkfold-spool proptest
 allow inkfold-ingest inkfold-store inkfold-evp

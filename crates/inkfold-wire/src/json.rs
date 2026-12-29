@@ -6,6 +6,8 @@ use serde::de::{
     self, DeserializeOwned, DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor,
 };
 
+use crate::objects::Objects;
+
 /// What one or more calls of [`read`] may still use (INV-5). A call takes what it uses out of `bytes` and
 /// `items`, so one budget can cover several calls. A call that fails still spends what it read, unless the
 /// error is [`Error::BytesSpent`], which takes nothing.
@@ -35,7 +37,7 @@ pub enum Error {
     /// The input is not exactly one JSON value in UTF-8, or it has a number that no `f64` can hold.
     Malformed,
     /// The input is JSON, but not of the type that was asked for: an unknown or missing field, a value of
-    /// another type, or a number out of range.
+    /// another type, an array for an object, or a number out of range.
     WrongShape,
     /// [`write`] was given a value that JSON cannot hold.
     Unwritable,
@@ -66,7 +68,11 @@ impl core::error::Error for Error {}
 /// Any [`Error`] but [`Error::Unwritable`].
 pub fn read<T: DeserializeOwned>(bytes: &[u8], budget: &mut Budget) -> Result<T, Error> {
     Scan::run(bytes, budget)?;
-    serde_json::from_slice(bytes).map_err(|_| Error::WrongShape)
+    let mut input = serde_json::Deserializer::from_slice(bytes);
+    let value = T::deserialize(Objects(&mut input)).map_err(|_| Error::WrongShape)?;
+    // For a type whose reader left something unread.
+    input.end().map_err(|_| Error::WrongShape)?;
+    Ok(value)
 }
 
 /// Writes a value as JSON, without spaces. `serde_json` writes a float that is infinite or not a number as

@@ -462,3 +462,15 @@ fn debug_output_shows_no_secret() {
         )
     );
 }
+
+#[test]
+fn a_suite_is_found_by_its_number_and_no_other_number_has_one() {
+    for number in 0..=u16::MAX {
+        let expected = match number {
+            1 => Some(Suite::X25519),
+            2 => Some(Suite::XWing),
+            _ => None,
+        };
+        assert_eq!(Suite::from_number(number), expected);
+    }
+}

@@ -40,6 +40,8 @@ material reaches the edge and comes into force, and the restricted vault.
 | [009](009-admin-owner-enrolment-tooling.md) | B5.9 to B5.13 | Administrator powers; the owner key and roster; enrolment, device links and recovery; `init` and `doctor` | Not written |
 | [010](010-facts-plan-and-housekeeping.md) | B0.8, B9, B10, B11, B12, appendices | The corrections of `spec/facts.md`; the clean-room process; the pilot before the audit; the command-line client in M2; the five demonstrations as tests | Not written |
 
+The later requests have no list here; their files are in this folder. [SCR-049](049-keybundle-format.md) (B5.1, B6.2, B6.10: the bytes of a KeyBundle and its signature) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with test keys only, and takes one point of O-15 and the KeyBundle's part of B5.3 out of 004; not reviewed by a cryptographer.
+
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.
 

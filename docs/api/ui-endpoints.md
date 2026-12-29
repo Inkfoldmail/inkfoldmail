@@ -1231,7 +1231,7 @@ No admin or owner can read a member's mail in the planned version 1. Offer no su
 | The largest message that can be sent, and what the client sees when the daily or minute limit is reached | Keep the size a setting. The largest encrypted message is 64 MiB, attachments included |
 | How a device signs in after its certificate has run out (public mode) | Draw the screen only |
 | Layout of `signedDeviceList`; the life of a key bundle; what the hash of the body covers | Use test bytes. Do not fix a form |
-| The browser client: who delivers its code, the WebSocket ticket, the certificate | Develop against a mock only (sections 2 and 16) |
+| The browser client: extension or page, its WebSocket, the certificate | Develop against a mock only (sections 2 and 16) |
 
 ## 15. What to build now
 
@@ -1260,12 +1260,12 @@ proposed in [SCR-066](../../scr/066-browser-client.md) or not decided, and none 
 
 | | Browser | macOS | Windows | iOS | Android |
 |---|---|---|---|---|---|
-| Form | an extension, installed once (proposed) | app | app | app | app |
+| Form | not decided; an extension is proposed | app | app | app | app |
 | Shared Rust crates | compiled, never run | compiled and tested on a development machine | **no build yet** | compiled, never run | **no build yet** |
 | Access mode (section 3) | private network only | both planned | private network; public mode not studied | both planned | private network; public mode not studied |
 | How it checks the server | a certificate for the name, from a public authority | the pin in the invite | the pin | the pin | the pin |
 | First device, recovery words, reset | **no.** Device link only | yes | yes | yes | yes |
-| WebSocket | with a ticket, below | header fields | header fields | header fields | header fields |
+| WebSocket | not settled, below | header fields | header fields | header fields | header fields |
 | Push while closed | later | relay, planned | **no plan yet** | relay, planned | **no plan yet** |
 
 **On every platform:** where the account key lies at rest is not decided, so use test keys only. The proof is signed in software: do not
@@ -1274,28 +1274,32 @@ keeps `%2F` in a download address, shows `WWW-Authenticate`, and does **not** re
 
 ### 16.1 Browser (proposed, not built)
 
-- **The vault and the edge never serve the app.** Whoever serves a page can change it and take the member's keys, and no hash or
-  Content-Security-Policy in that page protects against its own server. So the app is a packaged extension with all its code inside. Do not
-  build a hosted page.
+- **Whether the app is an extension or a page is not decided. Build neither yet: build the screens against the mock.**
+- In every form that is proposed, the vault and the edge do not serve it. Whoever serves a page can change it and take the member's keys, and no hash or
+  Content-Security-Policy in that page protects against its own server. So a packaged extension is proposed,
+  with all its code inside.
+
+If the proposal is taken:
+
 - **It cannot compare the server's key with the pin** (6.5): it relies on the certificate's name and authority. There is no such certificate yet.
 - It needs a permission for one address, the vault's. With it, `fetch` can read `DPoP-Nonce`, `Date`, `Retry-After` and `WWW-Authenticate`
   without CORS. Send `credentials: "omit"` and `redirect: "error"`.
 - **The key of the proof:** Ed25519 from Web Cryptography, not extractable, stored in IndexedDB. Chrome and Edge 137, Firefox 129, Safari 17 or later.
 - **Tabs are one device.** Login, refresh and logout run under one Web Lock; read the shared store again once you hold it; store the number of
-  a try before you send it, and drop an answer whose number is no longer the stored one. Everything in 6.2 holds. One tab holds the
-  socket for all.
+  a try before you send it, and drop an answer whose number is no longer the stored one. Everything in 6.2 holds. Write the new pair, its
+  `Date`, the one kept token and the end of the try in **one** IndexedDB transaction, and delete the kept token only if the stored pair is still
+  the one whose request was accepted. Give each request under the lock 30 s. After 60 s of waiting for the lock say "another window of this app
+  is busy: close it", and never steal the lock. One tab holds the socket for all.
 - **A lost answer means "not known", in every tab.** Note in the shared store that a `/set` is on its way, before you send it. A tab that finds such a note
-  from a tab that is gone follows 8.7: read the changes first. The browser may repeat a request by itself; then `invalid_dpop_proof` does not
+  from a tab that is gone follows 8.7: read the changes first. Chromium repeats a `POST` by itself after a dropped connection (seen in version 160); then `invalid_dpop_proof` does not
   show that the first one did nothing.
-- **The WebSocket.** `POST /jmap/ws/ticket`, with a token and a proof, takes `{"origin":"<location.origin>"}` and answers `{"ticket":"<43 characters>"}`.
-  It is good for 30 s and once. Then `new WebSocket(url, ["jmap", "ticket." + ticket])`. The rest is 7.5. If it fails you cannot see why: ask for one new
-  ticket, whose answer tells you. **Until this is built,** ask `/changes` on a timer.
+- **The WebSocket.** Not settled (SCR-066, point c). Until it is, ask `/changes` on a timer.
 - **Uploads.** A browser cannot send `Expect`. Refresh the token and call `GET /.well-known/jmap` just before a large upload, so that the nonce is
   fresh. Give the whole body as a `Blob`.
 - **Mail is hostile.** Show HTML only in an `<iframe sandbox="">`, without `allow-scripts` and `allow-same-origin`, with nothing loaded from outside.
   **Save an attachment, never open it in a tab:** a `blob:` address has the rights of your app.
 - **Storage can go,** when the extension is removed or the browser clears it. Then the device is linked again and the old entry is revoked. Say so at the
-  link. Refuse to enrol in a private window. Never copy the store to another computer: the vault revokes the device.
+  link. Keep the extension out of private windows (`"incognito": "not_allowed"`). Never copy the store to another computer: the vault revokes the device.
 - Never ask for the 24 recovery words in the browser.
 
 ### 16.2 macOS

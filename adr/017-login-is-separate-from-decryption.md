@@ -257,8 +257,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   the member compare, and the number of resets that the app shows, stand beside it (design A, rows 9 and 10).
 - **An administrator resets a forgotten password.** Rejected (CTO decision H36).
 - **A web client whose code the vault or the edge serves.** Rejected: that host could take the member's key (RC-19). CTO decision
-  H40 had rejected every web client in V1. The CEO replaced it on 2026-12-29: "UI is for a browser and a native app for
-  mac/windows/ios/android". SCR-066 (**proposed**, for the CTO to rule) has a packaged extension in place of a served page.
+  H40 had rejected every web client in V1. On 2026-12-29 the CEO named a browser among the platforms of the UI (ADR-020, point 8).
+  Whether V1 has it was not said, and the pilot uses the command-line client. SCR-066 (**proposed**) has a packaged extension.
 
 ## Consequences
 
@@ -273,9 +273,9 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   (design B, row 8).
 - **A stolen device whose keys were copied is cut off only by a reset,** and a reset needs the words (point
   6, CTO decision H43). After it, every other device of the account is linked again.
-- **A browser client is a device** (the CEO's platforms of 2026-12-29; ADR-020). It needs a device key, and gets the
+- **A browser client is a device** (ADR-020, point 8). It needs a device key, and gets the
   ARK from a trusted device again each time its storage is cleared. Whoever serves its code could take the ARK. SCR-066
-  (**proposed**) answers that: the code is a packaged extension, and the vault and the edge serve none of it. It joins by
+  (**proposed**) would answer that: the code is a packaged extension, and the vault and the edge serve none of it. It joins by
   a device link only and never takes the recovery words. Until SCR-066 is ruled, no browser client is built.
 - **R-06 is closed:** nothing on the vault unwraps under a password, so guessing passwords yields only a
   login that still needs a device key. INV-12 loses its organisation-recovery clause.

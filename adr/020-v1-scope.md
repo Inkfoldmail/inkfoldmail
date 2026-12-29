@@ -6,7 +6,7 @@
   ADR-005, ADR-010, ADR-012, ADR-017.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RC-19, SG-18, ST-12, RS-09, FX-03,
   FX-34, FX-42, FX-46, FX-51, and the CTO decisions H14 and H18. Amended by rulings X-46 and X-47. Amended on 2026-12-29:
-  the web client is no longer deferred (the CEO's words, point 8).
+  the CEO named a browser among the platforms of the UI (point 8). Whether V1 has it was not said.
 
 ## Context
 
@@ -28,11 +28,12 @@ names what is deferred.
    | Organisation recovery (ADR-017) | No copy of any member key outside the member's devices and recovery secret | Nothing |
    | Passkey login, and a passkey as a way to unwrap keys (CTO decision H18, ADR-017) | A password logs in. Keys are unwrapped with a trusted device or the recovery secret only | The wrap list stays extensible |
    | Edge and vault on one host (H14, proposed by the CTO, awaits the CEO, ADR-012) | Two hosts | ADR-012 stays as the later design |
+   | The browser client | Named by the CEO as a platform on 2026-12-29. Version not said | SCR-066 (proposed) |
    | A delayed release for an address when the account that is its `send_holder` can no longer sign, because every device and the recovery words are lost, or because the member has left and will not sign (CTO decision H42, ADR-013) | The address can still be given to another account to receive mail. It can never send again in V1. The onboarding text and the operator guide say so | A two-way door. Revisited before primary mail, or before the first install that is not one household |
    | A signing key for each device, certified by a key that no device holds (CTO decision H43) | When a member revokes a device as stolen, the client asks for the recovery words and makes a reset in the same step. Every other device of the account is then linked again from the device that made the reset. A member who has no words is told that the revocation then depends on the vault being honest, and that the sure remedy is a new account | Nothing. Revisited after V1 |
    | Hide-my-email aliases (FR-8) that a member makes alone in a domain that has, or ever had, a catch-all (CTO decision H44, ADR-013) | In such a domain each member's alias needs an owner key. In a domain that never had a catch-all, members make aliases themselves | A two-way door |
 
-   H18, H42, H43 and H44 are CTO decisions of 2026-12-28. They were taken under the CEO's
+   H18, H40, H42, H43 and H44 are CTO decisions of 2026-12-28. They were taken under the CEO's
    instruction that the CTO decide the review findings. The CEO reviews them after the fact. H14 is
    proposed by the CTO as the working basis and awaits the CEO.
 
@@ -62,9 +63,10 @@ names what is deferred.
    signing keys stay under gate G5.
 7. **If the schedule slips,** optional features are cut before the date moves, and the date moves if the
    safety tests still fail. The five demonstrations in the directive are the safety tests for the pilot.
-8. **The platforms of the UI.** The CEO, on 2026-12-29: "UI is for a browser and a native app for mac/windows/ios/android". This
-   replaces CTO decision H40, which left the web client out of V1. **What was not said:** whether the pilot waits for the
-   browser client or for a native app. Point 3 stands as it is until that is decided.
+8. **The platforms of the UI.** The CEO, on 2026-12-29: "UI is for a browser and a native app for mac/windows/ios/android". The CTO
+   reads this as ending the first half of H40 (no web client). The second half, that the pilot uses the command-line client,
+   stands until somebody decides otherwise. **What was not said:** whether V1 has the browser client, and whether the pilot
+   waits for it or for a native app.
    *Proposed by the CTO's side and not in force (SCR-066):* the browser client is a packaged extension, so that neither the
    vault nor the edge serves its code; it works on the private network only; it is an enrolled device that joins by a device
    link; Web Push comes later. SCR-066, point i, lists what is missing for each native platform.
@@ -77,7 +79,7 @@ names what is deferred.
   2026-12-28 (H14), and the CEO may restore it.
 - **Keep passkeys for login or unlock.** Left out by CTO decision H18. The CEO may restore them.
 - **Serve the web client from the vault or the edge.** A host that serves the client's code can take the account key when a
-  trusted device hands it over. That was the reason for CTO decision H40, and it still holds after the CEO replaced H40 (point 8).
+  trusted device hands it over. That was the reason for CTO decision H40, and it still holds (point 8).
 - **A release that takes effect after a delay unless the earlier holder objects.** It would cover the
   member who lost everything, but it would let an owner key send as a member who is away for the length of
   the delay. Rejected for V1 by CTO decision H42.

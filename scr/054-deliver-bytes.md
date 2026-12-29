@@ -330,7 +330,7 @@ No test is dropped, and each keeps its name. Searched on `main` and on `90-t15d1
 
 **Effect on T15d1.** None on the card as built: its port stands for `Deliver` and its tests choose no byte. T15d2 then changes these things:
 1. *deliver* gets a third way to end, "stopped, the connection can go on", beside "written" and "left unfinished". `body_sent` is called after it too;
-2. a `Nack` for the record being written no longer ends the link: `Window::nack` is called, the port is told, and it stops at the next frame. `Window` needs no change;
+2. a `Nack` for the record being written no longer ends the link: `Window::nack` is called, the port is told, and it stops at the next frame. `Window` needs no change for this; for the notice of SCR-043, duty 5, it gains one method (the amendment at decision 5);
 3. the first read of the whole file becomes a step of its own in the port, before the writer is taken (SCR-055, decision 5, rule 1). A `Ping` never waits for it;
 4. if that step fails, the link stays: `Window::nack(key, 0, now)`. Nothing was written, so `deliver` has no failure before its first byte any more;
 5. the port gets a way to report a stopped spool that also works while no record is offered or going out; `serve` then returns an end of its own, and `edge-spool` exits. Tests: the stop is met in the listing, in the first read, between two pieces, and in a deletion; each time one connection ends and no second one is opened.

@@ -3,16 +3,20 @@
 use inkfold_evp::{Budget, EdgeToVault, FrameError, Hello, Nack, Uuid, VaultToEdge, Welcome};
 
 use crate::{
-    A, ACK, AUDIT_HEAD, D, H, HELLO, KEY_BUNDLE, NACK, PING, PONG, SUBMISSION_KEY, WELCOME, framed,
-    from_edge, from_vault, header, plenty,
+    A, ACK, AUDIT_HEAD, D, DELIVER, DELIVER_PIECE, DELIVER_STOP, H, HELLO, KEY_BUNDLE, NACK, PING,
+    PONG, SUBMISSION_KEY, WELCOME, framed, from_edge, from_vault, header, plenty,
 };
 
-/// Each type with the smallest and the largest `len` of SCR-036, decision 8, and of SCR-055, decision 2.
-const EDGE: [(u8, usize, usize); 4] = [
+/// Each type with the smallest and the largest `len` of SCR-036, decision 8, of SCR-054, decision 2, and of SCR-055,
+/// decision 2.
+const EDGE: [(u8, usize, usize); 7] = [
     (HELLO, 2, 4),
+    (DELIVER, 103, 65_543),
     (SUBMISSION_KEY, 2, 1_048_576),
     (AUDIT_HEAD, 34, 43),
     (PING, 1, 1),
+    (DELIVER_PIECE, 3, 65_540),
+    (DELIVER_STOP, 1, 1),
 ];
 const VAULT: [(u8, usize, usize); 5] = [
     (WELCOME, 2, 4),
@@ -120,7 +124,7 @@ fn a_type_is_refused_before_its_length() {
         Some(FrameError::WrongDirection)
     );
     assert_eq!(
-        edge_error(&header(1_048_576, 0x02)),
+        edge_error(&header(1_048_576, 0x03)),
         Some(FrameError::UnknownType)
     );
 }
@@ -245,7 +249,7 @@ fn inv_5_a_frame_above_the_budget_is_refused_before_its_body_is_there() {
 #[test]
 fn inv_5_a_refused_frame_costs_what_was_read_of_it() {
     assert_eq!(with_budget(100, &[0; 9]), (Err(FrameError::Length), 96));
-    let unknown = framed(0x07, &[&[0; 9]]);
+    let unknown = framed(0x09, &[&[0; 9]]);
     assert_eq!(
         with_budget(100, &unknown),
         (Err(FrameError::UnknownType), 95)

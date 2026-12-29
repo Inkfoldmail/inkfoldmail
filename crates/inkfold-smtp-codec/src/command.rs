@@ -63,7 +63,7 @@ pub fn parse(mut line: &[u8]) -> Result<Command<'_>, Error> {
     }
     // A laxer reader would take ` BDAT 5`, `BDAT5` or `BDATA 5` for a chunk, and commands for its bytes.
     let mut text = line;
-    while let [b' ' | b'\t' | 0, rest @ ..] = text {
+    while let [0..=b' ' | 0x7f.., rest @ ..] = text {
         text = rest;
     }
     if let Some((verb, rest)) = text.split_at_checked(4)

@@ -74,7 +74,7 @@ Every error is final: the codec gives the same one forever. The session replies 
 | `BareLf`, `BareCr` | A line ending other than CRLF | `554 5.5.2` (B5.1) |
 | `EarlyBytes` | The client did not wait after `DATA` or `STARTTLS` | `554` (B5.1) |
 | `LineTooLong` | More than 512 bytes | `500 5.5.2`, proposal |
-| `BadChunkSize` | `BDAT` without a space and a size that can be counted, so `BDAT<TAB>5`, `BDAT5` and `BDATA 5` too, or `BDAT` after nothing but spaces, tabs and NULs: whether a chunk follows, or where it ends, is unknown | `501 5.5.4`, proposal |
+| `BadChunkSize` | `BDAT` without a space and a size that can be counted, so `BDAT<TAB>5`, `BDAT5` and `BDATA 5` too, or `BDAT` after nothing but bytes that are not printable ASCII (below `0x21` or above `0x7e`: white space, controls, a no-break space, a byte order mark): whether a chunk follows, or where it ends, is unknown | `501 5.5.4`, proposal |
 | `NothingToAnswer` | `accept` or `refuse` with no `DATA` or `STARTTLS` open: a bug in the session | `421`, proposal |
 
 `Command::Malformed` (a known verb with wrong arguments) and `Command::Unknown` are not errors: the line

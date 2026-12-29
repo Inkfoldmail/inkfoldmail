@@ -184,13 +184,23 @@ fn answering_a_command_that_is_not_open_is_an_error_and_final() {
 
 #[test]
 fn an_error_is_final() {
-    let mut codec = Codec::new(Budget::new(100));
-    assert_eq!(error(&mut codec, b"NOOP\n"), Some(Error::BareLf));
-    codec.reset_message();
-    assert_eq!(error(&mut codec, b"NOOP\r\n"), Some(Error::BareLf));
-    assert_eq!(error(&mut codec, b""), Some(Error::BareLf));
-    assert_eq!(codec.accept(b""), Err(Error::BareLf));
-    assert_eq!(codec.refuse(b""), Err(Error::BareLf));
+    for (input, expected) in [
+        ("NOOP\n", Error::BareLf),
+        ("NOOP\r\r\n", Error::BareCr),
+        ("BDAT 1\r\n\rNOOP\r\n", Error::BareCr),
+        ("BDAT x\r\nNOOP\r\n", Error::BadChunkSize),
+        ("BDAT 1\r\n\rBDAT x\r\nNOOP\r\n", Error::BadChunkSize),
+    ] {
+        let mut codec = Codec::new(Budget::new(100));
+        drain(&mut codec, input.as_bytes());
+        for next in ["", "NOOP\r\n", "BDAT 1 LAST\r\n\n"] {
+            assert_eq!(error(&mut codec, next.as_bytes()), Some(expected));
+            assert_eq!(codec.accept(b""), Err(expected));
+            assert_eq!(codec.refuse(b""), Err(expected));
+            codec.reset_message();
+        }
+        assert_eq!(error(&mut codec, b""), Some(expected), "{input:?}");
+    }
 }
 
 /// Takes every event that is due, and says whether the budget covered them.

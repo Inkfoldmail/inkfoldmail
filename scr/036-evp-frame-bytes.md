@@ -1,6 +1,6 @@
 # SCR-036: The bytes of an EVP frame
 
-- Status: draft, checked once; not accepted
+- Status: draft, checked twice; not accepted
 - Date: 2026-12-28
 - Author: an agent (Opus 5.6), for the CTO
 - Spec sections changed: B5.3, the paragraph "EVP"; and one sentence under "Spool file", if the CTO accepts it
@@ -11,7 +11,7 @@
 - Sources: the draft of card T15 (branch `27-card-t15`), open points OP-3, OP-5 and OP-10; card T14 (branch
   `34-t14a-spool`), OP-6 to OP-8 and OP-13; finding AF-03; ADR-019 (proposed), point 10; `spec/crypto.md` (draft), O-01,
   O-02 and O-38; the draft SCR-007; the measurement of `postcard` 1.2.0 made for gate G3 on 2026-12-28; the
-  independent check of this request, same day
+  two independent checks of this request, same day
 
 ## Summary
 
@@ -110,9 +110,10 @@ with the highest bit set, so from `0x81`. The spec gives no numbers; these are n
 *Reserved* means: the number belongs to that frame and to no other, and its body is another request's. Until that
 request is accepted, a reader treats the number as unknown. `0x00` and `0x80` are never used.
 
-**The header, `Hello` and `Welcome` have the same bytes in every value of `proto`.** Two sides of different versions
-can then always read each other's first frame, and a later format can be negotiated. The request that gives `Hello`
-and `Welcome` their bodies is bound by this. What it leaves out can later be added only in another frame.
+**The header, and the type numbers, the fields and the `len` limits of `Hello` and `Welcome`, are the same in every value
+of `proto`.** The values in the fields may differ. Two sides of different versions can then always read each other's
+first frame, and a later format can be negotiated. The request that gives `Hello` and `Welcome` their bodies is bound
+by this. What it leaves out can later be added only in another frame.
 
 - *Not taken:* counting from the start in each direction, because a frame sent the wrong way is then read as another
   frame; and 1 to 7 for the seven frames, because the later ones would follow in no order.
@@ -125,9 +126,11 @@ and `Welcome` their bodies is bound by this. What it leaves out can later be add
 - a `len` of 0 or outside the limits of its type; an unknown type; a type of the other direction. These close before any
   byte of the body is read (decision 2);
 - a body that does not decode, has bytes left over, or has a longer form (decision 7);
-- a frame other than `Hello` before `Welcome`. For the vault: the first frame it reads must be `Hello`. For the edge: it
-  sends nothing after `Hello` until it has read `Welcome`, and the first frame it reads must be `Welcome`;
-- a second `Hello` on one connection;
+- a wrong first frame. The first frame the vault reads is `Hello`, and the first frame the edge reads is `Welcome`. The
+  edge sends nothing between its `Hello` and that `Welcome`. The last sentence binds the sender only: the vault cannot
+  check it, because a frame may cross its `Welcome`;
+- a second `Hello`, and a second `Welcome`. `Welcome` carries `proto`, and a second one could change how the rest of the
+  stream is read;
 - a frame that has begun and whose rest has not arrived at the deadline that the caller sets. No number is given
   here.
 
@@ -149,15 +152,16 @@ frame it is.** The encoding is this rule, and not a library:
 | Field | Bytes | *Measured* |
 |---|---|---|
 | Unsigned number of 16, 32 or 64 bits | Seven bits to a byte, the lowest part first; the highest bit of a byte says that another follows (unsigned LEB128) | `u16`, `u32`, `u64`: 0 `00`; 127 `7f`; 128 `80 01`; 16384 `80 80 01`; the largest `ff ff 03`, `ff ff ff ff 0f`, and `ff` nine times and then `01` |
-| Signed number | Zigzag first, so that 0, −1, 1 become 0, 1, 2; then as above | `i64` only: 0 `00`; −1 `01`; 1 `02`; 127 `fe 01`; 128 `80 02` |
+| Signed number: a measurement for later, not a rule | Zigzag first, so that 0, −1, 1 become 0, 1, 2; then as above | `i64` only: 0 `00`; −1 `01`; 1 `02`; 127 `fe 01`; 128 `80 02` |
 | Number of 8 bits | One byte, as it is | `u8` 128 `80`; `i8` −1 `ff` |
 | Array of bytes of fixed length | Its bytes, no length | 16 and 32 bytes |
 | Byte string | Its length, written as an unsigned number; then its bytes | empty `00`; one byte `01 aa`; 128 bytes `80 01` and the bytes |
 | No fields | No bytes | none |
 
 - `postcard` 1.2.0 is the implementation that was measured. The rule and the vectors decide, not its next version.
-- *What the measurements do not cover.* Signed numbers of 16 and 32 bits were not measured. None of the seven frames
-  has a signed number. The values measured are single ones, not all.
+- *What the rule does not cover.* None of the seven frames has a signed number. Signed numbers of 16 and 32 bits were not
+  measured. Nor is there a rule here for a number of 128 bits, `bool`, `Option`, text or a variant number. A later frame
+  that needs one of these brings its rule and its vectors.
 - *Not taken:* the postcard form of the whole `enum`. *Measured*: it puts the number of the variant in front (`00`,
   `01 aa`), so the frame would say twice what it is. And a layout of our own, which contradicts "Postcard frames" in
   B5.3.
@@ -182,22 +186,26 @@ shows them, with no length in front. The plain `serde` form of `uuid::Uuid` is n
 The draft SCR-007 proposes the same bytes for signed objects. This request sets them for EVP bodies only. The use
 of an account id in a key or a signature stays with SCR-007.
 
-### 7. One form for each number and length
+### 7. One form for each body
 
-**Each number, and the length in front of a byte string, has the shortest form. The reader checks this itself: it
-decodes the body, encodes the result again, and compares that with the whole body. Any difference is an error and
-closes the connection.**
+**A body has one form only: the bytes that decision 5 gives for its value. A number, and the length in front of a byte
+string, has the shortest form, and nothing follows the last field. A reader refuses any other body, and the connection
+closes.**
+
+Encoding the decoded value again and comparing with the whole body is one sufficient check. The codec card chooses the
+check.
 
 - *Measured.* postcard writes the shortest form and accepts longer ones. `80 00` and `80 80 00` are read as the `u16`
   0, and `81 00 aa` as the byte string `01 aa`. That we refuse them is our rule, not postcard's.
 - *What the comparison finds:* a longer number, a longer length, a longer variant number (`80 00` for `00`), and
-  bytes left over. No frame here has a variant number; the rule covers later ones.
+  bytes left over.
 - *Not taken:* to accept longer forms, because one frame would then have several byte forms. On `wasm32` and on 64-bit
   machines postcard also differs in which long lengths it accepts (*measured*).
-- *Cost.* One more encoding for each frame read, with up to 1 MiB of memory if it goes into a buffer. Its time was
-  not measured.
+- *Cost of the comparison.* One more encoding for each frame read, with up to 1 MiB of memory if it goes into a buffer
+  and `signed` is read without a copy. Its time was not measured. A reader that compares while it encodes, or checks
+  each number as it reads it, needs no buffer.
 
-**Known limit: the comparison cannot find a wrong value in the right form.** A `Nack` whose account is written in
+**Known limit: no such check can find a wrong value in the right form.** A `Nack` whose account is written in
 the 17-byte form of `uuid::Uuid` can decode as another, valid `Nack`, and the reader cannot detect it. *Worked out*,
 with the test values D (`00` to `0f`) and A (`a0` to `af`), `retry_after_s` 127 and `code` 127:
 
@@ -240,15 +248,13 @@ Decisions 9 to 12 are in SCR-043.
 
 **Four rules, which replace the four bans of the earlier draft:**
 
-1. Every list states its largest count. The reader refuses a larger count when it reads the count, before it
-   reads an item or reserves memory.
-2. Every item of a list takes at least one byte on the wire.
-3. The depth is fixed by the type. So no type contains itself.
-4. Each frame states its worst decoded size: its fixed fields, plus the largest count times the size of an item for
-   each list.
-
-The check adds two, and they are taken with its rule: a frame holds no map and no set, and no field is a `usize` or
-`isize`, whose width differs between machines.
+1. Every list, byte string and text states its largest count. A larger count is refused when it is read, before an item is
+   read or memory is reserved.
+2. Every item takes at least one byte on the wire.
+3. The depth is fixed by the type. So no type contains itself. There is no map, no set, and no `usize` or `isize`, whose
+   width differs between machines.
+4. Each frame states its worst decoded size in memory, and that size is within the reader's `Budget`. For a list the
+   size of an item is its size in memory, and for a list inside a list the item's own worst size.
 
 What was *measured*, and which rule answers it:
 
@@ -259,8 +265,8 @@ What was *measured*, and which rule answers it:
   levels, one byte each. At 50,000 the stack overflowed and the process stopped. A smaller stack stops earlier.
 - *Maps.* `02 02 0b 01 0a` is read as the same map as `02 01 0a 02 0b`.
 
-The seven frames keep these rules. The only list in them is the byte string `signed`. Their worst decoded sizes, *worked
-out* as bytes of content, without what the program adds for alignment and for managing a byte string:
+The seven frames keep these rules. The only counted field in them is the byte string `signed`. Their worst decoded sizes
+are *worked out*. To each comes a small fixed amount for alignment and for managing a byte string:
 
 | Frame | Largest count | Worst decoded size |
 |---|---|---|
@@ -286,7 +292,8 @@ decisions above.
 > `Feedback` and `Submit` are reserved: until this section gives such a frame its bytes, a reader treats its number
 > as unknown.
 >
-> The header, `Hello` and `Welcome` have the same bytes in every value of `proto`.
+> The header, and the type numbers, the fields and the `len` limits of `Hello` and `Welcome`, are the same in every
+> value of `proto`.
 >
 > `len` is exactly 1 for `Ping` and `Pong`, exactly 33 for `Ack`, 35 to 41 for `Nack`, 34 to 43 for `AuditHead`, and
 > 2 to 1,048,576 (1 MiB) for `SubmissionKey` and `KeyBundle`. For `Deliver` it is at most 72 MiB (75,497,472).
@@ -296,22 +303,28 @@ decisions above.
 >
 > The body is the frame's fields in the order written here, with nothing between them. It does not repeat which
 > frame it is. An unsigned number of 16, 32 or 64 bits is written seven bits to a byte, the lowest part first; the
-> highest bit of a byte says that another follows. A signed number is first mapped by zigzag: 0, −1, 1 become 0, 1,
-> 2. A number of 8 bits is one byte. An array of bytes is its bytes. A byte string is its length, written as an
-> unsigned number, and then its bytes. A frame without fields has an empty body.
+> highest bit of a byte says that another follows. A number of 8 bits is one byte. An array of bytes is its bytes. A
+> byte string is its length, written as an unsigned number, and then its bytes. A frame without fields has an empty
+> body.
 >
 > A `Uuid` in a body is its 16 bytes, in the order in which its text form shows them, with no length in front, like
 > `delivery_id`.
 >
-> A number, and the length in front of a byte string, has the shortest form. The reader decodes the body, encodes the
-> result again, and compares that with the whole body. Any difference is an error.
+> A body has one form only: the bytes that the rule above gives for its value. A number, and the length in front of
+> a byte string, has the shortest form, and nothing follows the last field. A reader refuses any other body.
+> Encoding the decoded value again and comparing with the whole body is one sufficient check.
 >
-> These close the connection: every refusal and error above; a body that does not decode; a frame other than `Hello`
-> before `Welcome`; a second `Hello`; and a frame whose rest has not arrived at the deadline that the caller sets.
+> The first frame the vault reads is `Hello`, and the first frame the edge reads is `Welcome`. The edge sends
+> nothing between its `Hello` and that `Welcome`. Any other first frame, a second `Hello` and a second `Welcome`
+> close the connection.
 >
-> In the type of a frame every list states its largest count, and a larger count is refused when it is read. Every
-> item takes at least one byte. The depth is fixed by the type. There is no map, no set, and no `usize` or `isize`.
-> Each frame states its worst decoded size.
+> These close the connection too: every refusal above; a body that does not decode; and a frame whose rest has not
+> arrived at the deadline that the caller sets.
+>
+> In the type of a frame every list, byte string and text states its largest count. A larger count is refused when
+> it is read, before an item is read or memory is reserved. Every item takes at least one byte. The depth is fixed
+> by the type. There is no map, no set, and no `usize` or `isize`. Each frame states its worst decoded size in
+> memory, and that size is within the reader's `Budget`.
 
 This request does not change "Semantics". SCR-043 does, and SCR-038 (a draft on branch `43-scr-account-db`) rewrites
 one sentence there, on deduplication, and adds one. Whoever applies more than one of them joins the texts.
@@ -365,7 +378,7 @@ making them. The codec accepts an empty `signed`; whoever checks the signature r
 
 **Input that must be refused before the body is read:**
 
-- `len` 0, and a `len` written little-endian;
+- `len` 0; and a `len` written little-endian: an `Ack` with `21 00 00 00`, which reads as 553,648,128;
 - `len` one below the smallest and one above the largest of each type: 2 for `Ping` and `Pong`; 32 and 34 for `Ack`;
   34 and 42 for `Nack`; 33 and 44 for `AuditHead`; 1 and 1,048,577 for `SubmissionKey` and `KeyBundle`; and the
   largest `u32` for each;
@@ -386,7 +399,8 @@ account and `retry_after_s` 16303. An `Ack` with a 17-byte account has a `len` o
 
 **Input that is not yet a frame:** every shorter beginning of a valid frame gives "more bytes are needed".
 
-**For the running link (T15d), not the codec:** another frame before `Hello`; a second `Hello`; a frame that stalls.
+**For the running link (T15d), not the codec:** another first frame, on each side; a second
+`Hello`; a second `Welcome`; a frame that stalls.
 
 ## Should the spool file header follow? (T14b)
 
@@ -405,9 +419,9 @@ For SCR-004 or another later request:
 - **The sending rules**: SCR-043.
 - **`Deliver`**: whether a record travels in one frame of up to 72 MiB or in pieces (AF-03; T15, OP-10), and the
   bounds for previews and the envelope. `OutStatus`, `Submit` and `Feedback` too.
-- **`Hello` and `Welcome`**: their bodies and limits, the first value of `proto`, what happens when the versions do
-  not fit, and a second `Welcome`. ADR-007 (proposed) adds to both frames; after the first release decision 3 no
-  longer allows that.
+- **`Hello` and `Welcome`**: their bodies and limits, the first value of `proto`, and what happens when the versions do
+  not fit. ADR-007 (proposed) adds content to both. Its "newest ids for each account" is a list that grows with the
+  accounts, and inside `Hello` its form could never change. It belongs in a frame sent after `Welcome` (*judgment*).
 - **The deadline** for a frame that stalls, and when to send a `Ping`.
 - **The Directory.** B5.1 calls it "a postcard structure" and writes its `entries` as a map. It travels inside
   `signed`, so decision 13 does not reach it. Its own request must say how the map is written.
@@ -436,11 +450,22 @@ For SCR-007 and the cryptographer's review, with no proposal here:
 - The size of a real KeyBundle.
 - The shifted `Nack` was worked out by hand and with a small model of the number rules, not run with postcard.
 
+## For the card
+
+The codec card (T15c) must still decide these five things. None of them changes a byte:
+
+1. whether `signed` is borrowed from the input or copied. With a copy and a second encoding in a buffer, a frame at
+   the limit holds about 3 MiB; with a borrow, about 2 MiB (*worked out*);
+2. where our own `Uuid` type lives. The code of T15a uses a plain `[u8; 16]` for the account;
+3. which value and frame the test of a little-endian `len` uses. The vectors above propose an `Ack` with `21 00 00 00`;
+4. what the reader's `Budget` counts, now that each type has fixed limits;
+5. whether an unknown type, a reserved type and a type of the other direction give one error or several.
+
 ## Effects elsewhere
 
 - **T15c** builds decisions 1 to 8. Its card changes in four places: the limits are fixed for each type and no
-  longer one value from the caller; reading is no longer free of copies, because of decision 7; `Ping` and `Pong`
-  refuse a body by `len`; and the vectors gain the shifted `Nack`. `serde` for `inkfold-evp`, which postcard needs
+  longer one value from the caller; reading may no longer be free of copies, by the check it chooses for decision 7;
+  `Ping` and `Pong` refuse a body by `len`; and the vectors gain the shifted `Nack`. `serde` for `inkfold-evp`, which postcard needs
   for our types, is asked for in SCR-037, group C.
 - **T15d** takes the last three cases of decision 4.
 - **T33** checks that the largest real KeyBundle fits in 1 MiB.

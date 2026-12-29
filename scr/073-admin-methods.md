@@ -1,6 +1,6 @@
 # SCR-073: The administration methods
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check.** **What rests on question B is accepted: the CEO's answer of 2026-12-29** (the row "An administrator may revoke another member's devices and stop their addresses" in `docs/company/decisions.md`): the second sentence of change 5, and every row, shape and effect of `Device/revoke` with `"install"` and of `Account/offboard`. **It does not allow an administrator to add a device, set a password, recover an account or read anything in it.** No card is released by it. Change 7 is SCR-082's
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check.** **What rests on question B is accepted: the CEO's answer of 2026-12-29** (the row "An administrator may revoke another member's devices and stop their addresses" in `docs/company/decisions.md`): the second sentence of change 5, and every row, shape and effect of `Device/revoke` with `"install"` and of `Account/offboard`. **It does not allow an administrator to add a device, set a password, recover an account or read a member's mail, keys, device names or labels.** No card is released by it. Change 7 is SCR-082's
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.10 (which methods V1 has, their shapes, who may act on whom, the example), B5.6 (the authorisation table for administration), B2.1 row A9 and INV-11 (words)

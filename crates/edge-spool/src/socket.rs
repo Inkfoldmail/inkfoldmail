@@ -11,6 +11,9 @@ use inkfold_obs::error;
 
 /// The name of the socket in its directory.
 const NAME: &str = "socket";
+/// Constants of the edge image (SCR-059, S5). The group of each process has the number of its UID.
+pub const EDGE_SMTPD: u32 = 47_101;
+pub const EDGE_SPOOL: u32 = 47_105;
 /// All twelve bits: the owner makes and removes files, the group passes through, nobody else gets in.
 const DIRECTORY_MODE: u32 = 0o710;
 /// `connect` needs the right to write, and the `umask` could take it away.

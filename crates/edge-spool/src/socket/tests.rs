@@ -1,6 +1,7 @@
 //! The tests of SCR-059. A lock ends with its process, so [`the_program`] is this test program once more: the real
 //! service on a socket of [`bind`].
 
+use std::collections::BTreeSet;
 use std::io::{Read, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::{chown, symlink};
@@ -475,14 +476,30 @@ fn a_path_that_is_too_long_fails_the_start_and_changes_nothing() {
     assert_eq!(state(&long.join("socket")), before);
 }
 
-// With real UIDs and GIDs. Root starts these two in the `musl` job of CI. No number stands for two things.
+/// The whole table of `plan/status/T15g2.md`. It serves the UIDs and the GIDs.
+#[test]
+fn no_two_processes_of_the_edge_share_a_uid_or_a_gid() {
+    let edge_out = 47_102;
+    let edge_keyd = 47_104;
+    let edge_public = 47_106;
+    let edge_gate = 47_107;
+    let ids = [
+        EDGE_SMTPD,
+        edge_out,
+        edge_keyd,
+        EDGE_SPOOL,
+        edge_public,
+        edge_gate,
+    ];
+    assert_eq!(BTreeSet::from(ids).len(), ids.len());
+    // Root, and the number that stands for an unknown one.
+    assert!(!ids.contains(&0) && !ids.contains(&65_534));
+}
 
-const SPOOL_UID: u32 = 47_201;
-const SPOOL_GID: u32 = 47_301;
-const SMTPD_UID: u32 = 47_202;
-const SMTPD_GID: u32 = 47_302;
-const OTHER_UID: u32 = 47_203;
-const OTHER_GID: u32 = 47_303;
+// With real UIDs and GIDs. Root starts these two in the `musl` job of CI.
+
+/// The UID and the group of nobody on the edge.
+const OTHER: u32 = 47_103;
 
 fn give(path: &Path, uid: u32, gid: u32) {
     chown(path, Some(uid), Some(gid)).unwrap();
@@ -499,17 +516,17 @@ fn a_directory_that_really_has_another_owner_or_group_is_refused() {
         // After `chown`, which can drop the bit.
         set_mode(&directory, mode);
         let before = (state(&directory), state(&place.socket()));
-        let refused = open(&directory, SPOOL_UID, SMTPD_GID, File::try_lock);
+        let refused = open(&directory, EDGE_SPOOL, EDGE_SMTPD, File::try_lock);
         assert!(matches!(refused, Err(Refused::BadDirectory)));
         assert_eq!((state(&directory), state(&place.socket())), before);
     };
-    refused(OTHER_UID, SMTPD_GID, 0o710);
-    refused(0, SMTPD_GID, 0o710);
-    refused(SPOOL_UID, SPOOL_GID, 0o710);
-    refused(SPOOL_UID, 0, 0o710);
-    refused(SPOOL_UID, SMTPD_GID, 0o2710);
+    refused(OTHER, EDGE_SMTPD, 0o710);
+    refused(0, EDGE_SMTPD, 0o710);
+    refused(EDGE_SPOOL, EDGE_SPOOL, 0o710);
+    refused(EDGE_SPOOL, 0, 0o710);
+    refused(EDGE_SPOOL, EDGE_SMTPD, 0o2710);
     set_mode(&directory, 0o710);
-    open(&directory, SPOOL_UID, SMTPD_GID, File::try_lock).unwrap();
+    open(&directory, EDGE_SPOOL, EDGE_SMTPD, File::try_lock).unwrap();
 }
 
 #[test]
@@ -520,15 +537,15 @@ fn only_the_real_uid_of_edge_smtpd_is_served() {
     for directory in [&spool, &spool.join("tmp"), &spool.join("ready")] {
         fs::create_dir(directory).unwrap();
         set_mode(directory, 0o700);
-        give(directory, SPOOL_UID, SPOOL_GID);
+        give(directory, EDGE_SPOOL, EDGE_SPOOL);
     }
-    give(&place.directory(), SPOOL_UID, SMTPD_GID);
+    give(&place.directory(), EDGE_SPOOL, EDGE_SMTPD);
     let mut command = program(&place.directory());
     command
         .env(SPOOL, spool)
-        .env(IDS, format!("{SPOOL_UID} {SMTPD_GID} {SMTPD_UID}"))
-        .uid(SPOOL_UID)
-        .gid(SPOOL_GID);
+        .env(IDS, format!("{EDGE_SPOOL} {EDGE_SMTPD} {EDGE_SMTPD}"))
+        .uid(EDGE_SPOOL)
+        .gid(EDGE_SPOOL);
     let mut daemon = Daemon::start(command, place.root.join("log"));
     until("the mode of the socket", || {
         assert!(!daemon.has_ended());
@@ -536,10 +553,10 @@ fn only_the_real_uid_of_edge_smtpd_is_served() {
     });
     // The first one again at the end: the strangers have not hurt the service.
     for (uid, gid, finds) in [
-        (SMTPD_UID, SMTPD_GID, "stored"),
-        (OTHER_UID, SMTPD_GID, "nothing"),
-        (OTHER_UID, OTHER_GID, "a wall"),
-        (SMTPD_UID, SMTPD_GID, "stored"),
+        (EDGE_SMTPD, EDGE_SMTPD, "stored"),
+        (OTHER, EDGE_SMTPD, "nothing"),
+        (OTHER, OTHER, "a wall"),
+        (EDGE_SMTPD, EDGE_SMTPD, "stored"),
     ] {
         let caller = program(&place.directory())
             .env(FINDS, finds)

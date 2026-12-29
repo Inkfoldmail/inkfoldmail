@@ -145,6 +145,24 @@ fn inv_5_a_dropped_writer_gives_its_bytes_back() {
 }
 
 #[test]
+fn inv_5_a_removal_gives_its_bytes_back_only_after_its_sync() {
+    let (fs, spool) = empty_spool(3);
+    store(&spool, "a", b"one").unwrap();
+    let taken = spool.take(&name("a")).unwrap();
+    fs.block_syncs();
+    thread::scope(|scope| {
+        let remove = scope.spawn(|| taken.remove());
+        let blocked = fs.a_sync_is_blocked();
+        let used = spool.used_bytes();
+        fs.let_sync_go();
+        assert!(blocked, "remove did not sync the directory");
+        assert_eq!(used.unwrap(), 3);
+        remove.join().unwrap().unwrap();
+    });
+    assert_eq!(spool.used_bytes().unwrap(), 0);
+}
+
+#[test]
 fn inv_5_one_of_two_writers_gets_the_last_bytes() {
     for _ in 0..200 {
         let (fs, spool) = empty_spool(3);

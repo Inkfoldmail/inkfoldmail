@@ -97,7 +97,12 @@ card's own branch and arrives here when that card merges.
 | [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | `93-t16b4-names` | 66 | merged (66) |
 | [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | `141-t16b5-doors` | 115 | open (115) |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
-| T17 | ingest | `37-card-t17` (local, not pushed) | none | card drafted on branch `37-card-t17`, not on `main` |
+| [T17b1](../plan/tasks/T17.md) | the bounded reader of the edge's frames | none | none | released, not started |
+| [T17b2](../plan/tasks/T17.md) | one record in work: the check, the body, the places | none | none | card written, not released |
+| [T17a](../plan/tasks/T17.md) | the call into the store, and the answer | none | none | waits for T16b5 and T17b2 |
+| [T17b3](../plan/tasks/T17.md) | the loop of one link | none | none | waits for T17b1 and T17b2 |
+| [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | none | none | waits for T17b3 |
+| [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | none | none | waits for T17a and T17b4 |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |
 | [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
@@ -200,8 +205,7 @@ here, so the heading stands for every split.
 - **T18b** is split into T18b1 (the Session object) and T18b2 (the API call) by its card.
 - **T18** is split into T18a1, T18a2, T18a3 (the `/changes` calculation, which T18's card on `main` still lists under
   T18a2 too) and T18b.
-- The draft of **T17**, on its own branch, proposes a split of its own. It has one row here until its card is on
-  `main`, or a part of it is released or has a pull request.
+- **T17** is split into T17b1, T17b2, T17a, T17b3, T17b4 and T17c by its card, in the order in which they are built.
 - **T04** does not carry the Wycheproof vectors, which the spec has in its acceptance. The CTO first
   checks that they exist.
 - **T09** gives the guard the whole message as one byte slice. ADR-019 says that the edge never

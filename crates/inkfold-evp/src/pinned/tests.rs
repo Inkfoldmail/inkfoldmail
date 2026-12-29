@@ -225,7 +225,7 @@ fn inv_9_each_of_two_pinned_edges_is_accepted_and_known_by_its_key() {
             let link = Link::new(kind.edge(kind.own(seed)), vault());
             link.is_up();
             let shown = link.vault.peer_certificates().unwrap();
-            assert!(Pin::of(&shown[0]) == Ok(kind.pin(seed)));
+            assert_eq!(Pin::of(&shown[0]), Ok(kind.pin(seed)));
         }
         Link::new(kind.edge(kind.own(OTHER)), vault()).is_refused_by("vault", NOT_PINNED);
     }
@@ -447,7 +447,7 @@ fn inv_9_a_pin_fits_when_every_byte_does() {
         let cut = CertificateDer::from(&certificate[..certificate.len() - 1]);
         let unreadable = Err(CertificateError::BadEncoding.into());
         assert_eq!(pinned(&right).check(&cut), unreadable);
-        assert!(Pin::of(&cut) == Err(PinRefused::Certificate));
+        assert_eq!(Pin::of(&cut), Err(PinRefused::Certificate));
     }
 }
 
@@ -480,13 +480,17 @@ fn inv_7_no_debug_text_holds_a_key_or_a_certificate() {
         for key in [&edge, &vault] {
             let end = &key[key.len() - 8..];
             content.push(format!("{end:?}").trim_matches(['[', ']']).to_owned());
-            content.push(end.iter().map(|byte| format!("{byte:02x}")).collect());
+            let end = u64::from_be_bytes(end.try_into().unwrap());
+            content.push(format!("{end:016x}"));
         }
         let holds = |text: &str| content.iter().any(|part| text.contains(part));
         assert!(holds(&format!("{edge:?}")));
         assert!(holds(&format!("{:?}", kind.certificate(EDGE, TODAY))));
+        assert_eq!(format!("{:?}", kind.pin(EDGE)), "Pin(..)");
+        let own = kind.edge(kind.own(EDGE)).client_auth_cert_resolver;
+        assert!(own.has_certs());
+        assert_eq!(format!("{own:?}"), "Own(..)");
         for text in [
-            format!("{:?}", kind.pin(EDGE)),
             format!("{:?}", kind.edge(kind.own(EDGE))),
             format!("{:?}", kind.vault(kind.own(VAULT))),
         ] {

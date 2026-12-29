@@ -220,28 +220,12 @@ impl<'a> Layers<'a> {
 /// Every place in the product code `tokens` of the defining crate where one of the sealed `types` stands
 /// and may not, or where `Self` does in its `impl`.
 fn handed_out(tokens: &[&str], types: &BTreeSet<&str>) -> BTreeSet<String> {
-    let mut found = BTreeSet::new();
+    let mut found = said_anywhere(tokens);
     let mut attributes: Vec<&[&str]> = Vec::new();
     let sealed = |tokens: &[&str]| -> Vec<String> {
         let named = tokens.iter().filter(|token| types.contains(*token));
         named.map(ToString::to_string).collect()
     };
-    // Whoever calls the maker can hide what it gives behind a trait, a generic type or a closure.
-    if (0..tokens.len()).any(|at| tokens[at] == MAKER && (at == 0 || tokens[at - 1] != "fn")) {
-        found.insert(format!(
-            "{MAKER} may only stand after `fn` in a crate with sealed types"
-        ));
-    }
-    if tokens.windows(2).any(|w| w == ["derive", "as"]) {
-        found.insert("derive gets another name in a crate with sealed types".into());
-    }
-    // In the `impl` of a sealed type it would be that type.
-    if (0..tokens.len()).any(|at| match tokens[at..] {
-        ["macro_rules", "!", _, ..] => rust::group(&tokens[at + 3..]).contains(&"Self"),
-        _ => false,
-    }) {
-        found.insert("`Self` stands in a `macro_rules!` of a crate with sealed types".into());
-    }
     let mut at = 0;
     while at < tokens.len() {
         let rest = &tokens[at..];
@@ -288,12 +272,19 @@ fn handed_out(tokens: &[&str], types: &BTreeSet<&str>) -> BTreeSet<String> {
                 if derives.any(|a| *a != ["derive", "(", "Debug", ")"]) {
                     found.insert(format!("{name} is sealed and may derive Debug only"));
                 }
+                let body = rest.get(2).filter(|open| **open == "{");
+                if body.is_none() || rust::group(&rest[2..]).contains(&"pub") {
+                    found.insert(format!(
+                        "{name} is sealed and needs a body in braces without a `pub` field"
+                    ));
+                }
                 at += 1;
             }
             [name, ..] if types.contains(name) => {
                 if ["impl", "for"].contains(&before) {
+                    let head = tokens[..at].iter().rposition(|token| *token == "impl");
+                    let block = &tokens[head.unwrap_or(at)..block_end(tokens, at)];
                     // The macro could write the type of a function with it.
-                    let block = &tokens[at..block_end(tokens, at)];
                     let given = |at| {
                         let length = rust::macro_length(&block[at..]);
                         length.is_some_and(|length| block[at..at + length].contains(&"Self"))
@@ -303,7 +294,7 @@ fn handed_out(tokens: &[&str], types: &BTreeSet<&str>) -> BTreeSet<String> {
                             "`Self` stands in a macro call in an impl of {name}, which is sealed"
                         ));
                     }
-                    if self_escapes(tokens, at) {
+                    if self_escapes(block) {
                         found.insert(format!(
                             "`Self` in an impl of {name}, which is sealed, stands outside {MAKER}"
                         ));
@@ -322,15 +313,36 @@ fn handed_out(tokens: &[&str], types: &BTreeSet<&str>) -> BTreeSet<String> {
     found
 }
 
-/// Whether the `impl` that has its type at `at` says `Self` anywhere but in the maker or before `::`.
-fn self_escapes(tokens: &[&str], at: usize) -> bool {
-    let header = tokens[..at].iter().rposition(|token| *token == "impl");
-    let end = block_end(tokens, at);
-    let mut at = header.unwrap_or(at);
-    while at < end {
-        match tokens[at..end] {
-            ["fn", MAKER, ..] => at = block_end(tokens, at),
-            ["Self", ":", ":", ..] => at += 1,
+/// What no product code of a crate with sealed types may say, wherever it stands.
+fn said_anywhere(tokens: &[&str]) -> BTreeSet<String> {
+    let mut found = BTreeSet::new();
+    // Whoever calls the maker can hide what it gives behind a trait, a generic type or a closure.
+    if (0..tokens.len()).any(|at| tokens[at] == MAKER && (at == 0 || tokens[at - 1] != "fn")) {
+        found.insert(format!(
+            "{MAKER} may only stand after `fn` in a crate with sealed types"
+        ));
+    }
+    if tokens.windows(2).any(|w| w == ["derive", "as"]) {
+        found.insert("derive gets another name in a crate with sealed types".into());
+    }
+    // In the `impl` of a sealed type it would be that type.
+    if (0..tokens.len()).any(|at| match tokens[at..] {
+        ["macro_rules", "!", _, ..] => rust::group(&tokens[at + 3..]).contains(&"Self"),
+        _ => false,
+    }) {
+        found.insert("`Self` stands in a `macro_rules!` of a crate with sealed types".into());
+    }
+    found
+}
+
+/// Whether the `impl` in `block` says `Self` outside the maker, but for a call: `Self::Name` can be the type
+/// itself.
+fn self_escapes(block: &[&str]) -> bool {
+    let mut at = 0;
+    while at < block.len() {
+        match block[at..] {
+            ["fn", MAKER, ..] => at = block_end(block, at),
+            ["Self", ":", ":", _, "(", ..] => at += 4,
             ["Self", ..] => return true,
             _ => at += 1,
         }
@@ -338,15 +350,16 @@ fn self_escapes(tokens: &[&str], at: usize) -> bool {
     false
 }
 
-/// Where the braces of the item at `at` end. Braces before a `>` or a `,` are a value in a type.
+/// Where the item at `at` ends, by its braces or a `;`. Braces before a `>` or a `,` are a value in a type.
 fn block_end(tokens: &[&str], mut at: usize) -> usize {
     while at < tokens.len() {
         let brace = tokens[at] == "{";
+        let end = tokens[at] == ";";
         at += match tokens[at] {
             "(" | "[" | "{" => rust::group(&tokens[at..]).len() + 2,
             _ => 1,
         };
-        if brace && !matches!(tokens.get(at), Some(&("," | ">"))) {
+        if end || (brace && !matches!(tokens.get(at), Some(&("," | ">")))) {
             break;
         }
     }
@@ -782,12 +795,13 @@ mod tests {
         impl AuthContext { pub fn made_by_vault_core(a: u128) -> Self { Self(a) } }
         /// Not a `Clone`: InsertDelivery
         #[derive(Debug)] #[must_use] pub struct InsertDelivery { ids: fn() -> u128 }
+        const MOST: [u8; { 2 }] = [0; 2];
         impl InsertDelivery {
-            const MOST: [u8; { 2 }] = [0; 2];
+            fn check(a: u8) -> u8 { a }
             pub fn made_by_vault_core(ids: fn() -> u128) -> Self { let made = Self { ids }; made }
-            pub fn insert(&self) -> u8 { Self::MOST[0] }
+            pub fn insert(&self) -> u8 { Self::check(MOST[0]) }
         }
-        pub struct CreateAccount(()); pub struct SweepAccount(()); pub struct SetQuotaLimit(());
+        pub struct CreateAccount { a: () } pub struct SweepAccount {} pub struct SetQuotaLimit {}
         impl Drop for SetQuotaLimit { fn drop(&mut self) {} }
         #[derive(Clone)] pub struct Outcome;
         impl Outcome { pub fn new() -> Self { Self } }
@@ -962,7 +976,7 @@ mod tests {
                 own("CreateAccount"),
             ),
             (
-                "#[derive(Clone)] pub struct SweepAccount(());",
+                "#[derive(Clone)] pub struct SweepAccount {}",
                 derives("SweepAccount"),
             ),
             (
@@ -983,7 +997,7 @@ mod tests {
             ),
             (
                 "inkfold-store",
-                "#[derive(Debug,)] struct A; pub struct SweepAccount;",
+                "#[derive(Debug,)] struct A; pub struct SweepAccount {}",
             ),
             ("vault-core", "fn a() -> SweepAccount { b }"),
         ] {
@@ -1018,23 +1032,23 @@ mod tests {
             ("pub(crate) use a::SweepAccount;", plain("SweepAccount")),
             ("use a::SweepAccount;", plain("SweepAccount")),
             (
-                "#[derive(Debug, Clone)] #[must_use] pub(crate) struct SweepAccount;",
+                "#[derive(Debug, Clone)] #[must_use] pub(crate) struct SweepAccount {}",
                 derives("SweepAccount"),
             ),
             (
-                "#[cfg_attr(a, derive(Clone))] struct SweepAccount;",
+                "#[cfg_attr(a, derive(Clone))] struct SweepAccount {}",
                 derives("SweepAccount"),
             ),
             (
-                "use std::clone::Clone as Debug; #[derive(Debug)] struct SweepAccount;",
+                "use std::clone::Clone as Debug; #[derive(Debug)] struct SweepAccount {}",
                 "another name becomes Debug in a crate with sealed types".into(),
             ),
             (
-                "use core::prelude::v1::derive as make; #[make(Clone)] pub struct SweepAccount(());",
+                "use core::prelude::v1::derive as make; #[make(Clone)] pub struct SweepAccount {}",
                 "derive gets another name in a crate with sealed types".into(),
             ),
             (
-                "use core::prelude::v1::{a, derive as make}; #[make(Clone)] struct SweepAccount;",
+                "use core::prelude::v1::{a, derive as make}; #[make(Clone)] struct SweepAccount {}",
                 "derive gets another name in a crate with sealed types".into(),
             ),
             (
@@ -1043,7 +1057,7 @@ mod tests {
             ),
             ("m! { impl SweepAccount { } }", in_macro("SweepAccount")),
             (
-                "macro_rules! m { () => { struct SweepAccount; } }",
+                "macro_rules! m { () => { struct SweepAccount {} } }",
                 in_macro("SweepAccount"),
             ),
             (
@@ -1072,7 +1086,6 @@ mod tests {
         let called = "made_by_vault_core may only stand after `fn` in a crate with sealed types";
         for text in [
             "impl InsertDelivery { fn a(b: B) -> impl Door { Self::made_by_vault_core(b) } }",
-            "impl Give for InsertDelivery { fn a(b: B) -> Self::Me { Self::made_by_vault_core(b) } }",
             "trait M { fn made_by_vault_core() -> Self; } fn a<T: M>() -> T { T::made_by_vault_core() }",
             "impl InsertDelivery { fn a() -> Box<dyn Door> { Box::new(Self::made_by_vault_core(b)) } }",
             "impl InsertDelivery { fn a() -> impl Fn() -> u8 { || Self::made_by_vault_core(b).n() } }",
@@ -1080,25 +1093,30 @@ mod tests {
         ] {
             assert_refused(&[(text, called.into())]);
         }
-        let own = "`Self` stands in a `macro_rules!` of a crate with sealed types";
+        let ruled = "`Self` stands in a `macro_rules!` of a crate with sealed types";
         assert_refused(&[
             (
                 "macro_rules! a { () => { fn b() -> Self { Self { c } } } } impl InsertDelivery { a!(); }",
-                own.into(),
+                ruled.into(),
             ),
-            ("m! { macro_rules! a { () => { Self } } }", own.into()),
+            ("m! { macro_rules! a { () => { Self } } }", ruled.into()),
         ]);
+        let both = "impl Give for InsertDelivery {
+            fn a(b: B) -> Self::Me { Self::made_by_vault_core(b) } }";
+        let expected = [&own("InsertDelivery"), called].map(|why| format!("inkfold-store: {why}"));
+        assert_eq!(named("inkfold-store", both), expected);
         let given = "`Self` stands in a macro call in an impl of InsertDelivery, which is sealed";
         for text in [
             "macro_rules! giver { ($s:ident ::) => { pub fn give(b: B) -> $s { $s { b } } } }
              impl InsertDelivery { giver!(Self::); }",
-            "impl Give for InsertDelivery { fn a(&self) { b::m! { c [Self::D] } } }",
+            "impl Give for InsertDelivery { fn a(&self) { b::m! { c [Self::d()] } } }",
             "impl InsertDelivery { fn made_by_vault_core() -> Self { m!(Self::A) } }",
         ] {
-            assert_refused(&[(text, given.into())]);
+            let found = named("inkfold-store", text);
+            assert!(found.contains(&format!("inkfold-store: {given}")), "{text}");
         }
         let free =
-            "impl InsertDelivery { fn a(&self) { m!(self); Self::B } } impl A { m!(Self::); }";
+            "impl InsertDelivery { fn a(&self) { m!(self); Self::b() } } impl A { m!(Self::); }";
         assert_eq!(named("inkfold-store", free), [""; 0]);
         // Another crate, and a macro without `Self`, are free.
         assert_eq!(
@@ -1115,6 +1133,48 @@ mod tests {
             ),
             [""; 0]
         );
+    }
+
+    /// `Self::Me` can be the type itself, through a trait that says so.
+    #[test]
+    fn inv_11_self_is_only_called_outside_the_maker() {
+        for text in [
+            "impl Give for InsertDelivery { fn give(b: B) -> Self::Me { c } }",
+            "impl InsertDelivery { fn give(&self) { d(Self::Me { b }) } }",
+            "impl A for InsertDelivery { const ONE: B = Self::ONE; }",
+            "impl G<m!(Self::)> for InsertDelivery {}",
+        ] {
+            let found = named("inkfold-store", text);
+            assert!(
+                found.contains(&format!("inkfold-store: {}", own("InsertDelivery"))),
+                "{text}"
+            );
+        }
+    }
+
+    #[test]
+    fn inv_11_a_maker_without_a_body_hides_nothing_after_it() {
+        for text in [
+            "impl InsertDelivery { fn x() { trait T { fn made_by_vault_core(); } }
+             fn give(b: B) -> Self { c } }",
+            "impl InsertDelivery { #[cfg(any())] fn made_by_vault_core(a: [u8; 2]);
+             fn give(b: B) -> Self { c } }",
+        ] {
+            assert_refused(&[(text, own("InsertDelivery"))]);
+        }
+    }
+
+    #[test]
+    fn inv_11_a_sealed_struct_has_private_fields_in_braces() {
+        for text in [
+            "pub struct SweepAccount { pub a: u8 }",
+            "pub struct SweepAccount { a: u8, pub(crate) b: u8 }",
+            "pub struct SweepAccount;",
+            "pub struct SweepAccount(());",
+        ] {
+            let why = "SweepAccount is sealed and needs a body in braces without a `pub` field";
+            assert_refused(&[(text, why.into())]);
+        }
     }
 
     #[test]

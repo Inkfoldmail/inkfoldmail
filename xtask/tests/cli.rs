@@ -161,7 +161,7 @@ fn doors(name: &str) -> Result<PathBuf, Box<dyn Error>> {
                 "[workspace]\nmembers = [\"store\", \"core\", \"jmap\"]\n",
             ),
             ("store/Cargo.toml", &package("store")),
-            ("store/src/lib.rs", "pub struct Door;\n"),
+            ("store/src/lib.rs", "pub struct Door {}\n"),
             ("core/Cargo.toml", &package("core")),
             ("core/src/lib.rs", USE),
             ("jmap/Cargo.toml", &package("jmap")),

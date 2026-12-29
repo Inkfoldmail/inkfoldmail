@@ -74,7 +74,10 @@ impl Vault {
     async fn ask_bytes(&self, bytes: &[u8]) -> Reply {
         let mut client = self.connect().await;
         client.send(bytes).await;
-        client.reply().await
+        let reply = client.reply().await;
+        // Otherwise the port of each stays taken for 30 s, and a few runs in a row use up all that a Mac has.
+        client.0.set_zero_linger().unwrap();
+        reply
     }
 
     /// Waits until a new connection gets its answer.

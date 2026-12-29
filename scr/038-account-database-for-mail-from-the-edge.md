@@ -1,14 +1,14 @@
 # SCR-038: The account database for mail from the edge
 
-- Status: draft by an agent for the CTO, 2026-12-28; not submitted
+- Status: draft, checked once; not accepted
 - Date: 2026-12-28
 - Author: agent (Opus 5.6) for the CTO
-- Spec sections changed: B5.5 (values, units, "Commit protocol", "`/changes`", "Crypto-shredding"), B5.3 ("Semantics", two sentences), B1.2 (the words of INV-11), B4 (the rows of `inkfold-ingest`, `inkfold-envelope` and `inkfold-wire`). The new file `spec/account.sql`
-- Protected parts touched: the commit ordering and the `/changes` design, retention included (decisions 3, 4, 5), and the EVP semantics (5, 8), all B0.9. Decision 10 rewrites the shredding text and keeps D3 of B0.8, which deletes the PKESK. It also fixes schema values
-- Human review needed: CEO only. Points that need the cryptographer are named and left to SCR-007
-- Sources: the draft cards T16, T17, T18, T32 and T05, each on its own branch; findings AF-08, AF-09, AF-12, AF-23, AF-30, R-25, R-37, R-41; ADR-019 and ADR-020 (both Proposed)
+- Spec sections changed: B5.5 (values, units, one line of SQL, "Commit protocol", "`/changes`"), B5.3 ("Semantics", two sentences), B1.2 (the words of INV-11), B2.3 (how long two data stay), B10.1 (the account-data rule), B11.7 and B11.9 (the same rule, repeated), B4 (the words for `inkfold-ingest`). The new file `spec/account.sql`. The project rules file `CLAUDE.md`, one sentence
+- Protected parts touched, all B0.9: the commit ordering and the `/changes` design, retention included (decisions 3, 4, 5); the EVP semantics (5, 8; 7 and 9 each add a case without an answer); the coding rules, B10.1 (6). INV-11 (6). The schema (1, 2, 9; decision 2 changes a `CREATE` line)
+- Human review needed: none beyond the CTO for decisions 1 to 9 and 11; the cryptographer for shredding
+- Sources: one check of this draft, 2026-12-28 ("the check"); the draft cards T16, T17, T18, T32 and T05, each on its own branch; findings AF-08, AF-09, AF-12, AF-23, AF-30, R-25, R-37, R-41; ADR-019 and ADR-020 (both Proposed)
 
-*Measured* means run for this request in SQLite 3.54.0 or 3.50.4 on the build machine. Neither is the SQLite that
+*Measured* means run for this request or by its check, in SQLite 3.54.0 or 3.50.4 on the build machine. Neither is the SQLite that
 `rusqlite` 0.44.0 brings (3.55.0, card T16). *Recalled* means from memory and not checked. Every recommendation is
 *judgment*. A value marked **proposal** is not in the spec.
 
@@ -18,9 +18,9 @@ The vault keeps one database file for each account. B5.5 gives its tables and th
 committed. It does not give the numbers that go into the columns, and in several places its text contradicts itself or
 loses data. So card T16b (the account database) and card T17a (ingest) cannot be written out.
 
-This request puts eleven decisions to the CEO. **No table, column or index of B5.5 changes under the recommendations.** Changed lines are shown only for options that are not recommended. The recommendations
-add fixed values, the first rows of a new account (two counters and the quota), and sentences. Eight decisions are
-needed for T16b and T17a. Three can wait; two of those need the sentence "nothing changes now".
+This request proposes ten decisions, 1 to 9 and 11. **One `CREATE` line of B5.5 changes: `quota` gains two checks (decision 2). No other table, column or
+index changes.** The rest is fixed values, the first rows of a new account (two counters and the quota), and sentences. Other changed lines are shown only
+for options that are not recommended. Shredding, which was decision 10, is not proposed now. It stands under "Later, with the cryptographer (B6.9)".
 
 ## What B5.5 fixes today
 
@@ -56,6 +56,7 @@ The commit protocol, quoted:
 | 3 | An exact arrival time stands beside the coarse `received_hour` | T16 OP-15; R-41 | 1 |
 | 4 | "Add to `used_bytes`" does not say what is counted, or when it is given back | T16 OP-9; R-25 | 2 |
 | 5 | The `CHECK` refuses a new limit below the present use | T16 OP-9 | 2 |
+| 5a | The `CHECK` accepts negative values, so a wrong giving-back goes unseen | the check, *measured* | 2 |
 | 6 | The query can cut inside one change and lose the rest. It names no type and no order | T16 OP-10; T18, deliverable 8 | 3 |
 | 7 | A client ahead of the vault is told that nothing changed | T18 OP-9 | 3 |
 | 8 | An id can be given twice: SQLite gives the highest `email.id` again after that row is deleted | this request, *measured* | 3 |
@@ -64,11 +65,12 @@ The commit protocol, quoted:
 | 11 | Nothing says what a repeat is answered with | T17 OP-2 | 5 |
 | 12 | B4 gives the commit protocol to two crates | T17 OP-3 | 5 |
 | 13 | Previews are deferred from V1 and have no limit, but step 2 stores them | T17 OP-15; AF-12 | 5 |
+| 13a | A sweep beside an insert can delete the body of a message that is then committed and acknowledged | the check | 5 |
 | 14 | INV-11 wants a user's `auth`. Ingest has no user | T16 OP-16; T17 OP-5; AF-30 | 6 |
 | 15 | `received_hour` and `size_bucket` are "NOT NULL" and exist only inside `routing`, which the vault may not decode | T17 OP-4; T05 OP-4 | 7 |
 | 16 | "30 days" for a delivery id, against "no age limit" (ADR-019 point 6) | T16 OP-14; T17 OP-14 | 8 |
 | 17 | Mail needs an Inbox, `enc_name` is "NOT NULL" and encrypted, and nobody is named who makes it | T16 OP-13 | 9 |
-| 18 | A file deletion cannot be part of a database transaction; the envelope stays readable; copies made before an upgrade have no age limit | T16 OP-12; AF-23; R-37 | 10 |
+| 18 | A file deletion cannot be part of a database transaction; the envelope stays readable; copies made before an upgrade have no age limit | T16 OP-12; AF-23; R-37 | later |
 | 19 | `edge_sig` is "NOT NULL", and mail sealed by a client has none | T16 OP-20; AF-08 | 11 |
 
 ## The decisions
@@ -91,7 +93,7 @@ and no table.
 
 - **A (recommended).** `meta` has no key in V1; a key needs a change request. The version of an account file is SQLite's own
   `user_version` field: 1 for the first schema, set in the same transaction as the tables. A file with a lower number is
-  reported as not migrated, one with a higher number is refused. **Proposal.** Reason: it can be read before any table
+  reported as not migrated, one with a higher number is refused. A file with number 0 and no table is neither: *create* made it and was stopped (decision 6). **Proposal.** Reason: it can be read before any table
   exists. *Measured*: it is undone by a rollback and is carried over by `VACUUM INTO`. Cost: the version is not visible as a
   row. Invariant: none.
 - B. A `meta` key, for example `schema_version`. Cost: a name and a value format to fix, and a file without tables needs a
@@ -123,8 +125,8 @@ needing more than one number for each file.
 ### 2. What the quota counts
 
 - **A (recommended).** `size_bytes` is the stored length of the body, `pkesk`, `envelope` and `routing` together, padding included.
-  `used_bytes` is the sum of `size_bytes`. It is added in the commit transaction and given back in the transaction that deletes the
-  row. **Proposal.** Reason: `fsck` can recount it from what is stored, and no part of variable length is free. Card T16
+  For mail, `used_bytes` rises by `size_bytes` in the commit transaction and falls by it in the transaction that deletes the row. Uploads are charged too: B5.6 has
+  "quota charged in the upload transaction". Their rule comes with T16c. **Proposal.** Reason: `fsck` can recount it from what is stored, mail and uploads together, and no part of variable length is free. Card T16
   recommends the same without `routing`, which has no length limit yet (R-24).
   Cost: padding is charged. A body just over 16 MiB is stored, and charged, as 64 MiB. The vault cannot charge the true size,
   because hiding it is the purpose of the padding. The client has to explain that. Invariant: none.
@@ -133,8 +135,8 @@ needing more than one number for each file.
 
 **A limit below the present use.** *Measured*: the `CHECK` refuses it. Options:
 
-- **A (recommended).** Keep the `CHECK`, refuse the change, and tell the administrator that the mailbox is fuller than the new limit. Cost: a full
-  mailbox cannot be frozen by lowering its limit. Telling the administrator belongs to T32c and T34. Invariant: none.
+- **A (recommended).** Keep the `CHECK` and refuse the change. The store answers with a typed "the limit is below the use". Cost: a full mailbox cannot be frozen by
+  lowering its limit. Invariant: none.
 - B. Drop the `CHECK` and compare in code. The changed line:
 
   ```sql
@@ -142,6 +144,30 @@ needing more than one number for each file.
   ```
 
   Cost: removes the protected sentence "The `CHECK` on `quota` makes the quota atomic". Invariant: none.
+
+**The order, so that `system.db` never keeps a refused limit.** B5.5: "the limit comes from the system database through an intent."
+
+1. The admin's change writes an `intent` that holds the new limit. `account.quota_bytes` keeps the old value.
+2. The account's file takes the new limit, or refuses it.
+3. Taken: one transaction in `system.db` sets `quota_bytes` and marks the intent `applied`. Refused: the intent is marked `failed`, `quota_bytes` is not touched, and the administrator
+   is told the mailbox is fuller than the new limit.
+
+After a crash between 2 and 3 the intent is still `pending` and is applied again. The same limit is then accepted again, because the file already enforces it. T16b builds
+the store's answer in step 2. Steps 1 and 3 are T32c's, and the message is T34's.
+
+**Negative values.** *Measured*: the `CHECK` of B5.5 accepts `used_bytes = -100`. Options:
+
+- **A (recommended). This adds to a `CREATE` line of B5.5: it is a schema change.** The changed line, with two new checks:
+
+  ```sql
+  CREATE TABLE quota(id INTEGER PRIMARY KEY CHECK(id=1), limit_bytes INTEGER NOT NULL CHECK(limit_bytes>=0), used_bytes INTEGER NOT NULL DEFAULT 0 CHECK(used_bytes>=0), CHECK(used_bytes<=limit_bytes));
+  ```
+
+  *Measured*: giving back more than was used, a negative limit, a limit below the use and a charge over the limit are each refused; a limit equal to the use is accepted. The store
+  also refuses a `size_bytes` below 0. Cost: a wrong giving-back makes the deletion fail, where it would have gone unseen. Invariant: none.
+- B. The same rule in code only. Cost: a mistake in that code is what the check is there to find. Invariant: none.
+
+**Who gives the limit.** The caller of *create* passes it. The store never opens `system.db`.
 
 **A trap.** *Measured*: with no row in `quota`, the update changes nothing and reports no error, so the account has no
 limit. The commit must check that exactly one row changed, and fail if not.
@@ -167,13 +193,19 @@ the other two for ever. With entries of two types in the table it also returned 
   change larger than `max` can never be served, and needs an error. Invariant: none.
 - C. A state string that names the change and the item. Cost: changes "State is `base32(last_change)`", which is protected. Invariant: none.
 
-With A, T18a's rule stays as a second guard and never has to act. Three sentences go with it:
+With A, T18a's rule stays as a second guard and never has to act. These sentences go with it:
 
 - `since > last_change` is answered with `cannotCalculateChanges`. Otherwise a client that is ahead, after a restore, is told that
   nothing changed. This does not catch a vault that has since passed the client's number; that is for SCR-006.
 - `min_retained` is the lowest `since` that can still be answered. It starts at 0. **Proposal**; the reason: the first change is 1, and nothing is removed.
-- The id of a new item is the `change_id` that created it, so `email.id` equals `created_change`. **Proposal**; the reason: change ids never repeat. *Measured*:
+- The id of a new item is the `change_id` that created it, so `email.id` equals `created_change`. **Proposal**; the reason: within the life of one file, change ids never repeat. *Measured*:
   without such a rule SQLite gives the id of the last message again after it is deleted, and one id would mean two messages.
+
+- After a restore from a backup `last_change` goes back, and ids are given again. That goes to SCR-006, together with the state.
+- Mailboxes take their ids by the same rule, the first two included, and raise `state` for type 1. So do rows that a test makes.
+
+**A duty of T16b's tests.** *Measured*: the primary key `(type, change_id, item_id)` accepts two items in one `change_id`, so only code holds the rule. T16b has a test that fails when two entries of one
+type share a `change_id`, after every kind of write it makes.
 
 Confidence: high in the fault, high in the remedy. What would change it: a client that needs all changes of one request in one page.
 
@@ -194,6 +226,9 @@ Confidence: high in the fault, high in the remedy. What would change it: a clien
 If trimming is wanted later, C is the cheaper of the two: a day after the table is added, entries start to have an age, and
 entries from before count as made on that day. So waiting loses nothing.
 
+This rewrites a protected sentence, "Retention is 90 days". Its two new sentences are part of what is proposed now. Otherwise T16b would depart from the spec from day 91 of the
+first install.
+
 Confidence: high that waiting is safe, medium that V1 never needs trimming. What would change it: a measured log size in the
 pilot that matters, or a promise to members that deletion leaves no trace.
 
@@ -207,10 +242,10 @@ pilot that matters, or a promise to members that deletion leaves no trace.
   - *Before step 1*, the store asks in this order: is the delivery id known; is there a mailbox for it; would it pass the limit?
     A known id, a missing mailbox or a full quota ends the call before the body is read.
   - *Inside the transaction*, which takes the write lock at its start, the store asks for the id again. This check and the `CHECK` on `quota`
-    decide. The first read only saves work.
+    decide. The first read only saves work. (B9 wants the quota inside the transaction, and it is.)
 
-  Cost: one short read for each delivery. Two deliveries of one id at the same moment can still both write a blob; one
-  is left for the sweep. Invariant: none.
+  Cost: one short read for each delivery. Two deliveries of one id at the same moment can still both write a blob; the
+  second one rolls back and deletes its own. Invariant: none.
 - C. Open the transaction before the blob is written. Cost: a slow link holds the account's only writer while a body arrives.
   It changes the protected order. Invariant: none.
 
@@ -220,20 +255,38 @@ pilot that matters, or a promise to members that deletion leaves no trace.
 |---|---|
 | committed | `Ack` |
 | stored already: the id is in `ingest_dedupe` from a committed transaction | `Ack`. Nothing is stored, the first body stays, and the quota is not asked. **New sentence** |
-| no space left, from the blob or from SQLite | `Nack` (B3.3) |
+| no space left, from the blob, from SQLite, or at the commit itself | `Nack`: refuse, and the edge tries again (B3.3; card T17, deliverable 4) |
 | not migrated | no answer (B5.3) |
-| the commit itself failed | no answer. Whether it took effect is not known. The next delivery finds the id or stores the mail |
+| the commit failed for any other reason | no answer |
 | anything else, over the quota included | no answer in T17a, as its card says. SCR-004 has to give each a `Nack` before T17b |
+
+After a failed commit, a full disk included, it is not known whether it took effect. The next delivery finds the id or stores the mail. A `Nack` is safe there, because the edge keeps the mail.
 
 For a repeat, the options are: **`Ack` (recommended)**, at no cost, invariant: none; or a `Nack` or silence, at the cost that the edge keeps the record for
 ever and four such records fill its window, invariant: none.
 
-For a full disk, B3.3 fixes the `Nack`. The only choice is what counts as full. **Recommended:** both a blob and SQLite that report no space. Cost: the store has
+For a full disk, B3.3 fixes the `Nack`. The only choice is what counts as full. **Recommended:** a blob, a statement in SQLite and the commit, whichever reports no space. Cost: the store has
 to tell that failure apart from others. The other way, the blob only, leaves the edge without an answer when the database is what fails. Invariant: none for both.
 
-The store never deletes a blob after a failed transaction. The sweep does it after 1 hour, as B5.5 says. So an unclear commit can never
-lose a body that a row refers to. On a full disk, opening a closed database may itself fail (*recalled*); then a repeat gets no
-`Ack` until there is room, and nothing is lost.
+**When a statement fails.** If any statement of step 2 fails, the store rolls the whole transaction back. *Measured*: SQLite itself leaves the transaction open. When the
+script went on to `COMMIT`, a message over the limit was stored with no charge.
+
+**The blob after a failure.** After a rollback that succeeded, no row can refer to the new blob, and the store deletes it at once. After a failed `COMMIT` it leaves the blob to the sweep,
+because a row may refer to it. On a full disk, opening a closed database may itself fail (*recalled*); then a repeat gets no `Ack` until there is room, and nothing is lost.
+
+**The sweep beside an insert.** The blob gets its final name before the write lock is taken. If the clock steps forward an hour, or the delivery waits an hour for the writer, the
+sweep can find the blob old and not referred to, and delete it. The delivery then commits its row and is acknowledged, and the body is gone. Two rules close this, in either order of events:
+
+- the sweep of an account runs inside that account's write transaction;
+- the insert, after it takes the write lock and before it commits, checks that its blob file is there. If it is not, it rolls back and reports a failure.
+
+Cost: the sweep stops the account's only writer while it holds the lock. So it takes the lock for each question and the deletion after it, and not for the whole walk (*judgment*). The sweep that T16a built
+asks one question for each blob, so T16b can end one transaction and begin the next inside that question. T16a's code also asks its caller to
+commit a row less than 1 hour after the blob was written. The insert's check is what makes that safe to miss. Invariant: none.
+
+**A second writer.** The transaction starts with `BEGIN IMMEDIATE`, and a busy timeout is set on the connection. *Measured*: without one, a second writer fails at once with "database is locked". A
+transaction that first reads and then writes fails even with a timeout, when another commit came between. This request gives no number. The card sets it, and tests a second writer. The pool has one writer for each
+account (B5.5), so the usual wait is for the pool's lease, and the timeout is the guard behind it. "Busy" is "anything else" in the table.
 
 **Who owns which step.** Recommended: `inkfold-store` owns steps 1 to 3 as one call, and `inkfold-ingest` owns step 4 and the check that the
 whole body arrived. Then no other crate touches a blob or a row. Cost: B4's words for `inkfold-ingest` change. It supports INV-11. The other way, ingest driving
@@ -243,31 +296,57 @@ each step, needs the blob interface to be public. That weakens INV-11.
 never mail. The other way, building the text, needs a limit (AF-12) and a card that empties the table (T26); until then
 rows pile up. Invariant: none for both. INV-14 concerns the relay and stays as it is. ADR-020 is Proposed, so a "yes" here covers this sentence only.
 
+**One case without an `Ack`.** T17a decodes the routing record before it calls the store. A repeat whose record no longer decodes never reaches the id check. That can happen only when the decoder has changed.
+
 Confidence: high on B, on the repeat and on the owner; medium on previews. What would change it: previews coming back into V1.
 
 ### 6. How ingest reaches an account without a user
 
 This is INV-11. Every way in that is not `MessageStore::account(auth)` is a second door.
 
-- **A (recommended).** `inkfold-store` has three calls for the vault itself, each a separate capability with no way to read an account:
+- **A (recommended).** `inkfold-store` has three calls for the vault itself, each a separate type with no method that reads an account:
   - *create*: makes a new `account.db` with its first rows. Refused if one exists;
   - *insert a delivery*: the call of decision 5;
-  - *sweep*: removes leftover blobs of one account, and returns counts only.
+  - *sweep*: removes leftover blobs of one account.
 
-  `vault-core` makes each once at start and hands the second to ingest. The cross-account matrix covers all three. Cost: Rust cannot
-  let one named crate alone make a type (*recalled*), and `inkfold-jmap` may use the store. So a check in CI must fail when any crate
-  but `vault-core` makes one, or `inkfold-admin-api` names one. Touches INV-11: its words change, its aim does not.
+  **What they return.** Outcome codes, and for the sweep counts. No content and no metadata of a message: no row, no id, no bytes. The codes are still facts about one account: "stored already", "over the
+  quota", "no mailbox", "no such account", "not migrated". They go to ingest and to the operator's metrics, and never to a member or an admin.
+
+  **What they can change.** Each changes an account without a user: insert adds mail and uses quota, create makes a file, sweep deletes files. The safety rests on who holds the types.
+
+  Cost: Rust cannot let one named crate alone make a type (*recalled*), and `inkfold-jmap` may use the store. So `cargo xtask check-layers` gains a check (below). Touches INV-11: its words change, its aim does not.
 - B. An `AuthContext` for the system, passed to `account(auth)`. Cost: ingest, which reads bytes from the edge, could then read every
   mailbox. It keeps the words of INV-11 and breaks its aim.
 - C. Ingest opens the database file itself. Cost: a second copy of the SQL, and no type to test. Breaks INV-11.
 
-Cards T16 and T17 ask for the insert call only. The sweep has the same problem, because it runs on a timer and has no user. The first rows
-need the create call. Which card calls it is open: T32c or T34.
+Cards T16 and T17 ask for the insert call only. The sweep has the same problem, because it runs on a timer and has no user. The first rows need the create call.
 
-Proposed words for INV-11, "Enforced by": "per-account databases opened only via `MessageStore::account(auth)`, **and by three calls of the store
-that take no user and return no account data: create an account's database, insert a delivery, sweep leftover blobs**; admin handlers have no
-account-database type in scope". The rule in `CLAUDE.md` ("Account data only via `MessageStore::account(auth)`") needs the same exception. This
-request does not edit that file. Migration, copies and `fsck` also open databases without a user; that is T32 OP-11 and SCR-001.
+**Who may name them.** No crate but `vault-core` and `inkfold-ingest` names the insert type. No crate but `vault-core` names the other two. So no JMAP handler (`inkfold-jmap`) and no admin code can take one. The CI check
+fails otherwise. `inkfold-store`, which defines them, and test code are outside the rule. It lives inside `xtask check-layers`, so the list of gates in B10.4 stays (*judgment*).
+
+**Who calls *create*:** `vault-core` only. The admin crate never names it (`xtask/layers.txt` has `never inkfold-admin-api inkfold-store`). When an account is added, `vault-core` acts on what the system database says.
+
+**A half-made file.** *Measured*: a process killed inside *create* leaves a file with version 0 and no table. *Create* opens what it finds. Version 0 and no table: it deletes the file and makes it again.
+It deletes SQLite's `-wal` and `-shm` files first and the database file last, so that a crash in between leads to the same case again, and an old log never stands beside a new file. Anything else, a file it cannot read included, is "exists already",
+and is not touched.
+
+**The test.** These calls have no caller with a role, so "every method × own, other and admin ids" does not fit them. The cross-account matrix gains instead: each call for account A leaves every file of account B
+byte for byte the same, and no result type can carry bytes, ids or rows of an account.
+
+**The words that change.** The exception, in the same words in both places:
+
+> The only exception is three calls of `inkfold-store` that take no user: create an account's database, insert a delivery, and sweep leftover blobs. They return outcome codes and counts, never content or metadata of a message.
+> Only `vault-core` may name them, and `inkfold-ingest` the insert.
+
+- B10.1, after "Account data is reached only through `MessageStore::account(auth)`."
+- The project rules file `CLAUDE.md`, after "Account data only via `MessageStore::account(auth)`." This request does not edit that file. Until the sentence is there, a pull request that builds the three calls breaks a hard rule, so
+  acceptance includes that edit.
+- INV-11 (B1.2), "Enforced by": "per-account databases opened only via `MessageStore::account(auth)`, **or by three calls of the store that take no user and return only outcome codes and counts (B10.1)**; admin handlers have no
+  account-database type in scope".
+- B11.7 (the copy of the rules file) and B11.9 (the reviewer's brief) repeat the rule. Each gains "(exception: B10.1)".
+
+The last words of INV-11, on admin handlers, are not fully true today: the pool is an account-database type that admin code can name (SCR-037, group J, open). This request does not settle that.
+Migration, copies and `fsck` also open databases without a user; that is T32 OP-11 and SCR-001.
 
 Confidence: high on the shape, medium on the CI check. What would change it: a type arrangement that lets the compiler enforce it.
 
@@ -275,9 +354,8 @@ Confidence: high on the shape, medium on the CI check. What would change it: a t
 
 The store takes the three values as arguments and stores the routing bytes as they came. So T16b does not depend on this decision. T17a does.
 
-- **A (recommended).** The type of the routing record lives in `inkfold-wire`, and B4 allows `inkfold-ingest` to use that crate. This is T05's proposal. Cost: two
-  words in B4 change: "envelope, routing record, padding" loses "routing record", and the row of `inkfold-ingest` gains `inkfold-wire`. Touches INV-3 in
-  the right direction: the vault still never links `inkfold-crypto`.
+- **A (recommended).** The type of the routing record lives in `inkfold-wire`, and `inkfold-ingest` may use that crate. **SCR-037, group A, decides this and carries the words for B4** (accepted on 2026-12-28).
+  This request changes nothing in B4 for it. INV-3 is kept: the vault still never links `inkfold-crypto`.
 - B. The edge sends the three values beside the record. Cost: changes the protected frame, and the copies can disagree with the authenticated bytes.
   Invariant: none.
 - C. The vault takes its own clock and the length of the body. Cost: after an outage every message shows the hour the vault came back, and the
@@ -287,22 +365,24 @@ The bytes of the record are not proposed here. They are signed by the edge and a
 (OP-5, OP-6). The columns take the record's numbers as they are. If the record counts hours from another start than decision 1, one of
 the two has to give way before T17a merges.
 
-**So that T17a need not wait:** it takes the decoder from its caller, as one function from bytes to three values or an error. A record that cannot be
+SCR-037 gives the crate and no reader: the bytes are still open. **So that T17a need not wait:** it takes the decoder from its caller, as one function from bytes to three values or an error. A record that cannot be
 decoded is not stored and gets no `Ack`. The real decoder joins later. Its tests until then use a stand-in for this one function, and the store is real.
 
-Confidence: medium. What would change it: moving the unwrap code out of `inkfold-crypto` (O-37 in `spec/crypto.md`), which is not proposed here.
+Confidence: high on the decoder as an argument. What would change it: moving the unwrap code out of `inkfold-crypto` (O-37 in `spec/crypto.md`), which is not proposed here.
 
 ### 8. How long a delivery id is kept
 
 - A. 30 days, as B5.3 says. Cost: a record that waits longer on the edge and is sent again is stored twice. ADR-019 (Proposed) lets records wait without
   a limit. Invariant: none.
-- **B (recommended).** No id is removed until a number is set, also after its message is deleted. Cost: about 28 bytes for each id (*measured*, 200,000
+- **B (recommended).** V1 removes no id, also after its message is deleted. Cost: about 28 bytes for each id (*measured*, 200,000
   random ids). At the tested 50,000 messages a day that is about 0.5 GB a year for the whole install. The ids show how many messages an account
-  received, and in which hour. Invariant: none.
+  received, and in which hour, for the life of the account. B2.3 says "message life" for the routing record and JMAP state, so it gains a line. Invariant: none.
 - C. Remove an id when the edge says it no longer holds it. Cost: a new frame, protected. Invariant: none.
 
 The line of `ingest_dedupe` does not change. The mark for *missing* that ADR-019 asks for goes to SCR-006. Whether one id is shared by all
 recipients of a message, and how an id is made, belongs to SCR-004 and SCR-007 (O-21).
+
+Not caught by any choice here: SCR-030 (accepted) says that after a crash of the edge before its `250`, the message can come again under a new id. The recipient then gets two copies.
 
 Confidence: high. What would change it: the number that ADR-019 owes before primary mail.
 
@@ -329,32 +409,11 @@ The store finds a mailbox by its role. If it is missing all the same, the delive
 Nothing in the SQL stops a second mailbox with the role `inbox`. The store takes the one with the lowest id (**proposal**; the reason: the answer is then
 always the same one). T16c must refuse a second one and refuse to delete these two. Tests of T16b and T17a make the two rows themselves, with bytes of no meaning as the name.
 
+*Measured*: with `foreign_keys=ON`, a mailbox that holds mail cannot be deleted, and an empty one can. So T16c's refusal is needed.
+
+Not settled here: whether a device can call `Mailbox/set` before it has published a KeyBundle. Enrolment (E-9) is open, and the card that builds the check (T47) has to look.
+
 Confidence: medium. What would change it: the answer to O-10 allowing an empty name. Then B is simpler for clients.
-
-### 10. Shredding
-
-- A. AF-23's order with the row kept: set `pkesk` to NULL and commit, then delete the blob. Cost: the envelope stays, and whoever has the member's
-  key can read subject, addresses, attachment names and the snippet. The sweep needs a rule for rows whose `pkesk` is NULL. Invariant: none.
-- **B (recommended).** Delete the row:
-  1. one transaction: delete the `email` row and its links, log the destroyed item, give back `size_bytes`; commit;
-  2. delete the blob. The sweep removes it if this step is lost;
-  3. `wal_checkpoint(TRUNCATE)`. It is last because it may have to be tried again, and the blob should not wait for it.
-
-  Cost: nothing of the message can be shown afterwards. Invariant: none. No line of the SQL changes.
-- C. A key for each envelope, deleted with the message. This is cryptographic and is not proposed here. It belongs to SCR-007.
-
-What stays readable after B:
-
-- until step 3 succeeds, the old pages in the log file. A checkpoint does not finish while a reader is open (*recalled*). The pool tries
-  again when the idle account closes, and that can report "busy" too (card T32a);
-- the delivery id with its hour, and the log entry with the item's number. Neither has content;
-- backups for at most 35 days, and copies made before an upgrade, which have no age limit today. "Complete after 35 days" is true only
-  when those copies get one (T32 OP-8);
-- old blocks on file systems that keep snapshots, such as ZFS and Btrfs (R-37).
-
-What starts a shredding is not said in the spec. T19 needs that answer.
-
-Confidence: high on the order, medium on deleting the row. What would change it: a wish to show members that a message was destroyed.
 
 ### 11. `edge_sig` for mail without an edge signature
 
@@ -378,15 +437,52 @@ One date matters: SQLite cannot drop "NOT NULL" without rebuilding the table (*r
 
 Confidence: high on waiting, medium that B is the later form. What would change it: SCR-007 choosing no client signature.
 
+## Later, with the cryptographer (B6.9): shredding
+
+This was decision 10. **Nothing here is proposed for acceptance now.** B6.9 lists "split-PKESK storage and what shredding achieves" for a human cryptographer, and every option below changes what it achieves. Neither T16b nor T17a needs it.
+It moves to T16c. T16b's sweep asks only whether a row names the blob.
+
+**The options, as the material for that review:**
+
+- A. AF-23's order with the row kept: set `pkesk` to NULL and commit, then delete the blob. *Measured*: the envelope stays readable in the file. Whoever has the member's key can then read subject, addresses, attachment names
+  and the snippet. The sweep needs a rule for rows whose `pkesk` is NULL.
+- B. Delete the row: (1) one transaction deletes the `email` row and its links, logs the destroyed item and gives back `size_bytes`; (2) delete the blob, or leave it to the sweep after a crash; (3) `wal_checkpoint(TRUNCATE)`, last because it may
+  have to be tried again. The drafter leans to this one. No `CREATE` line changes. It keeps D3 of B0.8, which deletes the PKESK.
+- C. A key for each envelope, deleted with the message. Cryptographic, so not described here (SCR-007).
+
+**What stays readable after B, with the check's findings:**
+
+| Where | What was found |
+|---|---|
+| The database file, for a message that was checkpointed before its deletion | *Measured*: `pkesk` and envelope stay in the **database file** until step 3 succeeds |
+| The log file, for a message that was not | *Measured*: `pkesk` and envelope stay in earlier frames of the log until step 3 succeeds |
+| An open reader | *Measured*: step 3 answers "busy", and the reader still reads the `pkesk`. The pool tries again when the idle account closes, and that can be "busy" too (card T32a) |
+| Free pages | *Measured*: `secure_delete` is a setting of each connection. One writer without it leaves `pkesk` and envelope in the file after the checkpoint |
+| The disk below | *Judgment, not measured*: a shortened log and a deleted blob are not overwritten on any file system. ZFS and Btrfs snapshots also keep old blocks (R-37) |
+| The edge | The deleted spool file held the same `pkesk` |
+| Backups and copies | Backups at most 35 days. Copies under `/data/snapshots` have no age limit today (T32 OP-8) |
+| Ids | The delivery id with its hour, and the log entry with the item's number. Neither has content |
+
+**Two contradictions to settle there.** B5.5 says "shredding is complete after 35 days, and the UI MUST say so". That is false while the copies have no age limit. Either they get one, or the sentence changes. And under B, shredding
+and an ordinary deletion differ only by the checkpoint. The spec says neither what the difference is nor what starts a shredding (T19).
+
 ## Proposed text
 
-**B5.5, after the SQL of `account.db`:** the comments and rows marked "SCR-038" in the file below.
+**B5.5, the SQL of `account.db`:** the line of `quota` from decision 2, and the comments and rows marked "SCR-038" in the file below.
 
 **B5.5, "Commit protocol", in front of step 1:**
 
 > Before step 1 the store looks for the delivery id. If it is known, nothing is stored and the edge gets `Ack`. The store also looks for the
 > mailbox and at the quota, so that a delivery that must fail writes no blob. The transaction of step 2 takes the write lock at its start and looks for the id
-> again. `inkfold-store` does steps 1 to 3, `inkfold-ingest` step 4. While previews are deferred, none is stored.
+> again. The `CHECK` on `quota` inside the transaction decides; the read in front only saves work. `inkfold-store` does steps 1 to 3, `inkfold-ingest` step 4. While previews are deferred, none is stored.
+>
+> If any statement of step 2 fails, the store rolls the whole transaction back and deletes the new blob. After a failed commit it leaves the blob to the sweep. No space left, also when the commit reports it, is answered with `Nack`.
+>
+> The sweep of an account runs inside that account's write transaction. The insert, after it takes the write lock and before it commits, checks that its blob file is there. If it is not, it rolls back and reports a failure.
+
+**B5.5, cross-database rule 3, added:**
+
+> The system database takes a new limit only after the account database has accepted it. A limit below the use is refused, and the intent is marked `failed`.
 
 **B5.5, "`/changes`", in place of the second point, and added:**
 
@@ -396,18 +492,16 @@ Confidence: high on waiting, medium that B is the later form. What would change 
 > - `since > last_change` → `cannotCalculateChanges`.
 > - Retention is at least 90 days. V1 removes no entry.
 
-**B5.5, "Crypto-shredding", in place of the first sentence:**
-
-> Delete the `email` row and give back its bytes in one transaction, then delete the blob, then run `wal_checkpoint(TRUNCATE)`. The sweep removes a blob left behind.
-
 **B5.3, "Semantics":**
 
-> - the vault deduplicates on `(delivery_id, account)`; no id is removed until ADR-019 sets a number;
+> - the vault deduplicates on `(delivery_id, account)`; V1 removes no id;
 > - a repeat is answered with `Ack`.
 
 **B5.10 or the KeyBundle's own file:** the order in decision 9, written when the card that accepts a KeyBundle is.
 
-**B1.2, INV-11:** the words in decision 6. **B4:** the words in decision 7, and for `inkfold-ingest` "EVP server side and step 4 of the commit protocol (M-4)".
+**B2.3, a new line:** "Delivery id and its hour, change-log entries | vault database | account life | vault, A4".
+
+**B1.2 (INV-11), B10.1, B11.7, B11.9 and `CLAUDE.md`:** the words in decision 6. **B4, for `inkfold-ingest`:** "EVP server side and step 4 of the commit protocol (M-4)".
 
 ## The smallest subset
 
@@ -416,32 +510,39 @@ The test: does T16b or T17a write a byte, or give an answer, that depends on the
 | Decision | T16b | T17a | Can wait |
 |---|---|---|---|
 | 1 values and units | types, operations, version, `received_hour`, `at` | — | the unit of the five other time columns |
-| 2 quota | yes | — | how an administrator is told |
+| 2 quota | yes, with the typed answer for a limit below the use | — | the intent (T32c), the message (T34), uploads (T16c) |
 | 3 `/changes` | yes: it writes the numbers | — | nothing |
-| 4 retention | only "remove nothing" | — | trimming |
+| 4 retention | its two sentences: remove nothing | — | trimming |
 | 5 commit protocol | yes | yes | the `Nack` codes (SCR-004) |
 | 6 the door | yes | yes | maintenance (SCR-001) |
-| 7 routing values | — | the home of the type, or the decoder as an argument | the bytes (SCR-004, SCR-007) |
-| 8 delivery ids | only "remove nothing" | — | the number |
+| 7 routing values | — | the decoder as an argument; the home of the type is SCR-037's | the bytes (SCR-004, SCR-007) |
+| 8 delivery ids | remove nothing | — | the number |
 | 9 Inbox and Junk | the two role values and the lookup | the answer without a mailbox | the check at the first KeyBundle; rules for changing mailboxes |
-| 10 shredding | no, if it moves to T16c | — | all of it |
 | 11 `edge_sig` | only "the line stays" | — | all of it |
 
-**The subset is decisions 1, 2, 3, 5, 6, 7, 8 and 9. From 4 and 11 it takes the sentence "nothing changes now". Shredding (10) moves from T16b to T16c.**
+**The subset is decisions 1 to 9, and from 11 the sentence "the line stays".** So everything proposed now is in it. Shredding moves from T16b to T16c and waits for the cryptographer.
 
-A "yes" to the subset lets both cards be written out. T17a also needs T16b on `main`. Decisions 3, 4, 5 and 8 touch protected parts, 6 touches INV-11, 7 changes B4, and 1, 2 and 9 fix schema values. So no pull request
-that builds them merges before the CEO's "yes".
+Accepting it lets both cards be written out, together with the list below. T17a also needs T16b on `main`. Decisions 3, 4, 5 and 8 touch protected parts, 6 touches INV-11 and B10.1, and 1, 2 and 9 fix the schema. So no pull request
+that builds them merges before this request is accepted.
 
-What the CTO can settle without this request:
+### Needed before the store card that is not in this request
 
-- the trait that joins the store to the pool of `inkfold-tenancy` (T16 OP-7, T32 OP-5): no line of B4 changes;
+- **What an `AuthContext` holds, and who may make one** (T16 OP-16, second half; SCR-037, group J, open). T16b builds `MessageStore::account`, and T17a's tests read through it.
+- **The edit of the project rules file** for the three calls (decision 6).
+- **`rusqlite` at gate G3** for `inkfold-store`. The CTO allowed it for T32a, in that card. T16b takes the same version and features.
+- **Who makes the account's directory** (T16 OP-17). T16a says it "must exist already", and *create* needs it.
+- **For T17a:** the reader of the routing record. SCR-037, group A, gives its crate; until its bytes are settled, the decoder is an argument.
+
+### What the CTO can settle without this request
+
+- the trait that joins the store to the pool of `inkfold-tenancy` (T16 OP-7, T32 OP-5; SCR-037, group J): no line of B4 changes;
 - the `blob_id` (T17 OP-6): `vault-core` passes a source of random bytes when it makes the insert call. The store then needs no new crate;
 - the time for `ingest_dedupe.at`: the caller passes it;
 - a full disk in a test (T17 OP-6), and a record whose two ids differ (T17 OP-7): as T17 recommends.
 
 ## The proposed `spec/account.sql` for the subset
 
-This is a proposal inside this request. The file is not created and `contracts.lock` is not touched. The `CREATE` lines are B5.5, word for word. What it holds is a choice too:
+This is a proposal inside this request. The file is not created and `contracts.lock` is not touched. The `CREATE` lines are B5.5, word for word, except the one of `quota`. The card says that the comments marked "SCR-038" are part of the contract. What it holds is a choice too:
 
 - **A (recommended).** The nine statements that a delivery uses. Cost: T16c adds the rest (`meta`, `email_keyword`, `push_outbox` and the others) through an accepted request and a
   new line in `contracts.lock`. Until the first real install, the file is rewritten and stays version 1, and databases made by tests are thrown away. After it, every change is a
@@ -457,9 +558,10 @@ Medium confidence. What would change it: SCR-006 being accepted first.
 -- SCR-038 1: PRAGMA user_version is 1 for this file. The code that runs the file sets it in the same transaction.
 -- SCR-038 1: type: 1 Mailbox, 2 EncryptedEmail. op: 1 created, 2 updated, 3 destroyed.
 -- SCR-038 1: email.received_hour and ingest_dedupe.at: whole hours since 1970-01-01 00:00 UTC.
--- SCR-038 2: email.size_bytes: stored length of body + pkesk + envelope + routing. quota.used_bytes: the sum of it.
+-- SCR-038 2: email.size_bytes: stored length of body + pkesk + envelope + routing. quota.used_bytes: mail and uploads.
 -- SCR-038 3: every changed item takes a change_id of its own. A new item's id is the change_id that created it.
-CREATE TABLE quota(id INTEGER PRIMARY KEY CHECK(id=1), limit_bytes INTEGER NOT NULL, used_bytes INTEGER NOT NULL DEFAULT 0, CHECK(used_bytes<=limit_bytes));
+-- SCR-038 2: CHANGED LINE. B5.5 has neither CHECK(limit_bytes>=0) nor CHECK(used_bytes>=0).
+CREATE TABLE quota(id INTEGER PRIMARY KEY CHECK(id=1), limit_bytes INTEGER NOT NULL CHECK(limit_bytes>=0), used_bytes INTEGER NOT NULL DEFAULT 0 CHECK(used_bytes>=0), CHECK(used_bytes<=limit_bytes));
 CREATE TABLE mailbox(id INTEGER PRIMARY KEY, role TEXT, enc_name BLOB NOT NULL, parent_id INTEGER REFERENCES mailbox, sort INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE email(id INTEGER PRIMARY KEY, blob_id BLOB UNIQUE NOT NULL, pkesk BLOB, envelope BLOB NOT NULL, routing BLOB NOT NULL, received_hour INTEGER NOT NULL, size_bucket INTEGER NOT NULL, size_bytes INTEGER NOT NULL, thread_hint BLOB, edge_sig BLOB NOT NULL, seal_epoch INTEGER NOT NULL, created_change INTEGER NOT NULL);
 CREATE INDEX email_thread ON email(thread_hint);
@@ -471,7 +573,7 @@ CREATE TABLE ingest_dedupe(delivery_id BLOB PRIMARY KEY, at INTEGER NOT NULL) WI
 -- SCR-038 9: mailbox.role is 'inbox' or 'junk' for the two mailboxes that mail from the edge goes to.
 -- SCR-038 3: first rows, in the transaction that makes the tables.
 INSERT INTO state(type,last_change,min_retained) VALUES(1,0,0),(2,0,0);
--- SCR-038 2: the same transaction inserts quota row 1, with the account's limit from system.db.
+-- SCR-038 2: the same transaction inserts quota row 1, with the limit that the caller of create passes.
 ```
 
 The five settings of B5.5 (WAL and the others) belong to each connection or are set when a file is opened. They stay in the code.
@@ -489,13 +591,14 @@ UPDATE state SET last_change = :n WHERE type = 2;
 INSERT INTO changelog VALUES(2, :n, :n, 1);
 UPDATE quota SET used_bytes = used_bytes + :size WHERE id = 1;     -- must change exactly one row
 INSERT INTO ingest_dedupe VALUES(:delivery_id, :hour);
-COMMIT;
+-- here the store checks that the blob file is there; if not: ROLLBACK
+COMMIT;                                                            -- any statement that fails: ROLLBACK
 ```
 
 `thread_hint` stays NULL: it is made with a key that only clients hold (T16 OP-13).
 
 *Measured* with this file and this transaction: a repeat changes no table; a delivery over the limit and one without a mailbox leave no row, no
-change and no charge; after the newest message is deleted, the next one gets a new id; reading the log one entry at a time returns every entry.
+change and no charge, once the code rolls back; after the newest message is deleted, the next one gets a new id; reading the log one entry at a time returns every entry.
 
 ## Where each open point went
 
@@ -503,11 +606,12 @@ change and no charge; after the newest message is deleted, the next one gets a n
 |---|---|
 | T16 OP-6 | the file above; `rusqlite` is settled in card T32 (OP-1) |
 | T16 OP-7 | the CTO's, see "The smallest subset" |
-| T16 OP-8, OP-9, OP-10, OP-11, OP-12 | decisions 1, 2, 3, 4, 10 |
-| T16 OP-13, OP-14, OP-16, OP-20 | decisions 9, 8, 6, 11 |
+| T16 OP-8, OP-9, OP-10, OP-11 | decisions 1, 2, 3, 4 |
+| T16 OP-12 | later, with the cryptographer |
+| T16 OP-13, OP-14, OP-16, OP-20 | decisions 9, 8, 6 (the door for ingest; what an `AuthContext` holds is not here), 11 |
 | T16 OP-15 | decision 1 in part; the blob's file time stays open |
 | T16 OP-17, OP-18, OP-19 | not here: who deletes a directory, who drains `push_outbox`, and `fsck` do not change what T16b writes |
-| T17 OP-2, OP-3, OP-4, OP-5 | decisions 5, 5, 7, 6 |
+| T17 OP-2, OP-3, OP-4, OP-5 | decisions 5, 5, 7 with SCR-037, 6 |
 | T17 OP-6, OP-7 | the CTO's, see "The smallest subset" |
 | T17 OP-13 | not here: checking the edge seal at ingest is cryptographic, SCR-007 |
 | T17 OP-14, OP-15 | decisions 8, 5 |
@@ -522,8 +626,9 @@ change and no charge; after the newest message is deleted, the next one gets a n
 ## Not checked
 
 - No Rust was built and `rusqlite` was not used. The SQL ran in two other versions of SQLite.
-- No crash, no full disk and no second writer was tried. Those are the tests of T16b and T17a.
+- No power was cut and no full disk was produced. One process was killed, inside *create*. The sweep beside an insert is reasoning. These are the tests of T16b and T17a.
+- Whether T16a's sweep can hold the lock for each question was read in its code and not tried.
 - The sentences marked *recalled*, on SQLite, Rust and RFC 8621 (the role names `inbox` and `junk` are *recalled* too).
 - The byte counts are for tables filled in one go with made-up rows. Real tables will be somewhat larger.
-- Requests on the EVP frames and on the B4 table are being drafted at the same time. Decisions 5 and 7 must be compared with them.
+- SCR-036 and SCR-037 were read in the parts that touch this request, not whole.
 - `scr/README.md` lists SCR-006 for B5.5. This request takes a part of it. The list is not changed here.

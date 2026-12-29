@@ -243,3 +243,13 @@ fn inv_5_a_line_above_512_bytes_ends_the_session() {
     ]);
     assert_eq!(world.replies()[1..], ["250 2.0.0", "500 5.5.2"]);
 }
+
+/// Without what grows: up to 1,024 bytes of replies and one more, and 101 paths of at most 500 bytes.
+#[test]
+fn inv_5_a_session_takes_a_fixed_amount_of_memory() {
+    let run = Run::new();
+    let script = Script::new(&run.world, vec![]);
+    let size = size_of_val(&run.serve(script, FakeTls(None)));
+    assert!(size < 16 * 1024, "{size} bytes");
+    println!("{size} bytes for one session");
+}

@@ -194,7 +194,7 @@ fn a_caller_that_never_reads_is_closed_and_its_place_is_free() {
     let mut rude = vault.connect().0;
     let questions = bytes(&CoreToAuth::FindDevice(Uuid(PHONE.0))).repeat(100);
     // Until the listener has closed, because its answers did not fit any more.
-    while rude.write_all(&questions).is_ok() {}
+    until("the end", || rude.write_all(&questions).is_err());
     until("a free place", || {
         let mut core = vault.connect();
         core.0

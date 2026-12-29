@@ -1,0 +1,25 @@
+[package]
+name = "inkfold-evp-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own: fuzzing needs a nightly toolchain, and the root workspace does not.
+[workspace]
+
+[dependencies]
+inkfold-evp = { path = ".." }
+libfuzzer-sys = "0.4.13"
+
+[[bin]]
+name = "evp_frame"
+path = "fuzz_targets/evp_frame.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "forbid"

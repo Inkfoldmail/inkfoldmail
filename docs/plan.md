@@ -144,13 +144,13 @@ card's own branch and arrives here when that card merges.
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | none | being built |
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |
 | [T44c1](../plan/tasks/T44.md) | the web address and the CAA records in DNS | none | none | waits for SCR-079 and SCR-086 (both proposed) |
-| [T44c2](../plan/tasks/T44.md) | the web certificate, port 443 and the certificate of port 25 (outline) | none | none | waits for SCR-086 (proposed), T48a2 and T12c2 |
+| [T44c2](../plan/tasks/T44.md) | the web certificate and port 443 (outline) | none | none | waits for SCR-086 (proposed) and T48a2 |
 | [T44c3](../plan/tasks/T44.md) | the DKIM records against the edge's keys (outline) | none | none | waits for T13e and T13d |
 | [T44c4](../plan/tasks/T44.md) | MTA-STS, TLS-RPT and TLSA (outline) | none | none | waits for SCR-086 (proposed) and T48b; after the first install |
 | [T44d1](../plan/tasks/T44.md) | `doctor` on the vault's files | `156-t44d1-doctor-vault` | 132 | in review |
 | [T44d2](../plan/tasks/T44.md) | clock and WireGuard (outline) | none | none | waits for SCR-086 (proposed), and for the CEO (G5): real output of the two tools from a host |
 | [T44d3](../plan/tasks/T44.md) | the EVP round trip and port 25 out (outline) | none | none | waits for SCR-086 (proposed) and T15g3, and for the CEO (G5): a real host |
-| [T44d4](../plan/tasks/T44.md) | `doctor`: the three sets, `--host`, and the start checks (outline) | none | none | waits for SCR-086 (proposed), T27c2 and T13d2 |
+| [T44d4](../plan/tasks/T44.md) | `doctor`: the three sets, `--host`, and the start checks (outline) | none | none | waits for SCR-086 (proposed), T27c2 and T12c2; its TPM line for T13d2 |
 | [T44e1](../plan/tasks/T44.md) | `init vault`: the empty data directory and its two databases | none | none | card written, not released; the vault's ids are ruled |
 | [T44e2](../plan/tasks/T44.md) | `init`, whole (outline) | none | none | waits for SCR-086 (proposed), T27c, T13d and T45b |
 | [T45a](../plan/tasks/T45.md) | the release build, checked | `155-t45a-release-build` | 120 | in review |

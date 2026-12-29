@@ -29,8 +29,8 @@
 ```
 inkfoldmail doctor --host edge --before-start
 inkfoldmail doctor --host vault --data /data --before-start
-inkfoldmail doctor --host edge --domain <domain> --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address> --port25-to <name> [--dnsbl-spamhaus <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]
-inkfoldmail doctor --host vault --data /data --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address> [--web-name <name> --ca-account <address>]
+inkfoldmail doctor --host edge --domain <domain> --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address> --port25-to <name> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]
+inkfoldmail doctor --host vault --data /data --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address> [--web-name <name> --ca-account <uri>]
 ```
 
 T45b's unit has the first one, T45c's service the second, letter for letter. An option of the other host, or one that is missing, gives exit code 2; only a missing `--port25-to` is a FAIL (decision 3). Until this request is accepted, the forms that the program has today hold, `doctor --data <dir>` of T44d1 among them; T44d4 changes them to these.
@@ -41,7 +41,7 @@ T45b's unit has the first one, T45c's service the second, letter for letter. An 
 |---|---|---|---|---|
 | The signed configuration is there and valid | yes | yes | start | T44d4 |
 | The four socket directories and the spool: owners and modes | yes | – | start | T44d4 |
-| The TPM opens the key file | yes | – | start | T44d4 |
+| The TPM opens the key file | yes | – | start | T44d4, from T13d2 on (below) |
 | Files, owners and modes; no unfinished restore | – | yes | start | T44d1 |
 | MX; reverse DNS on IPv4 and IPv6; SPF; DMARC | yes | – | active | T44a |
 | DKIM: both selectors match `edge-keyd` | yes | – | active | T44c3 |
@@ -51,12 +51,15 @@ T45b's unit has the first one, T45c's service the second, letter for letter. An 
 | EVP round trip | – | yes (the vault dials) | active | T44d3 |
 | Web address, CAA (SCR-079) | – | yes | active | T44c1 |
 | Web certificate, port 443 (SCR-079) | – | yes | active | T44c2 |
-| Certificate of port 25, more than 14 days | yes | – | active | T44c2 |
+| Certificate of port 25, more than 14 days | yes | – | active | T44d4 |
 | Spamhaus ZEN, Barracuda, SpamCop | yes | – | advice | T44a |
 | MTA-STS, TLS-RPT, TLSA | yes | – | advice | T44c4 |
 | The age of the last backup; free space | – | yes | advice | T44d1 |
 
-**No check is without a part.** An active or start check whose part is not merged gives no PASS, so no domain becomes `active` before T44c1, T44c2, T44c3, T44d1, T44d2, T44d3 and T44d4 are all merged. That is meant: these are the checks that the first install needs. Only the advice lines may come later.
+**No check is without a part.** An active or start check whose part is not merged gives no PASS, so no domain becomes `active` before T44c3, T44d1, T44d2, T44d3 and T44d4 are merged. That is meant: these are the checks that every install needs. The advice lines may come later.
+
+- **The four web lines do not hold up an install without the page:** without a web name they are `NOT CHECKED` (decision 2), and T44d4 prints them so until T44c1 and T44c2 exist. With a web name and without those parts they are `NOT CHECKED YET`, and the run ends with 1.
+- **The TPM line joins the start set with T13d2,** which makes the sealed key file. Before that there is no such file and the set does not have the line: such an install has disposable keys only and carries no real mail.
 
 - **T44d1 prints one line "Backup" today.** With this request it splits: an unfinished restore is start, the age of the last set is advice.
 - **The clock is not in "start",** though a wrong one breaks proofs and certificates: right after a power cut chrony has not reached its servers yet (*worked out*), and B3.3 already has "Health is degraded past a 1 s offset".

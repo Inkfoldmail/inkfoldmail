@@ -157,7 +157,9 @@ fn old_log() -> (Vec<u8>, Vec<u8>) {
 #[test]
 fn create_never_replaces_an_account() {
     on_both(|data, source| {
-        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
+        let sent =
+            mail(1, b"body").send_as(&data.on(source), &mut &b"body"[..], &|| Some([0xcc; 16]));
+        assert_eq!(sent, Inserted::Committed);
         let directory = data.file().parent().unwrap().to_owned();
         let files = || everything(data, ALICE);
         // The version of another program, and the message is there.
@@ -214,6 +216,39 @@ fn create_never_replaces_an_account() {
         fs::write(blobs.join("aa/notes"), b"").unwrap();
         fs::write(blobs.join("tmp").join(name), b"half").unwrap();
         assert_eq!(data.on(source).create(ALICE, 7), Created::Made);
+    });
+}
+
+/// The log goes first and the database last, so that an old log never stands beside a new file.
+#[test]
+fn what_is_left_of_a_short_file_is_removed_in_order() {
+    on_both(|_, source| {
+        let data = Data::new();
+        let names = ["account.db-wal", "account.db-shm", "account.db"];
+        let paths = names.map(|name| data.file().with_file_name(name));
+        for path in &paths {
+            fs::write(path, b"short").unwrap();
+        }
+        let mut store = data.on(source);
+        let found = Arc::new(Mutex::new(Vec::new()));
+        let looks = Arc::clone(&found);
+        hook(&mut store, move |step, _| {
+            if matches!(step, Step::DropFile | Step::MakeFile) {
+                looks
+                    .lock()
+                    .unwrap()
+                    .push(paths.each_ref().map(|path| path.exists()));
+            }
+            Ok(())
+        });
+        assert_eq!(store.create(ALICE, LIMIT), Created::Made);
+        let expected = [
+            [true, true, true],
+            [false, true, true],
+            [false, false, true],
+            [false, false, false],
+        ];
+        assert_eq!(*found.lock().unwrap(), expected);
     });
 }
 

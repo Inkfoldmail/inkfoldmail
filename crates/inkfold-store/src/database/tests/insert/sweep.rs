@@ -67,9 +67,16 @@ fn a_sweep_deletes_what_no_row_names() {
 #[test]
 fn a_sweep_deletes_nothing_without_the_rows() {
     on_both(|data, source| {
-        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
+        // First only a temporary file: no question about a blob is asked that could fail.
         let half = AccountPaths::new(&data.0, ALICE).blob(BlobId([5; 16])).tmp;
+        fs::create_dir_all(half.parent().unwrap()).unwrap();
         fs::write(&half, b"half").unwrap();
+        let mut store = data.on(source);
+        fail_at(&mut store, &[Step::Checkpoint], BROKEN);
+        assert_eq!(sweep(&store), Sweeping::Failed);
+        assert!(half.exists());
+
+        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
         let untouched = data.files();
         let refused = |store: AccountStore, expected| {
             assert_eq!(sweep(&store), expected);

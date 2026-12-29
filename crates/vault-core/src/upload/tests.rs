@@ -244,7 +244,7 @@ fn a_body_that_fails_gives_no_id_and_its_place_back() {
 #[test]
 fn inv_7_a_refusal_shows_nothing_of_the_reader_s_error() {
     let (door, places, store) = (FakeDoor::of(MINE), Places::default(), FakeStore::default());
-    let mut body = Failing("canary@example.org");
+    let mut body = Failing("canary-7f3a");
     let refusal = upload(&door, &places, &store, named(MINE), None, &mut body).unwrap_err();
     assert_eq!(refusal.to_string(), "the body failed");
     assert_eq!(format!("{refusal:?}"), "BodyFailed");

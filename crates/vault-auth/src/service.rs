@@ -70,11 +70,7 @@ pub fn run(
         Ok(answers) => Arc::new(answers),
         Err(error) => {
             let (what, code) = name(error);
-            error!(
-                "the login database does not open",
-                what = what,
-                code = code
-            );
+            error!("the login database does not open", what = what, code = code);
             return End::NotStarted;
         }
     };

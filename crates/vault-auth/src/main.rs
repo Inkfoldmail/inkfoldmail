@@ -18,10 +18,18 @@ mod seldom;
 mod service;
 #[cfg_attr(not(test), expect(dead_code, reason = "part two starts the service"))]
 mod socket;
-#[cfg(test)]
-mod tests;
 
 fn main() -> ExitCode {
     eprintln!("vault-auth: refusing to start: this version cannot read a signed configuration");
     ExitCode::FAILURE
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_program_does_not_start() {
+        assert_eq!(main(), ExitCode::FAILURE);
+    }
 }

@@ -1,0 +1,248 @@
+//! What `FakeDns` promises, one test for each sentence of card T07, deliverable 3.
+
+use inkfold_testkit::{Answer, FakeDns, Question, Record, Records, reverse};
+use proptest::prelude::*;
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::time::Duration;
+
+const LIMIT: Duration = Duration::from_secs(5);
+const V4: Ipv4Addr = Ipv4Addr::new(192, 0, 2, 1);
+const V6: Ipv6Addr = Ipv6Addr::new(0x2001, 0xdb8, 0, 0, 0, 0, 0, 0x25);
+const TYPES: [fn(String) -> Question; 4] =
+    [Question::Txt, Question::Mx, Question::A, Question::Aaaa];
+
+fn txt(name: &str) -> Question {
+    Question::Txt(name.into())
+}
+
+fn text(text: &str) -> Record {
+    Record::Txt(text.into())
+}
+
+fn texts(texts: &[&str]) -> Answer {
+    let texts = texts.iter().map(|text| text.as_bytes().to_vec());
+    Answer::Records(Records::Txt(texts.collect()))
+}
+
+#[test]
+fn each_type_gets_its_own_records_in_the_order_of_the_zone() {
+    let dns = FakeDns::new([
+        ("a.example", text("one")),
+        ("a.example", Record::Mx(20, "mx2.example".into())),
+        ("a.example", Record::A(V4)),
+        ("a.example", Record::Mx(10, "mx1.example".into())),
+        ("a.example", Record::Aaaa(V6)),
+        ("a.example", text("two")),
+        ("other.example", text("three")),
+    ]);
+    let ask = |kind: fn(String) -> Question| dns.ask(kind("a.example".into()), LIMIT);
+    assert_eq!(ask(Question::Txt), texts(&["one", "two"]));
+    let hosts = vec![(20, "mx2.example".into()), (10, "mx1.example".into())];
+    assert_eq!(ask(Question::Mx), Answer::Records(Records::Mx(hosts)));
+    assert_eq!(ask(Question::A), Answer::Records(Records::A(vec![V4])));
+    assert_eq!(
+        ask(Question::Aaaa),
+        Answer::Records(Records::Aaaa(vec![V6]))
+    );
+}
+
+#[test]
+fn an_address_is_looked_up_at_its_reverse_name() {
+    // The two forms are in RFC 1035, 3.5, and RFC 3596, 2.5.
+    let v4 = "1.2.0.192.in-addr.arpa.";
+    let v6 = "5.2.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.0.8.b.d.0.1.0.0.2.ip6.arpa.";
+    assert_eq!(reverse(IpAddr::V4(V4)), v4);
+    assert_eq!(reverse(IpAddr::V6(V6)), v6);
+    let dns = FakeDns::new([
+        (v4, Record::Ptr("four.example".into())),
+        (v6, Record::Ptr("six.example".into())),
+    ]);
+    for (address, host) in [(IpAddr::V4(V4), "four"), (IpAddr::V6(V6), "six")] {
+        assert_eq!(
+            dns.ask(Question::Ptr(address), LIMIT),
+            Answer::Records(Records::Ptr(vec![format!("{host}.example")]))
+        );
+    }
+}
+
+#[test]
+fn a_name_that_exists_without_the_type_is_not_a_name_that_does_not_exist() {
+    let dns = FakeDns::new([
+        ("empty.example", Record::Empty),
+        ("a.example", Record::A(V4)),
+    ]);
+    assert_eq!(dns.ask(txt("empty.example"), LIMIT), Answer::NoData);
+    assert_eq!(dns.ask(txt("a.example"), LIMIT), Answer::NoData);
+    assert_eq!(dns.ask(txt("b.example"), LIMIT), Answer::NoSuchName);
+}
+
+#[test]
+fn a_name_with_something_below_it_exists() {
+    let dns = FakeDns::new([("x.y.Example.", Record::Empty)]);
+    for above in ["y.example", "EXAMPLE.", "."] {
+        assert_eq!(dns.ask(txt(above), LIMIT), Answer::NoData, "{above}");
+    }
+    // A shared ending is not enough, and neither is a name below.
+    for other in ["ample", "z.y.example", "w.x.y.example"] {
+        assert_eq!(dns.ask(txt(other), LIMIT), Answer::NoSuchName, "{other}");
+    }
+}
+
+#[test]
+fn an_error_code_holds_for_every_question_about_its_name() {
+    let dns = FakeDns::new([
+        ("a.example", text("one")),
+        ("a.example", Record::Code(2)),
+        ("b.example", text("two")),
+    ]);
+    for kind in TYPES {
+        assert_eq!(dns.ask(kind("a.example".into()), LIMIT), Answer::Code(2));
+    }
+    assert_eq!(dns.ask(txt("b.example"), LIMIT), texts(&["two"]));
+}
+
+#[test]
+fn silence_holds_for_every_type_that_has_no_record() {
+    let dns = FakeDns::new([("a.example", Record::Silent), ("a.example", text("one"))]);
+    assert_eq!(dns.ask(txt("a.example"), LIMIT), texts(&["one"]));
+    for kind in &TYPES[1..] {
+        assert_eq!(dns.ask(kind("a.example".into()), LIMIT), Answer::NoAnswer);
+    }
+}
+
+#[test]
+fn an_alias_gives_what_its_target_gives() {
+    let dns = FakeDns::new([
+        ("to-text.example", Record::Alias("Text.example.".into())),
+        ("to-nothing.example", Record::Alias("gone.test".into())),
+        ("to-code.example", Record::Alias("code.example".into())),
+        ("text.example", text("one")),
+        ("code.example", Record::Code(5)),
+    ]);
+    assert_eq!(dns.ask(txt("to-text.example"), LIMIT), texts(&["one"]));
+    let mx = Question::Mx("to-text.example".into());
+    assert_eq!(dns.ask(mx, LIMIT), Answer::NoData);
+    let nothing = dns.ask(txt("to-nothing.example"), LIMIT);
+    assert_eq!(nothing, Answer::NoSuchName);
+    assert_eq!(dns.ask(txt("to-code.example"), LIMIT), Answer::Code(5));
+    // Following an alias is part of one question.
+    assert_eq!(dns.asked().len(), 4);
+}
+
+#[test]
+fn ten_aliases_are_followed_and_eleven_get_no_answer() {
+    let mut zone: Vec<(String, Record)> = (1..=11)
+        .map(|n| (format!("a{n}"), Record::Alias(format!("a{}", n - 1))))
+        .collect();
+    zone.push(("a0".into(), text("end")));
+    zone.push(("self".into(), Record::Alias("self".into())));
+    let dns = FakeDns::new(zone);
+    assert_eq!(dns.ask(txt("a10"), LIMIT), texts(&["end"]));
+    assert_eq!(dns.ask(txt("a11"), LIMIT), Answer::NoAnswer);
+    assert_eq!(dns.ask(txt("self"), LIMIT), Answer::NoAnswer);
+}
+
+#[test]
+fn an_answer_takes_the_delay_and_at_most_the_limit() {
+    let ms = Duration::from_millis;
+    let one = || texts(&["one"]);
+    for (delay, answer, taken) in [
+        (0, one(), 0),
+        (4999, one(), 4999),
+        (5000, one(), 5000),
+        (5001, Answer::NoAnswer, 5000),
+    ] {
+        let dns = FakeDns::new([("a.example", text("one"))]);
+        dns.set_delay(ms(delay));
+        assert_eq!(dns.ask(txt("a.example"), ms(5000)), answer, "{delay}");
+        assert_eq!(dns.clock().now(), ms(taken), "{delay}");
+    }
+}
+
+#[test]
+fn the_chosen_question_hangs_and_only_that_one() {
+    let dns = FakeDns::new([("a.example", text("one"))]);
+    dns.set_delay(Duration::from_secs(1));
+    dns.hang_at(1);
+    let answers: [Answer; 3] = std::array::from_fn(|_| dns.ask(txt("a.example"), LIMIT));
+    assert_eq!(answers, [texts(&["one"]), Answer::Hangs, texts(&["one"])]);
+    // The question that hangs is among those asked, and it moves no clock.
+    assert_eq!(dns.asked().len(), 3);
+    assert_eq!(dns.clock().now(), Duration::from_secs(2));
+}
+
+#[test]
+fn the_clock_jumps_at_the_chosen_question_and_its_answer_still_comes() {
+    let dns = FakeDns::new([("a.example", text("one"))]);
+    dns.set_delay(Duration::from_secs(1));
+    dns.jump_at(1, Duration::from_secs(100));
+    let times: [u64; 3] = std::array::from_fn(|_| {
+        assert_eq!(dns.ask(txt("a.example"), LIMIT), texts(&["one"]));
+        dns.clock().now().as_secs()
+    });
+    assert_eq!(times, [1, 102, 103]);
+}
+
+#[test]
+fn it_keeps_each_question_as_it_was_asked_with_its_limit() {
+    let dns = FakeDns::default();
+    let questions = [
+        (txt("A.Example."), Duration::from_secs(5)),
+        (Question::Ptr(IpAddr::V4(V4)), Duration::from_secs(2)),
+        (Question::Mx("b.example".into()), Duration::ZERO),
+    ];
+    for (question, limit) in questions.clone() {
+        assert_eq!(dns.ask(question, limit), Answer::NoSuchName);
+    }
+    assert_eq!(dns.asked(), questions);
+}
+
+#[test]
+fn forgetting_the_questions_starts_their_numbers_again() {
+    let dns = FakeDns::default();
+    dns.hang_at(0);
+    assert_eq!(dns.ask(txt("a.example"), LIMIT), Answer::Hangs);
+    dns.forget_asked();
+    assert_eq!(dns.asked(), []);
+    assert_eq!(dns.ask(txt("a.example"), LIMIT), Answer::Hangs);
+}
+
+#[test]
+fn a_clone_sees_the_same_state() {
+    let dns = FakeDns::new([("a.example", text("one"))]);
+    let other = dns.clone();
+    other.set_zone([("a.example", text("two"))]);
+    other.set_delay(Duration::from_secs(1));
+    assert_eq!(dns.ask(txt("a.example"), LIMIT), texts(&["two"]));
+    assert_eq!(other.asked(), dns.asked());
+    assert_eq!(other.clock().now(), Duration::from_secs(1));
+}
+
+#[test]
+fn the_fakes_can_be_shared_between_threads() {
+    fn shared<T: Send + Sync>(_: &T) {}
+    let dns = FakeDns::default();
+    shared(&dns);
+    shared(&dns.clock());
+}
+
+proptest! {
+    #[test]
+    fn case_and_a_final_dot_do_not_matter(
+        upper in proptest::collection::vec(any::<bool>(), 13),
+        dot in any::<bool>(),
+        in_zone in any::<bool>(),
+    ) {
+        let mut name: String = "alice.example"
+            .chars()
+            .zip(upper)
+            .map(|(c, upper)| if upper { c.to_ascii_uppercase() } else { c })
+            .collect();
+        if dot {
+            name.push('.');
+        }
+        let (known, asked) = if in_zone { (&*name, "alice.example") } else { ("alice.example", &*name) };
+        let dns = FakeDns::new([(known, text("one"))]);
+        prop_assert_eq!(dns.ask(txt(asked), LIMIT), texts(&["one"]));
+    }
+}

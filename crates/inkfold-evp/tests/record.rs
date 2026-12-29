@@ -298,6 +298,26 @@ fn inv_5_the_largest_frames_pass_and_one_byte_more_does_not() {
     }
 }
 
+/// The spool's reader accepts up to 65,482 bytes, so the writer can meet them. The caller gets an error and keeps
+/// the file.
+#[test]
+fn inv_5_a_routing_that_no_frame_can_hold_is_refused_whole_by_the_writer() {
+    let routing = vec![7; 65_482];
+    let write = |bytes: usize| {
+        let mut out = vec![1, 2, 3];
+        let record = Deliver {
+            routing: &routing[..bytes],
+            ..deliver([3, 4, 5, 0])
+        };
+        let answer = EdgeToVault::Deliver(record).write(&mut out);
+        (answer, out.len())
+    };
+    // 65,530 is the frame: 4 + 1 + 32 + 3 + 65,418 + 4 + 4 + 64.
+    assert_eq!(write(65_418), (Ok(()), 3 + 65_530));
+    assert_eq!(write(65_419), (Err(FrameError::Length), 3));
+    assert_eq!(write(65_482), (Err(FrameError::Length), 3));
+}
+
 /// Only the five bytes of the header are given: a refusal cannot have waited for the body.
 #[test]
 fn inv_5_an_order_that_is_wrong_is_refused_at_five_bytes() {

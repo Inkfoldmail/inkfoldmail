@@ -1,13 +1,17 @@
 //! The file `account.db`: where its connections come from, the check of each one, its tables and its version
 //! (SCR-038, decision 1).
 
+use std::collections::HashSet;
 use std::ops::Deref;
 use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
+use crate::blobs::FsBlobStore;
 use crate::{AccountUuid, StoreError};
 
+mod insert;
 #[cfg(test)]
 mod sources;
 #[cfg(test)]
@@ -67,9 +71,40 @@ impl From<LeaseError> for StoreError {
     }
 }
 
+/// What a call is about to do, or for [`Committed`](Self::Committed) has just done.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Step {
+    Checkpoint,
+    Ask,
+    WriteBlob,
+    NameBlob,
+    Begin,
+    Begun,
+    Email,
+    Link,
+    State,
+    Log,
+    Charge,
+    Remember,
+    FindBlob,
+    Commit,
+    Committed,
+    RollBack,
+    DropBlob,
+}
+
+/// Hears of each step. An error of it counts as an error of that step.
+type Hook = Box<dyn Fn(Step, Option<&Connection>) -> Result<(), StoreError> + Send + Sync>;
+
 /// The account databases. Every connection that the store uses comes out of here, checked.
 pub(crate) struct AccountStore {
     databases: Box<dyn Databases>,
+    blobs: FsBlobStore,
+    /// The accounts in which every row that can be seen is on the disk. A process starts with none: the one
+    /// before it may have died between the write and the sync of a commit (SCR-038, decision 5).
+    settled: Mutex<HashSet<AccountUuid>>,
+    /// `None` outside the tests of this module.
+    hook: Option<Hook>,
 }
 
 impl AccountStore {
@@ -86,19 +121,63 @@ impl AccountStore {
         }
         Ok(Self {
             databases: Box::new(databases),
+            blobs: FsBlobStore::new(data.to_owned()),
+            settled: Mutex::default(),
+            hook: None,
         })
     }
 
-    /// A connection for writing to a database of this version.
+    fn step(&self, step: Step, conn: Option<&Connection>) -> Result<(), StoreError> {
+        self.hook.as_ref().map_or(Ok(()), |hook| hook(step, conn))
+    }
+
+    fn settled(&self) -> MutexGuard<'_, HashSet<AccountUuid>> {
+        // A set is whole after every single change.
+        self.settled.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    fn is_settled(&self, a: AccountUuid) -> bool {
+        self.settled().contains(&a)
+    }
+
+    /// After a commit or a rollback that failed. The caller still holds the writer.
+    fn unsettle(&self, a: AccountUuid) {
+        self.settled().remove(&a);
+    }
+
+    /// Brings every row that can be seen onto the disk, unless that is known already. `writer` is the only
+    /// writer of the account, so no commit can fail between the checkpoint and the note of it.
+    ///
+    /// # Errors
+    /// [`StoreError::Busy`] also while a reader keeps the log in use.
+    fn settle(&self, a: AccountUuid, writer: &Connection) -> Result<(), StoreError> {
+        if self.is_settled(a) {
+            return Ok(());
+        }
+        self.step(Step::Checkpoint, Some(writer))?;
+        let sql = "PRAGMA main.wal_checkpoint(TRUNCATE)";
+        let busy: i64 = writer.query_row(sql, [], |row| row.get(0))?;
+        if busy != 0 {
+            return Err(StoreError::Busy);
+        }
+        self.settled().insert(a);
+        Ok(())
+    }
+
+    /// A connection for writing to a settled database of this version.
     fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, StoreError> {
         let lease = self.databases.writer(a)?;
         check_connection(&lease.0)?;
         check_version(&lease.0)?;
+        self.settle(a, &lease.0)?;
         Ok(lease)
     }
 
-    /// A connection for reading from a database of this version.
+    /// A connection for reading from a settled database of this version.
     fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, StoreError> {
+        if !self.is_settled(a) {
+            drop(self.writer(a)?);
+        }
         let lease = self.databases.reader(a)?;
         check_connection(&lease.0)?;
         check_version(&lease.0)?;
@@ -123,23 +202,37 @@ impl AccountStore {
     ) -> Result<(), StoreError> {
         let lease = self.databases.writer(a)?;
         check_connection(&lease.0)?;
-        step(&lease.0);
-        // Dropped without a commit, it rolls back.
-        let transaction = Transaction::new_unchecked(&lease.0, TransactionBehavior::Immediate)?;
-        step(&transaction);
-        if version(&transaction)? != 0 || holds_anything(&transaction, "main")? {
-            return Err(StoreError::DatabaseInUse);
+        self.settle(a, &lease.0)?;
+        let made = make_tables_on(&lease.0, limit, step);
+        if made.is_err() {
+            // The commit may have failed, or a rollback that nobody reported.
+            self.unsettle(a);
         }
-        transaction.execute_batch(TABLES)?;
-        step(&transaction);
-        transaction.execute("INSERT INTO quota(id, limit_bytes) VALUES(1, ?1)", [limit])?;
-        step(&transaction);
-        transaction.pragma_update(None, "user_version", VERSION)?;
-        step(&transaction);
-        transaction.commit()?;
-        step(&lease.0);
-        Ok(())
+        made
     }
+}
+
+fn make_tables_on(
+    conn: &Connection,
+    limit: i64,
+    step: &mut dyn FnMut(&Connection),
+) -> Result<(), StoreError> {
+    step(conn);
+    // Dropped without a commit, it rolls back.
+    let transaction = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
+    step(&transaction);
+    if version(&transaction)? != 0 || holds_anything(&transaction, "main")? {
+        return Err(StoreError::DatabaseInUse);
+    }
+    transaction.execute_batch(TABLES)?;
+    step(&transaction);
+    transaction.execute("INSERT INTO quota(id, limit_bytes) VALUES(1, ?1)", [limit])?;
+    step(&transaction);
+    transaction.pragma_update(None, "user_version", VERSION)?;
+    step(&transaction);
+    transaction.commit()?;
+    step(conn);
+    Ok(())
 }
 
 /// Only reads: whoever opened the connection made the settings, and the store changes none of them.

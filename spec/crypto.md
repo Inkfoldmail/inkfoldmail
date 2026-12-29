@@ -3,8 +3,8 @@
 - Status: **draft**. Design artefact 4 of spec B11.3 ("`spec/crypto.md` and `vectors/`"). Nothing here is approved,
   except what is marked SCR-007, for disposable test keys only.
 - Date: 2026-12-28. Written against `main` at `6f512e4`, then compared with `44640cf`, whose changes
-  touch this file in two places (O-19 and section 6). Sections 3, 4.1 to 4.3, 4.12, 5, 6, 8 and 9 follow the accepted
-  SCR-007, part 1, since 2026-12-29.
+  touch this file in two places (O-19 and section 6). Sections 3, 4.1 to 4.3, 4.12 and 5 to 9, and in section 2 the rows
+  K-03, K-05, K-13, K-18 and K-19, follow the accepted SCR-007, part 1, since 2026-12-29.
 - Reviewers owed: the CEO at gate G2 ("cryptographic specification and vectors", B11.2), and the human
   cryptographer of B6.9 before production use.
 
@@ -61,9 +61,9 @@ How to read the table:
 |---|---|---|---|---|---|---|---|---|
 | K-01 | ARK, account root key | 32 random bytes | not stated (O-42) | The account's devices | Wrapped once per factor; the wraps sit in `keyset.wrapped_arks` on the vault. V1 keeps one wrap, under the recovery secret, and the copy in each trusted device's key store (CEO, R) | `ark_version` exists; when it rises is not stated (O-12) | INV-3, INV-12 | S B6.1, B5.5; R ADR-017 p1 |
 | K-02 | Member's recovery secret | 24 BIP-39 words, 256 bits | The member's first device | The member, on paper | "No server and no device stores them" | Until a reset, which makes new words. Lost words cannot be replaced (CTO H34) | FR-6; CEO H29 | S B5.7, B6.7; R ADR-017 p3 |
-| K-03 | Recovery wrap key | Key for XChaCha20-Poly1305 | Derived from the words | Nobody; derived when needed | Not stored | As the words | INV-3 | S B6.1; R ADR-017 p3 (O-06, O-07) |
+| K-03 | Recovery wrap key | 32 bytes, key for XChaCha20-Poly1305 (SCR-007) | Derived from the words | Nobody; derived when needed | Not stored | As the words | INV-3 | S B6.1; R ADR-017 p3; SCR-007, Changes 7 and 8 (4.1, 4.12) |
 | K-04 | Recovery identity, TLS half | not stated (O-07) | Derived from the words, on a device | Derived when needed | Its public key is registered with the vault | As the words | Reaching the recovery endpoints | R ADR-009 p9 |
-| K-05 | Recovery identity, signing half | not stated (O-07) | Derived from the words, on a device | Derived when needed | Its public key is registered with the vault | As the words | Recovery calls; the call that activates an account | R ADR-009 p3, p9 |
+| K-05 | Recovery identity, signing half | Ed25519, from a 32-byte seed (SCR-007, Change 8) | Derived from the words, on a device | Derived when needed | Its public key is registered with the vault | As the words | Recovery calls; the call that activates an account | R ADR-009 p3, p9 |
 | K-06 | Member recovery key (`recovery_pub`) | Signature key; Ed25519 by B6.5 | Derived from the words, on a device | Derived when needed | Public half in the account's pin chain | As the words. "It signs resets and nothing else" | INV-16 | R ADR-001 p8, ADR-017 p3 |
 | K-07 | Device factor secret | not stated (O-08) | not stated (O-08) | One device | "the device keychain" | not stated (O-08) | Unlocking the ARK on a device | S B6.1 |
 | K-08 | Password | Chosen by the member | The member | The member | Never sent; OPAQUE | Replaced only with the recovery words (CTO H36) | FR-6 | S B5.7; CTO H36 |
@@ -71,13 +71,13 @@ How to read the table:
 | K-10 | OPAQUE session key | 64 bytes (code on branch) | Both ends of a login | Client and `vault-auth` | Memory | One login; its use after the login is not stated (O-35) | FR-6 | Branch `10-t21-opaque` |
 | K-11 | Passkey PRF output | not stated (O-05) | The authenticator | The device | Not stored | not stated (O-05) | Out of V1 (CTO H18) | S B5.7, B6.1 |
 | K-12 | AIK, account identity key | Ed25519 | The account's first device | Every device of the account | Wrapped under the ARK (O-09) | Rotated by a signature of the old key; replaced after a theft by a reset | INV-16 | S B6.10, B0.5; R ADR-001 p5, p8 |
-| K-13 | Device-list key | Ed25519 (B5.7: "Ed25519-signed") | not stated (O-11) | not stated (O-11) | Wrapped under the ARK | not stated (O-11). ADR-003 removes it: the AIK signs the list | FR-6 | S B6.1, B5.7 |
+| K-13 | Device-list key. **Does not exist** (SCR-007, Change 11): the AIK signs the list | none; the list is "Ed25519-signed" (B5.7), by the AIK | none | none | Nothing wraps one (SCR-007, Change 11) | none. ADR-003 removes it too | FR-6 | S B6.1, B5.7 |
 | K-14 | OpenPGP primary key | v6 Ed25519 | not stated (O-42) | Devices | Wrapped under the ARK (O-09) | not stated (O-42) | FR-2, FR-10 | S B6.4 |
 | K-15 | OpenPGP encryption subkey | RFC 9980 algorithm 35, ML-KEM-768+X25519 | not stated (O-42) | Devices; public half in the KeyBundle's `cert` | "old subkeys are retained under the ARK" | "Subkeys rotate yearly" | FR-2, INV-10 | S B6.4, B5.2 |
 | K-16 | OpenPGP compatibility subkey | X25519, optional (`compat_x25519`) | not stated (O-42) | As above | As above | "Subkeys rotate yearly" | FR-10. Default off, awaits the CEO (H8, O-19) | S B6.4, B5.2 |
 | K-17 | MEK, metadata HPKE key | HPKE key pair; the suite is not stated (O-15) | not stated (O-42) | Devices; public half is the KeyBundle's `mek_pub` | Wrapped under the ARK (O-09) | not stated (O-12) | INV-3 | S B0.5, B6.1, B5.1 |
-| K-18 | Index key | not stated (O-10) | not stated (O-10) | not stated (O-10) | Wrapped under the ARK | not stated (O-10) | not stated (O-10) | S B6.1 |
-| K-19 | Thread-HMAC key | not stated (O-27) | not stated (O-42) | Devices | Wrapped under the ARK (O-09) | not stated (O-12) | `thread_hint = HMAC(thread_key, root Message-ID)` | S B6.1, B8 |
+| K-18 | Index key | not stated (O-10) | not stated (O-10) | not stated (O-10) | Not defined, and nothing wraps one (SCR-007, Change 11) | not stated (O-10) | not stated (O-10) | S B6.1 |
+| K-19 | Thread-HMAC key | 32 bytes (SCR-007, Change 10). Its use is open (O-27) | not stated (O-42) | Devices | Wrapped under the ARK (O-09) | not stated (O-12) | `thread_hint = HMAC(thread_key, root Message-ID)` | S B6.1, B8 |
 | K-20 | Device key | Ed25519 | The device; not stated in those words (O-42) | That device. AF-25: Apple's Secure Enclave cannot hold it | not stated (O-42) | Until revoked; a new device makes a new one | INV-4; signs submissions (R ADR-018) | S B5.7; R ADR-018 p1 |
 | K-21 | Device certificate key | ECDSA P-256 | not stated (O-42) | That device | iOS fallback: a Keychain key (B5.11) | Certificate: "valid 90 days, renewed through `Device/renewCert` from day 60" | FR-15 | S B5.11 |
 | K-22 | Device push key | not stated (O-22) | not stated (O-22) | The device; public half in `push_pubs` | not stated (O-22) | not stated (O-22) | Previews; deferred from V1 (CEO H30) | S B5.2 step 6 |
@@ -359,7 +359,7 @@ neither gives any plaintext." A sealer refuses with `Refused` "any input that it
 `Randomness` and `Seal`.
 
 *Reading* (CTO ruling of 2026-12-29 on card T03c): Change 7's test line says that "a plaintext of another length gives `Open`". A
-`ct` of another length is `Refused` by step 1, so that line is about the right total length with wrong inner lengths.
+`ct` of another length is `Refused` by step 1, so that line is about a plaintext of the right total length whose inner lengths are wrong.
 
 **No rollback protection.** "The vault can keep an old `WrappedArk` or an old `WrappedKey` and serve it again. It opens cleanly, with
 no error." No code may add a rule of its own (O-12).
@@ -794,6 +794,7 @@ Added by the records and by this file:
 - [ ] Keys derived from the recovery words, the owner's words, an invite and a link: O-07, O-30, O-28.
 - [ ] The TPM policy: O-25.
 - [ ] Encryption that stays on the edge: O-26.
+- [ ] The HMAC-DRBG of the HPKE library, through which that module draws its keys and encapsulations: 4.3 (SCR-007, Change 5).
 
 ## 8. Open
 

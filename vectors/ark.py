@@ -320,6 +320,8 @@ def refused_wraps(good):
         ("opens, but the inner lengths are 31, 33 and 32",
          wrap(plaintext=lp(inner[8:39]) + lp(b"\0" + inner[48:80]) + inner[80:])["stored"], "Open", {}),
         ("opens, but holds 1 field of 112 bytes", wrap(plaintext=lp(bytes(112)))["stored"], "Open", {}),
+        ("ark_version: 3 bytes wide", stored_wrap(nonce, ct, ark_version=u32(1)[1:]), "Refused", {}),
+        ("factor_id: the caller expects 16 bytes", stored, "Refused", {"factor_id": fixture("device_id", 16)}),
         ("a stored key in place of a wrap", KEYS["aik"]["stored"], "Refused", {}),
     ]
     return [{"name": n, "caller": caller | c, "stored": s, "error": e} for n, s, e, c in cases]
@@ -365,6 +367,18 @@ def refused_keys(good_wrap):
         ("mek: suite 3", suite(3), "Open", {"key_type": "mek"}),
         ("mek: suite 1 in little-endian", suite(0x0100), "Open", {"key_type": "mek"}),
         ("openpgp: a ct shorter than a tag", stored_key("openpgp", pgp["nonce"], pgp["ct"][:15]), "Refused",
+         {"key_type": "openpgp"}),
+        ("openpgp: one byte more", pgp["stored"] + b"\0", "Refused", {"key_type": "openpgp"}),
+        ("key_version: 3 bytes wide", stored_key("aik", nonce, ct, key_version=version[1:]), "Refused", {}),
+        ("ark_version: 3 bytes wide", stored_key("aik", nonce, ct, key_version=version, ark_version=u32(1)[1:]),
+         "Refused", {}),
+        ("ark_version: higher than the caller's ARK has",
+         stored_key("aik", nonce, ct, key_version=version, ark_version=u32(2)), "Refused", {}),
+        ("mek: ct one byte short", stored_key("mek", mek["nonce"], mek["ct"][:-1], key_version=u32(2)), "Refused",
+         {"key_type": "mek"}),
+        ("thread-hmac: ct one byte short", stored_key("thread-hmac", KEYS["thread-hmac"]["nonce"],
+         KEYS["thread-hmac"]["ct"][:-1], key_version=u32(5)), "Refused", {"key_type": "thread-hmac"}),
+        ("openpgp: a ct of 16 bytes, an empty plaintext", wrap_key("openpgp", "openpgp", 4, b"")["stored"], "Refused",
          {"key_type": "openpgp"}),
         ("a wrap of the ARK in place of a key", good_wrap["stored"], "Refused", {}),
     ]

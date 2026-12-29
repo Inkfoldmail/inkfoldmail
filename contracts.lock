@@ -1,7 +1,7 @@
 # SHA-256 of every contract file (spec B11.4). Written by `cargo xtask contract-hash --update`.
 # A change here needs an accepted SCR (scr/README.md).
-89e6e624de0b54055b746a88fa2a8383f1a48783ed823599205bdbe52033291e  vectors/ark.json
-778896d7f4a2d804eb6b16662dd8a5266524e501f2585c2ef837af77618fa05f  vectors/ark.py
+6a68e1137e8d1a801304671e8b52d7982b7b5855c76155f703484a10355c0e44  vectors/ark.json
+f8c793cc7fbdbc83bee873c8a5134fcc493b3f964a54848a5fefb9b789e5675b  vectors/ark.py
 71e9f109b3b4aa046acdb6cb8dde44fc10924a10f562ec228b8f44d2053b99f4  vectors/public-seeds.txt
 7e54f9a92d571aeeb4350ab3c5f122cd82b3028e8058834c5392ec6a996569a4  vectors/third-party/authcheck/README.md
 67342cd6f00816a82da19bd0cf97eab8783b6accd6130ed7448fb9f8fa68ca80  vectors/third-party/authcheck/arc-validation-tests.LICENSE

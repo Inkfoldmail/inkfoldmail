@@ -82,18 +82,18 @@ struct Spoiled(OneAtATime, &'static str);
 
 impl Databases for Spoiled {
     fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        self.spoil(self.0.writer(a)?)
+        self.0.writer(a).map(|lease| self.spoil(lease))
     }
 
     fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        self.spoil(self.0.reader(a)?)
+        self.0.reader(a).map(|lease| self.spoil(lease))
     }
 }
 
 impl Spoiled {
-    fn spoil<'a>(&self, lease: Lease<'a>) -> Result<Lease<'a>, LeaseError> {
+    fn spoil<'a>(&self, lease: Lease<'a>) -> Lease<'a> {
         lease.0.execute_batch(self.1).unwrap();
-        Ok(lease)
+        lease
     }
 }
 
@@ -429,6 +429,24 @@ fn tables_are_not_made_twice() {
     }
 }
 
+/// So nobody can fill the database between the look at it and the first table.
+#[test]
+fn the_database_is_locked_before_it_is_looked_at() {
+    let data = Data::new();
+    let [store, _] = data.empty().stores();
+    let other = data.connection();
+    other.execute_batch("PRAGMA busy_timeout=0").unwrap();
+    let mut answers = Vec::new();
+    let mut step = || {
+        let locked = other.execute_batch("BEGIN IMMEDIATE; ROLLBACK");
+        answers.push(locked.map_err(StoreError::from));
+    };
+    store.make_tables_in_steps(ALICE, LIMIT, &mut step).unwrap();
+    // Free before the transaction and after the commit, and never between them.
+    let busy = Err(StoreError::Busy);
+    assert_eq!(answers, [Ok(()), busy, busy, busy, busy, Ok(())]);
+}
+
 #[test]
 fn why_there_is_no_connection_is_passed_on() {
     struct Refuses(LeaseError);
@@ -526,12 +544,13 @@ fn a_crash_while_the_tables_are_made_leaves_version_0_or_1() {
     if let Ok(value) = std::env::var(CHILD) {
         let mut parts = value.splitn(3, ':');
         let mut next = || parts.next().unwrap();
-        let (source, stop): (usize, usize) = (next().parse().unwrap(), next().parse().unwrap());
+        let source: usize = next().parse().unwrap();
+        let last: usize = next().parse().unwrap();
         // Not dropped: the parent looks at the directory.
         let data = std::mem::ManuallyDrop::new(Data(next().into()));
         let mut passed = 0;
         let mut step = || {
-            if passed == stop {
+            if passed == last {
                 std::process::abort();
             }
             passed += 1;

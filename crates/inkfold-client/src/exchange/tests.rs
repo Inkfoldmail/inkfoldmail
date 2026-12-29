@@ -340,6 +340,12 @@ fn a_refusal_has_its_status_its_name_and_its_wait() {
             r#"{"type":"urn:ietf:params:jmap:error:serverUnavailable","status":503,"limit":"x","new":{"a":[1]}}"#,
             only(ProblemName::ServerUnavailable),
         ),
+        // A known member in another form.
+        (
+            403,
+            r#"{"type":"urn:x-inkfoldmail:error:deviceRevoked","status":"403","limit":[7]}"#,
+            only(ProblemName::DeviceRevoked),
+        ),
         // Names that it does not know.
         (
             418,
@@ -441,4 +447,75 @@ fn inv_7_no_debug_text_shows_a_value() {
     vault.plans([Next::Give(answered)]);
     let outcome = send(&device(&vault, DeviceClock::at(NOW)), &api());
     assert_eq!(format!("{outcome:?}"), "Answer(Answer(200, ..))");
+}
+
+#[test]
+fn a_401_counts_by_its_challenge_however_long_its_body_is() {
+    let long = vec![b' '; 8193];
+    let vault = vault();
+    let device = device(&vault, DeviceClock::at(NOW));
+    let refuse = |error| Next::Give(response(401, vec![says(error)], &long));
+    vault.plans([refuse("use_dpop_nonce"), refuse("invalid_token")]);
+    let outcome = send(&device, &api());
+    assert!(matches!(outcome, Outcome::InvalidToken { date: None }));
+    assert_eq!(vault.seen.borrow().len(), 2);
+    assert_eq!(refusal(401, &[], &long).name, Name::None);
+}
+
+#[test]
+fn an_address_with_a_query_or_a_fragment_is_not_sent() {
+    let vault = vault();
+    let plain = device(&vault, DeviceClock::at(NOW));
+    for path in ["/jmap?a=b", "/jmap?", "/jmap#a"] {
+        let call = Call { path, ..api() };
+        let outcome = run(plain.send(&call));
+        assert!(matches!(outcome, Err(NotSent::Query)), "{path}");
+    }
+    for mark in ['?', '#'] {
+        let base = format!("{BASE}{mark}");
+        let odd = Exchange::new(base, &vault, published_key(), DeviceClock::at(NOW));
+        let outcome = run(odd.send(&api()));
+        assert!(matches!(outcome, Err(NotSent::Query)), "{mark}");
+    }
+    assert!(vault.seen.borrow().is_empty());
+}
+
+#[test]
+fn a_field_that_is_there_twice_does_not_count() {
+    let twice = [("Retry-After", "5"), ("retry-after", "5")];
+    assert_eq!(refusal(429, &twice, b"").retry_after, None);
+
+    let vault = vault();
+    let device = device(&vault, DeviceClock::at(NOW));
+    vault.plans([give(204, &[("Date", DATE), ("date", DATE)], b"")]);
+    let outcome = send(&device, &api());
+    assert!(matches!(outcome, Outcome::Answer(answer) if answer.date.is_none()));
+
+    let one = ("DPoP-Nonce", "example-nonce-7");
+    vault.plans([give(204, &[one], b"")]);
+    let two = [
+        ("DPoP-Nonce", "example-nonce-8"),
+        ("DPoP-Nonce", "example-nonce-9"),
+    ];
+    vault.plans([give(204, &two, b""), give(204, &[], b"")]);
+    for _ in 0..3 {
+        send(&device, &api());
+    }
+    // The last nonce that came alone is still the one in use.
+    let seen = vault.seen.borrow();
+    assert!(seen.last().unwrap().claims().contains("example-nonce-7"));
+}
+
+#[test]
+fn a_new_nonce_is_used_also_after_a_lost_answer() {
+    let vault = vault();
+    let device = device(&vault, DeviceClock::at(NOW));
+    let again = Call {
+        after_lost_answer: true,
+        ..api()
+    };
+    vault.plans([refuse("use_dpop_nonce"), give(204, &[], b"")]);
+    let outcome = send(&device, &again);
+    assert!(matches!(outcome, Outcome::Answer(answer) if answer.status == 204));
+    assert_eq!(vault.seen.borrow().len(), 2);
 }

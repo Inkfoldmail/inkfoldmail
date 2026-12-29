@@ -3,8 +3,8 @@
 use std::fmt;
 
 use inkfold_wire::{Bytes, FixedBytes, write};
-use serde::Serialize;
 use sha2::{Digest, Sha256};
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::platform::{DeviceKey, Method};
 
@@ -22,6 +22,8 @@ pub enum NotSent {
     WrongSignature,
     /// The proof could not be written as JSON.
     Unwritable,
+    /// The address has a `?` or a `#`. A proof does not cover what follows (SCR-045, decision 7).
+    Query,
 }
 
 impl fmt::Display for NotSent {
@@ -31,6 +33,7 @@ impl fmt::Display for NotSent {
             Self::NoSignature => "the device key did not sign",
             Self::WrongSignature => "the device key gave no Ed25519 signature",
             Self::Unwritable => "the proof could not be written",
+            Self::Query => "the address has a query or a fragment",
         })
     }
 }
@@ -50,36 +53,11 @@ pub(crate) struct Claims<'a> {
     pub body: &'a [u8],
 }
 
-/// The members stand in the order of the worked example of SCR-045.
-#[derive(Serialize)]
-struct Header<'a> {
-    typ: &'a str,
-    alg: &'a str,
-    jwk: Jwk<'a>,
-}
-
-#[derive(Serialize)]
-struct Jwk<'a> {
-    kty: &'a str,
-    crv: &'a str,
-    x: FixedBytes<32>,
-}
-
-#[derive(Serialize)]
-struct Payload<'a> {
-    jti: &'a str,
-    htm: &'a str,
-    htu: &'a str,
-    iat: u64,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    ath: Option<FixedBytes<32>>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    nonce: Option<&'a str>,
-    bh: FixedBytes<32>,
-}
-
 /// A new proof with a `jti` of its own.
-pub(crate) async fn make(key: &impl DeviceKey, claims: &Claims<'_>) -> Result<String, NotSent> {
+pub(crate) async fn make(
+    key: &impl DeviceKey,
+    claims: &Claims<'_>,
+) -> Result<Zeroizing<String>, NotSent> {
     let jti = fresh_jti(getrandom::fill)?;
     with_jti(key, claims, &jti).await
 }
@@ -91,39 +69,73 @@ fn fresh_jti<E>(fill: impl FnOnce(&mut [u8]) -> Result<(), E>) -> Result<String,
     Ok(FixedBytes(bytes).to_text())
 }
 
-async fn with_jti(key: &impl DeviceKey, claims: &Claims<'_>, jti: &str) -> Result<String, NotSent> {
-    let header = Header {
-        typ: "dpop+jwt",
-        alg: "EdDSA",
-        jwk: Jwk {
-            kty: "OKP",
-            crv: "Ed25519",
-            x: FixedBytes(key.public()),
-        },
+/// The members stand in the order of the worked example of SCR-045. Each text is put together by `concat`, which
+/// reserves its whole length first: a string that grows leaves its old buffer behind, and `ath` is in it.
+async fn with_jti(
+    key: &impl DeviceKey,
+    claims: &Claims<'_>,
+    jti: &str,
+) -> Result<Zeroizing<String>, NotSent> {
+    let x = FixedBytes(key.public()).to_text();
+    let header = [
+        r#"{"typ":"dpop+jwt","alg":"EdDSA","jwk":{"kty":"OKP","crv":"Ed25519","x":""#,
+        &x,
+        r#""}}"#,
+    ];
+    let ath = claims.token.map(|token| sha256(token.as_bytes()));
+    let (ath_name, ath, ath_end) = match &ath {
+        Some(ath) => (r#","ath":""#, ath.as_str(), "\""),
+        None => ("", "", ""),
     };
-    let payload = Payload {
-        jti,
-        htm: claims.method.as_str(),
-        htu: claims.url,
-        iat: claims.now,
-        ath: claims.token.map(|token| sha256(token.as_bytes())),
-        nonce: claims.nonce,
-        bh: sha256(claims.body),
+    let nonce = claims.nonce.map(quoted).transpose()?;
+    let (nonce_name, nonce) = match &nonce {
+        Some(nonce) => (r#","nonce":"#, nonce.as_str()),
+        None => ("", ""),
     };
-    let mut proof = format!("{}.{}", part(&header)?, part(&payload)?);
-    let signature = key.sign(proof.as_bytes()).await;
+    let payload = [
+        r#"{"jti":"#,
+        &quoted(jti)?,
+        r#","htm":"#,
+        &quoted(claims.method.as_str())?,
+        r#","htu":"#,
+        &quoted(claims.url)?,
+        r#","iat":"#,
+        &claims.now.to_string(),
+        ath_name,
+        ath,
+        ath_end,
+        nonce_name,
+        nonce,
+        r#","bh":""#,
+        &sha256(claims.body),
+        r#""}"#,
+    ];
+    let input = Zeroizing::new([&*part(&header), ".", &part(&payload)].concat());
+    let signature = key.sign(input.as_bytes()).await;
     let signature = signature.map_err(|_| NotSent::NoSignature)?;
     let signature: [u8; 64] = signature.try_into().map_err(|_| NotSent::WrongSignature)?;
-    proof.push('.');
-    proof.push_str(&FixedBytes(signature).to_text());
-    Ok(proof)
+    let signature = FixedBytes(signature).to_text();
+    Ok(Zeroizing::new([&*input, ".", &signature].concat()))
 }
 
-fn part(value: &impl Serialize) -> Result<String, NotSent> {
-    let json = write(value).map_err(|_| NotSent::Unwritable)?;
-    Ok(Bytes(json).to_text())
+/// The base64url of a text in pieces.
+fn part(pieces: &[&str]) -> Zeroizing<String> {
+    let mut bytes = Bytes(pieces.concat().into_bytes());
+    let text = Zeroizing::new(bytes.to_text());
+    bytes.0.zeroize();
+    text
 }
 
-fn sha256(bytes: &[u8]) -> FixedBytes<32> {
-    FixedBytes(Sha256::digest(bytes).into())
+/// A JSON string, with its quotes. Not for a secret.
+fn quoted(text: &str) -> Result<String, NotSent> {
+    let json = write(text).map_err(|_| NotSent::Unwritable)?;
+    String::from_utf8(json).map_err(|_| NotSent::Unwritable)
+}
+
+/// The base64url of the SHA-256.
+fn sha256(bytes: &[u8]) -> Zeroizing<String> {
+    let mut hash = FixedBytes::<32>(Sha256::digest(bytes).into());
+    let text = Zeroizing::new(hash.to_text());
+    hash.0.zeroize();
+    text
 }

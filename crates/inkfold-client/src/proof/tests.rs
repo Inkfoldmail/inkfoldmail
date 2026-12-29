@@ -28,7 +28,7 @@ fn with_token() -> Claims<'static> {
 #[test]
 fn the_worked_example_of_scr_045_byte_for_byte() {
     let proof = run(with_jti(&published_key(), &with_token(), JTI)).unwrap();
-    assert_eq!(proof, WITH_TOKEN);
+    assert_eq!(*proof, WITH_TOKEN);
     assert_eq!(proof.len(), 545);
 }
 
@@ -46,7 +46,7 @@ fn the_worked_refresh_of_scr_060_byte_for_byte() {
     let payload = Bytes(text.into()).to_text();
     let signature =
         "7eDwrRVwL3wTFxpKZvyr_uZddniUKr82SS6qJ8sBqJKcIUo13DBmJSukVHEaeGelEHE0OJVlrbTQsIPamRySAQ";
-    assert_eq!(proof, format!("{header}.{payload}.{signature}"));
+    assert_eq!(*proof, format!("{header}.{payload}.{signature}"));
     assert_eq!(proof.len(), 486);
 }
 
@@ -89,7 +89,21 @@ fn each_error_has_its_text() {
             "the device key gave no Ed25519 signature",
         ),
         (NotSent::Unwritable, "the proof could not be written"),
+        (NotSent::Query, "the address has a query or a fragment"),
     ] {
         assert_eq!(error.to_string(), text);
     }
+}
+
+/// The server's words go into the proof as JSON strings.
+#[test]
+fn a_nonce_cannot_add_a_member() {
+    let claims = Claims {
+        nonce: Some(r#"a","bh":"b\"#),
+        ..with_token()
+    };
+    let proof = run(with_jti(&published_key(), &claims, JTI)).unwrap();
+    let expected = r#"{"jti":"AAECAwQFBgcICQoL","htm":"POST","htu":"https://vault.example.org/jmap","iat":1798502400,"ath":"tTftJEDipkpuDyJZ0YKVSiyiQq_gyy6EXTqd-zYMons","nonce":"a\",\"bh\":\"b\\","bh":"x1QDN7F6sxOg6EF5ojVYiftmPHYW9MdH4BSUr0r4gbE"}"#;
+    let payload = proof.split('.').nth(1).unwrap();
+    assert_eq!(payload, Bytes(expected.into()).to_text());
 }

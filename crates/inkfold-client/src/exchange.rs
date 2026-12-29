@@ -138,9 +138,13 @@ impl<T: Transport, K: DeviceKey, C: Clock> Exchange<T, K, C> {
     ///
     /// # Errors
     ///
-    /// [`NotSent`] if no proof could be made. The call has changed nothing.
+    /// [`NotSent`] if no proof could be made, or if the address has a `?` or a `#`. The call has changed nothing.
     pub async fn send(&self, call: &Call<'_>) -> Result<Outcome, NotSent> {
         let url = format!("{}{}", self.base, call.path);
+        // The proof does not cover them, so whoever could change the request could change them.
+        if url.contains(['?', '#']) {
+            return Err(NotSent::Query);
+        }
         let mut wait = None;
         let mut clock_corrected = false;
         loop {
@@ -148,20 +152,17 @@ impl<T: Transport, K: DeviceKey, C: Clock> Exchange<T, K, C> {
                 return Ok(Outcome::NotKnown);
             };
             let date = field(&response, "date").and_then(date::seconds);
-            let done = matches!(response.status, 200 | 204);
-            let limit = if done { MAX_ANSWER } else { REFUSAL.bytes };
-            if response.status == 500 || response.body.len() > limit {
-                return Ok(Outcome::NotKnown);
-            }
-            if done {
-                return Ok(Outcome::Answer(Answer {
-                    status: response.status,
-                    date,
-                    body: response.body,
-                }));
-            }
-            let name = if response.status == 401 {
-                match challenge(&response) {
+            let name = match response.status {
+                500 => return Ok(Outcome::NotKnown),
+                200 | 204 if response.body.len() <= MAX_ANSWER => {
+                    return Ok(Outcome::Answer(Answer {
+                        status: response.status,
+                        date,
+                        body: response.body,
+                    }));
+                }
+                // By its field alone, whatever its body is: a call that needs a new proof was not done.
+                401 => match challenge(&response) {
                     Challenge::UseNonce => {
                         if let Some(time) = wait {
                             self.clock.wait(time).await;
@@ -187,9 +188,10 @@ impl<T: Transport, K: DeviceKey, C: Clock> Exchange<T, K, C> {
                     Challenge::InvalidToken => return Ok(Outcome::InvalidToken { date }),
                     Challenge::NoCredentials => Name::NoCredentials,
                     Challenge::Unknown => Name::None,
-                }
-            } else {
-                problem(&response.body)
+                },
+                200 | 204 => return Ok(Outcome::NotKnown),
+                _ if response.body.len() > REFUSAL.bytes => return Ok(Outcome::NotKnown),
+                _ => problem(&response.body),
             };
             return Ok(Outcome::Refused(Refusal {
                 status: response.status,
@@ -218,9 +220,9 @@ impl<T: Transport, K: DeviceKey, C: Clock> Exchange<T, K, C> {
             body: call.body.map_or(&[], |(_, bytes)| bytes),
         };
         let proof = proof::make(&self.key, &claims).await?;
-        let mut fields = vec![("DPoP", Zeroizing::new(proof))];
+        let mut fields = vec![("DPoP", proof)];
         if let Some(token) = call.token {
-            fields.push(("Authorization", Zeroizing::new(format!("DPoP {token}"))));
+            fields.push(("Authorization", Zeroizing::new(["DPoP ", token].concat())));
         }
         if let Some((kind, _)) = call.body {
             fields.push(("Content-Type", Zeroizing::new(kind.to_owned())));
@@ -273,16 +275,21 @@ fn whole_seconds(text: &str) -> Option<u64> {
     digits.then(|| text.parse().ok())?
 }
 
-/// The members of a problem that a client looks at. **Unknown ones are passed over** (SCR-060, decision 3), which is
-/// why this is not [`Problem`] itself.
+/// The member of a problem that names it. **All others are passed over** (SCR-060, decision 3), which is why this is
+/// not [`Problem`] itself.
 #[derive(Deserialize)]
-struct Seen {
+struct SeenKind {
     #[serde(rename = "type")]
     kind: String,
-    limit: Option<String>,
 }
 
-/// The same members for the strict reader of [`Problem`], which knows the names.
+/// Read apart from the name, so that a `limit` of another form does not lose the name.
+#[derive(Deserialize)]
+struct SeenLimit {
+    limit: String,
+}
+
+/// Both for the strict reader of [`Problem`], which knows the names.
 #[derive(Serialize)]
 struct Known<'a> {
     #[serde(rename = "type")]
@@ -294,12 +301,15 @@ struct Known<'a> {
 
 fn problem(body: &[u8]) -> Name {
     let mut budget = REFUSAL;
-    let Ok(seen) = read::<Seen>(body, &mut budget) else {
+    let Ok(SeenKind { kind }) = read(body, &mut budget) else {
         return Name::None;
     };
+    let mut budget = REFUSAL;
+    let limit = read(body, &mut budget).ok();
+    let limit = limit.map(|seen: SeenLimit| seen.limit);
     let named = |limit| {
         let known = Known {
-            kind: &seen.kind,
+            kind: &kind,
             // Any number that `Problem` takes: the caller has the real one.
             status: 400,
             limit,
@@ -309,6 +319,6 @@ fn problem(body: &[u8]) -> Name {
         let problem: Problem = read(&json, &mut budget).ok()?;
         Some(problem.kind)
     };
-    let kind = named(seen.limit.as_deref()).or_else(|| named(None));
+    let kind = named(limit.as_deref()).or_else(|| named(None));
     Name::Problem(kind.unwrap_or(ProblemKind::Only(ProblemName::ServerFail)))
 }

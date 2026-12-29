@@ -23,6 +23,9 @@ const VAULT: u8 = 0x80;
 /// The largest `len` of any type here (SCR-036, decision 8).
 const LARGEST_LEN: usize = 1_048_576;
 
+/// The bytes of the largest frame here, header included: a [`Budget`] of this covers any one frame.
+pub const LARGEST_FRAME: usize = 4 + LARGEST_LEN;
+
 /// The smallest and the largest `len` of a type, or `None` for a number that is not one of the seven: a
 /// reserved one counts as unknown (SCR-036, decision 3).
 fn limits(kind: u8) -> Option<(usize, usize)> {

@@ -1011,6 +1011,10 @@ dependencies = [
 [[package]]
 name = "edge-spool"
 version = "0.0.0"
+dependencies = [
+ "inkfold-evp",
+ "tokio",
+]
 
 [[package]]
 name = "either"
@@ -1860,6 +1864,9 @@ dependencies = [
 [[package]]
 name = "inkfold-testkit"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-update"

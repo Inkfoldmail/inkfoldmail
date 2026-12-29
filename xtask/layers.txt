@@ -77,6 +77,8 @@ allow inkfold-obs tracing
 allow inkfoldmail inkfold-authcheck tokio
 
 dev-only inkfold-testkit
+# Card T07a1, for its tests.
+dev-allow inkfold-testkit proptest
 
 # Layering rule 1: admin code never sees account-database types.
 never inkfold-admin-api inkfold-store
@@ -93,6 +95,8 @@ allow xtask serde serde_json
 # Not in B4: task card T12a, proptest for its tests.
 allow edge-smtpd inkfold-smtp-codec inkfold-obs inkfold-mime-guard inkfold-authcheck tokio
 dev-allow edge-smtpd proptest
+# Card T15d1: the running link drives the window of inkfold-evp over a tokio stream.
+allow edge-spool inkfold-evp tokio
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.

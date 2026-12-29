@@ -29,6 +29,7 @@ fn hostile(text: &str) -> Results {
             published: Some(Policy::Reject),
             in_effect: Some(Policy::Quarantine),
         },
+        header_counts: None,
         used: Used::default(),
     }
 }

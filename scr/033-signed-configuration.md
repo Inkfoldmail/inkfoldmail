@@ -6,7 +6,7 @@
 - Spec sections changed: B3.1, B3.2, B4 (the row of `inkfold-config`, layering rule 2), B5.9 "Configuration", B6.2, B6.9
 - Protected parts touched: the cryptographic design (B0.9), by the label and the signed bytes. B6.2, by the sentence on the registry of labels. INV-8's words do not change; decisions 8 and 9 read them, and decision 8 reads them narrowly
 - Human review needed: the cryptographer of B6.9, before real mail, for decisions 2, 3, 4 and 6. **Not reviewed by a cryptographer.** The points under "Open, and the CEO's" stay his
-- Sources: the first version, one check of it and the G3 check of `toml`, all 2026-12-28; SCR-007 Changes 1 and 2, SCR-049, SCR-058, SCR-059 (accepted); ADR-014, ADR-015 (proposed); cards T12, T13, T15g, T20, T39. Cited and not on `main` on that day: T15b1 (branch `154-t15b1-pins`); SCR-072 (`161-admin-docs`); SCR-079 (`152-operate-docs`); SCR-082 (`146-web-page-client`); SCR-084 (`149-link-requests`); SCR-085 (`151-ingest-cards`); SCR-088 and SCR-089 (accepted, `169-directory-seal`, pull request 133)
+- Sources: the first version, one check of it and the G3 check of `toml`, all 2026-12-28; SCR-007 Changes 1 and 2, SCR-049, SCR-058, SCR-059 (accepted); ADR-014, ADR-015 (proposed); cards T12, T13, T15g, T20, T39. Cited and not on `main` on that day: T15b1 (branch `154-t15b1-pins`); SCR-072 (`161-admin-docs`); SCR-079 (`152-operate-docs`); SCR-082 (`146-web-page-client`); SCR-084 (`149-link-requests`); SCR-088 and SCR-089 (accepted, `169-directory-seal`, pull request 133)
 
 ## Why it was parked, and what unparks it
 

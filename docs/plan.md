@@ -117,6 +117,7 @@ card's own branch and arrives here when that card merges.
 | [T22b3](../plan/tasks/T22.md) | the rules of the tokens | `118-t22b3-token-rules` | 91 | merged (91) |
 | T22b4 | the gate: the one order in which a request is let in | `133-t22b4-gate` | none | being built; its card is on that branch |
 | T22b5 | `auth.db` | `130-t22b5-auth-db` | none | being built; its card is on that branch |
+| [T22b6](../plan/tasks/T22.md) | a logout keeps the spent tokens, and a `jti` cache for each device (outline) | none | none | not released: waits for SCR-091, which is proposed |
 | [T22c](../plan/tasks/T22.md) | the device list (outline) | none | none | card on `main`, not started |
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
 | T22d2 | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | none | being built; its card is on that branch |
@@ -186,7 +187,7 @@ here, so the heading stands for every split.
   rest of `account.db`).
 - **T20** is split into T20a to T20d, **T23** into T23a and T23b, and **T33** into T33a, T33b and T33c, each by
   its card. T20c is split into T20c1 to T20c5.
-- **T22** is split into T22a to T22e, T22b into T22b1 to T22b5 and T22d into T22d1 to T22d4. The card on `main` still
+- **T22** is split into T22a to T22e, T22b into T22b1 to T22b6 and T22d into T22d1 to T22d4. The card on `main` still
   has T22b and T22d as one row each.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
   hash chain) is merged (pull request 49). T27c (the signed configuration) and T27d (the audit record) are

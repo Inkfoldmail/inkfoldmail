@@ -68,8 +68,8 @@ fn a_sweep_deletes_what_no_row_names() {
 fn a_sweep_deletes_nothing_without_the_rows() {
     on_both(|data, source| {
         assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
-        let tmp = AccountPaths::new(&data.0, ALICE).tmp;
-        fs::write(tmp.join("05".repeat(16)), b"half").unwrap();
+        let half = AccountPaths::new(&data.0, ALICE).blob(BlobId([5; 16])).tmp;
+        fs::write(&half, b"half").unwrap();
         let untouched = data.files();
         let refused = |store: AccountStore, expected| {
             assert_eq!(sweep(&store), expected);
@@ -93,8 +93,11 @@ fn a_sweep_deletes_nothing_without_the_rows() {
             fail_at(&mut store, &[Step::Checkpoint], error);
             refused(store, Sweeping::Failed);
         }
+        // No row can name a temporary file, so it may go before the first question fails.
         data.sql("ALTER TABLE email RENAME TO lost");
-        refused(data.on(source), Sweeping::Failed);
+        assert_eq!(sweep(&data.on(source)), Sweeping::Failed);
+        assert_eq!(data.files().0, untouched.0);
+        fs::write(&half, b"half").unwrap();
         for bytes in [&[b'x'; 8_192][..], &[0; 99], b""] {
             fs::write(data.file(), bytes).unwrap();
             let expected = if bytes.len() < 100 {
@@ -318,15 +321,15 @@ fn inv_11_a_sweep_reaches_only_its_own_account() {
     on_both(|data, source| {
         // The other account has the same leftovers, and no database: nothing there is named.
         leave_blobs(data, source, 1..3);
-        let blobs = AccountPaths::new(&data.0, ALICE);
-        let bobs = AccountPaths::new(&data.0, BOB);
+        let alice = AccountPaths::new(&data.0, ALICE);
+        let bob = AccountPaths::new(&data.0, BOB);
         for name in data.files().0 {
             let id = crate::names::blob_id(name.as_ref()).unwrap();
-            fs::create_dir_all(&bobs.blob(id).second).unwrap();
-            fs::copy(blobs.blob(id).file, bobs.blob(id).file).unwrap();
+            fs::create_dir_all(&bob.blob(id).second).unwrap();
+            fs::copy(alice.blob(id).file, bob.blob(id).file).unwrap();
         }
-        fs::create_dir(&bobs.tmp).unwrap();
-        fs::write(bobs.blob(BlobId([5; 16])).tmp, b"half").unwrap();
+        fs::create_dir(&bob.tmp).unwrap();
+        fs::write(bob.blob(BlobId([5; 16])).tmp, b"half").unwrap();
         let before = everything(data, BOB);
         assert_eq!(before.len(), 3);
         assert_eq!(sweep(&data.on(source)), done(2));
@@ -391,8 +394,9 @@ fn deliver_and_sweep(data: &Data, source: usize, first: u32) {
             });
         }
         scope.spawn(|| {
-            for n in 0.. {
-                store.set_limit(ALICE, 1 << (40 + n % 2));
+            loop {
+                store.set_limit(ALICE, 1 << 40);
+                store.set_limit(ALICE, 1 << 41);
             }
         });
     });
@@ -427,8 +431,8 @@ fn no_sweep_takes_the_body_of_a_message_when_processes_are_killed() {
             assert_eq!(process.wait().unwrap().signal(), Some(9));
 
             let context = format!("source {source}, round {round}, after {wait:?}");
-            let noted = fs::read(&notes).unwrap();
-            before = noted.len() as u64;
+            let acknowledged = fs::read(&notes).unwrap();
+            before = acknowledged.len() as u64;
             // A new process: this store has made no call yet.
             let store = data.on(source);
             for swept in [false, true] {
@@ -437,16 +441,15 @@ fn no_sweep_takes_the_body_of_a_message_when_processes_are_killed() {
                     assert_eq!(data.files().1, 0, "{context}");
                 }
                 data.check(swept);
-                assert_acknowledged(data, &noted, &context);
+                assert_acknowledged(data, &acknowledged, &context);
             }
         }
     });
 }
 
 /// Each noted message has its row, and its row the body that was sent.
-fn assert_acknowledged(data: &Data, noted: &[u8], context: &str) {
+fn assert_acknowledged(data: &Data, acknowledged: &[u8], context: &str) {
     let conn = data.connection();
-    // The change log ties a row to its place, and the body to its number.
     let sql = "SELECT count(*) FROM ingest_dedupe WHERE delivery_id=?1";
     let mut known = conn.prepare(sql).unwrap();
     let sql = "SELECT lower(hex(blob_id)) FROM email";
@@ -459,8 +462,8 @@ fn assert_acknowledged(data: &Data, noted: &[u8], context: &str) {
         let id = crate::names::blob_id(name.unwrap().as_ref()).unwrap();
         bodies.insert(fs::read(AccountPaths::new(&data.0, ALICE).blob(id).file).unwrap());
     }
-    for n in noted.chunks_exact(4) {
-        let n = u32::from_be_bytes(n.try_into().unwrap());
+    for n in acknowledged.as_chunks().0 {
+        let n = u32::from_be_bytes(*n);
         let rows: i64 = known
             .query_row([&delivery_id(n)[..]], |row| row.get(0))
             .unwrap();

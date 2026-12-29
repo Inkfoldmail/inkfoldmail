@@ -860,8 +860,7 @@ fn settled_when_given_back(
     let store = Arc::new(store);
     itself.set(Arc::clone(&store)).ok().unwrap();
     call(&store);
-    let found = settled.lock().unwrap().clone();
-    found
+    settled.lock().unwrap().clone()
 }
 
 /// Otherwise somebody could take the writer of an account that still counts as settled, and a sweep would

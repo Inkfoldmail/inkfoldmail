@@ -302,7 +302,9 @@ fn an_insert_beside_create_loses_nothing() {
                                     made.fetch_add(1, Ordering::Relaxed);
                                     add_mailbox(&data);
                                 }
-                                other => assert_eq!(other, Created::ExistsAlready),
+                                Created::ExistsAlready => {}
+                                // The checkpoint was busy with a delivery: *create* has no other word for it.
+                                other => assert_eq!(other, Created::Failed),
                             }
                         }
                     });
@@ -321,6 +323,7 @@ fn an_insert_beside_create_loses_nothing() {
             assert_eq!(made.into_inner(), 1);
             assert_eq!(stored.into_inner(), 4);
             assert_eq!(data.check(true), 4);
+            assert_eq!(store.create(ALICE, 7), Created::ExistsAlready);
         }
     });
 }

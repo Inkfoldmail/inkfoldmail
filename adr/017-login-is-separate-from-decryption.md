@@ -257,7 +257,7 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   the member compare, and the number of resets that the app shows, stand beside it (design A, rows 9 and 10).
 - **An administrator resets a forgotten password.** Rejected (CTO decision H36).
 - **A web client that is an installed extension.** Recommended by the CTO, because whoever serves a page can take a member's
-  key (RC-19). Overruled: on 2026-12-29 the CEO chose a page with a login each time. CTO decision H40 had rejected every web
+  key (RC-19). Not taken: the CTO reads the CEO's words of 2026-12-29 (ADR-020, point 8) as a page. CTO decision H40 had rejected every web
   client in V1. A page that the edge serves stays rejected.
 - **The password alone opens mail on the web page.** Not decided. It would reverse this record. The CEO was asked on
   2026-12-29 and has not answered, so points 1 and 2 stand for the page too (SCR-082, part 3).
@@ -276,9 +276,13 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 - **A stolen device whose keys were copied is cut off only by a reset,** and a reset needs the words (point
   6, CTO decision H43). After it, every other device of the account is linked again.
 - **The web page is a session and no device** (*proposed*, SCR-066 and SCR-082; ADR-020, point 8). The vault serves it. It
-  needs the password and, by the CEO's decision of 2026-12-28, a trusted device or a secret of the member besides. It is
-  handed the keys that read and send mail, never the ARK, the AIK or the 24 words, and keeps nothing after it is closed.
-  **Whoever controls the vault can change the page and take those reading keys from a member who logs in.** So INV-3 and
+  needs, at the first login on a browser, the password and more. The directive of 2026-12-28 has "an existing trusted device or
+  the member’s independently held recovery secret"; a confirmation on a device of the member is the first of the two. Twelve
+  *web words* on paper are a proposal, and whether they count as the second is not settled. The page is handed the keys that
+  read and send mail, never the ARK, the AIK's secret half or the 24 words. The browser then stays signed in (the CEO, 2026-12-29:
+  "stay signed in like gmail"): it keeps those keys encrypted, and they open only with a part that the vault holds and can
+  destroy. On a shared computer the member can choose a session that keeps nothing.
+  **Whoever controls the vault can change the page and take those reading keys from a member who logs in or opens it.** So INV-3 and
   INV-12 need new words for members who switch the page on, and they are told first. Native apps are not affected. Until
   both requests are accepted no such page is built.
 - **R-06 is closed:** nothing on the vault unwraps under a password, so guessing passwords yields only a

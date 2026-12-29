@@ -71,8 +71,10 @@ names what is deferred.
    stands until somebody decides otherwise. **What was not said:** whether V1 has the browser client, and whether the pilot
    waits for it or for a native app.
    The CEO, the same day, on whether the browser app may be an extension or must be a page: "no user needs to login using web app everytime the way we do for gmail or other email providers"; and: "UI will be on same server, however, the apps can be installed on other devices as well so not sure how that will work".
-   So the browser app is a page, and the install serves it itself. *The CTO's reading, not the CEO's words:* members log in each
-   time, nothing that opens mail stays in the browser, and the page works from any computer, so from the public Internet.
+   Later that day, asked "the web page: stay signed in on the same browser like Gmail, or log in each time it's opened?": "stay signed in like gmail".
+   *The CTO's reading, not the CEO's words:* the browser app is a page and not an extension, and the install serves it itself. A
+   browser on which a member has logged in stays signed in, with a session that forgets as the choice for a shared computer. The
+   page works from any computer, so from the public Internet. (The first reading, a login each time, was wrong.)
    *Proposed and not in force (SCR-066 and SCR-082):* the vault serves the page on a name of its own, off by default for the
    install and for each member; Web Push comes later. *Open:* whether the password alone opens mail there. Until the CEO
    answers, the decision of 2026-12-28 stands: it does not. SCR-066, point i, lists what is missing for each native platform.
@@ -85,7 +87,7 @@ names what is deferred.
   2026-12-28 (H14), and the CEO may restore it.
 - **Keep passkeys for login or unlock.** Left out by CTO decision H18. The CEO may restore them.
 - **A browser client as an installed extension.** The CTO's recommendation, because a host that serves the client's code can
-  take a member's keys. Overruled by the CEO on 2026-12-29 (point 8). The reason still holds, and members are told (point 4).
+  take a member's keys. Not taken: the CTO reads the CEO's words of 2026-12-29 as a page (point 8). The reason still holds, and members are told (point 4).
 - **Serve the page from the edge.** Rejected: the edge would end the browser's TLS (INV-13) and could read stored mail (INV-10).
 - **A release that takes effect after a delay unless the earlier holder objects.** It would cover the
   member who lost everything, but it would let an owner key send as a member who is away for the length of

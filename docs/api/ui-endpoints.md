@@ -55,13 +55,14 @@ together from the rules of the requests; `<…>` stands for bytes that they do n
    moment, so do not write "end-to-end encrypted" in the UI.
 2. **There is no "name and password" screen for a new device.** A password signs in only on a device that the account already lists. A new
    device needs an invite, a link from another device, or the recovery words. Those calls are **Open** (6.5).
-   One exception is proposed: the web page has a login with name and password, and asks for a confirmation besides (16.0).
+   One exception is proposed: the web page has a login with name and password, and asks for a confirmation besides, the first time in each browser (16.0).
 3. **Use the shared Rust crates** and do not write this again: `inkfold-wire` (values and strict JSON), `inkfold-crypto`,
    `inkfold-envelope`, `inkfold-pgp` and `inkfold-keybundle`. There are no JavaScript or Swift bindings yet. Not in them yet: making a proof
    (section 5), the client's half of OPAQUE, reading the fields of an opened envelope, checking the edge's seal, and parsing the decrypted message, which is ordinary MIME.
 4. **Do not expect a stock JMAP mail library to work.** The transport is JMAP (RFC 8620), but the objects are our own.
 5. **The UI is for a browser and for native apps on macOS, Windows, iOS and Android** (the CEO, 2026-12-29). Section 16 says what differs
-   on each, and how they work together. **The browser app is a web page with a login each time, from the same server** (the CEO, 2026-12-29).
+   on each, and how they work together. The CEO's words of 2026-12-29 on the browser: "UI will be on same server" and
+   "stay signed in like gmail". The CTO reads them as a web page, in a browser that stays signed in.
    How it works is only proposed ([SCR-066](../../scr/066-browser-client.md), [SCR-082](../../scr/082-web-login-and-public-access.md)) and not built. Develop its screens against a mock.
 
 ## 3. Connecting
@@ -1260,9 +1261,10 @@ The calls, the proof, the errors and the rules of section 13 are the same everyw
 
 | | |
 |---|---|
-| **Decided** (the CEO, 2026-12-29) | A browser app and native apps on macOS, Windows, iOS and Android. The browser app is a page with a login each time, on the same server |
+| **Decided** (the CEO, 2026-12-29) | In the CEO's words: "UI is for a browser and a native app for mac/windows/ios/android"; "no user needs to login using web app everytime the way we do for gmail or other email providers"; "UI will be on same server, however, the apps can be installed on other devices as well so not sure how that will work"; and, asked whether to stay signed in on the same browser or to log in each time: "stay signed in like gmail" |
+| **The CTO's reading** of those words | The browser app is a page and not an extension. A browser on which a member has logged in stays signed in. On a shared computer the member can choose a session that forgets |
 | **Proposed**, not in force | Everything else in this section about the page: [SCR-066](../../scr/066-browser-client.md) and [SCR-082](../../scr/082-web-login-and-public-access.md) |
-| **Open** | Whether the password alone opens mail on the page. Asked, not answered. Until then it does **not** (decision of 2026-12-28). Whether the pilot waits for any of these apps was not said |
+| **Open** | Whether the password alone is enough for the first login on a browser. Asked, not answered. Until then it does **not** (decision of 2026-12-28). Whether the pilot waits for any of these apps was not said |
 | **Built** | No app and no page |
 
 ### 16.0 One server, a web page and installed apps
@@ -1271,8 +1273,9 @@ There is one server, the **vault**, at the member's home or office. It keeps the
 mail, over the same calls. What one changes, the others see.
 
 **An installed app** is on a phone or computer of the member. It keeps the member's key there, so it opens without a password each time. The server never has
-that key. **The web page** comes from the vault at each visit and keeps nothing. So something has to give it the keys at each login, and take a little less:
-it can read and send, and cannot manage devices or keys.
+that key. **The web page** comes from the vault at each visit. The first time in a browser something has to give it keys, and a little less than an app has:
+it can read and send, and cannot manage devices or keys. After that the browser stays signed in: it keeps those keys encrypted, and the server keeps a part
+without which they do not open. On a shared computer the member chooses that nothing is kept.
 
 | Step | What happens | State |
 |---|---|---|
@@ -1280,18 +1283,21 @@ it can read and send, and cannot manage devices or keys.
 | **Another app** | An app that is already in shows a QR code. The new one scans it, the member types the password, and the first hands over the account key, encrypted. The server passes it on and cannot open it | **Open** (6.5) |
 | **Signing in on an app again** | The password, on a device that the account lists | **Fixed** (6.1); the cryptography and the tokens are **Built**, the calls are not |
 | **Switching the page on** | Off at first. The member switches it on in an app, after reading what it costs | **Proposed** |
-| **A web login** | On any computer: login name and password on the page. The page shows six digits. The member opens an app, chooses "Log in on the web" and types them. The app hands the page its keys, and the mail opens. After closing, logging out, a reload or 12 hours: again | **Proposed.** Password alone is the alternative, and is **Open** |
-| **A lost phone or computer** | On another app: Devices, revoke. It works at once. If it was **stolen**, the member also needs the 24 words and gets new keys, and links the other apps again. If it was the only device: an app, the 24 words and a new password | Revoking: **Fixed** (12.3). That it also ends every open web session of the member: **Proposed**. New keys and recovery: **Open** |
-| **A forgotten web session** | It ends by itself after 30 minutes. Any app shows open sessions and can end them | **Proposed** |
+| **A web login** | The first time in a browser: login name and password on the page. The page shows a picture. The member opens an app, chooses "Log in on the web" and scans it (on a computer: copies the text beside it into the app). The app hands the page its keys, and the mail opens | **Proposed.** Password alone is the alternative, and is **Open** |
+| **The next visits** | The browser stays signed in, across reloads, tabs and restarts. A new login after a logout, after 30 days without a visit, 180 days in all, a new password, or when an app device was revoked | **Proposed** |
+| **A shared computer** | The box "This is a shared or public computer: do not remember me". Then nothing is kept: closing, logging out, a reload or 12 hours, and the member logs in again | **Proposed** |
+| **A lost computer with a signed-in browser** | In any app: Web, end that browser. What is stored in it can then no longer be opened | **Proposed** |
+| **A lost phone or computer** | On another app: Devices, revoke. It works at once. If it was **stolen**, the member also needs the 24 words and gets new keys, and links the other apps again. If it was the only device: an app, the 24 words and a new password | Revoking: **Fixed** (12.3). That it also signs the member out in every browser, and makes the web words void: **Proposed**. New keys and recovery: **Open** |
+| **A page left open on a shared computer** | It logs itself out after 15 minutes without a key or mouse (a bad computer can stop that timer). If the page was closed, the server ends the session after 30 minutes, and in any case after 12 hours. Any app, and the page itself, shows the open sessions and can end them | **Proposed** |
 | **A lost password** | An app and the 24 words. No administrator and no web page can set a new one | the rule: planned (6.5); the calls **Open** |
-| **A member who has only a browser** | Makes the account once on a borrowed device with the app. There the member can make **twelve web words** on paper. A web login is then the password and those words. The borrowed device is needed again for a recovery and once a year for new keys | **Proposed** |
+| **A member who has only a browser** | Makes the account once on a borrowed device with the app. There the member can make **twelve web words** on paper. The first login in a browser is then the password and those words. The borrowed device is needed again for a recovery and once a year for new keys | **Proposed** |
 
 **Say it plainly in the UI:** an app keeps stored mail secret even from the person who runs the server. The page cannot: whoever controls the server can change
-it and read the mail of a member who logs in with it. The text to show is in SCR-082, part 5.
+it and read the mail of a member who logs in with it, or who only opens it in a browser that stays signed in. The text to show is in SCR-082, part 5.
 
 | | Browser | macOS | Windows | iOS | Android |
 |---|---|---|---|---|---|
-| Form | a page, from the vault, with a login each time | app | app | app | app |
+| Form | a page, from the vault, in a browser that stays signed in | app | app | app | app |
 | Shared Rust crates | compiled, never run | compiled and tested on a development machine | **no build yet** | compiled, never run | **no build yet** |
 | Access mode (section 3) | the public Internet, on a name of its own, without a device certificate | both planned | private network; public mode not studied | both planned | private network; public mode not studied |
 | How it checks the server | a certificate for the name, from a public authority | the pin in the invite | the pin | the pin | the pin |
@@ -1312,17 +1318,33 @@ Build the screens against the mock. Do not build the login into anything real be
   address answers no browser at all: the connection just closes.
   Send `credentials: "omit"` and `redirect: "error"`. Load nothing from another host: no fonts, no scripts, no analytics.
 - **Five files:** `/`, `/app.js`, `/app.css`, `/app.wasm` and `/icon.png`. No address has a `?`. No inline script and no `eval`: the content security policy forbids both.
-- **The login: a working design, and Open.** The CEO has not answered whether the password alone is enough, so keep the six digits in the mock only and easy to
-  take out. `POST /web/login/start` with the login name, then `/web/login/finish`, then ask `/web/collect` every 2 s until the member has confirmed in the
-  app. The answer that brings the tokens also has `deviceId`, the id of this session: send it with each `/auth/refresh` (6.2), and keep it in memory only. Show the six digits and what to do with them. Keep the step that brings the keys apart from the rest of the login: another way may be added.
+- **The login: a working design, and Open.** The CEO has not answered whether the password alone is enough the first time, so keep the picture in the mock only
+  and easy to take out. `POST /web/login/start` with the login name, then `/web/login/finish`, then ask `/web/collect` every 2 s until the member has confirmed
+  in the app. The answer that brings the tokens also has `deviceId`, the id of this session: send it with each `/auth/refresh` (6.2), and keep it where the tokens
+  are. Show the picture, the text to copy, and what to do with them. Keep the step that brings the keys apart from the rest of the login: another way may be added.
+  One box, empty at first: "This is a shared or public computer: do not remember me".
   `403` `loginFailed` never says why: write "The name or password is wrong, or web access is switched off". For `429` show the wait; a stranger can cause it, so add "The app still works".
 - **No "forgot password?"** Say: "Use the app and your 24 recovery words". **Never ask for the 24 words on the page,** and write that under the login.
-- **Store nothing:** no IndexedDB, `localStorage`, `sessionStorage`, cookie, cache or service worker. Keys, tokens and mail stay in memory. The key of the
-  proof is a new Ed25519 key for each login, not extractable (Chrome and Edge 137, Firefox 129, Safari 17 or later).
-- **Each tab is a session of its own,** with its own login and key. An account has at most 4 at once, beside its 16 devices; a fifth login ends the one refreshed
-  longest ago. The server ends a session after 12 hours, or 30 minutes without a refresh, and at once when the member revokes any app device. Open messages and drafts inside the page. Warn before a reload while something is unsaved.
-- **The end.** "Log out" in every view; then load the page anew. Log out after 15 minutes without a key or mouse. Drop the keys on `pagehide`, and load
-  anew on a `pageshow` from the browser's cache.
+- **Two forms.** The remembered browser is the default; the box chooses the session that forgets. The rules are in SCR-082, 1.10, and SCR-066, point d.
+
+  | | A remembered browser | A session that forgets |
+  |---|---|---|
+  | Stored | in IndexedDB: two keys that no script can read, the keys to the mail **encrypted**, the tokens, `deviceId`. **Never mail, subjects or a search index** | nothing at all |
+  | At each visit | refresh if needed, `POST /web/part`, open the keys in memory. Never store the answer of `/web/part` | the whole login |
+  | Tabs | one login for all. Refresh and store the new pair under `navigator.locks`. One tab holds the WebSocket and tells the others | each tab logs in for itself, at most 4 |
+  | Ends | logout, "end" from another device, 30 days without a visit, 180 days in all, a new password, a revoked app device | the same causes; 30 minutes without a refresh, 12 hours in all |
+  | 15 minutes without a key or mouse | nothing | log out |
+  | Before a reload | warn if something is unsaved | **always** ask |
+
+- **The key of the proof** is a new Ed25519 key for each login, not extractable (Chrome and Edge 137, Firefox 129, Safari 17 or later). No `localStorage`,
+  `sessionStorage`, cookie, cache or service worker in either form. Open messages and drafts inside the page.
+- **When a remembered browser is signed out,** a call gives `invalid_token` also after a refresh. Delete the store, tell the other tabs, and show "You were
+  signed out in this browser" with the reasons that there can be. **When the store is simply gone** (Safari deletes it after seven days of use without a visit,
+  a private window was closed, the member cleared it) show the login and one line on why that happens. If the store cannot be written, go on as a session that
+  forgets and say "This browser cannot remember you".
+- **Where am I signed in?** `GET /web/sessions` and `POST /web/end`, in the apps and on the page.
+- **The end.** "Log out" in every view; delete the store, then load the page anew. In a session that forgets drop the keys on `pagehide` too. On a `pageshow`
+  from the browser's cache load anew.
 - **A lost answer means "not known"** (8.7). Chromium repeats a `POST` by itself after a dropped connection (seen in version 160); then
   `invalid_dpop_proof` does not show that the first one did nothing.
 - **The WebSocket.** `new WebSocket(url, ["jmap", "dpop." + proof, "at." + token])`. Until it is built, ask `/changes` once a minute.
@@ -1331,7 +1353,7 @@ Build the screens against the mock. Do not build the login into anything real be
 - **Mail is hostile.** Show HTML only in an `<iframe sandbox="">`, without `allow-scripts` and `allow-same-origin`, with nothing loaded from outside.
   **Save an attachment, never open it in a tab:** a `blob:` address has the rights of the page. Say that a saved file stays on that computer.
 - **Leave out** what the page may not do: devices, keys, aliases, a new password and administration. Point to the app.
-- Search covers only the mail that the page has loaded since the login.
+- Search covers only the mail that the page has loaded since it was opened.
 
 ### 16.2 macOS
 

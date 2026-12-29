@@ -1,8 +1,8 @@
 # SCR-066: A client in a browser
 
-- Status: **proposed, amended on 2026-12-29** after the CEO's answer: a page, and no extension. Nothing here is in force and nothing here is built. It comes into force only together with [SCR-082](082-web-login-and-public-access.md), because the page needs changed words of INV-3 and INV-12. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **proposed, amended twice on 2026-12-29** after the CEO's answers, which the CTO reads as a page and not an extension, and as a browser that stays signed in. Nothing here is in force and nothing here is built. It comes into force only together with [SCR-082](082-web-login-and-public-access.md), because the page needs changed words of INV-3 and INV-12. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
-- Author: drafted by an agent (Opus 5.6) for the CTO. The first version was checked by a second agent; **this one has not been checked**
+- Author: drafted by an agent (Opus 5.6) for the CTO. The first version was checked by a second agent; a second one checked the first amendment (at `8f7815b`: "accept after changes"). **What was changed after that has not been checked**
 - Spec sections changed: B1.1 (FR-7), B5.8 ("Web Push", "Fallbacks"). B5.11 and the invariants are SCR-082's
 - Protected parts touched (B0.9): none here. SCR-082 touches the cryptographic design
 - Invariants: a page that the vault serves **conflicts with INV-3 and INV-12 as they are written**. SCR-082, 4.3, proposes the new words. INV-13 is kept
@@ -17,11 +17,13 @@ The question to the CEO was whether the browser app may be an extension that peo
 
 A later message the same day: "UI will be on same server, however, the apps can be installed on other devices as well so not sure how that will work". So the install serves its own page: that is the CEO's word.
 
-**The CTO's reading, not the CEO's words:** the browser app is a web page at an address. Members log in each time. Nothing that opens mail stays in the browser after a logout or after the page is closed. It works from any computer, so from the public Internet.
+Asked then "the web page: stay signed in on the same browser like Gmail, or log in each time it's opened?", the CEO answered: "stay signed in like gmail".
 
-**Proposed here:** of the install's two hosts the vault serves the page, on one origin with the API. A page is a *web session*, not a lasting device. Its keys are in memory only. The WebSocket takes the token and the proof as subprotocols. How a member logs in, what a session is given, the name, the certificate, the way through the edge and the changed invariants are SCR-082.
+**The CTO's reading, not the CEO's words:** the browser app is a web page at an address, and not an extension. A browser on which a member has logged in stays signed in. On a shared computer the member can choose a session that forgets. The page works from any computer, so from the public Internet. *Corrected:* the first reading was that members log in each time and that nothing stays in the browser. It was wrong: the first sentence can be read both ways.
 
-**The price:** whoever controls the server that sends the page can change it, and then reads all mail of a member who logs in with it. Native apps keep the promise.
+**Proposed here:** of the install's two hosts the vault serves the page, on one origin with the API. A page is a *web session*, not a lasting device, also in a browser that stays signed in. The keys that open mail are readable in memory only; in a remembered browser they lie encrypted, and open only with a part that the vault holds (SCR-082, 1.10). The WebSocket takes the token and the proof as subprotocols. How a member logs in, what a session is given, the name, the certificate, the way through the edge and the changed invariants are SCR-082.
+
+**The price:** whoever controls the server that sends the page can change it, and then reads all mail of a member who logs in with it, or opens it in a remembered browser. Native apps keep the promise.
 
 ## a. Who serves the code
 
@@ -30,7 +32,7 @@ A later message the same day: "UI will be on same server, however, the apps can 
 | **1. The vault, on one origin with the API** | Whoever controls the vault can change the page for one member, once, and nothing shows it | **Proposed.** One host to trust, which already holds the mail. No CORS, no third party. Conflicts with INV-3 and INV-12 as they are written: SCR-082 has the new words |
 | 2. The edge | The same, for the host that faces the Internet. It would also have to end the browser's TLS | Rejected: INV-13, INV-10 |
 | 3. A separate site | The same, for whoever runs that site. Run by the project, one host could take the keys of the web users of every install | Rejected: one more party to trust, a public service to run, and CORS |
-| 4. A packaged extension, installed once | Another party delivers the code than stores the mail, and it is not loaded anew each time. It would have kept INV-3 | **Rejected: the CEO chose a page.** The CTO had recommended it, because whoever serves the page can take a member's key |
+| 4. A packaged extension, installed once | Another party delivers the code than stores the mail, and it is not loaded anew each time. It would have kept INV-3 | **Not taken:** the CTO reads the CEO's first answer as a page. The CTO had recommended it, because whoever serves the page can take a member's key |
 
 **What does not help against the host that sends the page:** a Content-Security-Policy, hashes of scripts, a service worker, open source. That host sends the policy, the hashes and the code, and can change all of them (*worked out*). They help against injected content only.
 
@@ -92,43 +94,57 @@ A page can give `new WebSocket` an address and a list of subprotocols, and no he
 
 ## d. DPoP, tabs and the end of a session
 
-**The key lives as long as the page.** `generateKey({name:"Ed25519"}, false, ["sign","verify"])`: a script can use the private key and cannot read it. It is made at each login and is **never stored**. The proofs are those of SCR-045. Chrome and Edge 137, Firefox 129 or Safari 17 at least (*observed*, MDN); an older browser is refused with a plain sentence. 50 signatures from each engine pass `verify_strict` (*run*).
+**The session's key.** `generateKey({name:"Ed25519"}, false, ["sign","verify"])`: a script can use the private key and cannot read it. It is made at each login. In a session that forgets it is **never stored** and lives as long as the page. In a remembered browser it is kept in IndexedDB as a key that no script can read (SCR-082, 1.10). The proofs are those of SCR-045. Chrome and Edge 137, Firefox 129 or Safari 17 at least (*observed*, MDN); an older browser is refused with a plain sentence. 50 signatures from each engine pass `verify_strict` (*run*).
+
+**There are two forms, and the member chooses at the login** (SCR-082, 1.10). The remembered browser is the default.
+
+| Event | A remembered browser |
+|---|---|
+| **A second tab, a reload, a closed browser, a restart** | No login. All tabs share one login, one refresh token and one WebSocket, under `navigator.locks` |
+| **Logout** | In one tab it signs out all. The page deletes its store, and then loads itself anew. If the logout has no good answer, the store is deleted all the same: without it nobody can use the session, which the vault forgets after 30 days |
+| **Ended from another device, 30 days without use, 180 days in all, a new password** | The page is out at the next call, deletes its store and says why that can be |
+| **The browser deletes the data by itself; a private window** | A login. SCR-082, 1.10, has the cases and what the member sees |
+| **No key or mouse** | Nothing. The computer's own lock is the protection, and the page says so at the login |
+
+**Stored in a remembered browser:** two keys that no script can read, the web keys as a ciphertext, the tokens and the session's id, in IndexedDB. **No mail, no subject and no search index.** Still no `localStorage`, `sessionStorage`, cookie, cache or service worker.
+
+**The rest of this point is the session that forgets,** the choice "This is a shared or public computer".
 
 **Nothing is stored:** no IndexedDB, `localStorage`, `sessionStorage`, cookie, cache or service worker. Keys, tokens, mail and the search over it are in memory.
 
 | Event | What happens |
 |---|---|
 | **A second tab** | It is a session of its own (SCR-082, 1.7; at most 4 at once) and logs in itself. So two tabs never share a refresh token, and no lock is needed. The page opens messages and drafts inside itself, not in new tabs |
-| **A reload, or the browser dropping the tab** | The session is lost, and the member logs in again. The page warns before a reload while a draft or an upload is unsaved |
+| **A reload, or the browser dropping the tab** | The session is lost, and the member logs in again. The page **always** asks before a reload or before it is closed while the member is logged in, not only with an unsaved draft: each costs a login (in a remembered browser only with something unsaved) |
 | **Logout** | `POST /auth/logout` (SCR-060). Then the page loads itself anew, because a script cannot wipe its memory for certain. If the logout has no good answer, the page says "not known" and that the session ends by itself within 30 minutes. It drops its keys all the same |
 | **Closing the tab** | The page tries to send a logout (`fetch` with `keepalive`), and nobody can rely on it. The vault ends the session at the latest 30 minutes after the last refresh (SCR-082) |
 | **Going back to a page that the browser kept** | On `pagehide` the page drops its keys. On a `pageshow` that comes from the browser's cache it loads itself anew |
 | **No key or mouse for 15 minutes** | The page logs out (*judgment*) |
 
-| Option for a reload | For | Against |
+| Option for a reload in the session that forgets | For | Against |
 |---|---|---|
-| **(1) Log in again (recommended)** | Nothing on the disk, which is the CTO's reading of the CEO's words | A tap on "reload" costs a login |
+| **(1) Log in again (recommended)** | Nothing on the disk, which is what this choice is for | A tap on "reload" costs a login |
 | (2) Keep the session in `sessionStorage` | Survives a reload (*observed*, MDN: "survives over page reloads and restores") | "Restores" means that the browser may write it to the disk. An opened tab can get a copy |
 
-**The rules that stay from before:** one refresh at a time, only the latest answer counts, the one older token is kept (SCR-060, decision 5), all in memory. **A lost answer means "not known"** (guide, 8.7). Chromium repeats a `POST` by itself after a broken connection (*run*, 160), so *`invalid_dpop_proof`* does not show that the first one did nothing. No layer of the page repeats a `POST` by itself.
+**The rules that stay from before:** one refresh at a time, only the latest answer counts, the one older token is kept (SCR-060, decision 5): in memory in the session that forgets, in IndexedDB and under a lock in a remembered browser. **A lost answer means "not known"** (guide, 8.7). Chromium repeats a `POST` by itself after a broken connection (*run*, 160), so *`invalid_dpop_proof`* does not show that the first one did nothing. No layer of the page repeats a `POST` by itself.
 
 **Not measured:** Argon2id with 64 MiB in WebAssembly, on a phone too. The page's first card measures it before anything else.
 
-*Judgment*, high confidence for "nothing is stored", medium for the 15 minutes.
+*Judgment*, high confidence for "nothing is stored" on a shared computer, medium for the 15 minutes.
 
 ## e. What a browser session is
 
 | Option | Verdict |
 |---|---|
-| (1) A lasting device, one of the 16, with the account key on the disk | Rejected: members log in each time |
+| (1) A lasting device, one of the 16, with the account key on the disk | Rejected, also for a browser that stays signed in: with the account key a changed page could add a device of its own for good (SCR-082, 1.10, option 4) |
 | (2) A session that is handed the account key (ARK) in memory | Rejected in favour of (3). The ARK opens the AIK, and with it a changed page could add a device of its own for good |
-| **(3) A session that is handed the reading keys, and neither ARK nor AIK** | **Recommended.** SCR-082 has the list and the ways to hand them over |
+| **(3) A session that is handed the reading keys, and neither the ARK nor the AIK's secret half,** remembered or not | **Recommended.** SCR-082 has the list and the ways to hand them over |
 
 So a web session reads, sends, moves and labels mail. It does **not** add or revoke devices, replace keys, release an address or change the password. **It never asks for the 24 recovery words, and the page says so.** Those need a native app or the command-line client. Administration is not served to a web session either.
 
-*What stays weaker than an app* (*worked out*): the page keeps nothing, so it cannot notice that the vault shows an older state than yesterday. It must load mail again after each login, and searches only what it has loaded.
+*What stays weaker than an app* (*worked out*): a session that forgets cannot notice that the vault shows an older state than yesterday; a remembered browser notices it for the KeyBundle only. The page must load mail again at each visit, and searches only what it has loaded.
 
-**A shared or strange computer.** A bad program, a bad browser or an extension with broad permissions sees the password and everything on the screen, and can take the reading keys. No page can prevent that. Saved attachments stay on that computer. The page says both at the login, and offers "log out" in every view. SCR-082 says what a stolen password alone is worth.
+**A shared or strange computer.** A bad program, a bad browser or an extension with broad permissions sees the password and everything on the screen, and can take the reading keys. No page can prevent that. Saved attachments stay on that computer. The page says both at the login, has the box "This is a shared or public computer: do not remember me", and offers "log out" in every view. SCR-082 says what a stolen password alone is worth.
 
 *Judgment*, high confidence for (3).
 
@@ -148,7 +164,7 @@ SCR-082, 1.1 to 1.3, and SCR-079 (**proposed**, pull request 125). In short: a n
 
 ## h. Push for browsers: later
 
-While the page is open: the socket, or the timer. With the page closed there is no session, so there is nothing to wake. Web Push also needs a guard against R-32 (the vault would send to an address that a member gives) and an owner for its key (O-31). *Judgment*, high confidence.
+While the page is open: the socket, or the timer. A remembered browser could be woken with the page closed, but that takes a service worker, which this page does not have. Web Push also needs a guard against R-32 (the vault would send to an address that a member gives) and an owner for its key (O-31). *Judgment*, high confidence.
 
 ## i. The native clients
 
@@ -215,7 +231,7 @@ SCR-082 has the whole list. From this request alone:
 
 1. **T20c4:** the recorded handshake of a page in Chrome, Firefox and Safari is accepted on the web listener. The answer has `jmap` alone, and neither token nor proof is in any answer or log line (`inv_7_…`). Another order, a fourth value, two `at.`, no `Origin`, another `Origin`, an `Authorization` field: refused. The same handshake on the listener for native apps: `401`.
 2. **The files:** each path has its exact bytes, type and fields. A query, another path, another method, a path with `..` or `%2e`: SCR-060's answers. The bytes are those of the release (a hash in CI).
-3. **The page:** after login, logout and reload every store of the browser is empty. After "back" the page asks for the login.
+3. **The page, on a shared computer:** after login, logout and reload every store of the browser is empty. After "back" the page asks for the login. **In a remembered browser:** SCR-082, tests 13 to 17.
 4. An HTML mail with scripts, forms, remote images and `<base>`: nothing runs and nothing is loaded. An SVG attachment is saved and not opened.
 5. A `POST /jmap` with a `/set` whose answer is lost: the page reads the changes first.
 6. Measured: Argon2id with 64 MiB; the size and time of the first load; an upload of 72 MiB; the header fields that Firefox and Safari send, against the limits of T20c1, 32 and 8,192 bytes (Chromium 160 sent at most 19 and 1,191: *run*).
@@ -226,9 +242,9 @@ SCR-082 has the whole list. From this request alone:
 
 ## Questions
 
-For the CTO: a to h; `vault-core` or a process of its own (b); a login after each reload and for each tab, with the code each time (d). That goes further than "after the page is closed".
+For the CTO: a to h; `vault-core` or a process of its own (b); in the session that forgets, a login after each reload and for each tab (d); the remembered browser (SCR-082, 1.10).
 
-For the CEO: the open question of SCR-082, password alone or with a confirmation. Until it is answered ADR-017 stands, so the confirmation is the working design. Whether V1 has the browser client, and whether the pilot waits for it, **was not said**; the second sentence of H40 stands, so the pilot uses the command-line client. Accounts at stores and signing services for the native apps, with their cost.
+For the CEO: the open question of SCR-082, whether the first login on a browser takes the password alone or a confirmation too. Until it is answered ADR-017 stands, so the confirmation is the working design. Whether V1 has the browser client, and whether the pilot waits for it, **was not said**; the second sentence of H40 stands, so the pilot uses the command-line client. Accounts at stores and signing services for the native apps, with their cost.
 
 ## Not checked
 

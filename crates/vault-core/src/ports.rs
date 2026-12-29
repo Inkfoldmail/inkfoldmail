@@ -23,7 +23,8 @@ pub trait Door {
     /// The account that this caller may use, given the one that the request names.
     ///
     /// # Errors
-    /// [`Refusal::NoDevice`] or [`Refusal::NotYourAccount`].
+    /// [`Refusal::NoDevice`] or [`Refusal::NotYourAccount`]. The second must not depend on whether the named
+    /// account exists, or a caller learns which accounts there are (INV-7, INV-11).
     fn enter(&self, named: AccountId) -> Result<AccountId, Refusal>;
 }
 
@@ -34,7 +35,8 @@ pub trait Door {
 pub trait Store {
     /// Takes the whole of `body`. It answers once the blob, its row and its charge are stored.
     ///
-    /// `most` holds whatever length was declared: the first byte above it is [`Refusal::TooLarge`].
+    /// `most` is the limit of this crate, the same for every upload, and not the declared length: the first
+    /// byte above it is [`Refusal::TooLarge`].
     ///
     /// If `body` fails, also after its last byte, the answer is [`Refusal::BodyFailed`] and never an id, and
     /// the store keeps nothing. That is best effort: what it cannot remove at once, its sweep removes.

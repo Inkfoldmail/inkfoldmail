@@ -31,6 +31,14 @@ impl Read for Failing {
     }
 }
 
+struct Panicking;
+
+impl Read for Panicking {
+    fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+        panic!("the reader panics")
+    }
+}
+
 /// Says that the store reads it, and ends when the other side of `leave` is dropped.
 struct Gate {
     entered: Sender<()>,
@@ -53,6 +61,12 @@ fn stored(size: u64) -> Stored {
 fn empty_upload(places: &Places, store: &FakeStore, account: AccountId) -> Result<Stored, Refusal> {
     let door = FakeDoor::of(account);
     upload(&door, places, store, named(account), None, &mut io::empty())
+}
+
+fn assert_one_place_is_free(places: &Places) {
+    let last = places.take(MINE);
+    assert!(last.is_some(), "no place is free");
+    assert!(places.take(MINE).is_none(), "more than one place is free");
 }
 
 /// Each case also gives every later step a reason to refuse, so the answer shows which step came first.
@@ -86,6 +100,17 @@ fn the_store_gets_the_account_that_the_door_gave() {
         Ok(stored(0))
     );
     assert_eq!(store.calls(), [Call::Put(MINE)]);
+}
+
+#[test]
+fn a_place_is_counted_for_the_account_that_the_door_gave() {
+    let (places, store) = (Places::default(), FakeStore::default());
+    let full = [MINE; 4].map(|account| places.take(account).unwrap());
+    let too_many = Err(Refusal::TooManyUploads);
+    assert_eq!(empty_upload(&places, &store, MINE), too_many);
+    drop(full);
+    let _under_the_name = [named(MINE); 4].map(|account| places.take(account).unwrap());
+    assert_eq!(empty_upload(&places, &store, MINE), Ok(stored(0)));
 }
 
 #[test]
@@ -209,6 +234,7 @@ fn a_panic_in_the_store_gives_the_place_back() {
     let _three = [MINE; 3].map(|account| places.take(account).unwrap());
     let ended = catch_unwind(AssertUnwindSafe(|| empty_upload(&places, &store, MINE)));
     assert!(ended.is_err());
+    assert_one_place_is_free(&places);
     assert_eq!(
         empty_upload(&places, &FakeStore::default(), MINE),
         Ok(stored(0))
@@ -216,16 +242,31 @@ fn a_panic_in_the_store_gives_the_place_back() {
 }
 
 #[test]
+fn a_panic_in_the_reader_gives_the_place_back() {
+    let (door, places, store) = (FakeDoor::of(MINE), Places::default(), FakeStore::default());
+    let _three = [MINE; 3].map(|account| places.take(account).unwrap());
+    let ended = catch_unwind(AssertUnwindSafe(|| {
+        upload(&door, &places, &store, named(MINE), None, &mut Panicking)
+    }));
+    assert!(ended.is_err());
+    assert_eq!(store.calls(), [Call::Put(MINE)]);
+    assert_one_place_is_free(&places);
+}
+
+#[test]
 fn a_panic_with_the_table_in_hand_does_not_close_the_uploads() {
     let places = Places::default();
+    let three = [MINE; 3].map(|account| places.take(account).unwrap());
     let ended = catch_unwind(AssertUnwindSafe(|| {
         let _table = places.running();
         panic!("the table is locked");
     }));
     assert!(ended.is_err());
     assert!(places.running.is_poisoned());
+    assert_one_place_is_free(&places);
     let store = FakeStore::default();
     assert_eq!(empty_upload(&places, &store, MINE), Ok(stored(0)));
+    drop(three);
     assert!(places.running().is_empty());
 }
 

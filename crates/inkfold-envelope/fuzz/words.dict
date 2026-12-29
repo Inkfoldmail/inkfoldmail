@@ -1,0 +1,11 @@
+# The two headers of SCR-046 whole, the parts of a header, and the header of suite 2 in the other byte order.
+"VE\x01\x00\x01\x00\x20"
+"VE\x01\x00\x02\x04\x60"
+"VE\x01\x02\x00\x60\x04"
+"VE"
+"VE\x01"
+"\x00\x01"
+"\x00\x02"
+"\x00\x20"
+"\x04\x60"
+"\xff\xff"

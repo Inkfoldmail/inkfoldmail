@@ -1,6 +1,8 @@
 //! The gates of spec B10.4 and the summary that `ci` and `ci-local` print.
 
+use std::collections::BTreeMap;
 use std::fmt;
+use std::io::Write as _;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
@@ -8,8 +10,11 @@ use serde::Deserialize;
 
 use crate::cargo;
 use crate::contract;
+use crate::deletion;
 use crate::error::{Error, Result};
+use crate::git;
 use crate::layers::{self, Layers};
+use crate::owners::{self, Owners};
 use crate::trace;
 
 /// The crates marked ★ in B4, which clients share.
@@ -27,7 +32,7 @@ const FUZZ_TOOLCHAIN: &str = include_str!("../fuzz-toolchain").trim_ascii();
 
 /// The fuzz targets of the smoke test (B10.2), by crate. Each crate has them in `fuzz/`, with a
 /// dictionary in `fuzz/words.dict` and the inputs to start from in `fuzz/seeds`.
-const FUZZ_TARGETS: [(&str, &str); 8] = [
+const FUZZ_TARGETS: [(&str, &str); 9] = [
     ("inkfold-smtp-codec", "smtp_command"),
     ("inkfold-smtp-codec", "smtp_data_framer"),
     ("inkfold-smtp-codec", "smtp_bdat"),
@@ -36,6 +41,7 @@ const FUZZ_TARGETS: [(&str, &str); 8] = [
     ("inkfold-pgp", "pgp_import"),
     ("inkfold-authcheck", "authcheck_headers"),
     ("inkfold-authcheck", "dkim_sig_parse"),
+    ("inkfold-wire", "strict_json"),
 ];
 
 /// The crates that B10.3 holds to `MUTATION_SCORE`. The other ones it names join with their first logic.
@@ -74,7 +80,7 @@ impl fmt::Display for Outcome {
 }
 
 #[derive(Clone, Copy)]
-enum Gate {
+pub enum Gate {
     /// `cargo <arguments>`; the first argument is the tool that must be installed.
     Cargo(&'static [&'static str]),
     /// Build the ★ crates for this target.
@@ -89,7 +95,7 @@ enum Gate {
     Pending(&'static str),
 }
 
-const GATES: [(&str, Gate); 18] = [
+pub const GATES: [(&str, Gate); 19] = [
     ("fmt", Gate::Cargo(&["fmt", "--all", "--check"])),
     (
         "clippy",
@@ -125,29 +131,59 @@ const GATES: [(&str, Gate); 18] = [
     ("check-layers", Gate::Check(check_layers)),
     ("spec-trace", Gate::Check(spec_trace)),
     ("contract-hash", Gate::Check(contract_hash)),
+    // B11.4 also wants a human to have approved the change to the lock.
+    ("contract-lock-approval", Gate::Pending("no card named yet")),
     ("geiger-delta", Gate::Pending("no card named yet")),
     ("fuzz-smoke", Gate::Fuzz),
     ("mutation-tests", Gate::Mutants),
-    ("codeowners-paths", Gate::Pending("T01b")),
-    ("test-deletion", Gate::Pending("T01b")),
+    ("codeowners-paths", Gate::Check(codeowners_paths)),
+    ("test-deletion", Gate::Check(test_deletion)),
     ("sbom", Gate::Pending("T45")),
     ("reproducible-builds", Gate::Pending("T45")),
 ];
 
-/// Runs every gate, also after a failure, and prints one summary line for each. True if none failed.
-pub fn run(root: &Path, mode: Mode) -> bool {
+/// The one reason for which each of these gates may skip in `ci`.
+const MAY_SKIP: [(&str, &str); 1] = [("spec-trace", "spec/requirements.md not found")];
+
+/// The check behind the command `cargo xtask <name>`.
+pub fn check(name: &str) -> Option<fn(&Path) -> Outcome> {
+    GATES.iter().find_map(|(gate, what)| match what {
+        Gate::Check(check) if *gate == name => Some(*check),
+        _ => None,
+    })
+}
+
+/// Runs every gate, also after a failure, and prints one summary line for each. The summary is added to
+/// the file `report` too. True if none failed.
+pub fn run(root: &Path, mode: Mode, gates: &[(&str, Gate)], report: Option<&Path>) -> bool {
     let mut outcomes = Vec::new();
-    for (name, gate) in GATES {
+    for &(name, gate) in gates {
         if !matches!(gate, Gate::Pending(_)) {
             eprintln!("\n== {name}");
         }
-        outcomes.push((name, judge(root, mode, gate)));
+        let outcome = match judge(root, mode, gate) {
+            Outcome::Skip(why) if mode == Mode::Ci && !MAY_SKIP.contains(&(name, &why)) => {
+                Outcome::Fail(format!("skipped, which ci does not allow: {why}"))
+            }
+            outcome => outcome,
+        };
+        outcomes.push((name, outcome));
     }
-    println!("\nSummary");
-    for (name, outcome) in &outcomes {
-        match outcome {
-            Outcome::Skip(why) => println!("  {name:<20} SKIP ({why})"),
-            _ => println!("  {name:<20} {outcome}"),
+    let lines = outcomes.iter().map(|(name, outcome)| match outcome {
+        Outcome::Skip(why) => format!("  {name:<22} SKIP ({why})\n"),
+        _ => format!("  {name:<22} {outcome}\n"),
+    });
+    let summary = format!("Summary\n{}", lines.collect::<String>());
+    print!("\n{summary}");
+    if let Some(path) = report {
+        let file = std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .open(path);
+        let written = file.and_then(|mut file| write!(file, "```text\n{summary}```\n"));
+        if let Err(error) = written {
+            // The gates have their verdict, and the log has the summary.
+            eprintln!("{}: {error}", path.display());
         }
     }
     succeeded(outcomes.iter().map(|(_, outcome)| outcome))
@@ -183,9 +219,7 @@ fn judge(root: &Path, mode: Mode, gate: Gate) -> Outcome {
             if !target_installed(root, target) {
                 return missing(mode, &format!("target {target}"));
             }
-            let mut args = vec!["build", "--lib", "--locked", "--target", target];
-            args.extend(STAR_CRATES.iter().flat_map(|name| ["--package", name]));
-            match cargo_gate(root, &args) {
+            match cargo_gate(root, &star_command(target)) {
                 Outcome::Pass(_) => {
                     Outcome::Pass(format!("{} shared crates for {target}", STAR_CRATES.len()))
                 }
@@ -206,6 +240,12 @@ fn judge(root: &Path, mode: Mode, gate: Gate) -> Outcome {
         }
         Gate::Pending(card) => Outcome::Pending(card),
     }
+}
+
+fn star_command(target: &str) -> Vec<&str> {
+    let mut args = vec!["build", "--lib", "--locked", "--target", target];
+    args.extend(STAR_CRATES.iter().flat_map(|name| ["--package", name]));
+    args
 }
 
 /// Only `ci` downloads the database. `ci-local` uses the copy that is there, or cannot run the check.
@@ -231,7 +271,7 @@ fn advisory_database_present() -> bool {
 /// Ten minutes for all targets together in `ci` (B10.4), and a quick look in `ci-local`.
 fn fuzz_seconds(mode: Mode) -> usize {
     match mode {
-        Mode::Ci => 600 / FUZZ_TARGETS.len(),
+        Mode::Ci => 600usize.div_ceil(FUZZ_TARGETS.len()),
         Mode::Local => 10,
     }
 }
@@ -301,18 +341,30 @@ impl Mutants {
     }
 }
 
+/// Where cargo-mutants writes its results.
+const MUTANTS: &str = "target/mutants";
+
+fn mutants_command(root: &Path) -> Command {
+    let mut command = Command::new("cargo");
+    command
+        // Each copy has its own build folder. In a shared one the last mutant would stay behind.
+        .env_remove("CARGO_TARGET_DIR")
+        .args(["mutants", "--jobs", "2", "--output", MUTANTS])
+        .args(MUTATED_CRATES.iter().flat_map(|name| ["--package", name]))
+        .current_dir(root);
+    command
+}
+
 fn mutants(root: &Path) -> Result<Outcome> {
-    let output = "target/mutants";
-    let folder = root.join(output);
+    let folder = root.join(MUTANTS);
     std::fs::create_dir_all(&folder).map_err(Error::io(&folder))?;
-    let mut args = vec!["mutants", "--jobs", "2", "--output", output];
-    args.extend(MUTATED_CRATES.iter().flat_map(|name| ["--package", name]));
-    let status = Command::new("cargo").args(&args).current_dir(root).status();
-    let status = status.map_err(|error| Error::Command(args.join(" "), error.to_string()))?;
+    let status = mutants_command(root).status();
+    let status =
+        status.map_err(|error| Error::Command("cargo mutants".into(), error.to_string()))?;
     // 2 and 3 say that mutants were missed or timed out, and then the score decides. With any other
     // code the run was not completed.
     if !matches!(status.code(), Some(0 | 2 | 3)) {
-        let why = format!("cargo {} ({status})", args.join(" "));
+        let why = format!("cargo mutants ({status})");
         return Ok(Outcome::Fail(why));
     }
     let results = folder.join("mutants.out/outcomes.json");
@@ -364,7 +416,11 @@ fn target_installed(root: &Path, target: &str) -> bool {
 
 /// A check that could not reach a verdict has failed.
 fn verdict(result: Result<Outcome>) -> Outcome {
-    result.unwrap_or_else(|error| Outcome::Fail(error.to_string()))
+    result.unwrap_or_else(|error| match error {
+        // `run` turns this into a failure in `ci`.
+        Error::NoBase(why) => Outcome::Skip(why),
+        error => Outcome::Fail(error.to_string()),
+    })
 }
 
 fn findings(found: &[String], passed: String) -> Outcome {
@@ -394,26 +450,93 @@ pub fn check_layers(root: &Path) -> Outcome {
 pub fn spec_trace(root: &Path) -> Outcome {
     let check = || {
         let path = root.join(trace::FILE);
+        let list = root.join(trace::PENDING);
         if !path.exists() {
-            return Ok(Outcome::Skip(format!("{} not found", trace::FILE)));
+            return Ok(if list.exists() {
+                Outcome::Fail(format!("{} without {}", trace::PENDING, trace::FILE))
+            } else {
+                Outcome::Skip(format!("{} not found", trace::FILE))
+            });
         }
         let text = std::fs::read_to_string(&path).map_err(Error::io(&path))?;
-        let ids = trace::ids(&text);
-        if ids.is_empty() {
+        if trace::ids(&text).is_empty() {
             return Err(Error::Input(format!(
                 "{} holds no REQ, FR or INV id",
                 trace::FILE
             )));
         }
-        let untested = trace::untested(&ids, &cargo::running_tests(root)?);
-        let found: Vec<String> = untested
-            .iter()
-            .map(|id| format!("{id} has no test"))
-            .collect();
-        Ok(findings(
-            &found,
-            format!("{} ids, each named by a test", ids.len()),
-        ))
+        let list = if list.exists() {
+            std::fs::read_to_string(&list).map_err(Error::io(&list))?
+        } else {
+            String::new()
+        };
+        let pending = trace::pending(&list)?;
+        let (counts, found) = trace::judge(&text, &pending, &cargo::running_tests(root)?);
+        Ok(match findings(&found, counts.clone()) {
+            Outcome::Fail(why) => Outcome::Fail(format!("{counts}: {why}")),
+            passed => passed,
+        })
+    };
+    verdict(check())
+}
+
+pub fn codeowners_paths(root: &Path) -> Outcome {
+    let check = || {
+        let change = git::change(root)?;
+        let path = root.join(owners::FILE);
+        let text = std::fs::read_to_string(&path).map_err(Error::io(&path))?;
+        let owners = Owners::parse(&text)?;
+        let card = owners::is_card_branch(&change.branch);
+        let mut by_owner: BTreeMap<String, Vec<&str>> = BTreeMap::new();
+        let mut found = Vec::new();
+        let mut humans = Vec::new();
+        for path in change.files.iter().map(|file| file.path.as_str()) {
+            let names = owners.of(path);
+            if names.is_empty() {
+                found.push(format!("{path} has no owner in {}", owners::FILE));
+            }
+            if owners::is_the_humans(path) {
+                humans.push(path);
+            }
+            by_owner.entry(names.join(" ")).or_default().push(path);
+        }
+        for (owner, paths) in by_owner.iter().filter(|(owner, _)| !owner.is_empty()) {
+            println!("{owner}\n  {}", paths.join("\n  "));
+        }
+        let mut passed = change.describe();
+        // The branch chose its name, so whoever merges has to see what it touches.
+        if card {
+            let branch = &change.branch;
+            let refuse = |path| format!("{path} is not for a task card to change ({branch})");
+            found.extend(humans.into_iter().map(refuse));
+        } else if !humans.is_empty() {
+            passed = format!(
+                "{passed}; not a card's branch, and it changes the human's files: {}",
+                humans.join(", ")
+            );
+        }
+        Ok(findings(&found, passed))
+    };
+    verdict(check())
+}
+
+pub fn test_deletion(root: &Path) -> Outcome {
+    let check = || {
+        let change = git::change(root)?;
+        let losses = deletion::losses(root, &change)?;
+        let excused = deletion::excused(root, &change)?;
+        let mut found = Vec::new();
+        // Whoever merges reads the request, so the line says which one, and what it excuses.
+        let mut passed = vec![change.describe()];
+        for (path, lost) in &losses {
+            let lost = format!("{path}: {}", lost.join(", "));
+            match excused.get(path) {
+                Some(request) => passed.push(format!("an SCR ({request}) names {lost}")),
+                None => found.push(lost),
+            }
+        }
+        let passed = passed.join("; ");
+        Ok(findings(&found, passed))
     };
     verdict(check())
 }
@@ -460,15 +583,68 @@ mod tests {
 
     #[test]
     fn the_gate_list_is_the_one_in_the_repository() {
-        let listed = GATES.map(|(name, gate)| match gate {
-            Gate::Pending(card) => format!("pending {name} ({card})"),
-            _ => format!("live {name}"),
+        let cargo = |args: &[&str]| format!("cargo {}", args.join(" "));
+        let listed = GATES.map(|(name, gate)| {
+            let command = match gate {
+                Gate::Pending(card) => return format!("pending {name} ({card})"),
+                Gate::Cargo(args) => cargo(args),
+                Gate::Star(target) => cargo(&star_command(target)),
+                Gate::Advisories => cargo(advisories_command(Mode::Ci, false).unwrap()),
+                Gate::Check(_) => cargo(&["xtask", name]),
+                Gate::Fuzz => {
+                    let targets =
+                        FUZZ_TARGETS.map(|(package, target)| format!("{package}/{target}"));
+                    let seconds = fuzz_seconds(Mode::Ci);
+                    format!("cargo fuzz run, {seconds} s each: {}", targets.join(" "))
+                }
+                Gate::Mutants => {
+                    format!(
+                        "cargo mutants, {MUTATION_SCORE}%: {}",
+                        MUTATED_CRATES.join(" ")
+                    )
+                }
+            };
+            let skip = MAY_SKIP.iter().find(|(gate, _)| *gate == name);
+            let skip = skip.map_or(String::new(), |(_, why)| format!(" (may skip: {why})"));
+            format!("live {name}: {command}{skip}")
         });
         let pinned: Vec<&str> = include_str!("../gates.txt")
             .lines()
             .filter(|line| !line.starts_with('#'))
             .collect();
         assert_eq!(listed[..], pinned[..]);
+    }
+
+    #[test]
+    fn one_failing_check_fails_the_run_and_the_report_says_so() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let pass = ("fine", Gate::Check(|_| Outcome::Pass("a".into())));
+        let fail = ("broken", Gate::Check(|_| Outcome::Fail("b".into())));
+        let report = std::env::temp_dir().join(format!("xtask-report-{}", std::process::id()));
+        for mode in [Mode::Local, Mode::Ci] {
+            assert!(run(root, mode, &[pass], None));
+            assert!(!run(root, mode, &[fail, pass], Some(&report)));
+        }
+        let text = std::fs::read_to_string(&report).unwrap();
+        std::fs::remove_file(&report).unwrap();
+        // Both runs: GitHub gives every step one file to add to.
+        assert_eq!(text.matches("FAIL: b").count(), 2, "{text}");
+        assert_eq!(text.matches("PASS: a").count(), 2, "{text}");
+    }
+
+    #[test]
+    fn a_skip_fails_in_ci_unless_the_list_allows_it() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let allowed = Gate::Check(|_| Outcome::Skip("spec/requirements.md not found".into()));
+        let other = Gate::Check(|_| Outcome::Skip("no time".into()));
+        for (gate, expected) in [
+            (("spec-trace", allowed), true),
+            (("spec-trace", other), false),
+            (("vet", allowed), false),
+        ] {
+            assert!(run(root, Mode::Local, &[gate], None));
+            assert_eq!(run(root, Mode::Ci, &[gate], None), expected, "{}", gate.0);
+        }
     }
 
     #[test]
@@ -493,7 +669,10 @@ mod tests {
 
     #[test]
     fn ci_fuzzes_for_ten_minutes_in_all() {
-        assert_eq!(fuzz_seconds(Mode::Ci) * FUZZ_TARGETS.len(), 600);
+        assert!(
+            (600..600 + FUZZ_TARGETS.len())
+                .contains(&(fuzz_seconds(Mode::Ci) * FUZZ_TARGETS.len()))
+        );
         assert_eq!(fuzz_seconds(Mode::Local), 10);
     }
 
@@ -539,6 +718,14 @@ mod tests {
         assert!(matches!(judge(80, 15, 5), Outcome::Pass(_)));
         assert!(matches!(judge(84, 16, 0), Outcome::Fail(_)));
         assert!(matches!(judge(0, 0, 0), Outcome::Fail(_)));
+    }
+
+    /// With a shared folder the last mutant would stay in the build cache of the real crate.
+    #[test]
+    fn mutants_are_built_in_a_folder_of_their_own() {
+        let command = mutants_command(Path::new("."));
+        let removed = ("CARGO_TARGET_DIR".as_ref(), None);
+        assert!(command.get_envs().any(|variable| variable == removed));
     }
 
     #[test]

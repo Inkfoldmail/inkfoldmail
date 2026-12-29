@@ -9,7 +9,10 @@
 - anything under `spec/wire`, `spec/*.sql`, `spec/jmap` or `vectors/` once the contracts are frozen
   (B11.4).
 
-An SCR is a proposal. **It changes nothing until the CEO accepts it**, and a change to cryptography or
+An SCR is a proposal. **It changes nothing until it is accepted.** Since 2026-12-28 the CTO accepts
+SCRs under the CEO's delegation (`CLAUDE.md`, the SCR rule; the decisions log); this replaces "the CEO
+accepts" and "needs the CEO's yes through an SCR" wherever an older SCR or ADR says so. Money, accounts,
+anything public, the G5 items, new licences and approval to carry real mail stay the CEO's. Still, a change to cryptography or
 to a wire format also needs the human review of B6.9. Nobody edits `spec/SPEC.md` to apply one: the CEO
 owns `spec/`. An agent that finds the spec ambiguous or wrong while building stops, writes an SCR and
 says what is blocked.
@@ -20,7 +23,7 @@ The step-0 review and the CEO's architecture decision of 2026-12-28 change many 
 once. They are grouped by spec section, so that each section has one request and one author, and no two
 requests rewrite the same paragraph.
 
-Only a first part of 007 is written, as a draft. The other nine are not, so their links lead nowhere for now. They wait for the three
+Only a first part of 007 is written. The other nine are not, so their links lead nowhere for now. They wait for the three
 redesigns named in `spec/review/second-review/resolutions.md`: the edge rebuild, how owner-signed
 material reaches the edge and comes into force, and the restricted vault.
 
@@ -32,7 +35,7 @@ material reaches the edge and comes into force, and the restricted vault.
 | [004](004-sealing-spool-and-evp.md) | B5.2, B5.3 | Where authentication results sit; delivery ids; chunked delivery; one commit per message; new frames (pins, receipts, grants, snapshot, `Submit`); the protected return path | Not written |
 | [005](005-outbound.md) | B5.4 | Device-signed submissions; the edge's checks before the domain signature; limits on the edge; replay and progress that survive a restart | Not written |
 | [006](006-storage-and-jmap.md) | B5.5, B5.6 | Message origin; shredding; restore and the restricted state; a member's view of their own routes | Not written |
-| [007](007-auth-keys-and-crypto.md) | B5.7, B6 | Login separate from decryption; the recovery secret; labels and length prefixes; key replacement after a theft; the TPM seal; removal of organisation recovery | Part written (the ARK and what it wraps); draft |
+| [007](007-auth-keys-and-crypto.md) | B5.7, B6 | Login separate from decryption; the recovery secret; labels and length prefixes; key replacement after a theft; the TPM seal; removal of organisation recovery | Part 1 written (the ARK and what it wraps) and accepted by the CTO under the CEO's delegation on 2026-12-28, for building with test keys only; not reviewed by a cryptographer |
 | [008](008-push-and-feature-table.md) | B5.8, B8 | Push without content; the V1 feature table and what is deferred | Not written |
 | [009](009-admin-owner-enrolment-tooling.md) | B5.9 to B5.13 | Administrator powers; the owner key and roster; enrolment, device links and recovery; `init` and `doctor` | Not written |
 | [010](010-facts-plan-and-housekeeping.md) | B0.8, B9, B10, B11, B12, appendices | The corrections of `spec/facts.md`; the clean-room process; the pilot before the audit; the command-line client in M2; the five demonstrations as tests | Not written |
@@ -49,12 +52,12 @@ Three digits, in order of filing: `scr/NNN-short-name.md`. Numbers are never reu
 ```markdown
 # SCR-NNN: <title>
 
-- Status: Draft | Submitted | Accepted | Rejected | Withdrawn
+- Status: Draft | Submitted | accepted by the CEO | accepted by the CTO under the CEO's delegation | Rejected | Withdrawn
 - Date: YYYY-MM-DD
 - Author: <role and model>
 - Spec sections changed: <B-numbers>
 - Protected parts touched: <B0.9 part, invariant or design-history entry, or "none">
-- Human review needed: <CEO only | CEO and B6.9 cryptographer>
+- Human review needed: <none beyond the CTO | B6.9 cryptographer | CEO (money, public, G5, licence)>
 - Sources: <findings (AF-nn, R-nn), decision records, CEO decisions, facts>
 
 ## Summary

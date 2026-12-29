@@ -1,0 +1,7 @@
+# Seeds for failure cases proptest has generated in the past. It is
+# automatically read and these particular cases re-run before any
+# novel cases are generated.
+#
+# It is recommended to check this file in to source control so that
+# everyone who runs the test benefits from these saved cases.
+cc a2af852a832c0eb448f5297cb3ded371c2038d4a1a4bd2915cdc9a608f2abe12 # shrinks to commands = [([69, 72, 76, 79, 32, 97, 13, 10, 77, 65, 73, 76, 32, 70, 82, 79, 77, 58, 60, 62, 13, 10, 82, 67, 80, 84, 32, 84, 79, 58, 60, 98, 64, 120, 62, 13, 10], 3), ([66, 68, 65, 84, 32, 54, 32, 76, 65, 83, 84, 13, 10, 81, 85, 73, 84, 13, 10], 1), ([69, 72, 76, 79, 32, 97, 13, 10, 77, 65, 73, 76, 32, 70, 82, 79, 77, 58, 60, 62, 13, 10, 82, 67, 80, 84, 32, 84, 79, 58, 60, 98, 64, 120, 62, 13, 10], 3), ([66, 68, 65, 84, 32, 54, 32, 76, 65, 83, 84, 13, 10, 81, 85, 73, 84, 13, 10], 1)], outcome = Stored, cuts = [1]

@@ -1,0 +1,28 @@
+[package]
+name = "inkfold-pgp-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own: fuzzing needs a nightly toolchain, and the root workspace does not.
+[workspace]
+
+[dependencies]
+inkfold-pgp = { path = ".." }
+libfuzzer-sys = "0.4.13"
+# To read the sample key and to encrypt what the fuzzer makes up.
+pgp = { version = "=0.23.1", default-features = false, features = ["pqc"] }
+rand = { version = "0.10.5", default-features = false, features = ["sys_rng"] }
+
+[[bin]]
+name = "pgp_import"
+path = "fuzz_targets/pgp_import.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -30,6 +30,8 @@ allow inkfold-mime-guard mail-parser
 allow inkfold-mime-guard proptest
 allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix
+# Dev-dependency of its tests (card T14a); this file does not tell the two kinds apart.
+allow inkfold-spool proptest
 allow inkfold-ingest inkfold-store inkfold-evp
 allow inkfold-store rusqlite
 allow inkfold-tenancy rusqlite

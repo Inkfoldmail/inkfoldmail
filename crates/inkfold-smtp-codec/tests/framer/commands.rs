@@ -290,6 +290,14 @@ fn no_leading_byte_that_is_not_printable_hides_bdat() {
         let log = whole(&[&input]);
         assert_eq!(log, ["error: BadChunkSize"], "{}", blank.escape_ascii());
     }
+    // Every single byte of the range. CR and LF never reach the parser.
+    for blank in (0..=0x20_u8).chain(0x7f..=0xff) {
+        if matches!(blank, b'\r' | b'\n') {
+            continue;
+        }
+        let input = [&[blank][..], b"BDAT 5\r\nNOOP\r\n"].concat();
+        assert_eq!(whole(&[&input]), ["error: BadChunkSize"], "{blank:#04x}");
+    }
 }
 
 /// Printable bytes before `BDAT`, the first and the last of them included, and any byte inside it make

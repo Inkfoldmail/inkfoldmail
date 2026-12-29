@@ -7,6 +7,7 @@
 use core::fmt;
 
 use ed25519_dalek::{Signature, Signer, VerifyingKey};
+use zeroize::ZeroizeOnDrop;
 
 use crate::labels::Label;
 
@@ -18,6 +19,12 @@ pub const SIGNATURE_LEN: usize = 64;
 
 /// A private key: wiped when dropped, and without `Debug`.
 pub struct SigningKey(ed25519_dalek::SigningKey);
+
+/// Stops the build if the library's key is not wiped: that needs its feature `zeroize`, and nothing else shows its loss.
+const _: () = {
+    const fn wiped_when_dropped<T: ZeroizeOnDrop>() {}
+    wiped_when_dropped::<ed25519_dalek::SigningKey>();
+};
 
 impl SigningKey {
     /// The key of a seed, which is the private key of RFC 8032. The caller keeps the seed in a `Zeroizing`.

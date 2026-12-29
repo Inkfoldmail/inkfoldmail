@@ -2,12 +2,15 @@
 //! listener and for the link, and the end of the process that follows.
 
 use std::sync::{Arc, Once};
+use std::time::Duration;
 
 use inkfold_obs::error;
 use tokio::sync::watch;
 
 /// The exit code after a stop.
 const FAILURE: i32 = 1;
+/// How long the end of the process waits for the last lines of the log. A judgment.
+const LAST_LINES: Duration = Duration::from_secs(1);
 
 /// Whether the spool has stopped. Every clone is the same value.
 #[derive(Clone)]
@@ -28,7 +31,8 @@ impl Stop {
     /// when any of them returns.
     pub fn raise(&self) {
         self.report.call_once(|| {
-            // The line comes first: the process ends as soon as somebody sees the stop.
+            // The line comes first: whoever sees the stop ends the process, and the end waits only for the lines
+            // that are in the log's queue by then.
             error!("spool stopped");
             self.raised.send_replace(true);
         });
@@ -52,7 +56,15 @@ impl Stop {
 /// Ends the process, after [`Stop::raise`]. It does not return from `main`, because a runtime then waits for calls
 /// that may hang on the disk.
 pub fn end_process() -> ! {
-    std::process::exit(FAILURE)
+    exit(FAILURE)
+}
+
+/// The one way out of the process. The lines of the log that still wait are lost with it, so it gives them a moment,
+/// and no more: standard error can be stuck for ever.
+pub fn exit(code: i32) -> ! {
+    // Nobody is left who could be told that the time was over.
+    let _in_time = inkfold_obs::log_written_within(LAST_LINES);
+    std::process::exit(code)
 }
 
 #[cfg(test)]

@@ -1,6 +1,8 @@
 # SHA-256 of every contract file (spec B11.4). Written by `cargo xtask contract-hash --update`.
 # A change here needs an accepted SCR (scr/README.md).
 22b250d65c40b8a6202540aa60fc4cdf4f1580eba032d2a4879b6ca2dabc2cac  spec/account.sql
+413d44a9647ede9cefe44a3e3413b768e3f4b55d5c030a7fc30bb9cb9cb89085  spec/auth.sql
+caed3f5453712ed19f1dd365bd9baaa7dd22d013d79e95be0841ae042854df91  spec/system.sql
 6a68e1137e8d1a801304671e8b52d7982b7b5855c76155f703484a10355c0e44  vectors/ark.json
 f8c793cc7fbdbc83bee873c8a5134fcc493b3f964a54848a5fefb9b789e5675b  vectors/ark.py
 71e9f109b3b4aa046acdb6cb8dde44fc10924a10f562ec228b8f44d2053b99f4  vectors/public-seeds.txt
@@ -29,9 +31,14 @@ e050f1ed19f5ad643da32c1b6cf23d379a90eb728b8ec9581ef4a92de9e4c113  vectors/third-
 bc41e38cc20446557f197a82775f6cf723be7bd7e1d828e806bf2c1a135aa4e4  vectors/third-party/hpke/hpke-pq-05-A5.txt
 f21ec6156ccbb7865296c9cd32c21d8b608a53421065efb6e6fdbd7b363fe01b  vectors/third-party/hpke/rfc9180-A2-1.txt
 d824b04445f31edfe3fa26eda96441c4f317a7c5bfe46e017dfca76dfd475a70  vectors/third-party/hpke/xwing-11-appendix-C.txt
-544f2124a6c17245cfdac13ef3aa3879aaf0441a1bdb2768b609ac1cb2920127  vectors/third-party/jmap/README.md
+a76f8f8017ae33a8de877f208c12109204ab80579b4f539cab443b2d3b119773  vectors/third-party/jmap/README.md
+765775326aee0ecca9b04bde3fd1f52932d498e33e34e428bd61b8a24da0fa3b  vectors/third-party/jmap/rfc6455.txt
+f204fc8661d6c92d2ec6e0b54808f961a9ad26e792f57f312d9528335519bd71  vectors/third-party/jmap/rfc6749.txt
+c6ee12b7109d42ed3e68659da5f67397bd573226d86492fecf7d954f5f6ca03e  vectors/third-party/jmap/rfc7807.txt
 2faef52947b75a4a624154ae6bde930688c1a2f122f05925273c7d8a9a85cd25  vectors/third-party/jmap/rfc8620.txt
+2d805f15d6cc3ac4d90dbdce69c81591deadfc35d2e2927f89fb45db0efecc31  vectors/third-party/jmap/rfc8621.txt
 7469e519e16cecfb505c9c250aaf8589edd9ea8107e9fe890e00cf158ac5f4c0  vectors/third-party/jmap/rfc8887.txt
+21c1cdce6ab0e5509b04d84a28000836c7a087cf786efe6f04877ebfff47232a  vectors/third-party/jmap/rfc9110.txt
 c1673d1ee5ce89651201ba7cada3e5f5a63a0a743102fc724fdd38ecf1db9a07  vectors/third-party/mail/README.md
 d14ae809fc9b41bbcae26bb38c937c9515808b944f3252b00de9fe0e95f4fdfb  vectors/third-party/mail/rfc1035.txt
 cb459acca15a2aa895863eaeff6f1d5b9c4ca15578ae3e3706f757787a385969  vectors/third-party/mail/rfc5322.txt

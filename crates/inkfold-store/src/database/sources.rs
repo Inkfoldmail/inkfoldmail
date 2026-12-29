@@ -5,7 +5,7 @@ use std::fs;
 use std::io::ErrorKind;
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Condvar, Mutex};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags};
@@ -32,12 +32,16 @@ impl Databases for OneAtATime {
     }
 }
 
-/// Keeps one writer and one reader open for each account between leases, as the pool does. One that is out
-/// is [`LeaseError::Busy`] at once.
+/// How long a source, and `SQLite` below it, waits before it says busy.
+const WAIT: Duration = Duration::from_secs(5);
+
+/// Keeps one writer and one reader open for each account between leases, as the pool does. Who wants one
+/// that is out waits for it.
 pub(super) struct KeepsOpen {
     data: PathBuf,
     /// `None` while the connection is out.
     idle: Mutex<HashMap<(AccountUuid, Access), Option<Connection>>>,
+    returned: Condvar,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -51,12 +55,16 @@ impl KeepsOpen {
         Self {
             data,
             idle: Mutex::default(),
+            returned: Condvar::new(),
         }
     }
 
     fn lease(&self, a: AccountUuid, access: Access) -> Result<Lease<'_>, LeaseError> {
         let key = (a, access);
-        let mut idle = self.idle.lock().unwrap();
+        let is_out = |idle: &mut HashMap<_, _>| matches!(idle.get(&key), Some(None));
+        let idle = self.idle.lock().unwrap();
+        let waited = self.returned.wait_timeout_while(idle, WAIT, is_out);
+        let (mut idle, _) = waited.unwrap();
         let conn = match idle.get_mut(&key) {
             Some(place) => place.take().ok_or(LeaseError::Busy)?,
             None => open(&self.data, a, access)?,
@@ -98,6 +106,7 @@ impl Drop for Kept<'_> {
     fn drop(&mut self) {
         let conn = self.conn.take();
         self.source.idle.lock().unwrap().insert(self.key, conn);
+        self.source.returned.notify_all();
     }
 }
 
@@ -121,7 +130,7 @@ pub(super) fn open(data: &Path, a: AccountUuid, access: Access) -> Result<Connec
 }
 
 pub(super) fn configure(conn: &Connection) -> rusqlite::Result<()> {
-    conn.busy_timeout(Duration::from_secs(5))?;
+    conn.busy_timeout(WAIT)?;
     conn.execute_batch(
         "PRAGMA journal_mode=WAL;
          PRAGMA synchronous=FULL;

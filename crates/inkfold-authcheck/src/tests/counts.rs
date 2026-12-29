@@ -186,7 +186,7 @@ proptest! {
             for (letter, upper) in names[name].chars().zip(upper) {
                 message.push(if upper { letter.to_ascii_uppercase() } else { letter.to_ascii_lowercase() });
             }
-            message += &format!("{blanks}:{value}\r\n");
+            message.extend([blanks.as_str(), ":", &value, "\r\n"]);
         }
         if signs {
             // One `From` and one `Subject` more, and a signature that can pass.

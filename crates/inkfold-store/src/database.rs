@@ -37,8 +37,8 @@ const VERSION: i64 = 1;
 /// Where the connections to the account databases come from. `vault-core` joins the pool to the store
 /// with it.
 ///
-/// A source opens only a file that is there, at [`database_path`], with the five
-/// settings of B5.5 and a busy timeout. The store checks all of that. The source does not ask who wants the connection: the caller has checked that.
+/// A source opens only a file that is there, at [`database_path`], with the five settings of B5.5 and a busy
+/// timeout. The store checks that. The source does not ask who wants the connection: the store has checked it.
 pub trait Databases: Send + Sync {
     /// The only writer of an account.
     ///

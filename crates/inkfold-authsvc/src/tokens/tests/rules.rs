@@ -7,7 +7,7 @@ use super::*;
 fn inv_4_a_lost_answer_costs_nothing() {
     let (mut store, first) = Store::logged_in();
     let [one, two, arrived] = [(); 3].map(|()| {
-        store.now += 1000;
+        store.now += 100;
         store.refresh(&first.refresh_token)
     });
     for unused in [one, two] {

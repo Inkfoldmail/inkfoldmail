@@ -9,7 +9,6 @@ use std::sync::Barrier;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::time::Duration;
 
-use rusqlite::ffi;
 use rusqlite::types::Value;
 
 use super::*;
@@ -411,6 +410,30 @@ fn a_database_that_cannot_be_written_does_not_open() {
             assert_eq!(revoke(&db, ANNAS), Revoked::Now);
         }
         Err(error) => assert_eq!((error, may_write), (SystemError::ReadOnly, false)),
+    }
+}
+
+/// Opening a file of mode 0444 leaves a `-wal` and a `-shm` of that mode. With the right to write given back
+/// to `system.db` alone, `SQLite` calls the connection writable, and every write fails. Root is asked for as
+/// in the test above.
+#[test]
+fn a_database_whose_wal_cannot_be_written_does_not_open() {
+    let dir = Dir::new();
+    drop(dir.with_devices());
+    let set_mode = |mode| fs::set_permissions(dir.file(), fs::Permissions::from_mode(mode));
+    set_mode(0o444).unwrap();
+    let may_write = fs::OpenOptions::new().write(true).open(dir.file()).is_ok();
+    assert_eq!(SystemDb::open(&dir.file(), 5).is_ok(), may_write);
+    set_mode(0o644).unwrap();
+    // Twice: a restart does not help.
+    for expected in [Revoked::Now, Revoked::Already] {
+        match SystemDb::open(&dir.file(), 5) {
+            Ok(db) => {
+                assert!(may_write, "opened, and cannot revoke");
+                assert_eq!(revoke(&db, ANNAS), expected);
+            }
+            Err(error) => assert_eq!((error, may_write), (SystemError::ReadOnly, false)),
+        }
     }
 }
 

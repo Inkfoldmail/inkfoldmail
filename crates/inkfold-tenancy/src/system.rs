@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
 
 use crate::open::{open_reader, remove};
 use crate::{Error, Migration, migrate};
@@ -86,7 +86,8 @@ pub enum Revoked {
 pub enum SystemError {
     /// The database could not be opened, read or written.
     Database(Error),
-    /// The process may read the database and not write it, so it could not revoke a device.
+    /// The process may read the database and not write it, or not its `-wal` or `-shm`, so it could not revoke a
+    /// device. A `-wal` is never deleted as a repair: it can hold the newest revocations.
     ReadOnly,
     /// A row holds an id that is no BLOB of 16 bytes, an unknown role or state, or a device of no account.
     DamagedRow,
@@ -148,6 +149,7 @@ impl SystemDb {
         if !was_made(&writer)? {
             return Err(Error::NoDatabase.into());
         }
+        check_writable(&writer)?;
         migrate(&writer, DB, now, &MIGRATIONS)?;
         Self::with_reader(writer, path)
     }
@@ -277,6 +279,18 @@ impl SystemDb {
 /// A thread that panicked with the lock leaves no open transaction: `rusqlite` rolls it back.
 fn lock(connection: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
     connection.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Takes the write lock and gives it back. `SQLite` calls a connection writable by the rights of the database
+/// file alone, but a write needs those of its `-wal` and `-shm` too.
+fn check_writable(conn: &Connection) -> Result<(), SystemError> {
+    Transaction::new_unchecked(conn, TransactionBehavior::Immediate)
+        .and_then(Transaction::rollback)
+        .map_err(|error| match Error::from(error) {
+            // The low byte is the primary code.
+            Error::Sqlite { code } if code & 0xff == ffi::SQLITE_READONLY => SystemError::ReadOnly,
+            error => error.into(),
+        })
 }
 
 /// Whether a version of `system.db` is logged in the file. Without this check a file that a crash left

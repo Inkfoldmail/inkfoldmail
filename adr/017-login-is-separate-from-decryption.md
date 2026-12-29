@@ -256,9 +256,11 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 - **The words check as proof of a fresh card.** It is none: old words typed into an old device pass. The code that the owner and
   the member compare, and the number of resets that the app shows, stand beside it (design A, rows 9 and 10).
 - **An administrator resets a forgotten password.** Rejected (CTO decision H36).
-- **A web client whose code the vault or the edge serves.** Rejected: that host could take the member's key (RC-19). CTO decision
-  H40 had rejected every web client in V1. On 2026-12-29 the CEO named a browser among the platforms of the UI (ADR-020, point 8).
-  Whether V1 has it was not said, and the pilot uses the command-line client. SCR-066 (**proposed**) has a packaged extension.
+- **A web client that is an installed extension.** Recommended by the CTO, because whoever serves a page can take a member's
+  key (RC-19). Overruled: on 2026-12-29 the CEO chose a page with a login each time. CTO decision H40 had rejected every web
+  client in V1. A page that the edge serves stays rejected.
+- **The password alone opens mail on the web page.** Not decided. It would reverse this record. The CEO was asked on
+  2026-12-29 and has not answered, so points 1 and 2 stand for the page too (SCR-082, part 3).
 
 ## Consequences
 
@@ -273,12 +275,12 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   (design B, row 8).
 - **A stolen device whose keys were copied is cut off only by a reset,** and a reset needs the words (point
   6, CTO decision H43). After it, every other device of the account is linked again.
-- **A browser client is a device** (ADR-020, point 8). It needs a device key, and gets the
-  ARK from a trusted device again each time its storage is cleared. Whoever serves its code could take the ARK. SCR-066
-  (**proposed**) would answer that: the code is a packaged extension, and the vault and the edge serve none of it. It joins by
-  a device link only and never takes the recovery words. SCR-066 stays proposed until
-  the CEO has said whether an installed extension is acceptable or it must be a page; the CTO rules on the rest after that. Until
-  then no browser client is built.
+- **The web page is a session and no device** (*proposed*, SCR-066 and SCR-082; ADR-020, point 8). The vault serves it. It
+  needs the password and, by the CEO's decision of 2026-12-28, a trusted device or a secret of the member besides. It is
+  handed the keys that read and send mail, never the ARK, the AIK or the 24 words, and keeps nothing after it is closed.
+  **Whoever controls the vault can change the page and take those reading keys from a member who logs in.** So INV-3 and
+  INV-12 need new words for members who switch the page on, and they are told first. Native apps are not affected. Until
+  both requests are accepted no such page is built.
 - **R-06 is closed:** nothing on the vault unwraps under a password, so guessing passwords yields only a
   login that still needs a device key. INV-12 loses its organisation-recovery clause.
 - **Open: what unlocks `ServerSetup`.** Spec B5.7 seals the login service's secret under a key "unlocked

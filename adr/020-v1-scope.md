@@ -57,7 +57,7 @@ names what is deferred.
 
    *The CTO's condition of 2026-12-29, not the CEO's words:* before real mail, every member of an install whose operator also
    makes or hands out the client, native or for a browser, has been told in plain words that this person could take their
-   key. The operator guide repeats this when it is written (SCR-066, "A limit to tell the members").
+   key. The web page is such a client: the vault sends it. The operator guide repeats this when it is written (SCR-066, "A limit to tell the members").
 5. **What the product says about itself.** The running edge processes ordinary SMTP mail in plaintext.
    The vault keeps some metadata. The product is never described as universal end-to-end encryption.
 6. **Keys in design and test are disposable.** No key in a vector, fixture or test is ever used by an
@@ -70,10 +70,12 @@ names what is deferred.
    reads this as ending the first half of H40 (no web client). The second half, that the pilot uses the command-line client,
    stands until somebody decides otherwise. **What was not said:** whether V1 has the browser client, and whether the pilot
    waits for it or for a native app.
-   *Proposed by the CTO's side and not in force (SCR-066):* the browser client is a packaged extension, so that neither the
-   vault nor the edge serves its code; it works on the private network only; it is an enrolled device that joins by a device
-   link; Web Push comes later. Whether an installed extension is acceptable, or whether it must be a page at an address, was
-   asked of the CEO on 2026-12-29 and is not answered. The CTO rules on the rest after that. SCR-066, point i, lists what is missing for each native platform.
+   The CEO, the same day, on whether the browser app may be an extension or must be a page: "no user needs to login using web app everytime the way we do for gmail or other email providers"; and: "UI will be on same server, however, the apps can be installed on other devices as well so not sure how that will work".
+   So the browser app is a page, and the install serves it itself. *The CTO's reading, not the CEO's words:* members log in each
+   time, nothing that opens mail stays in the browser, and the page works from any computer, so from the public Internet.
+   *Proposed and not in force (SCR-066 and SCR-082):* the vault serves the page on a name of its own, off by default for the
+   install and for each member; Web Push comes later. *Open:* whether the password alone opens mail there. Until the CEO
+   answers, the decision of 2026-12-28 stands: it does not. SCR-066, point i, lists what is missing for each native platform.
 
 ## Alternatives
 
@@ -82,8 +84,9 @@ names what is deferred.
 - **Keep the single-host shape.** The CEO's text does not name it. Leaving it out is a CTO decision of
   2026-12-28 (H14), and the CEO may restore it.
 - **Keep passkeys for login or unlock.** Left out by CTO decision H18. The CEO may restore them.
-- **Serve the web client from the vault or the edge.** A host that serves the client's code can take the account key when a
-  trusted device hands it over. That was the reason for CTO decision H40, and it still holds (point 8).
+- **A browser client as an installed extension.** The CTO's recommendation, because a host that serves the client's code can
+  take a member's keys. Overruled by the CEO on 2026-12-29 (point 8). The reason still holds, and members are told (point 4).
+- **Serve the page from the edge.** Rejected: the edge would end the browser's TLS (INV-13) and could read stored mail (INV-10).
 - **A release that takes effect after a delay unless the earlier holder objects.** It would cover the
   member who lost everything, but it would let an owner key send as a member who is away for the length of
   the delay. Rejected for V1 by CTO decision H42.
@@ -107,4 +110,4 @@ names what is deferred.
 
 ## Revisit trigger
 
-Any feature the CEO restores; the pilot's results; the CEO's answer to question 1 of SCR-066, and the CTO's ruling on the rest.
+Any feature the CEO restores; the pilot's results; the CEO's answer on the password (SCR-082), and the CTO's ruling on SCR-066 and SCR-082.

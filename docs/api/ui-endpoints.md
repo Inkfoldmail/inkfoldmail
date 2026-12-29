@@ -60,8 +60,8 @@ together from the rules of the requests; `<…>` stands for bytes that they do n
    (section 5), the client's half of OPAQUE, reading the fields of an opened envelope, checking the edge's seal, and parsing the decrypted message, which is ordinary MIME.
 4. **Do not expect a stock JMAP mail library to work.** The transport is JMAP (RFC 8620), but the objects are our own.
 5. **The UI is for a browser and for native apps on macOS, Windows, iOS and Android** (the CEO, 2026-12-29). Section 16 says what differs
-   on each. **How a browser client works is only proposed** ([SCR-066](../../scr/066-browser-client.md)) and not built. Today the vault sends
-   no CORS header, and a page cannot set `Authorization` or `DPoP` on a WebSocket. Develop screens in a browser against a mock.
+   on each, and how they work together. **The browser app is a web page with a login each time, from the same server** (the CEO, 2026-12-29).
+   How it works is only proposed ([SCR-066](../../scr/066-browser-client.md), [SCR-082](../../scr/082-web-login-and-public-access.md)) and not built. Develop its screens against a mock.
 
 ## 3. Connecting
 
@@ -1231,7 +1231,7 @@ No admin or owner can read a member's mail in the planned version 1. Offer no su
 | The largest message that can be sent, and what the client sees when the daily or minute limit is reached | Keep the size a setting. The largest encrypted message is 64 MiB, attachments included |
 | How a device signs in after its certificate has run out (public mode) | Draw the screen only |
 | Layout of `signedDeviceList`; the life of a key bundle; what the hash of the body covers | Use test bytes. Do not fix a form |
-| The browser client: extension or page, its WebSocket, the certificate | Develop against a mock only (sections 2 and 16) |
+| The web page: its login, session, WebSocket and certificate | Develop against a mock only (sections 2 and 16) |
 
 ## 15. What to build now
 
@@ -1255,52 +1255,78 @@ and now and then answer `use_dpop_nonce`. That shows early what the real server 
 
 ## 16. Each platform
 
-The calls, the proof, the errors and the rules of section 13 are the same everywhere. **Everything in this section is Open:** it is
-proposed in [SCR-066](../../scr/066-browser-client.md) or not decided, and none of it is built. Whether the pilot waits for any of these apps was not said.
+The calls, the proof, the errors and the rules of section 13 are the same everywhere.
+
+| | |
+|---|---|
+| **Decided** (the CEO, 2026-12-29) | A browser app and native apps on macOS, Windows, iOS and Android. The browser app is a page with a login each time, on the same server |
+| **Proposed**, not in force | Everything else in this section about the page: [SCR-066](../../scr/066-browser-client.md) and [SCR-082](../../scr/082-web-login-and-public-access.md) |
+| **Open** | Whether the password alone opens mail on the page. Asked, not answered. Until then it does **not** (decision of 2026-12-28). Whether the pilot waits for any of these apps was not said |
+| **Built** | No app and no page |
+
+### 16.0 One server, a web page and installed apps
+
+There is one server, the **vault**, at the member's home or office. It keeps the encrypted mail. The page and the apps are two ways to the same
+mail, over the same calls. What one changes, the others see.
+
+**An installed app** is on a phone or computer of the member. It keeps the member's key there, so it opens without a password each time. The server never has
+that key. **The web page** comes from the vault at each visit and keeps nothing. So something has to give it the keys at each login, and take a little less:
+it can read and send, and cannot manage devices or keys.
+
+| Step | What happens | State |
+|---|---|---|
+| **The first device** | The owner makes an invite. The member scans it in an app (or uses the command-line client). The app makes the account key and shows 24 recovery words. This cannot be done on the page | **Open** (6.5) |
+| **Another app** | An app that is already in shows a QR code. The new one scans it, the member types the password, and the first hands over the account key, encrypted. The server passes it on and cannot open it | **Open** (6.5) |
+| **Signing in on an app again** | The password, on a device that the account lists | **Fixed** (6.1); the cryptography and the tokens are **Built**, the calls are not |
+| **Switching the page on** | Off at first. The member switches it on in an app, after reading what it costs | **Proposed** |
+| **A web login** | On any computer: login name and password on the page. The page shows six digits. The member opens an app, chooses "Log in on the web" and types them. The app hands the page its keys, and the mail opens. After closing, logging out, a reload or 12 hours: again | **Proposed.** Password alone is the alternative, and is **Open** |
+| **A lost phone or computer** | On another app: Devices, revoke. It works at once. If it was **stolen**, the member also needs the 24 words and gets new keys, and links the other apps again. If it was the only device: an app, the 24 words and a new password | Revoking: **Fixed** (12.3). New keys and recovery: **Open** |
+| **A forgotten web session** | It ends by itself after 30 minutes. Any app shows open sessions and can end them | **Proposed** |
+| **A lost password** | An app and the 24 words. No administrator and no web page can set a new one | the rule: planned (6.5); the calls **Open** |
+| **A member who has only a browser** | Makes the account once on a borrowed device with the app. There the member can make **twelve web words** on paper. A web login is then the password and those words. The borrowed device is needed again for a recovery and once a year for new keys | **Proposed** |
+
+**Say it plainly in the UI:** an app keeps stored mail secret even from the person who runs the server. The page cannot: whoever controls the server can change
+it and read the mail of a member who logs in with it. The text to show is in SCR-082, part 5.
 
 | | Browser | macOS | Windows | iOS | Android |
 |---|---|---|---|---|---|
-| Form | not decided; an extension is proposed | app | app | app | app |
+| Form | a page, from the vault, with a login each time | app | app | app | app |
 | Shared Rust crates | compiled, never run | compiled and tested on a development machine | **no build yet** | compiled, never run | **no build yet** |
-| Access mode (section 3) | private network only | both planned | private network; public mode not studied | both planned | private network; public mode not studied |
+| Access mode (section 3) | the public Internet, on a name of its own, without a device certificate | both planned | private network; public mode not studied | both planned | private network; public mode not studied |
 | How it checks the server | a certificate for the name, from a public authority | the pin in the invite | the pin | the pin | the pin |
-| First device, recovery words, reset | **no.** Device link only | yes | yes | yes | yes |
-| WebSocket | not settled, below | header fields | header fields | header fields | header fields |
+| First device, recovery words, reset | **no,** never | yes | yes | yes | yes |
+| WebSocket | token and proof as subprotocols | header fields | header fields | header fields | header fields |
 | Push while closed | later | relay, planned | **no plan yet** | relay, planned | **no plan yet** |
 
-**On every platform:** where the account key lies at rest is not decided, so use test keys only. The proof is signed in software: do not
+**On every app:** where the account key lies at rest is not decided, so use test keys only. The proof is signed in software: do not
 promise hardware protection. The first thing to try with the platform's HTTP library: it sets `Authorization` and `DPoP` on the WebSocket too,
 keeps `%2F` in a download address, shows `WWW-Authenticate`, and does **not** repeat a `POST` by itself (8.7).
 
-### 16.1 Browser (proposed, not built)
+### 16.1 The web page (proposed, not built)
 
-- **Whether the app is an extension or a page is not decided. Build neither yet: build the screens against the mock.**
-- In every form that is proposed, the vault and the edge do not serve it. Whoever serves a page can change it and take the member's keys, and no hash or
-  Content-Security-Policy in that page protects against its own server. So a packaged extension is proposed,
-  with all its code inside.
+Build the screens against the mock. Do not build the login into anything real before SCR-066 and SCR-082 are accepted.
 
-If the proposal is taken:
-
-- **It cannot compare the server's key with the pin** (6.5): it relies on the certificate's name and authority. There is no such certificate yet.
-- It needs a permission for one address, the vault's. With it, `fetch` can read `DPoP-Nonce`, `Date`, `Retry-After` and `WWW-Authenticate`
-  without CORS. Send `credentials: "omit"` and `redirect: "error"`.
-- **The key of the proof:** Ed25519 from Web Cryptography, not extractable, stored in IndexedDB. Chrome and Edge 137, Firefox 129, Safari 17 or later.
-- **Tabs are one device.** Login, refresh and logout run under one Web Lock; read the shared store again once you hold it; store the number of
-  a try before you send it, and drop an answer whose number is no longer the stored one. Everything in 6.2 holds. Write the new pair, its
-  `Date`, the one kept token and the end of the try in **one** IndexedDB transaction, and delete the kept token only if the stored pair is still
-  the one whose request was accepted. Give each request under the lock 30 s. After 60 s of waiting for the lock say "another window of this app
-  is busy: close it", and never steal the lock. A wait that the server asks for is not spent under the lock. The tab stores the time until which to wait and lets the lock go; whoever takes it next keeps to that time. One tab holds the socket for all.
-- **A lost answer means "not known", in every tab.** Note in the shared store that a `/set` is on its way, before you send it. A tab that finds such a note
-  from a tab that is gone follows 8.7: read the changes first. Chromium repeats a `POST` by itself after a dropped connection (seen in version 160); then `invalid_dpop_proof` does not
-  show that the first one did nothing.
-- **The WebSocket.** Not settled (SCR-066, point c). Until it is, ask `/changes` on a timer.
+- **One origin.** The page and its calls are at one address, for example `https://web.example.org`, and `htu` begins with it. There is no CORS and no cookie.
+  Send `credentials: "omit"` and `redirect: "error"`. Load nothing from another host: no fonts, no scripts, no analytics.
+- **Five files:** `/`, `/app.js`, `/app.css`, `/app.wasm` and `/icon.png`. No address has a `?`. No inline script and no `eval`: the content security policy forbids both.
+- **The login.** `POST /web/login/start` with the login name, then `/web/login/finish`, then ask `/web/collect` every 2 s until the member has confirmed in the
+  app. Show the six digits and what to do with them. Keep the step that brings the keys apart from the rest of the login: another way may be added.
+  `403` `loginFailed` never says why: write "The name or password is wrong, or web access is switched off". For `429` show the wait; a stranger can cause it, so add "The app still works".
+- **No "forgot password?"** Say: "Use the app and your 24 recovery words". **Never ask for the 24 words on the page,** and write that under the login.
+- **Store nothing:** no IndexedDB, `localStorage`, `sessionStorage`, cookie, cache or service worker. Keys, tokens and mail stay in memory. The key of the
+  proof is a new Ed25519 key for each login, not extractable (Chrome and Edge 137, Firefox 129, Safari 17 or later).
+- **Each tab is a login of its own.** Open messages and drafts inside the page. Warn before a reload while something is unsaved.
+- **The end.** "Log out" in every view; then load the page anew. Log out after 15 minutes without a key or mouse. Drop the keys on `pagehide`, and load
+  anew on a `pageshow` from the browser's cache.
+- **A lost answer means "not known"** (8.7). Chromium repeats a `POST` by itself after a dropped connection (seen in version 160); then
+  `invalid_dpop_proof` does not show that the first one did nothing.
+- **The WebSocket.** `new WebSocket(url, ["jmap", "dpop." + proof, "at." + token])`. Until it is built, ask `/changes` once a minute.
 - **Uploads.** A browser cannot send `Expect`. Refresh the token and call `GET /.well-known/jmap` just before a large upload, so that the nonce is
   fresh. Give the whole body as a `Blob`.
 - **Mail is hostile.** Show HTML only in an `<iframe sandbox="">`, without `allow-scripts` and `allow-same-origin`, with nothing loaded from outside.
-  **Save an attachment, never open it in a tab:** a `blob:` address has the rights of your app.
-- **Storage can go,** when the extension is removed or the browser clears it. Then the device is linked again and the old entry is revoked. Say so at the
-  link. Keep the extension out of private windows (`"incognito": "not_allowed"`). Never copy the store to another computer: the vault revokes the device.
-- Never ask for the 24 recovery words in the browser.
+  **Save an attachment, never open it in a tab:** a `blob:` address has the rights of the page. Say that a saved file stays on that computer.
+- **Leave out** what the page may not do: devices, keys, aliases, a new password and administration. Point to the app.
+- Search covers only the mail that the page has loaded since the login.
 
 ### 16.2 macOS
 

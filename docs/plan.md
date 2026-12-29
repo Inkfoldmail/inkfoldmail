@@ -25,6 +25,8 @@ card's own branch and arrives here when that card merges.
 | [T01](../plan/tasks/T01.md) | workspace skeleton, CI and xtask | `03-t01-skeleton` | 2 | merged (2) |
 | [T01b](../plan/tasks/T01b.md) | three pending gates, and the follow-ups from the review of T01 | `06-t01b-gates` | 12 | merged (12) |
 | [T01c](../plan/tasks/T01.md) | the fuzz gate in a job of its own | `108-t01c-fuzz-job` | 78 | merged (78) |
+| [T01g](../plan/tasks/T01.md) | four programs that start nothing say so and fail | none | none | released, not started |
+| [T01h](../plan/tasks/T01.md) | the guard: a release cannot be built with the feature `test-install` | none | none | not released; waits for nothing; before T13d1, T22d3b and T20d1 |
 | [T02a](../plan/tasks/T02.md) | the strict JSON reader and the seven error names | `23-t02a-strict-json` | 19 | merged (19) |
 | [T02b](../plan/tasks/T02.md) | the text forms of ids, states and bytes, and the integers of the API | `97-t02b-text-forms` | 70 | merged (70) |
 | [T02c1](../plan/tasks/T02.md) | the envelope, the common forms and the errors | `115-t02c1-envelope` | 87 | merged (87) |
@@ -61,12 +63,15 @@ card's own branch and arrives here when that card merges.
 | [T12c2](../plan/tasks/T12.md) | `STARTTLS` with the key in `edge-keyd` | none | none | card on `main`, not started |
 | [T12c3](../plan/tasks/T12.md) | recipients from the Directory; the KeyBundle check | none | none | card on `main`, not started |
 | [T12c4](../plan/tasks/T12.md) | staging, the guard, sealing, one commit, then `250` | none | none | card on `main`, not started |
-| [T12c5](../plan/tasks/T12.md) | `main`: the signed configuration, locked memory, the start and the end of the process | none | none | card on `main`, not started |
+| [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | none | none | waits for T27c2, T13b2a, T27e and SCR-074 |
+| [T12c5b](../plan/tasks/T12.md) | `edge-smtpd` listens; the planned stop; the swaks list (outline) | none | none | waits for T12c5a, T12c2, T12c3, T12c4, T13b2b, T13c and T15g4 |
 | [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
-| [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d |
-| [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
-| [T13d](../plan/tasks/T13.md) | the key file, and making the keys on the edge (outline) | none | none | card on `main`, not started |
+| [T13b2a](../plan/tasks/T13.md) | `edge-keyd`: locked memory, and three sockets with one role each | none | none | released, not started |
+| [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | none | none | waits for T13b2a, T13d1, T27c2 and T27e |
+| [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | waits for O-13, being drafted |
+| [T13d1](../plan/tasks/T13.md) | the keys of a test install, on standard input | none | none | waits for T01h, T27c2 and SCR-074 |
+| [T13d2](../plan/tasks/T13.md) | the sealed key file, and making the keys on the edge (outline) | none | none | waits for the CEO (H15, H39) and O-25 |
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
 | [T14a](../plan/tasks/T14.md) | write order, recovery at a start and byte limit | `34-t14a-spool` | 25 | merged (25) |
 | [T14b](../plan/tasks/T14.md) | the format of a spool file | `70-t14b-spool-format` | 41 | merged (41) |
@@ -109,7 +114,9 @@ card's own branch and arrives here when that card merges.
 | [T20c3](../plan/tasks/T20.md) | upload and download over HTTP (outline) | none | none | waits for T20c2 |
 | [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP (outline) | none | none | waits for T20c2 and T20b |
 | [T20c5](../plan/tasks/T20.md) | TLS and where it listens (outline) | none | none | waits for T27c and T38 |
-| [T20d](../plan/tasks/T20.md) | the process (outline) | none | none | card on `main`, not started |
+| [T20d1](../plan/tasks/T20.md) | `vault-core` starts: databases, reserve file, health; serves no account | none | none | waits for T01h, T27c2, T27e, T16b5 and SCR-074 |
+| [T20d2](../plan/tasks/T20.md) | the link in `vault-core` (outline) | none | none | waits for T20d1, T15b1, T17 and T32b2 |
+| [T20d3](../plan/tasks/T20.md) | the clients in `vault-core` (outline) | none | none | waits for T20d1, T20c3, T20c5, T22d4, T18b2 and T32b2 |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | [T22a](../plan/tasks/T22.md) | the check of a DPoP proof, and the replay cache | `72-t22a-dpop` | 42 | merged (42) |
 | [T22b1](../plan/tasks/T22.md) | a proof without a token | `113-t22b1-proof-without-token` | 86 | merged (86) |
@@ -121,12 +128,20 @@ card's own branch and arrives here when that card merges.
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
 | T22d2 | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | none | being built; its card is on that branch |
 | T22d3 | a part of the rest of SCR-064 | none | none | waits for T22d2; no card on `main` |
+| [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | none | none | waits for T22d3, T01h, T27c2, T27e and SCR-074; a release also for the CEO (O-33) |
 | T22d4 | a part of the rest of SCR-064, with the three calls without a token | none | none | waits for T22d2; no card on `main` |
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b](../plan/tasks/T23.md) | the queue, the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
+| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; merges after SCR-033 is accepted |
+| [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, and the reader of its four files | none | none | waits for T27c1 and T27e |
+| [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | none | none | not released; waits for T27e and SCR-075 |
+| [T28b to T28f](../plan/tasks/T28.md) | the sandboxes of the other processes that start | none | none | each waits for T28a and the start of its process |
+| [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1 | none | none | waits for T01h, T27c2 and the first start card |
+| [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | none | none | waits for T15g4, T13b2b, T17 and T20d2 |
+| [T31a3](../plan/tasks/T31.md) | stage 3: a message from SMTP to the stored mail | none | none | waits for T31a2 and T12c5b (SCR-004 and O-13, being drafted) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b](../plan/tasks/T32.md) | migrations across all databases at start-up | none | none | card on `main`, not started |
 | [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db` | 93 | merged (93) |
@@ -135,6 +150,7 @@ card's own branch and arrives here when that card merges.
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd` | none | none | card on `main`, not started |
 | [T39](../plan/tasks/T39.md) | TCP gate | none | none | card on `main`, not started |
+| [T39b](../plan/tasks/T39.md) | `edge-gate` starts | none | none | waits for T39, T27c2, T27e, SCR-033 and SCR-074 |
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |
 | [T44c](../plan/tasks/T44.md) | the DNS records whose right value only the edge knows (outline) | none | none | card on `main`, not started |
 | [T44d](../plan/tasks/T44.md) | the facts of running hosts (outline) | none | none | card on `main`, not started |
@@ -164,7 +180,8 @@ splits owe is not decided
 here, so the heading stands for every split.
 
 - **T01** is split into T01, T01b (three gates and the follow-ups from the review of T01) and T01c (the fuzz
-  gate in a job of its own). All are merged.
+  gate in a job of its own), all merged. T01g (empty programs) and T01h (the guard on `test-install`) were added on
+  2026-12-29.
 - **T02** is split into T02a to T02f by its card, T02c into T02c1 and T02c2, and T02d into T02d1 to T02d3. T02e (an
   array in place of an object is refused) is a card of its own that rests on SCR-048.
 - **T03** is split into T03a (the label registry), T03b (length prefixes and field encodings) and T03c (derivations
@@ -176,8 +193,9 @@ here, so the heading stands for every split.
 - **T11** is split into T11a (the rules, the score and the verdict), T11b (the text part and the precision test) and
   T11c (header counts that are not known).
 - **T12** is split into T12a (the session), T12b (the checks on a message) and T12c (real mail). The card splits T12b
-  into three parts and T12c into five.
-- **T13** is split into T13a to T13e by its card, and T13b into T13b1 and T13b2.
+  into three parts and T12c into five, and T12c5 into T12c5a and T12c5b.
+- **T13** is split into T13a to T13e by its card, and T13b into T13b1 and T13b2. T13b2 is split into T13b2a and
+  T13b2b, and T13d into T13d1 and T13d2.
 - **T14** is split into T14a (the store), T14b (the format of a spool file), T14c1 (one commit for a message), T14c2
   (shares) and T14d (the order inside a spool file, SCR-056).
 - **T15** is split into T15a to T15g by its card. T15d has four parts, two of them in halves, T15e has two and T15g
@@ -185,12 +203,14 @@ here, so the heading stands for every split.
 - **T16** is split into T16a (blob files), T16b1 to T16b5 (the account database for mail from the edge) and T16c (the
   rest of `account.db`).
 - **T20** is split into T20a to T20d, **T23** into T23a and T23b, and **T33** into T33a, T33b and T33c, each by
-  its card. T20c is split into T20c1 to T20c5.
+  its card. T20c is split into T20c1 to T20c5, and T20d into T20d1 to T20d3.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b5 and T22d into T22d1 to T22d4. The card on `main` still
   has T22b and T22d as one row each.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
-  hash chain) is merged (pull request 49). T27c (the signed configuration) and T27d (the audit record) are
-  named in T27b's card and have no card yet.
+  hash chain) is merged (pull request 49). T27c (the signed configuration) is
+  split into T27c1 and T27c2 by its card. T27d (the audit record) is named in T27b's card and has no card yet.
+- **T28** is split into T28a to T28f, one for each process, and **T31** begins with T31a1 to T31a3, each by its card. **T39**
+  has a second part, T39b, for its `main`.
 - **T32** is split into T32a, T32b and T32c by its card, and T32c1 is the first part of T32c.
 - **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c, T44d and T44e (`init`); there is
   no T44b.
@@ -216,4 +236,6 @@ here, so the heading stands for every split.
 
 ## Change requests on a branch that the work above waits for or may meet
 
-- SCR-033 (the signed configuration, T27c) is on `36-scr-config`, not on `main`. T13b2 and T15g4 wait for it.
+- SCR-033 (the signed configuration) is in its second version in `scr/`, with SCR-074 (the order of a start) and SCR-075 (the
+  sandbox). All three are proposed. The draft on `36-scr-config` is replaced. No start of a daemon merges before 033 and
+  074 are accepted.

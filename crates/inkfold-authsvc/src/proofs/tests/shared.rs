@@ -43,6 +43,27 @@ fn many_first_requests_of_one_account_get_one_state() {
 }
 
 #[test]
+fn inv_4_a_panic_in_one_call_neither_locks_the_account_nor_forgets_a_proof() {
+    let account = proofs(9).account(ALICE);
+    let nonce = account.nonce(1000).unwrap();
+    let used = proof(WithToken, "a", 1000, &nonce);
+    assert_eq!(ask(&account, WithToken, &used, 1000), Ok(1000));
+
+    let broken = Arc::clone(&account);
+    let call = thread::spawn(move || {
+        let _never = broken
+            .lock()
+            .judge::<()>(1005, |_, _| panic!("on purpose, under the lock"));
+    });
+    assert!(call.join().is_err());
+    assert!(account.0.is_poisoned());
+
+    assert_eq!(ask(&account, WithToken, &used, 1005), Err(Replay));
+    assert!(serves(&account, "b", &nonce, 1005));
+    assert_eq!(account.time(880), 1005);
+}
+
+#[test]
 fn a_busy_account_holds_up_no_other() {
     let proofs = Arc::new(proofs(9));
     let alice = proofs.account(ALICE);

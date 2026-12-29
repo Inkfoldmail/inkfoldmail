@@ -1,6 +1,8 @@
 //! How a nonce is made, how long it serves, and whose it is.
 
 use std::collections::BTreeSet;
+use std::fmt::Debug;
+use std::marker::PhantomData;
 
 use super::*;
 
@@ -155,6 +157,19 @@ fn a_nonce_is_its_16_bytes_in_unpadded_base64url() {
         ([0; 16], "AAAAAAAAAAAAAAAAAAAAAA"),
         (one_bit(0), "AQAAAAAAAAAAAAAAAAAAAA"),
         (one_bit(15), "AAAAAAAAAAAAAAAAAAAAAQ"),
+        // With the `_` above, all 64 letters.
+        (
+            0x0010_8310_5187_2092_8b30_d38f_4114_9350_u128.to_be_bytes(),
+            "ABCDEFGHIJKLMNOPQRSTUA",
+        ),
+        (
+            0x5565_d865_a6dc_75e7_e086_28e4_9669_e8a5_u128.to_be_bytes(),
+            "VWXYZabcdefghijklmnopQ",
+        ),
+        (
+            0xaabb_2dba_fc31_cb3d_35db_7e39_ebbf_3dfa_u128.to_be_bytes(),
+            "qrstuvwxyz0123456789-g",
+        ),
     ] {
         let nonce = Nonce::new(&mut Source(Some(bytes))).ok().unwrap();
         assert_eq!(nonce.as_str(), text);
@@ -174,6 +189,30 @@ fn without_randomness_the_nonces_stay_as_they_were() {
     assert!(serves(&account, "a", &first, 1602));
     assert!(serves(&account, "b", &second, 1602));
     assert_ne!(account.nonce(1602).unwrap().as_str(), second.as_str());
+}
+
+/// Picks `true` for a type with `Debug`, and falls back to the trait's `false` for one without.
+struct Probe<T>(PhantomData<T>);
+
+impl<T: Debug> Probe<T> {
+    const HAS_DEBUG: bool = true;
+}
+
+trait WithoutDebug {
+    const HAS_DEBUG: bool = false;
+}
+
+impl<T> WithoutDebug for Probe<T> {}
+
+#[test]
+fn inv_7_nothing_that_holds_a_nonce_can_be_printed() {
+    let printable = [
+        Probe::<Nonce>::HAS_DEBUG,
+        Probe::<AccountProofs>::HAS_DEBUG,
+        Probe::<Proofs>::HAS_DEBUG,
+        Probe::<NoRandomness>::HAS_DEBUG,
+    ];
+    assert_eq!(printable, [false, false, false, true]);
 }
 
 #[test]

@@ -76,7 +76,8 @@ impl Nonce {
     }
 }
 
-/// The proof state of every account. One for the process: a second one would accept a proof again.
+/// The proof state of every account. One for the process: a second one has other
+/// nonces, so it answers `FreshNonce` to a proof made for the first.
 pub struct Proofs {
     settings: Settings,
     accounts: Mutex<BTreeMap<AccountId, Arc<AccountProofs>>>,

@@ -8,7 +8,8 @@ use tokio::io::{AsyncReadExt, BufWriter, join};
 use tokio::time::{Instant, sleep};
 
 use super::fakes::{
-    Body, FakePort, SMALL, TICK, Vault, WAIT, ack, key, link, paused, pong, seconds, soon, start,
+    Body, FakePort, ONLY_FRAMES, SMALL, TICK, Vault, ack, key, link, paused, pong, seconds, soon,
+    start,
 };
 use crate::link::{End, Link};
 
@@ -108,7 +109,7 @@ fn records_are_taken_from_the_port_while_there_is_room() {
         port.body(1, Body { takes, ..SMALL });
         // The second 1 is there already, and changes nothing.
         port.add([1, 1, 2, 3, 4]);
-        let mut vault = Vault::connect(Link::new(3, 7, WAIT), &port, PIPE);
+        let mut vault = Vault::connect(Link::new(3, 7, ONLY_FRAMES), &port, PIPE);
         vault.beginning().await;
         sleep(TICK).await;
         assert_eq!(port.waiting(), 1);
@@ -129,7 +130,7 @@ fn records_are_taken_from_the_port_while_there_is_room() {
 fn a_record_that_did_not_fit_is_kept_over_a_connection_and_offered_again() {
     paused(async {
         let port = Arc::new(FakePort::default());
-        let mut link = Link::new(1, 7, WAIT);
+        let mut link = Link::new(1, 7, ONLY_FRAMES);
         link.offer(key(1));
         link.offer(key(2));
         assert!(link.kept == Some(key(2)));

@@ -63,3 +63,48 @@ pub(crate) const RSA_1024_INNER: &str = "\
      MIGJAoGBAMOK5cVZOUqGOfLB8oJ/Vv1EAX1VCyXGVaKeMLWA/uXRH1gjf3ZqNWGn5Tt71h+jbRw/pnsL87DIVnM7\
      TlWGx3qPIDwf6a8sR6zbGhaIcrlQzwo5mVMk1m9sJfLqIdtOGLy7Y7rD2R1HY2b973gl39FX9qyetA0MUM1HahqW\
      sbxxAgMBAAE=";
+
+/// Four signatures of `bank.example`, selectors `s1` to `s4`, on `PLAIN` from `mail.bank.example`. The library made
+/// them with one disposable RSA key of 2,048 bits, which was not kept: this is its `p=`.
+pub(crate) const RSA_2048: (&str, [&str; 4]) = (
+    "\
+     MIIBCgKCAQEA+qI3U9DGcLDtk22FZ3AIHndnbfPVlUJjxeCvc5NZNjvoFRQFYHRTqAj7ZIUNXHlxPS1OrzncxemA\
+     ZOg1O/oN6quQ7DbTmePgi3k8/Yw32wQ1km3smy7l8CqQnqI/53vZht+kFJGe4VRHUmTbmBEGqcW/Yo05gD6a5GgG\
+     jwMv0uUBknXQLbL29ZI7sOvW8cZta79mIHBGCwxNWm+hdEjPSigmqlspQLoQ/7hktGdcFCX0FCHpGh464X28jm91\
+     Qct+5Ka9MAJcvIwDoJRZGcIQL2Rg/8lMY6jr22p8h5EfneNqklavM4pRlo/A3gj4aAMHDpAYBfWUuiZLYSAtaKgF\
+     TQIDAQAB",
+    [
+        "\
+     DKIM-Signature: v=1; a=rsa-sha256; s=s1; d=bank.example; c=relaxed/relaxed;\r\n\th=Subje\
+     ct:From; t=1798554490; bh=UrA8rmgY3eNBotmDWtzAmHyn5RyZv8Gea45sNGsP0z\r\n\tw=; b=ARfuTfdo\
+     dcb2ZTcq7s4n6sE166rW3W12YF/ngVi67ly/+VT1ZWmAjZ/lygvesaDQA9LJw\r\n\t4cUzk59Vbi0spoyhbyCJI\
+     8/9LVnjbDkHmV+0L62wEHh1vB8cSnXIuv8WnnLr4zH8ZKnymy1rR+S\r\n\tEB6H7Muu6V2/IITGg2EoHg63Ox8H\
+     Eqnv8tfhoPpY2t78lhm7MKM3T61V0j8krD6QEiB5UCkolqv\r\n\tQsnQ7RqKhKLvGhGR1/Kd9MhEsostXQHaFJT\
+     3r2xIgUvjLJlI6buIGoIo8pu5V71dZITzzrYXVBD\r\n\tswg6HLMmVsluqO6Cn/5kIC+8deKzsz+3FhuBRPw2dn\
+     NfFbOg==;\r\n",
+        "\
+     DKIM-Signature: v=1; a=rsa-sha256; s=s2; d=bank.example; c=relaxed/relaxed;\r\n\th=Subje\
+     ct:From; t=1798554490; bh=UrA8rmgY3eNBotmDWtzAmHyn5RyZv8Gea45sNGsP0z\r\n\tw=; b=drcU+Azl\
+     kdN22YzXsBTdI/KI2WKUNttIskMJB0j1w6rfFT5vwywqhl8hEauVK1U8jZcHE\r\n\tUW1He5g0cVgZyERg8urTy\
+     UPZqy1EPTdZ1frziTuWBwjocnO+f55labV0KZMigVfDl0EmQiFg4rD\r\n\tekipFnleaI1lClS0x26CV2VnX2Rc\
+     aQcJSabMKkoL9j69Plny+3B41z5sqBh8Uq8FaHgqpj3D+kU\r\n\t075TTlO8pjEKvAKp7lRO0AvWwbcaREI2+ce\
+     B35/puf/Vn+DS6XYNOXXFVGdPUNCs66xVAbYcKVy\r\n\tSQfPUBL+7621xVtMPK/9Gt1Ogua4WZ+KHjZdIhw0qq\
+     d58Vjg==;\r\n",
+        "\
+     DKIM-Signature: v=1; a=rsa-sha256; s=s3; d=bank.example; c=relaxed/relaxed;\r\n\th=Subje\
+     ct:From; t=1798554490; bh=UrA8rmgY3eNBotmDWtzAmHyn5RyZv8Gea45sNGsP0z\r\n\tw=; b=50m2RJ02\
+     IFIYWJOYJCIkM91jThl8ClCmrq/orYeaDEMZKn5WaaaehCD5jVEn6ZDiw4LxH\r\n\tjCFktpWeYrquehHuYjjJI\
+     ZvnDd49kRHytjrcbq8j3RmE89xAKzQeFH0RVXWPgsaJXfZBD6R6A2T\r\n\t8KpWSDHY+2LoIDzTEG+HVZmNezS3\
+     CcLYLTSN0qg6T4S7B+zCv3cLzp2572auJhcCj2AuMLIOHvd\r\n\t9BW3/G5tNAfueVaGh7QZFAB06jf0m7G4SUZ\
+     d+UwHsrjsFE6EshNEMWkPd1XUYhZpkI1lYrtJL2s\r\n\tJXupJHSEZtCoXE0iUlTYPztlq6oEK09pOE7OJ0ooH3\
+     v4milw==;\r\n",
+        "\
+     DKIM-Signature: v=1; a=rsa-sha256; s=s4; d=bank.example; c=relaxed/relaxed;\r\n\th=Subje\
+     ct:From; t=1798554490; bh=UrA8rmgY3eNBotmDWtzAmHyn5RyZv8Gea45sNGsP0z\r\n\tw=; b=gGoMjNxt\
+     L71KlYjROAldhN1rmzKDvXzZ8GGV/QBGGek4fZsssZ5GdwF7nJ1dtUdJRzsyp\r\n\ta6ycPQsBBIMRUfB+IE14g\
+     FEWyHJM2MxCQksN3GSBVs6XqtXodGcYh3sCTzGhgnvdT6KBH6ZjPmQ\r\n\teLJ4rnyl1O1flt5fs6EnqDf4holv\
+     GX37/hKgweit9bapkHJ/alcd/Kqy5o8onf3cbUAWjZgztN9\r\n\taQ87Gc+yDddvt4xlferRPJ2/loeBgDwJb6H\
+     ztK4mMLAwyVxjnn+TgJwkCGyObww2aDCyXl/zw3v\r\n\tQdqmrkiQvHbx3BQANvHcU4O4a0lNoq0WIYFhTDoDNK\
+     l8hp/g==;\r\n",
+    ],
+);

@@ -6,7 +6,10 @@ use inkfold_evp::FrameError;
 use tokio::io::AsyncReadExt;
 use tokio::time::{Instant, sleep};
 
-use super::fakes::{Body, FakePort, SMALL, TICK, Vault, ack, link, nack, paused, soon, start};
+use super::fakes::{
+    Body, FakePort, SMALL, TICK, Vault, ack, link, nack, paused, pong, seconds, soon, start,
+    start_real,
+};
 use crate::link::{End, Link};
 
 /// Larger than the pipes of these tests, so that it cannot be written to its end.
@@ -43,9 +46,15 @@ fn after_every_end_the_first_record_waits_and_the_others_go_at_once() {
         End::Stalled,
         End::Unfinished,
         End::EarlyAnswer,
+        End::SecondWelcome,
+        End::Silent,
+        End::Stuck,
     ] {
         paused(async {
-            let mut vault = start([], PIPE);
+            let mut vault = match end {
+                End::Silent | End::Stuck => start_real([], PIPE),
+                _ => start([], PIPE),
+            };
             let port = Arc::clone(&vault.port);
             match end {
                 End::Unfinished => port.body(
@@ -55,7 +64,7 @@ fn after_every_end_the_first_record_waits_and_the_others_go_at_once() {
                         ..LONG
                     },
                 ),
-                End::EarlyAnswer => port.body(4, LONG),
+                End::EarlyAnswer | End::Stuck => port.body(4, LONG),
                 _ => {}
             }
             port.add(1..=4);
@@ -65,6 +74,11 @@ fn after_every_end_the_first_record_waits_and_the_others_go_at_once() {
                 End::Refused(_) => vault.say(&[0; 4]).await,
                 End::Stalled => vault.say(&[0]).await,
                 End::EarlyAnswer => vault.ack(4).await,
+                End::SecondWelcome => vault.say(&[0, 0, 0, 2, 0x81, 1]).await,
+                End::Stuck => {
+                    sleep(seconds(60)).await;
+                    vault.say(&pong()).await;
+                }
                 _ => {}
             }
             let (link, ended) = if end == End::Closed {

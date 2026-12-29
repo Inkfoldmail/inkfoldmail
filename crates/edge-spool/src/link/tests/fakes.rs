@@ -7,13 +7,13 @@ use std::future::Future;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
-use inkfold_evp::{Ack, Key, Nack, Uuid, VaultToEdge};
+use inkfold_evp::{Ack, Key, Nack, PING_EVERY, SILENT, Uuid, VaultToEdge};
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, duplex, join};
 use tokio::sync::Notify;
 use tokio::task::JoinHandle;
 use tokio::time::{sleep, timeout};
 
-use crate::link::{Ended, Link, NotWhole, Port, Stream};
+use crate::link::{Ended, Link, NotWhole, Port, Stream, Times};
 
 /// The time for a frame in these tests.
 pub const WAIT: Duration = Duration::from_secs(20);
@@ -93,6 +93,11 @@ impl FakePort {
     /// How many bodies were begun that the vault has not looked at.
     pub fn begun(&self) -> usize {
         self.begun.lock().unwrap().len()
+    }
+
+    /// The next body that was begun, for the vault to look at: the record and its size.
+    pub fn next_begun(&self) -> (u8, usize) {
+        self.begun.lock().unwrap().pop_front().unwrap()
     }
 
     /// The vault will not look at them any more: the connection is over.
@@ -213,7 +218,7 @@ impl Vault {
     /// Waits for the first byte of the next record. Gives its number and its size.
     pub async fn beginning(&mut self) -> (u8, usize) {
         soon(self.from_edge.read_u8()).await.unwrap();
-        self.port.begun.lock().unwrap().pop_front().unwrap()
+        self.port.next_begun()
     }
 
     pub async fn records(&mut self, count: usize) -> Vec<u8> {
@@ -222,6 +227,13 @@ impl Vault {
             records.push(self.record().await);
         }
         records
+    }
+
+    /// Reads what must be a `Ping`, and nothing in front of it.
+    pub async fn ping(&mut self) {
+        let mut ping = [0; 5];
+        soon(self.from_edge.read_exact(&mut ping)).await.unwrap();
+        assert_eq!(ping, [0, 0, 0, 1, 0x06]);
     }
 
     /// Waits for the link to end by itself. The vault holds both pipes open meanwhile.
@@ -236,8 +248,29 @@ impl Vault {
     }
 }
 
+/// No `Ping`, and no end for a silent or a stuck link: `within` sets no timer for a time beyond the clock.
+pub const ONLY_FRAMES: Times = Times {
+    frame: WAIT,
+    ping_every: Duration::MAX,
+    silent: Duration::MAX,
+};
+
 pub fn link() -> Link {
-    Link::new(64, 7, WAIT)
+    Link::new(64, 7, ONLY_FRAMES)
+}
+
+/// The times of SCR-055.
+pub const REAL: Times = Times {
+    frame: WAIT,
+    ping_every: PING_EVERY,
+    silent: SILENT,
+};
+
+/// As [`start`], with the times of a real link.
+pub fn start_real(records: impl IntoIterator<Item = u8>, pipe: usize) -> Vault {
+    let port = Arc::new(FakePort::default());
+    port.add(records);
+    Vault::connect(Link::new(64, 7, REAL), &port, pipe)
 }
 
 /// A port with these records, and a vault that is connected to it.

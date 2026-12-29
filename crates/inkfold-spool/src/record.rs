@@ -4,43 +4,56 @@ use std::fmt;
 
 use blake3::Hasher;
 
+#[cfg(test)]
+use crate::Spool;
 use crate::format::{Checked, check};
-use crate::{Budget, Error, Parts, Spool, Taken, VspHeader, Writer};
+use crate::message::MessageWriter;
+use crate::{Budget, Error, Message, Parts, Taken, VspHeader};
 
+#[cfg(test)]
 impl Spool {
-    /// Starts a record. Its name comes from the two ids in the header. Nothing is stored before
-    /// [`RecordWriter::commit`] returns.
+    /// Starts the only record of a message.
+    pub(crate) fn create(&self, header: &VspHeader) -> Result<RecordWriter<'_>, Error> {
+        self.message().create(header)
+    }
+}
+
+impl<'a> Message<'a> {
+    /// Starts the next record. Its name comes from the two ids in the header. A failure ends the message:
+    /// nothing of it is stored, and its files are removed.
     ///
-    /// The header stands before the parts and holds their lengths and the edge's signature, so the caller has
-    /// the whole sealed record before this call.
+    /// The header stands before the parts and holds their lengths, so the caller knows these before it seals
+    /// the body.
     ///
     /// # Errors
     ///
-    /// [`Error::BadRecord`], before a file is made, if `routing` is longer than 65,418 bytes or `lens` add up
-    /// to more than 75,497,472. [`Error::NameTaken`] if a record of these ids is being written or is stored.
-    /// [`Error::NoRoom`] if the header would pass the limit or the disk is full.
-    pub fn create(&self, header: &VspHeader) -> Result<RecordWriter<'_>, Error> {
+    /// Before a file is made: [`Error::BadRecord`] if `routing` is longer than 65,418 bytes, if `lens` add up
+    /// to more than 75,497,472, or for a record after the hundredth, and [`Error::NoRoom`] if the parts of all
+    /// records would add up to more than 512 MiB. [`Error::NameTaken`] if a record of these ids is being
+    /// written or is stored. [`Error::NoRoom`] also if the header would pass the limit or the disk is full.
+    pub fn create(self, header: &VspHeader) -> Result<RecordWriter<'a>, Error> {
         let bytes = header.encode()?;
-        let file = self.create_raw(header.name())?.write(&bytes)?;
+        let file = self.create_raw(header.name(), header.parts_len())?;
         let mut hash = Hasher::new();
         hash.update(&bytes);
         Ok(RecordWriter {
-            file,
+            file: file.write(&bytes)?,
             hash,
             left: header.parts_len(),
         })
     }
 }
 
-/// A record that is being written. Dropping it before [`RecordWriter::commit`] removes what was written.
+/// A record that is being written. Dropping it before [`RecordWriter::finish`] removes what was
+/// written, the other records of its message included.
 pub struct RecordWriter<'a> {
-    file: Writer<'a>,
+    file: MessageWriter<'a>,
     hash: Hasher,
     /// The bytes of the parts that are still to come.
     left: u64,
 }
 
-impl RecordWriter<'_> {
+impl<'a> RecordWriter<'a> {
     /// Adds the next bytes of the four parts, in file order. A failure ends the record, so the writer comes
     /// back only after a success.
     ///
@@ -48,8 +61,7 @@ impl RecordWriter<'_> {
     ///
     /// [`Error::BadRecord`] if this is more than `lens` add up to. [`Error::NoRoom`] if the piece would pass
     /// the limit or the disk is full. If the file cannot be removed after a failure, the caller gets that
-    /// error, and the bytes stay counted until the next start empties `tmp`, even if the file is gone. The
-    /// limit then errs on the safe side.
+    /// error, and the spool has stopped.
     pub fn write(self, bytes: &[u8]) -> Result<Self, Error> {
         let Self {
             file,
@@ -64,19 +76,25 @@ impl RecordWriter<'_> {
         Ok(Self { file, hash, left })
     }
 
-    /// Adds the trailer and stores the record: only after a success is it safe to tell the sender so. After
-    /// an error it is not stored, unless the spool has stopped: then the record may be there at the next
-    /// start.
+    /// Adds the edge's signature, which the spool does not check, and the trailer. Gives the message back, for
+    /// its next record or its [`Message::commit`]. The record is not stored yet.
     ///
     /// # Errors
     ///
-    /// [`Error::BadRecord`] if parts are missing. Otherwise a step failed, and it is not tried again.
-    /// [`Error::NameTaken`] if `ready` has the name: a store never replaces a file.
-    pub fn commit(self) -> Result<(), Error> {
+    /// [`Error::BadRecord`] if parts are missing. Otherwise a step failed. Either ends the message.
+    pub fn finish(mut self, edge_sig: &[u8; 64]) -> Result<Message<'a>, Error> {
         if self.left > 0 {
             return Err(self.file.fail(Error::BadRecord));
         }
-        self.file.write(self.hash.finalize().as_bytes())?.commit()
+        self.hash.update(edge_sig);
+        let file = self.file.write(edge_sig)?;
+        file.write(self.hash.finalize().as_bytes())?.finish()
+    }
+
+    /// Stores a message that ends with this record.
+    #[cfg(test)]
+    pub(crate) fn commit(self, edge_sig: &[u8; 64]) -> Result<(), Error> {
+        self.finish(edge_sig)?.commit()
     }
 }
 
@@ -85,7 +103,7 @@ impl Taken<'_> {
     /// who wrote it. Nothing changes on the disk, whatever is found, and the record stays taken.
     ///
     /// The budget is charged for the header and the parts, before each is read. 75,563,007 bytes are enough
-    /// for every record that [`Spool::create`] accepts.
+    /// for every record that [`Message::create`] accepts.
     ///
     /// # Errors
     ///
@@ -111,6 +129,12 @@ impl Record<'_> {
     #[must_use]
     pub fn header(&self) -> &VspHeader {
         self.checked.header()
+    }
+
+    /// The edge's signature. Nothing here checks it.
+    #[must_use]
+    pub fn edge_sig(&self) -> &[u8; 64] {
+        self.checked.edge_sig()
     }
 
     /// Opens the file again, to read the parts for sending. The budget is not charged for it.

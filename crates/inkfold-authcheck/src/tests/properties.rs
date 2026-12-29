@@ -11,6 +11,7 @@ const TIGHT: Limits = Limits {
     total_time: Duration::from_millis(400),
     answer_bytes: 200,
     answer_records: 3,
+    all_answers: 700,
     header_bytes: 1500,
     from_bytes: 60,
 };
@@ -100,6 +101,7 @@ proptest! {
         prop_assert!(used.time < TIGHT.total_time + TIGHT.query_time);
         prop_assert!(used.answer_bytes <= TIGHT.answer_bytes);
         prop_assert!(used.answer_records <= TIGHT.answer_records);
+        prop_assert!(used.all_answers <= TIGHT.all_answers);
         prop_assert!(used.header_bytes <= TIGHT.header_bytes);
         prop_assert!(used.from_bytes <= TIGHT.from_bytes);
         prop_assert!(dns.walk_questions() <= 8 * walked_domains(&results));

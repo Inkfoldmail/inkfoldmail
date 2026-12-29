@@ -1,7 +1,8 @@
 //! What holds for any frame and for any bytes.
 
 use inkfold_evp::{
-    Ack, AuditHead, EdgeToVault, FrameError, KeyBundle, Nack, SubmissionKey, Uuid, VaultToEdge,
+    Ack, AuditHead, EdgeToVault, FrameError, Hello, KeyBundle, Nack, SubmissionKey, Uuid,
+    VaultToEdge, Welcome,
 };
 use proptest::array::{uniform16, uniform32};
 use proptest::collection::vec;
@@ -49,7 +50,7 @@ fn vault_round_trip(frame: VaultToEdge) {
 /// Any bytes, and any bytes behind a header that often fits them.
 fn input() -> impl Strategy<Value = Vec<u8>> {
     let kinds = prop_oneof![
-        prop::sample::select(vec![0x04, 0x05, 0x06, 0x82, 0x83, 0x85, 0x88]),
+        prop::sample::select(vec![0x01, 0x04, 0x05, 0x06, 0x81, 0x82, 0x83, 0x85, 0x88]),
         any::<u8>(),
     ];
     let with_header = (0..60_usize, kinds, vec(any::<u8>(), 0..60))
@@ -68,6 +69,8 @@ proptest! {
         // So that short numbers come up as often as long ones.
         let (seq, retry_after_s, code) = (seq >> shift, retry_after_s >> (shift / 2), code >> (shift / 4));
         let (signed, account) = (&signed[..], Uuid(account));
+        edge_round_trip(EdgeToVault::Hello(Hello { proto: code }));
+        vault_round_trip(VaultToEdge::Welcome(Welcome { proto: code }));
         edge_round_trip(EdgeToVault::SubmissionKey(SubmissionKey { signed }));
         edge_round_trip(EdgeToVault::AuditHead(AuditHead { seq, hash }));
         vault_round_trip(VaultToEdge::Ack(Ack { delivery_id, account }));

@@ -1,19 +1,21 @@
 //! What a reader refuses, and how early: the lists of SCR-036, "Test vectors the text needs".
 
-use inkfold_evp::{Budget, EdgeToVault, FrameError, Nack, Uuid, VaultToEdge};
+use inkfold_evp::{Budget, EdgeToVault, FrameError, Hello, Nack, Uuid, VaultToEdge, Welcome};
 
 use crate::{
-    A, ACK, AUDIT_HEAD, D, H, KEY_BUNDLE, NACK, PING, PONG, SUBMISSION_KEY, framed, from_edge,
-    from_vault, header,
+    A, ACK, AUDIT_HEAD, D, H, HELLO, KEY_BUNDLE, NACK, PING, PONG, SUBMISSION_KEY, WELCOME, framed,
+    from_edge, from_vault, header, plenty,
 };
 
-/// Each type with the smallest and the largest `len` of SCR-036, decision 8.
-const EDGE: [(u8, usize, usize); 3] = [
+/// Each type with the smallest and the largest `len` of SCR-036, decision 8, and of SCR-055, decision 2.
+const EDGE: [(u8, usize, usize); 4] = [
+    (HELLO, 2, 4),
     (SUBMISSION_KEY, 2, 1_048_576),
     (AUDIT_HEAD, 34, 43),
     (PING, 1, 1),
 ];
-const VAULT: [(u8, usize, usize); 4] = [
+const VAULT: [(u8, usize, usize); 5] = [
+    (WELCOME, 2, 4),
     (ACK, 33, 33),
     (NACK, 35, 41),
     (KEY_BUNDLE, 2, 1_048_576),
@@ -74,6 +76,35 @@ fn each_of_the_256_types_is_known_in_one_direction_at_most() {
         let input = header(len, kind);
         let found = (edge_error(&input), vault_error(&input));
         assert_eq!(found, expected, "{kind:#04x}");
+    }
+}
+
+/// SCR-055, decision 4, with the header alone: only the type that a side waits for may come first.
+#[test]
+fn each_other_type_is_refused_as_a_first_frame() {
+    for kind in 0..=u8::MAX {
+        let least = |table: &[(u8, usize, usize)]| {
+            let row = table.iter().find(|(known, _, _)| *known == kind);
+            row.map(|(_, smallest, _)| *smallest)
+        };
+        let (edge, vault) = (least(&EDGE), least(&VAULT));
+        let (at_vault, at_edge) = match (edge, vault) {
+            _ if kind == HELLO => (None, Some(FrameError::WrongDirection)),
+            _ if kind == WELCOME => (Some(FrameError::WrongDirection), None),
+            (Some(_), _) => (
+                Some(FrameError::WrongFirst),
+                Some(FrameError::WrongDirection),
+            ),
+            (_, Some(_)) => (
+                Some(FrameError::WrongDirection),
+                Some(FrameError::WrongFirst),
+            ),
+            _ => (Some(FrameError::UnknownType), Some(FrameError::UnknownType)),
+        };
+        let input = header(edge.or(vault).unwrap_or(1), kind);
+        let hello = Hello::read_first(&input, &mut plenty()).err();
+        let welcome = Welcome::read_first(&input, &mut plenty()).err();
+        assert_eq!((hello, welcome), (at_vault, at_edge), "{kind:#04x}");
     }
 }
 

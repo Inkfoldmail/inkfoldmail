@@ -1,5 +1,5 @@
 //! The bytes of a spool file (SCR-044), over any reader:
-//! `"VSP1" | u16 hdr_len | hdr | pkesk | seipd | envelope | previews | blake3`.
+//! `"VSP1" | u16 hdr_len | hdr | pkesk | envelope | seipd | previews | edge_sig | blake3` (SCR-056).
 
 use std::fmt;
 use std::io::{self, ErrorKind, Read};
@@ -13,25 +13,26 @@ const VER: u8 = 1;
 /// The magic and `hdr_len`.
 const PREFIX: usize = 4 + 2;
 /// The header without `routing`.
-const FIXED: usize = 1 + 16 + 16 + 64 + 4 + 4 * 4;
+const FIXED: usize = 1 + 16 + 16 + 4 + 4 * 4;
+const SIG: usize = 64;
 const TRAILER: usize = blake3::OUT_LEN;
 /// The largest EVP frame (B5.3, 72 MiB). It binds the writer only: a reader with it could strand stored mail
 /// if the number is ever lowered.
 const MAX_PARTS: u64 = 75_497_472;
+/// The longest `routing`. It binds the writer only, as [`MAX_PARTS`]: the link takes no longer one.
+const MAX_ROUTING: usize = 65_418;
 /// The most bytes of the parts that a check holds.
 const PIECE: usize = 64 * 1024;
 
-/// What stands before the parts of a record. The spool does not look inside `routing`, and does not check
-/// `edge_sig`.
+/// What stands before the parts of a record. The spool does not look inside `routing`.
 #[derive(Clone, PartialEq, Eq)]
 pub struct VspHeader {
     pub delivery_id: [u8; 16],
     /// The bytes of the account's UUID, in the order in which its text form shows them.
     pub account: [u8; 16],
     pub routing: Vec<u8>,
-    pub edge_sig: [u8; 64],
     pub seal_epoch: u32,
-    /// The lengths of `pkesk`, `seipd`, `envelope` and `previews`, in file order.
+    /// The lengths of `pkesk`, `envelope`, `seipd` and `previews`, in file order.
     pub lens: [u32; 4],
 }
 
@@ -49,12 +50,12 @@ impl VspHeader {
     ///
     /// # Errors
     ///
-    /// [`Error::BadRecord`] if `routing` is too long for `hdr_len`, or the parts are too large for a frame.
+    /// [`Error::BadRecord`] if `routing` is too long, or the parts are too large for a frame.
     #[doc(hidden)]
     pub fn encode(&self) -> Result<Vec<u8>, Error> {
         let hdr_len = FIXED + self.routing.len();
         let prefix = u16::try_from(hdr_len).map_err(|_| Error::BadRecord)?;
-        if self.parts_len() > MAX_PARTS {
+        if self.routing.len() > MAX_ROUTING || self.parts_len() > MAX_PARTS {
             return Err(Error::BadRecord);
         }
         let mut bytes = Vec::with_capacity(PREFIX + hdr_len);
@@ -64,7 +65,6 @@ impl VspHeader {
         bytes.extend(self.delivery_id);
         bytes.extend(self.account);
         bytes.extend(&self.routing);
-        bytes.extend(self.edge_sig);
         bytes.extend(self.seal_epoch.to_be_bytes());
         bytes.extend(self.lens.into_iter().flat_map(u32::to_be_bytes));
         Ok(bytes)
@@ -82,6 +82,7 @@ impl fmt::Debug for VspHeader {
 #[doc(hidden)]
 pub struct Checked {
     header: VspHeader,
+    edge_sig: [u8; SIG],
     /// The hash after the header, so that the sending read hashes the header that was checked.
     hash: Hasher,
     trailer: [u8; TRAILER],
@@ -116,7 +117,7 @@ pub fn check(
     }
     let hdr_len = usize::from(u16::from_be_bytes([l0, l1]));
     let routing_len = hdr_len.checked_sub(FIXED).ok_or(Error::Damaged)?;
-    let around_parts = (PREFIX + hdr_len + TRAILER) as u64;
+    let around_parts = (PREFIX + hdr_len + SIG + TRAILER) as u64;
     if len < around_parts {
         return Err(Error::Damaged);
     }
@@ -129,7 +130,6 @@ pub fn check(
         delivery_id,
         account,
         routing,
-        edge_sig: file.array()?,
         seal_epoch: file.u32()?,
         lens: [file.u32()?, file.u32()?, file.u32()?, file.u32()?],
     };
@@ -146,6 +146,7 @@ pub fn check(
         file.fill(piece)?;
         left -= piece.len() as u64;
     }
+    let edge_sig = file.array()?;
     let computed = file.hash.finalize();
     let trailer = file.array()?;
     if trailer != *computed.as_bytes() {
@@ -153,6 +154,7 @@ pub fn check(
     }
     Ok(Checked {
         header,
+        edge_sig,
         hash,
         trailer,
     })
@@ -162,6 +164,11 @@ impl Checked {
     #[must_use]
     pub fn header(&self) -> &VspHeader {
         &self.header
+    }
+
+    #[must_use]
+    pub fn edge_sig(&self) -> &[u8; SIG] {
+        &self.edge_sig
     }
 
     /// The parts, from the same file opened again. The bytes before them are passed over unseen: the store
@@ -177,6 +184,7 @@ impl Checked {
         Ok(Parts {
             file,
             hash: self.hash.clone(),
+            edge_sig: self.edge_sig,
             trailer: self.trailer,
             left: self.header.parts_len(),
             damaged: false,
@@ -189,6 +197,7 @@ impl Checked {
 pub struct Parts<'a> {
     file: Box<dyn Read + Send + 'a>,
     hash: Hasher,
+    edge_sig: [u8; SIG],
     trailer: [u8; TRAILER],
     left: u64,
     damaged: bool,
@@ -214,6 +223,9 @@ impl Parts<'_> {
         let read = read_some(&mut self.file, buffer)?;
         self.hash.update(&buffer[..read]);
         self.left -= read as u64;
+        if self.left == 0 {
+            self.hash.update(&self.edge_sig);
+        }
         let ended_early = read == 0;
         if ended_early || self.left == 0 && *self.hash.finalize().as_bytes() != self.trailer {
             self.damaged = true;
@@ -256,7 +268,7 @@ impl<R: Read> Hashing<R> {
 }
 
 /// One read, tried again when a signal interrupts it.
-fn read_some(file: &mut impl Read, buffer: &mut [u8]) -> Result<usize, Error> {
+pub(crate) fn read_some(file: &mut impl Read, buffer: &mut [u8]) -> Result<usize, Error> {
     loop {
         match file.read(buffer) {
             Err(error) if error.kind() == ErrorKind::Interrupted => {}
@@ -265,6 +277,6 @@ fn read_some(file: &mut impl Read, buffer: &mut [u8]) -> Result<usize, Error> {
     }
 }
 
-fn at_most(left: u64, most: usize) -> usize {
+pub(crate) fn at_most(left: u64, most: usize) -> usize {
     usize::try_from(left).map_or(most, |left| left.min(most))
 }

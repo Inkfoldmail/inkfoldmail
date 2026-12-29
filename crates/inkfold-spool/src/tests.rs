@@ -3,6 +3,7 @@
 mod crash;
 mod errors;
 mod format;
+mod message;
 mod rules;
 
 use std::collections::{BTreeMap, BTreeSet};

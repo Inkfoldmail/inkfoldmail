@@ -168,3 +168,17 @@ fn a_question_gets_five_seconds_and_never_more_than_the_run_has_left() {
     assert_eq!(limits[..3], [Duration::from_secs(5); 3]);
     assert_eq!(limits[3..], [Duration::from_secs(2); 22]);
 }
+
+/// The doctor's bound on all answers of one check, from both sides.
+#[test]
+fn inv_5_all_answers_of_a_check_are_bounded_at_1_048_576() {
+    for (weight, spf) in [(1_048_576, Ok(true)), (1_048_577, Err(Missing::Limit))] {
+        // The data, 96 for the record, and 96 for each of its spaces.
+        let own = "v=spf1 ip4:192.0.2.25 x=";
+        let room = weight - own.len() - 3 * 96;
+        let record = own.to_owned() + &"z".repeat(room % 98) + &" a".repeat(room / 98);
+        let dns = FakeDns::default().with("TXT home.example.", txt(&record));
+        let facts = wait(gather(&without_ipv6(), &dns, &dns)).unwrap();
+        assert_eq!(facts.spf, spf, "{weight}");
+    }
+}

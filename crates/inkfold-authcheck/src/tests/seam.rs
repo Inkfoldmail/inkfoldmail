@@ -130,6 +130,20 @@ fn an_answer_of_another_type_stops_the_check() {
     );
 }
 
+/// It is not kept, so it cannot use up the bound on all answers either (card T10c).
+#[test]
+fn an_answer_of_another_type_weighs_nothing() {
+    let wrong = Always(|| Answer::Records(Records::Ptr(vec!["a.example".into()])));
+    let checker = Checker::new(wrong, MonotonicClock::default()).unwrap();
+    let limits = Limits {
+        all_answers: 0,
+        ..WIDE
+    };
+    let first = wait(checker.check_envelope(envelope(CLIENT, "x.example", ""), limits));
+    assert_eq!(first.spf().result, SpfResult::Stopped(Stop::NoAnswer));
+    assert_eq!(first.used().all_answers, 0);
+}
+
 #[test]
 fn a_monotonic_clock_moves() {
     let clock = MonotonicClock::new();

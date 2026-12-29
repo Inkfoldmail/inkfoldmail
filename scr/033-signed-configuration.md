@@ -3,8 +3,8 @@
 - Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here. **Second version:** it replaces the draft on the branch `36-scr-config` (eab94b8) whole. Only that draft's tables of refused options are not repeated here
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
-- Spec sections changed: B3.1, B3.2, B4 (the row of `inkfold-config`, layering rule 2), B5.9 "Configuration", B6.2, B6.9
-- Protected parts touched: the cryptographic design (B0.9), by the label and the signed bytes. B6.2, by the sentence on the registry of labels. INV-8's words do not change; decisions 8 and 9 read them, and decision 8 reads them narrowly
+- Spec sections changed: B3.1, B3.2, B4 (the row of `inkfold-config`, layering rule 2), B5.9 "Configuration", B6.2 (one label; the sentence on the registry is SCR-089's), B6.9
+- Protected parts touched: the cryptographic design (B0.9), by the label and the signed bytes. INV-8's words do not change; decisions 8 and 9 read them, and decision 8 reads them narrowly
 - Human review needed: the cryptographer of B6.9, before real mail, for decisions 2, 3, 4 and 6. **Not reviewed by a cryptographer.** The points under "Open, and the CEO's" stay his
 - Sources: the first version, one check of it and the G3 check of `toml`, all 2026-12-28; SCR-007 Changes 1 and 2, SCR-049, SCR-058, SCR-059 (accepted); ADR-014, ADR-015 (proposed); cards T12, T13, T15g, T20, T39. Cited and not on `main` on that day: T15b1 (branch `154-t15b1-pins`); SCR-072 (`161-admin-docs`); SCR-079 (`152-operate-docs`); SCR-082 (`146-web-page-client`); SCR-084 (`149-link-requests`); SCR-088 and SCR-089 (accepted, `169-directory-seal`, pull request 133)
 
@@ -28,7 +28,7 @@ Those marked *ruled* are the CTO's rulings recorded in the first version, unchan
    **The `Budget`** (*ruled*; the numbers are *judgment*, confirmed by the CTO on 2026-12-29 as starting values). The file is read with a limit of 65,537 bytes, so a longer one is never held. After the signature and before `toml`, one pass over the events of `toml_parser` (the parser under `toml`, already in its tree; as a direct dependency it is new, since the row of 2026-12-28 names `toml` only. The CTO rules on it at G3 with the card that adds it, T27c1: pinned to the one version that cargo resolves under `toml`, so that no second one enters) charges a `Budget`: at most **512 items** (each part of a key, each table header, each value, each element of an array), at most **4 parts in one key or header**, and at most **4 arrays and inline tables open at once**. Over any of them: refused, before a structure is built. So `toml` never sees more than 24 nested tables (*worked out*: a header of 4 parts and five keys of 4); its own limit is 80 parts and 80 levels (*read*). The working list needs 2 parts at most, and 330 items at its largest (*worked out*: 40 for the 19 fields outside the two lists, with 2 certificates; 10 for five headers; 56 for 7 `dkim` entries; 224 for 32 seal keys, 7 each).
    **One meaning, one text.** The derived reader of `serde` takes an array where a struct is meant, its fields by position (SCR-048 refuses that in JSON). The same pass refuses it here: `[` as a value is allowed only after a key whose last part is the bare word `edge_certificates`; anywhere else it is `Shape`. The two lists of tables are written `[[dkim]]` and `[[edge.seal_keys]]`; `[[…]]` on any other table is `Shape` too.
 2. **Signed bytes** (*ruled*). `inkfoldmail/v1/sig/config` (25 bytes ASCII) ‖ the length of the TOML as 8 bytes big-endian ‖ the TOML.
-3. **Scheme** (*ruled*). Plain Ed25519, `verify_strict`; a key of small order is refused. The crate has no signing function.
+3. **Scheme** (*ruled*). Plain Ed25519, `verify_strict`; a key of small order is refused. `inkfold-config` has no signing function of its own, and no program gets a signing key through it. (The crate that it takes the check from can sign.)
    **Where the label and the check live** (*ruled*). In `inkfold-signed`, the crate of SCR-089. The CTO's ruling was: in `inkfold-config`, unless SCR-089 is accepted first; it was, on the same day. `inkfold-config` links that crate and has no label and no check of its own. It cannot take them from `inkfold-crypto`: every process checks the configuration, and `xtask/layers.txt` says `never vault-core inkfold-crypto` and `never vault-auth inkfold-crypto`. A test holds that no other label of the registry equals this one, is its start, or starts with it. The bytes are the same in either place.
 4. **One file** (*ruled*). 64 bytes of signature, then the TOML. Exactly one signature. Replaced by a temporary file, a sync, a rename and a sync of the directory.
 5. **Three files of the host and one of each program** (*new, judgment*):
@@ -85,7 +85,7 @@ The first version left this open because "nothing else waits for this". That is 
 | Option | Cost |
 |---|---|
 | A. A launcher checks and passes arguments | The gate cannot tell who started it: "INV-8 as written" is broken (T39, point 6) |
-| **B. The gate links `inkfold-config` (ruled, 2026-12-29)** | Layering rule 2 (`spec/SPEC.md`, B4) changes. A signature check and a TOML reader are in the process that faces the Internet, and run once, before any socket. INV-13 holds: neither is a TLS library |
+| **B. The gate links `inkfold-config` (ruled, 2026-12-29)** | Layering rule 2 (`spec/SPEC.md`, B4) changes. A signature check and a TOML reader are in the process that faces the Internet, and run once, before any socket. INV-13 holds: neither is a TLS library. And through `inkfold-config` the gate links `inkfold-signed`: code for signing, for the edge seal and for the Directory, with `blake3`, `hmac` and `zeroize`. The gate calls none of it but the check of the configuration, and none is TLS (*judgment*: a cost to carry) |
 | C. Another process checks and hands the settings over | A new protocol, and trust in a local socket |
 
 *What would change it:* a wish to keep the gate's code smallest above INV-8's plain words. T39's test over the dependency tree must go on refusing every TLS library.
@@ -142,7 +142,7 @@ Computed on 2026-12-29 by [`033-signed-configuration.py`](033-signed-configurati
 | `edge.resolver` | address and port | `edge-smtpd`, `edge-out` | the local DNS of B3.1 |
 | `edge.spool_bytes` | default 8 GB (B5.3) | `edge-spool` | T15g4 |
 | `edge.postmaster` | an address of the install | `edge-smtpd` | T12, OP-30 |
-| `edge.seal_keys[]`: `epoch`, `key` | `epoch` from 1 to 2^32 − 1; `key`, the public half, 64 lower-case hex digits. At most 32, ascending by `epoch`, none twice; the last is the current one. The list may be empty | `edge-keyd` | SCR-089, decision 3 (accepted). Old entries stay, because old mail stays |
+| `edge.seal_keys[]`: `epoch`, `key` | `epoch` from 1 to 2^32 − 1; `key`, the public half, 64 lower-case hex digits. At most 32, ascending by `epoch`, none twice; the last is the current one. The list may be empty | `edge-keyd`; `inkfoldmail-admin fsck` (SCR-089, decision 4) | SCR-089, decision 3 (accepted). Old entries stay, because old mail stays |
 | `vault.directory_key` | the public key, 64 lower-case hex digits | `edge-spool`, `edge-smtpd`, `vault-core` | SCR-088, decision 5 (accepted): who may sign the Directory |
 | `dkim[]`: `domain`, `ed25519_selector`, `rsa_selector` | names | `edge-keyd` | the call of T13e |
 | `link.vault` | address and port, `wg0:7443` | `edge-spool`, `vault-core` | SCR-055 |
@@ -162,7 +162,7 @@ Points in it:
 
 ## Tests a build card must carry
 
-Written out in the cards T27c1 and T27c2 ([`T27c.md`](../plan/tasks/T27c.md)): one test for each row of the order of refusals, each neighbouring pair of rows that can occur together, the worked example, every form of a wrong signature, the four cases of the mark, a crash at each step of raising it, the `Budget` at and over each number, deep nesting on the real stack, the two lists of labels, and that no output carries a byte of the file.
+Written out in the cards T27c1 and T27c2 ([`T27c.md`](../plan/tasks/T27c.md)): one test for each row of the order of refusals, each neighbouring pair of rows that can occur together, the worked example, every form of a wrong signature, the four cases of the mark, a crash at each step of raising it, the `Budget` at and over each number, deep nesting on the real stack, the label against the one registry, and that no output carries a byte of the file.
 
 ## Text the spec gains
 

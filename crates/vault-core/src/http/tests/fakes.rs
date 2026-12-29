@@ -58,6 +58,8 @@ pub enum Hangs {
     FirstStep,
     SecondStep,
     StillAllowed,
+    /// The store, which a test holds back by itself.
+    Upload,
 }
 
 type Reading = Box<dyn Fn(&[u8]) + Send + Sync>;

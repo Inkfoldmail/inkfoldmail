@@ -19,6 +19,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
 use super::serve::{Limits, Settings, listen};
+use crate::ports::Store;
 use fakes::{ME, World};
 
 const PROBLEM: (&str, &str) = ("content-type", "application/problem+json");
@@ -42,16 +43,21 @@ impl Vault {
     }
 
     async fn with(world: World, limits: Limits) -> Self {
+        let world = Arc::new(world);
+        Self::on(Arc::clone(&world), world, limits).await
+    }
+
+    /// On another store than that of the world.
+    async fn on(world: Arc<World>, store: impl Store, limits: Limits) -> Self {
         let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = bound.local_addr().unwrap();
-        let world = Arc::new(world);
         let settings = Settings::new("https://vault.example.org".into(), limits).unwrap();
         tokio::spawn(listen(
             bound,
             settings,
             Arc::clone(&world),
             Arc::clone(&world),
-            Arc::clone(&world),
+            store,
         ));
         Self { address, world }
     }

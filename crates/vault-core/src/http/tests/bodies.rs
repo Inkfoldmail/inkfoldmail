@@ -7,6 +7,7 @@ use tokio::time::{Instant, sleep};
 use super::fakes::{Call, Hangs, ME, NONCE, World};
 use super::transfers::{DOWNLOAD, blob, stored};
 use super::*;
+use crate::fakes::FakeStore;
 use crate::http::answer::Refusal;
 use crate::http::serve::Ended;
 
@@ -43,7 +44,7 @@ fn not_request() -> Reply {
     problem("400 Bad Request", body)
 }
 
-fn password() -> Request {
+pub fn password() -> Request {
     Request::new("POST", "/auth/password/start").with("Content-Type", "application/json")
 }
 
@@ -59,11 +60,11 @@ pub fn announced(request: Request, bytes: usize) -> Vec<u8> {
     request.with("Content-Length", bytes.to_string()).bytes()
 }
 
-fn chunked(request: Request) -> Vec<u8> {
+pub fn chunked(request: Request) -> Vec<u8> {
     request.with("Transfer-Encoding", "chunked").bytes()
 }
 
-fn chunk(bytes: usize) -> Vec<u8> {
+pub fn chunk(bytes: usize) -> Vec<u8> {
     let head = format!("{bytes:x}\r\n").into_bytes();
     [head, vec![b'a'; bytes], b"\r\n".into()].concat()
 }
@@ -102,7 +103,7 @@ pub fn is_work(call: &Call) -> bool {
     matches!(call, Call::Work(..))
 }
 
-fn is_first_step(call: &Call) -> bool {
+pub fn is_first_step(call: &Call) -> bool {
     matches!(call, Call::FirstStep(..))
 }
 
@@ -578,7 +579,7 @@ fn a_panic_in_reading_a_body_is_a_fault_and_the_connection_goes_on() {
 
 /// The client has left, but a second request stands before the end of its connection, so nobody reads that end.
 #[test]
-fn a_check_that_hangs_gives_the_connections_place_back() {
+fn a_check_or_an_upload_that_hangs_gives_the_connections_place_back() {
     let limits = Limits {
         connections: 1,
         check: SHORT,
@@ -591,12 +592,29 @@ fn a_check_that_hangs_gives_the_connections_place_back() {
             (Hangs::Token, false),
             (Hangs::FirstStep, false),
             (Hangs::SecondStep, true),
+            (Hangs::Upload, true),
         ] {
-            let world = || World {
-                hangs: Some(hangs),
-                ..World::default()
+            let gate = Gate::default();
+            let world = || {
+                let here = gate.clone();
+                let first = move || {
+                    here.pass();
+                    Ok(())
+                };
+                World {
+                    hangs: Some(hangs),
+                    store: FakeStore {
+                        first: Box::new(first),
+                        ..FakeStore::default()
+                    },
+                    ..World::default()
+                }
             };
-            let request = api();
+            let request = if hangs == Hangs::Upload {
+                upload()
+            } else {
+                api()
+            };
             let vault = Vault::with(world(), limits).await;
             let mut client = vault.connect().await;
             client
@@ -618,11 +636,16 @@ fn a_check_that_hangs_gives_the_connections_place_back() {
             let vault = Vault::with(world(), limits).await;
             let mut client = vault.connect().await;
             client.send(request.bytes()).await;
-            let mut wanted = fault();
-            if !has_nonce {
-                wanted.fields.retain(|(name, _)| name != "dpop-nonce");
+            if hangs == Hangs::Upload {
+                client.expect_end().await;
+            } else {
+                let mut wanted = fault();
+                if !has_nonce {
+                    wanted.fields.retain(|(name, _)| name != "dpop-nonce");
+                }
+                assert_eq!(client.reply().await, wanted, "{hangs:?}");
             }
-            assert_eq!(client.reply().await, wanted, "{hangs:?}");
+            gate.open();
         }
     });
 }

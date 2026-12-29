@@ -4,7 +4,7 @@
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.7 ("Recovery", and a new "Another device"), B6.2 (six labels), B6.10 (two signed objects, one sealed), B3.4; SCR-060, decision 6; SCR-061, section 10 (`Device/revoke`); SCR-064 (two frames, named in SCR-070)
-- Protected parts touched: B0.9, B6.1 to B6.8 (labels, one use of HPKE). INV-4: the sentences are in SCR-070, decision 5. INV-11: no new exception (decision 6). `CLAUDE.md`, "no account-scoped code writes `system.db`": question C of SCR-072, open at the CEO (SCR-070, decision 7). No invariant changes otherwise
+- Protected parts touched: B0.9, B6.1 to B6.8 (labels, one use of HPKE). INV-4: the sentences are in SCR-070, decision 5. INV-11: no new exception (decision 6). `CLAUDE.md`, "no account-scoped code writes `system.db`": allowed by the CEO on 2026-12-29 (question C of SCR-072; his words are in SCR-070). No invariant changes otherwise
 - Human review needed: the CTO, after a check. **Not reviewed by a cryptographer** (B6.9). For disposable test keys only
 - Sources: B5.7, B5.10, B6.2, B6.6; the CEO's directive of 2026-12-28 (R-06, R-36); SCR-007 part 1, Changes 8 to 11; SCR-060 to 064; SCR-069 and 070 (**proposed**); T22, OP-11, OP-27 and its ruling; H34, H36 and H43; ADR-003, 009 and 017 (**proposed**); SCR-082 (**proposed**, pull request 117)
 
@@ -68,7 +68,7 @@ Same rules as SCR-070, decision 2; 287 characters in the example (*run*). `aik` 
 
 ### 5. The vault's writes at an approval
 
-`ifUnchanged` is the hash of the present list, as in SCR-061. The order is that of SCR-070, decision 7: `auth.db` (`AddDevice`), `account.db` (the row in `device` and the new list, one transaction), `system.db` (`device_index`). Each step takes the same content again as done and never overwrites. Until the last step the device can do nothing.
+`ifUnchanged` is the hash of the present list, as in SCR-061. The order is that of SCR-070, decision 7: `auth.db` (`AddDevice`), `account.db` (the row in `device` and the new list, one transaction: SCR-081, "A further device, by a link or a recovery", **proposed**, pull request 126), `system.db` (`device_index`). Each step takes the same content again as done and never overwrites. Until the last step the device can do nothing.
 
 **Order of refusals for `/link/approve`.** All of it comes before the first write:
 1. The caller as for every call with a token (SCR-060); a token that is not from a login, or a web session: `forbidden`.
@@ -102,7 +102,7 @@ For a member who has lost all devices, or the only one, and has the words. The w
 
 - **SCR-060 had `/recovery/password/finish` as a call of its own. It becomes part of `/recovery/device`,** so that new device, new password and new list are one write. A new password is always set: otherwise a member who lost it could recover and still not log in.
 - `/recovery/wrap` changes nothing. It answers for `active` and `suspended` accounts; `/recovery/device` for `active` ones only.
-- **The write,** in the order of SCR-070: `auth.db` `Recover`, one transaction: the record is replaced, the device inserted, **every token of the account ended and every web session with it**; then `account.db`; then `system.db` (the new device, the revocations). Sent again with the same bytes it finishes.
+- **The write,** in the order of SCR-070: `auth.db` `Recover`, one transaction: the record is replaced, the device inserted, **every token of the account ended and every web session with it**; then `account.db` (the same call of SCR-081, "A further device"); then `system.db` (the new device, the revocations). Sent again with the same bytes it finishes.
 - **Order of refusals for `/recovery/device`,** all under the lock of decision 5 and before `Recover`: the proof; the body (32,768 bytes); the account is not `active`, `x:accountSuspended`; the edge; the new id, as above; an equal list passes, else `ifUnchanged`, *`stateMismatch`*; the number of devices left after `revoke`. Then the writes.
 - `Recover` replaces a login record, and it is the only call beside the password change that may.
 - `revoke` is chosen in the app. Its default is every other device and always the web device; web access is off afterwards.
@@ -200,7 +200,7 @@ The reset (O-12); how a device keeps the ARK (O-08); public mode (SCR-070, 8); t
 
 Not ruled one by one, and written here as recommended: no password step under a link (*high*); typed digits, and the AIK that signs the approval (*high*); the last app device cannot be revoked by its member, also when web access is on (*high*). The last one loses this: a member with only a browser cannot block a borrowed phone that was not wiped, except by a recovery on another device.
 
-The CEO: question C of SCR-072, as SCR-070 widens it. The new words of INV-4 (SCR-070) cover `/recovery/device` and `/link/device`.
+The CEO answered question C of SCR-072 on 2026-12-29: "yes to the shared database". Nothing here waits for him. The new words of INV-4 (SCR-070) cover `/recovery/device` and `/link/device`.
 
 ## Not checked
 

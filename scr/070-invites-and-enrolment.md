@@ -3,8 +3,8 @@
 - Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. It is a working reading until a Fable 5.2 check is back and the CTO accepts it; nothing here is in force and nothing is built
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
-- Spec sections changed: B1.2 (INV-4, one sentence), B5.5 (`system.db` version 3, `auth.db` version 1, `account.db` version 2), B5.7 ("Invites and enrolment"), B5.10 ("Invites"), B6.2 (three labels), B6.10 (two objects); SCR-060, decision 6; **SCR-061, section 9** (four members more, and `wrappedArks` closed in `Key/set`); SCR-064 (five frames, two limits, one code); SCR-072, **proposed** (two actions of the audit log)
-- Protected parts touched: **INV-4** (new words; SCR-082 adds a sentence of its own to the same invariant); B0.9, B6.1 to B6.8 (labels, one derivation). INV-3, INV-11 and INV-12 are applied and not changed. **The rule of `CLAUDE.md` "no account-scoped code writes `system.db`" is met by question C of SCR-072, which is the CEO's and open** (decision 7)
+- Spec sections changed: B1.2 (INV-4, one sentence), B5.5 (`system.db` version 3, `auth.db` version 1; the SQL of `account.db` is SCR-081's), B5.7 ("Invites and enrolment"), B5.10 ("Invites"), B6.2 (three labels), B6.10 (two objects); SCR-060, decision 6; **SCR-061, section 9** (four members more, and `wrappedArks` closed in `Key/set`); SCR-064 (five frames, two limits, one code); SCR-072, **proposed** (two actions of the audit log)
+- Protected parts touched: **INV-4** (new words; SCR-082 adds a sentence of its own to the same invariant); B0.9, B6.1 to B6.8 (labels, one derivation). INV-3, INV-11 and INV-12 are applied and not changed. **The rule of `CLAUDE.md` "no account-scoped code writes `system.db`" gets an exception by the CEO's answer of 2026-12-29 to question C of SCR-072** (decision 7)
 - Human review needed: the CTO, after a check. **INV-4: the exact words are below; the CTO accepts them under the delegation after the check and tells the CEO, together with SCR-082's. Not reviewed by a cryptographer** (B6.9 names "the trust-on-first-use step at enrolment"). For disposable test keys only
 - Sources: B2, B5.5, B5.7, B5.10, B5.11; the CEO's directive of 2026-12-28 (R-06, R-36); SCR-007 part 1; SCR-045, 060 to 064; SCR-069 (**proposed**); the CTO's rulings on the login cards and on the web app; SCR-082 (**proposed**, pull request 117); SCR-072 and 073 (**proposed**, pull request 124); `spec/crypto.md`, O-07 and O-28; findings R-35 and AF-18; ADR-001, 009, 013, 014, 016 and 017 (all **proposed**)
 
@@ -62,11 +62,7 @@ CREATE TABLE recovery_key(pubkey BLOB PRIMARY KEY CHECK(length(pubkey)=32), acco
 - The public half of the member's `recovery/sig` key (SCR-007, Change 8). It is login material, like `device_key`. In `system.db` it would be an account field, which `CLAUDE.md` forbids; in `account.db` nobody would know which account to open.
 - *Version 1 and not 2:* SCR-062 owes a copy of the file "before migration 2", and no install exists: `vault-auth` has no real start. **Ruled:** `auth.db` stays at version 1 and is amended there, the tables of SCR-082 included. Version 2 begins with the first install.
 
-**`account.db`, version 2:** `device` as in B5.5 but without `revoked` (SCR-081, change 2, **proposed**, pull request 126: only `device_index` says whether a device is revoked), and `keyset` with five columns more:
-
-```sql
-CREATE TABLE keyset(id INTEGER PRIMARY KEY CHECK(id=1), key_bundle BLOB, signed_device_list BLOB, wrapped_arks BLOB NOT NULL, wrapped_openpgp BLOB NOT NULL, wrapped_mek BLOB NOT NULL, wrapped_thread_hmac BLOB NOT NULL, wrapped_aik BLOB NOT NULL, enrolment_binding BLOB NOT NULL);
-```
+**`account.db`, version 1; tables, `NULL` rules and store calls: SCR-081, changes 1 to 3** (**proposed**, pull request 126), the one text for `keyset`, `device` and `alias_meta`. The enrolment makes the row of `keyset`.
 
 - SCR-061: the four wrapped keys "have no column and no member … without them a new device cannot open old mail". **`Key/get` and `Key/set` gain `wrappedOpenpgp` (97 to 65,632 bytes), `wrappedMek` (126), `wrappedThreadHmac` (132) and `wrappedAik` (124)**, under the same `ifUnchanged`. The lengths are SCR-007's, Change 10. The place of a *replaced* MEK stays open (O-09).
 - **This request amends SCR-061: in V1 `Key/set` refuses `wrappedArks` with `forbidden`, always.** SCR-061 allows it with a token from a login. H34 (`adr/000-decisions.md:459`): "V1 cannot replace a member's recovery words once they are lost". A new wrap under other words would no longer belong to `recovery_key`, and a thief with an open phone and the password could shut the member's words out. The wrap is written once, at enrolment.
@@ -79,6 +75,7 @@ The four calls below carry the proof without a token of SCR-060, decision 5, sig
 - SCR-045 says that the key is never the header's. That holds: the header's key is only an index, and a key that is not stored gets no further.
 - An unknown, expired or withdrawn key is answered exactly as an unknown device at a login: `401` *`invalid_dpop_proof`*, without a nonce. Nonce and `jti` cache are the account's.
 - The result is a type of its own for each kind. None of them is a `Caller`, and none can be turned into one, so no JMAP method and no other prefix can be reached with it.
+- **`vault-core` may make an `AuthContext` from a verified invite** (ruled), as SCR-071, decision 6, has it for a recovery. The invite is bound to one account and the caller cannot name another. So the enrolment reaches its account through `MessageStore::account(auth)`, and there is no fifth store call without a user.
 - B5.7's 30 attempts an hour for each address, which SCR-062 kept "for calls that no registered device signs (invites, links, recovery)", counts requests whose key is unknown or whose signature is wrong.
 
 **INV-4 gets the exception that finding AF-18 asks for** (text below). It names three calls that change an account: `/enrol/account`, `/enrol/activate`, `/recovery/device`. `/link/device` changes nothing but the link itself, which lives in memory; a registered device makes the change to the account (SCR-071). It gets the wording that SCR-082 uses for the calls before a web login.
@@ -103,16 +100,18 @@ The first and the third body have at most 4,096 bytes, the second 98,304 (*worke
 
 ### 7. The writes: one arbiter, three files, and no overwriting
 
+**First of all, a used invite.** If `invite.used_sha256` is set and equals the SHA-256 of this body, the answer is `204` at once: before the other checks of state, and before anything is compared in `auth.db` or `account.db`. The member may have changed the password, the list or a wrap since, and an honest repeat would then look different. If it is set and is not equal: `x:inviteUsed`.
+
 No transaction spans two databases (B5.5). So the order is fixed, and each step takes a repeat of the same content as done:
 
 1. **`auth.db`, one transaction: the login record, the recovery key and the device's key. Each is an `INSERT`. If the account has a record already, the call compares all of it: equal is "done", anything else is refused and nothing is written.** This step decides which of two bodies wins.
-2. `account.db`, one transaction: made if missing (SCR-038's *create*), then `keyset` and `device`, inserted or found equal.
+2. `account.db`, one transaction: made if missing (SCR-038's *create*), then `keyset` and `device`: SCR-081, "The first write of an enrolment".
 3. `system.db`, one transaction: `device_index`, `account.aik_pub`, `invite.used_at` and `used_sha256` (the hash of the body).
 
 - **No `intent` is needed,** and SCR-072, change 2, has none for making an account. The app's repeated body finishes the work, and only that body can: the vault does not keep it.
 - **An upgrade in the middle.** From write 2 until `/enrol/activate` an `invited` account has a file. SCR-072, change 6, step 2, copies and migrates every account whose database file exists, `invited` ones too. It leaves out an unfinished file of an `invited` account; *create* goes on with that one.
-- **A new file is migrated at once.** *Create* makes version 1. Once `account.db` has a version 2, whoever calls *create* brings the file to the newest version before the keyset is written, and does so again when the call is repeated (T37e).
-- **Who writes `system.db` here.** The caller holds an invite, a recovery identity or, for a link, a token (SCR-071). The write is made by one named type of `inkfold-tenancy` that only `vault-core` makes, in the way of SCR-072, change 3. That change is **question C, open at the CEO**: he should be asked for these three writes too (a first device, a further device, a recovery), since `CLAUDE.md` forbids them by its letter. Nothing of this is wired into the running server before his answer.
+- **From the first real version 2 of `account.db` on,** whoever calls *create* brings the file to the newest version before the keyset is written, and does so again when the call is repeated (T37e).
+- **Who writes `system.db` here.** The caller holds an invite, a recovery identity or, for a link, a token (SCR-071). The write is made by one named type of `inkfold-tenancy` that only `vault-core` makes, in the way of SCR-072, change 3. The CEO allowed such writes on 2026-12-29 (his words are below).
 
 - **After a crash or a lost answer the app sends the same bytes again.** That finishes the work wherever it stopped, and gets `204` until the invite runs out. The app keeps the body until then.
 - Until step 3 the device is unknown to every request (a login asks both stores).
@@ -190,7 +189,7 @@ SCR-064 leaves `0x3b` to `0x3f`; this request and SCR-071 use all five. **Ruled:
 
 ## Tests that the cards must carry
 
-1. A crash at every step of decision 7, then the same body: `204`, one record, one device. Then another body: `x:inviteUsed`, nothing changed.
+1. A crash at every step of decision 7, then the same body: `204`, one record, one device. Then another body: `x:inviteUsed`, nothing changed. **Enrol, activate, change the password, the list and a wrap, then send the old body again: `204`, and every byte stays.**
 2. Two bodies for one invite at the same time: one wins whole. `Enrol` for an account with a record never changes it, whichever field differs.
 3. An invite that is expired by one second, withdrawn, used, of another account, or whose key signs a call of another prefix: refused, each as named. The key of an invite reaches no JMAP method.
 4. An unknown key and a wrong signature give the same answer as an unknown device, before the body is read.
@@ -209,7 +208,7 @@ SCR-064 leaves `0x3b` to `0x3f`; this request and SCR-071 use all five. **Ruled:
 
 > **B5.10, Invites**, in place of the link and the four lines under it: decisions 1 and 2 of SCR-070. "Public mode also shows a 6-digit SAS" stays, and waits for the request on public mode. "Who serves the enrolment endpoint, and how a device reaches it before it has a certificate, is open (E-9)" gets: "On the private network `vault-core` serves it (SCR-070). In public mode it is open."
 
-> **B5.7** gains decisions 5 to 7. **B5.5** gains the SQL. **B6.2** gains `inkfoldmail/v1/invite/sig` (HKDF `info`), `inkfoldmail/v1/sig/enrolment-binding` and `inkfoldmail/v1/sig/install-descriptor` (signed bytes). **B3.4** gains the frames.
+> **B5.7** gains decisions 5 to 7. **B5.5** gains the SQL of `system.db` and `auth.db`; that of `account.db` is SCR-081's. **B6.2** gains `inkfoldmail/v1/invite/sig` (HKDF `info`), `inkfoldmail/v1/sig/enrolment-binding` and `inkfoldmail/v1/sig/install-descriptor` (signed bytes). **B3.4** gains the frames.
 
 ## What this does not decide
 
@@ -220,17 +219,22 @@ The edge's half (the grant, the pin, the receipt: SCR-004, ADR-001 and ADR-013);
 1. **INV-4** gets the words above, by this request and with its check. The CTO accepts them under the delegation and tells the CEO.
 2. Frames `0x3b` to `0x3f` here, `0x40` to `0x4f` for SCR-082.
 3. `wrappedArks` is closed in `Key/set` for V1. This request amends SCR-061.
-4. The table `recovery_key` and the four wrapped keys: yes. `auth.db` stays at version 1.
+4. The table `recovery_key` and the four wrapped keys: yes. `auth.db` and `account.db` stay at version 1. `signed_device_list` is `NOT NULL` (SCR-081, change 1).
 5. One lock for each account in `vault-core` (SCR-071, decision 5). It binds T47.
 6. The app's side goes into `inkfold-client` (SCR-067, **proposed**), as cards of T51. No new crate.
 7. **An account begins in an installed app or in the command-line client.** Told to the CEO.
-8. **No real account before the recovery calls (T37g) are on `main`.**
+8. `vault-core` may make an `AuthContext` from a verified invite (decision 5).
+9. **No real account before the recovery calls (T37g) are on `main`.**
 
 Not ruled one by one, and written here as recommended: the key from the header as an index (*high*); the device id made by the device (*high*); no code for invites in tailnet mode (*medium*); `ck` required, with a fixed test value until ADR-014 has bytes (*medium*).
 
-## Question for the CEO
+## The CEO's answer (2026-12-29)
 
-**C of SCR-072, wider by three writes** (decision 7). May one narrow, named function write `system.db` for a member who enrols a first device, approves a further one or recovers with the words? Recommendation: yes; it names the member's own account and nothing else. Without it nobody can have an account. *Not blocked by it:* every library card.
+Question C of SCR-072. The CTO asked: "may a member's own actions (stop an alias, block a device, set up a first device, approve another, recover) write to the server's shared database? I recommend yes." The CEO answered: "yes to the shared database" (the row for `docs/company/decisions.md` is in pull request 124).
+
+*The CTO's reading, not the CEO's words:* the writes go through narrow, named functions that only `vault-core` makes, and only for the member's own account. The rule in `CLAUDE.md` changes by a pull request of its own.
+
+Nothing here waits for the CEO.
 
 ## Not checked
 
@@ -240,4 +244,4 @@ No Rust was built and no database was run with the new SQL. That 289 characters 
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| (date) | SCR-070 accepted, for test keys only: an invite is an Ed25519 key made from 128 random bits that the vault never sees; the account row is made with it; enrolment is one call whose first write, in `auth.db`, inserts the login record, the recovery key and the device together and never overwrites. `init` shows the first owner's invite. Callers without a device are found by the key in their proof. Private network only | CTO, under the CEO's delegation, the new words of INV-4 included; the writes to `system.db`: the CEO, question C | B5.10 had an invite whose secret the server sees, and nothing made an account | A secret in an `https` link; the first who connects becomes owner; two writes for record and device | Not reviewed by a cryptographer. No code to compare in tailnet mode. No real account before the edge's half and the roster exist |
+| (date) | SCR-070 accepted, for test keys only: an invite is an Ed25519 key made from 128 random bits that the vault never sees; the account row is made with it; enrolment is one call whose first write, in `auth.db`, inserts the login record, the recovery key and the device together and never overwrites. `init` shows the first owner's invite. Callers without a device are found by the key in their proof. Private network only | CTO, under the CEO's delegation, the new words of INV-4 included; the writes to `system.db`: the CEO (question C of SCR-072, answered on 2026-12-29) | B5.10 had an invite whose secret the server sees, and nothing made an account | A secret in an `https` link; the first who connects becomes owner; two writes for record and device | Not reviewed by a cryptographer. No code to compare in tailnet mode. No real account before the edge's half and the roster exist |

@@ -83,7 +83,9 @@ harder one because of that.
 - **A rename that fails**: it can report an error although it was done (*recalled*). After a failed rename, whatever
   the error, `commit` looks at `ready`. The look decides: if the name is there, or the look itself fails, the spool
   stops, and the sync of the next start then makes the rule true. If the name is absent, the rename did nothing: the
-  error is returned and the spool goes on (a full disk stays `NoRoom`, a `452`).
+  error is returned and the spool goes on (a full disk stays `NoRoom`, a `452`). If the look before the rename fails, no
+  rename is tried and the error is returned. If the delete of a refused writer's file fails, the spool stops, as for
+  any dropped writer.
 - **Invariants and tests**: FR-3. Tests: `take` waits while the sync of `ready` is blocked; a rename that reports an
   error and was done stops the spool; so does a look that fails; one that failed on a full disk and left no name does
   not; a store onto a name in `ready` is refused and leaves the stored bytes unchanged.
@@ -149,9 +151,11 @@ never renamed, taken records are marked in memory, and the fake follows "each na
 follow since `0ee00d2`.
 
 **Still owed on that branch before it merges:**
-1. **Code and a test, the failed rename.** Today `commit` returns the error and the spool goes on (`lib.rs` 313 to
-   315), so the record can be taken before any sync of `ready`. No mail is lost by it. The rule is in change 2. A
-   refusal because the name is in use is not a failed rename and does not stop the spool.
+1. **Code and tests, the failed rename.** Today `commit` returns the error and the spool goes on (`lib.rs` 313 to
+   315), so the record can be taken before any sync of `ready`. No mail is lost by it. Owed: the look at `ready`
+   after a failed rename, which stops the spool if the name is there or the look fails; and a test that a store
+   onto a name in `ready` is refused and leaves the stored bytes unchanged. The look before the rename is built
+   (`lib.rs` 229 to 232). The rule is in change 2.
 2. **Papers only, the files in `tmp`.** The code does what change 1 now says (`lib.rs` 78 to 82). Point 6 of the
    handoff's open points still reports a difference, and point 7 the failed rename. Both go.
 

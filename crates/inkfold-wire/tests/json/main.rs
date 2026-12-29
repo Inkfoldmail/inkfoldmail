@@ -3,6 +3,7 @@
 
 mod duplicates;
 mod errors;
+mod features;
 mod limits;
 mod malformed;
 mod properties;

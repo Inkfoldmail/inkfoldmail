@@ -43,6 +43,12 @@ fn a_negative_number_is_refused_for_an_unsigned_type() {
 }
 
 #[test]
+fn a_negative_zero_is_refused_for_a_signed_integer() {
+    assert_eq!(read_as::<i64>("0"), Ok(0));
+    assert_wrong_shape::<i64>("-0");
+}
+
+#[test]
 fn a_fraction_or_an_exponent_is_refused_for_an_integer() {
     assert_eq!(read_as::<u64>("100"), Ok(100));
     for input in ["1.5", "1.0", "1e2", "1E2", "100e-2", "0.0"] {

@@ -7,7 +7,8 @@ use serde::de::{
 };
 
 /// What one or more calls of [`read`] may still use (INV-5). A call takes what it uses out of `bytes` and
-/// `items`, so one budget can cover several calls.
+/// `items`, so one budget can cover several calls. A call that fails still spends what it read, unless the
+/// error is [`Error::BytesSpent`], which takes nothing.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Budget {
     /// Bytes of input that may still be read.

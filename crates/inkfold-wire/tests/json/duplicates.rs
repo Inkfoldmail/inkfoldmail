@@ -52,6 +52,13 @@ fn the_same_key_may_stand_in_two_objects() {
     );
 }
 
+/// Not a promise: the crate documentation rules such key types out. When this fails, change it there too.
+#[test]
+fn known_limit_two_texts_of_one_i128_key_are_not_seen_as_duplicates() {
+    let merged = read_as::<BTreeMap<i128, u8>>(r#"{"0":1,"-0":2}"#);
+    assert_eq!(merged, Ok(BTreeMap::from([(0, 2)])));
+}
+
 /// 200,000 keys are 2 * 10^10 comparisons for a search through a list, which takes minutes.
 #[test]
 fn inv_5_many_keys_do_not_cost_the_square_of_their_number() {

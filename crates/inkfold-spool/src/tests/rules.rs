@@ -9,7 +9,7 @@ use crate::fake::Fault;
 #[test]
 fn a_name_is_letters_digits_and_hyphens_before_the_ending() {
     let longest = format!("{}.vsp", "a".repeat(251));
-    for good in ["a.vsp", "0Az-9.vsp", "-.vsp", &longest] {
+    for good in ["a.vsp", "0az-9.vsp", "-.vsp", &longest] {
         assert_eq!(Name::new(good).unwrap().as_str(), good);
     }
     let too_long = format!("{}.vsp", "a".repeat(252));
@@ -31,6 +31,14 @@ fn a_name_is_letters_digits_and_hyphens_before_the_ending() {
         &too_long,
     ];
     for bad in bad {
+        assert!(matches!(Name::new(bad), Err(Error::BadName)), "{bad:?}");
+    }
+}
+
+/// On a file system that ignores case, two spellings would be one file.
+#[test]
+fn an_upper_case_name_is_refused() {
+    for bad in ["A.vsp", "aBc.vsp", "0AZ-9.vsp"] {
         assert!(matches!(Name::new(bad), Err(Error::BadName)), "{bad:?}");
     }
 }

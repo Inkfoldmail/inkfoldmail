@@ -49,7 +49,7 @@ fn run(script: Script, faults: &[(usize, Fault)]) -> (FakeFs, Expected, usize) {
     for (operation, fault) in faults {
         fs.fail(start + operation, *fault);
     }
-    let mut program = Program::new(&spool, Expected::new());
+    let mut program = Program::new(&fs, &spool, Expected::new());
     for (stem, call) in script {
         program.call(&name(stem), *call);
     }
@@ -198,7 +198,7 @@ proptest! {
                 };
             }
             fs.fail(fs.operations() + crash_at, Fault::CrashBefore);
-            let mut program = Program::new(&spool, expected);
+            let mut program = Program::new(&fs, &spool, expected);
             for (name, call) in &calls {
                 program.call(name, *call);
             }

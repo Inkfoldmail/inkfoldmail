@@ -225,12 +225,6 @@ impl Spool {
         }
     }
 
-    /// Moves a record from `tmp` to `ready`, and never replaces a file. The caller holds the lock on `taken`.
-    fn publish(&self, name: &Name) -> Result<(), Error> {
-        self.must_be_free(Dir::Ready, name)?;
-        Ok(self.fs.publish(name.as_str())?)
-    }
-
     /// After a failed sync nobody knows what is on the disk, so the spool stops.
     fn sync_dir(&self, dir: Dir) -> Result<(), Error> {
         self.fs.sync_dir(dir).map_err(|error| {
@@ -270,7 +264,9 @@ impl Writer<'_> {
     ///
     /// # Errors
     ///
-    /// [`Error::NoRoom`] if the piece would pass the limit or the disk is full.
+    /// [`Error::NoRoom`] if the piece would pass the limit or the disk is full. If the file cannot be
+    /// removed after a failure, the caller gets that error, and the bytes stay counted until the next start
+    /// empties `tmp`, even if the file is gone. The limit then errs on the safe side.
     pub fn write(self, bytes: &[u8]) -> Result<Self, Error> {
         let Self {
             mut file,
@@ -292,12 +288,12 @@ impl Writer<'_> {
     }
 
     /// Stores the record: only after a success is it safe to tell the sender so. After an error it is not
-    /// stored, but if a directory could not be synced the spool has stopped, and the record may be there
-    /// at the next start.
+    /// stored, unless the spool has stopped: then the record may be there at the next start.
     ///
     /// # Errors
     ///
-    /// A step failed. It is not tried again.
+    /// A step failed. It is not tried again. [`Error::NameTaken`] if `ready` has the name: a store never
+    /// replaces a file.
     pub fn commit(self) -> Result<(), Error> {
         let Self {
             mut file,
@@ -310,8 +306,17 @@ impl Writer<'_> {
             return Err(entry.fail(error));
         }
         let _taken = spool.taken()?;
-        if let Err(error) = spool.publish(&entry.name) {
-            return Err(entry.fail(error));
+        // Nothing is renamed yet: dropping `entry` removes the file, or stops the spool.
+        spool.must_be_free(Dir::Ready, &entry.name)?;
+        if let Err(error) = spool.fs.publish(entry.name.as_str()) {
+            // A rename can report an error although it was done. Only a name that is surely absent says no.
+            if matches!(spool.fs.stat(Dir::Ready, entry.name.as_ref()), Ok(None)) {
+                return Err(entry.fail(error.into()));
+            }
+            // What is on the disk stays there for the next start.
+            entry.done = true;
+            spool.stop();
+            return Err(error.into());
         }
         entry.done = true;
         spool.sync_dir(Dir::Ready)
@@ -371,15 +376,21 @@ impl Taken<'_> {
     ///
     /// # Errors
     ///
-    /// The file could not be removed, and the record can be taken again; or the directory could not be
-    /// synced, and the spool has stopped.
+    /// The file could not be removed, and the record can be taken again. Or nobody knows whether it was
+    /// removed, or the directory could not be synced, and the spool has stopped.
     pub fn remove(self) -> Result<(), Error> {
         let Self { file, mark, len } = self;
         drop(file);
         let spool = mark.spool;
         // Declared after `mark`, so that the lock is free again when `mark` ends.
         let _taken = spool.taken()?;
-        spool.fs.remove(Dir::Ready, mark.name.as_str())?;
+        if let Err(error) = spool.fs.remove(Dir::Ready, mark.name.as_str()) {
+            // A removal can report an error although it was done. The next start counts again.
+            if !matches!(spool.fs.stat(Dir::Ready, mark.name.as_ref()), Ok(Some(_))) {
+                spool.stop();
+            }
+            return Err(error.into());
+        }
         spool.sync_dir(Dir::Ready)?;
         // Last: until the sync, a power cut could bring the file back.
         spool.release(len);

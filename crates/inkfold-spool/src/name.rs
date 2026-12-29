@@ -7,7 +7,8 @@ const ENDING: &str = ".vsp";
 /// The longest file name on the common Linux file systems.
 const MAX_BYTES: usize = 255;
 
-/// The file name of a record: ASCII letters, digits and `-`, then `.vsp`. It cannot leave its directory.
+/// The file name of a record: lower-case ASCII letters, digits and `-`, then `.vsp`. It cannot leave its
+/// directory, and one file has one spelling, also on a file system that ignores case.
 #[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Name(String);
 
@@ -17,7 +18,7 @@ impl Name {
     /// [`Error::BadName`] for any other text, or for more than 255 bytes.
     pub fn new(name: &str) -> Result<Self, Error> {
         let stem = name.strip_suffix(ENDING).ok_or(Error::BadName)?;
-        let allowed = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'-';
+        let allowed = |byte: u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-');
         if stem.is_empty() || name.len() > MAX_BYTES || !stem.bytes().all(allowed) {
             return Err(Error::BadName);
         }

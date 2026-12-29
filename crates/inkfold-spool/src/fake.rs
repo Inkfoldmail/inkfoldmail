@@ -131,12 +131,14 @@ impl FakeFs {
         self.state().faults.insert(operation, fault);
     }
 
-    /// The next operation fails with this kind of error.
-    pub(crate) fn fail_next(&self, error: ErrorKind) {
-        let mut state = self.state();
-        state.error = Some(error);
-        let next = state.operations;
-        state.faults.insert(next, Fault::ErrorBefore);
+    /// The kind of every error that a fault gives from now on.
+    pub(crate) fn set_error(&self, error: ErrorKind) {
+        self.state().error = Some(error);
+    }
+
+    /// Whether the power went at a fault.
+    pub(crate) fn crashed(&self) -> bool {
+        self.state().crashed
     }
 
     pub(crate) fn set_device(&self, dir: Dir, device: Option<u64>) {

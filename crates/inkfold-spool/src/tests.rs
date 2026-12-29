@@ -73,6 +73,7 @@ enum Call {
 
 /// A program that uses the spool, goes on after errors, and keeps book of what it was told.
 struct Program<'a> {
+    fs: &'a FakeFs,
     spool: &'a Spool,
     writers: BTreeMap<Name, (Writer<'a>, Vec<u8>)>,
     taken: BTreeMap<Name, Taken<'a>>,
@@ -80,8 +81,9 @@ struct Program<'a> {
 }
 
 impl<'a> Program<'a> {
-    fn new(spool: &'a Spool, expected: Expected) -> Self {
+    fn new(fs: &'a FakeFs, spool: &'a Spool, expected: Expected) -> Self {
         Self {
+            fs,
             spool,
             writers: BTreeMap::new(),
             taken: BTreeMap::new(),
@@ -91,6 +93,10 @@ impl<'a> Program<'a> {
 
     /// Makes a call. One that makes no sense now, such as a commit without a writer, does nothing.
     fn call(&mut self, name: &Name, call: Call) {
+        // Nobody keeps book after the power went: what was stored before has to be there.
+        if self.fs.crashed() {
+            return;
+        }
         match call {
             Call::Create => {
                 if let Ok(writer) = self.spool.create(name.clone()) {

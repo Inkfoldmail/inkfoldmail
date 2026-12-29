@@ -1,5 +1,6 @@
-//! Every database here is a real file. Each test runs on both sources, because one that closes the last
-//! connection after each lease can hide what one that keeps connections open shows.
+//! Every database here is a real file, except where only its schema or an error is wanted. What depends on
+//! the source runs on both: one that closes the last connection after each lease can hide what one that keeps
+//! connections open shows.
 
 use std::fs;
 use std::os::unix::process::ExitStatusExt;

@@ -4,11 +4,9 @@ use std::fmt;
 
 use blake3::Hasher;
 
-#[cfg(test)]
-use crate::Spool;
 use crate::format::{Checked, check};
 use crate::message::MessageWriter;
-use crate::{Budget, Error, Message, Parts, Taken, VspHeader};
+use crate::{Budget, Error, Message, Parts, Spool, Taken, VspHeader};
 
 #[cfg(test)]
 impl Spool {
@@ -99,7 +97,7 @@ impl<'a> RecordWriter<'a> {
     }
 }
 
-impl Taken<'_> {
+impl<'a> Taken<'a> {
     /// Reads the whole file and checks that it is the record of its name, and undamaged. This does not show
     /// who wrote it. Nothing changes on the disk, whatever is found, and the record stays taken.
     ///
@@ -110,22 +108,23 @@ impl Taken<'_> {
     ///
     /// [`Error::Damaged`] and [`Error::UnknownVersion`] refuse the file. [`Error::OverBudget`],
     /// [`Error::Io`] and [`Error::Stopped`] say nothing about it.
-    pub fn check(&self, budget: &mut Budget) -> Result<Record<'_>, Error> {
+    pub fn check(&self, budget: &mut Budget) -> Result<Record<'a>, Error> {
         let checked = check(self.open()?, self.len(), &self.mark.name, budget)?;
         Ok(Record {
-            taken: self,
+            spool: self.mark.spool,
             checked,
         })
     }
 }
 
-/// A record that passed [`Taken::check`].
+/// A record that passed [`Taken::check`]. It borrows the spool and not the [`Taken`], so that both can go from task to
+/// task. The caller keeps the `Taken` for as long as it reads: after its end the file may go.
 pub struct Record<'a> {
-    taken: &'a Taken<'a>,
+    spool: &'a Spool,
     checked: Checked,
 }
 
-impl Record<'_> {
+impl<'a> Record<'a> {
     /// The header that was checked.
     #[must_use]
     pub fn header(&self) -> &VspHeader {
@@ -143,8 +142,9 @@ impl Record<'_> {
     /// # Errors
     ///
     /// The file could not be opened or read, or the spool has stopped.
-    pub fn parts(&self) -> Result<Parts<'_>, Error> {
-        self.checked.parts(Box::new(self.taken.open()?))
+    pub fn parts(&self) -> Result<Parts<'a>, Error> {
+        let file = self.spool.read(&self.header().name())?;
+        self.checked.parts(Box::new(file))
     }
 }
 

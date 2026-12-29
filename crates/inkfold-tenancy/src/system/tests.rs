@@ -437,6 +437,60 @@ fn a_database_whose_wal_cannot_be_written_does_not_open() {
     }
 }
 
+/// The length of the log beside the database, 0 if there is none.
+fn log_length(dir: &Dir) -> u64 {
+    fs::metadata(dir.0.join("system.db-wal")).map_or(0, |file| file.len())
+}
+
+#[test]
+fn what_stands_in_the_log_is_settled_by_open_also_beside_an_idle_connection() {
+    let dir = Dir::new();
+    let first = dir.with_devices();
+    assert_eq!(revoke(&first, ANNAS), Revoked::Now);
+    assert!(log_length(&dir) > 0);
+
+    let second = SystemDb::open(&dir.file(), 5).unwrap();
+    assert_eq!(log_length(&dir), 0);
+    assert_eq!(revoke(&second, ANNAS), Revoked::Already);
+    // The first goes on as before, and each sees what the other writes.
+    assert!(revoked(&first, ANNAS));
+    assert_eq!(revoke(&first, BENS), Revoked::Now);
+    assert!(revoked(&second, BENS));
+}
+
+/// Takes the 5 seconds that `SQLite` waits for the reader.
+#[test]
+fn a_log_that_cannot_be_settled_is_an_error_of_open() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+    let reader = crate::open(&dir.file()).unwrap();
+    reader
+        .execute_batch("BEGIN; SELECT * FROM device_index;")
+        .unwrap();
+    let code = ffi::SQLITE_BUSY;
+    let busy = Some(SystemError::Database(Error::Sqlite { code }));
+    assert_eq!(SystemDb::open(&dir.file(), 5).err(), busy);
+
+    reader.execute_batch("COMMIT").unwrap();
+    let again = SystemDb::open(&dir.file(), 5).unwrap();
+    assert_eq!(revoke(&again, ANNAS), Revoked::Already);
+}
+
+/// A revocation is on disk before `revoke` returns only with `synchronous=FULL`, which is 2.
+#[test]
+fn a_database_syncs_each_commit() {
+    let dir = Dir::new();
+    let made = SystemDb::create(&dir.file(), 5).unwrap();
+    let opened = SystemDb::open(&dir.file(), 5).unwrap();
+    for db in [&made, &opened] {
+        let value: i64 = lock(&db.writer)
+            .pragma_query_value(None, "synchronous", |row| row.get(0))
+            .unwrap();
+        assert_eq!(value, 2);
+    }
+}
+
 /// At every step of `revoke`, which holds the writer from the first to the last.
 #[test]
 fn a_lookup_does_not_wait_for_a_revoke() {
@@ -538,6 +592,28 @@ fn a_revoke_that_cannot_write_is_an_error_and_works_later() {
     assert_eq!(revoke(&db, ANNAS), Revoked::Now);
 }
 
+/// A reference that is checked only at the `COMMIT`, and a trigger that breaks it when a device is revoked.
+#[test]
+fn a_revoke_whose_commit_fails_is_an_error_and_works_later() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    lock(&db.writer)
+        .execute_batch(
+            "CREATE TABLE late(x REFERENCES account DEFERRABLE INITIALLY DEFERRED);
+             CREATE TRIGGER breaks AFTER UPDATE ON device_index BEGIN INSERT INTO late VALUES(x'00'); END;",
+        )
+        .unwrap();
+    let before = rows(&db);
+    let code = ffi::SQLITE_CONSTRAINT_FOREIGNKEY;
+    let failed = db.revoke(ReusedDevice::new(ANNAS));
+    assert_eq!(failed, Err(SystemError::Database(Error::Sqlite { code })));
+    assert_eq!(rows(&db), before);
+    lock(&db.writer)
+        .execute_batch("DROP TRIGGER breaks")
+        .unwrap();
+    assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+}
+
 /// Tells a child where to work and at which step to stop, as `<step>:<directory>`.
 const CHILD: &str = "SYSTEM_CRASH";
 
@@ -581,7 +657,10 @@ fn a_crash_before_the_commit_revokes_nothing_and_one_after_it_does() {
             assert_eq!(child.status.signal(), Some(SIGABRT), "{child:?}");
         }
 
+        // The change of a process that died after its commit stands only in the log until then.
+        assert_eq!(log_length(&dir) > 0, step == 2, "step {step}");
         let db = SystemDb::open(&dir.file(), 5).unwrap();
+        assert_eq!(log_length(&dir), 0, "step {step}");
         expected[2][3] = Value::Integer(is_revoked.into());
         assert_eq!(rows(&db), expected, "step {step}");
         assert_eq!(revoked(&db, ANNAS), is_revoked, "step {step}");
@@ -651,4 +730,259 @@ fn the_cost_of_the_calls() {
     }
     drop(db);
     println!("file: {} bytes", fs::metadata(dir.file()).unwrap().len());
+}
+
+/// Every file in the directory, with its bytes.
+fn contents(dir: &Dir) -> Vec<(PathBuf, Vec<u8>)> {
+    let mut found: Vec<_> = fs::read_dir(&dir.0)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .map(|path| (path.clone(), fs::read(path).unwrap()))
+        .collect();
+    found.sort();
+    found
+}
+
+/// What `look` answers. It must leave every file as it was, and make none.
+fn look_and_compare(dir: &Dir) -> Result<Look, SystemError> {
+    let before = contents(dir);
+    let found = look(&dir.file());
+    assert!(contents(dir) == before, "look changed a file");
+    found
+}
+
+const DAMAGE: &str =
+    "UPDATE device_index SET device_id=x'01' WHERE device_id=x'02020202020202020202020202020202'";
+
+#[test]
+fn a_look_at_a_closed_database_gives_its_version_and_damage() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    drop(db);
+    let healthy = Look {
+        version: 1,
+        damaged_ids: 0,
+    };
+    assert_eq!(look_and_compare(&dir), Ok(healthy));
+    // One of the two side files, left behind alone and without rows.
+    for name in ["system.db-wal", "system.db-shm"] {
+        fs::write(dir.0.join(name), "").unwrap();
+        assert_eq!(look_and_compare(&dir), Ok(healthy), "{name}");
+        fs::remove_file(dir.0.join(name)).unwrap();
+    }
+    let db = SystemDb::open(&dir.file(), 5).unwrap();
+    damage(&db, DAMAGE);
+    drop(db);
+    let damaged = Look {
+        damaged_ids: 1,
+        ..healthy
+    };
+    assert_eq!(look_and_compare(&dir), Ok(damaged));
+
+    // Every byte that a URI gives a meaning.
+    let odd = dir.0.join("a?immutable=0#%41 b");
+    fs::create_dir(&odd).unwrap();
+    fs::rename(dir.file(), odd.join("system.db")).unwrap();
+    assert_eq!(look(&odd.join("system.db")), Ok(damaged));
+    // SQLite must not take the first name after two slashes for a host.
+    let doubled = format!("/{}", odd.join("system.db").to_str().unwrap());
+    assert!(doubled.starts_with("//"));
+    assert_eq!(look(Path::new(&doubled)), Ok(damaged));
+}
+
+#[test]
+fn a_look_beside_a_running_or_killed_writer_reads_the_log_and_changes_nothing() {
+    const WRITER: &str = "SYSTEM_LOOK_WRITER";
+    if let Ok(path) = std::env::var(WRITER) {
+        let dir = PathBuf::from(path);
+        let db = SystemDb::open(&dir.join("system.db"), 5).unwrap();
+        damage(&db, DAMAGE);
+        println!("ready");
+        // Until the parent kills it.
+        loop {
+            std::thread::park();
+        }
+    }
+    let dir = Dir::new();
+    drop(dir.with_devices());
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            "system::tests::a_look_beside_a_running_or_killed_writer_reads_the_log_and_changes_nothing",
+            "--exact",
+            "--nocapture",
+        ])
+        .env(WRITER, &dir.0)
+        .stdout(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let output = std::io::BufReader::new(child.stdout.take().unwrap());
+    let ready = std::io::BufRead::lines(output).any(|line| line.unwrap().ends_with("ready"));
+    let running = ready.then(|| look_and_compare(&dir));
+    child.kill().unwrap();
+    child.wait().unwrap();
+    let damaged = Look {
+        version: 1,
+        damaged_ids: 1,
+    };
+    assert_eq!(running, Some(Ok(damaged)));
+    assert!(log_length(&dir) > 0);
+    assert_eq!(look_and_compare(&dir), Ok(damaged), "killed");
+
+    // The damage stands in the log only, so the database alone would look healthy.
+    fs::remove_file(dir.0.join("system.db-shm")).unwrap();
+    let code = ffi::SQLITE_CANTOPEN;
+    assert_eq!(
+        look_and_compare(&dir),
+        Err(Error::Sqlite { code }.into()),
+        "a log without its index"
+    );
+}
+
+#[test]
+fn a_look_while_the_vault_starts_looks_again() {
+    let dir = Dir::new();
+    drop(dir.with_devices());
+    let mut started = None;
+    let found = look_in_steps(&dir.file(), &mut || {
+        started.get_or_insert_with(|| {
+            let db = SystemDb::open(&dir.file(), 5).unwrap();
+            damage(&db, DAMAGE);
+            db
+        });
+    });
+    assert_eq!(found.map(|look| look.damaged_ids), Ok(1));
+    drop(started);
+
+    // Another database at each try: no answer is better than one of two moments.
+    let mut length = 200;
+    let found = look_in_steps(&dir.file(), &mut || {
+        length += 1;
+        fs::write(dir.file(), vec![0; length]).unwrap();
+    });
+    let code = ffi::SQLITE_BUSY;
+    assert_eq!(found, Err(Error::Sqlite { code }.into()));
+}
+
+/// A read beside the log is of one moment by itself, so a busy vault does not make it "busy".
+#[test]
+fn a_look_while_the_vault_commits_answers_at_the_first_try() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let mut tries = 0;
+    let found = look_in_steps(&dir.file(), &mut || {
+        tries += 1;
+        let before = log_length(&dir);
+        damage(&db, DAMAGE);
+        assert!(log_length(&dir) > before, "the files changed");
+    });
+    let healthy = Look {
+        version: 1,
+        damaged_ids: 0,
+    };
+    assert_eq!((found, tries), (Ok(healthy), 1));
+}
+
+#[test]
+fn a_look_at_what_is_no_whole_system_database_says_why() {
+    let none = Err(Error::NoDatabase.into());
+    let dir = Dir::new();
+    assert_eq!(look_and_compare(&dir), none, "missing");
+    for length in [0, 1, 99] {
+        fs::write(dir.file(), vec![0; length]).unwrap();
+        assert_eq!(look_and_compare(&dir), none, "{length} bytes");
+    }
+    let code = ffi::SQLITE_NOTADB;
+    for length in [100, 5000] {
+        fs::write(dir.file(), vec![7; length]).unwrap();
+        assert_eq!(look_and_compare(&dir), Err(Error::Sqlite { code }.into()));
+    }
+    assert_eq!(
+        look(Path::new("system.db")),
+        Err(Error::Path.into()),
+        "a relative path"
+    );
+    assert_eq!(
+        look(&dir.file().join("below")),
+        Err(Error::Io(std::io::ErrorKind::NotADirectory).into()),
+        "a file that cannot be looked up is not a missing one"
+    );
+
+    let cases = [
+        ("CREATE TABLE other(a)", SystemError::OtherDatabase),
+        (
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('auth', 1)",
+            SystemError::OtherDatabase,
+        ),
+        (
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 2)",
+            Error::DatabaseNewer.into(),
+        ),
+        (
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 2)",
+            Error::MigrationLog.into(),
+        ),
+        (
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 3)",
+            Error::MigrationLog.into(),
+        ),
+        (
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 0), ('system', 2)",
+            Error::MigrationLog.into(),
+        ),
+        (
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 3), ('system', 3)",
+            Error::MigrationLog.into(),
+        ),
+        (
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 1.5), ('system', 3)",
+            Error::MigrationLog.into(),
+        ),
+    ];
+    for (sql, expected) in cases {
+        let dir = Dir::new();
+        let conn = crate::create(&dir.file()).unwrap();
+        conn.execute_batch(sql).unwrap();
+        drop(conn);
+        assert_eq!(look_and_compare(&dir), Err(expected), "{sql}");
+    }
+}
+
+#[test]
+fn a_database_whose_creation_was_killed_holds_nothing_until_the_commit() {
+    const CREATOR: &str = "SYSTEM_LOOK_CREATOR";
+    if let Ok(value) = std::env::var(CREATOR) {
+        let (step, dir) = value.split_once(':').unwrap();
+        let mut left: usize = step.parse().unwrap();
+        let conn = crate::create(&PathBuf::from(dir).join("system.db")).unwrap();
+        crate::migrate::migrate_in_steps(&conn, DB, 5, &MIGRATIONS, &mut || {
+            if left == 0 {
+                std::process::abort();
+            }
+            left -= 1;
+        })
+        .unwrap();
+        return;
+    }
+    // Before the transaction, after its SQL, after its row in the log, after the commit.
+    for step in 0..4 {
+        let dir = Dir::new();
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "system::tests::a_database_whose_creation_was_killed_holds_nothing_until_the_commit",
+                "--exact",
+            ])
+            .env(CREATOR, format!("{step}:{}", dir.0.to_str().unwrap()))
+            .output()
+            .unwrap();
+        assert_eq!(child.status.signal(), Some(6), "{child:?}");
+        let expected = if step == 3 {
+            Ok(Look {
+                version: 1,
+                damaged_ids: 0,
+            })
+        } else {
+            Err(Error::NoDatabase.into())
+        };
+        assert_eq!(look_and_compare(&dir), expected, "step {step}");
+    }
 }

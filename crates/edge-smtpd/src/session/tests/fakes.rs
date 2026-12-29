@@ -185,6 +185,10 @@ impl Message for FakeMessage {
             replies.iter().filter(accepted).count()
         };
         let before = written(&self.world);
+        assert!(
+            before <= self.world.stored(),
+            "a 250 without a stored message"
+        );
         // Only a script puts its replies in the world.
         if self.world.lock().owed > 0 {
             assert_eq!(

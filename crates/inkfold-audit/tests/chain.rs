@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The step, the check and the comparison, through the public interface.
 
 use inkfold_audit::{Arrived, Error, Head, StoredLink};
@@ -246,14 +247,14 @@ fn a_kept_head_shows_what_the_check_cannot() {
 
 /// Compiles only while `StoredLink`, which holds the entry, has neither `Debug` nor `Display`: with one of
 /// them, two implementations fit and the compiler cannot choose `_`.
-const _: () = {
+const _: bool = {
     trait Silent<Which> {
-        const OK: () = ();
+        const OK: bool = true;
     }
     impl<T> Silent<()> for T {}
     impl<T: std::fmt::Debug> Silent<u8> for T {}
     impl<T: std::fmt::Display> Silent<u16> for T {}
-    <StoredLink<'static> as Silent<_>>::OK;
+    <StoredLink<'static> as Silent<_>>::OK
 };
 
 #[test]

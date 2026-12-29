@@ -41,8 +41,9 @@ pub trait BlobStore: Send + Sync {
     /// Gives the temporary file its final name. After success the whole blob is on the disk.
     ///
     /// # Errors
-    /// [`StoreError::BlobExists`] and [`StoreError::NoSuchBlob`] change nothing. After any other error the
-    /// caller must treat the blob as not stored, also when [`get`](Self::get) finds it.
+    /// [`StoreError::BlobExists`] changes nothing, and [`StoreError::NoSuchBlob`] may leave empty directories.
+    /// After any other error the caller must treat the blob as not stored, also when [`get`](Self::get)
+    /// finds it.
     fn commit(&self, a: AccountUuid, b: BlobId) -> Result<(), StoreError>;
 
     /// Opens a committed blob.

@@ -37,6 +37,11 @@ allow inkfold-keybundle inkfold-crypto inkfold-wire
 # SCR-049: the tests of the KeyBundle's reader and writer.
 dev-allow inkfold-keybundle proptest
 allow inkfold-relay-proto inkfold-wire
+# SCR-067: what every client does. Its transport and its storage are traits.
+allow inkfold-client inkfold-wire inkfold-crypto inkfold-envelope inkfold-pgp
+allow inkfold-client opaque-ke ed25519-dalek sha2 rand_core getrandom zeroize serde
+# Its tests run against the gate of the vault.
+dev-allow inkfold-client inkfold-authsvc proptest serde_json
 allow inkfold-evp postcard
 # SCR-037, group C: postcard works on serde's types (card T15c).
 allow inkfold-evp serde
@@ -107,6 +112,17 @@ allow edge-gate rustix tokio
 # inkfold-crypto and names no smaller unit, so the whole crate is refused.
 never vault-core inkfold-crypto
 never vault-auth inkfold-crypto
+# SCR-067: the client is in no program of the install.
+never edge-smtpd inkfold-client
+never edge-keyd inkfold-client
+never edge-spool inkfold-client
+never edge-out inkfold-client
+never edge-public inkfold-client
+never edge-gate inkfold-client
+never vault-core inkfold-client
+never vault-auth inkfold-client
+never inkfoldmail inkfold-client
+never inkfoldmail-admin inkfold-client
 # Card T20c1: the HTTP connection of the vault. hyper without axum is the CTO's decision at gate G3.
 # Card T20c2: sha2, for the hash of a body that the proof has signed.
 allow vault-core hyper inkfold-obs sha2 tokio

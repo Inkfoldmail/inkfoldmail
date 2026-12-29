@@ -18,13 +18,14 @@ use crate::owners::{self, Owners};
 use crate::trace;
 
 /// The crates marked ★ in B4, which clients share.
-pub const STAR_CRATES: [&str; 6] = [
+pub const STAR_CRATES: [&str; 7] = [
     "inkfold-wire",
     "inkfold-crypto",
     "inkfold-envelope",
     "inkfold-pgp",
     "inkfold-keybundle",
     "inkfold-relay-proto",
+    "inkfold-client",
 ];
 
 /// The dated nightly toolchain that cargo-fuzz needs. `ci.yml` installs it from the same file.

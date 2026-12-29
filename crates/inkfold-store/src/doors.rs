@@ -2,15 +2,18 @@
 //! without a user that the CEO allowed (SCR-038, decision 6).
 //!
 //! `vault-core` alone may call `made_by_vault_core`, and `cargo xtask check-layers` says who may name the types.
-//! No value of the five types can be written outside this file. What does not compile below fails for that
+//! No value of the six types can be written outside this file. What does not compile below fails for that
 //! reason only, as this shows, which has the same names and compiles:
 //!
 //! ```
 //! use std::sync::Arc;
-//! use inkfold_store::{AccountStore, AccountUuid, AuthContext};
+//! use inkfold_store::{AccountHandle, AccountStore, AccountUuid, AuthContext, MessageStore};
 //! use inkfold_store::{CreateAccount, InsertDelivery, SetQuotaLimit, SweepAccount};
 //! type Random = Box<dyn Fn() -> Option<[u8; 16]> + Send + Sync>;
 //! fn auth(account: AccountUuid) -> AuthContext { AuthContext::made_by_vault_core(account) }
+//! fn handle(store: Arc<AccountStore>, account: AccountUuid) -> Option<AccountHandle> {
+//!     store.account(account, &auth(account)).ok()
+//! }
 //! fn insert(store: Arc<AccountStore>, random: Random) -> InsertDelivery {
 //!     InsertDelivery::made_by_vault_core(store, random)
 //! }
@@ -21,6 +24,7 @@
 
 use std::fmt;
 use std::io::Read;
+use std::num::NonZeroUsize;
 use std::sync::Arc;
 use std::time::SystemTime;
 
@@ -81,6 +85,14 @@ impl MessageStore for Arc<AccountStore> {
 /// The account of the signed-in user. It holds no connection: each call takes one and gives it back.
 ///
 /// Any call can also fail with [`StoreError::Busy`] or another failure of the account's database.
+///
+/// ```compile_fail,E0451
+/// use std::sync::Arc;
+/// use inkfold_store::{AccountHandle, AccountStore, AccountUuid};
+/// fn handle(store: Arc<AccountStore>, account: AccountUuid) -> AccountHandle {
+///     AccountHandle { store, account }
+/// }
+/// ```
 pub struct AccountHandle {
     store: Arc<AccountStore>,
     account: AccountUuid,
@@ -91,7 +103,12 @@ impl AccountHandle {
     ///
     /// # Errors
     /// [`StoreError::CannotCalculateChanges`]
-    pub fn changes(&self, of: ItemType, since: i64, max: usize) -> Result<Changes, StoreError> {
+    pub fn changes(
+        &self,
+        of: ItemType,
+        since: i64,
+        max: NonZeroUsize,
+    ) -> Result<Changes, StoreError> {
         self.store.changes(self.account, of, since, max)
     }
 
@@ -115,10 +132,11 @@ impl AccountHandle {
         self.store.usage(self.account)
     }
 
-    /// Makes the inbox or the junk mailbox and returns its id. `enc_name` is stored as it is.
+    /// Makes the inbox or the junk mailbox and returns its id. `enc_name` has 1 to 1,024 bytes, stored as
+    /// they are.
     ///
     /// # Errors
-    /// [`StoreError::MailboxExists`]. After any other error the mailbox may be there all the same.
+    /// [`StoreError::NameLength`] and [`StoreError::MailboxExists`]. After any other error the mailbox may be there all the same.
     pub fn add_mailbox(&self, role: Role, enc_name: &[u8]) -> Result<i64, StoreError> {
         self.store.add_mailbox(self.account, role, enc_name)
     }

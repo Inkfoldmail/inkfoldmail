@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::os::unix::process::ExitStatusExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -13,7 +13,9 @@ use rusqlite::types::Value;
 use rusqlite::{Connection, ffi};
 
 use super::sources::{Access, KeepsOpen, OneAtATime, configure, open};
-use super::{AccountStore, Created, Databases, Lease, LeaseError, LimitSet, TABLES};
+use super::{
+    AccountStore, Created, Databases, Lease, LeaseError, LimitSet, Only, TABLES, resolved,
+};
 use crate::names::database_path;
 use crate::{AccountUuid, StoreError};
 
@@ -71,11 +73,16 @@ impl Data {
     }
 
     fn store(&self, source: impl Databases + 'static) -> AccountStore {
-        AccountStore::open(&self.0, source, false).unwrap()
+        AccountStore::open(&self.0, source).unwrap()
     }
 }
 
 impl AccountStore {
+    /// One of several for a directory, in place of several processes. It holds no place in `OPEN`.
+    fn open(data: &Path, databases: impl Databases + 'static) -> Result<Self, StoreError> {
+        Ok(Self::on(resolved(data)?, databases, Only(PathBuf::new())))
+    }
+
     fn make_tables(&self, a: AccountUuid, limit: i64) -> Result<(), StoreError> {
         self.make_tables_in_steps(a, limit, &mut |_| ())
     }

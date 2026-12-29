@@ -3,6 +3,7 @@
 
 use std::fs;
 use std::io::Read;
+use std::num::NonZeroUsize;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime};
@@ -86,7 +87,10 @@ fn a_delivery_reaches_its_reader_through_the_doors() {
     };
     assert_eq!(sweep.sweep(alice, later), nothing);
 
-    let changes = handle.changes(ItemType::EncryptedEmail, 0, 1).ok().unwrap();
+    let changes = handle
+        .changes(ItemType::EncryptedEmail, 0, NonZeroUsize::MIN)
+        .ok()
+        .unwrap();
     assert_eq!(changes.rows.len(), 1);
     let id = changes.rows[0].item_id;
     assert_eq!(handle.message(id).ok().unwrap().envelope, b"envelope");

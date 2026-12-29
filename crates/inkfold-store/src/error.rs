@@ -27,6 +27,8 @@ pub enum StoreError {
     NoSuchMessage,
     /// The state of the client is ahead of the account or older than what it keeps.
     CannotCalculateChanges,
+    /// The name of a mailbox is empty or too long.
+    NameLength,
     /// The account has a mailbox with this role.
     MailboxExists,
     /// No connection, or no lock on the database, in time.
@@ -92,6 +94,7 @@ impl fmt::Display for StoreError {
             Self::NotYourAccount => f.write_str("not the account of this user"),
             Self::NoSuchMessage => f.write_str("no such message"),
             Self::CannotCalculateChanges => f.write_str("cannot calculate the changes"),
+            Self::NameLength => f.write_str("the name is empty or too long"),
             Self::MailboxExists => f.write_str("there is a mailbox with this role"),
             Self::Busy => f.write_str("the account is busy"),
             Self::NoConnection => f.write_str("the account database could not be opened"),

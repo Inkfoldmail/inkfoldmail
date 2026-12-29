@@ -1,6 +1,7 @@
 //! What a user reads of the own account. Each call takes a connection of its own and gives it back.
 
 use std::io::Read;
+use std::num::NonZeroUsize;
 
 use rusqlite::{Connection, OptionalExtension, Params, Row, Transaction, TransactionBehavior};
 
@@ -73,7 +74,7 @@ impl AccountStore {
         a: AccountUuid,
         of: ItemType,
         since: i64,
-        max: usize,
+        max: NonZeroUsize,
     ) -> Result<Changes, StoreError> {
         let lease = self.reader(a)?;
         let transaction = begin(&lease)?;
@@ -84,7 +85,9 @@ impl AccountStore {
             return Err(StoreError::CannotCalculateChanges);
         }
         self.step(Step::Ask, Some(&transaction))?;
-        let most = i64::try_from(max).unwrap_or(i64::MAX).saturating_add(1);
+        let most = i64::try_from(max.get())
+            .unwrap_or(i64::MAX)
+            .saturating_add(1);
         let sql = "SELECT change_id, item_id, op FROM changelog WHERE type = ?1 AND change_id > ?2
                    ORDER BY change_id, item_id LIMIT ?3";
         let rows = all(&transaction, sql, [of.number(), since, most], |row| {

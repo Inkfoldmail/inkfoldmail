@@ -98,7 +98,10 @@ type Method = fn(&AccountHandle) -> Vec<i64>;
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
 const METHODS: [(&str, Method); 5] = [
     ("changes", |handle| {
-        let changes = handle.changes(ItemType::EncryptedEmail, 0, 9).ok().unwrap();
+        let changes = handle
+            .changes(ItemType::EncryptedEmail, 0, most(9))
+            .ok()
+            .unwrap();
         let ids = changes.rows.iter().map(|row| row.item_id);
         ids.chain([changes.last_change]).collect()
     }),
@@ -120,7 +123,7 @@ const METHODS: [(&str, Method); 5] = [
         vec![used, limit]
     }),
     ("add_mailbox", |handle| {
-        vec![handle.add_mailbox(Role::Junk, b"").unwrap()]
+        vec![handle.add_mailbox(Role::Junk, b"x").unwrap()]
     }),
 ];
 
@@ -208,11 +211,9 @@ const HARMLESS: [&str; 14] = [
     "names new",
 ];
 
-/// A new public function fails here until it is in the matrix. This reads lines, not Rust: it does not see one
-/// that a macro makes, nor the methods of a public trait of another crate.
-#[test]
-fn inv_11_every_public_call_is_in_the_matrix() {
-    let mut found = Vec::new();
+/// The name without `.rs`, and the text, of each source file that is not a test's.
+fn product_files() -> Vec<(String, String)> {
+    let mut files = Vec::new();
     let mut open = vec![PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src")];
     while let Some(path) = open.pop() {
         let name = path.file_stem().unwrap().to_str().unwrap().to_owned();
@@ -224,14 +225,76 @@ fn inv_11_every_public_call_is_in_the_matrix() {
                         .map(|entry| entry.unwrap().path()),
                 );
             }
-            continue;
+        } else if !["tests", "sources", "model", "files"].contains(&name.as_str()) {
+            files.push((name, fs::read_to_string(path).unwrap()));
         }
-        // The files of `#[cfg(test)]` modules.
-        if ["tests", "sources", "model", "files"].contains(&name.as_str()) {
-            continue;
+    }
+    files
+}
+
+/// Whoever could make one of these two reaches any account. `check-layers` does not seal them, because
+/// functions have to name them, and no gate runs the examples that must not compile. This reads text, not Rust.
+#[test]
+fn inv_11_nobody_else_makes_a_context_or_a_handle() {
+    let types = ["AuthContext", "AccountHandle"];
+    let mut impls = Vec::new();
+    for (name, text) in product_files() {
+        let lines = text.lines().map(|line| line.split("//").next().unwrap());
+        let code: Vec<_> = lines.collect();
+        for (at, line) in code.iter().enumerate() {
+            if line.trim_start().starts_with("impl") {
+                let rest = code[at..].join(" ");
+                let head = rest.split('{').next().unwrap();
+                if types.iter().any(|name| head.contains(name)) {
+                    impls.push(head.split_whitespace().collect::<Vec<_>>().join(" "));
+                }
+            }
         }
+        if name == "doors" {
+            let code = code.join(" ");
+            assert!(!code.contains("derive"), "a derive in doors.rs");
+            for name in types {
+                let (_, after) = code.split_once(&format!("pub struct {name} {{")).unwrap();
+                let fields = after.split('}').next().unwrap();
+                assert!(!fields.contains("pub"), "a field of {name} is public");
+            }
+        }
+    }
+    impls.sort();
+    let expected = [
+        "impl AccountHandle",
+        "impl AuthContext",
+        "impl fmt::Debug for AuthContext",
+    ];
+    assert_eq!(impls, expected);
+}
+
+/// The database file is checked by its path, and the bodies lie beside it.
+#[test]
+fn inv_11_a_link_to_the_blobs_of_another_account_is_refused() {
+    on_both(|_, source| {
+        let (data, doors, next) = three(source);
+        let [alices, bobs] = [ALICE, BOB].map(|a| directory(&data, a).join("blobs"));
+        fs::remove_dir_all(&alices).unwrap();
+        std::os::unix::fs::symlink(bobs, alices).unwrap();
+        let before = everything(&data, BOB);
+        let refused = StoreError::Disk(ErrorKind::NotADirectory);
+        assert_eq!(read(&doors.own(ALICE), 1), Err(refused));
+        assert_eq!(deliver(&doors, &next, ALICE, 2), Inserted::Failed);
+        assert_eq!(doors.sweep.sweep(ALICE, later()), Sweeping::Failed);
+        assert!(before == everything(&data, BOB), "another account changed");
+        assert_eq!(read(&doors.own(BOB), 1), Ok(body(BOB, 1)));
+    });
+}
+
+/// A new public function fails here until it is in the matrix. This reads lines, not Rust: it does not see one
+/// that a macro makes, nor the methods of a public trait of another crate.
+#[test]
+fn inv_11_every_public_call_is_in_the_matrix() {
+    let mut found = Vec::new();
+    for (name, text) in product_files() {
         let mut in_public_trait = false;
-        for line in fs::read_to_string(&path).unwrap().lines() {
+        for line in text.lines() {
             if line.starts_with(|first: char| first.is_alphabetic()) {
                 in_public_trait = line.starts_with("pub trait ");
             }
@@ -512,7 +575,7 @@ proptest! {
                     assert_eq!(read(&handle, n).ok(), expected);
                     assert_eq!(handle.message(n).is_ok(), expected.is_some());
                 }
-                let changes = handle.changes(ItemType::EncryptedEmail, 0, 9).ok().unwrap();
+                let changes = handle.changes(ItemType::EncryptedEmail, 0, most(9)).ok().unwrap();
                 assert_eq!(changes.rows.len(), own.len());
                 let used = own.len() * (SMALL + 2 * (1 + target));
                 assert_eq!(handle.usage().ok().unwrap().used, i64::try_from(used).unwrap());
@@ -541,6 +604,39 @@ fn a_message_is_read_as_it_was_stored() {
 }
 
 #[test]
+fn a_message_has_its_own_mailboxes() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        for (id, role) in [(1, Role::Inbox), (2, Role::Junk)] {
+            let mail = Mail {
+                role,
+                ..mail(id, b"body")
+            };
+            assert_eq!(mail.send(&store, &mut &b"body"[..]), Inserted::Committed);
+            let message = store.message(ALICE, id.into()).ok().unwrap();
+            assert_eq!(message.mailboxes, [i64::from(id)]);
+        }
+        assert_eq!(store.message(ALICE, 1).ok().unwrap().mailboxes, [1]);
+    });
+}
+
+#[test]
+fn a_mailbox_name_has_1_to_1024_bytes() {
+    on_both(|_, source| {
+        let data = Data::new();
+        data.empty().stores()[0].make_tables(ALICE, LIMIT).unwrap();
+        let store = data.on(source);
+        for length in [0, 1_025] {
+            let refused = store.add_mailbox(ALICE, Role::Inbox, &vec![7; length]);
+            assert_eq!(refused, Err(StoreError::NameLength), "{length}");
+        }
+        assert_eq!(mailboxes(&data), "0");
+        assert_eq!(store.add_mailbox(ALICE, Role::Inbox, &[7; 1_024]), Ok(1));
+        assert_eq!(store.add_mailbox(ALICE, Role::Junk, &[7]), Ok(2));
+    });
+}
+
+#[test]
 fn changes_loses_nothing_at_any_page_size() {
     on_both(|data, source| {
         let store = data.on(source);
@@ -558,7 +654,7 @@ fn changes_loses_nothing_at_any_page_size() {
         for max in (1..11).chain([usize::MAX]) {
             let (mut since, mut seen) = (0, Vec::new());
             while seen.len() < all.len() {
-                let changes = store.changes(ALICE, ItemType::EncryptedEmail, since, max);
+                let changes = store.changes(ALICE, ItemType::EncryptedEmail, since, most(max));
                 let changes = changes.ok().unwrap();
                 assert_eq!((changes.last_change, changes.min_retained), (9, 0));
                 // One more than the page, while there is one.
@@ -570,7 +666,10 @@ fn changes_loses_nothing_at_any_page_size() {
             assert_eq!(seen, all, "{max}");
         }
         // The other type has a log of its own.
-        let mailboxes = store.changes(ALICE, ItemType::Mailbox, 0, 9).ok().unwrap();
+        let mailboxes = store
+            .changes(ALICE, ItemType::Mailbox, 0, most(9))
+            .ok()
+            .unwrap();
         let rows: Vec<_> = mailboxes.rows.iter().map(row).collect();
         assert_eq!(
             (rows, mailboxes.last_change),
@@ -592,7 +691,7 @@ fn changes_and_state_are_read_together() {
             assert_eq!(send(&other, 2, b"body"), Inserted::Committed);
         });
         for expected in [1, 2] {
-            let changes = store.changes(ALICE, ItemType::EncryptedEmail, 0, 9);
+            let changes = store.changes(ALICE, ItemType::EncryptedEmail, 0, most(9));
             let changes = changes.ok().unwrap();
             assert_eq!(changes.rows.len(), expected);
             assert_eq!(changes.last_change, i64::try_from(expected).unwrap());
@@ -608,7 +707,7 @@ fn an_id_ahead_is_refused() {
             assert_eq!(send(&store, id, b"body"), Inserted::Committed);
         }
         let rows = |since| {
-            let changes = store.changes(ALICE, ItemType::EncryptedEmail, since, 9);
+            let changes = store.changes(ALICE, ItemType::EncryptedEmail, since, most(9));
             changes.map(|changes| changes.rows.len())
         };
         let refused = Err(StoreError::CannotCalculateChanges);
@@ -635,11 +734,11 @@ fn a_second_inbox_is_refused() {
         data.empty().stores()[0].make_tables(ALICE, LIMIT).unwrap();
         let store = data.on(source);
         let one = "1|junk|0A0B|0 1|1|1 1";
-        let both = "1|junk|0A0B|0,2|inbox||0 1|1|1,2|2|1 2";
+        let both = "1|junk|0A0B|0,2|inbox|78|0 1|1|1,2|2|1 2";
         for (role, name, answer, after) in [
             (Role::Junk, &[10, 11][..], Ok(1), one),
-            (Role::Junk, &[], Err(StoreError::MailboxExists), one),
-            (Role::Inbox, &[], Ok(2), both),
+            (Role::Junk, &[1], Err(StoreError::MailboxExists), one),
+            (Role::Inbox, b"x", Ok(2), both),
             (Role::Inbox, &[1], Err(StoreError::MailboxExists), both),
         ] {
             assert_eq!(store.add_mailbox(ALICE, role, name), answer);
@@ -659,14 +758,14 @@ fn one_of_many_makes_the_inbox() {
         let made = AtomicUsize::new(0);
         thread::scope(|scope| {
             for _ in 0..6 {
-                scope.spawn(|| match store.add_mailbox(ALICE, Role::Inbox, b"") {
+                scope.spawn(|| match store.add_mailbox(ALICE, Role::Inbox, b"x") {
                     Ok(1) => drop(made.fetch_add(1, Ordering::Relaxed)),
                     other => assert_eq!(other, Err(StoreError::MailboxExists)),
                 });
             }
         });
         assert_eq!(made.into_inner(), 1);
-        assert_eq!(mailboxes(&data), "1|inbox||0 1|1|1 1");
+        assert_eq!(mailboxes(&data), "1|inbox|78|0 1|1|1 1");
     });
 }
 
@@ -685,13 +784,13 @@ fn a_mailbox_that_fails_is_there_whole_or_not_at_all() {
             data.empty().stores()[0].make_tables(ALICE, LIMIT).unwrap();
             let mut store = data.on(source);
             fail_at(&mut store, &[step], BROKEN);
-            assert_eq!(store.add_mailbox(ALICE, Role::Inbox, b""), Err(BROKEN));
+            assert_eq!(store.add_mailbox(ALICE, Role::Inbox, b"x"), Err(BROKEN));
             let sent = [Step::Commit, Step::Committed].contains(&step);
             assert_eq!(store.is_settled(ALICE), !sent, "{step:?}");
             let made = step == Step::Committed;
-            let whole = "1|inbox||0 1|1|1 1";
+            let whole = "1|inbox|78|0 1|1|1 1";
             assert_eq!(mailboxes(&data), if made { whole } else { "0" }, "{step:?}");
-            let again = store.add_mailbox(ALICE, Role::Inbox, b"");
+            let again = store.add_mailbox(ALICE, Role::Inbox, b"x");
             let expected = if made {
                 Err(StoreError::MailboxExists)
             } else {

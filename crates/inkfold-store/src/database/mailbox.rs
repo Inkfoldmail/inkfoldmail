@@ -7,6 +7,9 @@ use super::read::ItemType;
 use super::{AccountStore, Step};
 use crate::{AccountUuid, StoreError};
 
+/// The most bytes of `enc_name` (SCR-061, section 2).
+const LONGEST_NAME: usize = 1_024;
+
 impl AccountStore {
     /// Returns the id, which is also the change that made it (SCR-038, decision 3).
     pub(crate) fn add_mailbox(
@@ -15,6 +18,9 @@ impl AccountStore {
         role: Role,
         enc_name: &[u8],
     ) -> Result<i64, StoreError> {
+        if !(1..=LONGEST_NAME).contains(&enc_name.len()) {
+            return Err(StoreError::NameLength);
+        }
         let lease = self.writer(a)?;
         self.step(Step::Begin, Some(&lease.0))?;
         let transaction = Transaction::new_unchecked(&lease.0, TransactionBehavior::Immediate)?;

@@ -241,6 +241,7 @@ fn every_error_has_a_text_of_its_own() {
             StoreError::CannotCalculateChanges,
             "cannot calculate the changes",
         ),
+        (StoreError::NameLength, "the name is empty or too long"),
         (
             StoreError::MailboxExists,
             "there is a mailbox with this role",

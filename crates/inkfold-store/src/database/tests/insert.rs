@@ -1,7 +1,7 @@
 //! *Insert a delivery*, on real files and on both sources.
 
 use std::io::{self, ErrorKind, Read};
-use std::path::Path;
+use std::num::NonZeroUsize;
 use std::process::Output;
 use std::sync::atomic::{AtomicBool, AtomicUsize};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -207,6 +207,10 @@ fn done(deleted: u64) -> Sweeping {
         deleted,
         strange: 0,
     }
+}
+
+fn most(max: usize) -> NonZeroUsize {
+    NonZeroUsize::new(max).unwrap()
 }
 
 /// Another id for each call, in every process.
@@ -969,7 +973,7 @@ fn calls() -> [(Call, &'static str, &'static str, usize); 11] {
         // What the handle of the user asks.
         (
             |store| {
-                let changes = store.changes(ALICE, ItemType::EncryptedEmail, 0, 9);
+                let changes = store.changes(ALICE, ItemType::EncryptedEmail, 0, most(9));
                 format!("{:?}", changes.map(|changes| changes.rows.len()))
             },
             "Err(Busy)",
@@ -1000,7 +1004,7 @@ fn calls() -> [(Call, &'static str, &'static str, usize); 11] {
             0,
         ),
         (
-            |store| format!("{:?}", store.add_mailbox(ALICE, Role::Junk, b"")),
+            |store| format!("{:?}", store.add_mailbox(ALICE, Role::Junk, b"x")),
             "Err(Busy)",
             "Err(MailboxExists)",
             3,
@@ -1179,7 +1183,7 @@ fn the_transaction_holds_the_write_lock_from_its_start() {
         });
         assert_eq!(send(&store, 2, b"body"), Inserted::Committed);
         assert_eq!(std::mem::take(&mut *locked.lock().unwrap()), STEPS[4..13]);
-        let again = store.add_mailbox(ALICE, Role::Inbox, b"");
+        let again = store.add_mailbox(ALICE, Role::Inbox, b"x");
         assert_eq!(again, Err(StoreError::MailboxExists));
         assert_eq!(*locked.lock().unwrap(), [Step::Begun, Step::RollBack]);
     });

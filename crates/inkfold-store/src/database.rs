@@ -138,6 +138,15 @@ impl Drop for Only {
     }
 }
 
+/// The data directory without a link in its path.
+fn resolved(data: &Path) -> Result<PathBuf, StoreError> {
+    if data.is_absolute() {
+        Ok(data.canonicalize()?)
+    } else {
+        Err(StoreError::RelativePath)
+    }
+}
+
 /// The account databases. Every connection that the store uses comes out of here, checked. By itself it gives
 /// nobody anything: [`MessageStore`](crate::MessageStore) and the four types of calls do.
 ///
@@ -154,8 +163,7 @@ pub struct AccountStore {
     settled: Mutex<HashSet<AccountUuid>>,
     /// `None` outside the tests of this module.
     hook: Option<Hook>,
-    /// `None` only in tests, which open several stores in place of several processes.
-    _only: Option<Only>,
+    _only: Only,
 }
 
 impl AccountStore {
@@ -166,28 +174,20 @@ impl AccountStore {
     /// another name. [`StoreError::RelativePath`]: the bundled `SQLite` reads a name that starts with `file:`
     /// as a URI. [`StoreError::Disk`] if the directory is not there.
     pub fn new(data: &Path, databases: impl Databases + 'static) -> Result<Arc<Self>, StoreError> {
-        Self::open(data, databases, true).map(Arc::new)
+        let data = resolved(data)?;
+        let only = Only::new(&data)?;
+        Ok(Arc::new(Self::on(data, databases, only)))
     }
 
-    /// Tests open several, in place of several processes. Then `only` is false.
-    fn open(
-        data: &Path,
-        databases: impl Databases + 'static,
-        only: bool,
-    ) -> Result<Self, StoreError> {
-        if !data.is_absolute() {
-            return Err(StoreError::RelativePath);
-        }
-        let data = data.canonicalize()?;
-        let only = only.then(|| Only::new(&data)).transpose()?;
-        Ok(Self {
+    fn on(data: PathBuf, databases: impl Databases + 'static, only: Only) -> Self {
+        Self {
             databases: Box::new(databases),
             blobs: FsBlobStore::new(data.clone()),
             data,
             settled: Mutex::default(),
             hook: None,
             _only: only,
-        })
+        }
     }
 
     fn step(&self, step: Step, conn: Option<&Connection>) -> Result<(), StoreError> {

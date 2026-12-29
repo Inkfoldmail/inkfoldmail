@@ -117,11 +117,12 @@ impl FsBlobStore {
     ///
     /// `is_referred` says whether a blob is still in use. If it fails, the sweep stops with that error.
     ///
-    /// The caller has two duties, or stored mail is lost:
-    /// - no database row of this account that names a blob is committed between the answer and the deletion,
-    ///   that is, while the sweep runs;
-    /// - a row is committed less than 1 hour after the last byte of its blob was written, or not at all.
-    ///   A blob keeps that time when it gets its final name.
+    /// A blob is deleted for good as soon as the question is answered with no, so the question must be
+    /// answered inside the database transaction that shuts the writers of this account out.
+    ///
+    /// The age protects no blob by itself: a blob keeps the time of its last byte when it gets its final
+    /// name, and clocks jump. So whoever commits a row that names a blob first checks, inside that write
+    /// transaction, that [`get`](BlobStore::get) finds it. Without both, stored mail is lost.
     ///
     /// # Errors
     /// Files deleted before the error stay deleted. The sweep can be repeated.
@@ -134,6 +135,9 @@ impl FsBlobStore {
         let account = AccountPaths::new(&self.data, a);
         self.require_account(&account)?;
         let mut swept = Swept::default();
+        if !self.has_dir(&account.blobs)? {
+            return Ok(swept);
+        }
         for first in self.entries(&account.blobs)? {
             let first = first?;
             if first.stat.is_dir && first.path == account.tmp {
@@ -204,9 +208,19 @@ impl FsBlobStore {
     }
 
     fn require_account(&self, account: &AccountPaths) -> Result<(), StoreError> {
-        found(self.disk.stat(&account.account))?
-            .map(|_| ())
-            .ok_or(StoreError::NoSuchAccount)
+        if self.has_dir(&account.account)? {
+            Ok(())
+        } else {
+            Err(StoreError::NoSuchAccount)
+        }
+    }
+
+    /// Fails for anything that is not a real directory: a link could lead into another account (INV-11).
+    fn has_dir(&self, path: &Path) -> Result<bool, StoreError> {
+        match found(self.disk.stat(path))? {
+            Some(stat) if !stat.is_dir => Err(StoreError::Disk(ErrorKind::NotADirectory)),
+            stat => Ok(stat.is_some()),
+        }
     }
 
     /// Turns "not found" into the thing that is missing: the account, or else the blob.
@@ -254,6 +268,7 @@ impl BlobStore for FsBlobStore {
         budget: &mut Budget,
     ) -> Result<(), StoreError> {
         let account = AccountPaths::new(&self.data, a);
+        self.require_account(&account)?;
         self.make_dir(&account, &account.blobs)?;
         self.make_dir(&account, &account.tmp)?;
         let tmp = account.blob(b).tmp;

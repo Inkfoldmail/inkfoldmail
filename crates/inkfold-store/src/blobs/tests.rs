@@ -322,7 +322,10 @@ fn a_failed_write_keeps_no_temporary_file() {
             .store()
             .put_tmp(ACCOUNT, id(0), &mut Slowly(&contents[0]), budget);
         if result.is_ok() {
-            assert_eq!(at, 7, "2 directories, 1 file, 3 writes and 1 sync");
+            assert_eq!(
+                at, 8,
+                "1 look at the account, 2 directories, 1 file, 3 writes and 1 sync"
+            );
             break;
         }
         assert_eq!(result, Err(StoreError::NoSpace));

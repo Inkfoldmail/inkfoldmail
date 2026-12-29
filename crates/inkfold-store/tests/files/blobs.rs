@@ -1,6 +1,6 @@
 use std::fs;
 use std::io::{self, ErrorKind, Read};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -393,6 +393,37 @@ fn a_sweep_leaves_unknown_names_alone() {
     for path in files.iter().chain(&directories) {
         assert!(vault.blobs().join(path).exists(), "{path}");
     }
+}
+
+const NOT_A_DIRECTORY: StoreError = StoreError::Disk(ErrorKind::NotADirectory);
+
+#[test]
+fn inv_11_a_sweep_does_not_follow_a_link_to_the_blobs_of_another_account() {
+    let vault = Vault::new("link-blobs");
+    vault.save(BOB, BLOB, b"bob").unwrap();
+    vault.put(BOB, number(1), b"bob").unwrap();
+    let bobs = vault
+        .data
+        .join("accounts/b0b0b0b0-b0b0-b0b0-b0b0-b0b0b0b0b0b0/blobs");
+    symlink(&bobs, vault.blobs()).unwrap();
+    let later = SystemTime::now() + 2 * HOUR;
+    let swept = vault.store.sweep(ALICE, later, &mut |_| Ok(false));
+    assert_eq!(swept, Err(NOT_A_DIRECTORY));
+    assert_eq!(vault.read(BOB, BLOB).unwrap(), b"bob");
+    assert_eq!(fs::read_dir(bobs.join("tmp")).unwrap().count(), 1);
+}
+
+#[test]
+fn inv_11_nothing_is_written_through_a_link_to_another_account() {
+    let vault = Vault::new("link-account");
+    let alice = vault.data.join(ALICE_DIR);
+    let bob = vault
+        .data
+        .join("accounts/b0b0b0b0-b0b0-b0b0-b0b0-b0b0b0b0b0b0");
+    fs::remove_dir(&alice).unwrap();
+    symlink(&bob, &alice).unwrap();
+    assert_eq!(vault.put(ALICE, BLOB, b"alice"), Err(NOT_A_DIRECTORY));
+    assert_eq!(fs::read_dir(&bob).unwrap().count(), 0);
 }
 
 const LARGE: usize = 64 * 1024 * 1024;

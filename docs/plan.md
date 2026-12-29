@@ -129,7 +129,7 @@ card's own branch and arrives here when that card merges.
 | [T23b](../plan/tasks/T23.md) | the queue, the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | none | none | waits for SCR-076 and SCR-077; after sending and receiving |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
-| [T26c1](../plan/tasks/T26.md) | push: the handles in the store (outline) | none | none | waits for SCR-077, T16b5 and T16c |
+| [T26c1](../plan/tasks/T26.md) | push: the handles in the store (outline) | none | none | waits for the CEO (SCR-077, decision 3), SCR-077, T16b5 and T16c |
 | [T26c2](../plan/tasks/T26.md) | push: the vault around it (outline) | none | none | waits for T26a, T26b, T26c1, T17, T18b2 and T20d |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |

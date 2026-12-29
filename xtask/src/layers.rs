@@ -1,15 +1,20 @@
 //! `check-layers`: the allow-matrix of spec B4, kept in `xtask/layers.txt`.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::path::Path;
 
 use crate::cargo::Package;
 use crate::error::{Error, Result};
 
 pub const FILE: &str = "xtask/layers.txt";
 
+/// How cargo names crates.io as the source of a dependency.
+const CRATES_IO: &str = "registry+https://github.com/rust-lang/crates.io-index";
+
 #[derive(Default)]
 pub struct Layers<'a> {
     allow: BTreeMap<&'a str, BTreeSet<&'a str>>,
+    dev_allow: BTreeMap<&'a str, BTreeSet<&'a str>>,
     dev_only: BTreeSet<&'a str>,
     never: Vec<(&'a str, &'a str)>,
 }
@@ -22,8 +27,17 @@ impl<'a> Layers<'a> {
             match words[..] {
                 [] => {}
                 [first, ..] if first.starts_with('#') => {}
+                // The words of a comment at the end of a line would be allowed as crates.
+                _ if words.iter().any(|word| word.starts_with('#')) => {
+                    let why = "a comment needs a line of its own".into();
+                    return Err(Error::Line(FILE, index + 1, why));
+                }
                 ["allow", name, ref dependencies @ ..] if !dependencies.is_empty() => {
                     layers.allow.entry(name).or_default().extend(dependencies);
+                }
+                ["dev-allow", name, ref dependencies @ ..] if !dependencies.is_empty() => {
+                    let allowed = layers.dev_allow.entry(name).or_default();
+                    allowed.extend(dependencies);
                 }
                 ["dev-only", name] => {
                     layers.dev_only.insert(name);
@@ -43,13 +57,19 @@ impl<'a> Layers<'a> {
 
     /// Every way in which `packages`, the first-party crates, break the matrix.
     pub fn violations(&self, packages: &[Package]) -> Vec<String> {
-        let first_party: BTreeSet<&str> = packages.iter().map(|p| p.name.as_str()).collect();
+        let first_party: BTreeMap<&str, Option<&Path>> = packages
+            .iter()
+            .map(|p| (p.name.as_str(), p.manifest_path.parent()))
+            .collect();
         let mut found = Vec::new();
 
         // A misspelt crate name would otherwise be a rule that silently never applies.
         let never = self.never.iter().flat_map(|(name, target)| [name, target]);
-        for name in self.allow.keys().chain(&self.dev_only).chain(never) {
-            if !first_party.contains(name) {
+        for name in (self.allow.keys().chain(self.dev_allow.keys()))
+            .chain(&self.dev_only)
+            .chain(never)
+        {
+            if !first_party.contains_key(name) {
                 found.push(format!(
                     "{FILE} names {name}, which is not a crate of this workspace"
                 ));
@@ -60,20 +80,34 @@ impl<'a> Layers<'a> {
             let name = package.name.as_str();
             for dependency in &package.dependencies {
                 let on = dependency.name.as_str();
-                if self.dev_only.contains(on) {
+                let is_in = |lines: &BTreeMap<_, BTreeSet<_>>| {
+                    lines.get(name).is_some_and(|allowed| allowed.contains(on))
+                };
+                let dev_only = self.dev_only.contains(on);
+                if dev_only || (is_in(&self.dev_allow) && !is_in(&self.allow)) {
                     if dependency.kind.as_deref() != Some("dev") {
                         found.push(format!("{name} may use {on} as a dev-dependency only"));
                     }
-                } else if !self
-                    .allow
-                    .get(name)
-                    .is_some_and(|allowed| allowed.contains(on))
-                {
+                } else if !is_in(&self.allow) {
                     found.push(format!("{name} may not depend on {on}"));
                 }
-                if first_party.contains(on) && dependency.source.is_some() {
+                let source = dependency.source.as_deref();
+                if let Some(folder) = first_party.get(on) {
+                    if source.is_some() {
+                        found.push(format!(
+                            "{name} takes {on} from a registry, not from this workspace"
+                        ));
+                    } else if dependency.path.is_none() || dependency.path.as_deref() != *folder {
+                        let path = dependency.path.as_deref().unwrap_or(Path::new("no path"));
+                        found.push(format!(
+                            "{name} takes {on} from {}, which is not the crate of this workspace",
+                            path.display()
+                        ));
+                    }
+                } else if source != Some(CRATES_IO) {
+                    let source = source.unwrap_or("a path");
                     found.push(format!(
-                        "{name} takes {on} from a registry, not from this workspace"
+                        "{name} takes {on} from {source}, not from crates.io"
                     ));
                 }
             }
@@ -116,15 +150,23 @@ mod tests {
     use super::*;
     use crate::cargo::Dependency;
 
-    /// `("a", &["b", "dev:c", "build:d", "registry:e"])`
-    fn package((name, dependencies): (&str, &[&str])) -> Package {
+    /// `("a", &["b", "dev:c", "build:d", "registry:e", "path:f"])`. Without `registry` or `path` the
+    /// dependency has the source it should have: none for a crate in `first_party`, else crates.io.
+    fn package((name, dependencies): (&str, &[&str]), first_party: &[&str]) -> Package {
         let dependencies = dependencies
             .iter()
             .map(|text| {
                 let (kind, name) = text.split_once(':').unwrap_or(("", text));
                 Dependency {
                     name: name.into(),
-                    source: (kind == "registry").then(|| "registry+x".into()),
+                    source: match kind {
+                        "registry" => Some("registry+x".into()),
+                        "path" => None,
+                        _ => (!first_party.contains(&name)).then(|| CRATES_IO.into()),
+                    },
+                    path: first_party
+                        .contains(&name)
+                        .then(|| format!("/{name}").into()),
                     kind: matches!(kind, "dev" | "build").then(|| kind.into()),
                 }
             })
@@ -132,14 +174,16 @@ mod tests {
         Package {
             name: name.into(),
             dependencies,
-            manifest_path: "".into(),
+            manifest_path: format!("/{name}/Cargo.toml").into(),
             publish: None,
             targets: Vec::new(),
         }
     }
 
     fn violations(rules: &str, packages: &[(&str, &[&str])]) -> Vec<String> {
-        let packages: Vec<Package> = packages.iter().copied().map(package).collect();
+        let names: Vec<&str> = packages.iter().map(|(name, _)| *name).collect();
+        let packages = packages.iter().map(|p| package(*p, &names));
+        let packages: Vec<Package> = packages.collect();
         Layers::parse(rules).unwrap().violations(&packages)
     }
 
@@ -200,9 +244,53 @@ mod tests {
             violations("allow aa x", &[("a", &[])]),
             ["xtask/layers.txt names aa, which is not a crate of this workspace"]
         );
-        for line in ["alow a b", "allow a", "never a", "dev-only a b"] {
+        for line in [
+            "alow a b",
+            "allow a",
+            "never a",
+            "dev-only a b",
+            "dev-allow a",
+        ] {
             assert!(Layers::parse(line).is_err(), "{line}");
         }
+    }
+
+    #[test]
+    fn a_comment_after_a_statement_is_refused() {
+        for line in ["allow a b # c", "allow a b #c", "dev-allow a b # c"] {
+            assert!(Layers::parse(line).is_err(), "{line}");
+        }
+        assert!(Layers::parse("# c\n  # allow a b\nallow a b").is_ok());
+    }
+
+    #[test]
+    fn a_third_party_crate_comes_from_crates_io_only() {
+        assert_eq!(violations("allow a x", &[("a", &["x"])]), [""; 0]);
+        assert_eq!(
+            violations("allow a x y", &[("a", &["path:x", "registry:y"])]),
+            [
+                "a takes x from a path, not from crates.io",
+                "a takes y from registry+x, not from crates.io"
+            ]
+        );
+    }
+
+    #[test]
+    fn dev_allow_allows_a_dev_dependency_only() {
+        let rules = "dev-allow a x";
+        assert_eq!(violations(rules, &[("a", &["dev:x"])]), [""; 0]);
+        assert_eq!(
+            violations(rules, &[("a", &["x", "build:x"])]),
+            ["a may use x as a dev-dependency only"; 2]
+        );
+        assert_eq!(
+            violations("allow a x\ndev-allow a x", &[("a", &["x"])]),
+            [""; 0]
+        );
+        assert_eq!(
+            violations("dev-allow aa x", &[("a", &[])]),
+            ["xtask/layers.txt names aa, which is not a crate of this workspace"]
+        );
     }
 
     /// The three layering rules under the table in B4, against the real file.

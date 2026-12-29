@@ -1,4 +1,4 @@
-# SCR-011: B4 leaves four parts of the allow-matrix open
+# SCR-011: B4 leaves parts of the allow-matrix open
 
 - Status: Draft
 - Date: 2026-12-28
@@ -6,13 +6,13 @@
 - Spec sections changed: B4
 - Protected parts touched: none
 - Human review needed: CEO only
-- Sources: task card T01, deliverable 4
+- Sources: task card T01, deliverable 4; the review of T01, finding 9 (changes 5 to 8, added by T01b)
 
 ## Summary
 
-`cargo xtask check-layers` turns B4 into rules that a program applies, and in four places B4 does not
-say enough for that. T01 took the strictest reading each time, so nothing is blocked. This request asks
-for each reading to be confirmed or replaced.
+`cargo xtask check-layers` turns B4 into rules that a program applies, and in several places B4 does
+not say enough for that. T01 took a working reading each time, so nothing is blocked. This request asks the
+CEO to confirm or replace each reading. It decides none of them.
 
 ## Changes
 
@@ -51,9 +51,43 @@ for each reading to be confirmed or replaced.
   With this reading the test kit itself has no allowed dependency until its card adds a line.
 - **Invariants and tests**: `a_dev_only_crate_never_ships`.
 
+### Change 5: B4, layering rule 1
+- **Now**: "`inkfold-admin-api` depends on `inkfold-tenancy` at system scope only and never sees
+  account-database types."
+- **Proposed**: the same sentence, followed by: "The check applies this as: `inkfold-admin-api` never reaches
+  `inkfold-store`, directly or through another crate."
+- **Why**: the rule names no crate, and the matrix line `never inkfold-admin-api inkfold-store` is a reading.
+  B4 puts `AccountDbPool` in `inkfold-tenancy`, which the admin crate may use, so the check does not see
+  the admin crate use that type. That part stays with review.
+- **Invariants and tests**: `the_real_file_holds_the_layering_rules`, as for change 1.
+
+### Change 6: B4, table, versions and features
+- **Now**: for example `pgp` with `features = ["pqc"]`, `mail-parser ≥ 1.0.6`, `opaque-ke 4.0.1` and
+  `rusqlite (bundled)`
+- **Proposed**: the same rows, followed by: "The matrix checks names and sources only. Versions and features
+  are pinned in the manifests and in `Cargo.lock`, and reviewed there."
+- **Why**: `cargo xtask check-layers` compares no version and no feature. Only `xtask/README.md` says so.
+- **Invariants and tests**: none.
+
+### Change 7: B4, table, `inkfold-smtp-codec` and `inkfold-evp`
+- **Now**: "core only" and "`no_std`"
+- **Proposed**: the same words, followed by: "`#![no_std]` in the crate says so. No test checks that the line
+  stays."
+- **Why**: T01 put the attribute in both stubs, and nothing fails when somebody removes it.
+- **Invariants and tests**: none today. The CEO may ask for one instead.
+
+### Change 8: B4, table, dev-dependencies
+- **Now**: the column does not say whether it covers dev-dependencies.
+- **Proposed**: "Each dev-dependency needs a line of its own too: `dev-allow` for a crate that only tests
+  use."
+- **Why**: T01 read the column as covering every kind of dependency. The one exception is
+  `inkfold-testkit`, by change 4.
+- **Invariants and tests**: `every_kind_of_dependency_needs_a_line` and
+  `dev_allow_allows_a_dev_dependency_only`.
+
 ## What this does not change
 
-The other rows of the table and layering rules 1 and 2 were copied into `xtask/layers.txt` as written.
+The other rows of the table and layering rule 2 were copied into `xtask/layers.txt` as written.
 
 ## Effects elsewhere
 
@@ -62,4 +96,8 @@ also `CODEOWNERS`.
 
 ## Open questions
 
-None beyond the four above. Recommendation: accept all four.
+1. Each of the eight changes above is a working reading that waits for the CEO. T01 recommended accepting
+   changes 1 to 4. T01b adds 5 to 8 as they stand in the code and recommends nothing.
+2. Are `inkfoldmail-admin` and `inkfoldmail` vault binaries in the sense of layering rule 3? Today only
+   `vault-core` and `vault-auth` have a `never` line. The other two have no allowed dependency at all yet
+   (change 3), so nothing is linked into them until a card asks for a line.

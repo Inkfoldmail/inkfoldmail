@@ -15,6 +15,8 @@ pub enum Error {
     Json(String, serde_json::Error),
     /// A line of a data file in this repository makes no sense.
     Line(&'static str, usize, String),
+    /// There is nothing to compare: no base is known, or nothing changed since.
+    NoBase(String),
     /// Anything else that makes the input unusable.
     Input(String),
 }
@@ -35,7 +37,7 @@ impl fmt::Display for Error {
                 write!(f, "`{command}` printed unexpected JSON: {source}")
             }
             Self::Line(file, line, why) => write!(f, "{file} line {line}: {why}"),
-            Self::Input(why) => f.write_str(why),
+            Self::NoBase(why) | Self::Input(why) => f.write_str(why),
         }
     }
 }

@@ -1,6 +1,6 @@
 # SCR-029: The replies of the SMTP session that B5.1 does not give
 
-- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first draft, then the corrected text) and the CTO's read of the whole text. Card T12a is being built on it (pull request 24). `spec/SPEC.md` is not edited here: the text below is what B5.1 gains
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first draft, then the corrected text) and the CTO's read of the whole text. Card T12a is being built on it (pull request 24). Amendment 1, at the end, changed rows 12, 27, 34 and 40 and rules 2, 7, 16 and 17 in place after the Fable 5.2 review of that pull request. `spec/SPEC.md` is not edited here: the text below is what B5.1 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2), drafted by an agent
 - Spec sections changed: B5.1
@@ -50,7 +50,7 @@ enhanced code. It calls itself "a non-exclusive list".
 
 | Row | Case | Reply | Session | Source |
 |---|---|---|---|---|
-| 12 | Accepted | `220`, bare | goes on in TLS, in the state before `EHLO`: `MAIL` without a new `EHLO` or `HELO` is row 11 | RFC 3207 §4: "220 Ready to start TLS" (rule 2). The state: §4.2, "the SMTP protocol is reset to the initial state" |
+| 12 | Accepted | `220 Ready to start TLS` | goes on in TLS, in the state before `EHLO`: `MAIL` without a new `EHLO` or `HELO` is row 11 | RFC 3207 §4: "220 Ready to start TLS" (rule 2). The state: §4.2, "the SMTP protocol is reset to the initial state" |
 | 13 | Before `EHLO`, after `HELO`, with a transaction open, or after TLS | `503 5.5.1` | goes on | The texts are silent. RFC 3207 §4 names `220`, `501` and `454` only. *Judgment*: the general reply for a command out of order |
 | 14 | The edge cannot start TLS now | `454 4.7.0` | goes on | RFC 3207 §4: "454 TLS not available due to temporary reason" |
 | 15 | The handshake fails | none | closes | The texts are silent on the server. *Judgment*: nothing more is sent in the clear |
@@ -75,14 +75,14 @@ enhanced code. It calls itself "a non-exclusive list".
 
 | Row | Case | Reply | Session | Source |
 |---|---|---|---|---|
-| 27 | `DATA` accepted | `354` | goes on | RFC 5321 §3.3: "If accepted, the SMTP server returns a 354 Intermediate reply" |
+| 27 | `DATA` accepted | `354 Start mail input` | goes on | RFC 5321 §3.3: "If accepted, the SMTP server returns a 354 Intermediate reply" |
 | 28 | `DATA` without `MAIL` or without a recipient | `503 5.5.1` | goes on, the state is unchanged | RFC 5321 §3.3 allows `503` or `554`. `503` is *judgment*: one reply for every command out of order |
 | 29 | `DATA` after a chunk of the same message, or in a failed transaction | `503 5.5.1` | goes on, the transaction is failed | RFC 3030 §2: "DATA and BDAT commands cannot be used in the same transaction." It names `503`. The failed state: "The state resulting from this error is indeterminate." (rule 6) |
 | 30 | `BDAT` without `MAIL`, without a recipient, after `HELO`, or in a failed transaction | `503 5.5.1`, after its bytes were read and dropped | goes on. An open transaction is failed, or over if this chunk was the last (rule 6) | RFC 3030 §2: "Any BDAT command sent after the BDAT LAST is illegal and MUST be replied to with a 503". The `503` of the other cases: RFC 5321 §4.1.4, as in row 11. The failed state: RFC 3030 §2, "The resulting state from a failed BDAT command is indeterminate." Departure from RFC 5321 §4.1.4, "the SMTP server MUST stay in the same state" (rule 6) |
 | 31 | A chunk that is not the last | `250 2.0.0` | goes on | RFC 3030 §2: "A 250 response MUST be sent to each successful BDAT data block within a mail transaction." |
 | 32 | The message is stored | `250 2.6.0` | goes on | B5.3 for the moment: "only then reply `250`". The code: RFC 2034 §6, an example: "S: 250 2.6.0 Message accepted" |
 | 33 | The message is larger than 52,428,800 bytes: by `DATA`, or in the first chunk that does not fit. Later chunks of that message are row 30, although the codec says `OverBudget` in each | `552 5.3.4`, at `EndOfData` or at the `EndOfChunk` of that first chunk | goes on. The transaction is over after `DATA` or a last chunk, and failed after any other chunk (rule 6) | RFC 1870 §4: "will be rejected with a permanent failure (552) reply code" |
-| 34 | No room: the caps on sealed size, or a full spool | `452 4.3.1` | goes on | B5.1, B3.3 and B5.3 |
+| 34 | No room: the caps on sealed size, or a full spool. Said at the end of the message only | `452 4.3.1` | goes on | B5.1, B3.3 and B5.3 |
 | 35 | More than 52,428,800 bytes were read and dropped in this session | `552 5.3.4` if the `DATA` or the chunk being dropped is refused for its size (row 33); otherwise `421 4.3.0 <name>` | closes | Departure from RFC 3030 §2, because the bytes would otherwise have no end. For `552`: RFC 1870 §4, as in row 33, and departure from RFC 5321 §3.8 in the close (rule 7) |
 
 ### Errors that end the session
@@ -93,7 +93,7 @@ enhanced code. It calls itself "a non-exclusive list".
 | 37 | Bytes after `DATA` or `STARTTLS` and before the reply (`EarlyBytes`), whatever that reply would be | `554 5.5.1` | closes | B5.1 has a bare `554` after `DATA`, and an empty buffer after `STARTTLS`. The enhanced code and the close are new (rules 1 and 9). Departure from RFC 5321 §3.8. For `STARTTLS` also from RFC 2920 §3.2 and from the list of replies in RFC 3207 §4 |
 | 38 | A bad `BDAT` line (`BadChunkSize`) | `501 5.5.4` | closes | SCR-024, accepted. Departure from RFC 5321 §3.8 |
 | 39 | A command line above 512 bytes, its CRLF included (`LineTooLong`) | `500 5.5.2` | closes | RFC 5321 §4.3.2: `500` is for the "command line too long" case. Departure from §3.8 in the close (rule 9), and from three extensions in the length (rule 8) |
-| 40 | A deadline passed | `421 4.4.2 <name>` | closes | RFC 5321 §3.8 allows the close: "After a timeout, as specified in Section 4.5.3.2, occurs waiting for the client to send a command or data." That `421` goes with it is *judgment* |
+| 40 | A deadline passed while waiting for a command or for the bytes of a message | `421 4.4.2 <name>` | closes | RFC 5321 §3.8 allows the close: "After a timeout, as specified in Section 4.5.3.2, occurs waiting for the client to send a command or data." That `421` goes with it is *judgment* |
 | 41 | `NothingToAnswer`, a defect of ours | `421 4.3.0 <name>` | closes | RFC 5321 §3.8 allows `421` and a close when the service must stop. *Judgment* that a defect is such a case |
 
 ## Where each enhanced code comes from
@@ -133,7 +133,8 @@ For early bytes the proposal is `5.5.1`: the bytes came out of sequence, and it 
 protocol group that Table 1 lists with `554` (*judgment*).
 *Cost:* the reply to early bytes is no longer the bare `554` of B5.1.
 
-**2. The `220` after `STARTTLS` stays bare**, as RFC 3207 §4 and its example in §5 show it: "S: 220 Go ahead".
+**2. The `220` after `STARTTLS` stays bare**, as RFC 3207 §4 and its example in §5 show it: "S: 220 Go ahead". "Bare"
+means without an enhanced code. The text behind the code is that of RFC 3207 §4.
 *Judgment:* this is a departure from the letter of RFC 2034 §4, quoted in rule 1. Table 1 does list `220` with
 two codes, X.5.0 and X.7.0, so a code would have been possible.
 *Cost:* a client that insists on a code in every `2xx` line would miss it here.
@@ -184,14 +185,18 @@ chunk nor `RSET`, gets a permanent `503` for its next `MAIL`. So an unrelated me
 
 **7. In one session at most 52,428,800 bytes are read and dropped, whatever the reason.** The number is the limit
 B5.1 advertises: "`SIZE 52428800`". There is one count for the session. It starts with the first refused chunk, or
-with the first bytes of a `DATA` that do not fit, whether or not a `MAIL` was given. It takes in a message that is
+with the first bytes of a `DATA` that do not fit (counted on the wire: the stuffed dots of that message and its
+last line are part of it), whether or not a `MAIL` was given. It takes in a message that is
 too large, a `BDAT` out of place and a `BDAT` in a failed transaction. Nothing starts it again: not `MAIL`,
 `RSET`, `EHLO` or TLS.
+Bytes handed on to a message that is later abandoned or refused are bounded by the three messages of rule 13, not
+by this count, except as the next sentences say.
 Past the bound the session answers and closes. If the `DATA` or the chunk being dropped is refused for its size,
 the reply is `552 5.3.4`, so an honest sender learns at once that the message is too large for ever. In every other
 case, a chunk that gets `503` included, it is `421 4.3.0`. Also when the bound is passed in a later chunk of a message
-whose first refused chunk already had its `552`. A chunk that is read whole and refused only at its end (rows 21 and 34)
-counts as dropped.
+whose first refused chunk already had its `552`. A `DATA` message or a last chunk that is read whole and refused only at its
+end counts as dropped, by the bytes handed on; of a message in chunks only its last chunk counts. If that passes the
+bound, the reply is `421 4.3.0` and a close.
 RFC 3030 §2: "the receiver-SMTP MUST accept and discard the associated message data before sending the appropriate
 5XX or 4XX code". That sentence has no upper bound, so the close is a departure, and *judgment*. The codec follows a
 chunk of any size it can count, so without a bound one `BDAT` could go on for ever. The `552` with a close departs
@@ -268,13 +273,18 @@ cites RFC 5321 §4.5.3.2, which supports neither reading. Its ten minutes are th
 server SHOULD have a timeout of at least 5 minutes while it is awaiting the next command from the sender." For
 the client it says "the overall timeout is inherently proportional to the size of the message", which is against
 a total. *Judgment.*
+The TLS handshake has 5 minutes, counted from the `220`. The last reply of a session gets 5 minutes, but after a deadline
+has passed, and for a client turned away at the door, it gets one try and no wait. A handshake that takes longer is row 15, and a
+reply that cannot be written in its time is a close with no `421`, because part of a reply may be out. *Judgment*: the
+texts give no time for either.
 *Cost:* a client that sends one byte every nine minutes holds its place. Five networks with five sessions each
 fill the 25 places of a five-account install (card T12, OP-3).
 
 **17. Which check comes first.** A command is checked for its place, then a `MAIL` for the limit of three
 messages, then the path, then the parameters, then `SIZE` against the limit, then a `RCPT` for the limit of 100
 recipients. `Recipients` is asked last. So recipient 101 gets `452` whether it exists or not. Of two bad parameters
-on one line the first from the left gives the reply. The first failure gives the reply. An error of the codec comes
+on one line the first from the left gives the reply. A malformed command is row 10 wherever it stands, and changes no
+state. The first failure gives the reply. An error of the codec comes
 before all of these, so early bytes after a `DATA` out of place are row 37. *Judgment:* the texts give no order.
 *Cost:* none known.
 
@@ -318,11 +328,14 @@ Under "Extensions advertised", added:
 
 Under "Limits", added:
 
-> The 10 minutes for DATA are the longest wait for the next bytes of a message, by `DATA` or by `BDAT`. A
+> The 10 minutes for DATA are the longest wait for the next bytes of a message, by `DATA` or by `BDAT`. The TLS
+> handshake has 5 minutes from the `220`. The last reply of a session has 5 minutes, or one try and no wait
+> after a deadline has passed or when the client is turned away at the door. A
 > message counts toward the 3 once its `DATA` or its first `BDAT` was accepted, stored or not. In one
-> session at most 52,428,800 bytes are read and dropped, whatever the reason: a message that is too large, a
-> `BDAT` out of place, a `BDAT` in a failed transaction. There is one count for each session, and it never starts
-> again. Past it → `552 5.3.4` if the bytes being dropped were refused for their size, otherwise `421 4.3.0`, and
+> session at most 52,428,800 bytes are counted as read and dropped: the bytes of a `DATA` that do not fit, a
+> chunk that is refused, and what was handed on of a `DATA` message or of a last chunk that is refused only at its
+> end. Other bytes handed on to a message that is abandoned or refused are bounded by the 3 messages. There is one
+> count for each session, and it never starts again. Past it → `552 5.3.4` if the bytes being dropped were refused for their size, otherwise `421 4.3.0`, and
 > disconnect.
 
 Under "Smuggling defence (MUST)", in place of the line on bytes pipelined after `DATA`:
@@ -391,3 +404,26 @@ run in which a real client fails on it.
 - **A lowest rate for the data** (rule 16), left to SCR-003.
 - **The `MAIL` line above 512 bytes** (rule 8), left to a later request.
 - **`STARTTLS` after `HELO`** (row 13). It follows from rule 5: after `HELO` no extension is in force. Recommendation: keep it.
+
+## Amendment 1 (ruled by the CTO on 2026-12-28, after the Fable 5.2 review of pull request 24)
+
+The rows and rules above are changed in place. What changed:
+
+1. **Rows 12 and 27 have a text**: `220 Ready to start TLS` and `354 Start mail input`. In rule 2, "bare" means without an
+   enhanced code. RFC 5321 §4.2: "senders SHOULD NOT send bare codes". RFC 3207 §4: "220 Ready to start TLS".
+2. **Row 34: the store refuses a message at its end only.** A refusal in place of `354` would be a new row, by a change
+   request.
+3. **Rule 17:** a malformed command is row 10 wherever it stands, and changes no state. The codec does not say which verb it
+   was.
+4. **Rule 7:** a `DATA` message or a last chunk that is read whole and refused only at its end counts as dropped, by the
+   bytes handed on; of a message in chunks only its last chunk counts. If that passes the bound, the reply is
+   `421 4.3.0` and a close. Before, the sentence named only a chunk.
+5. **Rule 16:** the TLS handshake has 5 minutes, counted from the `220`. The last reply gets 5 minutes, but after a deadline
+   has passed, and for a client turned away at the door, it gets one try and no wait. A handshake that takes longer is row 15; a reply that cannot be written in its time is a
+   close with no `421`. Row 40 is a deadline passed while waiting for a command or for the bytes of a message.
+6. **Rule 7, one more sentence** (after the re-review): bytes handed on to a message that is later abandoned or refused
+   are bounded by the three messages of rule 13, not by the count, except what the rule counts of a message
+   refused only at its end.
+7. **The text B5.1 gains under "Limits"** now says what is counted and names the two times of rule 16; row 40 names
+   what is waited for; rule 7 says the count is taken on the wire. These are the reviewer's own words, from its
+   diff-only read after the merge of pull request 24.

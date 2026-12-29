@@ -1,0 +1,5 @@
+# contracts.lock holds the hash of every file here (spec B11.4), so git must not change their line endings.
+/spec/wire/** -text
+/spec/jmap/** -text
+/spec/*.sql -text
+/vectors/** -text

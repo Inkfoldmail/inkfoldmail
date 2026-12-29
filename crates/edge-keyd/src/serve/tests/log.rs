@@ -5,6 +5,7 @@ use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixDatagram;
 use std::pin::pin;
 use std::sync::OnceLock;
+use std::task::Poll;
 
 use super::*;
 
@@ -125,8 +126,11 @@ fn broken_listener() -> std::os::unix::net::UnixListener {
     OwnedFd::from(socket).into()
 }
 
-/// How often `serve` runs on in 50 ms when no `accept` works.
-fn polls_with(accept_pause: Duration) -> usize {
+/// The first run, the socket that is ready, and the end of the time take fewer.
+const ENOUGH: usize = 10;
+
+/// How often `serve` runs on within `time` when no `accept` works, counted up to [`ENOUGH`].
+fn polls_with(accept_pause: Duration, time: Duration) -> usize {
     let mut settings = settings(71);
     settings.accept_pause = accept_pause;
     let daemon = Daemon::new(settings, P256.load(7), TestFrames, FakeAudit::default());
@@ -137,10 +141,13 @@ fn polls_with(accept_pause: Duration) -> usize {
         let mut serving = pin!(serve(listener, daemon));
         let counted = poll_fn(|context| {
             polls += 1;
-            serving.as_mut().poll(context)
+            if polls == ENOUGH {
+                return Poll::Ready(());
+            }
+            serving.as_mut().poll(context).map(|_| ())
         });
-        let ended = timeout(Duration::from_millis(50), counted).await;
-        assert!(ended.is_err());
+        let ended = timeout(time, counted).await;
+        assert_eq!(ended.is_ok(), polls == ENOUGH);
     });
     polls
 }
@@ -148,10 +155,8 @@ fn polls_with(accept_pause: Duration) -> usize {
 #[test]
 fn an_accept_that_fails_is_logged_and_tried_again_after_the_pause() {
     capture();
-    // At least one try after the first. How many fit in depends on the machine.
-    assert!(polls_with(Duration::from_millis(1)) > 3);
+    assert_eq!(polls_with(Duration::from_millis(1), LONG), ENOUGH);
     assert!(output().contains("message=\"accept failed\" left_out=\"0\"\n"));
-    // The first run, the socket that is ready, and the end of the 50 ms. A loop without a rest has thousands.
-    let polls = polls_with(LONG);
-    assert!(polls < 10, "{polls}");
+    // A loop without a rest gets there at once.
+    assert!(polls_with(LONG, Duration::from_millis(50)) < ENOUGH);
 }

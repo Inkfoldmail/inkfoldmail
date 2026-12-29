@@ -1,11 +1,10 @@
 //! A file system in memory that keeps two states: what a running program sees, and what a crash leaves.
 //!
-//! The rules for a crash (task card T14, deliverable 6):
+//! The rules for a crash, "each name alone" (task card T14, deliverable 6):
 //! - a file that was not synced has any prefix of its bytes;
-//! - the operations on one name reach the disk in order, any number of the last ones is missing, but none
-//!   that a sync of a directory it touched had covered;
-//! - a rename is there as a whole or not at all;
-//! - different files are independent of each other.
+//! - each name in each directory is, on its own, in any state it had since that directory was last synced.
+//!   So after a rename that was not synced, a file can be under both names or under neither;
+//! - two names that survive a rename are links to one file: they show the same bytes.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -51,57 +50,16 @@ struct Inode {
     synced: usize,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 enum Place {
     File(usize),
     Foreign,
 }
 
-type Places = BTreeMap<Dir, Place>;
-
-#[derive(Clone, Copy)]
-enum Change {
-    Create(Dir, Place),
-    Rename(Dir, Dir),
-    Remove(Dir),
-}
-
-impl Change {
-    fn touches(self, dir: Dir) -> bool {
-        match self {
-            Self::Create(at, _) | Self::Remove(at) => at == dir,
-            Self::Rename(from, to) => from == dir || to == dir,
-        }
-    }
-
-    fn apply(self, places: &mut Places) {
-        match self {
-            Self::Create(at, place) => {
-                places.insert(at, place);
-            }
-            Self::Rename(from, to) => {
-                let place = places.remove(&from).unwrap();
-                places.insert(to, place);
-            }
-            Self::Remove(at) => {
-                places.remove(&at);
-            }
-        }
-    }
-}
-
-/// The history of one name.
-#[derive(Default)]
-struct History {
-    seen: Places,
-    on_disk: Places,
-    /// What `seen` has and `on_disk` may not have, in order.
-    pending: Vec<Change>,
-}
-
 #[derive(Default)]
 struct State {
-    names: BTreeMap<String, History>,
+    /// The states of each name since its directory was last synced. The last one is what a program sees.
+    names: BTreeMap<(Dir, String), Vec<Option<Place>>>,
     inodes: Vec<Inode>,
     devices: BTreeMap<Dir, u64>,
     operations: usize,
@@ -109,29 +67,30 @@ struct State {
     error: Option<ErrorKind>,
     crashed: bool,
     most_bytes: u64,
+    syncs: usize,
     syncs_blocked: bool,
     sync_waits: bool,
 }
 
 impl State {
-    fn change(&mut self, name: &str, change: Change) {
-        let history = self.names.entry(name.to_owned()).or_default();
-        change.apply(&mut history.seen);
-        history.pending.push(change);
+    fn set(&mut self, dir: Dir, name: &str, place: Option<Place>) {
+        let key = (dir, name.to_owned());
+        let states = self.names.entry(key).or_insert_with(|| vec![None]);
+        states.retain(|state| *state != place);
+        states.push(place);
     }
 
     fn seen(&self, dir: Dir, name: &str) -> Option<Place> {
-        self.names.get(name)?.seen.get(&dir).copied()
+        *self.names.get(&(dir, name.to_owned()))?.last().unwrap()
     }
 
     fn bytes(&self) -> u64 {
-        let places = self.names.values().flat_map(|name| name.seen.values());
-        places
-            .map(|place| match place {
-                Place::File(inode) => self.inodes[*inode].bytes.len() as u64,
-                Place::Foreign => 0,
-            })
-            .sum()
+        let seen = self.names.values().map(|states| states.last().unwrap());
+        seen.map(|place| match place {
+            Some(Place::File(inode)) => self.inodes[*inode].bytes.len() as u64,
+            _ => 0,
+        })
+        .sum()
     }
 }
 
@@ -156,9 +115,8 @@ impl FakeFs {
                     Place::File(state.inodes.len() - 1)
                 }
             };
-            let history = state.names.entry(name.clone()).or_default();
-            history.seen.insert(*dir, place);
-            history.on_disk.insert(*dir, place);
+            let key = (*dir, name.clone());
+            state.names.insert(key, vec![Some(place)]);
         }
         drop(state);
         fs
@@ -189,6 +147,11 @@ impl FakeFs {
 
     pub(crate) fn operations(&self) -> usize {
         self.state().operations
+    }
+
+    /// The syncs of files and directories that succeeded.
+    pub(crate) fn syncs(&self) -> usize {
+        self.state().syncs
     }
 
     /// The sum of the lengths of all files, now and at its highest.
@@ -226,23 +189,21 @@ impl FakeFs {
     pub(crate) fn crash(&self, mut pick: impl FnMut(usize) -> usize) -> Disk {
         let state = self.state();
         let mut disk = Disk::new();
-        for (name, history) in &state.names {
-            let mut places = history.on_disk.clone();
-            let arrived = pick(history.pending.len() + 1);
-            for change in &history.pending[..arrived] {
-                change.apply(&mut places);
-            }
-            for (dir, place) in places {
-                let node = match place {
-                    Place::Foreign => Node::Foreign,
-                    Place::File(inode) => {
-                        let Inode { bytes, synced } = &state.inodes[inode];
-                        let kept = synced + pick(bytes.len() - synced + 1);
-                        Node::File(bytes[..kept].to_vec())
-                    }
-                };
-                disk.insert((dir, name.clone()), node);
-            }
+        let mut kept = BTreeMap::new();
+        for (key, states) in &state.names {
+            let node = match states[pick(states.len())] {
+                None => continue,
+                Some(Place::Foreign) => Node::Foreign,
+                Some(Place::File(inode)) => {
+                    let Inode { bytes, synced } = &state.inodes[inode];
+                    // Chosen once for each file, whatever the number of its names.
+                    let kept = *kept
+                        .entry(inode)
+                        .or_insert_with(|| synced + pick(bytes.len() - synced + 1));
+                    Node::File(bytes[..kept].to_vec())
+                }
+            };
+            disk.insert(key.clone(), node);
         }
         disk
     }
@@ -305,11 +266,11 @@ impl Fs for FakeFs {
         let mut position = 0;
         Ok(Box::new(std::iter::from_fn(move || {
             let next = fs.operation(|state| {
-                let mut names = state.names.iter();
-                let mut here = names
-                    .by_ref()
-                    .filter(|(_, name)| name.seen.contains_key(&dir));
-                Ok(here.nth(position).map(|(name, _)| name.into()))
+                let mut here = state
+                    .names
+                    .iter()
+                    .filter(|((at, _), states)| *at == dir && states.last().unwrap().is_some());
+                Ok(here.nth(position).map(|((_, name), _)| name.into()))
             });
             position += 1;
             next.transpose()
@@ -336,7 +297,7 @@ impl Fs for FakeFs {
                 synced: 0,
             });
             let inode = state.inodes.len() - 1;
-            state.change(name, Change::Create(dir, Place::File(inode)));
+            state.set(dir, name, Some(Place::File(inode)));
             Ok(inode)
         })?;
         let fs = self.clone();
@@ -353,13 +314,15 @@ impl Fs for FakeFs {
         })
     }
 
-    fn rename(&self, from: Dir, to: Dir, name: &str) -> io::Result<()> {
+    fn publish(&self, name: &str) -> io::Result<()> {
         self.operation(|state| {
-            assert!(state.seen(to, name).is_none(), "a rename replaces a file");
-            if state.seen(from, name).is_none() {
+            let ready = state.seen(Dir::Ready, name);
+            assert!(ready.is_none(), "a rename replaces a file");
+            let Some(place) = state.seen(Dir::Tmp, name) else {
                 return Err(ErrorKind::NotFound.into());
-            }
-            state.change(name, Change::Rename(from, to));
+            };
+            state.set(Dir::Tmp, name, None);
+            state.set(Dir::Ready, name, Some(place));
             Ok(())
         })
     }
@@ -369,7 +332,7 @@ impl Fs for FakeFs {
             if state.seen(dir, name).is_none() {
                 return Err(ErrorKind::NotFound.into());
             }
-            state.change(name, Change::Remove(dir));
+            state.set(dir, name, None);
             Ok(())
         })
     }
@@ -383,15 +346,13 @@ impl Fs for FakeFs {
         let free = self.0.1.wait_while(state, |state| state.syncs_blocked);
         drop(free.unwrap());
         self.operation(|state| {
-            for history in state.names.values_mut() {
-                let last = history
-                    .pending
-                    .iter()
-                    .rposition(|change| change.touches(dir));
-                for change in history.pending.drain(..last.map_or(0, |last| last + 1)) {
-                    change.apply(&mut history.on_disk);
+            state.syncs += 1;
+            state.names.retain(|(at, _), states| {
+                if *at == dir {
+                    states.drain(..states.len() - 1);
                 }
-            }
+                *states != [None]
+            });
             Ok(())
         })
     }
@@ -414,6 +375,7 @@ impl NewFile for FakeFile {
         self.fs.operation(|state| {
             let inode = &mut state.inodes[self.inode];
             inode.synced = inode.bytes.len();
+            state.syncs += 1;
             Ok(())
         })
     }

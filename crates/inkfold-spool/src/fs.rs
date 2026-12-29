@@ -12,17 +12,15 @@ use crate::Error;
 pub(crate) enum Dir {
     Tmp,
     Ready,
-    Inflight,
 }
 
 impl Dir {
-    pub(crate) const ALL: [Self; 3] = [Self::Tmp, Self::Ready, Self::Inflight];
+    pub(crate) const ALL: [Self; 2] = [Self::Tmp, Self::Ready];
 
     fn name(self) -> &'static str {
         match self {
             Self::Tmp => "tmp",
             Self::Ready => "ready",
-            Self::Inflight => "inflight",
         }
     }
 }
@@ -45,8 +43,8 @@ pub(crate) trait Fs: Send + Sync {
     /// Fails if the name exists.
     fn create(&self, dir: Dir, name: &str) -> io::Result<Box<dyn NewFile>>;
     fn open(&self, dir: Dir, name: &str) -> io::Result<Box<dyn Read + Send>>;
-    /// Replaces a file at the target: the caller checks first.
-    fn rename(&self, from: Dir, to: Dir, name: &str) -> io::Result<()>;
+    /// Renames from `tmp` to `ready`. Replaces a file there: the caller checks first.
+    fn publish(&self, name: &str) -> io::Result<()>;
     fn remove(&self, dir: Dir, name: &str) -> io::Result<()>;
     fn sync_dir(&self, dir: Dir) -> io::Result<()>;
 }
@@ -120,8 +118,8 @@ impl Fs for StdFs {
         Ok(Box::new(File::open(self.path(dir, name))?))
     }
 
-    fn rename(&self, from: Dir, to: Dir, name: &str) -> io::Result<()> {
-        std::fs::rename(self.path(from, name), self.path(to, name))
+    fn publish(&self, name: &str) -> io::Result<()> {
+        std::fs::rename(self.path(Dir::Tmp, name), self.path(Dir::Ready, name))
     }
 
     fn remove(&self, dir: Dir, name: &str) -> io::Result<()> {

@@ -7,6 +7,7 @@ use proptest::prelude::*;
 
 use super::*;
 use crate::fake::Fault;
+use crate::fs::Fs;
 
 type Script = &'static [(&'static str, Call)];
 
@@ -125,6 +126,34 @@ fn fr_3_one_record_survives_a_fault_at_every_step() {
 #[test]
 fn fr_3_two_records_survive_a_fault_at_every_step() {
     check_every_fault(TWO_RECORDS);
+}
+
+/// The fake has to see a store that reports success too early, or the tests above prove nothing.
+#[test]
+fn fr_3_the_fake_catches_a_success_before_the_sync_of_ready() {
+    let fs = FakeFs::new(&Disk::new());
+    let mut file = fs.create(Dir::Tmp, "a.vsp").unwrap();
+    file.write(b"one").unwrap();
+    file.sync().unwrap();
+    fs.publish("a.vsp").unwrap();
+    let whole: &[u8] = b"one";
+    let (tmp, ready) = ((Dir::Tmp, "a.vsp", whole), (Dir::Ready, "a.vsp", whole));
+    // In neither directory, in one of them, or in both.
+    let every_way = [disk(&[]), disk(&[tmp]), disk(&[ready]), disk(&[tmp, ready])];
+    assert_eq!(fs.all_crashes(), every_way.into());
+
+    let told_stored = Expected::from([(name("a"), Expect::Stored(whole.to_vec()))]);
+    let losses = || {
+        let left = fs.all_crashes().into_iter();
+        left.filter(|disk| {
+            let check = || drop(check_start(disk, &told_stored, PLENTY));
+            std::panic::catch_unwind(std::panic::AssertUnwindSafe(check)).is_err()
+        })
+        .count()
+    };
+    assert_eq!(losses(), 2);
+    fs.sync_dir(Dir::Ready).unwrap();
+    assert_eq!(losses(), 0);
 }
 
 fn calls() -> impl Strategy<Value = (Name, Call)> {

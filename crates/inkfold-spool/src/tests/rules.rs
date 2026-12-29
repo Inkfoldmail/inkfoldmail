@@ -45,7 +45,7 @@ fn a_name_in_use_is_refused_in_every_directory() {
     assert!(taken(&spool));
     let record = spool.take(&name("a")).unwrap();
     assert!(taken(&spool));
-    assert_eq!(live(&fs), disk(&[(Dir::Inflight, "a.vsp", b"one")]));
+    assert_eq!(live(&fs), disk(&[(Dir::Ready, "a.vsp", b"one")]));
     record.remove().unwrap();
     store(&spool, "a", b"two").unwrap();
 }
@@ -184,66 +184,91 @@ fn inv_5_a_spool_above_its_limit_opens_keeps_everything_and_takes_nothing_new() 
 }
 
 #[test]
-fn a_start_empties_tmp_and_returns_what_was_inflight() {
+fn a_start_empties_tmp_and_takes_nothing() {
     let left = disk(&[
         (Dir::Tmp, "a.vsp", b"o"),
         (Dir::Tmp, "b.vsp", b"on"),
         (Dir::Tmp, "c.vsp", b"one"),
-        (Dir::Inflight, "d.vsp", b"4"),
-        (Dir::Inflight, "e.vsp", b"5"),
-        (Dir::Inflight, "f.vsp", b"6"),
-        (Dir::Ready, "g.vsp", b"7"),
+        (Dir::Ready, "c.vsp", b"one"),
+        (Dir::Ready, "d.vsp", b"4"),
     ]);
     let fs = FakeFs::new(&left);
     let (spool, found) = open(&fs, PLENTY).unwrap();
     let expected = Recovered {
         removed: 3,
-        returned: 3,
-        ..Recovered::default()
+        foreign: 0,
     };
     assert_eq!(found, expected);
     assert_eq!(spool.used_bytes().unwrap(), 4);
-    assert_eq!(listed(&spool), ["d", "e", "f", "g"].map(name).into());
+    assert_eq!(listed(&spool), ["c", "d"].map(name).into());
 }
 
 #[test]
-fn a_name_in_two_places_stays_there_and_counts_twice() {
-    let left = disk(&[
-        (Dir::Ready, "a.vsp", b"one"),
-        (Dir::Inflight, "a.vsp", b"four"),
-    ]);
-    let fs = FakeFs::new(&left);
-    let (spool, found) = open(&fs, PLENTY).unwrap();
-    let expected = Recovered {
-        in_two_places: 1,
-        ..Recovered::default()
+fn a_start_forgets_which_records_were_taken() {
+    let (fs, spool) = empty_spool(PLENTY);
+    store(&spool, "a", b"one").unwrap();
+    // A holder that hangs, so that its mark never ends.
+    std::mem::forget(spool.take(&name("a")).unwrap());
+    assert!(listed(&spool).is_empty());
+    drop(spool);
+    let (spool, _) = open(&fs, PLENTY).unwrap();
+    assert_eq!(listed(&spool), [name("a")].into());
+    spool.take(&name("a")).unwrap().remove().unwrap();
+}
+
+#[test]
+fn two_takers_of_one_record_at_once_get_it_once() {
+    for _ in 0..200 {
+        let (_, spool) = empty_spool(PLENTY);
+        store(&spool, "a", b"one").unwrap();
+        let start = std::sync::Barrier::new(2);
+        let taken = thread::scope(|scope| {
+            [(); 2]
+                .map(|()| {
+                    scope.spawn(|| {
+                        start.wait();
+                        spool.take(&name("a"))
+                    })
+                })
+                .map(|taker| taker.join().unwrap())
+        });
+        assert_eq!(taken.iter().filter(|taken| taken.is_ok()).count(), 1);
+    }
+}
+
+#[test]
+fn a_record_costs_three_syncs_and_a_failed_delivery_none() {
+    let (fs, spool) = empty_spool(PLENTY);
+    let syncs = |act: &dyn Fn()| {
+        let before = fs.syncs();
+        act();
+        fs.syncs() - before
     };
-    assert_eq!(found, expected);
-    assert_eq!(spool.used_bytes().unwrap(), 7);
-    assert!(matches!(spool.take(&name("a")), Err(Error::NameTaken)));
-    assert!(matches!(spool.create(name("a")), Err(Error::NameTaken)));
-    assert_eq!(live(&fs), left);
+    assert_eq!(syncs(&|| store(&spool, "a", b"one").unwrap()), 2);
+    let changes = live(&fs);
+    assert_eq!(syncs(&|| drop(spool.take(&name("a")).unwrap())), 0);
+    assert_eq!(live(&fs), changes);
+    assert_eq!(
+        syncs(&|| spool.take(&name("a")).unwrap().remove().unwrap()),
+        1
+    );
 }
 
 #[test]
 fn what_is_no_record_is_left_alone() {
-    let mut left = disk(&[
-        (Dir::Tmp, "a.txt", b"12"),
-        (Dir::Ready, "a.txt", b"345"),
-        (Dir::Inflight, "a.txt", b"6789"),
-    ]);
+    let mut left = disk(&[(Dir::Tmp, "a.txt", b"12"), (Dir::Ready, "a.txt", b"345")]);
     for dir in Dir::ALL {
         left.insert((dir, "link.vsp".to_owned()), Node::Foreign);
     }
     let fs = FakeFs::new(&left);
     let (spool, found) = open(&fs, PLENTY).unwrap();
     let expected = Recovered {
-        foreign: 6,
-        ..Recovered::default()
+        removed: 0,
+        foreign: 4,
     };
     assert_eq!(found, expected);
     // The bytes of a regular file count, whatever its name.
-    assert_eq!(spool.used_bytes().unwrap(), 9);
+    assert_eq!(spool.used_bytes().unwrap(), 5);
     assert!(listed(&spool).is_empty());
     assert!(matches!(spool.take(&name("link")), Err(Error::NotFound)));
     assert!(matches!(spool.create(name("link")), Err(Error::NameTaken)));

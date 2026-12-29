@@ -87,12 +87,12 @@ fn after_a_failed_directory_sync_every_call_fails_until_the_next_start() {
     drop(listing);
     drop(spool);
     let (spool, found) = open(&fs, PLENTY).unwrap();
-    assert_eq!((found.removed, found.returned), (2, 2));
+    assert_eq!(found.removed, 2);
     assert_eq!(listed(&spool), ["a", "read", "taken"].map(name).into());
 }
 
 #[test]
-fn a_record_that_could_not_be_removed_is_stored_again() {
+fn a_record_that_could_not_be_removed_can_be_taken_again() {
     let (fs, spool) = empty_spool(PLENTY);
     store(&spool, "a", b"one").unwrap();
     let taken = spool.take(&name("a")).unwrap();
@@ -125,22 +125,12 @@ fn a_file_that_cannot_be_cleaned_up_is_reported_and_stays_counted() {
 }
 
 #[test]
-fn a_dropped_writer_or_record_that_cannot_be_moved_away_stops_the_spool() {
+fn a_dropped_writer_that_cannot_be_cleaned_up_stops_the_spool() {
     let (fs, spool) = empty_spool(PLENTY);
     let writer = spool.create(name("a")).unwrap();
     fail_in(&fs, 0);
     drop(writer);
     assert!(matches!(spool.used_bytes(), Err(Error::Stopped)));
-
-    let (fs, spool) = empty_spool(PLENTY);
-    store(&spool, "a", b"one").unwrap();
-    let taken = spool.take(&name("a")).unwrap();
-    fail_in(&fs, 1);
-    drop(taken);
-    assert!(matches!(spool.used_bytes(), Err(Error::Stopped)));
-    drop(spool);
-    let (spool, _) = open(&fs, PLENTY).unwrap();
-    assert_eq!(listed(&spool), [name("a")].into());
 }
 
 #[test]

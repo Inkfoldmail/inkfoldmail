@@ -11,9 +11,9 @@ use std::path::{Path, PathBuf};
 
 use inkfold_spool::{Error, Name, Recovered, Spool};
 
-const DIRS: [&str; 3] = ["tmp", "ready", "inflight"];
+const DIRS: [&str; 2] = ["tmp", "ready"];
 
-/// A new root with the three directories. The name keeps the tests apart.
+/// A new root with the two directories. The name keeps the tests apart.
 fn new_root(test: &str) -> PathBuf {
     let root = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
     if root.exists() {
@@ -52,9 +52,9 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     drop(spool.create(name("d")).unwrap().write(b"given up").unwrap());
     drop(spool.take(&name("a")).unwrap());
     let taken = spool.take(&name("b")).unwrap();
-    assert!(root.join("inflight/b.vsp").exists());
+    assert!(root.join("ready/b.vsp").exists());
     taken.remove().unwrap();
-    assert!(!root.join("inflight/b.vsp").exists());
+    assert!(!root.join("ready/b.vsp").exists());
     assert!(matches!(spool.create(name("a")), Err(Error::NameTaken)));
     assert!(matches!(spool.take(&name("b")), Err(Error::NotFound)));
 
@@ -65,7 +65,7 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     drop(spool);
 
     let (spool, found) = Spool::open(&root, 100).unwrap();
-    assert_eq!((found.removed, found.returned), (1, 1));
+    assert_eq!(found.removed, 1);
     assert_eq!(spool.used_bytes().unwrap(), 16);
     let mut names: Vec<Name> = spool.ready().unwrap().map(Result::unwrap).collect();
     names.sort();
@@ -95,8 +95,8 @@ fn links_directories_and_other_endings_are_never_followed_or_touched() {
     }
     let (spool, found) = Spool::open(&root, 100).unwrap();
     let expected = Recovered {
-        foreign: 9,
-        ..Recovered::default()
+        removed: 0,
+        foreign: 6,
     };
     assert_eq!(found, expected);
     assert_eq!(spool.used_bytes().unwrap(), 0);
@@ -108,7 +108,7 @@ fn links_directories_and_other_endings_are_never_followed_or_touched() {
 }
 
 #[test]
-fn a_root_without_its_three_directories_is_refused_and_nothing_is_created() {
+fn a_root_without_its_two_directories_is_refused_and_nothing_is_created() {
     let root = new_root("incomplete");
     for dir in DIRS {
         let place = root.join(dir);

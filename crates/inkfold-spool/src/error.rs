@@ -10,13 +10,13 @@ pub enum Error {
     BadName,
     /// The spool has a file of this name.
     NameTaken,
-    /// No record of this name is stored.
+    /// No record of this name is stored, or it is taken.
     NotFound,
     /// An earlier failure left the state of the disk unknown. Open the spool again.
     Stopped,
     /// The spool is open already, here or in another process.
     Locked,
-    /// `tmp`, `ready` or `inflight` is missing, is no directory or is on another file system.
+    /// `tmp` or `ready` is missing, is no directory or is on another file system than the other.
     BadDirectory,
     /// Input or output failed.
     Io(io::Error),

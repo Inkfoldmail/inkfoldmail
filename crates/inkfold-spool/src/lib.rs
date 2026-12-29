@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
-//! Crash-safe ciphertext spool (spec B5.3): the write order, the three directories, recovery at a start
-//! and the byte limit. A record is opaque bytes here.
+//! Crash-safe ciphertext spool (spec B5.3): the write order, the two directories, what a start does, and
+//! the byte limit. A record is opaque bytes here.
 //!
-//! `tmp` holds what is being written, `ready` what is stored, `inflight` what is on its way to the vault.
-//! The calls block, on the disk and on each other.
+//! `tmp` holds what is being written and `ready` what is stored. A file in `ready` is never renamed: until
+//! both directories were synced, a power cut could leave it in neither. Which records are taken, on their
+//! way to the vault, is known in memory only. The calls block, on the disk and on each other.
 
 mod error;
 mod fs;
@@ -14,6 +15,7 @@ mod fake;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeSet;
 use std::io::{self, Read};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
@@ -29,11 +31,6 @@ use fs::{Dir, Entry, Fs, NewFile, StdFs};
 pub struct Recovered {
     /// Records removed from `tmp`: their store never returned.
     pub removed: u64,
-    /// Records moved from `inflight` back to `ready`: their removal never returned.
-    pub returned: u64,
-    /// Records left in `inflight` because `ready` has the same name. This should not happen. Such a name
-    /// can be neither taken nor stored.
-    pub in_two_places: u64,
     /// Entries that are no records. They are left alone.
     pub foreign: u64,
 }
@@ -42,29 +39,30 @@ pub struct Recovered {
 pub struct Spool {
     fs: Box<dyn Fs>,
     limit: u64,
-    /// The bytes in the three directories. Raised before a write, lowered after a removal.
+    /// The bytes in the two directories. Raised before a write, lowered after a removal.
     used: AtomicU64,
     stopped: AtomicBool,
-    /// Held for every check of a name together with the change that relies on it, and for a rename
-    /// together with its directory sync.
-    names: Mutex<()>,
+    /// The names of the taken records. The lock is held for every check of a name together with the change
+    /// that relies on it, and for a rename together with its directory sync.
+    taken: Mutex<BTreeSet<Name>>,
 }
 
 impl Spool {
-    /// Locks the directory `root`, repairs what a crash left, and counts the bytes in use.
+    /// Locks the directory `root`, removes the records in `tmp`, and counts the bytes in use. Every record
+    /// in `ready` can be taken, also one that was taken before.
     ///
     /// # Errors
     ///
-    /// [`Error::Locked`] if the spool is open already, [`Error::BadDirectory`] if `tmp`, `ready` or
-    /// `inflight` is missing, is no directory or is on another file system than the others.
+    /// [`Error::Locked`] if the spool is open already, [`Error::BadDirectory`] if `tmp` or `ready` is
+    /// missing, is no directory or is on another file system than the other.
     pub fn open(root: &Path, limit_bytes: u64) -> Result<(Self, Recovered), Error> {
         Self::recover(Box::new(StdFs::lock(root)?), limit_bytes)
     }
 
     fn recover(fs: Box<dyn Fs>, limit: u64) -> Result<(Self, Recovered), Error> {
-        let [tmp, ready, inflight] = Dir::ALL.map(|dir| fs.device(dir));
-        let (tmp, ready, inflight) = (tmp?, ready?, inflight?);
-        if tmp.is_none() || tmp != ready || tmp != inflight {
+        let [tmp, ready] = Dir::ALL.map(|dir| fs.device(dir));
+        let (tmp, ready) = (tmp?, ready?);
+        if tmp.is_none() || tmp != ready {
             return Err(Error::BadDirectory);
         }
         let spool = Self {
@@ -72,30 +70,29 @@ impl Spool {
             limit,
             used: AtomicU64::new(0),
             stopped: AtomicBool::new(false),
-            names: Mutex::new(()),
+            taken: Mutex::new(BTreeSet::new()),
         };
-        let mut found = Recovered {
-            removed: spool.clear(Dir::Tmp, |name| {
-                spool.fs.remove(Dir::Tmp, name.as_str())?;
-                Ok(true)
-            })?,
-            returned: spool.clear(Dir::Inflight, |name| {
-                match spool.rename(Dir::Inflight, Dir::Ready, name) {
-                    Err(Error::NameTaken) => Ok(false),
-                    moved => moved.map(|()| true),
+        let mut found = Recovered::default();
+        loop {
+            let before = found.removed;
+            for entry in spool.entries(Dir::Tmp)? {
+                if let (Some(name), _) = entry? {
+                    spool.fs.remove(Dir::Tmp, name.as_str())?;
+                    found.removed += 1;
                 }
-            })?,
-            ..Recovered::default()
-        };
+            }
+            // A listing can miss names while its directory changes, so only an idle pass is the last.
+            if found.removed == before {
+                break;
+            }
+        }
         let mut used = 0_u64;
         for dir in Dir::ALL {
             for entry in spool.entries(dir)? {
                 let (record, len) = entry?;
                 used = used.saturating_add(len);
-                match record {
-                    None => found.foreign += 1,
-                    Some(_) if dir == Dir::Inflight => found.in_two_places += 1,
-                    Some(_) => {}
+                if record.is_none() {
+                    found.foreign += 1;
                 }
             }
         }
@@ -110,9 +107,9 @@ impl Spool {
     ///
     /// # Errors
     ///
-    /// [`Error::NameTaken`] if a record of that name is being written, is stored or is taken.
+    /// [`Error::NameTaken`] if a record of that name is being written or is stored.
     pub fn create(&self, name: Name) -> Result<Writer<'_>, Error> {
-        let _names = self.names()?;
+        let _taken = self.taken()?;
         // A spool above its limit takes no record, not even an empty one.
         self.charge(0)?;
         for dir in Dir::ALL {
@@ -130,47 +127,52 @@ impl Spool {
         })
     }
 
-    /// The names of the stored records, in no order, read from the directory one at a time. A record that
-    /// is stored, taken or put back meanwhile may be missing: list again.
+    /// The names of the stored records that are not taken, in no order, read from the directory one at a
+    /// time. A record that is stored or dropped meanwhile may be missing: list again.
     ///
     /// # Errors
     ///
     /// [`Error::Stopped`], or the directory cannot be read. Each item can fail in the same way.
     pub fn ready(&self) -> Result<impl Iterator<Item = Result<Name, Error>> + '_, Error> {
         self.running()?;
-        Ok(self
-            .entries(Dir::Ready)?
-            .filter_map(|entry| match self.running().and(entry) {
-                Ok((name, _)) => name.map(Ok),
-                Err(error) => Some(Err(error)),
-            }))
+        let names = self.entries(Dir::Ready)?.filter_map(|entry| match entry {
+            Ok((name, _)) => name.map(Ok),
+            Err(error) => Some(Err(error)),
+        });
+        Ok(names.filter_map(|name| {
+            let free = name.and_then(|name| Ok((!self.taken()?.contains(&name)).then_some(name)));
+            free.transpose()
+        }))
     }
 
-    /// Moves a stored record to `inflight` and opens it. Dropping it moves it back.
+    /// Marks a stored record as taken and opens it. Dropping it ends the mark. Nothing changes on the disk.
+    ///
+    /// The marks have no bound of their own: there are as many as the caller holds.
     ///
     /// # Errors
     ///
-    /// [`Error::NotFound`] if no such record is stored, or it is taken already. [`Error::NameTaken`] for a
-    /// record that [`Recovered::in_two_places`] counts.
+    /// [`Error::NotFound`] if no such record is stored, or it is taken already.
     pub fn take(&self, name: &Name) -> Result<Taken<'_>, Error> {
-        let _names = self.names()?;
+        let mut taken = self.taken()?;
+        if taken.contains(name) {
+            return Err(Error::NotFound);
+        }
         let Some(Entry::File(len)) = self.fs.stat(Dir::Ready, name.as_ref())? else {
             return Err(Error::NotFound);
         };
         let file = self.fs.open(Dir::Ready, name.as_str())?;
-        self.rename(Dir::Ready, Dir::Inflight, name)?;
+        taken.insert(name.clone());
         Ok(Taken {
             file,
-            entry: Unacked {
+            mark: Mark {
                 spool: self,
                 name: name.clone(),
-                len,
-                done: false,
             },
+            len,
         })
     }
 
-    /// The bytes of all files in the three directories, those being written included.
+    /// The bytes of all files in the two directories, those being written included.
     ///
     /// # Errors
     ///
@@ -196,8 +198,8 @@ impl Spool {
         self.stopped.store(true, SeqCst);
     }
 
-    fn names(&self) -> Result<MutexGuard<'_, ()>, Error> {
-        let guard = self.names.lock().map_err(|_| Error::Stopped)?;
+    fn taken(&self) -> Result<MutexGuard<'_, BTreeSet<Name>>, Error> {
+        let guard = self.taken.lock().map_err(|_| Error::Stopped)?;
         self.running()?;
         Ok(guard)
     }
@@ -223,10 +225,10 @@ impl Spool {
         }
     }
 
-    /// Never replaces a file. The caller holds `names`, or is the only one with the spool.
-    fn rename(&self, from: Dir, to: Dir, name: &Name) -> Result<(), Error> {
-        self.must_be_free(to, name)?;
-        Ok(self.fs.rename(from, to, name.as_str())?)
+    /// Moves a record from `tmp` to `ready`, and never replaces a file. The caller holds the lock on `taken`.
+    fn publish(&self, name: &Name) -> Result<(), Error> {
+        self.must_be_free(Dir::Ready, name)?;
+        Ok(self.fs.publish(name.as_str())?)
     }
 
     /// After a failed sync nobody knows what is on the disk, so the spool stops.
@@ -253,26 +255,6 @@ impl Spool {
                 Err(error) => Some(Err(error.into())),
             }
         }))
-    }
-
-    /// Calls `act` on the records of a directory and counts those it moved away.
-    fn clear(&self, dir: Dir, act: impl Fn(&Name) -> Result<bool, Error>) -> Result<u64, Error> {
-        let mut total = 0;
-        loop {
-            let mut moved = 0;
-            for entry in self.entries(dir)? {
-                if let (Some(name), _) = entry?
-                    && act(&name)?
-                {
-                    moved += 1;
-                }
-            }
-            // A listing can miss names while its directory changes, so only an idle pass is the last.
-            if moved == 0 {
-                return Ok(total);
-            }
-            total += moved;
-        }
     }
 }
 
@@ -327,8 +309,8 @@ impl Writer<'_> {
         if let Err(error) = synced {
             return Err(entry.fail(error));
         }
-        let _names = spool.names()?;
-        if let Err(error) = spool.rename(Dir::Tmp, Dir::Ready, &entry.name) {
+        let _taken = spool.taken()?;
+        if let Err(error) = spool.publish(&entry.name) {
             return Err(entry.fail(error));
         }
         entry.done = true;
@@ -367,70 +349,62 @@ impl Drop for Unstored<'_> {
     }
 }
 
-/// A record on its way to the vault. Reading it gives its bytes; dropping it puts it back into `ready`.
+/// A record on its way to the vault. Reading it gives its bytes. Dropping it lets it be taken again.
 pub struct Taken<'a> {
-    // Declared first, so that it is closed before its file is moved or removed.
     file: Box<dyn Read + Send>,
-    entry: Unacked<'a>,
+    mark: Mark<'a>,
+    len: u64,
 }
 
 impl Taken<'_> {
     #[must_use]
     pub fn len(&self) -> u64 {
-        self.entry.len
+        self.len
     }
 
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.len() == 0
+        self.len == 0
     }
 
     /// Ends the record, after the vault's `Ack`. After a success it never comes back.
     ///
     /// # Errors
     ///
-    /// The file could not be removed, and the record is in `ready` again; or the directory could not be
+    /// The file could not be removed, and the record can be taken again; or the directory could not be
     /// synced, and the spool has stopped.
     pub fn remove(self) -> Result<(), Error> {
-        let Self { file, mut entry } = self;
+        let Self { file, mark, len } = self;
         drop(file);
-        let spool = entry.spool;
-        // Declared after `entry`, so that it is free again when `entry` puts the record back.
-        let _names = spool.names()?;
-        spool.fs.remove(Dir::Inflight, entry.name.as_str())?;
-        entry.done = true;
-        spool.sync_dir(Dir::Inflight)?;
-        spool.release(entry.len);
+        let spool = mark.spool;
+        // Declared after `mark`, so that the lock is free again when `mark` ends.
+        let _taken = spool.taken()?;
+        spool.fs.remove(Dir::Ready, mark.name.as_str())?;
+        spool.sync_dir(Dir::Ready)?;
+        // Last: until the sync, a power cut could bring the file back.
+        spool.release(len);
         Ok(())
     }
 }
 
 impl Read for Taken<'_> {
     fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
-        self.entry.spool.running().map_err(io::Error::other)?;
+        self.mark.spool.running().map_err(io::Error::other)?;
         self.file.read(buffer)
     }
 }
 
-/// A file in `inflight`. Its end is a removal or a rename back to `ready`.
-struct Unacked<'a> {
+/// An entry in `Spool::taken`, for as long as this lives.
+struct Mark<'a> {
     spool: &'a Spool,
     name: Name,
-    len: u64,
-    done: bool,
 }
 
-impl Drop for Unacked<'_> {
+impl Drop for Mark<'_> {
     fn drop(&mut self) {
-        if self.done {
-            return;
-        }
-        let back = self
-            .spool
-            .names()
-            .and_then(|_names| self.spool.rename(Dir::Inflight, Dir::Ready, &self.name));
-        if back.is_err() {
-            self.spool.stop();
+        // A broken lock has stopped the spool, and then no mark matters.
+        if let Ok(mut taken) = self.spool.taken.lock() {
+            taken.remove(&self.name);
         }
     }
 }

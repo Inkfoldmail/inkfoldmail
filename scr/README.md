@@ -40,7 +40,16 @@ material reaches the edge and comes into force, and the restricted vault.
 | [009](009-admin-owner-enrolment-tooling.md) | B5.9 to B5.13 | Administrator powers; the owner key and roster; enrolment, device links and recovery; `init` and `doctor` | Not written |
 | [010](010-facts-plan-and-housekeeping.md) | B0.8, B9, B10, B11, B12, appendices | The corrections of `spec/facts.md`; the clean-room process; the pilot before the audit; the command-line client in M2; the five demonstrations as tests | Not written |
 
-The later requests have no list here; their files are in this folder. [SCR-049](049-keybundle-format.md) (B5.1, B6.2, B6.10: the bytes of a KeyBundle and its signature) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with test keys only, and takes one point of O-15 and the KeyBundle's part of B5.3 out of 004; not reviewed by a cryptographer.
+The later requests have no list here; their files are in this folder. Two of them take points out of 004 and are proposed, for test keys only, not reviewed by a cryptographer:
+
+| Request | Sections | What | Status |
+|---|---|---|---|
+| [088](088-directory-bytes.md) | B5.1, B5.3, B2.3, B3.1, B6.2 | The bytes of the Directory, the lookup of an address, versions, the file on the edge; no catch-all and no sender filter (O-27) | Proposed |
+| [089](089-edge-seal-bytes.md) | B5.2, B4, B6.2, B5.5, B5.1 | The bytes under the edge seal, who checks it, and the crate `inkfold-signed` (O-13) | Proposed |
+
+Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
+
+[SCR-049](049-keybundle-format.md) (B5.1, B6.2, B6.10: the bytes of a KeyBundle and its signature) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with test keys only, and takes one point of O-15 and the KeyBundle's part of B5.3 out of 004; not reviewed by a cryptographer.
 
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.

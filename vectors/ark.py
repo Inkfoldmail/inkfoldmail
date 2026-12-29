@@ -214,7 +214,7 @@ def wrap(ark_version=1, label=L + "recovery/wrap", aad_label=L + "ark-wrap", pla
     nonce, key = fixture("nonce recovery", 24), derive(ENTROPY, ACCOUNT, label)
     aad = aad_label.encode() + b"".join(map(lp, (b"\1", ACCOUNT, b"recovery", b"", u32(ark_version))))
     ct = seal(key, nonce, aad, plaintext)
-    return {"label": label, "ark_version": ark_version, "wrap_key": key, "nonce": nonce, "aad": aad,
+    return {"label": label, "factor_kind": "recovery", "factor_id": b"", "ark_version": ark_version, "wrap_key": key, "nonce": nonce, "aad": aad,
             "plaintext": plaintext, "ct": ct, "stored": stored_wrap(ark_version=u32(ark_version), nonce=nonce, ct=ct)}
 
 
@@ -283,7 +283,8 @@ def derivations():
 def refused_wraps(good):
     nonce, ct, stored = good["nonce"], good["ct"], good["stored"]
     inner = good["plaintext"]
-    caller = {"entropy": ENTROPY, "account_uuid": ACCOUNT, "lowest_ark_version": 1}
+    caller = {"entropy": ENTROPY, "account_uuid": ACCOUNT, "factor_kind": "recovery", "factor_id": b"",
+              "lowest_ark_version": 1}
     at_nonce = len(stored) - len(ct) - 8 - 24
     wrong_label = wrap(label=L + "ark-wrap/recovery")["stored"]
     cases = [
@@ -395,7 +396,7 @@ def main():
             "Known answers for SCR-007 part 1. Not reviewed by a cryptographer.",
             "Every key here is disposable and public. No install may use one.",
             "Made by ark.py, which uses no code of this project and no cryptography library.",
-            "Bytes are hexadecimal. A label, a text and a key_type are written as they are.",
+            "Bytes are hexadecimal. A label, a text, a factor_kind and a key_type are written as they are.",
             "Boolean fields are missing: no accepted text says which byte is true.",
             "The openpgp plaintext is 100 opaque bytes and not an OpenPGP key.",
             "The device wrap is missing: it is not accepted (SCR-007, Part 1b).",

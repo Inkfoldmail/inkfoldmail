@@ -1,6 +1,7 @@
 # inkfoldmail: the cryptographic contract
 
-- Status: **draft**. Design artefact 4 of spec B11.3 ("`spec/crypto.md` and `vectors/`"). Nothing here is approved.
+- Status: **draft**. Design artefact 4 of spec B11.3 ("`spec/crypto.md` and `vectors/`"). Nothing here is approved,
+  except what is marked SCR-007, for disposable test keys only.
 - Date: 2026-12-28. Written against `main` at `6f512e4`, then compared with `44640cf`, whose changes
   touch this file in two places (O-19 and section 6). Sections 3, 4.1 to 4.3, 4.12, 5, 6, 8 and 9 follow the accepted
   SCR-007, part 1, since 2026-12-29.
@@ -309,7 +310,7 @@ says whether two engineers would get the same bytes from the quoted text alone. 
 bytes of `x`" (SCR-007, Change 1). That holds for 4.1, 4.2, 4.12 and section 5. The byte order of the `LP` in the edge seal
 (4.8) is still open (O-01).
 
-### 4.1 Wrapping the ARK (SCR-007, Changes 3, 4, 6 and 7, which replace the second paragraph of B6.1)
+### 4.1 Wrapping the ARK (S, B6.1; SCR-007, Changes 3, 4, 6 and 7)
 
 For disposable test keys only. Not reviewed by a cryptographer.
 
@@ -368,7 +369,7 @@ Rule that binds the code: "ARK unwrap code is never linked into a vault binary" 
 **Exact: yes** for the recovery wrap. Not defined: the device wrap (O-08), how `wrapped_arks` holds a wrap (SCR-006), and where a
 caller learns the true lowest version (O-12).
 
-### 4.2 Wrapping other keys under the ARK (SCR-007, Changes 10 and 11, which replace the first paragraph of B6.1)
+### 4.2 Wrapping other keys under the ARK (S, B6.1; SCR-007, Changes 10 and 11)
 
 For disposable test keys only. Not reviewed by a cryptographer.
 

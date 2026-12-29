@@ -15,7 +15,8 @@ pub struct Facts<'a> {
     /// Adds no points, whatever it is: an ARC result overrides nothing.
     pub arc: Arc,
     pub dmarc: Dmarc,
-    pub headers: HeaderCounts,
+    /// `None` means not known, for example because the header block was not read whole. It is not a 0.
+    pub headers: Option<HeaderCounts>,
     /// Another reader may divide the message into other parts: `Structure::damaged` of the MIME guard.
     pub damaged: bool,
     /// The parts that hold no other part.

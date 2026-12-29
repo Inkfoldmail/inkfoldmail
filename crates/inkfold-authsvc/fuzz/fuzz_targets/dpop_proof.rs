@@ -1,14 +1,18 @@
 #![forbid(unsafe_code)]
 #![no_main]
-//! The check of a `DPoP` proof (SCR-045), by the first byte of the input:
+//! The check of a `DPoP` proof (SCR-045; without a token SCR-060), by the first byte of the input:
 //!
 //! - `s`: the rest is the claims, behind the good header, signed with the test key;
 //! - `h`: the rest is a header, a zero byte and the claims, signed the same way;
+//! - `t`: as `s`, given to the entry for calls without a token;
 //! - anything else: the rest is the whole proof. Nobody signed it, so it is never accepted.
+//!
+//! Both entries get the same request, and no proof is accepted by both.
 
 use ed25519_dalek::{Signer, SigningKey};
 use inkfold_authsvc::dpop::{
-    Error, Freshness, Limits, Refusal, ReplayCache, Request, Standing, check,
+    Error, Freshness, Limits, Refusal, ReplayCache, Request, RequestWithoutToken, Standing, check,
+    check_without_token,
 };
 use inkfold_wire::Budget;
 use libfuzzer_sys::fuzz_target;
@@ -59,7 +63,7 @@ fuzz_target!(|input: &[u8]| {
         return;
     };
     let (proof, signed) = match kind {
-        b's' => (sign(HEADER, rest), true),
+        b's' | b't' => (sign(HEADER, rest), true),
         b'h' => {
             let at = rest.iter().position(|&byte| byte == 0);
             let (header, claims) = rest.split_at(at.unwrap_or(rest.len()));
@@ -75,24 +79,38 @@ fuzz_target!(|input: &[u8]| {
         token_sha256: TOKEN,
         token_jkt: "kPrK_qmxVWaYVA9wwBF6Iuo3vVzz7TxHCTwXBygrS4k",
     };
+    let request_without_token = RequestWithoutToken {
+        method: request.method,
+        url: request.url,
+    };
     let freshness = Freshness {
         now: 1_798_502_400,
         nonces: &["example-nonce-0", "example-nonce-1"],
     };
-    let mut cache = ReplayCache::new(1, Limits::new(60, 60, 64).unwrap());
-    let mut run = || {
+    let new_cache = || ReplayCache::new(1, Limits::new(60, 60, 64).unwrap());
+    let run = |with_token: bool, cache: &mut ReplayCache| {
         let mut left = BUDGET;
         let device = Standing::Registered(key);
-        let result = check(&proof, &mut left, device, &request, &freshness, &mut cache);
+        let error = if with_token {
+            check(&proof, &mut left, device, &request, &freshness, cache).err()
+        } else {
+            let request = &request_without_token;
+            check_without_token(&proof, &mut left, device, request, &freshness, cache).err()
+        };
         assert!(left.bytes <= BUDGET.bytes && left.items <= BUDGET.items);
-        result.err()
+        error
     };
-    let first = run();
+    let with_token = kind != b't';
+    let mut cache = new_cache();
+    let first = run(with_token, &mut cache);
     if first.is_none() {
         assert!(signed, "nobody signed this proof");
-        assert_eq!(run(), Some(Error::Refused(Refusal::Replay)));
+        let replay = Some(Error::Refused(Refusal::Replay));
+        assert_eq!(run(with_token, &mut cache), replay);
+        let other_kind = Some(Error::Refused(Refusal::ClaimsShape));
+        assert_eq!(run(!with_token, &mut new_cache()), other_kind);
     } else {
         // A refusal leaves nothing behind that changes the next answer.
-        assert_eq!(run(), first);
+        assert_eq!(run(with_token, &mut cache), first);
     }
 });

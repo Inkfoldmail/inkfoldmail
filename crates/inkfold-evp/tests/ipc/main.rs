@@ -1,8 +1,9 @@
 #![forbid(unsafe_code)]
-//! The bytes of the frames between `edge-smtpd` and `edge-keyd` (SCR-051, Parts 1 and 2), seen through the
-//! public interface only. Expected bytes are written out by hand from the text of the request.
+//! The bytes of the frames between `edge-smtpd` and `edge-keyd` (SCR-051, Parts 1 and 2), and of those between
+//! `edge-out` and `edge-keyd` (SCR-057), seen through the public interface only. Expected bytes are written out by hand from the text of the request.
 
 mod bytes;
+mod dkim;
 mod properties;
 mod refused;
 

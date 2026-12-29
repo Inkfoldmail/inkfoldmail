@@ -50,7 +50,7 @@ conditions this text does not state. SCR-042 states them. It was accepted by the
   directory was last synced. This replaces the model under "Not measured". Under it, the move to `inflight`
   can lose an accepted message.
 
-The rest stays: a start clears `tmp`, and files that are being written count. SCR-042 also says
+The rest stays: a start deletes the records in `tmp`, and files that are being written count. SCR-042 also says
 what "at a start" means, that the directory synced is `ready`, and that a message whose `250` did not reach the
 sender can be delivered twice.
 

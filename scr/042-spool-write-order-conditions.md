@@ -27,10 +27,10 @@ never saw the `250`, and adds no reservation of space.
 Accepted: changes 1 to 5, with option 1 of the crash model (each name alone, no move) and option 1 for the message
 delivered twice (accept the copy). No reservation of space here. The CTO's rulings on what the text left open:
 
-- **The look at `ready` after a failed rename fails too.** The spool stops, with no `250`. Stopping never loses
+- **The look at `ready` after a failed rename fails too.** The spool stops, with no `250` (now in the text of change 2). Stopping never loses
   mail, and the next opening settles what is on the disk. Card T14a builds this with the failed-rename rule.
-- **"Still open for the cards", points 1 to 4.** The recommendations there are taken: points 1 to 3 go to card T15,
-  point 4 to card T14b.
+- **"Still open for the cards", points 1 to 4.** Points 1 and 2 are taken as recommended and go to card T15.
+  Point 3 has no recommendation: it is T15's choice, under the condition stated there. Point 4 goes to card T14b.
 - **The client that folds copies** (option 5) is an idea for the client cards. It is not accepted here.
 
 Not checked by anyone: a real power cut on a real disk. The file-system statements are recalled, and the model is the
@@ -72,16 +72,21 @@ harder one because of that.
 - **Proposed**, after it:
 
 > The directory that is synced is `ready`. No record is taken before a sync of `ready` that was made after its
-> rename has returned success. If the sync fails, or the rename fails and the record is in `ready` all the same, there
-> is no `250` and the spool stops until it is opened again. The record can then be in `ready`, and is delivered.
+> rename. If the sync fails, or the rename fails and the record is in `ready` all the same or cannot be seen to be
+> absent, there is no `250` and the spool stops until it is opened again. The record can then be in `ready`, and is
+> delivered. A store never replaces a name in `ready`: the name is looked up, in one step with the rename, before the
+> rename is tried. A name in use gets a temporary refusal and no `250`, the writer's file is deleted, and the spool
+> goes on.
 
 - **Why**: B5.3 does not say which directory. The sync can be that of the store, or that of the next start. So a
   record that was never answered can still be delivered (rows A3, A4 and A6 below). That is a copy, not a loss.
-- **A rename that fails**: it can report an error although it was done (*recalled*). After a failed rename `commit`
-  looks at `ready`, and stops the spool only if the name is there. The sync of the next start then makes the rule
-  true. A rename that fails on a full disk did nothing: it stays `NoRoom`, a `452`, and does not stop the spool.
+- **A rename that fails**: it can report an error although it was done (*recalled*). After a failed rename, whatever
+  the error, `commit` looks at `ready`. The look decides: if the name is there, or the look itself fails, the spool
+  stops, and the sync of the next start then makes the rule true. If the name is absent, the rename did nothing: the
+  error is returned and the spool goes on (a full disk stays `NoRoom`, a `452`).
 - **Invariants and tests**: FR-3. Tests: `take` waits while the sync of `ready` is blocked; a rename that reports an
-  error and was done stops the spool; one that failed on a full disk does not.
+  error and was done stops the spool; so does a look that fails; one that failed on a full disk and left no name does
+  not; a store onto a name in `ready` is refused and leaves the stored bytes unchanged.
 
 ### Change 3: B5.3, the crash model, and no rename out of `ready`
 - **Now** (spec line 476): the path has "{tmp,ready,inflight}". Nothing says what `inflight` is for, nor what a
@@ -173,7 +178,7 @@ that the name can be present or absent after the cut, each directory on its own.
 | A3 | after the rename, before the sync of `ready` returns | `tmp`: p/a. `ready`: p/a | no | deletes the `tmp` name, keeps the `ready` name | `ready` absent: as A1. `ready` present: delivered though never answered; the sender sends again; **two copies** |
 | A4 | after the sync of `ready`, before the `250` reaches the sender | `ready`: present. `tmp`: p/a | no, or not received | as A3 | delivered; the sender sends again; **two copies** |
 | A5 | after the `250` | as A4 | yes | as A3 | delivered once. **Not lost** |
-| A6 | no cut: the sync of `ready` fails, or the rename reports an error although it was done | unknown | no | the spool stops; the next opening keeps the file if it is there | one or two copies. No loss |
+| A6 | no cut: the sync of `ready` fails, or the rename reports an error although it was done, or the look after a failed rename fails | unknown | no | the spool stops; the next opening keeps the file if it is there | one or two copies. No loss |
 | A7 | after the take in memory | unchanged | yes | nothing is taken; the record is in `ready` | sent |
 | A8 | after `Deliver`, before the `Ack` | unchanged | yes | sent again, same delivery id | the vault stores it once |
 | A9 | after the `Ack`, before the delete | unchanged | yes | as A8 | as A8 |
@@ -362,7 +367,7 @@ What an engineer would still have to guess. The recommendations are *judgment*.
 ## Effects elsewhere
 
 - SCR-030: its section on this request, and its status line, say what is replaced.
-- `docs/company/decisions.md`: a new row when this is accepted. The row of SCR-030 records the move back.
+- `docs/company/decisions.md`: the row of this acceptance says that it replaces half of SCR-030.
 - T07 (draft), lines 169 to 171 and OP-4: the spool's rule becomes "each name alone".
 - T16a: no change. Its model is the one chosen here.
 - `spec/crypto.md`, O-21: gains the rule of change 4. The way the id is made stays open there.

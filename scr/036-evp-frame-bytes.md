@@ -3,7 +3,7 @@
 - Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first text, then the split and corrected text) and the CTO's read of the whole text: decisions 1 to 8 and 13. The sentence on the spool file header is not accepted. `spec/SPEC.md` is not edited here: the proposed text is what B5.3 gains
 - Date: 2026-12-28
 - Author: an agent (Opus 5.6), for the CTO
-- Spec sections changed: B5.3, the paragraph "EVP"; and one sentence under "Spool file", if the CTO accepts it
+- Spec sections changed: B5.3, the paragraph "EVP"; the sentence under "Spool file" was not accepted
 - Protected parts touched: EVP semantics (B0.9)
 - Human review needed: the CTO accepts it under the CEO's delegation (`CLAUDE.md`, the SCR rule). `scr/README.md` also
   asks for the B6.9 review for "a wire format". Nothing here is cryptographic, and by `CLAUDE.md` that review
@@ -326,7 +326,7 @@ decisions above.
 > by the type. There is no map, no set, and no `usize` or `isize`. Each frame states its worst decoded size in
 > memory, and that size is within the reader's `Budget`.
 
-This request does not change "Semantics". SCR-043 does, and SCR-038 (a draft on branch `43-scr-account-db`) rewrites
+This request does not change "Semantics". SCR-043 (a draft, not proposed) would, and SCR-038 (a draft on branch `43-scr-account-db`) rewrites
 one sentence there, on deduplication, and adds one. Whoever applies more than one of them joins the texts.
 
 ## The measurement, and the crate

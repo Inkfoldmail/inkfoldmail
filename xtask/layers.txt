@@ -73,9 +73,12 @@ allow inkfold-tenancy rusqlite
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
-allow inkfold-jmap inkfold-store inkfold-tenancy axum
+# B4 has axum here too. SCR-060 takes it out: vault-core owns every path (card T18b1).
+allow inkfold-jmap inkfold-store inkfold-tenancy
 # SCR-037, part 1: the strict JSON of a request (card T18a2).
 allow inkfold-jmap inkfold-wire
+# Card T18b1: sha2, for the state of the Session.
+allow inkfold-jmap sha2
 # Card T18a3, for its tests.
 dev-allow inkfold-jmap proptest
 allow inkfold-admin-api inkfold-tenancy

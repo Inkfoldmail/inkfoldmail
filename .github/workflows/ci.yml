@@ -94,5 +94,6 @@ jobs:
           if grep --quiet INTERP headers.txt; then echo "not static"; exit 1; fi
           "$binary" handshake | tee run.txt
           grep --quiet --extended-regexp 'ok\. [1-9][0-9]* passed' run.txt
+          grep --quiet 'handshake_with_the_key_in_the_daemon \.\.\. ok$' run.txt
           strip "$binary"
           stat --format '%s bytes, stripped, tests included' "$binary"

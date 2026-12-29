@@ -128,3 +128,39 @@ fn inv_5_an_answer_that_cannot_be_written_meets_the_deadline() {
     assert_eq!(running.connect().ask(SCHEME, &HASH), Reply::Closed);
     assert_eq!(running.outcomes(), [Outcome::Signed]);
 }
+
+/// Refuses every request without reading a byte of it.
+struct ReadsNothing;
+
+impl Frames for ReadsNothing {
+    fn read(
+        &self,
+        _: &mut (impl AsyncRead + Unpin + Send),
+        _: Budget,
+    ) -> impl Future<Output = Result<Request, Unreadable>> + Send {
+        std::future::ready(Err(Unreadable::Broken))
+    }
+
+    async fn write(
+        &self,
+        stream: &mut (impl AsyncWrite + Unpin + Send),
+        answer: &Answer,
+    ) -> io::Result<()> {
+        TestFrames.write(stream, answer).await
+    }
+}
+
+#[test]
+fn inv_5_only_the_first_byte_is_taken_before_the_budget() {
+    let audit = FakeAudit::default();
+    let daemon = Daemon::new(settings(71), P256.load(7), ReadsNothing, audit).unwrap();
+    runtime().block_on(async {
+        let (mut client, mut stream) = UnixStream::pair().unwrap();
+        client.write_all(b"123456789").await.unwrap();
+        drop(client);
+        daemon.converse(Role::EdgeSmtpd, &mut stream).await;
+        let mut left = Vec::new();
+        stream.read_to_end(&mut left).await.unwrap();
+        assert_eq!(left, b"23456789");
+    });
+}

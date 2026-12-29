@@ -21,6 +21,13 @@ fn failing_audit() -> FakeAudit {
     }
 }
 
+fn hanging_on(outcome: Outcome) -> FakeAudit {
+    FakeAudit {
+        hangs_on: Some(outcome),
+        ..FakeAudit::default()
+    }
+}
+
 /// A daemon that counts how often its key is used.
 fn counting(audit: FakeAudit, change: impl FnOnce(&mut Settings)) -> (Running, impl Fn() -> usize) {
     let signer = FakeSigner::default();
@@ -71,13 +78,55 @@ fn a_peer_without_a_uid_is_refused() {
     assert_eq!(*lock(&entries), [entry(None, None, Outcome::UnknownCaller)]);
 }
 
+fn refusal(settings: Settings) -> Option<SettingsRefused> {
+    let audit = FakeAudit::default();
+    Daemon::new(settings, P256.load(7), TestFrames, audit).err()
+}
+
+#[test]
+fn inv_5_a_zero_that_switches_a_limit_off_is_refused_at_the_start() {
+    let mut window = settings(71);
+    window.window = Duration::ZERO;
+    let mut pause = settings(71);
+    pause.accept_pause = Duration::ZERO;
+    let texts = [window, pause].map(|settings| refusal(settings).unwrap().to_string());
+    assert_eq!(
+        texts,
+        [
+            "the window of requests is zero",
+            "the pause after a failed accept is zero"
+        ]
+    );
+    let uids = SettingsRefused::from(UidsRefused);
+    assert_eq!(uids.to_string(), UidsRefused.to_string());
+}
+
+#[test]
+fn inv_5_every_other_zero_is_the_strictest_limit() {
+    let running = start(|settings| settings.budget = 0);
+    assert_eq!(running.connect().ask(SCHEME, &HASH), Reply::Closed);
+    let running = start(|settings| settings.read_deadline = Duration::ZERO);
+    let mut slow = running.connect();
+    slow.send(&[0]);
+    assert_eq!(slow.reply(), Reply::Closed);
+    let audit = hanging_on(Outcome::Signed);
+    let running = start_with(TestFrames, P256.load(7), audit, |settings| {
+        settings.audit_deadline = Duration::ZERO;
+    });
+    assert_eq!(running.connect().ask(SCHEME, &HASH), FAILED);
+    let audit = FakeAudit::default();
+    let running = start_with(NeverAnswers, P256.load(7), audit, |settings| {
+        settings.write_deadline = Duration::ZERO;
+    });
+    assert_eq!(running.connect().ask(SCHEME, &HASH), Reply::Closed);
+}
+
 #[test]
 fn the_uids_are_checked_at_the_start() {
     let mut shared = settings(71);
     shared.edge_out.uid = 71;
     for refused in [shared, settings(0)] {
-        let daemon = Daemon::new(refused, P256.load(7), TestFrames, FakeAudit::default());
-        assert_eq!(daemon.err(), Some(UidsRefused));
+        assert_eq!(refusal(refused), Some(UidsRefused.into()));
     }
 }
 
@@ -195,4 +244,42 @@ fn an_audit_that_fails_still_closes_on_what_is_not_the_callers() {
     assert_eq!(client.reply(), FAILED);
     assert_eq!(client.reply(), Reply::Closed);
     assert_eq!(running.outcomes(), [Outcome::NotAllowed]);
+}
+
+#[test]
+fn inv_5_an_audit_that_hangs_gives_failed_and_no_signature() {
+    let (running, _) = counting(hanging_on(Outcome::Signed), |settings| {
+        settings.audit_deadline = Duration::from_millis(50);
+    });
+    let mut client = running.connect();
+    assert_eq!(client.ask(SCHEME, &HASH), FAILED);
+    // The connection stays.
+    assert_eq!(client.ask(0, &HASH), WRONG_VALUE);
+}
+
+#[test]
+fn inv_5_an_audit_that_hangs_on_refusals_does_not_stop_the_next_caller() {
+    let audit = hanging_on(Outcome::TooManyConnections);
+    let running = start_with(TestFrames, P256.load(7), audit, |settings| {
+        settings.edge_smtpd.connections = 1;
+        settings.audit_deadline = Duration::from_millis(50);
+    });
+    let mut first = running.connect();
+    assert!(first.signs());
+    let mut second = running.connect();
+    let begun = Instant::now();
+    while running.outcomes().len() < 2 {
+        assert!(begun.elapsed() < LONG);
+        thread::yield_now();
+    }
+    first.0.shutdown(std::net::Shutdown::Write).unwrap();
+    assert_eq!(second.reply(), Reply::Closed);
+    assert_eq!(first.reply(), Reply::Closed);
+    assert!(running.connect().signs());
+    let expected = [
+        Outcome::Signed,
+        Outcome::TooManyConnections,
+        Outcome::Signed,
+    ];
+    assert_eq!(running.outcomes(), expected);
 }

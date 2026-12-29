@@ -1,7 +1,9 @@
 //! What the log, the errors and the `Debug` texts say, and what they never say.
 
+use std::future::poll_fn;
 use std::os::fd::OwnedFd;
 use std::os::unix::net::UnixDatagram;
+use std::pin::pin;
 use std::sync::OnceLock;
 
 use super::*;
@@ -112,24 +114,44 @@ fn inv_7_no_debug_text_holds_a_hash_or_a_signature() {
     assert_eq!(format!("{answer:?}"), "TlsSignature([redacted])");
 }
 
-/// A socket that takes datagrams looks ready and cannot accept.
-#[test]
-fn an_accept_that_fails_is_logged_and_tried_again() {
-    capture();
+/// A socket that takes datagrams: it looks ready and cannot accept.
+fn broken_listener() -> std::os::unix::net::UnixListener {
     let path = new_path();
     let socket = UnixDatagram::bind(&path).unwrap();
     socket.set_nonblocking(true).unwrap();
     let sender = UnixDatagram::unbound().unwrap();
     sender.send_to(b"ready", &path).unwrap();
     fs::remove_file(&path).unwrap();
-    let daemon = Daemon::new(settings(71), P256.load(7), TestFrames, FakeAudit::default());
+    OwnedFd::from(socket).into()
+}
+
+/// How often `serve` runs on in 50 ms when no `accept` works.
+fn polls_with(accept_pause: Duration) -> usize {
+    let mut settings = settings(71);
+    settings.accept_pause = accept_pause;
+    let daemon = Daemon::new(settings, P256.load(7), TestFrames, FakeAudit::default());
     let daemon = Arc::new(daemon.unwrap());
+    let mut polls = 0;
     runtime().block_on(async {
-        let listener = std::os::unix::net::UnixListener::from(OwnedFd::from(socket));
-        let listener = UnixListener::from_std(listener).unwrap();
-        // The pause lets the clock run, so this ends.
-        let ended = timeout(Duration::from_millis(50), serve(listener, daemon)).await;
+        let listener = UnixListener::from_std(broken_listener()).unwrap();
+        let mut serving = pin!(serve(listener, daemon));
+        let counted = poll_fn(|context| {
+            polls += 1;
+            serving.as_mut().poll(context)
+        });
+        let ended = timeout(Duration::from_millis(50), counted).await;
         assert!(ended.is_err());
     });
+    polls
+}
+
+#[test]
+fn an_accept_that_fails_is_logged_and_tried_again_after_the_pause() {
+    capture();
+    // At least one try after the first. How many fit in depends on the machine.
+    assert!(polls_with(Duration::from_millis(1)) > 3);
     assert!(output().contains("message=\"accept failed\" left_out=\"0\"\n"));
+    // The first run, the socket that is ready, and the end of the 50 ms. A loop without a rest has thousands.
+    let polls = polls_with(LONG);
+    assert!(polls < 10, "{polls}");
 }

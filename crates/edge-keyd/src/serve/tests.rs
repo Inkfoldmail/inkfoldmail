@@ -108,12 +108,17 @@ fn frame(scheme: u16, hash: &[u8]) -> Vec<u8> {
 struct FakeAudit {
     entries: Arc<Mutex<Vec<Entry>>>,
     fails: bool,
+    /// Never comes back from an entry with this outcome.
+    hangs_on: Option<Outcome>,
 }
 
 impl Audit for FakeAudit {
-    fn record(&self, entry: Entry) -> impl Future<Output = Result<(), AuditFailed>> + Send {
+    async fn record(&self, entry: Entry) -> Result<(), AuditFailed> {
         lock(&self.entries).push(entry);
-        std::future::ready(if self.fails { Err(AuditFailed) } else { Ok(()) })
+        if self.hangs_on == Some(entry.outcome) {
+            std::future::pending::<()>().await;
+        }
+        if self.fails { Err(AuditFailed) } else { Ok(()) }
     }
 }
 
@@ -153,6 +158,7 @@ fn settings(mine: u32) -> Settings {
         window: LONG,
         read_deadline: LONG * 10,
         write_deadline: LONG * 10,
+        audit_deadline: LONG * 10,
         budget: BUDGET,
         accept_pause: Duration::from_millis(1),
     }

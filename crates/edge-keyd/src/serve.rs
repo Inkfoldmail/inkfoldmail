@@ -1,6 +1,7 @@
 //! The conversation over a Unix socket: one request, one answer, then perhaps the next (SCR-051, Part 2). It does not
 //! bind the socket, and does not fix the bytes of a request or of an answer.
 
+use std::fmt;
 use std::io;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -24,6 +25,8 @@ pub struct Settings {
     /// From the first byte of a request to its last.
     pub read_deadline: Duration,
     pub write_deadline: Duration,
+    /// For one audit entry. A refused connection holds up the next for at most this long.
+    pub audit_deadline: Duration,
     /// The bytes that one request may take.
     pub budget: usize,
     /// The wait after an `accept` that failed.
@@ -36,6 +39,34 @@ pub struct RoleSettings {
     /// How many connections may be open at once.
     pub connections: usize,
     pub requests: u32,
+}
+
+/// Why the daemon was not made. A zero in any other setting is the strictest limit and not the lack of one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SettingsRefused {
+    Uids(UidsRefused),
+    /// Every request would start a new window, so there would be no limit.
+    ZeroWindow,
+    /// An `accept` that keeps failing would be tried without a rest.
+    ZeroAcceptPause,
+}
+
+impl fmt::Display for SettingsRefused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Uids(refused) => refused.fmt(f),
+            Self::ZeroWindow => f.write_str("the window of requests is zero"),
+            Self::ZeroAcceptPause => f.write_str("the pause after a failed accept is zero"),
+        }
+    }
+}
+
+impl std::error::Error for SettingsRefused {}
+
+impl From<UidsRefused> for SettingsRefused {
+    fn from(refused: UidsRefused) -> Self {
+        Self::Uids(refused)
+    }
 }
 
 /// There is no request that carries a message to sign.
@@ -136,7 +167,7 @@ pub struct AuditFailed;
 
 pub trait Audit: Send + Sync + 'static {
     /// Records one request or one refused connection, before the answer leaves. If this fails, no signature is
-    /// given. It has to end by itself: until it does, its caller waits, and a refused connection holds up the next.
+    /// given. After [`Settings::audit_deadline`] the future is dropped, and that counts as a failure too.
     fn record(&self, entry: Entry) -> impl Future<Output = Result<(), AuditFailed>> + Send;
 }
 
@@ -168,7 +199,18 @@ struct Usage {
 }
 
 impl<F: Frames, A: Audit> Daemon<F, A> {
-    pub fn new(settings: Settings, key: TlsKey, frames: F, audit: A) -> Result<Self, UidsRefused> {
+    pub fn new(
+        settings: Settings,
+        key: TlsKey,
+        frames: F,
+        audit: A,
+    ) -> Result<Self, SettingsRefused> {
+        if settings.window.is_zero() {
+            return Err(SettingsRefused::ZeroWindow);
+        }
+        if settings.accept_pause.is_zero() {
+            return Err(SettingsRefused::ZeroAcceptPause);
+        }
         Ok(Self {
             key,
             frames,
@@ -287,9 +329,10 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
             operation,
             outcome,
         };
-        let outcome = match self.audit.record(entry).await {
-            Ok(()) => outcome,
-            Err(AuditFailed) => Outcome::AuditFailed,
+        let recorded = timeout(self.settings.audit_deadline, self.audit.record(entry)).await;
+        let outcome = match recorded {
+            Ok(Ok(())) => outcome,
+            Ok(Err(AuditFailed)) | Err(_) => Outcome::AuditFailed,
         };
         if outcome != Outcome::Signed
             && let Some(left_out) = lock(&self.log).pass(Instant::now())

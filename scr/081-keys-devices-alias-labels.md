@@ -1,12 +1,12 @@
 # SCR-081: The tables for keys, devices and alias labels in `account.db`
 
-- Status: **proposed.** A Fable 5.2 check of 2026-12-29 says "accept after changes"; its changes and the CTO's rulings on them are worked in. To be accepted together with SCR-070 and SCR-071, or after them: what the enrolment writes leans on both. Nothing here is in force. **Not reviewed by a cryptographer**
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and its delta read and the CTO's whole read of f3534ee; for building with disposable test keys only. Not reviewed by a cryptographer.
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.5 (three `CREATE` lines, and sentences on what a missing value means); `spec/account.sql` and its line in `contracts.lock`
 - Protected parts touched (B0.9): the schema of B5.5. The commit ordering and `/changes` stay. No invariant changes
 - Human review needed: none beyond the CTO. No cryptography is chosen: the store keeps bytes that it does not read
-- Sources: B5.5; SCR-038 (decisions 1 and 6; "`spec/account.sql` for the subset"), SCR-061 (sections 9, 10 and 12), SCR-063 ("Effects"), all accepted; the CTO's rulings of 2026-12-29 (`plan/tasks/T16.md`, C1 to C11). SCR-070 (decisions 4 and 7) and SCR-071 (decisions 5 and 6), on the branch `163-enrolment-docs`, and SCR-072 and the card of T47, on `161-admin-docs`, are **proposed**
+- Sources: B5.5; SCR-038 (decisions 1 and 6; "`spec/account.sql` for the subset"), SCR-061 (sections 9, 10 and 12), SCR-063 ("Effects"), all accepted; the CTO's rulings of 2026-12-29 (`plan/tasks/T16.md`, C1 to C11). SCR-070 (decisions 4 and 7) and SCR-071 (decisions 5 and 6), accepted by the CTO on 2026-12-29, pull request 128. SCR-072 and the card of T47, on `161-admin-docs`, are **proposed**
 
 ## Summary
 
@@ -183,8 +183,8 @@ The place of a replaced MEK (O-09). New recovery words, which V1 does not have. 
 
 The lines, their `CHECK`s and the statements of the calls were run in the `sqlite3` program, 3.54.0, on a new file. No Rust was built. The lengths were taken from SCR-007 and SCR-070; that of the binding was added up again.
 
-## Draft row for `docs/company/decisions.md`
+## Row for the decisions log
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| — | **SCR-081 accepted: `keyset`, `device` and `alias_meta` in `account.db`, and the calls on them.** The enrolment makes the row of `keyset`; only `key_bundle` may be `NULL`, until the first `Key/set`. After it V1 changes only the KeyBundle, the device list and, with a token from a login, the wrapped OpenPGP key; the four other wraps and the binding are closed, with their lengths in the table. `device` has no `revoked`: only `system.db` says that. The file stays version 1. | CTO, under the CEO's delegation | One text for the tables and calls of T37 and T47; a copy of `revoked` would need a fifth store call without a user | Every key may be `NULL` and `Key/set` makes the row; a copy of `revoked`; wraps that any access token may replace | Not reviewed by a cryptographer. A thief with an open phone and the password can still replace the wrapped OpenPGP key |
+| 2026-12-29 | **SCR-081 accepted: `keyset`, `device` and `alias_meta` in `account.db`, and the calls on them.** The enrolment makes the row of `keyset`; only `key_bundle` may be `NULL`, until the first `Key/set`. After it V1 changes only the KeyBundle, the device list and, with a token from a login, the wrapped OpenPGP key; the four other wraps and the binding are closed, with their lengths in the table. `device` has no `revoked`: only `system.db` says that. The file stays version 1. For building with disposable test keys only. | CTO, under the CEO's delegation | One text for the tables and calls of T37 and T47; a copy of `revoked` would need a fifth store call without a user | Every key may be `NULL` and `Key/set` makes the row; a copy of `revoked`; wraps that any access token may replace | Not reviewed by a cryptographer. A thief with an open phone and the password can still replace the wrapped OpenPGP key |

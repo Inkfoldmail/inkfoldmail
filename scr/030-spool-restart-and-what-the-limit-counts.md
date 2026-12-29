@@ -1,0 +1,55 @@
+# SCR-030: What the spool does at a start, and what its byte limit counts
+
+- Status: submitted to the CEO on 2026-12-28. Until accepted it is the CTO's working reading: card T14a is built on it, and its pull request does not merge before the CEO's yes
+- Date: 2026-12-28
+- Author: CTO (Fable 5.2)
+- Spec sections changed: B5.3, two added sentences
+- Protected parts touched: the spool and EVP (B0.9)
+- Human review needed: CEO only
+- Sources: the draft of task card T14 (`plan/tasks/T14.md`), open points OP-3 and OP-4
+
+## Summary
+
+B5.3 gives the order in which a spool file is written and says the edge replies `250` only after it.
+It does not say what a start does with files left in `tmp` and `inflight`, nor what the byte limit
+counts. Card T14a builds both, so it needs them.
+
+## Proposed text for B5.3
+
+> - At a start the spool deletes every file in `tmp` and moves every file in `inflight` back to `ready`.
+> - The byte limit counts the lengths of all files in `tmp`, `ready` and `inflight`, files that are still
+>   being written included.
+
+## Why
+
+- A file in `tmp` was never answered with `250` (B5.3: "only then reply `250`"), so the sender still holds
+  the message and sends it again. Deleting it loses nothing.
+- A file in `inflight` was answered with `250` and has no `Ack` yet. Moving it back delivers it again.
+  B5.3 promises "at-least-once delivery", and the vault removes the second copy by its delivery id.
+- Counting files that are being written keeps many writers at once from passing the limit together.
+
+## What it costs
+
+- A file in `inflight` whose `Ack` was lost is delivered twice, and the vault's check must catch it.
+- A file system uses more space for a file than its length. The reserve for the difference is an open
+  number of ADR-008, point 3. It is not set here.
+
+## Not measured
+
+Nothing was run. The crash model behind the first sentence (a rename is there as a whole or not at all)
+is *recalled* for ext4, XFS and Btrfs and is checked against their documentation before card T12c.
+
+## Options
+
+1. Accept both sentences (recommended, *judgment*, high confidence). What would change it: a decision
+   that the edge keeps partial messages across a restart.
+2. Keep `tmp` files at a start for inspection. They are sealed, so this exposes nothing; it uses space
+   that nothing frees.
+3. Count only `ready` and `inflight`. Writers in progress can then pass the limit.
+
+## The split of T14
+
+T14a (the write order, the three directories, recovery at a start and the byte limit, over opaque bytes)
+is built now. T14b (the `VSP1` format, the header, the trailer) and T14c (one commit per message, the
+caps, the 14 days, staging) wait for SCR-003, SCR-004 and the format. No binary may answer `250` on
+T14a alone.

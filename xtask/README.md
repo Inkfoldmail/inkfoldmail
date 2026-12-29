@@ -86,6 +86,9 @@ It reads the source text and does not compile it. It cannot see:
 - a test that `Cargo.toml` (`autotests`, `test`, `harness`, `required-features`) or a filter of nextest
   turns off. `spec-trace` does see the filter, for a test that names an id;
 - a new test that CI does not run: see above;
+- a test inside an item that a `cfg` leaves out, when that item has an earlier pair of braces: in its type
+  or its `where` clause (`const _: [u8; {0}] = { … };`, `fn w() -> [u8; {0}] { … }`) or as an earlier block
+  of its value (`if false {} else { … }`, `{ 0 } + { … }`). The gate takes the test as still running;
 - a change to `xtask` itself. The review does.
 
 ## Owners of a change

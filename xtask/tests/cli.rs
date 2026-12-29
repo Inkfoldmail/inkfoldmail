@@ -615,7 +615,7 @@ fn deletion_after(name: &str, text: &str) -> Result<(Option<i32>, String), Box<d
 
 #[test]
 fn an_attribute_of_a_tool_makes_no_test() -> Test {
-    for tool in ["rustfmt", "clippy", "rust_analyzer", "miri"] {
+    for tool in ["rustfmt", "clippy", "rust_analyzer", "miri", "diagnostic"] {
         let marker = format!("#[{tool}::test]\nfn lost");
         let text = TESTS.replace("#[test]\nfn lost", &marker);
         let (code, output) = deletion_after("tool", &text)?;

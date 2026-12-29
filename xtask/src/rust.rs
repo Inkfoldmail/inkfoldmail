@@ -156,7 +156,7 @@ impl Kind {
         match self {
             // The compiler leaves an attribute of a tool alone, whatever its name.
             Self::Test => {
-                let tools = ["rustfmt", "clippy", "rust_analyzer", "miri"];
+                let tools = ["rustfmt", "clippy", "rust_analyzer", "miri", "diagnostic"];
                 if attribute.first().is_some_and(|first| tools.contains(first)) {
                     return false;
                 }

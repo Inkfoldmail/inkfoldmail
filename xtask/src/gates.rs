@@ -49,7 +49,7 @@ const FUZZ_TARGETS: [(&str, &str); 13] = [
 ];
 
 /// The crates that B10.3 holds to `MUTATION_SCORE`. The other ones it names join with their first logic.
-const MUTATED_CRATES: [&str; 1] = ["inkfold-smtp-codec"];
+const MUTATED_CRATES: [&str; 2] = ["inkfold-smtp-codec", "inkfold-jmap"];
 
 /// The percentage of mutants that the tests must notice.
 const MUTATION_SCORE: usize = 85;

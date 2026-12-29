@@ -12,8 +12,8 @@ live check-layers
 live spec-trace
 live contract-hash
 pending geiger-delta (no card named yet)
-pending fuzz-smoke (T08)
-pending mutation-tests (first card with logic)
+live fuzz-smoke
+live mutation-tests
 pending codeowners-paths (T01b)
 pending test-deletion (T01b)
 pending sbom (T45)

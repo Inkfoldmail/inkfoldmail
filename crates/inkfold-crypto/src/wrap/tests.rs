@@ -271,10 +271,16 @@ fn kat_every_derivation_of_ark_json() {
         let info = case["info"].as_str().unwrap();
         let account: [u8; 16] = hex(case, "salt").try_into().unwrap();
         let seeds = recovery_seeds(&hex(case, "ikm"), &account).unwrap();
-        // `prk` and the public key of a seed are for others to check.
+        let (prk, _) = Hkdf::<Sha256>::extract(Some(&account), &hex(case, "ikm"));
+        assert_eq!(prk[..], hex(case, "prk"));
+        let mut names = vec!["ikm", "salt", "info", "prk", "okm"];
+        if info != labels::RECOVERY_WRAP {
+            // Card T22 checks it: nothing here makes a key pair.
+            names.push("ed25519_public_key");
+        }
+        has_only(case, &names);
         let okm = match info {
             "inkfoldmail/v1/recovery/wrap" => {
-                has_only(case, &["ikm", "salt", "info", "prk", "okm"]);
                 derive(&hex(case, "ikm"), &account, labels::RECOVERY_WRAP, 32).unwrap()
             }
             "inkfoldmail/v1/recovery/sig" => seeds.sig,

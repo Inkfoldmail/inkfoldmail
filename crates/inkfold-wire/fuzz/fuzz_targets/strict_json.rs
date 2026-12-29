@@ -12,8 +12,8 @@ use std::fmt::Debug;
 use inkfold_wire::{
     AccountId, AnyId, Arguments, BlobId, Budget, Bytes, BytesBetween, Changes, ChangesArgs,
     CreationId, DeviceId, EmailId, Error, ErrorName, FixedBytes, Get, GetAnswer,
-    GetAnswerWithState, Given, Int, MailboxId, MethodError, Problem, Request, Session, SetError, Singleton, State,
-    SubmissionId, True, UnsignedInt, never_null, read, write,
+    GetAnswerWithState, Given, Int, MailboxId, MethodError, Problem, Request, Session, SetError,
+    Singleton, State, SubmissionId, True, UnsignedInt, never_null, read, write,
 };
 use libfuzzer_sys::fuzz_target;
 use serde::de::DeserializeOwned;

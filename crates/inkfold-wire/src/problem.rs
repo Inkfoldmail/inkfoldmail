@@ -42,6 +42,9 @@ pub enum ProblemKind {
 }
 
 /// The body of a refused request. The caller gives the status, the same as in the head of the answer.
+///
+/// It refuses unknown members and names, so it is no reader for a client, which has to ignore unknown members and
+/// take an unknown name for `serverFail` (RFC 7807, section 3.2; SCR-060, decision 3).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Parts", into = "Parts")]
 pub struct Problem {

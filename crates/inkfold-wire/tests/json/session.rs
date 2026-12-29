@@ -1,5 +1,8 @@
 //! The Session object (SCR-060, decision 2).
 
+use std::fmt::Debug;
+use std::marker::PhantomData;
+
 use inkfold_wire::{
     Account, AccountCapabilities, AccountId, Capabilities, CoreCapability, Empty, Error,
     FixedBytes, Session, SubmissionCapability, UnsignedInt, WebSocketCapability, write,
@@ -360,6 +363,28 @@ fn inv_7_neither_the_debug_text_nor_an_error_shows_a_value() {
         let error = serde_json::from_str::<Session>(&json).unwrap_err();
         assert!(!format!("{error} {error:?}").contains("MARKER"), "{error}");
     }
+}
+
+/// They hold the login name and addresses. Of the two constants the one in the `impl` for the type wins, where
+/// its bound holds.
+#[test]
+fn inv_7_the_parts_with_free_text_have_no_debug_text() {
+    struct Shown<T>(PhantomData<T>);
+    impl<T: Debug> Shown<T> {
+        const DEBUG: bool = true;
+    }
+    trait Otherwise {
+        const DEBUG: bool = false;
+    }
+    impl<T> Otherwise for Shown<T> {}
+
+    let shown = [
+        Shown::<Session>::DEBUG,
+        Shown::<Account>::DEBUG,
+        Shown::<Capabilities>::DEBUG,
+        Shown::<WebSocketCapability>::DEBUG,
+    ];
+    assert_eq!(shown, [true, false, false, false]);
 }
 
 prop_compose! {

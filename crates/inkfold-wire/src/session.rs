@@ -10,6 +10,9 @@ use crate::{AccountId, Error, FixedBytes, UnsignedInt, never_null, write};
 
 /// What the vault says about itself and about the one account of the caller (INV-11). All numbers and texts are
 /// the caller's.
+///
+/// It refuses unknown members, so it is no reader for a client, which has to ignore them (RFC 8620, section 2;
+/// SCR-060, decision 2).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Parts<FixedBytes<32>>", into = "Parts<FixedBytes<32>>")]
 pub struct Session {
@@ -29,6 +32,7 @@ pub struct Session {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Capabilities {
+    /// A served Session always has it (RFC 8620, section 2).
     #[serde(
         rename = "urn:ietf:params:jmap:core",
         default,

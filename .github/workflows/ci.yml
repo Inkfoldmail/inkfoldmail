@@ -18,6 +18,9 @@ jobs:
     # is compiled but not linked.
     runs-on: ubuntu-24.04
     timeout-minutes: 45
+    env:
+      # The key of the cache holds this text, so a new version here builds the tools again.
+      TOOLS: cargo-nextest@0.9.152 cargo-deny@0.22.3 cargo-vet@0.10.5 cargo-mutants@27.1.0
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -30,10 +33,6 @@ jobs:
       - name: Install the pinned toolchain
         run: rustup toolchain install
 
-      # For cargo-fuzz only. The fuzz-smoke gate reads the same file.
-      - name: Install the nightly toolchain
-        run: rustup toolchain install "$(cat xtask/fuzz-toolchain)" --profile minimal
-
       - name: Cache the tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -41,21 +40,54 @@ jobs:
             ~/.cargo/bin/cargo-nextest
             ~/.cargo/bin/cargo-deny
             ~/.cargo/bin/cargo-vet
-            ~/.cargo/bin/cargo-fuzz
             ~/.cargo/bin/cargo-mutants
             ~/.cargo/.crates.toml
             ~/.cargo/.crates2.json
-          key: tools-${{ runner.os }}-${{ hashFiles('.github/workflows/ci.yml', 'rust-toolchain.toml') }}
+          key: tools-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ env.TOOLS }}
 
       # Does nothing for a tool that the cache already brought in this version.
       - name: Install the tools
-        run: cargo install --locked cargo-nextest@0.9.152 cargo-deny@0.22.3 cargo-vet@0.10.5 cargo-fuzz@0.13.2 cargo-mutants@27.1.0
+        run: cargo install --locked $TOOLS
 
       - name: Run the gates
         env:
           # What a push is compared with. Some events of a pull request have a `before` too: not that one.
           XTASK_PUSH_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
-        run: cargo xtask ci
+        run: cargo xtask ci --without fuzz-smoke
+
+  # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
+  # A pull request needs both jobs.
+  fuzz-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TOOLS: cargo-fuzz@0.13.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      # The fuzz-smoke gate reads the same file.
+      - name: Install the nightly toolchain
+        run: rustup toolchain install "$(cat xtask/fuzz-toolchain)" --profile minimal
+
+      - name: Cache the tool
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: tools-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ env.TOOLS }}
+
+      - name: Install the tool
+        run: cargo install --locked $TOOLS
+
+      - name: Run the gate
+        run: cargo xtask ci fuzz-smoke
 
   # The static binaries of B1.3: builds `edge-keyd`'s tests for musl, each on its own processor, and runs
   # the TLS handshake in them (card T13a).

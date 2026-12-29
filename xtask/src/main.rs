@@ -18,12 +18,14 @@ mod trace;
 use std::path::PathBuf;
 use std::process::ExitCode;
 
-use gates::{Mode, Outcome};
+use gates::{Gate, Mode, Outcome};
 
 const USAGE: &str = "\
 usage: cargo xtask <command>
   ci-local                   run every gate; a missing tool skips its gate
   ci                         run every gate; a missing tool fails its gate
+  ci <gate>                  only this one
+  ci --without <gate>        all but this one
   check-layers               dependencies and guarded names against xtask/layers.txt
   spec-trace                 every id in spec/requirements.md has a test, or is on the pending list
   codeowners-paths           what this branch changed, against CODEOWNERS
@@ -40,9 +42,9 @@ fn main() -> ExitCode {
         eprintln!("run this as `cargo xtask`");
         return ExitCode::from(2);
     };
-    if let Some(mode) = mode(&args) {
+    if let Some((mode, gates)) = selected(&args) {
         let report = std::env::var_os("GITHUB_STEP_SUMMARY").map(PathBuf::from);
-        return exit(gates::run(&root, mode, &gates::GATES, report.as_deref()));
+        return exit(gates::run(&root, mode, &gates, report.as_deref()));
     }
     let outcome = if args == ["contract-hash", "--update"] {
         gates::contract_update(&root)
@@ -56,6 +58,20 @@ fn main() -> ExitCode {
     };
     println!("{outcome}");
     exit(!matches!(outcome, Outcome::Fail(_)))
+}
+
+/// The gates that `args` ask for, and how strictly to run them. `None` for a gate that does not exist.
+fn selected(args: &[&str]) -> Option<(Mode, Vec<(&'static str, Gate)>)> {
+    let (name, only) = match args {
+        [_] => return mode(args).map(|mode| (mode, gates::GATES.to_vec())),
+        ["ci", "--without", name] => (name, false),
+        ["ci", name] => (name, true),
+        _ => return None,
+    };
+    let mut gates = gates::GATES.to_vec();
+    gates.iter().find(|(gate, _)| gate == name)?;
+    gates.retain(|(gate, _)| (gate == name) == only);
+    Some((Mode::Ci, gates))
 }
 
 /// How strictly to run the gates, if `args` ask for all of them.
@@ -84,5 +100,52 @@ mod tests {
         assert!(mode(&["ci"]) == Some(Mode::Ci));
         assert!(mode(&["ci-local"]) == Some(Mode::Local));
         assert!(mode(&["ci", "x"]).is_none() && mode(&[]).is_none());
+    }
+
+    #[test]
+    fn one_gate_can_run_alone_or_be_left_out() {
+        let names = |args: &[&str]| -> Option<Vec<&str>> {
+            Some(selected(args)?.1.iter().map(|(name, _)| *name).collect())
+        };
+        assert_eq!(names(&["ci", "vet"]), Some(vec!["vet"]));
+        let rest = names(&["ci", "--without", "vet"]).unwrap();
+        assert!(rest.len() == gates::GATES.len() - 1 && !rest.contains(&"vet"));
+        for all in ["ci", "ci-local"] {
+            assert_eq!(names(&[all]).unwrap().len(), gates::GATES.len());
+        }
+        for wrong in [
+            &["ci", "no-such-gate"][..],
+            &["ci", "--without", "no-such-gate"],
+            &["ci", "--without"],
+            &["ci-local", "vet"],
+        ] {
+            assert!(names(wrong).is_none(), "{wrong:?}");
+        }
+    }
+
+    /// Reads the `run` lines of the workflow the way `main` does. A gate in two jobs fails too.
+    #[test]
+    fn every_gate_runs_in_one_job_of_the_workflow() {
+        let workflow = include_str!("../../.github/workflows/ci.yml");
+        let lines = workflow.lines().map(str::trim);
+        let mut run: Vec<&str> = lines
+            .clone()
+            .filter_map(|line| line.strip_prefix("run: cargo xtask "))
+            .flat_map(|args| {
+                let (mode, gates) = selected(&args.split(' ').collect::<Vec<_>>()).unwrap();
+                assert!(mode == Mode::Ci, "{args}");
+                gates
+            })
+            .map(|(name, _)| name)
+            .collect();
+        run.sort_unstable();
+        let mut all = gates::GATES.map(|(name, _)| name);
+        all.sort_unstable();
+        assert_eq!(run[..], all[..]);
+        // Either would let a job pass without its gates.
+        for key in ["if:", "continue-on-error:"] {
+            let mut keys = lines.clone().map(|line| line.trim_start_matches("- "));
+            assert!(!keys.any(|line| line.starts_with(key)), "{key}");
+        }
     }
 }

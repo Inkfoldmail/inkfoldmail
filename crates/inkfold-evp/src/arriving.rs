@@ -88,7 +88,7 @@ mod tests {
         let mut budget = Budget::new(LARGEST_FRAME);
         let counted = arriving.next(&mut input, Duration::ZERO, true, &mut budget);
         let came = counted.unwrap().is_some();
-        assert!(input.is_empty());
+        assert_eq!(input, []);
         came
     }
 

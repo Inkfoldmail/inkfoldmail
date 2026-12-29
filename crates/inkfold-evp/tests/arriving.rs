@@ -65,7 +65,8 @@ fn after(mut stream: &[u8]) -> Arriving {
 /// One call. Whether a frame came.
 fn give(arriving: &mut Arriving, input: &mut &[u8], now: u64) -> bool {
     let counted = arriving.next(input, at(now), true, &mut budget());
-    counted.unwrap().is_some()
+    assert!(counted.is_ok());
+    matches!(counted, Ok(Some(_)))
 }
 
 /// What a frame said: its bytes, `taken`, `over_limits` and `whole`.
@@ -104,7 +105,7 @@ fn in_reads(stream: &[u8], cuts: &[usize]) -> (Vec<Said>, Option<FrameError>) {
                 }
                 Ok(None) => {
                     assert_eq!(budget.remaining(), LARGEST_FRAME);
-                    assert!(input.is_empty());
+                    assert_eq!(input, []);
                     break;
                 }
                 Err(error) => return (all, Some(error)),
@@ -121,7 +122,7 @@ fn record() -> impl Strategy<Value = Vec<Vec<u8>>> {
     // The second is over the limits. It is stopped early.
     let lens = prop_oneof![
         4 => [len(), len(), len(), len()],
-        1 => Just([MIB as u32, 1, 0, 0]),
+        1 => Just([1 << 20, 1, 0, 0]),
     ];
     (lens, 0..5_usize, vec(0..4_u8, 6)).prop_map(|(lens, stop, between)| {
         let mut frames = vec![deliver(lens)];
@@ -281,7 +282,7 @@ fn a_deliver_that_has_begun_and_every_other_frame_pass_when_none_may_begin() {
         let mut input = &frame[..];
         let counted = arriving.next(&mut input, at(0), false, &mut budget());
         assert!(counted.unwrap().is_some());
-        assert!(input.is_empty());
+        assert_eq!(input, []);
     }
 }
 
@@ -329,9 +330,8 @@ fn other_frames_do_not_restart_the_time_of_a_record() {
 
 #[test]
 fn nothing_is_owed_after_a_record_that_ended() {
-    let mib = u32::try_from(MIB).unwrap();
     // One byte over the 1 MiB of `pkesk` and `envelope`: 16 full pieces and one byte.
-    let mut over = deliver([mib, 1, 0, 0]);
+    let mut over = deliver([1 << 20, 1, 0, 0]);
     over.extend(piece(65_536).repeat(16));
     let still_open = after(&over);
     assert_eq!(still_open.owed_since(), Some(at(0)));

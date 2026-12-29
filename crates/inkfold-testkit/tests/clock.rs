@@ -30,8 +30,8 @@ fn it_starts_at_zero_and_moves_by_what_it_is_told_in_every_clone() {
 #[test]
 fn a_sum_too_large_stays_at_the_largest_duration() {
     let clock = FakeClock::default();
-    clock.advance(Duration::MAX);
-    clock.advance(Duration::from_nanos(1));
+    clock.advance(Duration::MAX.saturating_sub(Duration::from_secs(1)));
+    clock.advance(Duration::from_secs(2));
     assert_eq!(clock.now(), Duration::MAX);
 }
 

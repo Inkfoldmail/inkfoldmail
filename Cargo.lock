@@ -2022,6 +2022,7 @@ name = "inkfoldmail"
 version = "0.0.0"
 dependencies = [
  "inkfold-authcheck",
+ "inkfold-tenancy",
  "tokio",
 ]
 

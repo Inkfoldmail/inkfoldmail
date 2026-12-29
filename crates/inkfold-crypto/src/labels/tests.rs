@@ -2,11 +2,17 @@ use super::*;
 
 /// Every constant of the registry beside its string, written out a second time.
 const REGISTRY: [(&str, &str); 4] = [
-    (ENVELOPE.0, "inkfoldmail/v1/envelope"),
-    (SUBMISSION.0, "inkfoldmail/v1/submission"),
-    (EDGE_SEAL.0, "inkfoldmail/v1/edge-seal"),
-    (THREAD_HMAC.0, "inkfoldmail/v1/thread-hmac"),
+    (ENVELOPE, "inkfoldmail/v1/envelope"),
+    (SUBMISSION, "inkfoldmail/v1/submission"),
+    (EDGE_SEAL, "inkfoldmail/v1/edge-seal"),
+    (THREAD_HMAC, "inkfoldmail/v1/thread-hmac"),
 ];
+
+/// Two labels for the tests of `fields`. In the product these two head no fields.
+impl Label {
+    pub(crate) const ENVELOPE: Self = Self(ENVELOPE);
+    pub(crate) const SUBMISSION: Self = Self(SUBMISSION);
+}
 
 /// Every pair in which the first label is the start of the second.
 const STARTS_OF_ANOTHER: [(&str, &str); 0] = [];

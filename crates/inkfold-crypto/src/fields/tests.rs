@@ -2,7 +2,9 @@ use proptest::prelude::*;
 use zeroize::Zeroizing;
 
 use super::*;
-use crate::labels::{ENVELOPE, SUBMISSION};
+
+const ENVELOPE: Label = Label::ENVELOPE;
+const SUBMISSION: Label = Label::SUBMISSION;
 
 const AMPLE: Budget = Budget {
     bytes: 1 << 20,

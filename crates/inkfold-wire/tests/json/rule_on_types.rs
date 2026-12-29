@@ -105,23 +105,23 @@ fn forbidden(source: &str) -> Vec<&str> {
     found
 }
 
-fn sources(folder: &Path) -> Vec<(String, String)> {
+fn sources(folder: &Path) -> std::io::Result<Vec<(String, String)>> {
     let mut found = Vec::new();
-    for entry in std::fs::read_dir(folder).unwrap() {
-        let path = entry.unwrap().path();
+    for entry in std::fs::read_dir(folder)? {
+        let path = entry?.path();
         if path.is_dir() {
-            found.extend(sources(&path));
+            found.extend(sources(&path)?);
         } else if path.extension().is_some_and(|extension| extension == "rs") {
-            let text = std::fs::read_to_string(&path).unwrap();
+            let text = std::fs::read_to_string(&path)?;
             found.push((path.display().to_string(), text));
         }
     }
-    found
+    Ok(found)
 }
 
 #[test]
 fn no_type_of_this_crate_uses_an_attribute_that_stores_a_value() {
-    let sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src"));
+    let sources = sources(&Path::new(env!("CARGO_MANIFEST_DIR")).join("src")).unwrap();
     assert!(sources.iter().any(|(path, _)| path.ends_with("lib.rs")));
     for (path, text) in sources {
         assert_eq!(forbidden(&text), Vec::<&str>::new(), "{path}");

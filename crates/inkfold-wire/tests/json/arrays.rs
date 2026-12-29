@@ -117,7 +117,6 @@ fn an_array_for_a_struct_is_refused_inside_every_container() {
 }
 
 #[test]
-#[expect(clippy::option_option, reason = "each level is one call more")]
 fn an_array_for_a_struct_is_refused_behind_two_options() {
     let twice: Option<Option<X>> = Some(Some(X1));
     assert_object_only(&twice, r#"{"x":1}"#, &["[1]"]);

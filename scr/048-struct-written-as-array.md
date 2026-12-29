@@ -56,8 +56,8 @@ is `WrongShape` everywhere.
 
 For B5.6, after the four sentences of SCR-027:
 
-> - A value that is defined as an object is refused when it is written as an array of its members' values, at every depth; a value that
->   is defined as an array, such as a method call, is still read from one.
+> - Where a value is defined as an object, an array in its place, even an empty one, is refused at every depth; a value that is
+>   defined as an array, such as a method call, is still read from one.
 
 The second half is there because the example in B5.6 writes a method call as an array: `["EncryptedEmail/get",{…},"c0"]`.
 
@@ -72,9 +72,9 @@ next level. Where a struct or a struct variant is asked for, it refuses an array
 
 *Measured*, in a copy of the repository at `17e9ec8`:
 
-- `cargo test -p inkfold-wire --locked`: the 44 existing tests pass, 41 in `json` and 3 in `error_names`, none of them changed.
+- `cargo test -p inkfold-wire --locked`, and the same with `cargo nextest run`: the 44 existing tests pass, 41 in `json` and 3 in `error_names`, none of them changed.
   `Cargo.lock` is unchanged, so there is no new dependency.
-- Still accepted: objects for every type of the table; `Vec` from `[1,2]` and `[]`; a tuple, a tuple struct, a tuple variant and `[u8; 2]`
+- Still accepted: the object form for every type of the table, at the top level and nested; `Vec` from `[1,2]` and `[]`; a tuple, a tuple struct, a tuple variant and `[u8; 2]`
   from arrays; the call `["m",{"id":"a","n":1},"c0"]`; `serde_json::Value`; `IgnoredAny`; `null` for `Option`; `-0` for an `i128`.
 - 63 structs inside each other, 126 levels, are read in a debug build. 64, 128 levels, are `Malformed`: the stop of `serde_json`.
 - With each of the five features of `tests/json/features.rs` turned on alone, the test with its name still fails.
@@ -82,8 +82,12 @@ next level. Where a struct or a struct variant is asked for, it refuses an array
 - Size: one new file of 217 lines without its test, and 6 lines added and 1 removed elsewhere.
 
 **Where it does not reach.** For an internally tagged or untagged enum, for `flatten`, and for an adjacently tagged enum whose content comes
-before its tag, `serde` first stores the value in a type of its own and then reads from that (*observed*, `serde`, `src/private/de.rs`). The
-second read does not go through the wrapper. These are the rows that stay accepted.
+before its tag, the derived reader first stores the value and then reads from the stored copy with a deserializer of `serde`'s own
+(*observed*: `ContentDeserializer` and `ContentRefDeserializer` in `src/de/enum_*.rs` of `serde_derive`; `FlatMapDeserializer` in
+`src/private/de.rs` of `serde`). That second read does not go through the wrapper. These are the rows that stay accepted.
+
+A reader written by hand is outside it too, when it asks for a list or for any value and takes an array for an object itself (*worked
+out*): the wrapper acts only where a struct or a struct variant is asked for.
 
 **The next smallest step, also measured.** The wrapper can refuse every read that does not say which type it wants (`deserialize_any`).
 Then nothing in the "Today" column of the table stays accepted. But the *right* form of all four kinds is refused too, among them
@@ -91,7 +95,7 @@ Then nothing in the "Today" column of the table stays accepted. But the *right* 
 wants the arguments of a call as "one opaque value", which such a value could hold.
 
 **So the rest is a rule on types**, next to the ones in `src/lib.rs`: a type that is read has no `#[serde(tag)]`, no `#[serde(untagged)]` and no
-`#[serde(flatten)]`. That covers the adjacently tagged form too. *Observed:* no Rust file on `main` uses any of the three. The reader
+`#[serde(flatten)]`, and a reader written by hand takes no array for an object. The first covers the adjacently tagged form too. *Observed:* no Rust file on `main` uses any of the three attributes. The reader
 cannot see whether a type breaks this rule, as it cannot see `deny_unknown_fields`.
 
 ## Options

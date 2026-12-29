@@ -28,13 +28,18 @@ left on the machine, and without one it reports the gate as skipped.
 ## Gates
 
 CI runs `fuzz-smoke` (card T01c) and `reproducible-builds` (card T45a) in the jobs of those names and every other
-gate in the job `gates`. A merge needs `gates`, `fuzz-smoke`, both `musl` jobs, the four `release` jobs and
-`reproducible-builds` finished and `success` on the newest head. Missing, skipped or
+gate in the job `gates`. A merge needs `gates`, `fuzz-smoke` and both `musl` jobs
+finished and `success` on the newest head. Missing, skipped or
 cancelled is not green, and GitHub enforces none of it. A test reads the `run: cargo xtask ci …` lines of `ci.yml` and fails unless each gate
-is in exactly one of them. It also refuses `if:` and `continue-on-error:` in that file. It does not see what
+is in exactly one of them. It also refuses `if:` and `continue-on-error:` in that file, but for the one line below. It does not see what
 starts the workflow (`on:`, `paths:`), another spelling (`"if": false`, `if : false`), `needs:`, a `shell:` or
 `defaults:` that swallows the exit code, or a block that only prints the line. It also cannot guard the line that
 runs itself: whoever reviews a change to `ci.yml` reads every `run: cargo xtask ci` line and looks for these.
+
+The four `release` jobs and `reproducible-builds` run on a push to `main` only: `if: github.event_name == 'push'`,
+which the test allows on these two and nowhere else. On a pull request they show as skipped. So a change that
+breaks the release build, or makes two builders differ, shows on `main` after its merge: **whoever merges looks at
+the run on `main`**. A newer push takes the place of one that still waits, and then only the newer one is built.
 
 All fuzz crates build in `target/fuzz`, so they share the dependencies that their lock files have in common.
 The name of a fuzz target is therefore unique in the repository.
@@ -53,9 +58,11 @@ In GitHub Actions the summary is also written to the page of the run (`GITHUB_ST
 
 `cargo xtask release --target <target> --out <folder>` builds the programs of B4 for
 `x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. It needs that target in the toolchain and a C
-compiler for musl, named in `TARGET_CC`; `ci.yml` has both lines. It publishes, signs and uploads nothing.
+compiler for musl, named in `TARGET_CC`; `ci.yml` has both lines. Programs for aarch64 are built on an aarch64 machine
+only: `static-pie-cc` calls the machine's own `cc`. A checkout or a Cargo home folder with a space in its path is
+refused. What an earlier run left in the folder under these 12 names is removed first. It publishes, signs and uploads nothing.
 
-A program is refused, and nothing is written to the folder, if it
+A program is refused, and no file is written, if it
 - names an interpreter (`INTERP`), so it is not static;
 - is not position-independent (type `DYN`), or is for another processor;
 - has 25,000,000 bytes or more (B1.3);

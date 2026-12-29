@@ -150,8 +150,10 @@ jobs:
           done
 
   # Every program for release, built twice: by two machines, in two folders (card T45a). The programs stay on
-  # the machine that built them.
+  # the machine that built them. Only after a merge (CTO, 2026-12-29): five more jobs for each pull request would
+  # double the queue. So a fault in the release build shows on `main`, not before.
   release:
+    if: github.event_name == 'push'
     strategy:
       fail-fast: false
       matrix:
@@ -204,6 +206,7 @@ jobs:
           { echo "$NAME<<END"; cat "$RUNNER_TEMP/release/SHA256SUMS"; echo END; } >> "$GITHUB_OUTPUT"
 
   reproducible-builds:
+    if: github.event_name == 'push'
     needs: release
     runs-on: ubuntu-24.04
     timeout-minutes: 10

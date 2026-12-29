@@ -155,6 +155,17 @@ mod tests {
         let mut all = gates::GATES.map(|(name, _)| name);
         all.sort_unstable();
         assert_eq!(run[..], all[..]);
+        // Ruled by the CTO on 2026-12-29: these two jobs run after the merge only. No other job may have an `if:`.
+        let on_push = "if: github.event_name == 'push'";
+        let all: Vec<&str> = workflow.lines().collect();
+        let jobs: Vec<&str> = all
+            .windows(2)
+            .filter(|pair| pair[1] == format!("    {on_push}"))
+            .map(|pair| pair[0])
+            .collect();
+        assert_eq!(jobs, ["  release:", "  reproducible-builds:"]);
+        let lines = lines.filter(|line| *line != on_push);
+        assert_eq!(lines.clone().count(), all.len() - jobs.len());
         // Either would let a job pass without its gates.
         for key in ["if:", "continue-on-error:"] {
             let mut keys = lines.clone().map(|line| line.trim_start_matches("- "));

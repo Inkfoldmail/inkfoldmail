@@ -1,6 +1,7 @@
 //! `release`: every program as B1.3 asks, checked, with `SHA256SUMS` (card T45a). `reproducible-builds`
 //! compares the sums of two builders.
 
+use std::io::ErrorKind;
 use std::path::Path;
 use std::process::Command;
 
@@ -44,6 +45,14 @@ fn build(root: &Path, target: &str, out: &Path) -> Result<Outcome> {
         let known = TARGETS.map(|(name, _)| name).join(", ");
         return Err(Error::Input(format!("{target} is not one of {known}")));
     };
+    // A failed run must not leave the sums of an earlier one, which still verify.
+    for name in PROGRAMS.into_iter().chain([SUMS]) {
+        let old = out.join(name);
+        match std::fs::remove_file(&old) {
+            Err(error) if error.kind() != ErrorKind::NotFound => return Err(Error::Io(old, error)),
+            _ => {}
+        }
+    }
     let cargo_home = gates::cargo_home()
         .ok_or_else(|| Error::Input("neither CARGO_HOME nor a home folder is known".into()))?;
     let places = [(text(root)?, "/build"), (text(&cargo_home)?, "/cargo")];
@@ -80,9 +89,11 @@ fn build(root: &Path, target: &str, out: &Path) -> Result<Outcome> {
     Ok(gates::findings(&found, passed))
 }
 
+/// Refuses a space too: the flags for C are split at spaces.
 fn text(path: &Path) -> Result<&str> {
     path.to_str()
-        .ok_or_else(|| Error::Input(format!("{} is not UTF-8", path.display())))
+        .filter(|text| !text.contains(char::is_whitespace))
+        .ok_or_else(|| Error::Input(format!("{} is not UTF-8 or has a space", path.display())))
 }
 
 /// The build, with every path below `places` written as its second name, in Rust and in C.
@@ -317,12 +328,12 @@ mod tests {
 
     #[test]
     fn rust_and_c_both_forget_where_they_were_built() {
-        let places = [("/a b", "/build"), ("/home/x/.cargo", "/cargo")];
-        let command = command(Path::new("/a b"), TARGETS[0].0, &places).unwrap();
-        let flags = "target.x86_64-unknown-linux-musl.rustflags=[\"--remap-path-prefix=/a b=/build\",\
+        let places = [("/home/x/repo", "/build"), ("/home/x/.cargo", "/cargo")];
+        let command = command(Path::new("/home/x/repo"), TARGETS[0].0, &places).unwrap();
+        let flags = "target.x86_64-unknown-linux-musl.rustflags=[\"--remap-path-prefix=/home/x/repo=/build\",\
                      \"--remap-path-prefix=/home/x/.cargo=/cargo\"]";
         assert!(command.get_args().any(|arg| arg == flags), "{command:?}");
-        let c = "-ffile-prefix-map=/a b=/build -ffile-prefix-map=/home/x/.cargo=/cargo";
+        let c = "-ffile-prefix-map=/home/x/repo=/build -ffile-prefix-map=/home/x/.cargo=/cargo";
         let variable = "CFLAGS_x86_64_unknown_linux_musl".as_ref();
         assert!(
             command
@@ -333,6 +344,33 @@ mod tests {
         for name in ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
             assert!(command.get_envs().any(|v| v == (name.as_ref(), None)));
         }
+    }
+
+    /// The C compiler would get such a path as two arguments.
+    #[test]
+    fn a_path_with_a_space_is_refused() {
+        assert!(text(Path::new("/a b")).is_err());
+        assert_eq!(text(Path::new("/a-b")).unwrap(), "/a-b");
+    }
+
+    #[test]
+    fn a_failed_build_leaves_no_older_result() {
+        let out = std::env::temp_dir().join(format!("xtask-release-{}", std::process::id()));
+        std::fs::create_dir_all(&out).unwrap();
+        for name in PROGRAMS.into_iter().chain([SUMS, "notes"]) {
+            std::fs::write(out.join(name), name).unwrap();
+        }
+        // The build cannot start in a folder that does not exist. The second time there is nothing to remove.
+        let outcomes = [(); 2].map(|()| release(Path::new("/nowhere"), TARGETS[0].0, &out));
+        let left: Vec<_> = std::fs::read_dir(&out)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        std::fs::remove_dir_all(&out).unwrap();
+        for outcome in outcomes {
+            assert!(outcome.to_string().contains("cargo build"), "{outcome}");
+        }
+        assert_eq!(left, ["notes"]);
     }
 
     #[test]

@@ -14,13 +14,13 @@ the point is in section 8 ("Open") with the passages, the options and the cards 
 only that. It is not a decision and nobody may build on it.
 
 **What nobody has done.** The spec's status line reads: "Design only. No code exists. Not yet reviewed by a human
-cryptographer or an external auditor." HPKE code exists since then (card T04). The rest of the line still holds.
+cryptographer or an external auditor." Code for HPKE (card T04), OpenPGP (card T06) and OPAQUE (card T21) exists since then. The rest of the line still holds.
 
 **How a point here changes.** B6.1 to B6.8 and the sealing format are settled design (B0.9: "Do not reopen them
 without an SCR"). A change to cryptography is the CEO's, through `scr/`. The request that would carry most of the
 points below is SCR-007 ("Login separate from decryption; the recovery secret; labels and length prefixes; key
-replacement after a theft; the TPM seal; removal of organisation recovery"). Its first part, on O-01 to O-09 and O-11, is
-written as a draft and not accepted: `scr/007-auth-keys-and-crypto.md`. The rest is not written.
+replacement after a theft; the TPM seal; removal of organisation recovery"). Its first part, on O-01 to O-07, O-09 and
+O-11, is written as a draft, checked once and not accepted: `scr/007-auth-keys-and-crypto.md`. It holds O-08 back as "Part 1b, not proposed now". The rest is not written.
 
 **Where a statement comes from.** Every key, label and construction carries one of these marks.
 
@@ -33,8 +33,9 @@ written as a draft and not accepted: `scr/007-auth-keys-and-crypto.md`. The rest
 | **R-held** | A decision record, in a part its "not sound yet" banner covers | Not to be built on |
 | **D** | A redesign in `spec/review/second-review/redesign/` only | Awaits the rewrite of a record |
 
-A rewrite of thirteen records from the redesigns is on the branch `14-adr-rewrite` and is not merged. This file follows
-the records on `main`. When that branch merges, sections 2, 3 and O-40 must be read again.
+The rewrite of the records from the redesigns is on `main` (commit `1e9b94b`, pull request 15). This file was written
+against the records as they stood before it. Sections 2, 3 and O-40 must be read again against the rewritten records. That
+is not done yet, except for L-04.
 
 **What freezing means.** B11.4: "The signed tag `contracts-v1` freezes" a list of contracts. The list names the wire
 types, envelope types, "the KeyBundle format, the invite grammar, the device-certificate profile" and others. It does
@@ -159,7 +160,7 @@ The password of password-protected external mail (B8, FR-9) is not in the table.
 B6.2: "`inkfold-crypto` holds the only registry of labels." Where code can reach that registry is O-37.
 
 **Encoding.** Each label is the string as written, one byte for each ASCII character. The sources state no terminator,
-no length prefix and no padding for any label. The code on branch `10-t21-opaque` does the same for its label:
+no length prefix and no padding for any label. The merged code of card T21 does the same for its label:
 `b"inkfoldmail/opaque/v1"`.
 
 ### 3.1 Labels in the spec's text
@@ -171,7 +172,7 @@ B6.2 writes the first five with braces: "`inkfoldmail/v1/ark-wrap/{opaque,prf,re
 | L-01 | `inkfoldmail/v1/ark-wrap` | The ARK wrap from every other AEAD use | AAD prefix of the ARK wrap (B6.1) | In B6.1 only; B6.2 does not list it (O-03) |
 | L-02 | `inkfoldmail/v1/ark-wrap/opaque` | Wrap under the OPAQUE export key | HKDF `info` (B6.1) | Factor out of V1 (CEO H29); O-05 |
 | L-03 | `inkfoldmail/v1/ark-wrap/prf` | Wrap under a passkey PRF output | HKDF `info` (B6.1) | Factor out of V1 (CTO H18); O-05 |
-| L-04 | `inkfoldmail/v1/ark-wrap/recovery` | Wrap under the recovery key | HKDF `info` (B6.1) | A record gives another label for the same job (O-06) |
+| L-04 | `inkfoldmail/v1/ark-wrap/recovery` | Wrap under the recovery key | HKDF `info` (B6.1) | ADR-017 on `main` (proposed) drops it and keeps `recovery/wrap` for the same job (O-06) |
 | L-05 | `inkfoldmail/v1/ark-wrap/device` | Wrap under the device keychain | HKDF `info` (B6.1) | O-08 |
 | L-06 | `inkfoldmail/v1/ark-wrap/org` | Wrap to the ORK | HPKE `info` (B5.10) | Out of V1 (CEO H10) |
 | L-07 | `inkfoldmail/v1/thread-hmac` | The thread hint | not stated: B8 gives `HMAC(thread_key, root Message-ID)` with no label (O-27) | In force |
@@ -182,7 +183,7 @@ B6.2 writes the first five with braces: "`inkfoldmail/v1/ark-wrap/{opaque,prf,re
 | L-12 | `inkfoldmail/v1/dir-hmac` | The address lookup | not stated: B5.1 gives `HMAC-SHA256(dir_key, normalised address)` with no label (O-27) | O-27 |
 | L-13 | `inkfoldmail/v1/edge-seal` | The seal on a stored message | BLAKE3 `derive_key` context (B5.2 step 7) | O-13 |
 | L-14 | `inkfoldmail/v1/prf-salt` | The WebAuthn PRF salt | Prefix of a SHA-256 input (B5.7) | Out of V1 (CTO H18) |
-| L-15 | `inkfoldmail/opaque/v1` | The login protocol | OPAQUE context (B5.7) | In force; built on branch `10-t21-opaque` |
+| L-15 | `inkfoldmail/opaque/v1` | The login protocol | OPAQUE context (B5.7) | In force; built and merged, card T21 |
 
 ### 3.2 Labels from proposed records, outside their banners (mark R)
 
@@ -368,7 +369,7 @@ adds it "when the RFC is published".
 
 **Exact: yes.** One input is unsettled and the default awaits the CEO: O-36.
 
-### 4.5 The content of a message (S, B5.2 steps 1, 2 and 5, B6.4; code on branch `11-t06-pgp`)
+### 4.5 The content of a message (S, B5.2 steps 1, 2 and 5, B6.4; built and merged, card T06)
 
 1. `M = Authentication-Results header ‖ received message`, dot-unstuffed. A record moves the header (O-16).
 2. Encrypt `M` as "OpenPGP v6 SEIPDv2 with AES-256-OCB". The recipient is the RFC 9980 algorithm-35 subkey of the
@@ -379,7 +380,7 @@ adds it "when the RFC is published".
 5. "The output is split into `pkesk` and `seipd`." `pkesk` holds the session-key packets, `seipd` the encrypted body.
    `pkesk ‖ seipd` is a standard OpenPGP message.
 
-What the branch fixes beyond the spec (built and reviewed, not merged): the encryption chunk is 64 KiB; session-key
+What the merged code fixes beyond the spec: the encryption chunk is 64 KiB; session-key
 packets are v6; only SEIPDv2 with AES-256 and OCB is read; a certificate without the subkey asked for is an error;
 signatures inside a message are skipped, not verified.
 
@@ -530,7 +531,7 @@ ADR-020). ADR-005 and ADR-010 hold a layout for later. O-22.
 `HPKE.Seal(ork_pub, ARK, info = "inkfoldmail/v1/ark-wrap/org", aad = account_uuid ‖ ark_version)`. The CEO decided against
 it for V1 (H10). It is quoted so that nobody builds it from the spec by mistake. O-39.
 
-### 4.16 Login: OPAQUE (S, B5.7; code on branch `10-t21-opaque`, reviewed, not merged)
+### 4.16 Login: OPAQUE (S, B5.7; built and merged, card T21)
 
 | Parameter | Value | Source |
 |---|---|---|
@@ -614,28 +615,27 @@ What this file needs from `spec/wire/*.rs`, which is not written:
 
 ## 6. Test vectors owed
 
-**Pinned on `main`,** in `vectors/third-party/hpke/`, with hashes in `contracts.lock`:
+**Pinned on `main`,** in `vectors/third-party/`, with hashes in `contracts.lock`:
 
-- `rfc9180-A2-1.txt`: suite `0x0001`.
-- `hpke-pq-05-A5.txt`: suite `0x0002`.
-- `xwing-11-appendix-C.txt`: the KEM alone.
-
-**On unmerged branches:** `vectors/third-party/opaque/rfc9807.txt` (`10-t21-opaque`) and the three RFC 9980 A.1 files in
-`vectors/third-party/pgp/` (`11-t06-pgp`).
+- `hpke/rfc9180-A2-1.txt`: suite `0x0001`.
+- `hpke/hpke-pq-05-A5.txt`: suite `0x0002`.
+- `hpke/xwing-11-appendix-C.txt`: the KEM alone.
+- `opaque/rfc9807.txt`: OPAQUE (card T21).
+- `pgp/`: the three files of RFC 9980 A.1 (card T06).
 
 | Construction | Published vectors | Own vectors, and the check on them |
 |---|---|---|
 | HPKE (4.4) | Pinned; pass on aarch64 macOS and x86-64 Linux (T04). B6.8 also names Wycheproof `hpke_mlkem*`: not pinned, and nobody has checked that they exist (O-41) | None needed |
 | ARK wrap (4.1) | None can exist for the whole. The parts, HKDF-SHA256 and XChaCha20-Poly1305, have published vectors that B6.8 does not name and nobody has pinned (O-41) | `vectors/ark.json`: one for each factor in V1; a changed byte in each AAD field; a wrong label. The cross-check is not stated (O-41) |
 | Keys under the ARK (4.2) | None | Blocked by O-09 |
-| Content (4.5) | RFC 9980 Appendix A: on a branch | Every content blob "MUST decrypt with Sequoia `sq` ≥ 1.4", built with the OpenSSL or the pure-Rust backend (`spec/facts.md`, D11). With `sqop` only so far |
+| Content (4.5) | RFC 9980 Appendix A.1: pinned | Every content blob "MUST decrypt with Sequoia `sq` ≥ 1.4", built with the OpenSSL or the pure-Rust backend (`spec/facts.md`, D11). With `sqop` only so far |
 | Envelope (4.6) | None | `vectors/envelope.json`. The seal is random, so a vector fixes an input to `open`, or the sender's randomness |
 | Routing record (4.7) | None | `vectors/routing.json` |
 | Edge seal (4.8) | None for the whole | No file is named in B6.8 (O-41) |
 | Signatures (4.9) | None for the rule | R ADR-003: "Known-answer vectors are needed for each label, and a negative test that swaps labels" |
 | KeyBundle (4.10) | None | `vectors/keybundle.json` |
 | EVP frames | None | `vectors/evp.json` |
-| OPAQUE (4.16) | RFC 9807 Appendix C, on a branch: C.1.1, C.1.2 and C.2.1. They use no key stretching | The Argon2id path has no published vector; it is tested against the same library only |
+| OPAQUE (4.16) | RFC 9807 Appendix C, pinned: C.1.1, C.1.2 and C.2.1. They use no key stretching | The Argon2id path has no published vector; it is tested against the same library only |
 | DPoP (4.17) | RFC 9449 examples: not pinned | `vectors/dpop.json` |
 | DKIM Ed25519 | RFC 8463, its text with the example of Appendix A: `vectors/third-party/authcheck/rfc8463.txt` on `main` at `44640cf` | None needed |
 | Web Push | RFC 8291: not pinned | None needed |
@@ -735,9 +735,9 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
   (`inkfoldmail/v1/recovery/wrap`)". B6.1 wraps the ARK alone. ADR-017 p3: "The wrap of the ARK also carries, inside the
   authenticated plaintext, the roster fingerprint and the install identity key that the first device pinned."
 - *Not clear.* Whether `recovery/wrap` replaces the B6.2 label, or makes a `factor_secret` that then goes through B6.1
-  under the B6.2 label. ADR-017's list of labels that go names `opaque`, `prf` and `org`, not `recovery`.
+  under the B6.2 label. ADR-017 on `main` (proposed) keeps `ark-wrap/device` only, so `ark-wrap/recovery` goes.
 - *Options.* (a) `recovery/wrap` replaces `ark-wrap/recovery`. (b) Two steps, both labels. (c) Keep B6.2's label.
-- *On the branch.* ADR-017 on `14-adr-rewrite` drops `ark-wrap/recovery` in its table of owed changes. SCR-007 part 1 follows that text and so marks the label as restated; this row follows `main`.
+- *On `main`.* ADR-017 drops `ark-wrap/recovery` in its table of owed changes. SCR-007 part 1 follows that text and so marks the label as restated.
 - *Recommendation.* None on the label: it is the cryptographer's choice. On the plaintext: a layout in `spec/wire/`.
 - *Blocks.* T03, T22, T37.
 
@@ -1097,7 +1097,7 @@ since then has removed it.
 
 | Part of T03 | Today? | Why |
 |---|---|---|
-| The label registry, for four strings: `inkfoldmail/v1/envelope`, `inkfoldmail/v1/submission`, `inkfoldmail/v1/edge-seal`, `inkfoldmail/v1/thread-hmac` | **Yes** | B6.2 lists them and no source proposes another string. A test pins each string and that no two are equal. How the last two are fed is open (O-13, O-27); the registry must not suggest otherwise. If SCR-007 part 1 is accepted, T03's registry grows to the 14 strings listed there. The deferred labels, the doubted `dir-hmac`, `recovery/tls` and the OPAQUE label stay out of it |
+| The label registry, for four strings: `inkfoldmail/v1/envelope`, `inkfoldmail/v1/submission`, `inkfoldmail/v1/edge-seal`, `inkfoldmail/v1/thread-hmac` | **Yes** | B6.2 lists them and no source proposes another string. A test pins each string and that no two are equal. How the last two are fed is open (O-13, O-27); the registry must not suggest otherwise. If SCR-007 part 1 is accepted, T03's registry grows to the 13 strings listed there. The deferred labels, the doubted `dir-hmac`, `recovery/tls` and the OPAQUE label stay out of it |
 | `inkfoldmail/v1/ark-wrap` and `inkfoldmail/v1/ark-wrap/device` | Wait for the wrap | B6.2 does not list the first (O-03). The second may go (O-08) |
 | The other spec labels | No | Out of V1 (`opaque`, `prf`, `org`, `prf-salt`, `push-preview`, `feedback`); in conflict (`ark-wrap/recovery`, O-06); in doubt (`dir-hmac`, O-27); or in another crate (`inkfoldmail/opaque/v1`, O-37) |
 | The labels of the records | No | Proposed only |
@@ -1112,7 +1112,7 @@ since then has removed it.
 **So T03 as B11.6 writes it cannot be released from this file.** What can be released is a small first part: the registry with those four
 strings and its test. That is a small gain; holding T03 until SCR-007 is as reasonable. The vectors for the two primitives could join it once they are pinned.
 
-**The shortest way to the rest** is one accepted SCR-007 that answers ten rows: O-01 to O-09 and O-11. O-01 and O-02 are among them because the recommended form of
+**The shortest way to the rest** is one accepted SCR-007 that answers nine rows: O-01 to O-07, O-09 and O-11. O-08, the device wrap, is in its Part 1b and is not proposed now. O-01 and O-02 are among them because the recommended form of
 O-03 has length-prefixed fields and integers. The index key waits for O-10 as well. Then O-37 says where the unwrap goes, and the CTO makes `vectors/ark.json` (O-41).
 
 ## 10. What was not read or checked for this draft

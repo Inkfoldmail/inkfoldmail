@@ -11,6 +11,7 @@
 /crates/inkfold-envelope/ @Inkfoldmail/ws1
 /crates/inkfold-pgp/ @Inkfoldmail/ws1
 /crates/inkfold-keybundle/ @Inkfoldmail/ws1
+/crates/inkfold-signed/ @Inkfoldmail/ws1
 /crates/inkfold-relay-proto/ @Inkfoldmail/ws14
 /crates/inkfold-client/ @Inkfoldmail/ws17
 /crates/inkfold-evp/ @Inkfoldmail/ws4

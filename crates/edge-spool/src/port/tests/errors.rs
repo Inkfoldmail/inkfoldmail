@@ -73,6 +73,22 @@ fn each_meaning_is_told_as_often_as_it_should_be() {
 }
 
 #[test]
+fn a_notice_that_panics_raises_the_stop() {
+    let mut edge = Edge::start(World::new());
+    let calls = Arc::clone(&edge.calls);
+    edge.port = SpoolPort::new(edge.spool, edge.stop.clone(), calls, |_| panic!("a fault"));
+    let bad = key(1, 1);
+    edge.commit([(bad, 9)]);
+    edge.world.dir.damage(bad);
+    paused(async {
+        let read = edge.port.read(bad).await;
+        assert!(matches!(read, Err(NotRead::Spool)));
+    });
+    assert!(edge.stop.is_raised());
+    assert!(edge.world.dir.file(bad).exists());
+}
+
+#[test]
 fn a_damaged_file_sends_no_byte_and_stays_and_other_mail_passes() {
     let edge = Edge::start(World::new());
     let bad = key(1, 1);

@@ -465,18 +465,22 @@ impl SpoolPort {
     ) -> Result<T, Meaning> {
         let shared = Arc::clone(&self.shared);
         let step = spawn_blocking(move || {
-            let call = AssertUnwindSafe(|| shared.calls.time(|| call(&shared)));
-            // After a panic nobody knows the state of the spool, so that is a stop.
-            let ended = catch_unwind(call).unwrap_or(Err(Error::Stopped));
-            ended.map_err(|error| {
-                let meaning = meaning(&error, shared.spool.used_bytes().is_err());
-                if meaning == Meaning::Stopped {
-                    shared.stop.raise();
-                } else if let Some(key) = about {
-                    shared.tell(key, meaning);
-                }
-                meaning
-            })
+            let judged = AssertUnwindSafe(|| {
+                let ended = shared.calls.time(|| call(&shared));
+                ended.map_err(|error| {
+                    let meaning = meaning(&error, shared.spool.used_bytes().is_err());
+                    if let Some(key) = about {
+                        shared.tell(key, meaning);
+                    }
+                    meaning
+                })
+            });
+            // After a panic, also one of `notice`, nobody knows the state of the spool, so that is a stop.
+            let ended = catch_unwind(judged).unwrap_or(Err(Meaning::Stopped));
+            if matches!(ended, Err(Meaning::Stopped)) {
+                shared.stop.raise();
+            }
+            ended
         });
         // It is cancelled only when the runtime ends.
         step.await.unwrap_or(Err(Meaning::Stopped))

@@ -82,10 +82,7 @@ pub async fn hand_over<R: Sealed>(
         return HandedOver::NotStored;
     };
     // A false `Stored` loses mail, so nobody else may give one.
-    if !stream
-        .peer_cred()
-        .is_ok_and(|peer| peer.uid() == spool.uid)
-    {
+    if !stream.peer_cred().is_ok_and(|peer| peer.uid() == spool.uid) {
         return HandedOver::NotStored;
     }
     let (read, write) = stream.split();
@@ -137,16 +134,16 @@ enum Commit {
 
 /// The only place that says [`HandedOver::Stored`]. `said` is `None` for a close, a broken frame and a deadline.
 fn result(said: Option<SpoolToSession>, commit: Commit) -> HandedOver {
-    match (said, commit) {
-        (Some(SpoolToSession::Stored), Commit::Sent) => HandedOver::Stored,
-        (Some(SpoolToSession::Refused(SpoolRefusal::NoRoom)), _) => HandedOver::NoRoom,
-        (Some(SpoolToSession::Refused(SpoolRefusal::NameInUse | SpoolRefusal::BadRecord)), _) => {
-            HandedOver::NotStored
-        }
-        // Also before `Commit`: the next start of the spool settles the message (SCR-051, section 11).
-        (Some(SpoolToSession::Refused(SpoolRefusal::Failed)), _) => HandedOver::MayBeStored,
-        (_, Commit::NotSent) => HandedOver::NotStored,
-        (_, Commit::Begun | Commit::Sent) => HandedOver::MayBeStored,
+    match said {
+        Some(SpoolToSession::Stored) if commit == Commit::Sent => HandedOver::Stored,
+        Some(SpoolToSession::Refused(code)) => match code {
+            SpoolRefusal::NoRoom => HandedOver::NoRoom,
+            SpoolRefusal::NameInUse | SpoolRefusal::BadRecord => HandedOver::NotStored,
+            // Also before `Commit`: the next start of the spool settles the message (SCR-051, section 11).
+            SpoolRefusal::Failed => HandedOver::MayBeStored,
+        },
+        _ if commit == Commit::NotSent => HandedOver::NotStored,
+        _ => HandedOver::MayBeStored,
     }
 }
 

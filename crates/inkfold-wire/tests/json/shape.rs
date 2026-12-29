@@ -1,14 +1,12 @@
-use core::fmt::Debug;
-
 use inkfold_wire::Error;
 use serde::de::{DeserializeOwned, IgnoredAny};
 
 use crate::support::{Mail, read_as};
 
-fn assert_wrong_shape<T: DeserializeOwned + Debug>(input: &str) {
+fn assert_wrong_shape<T: DeserializeOwned>(input: &str) {
     assert_eq!(
-        read_as::<T>(input).unwrap_err(),
-        Error::WrongShape,
+        read_as::<T>(input).err(),
+        Some(Error::WrongShape),
         "{input}"
     );
 }

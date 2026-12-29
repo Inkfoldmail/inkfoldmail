@@ -68,7 +68,8 @@ pub fn read<T: DeserializeOwned>(bytes: &[u8], budget: &mut Budget) -> Result<T,
     serde_json::from_slice(bytes).map_err(|_| Error::WrongShape)
 }
 
-/// Writes a value as JSON, without spaces.
+/// Writes a value as JSON, without spaces. `serde_json` writes a float that is infinite or not a number as
+/// `null`, so a wire type has no such field.
 ///
 /// # Errors
 ///

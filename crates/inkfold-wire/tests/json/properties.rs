@@ -33,7 +33,8 @@ fn mail() -> impl Strategy<Value = Mail> {
 fn escaped(key: &str) -> String {
     key.encode_utf16()
         .map(|unit| format!("\\u{unit:04x}"))
-        .collect()
+        .collect::<Vec<_>>()
+        .concat()
 }
 
 /// Puts a value next to others in an array or an object.

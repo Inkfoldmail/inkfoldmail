@@ -15,7 +15,7 @@ struct Text {
 fn assert_malformed(input: impl AsRef<[u8]>) {
     let input = input.as_ref();
     let result = read_as::<IgnoredAny>(input);
-    assert_eq!(result.unwrap_err(), Error::Malformed, "{input:?}");
+    assert_eq!(result.err(), Some(Error::Malformed), "{input:?}");
 }
 
 /// Refused as a string that is read and as a string that the type skips. The control differs in the string.
@@ -25,7 +25,7 @@ fn assert_malformed_string(string: &[u8]) {
     assert!(read_as::<Text>(around(read, b"x")).is_ok());
     assert!(read_as::<Lax>(around(skipped, b"x")).is_ok());
     let result = read_as::<Text>(around(read, string));
-    assert_eq!(result.unwrap_err(), Error::Malformed, "{string:?}");
+    assert_eq!(result.err(), Some(Error::Malformed), "{string:?}");
     let result = read_as::<Lax>(around(skipped, string));
     assert_eq!(result, Err(Error::Malformed), "{string:?}");
 }

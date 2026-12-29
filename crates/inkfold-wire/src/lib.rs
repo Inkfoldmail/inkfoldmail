@@ -11,6 +11,8 @@
 //! whether a type does, and a type without it drops unknown fields without a word. Each type comes with a
 //! test that an unknown field is refused. `#[serde(flatten)]` does not work together with the attribute.
 
+mod error_name;
 mod json;
 
+pub use error_name::ErrorName;
 pub use json::{Budget, Error, read, write};

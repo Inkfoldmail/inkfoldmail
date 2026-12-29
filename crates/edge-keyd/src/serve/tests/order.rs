@@ -2,15 +2,17 @@
 
 use super::*;
 
-const SMTPD: Option<Role> = Some(Role::EdgeSmtpd);
-const OUT: Option<Role> = Some(Role::EdgeOut);
+const SMTPD: Caller = Caller::Known(Role::EdgeSmtpd);
+const OUT: Caller = Caller::Known(Role::EdgeOut);
 const SIGN: Option<Operation> = Some(Operation::SignTls);
+const SEAL: Option<Operation> = Some(Operation::SignSeal);
 
-fn entry(role: Option<Role>, operation: Option<Operation>, outcome: Outcome) -> Entry {
+fn entry(caller: Caller, operation: Option<Operation>, outcome: Outcome) -> Entry {
     Entry {
-        role,
+        caller,
         operation,
         outcome,
+        count: 1,
     }
 }
 
@@ -33,7 +35,7 @@ fn counting(audit: FakeAudit, change: impl FnOnce(&mut Settings)) -> (Running, i
     let signer = FakeSigner::default();
     let used = Arc::clone(&signer.used);
     let key = TlsKey::with(Box::new(signer));
-    let running = start_with(TestFrames, key, audit, change);
+    let running = start_with(IpcFrames, key, audit, change);
     (running, move || used.load(Ordering::SeqCst))
 }
 
@@ -63,8 +65,16 @@ fn a_wrong_uid_reads_the_end_and_nothing_else() {
         let mut broken = running.connect();
         broken.send(&[0xff; 9]);
         assert_eq!(broken.reply(), Reply::Closed);
-        let refused = entry(None, None, Outcome::UnknownCaller);
-        assert_eq!(running.entries(), [refused; 3]);
+        // The last entry of an audit that fails has all of them again.
+        wait_until(|| {
+            total(&running.kept) == 3
+                || running.entries().last().is_some_and(|last| last.count == 3)
+        });
+        let refused = entry(Caller::Uid(running.mine), None, Outcome::UnknownCaller);
+        for entry in running.entries() {
+            let count = entry.count;
+            assert_eq!(entry, Entry { count, ..refused });
+        }
         assert_eq!(used(), 0);
     }
 }
@@ -73,14 +83,30 @@ fn a_wrong_uid_reads_the_end_and_nothing_else() {
 fn a_peer_without_a_uid_is_refused() {
     let audit = FakeAudit::default();
     let entries = Arc::clone(&audit.entries);
-    let daemon = Daemon::new(settings(71), P256.load(7), TestFrames, audit).unwrap();
-    assert!(runtime().block_on(daemon.admit(None)).is_none());
-    assert_eq!(*lock(&entries), [entry(None, None, Outcome::UnknownCaller)]);
+    let daemon = Daemon::new(settings(71), P256.load(7), IpcFrames, audit).unwrap();
+    assert!(daemon.admit(None).is_none());
+    write_until(daemon, || !lock(&entries).is_empty());
+    let refused = entry(Caller::OtherUid, None, Outcome::UnknownCaller);
+    assert_eq!(*lock(&entries), [refused]);
+}
+
+/// Runs the task that writes the counts, until `done`.
+fn write_until(daemon: Daemon<IpcFrames, FakeAudit>, done: impl Fn() -> bool) {
+    runtime().block_on(async {
+        let mut writer = JoinSet::new();
+        writer.spawn(Arc::new(daemon).write_refusals());
+        let waiting = async {
+            while !done() {
+                sleep(Duration::from_millis(1)).await;
+            }
+        };
+        timeout(LONG, waiting).await.unwrap();
+    });
 }
 
 fn refusal(settings: Settings) -> Option<SettingsRefused> {
     let audit = FakeAudit::default();
-    Daemon::new(settings, P256.load(7), TestFrames, audit).err()
+    Daemon::new(settings, P256.load(7), IpcFrames, audit).err()
 }
 
 #[test]
@@ -103,14 +129,12 @@ fn inv_5_a_zero_that_switches_a_limit_off_is_refused_at_the_start() {
 
 #[test]
 fn inv_5_every_other_zero_is_the_strictest_limit() {
-    let running = start(|settings| settings.budget = 0);
-    assert_eq!(running.connect().ask(SCHEME, &HASH), Reply::Closed);
     let running = start(|settings| settings.read_deadline = Duration::ZERO);
     let mut slow = running.connect();
     slow.send(&[0]);
     assert_eq!(slow.reply(), Reply::Closed);
     let audit = hanging_on(Outcome::Signed);
-    let running = start_with(TestFrames, P256.load(7), audit, |settings| {
+    let running = start_with(IpcFrames, P256.load(7), audit, |settings| {
         settings.audit_deadline = Duration::ZERO;
     });
     assert_eq!(running.connect().ask(SCHEME, &HASH), FAILED);
@@ -134,21 +158,21 @@ fn the_uids_are_checked_at_the_start() {
 fn a_broken_request_closes_without_an_answer() {
     // As `edge-out` as well (rows 2 and 3 at once), and with no request left (rows 2 and 4).
     type Change = fn(&mut Settings);
-    let changes: [(Change, Option<Role>); 3] = [
+    let changes: [(Change, Caller); 3] = [
         (|_| {}, SMTPD),
         (as_edge_out, OUT),
-        (|settings| settings.edge_smtpd.requests = 0, SMTPD),
+        (|settings| settings.sign_tls_requests = 0, SMTPD),
     ];
-    for (change, role) in changes {
+    for (change, caller) in changes {
         let (running, used) = counting(FakeAudit::default(), change);
         let mut client = running.connect();
-        client.send(&[0, 3, 2, 4, 3]);
+        client.send(&[0, 0, 0, 36, 0x13]);
         assert_eq!(client.reply(), Reply::Closed);
         let mut cut = running.connect();
         cut.send(&frame(SCHEME, &HASH)[..20]);
         cut.0.shutdown(std::net::Shutdown::Write).unwrap();
         assert_eq!(cut.reply(), Reply::Closed);
-        assert_eq!(running.entries(), [entry(role, None, Outcome::Broken); 2]);
+        assert_eq!(running.entries(), [entry(caller, None, Outcome::Broken); 2]);
         assert_eq!(used(), 0);
     }
 }
@@ -169,19 +193,19 @@ fn edge_out_may_not_ask_for_a_tls_signature_and_is_closed() {
 fn not_allowed_goes_before_over_the_limit_and_a_wrong_value() {
     let (running, _) = counting(FakeAudit::default(), |settings| {
         as_edge_out(settings);
-        settings.edge_out.requests = 0;
+        settings.sign_tls_requests = 0;
     });
     assert_eq!(running.connect().ask(SCHEME, &HASH), NOT_ALLOWED);
-    assert_eq!(running.connect().ask(0, &[]), NOT_ALLOWED);
+    assert_eq!(running.connect().ask(0, &[9; 33]), NOT_ALLOWED);
 }
 
 #[test]
 fn over_the_limit_goes_before_a_wrong_value() {
     let (running, used) = counting(FakeAudit::default(), |settings| {
-        settings.edge_smtpd.requests = 0;
+        settings.sign_tls_requests = 0;
     });
     let mut client = running.connect();
-    assert_eq!(client.ask(0, &[]), OVER_LIMIT);
+    assert_eq!(client.ask(0, &[9; 33]), OVER_LIMIT);
     assert_eq!(client.ask(SCHEME, &HASH), OVER_LIMIT);
     assert_eq!(
         running.entries(),
@@ -196,7 +220,7 @@ fn a_wrong_value_is_refused_and_the_connection_stays() {
     let mut client = running.connect();
     assert_eq!(client.ask(0x0807, &HASH), WRONG_VALUE);
     assert_eq!(client.ask(SCHEME, &[9; 33]), WRONG_VALUE);
-    assert_eq!(client.ask(SCHEME, &[]), WRONG_VALUE);
+    assert_eq!(client.ask(SCHEME, &[9; 31]), WRONG_VALUE);
     assert!(client.signs());
     let [refused @ .., last] = &*running.entries() else {
         panic!("no entry");
@@ -212,7 +236,7 @@ fn a_signer_that_fails_gives_failed_and_the_connection_stays() {
         ..FakeSigner::default()
     };
     let key = TlsKey::with(Box::new(signer));
-    let running = start_with(TestFrames, key, FakeAudit::default(), |_| {});
+    let running = start_with(IpcFrames, key, FakeAudit::default(), |_| {});
     let mut client = running.connect();
     assert_eq!(client.ask(SCHEME, &HASH), FAILED);
     assert_eq!(client.ask(SCHEME, &HASH), FAILED);
@@ -224,7 +248,7 @@ fn a_signer_that_fails_gives_failed_and_the_connection_stays() {
 
 #[test]
 fn an_audit_that_fails_gives_failed_and_no_signature() {
-    let (running, _) = counting(failing_audit(), |settings| settings.edge_smtpd.requests = 2);
+    let (running, _) = counting(failing_audit(), |settings| settings.sign_tls_requests = 2);
     let mut client = running.connect();
     assert_eq!(client.ask(SCHEME, &HASH), FAILED);
     // SCR-051, section 8: this answer goes before a wrong value and over the limit.
@@ -260,7 +284,7 @@ fn inv_5_an_audit_that_hangs_gives_failed_and_no_signature() {
 #[test]
 fn inv_5_an_audit_that_hangs_on_refusals_does_not_stop_the_next_caller() {
     let audit = hanging_on(Outcome::TooManyConnections);
-    let running = start_with(TestFrames, P256.load(7), audit, |settings| {
+    let running = start_with(IpcFrames, P256.load(7), audit, |settings| {
         settings.edge_smtpd.connections = 1;
         settings.audit_deadline = Duration::from_millis(50);
     });
@@ -282,4 +306,53 @@ fn inv_5_an_audit_that_hangs_on_refusals_does_not_stop_the_next_caller() {
         Outcome::Signed,
     ];
     assert_eq!(running.outcomes(), expected);
+}
+
+#[test]
+fn a_right_seal_request_fails_and_a_wrong_epoch_is_a_wrong_value() {
+    let (running, used) = counting(FakeAudit::default(), |_| {});
+    let mut client = running.connect();
+    assert_eq!(client.ask_seal(EPOCH), FAILED);
+    assert_eq!(client.ask_seal(EPOCH + 1), WRONG_VALUE);
+    assert_eq!(client.ask_seal(EPOCH - 1), WRONG_VALUE);
+    let expected = [
+        entry(SMTPD, SEAL, Outcome::NoSealKey),
+        entry(SMTPD, SEAL, Outcome::WrongValue),
+        entry(SMTPD, SEAL, Outcome::WrongValue),
+    ];
+    assert_eq!(running.entries(), expected);
+    assert_eq!(used(), 0);
+    assert!(client.signs());
+}
+
+#[test]
+fn the_order_of_refusals_holds_for_a_seal_too() {
+    // Rows 3 and 4 at once, and rows 3 and 5.
+    let (running, _) = counting(FakeAudit::default(), |settings| {
+        as_edge_out(settings);
+        settings.sign_seal_requests = 0;
+    });
+    let mut client = running.connect();
+    assert_eq!(client.ask_seal(EPOCH + 1), NOT_ALLOWED);
+    assert_eq!(client.reply(), Reply::Closed);
+    assert_eq!(running.entries(), [entry(OUT, SEAL, Outcome::NotAllowed)]);
+    // Rows 4 and 5, and rows 4 and 6.
+    let (running, _) = counting(FakeAudit::default(), |settings| {
+        settings.sign_seal_requests = 0;
+    });
+    let mut client = running.connect();
+    assert_eq!(client.ask_seal(EPOCH + 1), OVER_LIMIT);
+    assert_eq!(client.ask_seal(EPOCH), OVER_LIMIT);
+}
+
+#[test]
+fn an_audit_that_fails_goes_before_a_wrong_epoch() {
+    let (running, _) = counting(failing_audit(), |_| {});
+    let mut client = running.connect();
+    assert_eq!(client.ask_seal(EPOCH + 1), FAILED);
+    assert_eq!(client.ask_seal(EPOCH), FAILED);
+    assert_eq!(
+        running.outcomes(),
+        [Outcome::WrongValue, Outcome::NoSealKey]
+    );
 }

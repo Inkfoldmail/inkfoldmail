@@ -1,5 +1,6 @@
 //! A real daemon on a real Unix socket, under the UID of the test. Root cannot run these: UID 0 has no role.
 
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
@@ -7,78 +8,33 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
+use inkfold_evp::{KeydToSession, SessionToKeyd, SignSeal, SignTls};
 use rustls::SignatureScheme;
 use rustls::sign::Signer;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use super::*;
+use crate::frames::IpcFrames;
 use crate::key::tests::P256;
 
+mod frames;
 mod handshake;
 mod limits;
 mod log;
 mod order;
 mod properties;
+mod refused;
+mod uids;
 
 /// More than any test needs. A test that waits this long has failed.
 const LONG: Duration = Duration::from_secs(10);
 const HASH: [u8; 32] = [9; 32];
 /// The scheme of [`P256`].
 const SCHEME: u16 = 0x0403;
-/// The largest request: a hash of 48 bytes in the frame below.
-const BUDGET: usize = 53;
+/// The epoch of the daemon's edge seal.
+const EPOCH: u32 = 5;
 
-/// Bytes for the tests only, and no proposal for the real frames (SCR-051 has those).
-///
-/// A request is the length of what follows (`u16`), a byte 1, the scheme (`u16`) and the hash. An answer is a code,
-/// 0 for a signature, then the signature with its length (`u16`), which is empty for a refusal.
-struct TestFrames;
-
-impl Frames for TestFrames {
-    async fn read(
-        &self,
-        stream: &mut (impl AsyncRead + Unpin + Send),
-        mut budget: Budget,
-    ) -> Result<Request, Unreadable> {
-        budget.charge(2)?;
-        let length = stream.read_u16().await?.into();
-        budget.charge(length)?;
-        let mut body = vec![0; length];
-        stream.read_exact(&mut body).await?;
-        let [1, high, low, hash @ ..] = &*body else {
-            return Err(Unreadable::Broken);
-        };
-        Ok(Request::SignTls {
-            scheme: u16::from_be_bytes([*high, *low]),
-            transcript_hash: Redacted::new(hash.to_vec()),
-        })
-    }
-
-    async fn write(
-        &self,
-        stream: &mut (impl AsyncWrite + Unpin + Send),
-        answer: &Answer,
-    ) -> io::Result<()> {
-        let (code, signature) = match answer {
-            Answer::TlsSignature(signature) => (0, &**signature.expose_redacted()),
-            Answer::Refused(refusal) => (code(*refusal), &[][..]),
-        };
-        let length = u16::try_from(signature.len()).unwrap();
-        let bytes = [&[code], &length.to_be_bytes()[..], signature].concat();
-        stream.write_all(&bytes).await
-    }
-}
-
-fn code(refusal: Refusal) -> u8 {
-    match refusal {
-        Refusal::NotAllowed => 1,
-        Refusal::OverLimit => 2,
-        Refusal::WrongValue => 3,
-        Refusal::Failed => 4,
-    }
-}
-
-/// Reads as [`TestFrames`] and never gets an answer out.
+/// Reads as [`IpcFrames`] and never gets an answer out.
 struct NeverAnswers;
 
 impl Frames for NeverAnswers {
@@ -87,7 +43,7 @@ impl Frames for NeverAnswers {
         stream: &mut (impl AsyncRead + Unpin + Send),
         budget: Budget,
     ) -> Result<Request, Unreadable> {
-        TestFrames.read(stream, budget).await
+        IpcFrames.read(stream, budget).await
     }
 
     fn write(
@@ -100,16 +56,52 @@ impl Frames for NeverAnswers {
 }
 
 fn frame(scheme: u16, hash: &[u8]) -> Vec<u8> {
-    let length = u16::try_from(3 + hash.len()).unwrap();
-    [&length.to_be_bytes()[..], &[1], &scheme.to_be_bytes(), hash].concat()
+    written(&SessionToKeyd::SignTls(SignTls {
+        scheme,
+        transcript_hash: hash,
+    }))
+}
+
+fn seal_frame(seal_epoch: u32) -> Vec<u8> {
+    let digest = HASH;
+    written(&SessionToKeyd::SignSeal(SignSeal { seal_epoch, digest }))
+}
+
+fn written(request: &SessionToKeyd<'_>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    request.write(&mut bytes).unwrap();
+    bytes
+}
+
+/// What the audit does with one entry, in place of recording it at once.
+#[derive(Clone, Copy)]
+enum Act {
+    Fails,
+    /// The entry is in the audit, and the word comes later than this.
+    IsLate(Duration),
+    Panics,
 }
 
 #[derive(Clone, Default)]
 struct FakeAudit {
+    /// Every entry that was sent.
     entries: Arc<Mutex<Vec<Entry>>>,
+    /// Those that are in the audit.
+    kept: Arc<Mutex<Vec<Entry>>>,
     fails: bool,
     /// Never comes back from an entry with this outcome.
     hangs_on: Option<Outcome>,
+    /// For the first entry, the second, and so on.
+    first: Arc<Mutex<VecDeque<Act>>>,
+}
+
+impl FakeAudit {
+    fn at_first(acts: impl Into<VecDeque<Act>>) -> Self {
+        Self {
+            first: Arc::new(Mutex::new(acts.into())),
+            ..Self::default()
+        }
+    }
 }
 
 impl Audit for FakeAudit {
@@ -118,7 +110,29 @@ impl Audit for FakeAudit {
         if self.hangs_on == Some(entry.outcome) {
             std::future::pending::<()>().await;
         }
-        if self.fails { Err(AuditFailed) } else { Ok(()) }
+        let act = lock(&self.first).pop_front();
+        if self.fails || matches!(act, Some(Act::Fails)) {
+            return Err(AuditFailed);
+        }
+        assert!(!matches!(act, Some(Act::Panics)), "a panic for the test");
+        lock(&self.kept).push(entry);
+        if let Some(Act::IsLate(time)) = act {
+            sleep(time).await;
+        }
+        Ok(())
+    }
+}
+
+/// How many connections or requests the entries stand for.
+fn total(entries: &Mutex<Vec<Entry>>) -> u64 {
+    lock(entries).iter().map(|entry| entry.count).sum()
+}
+
+fn wait_until(done: impl Fn() -> bool) {
+    let begun = Instant::now();
+    while !done() {
+        assert!(begun.elapsed() < LONG, "it did not come");
+        thread::sleep(Duration::from_millis(1));
     }
 }
 
@@ -150,16 +164,17 @@ fn settings(mine: u32) -> Settings {
     let role = |uid| RoleSettings {
         uid,
         connections: 8,
-        requests: 1_000_000,
     };
     Settings {
         edge_smtpd: role(mine),
         edge_out: role(mine + 1),
         window: LONG,
+        sign_tls_requests: 1_000_000,
+        sign_seal_requests: 1_000_000,
+        seal_epoch: EPOCH,
         read_deadline: LONG * 10,
         write_deadline: LONG * 10,
         audit_deadline: LONG * 10,
-        budget: BUDGET,
         accept_pause: Duration::from_millis(1),
     }
 }
@@ -188,6 +203,7 @@ struct Running {
     path: PathBuf,
     mine: u32,
     entries: Arc<Mutex<Vec<Entry>>>,
+    kept: Arc<Mutex<Vec<Entry>>>,
 }
 
 impl Drop for Running {
@@ -209,7 +225,7 @@ fn start_with(
     let mine = fs::metadata(&path).unwrap().uid();
     let mut settings = settings(mine);
     change(&mut settings);
-    let entries = Arc::clone(&audit.entries);
+    let (entries, kept) = (Arc::clone(&audit.entries), Arc::clone(&audit.kept));
     let daemon = Arc::new(Daemon::new(settings, key, frames, audit).unwrap());
     thread::spawn(move || {
         runtime().block_on(async {
@@ -220,19 +236,27 @@ fn start_with(
         path,
         mine,
         entries,
+        kept,
     }
 }
 
 /// A daemon with the P-256 key made from 7.
 fn start(change: impl FnOnce(&mut Settings)) -> Running {
-    start_with(TestFrames, P256.load(7), FakeAudit::default(), change)
+    start_with(IpcFrames, P256.load(7), FakeAudit::default(), change)
 }
 
 impl Running {
     fn connect(&self) -> Client {
         let stream = std::os::unix::net::UnixStream::connect(&self.path).unwrap();
-        stream.set_read_timeout(Some(LONG)).unwrap();
-        stream.set_write_timeout(Some(LONG)).unwrap();
+        for set in [
+            stream.set_read_timeout(Some(LONG)),
+            stream.set_write_timeout(Some(LONG)),
+        ] {
+            // macOS says this when the daemon has closed already. Then no read and no write waits.
+            if let Err(error) = set {
+                assert_eq!(error.kind(), ErrorKind::InvalidInput);
+            }
+        }
         Client(stream)
     }
 
@@ -261,6 +285,30 @@ const OVER_LIMIT: Reply = Reply::Refused(2);
 const WRONG_VALUE: Reply = Reply::Refused(3);
 const FAILED: Reply = Reply::Refused(4);
 
+fn read_reply(stream: &mut impl Read) -> io::Result<Reply> {
+    let mut bytes = vec![0];
+    if stream.read(&mut bytes)? == 0 {
+        return Ok(Reply::Closed);
+    }
+    bytes.resize(4, 0);
+    stream.read_exact(&mut bytes[1..])?;
+    let len = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
+    let end = 4 + usize::try_from(len).unwrap();
+    assert!(end <= KeydToSession::LARGEST_FRAME);
+    bytes.resize(end, 0);
+    stream.read_exact(&mut bytes[4..])?;
+    let mut budget = inkfold_evp::Budget::new(KeydToSession::LARGEST_FRAME);
+    let Ok(Some((answer, used))) = KeydToSession::read(&bytes, &mut budget) else {
+        panic!("a broken answer: {bytes:02x?}");
+    };
+    assert_eq!(used, end);
+    Ok(match answer {
+        KeydToSession::TlsSignature(answer) => Reply::Signature(answer.signature.to_vec()),
+        KeydToSession::Refused(code) => Reply::Refused(code.into()),
+        KeydToSession::SealSignature(_) => panic!("a seal signature"),
+    })
+}
+
 impl Client {
     /// The daemon may have closed already; then the next read says so.
     fn send(&mut self, bytes: &[u8]) {
@@ -272,25 +320,17 @@ impl Client {
         self.reply()
     }
 
+    fn ask_seal(&mut self, seal_epoch: u32) -> Reply {
+        self.send(&seal_frame(seal_epoch));
+        self.reply()
+    }
+
     fn reply(&mut self) -> Reply {
-        let mut code = [0];
-        match self.0.read(&mut code) {
-            Ok(0) => return Reply::Closed,
-            Ok(_) => {}
+        match read_reply(&mut self.0) {
+            Ok(reply) => reply,
             // Linux says this when the daemon closes and bytes of ours are still unread.
-            Err(error) if error.kind() == ErrorKind::ConnectionReset => return Reply::Closed,
+            Err(error) if error.kind() == ErrorKind::ConnectionReset => Reply::Closed,
             Err(error) => panic!("no answer and no end: {error}"),
-        }
-        let mut length = [0; 2];
-        self.0.read_exact(&mut length).unwrap();
-        let mut signature = vec![0; u16::from_be_bytes(length).into()];
-        self.0.read_exact(&mut signature).unwrap();
-        match code {
-            [0] => Reply::Signature(signature),
-            [code] => {
-                assert_eq!(signature, b"");
-                Reply::Refused(code)
-            }
         }
     }
 

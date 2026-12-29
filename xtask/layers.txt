@@ -35,12 +35,12 @@ allow inkfold-mime-guard mail-parser
 dev-allow inkfold-mime-guard proptest
 allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix
-# Dev-dependency of its tests (card T14a); this file does not tell the two kinds apart.
-allow inkfold-spool proptest
+# Card T14a, for its tests.
+dev-allow inkfold-spool proptest
 allow inkfold-ingest inkfold-store inkfold-evp
 allow inkfold-store rusqlite
-# Dev-dependency of its tests (card T16a); this file does not tell the two kinds apart.
-allow inkfold-store proptest
+# Card T16a, for its tests.
+dev-allow inkfold-store proptest
 allow inkfold-tenancy rusqlite
 allow inkfold-jmap inkfold-store inkfold-tenancy axum
 allow inkfold-admin-api inkfold-tenancy
@@ -70,7 +70,8 @@ never vault-auth inkfold-crypto
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json
 
-# Not in B4: task card T12a. proptest is a dev-dependency and must stay one.
-allow edge-smtpd inkfold-smtp-codec inkfold-obs tokio proptest
+# Not in B4: task card T12a, proptest for its tests.
+allow edge-smtpd inkfold-smtp-codec inkfold-obs tokio
+dev-allow edge-smtpd proptest
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json

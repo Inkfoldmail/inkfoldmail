@@ -2,7 +2,7 @@
 
 - Status: **proposed.** Nothing here is in force and nothing here is built. It is the CTO's working reading; it is accepted only after a Fable 5.2 check of this text. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
-- Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". The changes and the CTO's rulings on them are worked in; a delta check at `13151b0` says "accept", and its points are worked in too; **the text after `13151b0` has not been checked again**
+- Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". The changes and the CTO's rulings on them are worked in; a delta check at `13151b0` says "accept", its points are worked in too, and a second one at `91bfaff` says "accept"
 - Spec sections changed: B2.4 (a new bullet on `edge-gate`; there is none today), B3.1 (the row of `vault-core`), B5.12 (`init` and `doctor`), B5.13 (the ACME line), B11.6 (who owns T48). **B5.11 is changed by SCR-082** and not here
 - Protected parts touched: none in B0.9. INV-13 is applied, and change 5 says against whom it does not hold. INV-2 is kept: the key is the vault's and not the edge's. INV-3 speaks of members' keys ("private key, ARK, AIK or MEK", read as for K-42 and K-43): the web key and the account key are the vault's own and open no mail
 - Human review needed: the CTO. **The CEO's:** the domain, its DNS records, the account at a certificate authority and its terms, a paid DNS service

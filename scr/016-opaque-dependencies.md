@@ -1,6 +1,6 @@
 # SCR-016: OPAQUE dependencies: two security advisories, and a crate feature for vector C.2.2
 
-- Status: Submitted
+- Status: change 1 accepted by the CEO on 2026-12-28 ("yes allow the two T21 advisory exceptions and the RustCrypto skips"). Change 2 was decided by the CTO. Built in pull request 8
 - Date: 2026-12-28
 - Author: backend engineer, Claude Opus 5.6
 - Spec sections changed: none. This asks for a change to task card T21 and to `deny.toml`.
@@ -50,8 +50,7 @@ The evidence, from the review of pull request 8:
 - **Why**: this is an exception to a security gate in authentication code.
 - **Invariants and tests**: none.
 
-Recommendation: A. **Written into `deny.toml` on the CTO's ruling, so that CI can run. It awaits the CEO's yes
-(asked 2026-12-28), and the pull request does not merge before it.** Re-check by 2027-01-31.
+Recommendation: A. **Allowed by the CEO on 2026-12-28, and in `deny.toml`.** Re-check by 2027-01-31.
 
 ### Change 2: card T21, deliverable 2 or "Dependencies"
 

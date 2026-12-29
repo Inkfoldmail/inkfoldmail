@@ -464,9 +464,13 @@ fn a_delivery_that_must_fail_is_refused_before_its_body_is_read() {
 #[test]
 fn an_account_that_cannot_take_mail_is_told_apart() {
     on_both(|data, source| {
-        let refused = |expected| {
-            assert_eq!(mail(1, b"").send_unread(&data.on(source)), expected);
+        // Nothing is done to a database that is not one of this version, a checkpoint included.
+        let refused_on = |mut store, expected| {
+            let seen = hook(&mut store, |_, _| Ok(()));
+            assert_eq!(mail(1, b"").send_unread(&store), expected);
+            assert_eq!(take(&seen), []);
         };
+        let refused = |expected| refused_on(data.on(source), expected);
         for (version, expected) in [
             (0, Inserted::NotMigrated),
             (-1, Inserted::NotMigrated),
@@ -477,7 +481,7 @@ fn an_account_that_cannot_take_mail_is_told_apart() {
         }
         data.sql("PRAGMA user_version=1");
         let weak = data.spoiled(source, "PRAGMA synchronous=OFF");
-        assert_eq!(mail(1, b"").send_unread(&weak), Inserted::Failed);
+        refused_on(weak, Inserted::Failed);
         let without = mail(1, b"").send_as(&data.on(source), &mut Unread, &|| None);
         assert_eq!(without, Inserted::Failed);
         assert_eq!(data.check(true), 0);
@@ -577,7 +581,38 @@ fn a_check_of_another_table_is_not_the_quota() {
             "CREATE TRIGGER t AFTER INSERT ON changelog BEGIN UPDATE quota SET used_bytes=-1; END",
         );
         assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Failed);
+        // And no other failure of the charge.
+        data.sql(
+            "DROP TRIGGER t;
+             CREATE TRIGGER t BEFORE UPDATE ON quota BEGIN SELECT RAISE(ABORT, 'no'); END",
+        );
+        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Failed);
         assert_eq!(data.check(true), 0);
+    });
+}
+
+/// The order of SCR-038, "The transaction of step 2": what each step finds of the message.
+#[test]
+fn the_rows_are_written_in_the_order_of_the_request() {
+    on_both(|data, source| {
+        let mut store = data.on(source);
+        let found = Arc::new(Mutex::new(Vec::new()));
+        let rows = Arc::clone(&found);
+        hook(&mut store, move |step, conn| {
+            if STEPS[4..].contains(&step) {
+                let sql = "SELECT concat((SELECT count(*) FROM email), (SELECT count(*) FROM email_mailbox),
+                    (SELECT last_change FROM state WHERE type=2), (SELECT count(*) FROM changelog WHERE type=2),
+                    (SELECT used_bytes>0 FROM quota), (SELECT count(*) FROM ingest_dedupe))";
+                rows.lock().unwrap().push(text(conn.unwrap(), sql));
+            }
+            Ok(())
+        });
+        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        let expected = [
+            "000000", "000000", "100000", "110000", "111000", "111100", "111110", "111111",
+            "111111", "111111",
+        ];
+        assert_eq!(*found.lock().unwrap(), expected);
     });
 }
 
@@ -592,6 +627,9 @@ fn a_repeat_that_is_stored_meanwhile_is_found_in_the_transaction() {
             hook(&mut store, move |step, _| match step {
                 Step::Begin if !once.swap(true, Ordering::Relaxed) => {
                     assert_eq!(send(&other, id, b"first"), Inserted::Committed);
+                    // The id is asked for before the mailbox.
+                    let lease = other.writer(ALICE).unwrap();
+                    lease.0.execute_batch("UPDATE mailbox SET role=NULL")?;
                     Ok(())
                 }
                 Step::RollBack if rollback_fails => Err(BROKEN),
@@ -606,6 +644,7 @@ fn a_repeat_that_is_stored_meanwhile_is_found_in_the_transaction() {
             assert_eq!(send(&store, id, b"second"), expected);
             assert_eq!(data.check(!rollback_fails), usize::from(id));
             assert_eq!(send(&store, id, b"third"), Inserted::StoredAlready);
+            data.sql("UPDATE mailbox SET role='inbox' WHERE id=1");
         }
     });
 }
@@ -681,7 +720,7 @@ fn a_failure_at_every_step_leaves_nothing_but_leftovers() {
         for step in [Step::Checkpoint].into_iter().chain(STEPS) {
             let data = account(1_000);
             let mut store = data.on(source);
-            fail_at(&mut store, &[step], BROKEN);
+            let seen = fail_at(&mut store, &[step], BROKEN);
             let sent = matches!(step, Step::Commit | Step::Committed);
             let expected = if sent {
                 Inserted::CommitFailed
@@ -689,6 +728,9 @@ fn a_failure_at_every_step_leaves_nothing_but_leftovers() {
                 Inserted::Failed
             };
             assert_eq!(send(&store, 1, b"body"), expected, "{step:?}");
+            if STEPS[4..12].contains(&step) {
+                assert!(take(&seen).ends_with(&[Step::RollBack, Step::DropBlob]));
+            }
             let stored = usize::from(step == Step::Committed);
             assert_eq!(data.check(!sent), stored, "{step:?}");
             // Once a commit was sent, the blob stays.

@@ -379,6 +379,7 @@ fn inv_4_the_nonce_is_one_of_those_that_are_valid_now() {
         (vec![good, "b", "c"], None),
         (vec!["a", good, "c"], None),
         (vec!["a", "b", good], None),
+        (vec![good, good], None),
         (vec!["a", "b"], Some(FreshNonce)),
         (vec!["example-nonce-12"], Some(FreshNonce)),
         (vec!["example-nonce-"], Some(FreshNonce)),

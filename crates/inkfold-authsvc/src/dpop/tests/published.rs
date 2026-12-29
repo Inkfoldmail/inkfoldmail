@@ -201,7 +201,11 @@ fn base64url_is_that_of_rfc_4648() {
         assert_eq!(base64url(bytes), text);
         assert_eq!(decode(text.as_bytes()).as_deref(), Some(bytes), "{text}");
     }
-    // Every byte that is not one of the 64 letters.
+    // A letter too many, also where all its bits are zero.
+    for text in ["A", "AAAAA", "ABCDA"] {
+        assert_eq!(decode(text.as_bytes()), None, "{text}");
+    }
+    // The 64 letters and no other byte.
     let letters: Vec<u8> = (0..=u8::MAX)
         .filter(|&byte| decode(&[byte, b'A']).is_some())
         .collect();

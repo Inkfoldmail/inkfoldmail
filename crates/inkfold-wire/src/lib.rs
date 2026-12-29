@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
-//! Strict JSON and the error names of the JMAP API (spec B4, B5.6). Ids, wire structs and the rest of the
-//! error registry come with later task cards.
+//! Strict JSON and the error names of the JMAP API (spec B4, B5.6), and the [`RoutingRecord`] of B5.2. Ids,
+//! wire structs and the rest of the error registry come with later task cards.
 //!
 //! [`read`] is the only way in for JSON from outside. It refuses what a lax parser lets through: a key given
 //! twice, a number that does not fit, and anything over the [`Budget`].
@@ -39,6 +39,8 @@
 mod error_name;
 mod json;
 mod objects;
+mod routing;
 
 pub use error_name::ErrorName;
 pub use json::{Budget, Error, read, write};
+pub use routing::{Mailbox, RoutingError, RoutingRecord, SizeBucket};

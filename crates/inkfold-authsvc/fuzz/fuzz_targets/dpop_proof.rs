@@ -77,10 +77,9 @@ fuzz_target!(|input: &[u8]| {
     };
     let freshness = Freshness {
         now: 1_798_502_400,
-        limits: Limits::new(60, 60, 64).unwrap(),
         nonces: &["example-nonce-0", "example-nonce-1"],
     };
-    let mut cache = ReplayCache::new(1);
+    let mut cache = ReplayCache::new(1, Limits::new(60, 60, 64).unwrap());
     let mut run = || {
         let mut left = BUDGET;
         let device = Standing::Registered(key);

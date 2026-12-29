@@ -8,6 +8,18 @@ fn ask(cache: &mut ReplayCache, jti: &str, iat: u64, now: u64) -> Option<Refusal
     refusal(Case::at(jti, iat, now).check(cache))
 }
 
+/// A cache of this size with the limits 60 and 60.
+fn cache_for(max_entries: usize) -> ReplayCache {
+    ReplayCache::new(max_entries, Limits::new(60, 60, 64).unwrap())
+}
+
+/// Gives the cache a time and nothing else, by a call that is refused.
+fn tick(cache: &mut ReplayCache, now: u64) {
+    let mut case = Case::at("tick", now, now);
+    case.device = Standing::Revoked;
+    assert_eq!(refusal(case.check(cache)), Some(RevokedDevice));
+}
+
 // 11
 #[test]
 fn the_age_of_a_proof_has_a_limit_on_both_sides() {
@@ -44,7 +56,7 @@ fn inv_4_limits_that_outlive_the_cache_cannot_be_made() {
 // 12
 #[test]
 fn inv_4_an_entry_covers_the_whole_life_of_its_proof() {
-    let mut cache = ReplayCache::new(1);
+    let mut cache = cache_for(1);
     let iat = NOW + 60;
     assert_eq!(ask(&mut cache, "a", iat, NOW), None);
     assert_eq!(ask(&mut cache, "a", iat, NOW + 1), Some(Replay));
@@ -52,15 +64,26 @@ fn inv_4_an_entry_covers_the_whole_life_of_its_proof() {
     assert_eq!(ask(&mut cache, "a", iat, NOW + 121), Some(TooOld));
 }
 
+// 12, with the limits as far apart as they can be. They are the cache's, so no later call can bring others under
+// which the proof is young again.
+#[test]
+fn inv_4_the_limits_of_a_cache_hold_for_its_life() {
+    let mut cache = ReplayCache::new(9, Limits::new(0, 120, 64).unwrap());
+    let iat = NOW + 120;
+    assert_eq!(ask(&mut cache, "a", iat, NOW), None);
+    assert_eq!(ask(&mut cache, "a", iat, NOW + 120), Some(Replay));
+    assert_eq!(ask(&mut cache, "a", iat, NOW + 121), Some(TooOld));
+}
+
 // 13
 #[test]
 fn inv_4_a_jti_is_used_once_in_one_account() {
-    let mut cache = ReplayCache::new(9);
+    let mut cache = cache_for(9);
     assert_eq!(ask(&mut cache, "a", NOW, NOW), None);
     assert_eq!(ask(&mut cache, "a", NOW + 5, NOW + 5), Some(Replay));
     assert_eq!(ask(&mut cache, "\\u0061", NOW, NOW), Some(Replay));
     assert_eq!(ask(&mut cache, "b", NOW, NOW), None);
-    let mut other_account = ReplayCache::new(9);
+    let mut other_account = cache_for(9);
     assert_eq!(ask(&mut other_account, "a", NOW, NOW), None);
 }
 
@@ -68,24 +91,26 @@ fn inv_4_a_jti_is_used_once_in_one_account() {
 #[test]
 fn inv_4_a_clock_set_back_does_not_make_a_forgotten_proof_young() {
     // The call at `NOW + 121` drops the entry of `a`. In the second round that call is itself refused: its own
-    // `jti` is used, by an entry that still counts.
+    // `jti` is used, by an entry that still counts. The proof of `a` is young until `NOW + 120`, so only the time
+    // of that call makes it too old.
     for refused in [false, true] {
-        let mut cache = ReplayCache::new(9);
-        assert_eq!(ask(&mut cache, "a", NOW, NOW), None);
+        let mut cache = cache_for(9);
+        assert_eq!(ask(&mut cache, "a", NOW + 60, NOW), None);
         let expected = refused.then(|| {
             assert_eq!(ask(&mut cache, "b", NOW + 100, NOW + 100), None);
             Replay
         });
         assert_eq!(ask(&mut cache, "b", NOW + 121, NOW + 121), expected);
-        assert_eq!(ask(&mut cache, "a", NOW, NOW), Some(TooOld));
+        assert_eq!(ask(&mut cache, "a", NOW + 60, NOW), Some(TooOld));
     }
 }
 
 // 13
 #[test]
 fn inv_4_an_entry_made_while_the_clock_was_set_back_counts_from_the_latest_time() {
-    let mut cache = ReplayCache::new(9);
-    assert_eq!(ask(&mut cache, "a", NOW, NOW), None);
+    let mut cache = cache_for(9);
+    // Not by an accepted proof: its entry would stand in front and keep the one of `b` from being dropped.
+    tick(&mut cache, NOW);
     assert_eq!(ask(&mut cache, "b", NOW, NOW - 100), None);
     assert_eq!(ask(&mut cache, "b", NOW + 120, NOW + 120), Some(Replay));
     assert_eq!(ask(&mut cache, "b", NOW + 121, NOW + 121), None);
@@ -94,7 +119,7 @@ fn inv_4_an_entry_made_while_the_clock_was_set_back_counts_from_the_latest_time(
 // 14
 #[test]
 fn inv_4_and_inv_5_a_full_cache_drops_no_entry_that_counts() {
-    let mut cache = ReplayCache::new(2);
+    let mut cache = cache_for(2);
     assert_eq!(ask(&mut cache, "a", NOW, NOW), None);
     assert_eq!(ask(&mut cache, "b", NOW + 10, NOW + 10), None);
     for now in [NOW + 10, NOW + 120] {
@@ -106,17 +131,14 @@ fn inv_4_and_inv_5_a_full_cache_drops_no_entry_that_counts() {
     assert_eq!(ask(&mut cache, "c", NOW + 121, NOW + 121), None);
     assert_eq!(ask(&mut cache, "b", NOW + 121, NOW + 121), Some(Replay));
     assert_eq!(ask(&mut cache, "a", NOW + 121, NOW + 121), Some(CacheFull));
-    assert_eq!(
-        ask(&mut ReplayCache::new(0), "a", NOW, NOW),
-        Some(CacheFull)
-    );
+    assert_eq!(ask(&mut cache_for(0), "a", NOW, NOW), Some(CacheFull));
 }
 
 // 15
 #[test]
 fn inv_4_a_refused_proof_leaves_no_entry() {
     for line in &STEP_1[..21] {
-        let mut cache = ReplayCache::new(2);
+        let mut cache = cache_for(2);
         assert_eq!(ask(&mut cache, "a", NOW, NOW), None);
         let mut case = Case::good();
         spoil(&mut case, *line);
@@ -139,10 +161,11 @@ fn inv_4_every_call_keeps_its_time() {
     };
     for line in STEP_1.map(Some).into_iter().chain([None]) {
         let case = later(line);
-        let mut cache = case.cache();
-        // `cache` has accepted proofs at that time already for `Replay`; the other lines start at 0.
+        // For `Replay` the cache has seen `NOW + 400`, when the last proof here would be young.
+        let mut cache = case.cache_at(NOW + 400);
         assert_eq!(refusal(case.check(&mut cache)), line);
-        assert_eq!(ask(&mut cache, "z", NOW, NOW), Some(TooOld), "{line:?}");
+        let late = ask(&mut cache, "z", NOW + 400, NOW + 400);
+        assert_eq!(late, Some(TooOld), "{line:?}");
     }
     let mut case = later(None);
     case.device = Standing::Registered([0; 32]);
@@ -154,8 +177,8 @@ fn inv_4_every_call_keeps_its_time() {
 // 24
 #[test]
 fn inv_4_a_clock_set_back_from_1000_to_900() {
-    let mut cache = ReplayCache::new(9);
-    assert_eq!(ask(&mut cache, "first", 1000, 1000), None);
+    let mut cache = cache_for(9);
+    tick(&mut cache, 1000);
     assert_eq!(ask(&mut cache, "a", 1060, 900), None);
     for now in [900, 999, 1021, 1120] {
         assert_eq!(ask(&mut cache, "a", 1060, now), Some(Replay), "{now}");

@@ -78,6 +78,7 @@ pub struct Case {
     pub token: &'static str,
     pub token_jkt: String,
     pub now: u64,
+    /// Of the cache that [`Case::cache`] makes.
     pub limits: Limits,
     pub nonces: Vec<&'static str>,
     /// The `jti`s that the cache has seen, and for how many more it has room.
@@ -164,9 +165,14 @@ impl Case {
     }
 
     pub fn cache(&self) -> ReplayCache {
-        let mut cache = ReplayCache::new(self.used.len() + self.room);
+        self.cache_at(self.now)
+    }
+
+    /// The cache of this case, with its used `jti`s used at `now`.
+    pub fn cache_at(&self, now: u64) -> ReplayCache {
+        let mut cache = ReplayCache::new(self.used.len() + self.room, self.limits);
         for jti in &self.used {
-            let earlier = Self::at(jti, self.now, self.now);
+            let earlier = Self::at(jti, now, now);
             assert_eq!(earlier.check(&mut cache).err(), None);
         }
         cache
@@ -186,7 +192,6 @@ impl Case {
         };
         let freshness = Freshness {
             now: self.now,
-            limits: self.limits,
             nonces: &self.nonces,
         };
         check(proof, budget, self.device, &request, &freshness, cache)

@@ -16,6 +16,7 @@ use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use sha2::{Digest, Sha256};
 use subtle::{Choice, ConstantTimeEq};
+use zeroize::{Zeroize, Zeroizing};
 
 #[cfg(test)]
 mod tests;
@@ -135,14 +136,17 @@ impl Limits {
 pub struct Freshness<'a> {
     /// The server's time, in seconds since 1970.
     pub now: u64,
-    pub limits: Limits,
     /// The nonces that are valid now. None may be older than the [`ReplayCache`] given with them.
     pub nonces: &'a [&'a str],
 }
 
 /// The `jti`s that one account has used, and the latest time it was given. One for each account: the
 /// caller keeps it and locks it over the one call of [`check`].
+///
+/// The [`Limits`] are the cache's and never change: under other limits, a proof whose entry has gone could be
+/// young again. New limits need a new cache, which ends every nonce of the account.
 pub struct ReplayCache {
+    limits: Limits,
     max_entries: usize,
     latest: u64,
     /// When each entry was made, and the SHA-256 of its `jti`. The oldest is first, because `latest` never
@@ -153,8 +157,9 @@ pub struct ReplayCache {
 
 impl ReplayCache {
     #[must_use]
-    pub fn new(max_entries: usize) -> Self {
+    pub fn new(max_entries: usize, limits: Limits) -> Self {
         Self {
+            limits,
             max_entries,
             latest: 0,
             entries: VecDeque::new(),
@@ -190,8 +195,13 @@ impl ReplayCache {
 }
 
 /// All but the body holds. **Not an accepted request.**
+///
+/// It knows the key and the `bh` of its proof and nothing else of the request, so it cannot tell when it is
+/// given the body of another one. The caller keeps it with its own request and finishes only that one with it.
 #[must_use]
 pub struct Checked {
+    /// The registered key that the signature was checked with.
+    key: [u8; 32],
     bh: String,
 }
 
@@ -228,25 +238,30 @@ pub fn check(
     }
 
     // Nothing above this line has looked at a claim.
-    let claims: Claims = object(
+    let mut claims: Claims = object(
         &compact.claims,
         budget,
         Refusal::ClaimsJson,
         Refusal::ClaimsShape,
     )?;
-    check_claims(&claims, request, freshness, now)?;
+    check_claims(&claims, request, freshness.nonces, cache.limits, now)?;
     cache.remember(&claims.jti)?;
-    Ok(Checked { bh: claims.bh })
+    Ok(Checked {
+        key: key.to_bytes(),
+        bh: std::mem::take(&mut claims.bh),
+    })
 }
 
 impl Checked {
     /// Step 2, with the standing of the device looked up again and the SHA-256 of the body as it was
-    /// sent. When it refuses, the `jti` stays used. The key in the standing is not looked at again.
+    /// sent. When it refuses, the `jti` stays used.
     ///
     /// # Errors
-    /// `RevokedDevice`, `UnknownDevice` or `Body`.
+    /// `RevokedDevice`; `UnknownDevice`, also when the device is registered with another key by now; or
+    /// `Body`.
     pub fn finish(self, device: Standing, body_sha256: &[u8; 32]) -> Result<Accepted, Refusal> {
         match device {
+            Standing::Registered(key) if key != self.key => Err(Refusal::UnknownDevice),
             Standing::Registered(_) if self.bh == base64url(body_sha256) => Ok(Accepted(())),
             Standing::Registered(_) => Err(Refusal::Body),
             Standing::Revoked => Err(Refusal::RevokedDevice),
@@ -267,7 +282,8 @@ struct Compact<'a> {
     /// The first part, the dot and the second part, as received.
     signed: &'a [u8],
     header: Vec<u8>,
-    claims: Vec<u8>,
+    /// Wiped, because the nonce and `ath` are in it.
+    claims: Zeroizing<Vec<u8>>,
     signature: [u8; 64],
 }
 
@@ -281,7 +297,7 @@ impl<'a> Compact<'a> {
         Some(Self {
             signed: proof.get(..=header.len() + claims.len())?,
             header: decode(header)?,
-            claims: decode(claims)?,
+            claims: Zeroizing::new(decode(claims)?),
             signature: decode(signature)?.try_into().ok()?,
         })
     }
@@ -308,6 +324,14 @@ struct Claims {
     /// Optional, so that a missing one is `FreshNonce`.
     nonce: Option<String>,
     bh: String,
+}
+
+// Not `Zeroizing<String>`: to read into that, `zeroize` needs a feature that is off.
+impl Drop for Claims {
+    fn drop(&mut self) {
+        self.ath.zeroize();
+        self.nonce.zeroize();
+    }
 }
 
 /// Reads one JSON object. `inkfold_wire` also reads a struct from an array, so the first byte is looked at.
@@ -361,17 +385,17 @@ fn check_header(
 fn check_claims(
     claims: &Claims,
     request: &Request<'_>,
-    freshness: &Freshness<'_>,
+    nonces: &[&str],
+    limits: Limits,
     now: u64,
 ) -> Result<(), Refusal> {
-    let limits = freshness.limits;
     if claims.htm != request.method {
         return Err(Refusal::Method);
     }
     if !same_url(&claims.htu, request.url) {
         return Err(Refusal::Url);
     }
-    let ath = base64url(&request.token_sha256);
+    let ath = Zeroizing::new(base64url(&request.token_sha256));
     if !bool::from(ath.as_bytes().ct_eq(claims.ath.as_bytes())) {
         return Err(Refusal::TokenHash);
     }
@@ -386,12 +410,9 @@ fn check_claims(
     }
     let nonce = claims.nonce.as_ref().ok_or(Refusal::FreshNonce)?;
     // Every valid nonce is compared: no stop at the first that fits.
-    let known = freshness
-        .nonces
-        .iter()
-        .fold(Choice::from(0), |known, valid| {
-            known | valid.as_bytes().ct_eq(nonce.as_bytes())
-        });
+    let known = nonces.iter().fold(Choice::from(0), |known, valid| {
+        known | valid.as_bytes().ct_eq(nonce.as_bytes())
+    });
     if !bool::from(known) {
         return Err(Refusal::FreshNonce);
     }

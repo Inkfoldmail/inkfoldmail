@@ -36,7 +36,7 @@ proptest! {
         // The widest limits, so that nothing but the cache stops a replay.
         let ahead = 120 - age;
         let limits = Limits::new(age, ahead, 64).unwrap();
-        let mut cache = ReplayCache::new(room);
+        let mut cache = ReplayCache::new(room, limits);
         let (mut now, mut latest) = (NOW, 0);
         let mut accepted: Vec<(usize, u64)> = Vec::new();
         for (jti, place, step) in calls {
@@ -44,8 +44,7 @@ proptest! {
             now = now + step - 70;
             latest = now.max(latest);
             let iat = [latest - age - 1, latest - age, latest + ahead, latest + ahead + 1][place];
-            let mut case = Case::at(["a", "b", "c"][jti], iat, now);
-            case.limits = limits;
+            let case = Case::at(["a", "b", "c"][jti], iat, now);
             if refusal(case.check(&mut cache)).is_none() {
                 prop_assert!(latest <= iat + age && iat <= latest + ahead);
                 for &(earlier, iat) in &accepted {

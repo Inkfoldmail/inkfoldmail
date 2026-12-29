@@ -17,10 +17,12 @@
 
 mod log;
 mod metrics;
+mod queue;
 mod value;
 
-pub use log::{SinkAlreadyInstalled, log_to, log_to_stderr};
+pub use log::{SinkAlreadyInstalled, log_to};
 pub use metrics::{Counter, Gauge, Histogram, Metric, MetricRefused, Registry};
+pub use queue::{LogNotStarted, log_to_stderr, log_written_within};
 pub use value::{IpPrefix, LabelValue, LogSafe, Redacted};
 
 /// What the macros of this crate expand to. Not for use by hand.

@@ -592,6 +592,28 @@ fn a_revoke_that_cannot_write_is_an_error_and_works_later() {
     assert_eq!(revoke(&db, ANNAS), Revoked::Now);
 }
 
+/// A reference that is checked only at the `COMMIT`, and a trigger that breaks it when a device is revoked.
+#[test]
+fn a_revoke_whose_commit_fails_is_an_error_and_works_later() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    lock(&db.writer)
+        .execute_batch(
+            "CREATE TABLE late(x REFERENCES account DEFERRABLE INITIALLY DEFERRED);
+             CREATE TRIGGER breaks AFTER UPDATE ON device_index BEGIN INSERT INTO late VALUES(x'00'); END;",
+        )
+        .unwrap();
+    let before = rows(&db);
+    let code = ffi::SQLITE_CONSTRAINT_FOREIGNKEY;
+    let failed = db.revoke(ReusedDevice::new(ANNAS));
+    assert_eq!(failed, Err(SystemError::Database(Error::Sqlite { code })));
+    assert_eq!(rows(&db), before);
+    lock(&db.writer)
+        .execute_batch("DROP TRIGGER breaks")
+        .unwrap();
+    assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+}
+
 /// Tells a child where to work and at which step to stop, as `<step>:<directory>`.
 const CHILD: &str = "SYSTEM_CRASH";
 

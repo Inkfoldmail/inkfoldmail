@@ -142,8 +142,9 @@ impl SystemDb {
     /// # Errors
     ///
     /// [`Error::NoDatabase`]; [`SystemError::ReadOnly`]; [`Error::DatabaseNewer`]; [`Error::Sqlite`] with the
-    /// code for "busy" if another connection keeps the log in use; or another failure of [`crate::open`] or
-    /// [`migrate`].
+    /// code for "busy" (5) if another connection keeps the log in use for 5 seconds, or at once if another
+    /// checkpoint runs at that moment, as when two processes open the database together; or another failure of
+    /// [`crate::open`] or [`migrate`].
     pub fn open(path: &Path, now: i64) -> Result<Self, SystemError> {
         let writer = crate::open(path)?;
         // SQLite falls back to reading if it may not write, and reports nothing.

@@ -3,7 +3,7 @@
 - Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after two Fable 5.2 checks (the first text, with both
   example files and trailers computed again by the check; then the corrected text, where the check compared the example
   bytes and did not compute the trailers again) and the CTO's read of the whole text. The nine fixes that followed the
-  second check (D1 to D9) were applied in the check's own words. They were read by the CTO at acceptance, and independently
+  second check (D1 to D9) were applied in the check's own words where it gave any (the nine quoted texts; one replacing phrase is the CTO's and two short clauses of D8 are the drafter's). They were read by the CTO at acceptance, and independently
   in the review of pull request 32. Protected parts: the spool file of B5.3, and B7 (B0.9). The trailer uses a hash: **not reviewed by a
   cryptographer**, and the review of B6.9 stays owed before real mail. Still owed: the crate `blake3` has no G3 check yet.
   `spec/SPEC.md` is not edited here

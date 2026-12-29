@@ -39,3 +39,18 @@ impl Stop {
 pub fn end_process() -> ! {
     std::process::exit(FAILURE)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn every_clone_sees_a_stop_from_any_thread() {
+        let stop = Stop::new();
+        let clone = stop.clone();
+        assert!(!stop.is_raised());
+        std::thread::spawn(move || clone.raise()).join().unwrap();
+        assert!(stop.is_raised());
+        stop.raised().await;
+    }
+}

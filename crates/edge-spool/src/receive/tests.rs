@@ -7,8 +7,8 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::process::{Command, Stdio};
-use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::SeqCst};
+use std::sync::{Mutex, OnceLock};
 use std::task::{Context, Poll};
 
 use inkfold_evp::{EdgeSig, LARGEST_PIECE, Piece, Record, Uuid};
@@ -217,12 +217,19 @@ struct Faulty {
     hold_question: Mutex<Option<Held>>,
 }
 
+/// Keeps a spool as the process does: for ever, so the lock on its directory is never given back.
+fn for_ever(spool: Spool) -> Files {
+    // More than all tests of one process open.
+    static SPOOLS: [OnceLock<Spool>; 512] = [const { OnceLock::new() }; 512];
+    static NEXT: AtomicUsize = AtomicUsize::new(0);
+    Files(SPOOLS[NEXT.fetch_add(1, SeqCst)].get_or_init(|| spool))
+}
+
 impl Faulty {
     fn new(dir: &Dir) -> Arc<Self> {
         let (spool, _) = Spool::open(&dir.0, u64::MAX).unwrap();
         Arc::new(Self {
-            // For ever, as in the process: the lock on its directory is never given back.
-            files: Files(Box::leak(Box::new(spool))),
+            files: for_ever(spool),
             calls: AtomicUsize::new(0),
             plan: Mutex::default(),
             claims_stop: AtomicBool::new(false),

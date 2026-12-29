@@ -151,7 +151,7 @@ async fn ids_in_use_and_a_full_spool() {
     let dir = Dir::new();
     let (spool, _) = Spool::open(&dir.0, 200).unwrap();
     let mut store = Arc::into_inner(Faulty::new(&Dir::new())).unwrap();
-    store.files = Files(Box::leak(Box::new(spool)));
+    store.files = for_ever(spool);
     let running = Running::new(&Arc::new(store));
     assert_eq!(running.hand_over(&two_records(1)).await, refused(1));
     assert_eq!(dir.count(), (0, 0));

@@ -132,6 +132,21 @@ fn rows() -> Vec<Row> {
             reached: 3,
         },
         Row {
+            name: "9, the account's state",
+            // The first step gives one answer. Which of 8 and 9 it gives is its own affair.
+            spoil: |_, world| {
+                if matches!(world.step, Step::Passed) {
+                    world.step = Step::Suspended;
+                }
+            },
+            answer: Reply::ours(
+                "403 Forbidden",
+                &[PROBLEM, ("dpop-nonce", NONCE)],
+                r#"{"type":"urn:x-inkfoldmail:error:accountSuspended","status":403}"#,
+            ),
+            reached: 3,
+        },
+        Row {
             name: "10, the account",
             spoil: |request, _| request.target = request.target.replace("mine", "other"),
             answer: forbidden(),

@@ -143,3 +143,23 @@ fn a_query_is_refused_even_an_empty_one() {
         }
     });
 }
+
+/// Accepted in SCR-060, rule 1: it has no effect, and `htu` is cut there too.
+#[test]
+fn the_library_drops_a_hash_and_all_behind_it() {
+    on_loopback(async {
+        let vault = Vault::start(World::default()).await;
+        for target in ["/jmap#x", "/jmap#", "/jmap#?a"] {
+            let request = Request::new("POST", target).with("Content-Type", "application/json");
+            let reply = vault.ask(&request).await;
+            assert_eq!(reply.status, "HTTP/1.1 200 OK", "{target}");
+            let calls = vault.world.calls();
+            let here = "https://vault.example.org/jmap";
+            assert!(
+                matches!(&calls[2], Call::FirstStep(_, _, _, url) if url == here),
+                "{calls:?}"
+            );
+            assert!(matches!(&calls[3], Call::Work(route, _, _) if route == "Api"));
+        }
+    });
+}

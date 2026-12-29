@@ -1111,7 +1111,6 @@ fn header(id: u8, lens: [u32; 4]) -> VspHeader {
         delivery_id: [id; 16],
         account: [0xa5; 16],
         routing: Vec::new(),
-        edge_sig: [0x55; 64],
         seal_epoch: 1,
         lens,
     }
@@ -1183,7 +1182,8 @@ fn inv_5_a_message_has_1_to_100_records() {
         let mut before = 0;
         for id in 0..count {
             before = fs.operations();
-            result = result.and_then(|message| message.create(&header(id, [0; 4]))?.finish());
+            result =
+                result.and_then(|message| message.create(&header(id, [0; 4]))?.finish(&[0x55; 64]));
         }
         let result = result.and_then(Message::commit);
         if count == 100 {
@@ -1207,7 +1207,7 @@ fn a_failed_or_dropped_record_ends_its_message() {
     let (fs, spool) = empty_spool(PLENTY);
     let first = || {
         let writer = spool.create(&header(1, [0, 1, 0, 0])).unwrap();
-        writer.write(b"x").unwrap().finish().unwrap()
+        writer.write(b"x").unwrap().finish(&[0x55; 64]).unwrap()
     };
     let nothing_is_left = || {
         assert_eq!(live(&fs), Disk::new());
@@ -1218,7 +1218,7 @@ fn a_failed_or_dropped_record_ends_its_message() {
     let second = header(2, [0, 1, 0, 0]);
     drop(first().create(&second).unwrap());
     nothing_is_left();
-    let result = first().create(&second).unwrap().finish();
+    let result = first().create(&second).unwrap().finish(&[0x55; 64]);
     assert!(matches!(result, Err(Error::BadRecord)));
     nothing_is_left();
     let result = first().create(&second).unwrap().write(b"xy");
@@ -1232,7 +1232,7 @@ fn a_failed_or_dropped_record_ends_its_message() {
     assert!(matches!(result, Err(Error::BadRecord)));
     nothing_is_left();
     let writer = first().create(&second).unwrap().write(b"y").unwrap();
-    writer.commit().unwrap();
+    writer.commit(&[0x55; 64]).unwrap();
     for (id, part) in [(1, b"x"), (2, b"y")] {
         let taken = spool.take(&header(id, [0; 4]).name()).unwrap();
         let record = taken.check(&mut Budget::new(1000)).unwrap();

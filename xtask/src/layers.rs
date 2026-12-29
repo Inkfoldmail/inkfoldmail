@@ -232,6 +232,9 @@ fn handed_out(tokens: &[&str], types: &BTreeSet<&str>) -> BTreeSet<String> {
             "{MAKER} may only stand after `fn` in a crate with sealed types"
         ));
     }
+    if tokens.windows(2).any(|w| w == ["derive", "as"]) {
+        found.insert("derive gets another name in a crate with sealed types".into());
+    }
     // In the `impl` of a sealed type it would be that type.
     if (0..tokens.len()).any(|at| match tokens[at..] {
         ["macro_rules", "!", _, ..] => rust::group(&tokens[at + 3..]).contains(&"Self"),
@@ -1009,6 +1012,18 @@ mod tests {
             (
                 "use std::clone::Clone as Debug; #[derive(Debug)] struct SweepAccount;",
                 "another name becomes Debug in a crate with sealed types".into(),
+            ),
+            (
+                "use core::prelude::v1::derive as make; #[make(Clone)] pub struct SweepAccount(());",
+                "derive gets another name in a crate with sealed types".into(),
+            ),
+            (
+                "use core::prelude::v1::{a, derive as make}; #[make(Clone)] struct SweepAccount;",
+                "derive gets another name in a crate with sealed types".into(),
+            ),
+            (
+                "m! { use core::prelude::v1::derive as make; }",
+                "derive gets another name in a crate with sealed types".into(),
             ),
             ("m! { impl SweepAccount { } }", in_macro("SweepAccount")),
             (

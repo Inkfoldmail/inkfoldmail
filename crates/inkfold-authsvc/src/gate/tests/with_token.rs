@@ -324,6 +324,22 @@ fn inv_11_no_answer_about_another_token_changes_who_the_caller_is() {
     }
 }
 
+// Two devices may have one public key: nothing in `auth.sql` forbids it. Then the proof holds for both.
+#[test]
+fn inv_11_a_key_that_two_accounts_share_does_not_change_who_the_caller_is() {
+    let (vault, pair) = Vault::logged_in();
+    let step = first_step(&vault, &pair.access_token, NOW);
+    vault.state().device(BOBS).key = key_of(PHONE).verifying_key().to_bytes();
+    let bobs = vault.state().log_in(BOBS, NOW).access_token;
+    vault.state().mixes_up = Some(TokenHash::of(&bobs));
+    let answer = no(vault.step_2(step, NOW)).map(|caller| caller.account());
+    assert!(
+        answer == Err((Refusal::OurFault, true)),
+        "Bob is the caller: {}",
+        answer == Ok(BOB)
+    );
+}
+
 #[test]
 fn inv_4_a_store_that_ignores_the_time_wakes_no_dead_token() {
     for (end, answer) in [(899, None), (900, INVALID)] {

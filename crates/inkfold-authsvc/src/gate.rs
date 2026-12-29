@@ -563,6 +563,10 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         let (found, device) = self.look_again(&step.token, time).await?;
         let signed = step.checked.finish(standing(device.as_ref()), body_sha256);
         let _accepted = signed.map_err(Refusal::from)?;
+        // The proof holds for every device with this public key, and another account may have one.
+        if found.account != step.account {
+            return Err(Refusal::OurFault);
+        }
         let device = in_order(device)?;
         allowed(device.state, found.origin, step.purpose)?;
         if found.first_use {

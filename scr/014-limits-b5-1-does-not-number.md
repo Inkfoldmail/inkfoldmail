@@ -1,6 +1,6 @@
 # SCR-014: Limits of the MIME guard that B5.1 gives no number for
 
-- Status: Draft. **Awaits the CEO, Change 3 and its number above all**
+- Status: accepted by the CEO on 2026-12-28 ("yes accept SCR-021 and SCR-014"), all changes, with the numbers as written here. `spec/SPEC.md` is not edited: this file carries the text B5.1 gains
 - Date: 2026-12-28
 - Author: backend engineer (Opus 5.6), on the CTO's rulings for card T09
 - Spec sections changed: B5.1

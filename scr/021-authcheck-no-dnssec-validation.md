@@ -1,6 +1,6 @@
 # SCR-021: sender authentication does no DNSSEC validation of its own
 
-- Status: Draft
+- Status: accepted by the CEO on 2026-12-28 ("yes accept SCR-021 and SCR-014"). `spec/SPEC.md` is not edited: this file carries the change to Appendix B
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: Appendix B

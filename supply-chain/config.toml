@@ -288,6 +288,14 @@ criteria = "safe-to-deploy"
 version = "0.14.3"
 criteria = "safe-to-deploy"
 
+[[exemptions.encodify]]
+version = "1.0.4"
+criteria = []
+
+[[exemptions.encodify]]
+version = "1.0.4"
+criteria = "safe-to-deploy"
+
 [[exemptions.ff]]
 version = "0.14.0"
 criteria = "safe-to-deploy"
@@ -342,6 +350,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.hash2curve]]
 version = "0.14.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.hashify]]
+version = "0.3.3"
+criteria = []
+
+[[exemptions.hashify]]
+version = "0.3.3"
 criteria = "safe-to-deploy"
 
 [[exemptions.hax-lib]]
@@ -526,6 +542,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.log]]
 version = "0.4.35"
+criteria = "safe-to-deploy"
+
+[[exemptions.mail-parser]]
+version = "1.1.2"
+criteria = []
+
+[[exemptions.mail-parser]]
+version = "1.1.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.md-5]]
@@ -770,6 +794,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.signature]]
 version = "3.0.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.simdutf8]]
+version = "0.1.5"
+criteria = []
+
+[[exemptions.simdutf8]]
+version = "0.1.5"
 criteria = "safe-to-deploy"
 
 [[exemptions.slab]]

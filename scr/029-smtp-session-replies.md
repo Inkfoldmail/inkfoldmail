@@ -420,7 +420,7 @@ The rows and rules above are changed in place. What changed:
    `421 4.3.0` and a close. Before, the sentence named only a chunk.
 5. **Rule 16:** the TLS handshake has 5 minutes, counted from the `220`. The last reply gets 5 minutes, but after a deadline
    has passed, and for a client turned away at the door, it gets one try and no wait. A handshake that takes longer is row 15; a reply that cannot be written in its time is a
-   close with no `421`. Row 40 is a deadline passed while waiting for the client.
+   close with no `421`. Row 40 is a deadline passed while waiting for a command or for the bytes of a message.
 6. **Rule 7, one more sentence** (after the re-review): bytes handed on to a message that is later abandoned or refused
    are bounded by the three messages of rule 13, not by the count, except what the rule counts of a message
    refused only at its end.

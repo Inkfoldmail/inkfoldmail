@@ -25,6 +25,9 @@ skip = [
     { crate = "hax-lib@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
     { crate = "hax-lib-macros@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
     { crate = "hax-lib-macros-types@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
+    # Older versions that mail-auth's tree brings in. Allowed by the CTO on 2026-12-28 (pull request 17).
+    { crate = "windows-link@0.2.1", reason = "Windows only, which is not a target" },
+    { crate = "windows-link@0.100.0", reason = "Windows only, which is not a target" },
     # The older RustCrypto generation that opaque-ke 4.0.1 fixes. Allowed by the CEO on 2026-12-28.
     { crate = "rand_core@0.6.4", reason = "opaque-ke 4.0.1 fixes this line; the rest of the workspace uses 0.10" },
     { crate = "rand@0.8.8", reason = "opaque-ke 4.0.1 fixes this line; the rest of the workspace uses 0.10" },

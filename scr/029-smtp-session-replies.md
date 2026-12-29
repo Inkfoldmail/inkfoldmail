@@ -1,12 +1,12 @@
 # SCR-029: The replies of the SMTP session that B5.1 does not give
 
-- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first draft, then the corrected text) and the CTO's read of the whole text. Card T12a is built on it. `spec/SPEC.md` is not edited here: the text below is what B5.1 gains
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first draft, then the corrected text) and the CTO's read of the whole text. Card T12a is being built on it (pull request 24). `spec/SPEC.md` is not edited here: the text below is what B5.1 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2), drafted by an agent
 - Spec sections changed: B5.1
 - Protected parts touched: the SMTP rules (B0.9)
 - Human review needed: none beyond the CTO. No cryptography is touched
-- Sources: card T12, points OP-2 and OP-3; a check of its reply table against the RFC texts; the texts in `vectors/third-party/smtp/`; the merged `inkfold-smtp-codec`; SCR-024
+- Sources: card T12, points OP-2 and OP-3; a check of its reply table against the RFC texts; the texts in `vectors/third-party/smtp/` (with card T12 they are on the branch `39-t12a-smtp-session` until pull request 24 merges); the merged `inkfold-smtp-codec`; SCR-024
 
 ## Summary
 

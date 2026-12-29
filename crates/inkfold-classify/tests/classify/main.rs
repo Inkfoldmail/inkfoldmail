@@ -20,6 +20,13 @@ const ENOUGH: Budget = Budget {
     steps: 10_000,
 };
 
+const COUNTS: HeaderCounts = HeaderCounts {
+    date: 1,
+    from: 1,
+    message_id: 1,
+    subject: 1,
+};
+
 /// A message on which no rule fires.
 const CLEAN: Facts<'static> = Facts {
     block_lists: &[BlockList::NotListed],
@@ -27,12 +34,7 @@ const CLEAN: Facts<'static> = Facts {
     dkim: &[Dkim::Pass],
     arc: Arc::None,
     dmarc: Dmarc::Pass,
-    headers: HeaderCounts {
-        date: 1,
-        from: 1,
-        message_id: 1,
-        subject: 1,
-    },
+    headers: Some(COUNTS),
     damaged: false,
     leaves: &[leaf(FileName::Absent)],
 };

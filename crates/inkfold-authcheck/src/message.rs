@@ -5,7 +5,9 @@ use crate::checker::{Checker, EnvelopeCheck, first_stop, poll_now};
 use crate::dns::Resolver;
 use crate::fields::{Field, split};
 use crate::keys::{refuse_arc_signature, refuse_seal, refuse_signature};
-use crate::results::{Arc, Dkim, DkimResult, Dmarc, DmarcResult, Name, Policy, Results};
+use crate::results::{
+    Arc, Dkim, DkimResult, Dmarc, DmarcResult, HeaderCounts, Name, Policy, Results,
+};
 use crate::seam::{Expect, Failure};
 use crate::tags::Tags;
 use mail_auth::dkim::VerifySignature;
@@ -42,8 +44,12 @@ enum Intake {
 #[derive(Clone, Copy)]
 pub(crate) enum Refusal {
     Stopped(Stop),
-    Unreadable { has_arc: bool },
-    NoFields,
+    Unreadable {
+        has_arc: bool,
+    },
+    /// The block is clean, but too much of it is `From` fields.
+    FromBytes(HeaderCounts),
+    NoFields(HeaderCounts),
 }
 
 /// A header block that passed our own checks, and the library's stream behind it.
@@ -60,7 +66,7 @@ pub(crate) struct Plan {
     dkim: Vec<(Vec<u8>, Dkim, Verdict)>,
     more_dkim: bool,
     arc: ArcPlan,
-    one_from: bool,
+    counts: HeaderCounts,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -154,36 +160,43 @@ impl<'c, R: Resolver, C: Clock> MessageCheck<'c, R, C> {
             Intake::Header(_) => Err(Refusal::Stopped(Stop::Internal)),
         };
         envelope.dns.note_time(checker.clock.now());
-        let (dkim, arc, dmarc) = checked.unwrap_or_else(refused);
+        let (dkim, arc, dmarc, header_counts) = checked.unwrap_or_else(refused);
         Results {
             spf: envelope.spf,
             dkim,
             arc,
             dmarc,
+            header_counts,
             used: envelope.dns.used,
         }
     }
 }
 
-type Checked = (Vec<Dkim>, Arc, Dmarc);
+type Checked = (Vec<Dkim>, Arc, Dmarc, Option<HeaderCounts>);
 
 fn refused(refusal: Refusal) -> Checked {
-    let (dkim, arc, dmarc) = match refusal {
-        Refusal::Stopped(stop) => (
+    let stopped = |stop| {
+        (
             Some(DkimResult::Stopped(stop)),
             Arc::Stopped(stop),
             DmarcResult::Stopped(stop),
-        ),
+        )
+    };
+    let ((dkim, arc, dmarc), counts) = match refusal {
+        Refusal::Stopped(stop) => (stopped(stop), None),
+        Refusal::FromBytes(counts) => (stopped(Stop::FromBytes), Some(counts)),
         Refusal::Unreadable { has_arc } => {
             let arc = if has_arc { Arc::Fail } else { Arc::None };
-            (Some(DkimResult::PermError), arc, DmarcResult::PermError)
+            let refused = (Some(DkimResult::PermError), arc, DmarcResult::PermError);
+            (refused, None)
         }
-        Refusal::NoFields => (None, Arc::None, DmarcResult::RefusedFrom),
+        Refusal::NoFields(counts) => ((None, Arc::None, DmarcResult::RefusedFrom), Some(counts)),
     };
     (
         dkim.map(nameless).into_iter().collect(),
         arc,
         without_record(dmarc),
+        counts,
     )
 }
 
@@ -239,11 +252,17 @@ pub(crate) fn plan(block: Vec<u8>, limits: Limits, now: u64) -> Result<Plan, Ref
         return Err(Refusal::Unreadable { has_arc });
     }
     let fields = fields.list;
+    let counts = HeaderCounts {
+        date: count(&block, &fields, "Date"),
+        from: count(&block, &fields, "From"),
+        message_id: count(&block, &fields, "Message-ID"),
+        subject: count(&block, &fields, "Subject"),
+    };
     if fields.is_empty() {
-        return Err(Refusal::NoFields);
+        return Err(Refusal::NoFields(counts));
     }
     if from_bytes(&block, &fields) > limits.from_bytes {
-        return Err(Refusal::Stopped(Stop::FromBytes));
+        return Err(Refusal::FromBytes(counts));
     }
 
     let all_dkim = count(&block, &fields, "DKIM-Signature");
@@ -286,12 +305,11 @@ pub(crate) fn plan(block: Vec<u8>, limits: Limits, now: u64) -> Result<Plan, Ref
     } else {
         ArcPlan::Known(Arc::None)
     };
-    let one_from = count(&block, &fields, "From") == 1;
     Ok(Plan {
         more_dkim: all_dkim > dkim.len(),
         dkim,
         arc,
-        one_from,
+        counts,
         block,
         fields,
     })
@@ -353,7 +371,7 @@ impl<R: Resolver, C: Clock> Checker<R, C> {
                 }
             }
         };
-        let dmarc = if plan.one_from && message.from_addresses().len() == 1 {
+        let dmarc = if plan.counts.from == 1 && message.from_addresses().len() == 1 {
             let stopped_dkim = plan.dkim.iter().find_map(|(_, dkim, _)| match dkim.result {
                 DkimResult::Stopped(stop) => Some(stop),
                 _ => None,
@@ -368,7 +386,7 @@ impl<R: Resolver, C: Clock> Checker<R, C> {
         if plan.more_dkim {
             dkim.push(nameless(DkimResult::Stopped(Stop::Signatures)));
         }
-        Ok((dkim, arc, dmarc))
+        Ok((dkim, arc, dmarc, Some(plan.counts)))
     }
 
     /// Verifies the kept signatures and writes their results into the plan. `kept` says which field each

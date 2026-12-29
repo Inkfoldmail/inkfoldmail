@@ -219,6 +219,7 @@ here, so the heading stands for every split.
 - **T32** is split into T32a, T32b and T32c by its card, and T32c1 is the first part of T32c.
 - **T37** is split into T37a and T37c to T37g by its card. Parts of it are in the cards of T22 (T22c1, T22d5, T22d6, T22f), T16 (T16c4) and T44
   (T44e1). T02h, T32c5 and T51n to T51q stand in T37's card until pull requests 119 and 124 are merged. There is no T37b.
+  SCR-069 to SCR-071 are accepted (2026-12-29), and that releases no card: a row that waits for one of them waits until it is on `main` and the CTO releases the card.
 - **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c, T44d and T44e (`init`); there is
   no T44b.
 - **T18b** is split into T18b1 (the Session object) and T18b2 (the API call) by its card.

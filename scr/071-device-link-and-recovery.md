@@ -1,12 +1,12 @@
 # SCR-071: Linking a further device, recovery with the words, and a device that was blocked
 
-- Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. A Fable 5.2 check of 2026-12-29 (head `00251ff`) says "accept after changes"; its changes and the CTO's rulings on them are worked in. It is a working reading until the CTO accepts it; nothing here is in force and nothing is built
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer.
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.7 ("Recovery", and a new "Another device"), B6.2 (six labels), B6.10 (two signed objects, one sealed), B3.4; SCR-060, decision 6; SCR-061, section 10 (`Device/revoke`); SCR-064 (two frames, named in SCR-070)
 - Protected parts touched: B0.9, B6.1 to B6.8 (labels, one use of HPKE). INV-4: the sentences are in SCR-070, decision 5. INV-11: no new exception (decision 6). `CLAUDE.md`, "no account-scoped code writes `system.db`": allowed by the CEO on 2026-12-29 (question C of SCR-072; his words are in SCR-070). No invariant changes otherwise
-- Human review needed: the CTO, after a check. **Not reviewed by a cryptographer** (B6.9). For disposable test keys only
-- Sources: B5.7, B5.10, B6.2, B6.6; the CEO's directive of 2026-12-28 (R-06, R-36); SCR-007 part 1, Changes 8 to 11; SCR-060 to 064; SCR-069 and 070 (**proposed**); T22, OP-11, OP-27 and its ruling; H34, H36 and H43; ADR-003, 009 and 017 (**proposed**); SCR-082 (accepted by the CTO on 2026-12-29, pull request 117)
+- Human review needed: the CTO's, done (see the status). **Not reviewed by a cryptographer** (B6.9). For disposable test keys only
+- Sources: B5.7, B5.10, B6.2, B6.6; the CEO's directive of 2026-12-28 (R-06, R-36); SCR-007 part 1, Changes 8 to 11; SCR-060 to 064; SCR-069 and 070; T22, OP-11, OP-27 and its ruling; H34, H36 and H43; ADR-003, 009 and 017 (**proposed**); SCR-082 (accepted by the CTO on 2026-12-29, pull request 117)
 
 *Quoted* is from the source named. *Run*: by `scr/069-device-list-bytes.py`, which has the examples of SCR-069 to 071. *Worked out*, *judgment*, *recalled* are what they say.
 
@@ -220,14 +220,14 @@ The reset (O-12); how a device keeps the ARK (O-08); public mode (SCR-070, 8); t
 
 Not ruled one by one, and written here as recommended: no password step under a link (*high*); typed digits, and the AIK that signs the approval (*high*); the last app device cannot be revoked by its member, also when web access is on (*high*). The last one loses this: a member with only a browser cannot block a borrowed phone that was not wiped, except by a recovery on another device.
 
-The CEO answered question C of SCR-072 on 2026-12-29: "yes to the shared database". The CTO's reading of it is in SCR-070. The new words of INV-4 (SCR-070) cover `/recovery/device` and `/link/device`.
+The CEO answered question C of SCR-072 on 2026-12-29: "yes to the shared database". The CTO's reading of it is in SCR-070. The new words of INV-4 (SCR-070, decision 5) name three calls that change an account: `/enrol/account`, `/enrol/activate` and `/recovery/device`. `/link/device` changes nothing but the link itself; a registered device makes the change to the account.
 
 ## Not checked
 
 No Rust was built. No phone scanned a code. The rule of `Recover` was run in SQLite, not in our code. X-Wing was not run for the example: the sizes 1,216 and 1,120 come from `crates/inkfold-crypto/src/hpke.rs`, lines 46 and 55. The sources of T16b5 were read on its branch and may change.
 
-## Row for the decisions log (draft)
+## Row for the decisions log (added on 2026-12-29)
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| (date) | SCR-071 accepted, for test keys only: a further device joins by a link that a trusted device makes, shows as a QR code and approves after the member has typed six digits, with a token from a login; the account key goes over sealed to the new device. A link gives no try at the password. Recovery with the 24 words adds a device, sets a new password and ends all tokens in one call, and a repeat is known by the hash of its body. A revoked device comes back only as a new one (OP-27). The words cannot be replaced in V1 | CTO, under the CEO's delegation | Without it nobody has a second device, and an only device that is blocked is lost | A password login under the link; a revoked id that returns; confirming by a tap | Not reviewed by a cryptographer. No reset after a theft yet: such a member needs a new account |
+| 2026-12-29 | SCR-071 accepted, for test keys only: a further device joins by a link that a trusted device makes, shows as a QR code and approves after the member has typed six digits, with a token from a login; the account key goes over sealed to the new device. A link gives no try at the password. Recovery with the 24 words adds a device, sets a new password and ends all tokens in one call, and a repeat is known by the hash of its body. A revoked device comes back only as a new one (OP-27). The words cannot be replaced in V1 | CTO, under the CEO's delegation | Without it nobody has a second device, and an only device that is blocked is lost | A password login under the link; a revoked id that returns; confirming by a tap | Not reviewed by a cryptographer. No reset after a theft yet: such a member needs a new account |

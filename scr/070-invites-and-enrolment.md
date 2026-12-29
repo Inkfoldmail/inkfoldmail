@@ -1,12 +1,12 @@
 # SCR-070: Invites, the first owner, and the call that makes an account
 
-- Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. A Fable 5.2 check of 2026-12-29 (head `00251ff`) says "accept after changes"; its changes and the CTO's rulings on them are worked in. It is a working reading until the CTO accepts it; nothing here is in force and nothing is built
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer.
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B1.2 (INV-4, one sentence), B5.5 (`system.db` version 3, `auth.db` version 1; the SQL of `account.db` is SCR-081's), B5.7 ("Invites and enrolment"), B5.10 ("Invites"), B6.2 (three labels), B6.10 (two objects); SCR-060, decision 6, and what a login answers for an account that is not active; **SCR-061, section 9** (four members more in `Key/get`, one of them in `Key/set`; `wrappedArks` closed there); SCR-064 (five frames, two limits, one code); SCR-072, **proposed** (two actions of the audit log)
 - Protected parts touched: **INV-4** (new words; SCR-082 adds a sentence of its own to the same invariant); B0.9, B6.1 to B6.8 (labels, one derivation). INV-3, INV-11 and INV-12 are applied and not changed. **The rule of `CLAUDE.md` "no account-scoped code writes `system.db`" gets an exception by the CEO's answer of 2026-12-29 to question C of SCR-072** (decision 7)
-- Human review needed: the CTO, after a check. **INV-4: the exact words are below; the CTO accepts them under the delegation after the check and tells the CEO, together with SCR-082's. Not reviewed by a cryptographer** (B6.9 names "the trust-on-first-use step at enrolment"). For disposable test keys only
-- Sources: B2, B5.5, B5.7, B5.10, B5.11; the CEO's directive of 2026-12-28 (R-06, R-36); SCR-007 part 1; SCR-045, 060 to 064; SCR-069 (**proposed**); the CTO's rulings on the login cards and on the web app; SCR-082 (accepted by the CTO on 2026-12-29, pull request 117); SCR-072 and 073 (**proposed**, pull request 124); `spec/crypto.md`, O-07 and O-28; findings R-35 and AF-18; ADR-001, 009, 013, 014, 016 and 017 (all **proposed**)
+- Human review needed: the CTO's, done (see the status). **INV-4: the exact words are below; the CTO has accepted them under the delegation, and the CEO is told, not asked. Not reviewed by a cryptographer** (B6.9 names "the trust-on-first-use step at enrolment"). For disposable test keys only
+- Sources: B2, B5.5, B5.7, B5.10, B5.11; the CEO's directive of 2026-12-28 (R-06, R-36); SCR-007 part 1; SCR-045, 060 to 064; SCR-069; the CTO's rulings on the login cards and on the web app; SCR-082 (accepted by the CTO on 2026-12-29, pull request 117); SCR-072 and 073 (**proposed**, pull request 124); `spec/crypto.md`, O-07 and O-28; findings R-35 and AF-18; ADR-001, 009, 013, 014, 016 and 017 (all **proposed**)
 
 *Quoted* is from the source named. *Run*: by `scr/069-device-list-bytes.py`, which has the examples of SCR-069 to 071. *Worked out*, *judgment*, *recalled* are what they say.
 
@@ -240,7 +240,7 @@ The edge's half (the grant, the pin, the receipt: SCR-004, ADR-001 and ADR-013);
 
 ## The CTO's rulings (2026-12-29, *judgment*)
 
-1. **INV-4** gets the words above, by this request and with its check. The CTO accepts them under the delegation and tells the CEO.
+1. **INV-4** gets the words above, by this request and with its check. The CTO has accepted them under the delegation (2026-12-29). The CEO is told, not asked.
 2. Frames `0x3b` to `0x3f` here, `0x40` to `0x4f` for SCR-082.
 3. `wrappedArks`, `wrappedMek`, `wrappedThreadHmac` and `wrappedAik` are closed in `Key/set` for V1; `wrappedOpenpgp` needs a token from a login (with SCR-081). This request amends SCR-061.
 4. The table `recovery_key` and the four wrapped keys: yes. `auth.db` and `account.db` stay at version 1. `signed_device_list` is `NOT NULL` (SCR-081, change 1).
@@ -267,8 +267,8 @@ Question C of SCR-072. The CTO asked: "may a member's own actions (stop an alias
 
 No Rust was built. The new `recovery_key` was run in SQLite 3.50.4 over `spec/auth.sql`, with the rule of `Recover`; the SQL of `system.db` was run by the check of 2026-12-29 and not by the author. That 289 characters scan well as a QR code is *recalled*.
 
-## Row for the decisions log (draft)
+## Row for the decisions log (added on 2026-12-29)
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| (date) | SCR-070 accepted, for test keys only: an invite is an Ed25519 key made from 128 random bits that the vault never sees; the account row is made with it; enrolment is one call whose first write, in `auth.db`, inserts the login record, the recovery key and the device together and never overwrites. `init` shows the first owner's invite. Callers without a device are found by the key in their proof. Private network only | CTO, under the CEO's delegation, the new words of INV-4 included; the writes to `system.db`: the CEO (question C of SCR-072, answered on 2026-12-29) | B5.10 had an invite whose secret the server sees, and nothing made an account | A secret in an `https` link; the first who connects becomes owner; two writes for record and device | Not reviewed by a cryptographer. No code to compare in tailnet mode. No real account before the edge's half and the roster exist |
+| 2026-12-29 | SCR-070 accepted, for test keys only: an invite is an Ed25519 key made from 128 random bits that the vault never sees; the account row is made with it; enrolment is one call whose first write, in `auth.db`, inserts the login record, the recovery key and the device together and never overwrites. `init` shows the first owner's invite. Callers without a device are found by the key in their proof. Private network only | CTO, under the CEO's delegation, the new words of INV-4 included, of which the CEO is told and not asked; the writes to `system.db`: the CEO (question C of SCR-072, answered on 2026-12-29) | B5.10 had an invite whose secret the server sees, and nothing made an account | A secret in an `https` link; the first who connects becomes owner; two writes for record and device | Not reviewed by a cryptographer. No code to compare in tailnet mode. No real account before the edge's half and the roster exist |

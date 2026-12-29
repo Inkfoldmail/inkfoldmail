@@ -145,6 +145,7 @@ card's own branch and arrives here when that card merges.
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; waits for T01h and T03d (SCR-089, 133) |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | none | none | waits for T27c1 and T01h |
+| [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | none | none | not released; waits for nothing else |
 | [T28b to T28f](../plan/tasks/T28.md) | the sandboxes of the other processes that start | none | none | each waits for T28a and the start of its process |
 | [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1 | none | none | waits for T01h2, T27c2 and the first start card |
@@ -245,6 +246,5 @@ here, so the heading stands for every split.
 
 ## Change requests on a branch that the work above waits for or may meet
 
-- SCR-033 (the signed configuration) is in its second version in `scr/`, with SCR-074 (the order of a start) and SCR-075 (the
-  sandbox). All three are proposed. The draft on `36-scr-config` is replaced. No start of a daemon merges before 033 and
-  074 are accepted.
+- SCR-033 (the signed configuration), SCR-074 (the order of a start) and SCR-075 (the sandbox) are accepted (2026-12-29), for disposable
+  test keys only and not reviewed by a cryptographer.

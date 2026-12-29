@@ -90,8 +90,12 @@ impl Frames for NeverAnswers {
         TestFrames.read(stream, budget).await
     }
 
-    async fn write(&self, _: &mut (impl AsyncWrite + Unpin + Send), _: &Answer) -> io::Result<()> {
-        std::future::pending().await
+    fn write(
+        &self,
+        _: &mut (impl AsyncWrite + Unpin + Send),
+        _: &Answer,
+    ) -> impl Future<Output = io::Result<()>> + Send {
+        std::future::pending()
     }
 }
 
@@ -107,9 +111,9 @@ struct FakeAudit {
 }
 
 impl Audit for FakeAudit {
-    async fn record(&self, entry: Entry) -> Result<(), AuditFailed> {
+    fn record(&self, entry: Entry) -> impl Future<Output = Result<(), AuditFailed>> + Send {
         lock(&self.entries).push(entry);
-        if self.fails { Err(AuditFailed) } else { Ok(()) }
+        std::future::ready(if self.fails { Err(AuditFailed) } else { Ok(()) })
     }
 }
 

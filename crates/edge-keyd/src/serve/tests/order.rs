@@ -84,7 +84,8 @@ fn the_uids_are_checked_at_the_start() {
 #[test]
 fn a_broken_request_closes_without_an_answer() {
     // As `edge-out` as well (rows 2 and 3 at once), and with no request left (rows 2 and 4).
-    let changes: [(fn(&mut Settings), Option<Role>); 3] = [
+    type Change = fn(&mut Settings);
+    let changes: [(Change, Option<Role>); 3] = [
         (|_| {}, SMTPD),
         (as_edge_out, OUT),
         (|settings| settings.edge_smtpd.requests = 0, SMTPD),

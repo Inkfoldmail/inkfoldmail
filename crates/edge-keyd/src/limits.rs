@@ -72,7 +72,11 @@ mod tests {
     use super::*;
 
     const SECOND: Duration = Duration::from_secs(1);
-    const TICK: Duration = Duration::from_nanos(1);
+
+    /// The last nanosecond before `seconds`.
+    fn before(seconds: u64) -> Duration {
+        Duration::new(seconds - 1, 999_999_999)
+    }
 
     #[test]
     fn inv_5_requests_below_at_and_above_the_limit() {
@@ -82,11 +86,11 @@ mod tests {
         assert!(count(Duration::ZERO));
         assert!(count(SECOND));
         assert!(!count(2 * SECOND));
-        assert!(!count(10 * SECOND - TICK));
+        assert!(!count(before(10)));
         // The next window, which starts here and not at a multiple of ten.
         assert!(count(12 * SECOND));
         assert!(count(12 * SECOND));
-        assert!(!count(22 * SECOND - TICK));
+        assert!(!count(before(22)));
         assert!(count(22 * SECOND));
     }
 
@@ -101,7 +105,7 @@ mod tests {
         let mut gate = LogGate::default();
         assert_eq!(gate.pass(start), Some(0));
         assert_eq!(gate.pass(start), None);
-        assert_eq!(gate.pass(start + SECOND - TICK), None);
+        assert_eq!(gate.pass(start + before(1)), None);
         assert_eq!(gate.pass(start + SECOND), Some(2));
         assert_eq!(gate.pass(start + SECOND), None);
         assert_eq!(gate.pass(start + 3 * SECOND), Some(1));

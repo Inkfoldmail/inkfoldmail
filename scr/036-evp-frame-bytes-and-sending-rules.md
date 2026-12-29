@@ -1,16 +1,17 @@
 # SCR-036: The bytes of an EVP frame, and two sending rules
 
-- Status: draft by an agent for the CTO, 2026-12-28; not submitted
+- Status: draft, measured; not accepted
 - Date: 2026-12-28
 - Author: an agent (Opus 5.6), for the CTO
 - Spec sections changed: B5.3, the paragraph "EVP", the list "Semantics", and one sentence under "Spool file"
 - Protected parts touched: EVP semantics (B0.9)
 - Human review needed: the CEO gave the EVP decisions to the CTO (see the summary). `scr/README.md` also
-  asks for the B6.9 review for "a wire format", and this is one. Nothing here is cryptographic and the list in B6.9 does not name EVP frames. The CTO says which reading holds
-  before this is submitted
+  asks for the B6.9 review for "a wire format", and this is one. Nothing here is cryptographic and the list in B6.9
+  does not name EVP frames. The CTO says which reading holds before this is accepted
 - Sources: the draft of card T15 (branch `27-card-t15`), open points OP-3, OP-5, OP-7, OP-8, OP-10 and OP-11;
   card T14 (branch `34-t14a-spool`), OP-6 to OP-8 and OP-13; findings AF-03, AF-11 and VB-20; ADR-019 (proposed), points 7
-  and 10; `spec/crypto.md` (draft), O-01, O-02 and O-38; the draft SCR-007
+  and 10; `spec/crypto.md` (draft), O-01, O-02 and O-38; the draft SCR-007;
+  the measurement of `postcard` 1.2.0 made for gate G3 on 2026-12-28
 
 ## Summary
 
@@ -19,17 +20,19 @@ read it would write different bytes. It also leaves open when the waiting time b
 and how long a refused record waits. This request settles the bytes for seven small frames, and those two rules.
 It leaves the frames that carry mail for a later request.
 
-**Two of the twelve decisions below are made: 9 and 10, the sending rules.** The CTO decided them on 2026-12-28. On that day
-the CEO gave the CTO the EVP decisions: "Take your best decsion for T15 (EVP, the edge-to-vault link) and SCR-033
-(signed configuration)". Card T15a is being built on both.
+On 2026-12-28 the CEO gave the CTO the EVP decisions: "Take your best decsion for T15 (EVP, the edge-to-vault
+link) and SCR-033 (signed configuration)". Under that, the CTO has ruled on these of the thirteen decisions below:
 
-The other ten are recommendations. The CTO accepts or changes them after reading this file and after an
-independent check. Decisions 11 and 12 recommend leaving a point open for now. The sentences marked [M] below also wait
-for the measurements. The sentence for the spool file header stands apart: the CEO's words name EVP and not
-the spool, so the CTO says who accepts it.
+- 9 and 10, the sending rules. Card T15a is being built on both;
+- 5 to 8 and 13, and the part of 4 on bytes left over, after `postcard` was measured.
 
-*Judgment* marks a recommendation. *Recalled* marks a statement about a library made from memory. *Proposed*
-marks a value that no accepted text gives.
+The others are recommendations: 1, 2, 3, the rest of 4, 11 and 12. Decisions 11 and 12 recommend leaving a point open
+for now. The request as a whole is not accepted: the CTO accepts it after reading this file and after an independent
+check. The sentence for the spool file header stands apart: the CEO's words name EVP and not the spool, so
+the CTO says who accepts it.
+
+*Judgment* marks a recommendation. *Measured* marks what a test program showed with `postcard` 1.2.0; bytes are
+hexadecimal. *Proposed* marks a value that no accepted text gives.
 
 ## What B5.3 fixes today
 
@@ -96,8 +99,8 @@ Every body also needs decision 5: whether it repeats which frame it is.
 
 - (a) **Big-endian.** Cost: none known.
 - (b) Little-endian. Cost: a second order beside the one the drafts on cryptography propose.
-- (c) Write `len` as postcard writes a number, a reading of "Postcard frames". Cost: `u32 len` would no longer be
-  four bytes (*recalled*), so a reader could not wait for a fixed header.
+- (c) Write `len` as postcard writes a number, a reading of "Postcard frames". Cost: `u32 len` would take one to
+  five bytes (*measured*: `00` for 0, `ff ff ff ff 0f` for the largest), so a reader could not wait for a fixed header.
 
 Recommendation: (a). *Judgment*, high confidence. `spec/crypto.md`, O-01, recommends big-endian for its length
 prefix because it "is the only order any source names", and the draft SCR-007 proposes the same. Neither is
@@ -153,59 +156,78 @@ length of zero or above the limit, or a frame sent in the wrong direction.
 - (c) Accept bytes left over, so that fields can be added later. Cost: a sender's fault passes unseen.
 
 Recommendation: (a). *Judgment*, high confidence. Mail is not lost: a record without an `Ack` is sent again.
-*Recalled*: postcard's plain read function ignores bytes left over, so the reader must check. What would change
-it: a wish to add fields without a new version.
+What would change it: a wish to add fields without a new version.
 
-### 5. What the body is
+For bytes left over, (a) is **ruled by the CTO, 2026-12-28**. *Measured*: postcard's `from_bytes` ignores them without
+a word. It reads `05 aa bb` as the `u16` 5, and it reads a structure without fields from `aa`. So the
+reader checks by itself, for `Ping` and `Pong` too. The check is in decision 7.
 
-- (a) **The postcard form of the frame's fields, in the order of B5.3, and nothing else.** `type` alone says which
-  frame it is. Cost: our code matches the type to the fields.
-- (b) The postcard form of the whole `enum`. *Recalled*: postcard then writes the number of the variant first.
-  Cost: the frame says twice what it is, the two can disagree, and the number changes when the list is
-  reordered.
-- (c) A layout of our own, without postcard. Cost: it contradicts "Postcard frames" in B5.3 and `postcard` in B4.
+### 5. What the body is: ruled
 
-Recommendation: (a). *Judgment*, high confidence. `Ping` and `Pong` have no fields, so their body should be empty
-(*recalled*, to be measured). What would change it: a measurement that shows something else.
+**Ruled by the CTO, 2026-12-28: one `struct` for each frame. The body is the postcard form of its fields, in the
+order of B5.3, and nothing else.** `type` alone says which frame it is.
 
-### 6. The bytes of `Uuid`
+- *Measured.* Fields are written as declared, with no names and nothing between them: `{ b: 1u8, a: 300u16, z: true, c: 2u8 }`
+  gives `01 ac 02 01 02`. A structure without fields gives no bytes, so the body of `Ping` and of `Pong` is empty.
+- *Not taken:* the postcard form of the whole `enum`. *Measured*: it puts the number of the variant in front, counted from 0
+  in the order of declaration (`00`, `01 aa`). The frame would say twice what it is, and the number would change
+  when the list is reordered.
+- *Not taken:* a layout of our own. It contradicts "Postcard frames" in B5.3 and `postcard` in B4.
+- *Cost.* Our code matches the type to the fields.
 
-- (a) **The 16 bytes, in the order in which the text form shows them, with no length in front**, like `delivery_id`.
-  Cost: a small type of our own.
-- (b) What the `uuid` crate writes. Its source, 1.30.0, hands over a byte string (read, not run), and *recalled*:
-  postcard puts a length in front of one. Cost: a length that is always 16, a check for it, and a new direct
-  dependency.
-- (c) The text form. Cost: more than twice the bytes, and upper and lower case to settle.
+### 6. The bytes of `Uuid`: ruled
 
-Recommendation: (a). *Judgment*, high confidence. The draft SCR-007 proposes the same bytes for signed objects.
-This request sets them for EVP bodies only. The use of an account id in a key or a signature stays with SCR-007.
-What would change it: another answer there.
+**Ruled by the CTO, 2026-12-28: a type of our own around `[u8; 16]`. It is 16 bytes, in the order in which the text form
+shows them, with no length in front. The plain `serde` form of `uuid::Uuid` is never used.**
 
-### 7. Numbers inside a body
+*Measured*, for `00010203-0405-0607-0809-0a0b0c0d0e0f`:
 
-- (a) **As postcard writes them, and a number written longer than it needs to be is refused.** Cost: a check of
-  our own if postcard has none.
-- (b) As postcard writes them, and longer forms are accepted if postcard accepts them. Cost: one frame can have
-  several byte forms.
-- (c) Big-endian at full width. Cost: it departs from "Postcard frames".
+| Form | Bytes | Count |
+|---|---|---|
+| Our own type | `00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f` | 16 |
+| `uuid::Uuid` | `10 00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f` | 17 |
 
-Recommendation: (a). *Judgment*, medium confidence. *Recalled*: postcard writes `u16`, `u32` and `u64` in a form
-of variable length, and may accept a longer one than needed. One form for each frame makes the vectors complete.
-What would change it: a check that proves costly. Then (b), said in the text.
+- *Not taken:* `uuid::serde::compact`, which also gives the 16 bytes (*measured*). One forgotten attribute would change
+  the wire format.
+- *Not taken:* the text form. It has more than twice the bytes, and upper and lower case to settle.
+- *Cost.* A small type of our own.
 
-### 8. The largest `SubmissionKey` and `KeyBundle`
+The draft SCR-007 proposes the same bytes for signed objects. This request sets them for EVP bodies only. The use
+of an account id in a key or a signature stays with SCR-007.
+
+### 7. Numbers and lengths inside a body: ruled
+
+**Ruled by the CTO, 2026-12-28: each has the shortest form, and the reader checks this itself. It decodes the body,
+encodes the result again, and compares that with the whole body. Any difference is an error and closes the
+connection.**
+
+- *Measured, writing.* postcard writes seven bits in each byte, the lowest part first; the highest bit says that more follows.
+  `u16`, `u32` and `u64` give `00` for 0, `7f` for 127 and `80 01` for 128. Their largest values are `ff ff 03`,
+  `ff ff ff ff 0f`, and `ff` nine times and then `01`. The length in front of a `Vec<u8>` is written the same way: `01 aa`.
+- *Measured, reading.* postcard accepts longer forms. `80 00` and `80 80 00` are read as the `u16` 0, and `81 00 aa` as
+  the byte string `01 aa`. Two `Nack` bodies of 34 and 37 bytes gave equal values.
+- *What the comparison finds:* a longer number, a longer length, a longer variant number (`80 00` for `00`), and bytes left
+  over, also after the empty body of `Ping` and `Pong`. No frame here has a variant number; the rule covers
+  later ones.
+- *Not taken:* to accept longer forms, because one frame would then have several byte forms. On `wasm32` and on 64-bit
+  machines postcard also differs in which long lengths it accepts (*measured*).
+- *Cost.* One more encoding for each frame read. Its time was not measured.
+
+### 8. The largest `SubmissionKey` and `KeyBundle`: ruled
 
 Only the 72 MiB limit applies today, so a peer may send 72 MiB in either.
 
-- (a) **`len` at most 1 MiB for each of the seven frames.** Cost: a body above it cannot be sent. No real
-  KeyBundle has been measured.
-- (b) A closer number for each. Cost: nobody has the sizes yet, so the number would be invented.
-- (c) Leave it at 72 MiB. Cost: a reader must be ready to hold that much for a small object (INV-5).
+**Ruled by the CTO, 2026-12-28: `len` is at most 1 MiB for each of the seven frames.**
 
-Recommendation: (a), **proposed**. *Judgment*, medium confidence. 1 MiB is the only smaller frame limit any
-source names: finding AF-03 ("Cap any frame at 1 MiB") and ADR-019, point 10. Neither is accepted. Taking the
-number here does not accept them, and does not change the 72 MiB for `Deliver`. What would change it: a real
-KeyBundle near 1 MiB, or the real sizes, which would allow (b).
+- *Source.* 1 MiB is the only smaller frame limit any source names: finding AF-03 ("Cap any frame at 1 MiB") and
+  ADR-019, point 10. Neither is accepted. Taking the number here does not accept them, and does not change the
+  72 MiB for `Deliver`.
+- *Not taken:* a closer number for each frame, because nobody has the real sizes; and 72 MiB, because a reader would have
+  to be ready to hold that much for a small object (INV-5).
+- *Cost.* A body above it cannot be sent. No real KeyBundle has been measured. One near 1 MiB would reopen this.
+
+At the limit `signed` holds 1,048,572 bytes: 1 MiB less the type byte and three bytes of length (worked out; *measured*
+is that a length of 1 MiB takes three bytes, `80 80 40`).
 
 ### 9. When the backoff starts again at 5 s: decided
 
@@ -259,10 +281,31 @@ that. What would change it: T17 being built first.
 
 Recommendation: (a). *Judgment*, high confidence. What would change it: a running link wanted before SCR-004.
 
+### 13. What the type of a frame may hold: ruled
+
+**Ruled by the CTO, 2026-12-28: no map, no set, no list of items without bytes such as `Vec<()>`, and no type that
+contains itself.** The seven frames hold none of these, so this binds later ones.
+
+Three things were *measured* that `len` alone does not stop:
+
+- *Memory.* 1 MiB of input took 403 MB as a list of large optional items, and 50 MB as a list of empty byte strings. A plain
+  `Vec<u8>` of the same size took 1 MiB.
+- *Stack.* A type that contains itself was read at 30,000 levels, one byte for each. At 50,000 the stack overflowed and the
+  process stopped; it is not an error that code can handle.
+- *The `Vec<()>` loop.* 4 bytes of input asked for 100 million steps and took 3.5 s in a development build.
+
+A map or a set also has several byte forms for one value: `02 02 0b 01 0a` is read as the same map as
+`02 01 0a 02 0b`. The comparison of decision 7 would find that; without maps it need not.
+
+*Not covered by the ruling.* The two lists in the memory measurement are of none of the four forbidden kinds. A later
+frame that holds a list of anything but bytes therefore also needs a limit on the number of its items, checked before
+or while it is read. Recommendation: say so in the request that adds such a frame (*judgment*, high confidence).
+
+*Cost.* A frame that needs a map must carry it as a list in a stated order, with a limit.
+
 ## Proposed text for B5.3
 
-A sentence marked [M] rests on how postcard behaves. It is not final until the measurements below are done; the
-mark is then removed.
+*Measured* marks a sentence that rests on the measurement of `postcard` 1.2.0.
 
 After "over mutual TLS on `wg0:7443`" and the list of frames:
 
@@ -275,17 +318,28 @@ After "over mutual TLS on `wg0:7443`" and the list of frames:
 > `0x88`. `0x00` and `0x80` are never used. Every other number is unknown until a later change to this section
 > gives it to a frame.
 >
-> The body is the postcard form of the frame's fields, in the order written here. It does not repeat which frame
-> it is. The body of `Ping` and of `Pong` is empty. [M]
+> The body is the form that `postcard` 1.2.0 gives to one `struct` for each frame, with the fields in the order written
+> here and nothing between them. It does not repeat which frame it is. `{ b: 1u8, a: 300u16, z: true, c: 2u8 }` is
+> `01 ac 02 01 02`. The body of `Ping` and of `Pong` is empty: no bytes. (*measured*)
 >
-> A `Uuid` in a body is its 16 bytes, in the order in which its text form shows them, with no length in front,
-> like `delivery_id`. [M]
+> A `Uuid` in a body is a type of our own around `[u8; 16]`: its 16 bytes, in the order in which its text form shows
+> them, with no length in front, like `delivery_id`. `00010203-0405-0607-0809-0a0b0c0d0e0f` is
+> `00 01 02 03 04 05 06 07 08 09 0a 0b 0c 0d 0e 0f`. The plain `serde` form of `uuid::Uuid` puts `10` in front, 17 bytes
+> in all, and is never used. (*measured*)
 >
-> A number in a body has the shortest form that postcard allows. A longer form is an error. [M]
+> A number in a body, and the length in front of a byte string, has the shortest form that postcard allows: the form
+> postcard writes. postcard's decoder also accepts longer forms, so the reader checks this itself. A longer form is
+> an error and closes the connection. 0 is `00`, 127 is `7f` and 128 is `80 01`; `80 00` is also read as 0, and
+> is refused. (*measured*)
+>
+> The check: the reader decodes the body, encodes the result again, and compares that with the whole body. Any difference is
+> an error and closes the connection: a longer number, a longer length, a longer variant number, or bytes left
+> over, also for the empty `Ping` and `Pong`.
+>
+> The type of a frame holds no map, no set, no list of items without bytes, and no type that contains itself.
 >
 > A reader checks `len` before it reserves memory for the frame. A length outside these limits, a type that is
-> unknown or belongs to the other direction, a body that does not decode, and a body with bytes left over each
-> close the connection.
+> unknown or belongs to the other direction, and a body that does not decode each close the connection.
 
 In "Semantics", in place of "backoff from 5 s, doubling to 10 minutes":
 
@@ -300,28 +354,43 @@ In "Semantics", in place of "backoff from 5 s, doubling to 10 minutes":
 
 The other five sentences of "Semantics" stay as they are.
 
-## To measure before the text is final
+## The measurement, and the crate
 
-`postcard` is not in `Cargo.lock`, and its source was not available for this draft. So every statement about it
-here is *recalled*. The CTO has it measured with the version chosen at G3,
-and the final text names that version. A small test must show:
+`postcard` was measured on 2026-12-28 with Rust 1.100.1, on macOS (aarch64). Two things were also run for `wasm32`:
+a build, and how long a length may be. The test program and its report are not in the repository.
 
-1. how `u16`, `u32` and `u64` are written, at 0, 127, 128 and the largest value;
-2. that `[u8; 16]` and `[u8; 32]` are written without a length;
-3. how the length in front of a `Vec<u8>` is written;
-4. that a structure without fields gives no bytes;
-5. that an `enum` puts the number of its variant in front (only the reason for decision 5 rests on this);
-6. what the read functions do with bytes left over;
-7. whether a number written longer than needed is accepted;
-8. that the fields of a structure are written in the order of its declaration, with nothing between them.
-
-If 1 to 4 or 8 show something else than the text says, the text changes. If 6 or 7 is otherwise, only our own check
-becomes unnecessary.
+- **All eight questions of the earlier draft are answered,** in decisions 4 to 7. Nothing it had written from memory
+  about postcard was wrong.
+- **Other versions.** 1.1.3, 1.2.0 and 2.0.0-rc.5 wrote the same bytes in all 87 encoding cases. That promises
+  nothing for the next version, so the vectors are run at each update.
+- **Ruled by the CTO at gate G3, 2026-12-28:** `postcard` 1.2.0 is allowed, with
+  `default-features = false, features = ["alloc"]`.
+- **The pull request that adds it** carries the `cargo vet` exemptions and the owners of the crates. Without exemptions
+  `cargo vet` fails on four: `postcard` 1.2.0, `cobs` 0.3.0, `embedded-io` 0.4.0 and `embedded-io` 0.6.1. The last two
+  are in the lock file only and are not compiled. `cargo deny` passed with the repository's rules, licences included.
 
 ## Test vectors the text needs
 
-`vectors/evp.json` (B6.8) does not exist, and this request does not make it. It should be made after the measurements,
-by a second implementation that does not use our codec. No bytes are given here, because they would be recalled.
+`vectors/evp.json` (B6.8) does not exist, and this request does not make it. It should be made by a second
+implementation that uses neither our codec nor postcard. It can be compared with these bodies, all *measured*. Below,
+D is `00 01 02 … 0f` (16 bytes), A is `a0 a1 a2 … af` (16 bytes) and H is `00 01 02 … 1f` (32 bytes).
+
+| Frame | Value | Body |
+|---|---|---|
+| `Ping`, `Pong` | no fields | no bytes |
+| `Ack` | D, A | D A |
+| `Nack` | both numbers 0 | D A `00 00` |
+| `Nack` | both 127 | D A `7f 7f` |
+| `Nack` | both 128 | D A `80 01 80 01` |
+| `Nack` | both at their largest | D A `ff ff ff ff 0f ff ff 03` |
+| `AuditHead` | `seq` 0 | `00` H |
+| `AuditHead` | `seq` 127 | `7f` H |
+| `AuditHead` | `seq` 128 | `80 01` H |
+| `AuditHead` | `seq` at its largest | `ff ff ff ff ff ff ff ff ff 01` H |
+| `SubmissionKey`, `KeyBundle` | `signed` empty | `00` |
+| `SubmissionKey`, `KeyBundle` | `signed` of 1 byte, `cc` | `01 cc` |
+| `SubmissionKey`, `KeyBundle` | `signed` of 127 bytes | `7f`, then the 127 bytes |
+| `SubmissionKey`, `KeyBundle` | `signed` of 128 bytes | `80 01`, then the 128 bytes |
 
 **Frames that must decode, and encode to the same bytes:**
 
@@ -329,9 +398,9 @@ by a second implementation that does not use our codec. No bytes are given here,
 - `Ack` with 16 different bytes in each id, so that a wrong order shows;
 - `Nack` with `retry_after_s` and `code` both 0; both at their largest; and each at 127 and 128;
 - `AuditHead` with `seq` 0, 127, 128 and the largest `u64`;
-- `SubmissionKey` and `KeyBundle` with `signed` of 0, 1, 127 and 128 bytes, and with `len` exactly 1 MiB. The
-  large one is given as a rule for making it. The codec accepts an empty `signed`; whoever checks the signature
-  refuses it.
+- `SubmissionKey` and `KeyBundle` with `signed` of 0, 1, 127 and 128 bytes, and with `len` exactly 1 MiB
+  (`signed` of 1,048,572 bytes). The large one is given as a rule for making it. The codec accepts an
+  empty `signed`; whoever checks the signature refuses it.
 
 **Input that must be refused:**
 
@@ -340,11 +409,15 @@ by a second implementation that does not use our codec. No bytes are given here,
 - a `len` written little-endian;
 - `type` `0x00`, `0x80`, each number left free, another unused number in each half, and each of the
   seven sent in the wrong direction;
-- one byte left over after the body, for each of the seven;
+- one byte left over after the body, for each of the seven, for example `aa` as the body of `Ping` and of `Pong`;
 - a body one byte short, with a `len` that agrees with it, for each frame that has fields;
 - a `signed` that claims more bytes than the body has;
-- a number written longer than needed, in `seq`, `retry_after_s`, `code` and the length of `signed`;
-- an `Ack` whose `account` has a length in front.
+- a number written longer than needed, in `seq`, `retry_after_s`, `code` and the length of `signed`:
+  for example `80 00` for 0, and `81 00 aa` for a `signed` of one byte;
+- an `Ack` whose `account` has the 17 bytes of `uuid::Uuid`.
+
+The same fault in a `Nack` is not always refused: the bytes shift by one, and some values then read as another valid
+`Nack` (worked out, not run). So the bytes that our writer gives must be tested against the vectors, not only the reader.
 
 **Input that is not yet a frame:** every shorter beginning of a valid frame gives "more bytes are needed".
 
@@ -370,7 +443,8 @@ For SCR-004 or another later request:
   pieces (AF-03; T15, OP-10). The 72 MiB stays as written. `OutStatus`, `Submit` and `Feedback` too.
 - **`Hello` and `Welcome`**: their bytes, the first value of `proto`, and what happens when the versions do not
   fit.
-- **The Directory.**
+- **The Directory.** B5.1 calls it "a postcard structure" and writes its `entries` as a map. It travels inside `signed`, so
+  decision 13 does not reach it. Its own request must say how the map is written.
 - **The IPC frames** of B4 (T15, OP-9).
 - **Who opens the connection**, which process does, and with which key (T15, OP-6).
 - **Repeating a `SubmissionKey`, `KeyBundle` or `AuditHead`** that was lost with the link. B5.3 gives them no
@@ -387,10 +461,22 @@ For SCR-007 and the cryptographer's review, with no proposal here:
 - what `signed` holds in `SubmissionKey` and `KeyBundle`, and how it is signed (`spec/crypto.md`, O-02);
 - the type of the two EVP certificate keys (K-44, K-54).
 
+## Not checked
+
+- Linux, musl and iOS builds. The product runs on Linux with musl (B1.3).
+- The content of the `unsafe` blocks. `postcard` has 11, of which 8 are compiled with these features. They were
+  counted by a text search, not reviewed.
+- The real envelope type, and with it the form of `ip_/24`.
+- The owners of the four crates, and whether anybody outside has audited these versions.
+- A target without the standard library, though `inkfold-evp` is `no_std` (B4).
+- The time of the second encoding, and any release build.
+- The size of a real KeyBundle.
+
 ## Effects elsewhere
 
-- **T15c** can start on a working reading once the measurements are done. It merges only after the open decisions
-  are accepted.
+- **T15c** can start on this text. It merges only after the request is accepted. Its card says that reading copies nothing;
+  the comparison of decision 7 encodes each frame once more, so the card changes there. `serde` for `inkfold-evp`, which postcard
+  needs for our types, is still open (T15, OP-4).
 - **T15a** is being built on decisions 9 and 10. It also takes `retry_after_s` as sent, which is decision 11.
 - **T17** needs a `code` table (decision 11) before the vault sends a `Nack`.
 - **T33** checks that the largest real KeyBundle fits in 1 MiB.

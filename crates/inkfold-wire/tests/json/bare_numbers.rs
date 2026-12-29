@@ -2,7 +2,9 @@
 //! wire struct of the API, and a number above 2^53 − 1 then reaches a client that rounds it.
 //!
 //! It reads every file under `src/`. The files that need such a word are listed with the words they may have.
-//! Known limit: a type alias or a macro of another file hides the number from it.
+//! Known limits: a type alias or a macro of another file hides the number from it, and in a file of the list it
+//! passes over each word that the file may have, so over a `usize` or a `serde_json::Value` in a struct of
+//! `envelope.rs`.
 
 use std::path::Path;
 

@@ -1,7 +1,7 @@
 # SCR-054: The bytes of `Deliver`
 
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-29**, after an independent check (Opus 5.6), a delta read by the same checker, and the CTO's own read of the whole text. Not reviewed by a cryptographer
-- Date: 2026-12-29
+- Date: 2026-12-29. Amended by the CTO on 2026-12-29: two sentences at the end of the list in decision 5
 - Author: an agent (Opus 5.6), for the CTO
 - Spec sections changed: B5.3 (the frame list, the `len` limits, "Semantics", one sentence at the spool file)
 - Protected parts touched: B0.9, "the spool write order and EVP semantics (B5.3)". Not touched by this request: the sealing format (B5.2), the spool's
@@ -165,6 +165,8 @@ Records sent again may have ids that the vault has already; it answers those wit
 - **A stopped record gets a `Nack`**, unless it had one already. A stopped copy too: the edge takes no `Ack` for a record that it stopped. So the record leaves the four places by a call that `Window` has, and no sentence of SCR-043 bends.
 - **The edge takes an `Ack` only for a record that it wrote whole.** An `Ack` for one that is still going, or was stopped, closes the link and deletes nothing.
   This keeps half of ruling R7 of T15d1; the other half, on `Nack`, is replaced.
+
+**Amendment by the CTO, 2026-12-29 (card T15d2):** An `Ack` for a record that already had its `Nack`, and was then stopped or finished, is counted, deletes nothing and does not close the link. `Window` gains one method, which counts the records that have taken eight steps or more (SCR-043, the edge's duty 5) and changes nothing.
 
 | Option | Cost |
 |---|---|

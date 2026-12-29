@@ -101,12 +101,12 @@ impl<S: Store, R: Resolver, C: Clock> Messages for Authenticating<S, R, C> {
 
     async fn mail(&mut self, peer: IpAddr, hello: &[u8], sender: &[u8]) {
         self.envelope = None;
-        let (Ok(helo), Ok(sender)) = (str::from_utf8(hello), str::from_utf8(sender)) else {
+        let (Ok(name), Ok(sender)) = (str::from_utf8(hello), str::from_utf8(sender)) else {
             return;
         };
         let envelope = inkfold_authcheck::Envelope {
             client: peer,
-            helo,
+            helo: name,
             sender,
             receiver: &self.receiver,
         };

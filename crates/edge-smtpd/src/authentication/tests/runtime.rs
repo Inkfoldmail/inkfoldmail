@@ -13,7 +13,7 @@ async fn session(edge: Edge<&'static FakeDns, &'static FakeDns>) -> (Instant, Re
     let mut layer = edge.layer();
     let world = edge.world.clone();
     // A task of its own, so its future is `Send`.
-    let served = tokio::spawn(async move {
+    let task = tokio::spawn(async move {
         serve(
             &settings(),
             PEER,
@@ -34,7 +34,7 @@ async fn session(edge: Edge<&'static FakeDns, &'static FakeDns>) -> (Instant, Re
     }
     let stored = Instant::now();
     drop(client);
-    served.await.unwrap();
+    task.await.unwrap();
     (stored, edge.results())
 }
 

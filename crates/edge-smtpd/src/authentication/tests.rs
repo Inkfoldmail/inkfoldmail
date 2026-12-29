@@ -1,6 +1,5 @@
 //! The checks between a session and a fake store. DNS is a table in memory here, and a server on loopback in
 //! `dns`.
-#![expect(clippy::unused_async_trait_impl, reason = "the fakes answer at once")]
 
 mod checks;
 mod dns;

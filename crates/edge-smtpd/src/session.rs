@@ -436,17 +436,11 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     let last = Some(reply::TOO_MANY_MESSAGES);
                     return Err(Stop(End::TooManyMessages, last));
                 }
-                match envelope::sender(argument, self.state) {
-                    Ok(envelope) => {
-                        self.messages
-                            .mail(self.peer, &self.hello, &envelope.sender)
-                            .await;
-                        self.envelope = envelope;
-                        self.state = next;
-                        self.say(reply::SENDER_OK);
-                    }
-                    Err(refusal) => self.say(refusal),
-                }
+                let reply = match envelope::sender(argument, self.state) {
+                    Ok(envelope) => self.sender(envelope, next).await,
+                    Err(refusal) => refusal,
+                };
+                self.say(reply);
             }
             Command::Rcpt(argument) => {
                 let reply = match envelope::recipient(argument) {
@@ -478,6 +472,15 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             }
         }
         Ok(Step::Next)
+    }
+
+    async fn sender(&mut self, envelope: Envelope, next: State) -> Reply {
+        self.messages
+            .mail(self.peer, &self.hello, &envelope.sender)
+            .await;
+        self.envelope = envelope;
+        self.state = next;
+        reply::SENDER_OK
     }
 
     async fn recipient(&mut self, path: &[u8], next: State) -> Reply {

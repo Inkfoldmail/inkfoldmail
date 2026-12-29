@@ -4,6 +4,7 @@ use proptest::collection::vec;
 use proptest::prelude::*;
 
 use super::*;
+use crate::session::tests::log;
 
 fn dkim(results: &Results) -> Vec<DkimResult> {
     results.dkim.iter().map(|dkim| dkim.result).collect()
@@ -60,7 +61,9 @@ fn an_abandoned_message_is_not_checked_further() {
 fn a_message_above_the_size_limit_is_not_checked_further() {
     let (edge, dns) = Edge::new(football());
     let mut message = signed();
-    message.push_str(&"a\r\n".repeat(crate::envelope::MESSAGE_BYTES / 3));
+    message.push_str(
+        &format!("{}\r\n", "a".repeat(998)).repeat(crate::envelope::MESSAGE_BYTES / 1_000),
+    );
     let replies = edge.run(send(&OPEN, &message));
     assert_eq!(replies.last().unwrap(), "552 5.3.4");
     assert_eq!(dns.asked(), SPF);
@@ -106,7 +109,11 @@ fn spf_gets_the_last_hello_and_the_peer() {
         zone: vec![("football.example.com", Say::Txt(text.into()))],
         ..FakeDns::default()
     });
-    edge.run(lines(&["EHLO first.example", "HELO second.example", OPEN[1]]));
+    edge.run(lines(&[
+        "EHLO first.example",
+        "HELO second.example",
+        OPEN[1],
+    ]));
     assert_eq!(
         dns.asked(),
         [
@@ -190,6 +197,40 @@ fn the_time_is_the_callers() {
         let key = "TXT test._domainkey.football.example.com".to_owned();
         assert_eq!(dns.asked().contains(&key), asked);
     }
+}
+
+/// The sender, the `EHLO` name, a DNS answer and names in the message are marked.
+#[test]
+fn inv_7_nothing_that_is_checked_is_in_the_log() {
+    log::install();
+    let (edge, dns) = Edge::new(FakeDns {
+        zone: vec![
+            ("canary.example", Say::Txt("v=spf1 a:canary -all".into())),
+            (
+                "canary._domainkey.canary.example",
+                Say::Txt("canary".into()),
+            ),
+        ],
+        ..FakeDns::default()
+    });
+    let message = signed()
+        .replace("football.example.com", "canary.example")
+        .replace("brisbane", "canary");
+    let commands = [
+        "EHLO canary.example",
+        "MAIL FROM:<canary@canary.example>",
+        OPEN[2],
+    ];
+    edge.run(send(&commands, &message));
+    assert_eq!(edge.results().spf.domain.as_str(), "canary.example");
+    assert!(
+        dns.asked()
+            .contains(&"TXT canary._domainkey.canary.example".into())
+    );
+    assert!(!format!("{:?}", edge.told()).contains("canary"));
+    let output = log::output();
+    assert!(output.contains("session ended"));
+    assert!(!output.contains("canary"), "{output}");
 }
 
 /// Whoever drops the session at any question: the store never hears the end of the message.

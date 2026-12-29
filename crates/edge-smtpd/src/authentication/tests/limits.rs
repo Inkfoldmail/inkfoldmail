@@ -60,12 +60,30 @@ fn inv_5_each_limit_is_the_callers_and_stops_there() {
     let times = dns.times.lock().unwrap().clone();
     assert_eq!(times, [enough.query_time; 5], "the resolver keeps to it");
 
-    let queries = Limits { queries: 0, ..enough };
-    let total_time = Limits { total_time: Duration::ZERO, ..enough };
-    let answer_records = Limits { answer_records: 0, ..enough };
-    let answer_bytes = Limits { answer_bytes: 10, ..enough };
-    let header_bytes = Limits { header_bytes: block - 1, ..enough };
-    let from_bytes = Limits { from_bytes: used.from_bytes - 1, ..enough };
+    let queries = Limits {
+        queries: 0,
+        ..enough
+    };
+    let total_time = Limits {
+        total_time: Duration::ZERO,
+        ..enough
+    };
+    let answer_records = Limits {
+        answer_records: 0,
+        ..enough
+    };
+    let answer_bytes = Limits {
+        answer_bytes: 10,
+        ..enough
+    };
+    let header_bytes = Limits {
+        header_bytes: block - 1,
+        ..enough
+    };
+    let from_bytes = Limits {
+        from_bytes: used.from_bytes - 1,
+        ..enough
+    };
     for (limits, expected) in [
         (queries, all(Stop::Queries)),
         (total_time, all(Stop::Time)),
@@ -78,15 +96,36 @@ fn inv_5_each_limit_is_the_callers_and_stops_there() {
     }
 
     // The first signature passes, so DMARC does.
-    let (results, _) = under(Limits { signatures: 1, ..enough }, slow());
+    let (results, _) = under(
+        Limits {
+            signatures: 1,
+            ..enough
+        },
+        slow(),
+    );
     let stopped = DkimResult::Stopped(Stop::Signatures);
-    assert_eq!(stops(&results), (SpfResult::Pass, stopped, DmarcResult::Pass));
+    assert_eq!(
+        stops(&results),
+        (SpfResult::Pass, stopped, DmarcResult::Pass)
+    );
 
     // One question or one second less, and only the last question goes without an answer.
-    let (results, _) = under(Limits { queries: 4, ..enough }, slow());
+    let (results, _) = under(
+        Limits {
+            queries: 4,
+            ..enough
+        },
+        slow(),
+    );
     assert_eq!(results.dmarc.result, DmarcResult::Stopped(Stop::Queries));
     let four = Duration::from_secs(4);
-    let (results, _) = under(Limits { total_time: four, ..enough }, slow());
+    let (results, _) = under(
+        Limits {
+            total_time: four,
+            ..enough
+        },
+        slow(),
+    );
     assert_eq!(results.dmarc.result, DmarcResult::Stopped(Stop::Time));
 }
 

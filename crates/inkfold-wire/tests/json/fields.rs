@@ -115,7 +115,7 @@ fn known_limit_without_its_attributes_a_missing_field_is_taken_for_null() {
 
 #[test]
 fn the_values_of_a_set_are_true_and_nothing_else() {
-    assert_eq!(read_as("true"), Ok(True));
+    assert_eq!(read_as("true"), Ok(True::Yes));
     assert_same_text::<BTreeMap<String, True>>(r#"{"$seen":true,"m1":true}"#);
     assert_refused::<True>(&["false", "null", "1", r#""true""#, "[true]", "{}", "[]"]);
 }

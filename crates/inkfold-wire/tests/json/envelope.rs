@@ -246,6 +246,8 @@ fn state() -> FixedBytes<32> {
 /// 32 zero bytes are 43 letters `A`.
 const END: &str = r#"],"sessionState":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#;
 
+/// `cfg(test)` is always on here. Clippy allows `unwrap` in a helper only where it sees that.
+#[cfg(test)]
 fn finished(response: Response) -> String {
     String::from_utf8(response.finish(&state()).unwrap()).unwrap()
 }

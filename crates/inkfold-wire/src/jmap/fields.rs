@@ -51,15 +51,20 @@ pub fn never_null<'de, T: Deserialize<'de>, D: Deserializer<'de>>(
 }
 
 /// The value in a map that is a set, such as `{"$seen":true}`. `false` is refused.
+///
+/// `repr` makes it one byte: clippy refuses a map whose values have no size.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct True;
+#[repr(u8)]
+pub enum True {
+    Yes,
+}
 
 impl<'de> Deserialize<'de> for True {
     fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
         if !bool::deserialize(input)? {
             return Err(D::Error::custom("not true"));
         }
-        Ok(Self)
+        Ok(Self::Yes)
     }
 }
 

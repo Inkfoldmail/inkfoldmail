@@ -53,6 +53,10 @@ Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 
 [SCR-083](083-link-pins-and-certificate-dates.md) (B4, B5.3, B3.3, B5.12: the home of the link's pins, and an EVP certificate judged by its key alone) and [SCR-084](084-link-client-signature.md) (B2.4, B3, B3.4, B5.3: the client's handshake signature between `edge-spool` and `edge-keyd`) are accepted by the CTO under the CEO's delegation on 2026-12-29; not reviewed by a cryptographer.
 
+[SCR-072](072-system-db-intents-migrations.md) (B5.5, B5.9, B3.2, B1.3: `system.db` version 2, orders between databases, the audit chain, the start) is accepted by the CTO under the CEO's delegation on 2026-12-29: changes 1 to 5, and change 6 for `system.db`. Change 6 for account databases and change 7 are not accepted: asked of the CEO (question A), not answered. Not reviewed by a cryptographer.
+
+[SCR-073](073-admin-methods.md) (B5.10, B5.6, B2.1, INV-11: the administration methods) is accepted by the CTO under the CEO's delegation on 2026-12-29. It replaces the key of the authorisation table in SCR-061, section 15. What rests on question B (revoking another account's devices, stopping its addresses) is not in force: asked of the CEO, not answered.
+
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.
 

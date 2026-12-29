@@ -35,6 +35,7 @@ card's own branch and arrives here when that card merges.
 | T02d3 | the bodies of login | none | none | named in T02d2's card, no card yet |
 | [T02e](../plan/tasks/T02e.md) | an array in place of an object is refused | `74-t02e-objects` | 45 | merged (45) |
 | [T02f](../plan/tasks/T02.md) | the rest of the error registry | none | none | card on `main`, not started |
+| [T02g](../plan/tasks/T02.md) | the administration objects | none | none | may be built, not started (SCR-073 is accepted) |
 | [T03a](../plan/tasks/T03.md) | the label registry | `55-t03a-labels` | 27 | merged (27) |
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
@@ -168,12 +169,21 @@ card's own branch and arrives here when that card merges.
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
-| [T32b](../plan/tasks/T32.md) | migrations across all databases at start-up | none | none | card on `main`, not started |
+| [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | none | none | released, not started |
+| [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | none | none | waits for T32b1, T32c2 and the CEO's answer to question A (asked, not answered) |
 | [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db`, `142-system-db-open` | 93, 111 | merged (93), and the log settled at the opening (111) |
-| [T32c](../plan/tasks/T32.md) (the rest) | the other tables of `system.db`, the typed interface, intents (outline) | none | none | card on `main`, not started |
+| [T32c2](../plan/tasks/T32.md) | version 2 of `system.db`, intents, the audit chain | none | none | may be built after T32d, not started (SCR-072 is accepted for it) |
+| [T32c3](../plan/tasks/T32.md) | the administrator's functions on `system.db` | none | none | waits for T32c2 |
+| [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | none | none | waits for T32c2 and for pull request 137 (`CLAUDE.md`) |
+| [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | none | none | released; waits for T16b5 and the first part of T22d3 |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd` | none | none | card on `main`, not started |
+| [T34a](../plan/tasks/T34.md) | the authorisation table of administration | none | none | may be built, not started (SCR-073 is accepted) |
+| [T34b](../plan/tasks/T34.md) | the handlers of administration | none | none | waits for T34a, T02g and T32c3 |
+| [T34c](../plan/tasks/T34.md) | the door for `"install"` | none | none | not released (SCR-073 is accepted) |
+| [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b and the CEO's answer to question B (asked, not answered) |
+| [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | none | being built |
 | [T40a](../plan/tasks/T40.md) | the relay's types, signed bytes and puzzle | none | none | not released: it comes after sending and receiving mail; its puzzle waits for H11 (the CEO) |
 | [T40b](../plan/tasks/T40.md) | the relay's rules and its table | none | none | waits for T40a |
@@ -186,6 +196,9 @@ card's own branch and arrives here when that card merges.
 | [T44c](../plan/tasks/T44.md) | the DNS records whose right value only the edge knows (outline) | none | none | card on `main`, not started |
 | [T44d](../plan/tasks/T44.md) | the facts of running hosts (outline) | none | none | card on `main`, not started |
 | [T44e](../plan/tasks/T44.md) | `init` (outline) | none | none | card on `main`, not started |
+| [T47a](../plan/tasks/T47.md) | `Quota/get` | none | none | waits for T16b5, T19a and T18b2 |
+| [T47b](../plan/tasks/T47.md) | `Key` and `Device` | none | none | waits for T47a, T16c4, T32c4 and T02h |
+| [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b, T16c4 and T32c4 |
 | [T51a](../plan/tasks/T51.md) | the crate `inkfold-client`, its traits and the signed request | none | none | released, not started |
 | [T51b](../plan/tasks/T51.md) | the client half of OPAQUE, measured in WebAssembly | none | none | waits for T51a |
 | [T51c](../plan/tasks/T51.md) | the keeper of the tokens: refresh | none | none | waits for T51a |
@@ -225,7 +238,7 @@ here, so the heading stands for every split.
 
 - **T01** is split into T01, T01b (three gates and the follow-ups from the review of T01) and T01c (the fuzz
   gate in a job of its own). All are merged.
-- **T02** is split into T02a to T02f by its card, T02c into T02c1 and T02c2, and T02d into T02d1 to T02d3. T02e (an
+- **T02** is split into T02a to T02g by its card, T02c into T02c1 and T02c2, and T02d into T02d1 to T02d3. T02e (an
   array in place of an object is refused) is a card of its own that rests on SCR-048.
 - **T03** is split into T03a (the label registry), T03b (length prefixes and field encodings) and T03c (derivations
   and wraps). T03d to T03f (the crate `inkfold-signed`), T12c3a, T13c1, T15j, T15k and T17d come from SCR-088 and
@@ -256,7 +269,8 @@ here, so the heading stands for every split.
   hash chain) is merged (pull request 49). T27c (the signed configuration) and T27d (the audit record) are
   named in T27b's card and have no card yet. T27e (a log on standard error that holds up nobody) is open (112);
   its card comes to `main` with it, and its row then.
-- **T32** is split into T32a, T32b and T32c by its card, and T32c1 is the first part of T32c.
+- **T32** is split into T32a, T32b1, T32b2, T32c1 to T32c4 and T32d by its card. **T34** is split into T34a to T34c, **T35** into T35a and
+  T35b, and **T47** into T47a to T47c.
 - **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c, T44d and T44e (`init`); there is
   no T44b.
 - **T51** (the client library and the command-line client) is not in the spec's list, which ends at T50. The CTO numbered it on

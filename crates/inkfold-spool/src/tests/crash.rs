@@ -65,11 +65,14 @@ fn run(script: Script, faults: &[(usize, Fault)]) -> (FakeFs, Expected, usize) {
 }
 
 /// Starts on every one of these disks, and again after a fault at every operation of that start, until
-/// no disk is new.
-fn check_every_start(mut left: BTreeSet<(Disk, Expected)>, check: impl Fn(&Spool)) {
+/// no disk is new. `check_start` starts on a disk and checks it against what was told.
+pub(super) fn walk_every_start<T: Clone + Ord>(
+    mut left: BTreeSet<(Disk, T)>,
+    check_start: impl Fn(&Disk, &T),
+) {
     let mut done = BTreeSet::new();
     while let Some((disk, expected)) = left.pop_first() {
-        check(&check_start(&disk, &expected, PLENTY).1);
+        check_start(&disk, &expected);
         let fs = FakeFs::new(&disk);
         assert!(open(&fs, PLENTY).is_ok());
         for operation in 0..fs.operations() {
@@ -94,6 +97,15 @@ fn check_every_start(mut left: BTreeSet<(Disk, Expected)>, check: impl Fn(&Spool
 pub(super) fn check_every_fault(
     run: impl Fn(&[(usize, Fault)]) -> (FakeFs, Expected, usize),
     check: impl Fn(&Spool),
+) {
+    walk_every_fault(run, |disk, expected| {
+        check(&check_start(disk, expected, PLENTY).1);
+    });
+}
+
+pub(super) fn walk_every_fault<T: Clone + Ord>(
+    run: impl Fn(&[(usize, Fault)]) -> (FakeFs, T, usize),
+    check_start: impl Fn(&Disk, &T),
 ) {
     let (_, _, operations) = run(&[]);
     let mut left = BTreeSet::new();
@@ -120,7 +132,7 @@ pub(super) fn check_every_fault(
             }
         }
     }
-    check_every_start(left, check);
+    walk_every_start(left, check_start);
 }
 
 #[test]

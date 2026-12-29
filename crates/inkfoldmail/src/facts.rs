@@ -30,6 +30,8 @@ const CHECK: Limits = Limits {
     total_time: RUN_TIME,
     answer_bytes: 65_536,
     answer_records: 100,
+    // The operator's own domain, so far above what mail needs (card T10c, OP-29).
+    all_answers: 1_048_576,
     header_bytes: 512,
     from_bytes: 512,
 };

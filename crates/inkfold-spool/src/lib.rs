@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Crash-safe ciphertext spool (spec B5.3): the write order, the two directories, what a start does, the
-//! byte limit, and the bytes of a record's file (SCR-044). The parts of a record are opaque ciphertext here.
+//! byte limit, the bytes of a record's file (SCR-044), and the commit of all records of a message (SCR-050).
+//! The parts of a record are opaque ciphertext here.
 //!
 //! `tmp` holds what is being written and `ready` what is stored. A file in `ready` is never renamed: until
 //! both directories were synced, a power cut could leave it in neither. Which records are taken, on their
@@ -10,6 +11,8 @@ mod budget;
 mod error;
 mod format;
 mod fs;
+mod list;
+mod message;
 mod name;
 mod record;
 
@@ -29,6 +32,10 @@ pub use error::Error;
 #[doc(hidden)]
 pub use format::{Checked, check};
 pub use format::{Parts, VspHeader};
+pub use list::ListName;
+#[doc(hidden)]
+pub use list::{encode_list, read_list};
+pub use message::Message;
 pub use name::Name;
 pub use record::{Record, RecordWriter};
 
@@ -41,6 +48,11 @@ pub struct Recovered {
     pub removed: u64,
     /// Entries that are no records. They are left alone.
     pub foreign: u64,
+    /// Records removed from `ready`: the store of their message never returned.
+    pub taken_back: u64,
+    /// Lists of a message that were not whole, removed from `tmp`. A crash alone leaves such a list only
+    /// before a record of its message is in `ready`. After any other damage they can be there, and stay.
+    pub broken_lists: u64,
 }
 
 /// The open spool. One process at a time holds it.
@@ -53,16 +65,28 @@ pub struct Spool {
     /// The names of the taken records. The lock is held for every check of a name together with the change
     /// that relies on it, and for a rename together with its directory sync.
     taken: Mutex<BTreeSet<Name>>,
+    /// Held for the sync of a directory. After one that failed, the next can report success for bytes that
+    /// are lost, so none is made before the spool has stopped.
+    syncing: Mutex<()>,
+}
+
+/// What an entry of a directory is, by its name and kind.
+enum Found {
+    Record(Name),
+    List(ListName),
+    Foreign,
 }
 
 impl Spool {
-    /// Locks the directory `root`, removes the records in `tmp`, and counts the bytes in use. Every record
-    /// in `ready` can be taken, also one that was taken before.
+    /// Locks the directory `root`, takes back each message whose store did not return, removes the records in
+    /// `tmp`, and counts the bytes in use. Every other record in `ready` can be taken, also one that was taken
+    /// before.
     ///
     /// # Errors
     ///
     /// [`Error::Locked`] if the spool is open already, [`Error::BadDirectory`] if `tmp` or `ready` is
-    /// missing, is no directory or is on another file system than the other.
+    /// missing, is no directory or is on another file system than the other. [`Error::UnreadableList`] names
+    /// the file that an operator has to remove.
     pub fn open(root: &Path, limit_bytes: u64) -> Result<(Self, Recovered), Error> {
         Self::recover(Box::new(StdFs::lock(root)?), limit_bytes)
     }
@@ -79,39 +103,75 @@ impl Spool {
             used: AtomicU64::new(0),
             stopped: AtomicBool::new(false),
             taken: Mutex::new(BTreeSet::new()),
+            syncing: Mutex::new(()),
         };
         let mut found = Recovered::default();
         loop {
-            let before = found.removed;
+            let mut idle = true;
             for entry in spool.entries(Dir::Tmp)? {
-                if let (Some(name), _) = entry? {
-                    spool.fs.remove(Dir::Tmp, name.as_str())?;
-                    found.removed += 1;
+                match entry? {
+                    (Found::Record(name), _) => {
+                        spool.fs.remove(Dir::Tmp, name.as_str())?;
+                        found.removed += 1;
+                    }
+                    (Found::List(list), len) => spool.settle(list, len, &mut found)?,
+                    (Found::Foreign, _) => continue,
                 }
+                idle = false;
             }
             // A listing can miss names while its directory changes, so only an idle pass is the last.
-            if found.removed == before {
+            if idle {
                 break;
             }
         }
         let mut used = 0_u64;
         for dir in Dir::ALL {
             for entry in spool.entries(dir)? {
-                let (record, len) = entry?;
+                let (entry, len) = entry?;
                 used = used.saturating_add(len);
-                if record.is_none() {
+                if !matches!(entry, Found::Record(_)) {
                     found.foreign += 1;
                 }
             }
         }
         spool.used.store(used, SeqCst);
+        // Always, also if nothing was removed: a removed list that comes back would delete stored records.
         for dir in Dir::ALL {
             spool.sync_dir(dir)?;
         }
         Ok((spool, found))
     }
 
-    /// Starts a file of any bytes. Nothing is stored before [`Writer::commit`] returns.
+    /// Ends a list that a store left. As long as it was on the disk no `250` was sent for its records, so
+    /// they are taken back. One that is not whole has no record in `ready`, unless it was damaged later.
+    fn settle(&self, list: ListName, len: u64, found: &mut Recovered) -> Result<(), Error> {
+        let open = || Ok(self.fs.open(Dir::Tmp, list.as_str())?);
+        let mut budget = Budget::new(format::at_most(len, list::MAX_LEN));
+        match read_list(open, len, list.first(), &mut budget) {
+            Ok(names) => {
+                for name in names {
+                    if let Some(Entry::File(_)) = self.fs.stat(Dir::Ready, name.as_ref())? {
+                        self.fs.remove(Dir::Ready, name.as_str())?;
+                        found.taken_back += 1;
+                    }
+                }
+                // Always: an earlier removal may still be unsynced, and the list is what finds it again.
+                self.sync_dir(Dir::Ready)?;
+            }
+            Err(Error::Damaged) => found.broken_lists += 1,
+            Err(Error::Io(error)) => return Err(Error::UnreadableList { list, error }),
+            // What a full disk or a used-up quota became on the way here. The operator needs the name for it too.
+            Err(Error::NoRoom) => {
+                let error = io::ErrorKind::StorageFull.into();
+                return Err(Error::UnreadableList { list, error });
+            }
+            Err(error) => return Err(error),
+        }
+        Ok(self.fs.remove(Dir::Tmp, list.as_str())?)
+    }
+
+    /// Starts a file of any bytes in `tmp`. The looks are part of the commit of a message: its list may name
+    /// only records that its own store made. So the lock is held for them together with the creation.
     fn create_raw(&self, name: Name) -> Result<Writer<'_>, Error> {
         let _taken = self.taken()?;
         // A spool above its limit takes no record, not even an empty one.
@@ -140,7 +200,8 @@ impl Spool {
     pub fn ready(&self) -> Result<impl Iterator<Item = Result<Name, Error>> + '_, Error> {
         self.running()?;
         let names = self.entries(Dir::Ready)?.filter_map(|entry| match entry {
-            Ok((name, _)) => name.map(Ok),
+            Ok((Found::Record(name), _)) => Some(Ok(name)),
+            Ok(_) => None,
             Err(error) => Some(Err(error)),
         });
         Ok(names.filter_map(|name| {
@@ -229,41 +290,54 @@ impl Spool {
 
     /// After a failed sync nobody knows what is on the disk, so the spool stops.
     fn sync_dir(&self, dir: Dir) -> Result<(), Error> {
+        let _syncing = self.syncing.lock().map_err(|_| Error::Stopped)?;
+        self.running()?;
         self.fs.sync_dir(dir).map_err(|error| {
             self.stop();
             error.into()
         })
     }
 
-    /// Everything in a directory, with its length: `Some` for a record, `None` for anything else.
+    /// Everything in a directory, with its length. A list is one in `tmp` only.
     fn entries(
         &self,
         dir: Dir,
-    ) -> Result<impl Iterator<Item = Result<(Option<Name>, u64), Error>> + '_, Error> {
+    ) -> Result<impl Iterator<Item = Result<(Found, u64), Error>> + '_, Error> {
         let names = self.fs.list(dir)?;
         Ok(names.filter_map(move |name| {
-            let found = name.and_then(|name| Ok((self.fs.stat(dir, &name)?, name)));
-            match found {
-                Ok((Some(Entry::File(len)), name)) => Some(Ok((Name::from_os(&name), len))),
-                Ok((Some(Entry::Other), _)) => Some(Ok((None, 0))),
+            let name = match name {
+                Ok(name) => name,
+                Err(error) => return Some(Err(error.into())),
+            };
+            let list = ListName::from_os(&name).filter(|_| dir == Dir::Tmp);
+            Some(Ok(match (self.fs.stat(dir, &name), list) {
+                (Ok(Some(Entry::File(len))), Some(list)) => (Found::List(list), len),
+                (Ok(Some(Entry::File(len))), None) => (
+                    Name::from_os(&name).map_or(Found::Foreign, Found::Record),
+                    len,
+                ),
+                (Ok(Some(Entry::Other)), _) => (Found::Foreign, 0),
                 // Gone since it was listed.
-                Ok((None, _)) => None,
-                Err(error) => Some(Err(error.into())),
-            }
+                (Ok(None), _) => return None,
+                (Err(error), Some(list)) => {
+                    return Some(Err(Error::UnreadableList { list, error }));
+                }
+                (Err(error), None) => return Some(Err(error.into())),
+            }))
         }))
     }
 }
 
-/// A file that is being written. Dropping it before [`Writer::commit`] removes what was written.
+/// A file that is being written. Dropping it removes what was written.
 struct Writer<'a> {
     // Declared first, so that it is closed before its file is removed.
     file: Box<dyn NewFile>,
     entry: Unstored<'a>,
 }
 
-impl Writer<'_> {
-    /// Adds a piece. A failure ends the record, so the writer comes back only after a success.
-    fn write(self, bytes: &[u8]) -> Result<Self, Error> {
+impl<'a> Writer<'a> {
+    /// Adds a piece. A failure ends the file, so the writer comes back only after a success.
+    fn add(self, bytes: &[u8]) -> Result<Self, Failure> {
         let Self {
             mut file,
             mut entry,
@@ -283,40 +357,42 @@ impl Writer<'_> {
         }
     }
 
-    /// Ends the record without storing it, and returns what the caller has to know.
-    fn fail(self, cause: Error) -> Error {
+    /// Ends the file and removes it.
+    fn fail(self, cause: Error) -> Failure {
         let Self { file, entry } = self;
         drop(file);
         entry.fail(cause)
     }
 
-    fn commit(self) -> Result<(), Error> {
-        let Self {
-            mut file,
-            mut entry,
-        } = self;
-        let spool = entry.spool;
-        let synced = spool.running().and_then(|()| Ok(file.sync()?));
+    /// Syncs the file. It is whole now, and still in `tmp`.
+    fn finish(self) -> Result<Unstored<'a>, Failure> {
+        let Self { mut file, entry } = self;
+        let synced = entry.spool.running().and_then(|()| Ok(file.sync()?));
         drop(file);
-        if let Err(error) = synced {
-            return Err(entry.fail(error));
+        match synced {
+            Ok(()) => Ok(entry),
+            Err(error) => Err(entry.fail(error)),
         }
-        let _taken = spool.taken()?;
-        // Nothing is renamed yet: dropping `entry` removes the file, or stops the spool.
-        spool.must_be_free(Dir::Ready, &entry.name)?;
-        if let Err(error) = spool.fs.publish(entry.name.as_str()) {
-            // A rename can report an error although it was done. Only a name that is surely absent says no.
-            if matches!(spool.fs.stat(Dir::Ready, entry.name.as_ref()), Ok(None)) {
-                return Err(entry.fail(error.into()));
-            }
-            // What is on the disk stays there for the next start.
-            entry.done = true;
-            spool.stop();
-            return Err(error.into());
-        }
-        entry.done = true;
-        spool.sync_dir(Dir::Ready)
     }
+
+    #[cfg(test)]
+    fn write(self, bytes: &[u8]) -> Result<Self, Error> {
+        self.add(bytes).map_err(|failure| failure.error)
+    }
+
+    #[cfg(test)]
+    fn commit(self) -> Result<(), Error> {
+        let entry = self.finish().map_err(|failure| failure.error)?;
+        message::commit_one(entry)
+    }
+}
+
+/// Why a file ended before it was stored.
+struct Failure {
+    /// What the caller has to know: the cause, or that the removal failed too.
+    error: Error,
+    /// The removal failed, so the file can still be there.
+    left: bool,
 }
 
 /// A file in `tmp`. Its end is a rename to `ready` or a removal.
@@ -328,6 +404,20 @@ struct Unstored<'a> {
 }
 
 impl Unstored<'_> {
+    /// Renames the file to `ready`. The caller holds the lock and has looked there. After an error the file is
+    /// still in `tmp`, or `done` is set and the spool has stopped.
+    fn publish(&mut self) -> Result<(), Error> {
+        let fs = &self.spool.fs;
+        let renamed = fs.publish(self.name.as_str());
+        // A rename can report an error although it was done. Only a name that is surely absent says no.
+        self.done = renamed.is_ok() || !matches!(fs.stat(Dir::Ready, self.name.as_ref()), Ok(None));
+        if renamed.is_err() && self.done {
+            // What is on the disk stays there for the next start.
+            self.spool.stop();
+        }
+        Ok(renamed?)
+    }
+
     fn remove(&mut self) -> Result<(), Error> {
         self.done = true;
         self.spool.running()?;
@@ -336,9 +426,15 @@ impl Unstored<'_> {
         Ok(())
     }
 
-    /// Removes the file and returns what the caller has to know: `cause`, or that the removal failed too.
-    fn fail(mut self, cause: Error) -> Error {
-        self.remove().err().unwrap_or(cause)
+    /// Removes the file because of `cause`.
+    fn fail(mut self, cause: Error) -> Failure {
+        match self.remove() {
+            Ok(()) => Failure {
+                error: cause,
+                left: false,
+            },
+            Err(error) => Failure { error, left: true },
+        }
     }
 }
 

@@ -450,7 +450,10 @@ fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
                         let number = numbers.fetch_add(1, SeqCst);
                         let limit = if late { SLOW } else { GUARD };
                         let (heard, ended) = try_hand_over(stream, &message(number), limit);
-                        assert!(ended || late, "no end of a connection that was open before the kill");
+                        assert!(
+                            ended || late,
+                            "no end of a connection that was open before the kill"
+                        );
                         if heard == STORED {
                             stored.lock().unwrap().insert(number);
                         }

@@ -1841,10 +1841,12 @@ name = "inkfold-authsvc"
 version = "0.0.0"
 dependencies = [
  "ed25519-dalek",
+ "inkfold-tenancy",
  "inkfold-wire",
  "opaque-ke",
  "proptest",
  "rand_core 0.6.4",
+ "rusqlite",
  "serde",
  "sha2 0.10.9",
  "subtle",

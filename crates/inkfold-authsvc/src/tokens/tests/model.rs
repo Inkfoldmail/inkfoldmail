@@ -11,7 +11,8 @@
 //! its proof is good, and its token is spent for longer than 120 s. The copy was sent before the request that
 //! spent its token and is signed with a later time. The model counts these apart, as `overtaken`.
 //!
-//! One client rule here is accepted by the CTO and not yet in SCR-060: see [`World::pair_expired`].
+//! One client rule here is the exception in "The client's half" of SCR-060, decision 5: see
+//! [`World::pair_expired`].
 
 use std::collections::HashMap;
 

@@ -147,6 +147,505 @@ fn check_layers_fails_on_a_look_alike_of_a_workspace_crate() -> Test {
     Ok(())
 }
 
+const USE: &str = "fn f(a: Door) {}\n";
+
+/// Three crates and a type of the first that `jmap` may name in its tests only.
+fn doors(name: &str) -> Result<PathBuf, Box<dyn Error>> {
+    const RULES: &str = "names store Door core\nsealed store Door\n";
+    let package = |name: &str| format!("[package]\nname = \"{name}\"\nedition = \"2024\"\n");
+    let root = repo(
+        name,
+        &[
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = [\"store\", \"core\", \"jmap\"]\n",
+            ),
+            ("store/Cargo.toml", &package("store")),
+            ("store/src/lib.rs", "pub struct Door {}\n"),
+            ("core/Cargo.toml", &package("core")),
+            ("core/src/lib.rs", USE),
+            ("jmap/Cargo.toml", &package("jmap")),
+            (
+                "jmap/src/lib.rs",
+                "mod a;\n#[cfg(test)]\nmod unit;\n#[cfg(test)]\nmod a { mod more; }\n",
+            ),
+            ("jmap/src/a.rs", "#[path = \"c.rs\"]\nmod b;\n"),
+            ("jmap/src/c.rs", ""),
+            ("jmap/src/unit.rs", "mod deep;\nfn f(a: Door) {}\n"),
+            ("jmap/src/unit/deep.rs", USE),
+            ("jmap/tests/it.rs", USE),
+            ("xtask/layers.txt", RULES),
+        ],
+    )?;
+    git(&root, &["init", "-q"])?;
+    git(&root, &["add", "."])?;
+    Ok(root)
+}
+
+/// A file, its text, a second file that names the type (or none), and what the check then says.
+type Hidden<'a> = (&'a str, &'a str, &'a str, String);
+
+/// `root` passes without the files of each case and fails with them.
+fn assert_found(root: &Path, cases: &[Hidden]) -> Test {
+    for (path, source, target, expected) in cases {
+        write(root, path, source)?;
+        if !target.is_empty() {
+            write(root, target, USE)?;
+        }
+        git(root, &["add", "."])?;
+        let (code, text) = xtask(root, &["check-layers"])?;
+        assert_eq!(code, Some(1), "{source}: {text}");
+        assert!(text.contains(expected), "{source}: {text}");
+        for path in [path, target].into_iter().filter(|path| !path.is_empty()) {
+            fs::remove_file(root.join(path))?;
+        }
+        git(root, &["add", "."])?;
+        let (code, text) = xtask(root, &["check-layers"])?;
+        assert_eq!(code, Some(0), "after {source}: {text}");
+        assert!(text.contains("5 files of product code"), "{text}");
+    }
+    Ok(())
+}
+
+fn door_named_in(path: &str) -> String {
+    format!("{path}: jmap may not name Door")
+}
+
+/// Which files are product code: `names` and `sealed` hang on it.
+#[test]
+fn inv_11_check_layers_reads_every_file_of_product_code() -> Test {
+    let root = doors("names")?;
+    let named = door_named_in;
+    assert_found(
+        &root,
+        &[
+            ("jmap/src/dead.rs", USE, "", named("jmap/src/dead.rs")),
+            ("jmap/build.rs", USE, "", named("jmap/build.rs")),
+            ("jmap/examples/e.rs", USE, "", named("jmap/examples/e.rs")),
+            ("jmap/benches/b.rs", USE, "", named("jmap/benches/b.rs")),
+            (
+                "jmap/fuzz/fuzz_targets/z.rs",
+                USE,
+                "",
+                named("jmap/fuzz/fuzz_targets/z.rs"),
+            ),
+            (
+                "jmap/fuzz/tests/z.rs",
+                USE,
+                "",
+                named("jmap/fuzz/tests/z.rs"),
+            ),
+            ("jmap/src/tests/z.rs", USE, "", named("jmap/src/tests/z.rs")),
+            // A file of tests that a product file takes in too.
+            (
+                "jmap/src/dead.rs",
+                "mod unit;",
+                "jmap/src/dead/unit.rs",
+                named("jmap/src/dead/unit.rs"),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "#[path = \"../tests/it.rs\"] mod it;",
+                "",
+                named("jmap/tests/it.rs"),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "#[path = \"unit.rs\"] mod it;",
+                "",
+                named("jmap/src/unit.rs"),
+            ),
+            // A target of Cargo that a line for tests names.
+            (
+                "jmap/src/dead.rs",
+                "#[cfg(test)] #[path = \"main.rs\"] mod m;",
+                "jmap/src/main.rs",
+                named("jmap/src/main.rs"),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "#[cfg(test)] #[path = \"bin/m.rs\"] mod m;",
+                "jmap/src/bin/m.rs",
+                named("jmap/src/bin/m.rs"),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "#[cfg(test)] #[path = \"../build.rs\"] mod m;",
+                "jmap/build.rs",
+                named("jmap/build.rs"),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "#[cfg(test)] #[path = \"../fuzz/fuzz_targets/z.rs\"] mod m;",
+                "jmap/fuzz/fuzz_targets/z.rs",
+                named("jmap/fuzz/fuzz_targets/z.rs"),
+            ),
+            // Another crate's line does not make a file one of tests.
+            (
+                "core/src/x.rs",
+                "#[cfg(test)] #[path = \"../../jmap/src/dead.rs\"] mod m;",
+                "jmap/src/dead.rs",
+                named("jmap/src/dead.rs"),
+            ),
+        ],
+    )
+}
+
+#[test]
+fn inv_11_check_layers_follows_a_mod_line_or_refuses_it() -> Test {
+    let root = doors("names-mod")?;
+    let named = door_named_in;
+    let door = "mod door;\n";
+    assert_found(
+        &root,
+        &[
+            // Conditions that are not `#[cfg(test)]`.
+            (
+                "jmap/src/dead.rs",
+                "#[cfg(any(test, feature = \"x\"))] mod door;",
+                "jmap/src/dead/door.rs",
+                named("jmap/src/dead/door.rs"),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "#[cfg_attr(nightly, cfg(test))] mod door;",
+                "jmap/src/dead/door.rs",
+                named("jmap/src/dead/door.rs"),
+            ),
+            // A file that would be read as another crate's, or not at all.
+            (
+                "jmap/src/dead.rs",
+                "#[path = \"../../core/src/lib.rs\"] mod door;",
+                "",
+                "jmap/src/dead.rs: `mod door;` is outside its crate: core/src/lib.rs".into(),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "#[path = \"../../door.rs\"] mod door;",
+                "door.rs",
+                "jmap/src/dead.rs: `mod door;` is outside its crate: door.rs".into(),
+            ),
+            (
+                "jmap/src/dead.rs",
+                door,
+                "",
+                "jmap/src/dead.rs: cannot tell which file `mod door;` is".into(),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "#[cfg_attr(all(), path = \"../../core/src/lib.rs\")] mod c;",
+                "jmap/src/dead/c.rs",
+                "jmap/src/dead.rs: cannot tell which file `mod c;` is".into(),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "mod a { #[path = \"c.rs\"] mod c; }",
+                "",
+                "jmap/src/dead.rs: cannot tell which file `mod c;` is".into(),
+            ),
+            (
+                "jmap/src/dead.rs",
+                "m! { mod door; }",
+                "",
+                "jmap/src/dead.rs: a `mod` line in a macro may be any file".into(),
+            ),
+        ],
+    )
+}
+
+/// A target of Cargo is product code wherever it lies, and so is what it takes in.
+#[test]
+fn inv_11_check_layers_reads_every_target_of_cargo() -> Test {
+    let start = "[package]\nname = \"jmap\"\nedition = \"2024\"\n";
+    let bin = |path: &str| format!("{start}[[bin]]\nname = \"j\"\npath = \"{path}\"\n");
+    let manifest = "jmap/Cargo.toml";
+    for (name, files, expected) in [
+        (
+            "names-bin",
+            [
+                (manifest, bin("tests/j.rs")),
+                ("jmap/tests/j.rs", USE.into()),
+            ],
+            door_named_in("jmap/tests/j.rs"),
+        ),
+        (
+            "names-bin-module",
+            [
+                (manifest, bin("tests/j.rs")),
+                ("jmap/tests/j.rs", "mod it;".into()),
+            ],
+            door_named_in("jmap/tests/it.rs"),
+        ),
+        (
+            "names-bin-unit",
+            [
+                (manifest, bin("src/unit.rs")),
+                ("jmap/src/deep.rs", String::new()),
+            ],
+            door_named_in("jmap/src/unit.rs"),
+        ),
+        (
+            "names-lib",
+            [
+                (manifest, format!("{start}[lib]\npath = \"tests/it.rs\"\n")),
+                ("jmap/src/dead.rs", String::new()),
+            ],
+            door_named_in("jmap/tests/it.rs"),
+        ),
+        (
+            "names-bench",
+            [
+                (
+                    manifest,
+                    format!("{start}[[bench]]\nname = \"b\"\npath = \"tests/it.rs\"\n"),
+                ),
+                ("jmap/src/dead.rs", String::new()),
+            ],
+            door_named_in("jmap/tests/it.rs"),
+        ),
+        (
+            "names-bin-text",
+            [(manifest, bin("src/j.txt")), ("jmap/src/j.txt", USE.into())],
+            door_named_in("jmap/src/j.txt"),
+        ),
+        (
+            "names-bin-outside",
+            [
+                (manifest, bin("../core/src/j.rs")),
+                ("core/src/j.rs", USE.into()),
+            ],
+            "jmap has a target outside its folder: core/src/j.rs".into(),
+        ),
+    ] {
+        let root = doors(name)?;
+        for (path, text) in &files {
+            write(&root, path, text)?;
+        }
+        git(&root, &["add", "."])?;
+        let (code, text) = xtask(&root, &["check-layers"])?;
+        assert_eq!(code, Some(1), "{name}: {text}");
+        assert!(text.contains(&expected), "{name}: {text}");
+    }
+    // A target for tests stays one.
+    let root = doors("names-test")?;
+    let unit = format!("{start}[[test]]\nname = \"t\"\npath = \"tests/it.rs\"\n");
+    write(&root, manifest, &unit)?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
+#[cfg(unix)]
+#[test]
+fn inv_11_check_layers_refuses_a_link_below_a_crate() -> Test {
+    let root = doors("names-link")?;
+    // Outside of the crates a link is free.
+    std::os::unix::fs::symlink("xtask", root.join("link"))?;
+    git(&root, &["add", "."])?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(0), "{text}");
+    std::os::unix::fs::symlink("../tests", root.join("jmap/src/bin"))?;
+    git(&root, &["add", "."])?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(
+        text.contains("jmap/src/bin: a link below a crate is not followed"),
+        "{text}"
+    );
+    Ok(())
+}
+
+/// Each file starts so that a reader of text can lose its place, and the compiler does not.
+#[test]
+fn inv_11_check_layers_reads_a_file_from_its_first_byte() -> Test {
+    let root = doors("names-start")?;
+    let dead = "jmap/src/dead.rs";
+    let start = || format!("{dead}: a byte order mark or a `#!` line at the start cannot be read");
+    assert_found(
+        &root,
+        &[
+            (dead, &format!("\u{feff}#!/*\n{USE}"), "", start()),
+            (dead, &format!("#!\u{a0}[/*\n{USE}"), "", start()),
+            (dead, &format!("#!/*\n{USE}"), "", start()),
+            (
+                dead,
+                &format!("m!{{'r\"\\\"\"}}\n{USE}const A: &str = \"x\";"),
+                "",
+                door_named_in(dead),
+            ),
+            (
+                dead,
+                "#[path = \"dead/x.rs\"] mod\u{200e}x; #[cfg(test)] #[path = \"dead/x.rs\"] mod t;",
+                "jmap/src/dead/x.rs",
+                door_named_in("jmap/src/dead/x.rs"),
+            ),
+        ],
+    )
+}
+
+#[test]
+fn inv_11_check_layers_refuses_the_word_include() -> Test {
+    let root = doors("names-include")?;
+    let dead = "jmap/src/dead.rs";
+    let door = "jmap/src/door.inc";
+    let refused = || format!("{dead}: `include!` brings in text that is not read");
+    assert_found(
+        &root,
+        &[
+            (
+                dead,
+                "macro_rules! c { ($m:ident, $f:literal) => { $m!($f); } } c!(include, \"door.inc\");",
+                door,
+                refused(),
+            ),
+            (dead, "include!(\"door.inc\");", door, refused()),
+            (
+                dead,
+                "use std::include as text; text!(\"door.inc\");",
+                door,
+                refused(),
+            ),
+        ],
+    )
+}
+
+/// A macro can make a `mod` line of what it is given, so no word `mod` may stand in one.
+#[test]
+fn inv_11_check_layers_refuses_a_mod_line_in_a_macro() -> Test {
+    let root = doors("names-macro")?;
+    let dead = "jmap/src/dead.rs";
+    let refused = || format!("{dead}: a `mod` line in a macro may be any file");
+    assert_found(
+        &root,
+        &[
+            (
+                dead,
+                "macro_rules! m { ($n:ident) => { #[path = \"../tests/c.rs\"] pub mod $n; } } m!(c);",
+                "jmap/tests/c.rs",
+                refused(),
+            ),
+            (
+                dead,
+                "macro_rules! m { ($n:ident) => { pub mod $n; } }
+                 #[cfg(not(test))] m!(c); #[cfg(test)] #[path = \"dead/c.rs\"] mod c;",
+                "jmap/src/dead/c.rs",
+                refused(),
+            ),
+            (
+                dead,
+                "macro_rules! m { ($k:ident $n:ident {}) => { $k $n; } }
+                 #[cfg(not(test))] m!(mod c {}); #[cfg(test)] #[path = \"dead/c.rs\"] mod c;",
+                "jmap/src/dead/c.rs",
+                refused(),
+            ),
+        ],
+    )
+}
+
+/// The compiler looks beside a file that a `#[path]` named, and below the folder of its name for others.
+/// Each layout has an empty file in the other place, and a line for tests that names the real one.
+#[test]
+fn inv_11_check_layers_is_not_led_to_another_file() -> Test {
+    for (name, files, expected) in [
+        (
+            "names-beside",
+            [
+                ("jmap/src/c.rs", "#[path = \"d/door.rs\"] mod door; mod d;"),
+                ("jmap/src/c/d.rs", ""),
+                ("jmap/src/d.rs", "#[cfg(test)] mod inner;"),
+                ("jmap/src/d/door.rs", "mod inner;"),
+                ("jmap/src/d/door/inner.rs", ""),
+                ("jmap/src/d/inner.rs", USE),
+            ],
+            door_named_in("jmap/src/d/inner.rs"),
+        ),
+        (
+            "names-review",
+            [
+                ("jmap/src/lib.rs", "mod a; #[cfg(test)] mod new;"),
+                ("jmap/src/c.rs", "mod new;"),
+                ("jmap/src/new.rs", USE),
+                ("jmap/src/c/new.rs", ""),
+                ("jmap/src/dead.rs", ""),
+                ("jmap/src/dead2.rs", ""),
+            ],
+            door_named_in("jmap/src/new.rs"),
+        ),
+        (
+            "names-review-folder",
+            [
+                (
+                    "jmap/src/dead.rs",
+                    "#[path = \"../tests\"] mod a { mod it; }",
+                ),
+                ("jmap/src/dead/a/it.rs", ""),
+                ("jmap/src/a/it.rs", ""),
+                ("jmap/src/dead2.rs", ""),
+                ("jmap/src/dead3.rs", ""),
+                ("jmap/src/dead4.rs", ""),
+            ],
+            "jmap/src/dead.rs: cannot tell which file `mod it;` is".into(),
+        ),
+        (
+            "names-root-name",
+            [
+                (
+                    "jmap/src/a.rs",
+                    "mod main; #[cfg(test)] #[path = \"a/main/x.rs\"] mod t;",
+                ),
+                ("jmap/src/a/main.rs", "mod x;"),
+                ("jmap/src/a/x.rs", ""),
+                ("jmap/src/a/main/x.rs", USE),
+                ("jmap/src/dead.rs", ""),
+                ("jmap/src/dead2.rs", ""),
+            ],
+            door_named_in("jmap/src/a/main/x.rs"),
+        ),
+        (
+            "names-folder",
+            [
+                (
+                    "jmap/src/c.rs",
+                    "#[path = \"x\"] mod d { mod b; } #[cfg(test)] #[path = \"x/b.rs\"] mod t;",
+                ),
+                ("jmap/src/c/d/b.rs", ""),
+                ("jmap/src/d/b.rs", ""),
+                ("jmap/src/x/b.rs", USE),
+                ("jmap/src/dead.rs", ""),
+                ("jmap/src/dead2.rs", ""),
+            ],
+            "jmap/src/c.rs: cannot tell which file `mod b;` is".into(),
+        ),
+    ] {
+        let root = doors(name)?;
+        for (path, text) in files {
+            write(&root, path, text)?;
+        }
+        git(&root, &["add", "."])?;
+        let (code, text) = xtask(&root, &["check-layers"])?;
+        assert_eq!(code, Some(1), "{name}: {text}");
+        assert!(text.contains(&expected), "{name}: {text}");
+    }
+    Ok(())
+}
+
+#[test]
+fn inv_11_check_layers_reads_what_the_compiler_would() -> Test {
+    let root = doors("names-git")?;
+    // Not in git, and a module of a file that is. A `#[path]` named that file, so it lies beside it.
+    write(&root, "jmap/src/c.rs", "mod new;\n")?;
+    write(&root, "jmap/src/new.rs", USE)?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains(&door_named_in("jmap/src/new.rs")), "{text}");
+    // In git, and not there any more.
+    write(&root, "jmap/src/c.rs", "")?;
+    fs::remove_file(root.join("jmap/tests/it.rs"))?;
+    let (code, text) = xtask(&root, &["check-layers"])?;
+    assert_eq!(code, Some(0), "{text}");
+    Ok(())
+}
+
 #[test]
 fn spec_trace_skips_then_fails_on_an_id_with_no_running_test() -> Test {
     let root = repo(

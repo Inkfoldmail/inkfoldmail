@@ -3,7 +3,7 @@
 
 use alloc::vec::Vec;
 
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer, ser::Error};
 use zeroize::Zeroizing;
 
 use crate::frame::{Budget, FrameError, HEADER, Table, Uuid, decode, encode, split};
@@ -97,28 +97,16 @@ mod text {
     }
 }
 
-/// From 1 to 900 seconds, both ways. `len` alone lets 16,383 pass.
-mod seconds {
-    use serde::{Deserialize, Deserializer, Serialize, Serializer, de, ser};
-
-    #[expect(
-        clippy::trivially_copy_pass_by_ref,
-        reason = "serde passes a reference"
-    )]
-    pub(super) fn serialize<S: Serializer>(seconds: &u16, output: S) -> Result<S::Ok, S::Error> {
-        if !(1..=900).contains(seconds) {
-            return Err(ser::Error::custom("out of range"));
-        }
-        seconds.serialize(output)
+/// From 1 to 900 seconds. `len` alone lets 16,383 pass. A reader meets this too, since [`decode`] encodes again.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "serde passes a reference"
+)]
+fn seconds<S: Serializer>(seconds: &u16, output: S) -> Result<S::Ok, S::Error> {
+    if !(1..=900).contains(seconds) {
+        return Err(S::Error::custom("out of range"));
     }
-
-    pub(super) fn deserialize<'de, D: Deserializer<'de>>(input: D) -> Result<u16, D::Error> {
-        let seconds = u16::deserialize(input)?;
-        if !(1..=900).contains(&seconds) {
-            return Err(de::Error::custom("out of range"));
-        }
-        Ok(seconds)
-    }
+    seconds.serialize(output)
 }
 
 // The order of the fields below is the order of their bytes. None of these types has a `Debug` (INV-7), and none
@@ -202,7 +190,7 @@ pub struct Pair<'a> {
     #[serde(borrow, with = "text")]
     pub refresh: &'a [u8; 43],
     /// From 1 to 900 seconds.
-    #[serde(with = "seconds")]
+    #[serde(serialize_with = "seconds")]
     pub expires_in: u16,
 }
 
@@ -210,7 +198,7 @@ pub struct Pair<'a> {
 #[derive(Serialize, Deserialize)]
 pub struct Wait {
     /// From 1 to 900.
-    #[serde(with = "seconds")]
+    #[serde(serialize_with = "seconds")]
     pub seconds: u16,
 }
 

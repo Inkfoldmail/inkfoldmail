@@ -410,7 +410,6 @@ pub(crate) fn encode(
     let len = u32::try_from(len).map_err(|_| FrameError::Length)?;
     let mut body = Zeroizing::new(vec![0; size]);
     postcard::to_slice(frame, &mut body).map_err(|_| FrameError::Body)?;
-    out.reserve(HEADER + size);
     out.extend(len.to_be_bytes());
     out.push(kind);
     out.extend_from_slice(&body);

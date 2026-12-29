@@ -104,7 +104,12 @@ mod tests {
 
     #[test]
     fn a_card_branch_has_a_card_id_after_its_number() {
-        for name in ["04-t08-smtp-codec", "06-t01b-gates", "12-T9"] {
+        for name in [
+            "04-t08-smtp-codec",
+            "06-t01b-gates",
+            "93-t16b4-names",
+            "12-T9",
+        ] {
             assert!(is_card_branch(name), "{name}");
         }
         for name in [
@@ -114,6 +119,8 @@ mod tests {
             "04-t-x",
             "04-tests",
             "04-t08bc-x",
+            "04-t08b4c-x",
+            "04-tb4-x",
         ] {
             assert!(!is_card_branch(name), "{name}");
         }

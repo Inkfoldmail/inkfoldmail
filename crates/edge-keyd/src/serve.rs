@@ -5,7 +5,7 @@ use std::fmt;
 use std::io;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use inkfold_obs::{Redacted, warn};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
@@ -14,7 +14,8 @@ use tokio::task::JoinSet;
 use tokio::time::{sleep, timeout};
 
 use crate::callers::{Caller, Callers, Operation, Role, UidsRefused};
-use crate::frames::LARGEST_REQUEST;
+use crate::dkim::Domains;
+use crate::frames::largest_request;
 use crate::key::{SignRefused, TlsKey};
 use crate::limits::{Budget, LogGate, OverBudget, Window};
 use crate::refusals::Refusals;
@@ -27,10 +28,11 @@ const ROUND: Duration = Duration::from_secs(1);
 pub struct Settings {
     pub edge_smtpd: RoleSettings,
     pub edge_out: RoleSettings,
-    /// The time in which each operation may be asked for as often as the next two say.
+    /// The time in which each operation may be asked for as often as the next three say.
     pub window: Duration,
     pub sign_tls_requests: u32,
     pub sign_seal_requests: u32,
+    pub sign_dkim_requests: u32,
     /// The epoch of the edge seal. A request that names another one gets no seal.
     pub seal_epoch: u32,
     /// From the first byte of a request to its last.
@@ -77,7 +79,8 @@ impl From<UidsRefused> for SettingsRefused {
     }
 }
 
-/// There is no request that carries a message to sign.
+/// There is no request that carries a text to sign whole.
+#[expect(clippy::enum_variant_names, reason = "the names of the frames")]
 #[derive(Debug)]
 pub enum Request {
     SignTls {
@@ -86,6 +89,12 @@ pub enum Request {
     },
     /// The digest is not kept: nothing may sign it before O-13 is ruled.
     SignSeal { seal_epoch: u32 },
+    SignDkim {
+        domain: Redacted<Vec<u8>>,
+        body_hash: Redacted<[u8; 32]>,
+        /// Header text of an outgoing mail.
+        fields: Redacted<Vec<u8>>,
+    },
 }
 
 impl Request {
@@ -93,6 +102,7 @@ impl Request {
         match self {
             Self::SignTls { .. } => Operation::SignTls,
             Self::SignSeal { .. } => Operation::SignSeal,
+            Self::SignDkim { .. } => Operation::SignDkim,
         }
     }
 }
@@ -100,6 +110,8 @@ impl Request {
 #[derive(Debug)]
 pub enum Answer {
     TlsSignature(Redacted<Vec<u8>>),
+    /// Both fields, whole.
+    DkimSignatures(Redacted<Vec<u8>>),
     Refused(Refusal),
 }
 
@@ -132,9 +144,10 @@ impl From<OverBudget> for Unreadable {
 
 /// The bytes on the socket: [`crate::frames::IpcFrames`], or a stand-in of the tests.
 pub trait Frames: Send + Sync + 'static {
-    /// Reads one request and nothing after it. Every length is charged to `budget` before its bytes are read.
+    /// Reads one request that `role` can send, and nothing after it. Every length is charged to `budget` before its bytes are read.
     fn read(
         &self,
+        role: Role,
         stream: &mut (impl AsyncRead + Unpin + Send),
         budget: Budget,
     ) -> impl Future<Output = Result<Request, Unreadable>> + Send;
@@ -189,9 +202,12 @@ pub trait Audit: Send + Sync + 'static {
     fn record(&self, entry: Entry) -> impl Future<Output = Result<(), AuditFailed>> + Send;
 }
 
-/// The key, who may use it, and what is counted.
+/// The keys, who may use them, and what is counted.
 pub struct Daemon<F, A> {
     key: TlsKey,
+    domains: Domains,
+    /// For the dates of DKIM signatures. The tests set another one.
+    clock: fn() -> SystemTime,
     frames: F,
     audit: A,
     callers: Callers,
@@ -201,6 +217,7 @@ pub struct Daemon<F, A> {
     edge_out: Arc<()>,
     sign_tls: Mutex<Window>,
     sign_seal: Mutex<Window>,
+    sign_dkim: Mutex<Window>,
     /// The refused connections that no entry has been begun for.
     refusals: Mutex<Refusals>,
     log: Mutex<LogGate>,
@@ -212,6 +229,7 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
     pub fn new(
         settings: Settings,
         key: TlsKey,
+        domains: Domains,
         frames: F,
         audit: A,
     ) -> Result<Self, SettingsRefused> {
@@ -223,6 +241,8 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
         }
         Ok(Self {
             key,
+            domains,
+            clock: SystemTime::now,
             frames,
             audit,
             callers: Callers::new(settings.edge_smtpd.uid, settings.edge_out.uid)?,
@@ -231,6 +251,7 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
             edge_out: Arc::default(),
             sign_tls: Mutex::default(),
             sign_seal: Mutex::default(),
+            sign_dkim: Mutex::default(),
             refusals: Mutex::default(),
             log: Mutex::default(),
             refusals_log: Mutex::default(),
@@ -309,13 +330,17 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
         // One byte tells that a request has begun. The rest waits in the kernel until the budget covers it.
         let mut stream = BufReader::with_capacity(1, stream);
         while stream.fill_buf().await.is_ok_and(|begun| !begun.is_empty()) {
-            let read = self.frames.read(&mut stream, Budget::new(LARGEST_REQUEST));
+            let budget = Budget::new(largest_request(role));
+            let read = self.frames.read(role, &mut stream, budget);
             let unreadable = match timeout(self.settings.read_deadline, read).await {
                 Ok(Ok(request)) => {
+                    let permitted = role.may(request.operation());
                     let answer = self.decide(role, &request).await;
+                    // It may hold header text, which does not wait for the caller to read the answer.
+                    drop(request);
                     let write = self.frames.write(&mut stream, &answer);
                     let written = timeout(self.settings.write_deadline, write).await;
-                    if matches!(written, Ok(Ok(()))) && role.may(request.operation()) {
+                    if matches!(written, Ok(Ok(()))) && permitted {
                         continue;
                     }
                     return;
@@ -329,7 +354,7 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
         }
     }
 
-    /// The order of refusals (SCR-051, section 8). A failed audit goes before every other answer.
+    /// The order of refusals (SCR-051, section 8; SCR-057, decision 5). A failed audit goes before every other answer.
     async fn decide(&self, role: Role, request: &Request) -> Answer {
         let operation = request.operation();
         let signed = if !role.may(operation) {
@@ -343,7 +368,7 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
         let outcome = signed.as_ref().err().copied().unwrap_or(Outcome::Signed);
         let outcome = self.record(role, Some(operation), outcome).await;
         Answer::Refused(match (outcome, signed) {
-            (Outcome::Signed, Ok(signature)) => return Answer::TlsSignature(signature),
+            (Outcome::Signed, Ok(answer)) => return answer,
             (Outcome::NotAllowed, _) => Refusal::NotAllowed,
             (Outcome::OverLimit, _) => Refusal::OverLimit,
             (Outcome::WrongValue, _) => Refusal::WrongValue,
@@ -356,27 +381,42 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
         let (window, most) = match operation {
             Operation::SignTls => (&self.sign_tls, self.settings.sign_tls_requests),
             Operation::SignSeal => (&self.sign_seal, self.settings.sign_seal_requests),
+            Operation::SignDkim => (&self.sign_dkim, self.settings.sign_dkim_requests),
         };
         lock(window).count(Instant::now(), self.settings.window, most)
     }
 
-    fn sign(&self, request: &Request) -> Result<Redacted<Vec<u8>>, Outcome> {
-        match request {
+    fn sign(&self, request: &Request) -> Result<Answer, Outcome> {
+        let signed = match request {
             Request::SignTls {
                 scheme,
                 transcript_hash,
             } => self
                 .key
                 .sign_tls13(*scheme, transcript_hash.expose_redacted())
-                .map_err(|refused| match refused {
-                    SignRefused::WrongValue => Outcome::WrongValue,
-                    SignRefused::Failed => Outcome::SigningFailed,
-                }),
+                .map(Answer::TlsSignature),
             Request::SignSeal { seal_epoch } if *seal_epoch != self.settings.seal_epoch => {
-                Err(Outcome::WrongValue)
+                return Err(Outcome::WrongValue);
             }
-            Request::SignSeal { .. } => Err(Outcome::NoSealKey),
-        }
+            Request::SignSeal { .. } => return Err(Outcome::NoSealKey),
+            Request::SignDkim {
+                domain,
+                body_hash,
+                fields,
+            } => self
+                .domains
+                .sign(
+                    (self.clock)(),
+                    domain.expose_redacted(),
+                    body_hash.expose_redacted(),
+                    fields.expose_redacted(),
+                )
+                .map(Answer::DkimSignatures),
+        };
+        signed.map_err(|refused| match refused {
+            SignRefused::WrongValue => Outcome::WrongValue,
+            SignRefused::Failed => Outcome::SigningFailed,
+        })
     }
 
     /// Writes the entry of a request, and the log line of a refusal. Gives `outcome` back, or `AuditFailed`.

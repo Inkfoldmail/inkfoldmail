@@ -83,7 +83,7 @@ fn a_wrong_uid_reads_the_end_and_nothing_else() {
 fn a_peer_without_a_uid_is_refused() {
     let audit = FakeAudit::default();
     let entries = Arc::clone(&audit.entries);
-    let daemon = Daemon::new(settings(71), P256.load(7), IpcFrames, audit).unwrap();
+    let daemon = Daemon::new(settings(71), P256.load(7), no_domains(), IpcFrames, audit).unwrap();
     assert!(daemon.admit(None).is_none());
     write_until(daemon, || !lock(&entries).is_empty());
     let refused = entry(Caller::OtherUid, None, Outcome::UnknownCaller);
@@ -106,7 +106,7 @@ fn write_until(daemon: Daemon<IpcFrames, FakeAudit>, done: impl Fn() -> bool) {
 
 fn refusal(settings: Settings) -> Option<SettingsRefused> {
     let audit = FakeAudit::default();
-    Daemon::new(settings, P256.load(7), IpcFrames, audit).err()
+    Daemon::new(settings, P256.load(7), no_domains(), IpcFrames, audit).err()
 }
 
 #[test]

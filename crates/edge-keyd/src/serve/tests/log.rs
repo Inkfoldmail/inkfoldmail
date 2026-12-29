@@ -71,7 +71,7 @@ fn inv_7_a_line_for_each_kind_of_refusal_and_no_secret() {
         ..ok()
     };
     refuse(fails, |_| {}, &good);
-    let daemon = Daemon::new(settings(71), P256.load(7), IpcFrames, ok()).unwrap();
+    let daemon = Daemon::new(settings(71), P256.load(7), no_domains(), IpcFrames, ok()).unwrap();
     daemon.admit(None);
     // A signature is given, and then a line is written.
     let key = TlsKey::with(Box::new(FakeSigner::default()));
@@ -119,6 +119,62 @@ fn inv_7_no_debug_text_holds_a_hash_or_a_signature() {
     assert_eq!(format!("{answer:?}"), "TlsSignature([redacted])");
 }
 
+/// Signed, refused for each reason that a DKIM request has, and never a word of the mail.
+#[test]
+fn inv_7_no_log_line_and_no_debug_text_holds_mail_or_a_dkim_signature() {
+    use crate::dkim::tests::{ANSWER, BODY_HASH, DOMAIN, FIELDS};
+    capture();
+    let request = dkim::example();
+    let changes: [fn(&mut Settings); 3] = [
+        |_| {},
+        |settings| settings.sign_dkim_requests = 0,
+        |settings| settings.audit_deadline = Duration::ZERO,
+    ];
+    for change in changes {
+        let running = dkim::start(FakeAudit::default(), |settings| {
+            as_edge_out(settings);
+            change(settings);
+        });
+        let mut client = running.connect();
+        client.ask_dkim(&request);
+        // The hash with another first byte, a wrong field, and a broken frame.
+        let mut wrong = request.clone();
+        wrong[60] = b'F';
+        client.ask_dkim(&wrong);
+        wrong[4] = 0x14;
+        assert_eq!(client.ask_dkim(&wrong), dkim::DkimReply::Closed);
+    }
+    let request = Request::SignDkim {
+        domain: Redacted::new(DOMAIN.into()),
+        body_hash: Redacted::new(BODY_HASH),
+        fields: Redacted::new(FIELDS.into()),
+    };
+    let request = format!("{request:?}");
+    let expected = "SignDkim { domain: [redacted], body_hash: [redacted], fields: [redacted] }";
+    assert_eq!(request, expected);
+    let answer = Answer::DkimSignatures(Redacted::new(ANSWER.into()));
+    assert_eq!(format!("{answer:?}"), "DkimSignatures([redacted])");
+    let output = output();
+    let line = "message=\"refused\" role=\"EdgeOut\" reason=\"OverLimit\" left_out=\"0\"\n";
+    assert!(output.contains(line), "{output}");
+    let lower = output.to_lowercase();
+    // Domain, address, name, subject, selector, and the start of each signature.
+    for word in [
+        "football",
+        "joe@",
+        "sixpack",
+        "suzie",
+        "dinner",
+        "brisbane",
+        "dkim-signature",
+        "nb6itcno",
+        "ldnvpzb1",
+        "2juson9n",
+    ] {
+        assert!(!lower.contains(word), "{word} is in {output}");
+    }
+}
+
 /// The number of refusals tells the line from those of other tests.
 #[test]
 fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
@@ -131,7 +187,8 @@ fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
         settings.audit_deadline = Duration::from_millis(20);
         let audit = FakeAudit::at_first([act]);
         let kept = Arc::clone(&audit.kept);
-        let daemon = Arc::new(Daemon::new(settings, P256.load(7), IpcFrames, audit).unwrap());
+        let daemon =
+            Arc::new(Daemon::new(settings, P256.load(7), no_domains(), IpcFrames, audit).unwrap());
         for _ in 0..refusals {
             assert!(daemon.admit(Some(1)).is_none());
         }
@@ -169,7 +226,13 @@ fn the_end_of_the_writing_task_is_logged_behind_another_line() {
     let before = output().matches(LINE).count();
     let audit = FakeAudit::at_first([Act::Fails, Act::Panics]);
     // No process here has these UIDs.
-    let daemon = Daemon::new(settings(u32::MAX - 2), P256.load(7), IpcFrames, audit);
+    let daemon = Daemon::new(
+        settings(u32::MAX - 2),
+        P256.load(7),
+        no_domains(),
+        IpcFrames,
+        audit,
+    );
     let daemon = Arc::new(daemon.unwrap());
     assert!(daemon.admit(Some(1)).is_none() && daemon.admit(Some(2)).is_none());
     let path = new_path();
@@ -206,7 +269,13 @@ const ENOUGH: usize = 10;
 fn polls_with(accept_pause: Duration, time: Duration) -> usize {
     let mut settings = settings(71);
     settings.accept_pause = accept_pause;
-    let daemon = Daemon::new(settings, P256.load(7), IpcFrames, FakeAudit::default());
+    let daemon = Daemon::new(
+        settings,
+        P256.load(7),
+        no_domains(),
+        IpcFrames,
+        FakeAudit::default(),
+    );
     let daemon = Arc::new(daemon.unwrap());
     let mut polls = 0;
     runtime().block_on(async {

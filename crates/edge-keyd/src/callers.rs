@@ -10,8 +10,9 @@ inkfold_obs::claim_carries_no_mail_data! {
 
 inkfold_obs::claim_carries_no_mail_data! {
     /// What a request asks for.
+    #[expect(clippy::enum_variant_names, reason = "the names of the frames")]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-    pub enum Operation { SignTls, SignSeal }
+    pub enum Operation { SignTls, SignSeal, SignDkim }
 }
 
 impl Role {
@@ -20,6 +21,7 @@ impl Role {
         matches!(
             (self, operation),
             (Self::EdgeSmtpd, Operation::SignTls | Operation::SignSeal)
+                | (Self::EdgeOut, Operation::SignDkim)
         )
     }
 }
@@ -104,6 +106,12 @@ mod tests {
     fn only_edge_smtpd_may_ask_for_a_seal() {
         assert!(Role::EdgeSmtpd.may(Operation::SignSeal));
         assert!(!Role::EdgeOut.may(Operation::SignSeal));
+    }
+
+    #[test]
+    fn only_edge_out_may_ask_for_dkim_signatures() {
+        assert!(Role::EdgeOut.may(Operation::SignDkim));
+        assert!(!Role::EdgeSmtpd.may(Operation::SignDkim));
     }
 
     #[test]

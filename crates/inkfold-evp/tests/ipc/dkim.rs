@@ -61,13 +61,13 @@ fn sign_dkim_is_a_domain_a_hash_and_the_fields() {
         &[&[0, 0, 0, 37, 0x13, 1, b'a'], &H[..], &[1, b'b']].concat(),
     );
     request(
-        &sign_dkim(&[0x61; 253], &[0x62; 65_536]),
+        &sign_dkim(&[0x61; 253], &vec![0x62; 65_536]),
         &[
             &[0, 1, 1, 0x23, 0x13, 0xfd, 1],
             &[0x61; 253][..],
             &H,
             &[0x80, 0x80, 4],
-            &[0x62; 65_536],
+            &vec![0x62; 65_536],
         ]
         .concat(),
     );
@@ -185,7 +185,7 @@ fn bad_request_body(body: &[&[u8]]) {
 #[test]
 fn inv_5_a_count_outside_its_limits_is_refused_where_len_allows_it() {
     bad_request_body(&[&[0xfe, 1], &[0x61; 254], &H, &[1, 0x62]]);
-    bad_request_body(&[&[1, 0x61], &H, &[0x81, 0x80, 4], &[0x62; 65_537]]);
+    bad_request_body(&[&[1, 0x61], &H, &[0x81, 0x80, 4], &vec![0x62; 65_537]]);
     // The two frames with one empty field that the card writes out: `len` is 37 in both.
     let empty_domain = [&[0, 0, 0, 0x25, 0x13, 0], &H[..], &[2, 0x61, 0x62]].concat();
     let empty_fields = [&[0, 0, 0, 0x25, 0x13, 2, 0x61, 0x62], &H[..], &[0]].concat();
@@ -212,7 +212,7 @@ fn a_body_with_another_form_is_refused_for_edge_out() {
 #[test]
 fn inv_5_a_frame_outside_its_limits_is_not_written_for_edge_out() {
     let mut written = vec![1, 2, 3];
-    let long = [0x61; 65_537];
+    let long = vec![0x61; 65_537];
     for (domain, fields) in [(0, 2), (2, 0), (254, 1), (1, 65_537)] {
         let refused = sign_dkim(&long[..domain], &long[..fields]).write(&mut written);
         assert_eq!(refused, Err(FrameError::Length), "{domain} {fields}");
@@ -234,7 +234,8 @@ fn inv_5_65831_and_1887_bytes_are_enough_and_one_less_is_refused_before_the_body
         (read, budget.remaining())
     };
     let mut request = Vec::new();
-    let frame = sign_dkim(&[0x61; 253], &[0x62; 65_536]);
+    let fields = vec![0x62; 65_536];
+    let frame = sign_dkim(&[0x61; 253], &fields);
     frame.write(&mut request).unwrap();
     assert_eq!(read(65_831, &request), (Ok(true), 0));
     // An unfinished frame costs nothing.
@@ -274,7 +275,8 @@ fn input() -> impl Strategy<Value = Vec<u8>> {
     let with_header = (0..80_usize, kinds, vec(any::<u8>(), 0..80))
         .prop_map(|(len, kind, body)| [header(len, kind), body].concat());
     let whole = (vec(any::<u8>(), 0..9), vec(any::<u8>(), 0..30)).prop_map(|(domain, fields)| {
-        let counts = [domain.len(), fields.len()].map(|count| [u8::try_from(count).unwrap()]);
+        let counts =
+            [domain.len(), fields.len()].map(|count| [u8::try_from(count).unwrap_or(u8::MAX)]);
         framed(
             SIGN_DKIM,
             &[&counts[0], &domain, &[7; 32], &counts[1], &fields],

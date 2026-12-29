@@ -20,6 +20,8 @@ allow inkfold-crypto hpke-rs-crypto getrandom
 # Card T03b, for its tests.
 dev-allow inkfold-crypto proptest
 allow inkfold-envelope inkfold-crypto inkfold-wire
+# Card T05a, for its tests.
+dev-allow inkfold-envelope proptest
 allow inkfold-pgp pgp
 # SCR-017: rand only as the operating system's random source.
 allow inkfold-pgp rand

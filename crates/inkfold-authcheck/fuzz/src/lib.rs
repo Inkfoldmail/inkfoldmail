@@ -35,7 +35,7 @@ const LIMITS: Limits = Limits {
     total_time: Duration::from_secs(100),
     answer_bytes: 4096,
     answer_records: 10,
-    all_answers: 2048,
+    all_answers: 800,
     header_bytes: 1 << 16,
     from_bytes: 1 << 10,
 };
@@ -89,6 +89,9 @@ pub fn headers(data: &[u8]) {
     let mut dns = bank();
     dns.zone
         .push(("dummy._domainkey.example.org".into(), txt(ARC_RECORD)));
+    // No key. With it, the answers for the seed of two signatures are more than `all_answers`.
+    dns.zone
+        .push(("s._domainkey.other.example".into(), txt("not a key record")));
     judged(&dns, data);
 
     // One field: a line end can only be a fold.

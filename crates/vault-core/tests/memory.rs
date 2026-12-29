@@ -34,6 +34,7 @@ fn many_small_objects_take_far_more_than_twice_their_length() {
         grown / body.len()
     );
     println!("{said}");
+    assert!(cfg!(not(target_os = "linux")), "TEMPORARY, to show the number: {said}");
     // What a share counts is twice the length. Card T18b2 has to answer for the rest.
     assert!((2..200).contains(&(grown / body.len())), "{said}");
 }

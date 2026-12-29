@@ -6,6 +6,7 @@
 #[cfg(test)]
 mod tests {
     use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
+    use std::net::Shutdown;
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
     use std::process::{Child, Command, ExitStatus, Stdio};
@@ -333,16 +334,15 @@ mod tests {
     #[test]
     fn a_standard_error_that_nobody_can_read_changes_nothing() {
         if is_alone() {
-            // The other side has closed the pipe before the first line.
-            answer();
             log_into_the_void(false);
         }
+        // Not a pipe whose reader is dropped: the child of another test can have inherited that end.
+        let (_other, into) = UnixStream::pair().unwrap();
+        into.shutdown(Shutdown::Write).unwrap();
         let mut child = again("a_standard_error_that_nobody_can_read_changes_nothing")
-            .stderr(Stdio::piped())
+            .stderr(OwnedFd::from(into))
             .spawn()
             .unwrap();
-        drop(child.stderr.take());
-        child.stdin.take().unwrap().write_all(b"\n").unwrap();
         assert_eq!(end(&mut child).code(), Some(RAN));
     }
 
@@ -381,10 +381,10 @@ mod tests {
             Some((out, OwnedFd::from(into))),
         );
         let (mut next, mut lost, mut torn) = (0, 0, 0);
-        let mut last_is_whole = false;
+        let mut last_is_torn = true;
         for line in log.lines() {
-            last_is_whole = line.ends_with(r#" end="true""#);
-            if last_is_whole {
+            last_is_torn = false;
+            if line.ends_with(r#" end="true""#) {
                 assert!(line.starts_with("time=\"") && line.matches("time=").count() == 1);
                 assert_eq!(field(line, "number").unwrap(), next.to_string());
                 next += 1;
@@ -395,9 +395,11 @@ mod tests {
             } else {
                 // Its number is in the next report.
                 torn += 1;
+                last_is_torn = true;
             }
         }
-        assert!(last_is_whole && lost > 0 && torn > 0, "{lost} {torn}");
+        // The last one can be the report: the pipe can get room between a refused line and the report behind it.
+        assert!(!last_is_torn && lost > 0 && torn > 0, "{lost} {torn}");
         assert!(next > LINES);
     }
 

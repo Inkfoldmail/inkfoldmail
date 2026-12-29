@@ -18,7 +18,7 @@ use tokio::select;
 use tokio::time::sleep;
 
 use crate::receive::{self, Ended, listen};
-use crate::stop::{Stop, end_process};
+use crate::stop::{Stop, end_process, exit};
 use crate::store::{Files, Store};
 
 /// How often [`run`] looks for a call that hangs.
@@ -60,7 +60,7 @@ pub fn run(
 pub fn finish(end: End) -> ! {
     match end {
         End::NotStarted | End::Stopped => end_process(),
-        End::Quit => std::process::exit(0),
+        End::Quit => exit(0),
     }
 }
 

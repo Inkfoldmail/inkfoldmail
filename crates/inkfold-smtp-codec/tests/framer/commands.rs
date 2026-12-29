@@ -267,9 +267,38 @@ fn a_line_that_a_laxer_reader_takes_for_bdat_is_an_error() {
     }
 }
 
+/// Whatever a reader may strip from the front of a line: all that is not printable ASCII.
+#[test]
+fn no_leading_byte_that_is_not_printable_hides_bdat() {
+    for blank in [
+        &b"\x0b"[..],
+        b"\x0c",
+        b"\x08",
+        b"\x1c",
+        b"\x1f",
+        b"\x7f",
+        b"\x85",
+        b"\xa0",
+        // A no-break space, a byte order mark and a zero-width space in UTF-8, and a telnet command.
+        b"\xc2\xa0",
+        b"\xef\xbb\xbf",
+        b"\xe2\x80\x8b",
+        b"\xff\xfb\x01",
+        b" \x0b",
+    ] {
+        let input = [blank, b"BDAT 5\r\nNOOP\r\n"].concat();
+        let log = whole(&[&input]);
+        assert_eq!(log, ["error: BadChunkSize"], "{}", blank.escape_ascii());
+    }
+}
+
+/// Printable bytes before `BDAT`, the first and the last of them included, and any byte inside it make
+/// another verb.
 #[test]
 fn a_line_without_bdat_as_its_verb_is_only_unknown() {
-    for line in ["BDA", " BDA", "XBDAT 5", "x BDAT 5", " NOOP", " ", "\0"] {
+    for line in [
+        "BDA", " BDA", "XBDAT 5", "x BDAT 5", "!BDAT 5", "~BDAT 5", "B\0DAT 5", " NOOP", " ", "\0",
+    ] {
         let input = format!("{line}\r\nNOOP\r\n");
         assert_eq!(whole(&[input.as_bytes()]), ["unknown", "NOOP"], "{line:?}");
     }

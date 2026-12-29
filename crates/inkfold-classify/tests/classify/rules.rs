@@ -5,9 +5,12 @@ use inkfold_classify::{
     Macros, Policy, Reason, Spf, classify,
 };
 
-use crate::{CLEAN, ENOUGH, content, leaf, one_each, reasons};
+use crate::{CLEAN, COUNTS, ENOUGH, content, leaf, one_each, reasons};
 
-const COUNTS: HeaderCounts = CLEAN.headers;
+const NOT_KNOWN: Facts<'static> = Facts {
+    headers: None,
+    ..CLEAN
+};
 
 fn spf(spf: Spf) -> Facts<'static> {
     Facts { spf, ..CLEAN }
@@ -22,7 +25,10 @@ fn dmarc(dmarc: Dmarc) -> Facts<'static> {
 }
 
 fn headers(headers: HeaderCounts) -> Facts<'static> {
-    Facts { headers, ..CLEAN }
+    Facts {
+        headers: Some(headers),
+        ..CLEAN
+    }
 }
 
 fn block_lists(block_lists: &[BlockList]) -> Facts<'_> {
@@ -106,6 +112,7 @@ fn each_rule_fires_alone_on_its_own_input() {
             },
             Reason::Damaged,
         ),
+        (NOT_KNOWN, Reason::HeaderCountsNotKnown),
         (headers(HeaderCounts { date: 0, ..COUNTS }), Reason::NoDate),
         (headers(HeaderCounts { from: 0, ..COUNTS }), Reason::NoFrom),
         (
@@ -145,7 +152,7 @@ fn each_rule_fires_alone_on_its_own_input() {
         assert_eq!(flag, reason == Reason::BlockedAttachment, "{reason:?}");
     }
     let tested: HashSet<Reason> = rows.iter().map(|(_, reason)| *reason).collect();
-    assert_eq!(tested.len(), 37, "a rule has no row in this test");
+    assert_eq!(tested.len(), 38, "a rule has no row in this test");
 }
 
 #[test]

@@ -3,11 +3,13 @@
 //! The Edge to Vault Protocol (`no_std`, spec B4). So far the rules for when to send (card
 //! T15a), the header and nine of the frames (cards T15c and T15d4), the first frames with the version and the
 //! times (card T15d4), and the bounded reader of the vault's frames (card T15d1); the pins are a later part of
-//! card T15. Also the frames between `edge-smtpd` and `edge-keyd` (card T15e), which have the same header.
+//! card T15. Also the frames between `edge-smtpd` and `edge-keyd`, and those between `edge-smtpd` and
+//! `edge-spool` with their order (card T15e), which have the same header.
 
 extern crate alloc;
 
 mod frame;
+mod handover;
 mod incoming;
 mod ipc;
 mod sending;
@@ -17,6 +19,7 @@ pub use frame::{
     Ack, AuditHead, Budget, EdgeToVault, FrameError, Hello, KeyBundle, LARGEST_FRAME, Nack,
     SubmissionKey, Uuid, VaultToEdge, Welcome,
 };
+pub use handover::{EdgeSig, Piece, Record, SessionToSpool, SpoolRefusal, SpoolToSession};
 pub use incoming::Incoming;
 pub use ipc::{
     KeydToSession, Refusal, SealSignature, SessionToKeyd, SignSeal, SignTls, TlsSignature,

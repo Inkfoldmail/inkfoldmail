@@ -16,6 +16,8 @@ use super::{AccountStore, Databases, Lease, LeaseError, TABLES};
 use crate::names::database_path;
 use crate::{AccountUuid, StoreError};
 
+mod insert;
+
 const ALICE: AccountUuid = AccountUuid([0xa1; 16]);
 const LIMIT: i64 = 1_000;
 

@@ -12,7 +12,7 @@ use crate::{AccountUuid, BlobId, Budget, StoreError};
 #[cfg(test)]
 mod files;
 #[cfg(test)]
-mod model;
+pub(crate) mod model;
 #[cfg(test)]
 mod tests;
 
@@ -27,10 +27,6 @@ static RENAMING: Mutex<()> = Mutex::new(());
 ///
 /// Step 1 of the commit protocol is `put_tmp`, then `commit`. The caller calls `commit` only after its own
 /// `put_tmp` of that id returned success: the store does not remember which temporary files are whole.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the only caller is T16b's MessageStore")
-)]
 pub(crate) trait BlobStore: Send + Sync {
     /// Writes a new temporary file and syncs it. On an error nothing is kept.
     ///
@@ -49,7 +45,8 @@ pub(crate) trait BlobStore: Send + Sync {
     /// # Errors
     /// [`StoreError::BlobExists`] changes nothing, and [`StoreError::NoSuchBlob`] may leave empty directories.
     /// After any other error the caller must treat the blob as not stored, also when [`get`](Self::get)
-    /// finds it.
+    /// finds it, and must not delete it: the name may be taken by another blob. If the file has its final name
+    /// by then, `commit` tries to remove it.
     fn commit(&self, a: AccountUuid, b: BlobId) -> Result<(), StoreError>;
 
     /// Opens a committed blob.
@@ -111,14 +108,18 @@ impl Entry {
 impl FsBlobStore {
     /// `data` is the vault's `/data`.
     #[must_use]
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the only caller is T16b's MessageStore")
-    )]
     pub(crate) fn new(data: PathBuf) -> Self {
         Self {
             data,
             disk: Box::new(OsDisk),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn on(data: PathBuf, disk: impl Disk + 'static) -> Self {
+        Self {
+            data,
+            disk: Box::new(disk),
         }
     }
 
@@ -138,7 +139,7 @@ impl FsBlobStore {
     /// Files deleted before the error stay deleted. The sweep can be repeated.
     #[cfg_attr(
         not(test),
-        expect(dead_code, reason = "the only caller is T16b's MessageStore")
+        expect(dead_code, reason = "the only caller is *sweep* (card T16b3)")
     )]
     pub(crate) fn sweep(
         &self,
@@ -305,7 +306,11 @@ impl BlobStore for FsBlobStore {
         // them may have died, or may still be running, before the sync.
         // shortcut: 4 syncs for each blob; remember the synced directories if ingest is ever slowed by them.
         for dir in [&blob.second, &blob.first, &account.blobs, &account.account] {
-            self.disk.sync_dir(dir)?;
+            // The name is ours since the rename, and no row has it: the caller hears that there is no blob. If
+            // the removal fails too, the sweep takes the file, and the first error is the one that counts.
+            self.disk
+                .sync_dir(dir)
+                .inspect_err(|_| drop(self.delete(a, b)))?;
         }
         Ok(())
     }

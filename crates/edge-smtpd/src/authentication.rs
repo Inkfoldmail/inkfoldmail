@@ -20,11 +20,13 @@ pub const LIMITS: Limits = Limits {
     queries: 305,
     // What the library verifies at most: 16 DKIM signatures, and 50 ARC sets of two signatures each.
     signatures: 116,
-    // As in the doctor (`crates/inkfoldmail/src/facts.rs`), and so are the two for the answers.
+    // As in the doctor (`crates/inkfoldmail/src/facts.rs`), and so is `answer_records`.
     query_time: Duration::from_secs(5),
     // RFC 7208, 4.6.4.
     total_time: Duration::from_secs(20),
-    answer_bytes: 65_536,
+    // It counts every TXT record of a name, so a smaller one costs real domains their SPF result. Answers built for
+    // it take a session to 2.7 MB, over the 1.5 MB in B1.3 (`plan/status/T12b1.md`).
+    answer_bytes: 8_192,
     answer_records: 100,
     // Measured: at most 1.3 MB for a session, of the 1.5 MB in B1.3. Small fields take some 20 times their bytes
     // (`plan/status/T12b1.md`).

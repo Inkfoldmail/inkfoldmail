@@ -1,6 +1,6 @@
 # SCR-064: The frames and the socket between `vault-core` and `vault-auth`
 
-- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-29, after an independent check (Opus 5.6), whose findings are in the text as the CTO ruled on them. The Fable 5.2 read is owed. `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-29, after an independent check (Opus 5.6), whose findings are in the text as the CTO ruled on them. The Fable 5.2 read is owed. `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the review of card T22b3: the tokens of `Pair` travel as their text of 43 bytes, not as 32 raw bytes (decision 3 with its table, tests and example, and change 4)
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B3.1 (two rows and the sentence under the table), B3.4 (of SCR-051: its title, and one more pair); S1's table in SCR-059, one row
@@ -49,7 +49,7 @@ The mode of `/data/auth` is *judgment*: until T28 nothing else keeps `vault-core
 | `0xb1` | `Access` | `account: [u8; 16]`, `device: [u8; 16]`, `jkt` (byte string, exactly 43), `expires: u64`, `from_login: bool`, `first_use: bool` | 80 to 89 | 85 | |
 | `0xb2` | `Device` | `account: [u8; 16]`, `pubkey: [u8; 32]` | 49 | 48 | |
 | `0xb3` | `Done` | none | 1 | 0 | |
-| `0xb4` | `Pair` | `access: [u8; 32]`, `refresh: [u8; 32]`, `expires_in: u16`, 1 to 900 | 66 to 67 | 66 | |
+| `0xb4` | `Pair` | `access` and `refresh` (byte strings, each exactly 43), `expires_in: u16`, 1 to 900 | 90 to 91 | 88 | |
 | `0xb5` | `LoginAnswer` | `ke2`: 320 bytes | 321 | 320 | |
 | `0xb6` | `PasswordAnswer` | `response`: 64 bytes | 65 | 64 | |
 | `0xbe` | `Wait` | `seconds: u16`, 1 to 900 | 2 to 3 | 2 | |
@@ -58,8 +58,8 @@ The mode of `/data/auth` is *judgment*: until T28 nothing else keeps `vault-core
 - **Every request has one more answer: `Refused` 9.**
 - **A `bool` is one byte: `00` is no, `01` is yes, and any other byte is a broken frame.** This is the rule that SCR-036, decision 5, asks for.
 - **Budgets, header included:** 239 bytes for a request, 325 for an answer. The largest `len` is 235 and 321. The lengths are *worked out* from SCR-036's forms by a script, and the check ran them again.
-- **The ranges of `expires_in` and `seconds` are checked by themselves:** `len` alone lets 16,383 pass. `jkt` is a byte string of exactly 43, and nobody looks into it here.
-- **A `token` in a request is the SHA-256 of the token's text.** Only `Pair` carries tokens, as their 32 raw bytes; `vault-core` writes them as base64url. A text of 43 characters that is not the one form of 32 bytes needs no rule: its hash is unknown.
+- **The ranges of `expires_in` and `seconds` are checked by themselves:** `len` alone lets 16,383 pass. `jkt` and the two tokens of `Pair` are byte strings of exactly 43, each checked by itself, and nobody looks into them here.
+- **A `token` in a request is the SHA-256 of the token's text.** Only `Pair` carries tokens, as the 43 characters of their text, which `vault-core` hands on as they are. (*Corrected:* it was "as their 32 raw bytes; `vault-core` writes them as base64url". `vault-auth` makes the text anyway, to hash it, so `vault-core` need not make a secret's text a second time.) In `Pair`, `len` is 1 for the type, 2 × (1 + 43) for the two strings with their lengths, and 1 or 2 for `expires_in`: 90 to 91. A text of 43 characters that is not the one form of 32 bytes needs no rule: its hash is unknown.
 - **`vault-core` checks every length before it asks,** and answers a wrong one with `400` `notRequest`. `vault-auth` hears nothing of it, and an open login stays until its finish or its 60 s.
 - **`LoginStart` and `PasswordStart` count in the backoff of one device** (SCR-062, change 5): a `LoginStart` for the device it names, a `PasswordStart` for the device whose access token it carries. Both evaluate the same password function, so each is a guess. Inside the wait either is answered with `Wait` and does not count. The first one after a successful login of that device is free, and a finished change does not set the count back. The member's other devices do not wait.
 - **Arrays above 32 bytes** (`ke1`, `ke2`, `ke3`, `upload`, `response`) are arrays of 32-byte arrays in the code, as in SCR-051, with no length in front.
@@ -136,7 +136,7 @@ Codes 2 and 3 are two so that the reuse has a code of its own. `Refused` 5 does 
 >
 > *(Here: the table of the frames and the table of the codes of SCR-064, decision 3.)*
 >
-> A `token` in a request is the SHA-256 of the token's text; `Pair` carries the tokens as 32 raw bytes each. `now` is seconds since 1970, given by `vault-core`: the later of its clock and the latest time that the account's proofs have seen, at the moment when the proof was judged, and for a request with a token at row 14 of SCR-060. Before a proof it is the clock. `vault-auth` measures open logins and waits by its own monotonic clock.
+> A `token` in a request is the SHA-256 of the token's text; `Pair` carries the tokens as their text, 43 bytes each. `now` is seconds since 1970, given by `vault-core`: the later of its clock and the latest time that the account's proofs have seen, at the moment when the proof was judged, and for a request with a token at row 14 of SCR-060. Before a proof it is the clock. `vault-auth` measures open logins and waits by its own monotonic clock.
 >
 > `vault-core` checks every proof and keeps no answer for a later request. `Refresh`, `Use`, `LogOut`, `LoginFinish` and `PasswordFinish` judge the state again, each in one transaction that is on disk before the answer. A `LoginStart` counts in the backoff of the device it names, and a `PasswordStart` in that of the device whose token it carries.
 >
@@ -147,7 +147,7 @@ Codes 2 and 3 are two so that the reuse has a code of its own. `Refused` 5 does 
 | # | Test | Expected |
 |---|---|---|
 | 1 | The examples below, both ways | Byte for byte |
-| 2 | Each frame: each end of its `len`, one below and one above; `jkt` of 42 and 44 bytes; `Wait` and `expires_in` with 0, 901 and 16,383; codes 0, 7, 8 and 10; a `bool` of 2; a longer form of `now` | Refused outside the table |
+| 2 | Each frame: each end of its `len`, one below and one above; `jkt` and each token of `Pair` of 42 and 44 bytes, also 42 and 44 in one `Pair`; `Wait` and `expires_in` with 0, 901 and 16,383; codes 0, 7, 8 and 10; a `bool` of 2; a longer form of `now` | Refused outside the table |
 | 3 | A frame of each other pair (SCR-036, SCR-051), of the other direction, and each reserved number | Unknown |
 | 3a | The largest frame of each direction with a budget of 239 and 325, and of one byte less | Read; `OverBudget` |
 | 4 | The full matrix: each request with each type and each code | Only what the table lists passes; else the caller closes |
@@ -172,7 +172,7 @@ Codes 2 and 3 are two so that the reuse has a code of its own. `Refused` 5 does 
 |---|---|
 | `Refresh` | `00000036 35 80f0cbd906 000102030405060708090a0b0c0d0e0f` `eddd48257be896f7ac2ef5ccee8e30c6597724fa784cbd69490a34835cdedca0` |
 | `Access`: account `a0 … af`, the device, `jkt` 43 times `x`, `expires` = `now` + 900, from a login, not a first use | `00000054 b1`, `a0a1a2a3a4a5a6a7a8a9aaabacadaeaf`, `000102030405060708090a0b0c0d0e0f`, `2b`, 43 times `78`, `84f7cbd906 01 00` |
-| `Pair`, `00 … 1f`, `20 … 3f`, 900 | `00000043 b4`, the 64 bytes, `8407` |
+| `Pair`: the texts of `00 … 1f` and `20 … 3f`, 900 | `0000005b b4`, `2b`, the 43 characters `AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8`, `2b`, the 43 characters `ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8`, `8407` |
 | `Wait` 900 | `00000003 be 8407` |
 | `Refused` 2 | `00000002 bf 02` |
 | `Done` | `00000001 b3` |

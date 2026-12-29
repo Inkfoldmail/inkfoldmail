@@ -24,9 +24,10 @@ pub struct KeyRefused;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum SignRefused {
-    /// The scheme is not the key's, or the hash has neither 32 nor 48 bytes.
+    /// For TLS: the scheme is not the key's, or the hash has neither 32 nor 48 bytes. For DKIM: the daemon has no
+    /// key for the domain, or the header fields break a rule.
     WrongValue,
-    /// The library did not sign.
+    /// The library did not sign, or the clock gives no date for a DKIM signature.
     Failed,
 }
 

@@ -1,5 +1,5 @@
 # Who reviews what (spec B4 and B11.7). The last matching line wins.
-# @Inkfoldmail/owners and @Inkfoldmail/ws1 to ws16 are placeholders for teams that somebody still has
+# @Inkfoldmail/owners and @Inkfoldmail/ws1 to ws17 are placeholders for teams that somebody still has
 # to create.
 
 # Everything not listed below, the gates and the lock files included.
@@ -12,6 +12,7 @@
 /crates/inkfold-pgp/ @Inkfoldmail/ws1
 /crates/inkfold-keybundle/ @Inkfoldmail/ws1
 /crates/inkfold-relay-proto/ @Inkfoldmail/ws14
+/crates/inkfold-client/ @Inkfoldmail/ws17
 /crates/inkfold-evp/ @Inkfoldmail/ws4
 /crates/inkfold-smtp-codec/ @Inkfoldmail/ws2
 /crates/inkfold-mime-guard/ @Inkfoldmail/ws3

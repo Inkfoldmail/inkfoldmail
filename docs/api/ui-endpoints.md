@@ -230,8 +230,10 @@ refresh token comes more than 120 s after a token of a newer pair, **access or r
 4. Store the new pair safely **before** you use it, **with the `Date` of the answer that brought it** (also after a login).
    **Keep exactly one older refresh token too: the one that you sent to get this pair.** Delete any that you kept before it.
 5. Once a request with the new pair has been accepted, a refresh included, delete the older refresh token and never send it again.
-6. If the new access token **and** the new refresh token both get `invalid_token`, send the kept older one, once. A repeat of it
-   after `use_dpop_nonce` is the same try, not a second one. If that fails too, ask for the password. If you keep no older one, ask for the password at once.
+6. If the new access token **and** the new refresh token both get `invalid_token`, send the kept older one. Step 2 holds for
+   it too: its repeats are the same try. If it gets `invalid_token`, delete it, never send it again, and ask for the password. After no
+   answer, a `500` or a `503`, do not ask for the password yet: say that the server does not answer, and repeat. If you keep no older one,
+   ask for the password at once.
 7. **One exception to step 6.** Compare the `Date` of the answer that refused the new refresh token with the `Date` that you stored with it. If
    30 days less 120 seconds (2,591,880 seconds) or more lie between them, **do not send the older token**. Ask for the password. The pair
    has expired, or the server's clock was wrong for a while, and then the older token could get this device revoked.

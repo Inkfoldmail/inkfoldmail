@@ -161,8 +161,8 @@ pull request.
   |---|---|
   | Keys and signatures | T03c (71), T13a (63), T13b1 (75), T13e (89), T33b (62), the ARK contract (60), SCR-057 and SCR-058 (73) |
   | Mail on the edge, and its link to the vault | T10c (72), T14c1 (67), T14d (76), T15d2a (80), T15d3 (81), T15d4 (68 and 74), T15e1 (65), T15e2 (77), T15f (82), SCR-059 (73) |
-  | The vault's store and its HTTP server | T16b1 (69), T16b2 (84), T20c1 (85), SCR-038 (59) |
-  | Login, tokens and the API's contracts | T22b1 (86), T22b3 (91), T22d1 (90), SCR-060 to SCR-064 (88, corrected in 94) |
+  | The vault's store and its HTTP server | T16b1 (69), T16b2 (84), T20c1 (85), T32c1 (93), SCR-038 (59) |
+  | Login, tokens and the API's contracts | T22b1 (86), T22b2 (97), T22b3 (91), T22d1 (90), SCR-060 to SCR-064 (88, corrected in 94) |
 
 - **Review spend.** Not measured. Tokens and wall-clock time were not recorded either.
 - **What went wrong.** The reviews of T22b3 and T22d1 found four texts in the accepted SCR-060, 062, 063 and 064 that were wrong or said too

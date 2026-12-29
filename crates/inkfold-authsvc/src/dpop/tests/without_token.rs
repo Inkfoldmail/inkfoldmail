@@ -162,6 +162,15 @@ fn inv_4_ath_is_refused_whatever_its_value() {
         spoil(&mut case, Method);
         assert_eq!(refused(&case), Some(ClaimsShape), "{value}");
     }
+    // Under an escaped name, and twice.
+    for names in [&["\\u0061th"][..], &["ath", "ath"]] {
+        let mut case = good();
+        for name in names {
+            case.claims.push((name, hash.clone()));
+        }
+        case.budget.items = 32;
+        assert!(refused(&case).is_some(), "{names:?}");
+    }
     // 13 items are enough to say so, and 12 are not.
     let mut case = good();
     case.claims.push(("ath", hash));

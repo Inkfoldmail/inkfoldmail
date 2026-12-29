@@ -12,7 +12,7 @@ fn on_the_real_clock<T>(work: impl Future<Output = T>) -> T {
     let mut builder = tokio::runtime::Builder::new_current_thread();
     let runtime = builder.enable_time().build().unwrap();
     runtime.block_on(async {
-        tokio::time::timeout(Duration::from_mins(1), work)
+        tokio::time::timeout(Duration::from_secs(5), work)
             .await
             .unwrap()
     })

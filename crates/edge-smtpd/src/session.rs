@@ -147,9 +147,18 @@ struct Session<'a, R, M: Messages, U> {
 struct Incoming {
     /// The reply to give at the end, if the bytes are only read to be dropped.
     refusal: Option<Reply>,
-    /// How many of the bytes were not handed on.
+    /// The bytes so far, as they were on the wire.
+    read: usize,
+    handed_on: usize,
+}
+
+impl Incoming {
+    /// The bytes that were not handed on.
     // Question 4 in plan/status/T12a.md: in `DATA`, stuffed dots and the last line count.
-    kept_back: usize,
+    fn kept_back(&self) -> usize {
+        // Less than nothing if the chunk before ended in the CR of a CRLF.
+        self.read.saturating_sub(self.handed_on)
+    }
 }
 
 /// Why the session ends, and the last reply.
@@ -242,11 +251,12 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                         return self.write_out(stream).await;
                     }
                 }
-                if matches!(
+                if !matches!(
                     self.state.transaction,
-                    Transaction::None | Transaction::Failed
+                    Transaction::Rcpt | Transaction::Chunks
                 ) {
-                    // No chunk taken so far counts for the next message.
+                    // At `EHLO`, `HELO` and `MAIL` above all (rule 6): no chunk so far counts for the next
+                    // message.
                     codec.reset_message();
                 }
                 self.renew_deadline();
@@ -265,9 +275,9 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
         let Some(incoming) = &mut self.incoming else {
             return Ok(());
         };
-        incoming.kept_back = incoming.kept_back.saturating_add(used);
+        incoming.read = incoming.read.saturating_add(used);
         match incoming.refusal {
-            Some(refusal) if incoming.kept_back > MESSAGE_BYTES - self.dropped => {
+            Some(refusal) if incoming.kept_back() > MESSAGE_BYTES - self.dropped => {
                 let last = if refusal == reply::TOO_LARGE {
                     refusal
                 } else {
@@ -285,8 +295,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             Event::Message(bytes) => {
                 if let (Some(message), Some(incoming)) = (&mut self.message, &mut self.incoming) {
                     message.piece(bytes).await;
-                    // The CR of a CRLF may have been counted in the chunk before.
-                    incoming.kept_back = incoming.kept_back.saturating_sub(bytes.len());
+                    incoming.handed_on += bytes.len();
                 }
             }
             Event::OverBudget => {
@@ -319,25 +328,32 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
 
     /// The last bytes of a message are there, or those of a refused chunk.
     async fn end_of_message(&mut self) -> Result<Reply, Stop> {
-        if let Some(Incoming {
-            refusal: Some(refusal),
-            kept_back,
-        }) = self.incoming.take()
-        {
-            self.dropped += kept_back;
+        let defect = Stop(End::Defect, Some(reply::DEFECT));
+        let Some(incoming) = self.incoming.take() else {
+            return Err(defect);
+        };
+        if let Some(refusal) = incoming.refusal {
+            self.dropped += incoming.kept_back();
             return Ok(refusal);
         }
         let Some(message) = self.message.take() else {
-            return Err(Stop(End::Defect, Some(reply::DEFECT)));
+            return Err(defect);
         };
-        Ok(match message.end().await {
+        let refusal = match message.end().await {
             Outcome::Stored => {
                 self.record.stored += 1;
-                reply::STORED
+                return Ok(reply::STORED);
             }
             Outcome::NoKey => reply::NO_KEY,
             Outcome::NoRoom => reply::NO_ROOM,
-        })
+        };
+        // What was handed on has been dropped after all (rule 7).
+        // Question 4 in plan/status/T12a.md: by `DATA` as in a chunk.
+        self.dropped += incoming.handed_on;
+        if self.dropped > MESSAGE_BYTES {
+            return Err(Stop(End::TooMuchDropped, Some(reply::TOO_MUCH_DROPPED)));
+        }
+        Ok(refusal)
     }
 
     async fn command(&mut self, command: &Command<'_>) -> Result<Step, Stop> {
@@ -356,7 +372,8 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     Command::Bdat { .. } => {
                         self.incoming = Some(Incoming {
                             refusal: Some(reply::OUT_OF_ORDER),
-                            kept_back: 0,
+                            read: 0,
+                            handed_on: 0,
                         });
                     }
                     _ => self.say(reply::OUT_OF_ORDER),
@@ -418,7 +435,8 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                 self.begin().await;
                 self.incoming = Some(Incoming {
                     refusal: None,
-                    kept_back: 0,
+                    read: 0,
+                    handed_on: 0,
                 });
                 return Ok(Step::Data);
             }
@@ -429,7 +447,8 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                 self.state = next;
                 self.incoming = Some(Incoming {
                     refusal: None,
-                    kept_back: 0,
+                    read: 0,
+                    handed_on: 0,
                 });
             }
         }

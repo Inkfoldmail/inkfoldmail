@@ -2,9 +2,10 @@
 
 use super::fakes::{
     FakeTls, Flight, NoTls, PEER, Run, Script, Seen, World, body, flight, lines, paused, run,
-    run_tls, settings,
+    run_tls, run_with, settings,
 };
 use crate::envelope::MESSAGE_BYTES;
+use crate::ports::Outcome;
 
 const OPEN: [&str; 3] = ["EHLO a", "MAIL FROM:<>", "RCPT TO:<b@example.com>"];
 
@@ -281,4 +282,53 @@ fn inv_5_a_session_takes_a_fixed_amount_of_memory() {
     let script = Script::new(&run.world, vec![]);
     let size = size_of_val(&run.serve(script, FakeTls(None)));
     assert!(size < 16 * 1024, "{size} bytes");
+}
+
+/// Rule 6: `EHLO` and `HELO` in the place of `RSET` give the next message its full budget.
+#[test]
+fn inv_5_a_new_greeting_forgets_a_chunk_that_did_not_fit() {
+    for (greeting, small) in [("EHLO b", true), ("HELO b", false)] {
+        let mut chunks = vec![chunk(2, ""), chunk(MESSAGE_BYTES - 1, "")];
+        chunks.extend(lines(&[greeting, "MAIL FROM:<>", "RCPT TO:<b@x>"]));
+        if small {
+            chunks.push(chunk(5, " LAST"));
+        } else {
+            chunks.extend([flight(1, "DATA\r\n"), body("Hi\r\n.\r\n")]);
+        }
+        let world = in_chunks(chunks);
+        let replies = world.replies();
+        assert_eq!(replies[5], "552 5.3.4");
+        assert_eq!(replies[7..9], ["250 2.1.0", "250 2.1.5"], "{greeting}");
+        assert_eq!(replies[replies.len() - 2], "250 2.6.0", "{greeting}");
+    }
+}
+
+/// Rule 7: a chunk that is refused only at its end counts as dropped, by its own size.
+#[test]
+fn inv_5_what_the_store_refuses_at_the_end_counts_as_dropped() {
+    for (outcome, reply) in [
+        (Outcome::NoKey, "451 4.7.0"),
+        (Outcome::NoRoom, "452 4.3.1"),
+    ] {
+        for (last, expected) in [
+            (0, &[reply, "250 2.0.0"][..]),
+            (1, &["421 4.3.0 edge.example"]),
+        ] {
+            let mut flights = lines(&OPEN);
+            // The accepted first chunk is not counted, the last one is.
+            flights.extend([chunk(3, ""), chunk(MESSAGE_BYTES - 5, " LAST")]);
+            flights.extend(lines(&OPEN[1..]));
+            // By `DATA`: five bytes, or six. The last line is no part of the message.
+            flights.push(flight(1, "DATA\r\n"));
+            flights.push(body(format!("{}Hi!\r\n.\r\n", "a".repeat(last))));
+            flights.push(flight(1, "NOOP\r\n"));
+            let run = Run {
+                outcome,
+                ..Run::new()
+            };
+            let world = run_with(run, flights, &[usize::MAX]);
+            assert_eq!(world.replies()[4..6], ["250 2.0.0", reply]);
+            assert_eq!(world.replies()[9..], *expected);
+        }
+    }
 }

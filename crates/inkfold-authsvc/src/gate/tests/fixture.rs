@@ -193,6 +193,12 @@ impl State {
         ]
     }
 
+    /// Both stores now say that the device is this account's.
+    pub fn move_device(&mut self, device: DeviceId, account: AccountId) {
+        self.device(device).account = account;
+        self.tokens.get_mut(&device).unwrap().0.account = account;
+    }
+
     /// `vault-auth` does not know the device any more.
     pub fn forget_tokens(&mut self, device: DeviceId) {
         self.tokens.remove(&device);

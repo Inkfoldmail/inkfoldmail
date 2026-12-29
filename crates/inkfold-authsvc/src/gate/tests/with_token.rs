@@ -349,3 +349,12 @@ fn inv_4_a_token_of_an_older_key_is_refused_with_the_new_one() {
     let first = vault.step_1(&pair.access_token, &proof, Purpose::Any, NOW);
     assert_eq!(refusal(first), Some((Refusal::BadProof, false)));
 }
+
+#[test]
+fn inv_11_a_device_that_changed_its_account_gives_no_caller() {
+    let (vault, pair) = Vault::logged_in();
+    let caller = good(vault.request(&pair.access_token, Purpose::Any, NOW));
+    vault.state().move_device(PHONE, BOB);
+    let again = run(vault.gate.still_allowed(caller, NOW));
+    assert_eq!(refusal(again), Some((Refusal::OurFault, true)));
+}

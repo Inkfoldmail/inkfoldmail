@@ -7,11 +7,11 @@ use inkfold_wire::{
     AccountId, AliasGet, AliasGetAnswer, AliasObject, AliasPatch, AliasProperty, AliasSet,
     AliasSetAnswer, AliasState, AnyId, Bytes, CreationId, DeviceGet, DeviceGetAnswer, DeviceId,
     DeviceObject, DevicePatch, DeviceProperty, DeviceRenewCert, DeviceRenewCertAnswer,
-    DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, FixedBytes, Given, KeyHashes,
-    KeyLookupAnswer, KeyLookupQuery, KeyPatch, KeySet, KeySetAnswer, Kill, LookupAddress,
-    PushCreate, PushGet, PushGetAnswer, PushObject, PushProperty, PushSet, PushSetAnswer, QuotaGet,
-    QuotaGetAnswer, QuotaObject, QuotaProperty, SetError, SetErrorName, Singleton, UnsignedInt,
-    Updated, WrappedArks, write,
+    DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, Error, FixedBytes, Given,
+    KeyHashes, KeyLookupAnswer, KeyLookupQuery, KeyPatch, KeySet, KeySetAnswer, Kill,
+    LookupAddress, PushCreate, PushGet, PushGetAnswer, PushObject, PushProperty, PushSet,
+    PushSetAnswer, QuotaGet, QuotaGetAnswer, QuotaObject, QuotaProperty, SetError, SetErrorName,
+    Singleton, UnsignedInt, Updated, WrappedArks, write,
 };
 use proptest::array::uniform32;
 use proptest::collection::{btree_map, vec};
@@ -189,6 +189,7 @@ proptest! {
     fn a_set_of_keys_and_its_answer_come_back(
         account_id in account(),
         if_unchanged in key_hashes(),
+        read_hash in vec(option::of(hash()), 3),
         patch in option::of((
             any_id(),
             (option::of(of(bytes())), option::of(of(bytes())), option::of(arks())),
@@ -199,7 +200,27 @@ proptest! {
         let update = patch.into_iter().map(|(id, (key_bundle, signed_device_list, wrapped_arks))| {
             (id, KeyPatch { key_bundle, signed_device_list, wrapped_arks })
         });
-        assert_same(&KeySet { account_id, if_unchanged, update: update.collect() })?;
+        let mut set = KeySet { account_id, if_unchanged, update: update.collect() };
+        // As it was made, the hashes mostly name something else than the patch.
+        let patch = set.update.values().next();
+        let replaced = [
+            patch.is_some_and(|patch| patch.key_bundle.is_some()),
+            patch.is_some_and(|patch| patch.signed_device_list.is_some()),
+            patch.is_some_and(|patch| patch.wrapped_arks.is_some()),
+        ];
+        let named = &set.if_unchanged;
+        let named = [&named.key_bundle, &named.signed_device_list, &named.wrapped_arks];
+        if named.map(|hash| !hash.is_absent()) == replaced {
+            assert_same(&set)?;
+        } else {
+            let read = write(&set).and_then(read_as::<KeySet>);
+            prop_assert_eq!(read.err(), Some(Error::WrongShape));
+        }
+        let [key_bundle, signed_device_list, wrapped_arks] = [0, 1, 2].map(|place| {
+            if replaced[place] { read_hash[place].clone().map_or(Given::Null, Given::Value) } else { Given::Absent }
+        });
+        set.if_unchanged = KeyHashes { key_bundle, signed_device_list, wrapped_arks };
+        assert_same(&set)?;
         assert_same(&KeySetAnswer { account_id, updated, not_updated })?;
     }
 

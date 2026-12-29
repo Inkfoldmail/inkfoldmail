@@ -7,10 +7,10 @@ use std::marker::PhantomData;
 
 use inkfold_wire::{
     AliasId, AliasObject, AliasPatch, AliasProperty, AliasState, DeviceObject, DevicePatch,
-    DeviceProperty, DeviceRevoke, EncLabel, Error, FixedBytes, KeyBundle, KeyGetAnswer, KeyHashes,
-    KeyLookupAnswer, KeyLookupQuery, KeyObject, KeyPatch, KeyProperty, KeySet, KeySetAnswer, Kill,
-    LookupAddress, PushCreate, PushProperty, PushSet, QuotaObject, QuotaProperty, SignedDeviceList,
-    Updated, WrappedArks, write,
+    DeviceProperty, DeviceRenewCertAnswer, DeviceRevoke, EncLabel, Error, FixedBytes, KeyBundle,
+    KeyGetAnswer, KeyHashes, KeyLookupAnswer, KeyLookupQuery, KeyObject, KeyPatch, KeyProperty,
+    KeySet, KeySetAnswer, Kill, LookupAddress, PushCreate, PushProperty, PushSet, QuotaObject,
+    QuotaProperty, Request, SignedDeviceList, Updated, WrappedArks, write,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -178,7 +178,8 @@ fn one_call_changes_the_keys_at_most_once() {
     assert_refused::<KeySetAnswer>(&[&answer(r#"{"other":null}"#)]);
 }
 
-/// Every choice of the three members in `ifUnchanged` against every choice in the patch.
+/// Every choice of the three members in `ifUnchanged` against every choice in the patch: read if they are the
+/// same, and else refused.
 #[test]
 fn a_set_of_keys_names_exactly_what_it_replaces() {
     let members = |value: [&str; 3], choice: usize| {
@@ -189,9 +190,13 @@ fn a_set_of_keys_names_exactly_what_it_replaces() {
             .collect();
         format!("{{{}}}", written.join(","))
     };
-    let names = |hashes: &str, update: &str| {
+    let assert_read = |hashes: &str, update: &str, taken: bool| {
         let text = format!(r#"{{{ACCOUNT},"ifUnchanged":{hashes},"update":{update}}}"#);
-        read_as::<KeySet>(text).map(|set| set.names_what_it_replaces())
+        if taken {
+            assert_same_text::<KeySet>(&text);
+        } else {
+            assert_refused::<KeySet>(&[&text]);
+        }
     };
     let (hash, arks) = (letters(43), letters(284));
     for named in 0..8 {
@@ -202,12 +207,45 @@ fn a_set_of_keys_names_exactly_what_it_replaces() {
                 let patch = members([r#""AQID""#, r#""AQID""#, &arks], patched);
                 for id in ["singleton", "other"] {
                     let update = format!(r#"{{"{id}":{patch}}}"#);
-                    assert_eq!(names(&hashes, &update), Ok(named == patched), "{hashes}");
+                    assert_read(&hashes, &update, named == patched);
                 }
             }
-            assert_eq!(names(&hashes, "{}"), Ok(named == 0), "{hashes}");
+            assert_read(&hashes, "{}", named == 0);
         }
     }
+}
+
+/// A handler that compares the hashes it was given would find none here, and overwrite. As the arguments of a
+/// call it is refused too, which is `invalidArguments`.
+#[test]
+fn a_set_of_keys_without_a_hash_for_its_patch_is_refused() {
+    let set = |hashes: &str| {
+        format!(
+            r#"{{{ACCOUNT},"ifUnchanged":{hashes},"update":{{"singleton":{{"keyBundle":"AQID"}}}}}}"#
+        )
+    };
+    let as_arguments = |text: &str| {
+        let request = format!(r#"{{"using":[],"methodCalls":[["Key/set",{text},"c0"]]}}"#);
+        let mut request = read_as::<Request>(request)?;
+        request
+            .method_calls
+            .remove(0)
+            .1
+            .into_type::<KeySet>()
+            .map(|_| ())
+    };
+    assert_refused::<KeySet>(&[&set("{}")]);
+    assert_eq!(as_arguments(&set("{}")), Err(Error::WrongShape));
+    assert_eq!(as_arguments(&set(r#"{"keyBundle":null}"#)), Ok(()));
+}
+
+/// SCR-061 gives no length for one.
+#[test]
+fn a_certificate_may_be_empty() {
+    assert_same_text::<DeviceObject>(r#"{"id":"dddab0c5fe1ec70989d926c1d6e988d2","cert":""}"#);
+    assert_same_text::<DeviceRenewCertAnswer>(&format!(r#"{{{ACCOUNT},"cert":""}}"#));
+    let answer = format!(r#"{{{ACCOUNT},"address":"a@b","keys":["","xsBN"]}}"#);
+    assert_same_text::<KeyLookupAnswer>(&answer);
 }
 
 #[test]
@@ -280,11 +318,17 @@ fn inv_7_an_error_quotes_no_handle_no_key_and_no_address() {
     assert!(!quotes(address.err()));
 }
 
-/// The limit counts bytes: `é` has two.
+/// The limit counts bytes: `é` has two. The text comes back as it was, with its spaces and capitals.
 #[test]
 fn an_address_keeps_its_lengths() {
     let address = |text: &str| format!(r#""{text}""#);
-    for text in ["a@b", "\u{e9}a", &"a".repeat(254), &"\u{e9}".repeat(127)] {
+    for text in [
+        "a@b",
+        " a@B ",
+        "\u{e9}a",
+        &"a".repeat(254),
+        &"\u{e9}".repeat(127),
+    ] {
         assert_same_text::<LookupAddress>(&address(text));
         let made = LookupAddress::try_from(text.to_owned());
         assert_eq!(made.as_ref().map(LookupAddress::get), Ok(text));

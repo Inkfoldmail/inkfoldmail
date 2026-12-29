@@ -8,7 +8,7 @@ use serde::de::{Deserializer, Error as _};
 use serde::{Deserialize, Serialize};
 
 use super::{Get, GetAnswer, Given, SetError, Updated, closed_list, never_null};
-use crate::{AccountId, AnyId, BytesBetween, FixedBytes, Singleton};
+use crate::{AccountId, AnyId, BytesBetween, Error, FixedBytes, Singleton};
 
 closed_list! {
     /// The members of a [`KeyObject`].
@@ -54,34 +54,54 @@ pub struct KeyObject {
     pub wrapped_arks: Given<WrappedArks>,
 }
 
-/// The arguments of `Key/set`.
+/// The arguments of `Key/set`. They are read only if `ifUnchanged` has exactly the members of the patch, or none
+/// if there is no patch. Whoever writes one keeps to that too: this type does not check it.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(try_from = "KeySetParts", rename_all = "camelCase")]
 pub struct KeySet {
     pub account_id: AccountId,
     /// What the device read before it made the patch.
     pub if_unchanged: KeyHashes,
     /// At most one patch. Another id than `singleton` is `notFound`.
-    #[serde(deserialize_with = "at_most_one")]
     pub update: BTreeMap<AnyId, KeyPatch>,
 }
 
-impl KeySet {
-    /// Whether `ifUnchanged` has exactly the members of the patch, or none if there is no patch. If not, the
-    /// call is `invalidArguments`: whoever answers it asks this before anything else.
-    #[must_use]
-    pub fn names_what_it_replaces(&self) -> bool {
-        let patch = self.update.values().next();
-        let named = &self.if_unchanged;
-        [
+/// The arguments of `Key/set` before the two members are compared.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields, rename_all = "camelCase")]
+struct KeySetParts {
+    account_id: AccountId,
+    if_unchanged: KeyHashes,
+    #[serde(deserialize_with = "at_most_one")]
+    update: BTreeMap<AnyId, KeyPatch>,
+}
+
+/// [`Error::WrongShape`] if `ifUnchanged` does not name exactly what the patch replaces. Otherwise a handler that
+/// compares the hashes it was given would overwrite a member that has none.
+impl TryFrom<KeySetParts> for KeySet {
+    type Error = Error;
+
+    fn try_from(parts: KeySetParts) -> Result<Self, Error> {
+        let patch = parts.update.values().next();
+        let named = &parts.if_unchanged;
+        let named = [
             !named.key_bundle.is_absent(),
             !named.signed_device_list.is_absent(),
             !named.wrapped_arks.is_absent(),
-        ] == [
+        ];
+        let replaced = [
             patch.is_some_and(|patch| patch.key_bundle.is_some()),
             patch.is_some_and(|patch| patch.signed_device_list.is_some()),
             patch.is_some_and(|patch| patch.wrapped_arks.is_some()),
-        ]
+        ];
+        if named != replaced {
+            return Err(Error::WrongShape);
+        }
+        Ok(Self {
+            account_id: parts.account_id,
+            if_unchanged: parts.if_unchanged,
+            update: parts.update,
+        })
     }
 }
 

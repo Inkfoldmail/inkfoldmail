@@ -97,3 +97,51 @@ Tokens are as reported.
 | Review of the whole design pull request | 181k | 16 min |
 
 The other runs have no recorded figure.
+
+## 2026-12-29 · Pull requests merged · CTO
+
+Twenty-six pull requests merged on 2026-12-29, from GitHub's merge times in the time zone of the commits
+(UTC-5), in the order of their merge. The verdicts are those of the reviews posted as comments on each
+pull request.
+
+| Pull request | What | First review | Later review |
+|---|---|---|---|
+| 24 | T12a | approve after fixes | approve |
+| 28 | SCR-040, SCR-041 | approve | none |
+| 25 | T14a | approve after fixes | approve after fixes (the merged head and one sentence of the card) |
+| 31 | SCR-029, the text B5.1 gains | approve | none |
+| 30 | T44a | approve after fixes | approve |
+| 12 | T01b | request changes | four more rounds; the last: approve |
+| 32 | SCR-044 and card T14b | approve after fixes | approve |
+| 33 | plan table | approve after fixes | none posted |
+| 34 | SCR-043 | approve after fixes | none posted; a CTO note says that the fixes are in |
+| 36 | T33a | approve after fixes | approve |
+| 37 | T23a | approve after fixes | approve |
+| 22 | T15a | approve after fixes; held by the CTO | approve |
+| 38 | T20a | approve after fixes | none posted |
+| 35 | T12c1 | approve after fixes | approve |
+| 43 | issue 39 | approve after fixes (the body only) | none posted |
+| 44 | SCR-045 | approve; then held by the CTO | accept (the amendment) |
+| 41 | T14b | approve after fixes | none posted; CTO merge note |
+| 45 | T02e, SCR-048 | approve | none |
+| 40 | T05a, SCR-046 | approve | none |
+| 47 | RFC texts | approve | none |
+| 42 | T22a | approve after fixes | approve |
+| 49 | T27b | approve | none |
+| 48 | T12b2 | approve after fixes | approve |
+| 51 | T15c | approve | none |
+| 50 | T03b | approve | none |
+| 53 | T11a | approve | approve |
+
+- **Agents, tokens and wall-clock time.** Not recorded.
+- **Spend.** Not recorded.
+- **Escalations.** Not recorded here; the decisions of the day are in `docs/company/decisions.md`.
+- **What went wrong.**
+  1. T15a followed its card, and the card's rule was at fault: one bad record could stop the mail behind it. The
+     review of pull request 22 found it; the pull request was held until SCR-043 was accepted.
+  2. SCR-045 was approved and then held: the review of pull request 42 found two gaps in it. It was amended
+     before pull request 44 merged.
+  3. The review of pull request 48 (T12b2) found a test gap that had to be closed before the merge, and a
+     ruling of the CTO whose code did nothing. The ruling was withdrawn.
+  4. Issue 39: the header fuzz target found a forged `Authentication-Results` field that the merged
+     `inkfold-authcheck` did not count as ours. Pull request 43 fixed it; three follow-ups are in issue 46.

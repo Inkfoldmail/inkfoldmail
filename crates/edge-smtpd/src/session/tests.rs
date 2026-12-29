@@ -4,7 +4,8 @@
 mod deadlines;
 pub mod fakes;
 mod limits;
-mod log;
+pub mod log;
+mod mail;
 mod messages;
 mod place;
 mod properties;

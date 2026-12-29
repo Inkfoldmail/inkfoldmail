@@ -2,8 +2,9 @@
 //! The sealed envelope of spec B5.2, step 3, as a container: [`seal`] writes it and [`open`] reads it.
 //!
 //! The header and the order of the reader's checks are those of SCR-046. **Not reviewed by a
-//! cryptographer.** The plaintext and the routing bytes are bytes to this crate: their fields come with
-//! card T05b, and padding with T05c. The interface is provisional until the contracts are frozen.
+//! cryptographer.** The plaintext and the routing bytes are bytes to this crate: the fields of the
+//! plaintext come with card T05d, those of the routing record are in `inkfold-wire`, and padding comes with
+//! T05c. The interface is provisional until the contracts are frozen.
 
 mod error;
 
@@ -15,8 +16,8 @@ pub use error::Error;
 const MAGIC: [u8; 2] = *b"VE";
 const VERSION: u8 = 0x01;
 
-/// The sizes that padding brings a content up to, in bytes, in the order of spec B5.2 step 5. Which
-/// number each has is not decided yet.
+/// The sizes that padding brings a content up to, in bytes, in the order of spec B5.2 step 5. The
+/// number of each is its index here (SCR-047).
 pub const BUCKET_SIZES: [usize; 8] = [
     4 << 10,
     16 << 10,

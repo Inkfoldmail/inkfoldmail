@@ -1274,7 +1274,7 @@ mail, over the same calls. What one changes, the others see.
 
 **An installed app** is on a phone or computer of the member. It keeps the member's key there, so it opens without a password each time. The server never has
 that key. **The web page** comes from the vault at each visit. The first time in a browser something has to give it keys, and a little less than an app has:
-it can read and send, and cannot manage devices or keys. After that the browser stays signed in: it keeps those keys encrypted, and the server keeps a part
+it can read and send, and cannot manage devices or keys. After that the browser stays signed in, as one of the member's devices: it keeps those keys encrypted, and the server keeps a half
 without which they do not open. On a shared computer the member chooses that nothing is kept.
 
 | Step | What happens | State |
@@ -1284,16 +1284,16 @@ without which they do not open. On a shared computer the member chooses that not
 | **Signing in on an app again** | The password, on a device that the account lists | **Fixed** (6.1); the cryptography and the tokens are **Built**, the calls are not |
 | **Switching the page on** | Off at first. The member switches it on in an app, after reading what it costs | **Proposed** |
 | **A web login** | The first time in a browser: login name and password on the page. The page shows a picture. The member opens an app, chooses "Log in on the web" and scans it (on a computer: copies the text beside it into the app). The app hands the page its keys, and the mail opens | **Proposed.** Password alone is the alternative, and is **Open** |
-| **The next visits** | The browser stays signed in, across reloads, tabs and restarts. A new login after a logout, after 30 days without a visit, 180 days in all, a new password, or when an app device was revoked | **Proposed** |
-| **A shared computer** | The box "This is a shared or public computer: do not remember me". Then nothing is kept: closing, logging out, a reload or 12 hours, and the member logs in again | **Proposed** |
-| **A lost computer with a signed-in browser** | In any app: Web, end that browser. What is stored in it can then no longer be opened | **Proposed** |
+| **The next visits** | The browser stays signed in, across reloads, tabs and restarts. A new login after a logout, after 30 days without a visit, after a new password or new reading keys (once a year), when an app device was revoked, or when the browser threw the data away | **Proposed** |
+| **A shared computer** | At the first login the page asks: "Stay signed in on this browser" or "Shared or public computer: forget me". With the second nothing is kept: closing, logging out, a reload or 12 hours ends it | **Proposed** |
+| **A lost computer with a signed-in browser** | In any app: Devices, revoke that browser. What is stored in it can then no longer be opened | **Proposed** |
 | **A lost phone or computer** | On another app: Devices, revoke. It works at once. If it was **stolen**, the member also needs the 24 words and gets new keys, and links the other apps again. If it was the only device: an app, the 24 words and a new password | Revoking: **Fixed** (12.3). That it also signs the member out in every browser, and makes the web words void: **Proposed**. New keys and recovery: **Open** |
 | **A page left open on a shared computer** | It logs itself out after 15 minutes without a key or mouse (a bad computer can stop that timer). If the page was closed, the server ends the session after 30 minutes, and in any case after 12 hours. Any app, and the page itself, shows the open sessions and can end them | **Proposed** |
 | **A lost password** | An app and the 24 words. No administrator and no web page can set a new one | the rule: planned (6.5); the calls **Open** |
 | **A member who has only a browser** | Makes the account once on a borrowed device with the app. There the member can make **twelve web words** on paper. The first login in a browser is then the password and those words. The borrowed device is needed again for a recovery and once a year for new keys | **Proposed** |
 
 **Say it plainly in the UI:** an app keeps stored mail secret even from the person who runs the server. The page cannot: whoever controls the server can change
-it and read the mail of a member who logs in with it, or who only opens it in a browser that stays signed in. The text to show is in SCR-082, part 5.
+it and read the mail of a member who logs in with it, and in a browser that stays signed in each time the page is opened. The text to show is in SCR-082, part 5.
 
 | | Browser | macOS | Windows | iOS | Android |
 |---|---|---|---|---|---|
@@ -1320,19 +1320,19 @@ Build the screens against the mock. Do not build the login into anything real be
 - **Five files:** `/`, `/app.js`, `/app.css`, `/app.wasm` and `/icon.png`. No address has a `?`. No inline script and no `eval`: the content security policy forbids both.
 - **The login: a working design, and Open.** The CEO has not answered whether the password alone is enough the first time, so keep the picture in the mock only
   and easy to take out. `POST /web/login/start` with the login name, then `/web/login/finish`, then ask `/web/collect` every 2 s until the member has confirmed
-  in the app. The answer that brings the tokens also has `deviceId`, the id of this session: send it with each `/auth/refresh` (6.2), and keep it where the tokens
+  in the app. The answer that brings the tokens also has `deviceId`, the id of this browser or session: send it with each `/auth/refresh` (6.2), and keep it where the tokens
   are. Show the picture, the text to copy, and what to do with them. Keep the step that brings the keys apart from the rest of the login: another way may be added.
-  One box, empty at first: "This is a shared or public computer: do not remember me".
+  Ask at each first login, with two buttons of the same size: "Stay signed in on this browser" and "Shared or public computer: forget me".
   `403` `loginFailed` never says why: write "The name or password is wrong, or web access is switched off". For `429` show the wait; a stranger can cause it, so add "The app still works".
 - **No "forgot password?"** Say: "Use the app and your 24 recovery words". **Never ask for the 24 words on the page,** and write that under the login.
-- **Two forms.** The remembered browser is the default; the box chooses the session that forgets. The rules are in SCR-082, 1.10, and SCR-066, point d.
+- **Two forms.** "Stay signed in" makes the browser one of the member's 16 devices; "forget me" makes a session. The rules are in SCR-082, 1.10, and SCR-066, point d.
 
   | | A remembered browser | A session that forgets |
   |---|---|---|
   | Stored | in IndexedDB: two keys that no script can read, the keys to the mail **encrypted**, the tokens, `deviceId`. **Never mail, subjects or a search index** | nothing at all |
-  | At each visit | refresh if needed, `POST /web/part`, open the keys in memory. Never store the answer of `/web/part` | the whole login |
-  | Tabs | one login for all. Refresh and store the new pair under `navigator.locks`. One tab holds the WebSocket and tells the others | each tab logs in for itself, at most 4 |
-  | Ends | logout, "end" from another device, 30 days without a visit, 180 days in all, a new password, a revoked app device | the same causes; 30 minutes without a refresh, 12 hours in all |
+  | When the page is opened | refresh; the answer also has `part`, the server's half; open the keys in memory. **Never store `part`** | the whole login |
+  | Tabs | one login for all. Refresh and store the new pair under `navigator.locks`. A new tab asks the open ones for `part` first. One tab holds the WebSocket and tells the others | each tab logs in for itself, at most 4 |
+  | Ends | logout (which revokes the browser), a revocation in an app, 30 days without a visit, a new password, a revoked app device, an old refresh token that comes back | the same causes; 30 minutes without a refresh, 12 hours in all |
   | 15 minutes without a key or mouse | nothing | log out |
   | Before a reload | warn if something is unsaved | **always** ask |
 
@@ -1340,7 +1340,7 @@ Build the screens against the mock. Do not build the login into anything real be
   `sessionStorage`, cookie, cache or service worker in either form. Open messages and drafts inside the page.
 - **When a remembered browser is signed out,** a call gives `invalid_token` also after a refresh. Delete the store, tell the other tabs, and show "You were
   signed out in this browser" with the reasons that there can be. **When the store is simply gone** (Safari deletes it after seven days of use without a visit,
-  a private window was closed, the member cleared it) show the login and one line on why that happens. If the store cannot be written, go on as a session that
+  a private window was closed, the member cleared it; it will happen) show the login and one line on why that happens. If the store cannot be written, go on as a session that
   forgets and say "This browser cannot remember you".
 - **Where am I signed in?** `GET /web/sessions` and `POST /web/end`, in the apps and on the page.
 - **The end.** "Log out" in every view; delete the store, then load the page anew. In a session that forgets drop the keys on `pagehide` too. On a `pageshow`

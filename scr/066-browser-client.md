@@ -19,11 +19,11 @@ A later message the same day: "UI will be on same server, however, the apps can 
 
 Asked then "the web page: stay signed in on the same browser like Gmail, or log in each time it's opened?", the CEO answered: "stay signed in like gmail".
 
-**The CTO's reading, not the CEO's words:** the browser app is a web page at an address, and not an extension. A browser on which a member has logged in stays signed in. On a shared computer the member can choose a session that forgets. The page works from any computer, so from the public Internet. *Corrected:* the first reading was that members log in each time and that nothing stays in the browser. It was wrong: the first sentence can be read both ways.
+**The CTO's reading, not the CEO's words:** the browser app is a web page at an address, and not an extension. A browser on which a member has logged in stays signed in. On a shared computer the member can choose a session that forgets. The page works from any computer, so from the public Internet.
 
-**Proposed here:** of the install's two hosts the vault serves the page, on one origin with the API. A page is a *web session*, not a lasting device, also in a browser that stays signed in. The keys that open mail are readable in memory only; in a remembered browser they lie encrypted, and open only with a part that the vault holds (SCR-082, 1.10). The WebSocket takes the token and the proof as subprotocols. How a member logs in, what a session is given, the name, the certificate, the way through the edge and the changed invariants are SCR-082.
+**Proposed here:** of the install's two hosts the vault serves the page, on one origin with the API. A browser that stays signed in is a **device of its own kind** in the signed device list, confirmed by an app and without the account key. On a shared computer the page is a *web session* that forgets. The keys that open mail are readable in memory only; in a remembered browser they lie encrypted, and open only with a half that the vault holds (SCR-082, 1.10). The WebSocket takes the token and the proof as subprotocols. How a member logs in, what a session is given, the name, the certificate, the way through the edge and the changed invariants are SCR-082.
 
-**The price:** whoever controls the server that sends the page can change it, and then reads all mail of a member who logs in with it, or opens it in a remembered browser. Native apps keep the promise.
+**The price:** whoever controls the server that sends the page can change it, and then reads all mail of a member who logs in with it, or whose browser is remembered, each time the page is opened. Native apps keep the promise.
 
 ## a. Who serves the code
 
@@ -96,19 +96,19 @@ A page can give `new WebSocket` an address and a list of subprotocols, and no he
 
 **The session's key.** `generateKey({name:"Ed25519"}, false, ["sign","verify"])`: a script can use the private key and cannot read it. It is made at each login. In a session that forgets it is **never stored** and lives as long as the page. In a remembered browser it is kept in IndexedDB as a key that no script can read (SCR-082, 1.10). The proofs are those of SCR-045. Chrome and Edge 137, Firefox 129 or Safari 17 at least (*observed*, MDN); an older browser is refused with a plain sentence. 50 signatures from each engine pass `verify_strict` (*run*).
 
-**There are two forms, and the member chooses at the login** (SCR-082, 1.10). The remembered browser is the default.
+**There are two forms, and the page asks at each first login which one** (SCR-082, 1.10): "Stay signed in on this browser" or "Shared or public computer: forget me".
 
 | Event | A remembered browser |
 |---|---|
 | **A second tab, a reload, a closed browser, a restart** | No login. All tabs share one login, one refresh token and one WebSocket, under `navigator.locks` |
-| **Logout** | In one tab it signs out all. The page deletes its store, and then loads itself anew. If the logout has no good answer, the store is deleted all the same: without it nobody can use the session, which the vault forgets after 30 days |
-| **Ended from another device, 30 days without use, 180 days in all, a new password** | The page is out at the next call, deletes its store and says why that can be |
+| **Logout** | In one tab it signs out all. The page deletes its store, and then loads itself anew. It ends the device on the server too. If the logout has no good answer, the keys to the mail are deleted all the same, the page says "not known", and it tries again when it is next opened |
+| **Revoked from another device, 30 days without a visit, a new password** | The page is out at the next call, deletes its store and says why that can be |
 | **The browser deletes the data by itself; a private window** | A login. SCR-082, 1.10, has the cases and what the member sees |
-| **No key or mouse** | Nothing. The computer's own lock is the protection, and the page says so at the login |
+| **No key or mouse** | Nothing. The computer's own lock is the protection, and the member is told |
 
-**Stored in a remembered browser:** two keys that no script can read, the web keys as a ciphertext, the tokens and the session's id, in IndexedDB. **No mail, no subject and no search index.** Still no `localStorage`, `sessionStorage`, cookie, cache or service worker.
+**Stored in a remembered browser:** two keys that no script can read, the web keys as a ciphertext, the tokens and the device's id, in IndexedDB. **No mail, no subject and no search index.** Still no `localStorage`, `sessionStorage`, cookie, cache or service worker.
 
-**The rest of this point is the session that forgets,** the choice "This is a shared or public computer".
+**The rest of this point is the session that forgets,** the choice "Shared or public computer: forget me".
 
 **Nothing is stored:** no IndexedDB, `localStorage`, `sessionStorage`, cookie, cache or service worker. Keys, tokens, mail and the search over it are in memory.
 
@@ -136,15 +136,15 @@ A page can give `new WebSocket` an address and a list of subprotocols, and no he
 
 | Option | Verdict |
 |---|---|
-| (1) A lasting device, one of the 16, with the account key on the disk | Rejected, also for a browser that stays signed in: with the account key a changed page could add a device of its own for good (SCR-082, 1.10, option 4) |
+| (1) A device with the account key on the disk, as an app is | Rejected: with the account key a changed page could add a device of its own for good (SCR-082, 1.10, option 4) |
 | (2) A session that is handed the account key (ARK) in memory | Rejected in favour of (3). The ARK opens the AIK, and with it a changed page could add a device of its own for good |
-| **(3) A session that is handed the reading keys, and neither the ARK nor the AIK's secret half,** remembered or not | **Recommended.** SCR-082 has the list and the ways to hand them over |
+| **(3) A browser that is handed the reading keys, and neither the ARK nor the AIK's secret half:** a listed device of its own kind if it stays signed in, a session if it forgets | **Recommended.** SCR-082 has the list and the ways to hand them over |
 
-So a web session reads, sends, moves and labels mail. It does **not** add or revoke devices, replace keys, release an address or change the password. **It never asks for the 24 recovery words, and the page says so.** Those need a native app or the command-line client. Administration is not served to a web session either.
+So the page reads, sends, moves and labels mail. It does **not** add or revoke devices, replace keys, release an address or change the password. **It never asks for the 24 recovery words, and the page says so.** Those need a native app or the command-line client. Administration is not served to a web session either.
 
 *What stays weaker than an app* (*worked out*): a session that forgets cannot notice that the vault shows an older state than yesterday; a remembered browser notices it for the KeyBundle only. The page must load mail again at each visit, and searches only what it has loaded.
 
-**A shared or strange computer.** A bad program, a bad browser or an extension with broad permissions sees the password and everything on the screen, and can take the reading keys. No page can prevent that. Saved attachments stay on that computer. The page says both at the login, has the box "This is a shared or public computer: do not remember me", and offers "log out" in every view. SCR-082 says what a stolen password alone is worth.
+**A shared or strange computer.** A bad program, a bad browser or an extension with broad permissions sees the password and everything on the screen, and can take the reading keys. No page can prevent that. Saved attachments stay on that computer. The page says both at the login, asks "Stay signed in on this browser" or "Shared or public computer: forget me", and offers "log out" in every view. SCR-082 says what a stolen password alone is worth.
 
 *Judgment*, high confidence for (3).
 
@@ -154,7 +154,7 @@ SCR-082, 1.1 to 1.3, and SCR-079 (**proposed**, pull request 125). In short: a n
 
 ## g. Files, and content that nobody can trust
 
-**No server change.** Blobs are ciphertext, `application/octet-stream`, `nosniff`, `attachment` and `no-store`, and the address of a blob opened by hand gets `401`. **This matters more now,** because the page lives on that origin: a blob shown as HTML would run with the keys in reach. `%2F` in a path arrives unchanged (*run*, both engines).
+**No server change.** Blobs are ciphertext, `application/octet-stream`, `nosniff`, `attachment` and `no-store`, and the address of a blob opened by hand gets `401`. **This matters more now,** because the page lives on that origin: a blob shown as HTML would run with the keys in reach, **and in a remembered browser with keys that last** (SCR-082, 1.10). `%2F` in a path arrives unchanged (*run*, both engines).
 
 **For the page's card:**
 - No `Expect` and no streamed body over HTTP/1.1 (*observed*). Refresh the token and send `GET /.well-known/jmap` right before a large upload; the body is a `Blob`. Hash in pieces with `sha2` in WebAssembly: `crypto.subtle.digest` takes no stream.

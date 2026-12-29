@@ -74,7 +74,7 @@ names what is deferred.
    Later that day, asked "the web page: stay signed in on the same browser like Gmail, or log in each time it's opened?": "stay signed in like gmail".
    *The CTO's reading, not the CEO's words:* the browser app is a page and not an extension, and the install serves it itself. A
    browser on which a member has logged in stays signed in, with a session that forgets as the choice for a shared computer. The
-   page works from any computer, so from the public Internet. (The first reading, a login each time, was wrong.)
+   page works from any computer, so from the public Internet.
    *Proposed and not in force (SCR-066 and SCR-082):* the vault serves the page on a name of its own, off by default for the
    install and for each member; Web Push comes later. *Open:* whether the password alone opens mail there. Until the CEO
    answers, the decision of 2026-12-28 stands: it does not. SCR-066, point i, lists what is missing for each native platform.

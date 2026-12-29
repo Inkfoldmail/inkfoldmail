@@ -275,14 +275,16 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   (design B, row 8).
 - **A stolen device whose keys were copied is cut off only by a reset,** and a reset needs the words (point
   6, CTO decision H43). After it, every other device of the account is linked again.
-- **The web page is a session and no device** (*proposed*, SCR-066 and SCR-082; ADR-020, point 8). The vault serves it. It
+- **The web page never has the account key** (*proposed*, SCR-066 and SCR-082; ADR-020, point 8). The vault serves it. It
   needs, at the first login on a browser, the password and more. The directive of 2026-12-28 has "an existing trusted device or
   the member’s independently held recovery secret"; a confirmation on a device of the member is the first of the two. Twelve
   *web words* on paper are a proposal, and whether they count as the second is not settled. The page is handed the keys that
   read and send mail, never the ARK, the AIK's secret half or the 24 words. The browser then stays signed in (the CEO, 2026-12-29:
-  "stay signed in like gmail"): it keeps those keys encrypted, and they open only with a part that the vault holds and can
-  destroy. On a shared computer the member can choose a session that keeps nothing.
-  **Whoever controls the vault can change the page and take those reading keys from a member who logs in or opens it.** So INV-3 and
+  "stay signed in like gmail"). It is a device of its own kind in the signed list, confirmed by a device of the member and one of
+  the 16, so it opens mail as an "existing trusted device" (*the CTO's reading*). It keeps those keys encrypted, and they open
+  only with a half that the vault holds and deletes when the browser is revoked. On a shared computer the member can choose a
+  session that keeps nothing.
+  **Whoever controls the vault can change the page and take those reading keys from a member who logs in, or whose browser is remembered, each time the page is opened.** So INV-3 and
   INV-12 need new words for members who switch the page on, and they are told first. Native apps are not affected. Until
   both requests are accepted no such page is built.
 - **R-06 is closed:** nothing on the vault unwraps under a password, so guessing passwords yields only a

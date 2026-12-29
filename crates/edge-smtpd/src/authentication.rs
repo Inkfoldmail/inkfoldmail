@@ -26,10 +26,11 @@ pub const LIMITS: Limits = Limits {
     query_time: Duration::from_secs(5),
     // RFC 7208, 4.6.4.
     total_time: Duration::from_secs(20),
-    // It counts every TXT record of a name, so a smaller one costs real domains their SPF result. Answers built for
-    // it take a session to 2.7 MB, over the 1.5 MB in B1.3 (`plan/status/T12b1.md`).
+    // It counts every TXT record of a name, so a smaller one costs real domains their SPF result
+    // (`plan/status/T12b1.md`).
     answer_bytes: 8_192,
     answer_records: 100,
+    // Measured: answers built for it take a session to 1.4 MB, of the 1.5 MB in B1.3 (`plan/status/T10c.md`).
     // Ordinary mail fits: an SPF record and ten includes of 450 bytes with the shortest terms, four RSA keys and two
     // policies weigh under 48,000 (card T10c, OP-29).
     all_answers: 65_536,

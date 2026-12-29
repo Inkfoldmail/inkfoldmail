@@ -188,6 +188,7 @@ pub(crate) const WIDE: Limits = Limits {
     total_time: Duration::from_secs(1000),
     answer_bytes: 65_536,
     answer_records: 1000,
+    all_answers: 1 << 24,
     header_bytes: 1 << 20,
     from_bytes: 1 << 16,
 };

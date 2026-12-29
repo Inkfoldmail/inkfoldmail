@@ -220,13 +220,14 @@ The claims in that proof:
 The answer is `200` with a new pair, in the form shown under Login. **Follow these steps exactly.** The server revokes the device if an old
 refresh token comes more than 120 s after a token of a newer pair, **access or refresh**, was first used. It takes that as theft.
 
-1. Run **one refresh at a time**. All other calls wait for it. Refresh shortly before the token ends, and before a large upload. The access token
-   that you have stays good until it expires, so a running upload and the WebSocket go on.
+1. Run **one refresh at a time for the whole device: over all windows and processes of the app, with one shared store of tokens.** Two
+   windows that refresh side by side can get this device revoked. All other calls wait for the refresh. Refresh shortly before the token
+   ends, and before a large upload. The access token that you have stays good until it expires, so a running upload and the WebSocket go on.
 2. Repeat it only after a timeout or the wait of a `429`, with the same refresh token and a new proof.
 3. **Only the answer to your latest refresh counts.** Drop an answer to a refresh that you gave up, or that you began before a login.
 4. Store the new pair safely **before** you use it, **with the `Date` of the answer that brought it** (also after a login).
-   **Keep the older refresh token too.**
-5. Once a request with the new pair has been accepted, delete the older refresh token and never send it again.
+   **Keep exactly one older refresh token too: the one that you sent to get this pair.** Delete any that you kept before it.
+5. Once a request with the new pair has been accepted, a refresh included, delete the older refresh token and never send it again.
 6. If the new access token **and** the new refresh token both get `invalid_token`, send the kept older one, once. If that fails too, ask
    for the password. If you keep no older one, ask for the password at once.
 7. **One exception to step 6.** Compare the `Date` of the answer that refused the new refresh token with the `Date` that you stored with it. If
@@ -251,8 +252,14 @@ DPoP: <proof>
 `204`, without a body. All tokens of this device end and its WebSocket closes. The device stays registered.
 
 **If the access token has expired, refresh first (6.2) and then log out with the new one.** Do the same if the logout gets `401`
-`invalid_token`. Otherwise the refresh token stays good on the server for up to 30 days. If the refresh ends in `invalid_token` too, take the
-logout as done and do not ask for the password.
+`invalid_token`. Otherwise the refresh token stays good on the server for up to 30 days. If the refresh ends in `invalid_token` too,
+after steps 6 and 7 of 6.2, take the logout as done and do not ask for the password.
+
+- **After `204`, or when you take the logout as done, delete every stored token,** the kept older one included.
+- **No answer, `429`, `403` `accountSuspended` or `forbidden`, `500` or `503`, to the logout or to the refresh before it: the logout has not
+  happened.** Keep the tokens, say so and try again. If you delete them here, the refresh token stays good on the server for up to 30 days.
+- A logout that you only take as done is no proof that every token is dead: when the server's clock was wrong, or a token was stolen, one can
+  live on until the next login on this device.
 
 ### 6.4 A new password
 

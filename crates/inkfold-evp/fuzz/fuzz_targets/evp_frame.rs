@@ -1,10 +1,11 @@
 #![forbid(unsafe_code)]
 #![no_main]
-//! Any bytes as frames of both directions, on the link to the vault and on the sockets of `edge-keyd` and
-//! `edge-spool`: as they are, and with a right `len` in front, since random bytes rarely carry one. A frame that
+//! Any bytes as frames of both directions, on the link to the vault and on the sockets of `edge-keyd`,
+//! `edge-spool` and `vault-auth`: as they are, and with a right `len` in front, since random bytes rarely carry one. A frame that
 //! is accepted costs its bytes and has one form: written again it gives them. The two readers of a first frame on
 //! the link take what the link's readers take, and nothing else. The counter over the records takes frame after frame.
 
+use inkfold_evp::{AuthToCore, CoreToAuth};
 use inkfold_evp::{
     Budget, EdgeToVault, First, FrameError, Hello, KeydToSession, Records, SessionToKeyd,
     SessionToSpool, SpoolToSession, VaultToEdge, Welcome,
@@ -31,6 +32,12 @@ fn read(input: &[u8]) {
     check(input, &budget, answer, |frame, out| frame.write(out));
     let mut budget = Budget::new(BUDGET);
     let answer = SpoolToSession::read(input, &mut budget);
+    check(input, &budget, answer, |frame, out| frame.write(out));
+    let mut budget = Budget::new(BUDGET);
+    let answer = CoreToAuth::read(input, &mut budget);
+    check(input, &budget, answer, |frame, out| frame.write(out));
+    let mut budget = Budget::new(BUDGET);
+    let answer = AuthToCore::read(input, &mut budget);
     check(input, &budget, answer, |frame, out| frame.write(out));
 }
 

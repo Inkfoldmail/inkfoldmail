@@ -1,5 +1,7 @@
 use std::{fmt, io};
 
+use rusqlite::ffi;
+
 /// Why the store refused or failed. It carries no path, no id and no text from the input (INV-7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreError {
@@ -7,7 +9,7 @@ pub enum StoreError {
     OverBudget,
     /// The disk is full, or the disk quota of the process is.
     NoSpace,
-    /// The account has no directory.
+    /// The account has no directory, or no database: no file, or one too short to be a database.
     NoSuchAccount,
     NoSuchBlob,
     /// A blob, or a temporary file, of this id is there already. It was not touched.
@@ -16,6 +18,25 @@ pub enum StoreError {
     Reader(io::ErrorKind),
     /// Any other failure of the disk.
     Disk(io::ErrorKind),
+    /// The data directory is not an absolute path.
+    RelativePath,
+    /// No connection, or no lock on the database, in time.
+    Busy,
+    /// The source of connections could not open the database.
+    NoConnection,
+    /// This setting of a connection is not as the store needs it: the five of B5.5, the busy timeout, and
+    /// `ignore_check_constraints`, which must be off.
+    Setting(&'static str),
+    /// A connection holds a temporary table, index, trigger or view.
+    TemporaryObjects,
+    /// The database has a lower version than this program, 0 included.
+    NotMigrated,
+    /// The database is newer than this program.
+    DatabaseNewer,
+    /// The tables were to be made in a database that is not empty.
+    DatabaseInUse,
+    /// Any other failure of the database, with the extended result code of `SQLite`, or 1 if it has none.
+    Database(i32),
 }
 
 /// For errors of the disk only: one of the caller's reader is a [`StoreError::Reader`].
@@ -24,6 +45,23 @@ impl From<io::Error> for StoreError {
         match error.kind() {
             io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Self::NoSpace,
             kind => Self::Disk(kind),
+        }
+    }
+}
+
+/// Keeps the numeric code only: the rest of a `rusqlite` error can hold the path, the SQL or a value.
+impl From<rusqlite::Error> for StoreError {
+    fn from(error: rusqlite::Error) -> Self {
+        let code = match error {
+            rusqlite::Error::SqliteFailure(error, _)
+            | rusqlite::Error::SqlInputError { error, .. } => error.extended_code.into(),
+            _ => ffi::SQLITE_ERROR,
+        };
+        // The low byte is the primary code: busy has several extended ones.
+        match code & 0xff {
+            ffi::SQLITE_FULL => Self::NoSpace,
+            ffi::SQLITE_BUSY => Self::Busy,
+            _ => Self::Database(code),
         }
     }
 }
@@ -38,6 +76,15 @@ impl fmt::Display for StoreError {
             Self::BlobExists => f.write_str("blob exists already"),
             Self::Reader(kind) => write!(f, "reading the input failed: {kind}"),
             Self::Disk(kind) => write!(f, "disk failure: {kind}"),
+            Self::RelativePath => f.write_str("the data directory must be an absolute path"),
+            Self::Busy => f.write_str("the account is busy"),
+            Self::NoConnection => f.write_str("the account database could not be opened"),
+            Self::Setting(name) => write!(f, "setting not in force: {name}"),
+            Self::TemporaryObjects => f.write_str("the connection holds temporary objects"),
+            Self::NotMigrated => f.write_str("the account database is not migrated"),
+            Self::DatabaseNewer => f.write_str("the account database is newer than this program"),
+            Self::DatabaseInUse => f.write_str("the database is not empty"),
+            Self::Database(code) => write!(f, "database failure with SQLite code {code}"),
         }
     }
 }

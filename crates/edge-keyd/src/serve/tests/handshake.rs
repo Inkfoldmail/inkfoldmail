@@ -7,11 +7,11 @@ use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, Server
 use rustls::crypto::aws_lc_rs::default_provider;
 use rustls::crypto::{WebPkiSupportedAlgorithms, verify_tls13_signature_with_raw_key};
 use rustls::pki_types::{CertificateDer, ServerName, SubjectPublicKeyInfoDer, UnixTime};
-use rustls::server::AlwaysResolvesServerRawPublicKeys;
+use rustls::server::{AlwaysResolvesServerRawPublicKeys, NoServerSessionStorage};
 use rustls::sign::{CertifiedKey, SigningKey};
 use rustls::{
-    CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, Error, NamedGroup,
-    ServerConfig, ServerConnection, SignatureAlgorithm, version,
+    CertificateError, ClientConfig, ClientConnection, DigitallySignedStruct, Error, HandshakeKind,
+    NamedGroup, ServerConfig, ServerConnection, SignatureAlgorithm, version,
 };
 
 use super::*;
@@ -38,12 +38,10 @@ impl Remote {
         let mut stream = std::os::unix::net::UnixStream::connect(&self.path)?;
         stream.set_read_timeout(Some(self.deadline))?;
         stream.write_all(&frame(self.scheme.into(), hash))?;
-        let mut head = [0; 3];
-        stream.read_exact(&mut head)?;
-        assert_eq!(head[0], 0);
-        let mut signature = vec![0; u16::from_be_bytes([head[1], head[2]]).into()];
-        stream.read_exact(&mut signature)?;
-        Ok(signature)
+        match read_reply(&mut stream)? {
+            Reply::Signature(signature) => Ok(signature),
+            other => panic!("{other:?}"),
+        }
     }
 }
 
@@ -140,28 +138,51 @@ macro_rules! pass {
     };
 }
 
-/// One handshake with a client that pins the key made from 7. Gives the group that it chose.
-fn shake(kind: Kind, signer: Remote) -> Result<NamedGroup, Error> {
+/// A client that pins the key made from 7, with the session store that `rustls` gives it.
+fn client_config(kind: Kind) -> Result<Arc<ClientConfig>, Error> {
     let provider = Arc::new(default_provider());
-    let spki = kind.spki(7);
     let pinned = Pinned {
-        spki: spki.clone(),
+        spki: kind.spki(7),
         algorithms: provider.signature_verification_algorithms,
     };
-    let client = ClientConfig::builder_with_provider(Arc::clone(&provider))
+    let client = ClientConfig::builder_with_provider(provider)
         .with_protocol_versions(&[&version::TLS13])?
         .dangerous()
         .with_custom_certificate_verifier(Arc::new(pinned))
         .with_no_client_auth();
-    let certified = CertifiedKey::new(vec![CertificateDer::from(spki)], Arc::new(signer));
+    Ok(Arc::new(client))
+}
+
+/// A server as `rustls` makes it: it gives tickets and takes them.
+fn server_with_tickets(kind: Kind, signer: Remote) -> Result<ServerConfig, Error> {
+    let spki = CertificateDer::from(kind.spki(7));
+    let certified = CertifiedKey::new(vec![spki], Arc::new(signer));
     let resolver = AlwaysResolvesServerRawPublicKeys::new(Arc::new(certified));
-    let server = ServerConfig::builder_with_provider(provider)
-        .with_protocol_versions(&[&version::TLS13])?
-        .with_no_client_auth()
-        .with_cert_resolver(Arc::new(resolver));
+    Ok(
+        ServerConfig::builder_with_provider(Arc::new(default_provider()))
+            .with_protocol_versions(&[&version::TLS13])?
+            .with_no_client_auth()
+            .with_cert_resolver(Arc::new(resolver)),
+    )
+}
+
+/// The server of port 25: no ticket and no resumption (SCR-051, section 7).
+fn server_config(kind: Kind, signer: Remote) -> Result<Arc<ServerConfig>, Error> {
+    let mut server = server_with_tickets(kind, signer)?;
+    server.send_tls13_tickets = 0;
+    server.max_tls13_tickets = 0;
+    server.session_storage = Arc::new(NoServerSessionStorage {});
+    Ok(Arc::new(server))
+}
+
+/// One whole handshake. Gives the client's side of it.
+fn connect(
+    client: &Arc<ClientConfig>,
+    server: &Arc<ServerConfig>,
+) -> Result<ClientConnection, Error> {
     let name = ServerName::try_from("edge.test").unwrap();
-    let mut client = ClientConnection::new(Arc::new(client), name)?;
-    let mut server = ServerConnection::new(Arc::new(server))?;
+    let mut client = ClientConnection::new(Arc::clone(client), name)?;
+    let mut server = ServerConnection::new(Arc::clone(server))?;
     for _ in 0..3 {
         pass!(client, server);
         pass!(server, client);
@@ -171,11 +192,17 @@ fn shake(kind: Kind, signer: Remote) -> Result<NamedGroup, Error> {
         client.protocol_version(),
         Some(rustls::ProtocolVersion::TLSv1_3)
     );
+    Ok(client)
+}
+
+/// One handshake with a new client. Gives the group that it chose.
+fn shake(kind: Kind, signer: Remote) -> Result<NamedGroup, Error> {
+    let client = connect(&client_config(kind)?, &server_config(kind, signer)?)?;
     Ok(client.negotiated_key_exchange_group().unwrap().name())
 }
 
 fn daemon(kind: Kind, seed: u8) -> Running {
-    start_with(TestFrames, kind.load(seed), FakeAudit::default(), |_| {})
+    start_with(IpcFrames, kind.load(seed), FakeAudit::default(), |_| {})
 }
 
 #[test]
@@ -186,6 +213,39 @@ fn handshake_with_the_key_in_the_daemon() {
         assert_eq!(group, Ok(NamedGroup::X25519MLKEM768), "{kind:?}");
         assert_eq!(running.outcomes(), [Outcome::Signed]);
     }
+}
+
+#[test]
+fn handshake_without_a_ticket_and_the_second_asks_for_a_second_signature() {
+    let running = daemon(P256, 7);
+    let client = client_config(P256).unwrap();
+    let server = server_config(P256, Remote::new(P256, &running.path)).unwrap();
+    for signatures in 1..=2 {
+        let connection = connect(&client, &server).unwrap();
+        assert_eq!(connection.tls13_tickets_received(), 0);
+        assert_eq!(connection.handshake_kind(), Some(HandshakeKind::Full));
+        assert_eq!(running.outcomes(), vec![Outcome::Signed; signatures]);
+    }
+}
+
+#[test]
+fn handshake_with_a_ticket_of_another_server_asks_for_a_signature() {
+    let (running, other) = (daemon(P256, 7), daemon(P256, 7));
+    let client = client_config(P256).unwrap();
+    let with_tickets = server_with_tickets(P256, Remote::new(P256, &other.path)).unwrap();
+    let with_tickets = Arc::new(with_tickets);
+    // The tickets are good: where they come from, the second handshake needs no signature.
+    for kind in [HandshakeKind::Full, HandshakeKind::Resumed] {
+        let connection = connect(&client, &with_tickets).unwrap();
+        assert_eq!(connection.handshake_kind(), Some(kind));
+        assert!(connection.tls13_tickets_received() > 0);
+        assert_eq!(other.outcomes(), [Outcome::Signed]);
+    }
+    let server = server_config(P256, Remote::new(P256, &running.path)).unwrap();
+    let connection = connect(&client, &server).unwrap();
+    assert_eq!(connection.handshake_kind(), Some(HandshakeKind::Full));
+    assert_eq!(connection.tls13_tickets_received(), 0);
+    assert_eq!(running.outcomes(), [Outcome::Signed]);
 }
 
 #[test]

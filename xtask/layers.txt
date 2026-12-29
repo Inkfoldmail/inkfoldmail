@@ -109,3 +109,5 @@ dev-allow inkfold-classify proptest
 # Not in B4: task card T13a. The provider is a feature of rustls and has no name here.
 allow edge-keyd inkfold-obs tokio rustls
 dev-allow edge-keyd proptest
+# Card T13b1: the frames of SCR-051.
+allow edge-keyd inkfold-evp

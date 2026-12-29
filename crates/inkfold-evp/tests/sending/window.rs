@@ -297,3 +297,38 @@ fn the_time_after_a_nack_does_not_overflow() {
     );
     assert_eq!(window.next_send(Duration::MAX), Some(Duration::MAX));
 }
+
+/// SCR-043, the edge's duty 5. A step comes from a `Nack` or from a lost link.
+#[test]
+fn a_record_may_be_bad_from_its_eighth_step_until_it_is_delivered() {
+    for lost in [false, true] {
+        let mut window = holding(2);
+        let mut now = s(0);
+        assert!(window.send(now) == Some(key(0)));
+        assert!(window.send(now) == Some(key(1)));
+        assert_eq!(window.ack(key(1)), Answer::Delivered);
+        for step in 1..=10 {
+            if lost {
+                window.link_down(now);
+                window.link_up();
+            } else {
+                assert_eq!(window.nack(key(0), 0, now), Answer::WaitsAgain);
+            }
+            assert_eq!(window.may_be_bad(), usize::from(step >= 8), "{step}");
+            now += s(600);
+            assert!(window.send(now) == Some(key(0)));
+            assert_eq!(window.may_be_bad(), usize::from(step >= 8), "{step}");
+        }
+        assert_eq!(window.ack(key(0)), Answer::Delivered);
+        assert_eq!(window.may_be_bad(), 0);
+    }
+}
+
+/// A long `retry_after_s` is the vault's wish, and no step of the record.
+#[test]
+fn a_record_that_the_vault_wants_later_is_not_a_bad_one() {
+    let mut window = holding(3);
+    assert_eq!(send_all(&mut window, s(0)), [0, 1, 2]);
+    assert_eq!(window.nack(key(0), 86_400, s(0)), Answer::WaitsAgain);
+    assert_eq!(window.may_be_bad(), 0);
+}

@@ -10,9 +10,11 @@ fn inv_5_connections_of_one_role() {
     let mut third = running.connect();
     third.send(&[0xff; 9]);
     assert_eq!(third.reply(), Reply::Closed);
+    wait_until(|| running.entries().len() == 3);
     let refused = running.entries().pop().unwrap();
     assert_eq!(refused.outcome, Outcome::TooManyConnections);
-    assert_eq!(refused.role, Some(Role::EdgeSmtpd));
+    assert_eq!(refused.caller, Caller::Known(Role::EdgeSmtpd));
+    assert_eq!(refused.count, 1);
     // The place is free as soon as the end of the old connection is seen.
     first.0.shutdown(std::net::Shutdown::Write).unwrap();
     assert_eq!(first.reply(), Reply::Closed);
@@ -20,28 +22,26 @@ fn inv_5_connections_of_one_role() {
     assert!(second.signs());
 }
 
-/// The UIDs are given here, because two real ones need root (owed by card T13b).
+/// The UIDs are given here, because two real ones need root (see `uids.rs`).
 #[test]
 fn inv_5_a_full_role_does_not_stop_the_other() {
     let mut settings = settings(71);
     settings.edge_smtpd.connections = 1;
     settings.edge_out.connections = 1;
-    let daemon = Daemon::new(settings, P256.load(7), TestFrames, FakeAudit::default()).unwrap();
-    runtime().block_on(async {
-        let smtpd = daemon.admit(Some(71)).await;
-        assert!(smtpd.is_some());
-        assert!(daemon.admit(Some(71)).await.is_none());
-        let (role, _place) = daemon.admit(Some(72)).await.unwrap();
-        assert_eq!(role, Role::EdgeOut);
-        assert!(daemon.admit(Some(72)).await.is_none());
-        drop(smtpd);
-        assert!(daemon.admit(Some(71)).await.is_some());
-    });
+    let daemon = Daemon::new(settings, P256.load(7), IpcFrames, FakeAudit::default()).unwrap();
+    let smtpd = daemon.admit(Some(71));
+    assert!(smtpd.is_some());
+    assert!(daemon.admit(Some(71)).is_none());
+    let (role, _place) = daemon.admit(Some(72)).unwrap();
+    assert_eq!(role, Role::EdgeOut);
+    assert!(daemon.admit(Some(72)).is_none());
+    drop(smtpd);
+    assert!(daemon.admit(Some(71)).is_some());
 }
 
 #[test]
 fn inv_5_requests_of_one_role_on_all_its_connections() {
-    let running = start(|settings| settings.edge_smtpd.requests = 3);
+    let running = start(|settings| settings.sign_tls_requests = 3);
     let (mut first, mut second) = (running.connect(), running.connect());
     assert!(first.signs());
     // A refused request counts too.
@@ -55,12 +55,12 @@ fn inv_5_requests_of_one_role_on_all_its_connections() {
 fn inv_5_the_next_window_starts_from_zero() {
     let window = Duration::from_millis(300);
     let running = start(|settings| {
-        settings.edge_smtpd.requests = 0;
+        settings.sign_tls_requests = 0;
         settings.window = window;
     });
     assert_eq!(running.connect().ask(SCHEME, &HASH), OVER_LIMIT);
     let running = start(|settings| {
-        settings.edge_smtpd.requests = 1;
+        settings.sign_tls_requests = 1;
         settings.window = window;
     });
     let mut client = running.connect();
@@ -76,10 +76,10 @@ fn inv_5_the_budget_is_charged_before_the_bytes_come() {
     let mut client = running.connect();
     assert!(matches!(client.ask(SCHEME, &[9; 48]), Reply::Signature(_)));
     // One byte more than the budget is announced, and nothing is sent after that.
-    client.send(&u16::try_from(BUDGET - 1).unwrap().to_be_bytes());
+    client.send(&[0, 0, 0, 54]);
     assert_eq!(client.reply(), Reply::Closed);
     let mut client = running.connect();
-    client.send(&[0xff, 0xff]);
+    client.send(&[0xff; 4]);
     assert_eq!(client.reply(), Reply::Closed);
     assert_eq!(
         running.outcomes(),
@@ -146,7 +146,7 @@ impl Frames for ReadsNothing {
         stream: &mut (impl AsyncWrite + Unpin + Send),
         answer: &Answer,
     ) -> io::Result<()> {
-        TestFrames.write(stream, answer).await
+        IpcFrames.write(stream, answer).await
     }
 }
 
@@ -163,4 +163,78 @@ fn inv_5_only_the_first_byte_is_taken_before_the_budget() {
         stream.read_to_end(&mut left).await.unwrap();
         assert_eq!(left, b"23456789");
     });
+}
+
+#[test]
+fn inv_5_each_operation_has_a_limit_of_its_own() {
+    let running = start(|settings| settings.sign_seal_requests = 1);
+    let mut client = running.connect();
+    assert_eq!(client.ask_seal(EPOCH + 1), WRONG_VALUE);
+    assert_eq!(client.ask_seal(EPOCH), OVER_LIMIT);
+    assert!(client.signs() && client.signs());
+    let running = start(|settings| settings.sign_tls_requests = 1);
+    let mut client = running.connect();
+    assert!(client.signs());
+    assert_eq!(client.ask(SCHEME, &HASH), OVER_LIMIT);
+    assert_eq!(client.ask_seal(EPOCH), FAILED);
+    assert_eq!(client.ask_seal(EPOCH), FAILED);
+}
+
+/// The roles are given here, as above.
+#[test]
+fn inv_5_edge_out_does_not_use_up_a_limit_of_edge_smtpd() {
+    let mut settings = settings(71);
+    settings.sign_tls_requests = 1;
+    settings.sign_seal_requests = 1;
+    let daemon = Daemon::new(settings, P256.load(7), IpcFrames, FakeAudit::default()).unwrap();
+    let requests = [
+        Request::SignTls {
+            scheme: SCHEME,
+            transcript_hash: Redacted::new(HASH.to_vec()),
+        },
+        Request::SignSeal { seal_epoch: EPOCH },
+    ];
+    runtime().block_on(async {
+        for request in requests.iter().chain(&requests) {
+            let answer = daemon.decide(Role::EdgeOut, request).await;
+            assert!(matches!(answer, Answer::Refused(Refusal::NotAllowed)));
+        }
+        let [tls, seal] = &requests;
+        let answer = daemon.decide(Role::EdgeSmtpd, tls).await;
+        assert!(matches!(answer, Answer::TlsSignature(_)));
+        let answer = daemon.decide(Role::EdgeSmtpd, seal).await;
+        assert!(matches!(answer, Answer::Refused(Refusal::Failed)));
+    });
+}
+
+#[test]
+fn inv_5_a_caller_that_never_reads_is_closed_and_another_is_served_meanwhile() {
+    let write_deadline = Duration::from_millis(500);
+    let key = TlsKey::with(Box::new(FakeSigner::default()));
+    let running = start_with(IpcFrames, key, FakeAudit::default(), |settings| {
+        settings.write_deadline = write_deadline;
+    });
+    let mut other = running.connect();
+    let mut never_reads = running.connect().0;
+    never_reads.set_nonblocking(true).unwrap();
+    let request = frame(SCHEME, &HASH);
+    let begun = Instant::now();
+    let (mut sent, mut served) = (0, 0);
+    let error = loop {
+        assert!(begun.elapsed() < LONG, "it was not closed");
+        match never_reads.write(&request[sent % request.len()..]) {
+            Ok(more) => sent += more,
+            Err(error) if error.kind() == ErrorKind::WouldBlock => {
+                // The daemon reads nothing more, because its answer is stuck.
+                assert!(other.signs());
+                served += 1;
+            }
+            Err(error) => break error.kind(),
+        }
+    };
+    let closed = [ErrorKind::BrokenPipe, ErrorKind::ConnectionReset];
+    assert!(closed.contains(&error), "{error:?}");
+    assert!(begun.elapsed() >= write_deadline);
+    assert!(served > 0);
+    assert!(other.signs());
 }

@@ -93,7 +93,7 @@ enhanced code. It calls itself "a non-exclusive list".
 | 37 | Bytes after `DATA` or `STARTTLS` and before the reply (`EarlyBytes`), whatever that reply would be | `554 5.5.1` | closes | B5.1 has a bare `554` after `DATA`, and an empty buffer after `STARTTLS`. The enhanced code and the close are new (rules 1 and 9). Departure from RFC 5321 §3.8. For `STARTTLS` also from RFC 2920 §3.2 and from the list of replies in RFC 3207 §4 |
 | 38 | A bad `BDAT` line (`BadChunkSize`) | `501 5.5.4` | closes | SCR-024, accepted. Departure from RFC 5321 §3.8 |
 | 39 | A command line above 512 bytes, its CRLF included (`LineTooLong`) | `500 5.5.2` | closes | RFC 5321 §4.3.2: `500` is for the "command line too long" case. Departure from §3.8 in the close (rule 9), and from three extensions in the length (rule 8) |
-| 40 | A deadline passed while waiting for the client | `421 4.4.2 <name>` | closes | RFC 5321 §3.8 allows the close: "After a timeout, as specified in Section 4.5.3.2, occurs waiting for the client to send a command or data." That `421` goes with it is *judgment* |
+| 40 | A deadline passed while waiting for a command or for the bytes of a message | `421 4.4.2 <name>` | closes | RFC 5321 §3.8 allows the close: "After a timeout, as specified in Section 4.5.3.2, occurs waiting for the client to send a command or data." That `421` goes with it is *judgment* |
 | 41 | `NothingToAnswer`, a defect of ours | `421 4.3.0 <name>` | closes | RFC 5321 §3.8 allows `421` and a close when the service must stop. *Judgment* that a defect is such a case |
 
 ## Where each enhanced code comes from
@@ -185,7 +185,8 @@ chunk nor `RSET`, gets a permanent `503` for its next `MAIL`. So an unrelated me
 
 **7. In one session at most 52,428,800 bytes are read and dropped, whatever the reason.** The number is the limit
 B5.1 advertises: "`SIZE 52428800`". There is one count for the session. It starts with the first refused chunk, or
-with the first bytes of a `DATA` that do not fit, whether or not a `MAIL` was given. It takes in a message that is
+with the first bytes of a `DATA` that do not fit (counted on the wire: the stuffed dots of that message and its
+last line are part of it), whether or not a `MAIL` was given. It takes in a message that is
 too large, a `BDAT` out of place and a `BDAT` in a failed transaction. Nothing starts it again: not `MAIL`,
 `RSET`, `EHLO` or TLS.
 Bytes handed on to a message that is later abandoned or refused are bounded by the three messages of rule 13, not
@@ -327,11 +328,14 @@ Under "Extensions advertised", added:
 
 Under "Limits", added:
 
-> The 10 minutes for DATA are the longest wait for the next bytes of a message, by `DATA` or by `BDAT`. A
+> The 10 minutes for DATA are the longest wait for the next bytes of a message, by `DATA` or by `BDAT`. The TLS
+> handshake has 5 minutes from the `220`. The last reply of a session has 5 minutes, or one try and no wait
+> after a deadline has passed or when the client is turned away at the door. A
 > message counts toward the 3 once its `DATA` or its first `BDAT` was accepted, stored or not. In one
-> session at most 52,428,800 bytes are read and dropped, whatever the reason: a message that is too large, a
-> `BDAT` out of place, a `BDAT` in a failed transaction. There is one count for each session, and it never starts
-> again. Past it → `552 5.3.4` if the bytes being dropped were refused for their size, otherwise `421 4.3.0`, and
+> session at most 52,428,800 bytes are counted as read and dropped: the bytes of a `DATA` that do not fit, a
+> chunk that is refused, and what was handed on of a `DATA` message or of a last chunk that is refused only at its
+> end. Other bytes handed on to a message that is abandoned or refused are bounded by the 3 messages. There is one
+> count for each session, and it never starts again. Past it → `552 5.3.4` if the bytes being dropped were refused for their size, otherwise `421 4.3.0`, and
 > disconnect.
 
 Under "Smuggling defence (MUST)", in place of the line on bytes pipelined after `DATA`:
@@ -418,4 +422,8 @@ The rows and rules above are changed in place. What changed:
    has passed, and for a client turned away at the door, it gets one try and no wait. A handshake that takes longer is row 15; a reply that cannot be written in its time is a
    close with no `421`. Row 40 is a deadline passed while waiting for the client.
 6. **Rule 7, one more sentence** (after the re-review): bytes handed on to a message that is later abandoned or refused
-   are bounded by the three messages of rule 13, not by the count.
+   are bounded by the three messages of rule 13, not by the count, except what the rule counts of a message
+   refused only at its end.
+7. **The text B5.1 gains under "Limits"** now says what is counted and names the two times of rule 16; row 40 names
+   what is waited for; rule 7 says the count is taken on the wire. These are the reviewer's own words, from its
+   diff-only read after the merge of pull request 24.

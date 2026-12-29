@@ -1,7 +1,7 @@
 use super::*;
 
 /// Every constant of the registry beside its string, written out a second time.
-const REGISTRY: [(&str, &str); 13] = [
+const REGISTRY: [(&str, &str); 14] = [
     (ENVELOPE, "inkfoldmail/v1/envelope"),
     (SUBMISSION, "inkfoldmail/v1/submission"),
     (EDGE_SEAL, "inkfoldmail/v1/edge-seal"),
@@ -15,6 +15,7 @@ const REGISTRY: [(&str, &str); 13] = [
     (ARK_KEY_MEK, "inkfoldmail/v1/ark-key/mek"),
     (ARK_KEY_THREAD_HMAC, "inkfoldmail/v1/ark-key/thread-hmac"),
     (ARK_KEY_AIK, "inkfoldmail/v1/ark-key/aik"),
+    (KEYBUNDLE.0, "inkfoldmail/v1/sig/keybundle"),
 ];
 
 /// Two labels for the tests of `fields`. In the product neither stands before fields.

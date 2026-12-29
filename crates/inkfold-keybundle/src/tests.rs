@@ -1,12 +1,16 @@
-//! The reader here is a fake: it compares keys and checks no signature, so these tests are no proof of INV-16.
+//! The reader here is a fake: it compares keys and checks no signature, so these tests are no proof of INV-16. Those
+//! with the real reader are in `tests/keybundle`.
 
 use core::cell::RefCell;
 use core::time::Duration;
 
+use crate::sealed::Sealed;
 use crate::{AikPublic, Budget, Contents, Pinned, ReadBundle, ReadError, Refusal, check};
 
 const ACCOUNT: [u8; 16] = [0xA1; 16];
 const OTHER_ACCOUNT: [u8; 16] = [0xB2; 16];
+const INSTALL: [u8; 16] = [0xC3; 16];
+const OTHER_INSTALL: [u8; 16] = [0xD4; 16];
 const AIK: AikPublic = AikPublic([0x11; 32]);
 const OTHER_AIK: AikPublic = AikPublic([0x22; 32]);
 const BYTES: &[u8] = b"the bytes as received";
@@ -20,20 +24,23 @@ struct Fake {
     signer: AikPublic,
     readable: bool,
     account: [u8; 16],
+    install: [u8; 16],
     version: u64,
     expires: Duration,
     calls: RefCell<Vec<(AikPublic, Vec<u8>)>>,
 }
 
+impl Sealed for Fake {}
+
 impl ReadBundle for Fake {
-    type Keys = &'static str;
+    type Keys<'a> = &'static str;
 
     fn read(
         &self,
         aik: &AikPublic,
         signed: &[u8],
         budget: &mut Budget,
-    ) -> Result<Contents<Self::Keys>, ReadError> {
+    ) -> Result<Contents<&'static str>, ReadError> {
         self.calls.borrow_mut().push((*aik, signed.to_vec()));
         let (Some(bytes), Some(fields)) = (
             budget.bytes.checked_sub(signed.len()),
@@ -50,6 +57,7 @@ impl ReadBundle for Fake {
         }
         Ok(Contents {
             account: self.account,
+            install: self.install,
             version: self.version,
             expires: self.expires,
             keys: KEYS,
@@ -60,15 +68,17 @@ impl ReadBundle for Fake {
 /// A reader that forgets the budget it was given.
 struct ChargesNothing(Fake);
 
+impl Sealed for ChargesNothing {}
+
 impl ReadBundle for ChargesNothing {
-    type Keys = &'static str;
+    type Keys<'a> = &'static str;
 
     fn read(
         &self,
         aik: &AikPublic,
         signed: &[u8],
         _budget: &mut Budget,
-    ) -> Result<Contents<Self::Keys>, ReadError> {
+    ) -> Result<Contents<&'static str>, ReadError> {
         self.0.read(aik, signed, &mut budget())
     }
 }
@@ -79,6 +89,7 @@ fn good() -> Fake {
         signer: AIK,
         readable: true,
         account: ACCOUNT,
+        install: INSTALL,
         version: 5,
         expires: NOW + NANOSECOND,
         calls: RefCell::default(),
@@ -88,6 +99,7 @@ fn good() -> Fake {
 fn pinned() -> Pinned {
     Pinned {
         account: ACCOUNT,
+        install: INSTALL,
         aik: AIK,
         highest_version: Some(5),
     }
@@ -225,6 +237,15 @@ fn a_bundle_for_another_account_is_refused() {
 }
 
 #[test]
+fn a_bundle_for_another_install_is_refused() {
+    let bundle = Fake {
+        install: OTHER_INSTALL,
+        ..good()
+    };
+    assert_eq!(refusal(&bundle, &pinned()), Some(Refusal::WrongInstall));
+}
+
+#[test]
 fn only_a_version_below_the_highest_is_refused() {
     let lower = Some(Refusal::LowerVersion);
     for (version, highest_version, expected) in [
@@ -274,6 +295,7 @@ fn the_earlier_refusal_wins() {
         signer: OTHER_AIK,
         readable: true,
         account: OTHER_ACCOUNT,
+        install: OTHER_INSTALL,
         version: 4,
         expires: NOW,
         calls: RefCell::default(),
@@ -302,11 +324,19 @@ fn the_earlier_refusal_wins() {
     };
     assert_eq!(
         refusal(&right_account, &pinned()),
+        Some(Refusal::WrongInstall)
+    );
+    let right_install = Fake {
+        install: INSTALL,
+        ..right_account
+    };
+    assert_eq!(
+        refusal(&right_install, &pinned()),
         Some(Refusal::LowerVersion)
     );
     let right_version = Fake {
         version: 5,
-        ..right_account
+        ..right_install
     };
     assert_eq!(refusal(&right_version, &pinned()), Some(Refusal::Expired));
 }
@@ -332,6 +362,7 @@ fn every_refusal_has_a_text_of_its_own() {
         Refusal::Malformed,
         Refusal::OverBudget,
         Refusal::WrongAccount,
+        Refusal::WrongInstall,
         Refusal::LowerVersion,
         Refusal::Expired,
     ]

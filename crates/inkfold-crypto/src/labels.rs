@@ -57,5 +57,8 @@ pub const ARK_KEY_THREAD_HMAC: &str = "inkfoldmail/v1/ark-key/thread-hmac";
 /// HKDF `info` of the key that wraps the AIK (SCR-007, Change 10).
 pub const ARK_KEY_AIK: &str = "inkfoldmail/v1/ark-key/aik";
 
+/// The start of the signed bytes of a `KeyBundle` (spec B6.10, SCR-049).
+pub const KEYBUNDLE: Label = Label("inkfoldmail/v1/sig/keybundle");
+
 #[cfg(test)]
 mod tests;

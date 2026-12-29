@@ -1026,6 +1026,10 @@ dependencies = [
 [[package]]
 name = "edge-spool"
 version = "0.0.0"
+dependencies = [
+ "inkfold-evp",
+ "tokio",
+]
 
 [[package]]
 name = "either"
@@ -1758,6 +1762,7 @@ name = "inkfold-crypto"
 version = "0.0.0"
 dependencies = [
  "chacha20poly1305",
+ "ed25519-dalek",
  "getrandom 0.4.4",
  "hkdf 0.13.0",
  "hpke-rs",
@@ -1800,6 +1805,10 @@ version = "0.0.0"
 [[package]]
 name = "inkfold-keybundle"
 version = "0.0.0"
+dependencies = [
+ "inkfold-crypto",
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-mime-guard"
@@ -1874,6 +1883,9 @@ dependencies = [
 [[package]]
 name = "inkfold-testkit"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-update"

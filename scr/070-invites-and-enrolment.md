@@ -3,7 +3,7 @@
 - Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. It is a working reading until a Fable 5.2 check is back and the CTO accepts it; nothing here is in force and nothing is built
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
-- Spec sections changed: B1.2 (INV-4, one sentence), B5.5 (`system.db` version 3, `auth.db` version 1, `account.db` version 2), B5.7 ("Invites and enrolment"), B5.10 ("Invites"), B6.2 (three labels), B6.10 (two objects); SCR-060, decision 6; **SCR-061, section 9** (four members more, and `wrappedArks` closed in `Key/set`); SCR-064 (five frames, two limits, one code); SCR-072, **proposed** (two actions of the audit log; one sentence on `invited` accounts)
+- Spec sections changed: B1.2 (INV-4, one sentence), B5.5 (`system.db` version 3, `auth.db` version 1, `account.db` version 2), B5.7 ("Invites and enrolment"), B5.10 ("Invites"), B6.2 (three labels), B6.10 (two objects); SCR-060, decision 6; **SCR-061, section 9** (four members more, and `wrappedArks` closed in `Key/set`); SCR-064 (five frames, two limits, one code); SCR-072, **proposed** (two actions of the audit log)
 - Protected parts touched: **INV-4** (new words; SCR-082 adds a sentence of its own to the same invariant); B0.9, B6.1 to B6.8 (labels, one derivation). INV-3, INV-11 and INV-12 are applied and not changed. **The rule of `CLAUDE.md` "no account-scoped code writes `system.db`" is met by question C of SCR-072, which is the CEO's and open** (decision 7)
 - Human review needed: the CTO, after a check. **INV-4: the exact words are below; the CTO accepts them under the delegation after the check and tells the CEO, together with SCR-082's. Not reviewed by a cryptographer** (B6.9 names "the trust-on-first-use step at enrolment"). For disposable test keys only
 - Sources: B2, B5.5, B5.7, B5.10, B5.11; the CEO's directive of 2026-12-28 (R-06, R-36); SCR-007 part 1; SCR-045, 060 to 064; SCR-069 (**proposed**); the CTO's rulings on the login cards and on the web app; SCR-082 (**proposed**, pull request 117); SCR-072 and 073 (**proposed**, pull request 124); `spec/crypto.md`, O-07 and O-28; findings R-35 and AF-18; ADR-001, 009, 013, 014, 016 and 017 (all **proposed**)
@@ -43,7 +43,7 @@ It is 16 random bytes made once by `init` and kept in `install.id` (B5.5). It is
 
 ### 4. Tables
 
-**`system.db`, version 3** (SCR-063: other tables "come as later migrations, each by the request that places it"; version 2 is SCR-072's, which leaves `invite` to "the enrolment request"). `install` is B5.5 word for word. `invite` changes:
+**`system.db`, version 3** (SCR-063: other tables "come as later migrations, each by the request that places it"; version 2 is SCR-072's, which leaves `invite` to this request). `install` is B5.5 word for word. `invite` changes:
 
 ```sql
 CREATE TABLE install(id BLOB PRIMARY KEY, name TEXT NOT NULL, identity_pub BLOB NOT NULL, access_mode TEXT NOT NULL CHECK(access_mode IN('tailnet','public')), created INTEGER NOT NULL);
@@ -62,7 +62,7 @@ CREATE TABLE recovery_key(pubkey BLOB PRIMARY KEY CHECK(length(pubkey)=32), acco
 - The public half of the member's `recovery/sig` key (SCR-007, Change 8). It is login material, like `device_key`. In `system.db` it would be an account field, which `CLAUDE.md` forbids; in `account.db` nobody would know which account to open.
 - *Version 1 and not 2:* SCR-062 owes a copy of the file "before migration 2", and no install exists: `vault-auth` has no real start. **Ruled:** `auth.db` stays at version 1 and is amended there, the tables of SCR-082 included. Version 2 begins with the first install.
 
-**`account.db`, version 2:** `device` as in B5.5 but without `revoked` (SCR-072, change 4: "revoked" is kept in `device_index` only), and `keyset` with five columns more:
+**`account.db`, version 2:** `device` as in B5.5 but without `revoked` (SCR-081, change 2, **proposed**, pull request 126: only `device_index` says whether a device is revoked), and `keyset` with five columns more:
 
 ```sql
 CREATE TABLE keyset(id INTEGER PRIMARY KEY CHECK(id=1), key_bundle BLOB, signed_device_list BLOB, wrapped_arks BLOB NOT NULL, wrapped_openpgp BLOB NOT NULL, wrapped_mek BLOB NOT NULL, wrapped_thread_hmac BLOB NOT NULL, wrapped_aik BLOB NOT NULL, enrolment_binding BLOB NOT NULL);
@@ -109,8 +109,9 @@ No transaction spans two databases (B5.5). So the order is fixed, and each step 
 2. `account.db`, one transaction: made if missing (SCR-038's *create*), then `keyset` and `device`, inserted or found equal.
 3. `system.db`, one transaction: `device_index`, `account.aik_pub`, `invite.used_at` and `used_sha256` (the hash of the body).
 
-- **No `intent` is needed.** SCR-072 expects a kind of its own for making an account. Here the app's repeated body finishes the work, and only that body can: the vault does not keep it.
-- **For SCR-072, change 6, step 2:** it leaves out `invited` accounts when files are copied and migrated. From write 2 until `/enrol/activate` such an account *has* a file. An upgrade in between would leave it at the old version. So that step has to ask every account whose file exists.
+- **No `intent` is needed,** and SCR-072, change 2, has none for making an account. The app's repeated body finishes the work, and only that body can: the vault does not keep it.
+- **An upgrade in the middle.** From write 2 until `/enrol/activate` an `invited` account has a file. SCR-072, change 6, step 2, copies and migrates every account whose database file exists, `invited` ones too. It leaves out an unfinished file of an `invited` account; *create* goes on with that one.
+- **A new file is migrated at once.** *Create* makes version 1. Once `account.db` has a version 2, whoever calls *create* brings the file to the newest version before the keyset is written, and does so again when the call is repeated (T37e).
 - **Who writes `system.db` here.** The caller holds an invite, a recovery identity or, for a link, a token (SCR-071). The write is made by one named type of `inkfold-tenancy` that only `vault-core` makes, in the way of SCR-072, change 3. That change is **question C, open at the CEO**: he should be asked for these three writes too (a first device, a further device, a recovery), since `CLAUDE.md` forbids them by its letter. Nothing of this is wired into the running server before his answer.
 
 - **After a crash or a lost answer the app sends the same bytes again.** That finishes the work wherever it stopped, and gets `204` until the invite runs out. The app keeps the body until then.
@@ -149,7 +150,7 @@ No transaction spans two databases (B5.5). So the order is fixed, and each step 
 | See | login, role, expiry, used or not | the same | the wraps, the device list, the binding, the recovery key |
 | Withdraw | an unused invite | an unused invite of a member | undo a revocation, add a device, set a password, start a recovery, approve a link |
 
-`Invite/set` (SCR-073 answers `unknownMethod` "until the enrolment request"; this is it): `create` takes `accountUuid` (16 bytes), `inviteKey` (32), `login`, `role`, `quotaBytes`, `outboundPerDay` and `expiresIn` (seconds, at most 86,400) and answers `id` (the account id again) and `expires`; an id that is taken is `invalidProperties` `["accountUuid"]`; `destroy` withdraws. At most 64 unused at once (ADR-009, **proposed**). There is no other way for an administrator to any call of this request, and `xtask/layers.txt` lets only `vault-core` name the functions behind them. **In the audit log of SCR-072, change 5, two actions are added:** 8 `inviteMade` (detail: the role, 1 byte) and 9 `inviteWithdrawn` (no detail); the target is the account. The first owner's invite has no actor.
+`Invite/set` (SCR-073 answers `unknownMethod` until this request): `create` takes `accountUuid` (16 bytes), `inviteKey` (32), `login`, `role`, `quotaBytes`, `outboundPerDay` and `expiresIn` (seconds, at most 86,400) and answers `id` (the account id again) and `expires`; an id that is taken is `invalidProperties` `["accountUuid"]`; `destroy` withdraws. At most 64 unused at once (ADR-009, **proposed**). There is no other way for an administrator to any call of this request, and `xtask/layers.txt` lets only `vault-core` name the functions behind them. **In the audit log of SCR-072, change 5, two actions are added:** 8 `inviteMade` (detail: the role, 1 byte) and 9 `inviteWithdrawn` (no detail); the target is the account. The first owner's invite has no actor.
 
 *Named:* whoever made an invite knows `s` until it is used and could use it first. They get an empty account that the real person then finds taken, and no key of anybody.
 

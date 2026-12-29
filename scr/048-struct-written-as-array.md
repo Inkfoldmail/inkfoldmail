@@ -1,6 +1,8 @@
 # SCR-048: A struct written as a JSON array is refused
 
-- Status: Draft
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, option 1, after one Fable 5.2 check ("accept after fixes"), the
+  drafter's fixes with the CTO's rulings, a Fable 5.2 read of that diff ("accept") and the CTO's read of the whole text. `spec/SPEC.md` is not
+  edited here: the sentence below is the text B5.6 gains. Being built in card T02e
 - Date: 2026-12-29
 - Author: CTO (Fable 5.2), drafted by an agent (Opus 5.6)
 - Spec sections changed: B5.6, "JSON", one sentence added to the four of SCR-027

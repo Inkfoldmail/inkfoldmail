@@ -90,6 +90,13 @@ fn a_name_with_something_below_it_exists() {
 }
 
 #[test]
+fn a_name_longer_than_dns_allows_is_answered_like_any_other() {
+    let long = "a.".repeat(127);
+    let dns = FakeDns::new([(long.as_str(), text("one"))]);
+    assert_eq!(dns.ask(txt(&long), LIMIT), texts(&["one"]));
+}
+
+#[test]
 fn an_error_code_holds_for_every_question_about_its_name() {
     let dns = FakeDns::new([
         ("a.example", text("one")),

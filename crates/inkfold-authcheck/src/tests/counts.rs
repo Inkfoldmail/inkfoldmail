@@ -53,6 +53,25 @@ fn what_only_looks_like_a_field_of_the_block_is_not_counted() {
     }
 }
 
+/// The library does not take `From<FF>` for a `From` field. If we did not either, the other `From` would pass.
+#[test]
+fn a_form_feed_before_the_colon_does_not_hide_a_second_from() {
+    let real = "From: Joe <joe@bank.example>\r\n";
+    let other = "From\x0c: Eve <eve@evil.example>\r\n";
+    assert_eq!(
+        check(&bank(), signed().as_bytes()).dmarc.result,
+        DmarcResult::Pass
+    );
+    for both in [format!("{other}{real}"), format!("{real}{other}")] {
+        let message = signed().replace(real, &both);
+        assert_eq!(counts(&message), Some([0, 2, 0, 1]), "{message:?}");
+        let results = check(&bank(), message.as_bytes());
+        assert_eq!(results.dmarc.result, DmarcResult::RefusedFrom);
+    }
+    let alone = "Date\x0c: x\r\nMessage-ID\x0c: x\r\n\r\n";
+    assert_eq!(counts(alone), Some([1, 0, 1, 0]));
+}
+
 #[test]
 fn a_block_without_a_field_has_none_of_each() {
     assert_eq!(counts(""), Some([0; 4]));

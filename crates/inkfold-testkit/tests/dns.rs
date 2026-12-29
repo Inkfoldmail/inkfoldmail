@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! What `FakeDns` promises, one test for each sentence of card T07, deliverable 3.
 
 use inkfold_testkit::{Answer, FakeDns, Question, Record, Records, reverse};

@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! What `FakeClock` promises.
 
 use inkfold_testkit::FakeClock;

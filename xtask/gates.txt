@@ -1,5 +1,5 @@
 # The CI gates of spec B10.4, in the order `cargo xtask ci` runs them, each with what it runs. The workflow
-# runs `fuzz-smoke` in a job of its own, and a test fails if a gate is in no job (card T01c). A test
+# runs `fuzz-smoke` and `reproducible-builds` in jobs of their own, and a test fails if a gate is in no job (card T01c). A test
 # compares this file with the code, so a gate cannot be dropped, weakened, or stay pending, without a
 # reviewed change here. A gate that skips fails `ci`, unless its line names that reason.
 live fmt: cargo fmt --all --check
@@ -20,4 +20,4 @@ live mutation-tests: cargo mutants, 85%: inkfold-smtp-codec inkfold-jmap
 live codeowners-paths: cargo xtask codeowners-paths
 live test-deletion: cargo xtask test-deletion
 pending sbom (T45)
-pending reproducible-builds (T45)
+live reproducible-builds: cargo xtask reproducible-builds

@@ -1,0 +1,5 @@
+Authentication-Results: mx.inkfold.example;
+	spf=none smtp.mailfrom=bounce.example;
+	dkim=pass header.d=bank.example header.s=s;
+	arc=none;
+	dmarc=pass header.from=bank.example policy.dmarc=reject

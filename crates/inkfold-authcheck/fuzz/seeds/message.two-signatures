@@ -1,0 +1,12 @@
+DKIM-Signature: v=1; a=ed25519-sha256; s=s; d=other.example; c=relaxed/relaxed;
+	h=Subject:From; t=1798506052; bh=UrA8rmgY3eNBotmDWtzAmHyn5RyZv8Gea45sNGsP0z
+	w=; b=t6koU8e4pE8fabUeB9kp8sqyuCGRBeBRD7ODz9wAce15nDc6pJor9+GMfZkXaMYGBcne9
+	ybGrAt57DWEChFGAw==;
+DKIM-Signature: v=1; a=ed25519-sha256; s=s; d=bank.example; c=relaxed/relaxed;
+	h=Subject:From; t=1798506052; bh=UrA8rmgY3eNBotmDWtzAmHyn5RyZv8Gea45sNGsP0z
+	w=; b=zo+wjmJWefNa1gCk7IpaKHLf71NieHbgnpxu8JA+CfvSbd21KocG1ghq6T0G+MQfTbVnd
+	5ngyFuBqjf+7FwLBg==;
+From: Joe <joe@bank.example>
+Subject: hello
+
+Hi.

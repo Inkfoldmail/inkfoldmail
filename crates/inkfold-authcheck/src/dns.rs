@@ -1,0 +1,74 @@
+//! The questions this crate asks, and the five answers it can get.
+
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::time::Duration;
+
+/// One DNS question. Names are lower-case and end in a dot; they come from the sender and are hostile.
+///
+/// None of these types has a `Debug` output: it would show the name (INV-7).
+#[derive(Clone, Copy)]
+pub enum Question<'a> {
+    Txt(&'a str),
+    Mx(&'a str),
+    A(&'a str),
+    Aaaa(&'a str),
+    Ptr(IpAddr),
+}
+
+/// The records of one answer, all of the type asked for.
+pub enum Records {
+    /// Each record with its pieces joined.
+    Txt(Vec<Vec<u8>>),
+    /// Preference and host.
+    Mx(Vec<(u16, String)>),
+    A(Vec<Ipv4Addr>),
+    Aaaa(Vec<Ipv6Addr>),
+    Ptr(Vec<String>),
+}
+
+/// What a resolver can say.
+pub enum Answer {
+    Records(Records),
+    /// NXDOMAIN.
+    NoSuchName,
+    /// The name exists, the type does not.
+    NoData,
+    /// SERVFAIL or REFUSED, and nothing else.
+    Temporary,
+    /// Everything else: the time was over, the resolver could not be reached, another error code, a name
+    /// that cannot be asked.
+    NoAnswer,
+}
+
+/// Asks one question. The caller supplies whatever runtime the implementation needs.
+pub trait Resolver: Send + Sync {
+    /// `limit` is for the whole query, retries included.
+    fn resolve(
+        &self,
+        question: Question<'_>,
+        limit: Duration,
+    ) -> impl Future<Output = Answer> + Send;
+}
+
+impl Records {
+    pub(crate) fn count(&self) -> usize {
+        match self {
+            Self::Txt(records) => records.len(),
+            Self::Mx(records) => records.len(),
+            Self::A(records) => records.len(),
+            Self::Aaaa(records) => records.len(),
+            Self::Ptr(records) => records.len(),
+        }
+    }
+
+    /// The bytes of the record data.
+    pub(crate) fn bytes(&self) -> usize {
+        match self {
+            Self::Txt(records) => records.iter().map(Vec::len).sum(),
+            Self::Mx(records) => records.iter().map(|(_, host)| 2 + host.len()).sum(),
+            Self::A(records) => 4 * records.len(),
+            Self::Aaaa(records) => 16 * records.len(),
+            Self::Ptr(records) => records.iter().map(String::len).sum(),
+        }
+    }
+}

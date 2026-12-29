@@ -48,7 +48,8 @@ card's own branch and arrives here when that card merges.
 | [T05d](../plan/tasks/T05.md) | the envelope's plaintext (outline) | none | none | card on `main`, not started |
 | [T06](../plan/tasks/T06.md) | OpenPGP facade and the PKESK split | `11-t06-pgp` | 10 | merged (10) |
 | [T07a1](../plan/tasks/T07.md) | a clock and a DNS fake | `87-t07a1-fakes` | 57 | merged (57) |
-| [T07](../plan/tasks/T07.md) (the rest) | `FakeFs`, the EVP and relay fakes, the contract suite (T07a2 to T07d) | none | none | card on `main`, not started |
+| [T07](../plan/tasks/T07.md) (the rest) | `FakeFs`, the EVP fakes, the contract suite (T07a2, T07b, T07d) | none | none | card on `main`, not started |
+| [T07c](../plan/tasks/T40.md) | `FakeRelay` | none | none | waits for T40a |
 | [T08](../plan/tasks/T08.md) | SMTP framer and bounded proofs | `04-t08-smtp-codec` | 9 | merged (9) |
 | [T08b](../plan/tasks/T08.md) | the reader of SMTP replies | none | none | released, not started |
 | [T09](../plan/tasks/T09.md) | MIME guard | `05-t09-mime-guard` | 7 | merged (7) |
@@ -125,11 +126,11 @@ card's own branch and arrives here when that card merges.
 | [T18b1](../plan/tasks/T18.md) | the Session object | `139-t18b1-session` | 109 | merged (109) |
 | [T18b](../plan/tasks/T18.md) (the rest) | T18b2: the API call over HTTP, error names on the wire, the real store (outline) | none | none | card on `main`, not started |
 | [T20a](../plan/tasks/T20.md) | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | 38 | merged (38) |
-| [T20b](../plan/tasks/T20.md) | the WebSocket conversation (outline) | none | none | card on `main`, not started |
+| [T20b](../plan/tasks/T20.md) | the WebSocket conversation | none | none | released, not started |
 | [T20c1](../plan/tasks/T20.md) | the HTTP connection, the paths and the refusals without a body | `114-t20c1-http-refusals` | 85 | merged (85) |
 | [T20c2](../plan/tasks/T20.md) | a body in memory, and the second step of the proof | `124-t20c2-bodies` | 99 | merged (99) |
 | [T20c3](../plan/tasks/T20.md) | upload and download over HTTP | `140-t20c3-transfers` | 110 | open (110) |
-| [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP (outline) | none | none | waits for T20b |
+| [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP | none | none | waits for T20c3, T20b and `tokio-tungstenite` at G3; its piece for the web page also for SCR-066 and SCR-082 |
 | [T20c5](../plan/tasks/T20.md) | TLS and where it listens (outline) | none | none | waits for T27c and T38 |
 | [T20d](../plan/tasks/T20.md) | the process (outline) | none | none | card on `main`, not started |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
@@ -160,6 +161,10 @@ card's own branch and arrives here when that card merges.
 | [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for T16c5 |
 | [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for T25b2, T25b1, T15h and T17 |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms | none | none | needed before real mail; not drafted |
+| [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | none | none | not released: it comes after sending and receiving mail |
+| [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
+| [T26c1](../plan/tasks/T26.md) | push: the handles in the store (outline) | none | none | waits for the CEO (SCR-077, decision 3(a)), T16b5 and T16c |
+| [T26c2](../plan/tasks/T26.md) | push: the vault around it (outline) | none | none | waits for T26a, T26b, T26c1, T17, T18b2 and T20d |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
@@ -170,6 +175,13 @@ card's own branch and arrives here when that card merges.
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd` | none | none | card on `main`, not started |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | none | being built |
+| [T40a](../plan/tasks/T40.md) | the relay's types, signed bytes and puzzle | none | none | not released: it comes after sending and receiving mail; its puzzle waits for H11 (the CEO) |
+| [T40b](../plan/tasks/T40.md) | the relay's rules and its table | none | none | waits for T40a |
+| [T40c](../plan/tasks/T40.md) | the relay's HTTP server | none | none | waits for T40b |
+| [T40d](../plan/tasks/T40.md) | the relay's Apple adapter, against a mock | none | none | waits for T40b and HTTP/2 at G3 |
+| [T40e](../plan/tasks/T40.md) | the relay's Google adapter, against a mock | none | none | waits for T40d and a ruling on RS256; not in the pilot |
+| [T40f](../plan/tasks/T40.md) | the relay's Windows adapter (outline) | none | none | waits for the CEO |
+| [T40g](../plan/tasks/T40.md) | the relay's process (outline) | none | none | waits for T40c, T28 and G5 |
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |
 | [T44c](../plan/tasks/T44.md) | the DNS records whose right value only the edge knows (outline) | none | none | card on `main`, not started |
 | [T44d](../plan/tasks/T44.md) | the facts of running hosts (outline) | none | none | card on `main`, not started |
@@ -206,7 +218,7 @@ card's own branch and arrives here when that card merges.
 The spec's list is in B11.6, and no SCR changes that list for a split yet. Three accepted SCRs each
 record one split in a section of their own, and each changes a section of B5 and not B11.6: SCR-027
 (T02), SCR-030 (T14) and SCR-032 (T16). The splits of T01, T03, T07, T10, T11, T12, T13, T15, T18, T20, T22, T23,
-T27, T32, T33 and T44 are in no SCR. SCR-037 (part 1, accepted) says that T05 must be split, and SCR-047
+T26, T27, T32, T33, T40 and T44 are in no SCR. SCR-037 (part 1, accepted) says that T05 must be split, and SCR-047
 (accepted) gives the text of that split. SCR-050 (accepted) gives that of T14c. Whether those three sections are the SCR that their
 splits owe is not decided
 here, so the heading stands for every split.
@@ -239,6 +251,7 @@ here, so the heading stands for every split.
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b5 and T22d into T22d1 to T22d4. The card on `main` still
   has T22b and T22d as one row each.
+- **T26** is split into T26a, T26b, T26c1 and T26c2 by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
   hash chain) is merged (pull request 49). T27c (the signed configuration) and T27d (the audit record) are
   named in T27b's card and have no card yet. T27e (a log on standard error that holds up nobody) is open (112);

@@ -53,7 +53,8 @@ pub trait Port: Sync {
     fn read(&self, key: Key) -> impl Future<Output = Result<Self::Record, NotRead>> + Send;
 
     /// Writes the record in whole frames. `Some` if its last byte was written. `None` if it was stopped before
-    /// that and the connection can go on. The port looks at `stop` before each frame: when it is set, the vault
+    /// that and the connection can go on. Without `stop`, `None` is only for a record whose `Deliver` went out: the
+    /// vault sends no `Nack` for one that it never saw, and that would hold a place until the link ends. The port looks at `stop` before each frame: when it is set, the vault
     /// has refused the record. On an error the link ends, and the record goes again on a later one.
     fn deliver(
         &self,
@@ -165,7 +166,7 @@ impl Link {
     /// Serves one connection until it ends, and closes it. Call it after `Welcome`. The attempts and their
     /// `Backoff` are the caller's. If the caller drops the future, the next call counts that link as lost. `notice`
     /// must not block.
-    pub async fn serve_telling(
+    pub async fn serve(
         &mut self,
         stream: impl Stream,
         port: &impl Port,
@@ -384,12 +385,16 @@ impl Link {
                 Answer::NotInFlight
             }
         } else if let Some(whole) = sent.accept(key)? {
+            let before = self.window.may_be_bad();
             let answer = self.window.ack(key);
             if answer == Answer::Delivered {
                 port.delivered(whole);
                 let may_be_bad = self.window.may_be_bad();
-                // It falls when such a record arrives after all, so that the next one is told again.
-                if may_be_bad > mem::replace(&mut self.may_be_bad, may_be_bad) {
+                // Without the one that leaves now, or it would hide one that joined. If that one was never told,
+                // this gives a notice too many, and never one too few.
+                let left = before.saturating_sub(may_be_bad);
+                let told = mem::replace(&mut self.may_be_bad, may_be_bad).saturating_sub(left);
+                if may_be_bad > told {
                     notice(Notice::MayBeBad(may_be_bad));
                 }
             }

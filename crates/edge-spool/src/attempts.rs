@@ -55,7 +55,7 @@ pub async fn keep_up(
             Some((stream, PROTO)) => {
                 backoff.succeeded();
                 told = None;
-                let ended = link.serve_telling(stream, port, notice).await;
+                let ended = link.serve(stream, port, notice).await;
                 failed = Instant::now();
                 notice(Notice::Ended(ended));
                 if ended.why == End::SpoolStopped {

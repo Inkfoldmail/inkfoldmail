@@ -528,6 +528,37 @@ fn a_record_at_its_eighth_step_is_told_at_the_next_ack_and_once() {
     });
 }
 
+/// One leaves the count and one joins it, so the number is the same at both `Ack`s.
+#[test]
+fn a_second_bad_record_is_told_when_the_first_one_arrives() {
+    paused(async {
+        let mut vault = start([1], PIPE);
+        let port = Arc::clone(&vault.port);
+        for _ in 1..=8 {
+            assert_eq!(vault.record().await, 1);
+            vault.nack(1, 0).await;
+        }
+        port.add([3]);
+        assert_eq!(vault.record().await, 3);
+        vault.ack(3).await;
+        sleep(TICK).await;
+        assert_eq!(port.notices(), [Notice::MayBeBad(1)]);
+
+        // It is sent, and has no answer while record 2 takes its steps.
+        assert_eq!(vault.record().await, 1);
+        port.add([2]);
+        for _ in 1..=8 {
+            assert_eq!(vault.record().await, 2);
+            vault.nack(2, 0).await;
+        }
+        sleep(TICK).await;
+        assert_eq!(port.notices(), [Notice::MayBeBad(1)]);
+        vault.ack(1).await;
+        sleep(TICK).await;
+        assert_eq!(port.notices(), [Notice::MayBeBad(1); 2]);
+    });
+}
+
 /// With the times of SCR-055 a first read has no limit of its own either.
 #[test]
 fn a_first_read_on_a_link_that_nobody_answers_ends_as_silent_and_the_record_goes_again() {

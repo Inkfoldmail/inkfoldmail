@@ -257,8 +257,8 @@ impl Port for FakePort {
 
 impl Link {
     /// One connection whose notices nobody hears.
-    pub async fn serve(&mut self, stream: impl Stream, port: &impl Port) -> Ended {
-        self.serve_telling(stream, port, &|_| ()).await
+    pub async fn serve_unheard(&mut self, stream: impl Stream, port: &impl Port) -> Ended {
+        self.serve(stream, port, &|_| ()).await
     }
 }
 
@@ -289,7 +289,7 @@ impl Vault {
         let shared = Arc::clone(port);
         let link = tokio::spawn(async move {
             let notice = |notice| shared.notices.lock().unwrap().push(notice);
-            let ended = link.serve_telling(stream, &*shared, &notice).await;
+            let ended = link.serve(stream, &*shared, &notice).await;
             (link, ended)
         });
         Self {

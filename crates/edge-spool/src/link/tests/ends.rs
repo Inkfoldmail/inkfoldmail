@@ -165,7 +165,7 @@ fn a_connection_that_the_caller_drops_loses_no_record() {
         let mut link = link();
         {
             let (_vault, stream) = tokio::io::duplex(PIPE);
-            let serve = link.serve(stream, &*port);
+            let serve = link.serve_unheard(stream, &*port);
             assert!(tokio::time::timeout(TICK, serve).await.is_err());
         }
         assert_eq!(port.begun(), 1);

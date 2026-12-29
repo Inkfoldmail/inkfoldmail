@@ -74,7 +74,7 @@ CREATE TABLE recovery_key(pubkey BLOB PRIMARY KEY CHECK(length(pubkey)=32), acco
 
 ### 5. Who is asking: a caller without a device
 
-The calls without a device (those of decision 6, and SCR-071's `/link/device`, `/link/collect` and `/recovery/…`) carry the proof without a token of SCR-060, decision 5, signed with the key of the invite or of the recovery identity. No body names an identity. **The vault takes the public key from the proof's `jwk`, looks it up, and checks the proof with the stored key.** The kind is fixed by the path: `/enrol/password/start` and `/enrol/account` look among invites only, `/enrol/activate` and `/recovery/…` among recovery keys only, `/link/device` and `/link/collect` among open links only (SCR-071).
+The calls without a device (those of decision 6, and SCR-071's `/link/device`, `/link/collect` and `/recovery/…`) carry the proof without a token of SCR-060, decision 5, signed with the key of the invite, of the link or of the recovery identity. No body names an identity. **The vault takes the public key from the proof's `jwk`, looks it up, and checks the proof with the stored key.** The kind is fixed by the path: `/enrol/password/start` and `/enrol/account` look among invites only, `/enrol/activate` and `/recovery/…` among recovery keys only, `/link/device` and `/link/collect` among open links only (SCR-071).
 
 - *Why:* these bodies reach 96 KiB. With the key in the header, the signature is checked before a byte of the body is read, as for a request with a token. SCR-060 had the body name the identity.
 - SCR-045 says that the key is never the header's. That holds: the header's key is only an index, and a key that is not stored gets no further.
@@ -252,6 +252,8 @@ The edge's half (the grant, the pin, the receipt: SCR-004, ADR-001 and ADR-013);
 10. A used invite starts no password function once the account has a record; `/enrol/activate` is refused unless the invite is used (decision 6).
 11. `init --new-owner-invite` first removes a first owner who was never activated, and says so (decision 9).
 12. The new words of INV-4 do not wait for the CEO: ruling 1.
+
+**Worked out from these rulings and not ruled by themselves:** the field `first` of `RegisterStart`, by which `vault-auth` tells an enrolment from a recovery (decision 11); 48 zero bytes for "no recovery yet" in `Recovery`; what a login answers for an account that is not `active` (decision 6); that `Invite/set` does not ask `auth.db` for the account id, because no frame can ask it, and why that does no harm (decision 1); the 1,024 bytes of a descriptor.
 
 Not ruled one by one, and written here as recommended: the key from the header as an index (*high*); the device id made by the device (*high*); no code for invites in tailnet mode (*medium*); `ck` required, with a fixed test value until ADR-014 has bytes (*medium*).
 

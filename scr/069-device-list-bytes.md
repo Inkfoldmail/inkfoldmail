@@ -139,7 +139,7 @@ Who may add a device and how (SCR-070, SCR-071); the reset, after which the list
 2. A remembered browser is a listed device of kind 3 and counts among the 16.
 3. Only a revoke spends one of the 256. When they are full a new revoke is refused with an error that the member sees; the way out is owed (decision 6).
 
-Not ruled one by one, and written here as recommended: the numbers 256 and 16 under the label (*medium*); a fork as a warning to the member (*high*).
+Not ruled one by one, and written here as recommended: the words that the member sees when the list is full; the numbers 256 and 16 under the label (*medium*); a fork as a warning to the member (*high*).
 
 Nothing here waits for the CEO.
 

@@ -217,6 +217,8 @@ The reset (O-12); how a device keeps the ARK (O-08); public mode (SCR-070, 8); t
 7. T takes one hand-over before it reveals `r`; N sends one for each link, with a new `handover_pub` (decision 3).
 8. A remembered browser counts among the 16 and not as the last device, and revoking an app device revokes every one of them.
 
+**Open, for the CTO:** a recovery while the 256 revoked ids are full. As written in decision 6 it goes on without revoking. The alternative is to refuse it, and then a member who has only the words is shut out of the mail. *What the written form loses:* the keys of the old devices and browsers stay in the signed list, which the edge trusts, though SCR-082 has every browser revoked by a recovery. The vault removes the browsers and ends every token either way; an old app stays registered and could log in again with the new password only.
+
 Not ruled one by one, and written here as recommended: no password step under a link (*high*); typed digits, and the AIK that signs the approval (*high*); the last app device cannot be revoked by its member, also when web access is on (*high*). The last one loses this: a member with only a browser cannot block a borrowed phone that was not wiped, except by a recovery on another device.
 
 The CEO answered question C of SCR-072 on 2026-12-29: "yes to the shared database". The CTO's reading of it is in SCR-070. The new words of INV-4 (SCR-070) cover `/recovery/device` and `/link/device`.

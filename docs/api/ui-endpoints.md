@@ -223,14 +223,15 @@ refresh token comes more than 120 s after a token of a newer pair, **access or r
 1. Run **one refresh at a time for the whole device: over all windows and processes of the app, with one shared store of tokens.** Two
    windows that refresh side by side can get this device revoked. All other calls wait for the refresh. Refresh shortly before the token
    ends, and before a large upload. The access token that you have stays good until it expires, so a running upload and the WebSocket go on.
-2. Repeat it only after a timeout, after the wait of a `429`, or after `use_dpop_nonce` with the new nonce (8.2). Always with the same
-   refresh token and a new proof. A try that got `use_dpop_nonce` has used no token.
+2. Repeat it only after a timeout, a `500` or a `503`, after the wait of a `429`, after `use_dpop_nonce` with the new nonce, or once after
+   `invalid_dpop_proof` with the corrected clock (8.2, 8.4). Always with the same refresh token and a new proof. A try that got
+   `use_dpop_nonce` or `invalid_dpop_proof` has used no token; an earlier try without an answer may have.
 3. **Only the answer to your latest refresh counts.** Drop an answer to a refresh that you gave up, or that you began before a login.
 4. Store the new pair safely **before** you use it, **with the `Date` of the answer that brought it** (also after a login).
    **Keep exactly one older refresh token too: the one that you sent to get this pair.** Delete any that you kept before it.
 5. Once a request with the new pair has been accepted, a refresh included, delete the older refresh token and never send it again.
-6. If the new access token **and** the new refresh token both get `invalid_token`, send the kept older one, once. If that fails too, ask
-   for the password. If you keep no older one, ask for the password at once.
+6. If the new access token **and** the new refresh token both get `invalid_token`, send the kept older one, once. A repeat of it
+   after `use_dpop_nonce` is the same try, not a second one. If that fails too, ask for the password. If you keep no older one, ask for the password at once.
 7. **One exception to step 6.** Compare the `Date` of the answer that refused the new refresh token with the `Date` that you stored with it. If
    30 days less 120 seconds (2,591,880 seconds) or more lie between them, **do not send the older token**. Ask for the password. The pair
    has expired, or the server's clock was wrong for a while, and then the older token could get this device revoked.
@@ -619,11 +620,13 @@ They stand in `notCreated`, `notUpdated` and `notDestroyed`. One entry gets one 
 |---|---|---|
 | `Mailbox/set` | without `ifInState`, a second `create` can make a second mailbox, and a second patch can overwrite the change of another device | calls `/changes`, reads what changed, and sends only what is still missing |
 | `EncryptedEmail/set` | without `ifInState`, a second patch can overwrite the change of another device | the same |
-| `EmailSubmission/set` | a `create` is safe to repeat **with the same `id`**: the answer is `alreadyExists`, and nothing is sent twice. A new `id` is a second message | repeats the same `create`, unchanged, or reads it with `/get` (11.2) |
+| `EmailSubmission/set` | a `create` is safe to repeat **with the same `id`**: if the first one ran, the answer is `alreadyExists`; if not, this one makes the submission. Nothing is sent twice. A new `id` is a second message. A cancel is safe to repeat too | repeats the same call, unchanged. After `alreadyExists` it reads the state with `/get` (11.2). `notFound` from `/get` is no reason for a new `id` |
 | any other `/set` | it has no `state` | reads the objects with `/get`, then decides |
 
 **Send `ifInState` with every `Mailbox/set` and `EncryptedEmail/set`,** the only two that have it. If the first try did change something, a
-repeat with the same `ifInState` gets `stateMismatch` and writes nothing. `Key/set` has `ifUnchanged` for this (12.2).
+repeat with the same `ifInState` gets `stateMismatch` and writes nothing. So put at most one call of each of the two in a request, and take
+the `newState` of its answer for the next one. New mail changes the state of `EncryptedEmail` too, so a `stateMismatch` there is normal: call
+`/changes` and send again what is still wanted. `Key/set` has `ifUnchanged` for this (12.2).
 
 ## 9. Rules for all methods
 
@@ -887,7 +890,7 @@ vault included, could have made the envelope.
 | `blobId` | blob id | create, required | – | the upload. Never returned |
 | `keyId` | bytes 32 | create, required | – | SHA-256 of the submission public key. Never returned |
 | `recipientCount` | integer, 1 to 100 | create, required | no | |
-| `holdUntil` | integer | create | yes, default | whole seconds since 1970. For undo or a later send; at most 7 days ahead. `null` or a time already past means no hold. The vault's clock counts, so use the clock offset of 8.2 |
+| `holdUntil` | integer, 0 or more | create | yes, default | whole seconds since 1970. A negative one is `invalidArguments`. For undo or a later send; at most 7 days ahead. `null` or a time already past means no hold. The vault's clock counts, so use the clock offset of 8.2 |
 | `state` | text | update, to `canceled` only | no | see 11.3 |
 | `failure` | text | no | yes | why it `failed`: `keyExpired`, `refused`, `undelivered` |
 | `updated` | integer | no | no | when `state` last changed, in seconds |

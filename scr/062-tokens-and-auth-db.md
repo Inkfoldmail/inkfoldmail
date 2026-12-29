@@ -129,7 +129,7 @@ The life of the tokens; the proof (SCR-045); the endpoints and the rule of reuse
 
 - SCR-006 no longer owes the tables of `auth.db`. `spec/crypto.md`: O-34 and O-35 are answered; K-40 falls away.
 - `xtask/layers.txt`: `inkfold-authsvc` gets `rusqlite` and `inkfold-tenancy`, and only `vault-core` may name `AccountDbPool` (OP-28, ruled). They come with T22b5. No new package.
-- **T22d1 changes:** the wait is for each device. T22b5 is no longer blocked by this request. T22b2, T22b3 and T22b4 do not change.
+- **T22d1 changes:** the wait is for each device. T22b5 is no longer blocked by this request. T22b2, T22b3 and T22b4 do not change (T22b4 does: SCR-065).
 - SCR-060, decision 5, and SCR-064, decision 3, say the same of the wait.
 
 ## Open question

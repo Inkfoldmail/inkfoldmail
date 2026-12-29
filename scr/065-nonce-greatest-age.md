@@ -22,7 +22,7 @@ A nonce ends today only when it has been replaced twice, and on a quiet account 
   passes, 1,201 s does not. The refusal is `FreshNonce`, line 21 of SCR-045: no new reason, no new setting, no new byte.
 - **Why:** SCR-045 has the nonce show that the device signs *now* (line 21). On a quiet account it does not.
 - **Open today** (*worked out*): a proof signed in advance passes until the nonce has changed twice. An account in steady use ends an old nonce in about 10 minutes; one that syncs
-  once a day keeps it for about two days; a silent one for good. What is left to a thief is `/auth/login/start` and `/auth/refresh` with a known refresh token. The gain is modest.
+  once a day keeps it for about two days; a silent one until the vault restarts. What is left to a thief is `/auth/login/start` and `/auth/refresh` with a known refresh token. The gain is modest.
 - *Run* by the review: 20 proofs signed at 1,000 s for a day later, one every 100 s: five passed (+0 to +400 s), 15 were `FreshNonce`.
 - **Cost for an honest client** (*worked out*): one repeated request after a long pause. `FreshNonce` comes before the token is used and before a login start is counted, so
   nothing else is lost. A client with a live access token pays for the age in one case only: the answer to a long upload brings the nonce of the upload's first step, which can then be up to
@@ -47,10 +47,10 @@ The form, scope and period of a nonce; the cache; step 2 of the proof, which doe
 - **SCR-064:** holds; it speaks of nonces only as `vault-core`'s. **`docs/api/ui-endpoints.md`:** 5, 7.3 and 8.2 hold, and nothing promises a nonce for longer. Its 6.2, step 2, is corrected: see the ruling below.
 - **SCR-062:** a line at change 4 points here. It says that T22b4 does not change; with this request it does.
 
-## Ruled: a refresh may be repeated after `use_dpop_nonce`
-SCR-060, decision 5 ("a retry only after a timeout"), and the UI document, 6.2, step 2, forbade the repeat of a refresh that SCR-060, decision 4, and the UI document, 8.2, ask for. With a greatest age that case is common: the first request after a pause
-is often a refresh. The CTO ruled on 2026-12-29: a refresh may also be repeated after `use_dpop_nonce`, with the same refresh token, the new nonce and a new proof. The refused try used no token, because the proof is
-checked before the token's state. Both texts are corrected in the same pull request as this request.
+## Ruled: when a refresh may be repeated
+SCR-060, decision 5 ("a retry only after a timeout"), and the UI document, 6.2, step 2, forbade the repeat of a refresh that SCR-060, decision 4, and the UI document, 8.2, ask for after `use_dpop_nonce`. With a greatest age that case is common: the first request after a pause
+is often a refresh. The CTO ruled on 2026-12-29: that repeat is allowed. After the check of pull request 101 he ruled the same for a `500` or a `503`, for the wait of a `429`, and once after `invalid_dpop_proof` with the corrected clock. Always with the same refresh token and a new proof.
+The refused try used no token: what is looked up before the proof changes nothing, and a token is used only after both steps of the proof. Both texts are corrected in the same pull request as this request.
 
 ## Not checked
 No code of this rule is on `main`. The run and the seven lines are the review's; the author of this request ran nothing. No client has tried it.

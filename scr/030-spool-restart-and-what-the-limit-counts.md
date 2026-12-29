@@ -1,6 +1,6 @@
 # SCR-030: What the spool does at a start, and what its byte limit counts
 
-- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Being built in card T14a (branch `34-t14a-spool`, no pull request yet). `spec/SPEC.md` is not edited here: the sentences below are the text B5.3 gains
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Being built in card T14a (branch `34-t14a-spool`, no pull request yet). `spec/SPEC.md` is not edited here: the sentences below are the text B5.3 gains. SCR-042 (draft, not accepted) would replace the `inflight` half of both sentences and name the crash model
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.3, two added sentences
@@ -37,15 +37,20 @@ counts. Card T14a builds both, so it needs them.
 
 ## Open after the Fable 5.2 review of pull request 20 (SCR-042)
 
-The accepted sentences stay as they are. The review walked a crash at each point of the write order and
-found no loss of an accepted message, under conditions this text does not state. SCR-042 states them:
+The review walked a crash at each point of the write order and found no loss of an accepted message, under
+conditions this text does not state. SCR-042 states them. It is a draft; until it is accepted, the two
+sentences above stand. Once accepted, it does this to them:
 
-- "At a start" means the start of `edge-spool`, before any writer runs. No other process opens the spool.
-- The directory that is synced is `ready`, and nothing takes a file from `ready` before that sync returns.
-- A crash after the rename and before the `250` reaches the sender leaves a message that is delivered
-  though never answered. The sender sends it again, the edge gives it a new delivery id, and the vault's
-  check does not catch it: the recipient gets two copies. This comes from B5.3's write order and from
-  SMTP, not from the sentences above.
+- It replaces "and moves every file in `inflight` back to `ready`" in the first sentence. A record stays in
+  `ready` until its `Ack`, and there is no `inflight`.
+- It takes `inflight` out of what the byte limit counts, in the second sentence.
+- It names the crash model: after a power cut each name is, on its own, in any state it had since its
+  directory was last synced. This replaces the model under "Not measured". Under it, the move to `inflight`
+  can lose an accepted message.
+
+The rest stays: a start deletes the files in `tmp`, and files that are being written count. SCR-042 also says
+what "at a start" means, that the directory synced is `ready`, and that a message whose `250` did not reach the
+sender can be delivered twice.
 
 ## Not measured
 

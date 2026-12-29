@@ -617,7 +617,7 @@ fn logged(module: &str, test: &str, work: impl Future<Output = ()>) -> Vec<Strin
         let mut runtime = tokio::runtime::Builder::new_current_thread();
         let runtime = runtime.enable_all().start_paused(true).build().unwrap();
         runtime.block_on(work);
-        std::process::exit(RAN);
+        crate::stop::exit(RAN);
     }
     let output = again(module, test).output().unwrap();
     let log = String::from_utf8_lossy(&output.stderr).into_owned();

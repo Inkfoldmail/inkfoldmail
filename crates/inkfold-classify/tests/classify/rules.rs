@@ -274,12 +274,31 @@ fn the_ten_extensions_are_blocked_in_any_case_and_behind_dots_and_spaces() {
     }
 }
 
+/// The examples of ruling 11, one a line.
 #[test]
-fn what_stands_behind_an_extension_does_not_hide_it() {
-    for behind in [
-        "\0", "\t", "\r\n", "\u{a0}", "\u{fffd}", "...", "   ", "::$DATA", ":x.txt", "\0:", "é",
+fn a_colon_a_control_character_or_a_tail_does_not_hide_an_extension() {
+    for name in [
+        "invoice:1.exe",
+        "C:\\a.exe",
+        ":a.exe",
+        "a.exe::$DATA",
+        "a.exe:x.txt",
+        "a.exe\0.txt",
+        "a.exe\u{1f}.txt",
+        "a.exe\u{7f}.txt",
+        "a\0b:c.exe",
+        "a.exe\0b:c.txt",
+        "a.exe:b\0c.txt",
+        "a.exe\0",
+        "a.exe\t",
+        "a.exe\r\n",
+        "a.exe\u{a0}",
+        "a.exe\u{fffd}",
+        "a.exe...",
+        "a.exe   ",
+        "a.exe .:x",
+        "a.exeé",
     ] {
-        let name = format!("a.exe{behind}");
         assert_eq!(
             named(name.as_bytes()),
             [Reason::BlockedAttachment],
@@ -291,7 +310,9 @@ fn what_stands_behind_an_extension_does_not_hide_it() {
         "file.exe.txt",
         "file.exe.txt\0",
         "file.txt::$DATA",
+        "file.txt\0.pdf",
         "a.exe7",
+        "a.exe .txt",
     ] {
         assert_eq!(named(name.as_bytes()), [], "{name:?}");
     }

@@ -214,10 +214,15 @@ const BLOCKED: [&[u8]; 10] = [
     b".exe", b".scr", b".js", b".vbs", b".bat", b".cmd", b".ps1", b".jar", b".iso", b".img",
 ];
 
-/// Looks at the last extension only. Nothing behind it hides it: the name ends at its first `:`, and then
-/// at its last ASCII letter or digit.
+/// Whether the name has a blocked extension, either whole or cut where some systems end it: at its first
+/// `:` or control character.
 fn is_blocked(name: &[u8]) -> bool {
-    let mut name = name.split(|byte| *byte == b':').next().unwrap_or(name);
+    let cut = name.split(|byte| *byte == b':' || byte.is_ascii_control());
+    has_blocked_extension(name) || cut.take(1).any(has_blocked_extension)
+}
+
+/// Looks at the last extension only. What stands behind the last ASCII letter or digit does not hide it.
+fn has_blocked_extension(mut name: &[u8]) -> bool {
     while let [rest @ .., last] = name
         && !last.is_ascii_alphanumeric()
     {

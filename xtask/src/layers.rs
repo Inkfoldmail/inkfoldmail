@@ -373,12 +373,13 @@ impl<'a> Folders<'a> {
         self.owner(a).map(|(name, _)| name) == self.owner(b).map(|(name, _)| name)
     }
 
-    /// Whether the file at `path` is no target that Cargo builds by itself, outside of `tests/`.
+    /// Whether a line for tests may take the file at `path` out of the product. The targets of a fuzz crate
+    /// are in no list of Cargo's; those of `src/` are.
     fn may_be_a_test(&self, path: &str) -> bool {
         self.owner(path).is_some_and(|(_, inside)| {
-            let target = ["src/lib.rs", "src/main.rs"].contains(&inside);
-            inside.starts_with("tests/")
-                || (inside.starts_with("src/") && !target && !inside.starts_with("src/bin/"))
+            ["tests/", "src/"]
+                .iter()
+                .any(|folder| inside.starts_with(folder))
         })
     }
 }
@@ -1085,7 +1086,10 @@ mod tests {
             [""; 0]
         );
         assert_eq!(
-            named("inkfold-store", "macro_rules! a { () => { b } }"),
+            named(
+                "inkfold-store",
+                "struct A; struct B; struct C; macro_rules! a { () => { b } } impl A { fn c() -> Self { d } }"
+            ),
             [""; 0]
         );
     }

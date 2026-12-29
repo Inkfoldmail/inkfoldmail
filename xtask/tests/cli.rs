@@ -274,6 +274,12 @@ fn inv_11_check_layers_reads_every_file_of_product_code() -> Test {
                 "jmap/build.rs",
                 named("jmap/build.rs"),
             ),
+            (
+                "jmap/src/dead.rs",
+                "#[cfg(test)] #[path = \"../fuzz/fuzz_targets/z.rs\"] mod m;",
+                "jmap/fuzz/fuzz_targets/z.rs",
+                named("jmap/fuzz/fuzz_targets/z.rs"),
+            ),
             // Another crate's line does not make a file one of tests.
             (
                 "core/src/x.rs",

@@ -122,28 +122,30 @@ Two statements of `layers.txt` keep code without a user away from an account's d
 `names` says which crates may name a word, and `sealed` keeps a crate from handing out a type that only
 `made_by_vault_core` may make. The source files are read only while the file has one of the two.
 
-Test code is free: `#[cfg(test)]` items, in exactly these words, the files of a `#[cfg(test)] mod x;`, and the
-crate's own `tests/`. Everything else that git tracks below the crate's folder is product code: `build.rs`,
-examples, benches, the fuzz crate, `#[cfg(any(test, …))]`, a `#[test]` outside such a module, and a file that no
-`mod` line names. A file that product code takes in as a module is product code too, also one in `tests/`. So is every target that `cargo metadata` lists with
-another kind than `test`, wherever its `path` lies. A target outside the crate's folder fails, and so does a symbolic
-link below a crate.
-In doubt a file or a token counts as product code.
+Test code is free: `#[cfg(test)]` items, in exactly these words, the files of a `#[cfg(test)] mod x;`, and
+the crate's own `tests/`. Everything else that git tracks below the crate's folder is product code:
+`build.rs`, examples, benches, the fuzz crate, `#[cfg(any(test, …))]`, a `#[test]` outside such a module,
+and a file that no `mod` line names. A file that product code takes in as a module is product code too, also
+one in `tests/`. So is every target that `cargo metadata` lists with another kind than `test`, wherever its
+`path` lies. A target outside the crate's folder fails, and so does a symbolic link below a crate. In doubt
+a file or a token counts as product code.
 
-In the crate that defines it, a sealed type may stand only directly after `struct`, `impl` or `for`, and in a
-`pub use` without `as`. So it has no type parameters, it is written without a path, and it stands in no
-macro. In its `impl` blocks, heads included, `Self` may stand only in `made_by_vault_core` and before `::`. It
-may derive `Debug` only, and no `use` may rename `derive` or make another name `Debug`. In the whole crate, `made_by_vault_core` may stand only directly after `fn`, so nothing in
-the crate calls it, and no `macro_rules!` may say `Self`.
+In the crate that defines it, a sealed type may stand only directly after `struct`, `impl` or `for`, and in
+a `pub use` without `as`. So it has no type parameters, it is written without a path, and it stands in no
+macro. In its `impl` blocks, heads included, `Self` may stand only in `made_by_vault_core` and before `::`.
+It may derive `Debug` only, and no `use` may rename `derive` or make another name `Debug`. In the whole
+crate, `made_by_vault_core` may stand only directly after `fn`, so nothing in the crate calls it, and no
+`macro_rules!` may say `Self`.
 
-The file of a `mod` line is looked for beside the file and in the folder of its name, and both count. A `mod` line
-whose file stays in doubt fails: a `#[path]` in a `cfg_attr`, on or inside a `mod a { … }`, the word `mod` in
-a macro, also as `mod $n;` or `mod a { … }`, a file outside the crate's folder. So does a file that starts with a byte
-order mark, or with a `#!` that `[` does not follow at once, and a file with the word `include`, which would bring in text
-that is not read. A
-word that the first crate does not define fails, so a rename cannot switch a line off.
+The file of a `mod` line is looked for beside the file and in the folder of its name, and both count. A
+`mod` line whose file stays in doubt fails: a `#[path]` in a `cfg_attr`, on or inside a `mod a { … }`, the
+word `mod` in a macro, also as `mod $n;` or `mod a { … }`, a file outside the crate's folder. So does a file
+that starts with a byte order mark, or with a `#!` that `[` does not follow at once, and a file with the
+word `include`, which would bring in text that is not read. A word that the first crate does not define
+fails, so a rename cannot switch a line off.
 
-The words are compared without their crate: another type with the same name fails too, and needs another name.
+The words are compared without their crate: another type with the same name fails too, and needs another
+name.
 
 It reads text and does not compile it. It cannot see:
 - a macro that builds a name (`paste!`, `$a`), what an attribute or derive macro writes, and a macro of an allowed

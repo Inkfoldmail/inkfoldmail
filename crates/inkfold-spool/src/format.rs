@@ -265,6 +265,6 @@ pub(crate) fn read_some(file: &mut impl Read, buffer: &mut [u8]) -> Result<usize
     }
 }
 
-fn at_most(left: u64, most: usize) -> usize {
+pub(crate) fn at_most(left: u64, most: usize) -> usize {
     usize::try_from(left).map_or(most, |left| left.min(most))
 }

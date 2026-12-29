@@ -215,68 +215,21 @@ fn fr_3_a_start_with_no_power_cut_before_it_leaves_all_or_none() {
     }
 }
 
-/// Two messages, call by call in every order, with a fault at every operation of each order.
-#[test]
-fn fr_3_two_messages_at_once_keep_their_own_expectations() {
-    const OTHER: &Records = &[("c", b"3")];
-    // Bit n says whose call the n-th one is. The first message has 5 calls and the second 3.
-    let mut left = BTreeSet::new();
-    for order in (0_u32..1 << 8).filter(|order| order.count_ones() == 3) {
-        let run = |faults: &[(usize, Fault)]| {
-            let (fs, spool, start) = spool_with_faults(faults);
-            let mut messages = [TWO, OTHER].map(|records| {
-                let told: Result<(), Error> = Ok(());
-                (records, 0, Some(spool.message()), None, told, None)
-            });
-            for turn in 0..8 {
-                let (records, call, message, writer, told, result) =
-                    &mut messages[(order >> turn & 1) as usize];
-                let at = *call;
-                *call += 1;
-                if told.is_err() {
-                    continue;
-                }
-                *told = (|| {
-                    if at == 2 * records.len() {
-                        message.take().unwrap().commit()?;
-                    } else if at % 2 == 0 {
-                        let raw = message.take().unwrap();
-                        *writer = Some(raw.create_raw(name(records[at / 2].0), 0)?);
-                    } else {
-                        let raw: Writer<'_> = writer.take().unwrap();
-                        *message = Some(raw.write(records[at / 2].1)?.finish()?);
-                    }
-                    Ok(())
-                })();
-                if told.is_err() || at == 2 * records.len() {
-                    // Now, since the other message can still stop the spool.
-                    *result = Some(allowed(&fs, &spool, told, records));
-                }
-            }
-            let [one, other] = messages.map(|message| message.5.unwrap());
-            (fs, both(&one, &other), start)
-        };
-        let (fs, _, start) = run(&[]);
-        for operation in 0..fs.operations() - start {
-            for fault in Fault::ALL {
-                let (fs, allowed, _) = run(&[(operation, fault)]);
-                left.extend(
-                    fs.all_crashes()
-                        .into_iter()
-                        .map(|disk| (disk, allowed.clone())),
-                );
-            }
-        }
-    }
-    for (disk, allowed) in left {
-        check_start(&disk, &allowed);
-    }
-}
+/// What a second message holds beside `TWO`: other names, or one that the two share.
+const OTHERS: [&Records; 6] = [
+    &[("c", b"3")],
+    &[("a", b"new")],
+    &[("b", b"new")],
+    &[("c", b"3"), ("d", b"4")],
+    &[("a", b"new"), ("c", b"3")],
+    &[("c", b"3"), ("b", b"new")],
+];
 
-/// Every way to have one of the first and one of the second.
+/// Every way to have one of the first and one of the second. Two that share a name are never both stored.
 fn both(one: &Allowed, other: &Allowed) -> Allowed {
     let pairs = one.iter().flat_map(|one| {
-        other.iter().map(|other| {
+        let apart = |other: &&Disk| other.keys().all(|key| !one.contains_key(key));
+        other.iter().filter(apart).map(|other| {
             let mut disk = one.clone();
             disk.extend(other.clone());
             disk
@@ -285,20 +238,95 @@ fn both(one: &Allowed, other: &Allowed) -> Allowed {
     pairs.collect()
 }
 
-/// A second message stored whole between two operations of the first, wherever no lock forbids it.
+/// Every fault for a second message with one record, and a power cut after each step for one with two.
+fn faults_beside(other: &Records) -> &'static [Fault] {
+    if other.len() == 1 {
+        &Fault::ALL
+    } else {
+        &[Fault::CrashAfter]
+    }
+}
+
+/// Two messages, call by call in every order, with a fault at every operation of each order. Then the same with
+/// an undo after the first rename.
+#[test]
+fn fr_3_two_messages_at_once_keep_their_own_expectations() {
+    let run = |order: u32, other: &Records, undo: bool, faults: &[(usize, Fault)]| {
+        let (fs, spool, start) = spool_with_faults(faults);
+        if undo {
+            fs.fail_rename(name("b").as_str());
+        }
+        let mut messages = [TWO, other].map(|records| {
+            let told: Result<(), Error> = Ok(());
+            (records, 0, Some(spool.message()), None, told, None)
+        });
+        for turn in 0..=5 + 2 * other.len() {
+            let (records, call, message, writer, told, result) =
+                &mut messages[(order >> turn & 1) as usize];
+            let at = *call;
+            *call += 1;
+            if told.is_err() {
+                continue;
+            }
+            *told = (|| {
+                if at == 2 * records.len() {
+                    message.take().unwrap().commit()?;
+                } else if at % 2 == 0 {
+                    let raw = message.take().unwrap();
+                    *writer = Some(raw.create_raw(name(records[at / 2].0), 0)?);
+                } else {
+                    let raw: Writer<'_> = writer.take().unwrap();
+                    *message = Some(raw.write(records[at / 2].1)?.finish()?);
+                }
+                Ok(())
+            })();
+            if told.is_err() || at == 2 * records.len() {
+                // Now, since the other message can still stop the spool.
+                *result = Some(allowed(&fs, &spool, told, records));
+            }
+        }
+        let [one, other] = messages.map(|message| message.5.unwrap());
+        (fs, both(&one, &other), start)
+    };
+    let mut left = BTreeSet::new();
+    for other in OTHERS {
+        // Bit n says whose call the n-th one is: 5 are of `TWO`.
+        let calls = u32::try_from(2 * other.len() + 1).unwrap();
+        for order in (0_u32..1 << (5 + calls)).filter(|order| order.count_ones() == calls) {
+            for undo in [false, true] {
+                let (fs, _, start) = run(order, other, undo, &[]);
+                for operation in 0..fs.operations() - start {
+                    for fault in faults_beside(other) {
+                        let (fs, allowed, _) = run(order, other, undo, &[(operation, *fault)]);
+                        let disks = fs.all_crashes().into_iter();
+                        left.extend(disks.map(|disk| (disk, allowed.clone())));
+                    }
+                }
+            }
+        }
+    }
+    for (disk, allowed) in left {
+        check_start(&disk, &allowed);
+    }
+}
+
+/// A second message stored whole between two operations of the first, wherever no lock forbids it: a look
+/// together with its creation, and all from the look before the renames to the end of the store or its undo.
 #[test]
 fn fr_3_a_message_stored_inside_the_store_of_another_keeps_both_whole() {
-    const OTHER: &Records = &[("c", b"3"), ("d", b"4")];
-    let run = |at: usize, faults: &[(usize, Fault)]| {
+    let run = |other: &'static Records, undo: bool, at: usize, faults: &[(usize, Fault)]| {
         let (fs, spool, start) = spool_with_faults(faults);
         // A hook outlives this function, and a test may leak.
         let spool: &'static Spool = Box::leak(Box::new(spool));
+        if undo {
+            fs.fail_rename(name("b").as_str());
+        }
         let inner = Arc::new(Mutex::new(None));
         let (result, seen) = (inner.clone(), fs.clone());
         fs.before(start + at, move || {
             if spool.taken.try_lock().is_ok() && spool.syncing.try_lock().is_ok() {
-                let told = add(spool, OTHER);
-                *result.lock().unwrap() = Some(allowed(&seen, spool, &told, OTHER));
+                let told = add(spool, other);
+                *result.lock().unwrap() = Some(allowed(&seen, spool, &told, other));
             }
         });
         let told = add(spool, TWO);
@@ -307,30 +335,32 @@ fn fr_3_a_message_stored_inside_the_store_of_another_keeps_both_whole() {
         let operations = fs.operations() - start;
         inner.map(|inner| (fs, both(&outer, &inner), operations))
     };
-    let mut places = 0;
     let mut left = BTreeSet::new();
-    for at in 0..=LAST_SYNC {
-        let Some((_, _, operations)) = run(at, &[]) else {
-            continue;
-        };
-        places += 1;
-        for operation in 0..operations {
-            for fault in Fault::ALL {
-                if let Some((fs, allowed, _)) = run(at, &[(operation, fault)]) {
-                    left.extend(
-                        fs.all_crashes()
-                            .into_iter()
-                            .map(|disk| (disk, allowed.clone())),
-                    );
+    for other in OTHERS {
+        for undo in [false, true] {
+            let mut places = 0;
+            for at in 0..=*UNDO.end() {
+                let Some((_, _, operations)) = run(other, undo, at, &[]) else {
+                    continue;
+                };
+                places += 1;
+                for operation in 0..operations {
+                    for fault in faults_beside(other) {
+                        if let Some((fs, allowed, _)) = run(other, undo, at, &[(operation, *fault)])
+                        {
+                            let disks = fs.all_crashes().into_iter();
+                            left.extend(disks.map(|disk| (disk, allowed.clone())));
+                        }
+                    }
                 }
             }
+            // The write and the sync of each record, and the three operations of the list's file.
+            assert_eq!(places, 7);
         }
     }
     for (disk, allowed) in left {
         check_start(&disk, &allowed);
     }
-    // The write and the sync of each record, and the three operations of the list's file.
-    assert_eq!(places, 7);
 }
 
 /// After a sync that failed, the next one can report success for what is lost (SCR-042).
@@ -553,6 +583,12 @@ fn fr_3_a_failure_that_leaves_the_disk_unknown_stops_the_spool() {
     ];
     for step in [SYNC_TMP, SYNC_READY, REMOVE_LIST, LAST_SYNC] {
         stops.extend([ErrorBefore, ErrorAfter].map(|fault| vec![(step, fault)]));
+    }
+    // The first step: a failed write or file sync, and then the removal of either file.
+    for (failed, removal) in [(8, 9), (8, 10), (9, 10), (9, 11)] {
+        stops.extend(
+            [ErrorBefore, ErrorAfter].map(|fault| vec![(failed, ErrorBefore), (removal, fault)]),
+        );
     }
     for step in UNDO {
         // Whether an error was reported by a look that was made or not is the same.
@@ -886,7 +922,7 @@ fn fr_3_a_list_that_cannot_be_read_keeps_the_spool_closed_until_it_is_removed() 
             continue;
         };
         unreadable += 1;
-        assert_eq!(list.as_str(), list_name("a").as_str());
+        assert_eq!(list.for_operator_alert(), list_name("a").as_str());
         let texts = [format!("{error:?}"), format!("{list:?}"), error.to_string()];
         for text in &texts {
             assert!(!text.contains("a5a5") && !text.contains(".vsi"), "{text}");
@@ -987,6 +1023,23 @@ fn inv_5_the_parts_of_a_message_stay_below_its_cap() {
         }
         assert_eq!(live(&fs), Disk::new());
         assert_eq!(spool.used_bytes().unwrap(), 0);
+    }
+    // The largest records that there are: seven, and what is left for the eighth.
+    for (eighth, fits) in [(8_388_608, true), (8_388_609, false)] {
+        let mut message = spool.message();
+        for stem in ["a", "b", "c", "d", "e", "f", "g"] {
+            let record = message.create_raw(name(stem), 75_497_472).unwrap();
+            message = record.finish().unwrap();
+        }
+        let before = fs.operations();
+        let result = message.create_raw(name("h"), eighth).map(drop);
+        // Seven removals; before them two looks and a creation if it fits, and then an eighth removal.
+        assert_eq!(fs.operations() - before, if fits { 11 } else { 7 });
+        assert!(matches!(
+            (fits, result),
+            (true, Ok(())) | (false, Err(Error::NoRoom))
+        ));
+        assert_eq!(live(&fs), Disk::new());
     }
     // The public call counts all four lengths.
     for (lens, fits) in [([4, 3, 2, 1], true), ([4, 3, 2, 2], false)] {

@@ -66,6 +66,7 @@ struct State {
     faults: BTreeMap<usize, Fault>,
     before: BTreeMap<usize, Box<dyn FnOnce() + Send>>,
     error: Option<ErrorKind>,
+    no_rename: Option<String>,
     crashed: bool,
     most_bytes: u64,
     syncs: usize,
@@ -136,6 +137,11 @@ impl FakeFs {
     /// file system: its own operations then come first and take the next numbers.
     pub(crate) fn before(&self, operation: usize, act: impl FnOnce() + Send + 'static) {
         self.state().before.insert(operation, Box::new(act));
+    }
+
+    /// The next rename of this name fails, and is not done.
+    pub(crate) fn fail_rename(&self, name: &str) {
+        self.state().no_rename = Some(name.to_owned());
     }
 
     /// The kind of every error that a fault gives from now on.
@@ -345,6 +351,9 @@ impl Fs for FakeFs {
 
     fn publish(&self, name: &str) -> io::Result<()> {
         self.operation(|state| {
+            if state.no_rename.take_if(|failing| failing == name).is_some() {
+                return Err(ErrorKind::Other.into());
+            }
             let ready = state.seen(Dir::Ready, name);
             assert!(ready.is_none(), "a rename replaces a file");
             let Some(place) = state.seen(Dir::Tmp, name) else {

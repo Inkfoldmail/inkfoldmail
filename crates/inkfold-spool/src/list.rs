@@ -38,17 +38,15 @@ impl ListName {
         &self.first
     }
 
-    /// For the alert to the operator, and for nothing else: it holds an account id, so it never goes into a
-    /// log.
+    /// The name, for the alert to the operator and for nothing else: it holds an account id, so it never goes
+    /// into a log. This is the only way it leaves the crate.
     #[must_use]
-    pub fn as_str(&self) -> &str {
+    pub fn for_operator_alert(&self) -> &str {
         &self.text
     }
-}
 
-impl AsRef<OsStr> for ListName {
-    fn as_ref(&self) -> &OsStr {
-        self.as_str().as_ref()
+    pub(crate) fn as_str(&self) -> &str {
+        &self.text
     }
 }
 

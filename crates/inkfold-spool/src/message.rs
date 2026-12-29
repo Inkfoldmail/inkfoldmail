@@ -38,6 +38,7 @@ impl<'a> Message<'a> {
         let sum = self.sealed.checked_add(sealed);
         self.sealed = sum.filter(|sum| *sum <= MAX_SEALED).ok_or(Error::NoRoom)?;
         let spool = self.spool;
+        // Held for the looks together with the creation.
         let _taken = spool.taken()?;
         // A spool above its limit takes no record, not even an empty one.
         spool.charge(0)?;
@@ -135,8 +136,9 @@ fn commit_one(mut entry: Unstored<'_>) -> Result<(), Error> {
     spool.sync_dir(Dir::Ready)
 }
 
-/// Undoes a store whose list may be there and whose first `renamed` records are in `ready`. The caller holds
-/// the lock if there are any. Returns what the caller of the store has to know: `cause`, or that a step failed
+/// Undoes a store whose list may be there and whose first `renamed` records are in `ready`. The order binds, and
+/// from the look before the renames on the caller holds the lock: otherwise the list could name a record that
+/// another store has made since, and a start would delete it. Returns what the caller of the store has to know: `cause`, or that a step failed
 /// here too, and then the spool has stopped.
 fn undo(
     records: &mut [Unstored<'_>],
@@ -156,7 +158,7 @@ fn undo(
             spool.sync_dir(Dir::Ready)?;
         }
         // A creation can report an error although it was done.
-        if let Some(Entry::File(_)) = spool.fs.stat(Dir::Tmp, list.as_ref())? {
+        if let Some(Entry::File(_)) = spool.fs.stat(Dir::Tmp, list.as_str().as_ref())? {
             spool.fs.remove(Dir::Tmp, list.as_str())?;
         }
         // Or the list could come back after its names were used again.

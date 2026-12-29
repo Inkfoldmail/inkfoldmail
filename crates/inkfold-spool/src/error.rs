@@ -30,7 +30,8 @@ pub enum Error {
     /// The budget of the check is used up. This says nothing about the file.
     OverBudget,
     /// The disk failed at the read of the list of a message, a file in `tmp`. The spool does not open until an
-    /// operator removes that file. `list` is for the alert to the operator: it never goes into a log.
+    /// operator removes that file. Its name comes from
+    /// [`ListName::for_operator_alert`] only.
     UnreadableList { list: ListName, error: io::Error },
     /// Input or output failed. This says nothing about the file.
     Io(io::Error),

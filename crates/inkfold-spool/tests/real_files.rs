@@ -64,11 +64,13 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     let (spool, found) = Spool::open(&root, limit).unwrap();
     assert_eq!(found, Recovered::default());
     for stem in ["a", "b", "c"] {
-        let writer = spool.create(&header(stem, 8)).unwrap();
+        let writer = spool.message().create(&header(stem, 8)).unwrap();
         writer
             .write(b"sealed ")
             .unwrap()
             .write(stem.as_bytes())
+            .unwrap()
+            .finish()
             .unwrap()
             .commit()
             .unwrap();
@@ -80,6 +82,7 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     assert_eq!(mode & 0o777, 0o600);
     drop(
         spool
+            .message()
             .create(&header("d", 8))
             .unwrap()
             .write(b"given up")
@@ -92,7 +95,7 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     taken.remove().unwrap();
     assert!(!place.exists());
     assert!(matches!(
-        spool.create(&header("a", 8)),
+        spool.message().create(&header("a", 8)),
         Err(Error::NameTaken)
     ));
     assert!(matches!(spool.take(&name("b")), Err(Error::NotFound)));
@@ -102,6 +105,7 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
     std::mem::forget(spool.take(&name("c")).unwrap());
     std::mem::forget(
         spool
+            .message()
             .create(&header("e", 8))
             .unwrap()
             .write(b"half")
@@ -232,8 +236,9 @@ fn a_root_without_its_two_directories_is_refused_and_nothing_is_created() {
 fn fr_3_a_damaged_file_is_refused_and_kept() {
     let root = new_root("damaged");
     let (spool, _) = Spool::open(&root, 1000).unwrap();
-    let writer = spool.create(&header("a", 8)).unwrap();
-    writer.write(b"sealed a").unwrap().commit().unwrap();
+    let writer = spool.message().create(&header("a", 8)).unwrap();
+    let message = writer.write(b"sealed a").unwrap().finish().unwrap();
+    message.commit().unwrap();
     let place = root.join("ready").join(name("a").as_str());
     let whole = fs::read(&place).unwrap();
     assert_eq!(whole.len() as u64, AROUND + 8);

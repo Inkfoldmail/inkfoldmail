@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Crash-safe ciphertext spool (spec B5.3): the write order, the two directories, what a start does, the
-//! byte limit, and the bytes of a record's file (SCR-044). The parts of a record are opaque ciphertext here.
+//! byte limit, the bytes of a record's file (SCR-044), and the commit of all records of a message (SCR-050).
+//! The parts of a record are opaque ciphertext here.
 //!
 //! `tmp` holds what is being written and `ready` what is stored. A file in `ready` is never renamed: until
 //! both directories were synced, a power cut could leave it in neither. Which records are taken, on their
@@ -69,7 +70,7 @@ pub struct Spool {
     syncing: Mutex<()>,
 }
 
-/// What a directory holds under one name, apart from a record's or a list's own name.
+/// What an entry of a directory is, by its name and kind.
 enum Found {
     Record(Name),
     List(ListName),
@@ -145,7 +146,7 @@ impl Spool {
     /// they are taken back. One that is not whole has no record in `ready`, unless it was damaged later.
     fn settle(&self, list: ListName, len: u64, found: &mut Recovered) -> Result<(), Error> {
         let open = || Ok(self.fs.open(Dir::Tmp, list.as_str())?);
-        let mut budget = Budget::new(list::MAX_LEN);
+        let mut budget = Budget::new(format::at_most(len, list::MAX_LEN));
         match read_list(open, len, list.first(), &mut budget) {
             Ok(names) => {
                 for name in names {
@@ -407,9 +408,16 @@ impl Unstored<'_> {
         Ok(())
     }
 
-    /// Removes the file and returns what the caller has to know: `cause`, or that the removal failed too.
+    /// Removes the file and returns what the caller has to know: `cause`, or that the removal failed too, and
+    /// then the spool has stopped.
     fn fail(mut self, cause: Error) -> Error {
-        self.remove().err().unwrap_or(cause)
+        match self.remove() {
+            Ok(()) => cause,
+            Err(error) => {
+                self.spool.stop();
+                error
+            }
+        }
     }
 }
 

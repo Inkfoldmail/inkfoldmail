@@ -190,7 +190,7 @@ Nobody gets in by it. The member's other devices are shut out for as long as it 
   - *A revoked device* is refused before the `jti` is looked at (`dpop.rs:284`, against `:304`), and its id never comes back.
   - *A web session that forgets and has ended* (SCR-082) has no rows any more, and its id is never used again.
   - **Whoever revokes the device, or ends the session, calls the drop, after that is stored.** A drop at the device's next request would bound nothing, because it need never come. And the gate asks the device's standing before it makes a cache, so that a refused device makes none.
-  - *A corner left open* (*worked out*): a request that asked the standing just before the revocation can still make a cache after the drop, and a copy of a used proof could pass there once. With a token row 14 asks the standing again and refuses it. Without one it gets what any request just before the revocation gets: one counted login start, or a pair of tokens that the revoked device cannot use.
+  - *A corner left open* (*worked out*): a request that asked the standing just before the revocation can still make a cache after the drop, and a copy of a used proof could pass there once. With a token row 14 asks the standing again and refuses it. Without one it gets what any request just before the revocation gets: one counted login start, or a pair of tokens that the revoked device cannot use. The cache that such a late request makes is not dropped again: it holds the few entries of the requests that were under way until the next start.
 - **Memory** (*worked out*). T22b2 gives 74 KB for 1,024 entries, and about 125 KB with its containers at their emptiest. B1.3 allows the vault "120 MB + 1.5 MB × open accounts (≤ 500 MB at 250 accounts)".
 
   | Every cache full at once | Caches | Memory |
@@ -313,6 +313,10 @@ After the second check, of `0875958`:
 8. Ruling 5 stands, with its cost: an honest remembered browser can be revoked after a lost answer and an end from elsewhere. The reuse is judged before a resting entry is refused.
 9. A cache is dropped only when no proof of its device can pass the checks before the `jti` any more. Whoever revokes calls the drop, and the gate asks the standing before it makes a cache.
 10. A ruled number of devices is owed before real mail.
+
+After the third read, of `bf52a19`:
+
+11. A cache made again after the drop is accepted as a noted corner (*judgment*). No order of asking the standing and making the cache is ruled.
 
 ## Not checked
 - No Rust was built or run. The two code changes are read from `tokens.rs`, `database.rs` and `proofs.rs`; that `write_refresh` leaves the spent rows is *run* only on its SQL, from Python.

@@ -43,7 +43,7 @@ pub struct Limits {
     pub name_bytes: usize,
     /// Bytes of memory that the parser library may take to decode the `Content-Type`,
     /// `Content-Disposition` and `Content-Transfer-Encoding` fields of the whole message, by the guard's
-    /// estimate. **The default is proposed and awaits the CEO; it is a number to set** (SCR-014).
+    /// estimate. The number is that of SCR-014, which the CEO accepted on 2026-12-28.
     pub decoding_bytes: usize,
 }
 

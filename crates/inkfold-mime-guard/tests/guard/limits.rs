@@ -297,7 +297,7 @@ fn a_page_that_names_a_decoded_field_inside_a_line_is_not_a_field() {
 
 /// An `OpenAPI` description of 300 paths as an attachment. It has a line that starts with
 /// `Content-Type:`, and every line after that one is indented.
-fn api_description(media_type: &str) -> String {
+fn api_description(media_type: &str, paths: usize) -> String {
     let path = format!(
         "  '/v1/accounts/{{account}}/messages':\r\n    get:\r\n      operationId: 'listMessages'\r\n      \
          summary: 'Lists the messages of one account'\r\n      responses:\r\n        '200':\r\n          \
@@ -307,13 +307,13 @@ fn api_description(media_type: &str) -> String {
     );
     let part = "--b\r\nContent-Type: text/yaml; name=\"api.yaml\"\r\n\
                 Content-Transfer-Encoding: 7bit\r\n\r\nopenapi: '3.0.3'\r\npaths:\r\n";
-    multipart("b") + part + &path.repeat(300) + "--b--\r\n"
+    multipart("b") + part + &path.repeat(paths) + "--b--\r\n"
 }
 
 #[test]
 fn text_with_a_line_like_a_field_and_many_apostrophes_is_accepted() {
     // The library copies a name for a `'` only behind a `*`, and this text has none.
-    let yaml = api_description("application/json");
+    let yaml = api_description("application/json", 300);
     assert!((120_000..150_000).contains(&yaml.len()), "{}", yaml.len());
     assert_eq!(guard(&yaml).map(|found| found.parts), Ok(2));
 
@@ -330,8 +330,17 @@ fn text_with_a_line_like_a_field_and_many_apostrophes_is_accepted() {
 #[test]
 fn inv_5_ordinary_messages_that_the_decoding_limit_refuses() {
     // One `*` in front of the `'` is enough for the library to copy a name.
-    let yaml = api_description("*/*");
+    let yaml = api_description("*/*", 300);
     assert_eq!(guard(&yaml), Err(Refusal::DecodingTooLarge));
+    // Where it starts: 30 paths (13.1 KB) are accepted, 31 (13.5 KB) are refused.
+    assert!(guard(api_description("*/*", 30)).is_ok());
+    let refused = api_description("*/*", 31);
+    assert!(
+        (13_000..14_000).contains(&refused.len()),
+        "{}",
+        refused.len()
+    );
+    assert_eq!(guard(&refused), Err(Refusal::DecodingTooLarge));
 
     // A mailbox file of 5,000 small messages, attached as text.
     let saved = format!(

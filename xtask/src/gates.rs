@@ -263,6 +263,10 @@ fn fuzz(root: &Path, mode: Mode) -> Outcome {
             "--",
             &limit,
             &words,
+            // An allocation above this fails the run: a parser that blows up shows here, not in the
+            // resident-memory limit. Inputs stay small enough for many runs in the time.
+            "-malloc_limit_mb=64",
+            "-max_len=16384",
         ];
         match command_gate(root, "rustup", &[&nightly[..], &run].concat()) {
             Outcome::Pass(_) => {}

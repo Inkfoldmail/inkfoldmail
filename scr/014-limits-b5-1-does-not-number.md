@@ -1,6 +1,6 @@
 # SCR-014: Limits of the MIME guard that B5.1 gives no number for
 
-- Status: accepted by the CEO on 2026-12-28 ("yes accept SCR-021 and SCR-014"), all changes, with the numbers as written here. `spec/SPEC.md` is not edited: this file carries the text B5.1 gains
+- Status: accepted by the CEO on 2026-12-28 ("yes accept SCR-021 and SCR-014"). The CTO reads that plain yes as: all changes, with the numbers as written here, 64,000,000 for Change 3 among them; the B10 question in the next lines is not answered by it and stays as written. `spec/SPEC.md` is not edited: this file carries the text B5.1 gains
 - Date: 2026-12-28
 - Author: backend engineer (Opus 5.6), on the CTO's rulings for card T09
 - Spec sections changed: B5.1
@@ -70,12 +70,12 @@ limits hold. This request records the numbers T09 built with (Change 1), the rul
   can hold a reader that does not exist yet to the rule. The settings are private to the crate today, and
   they must be exported before the first later reader is built.
 
-### Change 3: B5.1, memory for decoding (proposed, awaits the CEO)
+### Change 3: B5.1, memory for decoding (accepted with the request, 2026-12-28)
 - **Now**: nothing. B5.1 bounds the bytes received, not the memory that reading them takes.
 - **Proposed**, in the list of limits: "the memory that the MIME library may take to decode the
   `Content-Type`, `Content-Disposition` and `Content-Transfer-Encoding` fields of a message, as the guard
   estimates it before the library runs, ≤ 64,000,000 bytes;"
-- **The number is to be set by the CEO.** 64,000,000 is the engineer's judgment. It is `Limits::decoding_bytes`,
+- **The number was the CEO's to set, and the request was accepted with 64,000,000** (the engineer's judgment). It is `Limits::decoding_bytes`,
   marked in the code as proposed.
 - **Why**: `mail-parser` 1.1.2, the newest release, has a flaw. After a parameter such as `;NAME*=x'y'`,
   each `'` in `;=a'b'` makes it store the name once more, up to 1,000 times for one field. A name can be a
@@ -132,8 +132,9 @@ limits hold. This request records the numbers T09 built with (Change 1), the rul
   "Now" is after a `'` without a `*` before it stopped counting; its two estimates are measured on messages
   rebuilt from the review's description. The library took under 6 KB for each refused text (*measured*).
   - **One `*` in front of the quotes is enough to bring the refusal back.** The same OpenAPI description
-    with the media type `'*/*'` is still refused: at 26 KB (60 paths) the estimate is 232 MB, and at 13 KB
-    (30 paths) it is 61 MB and accepted (*measured*).
+    with the media type `'*/*'` is still refused from 31 paths (13.5 KB): at 60 paths (26 KB) the estimate is
+    232 MB, and at 30 paths (13.1 KB) it is 63.7 MB and accepted (*measured*; the threshold in the fourth
+    review, after the CEO's acceptance, which was given on "26 KB refused, 13 KB accepted").
   - Accepted with room (*measured* in the review): a 5 MB web page in quoted-printable; 450 attachments with
     200-byte names in RFC 2231 sections (32.7 MB); a forwarded message with 100 attachments. A first version
     refused an ordinary 35 KB web page with a `<meta>` tag; a test holds that such a page is accepted.
@@ -195,7 +196,7 @@ The numbers that B5.1 has.
   with the classifier what an unopened multipart or an undetermined file name means.
 
 ## Open questions
-- **For the CEO**: is the new refusal of Change 3 accepted, and with which number? The engineer proposes
+- Answered on 2026-12-28: the new refusal of Change 3 is accepted, read by the CTO as with the proposed
   64,000,000 bytes.
 - Whether 1,024 bytes for a name, or the limit of Change 3, refuses real mail. Recommendation: count
   refusals by reason in the pilot.

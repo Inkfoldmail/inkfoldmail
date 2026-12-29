@@ -263,7 +263,12 @@ fn directories_of_blobs_that_a_sweep_fails_at_are_counted() {
         vault.fails(BLOBS, &format!("{count} directories cannot be read"));
     }
     for name in &closed {
+        // Listing needs the one right, looking up what is in it the other.
         vault.mode(name, 0o300);
+    }
+    vault.fails(BLOBS, "3 directories cannot be read");
+    for name in &closed {
+        vault.mode(name, 0o400);
     }
     vault.fails(BLOBS, "3 directories cannot be read");
     for name in &closed {
@@ -271,6 +276,34 @@ fn directories_of_blobs_that_a_sweep_fails_at_are_counted() {
     }
     fs::write(vault.path(&format!("{BEN}/blobs")), "").unwrap();
     vault.fails(BLOBS, "1 directories cannot be read");
+}
+
+#[test]
+fn a_closed_account_counts_for_both_of_the_checks_of_accounts() {
+    let vault = Vault::healthy();
+    vault.mode(BEN, 0);
+    let lines = inspect(&vault.0);
+    vault.mode(BEN, 0o700);
+    assert!(lines[ACCOUNTS].text.starts_with("1 of 2 accounts"));
+    assert!(lines[BLOBS].text.starts_with("1 directories"));
+
+    vault.mode("accounts", 0);
+    let lines = inspect(&vault.0);
+    vault.mode("accounts", 0o700);
+    for check in [ACCOUNTS, BLOBS] {
+        assert!(lines[check].text.contains("the directory accounts"));
+    }
+}
+
+#[test]
+fn a_login_database_behind_a_closed_door_is_not_a_missing_one() {
+    let vault = Vault::healthy();
+    vault.mode("auth", 0);
+    let is_root = fs::metadata(vault.path("auth/auth.db")).is_ok();
+    let login = inspect(&vault.0).swap_remove(LOGIN);
+    vault.mode("auth", 0o700);
+    assert_eq!(login.outcome, if is_root { Pass } else { Fail });
+    assert_eq!(login.text.contains("cannot be read"), !is_root);
 }
 
 #[test]
@@ -294,6 +327,10 @@ fn the_rights_of_auth_are_exactly_0700() {
         vault.mode("auth", mode);
         vault.fails(RIGHTS, "must have the mode 0700");
     }
+    fs::remove_dir_all(vault.path("auth")).unwrap();
+    fs::write(vault.path("auth"), "").unwrap();
+    vault.mode("auth", 0o700);
+    assert_eq!(inspect(&vault.0)[RIGHTS].text, "auth is not a directory");
 }
 
 /// Only root can give a file away, so any other user asks for an owner that nothing here has.
@@ -319,12 +356,15 @@ fn what_belongs_to_another_user_is_counted() {
 #[test]
 fn a_file_that_cannot_be_looked_at_does_not_pass_for_one_of_the_right_owner() {
     let vault = Vault::healthy();
-    let closed = vault.path(ANNA).join("blobs/0a");
-    fs::set_permissions(&closed, Permissions::from_mode(0o0)).unwrap();
-    // As root the directory can be listed all the same.
-    let is_root = fs::read_dir(&closed).is_ok();
-    let owners = inspect(&vault.0).swap_remove(OWNERS);
-    fs::set_permissions(&closed, Permissions::from_mode(0o700)).unwrap();
-    assert_eq!(owners.outcome, if is_root { Pass } else { Fail });
-    assert_eq!(owners.text.contains("not every file"), !is_root);
+    let closed = format!("{ANNA}/blobs/0a");
+    // Not to be listed, and to be listed but not entered.
+    for mode in [0, 0o400] {
+        vault.mode(&closed, mode);
+        // As root everything can be looked at all the same.
+        let is_root = fs::metadata(vault.path(&closed).join("bc")).is_ok();
+        let owners = inspect(&vault.0).swap_remove(OWNERS);
+        vault.mode(&closed, 0o700);
+        assert_eq!(owners.outcome, if is_root { Pass } else { Fail });
+        assert_eq!(owners.text.contains("not every file"), !is_root);
+    }
 }

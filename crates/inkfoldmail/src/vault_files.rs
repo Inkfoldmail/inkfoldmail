@@ -272,15 +272,24 @@ fn database(path: &Path) -> Database {
     }
 }
 
-/// `None` if the directory cannot be listed.
+/// `None` if the directory cannot be listed, or not by its owner.
 fn accounts(dir: &Path) -> Option<Accounts> {
     let mut found = Accounts::default();
+    if !may_list(&fs::symlink_metadata(dir).ok()?) {
+        return None;
+    }
     for entry in fs::read_dir(dir).ok()? {
         let entry = entry.ok()?;
-        if !entry.file_type().ok()?.is_dir() {
+        let account = entry.metadata().ok()?;
+        if !account.is_dir() {
             continue;
         }
         found.all += 1;
+        if !may_list(&account) {
+            found.without_database += 1;
+            found.closed_directories += 1;
+            continue;
+        }
         if database(&entry.path().join("account.db")) != Database::Present {
             found.without_database += 1;
         }

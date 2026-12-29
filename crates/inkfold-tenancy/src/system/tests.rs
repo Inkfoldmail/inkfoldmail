@@ -764,6 +764,12 @@ fn a_look_at_a_closed_database_gives_its_version_and_damage() {
         damaged_ids: 0,
     };
     assert_eq!(look_and_compare(&dir), Ok(healthy));
+    // One of the two side files, left behind alone and without rows.
+    for name in ["system.db-wal", "system.db-shm"] {
+        fs::write(dir.0.join(name), "").unwrap();
+        assert_eq!(look_and_compare(&dir), Ok(healthy), "{name}");
+        fs::remove_file(dir.0.join(name)).unwrap();
+    }
     let db = SystemDb::open(&dir.file(), 5).unwrap();
     damage(&db, DAMAGE);
     drop(db);
@@ -862,9 +868,11 @@ fn a_look_at_what_is_no_whole_system_database_says_why() {
         fs::write(dir.file(), vec![0; length]).unwrap();
         assert_eq!(look_and_compare(&dir), none, "{length} bytes");
     }
-    fs::write(dir.file(), [7; 5000]).unwrap();
     let code = ffi::SQLITE_NOTADB;
-    assert_eq!(look_and_compare(&dir), Err(Error::Sqlite { code }.into()));
+    for length in [100, 5000] {
+        fs::write(dir.file(), vec![7; length]).unwrap();
+        assert_eq!(look_and_compare(&dir), Err(Error::Sqlite { code }.into()));
+    }
     assert_eq!(
         look(Path::new("system.db")),
         Err(Error::Path.into()),

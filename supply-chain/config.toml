@@ -48,6 +48,10 @@ criteria = "safe-to-deploy"
 version = "0.1.95"
 criteria = "safe-to-deploy"
 
+[[exemptions.atomic-waker]]
+version = "1.1.2"
+criteria = "safe-to-deploy"
+
 [[exemptions.autocfg]]
 version = "1.5.2"
 criteria = "safe-to-deploy"
@@ -632,8 +636,28 @@ criteria = "safe-to-deploy"
 version = "0.8.3"
 criteria = "safe-to-deploy"
 
+[[exemptions.http]]
+version = "1.6.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.http-body]]
+version = "1.1.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.httparse]]
+version = "1.10.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.httpdate]]
+version = "1.0.4"
+criteria = "safe-to-deploy"
+
 [[exemptions.hybrid-array]]
 version = "0.4.16"
+criteria = "safe-to-deploy"
+
+[[exemptions.hyper]]
+version = "1.13.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.icu_collections]]

@@ -304,6 +304,9 @@ fn a_digit_of_our_identifier_does_not_pass_for_a_version() {
         ("mx.inkfold.example1", "MX.inkfold.example 1"),
         ("mx.inkfold.example1", "\"mx.inkfold.example\" 1"),
         ("mx.inkfold.example.1", "mx.inkfold.example. 1"),
+        ("mx.inkfold.example1", "mx.inkfold.example. 1"),
+        ("mx.inkfold.example1", "\"mx.inkfold.example.\" 1"),
+        ("mx.inkfold.example1", "mx.inkfold.example.\r\n 1"),
     ] {
         let block = format!("Authentication-Results: {value}; dmarc=pass\r\n");
         let found = find_own_headers(block.as_bytes(), ours, TEXT).unwrap();

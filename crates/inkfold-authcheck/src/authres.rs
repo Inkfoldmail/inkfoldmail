@@ -56,9 +56,11 @@ pub fn find_own_headers(
         } else {
             None
         };
-        // A careless reader joins the name and the version: `mx.example 1` for `mx.example1`.
+        // A careless reader joins the name and the version: `mx.example 1` or `mx.example. 1` for `mx.example1`.
         let unreadable = named.as_ref().is_none_or(|(name, version)| {
-            !version.is_empty() && undotted(&[&name[..], version].concat()) == identifier
+            let starts = [name.to_ascii_lowercase(), undotted(name)];
+            let ours = |start: &Vec<u8>| [&start[..], version].concat() == identifier;
+            !version.is_empty() && starts.iter().any(ours)
         });
         if unreadable || named.is_some_and(|(name, _)| undotted(&name) == identifier) {
             found.push(Found {

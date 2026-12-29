@@ -116,8 +116,9 @@ pub fn headers(data: &[u8]) {
 }
 
 /// The identifier as readers that ignore the grammar may see it: without comments, quotes and backslashes,
-/// up to the ";", in lower case. Once without any space, once up to the first.
-fn careless(value: &[u8]) -> [Vec<u8>; 2] {
+/// up to the ";", in lower case. Once without any space, once up to the first, and once with that first word,
+/// less its final dot, joined to the rest.
+fn careless(value: &[u8]) -> [Vec<u8>; 3] {
     let mut text = Vec::new();
     let mut depth = 0;
     let mut bytes = value.iter();
@@ -135,12 +136,16 @@ fn careless(value: &[u8]) -> [Vec<u8>; 2] {
         }
     }
     let undotted = |name: &[u8]| name.strip_suffix(b".").unwrap_or(name).to_vec();
-    let joined: Vec<u8> = text.iter().copied().filter(|byte| *byte > b' ').collect();
-    let first = text
+    let mut words = text
         .split(|byte| *byte <= b' ')
-        .find(|word| !word.is_empty())
-        .unwrap_or_default();
-    [undotted(&joined), undotted(first)]
+        .filter(|word| !word.is_empty());
+    let first = words.next().unwrap_or_default();
+    let rest = words.collect::<Vec<_>>().concat();
+    [
+        undotted(&[first, &rest].concat()),
+        undotted(first),
+        undotted(&[undotted(first), rest].concat()),
+    ]
 }
 
 /// The value of a signature field on a fixed message. After the last NUL, if there is one, comes the key

@@ -274,6 +274,26 @@ fn a_link_in_place_of_a_file_is_not_replaced() {
     });
 }
 
+/// The directory cannot be opened when its sync is due. This shows that the sync is tried, not what it does.
+#[test]
+fn no_account_is_made_when_its_directory_cannot_be_synced() {
+    on_both(|_, source| {
+        let data = Data::new();
+        let directory = data.file().parent().unwrap().to_owned();
+        let mode =
+            |mode| fs::set_permissions(&directory, fs::Permissions::from_mode(mode)).unwrap();
+        let mut store = data.on(source);
+        let closed = directory.clone();
+        meanwhile(&mut store, Step::SyncName, move || {
+            fs::set_permissions(&closed, fs::Permissions::from_mode(0o300)).unwrap();
+        });
+        let refused = store.create(ALICE, LIMIT);
+        mode(0o700);
+        assert_eq!(refused, Created::Failed);
+        assert_eq!(store.create(ALICE, LIMIT), Created::Made);
+    });
+}
+
 #[test]
 fn no_file_is_made_beside_a_log_that_cannot_be_removed() {
     on_both(|_, source| {

@@ -1267,9 +1267,29 @@ fn the_body_of_another_message_is_never_deleted() {
             assert!(matches!(second, Inserted::Failed | Inserted::NoSpace));
             if !reached {
                 assert_eq!(second, Inserted::Failed);
+                assert_eq!(disk.files().len(), 1, "a temporary file is left");
                 break;
             }
         }
+    });
+}
+
+/// While one delivery is between its temporary file and the final name, another one gets the same id.
+#[test]
+fn the_temporary_file_of_another_delivery_is_never_deleted() {
+    on_both(|data, source| {
+        let same = || Some([0xcc; 16]);
+        let mut store = data.on(source);
+        let other = data.on(source);
+        meanwhile(&mut store, Step::NameBlob, move || {
+            let second = mail(2, b"second").send_as(&other, &mut &b"second"[..], &same);
+            assert_eq!(second, Inserted::Failed);
+        });
+        let first = mail(1, b"first").send_as(&store, &mut &b"first"[..], &same);
+        assert_eq!(first, Inserted::Committed);
+        assert_eq!(data.check(true), 1);
+        assert_eq!(data.files().1, 0);
+        assert_eq!(data.body(), b"first");
     });
 }
 

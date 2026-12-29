@@ -179,11 +179,9 @@ impl AccountStore {
         named
             .and_then(|()| self.blobs.commit(a, blob))
             .map_err(|error| {
-                // The temporary file is this call's own. A file with the final name may be the body of another
-                // message: `commit` itself removes one of ours.
-                if error != StoreError::BlobExists {
-                    self.blobs.drop_tmp(a, blob);
-                }
+                // The temporary file is this call's own: `put_tmp` made it, and fails where one is there. A file
+                // with the final name may be the body of another message: `commit` itself removes one of ours.
+                self.blobs.drop_tmp(a, blob);
                 error.into()
             })
     }

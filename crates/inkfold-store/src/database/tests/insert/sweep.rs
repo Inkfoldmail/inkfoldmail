@@ -409,6 +409,16 @@ fn deliver_and_sweep(data: &Data, source: usize, first: u32) {
     });
 }
 
+/// Killed when the test ends, also by a failed assertion.
+struct Running(std::process::Child);
+
+impl Drop for Running {
+    fn drop(&mut self) {
+        self.0.kill().ok();
+        self.0.wait().ok();
+    }
+}
+
 /// A process is killed again and again, at any moment, with deliveries and sweeps running beside each other.
 /// Whatever it acknowledged is there, with its own body. This shows nothing about a power cut.
 #[test]
@@ -425,19 +435,20 @@ fn no_sweep_takes_the_body_of_a_message_when_processes_are_killed() {
         let mut before = 0;
         for round in 0..ROUNDS {
             let value = format!("{source}:{round}:{}", data.0.display());
-            let mut process = command(test, &value).stdout(Stdio::null()).spawn().unwrap();
+            let mut command = command(test, &value);
+            let mut process = Running(command.stdout(Stdio::null()).spawn().unwrap());
             // It has begun, and then a time that nobody chose.
             let start = Instant::now();
             while fs::metadata(&notes).map_or(0, |file| file.len()) == before {
                 assert!(start.elapsed() < Duration::from_secs(60), "no mail goes in");
-                assert_eq!(process.try_wait().unwrap(), None);
+                assert_eq!(process.0.try_wait().unwrap(), None);
                 thread::sleep(Duration::from_millis(1));
             }
             let clock = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
             let wait = Duration::from_micros(u64::from(clock.unwrap().subsec_nanos() % 300_000));
             thread::sleep(wait);
-            process.kill().unwrap();
-            assert_eq!(process.wait().unwrap().signal(), Some(9));
+            process.0.kill().unwrap();
+            assert_eq!(process.0.wait().unwrap().signal(), Some(9));
 
             let context = format!("source {source}, round {round}, after {wait:?}");
             let acknowledged = fs::read(&notes).unwrap();

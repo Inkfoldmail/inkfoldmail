@@ -105,6 +105,10 @@ enum Step {
 type Hook = Box<dyn Fn(Step, Option<&Connection>) -> Result<(), StoreError> + Send + Sync>;
 
 /// The account databases. Every connection that the store uses comes out of here, checked.
+///
+/// A process has exactly one for a data directory, and every way into the store shares it. Only the store in
+/// which a commit failed knows that the account is not settled: the sweep of a second one would delete the
+/// blob, and the row that names it can come back after a crash.
 pub(crate) struct AccountStore {
     data: PathBuf,
     databases: Box<dyn Databases>,

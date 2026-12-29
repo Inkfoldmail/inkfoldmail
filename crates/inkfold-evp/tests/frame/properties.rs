@@ -1,14 +1,14 @@
 //! What holds for any frame and for any bytes.
 
 use inkfold_evp::{
-    Ack, AuditHead, EdgeToVault, FrameError, Hello, KeyBundle, Nack, SubmissionKey, Uuid,
-    VaultToEdge, Welcome,
+    Ack, AuditHead, Deliver, DeliverPiece, EdgeToVault, FrameError, Hello, KeyBundle, Nack,
+    SubmissionKey, Uuid, VaultToEdge, Welcome,
 };
-use proptest::array::{uniform16, uniform32};
+use proptest::array::{uniform5, uniform16, uniform32};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
-use crate::{Answer, from_edge, from_vault, header};
+use crate::{Answer, DELIVER, framed, from_edge, from_vault, header};
 
 /// The answer to a stream that arrives in pieces, which end at `cuts`: the first that is not "more bytes are
 /// needed". The caller asks again with all that has arrived.
@@ -47,15 +47,30 @@ fn vault_round_trip(frame: VaultToEdge) {
     assert!(from_vault(&bytes) == Ok(Some((frame, bytes.len()))));
 }
 
-/// Any bytes, and any bytes behind a header that often fits them.
+/// Any bytes, any bytes behind a header that often fits them, and a `Deliver` with small numbers.
 fn input() -> impl Strategy<Value = Vec<u8>> {
     let kinds = prop_oneof![
-        prop::sample::select(vec![0x01, 0x04, 0x05, 0x06, 0x81, 0x82, 0x83, 0x85, 0x88]),
+        prop::sample::select(vec![
+            0x01, 0x02, 0x04, 0x05, 0x06, 0x07, 0x08, 0x81, 0x82, 0x83, 0x85, 0x88,
+        ]),
         any::<u8>(),
     ];
-    let with_header = (0..60_usize, kinds, vec(any::<u8>(), 0..60))
+    let with_header = (0..120_usize, kinds, vec(any::<u8>(), 0..120))
         .prop_map(|(len, kind, body)| [header(len, kind), body].concat());
-    prop_oneof![vec(any::<u8>(), 0..60), with_header]
+    let delivers = (
+        vec(any::<u8>(), 32),
+        vec(any::<u8>(), 0..8),
+        vec(0..0x90_u8, 5),
+        63..66_usize,
+    )
+        .prop_map(|(ids, routing, numbers, sig)| {
+            let [count, ..] = routing.len().to_le_bytes();
+            framed(
+                DELIVER,
+                &[&ids, &[count], &routing, &numbers, &vec![0x55; sig]],
+            )
+        });
+    prop_oneof![vec(any::<u8>(), 0..120), with_header, delivers]
 }
 
 proptest! {
@@ -65,12 +80,26 @@ proptest! {
         (shift, delivery_id, account) in (0..64_u32, uniform16(any::<u8>()), uniform16(any::<u8>())),
         hash in uniform32(any::<u8>()),
         signed in vec(any::<u8>(), 0..300),
+        (numbers, halves) in (uniform5(any::<u32>()), (uniform32(any::<u8>()), uniform32(any::<u8>()))),
     ) {
         // So that short numbers come up as often as long ones.
         let (seq, retry_after_s, code) = (seq >> shift, retry_after_s >> (shift / 2), code >> (shift / 4));
         let (signed, account) = (&signed[..], Uuid(account));
         edge_round_trip(EdgeToVault::Hello(Hello { proto: code }));
         vault_round_trip(VaultToEdge::Welcome(Welcome { proto: code }));
+        let [seal_epoch, lens @ ..] = numbers.map(|number| number >> (shift / 2));
+        edge_round_trip(EdgeToVault::Deliver(Deliver {
+            delivery_id,
+            account,
+            routing: signed,
+            seal_epoch,
+            lens,
+            edge_sig: [halves.0, halves.1],
+        }));
+        if !signed.is_empty() {
+            edge_round_trip(EdgeToVault::DeliverPiece(DeliverPiece { bytes: signed }));
+        }
+        edge_round_trip(EdgeToVault::DeliverStop);
         edge_round_trip(EdgeToVault::SubmissionKey(SubmissionKey { signed }));
         edge_round_trip(EdgeToVault::AuditHead(AuditHead { seq, hash }));
         vault_round_trip(VaultToEdge::Ack(Ack { delivery_id, account }));

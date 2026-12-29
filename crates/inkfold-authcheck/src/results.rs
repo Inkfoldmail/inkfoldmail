@@ -108,6 +108,17 @@ pub struct Dmarc {
     pub in_effect: Option<Policy>,
 }
 
+/// How many fields of each name stand in the top-level header block.
+///
+/// It has no `Default`: a 0 says that the block was read and has no such field.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct HeaderCounts {
+    pub date: usize,
+    pub from: usize,
+    pub message_id: usize,
+    pub subject: usize,
+}
+
 /// Everything known about one message.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Results {
@@ -115,6 +126,8 @@ pub struct Results {
     pub dkim: Vec<Dkim>,
     pub arc: Arc,
     pub dmarc: Dmarc,
+    /// `None` when the header block was not read whole and clean, which is not the same as no field.
+    pub header_counts: Option<HeaderCounts>,
     pub used: Used,
 }
 

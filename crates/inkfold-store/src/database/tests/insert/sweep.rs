@@ -427,7 +427,9 @@ fn no_sweep_takes_the_body_of_a_message_when_processes_are_killed() {
             let value = format!("{source}:{round}:{}", data.0.display());
             let mut process = command(test, &value).stdout(Stdio::null()).spawn().unwrap();
             // It has begun, and then a time that nobody chose.
+            let start = Instant::now();
             while fs::metadata(&notes).map_or(0, |file| file.len()) == before {
+                assert!(start.elapsed() < Duration::from_secs(60), "no mail goes in");
                 assert_eq!(process.try_wait().unwrap(), None);
                 thread::sleep(Duration::from_millis(1));
             }

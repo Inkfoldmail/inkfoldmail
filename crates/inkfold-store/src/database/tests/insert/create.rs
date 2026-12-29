@@ -348,8 +348,9 @@ fn an_insert_beside_create_loses_nothing() {
                                     add_mailbox(&data);
                                 }
                                 Created::ExistsAlready => {}
-                                // The checkpoint was busy with a delivery: *create* has no other word for it.
-                                other => assert_eq!(other, Created::Failed),
+                                // Only where an account has more than one writer: two checkpoints meet, and
+                                // SQLite does not wait for the other. *Create* has no word for busy.
+                                other => assert_eq!((other, source), (Created::Failed, 0)),
                             }
                         }
                     });

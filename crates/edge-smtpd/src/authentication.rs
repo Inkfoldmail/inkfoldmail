@@ -62,9 +62,10 @@ pub trait Stored: Send {
 }
 
 /// The checks of one session, in front of its store.
-pub struct Authenticating<S, R: 'static, C: 'static> {
+pub struct Authenticating<'c, S, R, C> {
     store: S,
-    checker: &'static Checker<R, C>,
+    /// One for the process, so `&'static` behind the listener.
+    checker: &'c Checker<R, C>,
     /// The edge's own name.
     receiver: String,
     limits: Limits,
@@ -76,11 +77,11 @@ pub struct Authenticating<S, R: 'static, C: 'static> {
     envelope: Option<EnvelopeCheck>,
 }
 
-impl<S, R, C> Authenticating<S, R, C> {
+impl<'c, S, R, C> Authenticating<'c, S, R, C> {
     /// `limits` are for one message. `now` gives the seconds since 1970, for signatures that have expired.
     pub fn new(
         store: S,
-        checker: &'static Checker<R, C>,
+        checker: &'c Checker<R, C>,
         receiver: String,
         limits: Limits,
         now: fn() -> u64,
@@ -97,8 +98,8 @@ impl<S, R, C> Authenticating<S, R, C> {
     }
 }
 
-impl<S: Store, R: Resolver, C: Clock> Messages for Authenticating<S, R, C> {
-    type Message = Authenticated<S::Message, R, C>;
+impl<'c, S: Store, R: Resolver, C: Clock> Messages for Authenticating<'c, S, R, C> {
+    type Message = Authenticated<'c, S::Message, R, C>;
 
     async fn mail(&mut self, peer: IpAddr, hello: &[u8], sender: &[u8]) {
         self.envelope = None;
@@ -137,20 +138,20 @@ impl<S: Store, R: Resolver, C: Clock> Messages for Authenticating<S, R, C> {
 }
 
 /// A message on its way through the checks and into the store.
-pub struct Authenticated<M, R: 'static, C: 'static> {
+pub struct Authenticated<'c, M, R, C> {
     stored: M,
-    check: Option<Check<R, C>>,
+    check: Option<Check<'c, R, C>>,
 }
 
-struct Check<R: 'static, C: 'static> {
-    message: MessageCheck<'static, R, C>,
+struct Check<'c, R, C> {
+    message: MessageCheck<'c, R, C>,
     /// The queries that `MAIL` made. They are off the session's already.
     at_mail: usize,
     /// Of the session.
     queries: Arc<AtomicUsize>,
 }
 
-impl<M: Stored, R: Resolver, C: Clock> Message for Authenticated<M, R, C> {
+impl<M: Stored, R: Resolver, C: Clock> Message for Authenticated<'_, M, R, C> {
     async fn piece(&mut self, bytes: &[u8]) {
         if let Some(check) = &mut self.check {
             check.message.write(bytes);

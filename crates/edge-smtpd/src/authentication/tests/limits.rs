@@ -3,12 +3,12 @@
 use super::*;
 
 /// The results of [`signed`] under `limits`. The message is stored whatever they say.
-fn under(limits: Limits, dns: FakeDns) -> (Results, &'static FakeDns) {
-    let (mut edge, dns) = Edge::new(dns);
+fn under(limits: Limits, dns: &FakeDns) -> Results {
+    let mut edge = Edge::new(dns);
     edge.limits = limits;
     let replies = edge.run(send(&OPEN, &signed()));
     assert_eq!(replies[1..], ACCEPTED);
-    (edge.results(), dns)
+    edge.results()
 }
 
 fn stops(results: &Results) -> (SpfResult, DkimResult, DmarcResult) {
@@ -35,7 +35,7 @@ const PASS: (SpfResult, DkimResult, DmarcResult) =
 #[test]
 fn inv_5_each_limit_is_the_callers_and_stops_there() {
     let block = signed().split_once("\r\n\r\n").unwrap().0.len() + 4;
-    let (used, _) = under(LIMITS, football());
+    let used = under(LIMITS, &football());
     let used = used.used;
     assert_eq!((used.queries, used.signatures), (5, 2));
     assert_eq!(used.header_bytes, block);
@@ -55,7 +55,8 @@ fn inv_5_each_limit_is_the_callers_and_stops_there() {
         step: 1_000,
         ..football()
     };
-    let (results, dns) = under(enough, slow());
+    let dns = slow();
+    let results = under(enough, &dns);
     assert_eq!(stops(&results), PASS);
     let times = dns.times.lock().unwrap().clone();
     assert_eq!(times, [enough.query_time; 5], "the resolver keeps to it");
@@ -92,16 +93,16 @@ fn inv_5_each_limit_is_the_callers_and_stops_there() {
         (header_bytes, after_mail(Stop::HeaderBytes)),
         (from_bytes, after_mail(Stop::FromBytes)),
     ] {
-        assert_eq!(stops(&under(limits, slow()).0), expected);
+        assert_eq!(stops(&under(limits, &slow())), expected);
     }
 
     // The first signature passes, so DMARC does.
-    let (results, _) = under(
+    let results = under(
         Limits {
             signatures: 1,
             ..enough
         },
-        slow(),
+        &slow(),
     );
     let stopped = DkimResult::Stopped(Stop::Signatures);
     assert_eq!(
@@ -110,21 +111,21 @@ fn inv_5_each_limit_is_the_callers_and_stops_there() {
     );
 
     // One question or one second less, and only the last question goes without an answer.
-    let (results, _) = under(
+    let results = under(
         Limits {
             queries: 4,
             ..enough
         },
-        slow(),
+        &slow(),
     );
     assert_eq!(results.dmarc.result, DmarcResult::Stopped(Stop::Queries));
     let four = Duration::from_secs(4);
-    let (results, _) = under(
+    let results = under(
         Limits {
             total_time: four,
             ..enough
         },
-        slow(),
+        &slow(),
     );
     assert_eq!(results.dmarc.result, DmarcResult::Stopped(Stop::Time));
 }
@@ -132,7 +133,8 @@ fn inv_5_each_limit_is_the_callers_and_stops_there() {
 /// The block has no end: it is counted while it comes, and all of it reaches the store.
 #[test]
 fn inv_5_a_header_block_that_does_not_end() {
-    let (mut edge, dns) = Edge::new(football());
+    let dns = football();
+    let mut edge = Edge::new(&dns);
     edge.limits.header_bytes = 1_000;
     let message = "X: a\r\n".repeat(100_000);
     let replies = edge.run(send(&OPEN, &message));
@@ -145,7 +147,8 @@ fn inv_5_a_header_block_that_does_not_end() {
 /// OP-21: `MAIL` and `RSET` in turn never reach the limit of three messages.
 #[test]
 fn inv_5_mail_and_rset_in_turn_stay_under_the_budget_of_the_session() {
-    let (mut edge, dns) = Edge::new(football());
+    let dns = football();
+    let mut edge = Edge::new(&dns);
     edge.limits.queries = 5;
     let mut flights = lines(&OPEN[..1]);
     for _ in 0..50 {
@@ -168,7 +171,8 @@ fn inv_5_mail_and_rset_in_turn_stay_under_the_budget_of_the_session() {
 /// The questions after `DATA` are the session's too, and those of `MAIL` count once.
 #[test]
 fn inv_5_the_questions_of_a_message_count_for_the_session() {
-    let (mut edge, dns) = Edge::new(football());
+    let dns = football();
+    let mut edge = Edge::new(&dns);
     edge.limits.queries = 5;
     let mut flights = send(&OPEN, &signed());
     flights.extend(send(&OPEN[1..], &signed()));

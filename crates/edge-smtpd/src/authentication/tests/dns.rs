@@ -2,6 +2,7 @@
 //! T10). The server knows fixed bytes only, written after RFC 1035, section 4.
 
 use std::net::SocketAddr;
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use inkfold_authcheck::{HickoryResolver, MonotonicClock};
@@ -293,13 +294,14 @@ fn an_answer_above_answer_bytes() {
 /// logged but the end of the session (INV-7).
 #[test]
 fn a_whole_session_over_tcp_with_spf_and_dkim() {
+    static EDGE: OnceLock<Edge<HickoryResolver, MonotonicClock>> = OnceLock::new();
+
     log::install();
     on_loopback(async {
         let (address, count) = server().await;
         let resolver = HickoryResolver::new(address, TRY_TIME, RETRIES).unwrap();
         let checker = Checker::new(resolver, MonotonicClock::new()).unwrap();
-        let edge = Edge::with(checker, World::default());
-        let edge: &'static _ = Box::leak(Box::new(edge));
+        let edge = EDGE.get_or_init(|| Edge::with(checker, World::default()));
         let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let mut client = TcpStream::connect(listener.local_addr().unwrap())
             .await

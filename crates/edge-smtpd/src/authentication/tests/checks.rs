@@ -12,7 +12,8 @@ fn dkim(results: &Results) -> Vec<DkimResult> {
 
 #[test]
 fn a_signed_message_passes_and_the_store_hears_it() {
-    let (edge, dns) = Edge::new(football());
+    let dns = football();
+    let edge = Edge::new(&dns);
     let replies = edge.run(send(&OPEN, &signed()));
     assert_eq!(replies[1..], ACCEPTED);
     let results = edge.results();
@@ -34,10 +35,11 @@ fn a_signed_message_passes_and_the_store_hears_it() {
 /// The client has the greeting and the reply to `EHLO`, and nothing yet for its `MAIL`.
 #[test]
 fn spf_is_asked_for_before_the_250_of_mail() {
-    let (edge, dns) = Edge::new(FakeDns {
+    let dns = FakeDns {
         late: Duration::from_secs(1),
         ..football()
-    });
+    };
+    let edge = Edge::new(&dns);
     edge.run(lines(&OPEN[..2]));
     assert_eq!(dns.asked(), SPF);
     assert_eq!(*dns.replies.lock().unwrap(), [2, 2]);
@@ -47,7 +49,8 @@ fn spf_is_asked_for_before_the_250_of_mail() {
 /// The other checks wait for the end of the message.
 #[test]
 fn an_abandoned_message_is_not_checked_further() {
-    let (edge, dns) = Edge::new(football());
+    let dns = football();
+    let edge = Edge::new(&dns);
     let mut flights = lines(&OPEN);
     let chunk = format!("BDAT {}\r\n{}", signed().len(), signed());
     flights.push(flight(1, chunk));
@@ -59,7 +62,8 @@ fn an_abandoned_message_is_not_checked_further() {
 
 #[test]
 fn a_message_above_the_size_limit_is_not_checked_further() {
-    let (edge, dns) = Edge::new(football());
+    let dns = football();
+    let edge = Edge::new(&dns);
     let mut message = signed();
     message.push_str(
         &format!("{}\r\n", "a".repeat(998)).repeat(crate::envelope::MESSAGE_BYTES / 1_000),
@@ -78,7 +82,7 @@ fn failures_are_told_and_refuse_nothing() {
         "mail.football.example.com",
         Say::A([198, 51, 100, 1].into()),
     );
-    let (edge, _) = Edge::new(dns);
+    let edge = Edge::new(&dns);
     let forged = signed().replace("dinner", "supper");
     let replies = edge.run(send(&OPEN, &forged));
     assert_eq!(replies[1..], ACCEPTED);
@@ -92,7 +96,7 @@ fn failures_are_told_and_refuse_nothing() {
     for (_, say) in &mut dns.zone {
         *say = Say::Broken;
     }
-    let (edge, _) = Edge::new(dns);
+    let edge = Edge::new(&dns);
     let replies = edge.run(send(&OPEN, &signed()));
     assert_eq!(replies[1..], ACCEPTED);
     let results = edge.results();
@@ -105,10 +109,11 @@ fn failures_are_told_and_refuse_nothing() {
 #[test]
 fn spf_gets_the_last_hello_and_the_peer() {
     let text = "v=spf1 exists:%{h}.%{i}.example.com -all";
-    let (edge, dns) = Edge::new(FakeDns {
+    let dns = FakeDns {
         zone: vec![("football.example.com", Say::Txt(text.into()))],
         ..FakeDns::default()
-    });
+    };
+    let edge = Edge::new(&dns);
     edge.run(lines(&[
         "EHLO first.example",
         "HELO second.example",
@@ -125,7 +130,8 @@ fn spf_gets_the_last_hello_and_the_peer() {
 
 #[test]
 fn the_empty_sender_is_checked_by_the_hello_name() {
-    let (edge, _) = Edge::new(football());
+    let dns = football();
+    let edge = Edge::new(&dns);
     edge.run(send(
         &["EHLO football.example.com", "MAIL FROM:<>", OPEN[2]],
         &signed(),
@@ -150,7 +156,8 @@ fn a_name_that_is_not_utf_8_is_not_checked() {
         (b"client\xff.example", b"a@football.example.com"),
         (b"client\xff.example", b""),
     ] {
-        let (edge, dns) = Edge::new(football());
+        let dns = football();
+        let edge = Edge::new(&dns);
         let replies = edge.run(message(hello, sender));
         assert_eq!(replies[4..], ACCEPTED);
         assert_eq!(edge.told(), [Authentication::NotChecked]);
@@ -162,7 +169,8 @@ fn a_name_that_is_not_utf_8_is_not_checked() {
 #[test]
 fn the_result_of_an_abandoned_mail_is_not_used() {
     for abandon in ["RSET", "EHLO client.example"] {
-        let (edge, _) = Edge::new(football());
+        let dns = football();
+        let edge = Edge::new(&dns);
         let mut flights = lines(&[OPEN[0], OPEN[1], abandon, "MAIL FROM:<a@other.example>"]);
         flights.extend(send(&OPEN[2..], &signed()));
         flights.extend(send(&OPEN[1..], &signed()));
@@ -191,7 +199,8 @@ fn the_time_is_the_callers() {
     let late: fn() -> u64 = || 4_000_000_000;
     let early: fn() -> u64 = || 3_999_999_999;
     for (now, asked) in [(early, true), (late, false)] {
-        let (mut edge, dns) = Edge::new(football());
+        let dns = football();
+        let mut edge = Edge::new(&dns);
         edge.now = now;
         edge.run(send(&OPEN, &message));
         let key = "TXT test._domainkey.football.example.com".to_owned();
@@ -203,7 +212,7 @@ fn the_time_is_the_callers() {
 #[test]
 fn inv_7_nothing_that_is_checked_is_in_the_log() {
     log::install();
-    let (edge, dns) = Edge::new(FakeDns {
+    let dns = FakeDns {
         zone: vec![
             ("canary.example", Say::Txt("v=spf1 a:canary -all".into())),
             (
@@ -212,7 +221,8 @@ fn inv_7_nothing_that_is_checked_is_in_the_log() {
             ),
         ],
         ..FakeDns::default()
-    });
+    };
+    let edge = Edge::new(&dns);
     let message = signed()
         .replace("football.example.com", "canary.example")
         .replace("brisbane", "canary");
@@ -237,10 +247,11 @@ fn inv_7_nothing_that_is_checked_is_in_the_log() {
 #[test]
 fn a_session_dropped_at_any_question_ends_no_message() {
     for question in 0..5 {
-        let (edge, dns) = Edge::new(FakeDns {
+        let dns = FakeDns {
             hangs_at: Some(question),
             ..football()
-        });
+        };
+        let edge = Edge::new(&dns);
         let script = Script::new(&edge.world, send(&OPEN, &signed()));
         paused(async {
             let hour = Duration::from_hours(1);
@@ -259,15 +270,18 @@ proptest! {
     #[test]
     fn the_same_message_in_any_pieces(cuts in vec(1_usize..200, 1..20), chunk in 0_usize..1088) {
         let message = signed();
-        let (whole, _) = Edge::new(football());
+        let whole_dns = football();
+ let whole = Edge::new(&whole_dns);
         whole.run(send(&OPEN, &message));
 
-        let (cut, _) = Edge::new(football());
+        let cut_dns = football();
+ let cut = Edge::new(&cut_dns);
         let script = Script::new(&cut.world, send(&OPEN, &message)).cut(&cuts);
         paused(cut.serve(script));
         prop_assert_eq!(cut.told(), whole.told());
 
-        let (chunks, _) = Edge::new(football());
+        let chunks_dns = football();
+ let chunks = Edge::new(&chunks_dns);
         let (first, second) = message.split_at(chunk);
         let mut flights = lines(&OPEN);
         flights.push(flight(1, format!("BDAT {}\r\n{first}", first.len())));

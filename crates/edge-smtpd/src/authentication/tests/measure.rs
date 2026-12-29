@@ -1,12 +1,16 @@
 //! The measurement of OP-22: the peak memory of sessions whose header block is as large as it may be. It checks
 //! nothing and is run by hand, one process for each number: `plan/status/T12b1.md` has the command.
 
+#![expect(clippy::unused_async_trait_impl, reason = "the fakes answer at once")]
+
 use std::fmt::Write as _;
+use std::sync::OnceLock;
 
 use inkfold_authcheck::MonotonicClock;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
 
 use super::*;
+use crate::session::Settings;
 
 /// Keeps nothing, so that only the session and its checks are measured.
 struct Nowhere;
@@ -31,18 +35,19 @@ impl Stored for Nowhere {
     }
 }
 
+static WAITING: AtomicUsize = AtomicUsize::new(0);
+
 /// Holds the first question after `DATA` until every session has come to its own.
 struct Gate {
     sessions: usize,
-    waiting: &'static AtomicUsize,
 }
 
 impl Resolver for Gate {
     async fn resolve(&self, question: Question<'_>, _: Duration) -> Answer {
         if matches!(question, Question::Txt(name) if name.contains("._domainkey.") || name.starts_with("_dmarc."))
         {
-            self.waiting.fetch_add(1, Ordering::Relaxed);
-            while self.waiting.load(Ordering::Relaxed) < self.sessions {
+            WAITING.fetch_add(1, Ordering::Relaxed);
+            while WAITING.load(Ordering::Relaxed) < self.sessions {
                 tokio::time::sleep(Duration::from_millis(1)).await;
             }
         }
@@ -105,6 +110,10 @@ fn block(shape: &str, size: usize, from: usize) -> String {
 #[test]
 #[ignore = "a measurement, run by hand"]
 fn memory() {
+    static BLOCK: OnceLock<String> = OnceLock::new();
+    static CHECKER: OnceLock<Checker<Gate, MonotonicClock>> = OnceLock::new();
+    static SETTINGS: OnceLock<Settings> = OnceLock::new();
+
     let number = |name: &str, default: usize| {
         std::env::var(name).map_or(default, |value| value.parse().unwrap())
     };
@@ -115,12 +124,10 @@ fn memory() {
         from_bytes: number("FROM_BYTES", LIMITS.from_bytes),
         ..LIMITS
     };
-    let block: &'static str = block(&shape, limits.header_bytes, limits.from_bytes).leak();
-    let waiting: &'static _ = Box::leak(Box::new(AtomicUsize::new(0)));
-    let gate = Gate { sessions, waiting };
-    let checker = Checker::new(gate, MonotonicClock::new()).unwrap();
-    let checker: &'static _ = Box::leak(Box::new(checker));
-    let settings: &'static _ = Box::leak(Box::new(settings()));
+    let block = BLOCK.get_or_init(|| block(&shape, limits.header_bytes, limits.from_bytes));
+    let checker =
+        CHECKER.get_or_init(|| Checker::new(Gate { sessions }, MonotonicClock::new()).unwrap());
+    let settings = SETTINGS.get_or_init(settings);
 
     let mut builder = tokio::runtime::Builder::new_current_thread();
     let runtime = builder.enable_time().build().unwrap();
@@ -157,5 +164,5 @@ fn memory() {
             task.await.unwrap();
         }
     });
-    assert!(waiting.load(Ordering::Relaxed) >= sessions, "all at once");
+    assert!(WAITING.load(Ordering::Relaxed) >= sessions, "all at once");
 }

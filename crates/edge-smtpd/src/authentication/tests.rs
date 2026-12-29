@@ -141,27 +141,24 @@ impl Stored for FakeStored {
 }
 
 /// An edge with the checks in it.
-struct Edge<R: 'static, C: 'static> {
-    checker: &'static Checker<R, C>,
+struct Edge<R, C> {
+    checker: Checker<R, C>,
     limits: Limits,
     now: fn() -> u64,
     world: World,
     told: Told,
 }
 
-impl Edge<&'static FakeDns, &'static FakeDns> {
-    /// The table is given back too, for its questions.
-    fn new(dns: FakeDns) -> (Self, &'static FakeDns) {
-        let world = dns.world.clone();
-        let dns: &'static FakeDns = Box::leak(Box::new(dns));
-        (Self::with(Checker::new(dns, dns).unwrap(), world), dns)
+impl<'d> Edge<&'d FakeDns, &'d FakeDns> {
+    fn new(dns: &'d FakeDns) -> Self {
+        Self::with(Checker::new(dns, dns).unwrap(), dns.world.clone())
     }
 }
 
 impl<R: Resolver, C: Clock> Edge<R, C> {
     fn with(checker: Checker<R, C>, world: World) -> Self {
         Self {
-            checker: Box::leak(Box::new(checker)),
+            checker,
             limits: LIMITS,
             now: || 1_800_000_000,
             world,
@@ -169,7 +166,7 @@ impl<R: Resolver, C: Clock> Edge<R, C> {
         }
     }
 
-    fn layer(&self) -> Authenticating<FakeStore, R, C> {
+    fn layer(&self) -> Authenticating<'_, FakeStore, R, C> {
         let messages = FakeMessages {
             world: self.world.clone(),
             outcome: Outcome::Stored,
@@ -177,7 +174,7 @@ impl<R: Resolver, C: Clock> Edge<R, C> {
         };
         let store = FakeStore(messages, Arc::clone(&self.told));
         let name = "edge.example".into();
-        Authenticating::new(store, self.checker, name, self.limits, self.now)
+        Authenticating::new(store, &self.checker, name, self.limits, self.now)
     }
 
     async fn serve(&self, script: Script) {

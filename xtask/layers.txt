@@ -92,6 +92,8 @@ allow edge-gate rustix tokio
 # inkfold-crypto and names no smaller unit, so the whole crate is refused.
 never vault-core inkfold-crypto
 never vault-auth inkfold-crypto
+# Card T20c1: the HTTP connection of the vault. hyper without axum is the CTO's decision at gate G3.
+allow vault-core hyper inkfold-obs tokio
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

@@ -65,8 +65,10 @@ fn two_accounts_do_not_share_their_time() {
 #[test]
 fn a_clock_that_jumps_ahead_refuses_until_the_time_has_caught_up() {
     let account = proofs(9).account(ALICE);
-    let nonce = account.nonce(1000).unwrap();
+    let too_old = account.nonce(1000).unwrap();
     assert_eq!(account.time(5000), 5000);
+    assert!(!serves(&account, "a", &too_old, 5000));
+    let nonce = account.nonce(1001).unwrap();
     let ask = |jti, iat| {
         ask(
             &account,

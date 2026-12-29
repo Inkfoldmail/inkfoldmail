@@ -736,7 +736,7 @@ fn a_failure_at_every_step_leaves_nothing_but_leftovers() {
             // Once a commit was sent, the blob stays.
             let (blobs, temporary) = data.files();
             assert_eq!(blobs.len(), usize::from(sent), "{step:?}");
-            assert_eq!(temporary, usize::from(step == Step::NameBlob), "{step:?}");
+            assert_eq!(temporary, 0, "{step:?}");
             let settled = !sent && step != Step::Checkpoint;
             assert_eq!(store.is_settled(ALICE), settled, "{step:?}");
 
@@ -774,6 +774,103 @@ fn a_blob_that_cannot_be_deleted_is_left_to_the_sweep() {
         assert_eq!(data.files().0.len(), 1);
         assert_eq!(sweep(&store).unwrap().blobs, 1);
         assert_eq!(data.check(true), 0);
+    });
+}
+
+/// Notes, each time a writer is given back, whether Alice's account counts as settled then.
+struct Watched<S> {
+    source: S,
+    store: Arc<OnceLock<Arc<AccountStore>>>,
+    settled: Arc<Mutex<Vec<bool>>>,
+}
+
+struct WatchedWriter<'a, S>(Lease<'a>, &'a Watched<S>);
+
+impl<S: Databases> Databases for Watched<S> {
+    fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        let lease = self.source.writer(a)?;
+        Ok(Lease::new(WatchedWriter(lease, self)))
+    }
+
+    fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        self.source.reader(a)
+    }
+}
+
+impl<S> std::ops::Deref for WatchedWriter<'_, S> {
+    type Target = Connection;
+
+    fn deref(&self) -> &Connection {
+        &self.0.0
+    }
+}
+
+impl<S> Drop for WatchedWriter<'_, S> {
+    fn drop(&mut self) {
+        // Not there yet while the test itself prepares the store.
+        if let Some(store) = self.1.store.get() {
+            let settled = store.is_settled(ALICE);
+            self.1.settled.lock().unwrap().push(settled);
+        }
+    }
+}
+
+/// Runs `call` on an account that is settled, with these steps failing, and returns what the writers it gave
+/// back found.
+fn settled_when_given_back(
+    data: &Data,
+    source: usize,
+    steps: &[Step],
+    call: impl Fn(&AccountStore),
+) -> Vec<bool> {
+    let (itself, settled) = (Arc::default(), Arc::default());
+    let path = data.0.clone();
+    let mut store = if source == 0 {
+        data.store(Watched {
+            source: OneAtATime { data: path },
+            store: Arc::clone(&itself),
+            settled: Arc::clone(&settled),
+        })
+    } else {
+        data.store(Watched {
+            source: KeepsOpen::new(path),
+            store: Arc::clone(&itself),
+            settled: Arc::clone(&settled),
+        })
+    };
+    drop(store.writer(ALICE).unwrap());
+    fail_at(&mut store, steps, BROKEN);
+    let store = Arc::new(store);
+    itself.set(Arc::clone(&store)).ok().unwrap();
+    call(&store);
+    let found = settled.lock().unwrap().clone();
+    found
+}
+
+/// Otherwise somebody could take the writer of an account that still counts as settled, and a sweep would
+/// delete the body of a commit that comes back after a crash.
+#[test]
+fn the_account_is_unsettled_before_the_writer_is_given_back() {
+    on_both(|data, source| {
+        let insert = |store: &AccountStore| {
+            send(store, 1, b"body");
+        };
+        for steps in [
+            &[Step::Commit][..],
+            &[Step::Committed],
+            &[Step::Charge, Step::RollBack],
+        ] {
+            let found = settled_when_given_back(data, source, steps, insert);
+            assert_eq!(found, [false], "{steps:?}");
+            data.sql("DELETE FROM ingest_dedupe");
+        }
+        // A step that fails and is rolled back changes nothing.
+        let found = settled_when_given_back(data, source, &[Step::Charge], insert);
+        assert_eq!(found, [true]);
+        let found = settled_when_given_back(data, source, &[], |store| {
+            store.make_tables(ALICE, 1).unwrap_err();
+        });
+        assert_eq!(found, [false]);
     });
 }
 
@@ -1048,9 +1145,7 @@ fn no_space_from_the_blob_from_a_statement_and_from_the_commit() {
                 break;
             }
             assert_eq!(sent, Inserted::NoSpace, "step {at}");
-            let tmp = AccountPaths::new(&data.0, ALICE).tmp;
-            let left = disk.files();
-            assert!(left.iter().all(|file| file.starts_with(&tmp)), "step {at}");
+            assert_eq!(disk.files(), Vec::<PathBuf>::new(), "step {at}");
             let rows = "SELECT count(*) FROM ingest_dedupe";
             assert_eq!(text(&data.connection(), rows), "0", "step {at}");
         }

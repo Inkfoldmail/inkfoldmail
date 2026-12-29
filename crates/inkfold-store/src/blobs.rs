@@ -46,7 +46,7 @@ pub(crate) trait BlobStore: Send + Sync {
     /// [`StoreError::BlobExists`] changes nothing, and [`StoreError::NoSuchBlob`] may leave empty directories.
     /// After any other error the caller must treat the blob as not stored, also when [`get`](Self::get)
     /// finds it, and must not delete it: the name may be taken by another blob. If the file has its final name
-    /// by then, `commit` tries to remove it.
+    /// by then, `commit` tries to remove it. If not, the temporary file stays, for the caller to remove.
     fn commit(&self, a: AccountUuid, b: BlobId) -> Result<(), StoreError>;
 
     /// Opens a committed blob.
@@ -121,6 +121,13 @@ impl FsBlobStore {
             data,
             disk: Box::new(disk),
         }
+    }
+
+    /// Removes a temporary file that the caller itself wrote and no longer wants. If that fails, the sweep
+    /// takes the file.
+    pub(crate) fn drop_tmp(&self, a: AccountUuid, b: BlobId) {
+        let tmp = AccountPaths::new(&self.data, a).blob(b).tmp;
+        self.disk.remove(&tmp).ok();
     }
 
     /// Deletes what crashes left behind in one account: committed blobs that nothing refers to, and

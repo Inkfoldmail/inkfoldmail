@@ -174,11 +174,17 @@ impl AccountStore {
         };
         self.step(Step::WriteBlob, None)?;
         self.blobs.put_tmp(a, blob, &mut body, delivery.budget)?;
-        self.step(Step::NameBlob, None)?;
-        // If it fails, it leaves no file of ours under that name that it can remove. This call must not: the
-        // name may be the one of another message's body.
-        self.blobs.commit(a, blob)?;
-        Ok(())
+        let named = self.step(Step::NameBlob, None);
+        named
+            .and_then(|()| self.blobs.commit(a, blob))
+            .map_err(|error| {
+                // The temporary file is this call's own. A file with the final name may be the body of another
+                // message: `commit` itself removes one of ours.
+                if error != StoreError::BlobExists {
+                    self.blobs.drop_tmp(a, blob);
+                }
+                error.into()
+            })
     }
 
     /// Only for a blob that this call named and that no row can name. If it fails, the sweep takes the blob.

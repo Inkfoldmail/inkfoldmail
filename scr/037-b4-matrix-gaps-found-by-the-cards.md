@@ -407,7 +407,7 @@ both `never` lines untouched. `spec/crypto.md` and T33 recommend option 3. What 
 
 The row for option 2 above joins the two statements on INV-13. SCR-033 should take the same words.
 
-B3.2 says "Every process verifies the signed configuration." Option 1 is a reading of that sentence and of INV-8, so the choice is the CEO's.
+B3.2 says "Every process verifies the signed configuration." Option 1 is a reading of that sentence and of INV-8, so the choice needs its own request, which the CTO decides under the delegation of 2026-12-28.
 Until then the gate's `main` refuses to start. It also writes no logs or metrics, as T39 point 9 recommends, so an operator cannot see its limits at work.
 
 ## Groups B and J: who can open an account (gaps 7 and 20)
@@ -454,7 +454,7 @@ today is only that `inkfoldmail-admin` has no `allow` line.
 | **2. Two binaries,** one for the vault and one for an owner device | B4's list of 11 binaries changes. The new one has no name | None |
 | **3. No line, and review** | Nothing changes | **INV-3** rests on review for this binary |
 
-**Open.** The drafter leans to option 1 while recovery is out of V1 (*judgment*, medium confidence). It needs a word on B5.10, so it is the CEO's.
+**Open.** The drafter leans to option 1 while recovery is out of V1 (*judgment*, medium confidence). It needs a word on B5.10, so it needs its own request, which the CTO decides under the delegation of 2026-12-28.
 Open question 2 of SCR-011 on `06-t01b-gates` asks the same for `inkfoldmail-admin` and `inkfoldmail`, and one answer should serve both requests.
 INV-11 has the same hole: the binary has no `never` line for `inkfold-store`, and the "quota recount" of `fsck` needs account data. Until this is
 answered, no `allow` line for `inkfoldmail-admin` should be accepted.

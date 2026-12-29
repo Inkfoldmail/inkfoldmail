@@ -17,10 +17,10 @@ only that. It is not a decision and nobody may build on it.
 cryptographer or an external auditor." Code for HPKE (card T04), OpenPGP (card T06) and OPAQUE (card T21) exists since then. The rest of the line still holds.
 
 **How a point here changes.** B6.1 to B6.8 and the sealing format are settled design (B0.9: "Do not reopen them
-without an SCR"). A change to cryptography is the CEO's, through `scr/`. The request that would carry most of the
+without an SCR"). A change to cryptography goes through `scr/`; since 2026-12-28 the CTO accepts such a request under the CEO's delegation (`CLAUDE.md`), and the cryptographer's review (B6.9) stays owed. The request that would carry most of the
 points below is SCR-007 ("Login separate from decryption; the recovery secret; labels and length prefixes; key
 replacement after a theft; the TPM seal; removal of organisation recovery"). Its first part, on O-01 to O-07, O-09 and
-O-11, is written as a draft, checked once and not accepted: `scr/007-auth-keys-and-crypto.md`. It holds O-08 back as "Part 1b, not proposed now". The rest is not written.
+O-11, is accepted by the CTO for building with disposable test keys only, after two Fable 5.2 checks, and is not reviewed by a cryptographer: `scr/007-auth-keys-and-crypto.md`. It holds O-08 back as "Part 1b, not proposed now". The rest is not written.
 
 **Where a statement comes from.** Every key, label and construction carries one of these marks.
 
@@ -1097,7 +1097,7 @@ since then has removed it.
 
 | Part of T03 | Today? | Why |
 |---|---|---|
-| The label registry, for four strings: `inkfoldmail/v1/envelope`, `inkfoldmail/v1/submission`, `inkfoldmail/v1/edge-seal`, `inkfoldmail/v1/thread-hmac` | **Yes** | B6.2 lists them and no source proposes another string. A test pins each string and that no two are equal. How the last two are fed is open (O-13, O-27); the registry must not suggest otherwise. If SCR-007 part 1 is accepted, T03's registry grows to the 13 strings listed there. The deferred labels, the doubted `dir-hmac`, `recovery/tls` and the OPAQUE label stay out of it |
+| The label registry, for four strings: `inkfoldmail/v1/envelope`, `inkfoldmail/v1/submission`, `inkfoldmail/v1/edge-seal`, `inkfoldmail/v1/thread-hmac` | **Yes** | B6.2 lists them and no source proposes another string. A test pins each string and that no two are equal. How the last two are fed is open (O-13, O-27); the registry must not suggest otherwise. SCR-007 part 1 is accepted for test keys, so T03's registry grows to the 13 strings listed there. The deferred labels, the doubted `dir-hmac`, `recovery/tls` and the OPAQUE label stay out of it |
 | `inkfoldmail/v1/ark-wrap` and `inkfoldmail/v1/ark-wrap/device` | Wait for the wrap | B6.2 does not list the first (O-03). The second may go (O-08) |
 | The other spec labels | No | Out of V1 (`opaque`, `prf`, `org`, `prf-salt`, `push-preview`, `feedback`); in conflict (`ark-wrap/recovery`, O-06); in doubt (`dir-hmac`, O-27); or in another crate (`inkfoldmail/opaque/v1`, O-37) |
 | The labels of the records | No | Proposed only |

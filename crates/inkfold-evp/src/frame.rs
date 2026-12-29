@@ -5,9 +5,11 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
+pub(crate) const HELLO: u8 = 0x01;
 const SUBMISSION_KEY: u8 = 0x04;
 const AUDIT_HEAD: u8 = 0x05;
 const PING: u8 = 0x06;
+pub(crate) const WELCOME: u8 = 0x81;
 const ACK: u8 = 0x82;
 const NACK: u8 = 0x83;
 const KEY_BUNDLE: u8 = 0x85;
@@ -17,8 +19,8 @@ const PONG: u8 = 0x88;
 const HEADER: usize = 4 + 1;
 
 /// The highest bit of a type number says who sends the frame (SCR-036, decision 3).
-const EDGE: u8 = 0;
-const VAULT: u8 = 0x80;
+pub(crate) const EDGE: u8 = 0;
+pub(crate) const VAULT: u8 = 0x80;
 
 /// The largest `len` of any type here (SCR-036, decision 8).
 const LARGEST_LEN: usize = 1_048_576;
@@ -26,10 +28,11 @@ const LARGEST_LEN: usize = 1_048_576;
 /// The bytes of the largest frame here, header included: a [`Budget`] of this covers any one frame.
 pub const LARGEST_FRAME: usize = 4 + LARGEST_LEN;
 
-/// The smallest and the largest `len` of a type, or `None` for a number that is not one of the seven: a
+/// The smallest and the largest `len` of a type, or `None` for a number that is not built: a
 /// reserved one counts as unknown (SCR-036, decision 3).
 fn limits(kind: u8) -> Option<(usize, usize)> {
     match kind {
+        HELLO | WELCOME => Some((2, 4)),
         PING | PONG => Some((1, 1)),
         ACK => Some((33, 33)),
         NACK => Some((35, 41)),
@@ -48,6 +51,8 @@ pub enum FrameError {
     UnknownType,
     /// The type belongs to the other direction.
     WrongDirection,
+    /// The type may not come first: a side waits for `Hello`, or for `Welcome`, and for nothing else.
+    WrongFirst,
     /// The body is not the one form of a value of this type.
     Body,
     /// The [`Budget`] does not cover the frame.
@@ -85,6 +90,20 @@ pub struct Uuid(pub [u8; 16]);
 // The order of the fields below is the order of their bytes. None has a `Debug`, so that an id cannot reach a
 // log by accident (INV-7).
 
+/// The edge's first frame: the one version that it speaks. SCR-055, decision 2, keeps the `edge_id` of B5.3
+/// out. This frame and [`Welcome`] are the same in every version, so neither can ever gain a field.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Hello {
+    pub proto: u16,
+}
+
+/// The vault's first frame. For the edge the link is up only if this is the number that it offered itself: any
+/// other is a failed attempt, and names the newest version of the vault.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Welcome {
+    pub proto: u16,
+}
+
 /// The weekly submission key. Nothing here looks into `signed`, and an empty one passes.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubmissionKey<'a> {
@@ -121,6 +140,7 @@ pub struct KeyBundle<'a> {
 /// The frames that the edge sends.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EdgeToVault<'a> {
+    Hello(Hello),
     SubmissionKey(SubmissionKey<'a>),
     AuditHead(AuditHead),
     Ping,
@@ -129,6 +149,7 @@ pub enum EdgeToVault<'a> {
 /// The frames that the vault sends.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum VaultToEdge<'a> {
+    Welcome(Welcome),
     Ack(Ack),
     Nack(Nack),
     KeyBundle(KeyBundle<'a>),
@@ -143,10 +164,11 @@ impl<'a> EdgeToVault<'a> {
     ///
     /// Any [`FrameError`], as soon as the bytes that show it are there.
     pub fn read(input: &'a [u8], budget: &mut Budget) -> Result<Option<(Self, usize)>, FrameError> {
-        let Some((kind, body)) = split(input, EDGE, budget)? else {
+        let Some((kind, body)) = split(input, EDGE, None, budget)? else {
             return Ok(None);
         };
         let frame = match kind {
+            HELLO => Self::Hello(decode(body)?),
             SUBMISSION_KEY => Self::SubmissionKey(decode(body)?),
             AUDIT_HEAD => Self::AuditHead(decode(body)?),
             PING => Self::Ping,
@@ -163,6 +185,7 @@ impl<'a> EdgeToVault<'a> {
     /// [`FrameError::Length`] if `signed` is too long. Nothing is appended then.
     pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
+            Self::Hello(frame) => encode(HELLO, frame, out),
             Self::SubmissionKey(frame) => encode(SUBMISSION_KEY, frame, out),
             Self::AuditHead(frame) => encode(AUDIT_HEAD, frame, out),
             Self::Ping => encode(PING, &(), out),
@@ -178,10 +201,11 @@ impl<'a> VaultToEdge<'a> {
     ///
     /// Any [`FrameError`], as soon as the bytes that show it are there.
     pub fn read(input: &'a [u8], budget: &mut Budget) -> Result<Option<(Self, usize)>, FrameError> {
-        let Some((kind, body)) = split(input, VAULT, budget)? else {
+        let Some((kind, body)) = split(input, VAULT, None, budget)? else {
             return Ok(None);
         };
         let frame = match kind {
+            WELCOME => Self::Welcome(decode(body)?),
             ACK => Self::Ack(decode(body)?),
             NACK => Self::Nack(decode(body)?),
             KEY_BUNDLE => Self::KeyBundle(decode(body)?),
@@ -199,6 +223,7 @@ impl<'a> VaultToEdge<'a> {
     /// [`FrameError::Length`] if `signed` is too long. Nothing is appended then.
     pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
+            Self::Welcome(frame) => encode(WELCOME, frame, out),
             Self::Ack(frame) => encode(ACK, frame, out),
             Self::Nack(frame) => encode(NACK, frame, out),
             Self::KeyBundle(frame) => encode(KEY_BUNDLE, frame, out),
@@ -208,14 +233,16 @@ impl<'a> VaultToEdge<'a> {
 }
 
 /// The type and the body of the first frame of `input`; `None` if more bytes are needed. It checks in the
-/// order of SCR-036, decision 2. `half` is the highest bit of the types of this direction.
-fn split<'a>(
+/// order of SCR-036, decision 2. `half` is the highest bit of the types of this direction, and `awaited` the only
+/// type that passes, if there is one (SCR-055, decision 4).
+pub(crate) fn split<'a>(
     input: &'a [u8],
     half: u8,
+    awaited: Option<u8>,
     budget: &mut Budget,
 ) -> Result<Option<(u8, &'a [u8])>, FrameError> {
     let mut left = Budget(budget.0);
-    let result = split_within(input, half, &mut left);
+    let result = split_within(input, half, awaited, &mut left);
     // An unfinished frame is read again from its start, so it costs nothing yet.
     if !matches!(result, Ok(None)) {
         *budget = left;
@@ -226,6 +253,7 @@ fn split<'a>(
 fn split_within<'a>(
     input: &'a [u8],
     half: u8,
+    awaited: Option<u8>,
     budget: &mut Budget,
 ) -> Result<Option<(u8, &'a [u8])>, FrameError> {
     if input.is_empty() {
@@ -247,6 +275,9 @@ fn split_within<'a>(
     if kind & VAULT != half {
         return Err(FrameError::WrongDirection);
     }
+    if awaited.is_some_and(|awaited| awaited != kind) {
+        return Err(FrameError::WrongFirst);
+    }
     if !(smallest..=largest).contains(&len) {
         return Err(FrameError::Length);
     }
@@ -256,7 +287,7 @@ fn split_within<'a>(
 
 /// Encoding again finds what postcard lets pass: bytes left over, and numbers longer than needed (SCR-036,
 /// decision 7).
-fn decode<'a, T: Deserialize<'a> + Serialize>(body: &'a [u8]) -> Result<T, FrameError> {
+pub(crate) fn decode<'a, T: Deserialize<'a> + Serialize>(body: &'a [u8]) -> Result<T, FrameError> {
     let frame = postcard::from_bytes(body).map_err(|_| FrameError::Body)?;
     let again = postcard::to_allocvec(&frame).map_err(|_| FrameError::Body)?;
     if again == body {

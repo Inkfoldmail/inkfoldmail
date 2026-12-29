@@ -137,7 +137,7 @@ So a member's only device is not locked out for ever once recovery is built, pro
 
 SCR-082 owns the web login. This is the seam, and it is the same under form A and form B:
 
-| | A web session (12 hours at most) |
+| | A web session (SCR-082, 1.7: at most 180 days in a remembered browser, 12 hours in one that forgets) |
 |---|---|
 | Device list, the 16 | Not in it. The *web device* is, once (SCR-069) |
 | Blocking a device | Revoking **any** app device ends all web sessions of the account. Simple, and a session that the lost phone approved goes with it. Ruled by the CTO for SCR-082 |

@@ -63,7 +63,7 @@ Then the caller's checks, in this order: another install, `WrongInstall`; a list
 
 ### 5. A web session is in no list; the web device is
 
-The CEO's answer of 2026-12-29 makes the browser app a page with a login each time. A web session has no `device_id`, no line in this list and no row in `device_index`, and does not count towards the 16. So a login in the browser changes neither the list nor the KeyBundle. Only the member's switch does: turning web access on adds one item of kind 2, turning it off revokes that id (SCR-082, 1.8, **proposed**). This is the same whichever way the password question is answered.
+The browser app is a web page. Asked on 2026-12-29 whether it stays signed in or asks for a login each time, the CEO said: "stay signed in like gmail". A web session, a remembered one too, has no line in this list and no row in `device_index`, and does not count towards the 16. So a login in the browser changes neither the list nor the KeyBundle. Only the member's switch does: turning web access on adds one item of kind 2, turning it off revokes that id (SCR-082, 1.8, **proposed**). This is the same whichever way the password question is answered.
 
 An item of kind 2 may sign what the page sends and nothing else: it never logs in at `/auth/login/*`, approves no link and signs no list.
 

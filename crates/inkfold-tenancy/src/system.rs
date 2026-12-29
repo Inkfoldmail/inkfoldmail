@@ -1,0 +1,311 @@
+//! `system.db`: whose a device is, what its account may do, and the one write that a reused refresh token
+//! needs (SCR-063, card T32c1).
+//!
+//! No caller gets a connection, and no function takes SQL, a login name or an account id.
+
+use std::fmt;
+use std::path::Path;
+use std::sync::{Mutex, MutexGuard, PoisonError};
+
+use rusqlite::types::ValueRef;
+use rusqlite::{Connection, Transaction, TransactionBehavior};
+
+use crate::open::{open_reader, remove};
+use crate::{Error, Migration, migrate};
+
+#[cfg(test)]
+mod tests;
+
+/// `migration.db` of this file (SCR-063, Change 1).
+const DB: &str = "system";
+const MIGRATIONS: [Migration<'static>; 1] = [Migration {
+    version: 1,
+    sql: include_str!("system/001.sql"),
+}];
+
+/// The id of a device. It has no `Debug`, so that no log line shows one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct DeviceId(pub [u8; 16]);
+
+/// The id of an account. It has no `Debug`, so that no log line shows one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct AccountId(pub [u8; 16]);
+
+/// `account.role`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Role {
+    Owner,
+    Admin,
+    Member,
+}
+
+/// `account.state`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AccountState {
+    Invited,
+    Active,
+    Suspended,
+    Offboarding,
+    Deleted,
+}
+
+/// What `system.db` knows of a device.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Device {
+    pub account: AccountId,
+    pub revoked: bool,
+    pub state: AccountState,
+    pub role: Role,
+}
+
+/// A device whose refresh token was reused. Only `vault-core` may name this type; `xtask/layers.txt` holds
+/// that. So nothing here may hand one out or convert an id into one: a caller could then do without the name.
+pub struct ReusedDevice(DeviceId);
+
+impl ReusedDevice {
+    /// `device` is the device whose registered key has signed the request, and to which the vault has found
+    /// the reused token to belong. An id that a request only claims is never passed.
+    #[must_use]
+    pub fn new(device: DeviceId) -> Self {
+        Self(device)
+    }
+}
+
+/// What [`SystemDb::revoke`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Revoked {
+    /// This call has revoked the device.
+    Now,
+    /// It was revoked before.
+    Already,
+    NoSuchDevice,
+}
+
+/// Why a call failed. Neither variant carries a path, an id or a stored value (INV-7).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SystemError {
+    /// The database could not be opened, read or written.
+    Database(Error),
+    /// A row holds an id that is no BLOB of 16 bytes, an unknown role or state, or a device of no account.
+    DamagedRow,
+}
+
+impl fmt::Display for SystemError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Database(error) => error.fmt(f),
+            Self::DamagedRow => f.write_str("a row of the system database is damaged"),
+        }
+    }
+}
+
+impl std::error::Error for SystemError {}
+
+impl From<Error> for SystemError {
+    fn from(error: Error) -> Self {
+        Self::Database(error)
+    }
+}
+
+impl From<rusqlite::Error> for SystemError {
+    fn from(error: rusqlite::Error) -> Self {
+        Self::Database(error.into())
+    }
+}
+
+/// The open system database, for all threads of `vault-core`.
+pub struct SystemDb {
+    /// Before the writer, so that it closes first: the last connection to close moves the WAL into the
+    /// database, and a reader cannot.
+    reader: Mutex<Connection>,
+    writer: Mutex<Connection>,
+}
+
+impl SystemDb {
+    /// Opens the database, which must exist, and brings it up to the newest version. `vault-core` calls this
+    /// at its start. `now` is the time in seconds since 1970, for the log of migrations.
+    ///
+    /// A file that was never made whole counts as missing and stays as it is: one that is empty, or in which
+    /// no version of `system.db` is logged. So a lost database is an error and does not come back empty.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::NoDatabase`]; [`Error::DatabaseNewer`]; [`SystemError::DamagedRow`] if the table has an id
+    /// that the vault never writes; or another failure of [`crate::open`] or [`migrate`].
+    pub fn open(path: &Path, now: i64) -> Result<Self, SystemError> {
+        let writer = crate::open(path)?;
+        if !was_made(&writer)? {
+            return Err(Error::NoDatabase.into());
+        }
+        migrate(&writer, DB, now, &MIGRATIONS)?;
+        check_ids(&writer)?;
+        Self::with_reader(writer, path)
+    }
+
+    /// Makes the database, which must not exist, and opens it. If that fails, the file is removed again. A
+    /// crash in this call can leave a file that [`Self::open`] refuses as missing; somebody has to remove it.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::DatabaseExists`], or another failure of [`crate::create`] or [`migrate`].
+    pub fn create(path: &Path, now: i64) -> Result<Self, SystemError> {
+        Self::create_with(path, now, &MIGRATIONS)
+    }
+
+    fn create_with(path: &Path, now: i64, list: &[Migration<'_>]) -> Result<Self, SystemError> {
+        let writer = crate::create(path)?;
+        // A failure closes the writer before the file goes, and with it the WAL.
+        let made = match migrate(&writer, DB, now, list) {
+            Ok(()) => Self::with_reader(writer, path),
+            Err(error) => {
+                drop(writer);
+                Err(error.into())
+            }
+        };
+        if made.is_err() {
+            remove(path);
+        }
+        made
+    }
+
+    fn with_reader(writer: Connection, path: &Path) -> Result<Self, SystemError> {
+        Ok(Self {
+            reader: Mutex::new(open_reader(path)?),
+            writer: Mutex::new(writer),
+        })
+    }
+
+    /// Whose the device is, whether it is revoked, and the state and role of its account, all of one moment.
+    /// None if there is no such device.
+    ///
+    /// # Errors
+    ///
+    /// [`SystemError::DamagedRow`], or a failure of `SQLite`. Neither may be taken for an active account.
+    pub fn device(&self, DeviceId(id): DeviceId) -> Result<Option<Device>, SystemError> {
+        let reader = lock(&self.reader);
+        // The outer join tells a device without its account from no device.
+        let mut statement = reader.prepare(
+            "SELECT d.account_uuid, d.revoked IS NOT 0, a.state, a.role FROM main.device_index AS d \
+             LEFT JOIN main.account AS a ON a.uuid=d.account_uuid WHERE d.device_id=?1",
+        )?;
+        let mut rows = statement.query([id])?;
+        let Some(row) = rows.next()? else {
+            return Ok(None);
+        };
+        Ok(Some(Device {
+            account: account(row.get_ref(0)?)?,
+            revoked: row.get(1)?,
+            state: state(row.get_ref(2)?)?,
+            role: role(row.get_ref(3)?)?,
+        }))
+    }
+
+    /// Revokes a device whose refresh token was reused (B5.7). The revocation is on disk before this returns,
+    /// and [`Self::device`] shows it from then on. Called again, it changes nothing.
+    ///
+    /// This is system-scope code. It can set `device_index.revoked` to 1 and do nothing else: it takes no
+    /// account, never sets it back and gives no row out. `vault-core` calls it for one reason only, a reused
+    /// refresh token. There is no caller at that moment: a refresh carries no access token, and the check of
+    /// the request gives *reused* in place of one. No code that has a caller, a JMAP method included, may
+    /// name [`ReusedDevice`] (SCR-063, Change 2). A member who revokes a device of their own comes another
+    /// way, which is not built yet (card T32, OP-14).
+    ///
+    /// # Errors
+    ///
+    /// A failure of `SQLite`. The device may or may not be revoked then; the call can be repeated.
+    pub fn revoke(&self, device: ReusedDevice) -> Result<Revoked, SystemError> {
+        self.revoke_in_steps(device, &mut || {})
+    }
+
+    /// `step` is called between the steps, for the crash test.
+    fn revoke_in_steps(
+        &self,
+        ReusedDevice(DeviceId(id)): ReusedDevice,
+        step: &mut dyn FnMut(),
+    ) -> Result<Revoked, SystemError> {
+        let mut writer = lock(&self.writer);
+        let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+        step();
+        let changed = transaction.execute(
+            "UPDATE main.device_index SET revoked=1 WHERE device_id=?1 AND revoked IS 0",
+            [id],
+        )?;
+        let known: bool = transaction.query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.device_index WHERE device_id=?1)",
+            [id],
+            |row| row.get(0),
+        )?;
+        step();
+        transaction.commit()?;
+        step();
+        Ok(match (changed, known) {
+            (0, false) => Revoked::NoSuchDevice,
+            (0, true) => Revoked::Already,
+            _ => Revoked::Now,
+        })
+    }
+}
+
+/// A thread that panicked with the lock leaves no open transaction: `rusqlite` rolls it back.
+fn lock(connection: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
+    connection.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether a version of `system.db` is logged in the file. Without this check a file that a crash left
+/// without tables, or another database, would be given empty ones.
+fn was_made(conn: &Connection) -> Result<bool, SystemError> {
+    let table: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='migration')",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(table
+        && conn.query_row(
+            "SELECT EXISTS(SELECT 1 FROM main.migration WHERE db=?1)",
+            [DB],
+            |row| row.get(0),
+        )?)
+}
+
+/// An id is a BLOB of 16 bytes, and a row with another is an error (SCR-063, Change 1). The tables take
+/// any. A lookup never meets such a row, so it is looked for here.
+fn check_ids(conn: &Connection) -> Result<(), SystemError> {
+    let damaged: bool = conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM (SELECT device_id AS id FROM main.device_index \
+         UNION ALL SELECT uuid FROM main.account) WHERE typeof(id)<>'blob' OR length(id)<>16)",
+        [],
+        |row| row.get(0),
+    )?;
+    if damaged {
+        return Err(SystemError::DamagedRow);
+    }
+    Ok(())
+}
+
+fn account(value: ValueRef<'_>) -> Result<AccountId, SystemError> {
+    match value {
+        ValueRef::Blob(id) => id.try_into().map(AccountId).ok(),
+        _ => None,
+    }
+    .ok_or(SystemError::DamagedRow)
+}
+
+fn state(value: ValueRef<'_>) -> Result<AccountState, SystemError> {
+    match value {
+        ValueRef::Text(b"invited") => Ok(AccountState::Invited),
+        ValueRef::Text(b"active") => Ok(AccountState::Active),
+        ValueRef::Text(b"suspended") => Ok(AccountState::Suspended),
+        ValueRef::Text(b"offboarding") => Ok(AccountState::Offboarding),
+        ValueRef::Text(b"deleted") => Ok(AccountState::Deleted),
+        _ => Err(SystemError::DamagedRow),
+    }
+}
+
+fn role(value: ValueRef<'_>) -> Result<Role, SystemError> {
+    match value {
+        ValueRef::Text(b"owner") => Ok(Role::Owner),
+        ValueRef::Text(b"admin") => Ok(Role::Admin),
+        ValueRef::Text(b"member") => Ok(Role::Member),
+        _ => Err(SystemError::DamagedRow),
+    }
+}

@@ -1,0 +1,550 @@
+//! Every database here is a real file below `target`, made and opened by the calls of the product.
+
+use std::fs;
+use std::os::unix::process::ExitStatusExt;
+use std::path::PathBuf;
+use std::process::Command;
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
+
+use rusqlite::ffi;
+use rusqlite::types::Value;
+
+use super::*;
+
+const ANNA: AccountId = AccountId([0xa1; 16]);
+const BEN: AccountId = AccountId([0xb2; 16]);
+const ANNAS: DeviceId = DeviceId([1; 16]);
+const ANNAS_OTHER: DeviceId = DeviceId([2; 16]);
+/// Differs from Anna's in the last byte only.
+const BENS: DeviceId = DeviceId([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3]);
+const UNKNOWN: DeviceId = DeviceId([9; 16]);
+
+/// A directory of its own for one test, removed at the end.
+struct Dir(PathBuf);
+
+impl Dir {
+    fn new() -> Self {
+        static NEXT: AtomicU32 = AtomicU32::new(0);
+        let exe = std::env::current_exe().unwrap();
+        let next = NEXT.fetch_add(1, Ordering::Relaxed);
+        let name = format!("{}-{next}", std::process::id());
+        let path = exe.parent().unwrap().join("system-tests").join(name);
+        fs::create_dir_all(&path).unwrap();
+        Self(path)
+    }
+
+    fn file(&self) -> PathBuf {
+        self.0.join("system.db")
+    }
+
+    /// Anna with two devices and Ben with one, none of them revoked.
+    fn with_devices(&self) -> SystemDb {
+        let db = SystemDb::create(&self.file(), 5).unwrap();
+        let conn = lock(&db.writer);
+        for (AccountId(id), login, role) in [(ANNA, "anna", "owner"), (BEN, "ben", "member")] {
+            conn.execute(
+                "INSERT INTO account VALUES(?1, ?2, ?3, 'active', 1, 1, NULL, 1)",
+                (id, login, role),
+            )
+            .unwrap();
+        }
+        for (DeviceId(device), AccountId(account)) in
+            [(ANNAS, ANNA), (ANNAS_OTHER, ANNA), (BENS, BEN)]
+        {
+            conn.execute(
+                "INSERT INTO device_index(device_id, account_uuid) VALUES(?1, ?2)",
+                [device, account],
+            )
+            .unwrap();
+        }
+        drop(conn);
+        db
+    }
+}
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).ok();
+    }
+}
+
+/// Changes the database as no code of the product can: without the `CHECK`s and the references.
+fn damage(db: &SystemDb, sql: &str) {
+    let conn = lock(&db.writer);
+    conn.execute_batch("PRAGMA ignore_check_constraints=ON; PRAGMA foreign_keys=OFF;")
+        .unwrap();
+    conn.execute_batch(sql).unwrap();
+    conn.execute_batch("PRAGMA ignore_check_constraints=OFF; PRAGMA foreign_keys=ON;")
+        .unwrap();
+}
+
+/// Every row of the two tables.
+fn rows(db: &SystemDb) -> Vec<Vec<Value>> {
+    let conn = lock(&db.writer);
+    let mut found = Vec::new();
+    for table in ["account", "device_index"] {
+        let sql = format!("SELECT * FROM {table} ORDER BY 1");
+        let mut statement = conn.prepare(&sql).unwrap();
+        let columns = statement.column_count();
+        let read = statement
+            .query_map([], |row| (0..columns).map(|i| row.get(i)).collect())
+            .unwrap();
+        found.extend(read.map(Result::unwrap));
+    }
+    found
+}
+
+fn revoked(db: &SystemDb, id: DeviceId) -> bool {
+    db.device(id).unwrap().unwrap().revoked
+}
+
+fn revoke(db: &SystemDb, id: DeviceId) -> Revoked {
+    db.revoke(ReusedDevice::new(id)).unwrap()
+}
+
+#[test]
+fn the_migration_is_the_contract() {
+    assert_eq!(
+        MIGRATIONS[0].sql,
+        include_str!("../../../../spec/system.sql")
+    );
+}
+
+#[test]
+fn a_new_database_is_logged_as_version_1_and_opening_it_again_changes_nothing() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let before = rows(&db);
+    drop(db);
+    for _ in 0..2 {
+        let db = SystemDb::open(&dir.file(), 6).unwrap();
+        assert_eq!(rows(&db), before);
+        let log: (String, i64, i64) = lock(&db.reader)
+            .query_row("SELECT * FROM migration", [], |row| row.try_into())
+            .unwrap();
+        assert_eq!(log, ("system".into(), 1, 5));
+    }
+}
+
+#[test]
+fn a_missing_file_is_an_error_and_stays_missing() {
+    let dir = Dir::new();
+    let missing = Some(SystemError::Database(Error::NoDatabase));
+    assert_eq!(SystemDb::open(&dir.file(), 5).err(), missing);
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+}
+
+#[test]
+fn a_file_that_is_no_system_database_is_refused_and_gets_no_tables() {
+    for sql in [
+        // What a crash between making the file and its first migration leaves.
+        "",
+        "CREATE TABLE other(x)",
+        // `auth.db` has a table of this name too.
+        "CREATE TABLE migration(db TEXT, version INTEGER, applied INTEGER); \
+         INSERT INTO migration VALUES('auth',1,5)",
+    ] {
+        let dir = Dir::new();
+        let conn = crate::create(&dir.file()).unwrap();
+        conn.execute_batch(sql).unwrap();
+        let schema = |conn: &Connection| -> i64 {
+            conn.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))
+                .unwrap()
+        };
+        let before = schema(&conn);
+        let refused = SystemDb::open(&dir.file(), 5).err();
+        assert_eq!(refused, Some(SystemError::Database(Error::NoDatabase)));
+        assert_eq!(schema(&conn), before, "{sql}");
+    }
+}
+
+#[test]
+fn a_file_of_another_version_is_refused_and_not_changed() {
+    for (sql, error) in [
+        (
+            "INSERT INTO migration VALUES('system',2,5)",
+            Error::DatabaseNewer,
+        ),
+        ("UPDATE migration SET version=2", Error::MigrationLog),
+    ] {
+        let dir = Dir::new();
+        let db = dir.with_devices();
+        damage(&db, sql);
+        let before = rows(&db);
+        let refused = SystemDb::open(&dir.file(), 5).err();
+        assert_eq!(refused, Some(SystemError::Database(error)));
+        assert_eq!(rows(&db), before);
+    }
+}
+
+#[test]
+fn creating_never_touches_a_file_that_exists() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let before = rows(&db);
+    let refused = SystemDb::create(&dir.file(), 5).err();
+    assert_eq!(refused, Some(SystemError::Database(Error::DatabaseExists)));
+    assert_eq!(rows(&db), before);
+}
+
+#[test]
+fn a_failed_creation_leaves_no_file() {
+    let dir = Dir::new();
+    let faulty = [Migration {
+        version: 1,
+        sql: "CREATE TABLE t(x); no SQL",
+    }];
+    let refused = SystemDb::create_with(&dir.file(), 5, &faulty).err();
+    assert!(matches!(
+        refused,
+        Some(SystemError::Database(Error::Migration { version: 1, .. }))
+    ));
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+}
+
+/// SCR-063, test 2, and the two other `NOT NULL` columns of numbers.
+#[test]
+fn the_tables_refuse_what_they_should() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let before = rows(&db);
+    let conn = lock(&db.writer);
+    for sql in [
+        "INSERT INTO account VALUES(zeroblob(16),'anna','member','active',1,1,NULL,1)",
+        "INSERT INTO account SELECT uuid,'carl',role,state,1,1,NULL,1 FROM account",
+        "INSERT INTO account VALUES(zeroblob(16),'carl','root','active',1,1,NULL,1)",
+        "INSERT INTO account VALUES(zeroblob(16),'carl','member','gone',1,1,NULL,1)",
+        "INSERT INTO account VALUES(zeroblob(16),NULL,'member','active',1,1,NULL,1)",
+        "INSERT INTO account VALUES(zeroblob(16),'carl','member','active',NULL,1,NULL,1)",
+        "INSERT INTO account VALUES(zeroblob(16),'carl','member','active',1,NULL,NULL,1)",
+        "INSERT INTO device_index VALUES(zeroblob(16),zeroblob(16),NULL,0)",
+        "INSERT INTO device_index SELECT device_id,account_uuid,NULL,0 FROM device_index",
+        "INSERT INTO device_index VALUES(zeroblob(16),NULL,NULL,0)",
+        "INSERT INTO device_index SELECT zeroblob(16),uuid,NULL,NULL FROM account LIMIT 1",
+        "DELETE FROM account",
+        "INSERT INTO migration VALUES(NULL,2,5)",
+    ] {
+        let error = conn.execute(sql, []).unwrap_err();
+        let refused = error.sqlite_error_code();
+        assert_eq!(
+            refused,
+            Some(rusqlite::ErrorCode::ConstraintViolation),
+            "{sql}"
+        );
+    }
+    drop(conn);
+    assert_eq!(rows(&db), before);
+}
+
+#[test]
+fn inv_11_a_device_is_reported_with_its_own_account_and_no_other() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    lock(&db.writer)
+        .execute("UPDATE account SET state='suspended' WHERE login='ben'", [])
+        .unwrap();
+    let annas = Device {
+        account: ANNA,
+        revoked: false,
+        state: AccountState::Active,
+        role: Role::Owner,
+    };
+    let bens = Device {
+        account: BEN,
+        revoked: false,
+        state: AccountState::Suspended,
+        role: Role::Member,
+    };
+    assert!(db.device(ANNAS).unwrap() == Some(annas));
+    assert!(db.device(ANNAS_OTHER).unwrap() == Some(annas));
+    assert!(db.device(BENS).unwrap() == Some(bens));
+    assert!(db.device(UNKNOWN).unwrap().is_none());
+    // The id of an account is no device.
+    assert!(db.device(DeviceId(ANNA.0)).unwrap().is_none());
+
+    assert_eq!(revoke(&db, BENS), Revoked::Now);
+    assert!(db.device(ANNAS).unwrap() == Some(annas));
+    assert!(
+        db.device(BENS).unwrap()
+            == Some(Device {
+                revoked: true,
+                ..bens
+            })
+    );
+}
+
+#[test]
+fn every_state_and_role_of_the_contract_is_read_as_itself() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    for (text, state) in [
+        ("invited", AccountState::Invited),
+        ("active", AccountState::Active),
+        ("suspended", AccountState::Suspended),
+        ("offboarding", AccountState::Offboarding),
+        ("deleted", AccountState::Deleted),
+    ] {
+        lock(&db.writer)
+            .execute("UPDATE account SET state=?1", [text])
+            .unwrap();
+        assert_eq!(db.device(ANNAS).unwrap().unwrap().state, state);
+    }
+    for (text, role) in [
+        ("owner", Role::Owner),
+        ("admin", Role::Admin),
+        ("member", Role::Member),
+    ] {
+        lock(&db.writer)
+            .execute("UPDATE account SET role=?1", [text])
+            .unwrap();
+        assert_eq!(db.device(ANNAS).unwrap().unwrap().role, role);
+    }
+}
+
+#[test]
+fn a_damaged_row_is_an_error_and_never_an_active_account() {
+    for sql in [
+        "UPDATE account SET state='Active'",
+        "UPDATE account SET state=CAST('active' AS BLOB)",
+        "UPDATE account SET role='root'",
+        "UPDATE account SET role=x'00'",
+        // A device of no account, with an id that is one, is too short, or is text.
+        "UPDATE device_index SET account_uuid=zeroblob(16)",
+        "UPDATE device_index SET account_uuid=x'a1a1a1'",
+        "UPDATE device_index SET account_uuid='sixteen letters!'",
+        // The same with an account that has the wrong id too.
+        "UPDATE account SET uuid=x'a1a1a1' WHERE login='anna'; \
+         UPDATE device_index SET account_uuid=x'a1a1a1'",
+        "UPDATE account SET uuid='sixteen letters!' WHERE login='anna'; \
+         UPDATE device_index SET account_uuid='sixteen letters!'",
+    ] {
+        let dir = Dir::new();
+        let db = dir.with_devices();
+        damage(&db, sql);
+        assert!(
+            db.device(ANNAS).err() == Some(SystemError::DamagedRow),
+            "{sql}"
+        );
+    }
+}
+
+#[test]
+fn an_id_that_is_no_blob_of_16_bytes_is_no_device_and_the_file_does_not_open() {
+    for sql in [
+        // The bytes of `ANNAS` as text.
+        "UPDATE device_index SET device_id=CAST(device_id AS TEXT)",
+        "UPDATE device_index SET device_id=substr(device_id,1,15) WHERE device_id=x'01010101010101010101010101010101'",
+        "UPDATE device_index SET device_id=device_id||x'00'",
+        "UPDATE device_index SET device_id=NULL",
+        "UPDATE account SET uuid=NULL WHERE login='ben'",
+    ] {
+        let dir = Dir::new();
+        let db = dir.with_devices();
+        damage(&db, sql);
+        if sql.contains("device_id") {
+            assert!(db.device(ANNAS).unwrap().is_none(), "{sql}");
+            assert_eq!(revoke(&db, ANNAS), Revoked::NoSuchDevice, "{sql}");
+        }
+        let refused = SystemDb::open(&dir.file(), 5).err();
+        assert_eq!(refused, Some(SystemError::DamagedRow), "{sql}");
+    }
+}
+
+#[test]
+fn whatever_is_not_0_is_revoked() {
+    for value in ["1", "7", "-1", "0.5", "'no'", "x''"] {
+        let dir = Dir::new();
+        let db = dir.with_devices();
+        damage(&db, &format!("UPDATE device_index SET revoked={value}"));
+        assert!(revoked(&db, ANNAS), "{value}");
+        let before = rows(&db);
+        assert_eq!(revoke(&db, ANNAS), Revoked::Already, "{value}");
+        assert_eq!(rows(&db), before, "{value}");
+    }
+}
+
+#[test]
+fn revoking_changes_one_flag_once_and_is_seen_at_once() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    // Another connection to the same file, which has read it before.
+    let other = SystemDb::open(&dir.file(), 5).unwrap();
+    assert!(!revoked(&db, ANNAS) && !revoked(&other, ANNAS));
+    let mut expected = rows(&db);
+
+    assert_eq!(revoke(&db, UNKNOWN), Revoked::NoSuchDevice);
+    assert_eq!(rows(&db), expected);
+
+    assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+    assert!(revoked(&db, ANNAS) && revoked(&other, ANNAS));
+    // Two accounts come first, then the devices in the order of their ids.
+    assert_eq!(expected[2][0], Value::Blob(ANNAS.0.into()));
+    expected[2][3] = Value::Integer(1);
+    assert_eq!(rows(&db), expected);
+
+    assert_eq!(revoke(&db, ANNAS), Revoked::Already);
+    assert_eq!(revoke(&other, ANNAS), Revoked::Already);
+    assert_eq!(rows(&db), expected);
+}
+
+#[test]
+fn of_two_revokes_at_once_one_is_the_first() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let other = SystemDb::open(&dir.file(), 5).unwrap();
+    // Over one value, where the lock of the writer orders them, and over two, where `SQLite` does.
+    for second in [&db, &other] {
+        for _ in 0..50 {
+            damage(&db, "UPDATE device_index SET revoked=0");
+            let start = Barrier::new(2);
+            let run = |db| {
+                start.wait();
+                revoke(db, ANNAS)
+            };
+            let answers = std::thread::scope(|scope| {
+                let first = scope.spawn(|| run(&db));
+                let second = run(second);
+                [first.join().unwrap(), second]
+            });
+            assert!(
+                answers == [Revoked::Now, Revoked::Already]
+                    || answers == [Revoked::Already, Revoked::Now],
+                "{answers:?}"
+            );
+            assert!(revoked(&db, ANNAS) && !revoked(&db, BENS));
+        }
+    }
+}
+
+#[test]
+fn a_revoke_that_cannot_write_is_an_error_and_works_later() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    lock(&db.writer).busy_timeout(Duration::ZERO).unwrap();
+    let other = crate::open(&dir.file()).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let busy = db.revoke(ReusedDevice::new(ANNAS));
+    let code = ffi::SQLITE_BUSY;
+    assert_eq!(busy, Err(SystemError::Database(Error::Sqlite { code })));
+    // A reader does not wait for the writer.
+    assert!(!revoked(&db, ANNAS));
+    other.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+}
+
+/// Tells a child where to work and at which step to stop, as `<step>:<directory>`.
+const CHILD: &str = "SYSTEM_CRASH";
+
+/// Stops a process inside `revoke`. This proves nothing about a power cut: what the process wrote reaches
+/// the disk all the same.
+#[test]
+fn a_crash_before_the_commit_revokes_nothing_and_one_after_it_does() {
+    const SIGABRT: i32 = 6;
+    if let Ok(value) = std::env::var(CHILD) {
+        let (step, dir) = value.split_once(':').unwrap();
+        let mut left: usize = step.parse().unwrap();
+        let db = SystemDb::open(&PathBuf::from(dir).join("system.db"), 5).unwrap();
+        db.revoke_in_steps(ReusedDevice::new(ANNAS), &mut || {
+            if left == 0 {
+                std::process::abort();
+            }
+            left -= 1;
+        })
+        .unwrap();
+        return;
+    }
+    // In the transaction, after the change, after the commit; the last child comes to its end.
+    for (step, is_revoked) in [false, false, true, true].into_iter().enumerate() {
+        let dir = Dir::new();
+        let db = dir.with_devices();
+        let mut expected = rows(&db);
+        drop(db);
+        let child = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "system::tests::a_crash_before_the_commit_revokes_nothing_and_one_after_it_does",
+                "--exact",
+                "--nocapture",
+            ])
+            .env(CHILD, format!("{step}:{}", dir.0.to_str().unwrap()))
+            .output()
+            .unwrap();
+        if step == 3 {
+            assert!(child.status.success(), "{child:?}");
+            assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+        } else {
+            assert_eq!(child.status.signal(), Some(SIGABRT), "{child:?}");
+        }
+
+        let db = SystemDb::open(&dir.file(), 5).unwrap();
+        expected[2][3] = Value::Integer(is_revoked.into());
+        assert_eq!(rows(&db), expected, "step {step}");
+        assert_eq!(revoked(&db, ANNAS), is_revoked, "step {step}");
+        let again = [Revoked::Now, Revoked::Already][usize::from(is_revoked)];
+        assert_eq!(revoke(&db, ANNAS), again, "step {step}");
+    }
+}
+
+#[test]
+fn inv_7_an_error_shows_no_path_and_no_value() {
+    let dir = Dir::new();
+    let marked = dir.0.join("canary-4711.db");
+    let db = dir.with_devices();
+    damage(&db, "UPDATE account SET state='canary-4711'");
+    for error in [
+        SystemDb::open(&marked, 5).err().unwrap(),
+        db.device(ANNAS).err().unwrap(),
+    ] {
+        let shown = format!("{error} {error:?}");
+        assert!(!shown.contains("canary"), "{shown}");
+        assert_ne!(error.to_string(), "");
+        assert!(std::error::Error::source(&error).is_none());
+    }
+}
+
+/// Not a check: prints what the calls cost with 250 accounts of 4 devices.
+/// `cargo test -p inkfold-tenancy --release -- --ignored --nocapture the_cost`
+#[test]
+#[ignore = "a measurement"]
+fn the_cost_of_the_calls() {
+    let dir = Dir::new();
+    let start = std::time::Instant::now();
+    let db = SystemDb::create(&dir.file(), 5).unwrap();
+    println!("create: {:?}", start.elapsed());
+    let id = |n: u128| n.to_be_bytes();
+    for n in 1..=250 {
+        lock(&db.writer)
+            .execute(
+                "INSERT INTO account VALUES(?1, ?2, 'member', 'active', 1, 1, NULL, 1)",
+                (id(n), n.to_string()),
+            )
+            .unwrap();
+        for device in 0..4 {
+            lock(&db.writer)
+                .execute(
+                    "INSERT INTO device_index(device_id, account_uuid) VALUES(?1, ?2)",
+                    [id(n * 4 + device), id(n)],
+                )
+                .unwrap();
+        }
+    }
+    drop(db);
+    let start = std::time::Instant::now();
+    let db = SystemDb::open(&dir.file(), 5).unwrap();
+    println!("open: {:?}", start.elapsed());
+    let start = std::time::Instant::now();
+    for n in 4..1004 {
+        assert!(!revoked(&db, DeviceId(id(n))));
+    }
+    println!("1000 lookups: {:?}", start.elapsed());
+    for (expected, what) in [(Revoked::Now, "first"), (Revoked::Already, "again")] {
+        let start = std::time::Instant::now();
+        for n in 4..1004 {
+            assert_eq!(revoke(&db, DeviceId(id(n))), expected);
+        }
+        println!("1000 revokes, {what}: {:?}", start.elapsed());
+    }
+    drop(db);
+    println!("file: {} bytes", fs::metadata(dir.file()).unwrap().len());
+}

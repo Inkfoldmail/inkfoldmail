@@ -8,7 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 
-use super::fakes::{NoTls, Run, Seen, World, paused};
+use super::fakes::{NoTls, PEER, Run, Seen, World, paused, settings};
 use crate::ports::Upgrade;
 
 /// tokio's timers fire up to a millisecond late.
@@ -200,6 +200,73 @@ fn inv_5_a_client_that_never_reads_is_closed() {
             assert_eq!(world.stored(), 0);
             drop(client.stream);
         }
+    });
+}
+
+/// After the last reply: what the client still sends is read, so that the reply is not lost with it, but not
+/// for long and not without end.
+#[test]
+fn inv_5_the_end_of_a_connection_is_bounded() {
+    const SECOND: Duration = Duration::from_secs(1);
+    paused(async {
+        // A client that says nothing more, and one that goes on byte by byte.
+        for trickle in [false, true] {
+            let mut client = Client::greeted().await;
+            client.send("QUIT\r\n").await;
+            client.expect("221 2.0.0 edge.example").await;
+            assert_eq!(client.stream.read(&mut [0; 1]).await.unwrap(), 0);
+            let start = Instant::now();
+            while trickle && client.stream.write_all(b"a").await.is_ok() {
+                sleep(SECOND / 7).await;
+            }
+            if !trickle {
+                client.session.await.unwrap();
+            }
+            let waited = start.elapsed();
+            let most = if trickle { SECOND + SECOND / 7 } else { SECOND } + TICK;
+            assert!(waited >= SECOND && waited <= most, "{waited:?}");
+        }
+
+        // One that sends as fast as it can.
+        let mut client = Client::new(1);
+        client.expect("220 edge.example").await;
+        client.send("\n").await;
+        client.expect("554 5.5.2").await;
+        let start = Instant::now();
+        let mut sent = 0;
+        // One byte too many ends the loop as well, so that a missing bound fails and does not hang.
+        while sent <= 65_536 && client.stream.write_all(b"a").await.is_ok() {
+            sent += 1;
+        }
+        assert_eq!(sent, 65_536);
+        assert_eq!(start.elapsed(), Duration::ZERO);
+        client.session.await.unwrap();
+
+        // One that closes.
+        let mut client = Client::greeted().await;
+        client.send("QUIT\r\n").await;
+        client.expect("221 2.0.0 edge.example").await;
+        drop(client.stream);
+        client.session.await.unwrap();
+        assert_eq!(start.elapsed(), Duration::ZERO);
+    });
+}
+
+/// SCR-029, rule 16: the reply at the door gets one try and no wait.
+#[test]
+fn inv_5_a_client_turned_away_that_never_reads_is_closed_at_once() {
+    paused(async {
+        let settings = settings();
+        let enter = |_| settings.admission.enter(PEER).unwrap();
+        let _places: Vec<_> = (0..5).map(enter).collect();
+        // The reply does not fit.
+        let (_client, server) = duplex(1);
+        let start = Instant::now();
+        let mut no_tls = NoTls(PhantomData);
+        Run::new()
+            .serve_from(&settings, PEER, server, &mut no_tls)
+            .await;
+        assert!(start.elapsed() <= TICK, "{:?}", start.elapsed());
     });
 }
 

@@ -1,12 +1,16 @@
 //! On a real Tokio runtime with its real clock, over an in-memory pipe.
 
+use std::future::poll_fn;
 use std::marker::PhantomData;
+use std::pin::pin;
+use std::task::Poll;
 use std::time::Duration;
 
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
-use tokio::task::{JoinHandle, yield_now};
+use tokio::task::{JoinHandle, consume_budget, yield_now};
 
 use super::fakes::{NoTls, Run, Seen, World};
+use crate::session::poll_once;
 
 fn on_the_real_clock<T>(work: impl Future<Output = T>) -> T {
     let mut builder = tokio::runtime::Builder::new_current_thread();
@@ -90,6 +94,25 @@ fn bytes_that_one_look_misses_are_content() {
             world.seen(),
             [Seen::Begin, Seen::Stored(r"NOOP\r\n".into())]
         );
+    });
+}
+
+/// Bytes that wait are seen also when the task has used up tokio's cooperative budget.
+#[test]
+fn the_one_look_does_not_depend_on_the_budget_of_the_task() {
+    on_the_real_clock(async {
+        let (mut client, mut server) = duplex(16);
+        client.write_all(b"early").await.unwrap();
+        poll_fn(|context| {
+            while pin!(consume_budget()).poll(context).is_ready() {}
+            Poll::Ready(())
+        })
+        .await;
+        let mut buffer = [0; 16];
+        let Ok(seen) = poll_once(&mut server, &mut buffer).await else {
+            panic!("the pipe is open");
+        };
+        assert_eq!(seen, b"early");
     });
 }
 

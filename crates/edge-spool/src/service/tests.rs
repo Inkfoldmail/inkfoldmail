@@ -20,6 +20,8 @@ use super::*;
 const MS: Duration = Duration::from_millis(1);
 /// Longer than anything here takes. No test waits for it to pass.
 const GUARD: Duration = Duration::from_secs(60);
+/// The time after which the program `held` reports a call.
+const SLOW: Duration = Duration::from_secs(1);
 /// In the name of every directory of a test, so that a path in a log line is found.
 const PLACE: &str = "t15g1-service";
 
@@ -71,6 +73,7 @@ fn the_program() {
                 root: root.clone(),
                 holds: AtomicBool::new(false),
             };
+            settings.slow_call = SLOW;
             run_with(settings, held, 10 * MS, socket, quit)
         }
         "nowhere" => {
@@ -83,6 +86,11 @@ fn the_program() {
             assert_eq!(first, End::Quit);
             fs::remove_file(root.join("s")).unwrap();
             run(self::settings(&root.join("other")), socket, quit)
+        }
+        "again" => {
+            settings.root = root.join("nowhere");
+            assert_eq!(run(settings, socket, quit), End::NotStarted);
+            run(self::settings(&root), socket, std::future::ready(()))
         }
         other => panic!("{other}"),
     })
@@ -100,7 +108,8 @@ fn settings(root: &Path) -> Settings {
             answer: 200 * MS,
             close: GUARD,
         },
-        slow_call: Duration::from_secs(1),
+        // So that a slow disk writes no line into the log of a test that is not about it.
+        slow_call: GUARD,
     }
 }
 
@@ -407,7 +416,8 @@ fn inv_7_a_second_start_is_refused_while_the_first_one_serves() {
     assert_eq!(place.files("ready").len(), 2);
 }
 
-/// Kills the program while sessions hand over messages. What was answered is there after the next start.
+/// Kills the program while sessions hand over messages. What was answered is there after the next start. A killed process
+/// loses nothing that it has written, so this shows nothing about a power cut.
 #[test]
 fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
     const ROUNDS: u32 = 20;
@@ -417,6 +427,7 @@ fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
     for round in 0..ROUNDS {
         let mut program = place.start("run");
         drop(program.connect());
+        let before = stored.lock().unwrap().len();
         thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
@@ -428,14 +439,19 @@ fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
                     }
                 });
             }
+            // Without one more answer the round has nothing to check, and a slow disk takes its time.
+            let began = Instant::now();
+            while stored.lock().unwrap().len() == before && began.elapsed() < GUARD {
+                thread::sleep(MS);
+            }
             thread::sleep(3 * MS * round);
             program.kill();
         });
+        // Not inside the scope: a panic there would wait for the sessions, and they end only with the program.
+        assert!(stored.lock().unwrap().len() > before, "round {round}");
     }
     place.works();
-    let stored = stored.into_inner().unwrap();
-    assert!(!stored.is_empty());
-    for number in stored {
+    for number in stored.into_inner().unwrap() {
         assert!(place.is_there(&format!("ready/{}", name(number).as_str())));
     }
 }
@@ -460,8 +476,12 @@ fn inv_7_a_spool_that_does_not_open() {
     let place = Place::new();
     place.put(&list, &[0; 100]);
     fs::set_permissions(place.root.join(&list), Permissions::from_mode(0o000)).unwrap();
+    assert!(
+        File::open(place.root.join(&list)).is_err(),
+        "root can read every file"
+    );
     let mut program = place.start("run");
-    assert_eq!(program.end(), Some(1), "root can read every file");
+    assert_eq!(program.end(), Some(1));
     let unreadable = r#""ERROR" "a list in the spool cannot be read" os_error="13""#;
     assert_eq!(program.log(), [OPENING, unreadable]);
     assert!(!place.is_there("s"));
@@ -505,6 +525,18 @@ fn a_process_opens_its_spool_once() {
     let again = r#""ERROR" "this process has opened its spool before""#;
     assert_eq!(program.log(), [OPENING, OPEN, again]);
     assert!(!place.is_there("s"));
+}
+
+#[test]
+fn a_process_does_not_open_its_spool_after_a_failed_opening() {
+    let place = Place::new();
+    let mut program = place.start("again");
+    assert_eq!(program.end(), Some(1));
+    let not_found = r#""ERROR" "the spool does not open" os_error="2""#;
+    let again = r#""ERROR" "this process has opened its spool before""#;
+    assert_eq!(program.log(), [OPENING, not_found, again]);
+    assert!(!place.is_there("s"));
+    place.works();
 }
 
 /// What a crash and what a stranger left. The numbers are different, so that none stands for another.
@@ -568,40 +600,56 @@ fn a_stopped_spool_ends_the_process_while_a_call_hangs() {
         program.stop_the_spool();
         assert_eq!(program.end(), Some(1), "{call}");
         assert_eq!(hand_over(hangs, &[]), NOTHING, "{call}");
-        assert_eq!(program.log().last().unwrap(), STOPPED, "{call}");
+        // Not as the last line: one about the call that hangs can come behind it.
+        let log = program.log();
+        let stops = log.iter().filter(|line| *line == STOPPED).count();
+        assert_eq!(stops, 1, "{call} {log:?}");
         assert_eq!(place.files("ready").len(), 0, "{call}");
         place.works();
     }
 }
 
+/// A real sync that takes long gets its two lines too, so the lines are not counted.
 #[test]
 fn inv_7_a_call_that_hangs_is_reported_once_and_ends_nothing() {
     let place = Place::new();
     let mut program = place.start("held");
-    let mut expected = 2;
+    let is_first = |line: &String| {
+        line.starts_with(r#""ERROR" "calls into the spool hang" seconds=""#)
+            && line.ends_with(r#"" calls="1""#)
+            && !line.contains(r#"seconds="0""#)
+    };
+    let is_second = |line: &String| line == r#""INFO" "no call into the spool hangs any more""#;
     for (number, call) in (1..).zip(["create", "write", "finish", "commit"]) {
         place.put("hold", call.as_bytes());
         let mut hangs = program.connect();
         hangs.write_all(&message(number)).unwrap();
-        until("the first line", || program.log().len() > expected);
+        until("the held call", || place.is_there("held"));
+        // From here on every look finds this call too slow, so no line may come.
+        thread::sleep(SLOW + 100 * MS);
+        until("the first line", || {
+            program.log().last().is_some_and(is_first)
+        });
+        let log = program.log();
         // Another message meanwhile, and time for some more looks.
         assert_eq!(program.hand_over(&message(100 + number)), STORED);
         thread::sleep(100 * MS);
-        let log = program.log();
-        assert_eq!(log.len(), expected + 1, "{log:?}");
-        let line = log.last().unwrap();
-        assert!(line.starts_with(r#""ERROR" "calls into the spool hang" seconds=""#));
-        assert!(line.ends_with(r#"" calls="1""#), "{line}");
-        assert!(!line.contains(r#"seconds="0""#), "{line}");
+        assert_eq!(program.log(), log, "{call}");
         place.remove("hold");
         assert_eq!(hand_over(hangs, &[]), STORED);
-        until("the second line", || program.log().len() > expected + 1);
-        let last = r#""INFO" "no call into the spool hangs any more""#;
-        assert_eq!(program.log().last().unwrap(), last);
-        expected += 2;
+        until("the second line", || {
+            program.log().last().is_some_and(is_second)
+        });
     }
     assert_eq!(program.quit(), Some(0));
-    assert_eq!(program.log().len(), expected);
+    let log = program.log();
+    assert_eq!(log[..2], [OPENING, OPEN]);
+    for pair in log[2..].chunks(2) {
+        assert!(
+            is_first(&pair[0]) && pair.get(1).is_none_or(is_second),
+            "{log:?}"
+        );
+    }
 }
 
 #[test]

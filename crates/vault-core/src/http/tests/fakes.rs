@@ -59,11 +59,13 @@ pub struct World {
     /// What the second step and `still_allowed` find. A test can change it while a body arrives.
     pub ended: Mutex<Option<Ended>>,
     /// What the work says to a body.
-    pub unread: Option<Refusal>,
+    pub unread: Mutex<Option<Refusal>>,
     /// Runs inside the work, in its thread, with the account.
     pub during: Box<dyn Fn(&str) + Send + Sync>,
     /// What the work answers. `None` closes the connection.
     pub answer: Option<Vec<u8>>,
+    /// Where the bytes of the last answer stand.
+    pub answered_at: Mutex<Option<usize>>,
     /// Instead of `answer`.
     pub nothing: bool,
     pub calls: Mutex<Vec<Call>>,
@@ -78,9 +80,10 @@ impl Default for World {
             step: Step::Passed,
             hangs: None,
             ended: Mutex::default(),
-            unread: None,
+            unread: Mutex::default(),
             during: Box::new(|_| ()),
             answer: Some(b"done".into()),
+            answered_at: Mutex::default(),
             nothing: false,
             calls: Mutex::default(),
         }
@@ -203,7 +206,7 @@ impl Work for Arc<World> {
     fn read(&self, _: &Route, body: Vec<u8>) -> Result<usize, Refusal> {
         let bytes = body.len();
         self.record(Call::Read(body));
-        self.unread.map_or(Ok(bytes), Err)
+        self.unread.lock().unwrap().map_or(Ok(bytes), Err)
     }
 
     fn run(&self, route: Route, Accepted(account): Accepted, bytes: usize) -> Option<Answer> {
@@ -213,7 +216,9 @@ impl Work for Arc<World> {
         if self.nothing {
             return Some(Answer::Nothing);
         }
-        self.answer.clone().map(Answer::Done)
+        let answer = self.answer.clone()?;
+        *self.answered_at.lock().unwrap() = Some(answer.as_ptr().addr());
+        Some(Answer::Done(answer))
     }
 
     async fn upload(&self, account: &str, body: Incoming) -> Option<Answer> {

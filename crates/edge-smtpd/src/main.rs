@@ -21,6 +21,11 @@ mod authentication;
 mod envelope;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "card T12c4e hands a message over in a session")
+)]
+mod handover;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod listener;

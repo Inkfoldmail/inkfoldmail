@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use inkfold_evp::{
-    Ack, Budget, FrameError, Incoming, KeyBundle, LARGEST_FRAME, Nack, Uuid, VaultToEdge,
+    Ack, Budget, FrameError, Incoming, KeyBundle, LARGEST_FRAME, Nack, Uuid, VaultToEdge, Welcome,
 };
 use proptest::array::uniform16;
 use proptest::collection::vec;
@@ -32,6 +32,7 @@ fn frame() -> impl Strategy<Value = Vec<u8>> {
     let ids = (uniform16(any::<u8>()), uniform16(any::<u8>()));
     prop_oneof![
         Just(PONG.to_vec()),
+        any::<u16>().prop_map(|proto| bytes(VaultToEdge::Welcome(Welcome { proto }))),
         ids.prop_map(|(delivery_id, account)| {
             let account = Uuid(account);
             bytes(VaultToEdge::Ack(Ack {
@@ -99,14 +100,16 @@ fn inv_5_a_refused_header_leaves_what_is_behind_it() {
         ([0x21, 0, 0, 0, 0x82], LARGEST_FRAME, FrameError::Length),
         (header(33, 0x82), 36, FrameError::OverBudget),
     ];
-    for kind in [0, 0x80, 0x81, 0x84, 0x86, 0x87, 0x01, 0x02, 0x03, 0xff] {
+    for kind in [0, 0x80, 0x84, 0x86, 0x87, 0x02, 0x03, 0xff] {
         cases.push((header(33, kind), LARGEST_FRAME, FrameError::UnknownType));
     }
-    for (len, kind) in [(2, 0x04), (34, 0x05), (1, 0x06)] {
+    for (len, kind) in [(33, 0x01), (2, 0x04), (34, 0x05), (1, 0x06)] {
         cases.push((header(len, kind), LARGEST_FRAME, FrameError::WrongDirection));
     }
-    // One below the smallest and one above the largest `len` (SCR-036, decision 8).
+    cases.push((header(33, 0x81), LARGEST_FRAME, FrameError::Length));
+    // One below the smallest and one above the largest `len` (SCR-036, decision 8; SCR-055, decision 2).
     for (kind, smallest, largest) in [
+        (0x81, 2, 4),
         (0x82, 33, 33),
         (0x83, 35, 41),
         (0x85, 2, 1_048_576),

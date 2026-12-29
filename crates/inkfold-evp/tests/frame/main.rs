@@ -19,9 +19,11 @@ const H: [u8; 32] = [
 ];
 const ACCOUNT: Uuid = Uuid(A);
 
+const HELLO: u8 = 0x01;
 const SUBMISSION_KEY: u8 = 0x04;
 const AUDIT_HEAD: u8 = 0x05;
 const PING: u8 = 0x06;
+const WELCOME: u8 = 0x81;
 const ACK: u8 = 0x82;
 const NACK: u8 = 0x83;
 const KEY_BUNDLE: u8 = 0x85;

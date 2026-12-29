@@ -1,6 +1,6 @@
 # SCR-085: What the vault answers to a record it does not store, and its check of the two ids
 
-- Status: **proposed.** The CTO took points S1 to S5 as the working reading on 2026-12-29 ("Rulings"). The independent Fable 5.2 check of the first text said "accept after changes"; this text has the changes, and the check has not confirmed them yet. Cards may be built on it until the acceptance, and T17b2 merges only after it. `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 0340262; not reviewed by a cryptographer
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.3 ("Semantics", the frame `Nack`)

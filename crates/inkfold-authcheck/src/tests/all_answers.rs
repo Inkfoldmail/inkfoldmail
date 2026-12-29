@@ -468,3 +468,46 @@ fn ordinary_mail_fits_the_bound_of_the_edge() {
 
     assert!((40_000..48_000).contains(&results.used.all_answers));
 }
+
+/// It weighs nothing, so nothing of it may stay (found by the review of T10c).
+#[test]
+fn inv_5_a_name_too_long_to_ask_for_is_not_held() {
+    use crate::seam::{Dns, Expect};
+    use mail_auth::{Mx, Negative, RecordSet, ResolverCache, TxtRecord};
+    use std::net::{Ipv4Addr, Ipv6Addr};
+    type Found<T> = Option<Result<RecordSet<T>, Negative>>;
+
+    let fake = FakeDns::default();
+    let checker = Checker::new(&fake, &fake).unwrap();
+    // With its final dot the longest name has 254 bytes.
+    for (length, questions) in [(254, 4), (255, 0), (100_000, 0)] {
+        fake.asked.lock().unwrap().clear();
+        let name = "a".repeat(length - 1) + ".";
+        let mut dns = Dns::new(WIDE);
+        let client = CLIENT.parse().unwrap();
+        let run = checker.replay(&mut dns, Expect::Key, client, |seam| {
+            let txt: Option<TxtRecord> = seam.get::<str>(&name);
+            let mx: Found<Mx> = seam.get::<str>(&name);
+            let ipv4: Found<Ipv4Addr> = seam.get::<str>(&name);
+            let ipv6: Found<Ipv6Addr> = seam.get::<str>(&name);
+            // As for any name that does not exist.
+            let codes = [
+                match txt {
+                    Some(TxtRecord::Error(mail_auth::Error::Dns(
+                        mail_auth::DnsError::RecordNotFound(code),
+                    ))) => Some(code),
+                    _ => None,
+                },
+                mx.and_then(Result::err).map(|none| none.code),
+                ipv4.and_then(Result::err).map(|none| none.code),
+                ipv6.and_then(Result::err).map(|none| none.code),
+            ];
+            Some(codes)
+        });
+        let codes = wait(run).unwrap_or_else(|_| panic!("stopped")).0;
+        assert_eq!(codes, [Some(ResponseCode::NXDomain); 4], "{length}");
+        assert_eq!(fake.asked().len(), questions, "{length}");
+        assert_eq!(dns.used.queries, questions, "{length}");
+        assert_eq!(dns.name_bytes(), questions * length, "{length}");
+    }
+}

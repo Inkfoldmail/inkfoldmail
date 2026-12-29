@@ -303,3 +303,24 @@ fn inv_5_one_packet_does_not_hold_a_place_for_long() {
         }
     }
 }
+
+/// The edge's own number, from both sides: a copy of it in a test would not notice a change.
+#[test]
+fn inv_5_all_answers_of_a_message_are_bounded_at_65_536() {
+    // The data, 96 for the record, and 96 for each of its spaces.
+    let record = |weight: usize| {
+        let own = "v=spf1 ip4:192.0.2.1 x=";
+        let room = weight - own.len() - 3 * 96;
+        own.to_owned() + &"z".repeat(room % 98) + &" a".repeat(room / 98)
+    };
+    for (weight, result) in [
+        // Ordinary mail at its largest (`plan/status/T10c.md`).
+        (47_736, SpfResult::Pass),
+        (65_536, SpfResult::Pass),
+        (65_537, SpfResult::Stopped(Stop::AnswerSize)),
+    ] {
+        let mut dns = football();
+        dns.set("football.example.com", Say::Txt(record(weight)));
+        assert_eq!(under(LIMITS, &dns).spf.result, result, "{weight}");
+    }
+}

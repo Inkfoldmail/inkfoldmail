@@ -222,6 +222,7 @@ pub const CONNECTION_BUDGET: usize = 543_557_928;
 
 /// What `edge-spool` does after a frame.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[must_use]
 pub enum Verdict {
     /// The frame is in order. After a `Commit` the message is complete, and nothing more is read.
     GoOn,

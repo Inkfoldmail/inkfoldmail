@@ -318,21 +318,20 @@ fn fr_3_two_messages_at_once_keep_their_own_expectations() {
 fn fr_3_a_message_stored_inside_the_store_of_another_keeps_both_whole() {
     let run = |other: &'static Records, undo: bool, at: usize, faults: &[(usize, Fault)]| {
         let (fs, spool, start) = spool_with_faults(faults);
-        // A hook outlives this function, and a test may leak.
-        let spool: &'static Spool = Box::leak(Box::new(spool));
+        let spool = Arc::new(spool);
         if undo {
             fs.fail_rename(name("b").as_str());
         }
         let inner = Arc::new(Mutex::new(None));
-        let (result, seen) = (inner.clone(), fs.clone());
+        let (result, seen, spool_inside) = (inner.clone(), fs.clone(), spool.clone());
         fs.before(start + at, move || {
-            if spool.taken.try_lock().is_ok() && spool.syncing.try_lock().is_ok() {
-                let told = add(spool, other);
-                *result.lock().unwrap() = Some(allowed(&seen, spool, &told, other));
+            if spool_inside.taken.try_lock().is_ok() && spool_inside.syncing.try_lock().is_ok() {
+                let told = add(&spool_inside, other);
+                *result.lock().unwrap() = Some(allowed(&seen, &spool_inside, &told, other));
             }
         });
-        let told = add(spool, TWO);
-        let outer = allowed(&fs, spool, &told, TWO);
+        let told = add(&spool, TWO);
+        let outer = allowed(&fs, &spool, &told, TWO);
         let inner = inner.lock().unwrap().clone();
         let operations = fs.operations() - start;
         inner.map(|inner| (fs, both(&outer, &inner), operations))
@@ -395,18 +394,33 @@ fn fr_3_a_message_stored_inside_the_store_of_another_keeps_both_whole() {
 #[test]
 fn fr_3_no_store_succeeds_on_a_sync_after_another_message_failed_one() {
     let (fs, spool, start) = spool_with_faults(&[]);
-    let spool: &'static Spool = Box::leak(Box::new(spool));
     let other = add_one(spool.message(), "x", b"1").unwrap();
     let other = add_one(other, "y", b"2").unwrap();
-    let hook = fs.clone();
     // Ten operations made `x` and `y`.
-    fs.before(start + 10 + REMOVE_LIST, move || {
-        let sync_tmp = SYNC_TMP - 10;
-        hook.fail(hook.operations() + sync_tmp, Fault::ErrorBefore);
-        assert!(matches!(other.commit(), Err(Error::Io(_))));
+    let (arrived, go) = hold(&fs, start + 10 + REMOVE_LIST);
+    thread::scope(|scope| {
+        let store = scope.spawn(|| add(&spool, TWO));
+        arrived.recv_timeout(Duration::from_secs(10)).unwrap();
+        // The held operation has no number yet.
+        fs.fail(fs.operations() + SYNC_TMP - 10, Fault::ErrorBefore);
+        let failed = other.commit();
+        drop(go);
+        assert!(matches!(failed, Err(Error::Io(_))));
+        assert!(matches!(store.join().unwrap(), Err(Error::Stopped)));
     });
-    assert!(matches!(add(spool, TWO), Err(Error::Stopped)));
     check_starts(&fs, &[Disk::new(), stored(TWO)].into());
+}
+
+/// Holds the operation with this number, once it has come, until the sender is dropped.
+fn hold(fs: &FakeFs, operation: usize) -> (mpsc::Receiver<()>, mpsc::Sender<()>) {
+    let (here, arrived) = mpsc::channel();
+    let (go, wait) = mpsc::channel::<()>();
+    fs.before(operation, move || {
+        here.send(()).unwrap();
+        // An error, when `go` is dropped.
+        wait.recv().unwrap_err();
+    });
+    (arrived, go)
 }
 
 /// S1, and the sync of `tmp` in an undo: a list that comes back must not find its names in use again.
@@ -492,13 +506,7 @@ fn fr_3_the_fake_catches_a_success_before_the_last_sync() {
 fn fr_3_nobody_takes_a_record_before_the_last_sync_of_its_message() {
     for step in [SYNC_READY, LAST_SYNC] {
         let (fs, spool, start) = spool_with_faults(&[]);
-        let (here, arrived) = mpsc::channel();
-        let (go, wait) = mpsc::channel::<()>();
-        fs.before(start + step, move || {
-            here.send(()).unwrap();
-            // An error, when the test drops `go`.
-            wait.recv().unwrap_err();
-        });
+        let (arrived, go) = hold(&fs, start + step);
         thread::scope(|scope| {
             let store = scope.spawn(|| add(&spool, TWO));
             arrived.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -545,11 +553,12 @@ fn fr_3_a_refused_message_leaves_nothing_and_the_spool_works() {
 
     // The bytes of the list are given back only when it cannot come back.
     let (fs, spool, start) = spool_with_faults(&[]);
-    let spool: &'static Spool = Box::leak(Box::new(spool));
-    fs.before(start + LAST_SYNC, || {
-        assert_eq!(spool.used_bytes().unwrap(), 103);
+    let spool = Arc::new(spool);
+    let seen = spool.clone();
+    fs.before(start + LAST_SYNC, move || {
+        assert_eq!(seen.used_bytes().unwrap(), 103);
     });
-    add(spool, TWO).unwrap();
+    add(&spool, TWO).unwrap();
     assert_eq!(spool.used_bytes().unwrap(), 3);
 
     // A full disk at the second rename, and at every other step that refuses.

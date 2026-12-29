@@ -5,16 +5,24 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+# Without `alloc`: the module seals and opens in place. `zeroize` wipes the key and the cipher's state.
+chacha20poly1305 = { version = "0.11.0", default-features = false, features = ["zeroize"] }
+# The operating system's random source, for the nonces and the new secrets (SCR-007, Change 5).
+getrandom = "0.4.4"
+hkdf = "0.13.0"
 hpke-rs = { version = "0.8.3", features = ["libcrux"] }
 hpke-rs-crypto = "0.8.1"
+# `zeroize` also wipes the state of `hkdf`'s HMAC.
+sha2 = { version = "0.11.3", default-features = false, features = ["zeroize"] }
 zeroize = "1.8.2"
 
-# Not called directly: it gives the library's system randomness a source in the browser.
+# The browser's source, for this crate and for the libraries below it.
 [target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
 getrandom = { version = "0.4.4", features = ["wasm_js"] }
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+serde_json = "1.0.157"
 
 [lints]
 workspace = true

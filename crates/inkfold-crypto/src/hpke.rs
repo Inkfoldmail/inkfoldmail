@@ -120,7 +120,7 @@ impl TryRng for NoRandomness {
 impl TryCryptoRng for NoRandomness {}
 
 /// Secret bytes: wiped when dropped, and not shown by `Debug`.
-pub struct Secret(Zeroizing<Vec<u8>>);
+pub struct Secret(pub(crate) Zeroizing<Vec<u8>>);
 
 impl Deref for Secret {
     type Target = [u8];

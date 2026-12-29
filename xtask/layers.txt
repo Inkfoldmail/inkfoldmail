@@ -15,10 +15,12 @@ allow inkfold-wire serde serde_json
 dev-allow inkfold-wire proptest
 allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-dalek zeroize
 # Not in B4: task card T04. hpke-rs-crypto holds the provider trait that generates a key pair;
-# getrandom is for wasm32 only.
+# getrandom is the random source on every target (card T03c; SCR-007, Change 5).
 allow inkfold-crypto hpke-rs-crypto getrandom
 # Card T03b, for its tests.
 dev-allow inkfold-crypto proptest
+# Card T03c, for its tests: they read vectors/ark.json.
+dev-allow inkfold-crypto serde_json
 allow inkfold-envelope inkfold-crypto inkfold-wire
 # Card T05a, for its tests.
 dev-allow inkfold-envelope proptest

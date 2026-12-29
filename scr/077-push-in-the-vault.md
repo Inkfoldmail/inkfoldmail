@@ -24,7 +24,7 @@ A push task has no caller. INV-11 opens an account only through `MessageStore::a
 
 **A new message in the Inbox that is committed for the first time**, for each device of the account with a handle. Not Junk, not a repeat, no flags, no moves, no sent copies. Every device, whether or not it holds a socket: a dead socket can look open for ten minutes (T20c4's ping). *Judgment*, high confidence. What would change it: members who get the same notice twice.
 
-**Nothing else shows a notice.** When a device gives its handle, the vault sends the relay one push with `ttl` 0. It binds the handle (SCR-076, decision 3), goes to no provider, and the member sees nothing. The first draft sent a visible "New message" there without a message; that is dropped (the CTO's ruling: none in V1 unless something needs it). *Cost:* a member does not see at once that notices work.
+**Nothing else shows a notice.** When a device gives its handle, the vault sends the relay one push with `ttl` 0. It binds the handle (SCR-076, decision 3), goes to no provider, and the member sees nothing. **This push uses the handle that came with the caller's own `set` call, and never one read from the store.** So it opens no account and does not rest on decision 3(a), also when the relay was away and it goes out later. The first draft sent a visible "New message" there without a message; that is dropped (the CTO's ruling: none in V1 unless something needs it). *Cost:* a member does not see at once that notices work.
 
 ### 2. The waiting pushes live in memory
 
@@ -48,7 +48,9 @@ A push task has no caller. INV-11 opens an account only through `MessageStore::a
 
 **What that answers:** the vault may store the handle. By decision 5 each write is made in the caller's own right, so storing needs no exception to INV-11.
 
-**What it does not answer, and is asked of the CEO, not answered:** may *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? He was not told of that part. The row on the four calls was read narrowly and asked again, and so is this. **Until he answers, (a) is not built, and card T26c1 waits. The rest of this request does not.** If he says no, (c) is the way, with the same queue and the same relay.
+**What it does not answer, and is asked of the CEO, not answered:** may *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? He was not told of that part. The row on the four calls was read narrowly and asked again, and so is this. **Until he answers, (a) is not built, and card T26c1 waits. The rest of this request does not.** If he says no, (c) is the way, with the same queue and the same relay. **(c) has no text of its own yet, and gets it only if his answer is no**, before T26c is built.
+
+**Told to the CEO with the question, not answered:** the handle lies unencrypted in the account's file and in its backups until O-31 is answered (decision 4).
 
 **What (a) changes in SCR-038, decision 6 (accepted).** These sentences of it would no longer hold and are amended with his yes:
 
@@ -76,7 +78,7 @@ CREATE TABLE push_handle(device_id BLOB PRIMARY KEY CHECK(length(device_id)=16),
 **At rest: not encrypted, for now. This departs from B2.3** ("vault (encrypted column)"), **from 2026-12-29 until O-31 is answered.** B2.3 keeps its words. When O-31 gives the vault a key for its own data at rest, the column gets a new `form` under that key, and the departure ends.
 
 - *Why not now:* an encrypted column needs a label that no text gives, an AEAD in a crate of the vault (O-37 is open), and a key with a home (O-31 is open). O-10 (`spec/crypto.md:869`) already says that no client key can serve, because "the vault must use a push handle in the clear".
-- *What it costs:* the handle lies in the clear in the account's file and in every copy and backup of it. **The CEO was not told this when he allowed storing.**
+- *What it costs:* the handle lies in the clear in the account's file and in every copy and backup of it. **The CEO was not told this when he allowed storing;** he is told with the question on decision 3(a).
 - *What a thief can do with it* (*judgment*): a handle that is bound can be used only with the install key. That key lies on the same disk, in `system.db`, wrapped under something O-31 has not named, so it is no separate protection today. A handle that no push has bound yet can be bound by any install for up to 24 hours (SCR-076, decision 3); the vault binds it at once, so that is a matter of seconds unless the relay is away. In each case the harm is a false "New message", or notices that do not come. No mail and no name can be read with it.
 
 In memory it is a wiped type without `Debug`, compared with `subtle` (ruled).
@@ -97,7 +99,7 @@ If the vault restarts between `gone` and the next `set`, the next push hears `go
 
 ### 6. Times
 
-All *judgment*, settings, measured before real mail: 10 s at least between two pushes to one device; after a failure 5 s, doubling to 15 minutes, never sooner than `Retry-After`, moved by up to a quarter so that installs do not all return together; an entry ends 24 hours after its first event (B5.8). A failure of the relay itself holds all entries, not one. **What is left for one device is one push, however much mail came.**
+All *judgment*, settings, measured before real mail: 10 s at least between two pushes to one device; after a failure 5 s, doubling to 15 minutes, never sooner than `Retry-After`, moved by up to a quarter so that installs do not all return together; an entry ends 24 hours after its first event (B5.8). **A push for mail never goes out with `ttl` 0**, which would bind and wake nobody: an entry with no whole second left is dropped. A failure of the relay itself holds all entries, not one. **What is left for one device is one push, however much mail came.**
 
 ### 7. The registration of the install
 
@@ -106,7 +108,7 @@ Row 1 of `relay_registration` (B5.5). It is made when a relay is configured and 
 ## Tests that the build cards must carry
 
 1. *Only with the CEO's yes:* over the store: committed to the Inbox gives the handles of that account and no other; Junk, a repeat, and every failure give none. `inv_11_…` with two real account files.
-2. The queue: ten messages in a second are one waiting push; the gap; each step of the backoff; `Retry-After`; 24 hours on both sides; a changed clock.
+2. The queue: ten messages in a second are one waiting push; the gap; each step of the backoff; `Retry-After`; 24 hours on both sides, and an entry with less than a second left is dropped and not sent with `ttl` 0; a changed clock.
 3. `gone` for the present handle and for a replaced one; then `get`: the list is empty and nothing was written; the next `set` replaces the row. The same with a restart between. `set` gives the provider nothing (captured at the fake relay: `ttl` 0). A row of another `form`, or of 31 bytes, is no handle.
 4. A device revoked, and an account suspended, while a push waits: nothing goes out.
 5. `inv_7_…`: a handle as a marker is in no log line and no `Debug` text. The type is wiped (as the tests of `inkfold-crypto` show it).
@@ -127,7 +129,7 @@ Row 1 of `relay_registration` (B5.5). It is made when a relay is configured and 
 
 ## Questions
 
-1. **The CEO: asked of the CEO, not answered.** May *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? It reads nothing else, and only when it has just stored a new message in that account's Inbox. Recommendation: yes. *High confidence.* With no, handles are kept in memory only, and after a restart of the vault a closed app gets no notice until it is opened.
+1. **The CEO: asked of the CEO, not answered.** May *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? It reads nothing else, and only when it has just stored a new message in that account's Inbox. **Told to the CEO with the question, not answered:** the handle lies unencrypted in the account's file and in its backups. Recommendation: yes. *High confidence.* With no, handles are kept in memory only, and after a restart of the vault a closed app gets no notice until it is opened.
 
 ## Draft row for `docs/company/decisions.md`
 

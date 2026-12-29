@@ -1,6 +1,6 @@
 //! The Session object as the bytes of `GET /.well-known/jmap`, with its state (SCR-060, decision 2).
 
-use std::net::Ipv6Addr;
+use std::net::{Ipv4Addr, Ipv6Addr};
 
 use inkfold_wire::{
     Account, AccountCapabilities, AccountId, Capabilities, CoreCapability, Empty, Error,
@@ -77,16 +77,17 @@ pub struct BaseAddress {
 
 impl BaseAddress {
     /// None unless `address` is in the one form of SCR-045: `https://`, a host in lower case, a port only if it
-    /// is not 443, and nothing after it.
+    /// is not 443, and nothing after it. The host is one that a URL parser leaves as it is, since clients sign
+    /// the address that theirs gives them.
     #[must_use]
     pub fn new(address: &str) -> Option<Self> {
         let authority = address.strip_prefix("https://")?;
         let port = if let Some(rest) = authority.strip_prefix('[') {
             let (ip, port) = rest.split_once(']')?;
-            (ip.parse::<Ipv6Addr>().ok()?.to_string() == ip).then_some(port)?
+            is_ipv6(ip).then_some(port)?
         } else {
             let (host, port) = authority.split_at(authority.find(':').unwrap_or(authority.len()));
-            host.split('.').all(is_label).then_some(port)?
+            is_host(host).then_some(port)?
         };
         if !port.is_empty() {
             let digits = port.strip_prefix(':')?;
@@ -99,6 +100,27 @@ impl BaseAddress {
             authority: authority.to_owned(),
         })
     }
+}
+
+/// An IPv4 address inside IPv6 is refused: Rust and a URL parser write it in two ways.
+fn is_ipv6(text: &str) -> bool {
+    text.parse::<Ipv6Addr>()
+        .is_ok_and(|ip| ip.to_ipv4_mapped().is_none() && ip.to_string() == text)
+}
+
+/// A name, or an IPv4 address. A URL parser takes every host for an address whose last label is a number.
+fn is_host(host: &str) -> bool {
+    let last = host.rsplit('.').next().unwrap_or(host);
+    let is_number = last.bytes().all(|byte| byte.is_ascii_digit())
+        || last
+            .strip_prefix("0x")
+            .is_some_and(|digits| digits.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    if is_number {
+        return host
+            .parse::<Ipv4Addr>()
+            .is_ok_and(|ip| ip.to_string() == host);
+    }
+    host.split('.').all(is_label)
 }
 
 fn is_label(label: &str) -> bool {

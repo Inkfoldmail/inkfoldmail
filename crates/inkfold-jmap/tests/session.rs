@@ -211,6 +211,12 @@ fn every_address_starts_with_the_base_address() {
         "vault",
         "xn--bcher-kva.example",
         "192.0.2.7",
+        "192.0.2.7:8443",
+        "vault.7.example",
+        "0x1.example.org",
+        "vault.0xg",
+        "vault.7a",
+        "[2001:db8::1]",
         "vault.example.org:8443",
         "vault.example.org:80",
         "vault.example.org:1",
@@ -273,6 +279,20 @@ fn a_base_address_in_another_form_is_refused() {
         "https://[2001:db8::7]8443",
         "https://[fe80::1%25en0]",
         "https://[192.0.2.7]",
+        // A URL parser reads these as an IPv4 address, and writes them in another way or refuses them.
+        "https://192.0.2",
+        "https://192.0.2.07",
+        "https://192.0.2.256",
+        "https://3221225991",
+        "https://0x7f000001",
+        "https://example.0x1",
+        "https://example.0x",
+        "https://example.0xaf",
+        "https://a.5",
+        "https://a.5:8443",
+        // IPv4 inside IPv6 has two texts.
+        "https://[::ffff:192.0.2.1]",
+        "https://[::ffff:c000:201]",
     ] {
         assert!(BaseAddress::new(address).is_none(), "{address:?}");
     }

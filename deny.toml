@@ -19,6 +19,9 @@ skip = [
     { crate = "hax-lib@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
     { crate = "hax-lib-macros@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
     { crate = "hax-lib-macros-types@0.3.7", reason = "pulled in only under `cfg(hax)`, by core-models 0.0.7" },
+    # Older versions that mail-auth's tree brings in. Allowed by the CTO on 2026-12-29 (pull request 17).
+    { crate = "windows-link@0.2.1", reason = "Windows only, which is not a target" },
+    { crate = "windows-link@0.100.0", reason = "Windows only, which is not a target" },
 ]
 
 [licenses]

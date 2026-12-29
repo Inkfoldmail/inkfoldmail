@@ -132,11 +132,10 @@ a file or a token counts as product code.
 
 In the crate that defines it, a sealed type may stand only directly after `struct`, `impl` or `for`, and in
 a `pub use` without `as`. So it has no type parameters, it is written without a path, and it stands in no
-macro. In its `impl` blocks, heads included, `Self` may stand only in `made_by_vault_core` and before `::`, and in no
-macro call at all.
-It may derive `Debug` only, and no `use` may rename `derive` or make another name `Debug`. In the whole
-crate, `made_by_vault_core` may stand only directly after `fn`, so nothing in the crate calls it, and no
-`macro_rules!` may say `Self`.
+macro. In its `impl` blocks, heads included, `Self` may stand only in `made_by_vault_core` and before `::`,
+and in no macro call at all. It may derive `Debug` only, and no `use` may rename `derive` or make another
+name `Debug`. In the whole crate, `made_by_vault_core` may stand only directly after `fn`, so nothing in the
+crate calls it, and no `macro_rules!` may say `Self`.
 
 The file of a `mod` line is looked for beside the file and in the folder of its name, and both count. A
 `mod` line whose file stays in doubt fails: a `#[path]` in a `cfg_attr`, on or inside a `mod a { … }`, the

@@ -416,6 +416,8 @@ Migration, copies and `fsck` also open databases without a user; that is T32 OP-
 
 Confidence: high on the shape, medium on the CI check. What would change it: a type arrangement that lets the compiler enforce it.
 
+**Amendment by the CTO, 2026-12-29 (card T16b4), stricter only:** in product code of `inkfold-store` the name of a making function stands only in its definition, no `macro_rules!` there says `Self`, and no macro call inside an `impl` of a sealed type contains `Self`.
+
 ### 7. `received_hour`, `size_bucket` and the mailbox
 
 The store takes the three values as arguments and stores the routing bytes as they came. So T16b does not depend on this decision. T17a does.

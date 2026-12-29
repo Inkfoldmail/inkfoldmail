@@ -1,14 +1,14 @@
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, mpsc};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::*;
 use crate::{AccountDbPool, Error};
 
 const NOW: Duration = Duration::ZERO;
-/// Longer than any test takes. A test that waits this long has failed.
-const LONG: Duration = Duration::from_mins(1);
+/// Longer than any test waits, `SQLite`'s own 5 seconds included. A test that waits this long has failed.
+const LONG: Duration = Duration::from_secs(15);
 const TEN_MINUTES: u64 = 600_000;
 
 type Pool = AccountDbPool<usize>;
@@ -47,6 +47,14 @@ impl Fixture {
     /// The WAL of an open account is there; closing the account removes it.
     fn is_open(&self, key: usize) -> bool {
         self.dir.file(&format!("{key}-wal")).exists()
+    }
+
+    fn wait_until_moving(&self, key: usize) {
+        let start = Instant::now();
+        while !self.pool.is_moving(&key) {
+            assert!(start.elapsed() < LONG, "the account never moved");
+            thread::yield_now();
+        }
     }
 
     /// Opens an account, writes a row and gives the connection back.
@@ -261,9 +269,7 @@ fn an_account_that_is_slow_to_open_blocks_no_other_and_opens_once() {
     thread::scope(|scope| {
         let slow = [(); 2].map(|()| scope.spawn(|| f.pool.reader(&0, LONG)));
         // Until one of the two is inside the opening.
-        while !f.pool.is_moving(&0) {
-            thread::yield_now();
-        }
+        f.wait_until_moving(0);
         assert_eq!(f.pool.writer(&0, NOW).unwrap_err(), Error::Busy);
         f.write(1);
         assert!(f.pool.is_moving(&0), "it was not slow");
@@ -289,9 +295,7 @@ fn a_checkpoint_that_is_blocked_is_counted_blocks_no_other_account_and_loses_not
         let (done, closed) = mpsc::channel();
         let pool = &f.pool;
         scope.spawn(move || done.send(pool.close_idle()).unwrap());
-        while !f.pool.is_moving(&0) {
-            thread::yield_now();
-        }
+        f.wait_until_moving(0);
         assert_eq!(f.pool.writer(&0, NOW).unwrap_err(), Error::Busy);
         f.write(1);
         assert!(

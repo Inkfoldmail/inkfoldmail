@@ -49,6 +49,7 @@ fn inv_7_an_error_shows_no_path_key_sql_or_value() {
     for error in errors {
         let shown = format!("{error} {error:?}");
         assert!(!shown.contains(MARKER), "{shown}");
+        assert_ne!(error.to_string(), "");
         assert!(std::error::Error::source(&error).is_none());
     }
     let lease = pool.writer(&"a.db".into(), Duration::ZERO).unwrap();

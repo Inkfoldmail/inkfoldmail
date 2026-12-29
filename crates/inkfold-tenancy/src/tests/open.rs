@@ -1,3 +1,5 @@
+use std::os::unix::fs::PermissionsExt;
+
 use super::*;
 use crate::open::{in_force, open_reader};
 use crate::{Error, Setting};
@@ -66,6 +68,37 @@ fn a_missing_database_is_an_error_and_stays_missing() {
     assert_eq!(open_database(&path).unwrap_err(), Error::NoDatabase);
     assert_eq!(open_reader(&path).unwrap_err(), Error::NoDatabase);
     assert_eq!(dir.names().len(), 0);
+}
+
+#[test]
+fn a_path_that_cannot_be_looked_up_is_not_taken_for_a_missing_database() {
+    let dir = Dir::new();
+    let below_a_file = dir.database("a.db").join("b.db");
+    assert_eq!(
+        open_database(&below_a_file).unwrap_err(),
+        Error::Io(std::io::ErrorKind::NotADirectory)
+    );
+}
+
+/// The entry of a new file is made durable through its directory. Without the right to read the directory
+/// that fails, and neither call may report success or leave its file. Root has the right, so this test
+/// fails for root.
+#[test]
+fn a_directory_that_cannot_be_synced_is_an_error_and_leaves_no_file() {
+    let dir = Dir::new();
+    let source = open_database(&dir.database("a.db")).unwrap();
+    let locked = dir.file("locked");
+    fs::create_dir(&locked).unwrap();
+    let mode = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o300);
+    let results = [
+        create(&locked.join("b.db")).map(drop),
+        crate::copy(&source, &locked.join("c.db")),
+    ];
+    mode(0o700);
+    let denied = Err(Error::Io(std::io::ErrorKind::PermissionDenied));
+    assert_eq!(results, [denied, denied]);
+    assert_eq!(fs::read_dir(&locked).unwrap().count(), 0);
 }
 
 #[test]

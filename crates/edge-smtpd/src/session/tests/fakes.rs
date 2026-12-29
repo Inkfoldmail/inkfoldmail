@@ -58,6 +58,9 @@ pub struct Inner {
     pub output: Vec<u8>,
     /// The TLS client.
     pub secure_output: Vec<u8>,
+    pub longest_write: usize,
+    /// How many replies the client is owed for what it sent, the greeting included.
+    pub owed: usize,
     waiting: Option<Waker>,
 }
 
@@ -255,6 +258,7 @@ pub struct Script {
 
 impl Script {
     pub fn new(world: &World, flights: Vec<Flight>) -> Self {
+        world.lock().owed = 1;
         Self {
             world: world.clone(),
             secure: false,
@@ -311,6 +315,7 @@ impl AsyncRead for Script {
                 return Poll::Ready(Ok(()));
             };
             this.owed += next.replies;
+            this.world.lock().owed = this.owed;
             this.sending = next.bytes;
             this.sent = 0;
         }
@@ -331,6 +336,7 @@ impl AsyncWrite for Script {
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
         let mut world = self.world.lock();
+        world.longest_write = world.longest_write.max(bytes.len());
         if self.secure {
             world.secure_output.extend_from_slice(bytes);
         } else {

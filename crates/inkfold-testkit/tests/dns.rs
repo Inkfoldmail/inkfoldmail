@@ -138,7 +138,7 @@ fn an_alias_gives_what_its_target_gives() {
 }
 
 #[test]
-fn ten_aliases_are_followed_and_eleven_get_no_answer() {
+fn ten_aliases_are_followed_and_at_the_eleventh_there_is_none_of_this_type() {
     let mut zone: Vec<(String, Record)> = (1..=11)
         .map(|n| (format!("a{n}"), Record::Alias(format!("a{}", n - 1))))
         .collect();
@@ -146,8 +146,8 @@ fn ten_aliases_are_followed_and_eleven_get_no_answer() {
     zone.push(("self".into(), Record::Alias("self".into())));
     let dns = FakeDns::new(zone);
     assert_eq!(dns.ask(txt("a10"), LIMIT), texts(&["end"]));
-    assert_eq!(dns.ask(txt("a11"), LIMIT), Answer::NoAnswer);
-    assert_eq!(dns.ask(txt("self"), LIMIT), Answer::NoAnswer);
+    assert_eq!(dns.ask(txt("a11"), LIMIT), Answer::NoData);
+    assert_eq!(dns.ask(txt("self"), LIMIT), Answer::NoData);
 }
 
 #[test]

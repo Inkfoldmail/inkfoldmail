@@ -180,7 +180,7 @@ impl State {
                 Step::Answer(answer) => return answer,
             }
         }
-        Answer::NoAnswer
+        Answer::NoData
     }
 
     fn at(&self, name: &str, question: &Question) -> Step {

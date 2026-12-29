@@ -89,6 +89,9 @@ allow inkfold-devca rcgen p256
 # B4 says "hickory", which is a family of crates; this is the member B4 names for inkfold-authcheck.
 allow inkfold-mta hickory-resolver rustls
 allow inkfold-pushsvc hyper p256
+# Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.
+allow inkfold-pushsvc zeroize subtle
+dev-allow inkfold-pushsvc proptest
 allow inkfold-config ed25519-dalek
 allow inkfold-audit sha2
 allow inkfold-obs tracing

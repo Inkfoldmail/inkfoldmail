@@ -2,7 +2,8 @@
 //! length prefix. The card that first needs another label adds it here and to the test.
 
 /// A label that stands before fields (spec B6.12, [`crate::fields`]). A card that defines such an object adds its label
-/// here with this type; there is none yet. The four below head no fields, so they are plain text.
+/// here with this type; there is none yet. No accepted text puts one of the four
+/// below before fields, so they are plain text.
 ///
 /// Only this module can make one, so what takes a `Label` never gets bytes that a caller made up.
 #[derive(Clone, Copy)]

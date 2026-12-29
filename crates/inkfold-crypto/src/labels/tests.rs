@@ -8,7 +8,7 @@ const REGISTRY: [(&str, &str); 4] = [
     (THREAD_HMAC, "inkfoldmail/v1/thread-hmac"),
 ];
 
-/// Two labels for the tests of `fields`. In the product these two head no fields.
+/// Two labels for the tests of `fields`. In the product neither stands before fields.
 impl Label {
     pub(crate) const ENVELOPE: Self = Self(ENVELOPE);
     pub(crate) const SUBMISSION: Self = Self(SUBMISSION);

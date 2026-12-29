@@ -55,6 +55,7 @@ together from the rules of the requests; `<…>` stands for bytes that they do n
    moment, so do not write "end-to-end encrypted" in the UI.
 2. **There is no "name and password" screen for a new device.** A password signs in only on a device that the account already lists. A new
    device needs an invite, a link from another device, or the recovery words. Those calls are **Open** (6.5).
+   One exception is proposed: the web page has a login with name and password, and asks for a confirmation besides (16.0).
 3. **Use the shared Rust crates** and do not write this again: `inkfold-wire` (values and strict JSON), `inkfold-crypto`,
    `inkfold-envelope`, `inkfold-pgp` and `inkfold-keybundle`. There are no JavaScript or Swift bindings yet. Not in them yet: making a proof
    (section 5), the client's half of OPAQUE, reading the fields of an opened envelope, checking the edge's seal, and parsing the decrypted message, which is ordinary MIME.
@@ -69,7 +70,7 @@ together from the rules of the requests; `<…>` stands for bytes that they do n
 
 | Mode | How the client reaches the vault |
 |---|---|
-| Private network (default) | HTTPS, on the private network only. There is no public sign-in page |
+| Private network (default) | HTTPS, on the private network only. There is no public sign-in page; one for the web page is proposed (16.0) |
 | Public (opt-in) | `mail-api.<domain>`, port 443. The edge passes the bytes on and cannot read them. The vault asks for a **device certificate** in the TLS handshake, before any HTTP |
 
 In public mode a revoked device fails in the handshake, without a reason. Show "the server refuses this device", keep the keys, and do not
@@ -1309,13 +1310,15 @@ Build the screens against the mock. Do not build the login into anything real be
 - **One origin.** The page and its calls are at one address, for example `https://web.example.org`, and `htu` begins with it. There is no CORS and no cookie.
   Send `credentials: "omit"` and `redirect: "error"`. Load nothing from another host: no fonts, no scripts, no analytics.
 - **Five files:** `/`, `/app.js`, `/app.css`, `/app.wasm` and `/icon.png`. No address has a `?`. No inline script and no `eval`: the content security policy forbids both.
-- **The login.** `POST /web/login/start` with the login name, then `/web/login/finish`, then ask `/web/collect` every 2 s until the member has confirmed in the
+- **The login: a working design, and Open.** The CEO has not answered whether the password alone is enough, so keep the six digits in the mock only and easy to
+  take out. `POST /web/login/start` with the login name, then `/web/login/finish`, then ask `/web/collect` every 2 s until the member has confirmed in the
   app. Show the six digits and what to do with them. Keep the step that brings the keys apart from the rest of the login: another way may be added.
   `403` `loginFailed` never says why: write "The name or password is wrong, or web access is switched off". For `429` show the wait; a stranger can cause it, so add "The app still works".
 - **No "forgot password?"** Say: "Use the app and your 24 recovery words". **Never ask for the 24 words on the page,** and write that under the login.
 - **Store nothing:** no IndexedDB, `localStorage`, `sessionStorage`, cookie, cache or service worker. Keys, tokens and mail stay in memory. The key of the
   proof is a new Ed25519 key for each login, not extractable (Chrome and Edge 137, Firefox 129, Safari 17 or later).
-- **Each tab is a login of its own.** Open messages and drafts inside the page. Warn before a reload while something is unsaved.
+- **Each tab is a session of its own,** with its own login and key. An account has at most 4 at once, beside its 16 devices; a fifth login ends the one refreshed
+  longest ago. The server ends a session after 12 hours, or 30 minutes without a refresh. Open messages and drafts inside the page. Warn before a reload while something is unsaved.
 - **The end.** "Log out" in every view; then load the page anew. Log out after 15 minutes without a key or mouse. Drop the keys on `pagehide`, and load
   anew on a `pageshow` from the browser's cache.
 - **A lost answer means "not known"** (8.7). Chromium repeats a `POST` by itself after a dropped connection (seen in version 160); then

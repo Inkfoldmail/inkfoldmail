@@ -22,7 +22,7 @@ SCR-066 has the page. This request has what the page needs from the server: a na
 - **How the web keys reach the page stands behind one interface** (1.9), so B can be added later without a change to the rest.
 - **Recommended: stay with A** (*judgment*). B is simpler to use and the more literal reading of "the way we do for gmail". But it takes back the decision of 2026-12-28, and then one guessed, reused or watched password opens all mail.
 
-**The words of the CEO.** 2026-12-29: "no user needs to login using web app everytime the way we do for gmail or other email providers", and "UI will be on same server, however, the apps can be installed on other devices as well so not sure how that will work". The decisions log has for 2026-12-28: "A password alone cannot unlock historical mail or enrol a trusted device." Everything else here is a proposal.
+**The words of the CEO.** 2026-12-29: "no user needs to login using web app everytime the way we do for gmail or other email providers", and "UI will be on same server, however, the apps can be installed on other devices as well so not sure how that will work". The directive of 2026-12-28 (`docs/company/directives/`, R-06) has: "A password alone cannot unlock historical mail or enroll a trusted device. Require an existing trusted device or the member’s independently held recovery secret." Everything else here is a proposal.
 
 ## Part 1. The way in, the same for A and B
 
@@ -113,16 +113,36 @@ The web base address is `https://web.example.org`, and `htu` begins with it. SCR
 - An attempt ends after one `finish`, right or wrong, and after 60 s. A wrong one is `403` `x:loginFailed`, also for an unknown name, an account that is not active and one without web access. So nobody learns which it was; the app tells the member.
 - **A right password alone gets no token,** and so no list of messages, times or sizes.
 
-### 1.7 The session
+### 1.7 The session, and how its key may log in
 
-A web session is a row in `device_key` with a fresh random id and the page's public key, so tokens, proofs and refresh work as they are merged. What differs:
+**The question.** Login names a registered device (SCR-060), INV-4 asks for a registered key, and an account has at most 16 devices (ADR-017, point 9, proposed). A page has a new key at each visit. *The answer:* a second kind of key, the **web session**. It is registered *by* a login, and only for its own short life.
 
-- **Its life:** at most 12 hours from the login. Each refresh token lives 30 minutes and not 30 days, so a closed page is out after 30 minutes at the latest (*judgment* for both).
-- A spent refresh token that comes back ends the session. It revokes no device.
-- At most 4 sessions for each account; a fifth login ends the oldest (*judgment*).
-- It is **not in the signed device list** and not one of the 16. `/auth/login/*` refuses its id.
-- Every app of the member shows the open sessions and can end each. A suspension and switching web access off end them all.
-- Its access tokens have a third origin, `web`. `Key/set` and the password change refuse it.
+| Moment | What the session key is | What it may do |
+|---|---|---|
+| `start` | A key that a stranger names. Kept with the attempt, in memory, 60 s | Nothing |
+| `finish` with the right password | The key of an open request, in memory, 5 minutes | Ask `/web/collect` |
+| The way is done (1.9): a device of the member has confirmed, or the web words were proved | **Registered:** a row in `device_key` with a fresh random id, and a row in `web_session`, in the transaction that makes the tokens | What 1.2 leaves on `:8444` |
+| The end | Both rows are deleted, and the tokens with them | Nothing. The id is never used again |
+
+So a session key never logs in by itself: the login is what registers it. After that tokens, proofs and refresh work as they are merged.
+
+| | A lasting device | A web session |
+|---|---|---|
+| Admitted by | an invite, a device link or the 24 words, and a device list signed by the AIK | web access switched on by such a device; then the password and a way, each time |
+| In the signed device list; known to the edge | yes | **no.** Only the one web device of 1.8 is |
+| How many | 16, the web device included | **at most 4 at once**, not counted among the 16. A fifth login ends the one that was refreshed longest ago |
+| Refresh token | 30 days | **30 minutes** |
+| Longest life | none | **12 hours from the login** |
+| A spent refresh token comes back | the device is revoked | the session ends; no device is touched |
+| Holds the ARK | yes | no |
+
+- **Two tabs are two sessions.** Each has its own key, login and tokens, and each counts among the 4. A reload is a new session too. The old one lives on for up to 30 minutes, if the page's logout did not arrive.
+- **One open request for each account.** If two tabs log in at the same moment, the second replaces the first, and the first says "start again".
+- **The server ends a session** at the first of: 12 hours; 30 minutes without a refresh; a logout; a fifth login; "end" in an app; a suspension; web access switched off; a finished password change or a reset of the account's keys. Its WebSocket closes with it.
+- Every app of the member shows the open sessions with their begin.
+- `/auth/login/*` refuses the id of a web session. Its access tokens have a third origin, `web`, which `Key/set` and the password change refuse.
+- *Against ADR-003, point 4* ("the vault may always stop access, and may never grant it"): the vault grants a session without a signature of the AIK. In form A a device of the member, or the web words, stand behind it. A vault that cheats gains nothing by it that it does not have: it holds the ciphertext, and it cannot make web keys.
+- The numbers 4, 30 minutes and 12 hours are *judgment*.
 
 `spec/auth.sql`, version 2, gains:
 
@@ -135,7 +155,7 @@ and `access_token.origin` allows `'web'`. The table for web words is in 2.3.
 
 ### 1.8 The web keys, and sending
 
-**Web access is off for each member until one of the member's own devices switches it on.** That device first shows the text of part 5. It then makes a *web device*: one Ed25519 key that stands in the signed device list as one of the 16, marked "web". The edge learns of it as it does of any device (ADR-018), so sending from the page needs no new rule there. That key signs submissions and the answer of 2.3. The calls are signed by the session's own key.
+**Web access is off for each member until one of the member's own devices switches it on.** That device first shows the text of part 5. It then makes a *web device*: one Ed25519 key that stands in the signed device list as one of the 16, marked "web". The edge learns of it as it does of any device (ADR-018), so sending from the page needs no new rule there. That key signs submissions and nothing else. The calls are signed by the session's own key.
 
 **The web keys** are exactly:
 
@@ -193,12 +213,12 @@ The two tables of 1.7 and the web device in the signed list. **No key of any kin
 
 ### 2.3 A member whose only client is the browser: web words
 
-The decision of 2026-12-28 asks for "either an existing trusted device or the member's own recovery secret". The 24 recovery words themselves must not go into the page: a changed page would take them, and they replace every key for good. So:
+The directive of 2026-12-28 asks for "an existing trusted device or the member’s independently held recovery secret". The 24 recovery words themselves must not go into the page: a changed page would take them, and they replace every key for good. So:
 
 | Option | Verdict |
 |---|---|
 | (1) The 24 words at each web login | Allowed by that decision, and **rejected here** for the reason above |
-| **(2) Web words: a second secret on paper, which opens the web keys and nothing else** | **Recommended.** *That it counts as "the member's own recovery secret" is the CTO's reading to make* |
+| **(2) Web words: a second secret on paper, which opens the web keys and nothing else** | **Recommended.** *The directive says "recovery secret", and web words recover nothing. Whether they count is not settled: the CTO puts it to the CEO, or rules it as a reading* |
 | (3) A passkey or security key, with its PRF output as the secret (B6.1 names it) | The best later addition: it is tied to the page's address, so a false page gets nothing. Passkeys are out of V1 (H18), so it needs its own request |
 | (4) Form B for such members | See part 3 |
 
@@ -206,12 +226,12 @@ The decision of 2026-12-28 asks for "either an existing trusted device or the me
 1. In the app the member chooses "Web words". The app makes 128 random bits and shows them as twelve BIP-39 words, once.
 2. It encrypts the web keys with XChaCha20-Poly1305 under a random 32-byte *web wrapping key*, and that key the same way under `HKDF-SHA256(128 bits, salt = account_uuid, info = "inkfoldmail/v1/web/words-wrap")`. The app keeps the web wrapping key under the ARK, so that it can write the web keys anew when a reading key changes. Associated data: the label, `install_id`, `account_uuid`, the web device's id and a serial that rises.
 3. At a login with `"way":"words"` the page gets both ciphertexts after a right password. The member types the twelve words, and the page opens the web keys.
-4. The page signs `label ‖ LP(install_id) ‖ LP(account_uuid) ‖ LP(request) ‖ LP(sessionKey)` with the web device's key and sends it to `/web/collect`. The vault checks it and only then gives tokens. So the password without the words gets no metadata either.
+4. The page signs `label ‖ LP(install_id) ‖ LP(account_uuid) ‖ LP(request) ‖ LP(sessionKey)` with the *words key* and sends it to `/web/collect`. The words key is an Ed25519 key whose seed is `HKDF-SHA256(128 bits, salt = account_uuid, info = "inkfoldmail/v1/web/words-key")`; the vault has its public half from the app. Only after that check are there tokens. So the password without the words gets no metadata. *It is not the web device's key,* because every session holds that one: whoever kept it from an earlier session, and had the password, would come in without the words.
 
-New labels: `inkfoldmail/v1/web/words-wrap`, `inkfoldmail/v1/web/keys-at-rest` and `inkfoldmail/v1/web/open`. Stored:
+New labels: `inkfoldmail/v1/web/words-wrap`, `inkfoldmail/v1/web/keys-at-rest`, `inkfoldmail/v1/web/words-key` and `inkfoldmail/v1/web/open`. Stored:
 
 ```sql
-CREATE TABLE web_wrap(account_uuid BLOB PRIMARY KEY REFERENCES web_access ON DELETE CASCADE, way TEXT NOT NULL CHECK(way IN('words')), serial INTEGER NOT NULL, wrapped_key BLOB NOT NULL CHECK(length(wrapped_key)=72), web_keys BLOB NOT NULL) WITHOUT ROWID, STRICT;
+CREATE TABLE web_wrap(account_uuid BLOB PRIMARY KEY REFERENCES web_access ON DELETE CASCADE, way TEXT NOT NULL CHECK(way IN('words')), serial INTEGER NOT NULL, open_pub BLOB NOT NULL CHECK(length(open_pub)=32), wrapped_key BLOB NOT NULL CHECK(length(wrapped_key)=72), web_keys BLOB NOT NULL) WITHOUT ROWID, STRICT;
 ```
 
 - 128 random bits cannot be guessed from a stolen disk.
@@ -229,7 +249,7 @@ As ADR-017 has it (H36): a new password takes the 24 recovery words, in an app. 
 
 ### 3.1 The protocol
 
-As 2.3, with one difference: the web wrapping key lies under `HKDF-SHA256(export_key, salt = account_uuid, info = "inkfoldmail/v1/web/password-wrap")`. `export_key` is OPAQUE's (RFC 9807): only a client that has the password can compute it. `way` gains `password` in the call and in the table. The page opens the web keys by itself, signs, and has its tokens without a further step. `/auth/password/finish` gains the new wrap, written in the transaction that replaces the OPAQUE record.
+As 2.3, with one difference: the web wrapping key lies under `HKDF-SHA256(export_key, salt = account_uuid, info = "inkfoldmail/v1/web/password-wrap")`. `export_key` is OPAQUE's (RFC 9807): only a client that has the password can compute it. `way` gains `password` in the call and in the table. The key that signs for `/web/collect` comes from `export_key` too, under a label of its own. The page has its tokens without a further step. `/auth/password/finish` gains the new wrap, written in the transaction that replaces the OPAQUE record.
 
 ### 3.2 What it needs besides
 
@@ -284,6 +304,8 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 
 **INV-10**, added: "For members who use the web page this rests on the edge not getting a certificate for the web name (SCR-082, 1.3)."
 
+**ADR-009, point 2,** has "No HTTP byte is read before mutual TLS in any case": it gains "on the listener for the apps". **ADR-003, point 4,** gains "A web session is no device: SCR-082, 1.7". Both are proposed records and are not edited here.
+
 **INV-13 and INV-11** are unchanged. **INV-15** holds for the page: it comes with the vault's signed release.
 
 **B2.1.** A9, residual, after "never past mail (E-13)": "except the mail of members who use the web page (INV-12)". A11, mitigation: "mutual TLS before any HTTP byte, except on the web name; there: a closed list of calls before the login, and limits for each source and each account; `edge-gate` rate limits". *Only with B,* A4, residual: "with the login secret: offline guessing against web members". **B2.3**, "User private keys, ARK, AIK": "devices only" becomes "devices; the reading keys of web members also in the page, during a session".
@@ -296,7 +318,7 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 - "There is no public login surface" gains: "unless `web_name` is set".
 - The paragraph "**Web client.**" becomes: "**Web page.** Served by the vault on `web_name`, off by default. It is a session and no device: SCR-066 and SCR-082."
 
-**B5.7** gains 1.5 to 1.7. **B6.2** gains the labels of part 2 (five); B's one only with B.
+**B5.7** gains 1.5 to 1.7. **B6.2** gains the labels of part 2 (six); B's two only with B.
 
 ## Part 5. What members read
 
@@ -345,10 +367,10 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 3. The PROXY header: missing, twice, cut, another version, from another address: closed. It is fuzzed (INV-5). The first TLS byte behind it arrives unchanged.
 4. **Limits:** the 30th and 31st start of a source; one account from 1,000 sources gets the 13 of the first hour; an app's login does not wait meanwhile; a restart.
 5. Known, unknown, suspended and switched-off names: the same status, fields and lengths; the times are measured.
-6. **The session:** 12 hours, 30 minutes, the fifth, a spent refresh token, a suspension, "switch off". Its id at `/auth/login/start` is refused. It is in no signed list.
+6. **The session:** 12 hours, 30 minutes, the fifth, a spent refresh token, a suspension, "switch off", a password change. Two tabs have two ids, and one ends without the other. With 16 devices a web login still works. Its id at `/auth/login/start` is refused. It is in no signed list.
 7. **The web keys** have no ARK, AIK, primary key or words (`inv_3_…`, by type and by a search of the bytes). A session cannot sign a device list that the vault or the edge accepts.
 8. **The code:** another session's code; a request that a newer one replaced; 5 minutes; three wrong codes; `sealed` for another request, account or install does not open; `collect` twice; a right password without a confirmation gets no token.
-9. **The web words:** a wrong word; no signature, or one for another request; an older serial; new words make the old ones useless on the vault.
+9. **The web words:** a wrong word; no signature, one for another request, or **one by the web device's key**; an older serial; new words make the old ones useless on the vault.
 10. An unknown way is refused by the vault and by the client. `password` is unknown.
 11. A taken edge asks a test authority for a certificate, with and without the CAA record.
 12. `inv_7_…`: no password, code, word, login name, token, full address or key in any log.
@@ -357,11 +379,11 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 
 **The CEO:**
 1. **Password alone (B), or password and a confirmation (A)?** Asked on 2026-12-29, not answered. Recommendation: A.
-2. Is it acceptable that a member with only a browser borrows a device with the app once, to begin, and again for a recovery and for the yearly change of keys?
+2. Do web words on paper count as the "independently held recovery secret" of the directive? And is it acceptable that a member with only a browser borrows a device with the app once, to begin, and again for a recovery and for the yearly change of keys?
 3. The web name, its DNS records and the account at a certificate authority (G5).
 4. Whether V1 or the pilot waits for the page. Not said.
 
-**The CTO:** the web keys in place of the account key (1.8); web words, and that they count as "the member's own recovery secret" (2.3); a second name and port (1.2); the CAA record as a condition (1.3); the PROXY header (1.4); that a stranger can keep a web login shut (1.5); the times of 1.7.
+**The CTO:** the web keys in place of the account key (1.8); web words, and whether they satisfy the directive (2.3); a whole login after a reload and for each tab (1.7); a second name and port (1.2); the CAA record as a condition (1.3); the PROXY header (1.4); that a stranger can keep a web login shut (1.5); the times of 1.7.
 
 **The cryptographer (B6.9), before real mail:** the web keys and their seal; the code; the wraps; that OPAQUE's messages do not bind the session key, which only the vault ties to the attempt.
 

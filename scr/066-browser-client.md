@@ -5,6 +5,8 @@
 - Author: drafted by an agent (Opus 5.6) for the CTO. The first version was checked by a second agent; **this one has not been checked**
 - Spec sections changed: B1.1 (FR-7), B5.8 ("Web Push", "Fallbacks"). B5.11 and the invariants are SCR-082's
 - Protected parts touched (B0.9): none here. SCR-082 touches the cryptographic design
+- Invariants: a page that the vault serves **conflicts with INV-3 and INV-12 as they are written**. SCR-082, 4.3, proposes the new words. INV-13 is kept
+- Human review needed: the CTO under the CEO's delegation; the open question of SCR-082 is the CEO's
 - Sources: the CEO's words of 2026-12-29; CTO decision H40 (`adr/000-decisions.md:464`); findings RC-19 (`spec/review/second-review/recovery.md`), R-32 and AF-25; ADR-009, 017 and 020 (**proposed**); SCR-045, 060, 061, 062 and 064; the merged HTTP code
 
 *Observed*: read in the named text. The web standards (whatwg.org, w3.org, RFC 6455 and 9449) and MDN were read on 2026-12-29. *Run*: by the check of the first version, on one computer over plain `http`, in Chrome for Testing 160 ("Chromium 160") or in a WebKit 27.2 test build, which is **not Safari**. *Worked out*: a step of logic. *Judgment*: an opinion. *Recalled*: from memory.
@@ -96,7 +98,7 @@ A page can give `new WebSocket` an address and a list of subprotocols, and no he
 
 | Event | What happens |
 |---|---|
-| **A second tab** | It is a session of its own and logs in itself. So two tabs never share a refresh token, and no lock is needed. The page opens messages and drafts inside itself, not in new tabs |
+| **A second tab** | It is a session of its own (SCR-082, 1.7; at most 4 at once) and logs in itself. So two tabs never share a refresh token, and no lock is needed. The page opens messages and drafts inside itself, not in new tabs |
 | **A reload, or the browser dropping the tab** | The session is lost, and the member logs in again. The page warns before a reload while a draft or an upload is unsaved |
 | **Logout** | `POST /auth/logout` (SCR-060). Then the page loads itself anew, because a script cannot wipe its memory for certain. If the logout has no good answer, the page says "not known" and that the session ends by itself within 30 minutes. It drops its keys all the same |
 | **Closing the tab** | The page tries to send a logout (`fetch` with `keepalive`), and nobody can rely on it. The vault ends the session at the latest 30 minutes after the last refresh (SCR-082) |
@@ -224,7 +226,7 @@ SCR-082 has the whole list. From this request alone:
 
 ## Questions
 
-For the CTO: a to h; `vault-core` or a process of its own (b); a login after each reload (d).
+For the CTO: a to h; `vault-core` or a process of its own (b); a login after each reload and for each tab, with the code each time (d). That goes further than "after the page is closed".
 
 For the CEO: the open question of SCR-082, password alone or with a confirmation. Until it is answered ADR-017 stands, so the confirmation is the working design. Whether V1 has the browser client, and whether the pilot waits for it, **was not said**; the second sentence of H40 stands, so the pilot uses the command-line client. Accounts at stores and signing services for the native apps, with their cost.
 

@@ -11,6 +11,11 @@ use std::process::ExitCode;
 mod admission;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "card T12c puts the checks into a session")
+)]
+mod authentication;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod envelope;

@@ -70,6 +70,12 @@ impl Answer {
         }
         Ok(Self(bytes))
     }
+
+    /// The bytes of the answer, without its name and call id.
+    #[must_use]
+    pub fn written(&self) -> usize {
+        self.0.len()
+    }
 }
 
 /// The body of a response, written call by call. It has no limit of its own: the caller looks at
@@ -93,9 +99,7 @@ impl Response {
     pub fn push(&mut self, name: &str, answer: &Answer, call_id: &str) -> Result<(), Error> {
         let (name, call_id) = (write(name)?, write(call_id)?);
         let open: &[u8] = if self.written() == 0 { b"[" } else { b",[" };
-        for part in [open, &name, b",", &answer.0, b",", &call_id, b"]"] {
-            self.0.extend_from_slice(part);
-        }
+        self.append(&[open, &name, b",", &answer.0, b",", &call_id, b"]"]);
         Ok(())
     }
 
@@ -111,9 +115,16 @@ impl Response {
     ///
     /// [`Error::Unwritable`].
     pub fn finish(mut self, session_state: &FixedBytes<32>) -> Result<Vec<u8>, Error> {
-        self.0.extend_from_slice(br#"],"sessionState":"#);
-        self.0.extend_from_slice(&write(session_state)?);
-        self.0.push(b'}');
+        self.append(&[br#"],"sessionState":"#, &write(session_state)?, b"}"]);
         Ok(self.0)
+    }
+
+    /// Takes room for exactly these bytes: a vector that doubles would hold up to twice what the answers have.
+    fn append(&mut self, parts: &[&[u8]]) {
+        self.0
+            .reserve_exact(parts.iter().map(|part| part.len()).sum());
+        for part in parts {
+            self.0.extend_from_slice(part);
+        }
     }
 }

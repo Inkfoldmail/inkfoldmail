@@ -1,0 +1,27 @@
+[package]
+name = "inkfold-jmap-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own: fuzzing needs a nightly toolchain, and the root workspace does not.
+[workspace]
+
+[dependencies]
+inkfold-jmap = { path = ".." }
+inkfold-wire = { path = "../../inkfold-wire" }
+libfuzzer-sys = "0.4.13"
+serde = { version = "1.0.230", features = ["derive"] }
+
+[[bin]]
+name = "jmap_request"
+path = "fuzz_targets/jmap_request.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "forbid"

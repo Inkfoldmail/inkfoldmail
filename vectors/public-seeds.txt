@@ -1,0 +1,5 @@
+# The public seeds of the test keys under vectors/ (SCR-007, "Vectors owed"). Whoever reads this file can make every
+# key that comes from them. No install may use such a key. One seed to a line; the file named above it uses it.
+
+# ark.json. ark.py holds the function from the seed to each value.
+inkfoldmail public test seed 1

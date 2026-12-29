@@ -256,7 +256,9 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 - **The words check as proof of a fresh card.** It is none: old words typed into an old device pass. The code that the owner and
   the member compare, and the number of resets that the app shows, stand beside it (design A, rows 9 and 10).
 - **An administrator resets a forgotten password.** Rejected (CTO decision H36).
-- **A web client in V1.** Rejected (CTO decision H40). The pilot uses the command-line client.
+- **A web client whose code the vault or the edge serves.** Rejected: that host could take the member's key (RC-19). CTO decision
+  H40 had rejected every web client in V1. On 2026-12-29 the CEO named a browser among the platforms of the UI (ADR-020, point 8).
+  Whether V1 has it was not said, and the pilot uses the command-line client. SCR-066 (**proposed**) has a packaged extension.
 
 ## Consequences
 
@@ -271,10 +273,12 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
   (design B, row 8).
 - **A stolen device whose keys were copied is cut off only by a reset,** and a reset needs the words (point
   6, CTO decision H43). After it, every other device of the account is linked again.
-- **The web client is not in V1** (ADR-020). The pilot uses the command-line client. A browser would be a
-  device: it would need a device key and get the ARK from a trusted device each time its storage is
-  cleared, and whoever serves its code could take the ARK at that moment. A later version must settle
-  that first.
+- **A browser client is a device** (ADR-020, point 8). It needs a device key, and gets the
+  ARK from a trusted device again each time its storage is cleared. Whoever serves its code could take the ARK. SCR-066
+  (**proposed**) would answer that: the code is a packaged extension, and the vault and the edge serve none of it. It joins by
+  a device link only and never takes the recovery words. SCR-066 stays proposed until
+  the CEO has said whether an installed extension is acceptable or it must be a page; the CTO rules on the rest after that. Until
+  then no browser client is built.
 - **R-06 is closed:** nothing on the vault unwraps under a password, so guessing passwords yields only a
   login that still needs a device key. INV-12 loses its organisation-recovery clause.
 - **Open: what unlocks `ServerSetup`.** Spec B5.7 seals the login service's secret under a key "unlocked

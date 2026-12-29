@@ -543,7 +543,7 @@ Cost: a stolen device keeps what it has. No answer could change that: a thief ke
 | `handle` | bytes 32 | create, required | — | From the relay (B5.8: "a 256-bit value"). **Never returned** (as RFC 8620, 7.2.1 does for `url` and `keys`) |
 
 **`PushSubscription/get`**: `ids` may be `null`; it shows the calling device's own subscription only. An empty list means "register again": the vault drops a handle that the relay reports as gone.
-**`PushSubscription/set`**: `accountId`, `create` (at most one entry; it replaces the old one), `destroy`. Errors: `notFound`.
+**`PushSubscription/set`**: `accountId`, `create` (at most one entry; it replaces the old one), `destroy` (optional). Errors: `notFound`.
 Left out: `url`, `keys`, `verificationCode` and `expires` (Web Push; there is no web client in V1, CTO decision H40), `types` (a push only wakes the app: ADR-020). How the vault keeps the handle at rest is O-10; it must be able to read it.
 
 ```json

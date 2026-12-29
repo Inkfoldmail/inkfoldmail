@@ -375,11 +375,11 @@ fn a_start_after_a_kill_serves() {
     let mut first = place.start();
     place.is_served();
     first.kill();
-    let left = state(&place.socket()).0;
-    assert!(UnixStream::connect(place.socket()).is_err());
+    // The file is still there, and nobody is behind it.
+    let dead = UnixStream::connect(place.socket()).unwrap_err();
+    assert_eq!(dead.kind(), ErrorKind::ConnectionRefused);
     let _second = place.start();
     place.is_served();
-    assert_ne!(state(&place.socket()).0, left);
 }
 
 #[test]

@@ -58,10 +58,10 @@ card's own branch and arrives here when that card merges.
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | T17 | ingest | `37-card-t17` (local, not pushed) | none | card drafted on branch `37-card-t17`, not on `main` |
 | T18 | JMAP core, authorisation, changes | `32-card-t18` (local, not pushed) | none | card drafted on branch `32-card-t18`, not on `main` |
-| T20a | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` (local, not pushed) | none | released, being built (a record of the release: not found) |
-| T20b | the WebSocket conversation (outline) | `47-card-t20` (local, not pushed) | none | card drafted on branch `47-card-t20`, not on `main` |
-| T20c | the HTTP server (outline) | `47-card-t20` (local, not pushed) | none | card drafted on branch `47-card-t20`, not on `main` |
-| T20d | the process (outline) | `47-card-t20` (local, not pushed) | none | card drafted on branch `47-card-t20`, not on `main` |
+| T20a | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | none | released, being built (a record of the release: not found) |
+| T20b | the WebSocket conversation (outline) | `68-t20a-vault-core-uploads` | none | card drafted on branch `68-t20a-vault-core-uploads`, not on `main` |
+| T20c | the HTTP server (outline) | `68-t20a-vault-core-uploads` | none | card drafted on branch `68-t20a-vault-core-uploads`, not on `main` |
+| T20d | the process (outline) | `68-t20a-vault-core-uploads` | none | card drafted on branch `68-t20a-vault-core-uploads`, not on `main` |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | T22 | device proofs, tokens and the device list | `48-card-t22` (local, not pushed) | none | card drafted on branch `48-card-t22`, not on `main` |
 | T23a | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | none | released, being built |

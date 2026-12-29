@@ -2,6 +2,18 @@
 
 [graph]
 all-features = true
+# What this project builds: the two musl targets, the Linux and macOS hosts, wasm32 and iOS. A crate that
+# only another system needs, such as Windows, is not counted.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-unknown-linux-gnu",
+    "aarch64-unknown-linux-gnu",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "wasm32-unknown-unknown",
+    "aarch64-apple-ios",
+]
 
 [advisories]
 yanked = "deny"
@@ -58,7 +70,7 @@ skip = [
 
 [licenses]
 # Only what the current dependencies need. A new licence comes with the crate that needs it.
-allow = ["Apache-2.0", "BSD-3-Clause", "ISC", "MIT", "Unicode-3.0"]
+allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0"]
 unused-allowed-license = "deny"
 # The CEO allowed MPL-2.0 for the three hpke-rs crates by name on 2026-12-28 (decision H1), and for no
 # other.

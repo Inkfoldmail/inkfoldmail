@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::fmt::Debug;
 
 use inkfold_wire::{Budget, Error, read};
 use serde::de::DeserializeOwned;
@@ -28,4 +29,24 @@ pub struct Lax {
 
 pub fn read_as<T: DeserializeOwned>(input: impl AsRef<[u8]>) -> Result<T, Error> {
     read(input.as_ref(), &mut AMPLE.clone())
+}
+
+/// The value is read from its object form and refused in each of the others, at the top level and inside a
+/// list, a map and an `Option`.
+pub fn assert_object_only<T>(value: &T, object: &str, arrays: &[&str])
+where
+    T: Clone + Debug + PartialEq + DeserializeOwned,
+{
+    type Nested<T> = Vec<BTreeMap<String, Option<T>>>;
+    let nest = |inner: &str| format!(r#"[{{}},{{"in":{inner}}}]"#);
+
+    assert_eq!(read_as::<T>(object).as_ref(), Ok(value), "{object}");
+    let inside = BTreeMap::from([("in".to_owned(), Some(value.clone()))]);
+    let nested = read_as::<Nested<T>>(nest(object));
+    assert_eq!(nested, Ok(vec![BTreeMap::new(), inside]), "{object}");
+    for array in arrays {
+        assert_eq!(read_as::<T>(array), Err(Error::WrongShape), "{array}");
+        let nested = read_as::<Nested<T>>(nest(array));
+        assert_eq!(nested, Err(Error::WrongShape), "{array}");
+    }
 }

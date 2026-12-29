@@ -18,6 +18,8 @@ allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-da
 # getrandom is for wasm32 only.
 allow inkfold-crypto hpke-rs-crypto getrandom
 allow inkfold-envelope inkfold-crypto inkfold-wire
+# Card T05a, for its tests.
+dev-allow inkfold-envelope proptest
 allow inkfold-pgp pgp
 # SCR-017: rand only as the operating system's random source.
 allow inkfold-pgp rand
@@ -37,6 +39,8 @@ allow inkfold-mime-guard mail-parser
 dev-allow inkfold-mime-guard proptest
 allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix
+# SCR-037, group E: the trailer of a spool file (SCR-044).
+allow inkfold-spool blake3
 # Card T14a, for its tests.
 dev-allow inkfold-spool proptest
 allow inkfold-ingest inkfold-store inkfold-evp

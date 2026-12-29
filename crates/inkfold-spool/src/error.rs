@@ -18,16 +18,26 @@ pub enum Error {
     Locked,
     /// `tmp` or `ready` is missing, is no directory or is on another file system than the other.
     BadDirectory,
-    /// Input or output failed.
+    /// The caller's record is at fault: a header too long, parts too large for a frame, or parts that do not
+    /// match `lens`.
+    BadRecord,
+    /// The stored file is not whole, or not the record of its name. It is kept.
+    Damaged,
+    /// The stored file has a version that this program does not know. It is kept.
+    UnknownVersion,
+    /// The budget of the check is used up. This says nothing about the file.
+    OverBudget,
+    /// Input or output failed. This says nothing about the file.
     Io(io::Error),
 }
 
 impl From<io::Error> for Error {
     fn from(error: io::Error) -> Self {
-        match error.kind() {
+        // A read of a taken file carries the spool's own error through `io::Read`.
+        error.downcast().unwrap_or_else(|error| match error.kind() {
             ErrorKind::StorageFull | ErrorKind::QuotaExceeded => Self::NoRoom,
             _ => Self::Io(error),
-        }
+        })
     }
 }
 
@@ -41,6 +51,10 @@ impl fmt::Display for Error {
             Self::Stopped => "the spool has stopped",
             Self::Locked => "the spool is open already",
             Self::BadDirectory => "a spool directory is missing or misplaced",
+            Self::BadRecord => "the parts or the header do not fit a record",
+            Self::Damaged => "the record is damaged",
+            Self::UnknownVersion => "the record has an unknown version",
+            Self::OverBudget => "the budget is used up",
             Self::Io(error) => return write!(f, "input or output failed: {error}"),
         })
     }

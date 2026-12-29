@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The TLS decision table of spec B5.4, with the two rows of SCR-028.
 
 use inkfold_mta::{TlsRequirement, TlsaRecords, tls_requirement};

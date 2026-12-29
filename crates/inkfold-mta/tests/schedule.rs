@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The retry schedule of spec B5.4, in the CTO's reading (card T23, rulings 3 to 5).
 
 use core::time::Duration;

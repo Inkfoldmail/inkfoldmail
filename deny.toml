@@ -5,6 +5,12 @@ all-features = true
 
 [advisories]
 yanked = "deny"
+ignore = [
+    # Allowed by the CEO on 2026-12-28.
+    { id = "RUSTSEC-2026-0620", reason = "curve25519-dalek 4.1.4 has the fix (negate_lazy, 32p) and builds the AVX-512 backend on nightly only; we pin stable. opaque-ke 4.0.1 needs ^4. Re-check by 2027-01-31, and remove once the database lists 4.1.4 as patched" },
+    # Allowed by the CEO on 2026-12-28.
+    { id = "RUSTSEC-2026-0387", reason = "crypto-bigint 0.5.5 is compiled through elliptic-curve 0.13.8 and never called: ristretto255 uses only its hash2curve expander. Re-check by 2027-01-31, and before p256 or any other elliptic-curve 0.13 curve crate enters Cargo.lock" },
+]
 
 [bans]
 multiple-versions = "deny"
@@ -22,6 +28,29 @@ skip = [
     # Older versions that mail-auth's tree brings in. Allowed by the CTO on 2026-12-28 (pull request 17).
     { crate = "windows-link@0.2.1", reason = "Windows only, which is not a target" },
     { crate = "windows-link@0.100.0", reason = "Windows only, which is not a target" },
+    # The older RustCrypto generation that opaque-ke 4.0.1 fixes. Allowed by the CEO on 2026-12-28.
+    { crate = "rand_core@0.6.4", reason = "opaque-ke 4.0.1 fixes this line; the rest of the workspace uses 0.10" },
+    { crate = "rand@0.8.8", reason = "opaque-ke 4.0.1 fixes this line; the rest of the workspace uses 0.10" },
+    { crate = "getrandom@0.2.17", reason = "opaque-ke 4.0.1 fixes this line, through rand_core 0.6; the rest of the workspace uses 0.4" },
+    { crate = "cpufeatures@0.2.17", reason = "opaque-ke 4.0.1 fixes this line, through argon2 0.5, sha2 0.10 and curve25519-dalek 4; the rest of the workspace uses 0.3" },
+    { crate = "argon2@0.5.3", reason = "opaque-ke 4.0.1 fixes this line; pgp 0.23.1 brings 0.6" },
+    { crate = "base16ct@0.2.0", reason = "opaque-ke 4.0.1 fixes this line, through elliptic-curve 0.13.8 and sec1 0.7.3; pgp 0.23.1 brings 1" },
+    { crate = "blake2@0.10.6", reason = "opaque-ke 4.0.1 fixes this line, through argon2 0.5.3; pgp 0.23.1 brings 0.11" },
+    { crate = "block-buffer@0.10.4", reason = "opaque-ke 4.0.1 fixes this line, through digest 0.10.7; pgp 0.23.1 brings 0.12" },
+    { crate = "const-oid@0.9.6", reason = "opaque-ke 4.0.1 fixes this line, through der 0.7.10; pgp 0.23.1 brings 0.10" },
+    { crate = "crypto-bigint@0.5.5", reason = "opaque-ke 4.0.1 fixes this line, through elliptic-curve 0.13.8; pgp 0.23.1 brings 0.7" },
+    { crate = "crypto-common@0.1.7", reason = "opaque-ke 4.0.1 fixes this line, through digest 0.10.7; pgp 0.23.1 brings 0.2" },
+    { crate = "curve25519-dalek@4.1.4", reason = "opaque-ke 4.0.1 fixes this line; pgp 0.23.1 brings 5" },
+    { crate = "der@0.7.10", reason = "opaque-ke 4.0.1 fixes this line, through sec1 0.7.3; pgp 0.23.1 brings 0.8" },
+    { crate = "digest@0.10.7", reason = "opaque-ke 4.0.1 fixes this line; pgp 0.23.1 brings 0.11" },
+    { crate = "elliptic-curve@0.13.8", reason = "opaque-ke 4.0.1 fixes this line; pgp 0.23.1 brings 0.14" },
+    { crate = "ff@0.13.1", reason = "opaque-ke 4.0.1 fixes this line, through elliptic-curve 0.13.8 and group 0.13.0; pgp 0.23.1 brings 0.14" },
+    { crate = "fiat-crypto@0.2.9", reason = "opaque-ke 4.0.1 fixes this line, through curve25519-dalek 4.1.4; pgp 0.23.1 brings 0.3" },
+    { crate = "group@0.13.0", reason = "opaque-ke 4.0.1 fixes this line, through elliptic-curve 0.13.8; pgp 0.23.1 brings 0.14" },
+    { crate = "hkdf@0.12.4", reason = "opaque-ke 4.0.1 fixes this line; pgp 0.23.1 brings 0.13" },
+    { crate = "hmac@0.12.1", reason = "opaque-ke 4.0.1 fixes this line; pgp 0.23.1 brings 0.13" },
+    { crate = "sec1@0.7.3", reason = "opaque-ke 4.0.1 fixes this line, through elliptic-curve 0.13.8; pgp 0.23.1 brings 0.8" },
+    { crate = "sha2@0.10.9", reason = "opaque-ke 4.0.1 fixes this line, through voprf 0.5.0, and inkfold-authsvc names the same line for it; pgp 0.23.1 brings 0.11" },
     # nom 7.1.3 is reached only under `cfg(valgrind_ct_test)` and is in no build graph of ours. Allowed by
     # the CTO on 2026-12-28.
     { crate = "nom@7.1.3", reason = "pulled in only under cfg(valgrind_ct_test), by libcrux-secrets through crabgrind and bindgen; pgp 0.23.1 uses 8" },

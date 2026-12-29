@@ -4,15 +4,16 @@ use std::collections::BTreeMap;
 use std::fmt::Debug;
 
 use inkfold_wire::{
-    AccountId, AnyId, Between, BlobId, Bytes, Cancel, CreationId, EmailFilter, EmailGet,
-    EmailGetAnswer, EmailId, EmailObject, EmailPatch, EmailProperty, EmailQuery, EmailQueryAnswer,
-    EmailSet, EmailSetAnswer, EmailSort, EmailSortProperty, False, FixedBytes, Given, KeyGet,
-    KeyGetAnswer, KeyObject, KeyProperty, Keyword, MailboxCreate, MailboxGet, MailboxGetAnswer,
-    MailboxId, MailboxObject, MailboxPatch, MailboxProperty, MailboxRole, MailboxSet,
-    MailboxSetAnswer, SetError, SetErrorName, Singleton, State, SubmissionCreate,
-    SubmissionFailure, SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionObject,
-    SubmissionPatch, SubmissionProperty, SubmissionSet, SubmissionSetAnswer, SubmissionState,
-    ThreadGet, ThreadGetAnswer, ThreadObject, ThreadProperty, True, UnsignedInt, Updated, write,
+    AccountId, AnyId, Between, BlobId, Bytes, BytesBetween, Cancel, CreationId, EmailFilter,
+    EmailGet, EmailGetAnswer, EmailId, EmailObject, EmailPatch, EmailProperty, EmailQuery,
+    EmailQueryAnswer, EmailSet, EmailSetAnswer, EmailSort, EmailSortProperty, False, FixedBytes,
+    Given, KeyBundle, KeyGet, KeyGetAnswer, KeyObject, KeyProperty, Keyword, MailboxCreate,
+    MailboxGet, MailboxGetAnswer, MailboxId, MailboxObject, MailboxPatch, MailboxProperty,
+    MailboxRole, MailboxSet, MailboxSetAnswer, SetError, SetErrorName, SignedDeviceList, Singleton,
+    State, SubmissionCreate, SubmissionFailure, SubmissionGet, SubmissionGetAnswer, SubmissionId,
+    SubmissionObject, SubmissionPatch, SubmissionProperty, SubmissionSet, SubmissionSetAnswer,
+    SubmissionState, ThreadGet, ThreadGetAnswer, ThreadObject, ThreadProperty, True, UnsignedInt,
+    Updated, WrappedArks, write,
 };
 use proptest::array::uniform32;
 use proptest::collection::{btree_map, vec};
@@ -230,9 +231,32 @@ prop_compose! {
     }
 }
 
-prop_compose! {
-    fn key_object()(submission_key in given(of(bytes()))) -> KeyObject {
-        KeyObject { id: Singleton, submission_key }
+/// The members of a [`KeyObject`], which has no `Debug` for `proptest` to show.
+type Keys = (
+    Given<SubmissionKey>,
+    Given<KeyBundle>,
+    Given<SignedDeviceList>,
+    Given<WrappedArks>,
+);
+type SubmissionKey = BytesBetween<1, 1_048_572>;
+
+fn keys() -> impl Strategy<Value = Keys> {
+    let arks = vec(any::<u8>(), 213).prop_filter_map("213", |b| b.try_into().ok().map(FixedBytes));
+    (
+        given(of(bytes())),
+        given(of(bytes())),
+        given(of(bytes())),
+        given(arks),
+    )
+}
+
+fn key_object((submission_key, key_bundle, signed_device_list, wrapped_arks): Keys) -> KeyObject {
+    KeyObject {
+        id: Singleton,
+        submission_key,
+        key_bundle,
+        signed_device_list,
+        wrapped_arks,
     }
 }
 
@@ -267,7 +291,7 @@ proptest! {
             vec(email_object(), 0..3),
             vec(thread_object(), 0..3),
             vec(submission_object(), 0..3),
-            vec(key_object(), 0..3),
+            vec(keys(), 0..3),
         ),
     ) {
         let not_found = mailboxes.clone().unwrap_or_default();
@@ -284,7 +308,9 @@ proptest! {
         assert_same(&SubmissionGetAnswer { account_id, list: submission_list, not_found })?;
         let not_found = keys.clone().unwrap_or_default();
         assert_same(&KeyGet { account_id, ids: keys, properties: of_key })?;
-        assert_same(&KeyGetAnswer { account_id, list: key_list, not_found })?;
+        let list = key_list.into_iter().map(key_object).collect();
+        let answer = KeyGetAnswer { account_id, list, not_found };
+        prop_assert!(write(&answer).and_then(read_as::<KeyGetAnswer>) == Ok(answer));
     }
 
     #[test]

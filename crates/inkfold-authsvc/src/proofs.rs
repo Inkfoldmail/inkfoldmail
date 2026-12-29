@@ -28,7 +28,8 @@ pub struct Settings {
     /// How many entries the [`ReplayCache`] of one account holds.
     pub max_entries: usize,
     pub limits: Limits,
-    /// A nonce older than this is replaced when the next one is asked for.
+    /// A nonce older than this is replaced when the next one is asked for. One older than four of these
+    /// periods is refused (the CTO's ruling of 2026-12-29).
     pub nonce_seconds: u64,
 }
 
@@ -103,6 +104,12 @@ impl Proofs {
         Arc::clone(account)
     }
 
+    /// How many accounts have a state.
+    #[cfg(test)]
+    pub(crate) fn states(&self) -> usize {
+        self.map().len()
+    }
+
     /// Held only to look an account up, never while a proof is checked.
     fn map(&self) -> MutexGuard<'_, BTreeMap<AccountId, Arc<AccountProofs>>> {
         self.accounts.lock().unwrap_or_else(PoisonError::into_inner)
@@ -119,8 +126,8 @@ struct State {
     nonce_seconds: u64,
     /// With the time when it was made.
     present: Option<(u64, Nonce)>,
-    /// Valid until the next change.
-    before: Option<Nonce>,
+    /// The one before it, valid until the next change at the latest.
+    before: Option<(u64, Nonce)>,
 }
 
 impl AccountProofs {
@@ -146,7 +153,7 @@ impl AccountProofs {
     }
 
     /// The present nonce, or a new one if that is older than [`Settings::nonce_seconds`]. The one before the
-    /// present one stays valid; the one before that ends.
+    /// present one stays valid; the one before that ends. None is valid for longer than four periods.
     ///
     /// # Errors
     /// [`NoRandomness`], only when a new one is needed.
@@ -204,8 +211,7 @@ impl State {
             return Ok(nonce.clone());
         }
         let new = Nonce::new(source)?;
-        let old = self.present.replace((now, new.clone()));
-        self.before = old.map(|(_, nonce)| nonce);
+        self.before = self.present.replace((now, new.clone()));
         Ok(new)
     }
 
@@ -215,11 +221,12 @@ impl State {
         check: impl FnOnce(&Freshness<'_>, &mut ReplayCache) -> Result<T, Error>,
     ) -> Result<(T, u64), Error> {
         let now = self.advance(now);
-        let present = self.present.as_ref().map(|(_, nonce)| nonce);
-        let nonces: Vec<_> = present
+        let greatest_age = self.nonce_seconds.saturating_mul(4);
+        let nonces: Vec<_> = [&self.present, &self.before]
             .into_iter()
-            .chain(&self.before)
-            .map(Nonce::as_str)
+            .flatten()
+            .filter(|(made, _)| now.saturating_sub(*made) <= greatest_age)
+            .map(|(_, nonce)| nonce.as_str())
             .collect();
         let freshness = Freshness {
             now,

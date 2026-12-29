@@ -46,7 +46,7 @@ pub(crate) trait BlobStore: Send + Sync {
     /// [`StoreError::BlobExists`] changes nothing, and [`StoreError::NoSuchBlob`] may leave empty directories.
     /// After any other error the caller must treat the blob as not stored, also when [`get`](Self::get)
     /// finds it, and must not delete it: the name may be taken by another blob. If the file has its final name
-    /// by then, `commit` tries to remove it.
+    /// by then, `commit` tries to remove it. If not, the temporary file stays, for the caller to remove.
     fn commit(&self, a: AccountUuid, b: BlobId) -> Result<(), StoreError>;
 
     /// Opens a committed blob.
@@ -123,13 +123,20 @@ impl FsBlobStore {
         }
     }
 
+    /// Removes a temporary file that the caller itself wrote and no longer wants. If that fails, the sweep
+    /// takes the file.
+    pub(crate) fn drop_tmp(&self, a: AccountUuid, b: BlobId) {
+        let tmp = AccountPaths::new(&self.data, a).blob(b).tmp;
+        self.disk.remove(&tmp).ok();
+    }
+
     /// Deletes what crashes left behind in one account: committed blobs that nothing refers to, and
     /// temporary files. Both must be at least 1 hour old at `now`, by the time they were last written.
     ///
-    /// `is_referred` says whether a blob is still in use. If it fails, the sweep stops with that error.
+    /// `drop_unused` gets each committed blob of that age. It asks whether the blob is still in use, deletes it
+    /// if not, and says whether it did. If it fails, the sweep stops with that error.
     ///
-    /// A blob is deleted for good as soon as the question is answered with no, so the question must be
-    /// answered inside the database transaction that shuts the writers of this account out.
+    /// It must ask and delete inside one database transaction that shuts the writers of this account out.
     ///
     /// The age protects no blob by itself: a blob keeps the time of its last byte when it gets its final
     /// name, and clocks jump. So whoever commits a row that names a blob first checks, inside that write
@@ -137,15 +144,11 @@ impl FsBlobStore {
     ///
     /// # Errors
     /// Files deleted before the error stay deleted. The sweep can be repeated.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "the only caller is *sweep* (card T16b3)")
-    )]
     pub(crate) fn sweep(
         &self,
         a: AccountUuid,
         now: SystemTime,
-        is_referred: &mut dyn FnMut(BlobId) -> Result<bool, StoreError>,
+        drop_unused: &mut dyn FnMut(BlobId) -> Result<bool, StoreError>,
     ) -> Result<Swept, StoreError> {
         let account = AccountPaths::new(&self.data, a);
         self.require_account(&account)?;
@@ -177,8 +180,7 @@ impl FsBlobStore {
                         .filter(|b| account.blob(*b).file == file.path)
                     {
                         None => swept.unknown += 1,
-                        Some(b) if file.is_leftover_at(now) && !is_referred(b)? => {
-                            self.delete(a, b)?;
+                        Some(b) if file.is_leftover_at(now) && drop_unused(b)? => {
                             swept.blobs += 1;
                         }
                         Some(_) => {}
@@ -187,6 +189,34 @@ impl FsBlobStore {
             }
         }
         Ok(swept)
+    }
+
+    /// Whether there is any file with the name of a committed blob, also in the directory of another one.
+    /// Temporary files do not count.
+    pub(crate) fn holds_a_blob(&self, a: AccountUuid) -> Result<bool, StoreError> {
+        let account = AccountPaths::new(&self.data, a);
+        self.require_account(&account)?;
+        if !self.has_dir(&account.blobs)? {
+            return Ok(false);
+        }
+        for first in self.entries(&account.blobs)? {
+            let first = first?;
+            if !first.is_byte_dir() {
+                continue;
+            }
+            for second in self.entries(&first.path)? {
+                let second = second?;
+                if !second.is_byte_dir() {
+                    continue;
+                }
+                for file in self.entries(&second.path)? {
+                    if file?.blob_id().is_some() {
+                        return Ok(true);
+                    }
+                }
+            }
+        }
+        Ok(false)
     }
 
     /// Without a sync: a temporary file that a crash brings back is removed by the next sweep.

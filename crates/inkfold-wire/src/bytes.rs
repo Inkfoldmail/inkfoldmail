@@ -11,8 +11,8 @@ use crate::text::{TextForm, text_form};
 pub struct Bytes(pub Vec<u8>);
 
 /// Exactly `N` bytes: `edgeSig` is a `FixedBytes<64>`. Not for a secret: nothing here is wiped. `==` is not
-/// constant time, so it compares no secrets.
-#[derive(Clone, PartialEq, Eq)]
+/// constant time, so it compares no secrets. The order is that of the bytes, not that of their texts.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FixedBytes<const N: usize>(pub [u8; N]);
 
 /// From `MIN` to `MAX` bytes, both allowed. Made from [`Bytes`]. Not for a secret: nothing here is wiped. `==`

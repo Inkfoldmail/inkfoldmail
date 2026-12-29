@@ -179,10 +179,6 @@ impl Body for Whole {
         Poll::Ready(self.0.take().map(|bytes| Ok(Frame::data(bytes))))
     }
 
-    fn is_end_stream(&self) -> bool {
-        self.0.is_none()
-    }
-
     fn size_hint(&self) -> SizeHint {
         let bytes = self.0.as_ref().map_or(0, Bytes::len);
         u64::try_from(bytes).map_or_else(|_| SizeHint::default(), SizeHint::with_exact)

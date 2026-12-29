@@ -135,3 +135,6 @@ impl rt::Timer for Timer {
         Box::pin(Wait(Box::pin(sleep_until(deadline.into()))))
     }
 }
+
+#[cfg(test)]
+mod tests;

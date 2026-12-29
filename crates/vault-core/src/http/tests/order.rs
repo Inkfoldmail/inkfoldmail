@@ -55,6 +55,12 @@ struct Row {
 /// The rows that an upload can meet, in their order. Each spoils something else, so that any two can be put
 /// into one request.
 fn rows() -> Vec<Row> {
+    let mut rows = rows_before_the_first_step();
+    rows.extend(rows_from_the_first_step());
+    rows
+}
+
+fn rows_before_the_first_step() -> Vec<Row> {
     vec![
         Row {
             name: "the version",
@@ -121,6 +127,11 @@ fn rows() -> Vec<Row> {
             answer: unauthorized(r#"DPoP error="invalid_dpop_proof", algs="EdDSA""#),
             reached: 2,
         },
+    ]
+}
+
+fn rows_from_the_first_step() -> Vec<Row> {
+    vec![
         Row {
             name: "8, the proof",
             spoil: |_, world| world.step = Step::Revoked,

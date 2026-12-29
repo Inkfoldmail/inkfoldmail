@@ -1,6 +1,5 @@
 //! The accept loop, the limits of a connection, and the one order of the checks (SCR-060, decision 3).
 
-use std::fmt;
 use std::io::{self, ErrorKind};
 use std::sync::Arc;
 use std::time::Duration;
@@ -159,17 +158,8 @@ pub trait Work: Send + Sync + 'static {
     ) -> impl Future<Output = Option<Answer>> + Send;
 }
 
-/// The connection is to be closed without an answer.
-#[derive(Debug)]
-struct Closed;
-
-impl fmt::Display for Closed {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str("closed without an answer")
-    }
-}
-
-impl std::error::Error for Closed {}
+/// An error, and so for `hyper` the word to close the connection without an answer. Nobody reads the text.
+type Closed = &'static str;
 
 /// Accepts connections and serves each in a task of its own. If this is dropped, the open ones go on.
 pub async fn listen<L: Listener>(
@@ -268,7 +258,10 @@ async fn serve(
     if let Err(refusal) = after_the_proof(route, &caller, &head.headers, length(&body)) {
         return refused(refusal, Some(nonce));
     }
-    let answer = work.run(route, caller, body).await.ok_or(Closed)?;
+    let answer = work
+        .run(route, caller, body)
+        .await
+        .ok_or("closed without an answer")?;
     Ok(respond(answer, Some(nonce), closes))
 }
 

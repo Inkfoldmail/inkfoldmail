@@ -1,11 +1,20 @@
 use super::*;
 
 /// Every constant of the registry beside its string, written out a second time.
-const REGISTRY: [(&str, &str); 5] = [
+const REGISTRY: [(&str, &str); 14] = [
     (ENVELOPE, "inkfoldmail/v1/envelope"),
     (SUBMISSION, "inkfoldmail/v1/submission"),
     (EDGE_SEAL, "inkfoldmail/v1/edge-seal"),
     (THREAD_HMAC, "inkfoldmail/v1/thread-hmac"),
+    (ARK_WRAP.0, "inkfoldmail/v1/ark-wrap"),
+    (RECOVERY_WRAP, "inkfoldmail/v1/recovery/wrap"),
+    (RECOVERY_SIG, "inkfoldmail/v1/recovery/sig"),
+    (RECOVERY_RESET, "inkfoldmail/v1/recovery/reset"),
+    (ARK_KEY.0, "inkfoldmail/v1/ark-key"),
+    (ARK_KEY_OPENPGP, "inkfoldmail/v1/ark-key/openpgp"),
+    (ARK_KEY_MEK, "inkfoldmail/v1/ark-key/mek"),
+    (ARK_KEY_THREAD_HMAC, "inkfoldmail/v1/ark-key/thread-hmac"),
+    (ARK_KEY_AIK, "inkfoldmail/v1/ark-key/aik"),
     (KEYBUNDLE.0, "inkfoldmail/v1/sig/keybundle"),
 ];
 
@@ -16,7 +25,25 @@ impl Label {
 }
 
 /// Every pair in which the first label is the start of the second.
-const STARTS_OF_ANOTHER: [(&str, &str); 0] = [];
+const STARTS_OF_ANOTHER: [(&str, &str); 4] = [
+    ("inkfoldmail/v1/ark-key", "inkfoldmail/v1/ark-key/openpgp"),
+    ("inkfoldmail/v1/ark-key", "inkfoldmail/v1/ark-key/mek"),
+    (
+        "inkfoldmail/v1/ark-key",
+        "inkfoldmail/v1/ark-key/thread-hmac",
+    ),
+    ("inkfoldmail/v1/ark-key", "inkfoldmail/v1/ark-key/aik"),
+];
+
+/// The five labels that SCR-007, Change 6, withdraws, and the one of the device wrap, which is not accepted.
+const NOT_IN_THE_CODE: [&str; 6] = [
+    "inkfoldmail/v1/ark-wrap/opaque",
+    "inkfoldmail/v1/ark-wrap/prf",
+    "inkfoldmail/v1/ark-wrap/recovery",
+    "inkfoldmail/v1/ark-wrap/org",
+    "inkfoldmail/v1/prf-salt",
+    "inkfoldmail/v1/ark-wrap/device",
+];
 
 /// The one known label outside the registry. It stays in `inkfold-authsvc`.
 const OUTSIDE: &str = "inkfoldmail/opaque/v1";
@@ -74,5 +101,12 @@ fn no_label_in_the_source_is_left_out_of_this_test() {
 fn the_one_label_outside_the_registry_is_not_in_it() {
     for (label, _) in REGISTRY {
         assert_ne!(label, OUTSIDE);
+    }
+}
+
+#[test]
+fn inv_3_no_withdrawn_label_and_no_device_label_is_in_the_registry() {
+    for (label, _) in REGISTRY {
+        assert!(!NOT_IN_THE_CODE.contains(&label), "{label}");
     }
 }

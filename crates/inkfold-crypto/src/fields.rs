@@ -67,11 +67,11 @@ impl Value<'_> {
     }
 }
 
-fn prefixed_len(fields: &[Value<'_>]) -> usize {
+pub(crate) fn prefixed_len(fields: &[Value<'_>]) -> usize {
     fields.iter().map(|field| PREFIX + field.len()).sum()
 }
 
-fn write_prefixed(fields: &[Value<'_>], out: &mut Vec<u8>) {
+pub(crate) fn write_prefixed(fields: &[Value<'_>], out: &mut Vec<u8>) {
     for field in fields {
         out.extend_from_slice(&(field.len() as u64).to_be_bytes());
         field.write(out);
@@ -160,7 +160,7 @@ pub fn read<'a, const N: usize>(
 }
 
 /// `N` prefixed fields and nothing behind them.
-fn exactly<'a, const N: usize>(
+pub(crate) fn exactly<'a, const N: usize>(
     mut rest: &'a [u8],
     budget: &mut Budget,
 ) -> Result<[Field<'a>; N], Refusal> {

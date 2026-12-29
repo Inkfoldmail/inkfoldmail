@@ -3,7 +3,8 @@
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-29**; checked by Opus 5.6 agents under the CEO's interim rule (decisions row of 2026-12-29), the Fable 5.2 read is owed; not reviewed by a cryptographer.
   `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the reviews of cards T22b3 and T22d1: the texts of decision 5 that are marked *Corrected*, with their lines in decision 4, in the text for B5.7 and in the tests.
   **Corrected again on the same day, accepted by the CTO in the same way,** with card T18a2 (pull request 98): the name of a type in test 2 of T18b, and the place of the two refusals of the device in decision 3; and, found while SCR-065 was written, when a client may repeat a refresh (decision 5, "The client's half").
-  **Corrected once more on the same day, accepted by the CTO in the same way,** after the check of pull request 101: the full list of when a refresh may be repeated, and the repeat of the kept token (decision 5); the names in the table "The request", a deferred method with a `#` argument (pull request 98) and `Transfer-Encoding` (row 11, pull request 99) in decision 3
+  **Corrected once more on the same day, accepted by the CTO in the same way,** after the check of pull request 101: the full list of when a refresh may be repeated, and the repeat of the kept token (decision 5); the names in the table "The request", a deferred method with a `#` argument (pull request 98) and `Transfer-Encoding` (row 11, pull request 99) in decision 3.
+  **And after the review of pull request 99, accepted by the CTO in the same way:** the connection that is closed without an answer in row 16 (decision 3)
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B4 (the row of `inkfold-jmap`) and Appendix B (the row HTTP); B5.6 ("Capabilities", "Errors", "Endpoints": added text; one phrase corrected); B5.7 ("OPAQUE", "Devices and tokens": added text);
@@ -211,7 +212,7 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 | 14 | after its last byte | the token has expired or ended; the proof, step 2 (lines 24 to 26); the account is not `active` now | rows 6, 8 and 9 |
 | 15 | the JSON | see "The request" below | see there |
 | 15a | a share for the answer (`/jmap` only) | none free within 5 s; after a wait: the token has ended, the device or the account is no longer in order | `503` `serverUnavailable`; rows 6, 8 and 9 |
-| 16 | the work | see "The API", "Upload and download" and decision 5 | see there |
+| 16 | the work | see "The API", "Upload and download" and decision 5; the work panics or passes its deadline (*corrected*, new) | see there; the connection is closed without an answer |
 
 - *Two rules behind the order.* No byte of a body is read before row 13 (decision 5 has the three calls without a token), and nothing takes effect before row 14 has passed.
 - *Row 1b* is ours, so it has a body and the fields of rule 5. The value of `Host` is not compared and not used. RFC 9110, 7.4 (`rfc9110.txt:2501-2519`), wants a request for another host refused (`421`); here the proof does that, because `htu` holds the base address. For the three calls without a token the same holds.
@@ -223,6 +224,7 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 - **In public mode a new connection of a revoked device fails in row 1, without a reason** (B5.11: the vault checks `device_index` at the handshake). The client then shows "the server refuses this device" and keeps its keys, as for `deviceRevoked`; it must not take a failed handshake for a
   revocation. It does not try again in a loop: "Repeated failed handshakes ban the address for 15 minutes" (B5.11).
 - After a refusal in rows 1b to 13 the server may close the connection rather than read the rest. **Every refusal after which the server closes has `Connection: close`** (RFC 9110, 10.1.1, SHOULD, `rfc9110.txt:4494-4497`).
+- *Closed without an answer* (*corrected*, new; card T20c2): besides rows 1, 1a and 13, only row 16. **When the work panics or passes its deadline, the vault closes the connection without an answer, because it cannot say whether anything changed.** Work that has begun may still end after that. Work that had not begun when the connection closed never begins. A panic or a late end while the vault reads the JSON of a whole body (row 15), before the work, is `500` `serverFail`: there nothing has changed. A client cannot tell this `500` from one that comes after the work, such as `Json(Unwritable)` below, so no `500` tells it that nothing changed.
 
 **The proof.** All 24 names of `dpop::Refusal` and the one other error. Three classes, as SCR-045 has them, and no more:
 

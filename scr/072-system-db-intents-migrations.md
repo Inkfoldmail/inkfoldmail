@@ -6,7 +6,6 @@
 - Spec sections changed: B5.5 (values beside the SQL, rules 2 and 3, "Migrations"), B5.9 (the bytes of an entry), B3.2 (who migrates), `spec/system.sql` (version 2) and its line in `contracts.lock`
 - Protected parts touched: none in B0.9. **INV-11 is touched by change 7, and `CLAUDE.md` by change 3; both are the CEO's**
 - Human review needed: the CEO for changes 3 and 7. SHA-256 is used as B5.9 has it. **Not reviewed by a cryptographer**
-- Replaces: SCR-063, "Effects", the sentence that `device.revoked` in `account.db` is a copy (change 4)
 - Sources: B3.1, B3.2, B5.5, B5.9, B5.10; T32 OP-6 to OP-17; T27b, "What waits: the audit record"; SCR-037 part 1, 038 (decisions 1, 2, 6), 061 (sections 6 and 12), 063 (all accepted). ADR-007, 013 and 019 are **Proposed** and are followed nowhere as authority. Texts read at `783eb9e`
 
 *Observed*: read in the named file. *Run*: tried by a throwaway script in SQLite 3.50.4 (our build has 3.55.0). *Judgment*, *worked out*, *recalled*: what they say.
@@ -59,7 +58,7 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 > An applier answers *done*, *refused* or *later*. *Done* sets `applied`, *refused* sets `failed`, *later* changes nothing. An intent of an account in state `deleted`, or of no account, becomes `failed`. The intents of one account are applied in the order of `id`; a *later* stops that account and no other. An intent with an unknown kind or a payload of another length is damage: it is counted, never applied, and stops its account's later intents until a person acts.
 
 - **Worked example.** Account `00 01 … 0f` orders the limit 5368709120: `payload` is the 24 bytes `0000000140000000000102030405060708090a0b0c0d0e0f`. For a kill `payload` is `address.hmac_addr` as it stands, with nothing added.
-- **The alias.** B5.5, rule 2: "A change writes an `intent`, then `alias_meta`, then marks the intent applied." In steps: (1) the caller's account transaction is prepared and its answer written, not committed; (2) the intent is written, durable; (3) the account transaction commits; (4) `address` and the mark, in one transaction. If (3) fails the intent becomes `failed` and nothing is killed. After a crash following (2) the replay kills the alias: the client had no answer, and a kill that happens twice is one kill. A label whose write was lost with the crash is lost; the client had no answer for that either.
+- **The alias.** B5.5, rule 2: "A change writes an `intent`, then `alias_meta`, then marks the intent applied." In steps: (1) the store writes the labels in the account's transaction, does not commit, and calls the caller's function (`before_commit`, SCR-081, proposed), which writes the answer; (2) the same function writes the intent, durable; (3) the store commits the account's transaction; (4) `address` and the mark, in one transaction. If (3) fails, its outcome is not known (SCR-038, decision 5): the intent becomes `failed` and nothing is killed, but the label may have changed. The wire says `serverFail`, and the client reads the state again. After a crash following (2) the replay kills the alias: the client had no answer, and a kill that happens twice is one kill. A label whose write was lost with the crash is lost; the client had no answer for that either.
 - **A running call and the replay.** The replay skips an intent whose call is still running in this process, and with it that account's later ones. Without this the replay could kill the alias before (3) fails (*worked out*).
 - **A new `dir_key`** changes every `hmac_addr`. Whoever builds the change of the key first waits until no `aliasKill` is `pending`.
 - **Options.** A kill without an intent, as one transaction in `system.db` after (3): simpler, but a crash leaves a label changed and the alias alive, and SCR-061 ruling 16 has the intent. Not taken.
@@ -75,12 +74,9 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 - It is system-scope code called on behalf of a member. SCR-063 could say that `revoke` "is no exception", because it "runs without a caller and takes no account". **That reason does not hold here**, so the sentence in `CLAUDE.md` needs the CEO. Proposed words: "…no account-scoped code writes `system.db` (a member's kill of an own alias and revocation of an own device go through the one type of `inkfold-tenancy` that SCR-072 names)".
 - **The last device.** SCR-061, section 10, refuses a revocation that leaves no device. The question and the write are one transaction, which also reads again that the calling device is not revoked (INV-4). So two devices that revoke each other at the same moment leave one.
 
-### Change 4: one place for "revoked"
+### Change 4: carried by SCR-081
 
-- **Now:** SCR-063, "Effects": "`device.revoked` in `account.db` is a copy for `Device/get`." Card T32 says the same (`plan/tasks/T32.md`, section T32c1).
-- **Proposed:** there is no copy. `Device/get` takes `revoked` from `device_index`. The column `device.revoked` of B5.5 is left out when `account.db` gets its table `device`.
-- **Why:** a revocation by an administrator, by a reused token or by offboarding has no user of that account. Writing the copy would be one more store call without a user, and each of those needs the CEO (SCR-038, decision 6), and after a crash the two could differ. Without a copy neither arises. *Judgment*, high confidence. What would change it: a reader of `account.db` alone that must know the standing.
-- **This binds T16c.** Agreed by the CTO on 2026-12-29.
+`device.revoked` leaves `account.db`, and only `device_index` in `system.db` says whether a device is revoked. **SCR-081 (proposed), change 2, carries this** and its reason; nothing is changed here. The number stays, so that the later ones keep theirs.
 
 ### Change 5: B5.9, the vault's audit entry and the start of its chain
 
@@ -167,4 +163,4 @@ No Rust was run. The migration sequence was worked out on paper, not modelled. H
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| — | **SCR-072 accepted: `system.db` version 2.** Places `domain`, `address`, `intent`, `audit` word for word from B5.5 and `submission_key` from SCR-061. Two kinds of intent, the bytes of an audit entry, one place for "revoked", and one set of copies for each upgrade, whose folder name carries its state. | CTO, under the CEO's delegation; changes 3 and 7 by the CEO | T32b, T32c, T34, T35 and T47 cannot be built without them | Rows in `migration` for each account; a copy of `revoked` in `account.db` | Whoever controls the vault host can rewrite its audit chain. The Fable 5.2 read is owed |
+| — | **SCR-072 accepted: `system.db` version 2.** Places `domain`, `address`, `intent`, `audit` word for word from B5.5 and `submission_key` from SCR-061. Two kinds of intent, the bytes of an audit entry, and one set of copies for each upgrade, whose folder name carries its state. | CTO, under the CEO's delegation; changes 3 and 7 by the CEO | T32b, T32c, T34, T35 and T47 cannot be built without them | Rows in `migration` for each account | Whoever controls the vault host can rewrite its audit chain. The Fable 5.2 read is owed |

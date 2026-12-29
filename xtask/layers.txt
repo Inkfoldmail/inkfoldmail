@@ -60,6 +60,8 @@ dev-allow inkfold-store proptest
 allow inkfold-tenancy rusqlite
 # SCR-062, "Effects elsewhere": the pool of the account databases is for vault-core alone.
 names inkfold-tenancy AccountDbPool vault-core
+# SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
+names inkfold-tenancy ReusedDevice vault-core
 allow inkfold-jmap inkfold-store inkfold-tenancy axum
 # Card T18a3, for its tests.
 dev-allow inkfold-jmap proptest
@@ -119,3 +121,7 @@ allow edge-keyd inkfold-obs tokio rustls
 dev-allow edge-keyd proptest
 # Card T13b1: the frames of SCR-051.
 allow edge-keyd inkfold-evp
+# Card T13e: SHA-256 for DKIM, from the provider that rustls already brings; in the tests, making the RSA key.
+allow edge-keyd aws-lc-rs
+# Card T13e: a second opinion on our signatures.
+dev-allow edge-keyd inkfold-authcheck

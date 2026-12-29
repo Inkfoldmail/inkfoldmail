@@ -1772,6 +1772,10 @@ dependencies = [
 [[package]]
 name = "inkfoldmail"
 version = "0.0.0"
+dependencies = [
+ "inkfold-authcheck",
+ "tokio",
+]
 
 [[package]]
 name = "inkfoldmail-admin"

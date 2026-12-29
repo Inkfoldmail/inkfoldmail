@@ -53,6 +53,11 @@ const ANSWER: Duration = Duration::from_secs(10);
 const CLOSE: Duration = Duration::from_secs(20);
 const UID: u32 = 71;
 
+/// The last millisecond before a deadline.
+fn before(deadline: Duration) -> Duration {
+    deadline.saturating_sub(MS)
+}
+
 fn settings() -> Settings {
     Settings {
         uid: UID,
@@ -591,22 +596,23 @@ fn logged(module: &str, test: &str, work: impl Future<Output = ()>) -> Vec<Strin
         std::process::exit(RAN);
     }
     let output = again(module, test).output().unwrap();
-    let text = String::from_utf8_lossy(&output.stderr).into_owned();
-    assert_eq!(output.status.code(), Some(RAN), "{text}");
+    let log = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(RAN), "{log}");
     let name = Name::of(delivery(0), ACCOUNT);
     let account = name.as_str()[33..69].to_owned();
     let mut forms = vec![PLACE.to_owned(), "vsp".to_owned(), account];
     for bytes in [&DELIVERY[..8], &ACCOUNT[..8], &ROUTING] {
-        let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        let hex: Vec<String> = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+        let hex = hex.concat();
         let list: Vec<String> = bytes.iter().map(u8::to_string).collect();
         forms.extend([hex.to_uppercase(), hex, list.join(", ")]);
         assert!(!output.stderr.windows(bytes.len()).any(|part| part == bytes));
     }
     forms.extend(ERRORS.iter().map(|(error, _)| error().to_string()));
     for form in forms {
-        assert!(!text.contains(&form), "{form} is in {text}");
+        assert!(!log.contains(&form), "{form} is in {log}");
     }
-    text.lines().map(str::to_owned).collect()
+    log.lines().map(str::to_owned).collect()
 }
 
 /// How many of the lines report a stop. There may be no other line.

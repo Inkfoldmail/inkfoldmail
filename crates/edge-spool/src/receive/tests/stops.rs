@@ -104,7 +104,7 @@ async fn a_call_that_hangs_holds_the_end_for_one_deadline() {
         running.stop.raise();
         until(|| running.peers.is_closed()).await;
         settle().await;
-        advance(ANSWER - MS).await;
+        advance(before(ANSWER)).await;
         settle().await;
         assert!(!running.listening.is_finished(), "{call}");
         assert!(!client.hears().await, "{call}");
@@ -114,29 +114,46 @@ async fn a_call_that_hangs_holds_the_end_for_one_deadline() {
     }
 }
 
-/// An undo that hangs does not hold back code 3 of a session that waits, nor the code that `Order` gave.
+/// While the spool runs, the close waits for the undo. After a stop it does not, but the listener still does, within
+/// its deadline.
 #[tokio::test(start_paused = true)]
-async fn an_undo_is_waited_for_only_while_the_spool_runs() {
+async fn an_undo_that_hangs() {
     let dir = Dir::new();
-    let (shared, place) = shared(&dir, |work| {
-        // The thread that never comes to its work.
-        std::mem::forget(work);
-        Ok(())
-    });
-    let stop = shared.stop.clone();
-    let (keeper, _) = (Keeper::start(&shared, &place).unwrap(), ());
-    let mut undo = pin!(keeper.undo(&stop));
-    for _ in 0..50 {
-        yield_now().await;
-        assert!(futures_pending(undo.as_mut()));
-    }
-    stop.raise();
-    busy(undo).await;
+    let store = Faulty::new(&dir);
+    let running = Running::new(&store);
+    let (held, mut hand) = hold(|held| held);
+    *store.hold_question.lock().unwrap() = Some(held);
+    let mut gone = running.connect();
+    gone.send_and_wait(&two_records(1)[..4].concat()).await;
+    gone.stream.shutdown().await.unwrap();
+    hand.arrived().await;
+    settle().await;
+    assert!(!gone.is_closed());
+    running.stop.raise();
+    assert_eq!(gone.answer().await, NOTHING);
+    gone.closed().await;
+    settle().await;
+    assert!(!running.listening.is_finished());
+    drop(hand);
+    assert_eq!(running.ended().await, Ended::Stopped);
 }
 
-fn futures_pending(future: Pin<&mut impl Future>) -> bool {
-    let mut context = Context::from_waker(std::task::Waker::noop());
-    future.poll(&mut context).is_pending()
+/// The answer of a refusal, too, waits for no undo once the spool has stopped, and keeps its code.
+#[tokio::test(start_paused = true)]
+async fn a_refusal_whose_undo_hangs_at_a_stop() {
+    let dir = Dir::new();
+    let store = Faulty::new(&dir);
+    let running = Running::new(&store);
+    let (held, mut hand) = hold(|held| held);
+    *store.hold_question.lock().unwrap() = Some(held);
+    let mut client = running.connect();
+    client.send(&record(1, [1, 1, 1, 1]).concat()).await;
+    client.send(&begin(2, [1_048_577, 0, 0, 0])).await;
+    hand.arrived().await;
+    assert!(!client.hears().await);
+    running.stop.raise();
+    assert_eq!(client.answer().await, refused(4));
+    client.closed().await;
 }
 
 #[tokio::test(start_paused = true)]

@@ -62,9 +62,7 @@ fn inv_7_another_uid_gets_nothing() {
     let [line] = &*lines else {
         panic!("not one line: {lines:?}");
     };
-    let uid = fs::metadata(std::env::current_exe().unwrap())
-        .unwrap()
-        .uid();
+    let uid = fs::metadata(&Dir::new().0).unwrap().uid();
     assert!(line.contains(r#"level="WARN""#), "{line}");
     let end = format!(r#"message="refused" uid="{uid}" reason="unknown caller" left_out="0""#);
     assert!(line.ends_with(&end), "{line}");
@@ -87,7 +85,7 @@ fn inv_7_one_line_a_second_for_refused_connections() {
             };
             refuse(None).await;
             refuse(Some(UID + 1)).await;
-            advance(Duration::from_secs(1) - MS).await;
+            advance(before(Duration::from_secs(1))).await;
             refuse(Some(0)).await;
             advance(MS).await;
             let first = running.connect();
@@ -132,9 +130,8 @@ async fn inv_5_one_connection_more_than_the_limit() {
     assert_eq!(socket.dir.count(), (0, 4));
 }
 
-/// A connection counts for as long as its message is there, also when its session is gone.
 #[tokio::test(start_paused = true)]
-async fn inv_5_a_message_that_is_being_undone_still_counts() {
+async fn inv_5_a_message_still_counts_when_its_session_is_gone() {
     let dir = Dir::new();
     let store = Faulty::new(&dir);
     let mut one = settings();
@@ -145,7 +142,6 @@ async fn inv_5_a_message_that_is_being_undone_still_counts() {
     let mut client = running.connect_with(4, Some(UID));
     client.send(&two_records(1).concat()).await;
     hand.arrived().await;
-    // Its task is gone, and only the thread still has it.
     drop(client);
     settle().await;
     let mut next = running.connect();
@@ -197,7 +193,7 @@ async fn an_accept_that_fails_waits_unless_it_is_about_one_connection() {
     running.peers.send(Err(ErrorKind::Other.into())).ok();
     let client = running.connect();
     settle().await;
-    advance(ACCEPT_PAUSE - MS).await;
+    advance(before(ACCEPT_PAUSE)).await;
     settle().await;
     assert!(!client.seen.waits.load(SeqCst));
     advance(2 * MS).await;

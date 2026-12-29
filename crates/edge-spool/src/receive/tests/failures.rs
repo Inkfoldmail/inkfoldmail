@@ -49,6 +49,28 @@ async fn a_commit_runs_to_its_end_without_its_session_and_without_its_task() {
     }
 }
 
+/// Everybody was gone before the thread came to the `Commit`.
+#[test]
+fn a_commit_that_was_handed_over_is_made() {
+    let dir = Dir::new();
+    let (jobs, work) = mpsc::channel();
+    let begin = VspHeader {
+        delivery_id: delivery(1),
+        account: ACCOUNT,
+        routing: Vec::new(),
+        seal_epoch: 7,
+        lens: [0; 4],
+    };
+    for step in [Step::Create(begin), Step::Finish([0x55; 64]), Step::Commit] {
+        let (done, _) = oneshot::channel();
+        let frame = Vec::new();
+        assert!(jobs.send(Job { step, frame, done }).is_ok());
+    }
+    drop(jobs);
+    assert!(!keep(&*Faulty::new(&dir), &work));
+    assert_eq!(dir.count(), (0, 1));
+}
+
 /// The channel to the thread closes with the task, and the thread undoes the message.
 #[tokio::test(start_paused = true)]
 async fn a_listener_that_is_dropped_leaves_nothing_of_an_open_message() {
@@ -179,7 +201,7 @@ async fn an_answer_that_is_not_read_ends_the_connection_at_its_deadline() {
     let running = Running::new(&store);
     // One byte less than the answer has.
     let client = stuck(&running, 1).await;
-    advance(ANSWER - MS).await;
+    advance(before(ANSWER)).await;
     settle().await;
     assert!(!client.is_closed());
     advance(2 * MS).await;

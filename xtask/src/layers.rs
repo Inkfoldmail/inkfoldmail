@@ -490,8 +490,9 @@ impl File {
             at += length.unwrap_or(1);
         }
         // The compiler drops such a line whole, so a `/*` in it opens no comment.
-        if text.starts_with("#!") && !text[2..].trim_start().starts_with('[') {
-            doubts.push("a `#!` line cannot be read");
+        let line = text.starts_with("#!") && !text.starts_with("#![");
+        if line || text.starts_with('\u{feff}') {
+            doubts.push("a byte order mark or a `#!` line at the start cannot be read");
         }
         let modules = rust::contents_of(&tokens).modules;
         Ok(Self {

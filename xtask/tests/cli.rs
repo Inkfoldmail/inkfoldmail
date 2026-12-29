@@ -343,11 +343,33 @@ fn inv_11_check_layers_follows_a_mod_line_or_refuses_it() -> Test {
                 "",
                 "jmap/src/dead.rs: a `mod` line in a macro may be any file".into(),
             ),
+        ],
+    )
+}
+
+/// Each file starts so that a reader of text can lose its place, and the compiler does not.
+#[test]
+fn inv_11_check_layers_reads_a_file_from_its_first_byte() -> Test {
+    let root = doors("names-start")?;
+    let dead = "jmap/src/dead.rs";
+    let start = || format!("{dead}: a byte order mark or a `#!` line at the start cannot be read");
+    assert_found(
+        &root,
+        &[
+            (dead, &format!("\u{feff}#!/*\n{USE}"), "", start()),
+            (dead, &format!("#!\u{a0}[/*\n{USE}"), "", start()),
+            (dead, &format!("#!/*\n{USE}"), "", start()),
             (
-                "jmap/src/dead.rs",
-                "#!/* \nfn f(a: Door) {}",
+                dead,
+                &format!("m!{{'r\"\\\"\"}}\n{USE}const A: &str = \"x\";"),
                 "",
-                "jmap/src/dead.rs: a `#!` line cannot be read".into(),
+                door_named_in(dead),
+            ),
+            (
+                dead,
+                "#[path = \"dead/x.rs\"] mod\u{200e}x; #[cfg(test)] #[path = \"dead/x.rs\"] mod t;",
+                "jmap/src/dead/x.rs",
+                door_named_in("jmap/src/dead/x.rs"),
             ),
         ],
     )

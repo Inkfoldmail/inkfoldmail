@@ -11,7 +11,7 @@ pub fn tokens(source: &str) -> Vec<&str> {
     while let Some(first) = rest.chars().next() {
         let comment = rest.starts_with("//") || rest.starts_with("/*");
         let (word, after) = rest.split_at(length(rest, first));
-        if !comment && !first.is_whitespace() {
+        if !comment && !is_space(first) {
             found.push(word.strip_prefix("r#").unwrap_or(word));
         }
         rest = after;
@@ -19,12 +19,20 @@ pub fn tokens(source: &str) -> Vec<&str> {
     found
 }
 
+/// The compiler takes the marks for the direction of text for spaces too.
+fn is_space(c: char) -> bool {
+    c.is_whitespace() || ['\u{200e}', '\u{200f}'].contains(&c)
+}
+
 /// How many bytes the word, comment or space at the start of `text` takes.
 fn length(text: &str, first: char) -> usize {
     let name = |text: &str| {
-        text.find(|c: char| !c.is_alphanumeric() && c != '_')
+        // Of the signs beyond ASCII only some may stand in a name, and the compiler refuses the others.
+        text.find(|c: char| is_space(c) || (c.is_ascii() && !c.is_alphanumeric() && c != '_'))
             .unwrap_or(text.len())
     };
+    // A literal takes the name that follows it, so the `r` of `"a"r"b"` makes nothing raw.
+    let suffixed = |end: usize| end + name(&text[end..]);
     if text.starts_with("//") {
         return text.find('\n').unwrap_or(text.len());
     }
@@ -40,7 +48,7 @@ fn length(text: &str, first: char) -> usize {
             let quote = format!("\"{}", "#".repeat(hashes));
             return text[start..]
                 .find(&quote)
-                .map_or(text.len(), |at| start + at + quote.len());
+                .map_or(text.len(), |at| suffixed(start + at + quote.len()));
         }
         if raw && hashes == 1 {
             return end + 1 + name(&text[end + 1..]);
@@ -48,16 +56,18 @@ fn length(text: &str, first: char) -> usize {
         return end;
     }
     match first {
-        '"' => quoted(text, '"'),
-        '\'' if text[1..].starts_with('\\') => quoted(text, '\''),
+        '"' => suffixed(quoted(text, '"')),
+        '\'' if text[1..].starts_with('\\') => suffixed(quoted(text, '\'')),
         '\'' => {
             // `'a'` is a character, `'a` a lifetime.
             let mut next = text[1..].chars();
             let inside = next.next().map_or(0, char::len_utf8);
             if next.next() == Some('\'') {
-                inside + 2
+                suffixed(inside + 2)
+            } else if text.starts_with("'r#") {
+                3 + name(&text[3..])
             } else {
-                1
+                suffixed(1)
             }
         }
         _ => first.len_utf8(),
@@ -520,8 +530,7 @@ mod tests {
             [
                 "a",
                 "'e'",
-                "'",
-                "f",
+                "'f",
                 "\"g // h\"",
                 "\"i\"j\"#",
                 "k",
@@ -531,6 +540,34 @@ mod tests {
                 "o"
             ]
         );
+    }
+
+    /// In each, the compiler sees a string that ends before `X`.
+    #[test]
+    fn what_stands_before_a_quote_does_not_make_it_raw() {
+        for before in [
+            "'r",
+            "'br",
+            "'cr",
+            "'r#r",
+            "'a\u{b7}r",
+            "\"a\"r",
+            "'a'r",
+            "'\\n'br",
+            "r\"a\"r",
+            "1r",
+        ] {
+            let source = format!("m!{{{before}\"\\\"\"}} X \"y\"");
+            let found = tokens(&source);
+            assert!(found.contains(&"X"), "{source}: {found:?}");
+        }
+        assert_eq!(tokens("r\"\\\" X"), ["r\"\\\"", "X"]);
+        assert_eq!(
+            tokens("<'r, 'a> 'b: &'static b"),
+            ["<", "'r", ",", "'a", ">", "'b", ":", "&", "'static", "b"]
+        );
+        // The compiler takes these two marks for spaces.
+        assert_eq!(tokens("mod\u{200e}a\u{200f};"), ["mod", "a", ";"]);
     }
 
     #[test]

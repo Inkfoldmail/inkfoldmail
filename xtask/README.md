@@ -136,7 +136,8 @@ the crate calls it, and no `macro_rules!` may say `Self`.
 
 The file of a `mod` line is looked for beside the file and in the folder of its name, and both count. A `mod` line
 whose file stays in doubt fails: a `#[path]` in a `cfg_attr`, on or inside a `mod a { … }`, the word `mod` in
-a macro, also as `mod $n;` or `mod a { … }`, a file outside the crate's folder. So does a `#!` line at the start of a file. A
+a macro, also as `mod $n;` or `mod a { … }`, a file outside the crate's folder. So does a file that starts with a byte
+order mark, or with a `#!` that `[` does not follow at once. A
 word that the first crate does not define fails, so a rename cannot switch a line off.
 
 The words are compared without their crate: another type with the same name fails too, and needs another name.

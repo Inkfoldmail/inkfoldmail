@@ -7,8 +7,8 @@
 
 use inkfold_evp::{AuthToCore, CoreToAuth};
 use inkfold_evp::{
-    Budget, EdgeToVault, First, FrameError, Hello, KeydToSession, Records, SessionToKeyd,
-    SessionToSpool, SpoolToSession, VaultToEdge, Welcome,
+    Budget, EdgeToVault, First, FrameError, Hello, KeydToOut, KeydToSession, OutToKeyd, Records,
+    SessionToKeyd, SessionToSpool, SpoolToSession, VaultToEdge, Welcome,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -26,6 +26,12 @@ fn read(input: &[u8]) {
     check(input, &budget, answer, |frame, out| frame.write(out));
     let mut budget = Budget::new(BUDGET);
     let answer = KeydToSession::read(input, &mut budget);
+    check(input, &budget, answer, |frame, out| frame.write(out));
+    let mut budget = Budget::new(BUDGET);
+    let answer = OutToKeyd::read(input, &mut budget);
+    check(input, &budget, answer, |frame, out| frame.write(out));
+    let mut budget = Budget::new(BUDGET);
+    let answer = KeydToOut::read(input, &mut budget);
     check(input, &budget, answer, |frame, out| frame.write(out));
     let mut budget = Budget::new(BUDGET);
     let answer = SessionToSpool::read(input, &mut budget);

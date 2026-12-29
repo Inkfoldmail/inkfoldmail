@@ -17,6 +17,7 @@ use super::*;
 use crate::frames::IpcFrames;
 use crate::key::tests::P256;
 
+mod dkim;
 mod frames;
 mod handshake;
 mod limits;
@@ -40,10 +41,11 @@ struct NeverAnswers;
 impl Frames for NeverAnswers {
     async fn read(
         &self,
+        role: Role,
         stream: &mut (impl AsyncRead + Unpin + Send),
         budget: Budget,
     ) -> Result<Request, Unreadable> {
-        IpcFrames.read(stream, budget).await
+        IpcFrames.read(role, stream, budget).await
     }
 
     fn write(
@@ -179,6 +181,7 @@ fn settings(mine: u32) -> Settings {
         window: LONG,
         sign_tls_requests: 1_000_000,
         sign_seal_requests: 1_000_000,
+        sign_dkim_requests: 1_000_000,
         seal_epoch: EPOCH,
         read_deadline: LONG * 10,
         write_deadline: LONG * 10,
@@ -220,9 +223,25 @@ impl Drop for Running {
     }
 }
 
+fn no_domains() -> Domains {
+    Domains::new(Vec::new()).unwrap()
+}
+
 fn start_with(
     frames: impl Frames,
     key: TlsKey,
+    audit: FakeAudit,
+    change: impl FnOnce(&mut Settings),
+) -> Running {
+    start_at(SystemTime::now, frames, key, no_domains(), audit, change)
+}
+
+/// A daemon with this clock.
+fn start_at(
+    clock: fn() -> SystemTime,
+    frames: impl Frames,
+    key: TlsKey,
+    domains: Domains,
     audit: FakeAudit,
     change: impl FnOnce(&mut Settings),
 ) -> Running {
@@ -234,7 +253,9 @@ fn start_with(
     let mut settings = settings(mine);
     change(&mut settings);
     let (entries, kept) = (Arc::clone(&audit.entries), Arc::clone(&audit.kept));
-    let daemon = Arc::new(Daemon::new(settings, key, frames, audit).unwrap());
+    let mut daemon = Daemon::new(settings, key, domains, frames, audit).unwrap();
+    daemon.clock = clock;
+    let daemon = Arc::new(daemon);
     thread::spawn(move || {
         runtime().block_on(async {
             serve(UnixListener::from_std(listener).unwrap(), daemon).await;
@@ -293,23 +314,31 @@ const OVER_LIMIT: Reply = Reply::Refused(2);
 const WRONG_VALUE: Reply = Reply::Refused(3);
 const FAILED: Reply = Reply::Refused(4);
 
-fn read_reply(stream: &mut impl Read) -> io::Result<Reply> {
+/// One whole answer of at most `largest` bytes, or nothing at the end of the stream.
+fn read_answer(stream: &mut impl Read, largest: usize) -> io::Result<Option<Vec<u8>>> {
     let mut bytes = vec![0];
     if stream.read(&mut bytes)? == 0 {
-        return Ok(Reply::Closed);
+        return Ok(None);
     }
     bytes.resize(4, 0);
     stream.read_exact(&mut bytes[1..])?;
     let len = u32::from_be_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]);
     let end = 4 + usize::try_from(len).unwrap();
-    assert!(end <= KeydToSession::LARGEST_FRAME);
+    assert!(end <= largest);
     bytes.resize(end, 0);
     stream.read_exact(&mut bytes[4..])?;
+    Ok(Some(bytes))
+}
+
+fn read_reply(stream: &mut impl Read) -> io::Result<Reply> {
+    let Some(bytes) = read_answer(stream, KeydToSession::LARGEST_FRAME)? else {
+        return Ok(Reply::Closed);
+    };
     let mut budget = inkfold_evp::Budget::new(KeydToSession::LARGEST_FRAME);
     let Ok(Some((answer, used))) = KeydToSession::read(&bytes, &mut budget) else {
         panic!("a broken answer: {bytes:02x?}");
     };
-    assert_eq!(used, end);
+    assert_eq!(used, bytes.len());
     Ok(match answer {
         KeydToSession::TlsSignature(answer) => Reply::Signature(answer.signature.to_vec()),
         KeydToSession::Refused(code) => Reply::Refused(code.into()),

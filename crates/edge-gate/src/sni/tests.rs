@@ -183,6 +183,16 @@ fn malformed_records() {
 }
 
 #[test]
+fn the_longest_record() {
+    let answer = |fragment: usize| {
+        let input = of_size(fragment + 5);
+        feed(&input, &[input.len()], Budget::new(2 * BYTES, ITEMS)).0
+    };
+    assert_eq!(answer(1 << 14), name(NAME));
+    assert_eq!(answer((1 << 14) + 1), Answer::Malformed);
+}
+
+#[test]
 fn malformed_messages() {
     let sni = |data: &[u8]| hello(&[extension(0, data)]);
     let body = |rest: &[u8]| client_hello(&[&start()[..], rest].concat());

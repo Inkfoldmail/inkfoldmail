@@ -172,6 +172,13 @@ fn inv_5_the_tables_stay_small_under_a_flood_and_no_live_ban_is_lost() {
         (limits.most_failures(), limits.most_bans()),
         (32_000, 6_200)
     );
+    // A connection can fail a whole deadline after the ban began: 32 minutes.
+    let hello_deadline = MINUTE;
+    let limits = Limits::new(Numbers {
+        hello_deadline,
+        ..NUMBERS
+    });
+    assert_eq!(limits.most_bans(), 6_400);
     // Smaller tables, or the test takes minutes: one minute, and 16 minutes.
     let mut limits = Limits::new(Numbers {
         window: MINUTE,

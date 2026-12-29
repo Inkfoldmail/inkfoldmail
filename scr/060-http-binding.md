@@ -707,7 +707,7 @@ Names carry the ids of the invariants. *Each side* means just below and just abo
 
 **The client library (it needs a card)**
 
-21. The answer to a refresh that was given up, or that began before a login, arrives late: it is dropped. Both tokens of the new pair get *`invalid_token`*: the kept one is sent once, and only then the password is asked for, unless the `Date` rule of decision 5 holds: then the kept one is not sent (*corrected*). Two processes of one client that want to refresh together send one refresh. After a refresh with the token of the newest pair only that token is kept. A logout that gets no answer, `429`, `403`, `500` or `503`: the tokens are still stored; after `204` none is, the kept one included.
+21. The answer to a refresh that was given up, or that began before a login, arrives late: it is dropped. Both tokens of the new pair get *`invalid_token`*: the kept one is sent, with the retries of decision 5, and the password is asked for only when it gets *`invalid_token`*, unless the `Date` rule of decision 5 holds: then the kept one is not sent (*corrected*). Two processes of one client that want to refresh together send one refresh. After a refresh with the token of the newest pair only that token is kept. A logout that gets no answer, `429`, `403`, `500` or `503`: the tokens are still stored; after `204` none is, the kept one included.
 
 ## What this does not decide
 

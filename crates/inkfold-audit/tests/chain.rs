@@ -216,6 +216,18 @@ fn a_hash_of_another_length_is_refused() {
     }
 }
 
+#[test]
+fn one_bit_in_the_last_byte_of_a_hash_counts() {
+    let mut rows = four();
+    let kept = check(&rows).unwrap();
+    let mut other = kept;
+    other.hash[31] ^= 1;
+    assert_eq!(kept.compare(&other), Arrived::Fork);
+
+    rows[3].hash[31] ^= 1;
+    assert_eq!(check(&rows), Err((3, Error::WrongHash)));
+}
+
 /// The order that the documentation of `Error` gives.
 #[test]
 fn the_first_of_several_faults_is_reported() {

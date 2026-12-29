@@ -55,6 +55,9 @@ pub enum Arrived {
 impl Head {
     /// The head after `entry` is added.
     ///
+    /// Its `seq` is always one more than the old one, so no entry can have the number 0. Which entry `seq`
+    /// counts from is still open (SCR-036, card T27d).
+    ///
     /// # Errors
     ///
     /// [`Error::SeqExhausted`].

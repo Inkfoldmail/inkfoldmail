@@ -138,7 +138,7 @@ card's own branch and arrives here when that card merges.
 | [T30c](../plan/tasks/T30.md) | closing `system.db` and `auth.db` after a restore | none | none | waits for SCR-078 (proposed) |
 | [T30d](../plan/tasks/T30.md) | the edge remembers how far the vault had come (outline) | none | none | waits for SCR-087 (not written), T27d, T15g3 and T20d |
 | [T30e](../plan/tasks/T30.md) | the restore drill, `fsck`, `support-bundle` (outline) | none | none | waits for T20d and SCR-001 |
-| [T30f](../plan/tasks/T30.md) | the admin socket of `vault-core` (outline) | none | none | waits for a request of its own, whose number the CTO gives |
+| [T30f](../plan/tasks/T30.md) | the admin socket of `vault-core` (outline) | none | none | waits for SCR-093 (reserved, not written) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b](../plan/tasks/T32.md) | migrations across all databases at start-up | none | none | card on `main`, not started |
 | [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db`, `142-system-db-open` | 93, 111 | merged (93), and the log settled at the opening (111) |
@@ -160,7 +160,7 @@ card's own branch and arrives here when that card merges.
 | [T44e2](../plan/tasks/T44.md) | `init`, whole (outline) | none | none | waits for SCR-086 (proposed), T27c, T13d and T45b |
 | [T45a](../plan/tasks/T45.md) | the release build, checked | `155-t45a-release-build` | 120 | in review |
 | [T45b](../plan/tasks/T45.md) | the edge under systemd | none | none | card written, not released |
-| [T45c](../plan/tasks/T45.md) | the vault's image and its Compose file | none | none | waits for the CTO's ruling on INV-15 and FR-18, and for T44e1 and T30a |
+| [T45c](../plan/tasks/T45.md) | the vault's image and its Compose file | none | none | held for a request on INV-15 and FR-18 (owed, no number); then T44e1 and T30a |
 | [T45d](../plan/tasks/T45.md) | the real start of both hosts, joined (outline) | none | none | waits for T13b2, T15g4, T12c5, T39, T20d and T22d3; on real hosts also for the CEO (G5) |
 | [T45e](../plan/tasks/T45.md) | update metadata and client (outline) | none | none | after the first install |
 | [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for SCR-079 (proposed) and G3 |
@@ -248,5 +248,6 @@ here, so the heading stands for every split.
 ## Change requests on a branch that the work above waits for or may meet
 
 - SCR-078 (backup and restore), SCR-079 (the web address) and SCR-086 (the sets of `doctor`, the first DNS records) are
-  proposed, in the pull request that brings T30, T45 and T48. SCR-087 (the edge's memory of the vault) is not written.
+  proposed, in the pull request that brings T30, T45 and T48. SCR-087 (the edge's memory of the vault) and
+  SCR-093 (the admin socket) are not written.
 - SCR-033 (the signed configuration, T27c) is on `36-scr-config`, not on `main`. T13b2 and T15g4 wait for it.

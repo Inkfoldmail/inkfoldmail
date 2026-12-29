@@ -3,11 +3,11 @@
 - Status: **proposed.** Nothing here is in force and nothing here is built. The CTO took decisions 1 to 4 as the working reading on 2026-12-29; they are accepted only after a Fable 5.2 check. Decision 5 becomes a request of its own, SCR-087, to be written with card T30d. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". The changes and the CTO's rulings on them are worked in; **the new text has not been checked again**
-- Spec sections changed: B3.1 (rows `vault-core` and `vault-auth`), B3.2 (step 3), B3.3 ("Migration failure"), B5.5 ("Migrations", "Backup"). New: the bytes of the manifest. **SCR-063 (accepted) is changed too:** a second function writes `device_index.revoked` (R1)
+- Spec sections changed: B3.1 (rows `vault-core` and `vault-auth`), B3.2 (step 3), B3.3 ("Migration failure"), B5.5 ("Backup"). "Migrations" is SCR-072's. New: the bytes of the manifest. **SCR-063 (accepted) is changed too:** a second function writes `device_index.revoked` (R1)
 - Protected parts touched: none in B0.9 by decisions 1 to 4. INV-4 and INV-11 are applied and not changed. *Near one:* R3 lives with B5.1's "It rejects lower versions", and "Incoming mail" uses a `Nack` of SCR-085 (accepted); no line of either changes. Decision 5, which touches EVP, is only named here
 - **It leans on the recovery route, which is not accepted:** SCR-070 and SCR-071 (proposed, pull request 128). Without it nobody comes back after a restore, so no restore with real accounts before it is on `main`
 - Human review needed: none beyond the CTO. The manifest is hashed and not signed. SCR-087 will meet WC-11, which is the CEO's (ADR-007, point 8 (b), proposed)
-- Sources: B3.1 to B3.3, B5.5, B5.9; SCR-038, 059, 062, 063 (accepted); the CEO's directive of 2026-12-28, demonstration 4, "During an outage" and R-36; H29, H33, H36, H38 (`adr/000-decisions.md`); T32, OP-7, OP-8, OP-9, OP-11; SCR-082 (accepted), 1.7, 1.10 and 2.3; SCR-088 (proposed), decision 4. **No authority:** ADR-007 and design C (proposed). ADR-007 says of its point 8 that it is "not to be built on yet"
+- Sources: B3.1 to B3.3, B5.5, B5.9; SCR-038, 059, 062, 063 (accepted); the CEO's directive of 2026-12-28, demonstration 4, "During an outage" and R-36; H29, H33, H36, H38 (`adr/000-decisions.md`); T32, OP-7, OP-8, OP-9, OP-11; SCR-082 (accepted), 1.7, 1.10 and 2.3; SCR-088 (accepted), decision 4; SCR-072 (accepted, pull request 124), change 6. **No authority:** ADR-007 and design C (proposed). ADR-007 says of its point 8 that it is "not to be built on yet"
 
 *Quoted*, *read* (in code on `main`), *worked out*, *judgment* and *recalled* are what they say. Nothing was run but the hashes of the example.
 
@@ -45,11 +45,11 @@ A backup is old. Put back, it makes a revoked phone valid again, and a spent tok
 
 **The rules.**
 - **S1. Stopped, and proved.** `vault-core` holds an exclusive lock (`File::try_lock`, as SCR-059, S3) on the directory `/data` for its whole life, `vault-auth` on `/data/auth`. The tool takes both or ends.
-- **S2. The set** is `/data/snapshots/<YYYYMMDDThhmmssZ>/`, UTC, with the layout of `/data` below it and the file `manifest`. A `-wal` file belongs to the set, because a killed process leaves rows in it; a `-shm` does not. Not in it, by name and only directly under `/data`: `snapshots`, `replaced-*`, `incoming-*`, `lost+found`, the reserve file `/data/reserve` (the outline of T20d1 names it), and the marks `unserved` (also in `auth`) and `restoring`. Everything else that lies there is in the set, also a file that nobody knows. A name that the manifest cannot write ends the run and nothing is made. **The other marks of decision 3 are in the set:** a backup made between a restore and the next start must not lose the closing.
+- **S2. The set** is `/data/snapshots/backup-<YYYYMMDDThhmmssZ>/`, UTC, with the layout of `/data` below it and the file `manifest`. A `-wal` file belongs to the set, because a killed process leaves rows in it; a `-shm` does not. Not in it, by name and only directly under `/data`: `snapshots`, `replaced-*`, `incoming-*`, `lost+found`, the reserve file `/data/reserve` (the outline of T20d1 names it), and the marks `unserved` and `restoring`. Everything else that lies there is in the set, also a file that nobody knows. A name that the manifest cannot write ends the run and nothing is made. **The other marks of decision 3 are in the set:** a backup made between a restore and the next start must not lose the closing.
 - **S3. Blob files are hard links,** everything else is copied. A blob is never changed in place (*read*: `inkfold-store` writes it under `tmp` and renames it). If the file system refuses the link, the file is copied.
 - **S4. Whole or not there.** The set is written under `.<name>.part`, every file and directory is synced, the manifest is last, then rename, then sync of `snapshots`. A `.part` found by the next run is removed.
-- **S5. Age.** B5.5 promises "at most 35 days". After a new set is whole, the tool removes sets above the number to keep (3, *judgment*) and every set older than 35 days, never the one named in the mark `unserved` (decision 4). A copy made elsewhere needs the same limit; the runbook sets it.
-- **S6. Encryption.** The set itself is plain files: sealed mail, metadata, password records and the vault's keys. It leaves the machine only through a tool that encrypts (B5.5 names restic): "Backups are encrypted" is about that copy. The 35 days of S5 hold for the local set, and mail in it is sealed as it is in `/data`. `/data/snapshots` is mode 0700, owner root. **`backup`, `restore` and `rollback` run as root, with the vault stopped:** they read both owners' files and give them back their owners. The id 47203 of `inkfoldmail-admin` (SCR-074, proposed) is for commands that talk to a running vault (*reading*).
+- **S5. Age.** B5.5 promises "at most 35 days". After a new set is whole, the tool removes sets **named `backup-<time>`** above the number to keep (3, *judgment*) and every set older than 35 days, never the one named in the mark `unserved` (decision 4). A copy made elsewhere needs the same limit; the runbook sets it.
+- **S6. Encryption.** The set itself is plain files: sealed mail, metadata, password records and the vault's keys. It leaves the machine only through a tool that encrypts (B5.5 names restic): "Backups are encrypted" is about that copy. The 35 days of S5 hold for the local set, and mail in it is sealed as it is in `/data`. `/data/snapshots` is mode 0700 and `vault-core`'s, because `vault-core` writes its own copies there (SCR-072); each `backup-<time>` in it is root's, 0700. The tool follows no link there and creates only new names. **`backup`, `restore` and `rollback` run as root, with the vault stopped:** they read both owners' files and give them back their owners. The id 47203 of `inkfoldmail-admin` (SCR-074, proposed) is for commands that talk to a running vault (*reading*).
 
 ## Decision 2. The manifest
 
@@ -98,7 +98,7 @@ The contents are the texts `example body` and `example system`, each with `\n`, 
 
 *Judgment*, high confidence for the pilot. SCR-087 may later spare members the words when nothing had changed. What would change A: a restore more than once or twice a year.
 
-- **R1.** Every row of `device_index` gets `revoked` = 1. Nothing sets it back; a member's device comes back under a new id. **This is a second writer of `revoked`.** SCR-063 has `revoke` "for one reason only, a reused refresh token"; `close_all` of card T30c is the other, runs without a caller and before anybody is served, and can do nothing else.
+- **R1.** Every row of `device_index` gets `revoked` = 1. Nothing sets it back; a member's device comes back under a new id. **This is a second writer of `revoked`.** SCR-063 has `revoke` "for one reason only, a reused refresh token"; `close_all` of card T30c is the other, runs without a caller and before anybody is served, and can do nothing else. It also revokes a remembered browser that has a row there; that is accepted, since a recovery revokes every browser anyway (SCR-082; *the CTO, 2026-12-29*).
 - **R2.** In `auth.db`, one transaction:
   - every `refresh_token` and `access_token` row is deleted;
   - **every password record is closed: the `record` in `credential` is overwritten with 192 zero bytes, and the row stays.** `vault-auth` treats such a record as none: a login meets the dummy record, on the web page too. *Why the row stays:* `recovery_key` hangs on it with `ON DELETE CASCADE` (SCR-070), and without that key the member's words open nothing on this vault. *Why zeros:* they are no valid record (*recalled*: OPAQUE refuses the zero group element; a test shows it), the old record is gone from the file, and no column is added. The recovery replaces the record, as for a forgotten password (H36);
@@ -106,7 +106,7 @@ The contents are the texts `example body` and `example system`, each with `\n`, 
   - `device_key` rows of apps stay, "so that it can be told" (SCR-062). `recovery_key`, `web_access` and `web_wrap` stay.
 - **R3.** `vault-core` sends the edge **no Directory** until an owner has confirmed the addresses. The edge goes on with the one it holds, which is newer than the backup, until that expires, and then defers (`451`). That is the directive's "defer uncertain routes".
   - *The version after it* is SCR-088's, decision 4: the vault's clock in whole seconds, higher than the last one issued, **never above its own clock**, so at most one issue a second. The clock is above what the edge holds, because no vault that kept the rule was ever ahead of it. If the last version in the backup is ahead of the clock, the vault waits.
-  - *Suspensions made since the backup are gone.* The owner compares, **after the start and not in the tool**, which opens no database: once an owner is back with the recovery words, the owner's own program lists the accounts with their state through the administration door of the vault (`Account/get`, SCR-073, proposed) and suspends again what has to be.
+  - *Suspensions made since the backup are gone.* The owner compares, **after the start and not in the tool**, which opens no database: once an owner is back with the recovery words, the owner's own program lists the accounts with their state through the administration door of the vault (`Account/get`, SCR-073, accepted) and suspends again what has to be.
 - **R4.** The sender relays no `submission` whose `updated` is not later than the time of the restore. The member sees it as held and decides. No row is changed, so no account database is opened for this.
 - **R5.** An app that enrols again starts with an empty store. As every device is new, no old state string can arrive.
 - **R6.** Every open invite counts as expired.
@@ -138,12 +138,31 @@ While `restoring` is there `vault-core` does not start. `vault-auth` cannot see 
 
 ## Decision 4. A rollback right after a failed upgrade closes nobody
 
-`backup` ends by writing `/data/unserved` with the name of the set. `vault-core` removes it, and syncs, after its migrations and **before it opens any listener or link**. `backup` writes a second one, `/data/auth/unserved`, for `vault-auth`, **which removes its own** after its migrations and before it binds its socket. Neither can remove the other's, and only `/data/unserved` decides about a rollback: `vault-auth` serves nobody but `vault-core`. So while the mark is there, nobody was served since the set was made, and nothing can have been revoked.
+**The copy before a migration is not this request's.** *Ruled by the CTO, 2026-12-29:* SCR-072 (accepted, pull request 124), change 6, stands. Before a migration `vault-core` itself copies the databases into a folder under `/data/snapshots`. In force today for `system.db`; for the account databases it waits for the CEO's answer (question A there). No second copy is made here, and **no program asks for a `backup` before it migrates.** `backup` stays the operator's own act. Before an upgrade it is recommended: SCR-072's folder has no blobs and no `auth.db`.
 
-- `rollback <set>` is `restore` of a set on this disk. If `unserved` names that set, the marks of decision 3 are not written. In every other case it is a restore, with all of decision 3.
-- `vault-core` and `vault-auth` migrate only if a set was made: a migration is pending and `unserved` (for `vault-auth`: its own copy `/data/auth/unserved`) is missing → the start ends with "make a backup first". That replaces step 1 of "Migrations" and answers T32, OP-8: a loop of failing starts makes no second set. OP-11 is answered for copies: nobody copies a database of another process.
+**Two kinds of folder in `/data/snapshots`:**
 
-*Judgment*, high confidence. *Read:* B3.2 has the migration check before both processes serve.
+| | `<time>.partial`, `.open`, `<time>` | `backup-<time>` |
+|---|---|---|
+| Made by | `vault-core` at a start (SCR-072) | `backup` (decision 1) |
+| Holds | databases only, no manifest | everything of S2, with a manifest |
+| Removed by | `vault-core`, after 35 days | the next `backup` (S5) |
+
+Neither program touches the other's names: SCR-072 leaves folders with a name of another form alone (its card T32b2), and so does S5.
+
+**`rollback --data <dir> <folder>` takes one of two:**
+
+1. **`<time>.open`: the migration did not end.** SCR-072 takes the ending away before anybody is served, so the ending itself proves that nobody was served since the copy (*worked out*). Only the databases in that folder are put back. Blobs, `auth.db` and every mark stay as they are, and nothing is closed.
+   - *The steps:* copy the folder to `incoming-<time>` and sync; write the mark `restoring` with the word `databases`; for each file in `incoming-<time>`, move the live file, its `-wal` and its `-shm`, each if it is there, to `replaced-<time>/`, then move the copy into its place; sync; remove the mark. **The old `-wal` must go:** SQLite would play it into another file. A second run skips what is no longer in `incoming-<time>`.
+   - The folder keeps its `.open`. The old program then finds nothing to migrate and closes it itself; the new one finds the set it needs.
+   - *Checked first:* `system.db` is in the folder, and no file is shorter than 100 bytes. There is no manifest; SCR-072 checked each copy when it was made.
+2. **`backup-<time>`:** this is `restore` of a set on this disk. `backup` ends by writing `/data/unserved` with the name of the set, and `vault-core` removes it, and syncs, after its migrations and **before it opens any listener or link**. If `unserved` names this set, nobody was served since, nothing can have been revoked, and the marks of decision 3 are not written. In every other case all of decision 3 holds. `vault-auth` needs no mark of its own: it serves nobody but `vault-core`, and it never waits for a `backup`.
+
+**A `<time>` without an ending is refused** (*the drafter's choice*). The vault may have served since; its databases beside today's blobs and today's `auth.db` would be no state that ever was, and the blobs of newer mail would then be swept. The way back is `restore` of a `backup-<time>`. *What it costs:* an operator who made no `backup` can undo a failed migration, but not a finished upgrade.
+
+**A `restore`, or a `rollback` to a `backup-<time>`, takes the ending from a `.open` that is there,** before it removes the mark `restoring`. Otherwise the next start would take that older copy for its own and make none.
+
+`auth.db` has one version. Its own copy, by `vault-auth`, is owed before its second (SCR-062, SCR-072).
 
 ## Decision 5, not taken here: the edge remembers how far the vault had come
 
@@ -170,28 +189,34 @@ The edge can lie, and gets only that members are shut out; it can stop all mail 
 4. **Restore of an old set after:** a revocation, a refresh, a password change, a cancelled message, a used invite. The old device, the old token and the old password get nothing; the message does not go out; stored mail is there. **Then the 24 words bring the member back.**
    With SCR-082's tables: a session that forgets has no row; a remembered browser has both rows, no `part` and no token, and `/auth/login/*` refuses its id; after the recovery it is revoked.
 5. A kill between the closing and the removal of the mark; then a start.
-6. `rollback` with `unserved` keeps every login. The same after `vault-core` has served once closes them.
-7. A migration without `unserved` does not run. A backup made after a restore and before the next start, then a rollback to it: everything is still closed.
-   A second upgrade without a second `backup`: neither process migrates, `vault-auth` included.
+6. `rollback` to a `backup-<time>` that `unserved` names keeps every login. The same after `vault-core` has served once closes them. `rollback` to a `.open` keeps every login too, with a kill at every step, and the old `-wal` is not played into the copy.
+7. A migration runs without a `backup`. `rollback` to a `<time>` without an ending is refused and changes nothing. After a `restore` with a `.open` present the next migration makes a new copy. `backup` leaves SCR-072's folders alone, also those older than 35 days. A backup made after a restore and before the next start, then a rollback to it: everything is still closed.
 8. `restore` refuses while either lock is held, and has then changed nothing. The set is still whole after it.
 9. A volume with `lost+found`, a reserve file and an old `replaced-*`: none is in the set or is moved.
 10. A clock behind the backup's last version: no Directory goes out until it has passed.
 
 ## Text for the spec
 
-- **B5.5, "Migrations", step 1:** "`inkfoldmail-admin backup` makes a set of all databases and blobs while the vault is stopped. No migration runs without one."
-- **B5.5, "Backup":** "A set is `/data/snapshots/<time>`: copies of the databases, links to the blobs, and one manifest with the SHA-256 of every file. An encrypting tool such as restic carries it away. The signature (E-7) comes later; until then the hash of the manifest is noted outside the backup and `restore` asks for it. The restore drill checks it. Sets are kept at most 35 days. What comes out of a set is stored mail and never a permission: after a restore every device is revoked, every token is deleted, every password record is closed, every web session is ended, open invites are expired, no older submission is relayed, and no Directory is sent until an owner has confirmed the addresses."
-- **B3.1:** `vault-core`: "`/data` without `/data/auth` and without writing in `/data/snapshots`"; `vault-auth`: "`/data/auth`". Each locks its directory and reads and removes the marks in it. A row for `inkfoldmail-admin`: "`backup`, `restore`, `rollback`: as root, no network, only while both are stopped".
+- **B5.5, "Backup":** "`inkfoldmail-admin backup` makes a set of everything while the vault is stopped; it is recommended before an upgrade. A set is `/data/snapshots/backup-<time>`: copies of the databases, links to the blobs, and one manifest with the SHA-256 of every file. An encrypting tool such as restic carries it away. The signature (E-7) comes later; until then the hash of the manifest is noted outside the backup and `restore` asks for it. The restore drill checks it. Sets are kept at most 35 days. What comes out of a set is stored mail and never a permission: after a restore every device is revoked, every token is deleted, every password record is closed, every web session is ended, open invites are expired, no older submission is relayed, and no Directory is sent until an owner has confirmed the addresses."
+- **B3.1:** `vault-core`: "`/data` without `/data/auth`"; `vault-auth`: "`/data/auth`". Each locks its directory and reads and removes the marks in it. A row for `inkfoldmail-admin`: "`backup`, `restore`, `rollback`: as root, no network, only while both are stopped".
 - **B5.7, after SCR-063's sentence on `revoke`:** "A closing after a restore sets `revoked` for every device, before anybody is served. Nothing else writes it."
 - **B3.2, step 3:** "after its migrations and before it serves, each of the two carries out a closing that a restore has left."
-- **B3.3, "Migration failure":** add "If the vault has served since that snapshot, this is a restore."
+- **B3.3, "Migration failure":** add "This works while the migration has not ended. If the vault has served since, only a `restore` of a backup does."
 
-## Effects elsewhere, and what I would have ruled
+## Open: owed before real mail
 
-1. **SCR-072 (proposed), change 6, and decision 4 cannot both stand.** There `vault-core` copies the databases itself before a migration, into `/data/snapshots/<time>.partial` and `.open`. Here nobody migrates without a `backup`, and `snapshots` is root's. *Recommended:* one way only, this one (*judgment*, medium): it has the blobs, `auth.db` and a manifest, and a rollback needs one kind of set. The other way needs no hand before an upgrade. **The CTO rules.** Until then T30a and T32b's migration cards build on different texts.
-2. **SCR-082 (accepted) and R1.** SCR-082 lets a remembered browser *rest* after a restore, so that the next confirmed login takes the same entry. R2 does that in `auth.db`. But if such a browser has a row in `device_index`, R1 revokes it there: `system.db` does not say what kind a device is, and the tool opens nothing. In effect nothing is lost: after a restore every app is revoked, so nobody can confirm a browser before a recovery, and a recovery revokes every browser for good (SCR-082, 1.10). *Recommended:* SCR-082's card says that "rests" after a restore ends with the recovery. The other way is a question from `vault-core` to `vault-auth` for the web ids before R1.
+**A member whose device list changed after the backup** (*the CTO, 2026-12-29: owed before real mail*). The restored vault has the older list and the older KeyBundle, and the recovery builds the next ones on them. Their versions can then be lower than the highest that the edge has accepted for this account, and the edge refuses a lower KeyBundle (SCR-049; B5.1, "It rejects lower versions").
+
+*What the member would see* (*worked out*): the 24 words are taken, the old mail is there, and everything looks well. New mail still comes until the KeyBundle that the edge holds expires. **Then nothing new arrives, and nothing on the screen says why.** The edge answers `451`, the senders try again, and after some days they get the message back (*recalled*: often four or five).
+
+*What is owed:* a rule in SCR-071 by which the recovery signs above the edge's version, and until then a line that tells the member and the owner that the edge refuses the bundle. *Recommended* (*judgment*, medium): the edge tells the vault its highest version when it refuses, and the app signs above it, with a limit on the jump, because the edge is not trusted.
+
+## Effects elsewhere
+
+1. **SCR-072, change 6,** makes the copy before a migration (*ruled by the CTO*, decision 4). For its cards: `/data/snapshots` is `vault-core`'s, and `rollback` relies on `.open` being gone before anybody is served.
+2. **SCR-082 and R1.** *Ruled by the CTO, 2026-12-29:* R1 may revoke remembered browsers in `device_index`, since a recovery revokes every browser anyway (SCR-082, 1.10).
 3. **SCR-070 (proposed).** `recovery_key` must survive R2, which is why the record is overwritten and not deleted. If that table ever hangs on something else, R2 has to be read again.
-4. **A member whose device list changed after the backup.** The recovery builds the next list on the old one, so its version can be below the one that the edge knows, and the edge refuses the KeyBundle (INV-16). That member's mail waits. SCR-069 and SCR-071 have no answer yet (*open*).
+4. **SCR-069 and SCR-071** have no answer yet for the point under "Open".
 5. **SCR-063** gains the second writer (R1). **SCR-074** has the locks first in its step 7, as S1 needs them.
 6. **Cards:** T22d3 and T20d1 (locks, closing, marks), T25 (R4), T17 (`Nack` 3), T34 (R3), T37 (R6 and the recovery).
 

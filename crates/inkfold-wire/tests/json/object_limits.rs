@@ -76,6 +76,76 @@ fn a_name_is_that_of_its_variant() {
     assert_eq!(failure("undelivered"), Ok(SubmissionFailure::Undelivered));
 }
 
+/// Each value beside its text, both ways.
+macro_rules! assert_variants {
+    ($($value:expr => $name:literal,)*) => {$(
+        assert_eq!($value.as_str(), $name);
+        assert_eq!(read_as(concat!('"', $name, '"')), Ok($value));
+    )*};
+}
+
+/// A handler that is asked for `pkesk` must not see `Envelope`.
+#[test]
+fn a_property_is_that_of_its_variant() {
+    assert_variants! {
+        MailboxProperty::Id => "id",
+        MailboxProperty::Role => "role",
+        MailboxProperty::EncName => "encName",
+        MailboxProperty::ParentId => "parentId",
+        MailboxProperty::Sort => "sort",
+        EmailProperty::Id => "id",
+        EmailProperty::BlobId => "blobId",
+        EmailProperty::Pkesk => "pkesk",
+        EmailProperty::Envelope => "envelope",
+        EmailProperty::Routing => "routing",
+        EmailProperty::EdgeSig => "edgeSig",
+        EmailProperty::SealEpoch => "sealEpoch",
+        EmailProperty::MailboxIds => "mailboxIds",
+        EmailProperty::Keywords => "keywords",
+        EmailProperty::ReceivedHour => "receivedHour",
+        EmailProperty::SizeBucket => "sizeBucket",
+        EmailProperty::ThreadHint => "threadHint",
+        ThreadProperty::Id => "id",
+        ThreadProperty::EmailIds => "emailIds",
+        SubmissionProperty::Id => "id",
+        SubmissionProperty::RecipientCount => "recipientCount",
+        SubmissionProperty::HoldUntil => "holdUntil",
+        SubmissionProperty::State => "state",
+        SubmissionProperty::Failure => "failure",
+        SubmissionProperty::Updated => "updated",
+        KeyProperty::Id => "id",
+        KeyProperty::SubmissionKey => "submissionKey",
+    }
+}
+
+#[test]
+fn a_value_gives_its_own_text() {
+    assert_variants! {
+        MailboxRole::Inbox => "inbox",
+        MailboxRole::Junk => "junk",
+        MailboxRole::Sent => "sent",
+        MailboxRole::Drafts => "drafts",
+        MailboxRole::Trash => "trash",
+        MailboxRole::Archive => "archive",
+        Keyword::Seen => "$seen",
+        Keyword::Flagged => "$flagged",
+        Keyword::Answered => "$answered",
+        Keyword::Forwarded => "$forwarded",
+        Keyword::Draft => "$draft",
+        EmailSortProperty::ReceivedHour => "receivedHour",
+        SubmissionState::Held => "held",
+        SubmissionState::Queued => "queued",
+        SubmissionState::Sending => "sending",
+        SubmissionState::Delivered => "delivered",
+        SubmissionState::Failed => "failed",
+        SubmissionState::Canceled => "canceled",
+        SubmissionFailure::KeyExpired => "keyExpired",
+        SubmissionFailure::Refused => "refused",
+        SubmissionFailure::Undelivered => "undelivered",
+        Cancel::Canceled => "canceled",
+    }
+}
+
 #[test]
 fn inv_7_a_wrong_property_is_not_in_the_error_of_its_list() {
     assert_error_hides::<MailboxProperty>("MARKER");

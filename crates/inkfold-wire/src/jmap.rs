@@ -59,7 +59,9 @@ macro_rules! closed_list {
         }
 
         impl $name {
-            const fn as_str(self) -> &'static str {
+            /// The text of the value, as it stands in JSON between the quotes.
+            #[must_use]
+            pub const fn as_str(self) -> &'static str {
                 match self {
                     $(Self::$variant => $text,)*
                 }

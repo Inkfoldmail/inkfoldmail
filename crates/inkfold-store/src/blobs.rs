@@ -10,6 +10,8 @@ use crate::names::{self, AccountPaths, BlobPaths};
 use crate::{AccountUuid, BlobId, Budget, StoreError};
 
 #[cfg(test)]
+mod files;
+#[cfg(test)]
 mod model;
 #[cfg(test)]
 mod tests;
@@ -25,7 +27,11 @@ static RENAMING: Mutex<()> = Mutex::new(());
 ///
 /// Step 1 of the commit protocol is `put_tmp`, then `commit`. The caller calls `commit` only after its own
 /// `put_tmp` of that id returned success: the store does not remember which temporary files are whole.
-pub trait BlobStore: Send + Sync {
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the only caller is T16b's MessageStore")
+)]
+pub(crate) trait BlobStore: Send + Sync {
     /// Writes a new temporary file and syncs it. On an error nothing is kept.
     ///
     /// # Errors
@@ -64,20 +70,20 @@ pub trait BlobStore: Send + Sync {
 ///
 /// It never makes the directory of an account, so a late write cannot bring a deleted account back. Only
 /// one process may write below `<data>`: `vault-core` (spec B3.1).
-pub struct FsBlobStore {
+pub(crate) struct FsBlobStore {
     data: PathBuf,
     disk: Box<dyn Disk>,
 }
 
 /// What a sweep did.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Swept {
+pub(crate) struct Swept {
     /// Committed blobs deleted.
-    pub blobs: u64,
+    pub(crate) blobs: u64,
     /// Temporary files deleted.
-    pub temporary: u64,
+    pub(crate) temporary: u64,
     /// Files and directories that this crate did not name. They were left alone.
-    pub unknown: u64,
+    pub(crate) unknown: u64,
 }
 
 struct Entry {
@@ -105,7 +111,11 @@ impl Entry {
 impl FsBlobStore {
     /// `data` is the vault's `/data`.
     #[must_use]
-    pub fn new(data: PathBuf) -> Self {
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the only caller is T16b's MessageStore")
+    )]
+    pub(crate) fn new(data: PathBuf) -> Self {
         Self {
             data,
             disk: Box::new(OsDisk),
@@ -126,7 +136,11 @@ impl FsBlobStore {
     ///
     /// # Errors
     /// Files deleted before the error stay deleted. The sweep can be repeated.
-    pub fn sweep(
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "the only caller is T16b's MessageStore")
+    )]
+    pub(crate) fn sweep(
         &self,
         a: AccountUuid,
         now: SystemTime,

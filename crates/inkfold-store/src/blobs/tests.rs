@@ -1,4 +1,4 @@
-//! Crashes and failures at every step, on the model disk. The tests on real files are in `tests/`.
+//! Crashes and failures at every step, on the model disk. The tests on real files are in `files.rs`.
 
 use std::io::{ErrorKind, Read};
 use std::path::{Path, PathBuf};

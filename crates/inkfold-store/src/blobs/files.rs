@@ -1,3 +1,5 @@
+//! The store on a real directory.
+
 use std::fs;
 use std::io::{self, ErrorKind, Read};
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -7,7 +9,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, SystemTime};
 
-use inkfold_store::{AccountUuid, BlobId, BlobStore, Budget, FsBlobStore, StoreError, Swept};
+use super::{BlobStore, FsBlobStore, Swept};
+use crate::{AccountUuid, BlobId, Budget, StoreError};
 
 const ALICE: AccountUuid = AccountUuid([
     0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
@@ -28,7 +31,8 @@ struct Vault {
 
 impl Vault {
     fn new(test: &str) -> Self {
-        let data = Path::new(env!("CARGO_TARGET_TMPDIR")).join(test);
+        let data =
+            std::env::temp_dir().join(format!("inkfold-store-{}-{test}", std::process::id()));
         if data.exists() {
             fs::remove_dir_all(&data).unwrap(); // left by a run that failed
         }

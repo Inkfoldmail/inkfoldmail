@@ -171,7 +171,6 @@ SCR-054 counts 131,083 bytes for the reader: one whole piece (65,544) and its se
 
 By the CTO on 2026-12-29, as the working reading. *Judgment* unless marked.
 
-
 | # | Point | Ruling | Confidence of the draft |
 |---|---|---|---|
 | S1 | Refuse a record whose ids differ | Yes, both ids | High |

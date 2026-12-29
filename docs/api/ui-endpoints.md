@@ -23,10 +23,10 @@ Sources: `spec/SPEC.md` (sections named B*n*), the change requests in `scr/`, th
 | What | Endpoint | Mark |
 |---|---|---|
 | Session object | `GET /.well-known/jmap` (RFC 8620, 2.2) | Open: our path is not confirmed |
-| All mail, key, device and admin methods | `POST` to the session's `apiUrl` | Methods Fixed, path Open |
+| All mail, key, device and admin methods | `POST` to the session's `apiUrl` | Names Fixed, those of section 6 Built. Arguments and path Open |
 | Upload a blob | `POST` to the session's `uploadUrl` | Limits Built, path Open |
 | Download a blob | `GET` from the session's `downloadUrl` | Rule Built, path Open |
-| Live changes | WebSocket (RFC 8887) | Messages Fixed, path Open |
+| Live changes | WebSocket (RFC 8887) | `StateChange` Fixed. What a client may send, and the path, Open |
 | Sign in with a password | OPAQUE, two round trips | Cryptography Built, paths Open |
 | Refresh a token, sign out, change the password | – | Behaviour partly Fixed, paths Open |
 | Enrol, link a device, recover | – | Proposed (ADR-009), paths Open |
@@ -39,9 +39,13 @@ Read the URLs from the session object. Do not build them in the client.
 
 1. **The vault cannot read mail, so the UI does the cryptography.** The server returns ciphertext. Subject, sender, text, attachment
    names and mailbox names are readable only in the client. The server cannot search them, sort by them or show a snippet.
+   The server does see keywords, mailbox roles, which message is in which mailbox, the hour and the rough size. Never put private text, such
+   as the name of a label, in a keyword. The edge handles ordinary mail in plaintext for a moment, so do not write "end-to-end encrypted"
+   in the UI (ADR-020, Proposed).
 2. **Use the shared Rust crates** and do not write this again: `inkfold-wire`, `inkfold-crypto`, `inkfold-envelope`,
    `inkfold-pgp` and `inkfold-keybundle`. They are meant to build for `wasm32-unknown-unknown` and iOS (B4). There are no
-   JavaScript or Swift bindings yet.
+   JavaScript or Swift bindings yet. Not in them yet: reading the fields of an opened envelope (card T05d) and checking `edgeSig`. A
+   decrypted body is an ordinary MIME message, and no shared crate for clients parses it.
 3. **V1 has no web client** (ADR-020, Proposed). The pilot uses a command-line client. A browser UI needs a decision on who serves its
    code. B5.11 allows a web client in tailnet mode only.
 4. **Nothing here has been reviewed by a cryptographer.** Do not carry real mail.
@@ -58,7 +62,8 @@ certificates badly, so public mode is for native apps.
 
 ## 4. Signing in
 
-Every call needs three things: a registered device key, an access token, and a fresh proof signed for that one request.
+Every call after sign-in needs three things: a registered device key, an access token, and a fresh proof signed for that one request. The
+proof of a call that has no token yet (login, refresh, enrolment, recovery) is **Open**.
 
 ### 4.1 Password (OPAQUE, RFC 9807): Built on the server side
 
@@ -76,9 +81,10 @@ if you do not.
 - An unknown user and a wrong password look the same. Show one message for both.
 - After failures the server makes the account wait 1 s × 2ⁿ, at most 15 minutes, and allows 30 attempts an hour for each IP address
   (Fixed, B5.7).
-- **The password only signs in.** It does not decrypt mail. That takes a trusted device or the 24 recovery words (ADR-017, Proposed; it
-  replaces B5.7 and B6.1 here). Passkeys are out of V1.
-- An administrator cannot reset a forgotten password. Only the recovery words can (ADR-017).
+- **The password only signs in.** It does not decrypt mail. That takes a trusted device or the 24 recovery words (Fixed, SCR-007,
+  Change 6; it replaces those sentences of B5.7 and B6.1). Passkeys are out of V1 (ADR-017, ADR-020).
+- An administrator cannot reset a forgotten password. Only the recovery words can (ADR-017, Proposed; B5.7
+  still says that an admin can reset sign-in factors, though never read mail).
 
 ### 4.2 Tokens: Fixed (B5.7)
 
@@ -104,7 +110,7 @@ The proof is a compact JWS, signed with the device's Ed25519 key. It has exactly
 | | `jwk` | `{"kty":"OKP","crv":"Ed25519","x":"<public key>"}` |
 | Claims | `jti` | a new random text for each request |
 | | `htm` | the HTTP method, such as `POST` |
-| | `htu` | the URL without query and fragment, exactly as the server gives it |
+| | `htu` | the URL without query and fragment, exactly as the server gives it. The query is not signed, so put nothing in it that matters |
 | | `iat` | whole seconds since 1970 |
 | | `ath` | SHA-256 of the access token |
 | | `nonce` | the newest `DPoP-Nonce` from the server |
@@ -115,7 +121,9 @@ Hashes and keys are base64url without padding.
 - **A missing or old nonce is normal.** The server refuses the call and gives a new nonce. Make a new proof, with a new `jti` and `iat`,
   and send the call once more.
 - **Each retry needs a new `jti`.** The same proof twice is a replay.
-- **The device clock must be right.** A proof counts for at most 120 seconds.
+- **The device clock must be right.** The server has one limit for a proof that is too old and one for a time in the future. Together they
+  are at most 120 seconds (Fixed). The split is Open; the starting values are 60 and 60. A new nonce does not repair a wrong clock, so do
+  not try again in a loop.
 - `bh` covers the whole body, so hash an upload before you send it.
 - A worked example, byte by byte, is in `scr/045-dpop-proof-profile.md`.
 
@@ -125,10 +133,20 @@ Hashes and keys are base64url without padding.
 |---|---|---|
 | Invite | a new account | Scans the QR code or opens the `inkfoldmail://` link, makes the keys, shows 24 recovery words and has the member type them again |
 | Device link | a member with a trusted device | The old device shows a QR code, valid for 15 minutes. The new device logs in with the password. The old one passes the account key on, encrypted |
-| Recovery | a member without a device | The member types the 24 words, then sets a new password |
+| Recovery | a member without a device | The member types the 24 words, then sets a new password. The words are BIP-39 with the English list, 24 of them, with no passphrase. Refuse an unknown word, another count or a wrong checksum before anything else (Fixed, SCR-007). How typed words are cleaned up is Open |
 
 An invite is valid for 24 hours and once (B5.10). B5.10 also shows an `https` form of the link with the secret behind `#`. ADR-009 drops
 it: the secret travels only in the `inkfoldmail://` form.
+
+**Checks that the app must make:**
+
+- *Invite.* Connect only if the server's key matches the pin in the link and the install descriptor is signed by the install key in the
+  link. On a mismatch stop, with no "continue anyway". In public mode show the 6-digit code too (Fixed, B5.10; how the code is made is
+  Open).
+- *Device link.* The form of the hand-over is not defined yet, and nothing may build it before it is (SCR-007, Change 6). When it is: the
+  old device checks the new device's signature against the link key that it made itself. Only then does it hand over the account key or
+  sign the device list (Proposed, ADR-009).
+- *Recovery after a loss.* A reset follows, with new recovery words. Every other device is then linked again (Proposed, ADR-017).
 
 ## 5. The API call
 
@@ -202,8 +220,8 @@ The names are **Built**. Which call sends which one, the HTTP statuses and furth
 | `overQuota` | the mailbox is full | show the quota |
 | `stateMismatch` | something changed in the meantime | read the changes, then try again |
 | `forbidden` | not allowed for this caller | hide the action for this role |
-| `cannotCalculateChanges` | the state is too old (changes are kept for 90 days) | load everything again |
-| `urn:x-inkfoldmail:error:deviceRevoked` | this device was removed | stop, sign out, wipe the local keys |
+| `cannotCalculateChanges` | the vault cannot count from this state: it is too old (changes are kept for at least 90 days), or newer than the vault's own, for example after a restore | load everything again |
+| `urn:x-inkfoldmail:error:deviceRevoked` | the server revoked this device | stop all calls and show "revoked by the server". **Do not delete the local keys on this answer alone:** it is not signed, and a refresh token used twice causes it too. If this is the only device and the recovery words are lost, deleting the keys loses the mailbox for good. The device comes back through a device link or recovery (ADR-003, ADR-017, Proposed) |
 
 ## 6. Methods of a member
 
@@ -216,14 +234,14 @@ says otherwise. Until SCR-061 is accepted, expect the standard forms of RFC 8620
 | Mailbox list | `Mailbox/get`, `/changes`, `/set` | The name is stored encrypted. A mailbox has a role, a parent and a sort order. New mail goes to the one with the role `inbox` or `junk` |
 | Message list | `EncryptedEmail/query`, `/get`, `/changes` | See 6.1. What `query` can filter by is Open. It cannot be text, sender or subject |
 | Move, mark, delete | `EncryptedEmail/set` | Changes `mailboxIds` and `keywords`. Deleting destroys the key of the message. Backups can hold it for up to 35 days, and the UI **must** say so (B5.5) |
-| Import | `EncryptedEmail/import` | The client encrypts first, uploads, then imports |
+| Import | `EncryptedEmail/import` | The client encrypts first, uploads, then imports. Open: it waits for the same answer as sent copies (6.2) |
 | Conversation | `Thread/get` | "Client-assisted": the server only has a keyed hash of the first message id |
 | Compose, undo, schedule | `EmailSubmission/set` | See 6.2 |
-| Keys | `Key/get`, `/set` | The account's KeyBundle, signed device list and wrapped keys. The client signs them; the server only stores them |
+| Keys | `Key/get`, `/set` | The account's KeyBundle, signed device list and wrapped keys. The client signs them; the server only stores them. Before the first KeyBundle, create the mailboxes with the roles `inbox` and `junk`; the vault refuses it otherwise (SCR-038, Fixed). Sign the KeyBundle again, with a higher version, once a third of its lifetime has passed. The default lifetime is 90 days, so after 30 days. When it runs out, new mail is no longer accepted (ADR-002, Proposed) |
 | Look up a recipient's key | `KeyLookup/query` | The vault asks for the client, so the UI contacts no other server |
-| Devices | `Device/get`, `/set`, `/revoke`, `/renewCert` | Refuse a device list with a lower version than the last one seen (B5.7) |
+| Devices | `Device/get`, `/set`, `/revoke`, `/renewCert` | Refuse a device list with a lower version than the last one seen (B5.7). Before a revocation, ask whether the device was stolen. If so, ask for the recovery words and make a reset in the same step. Without the words, say that the revocation depends on the server being honest (ADR-017, Proposed) |
 | Aliases | `Alias/get`, `/set` | Make an alias and switch it off. The label is encrypted. In a domain that has or had a catch-all, an owner must sign (ADR-020, Proposed) |
-| Storage | `Quota/get` | Limit and used bytes |
+| Storage | `Quota/get` | Limit and used bytes. Padding counts: a body just over 16 MiB is charged as 64 MiB, and the UI has to explain that (SCR-038, Fixed) |
 | Notifications | `PushSubscription/get`, `/set` | See 8 |
 | "This is spam" | `Feedback/set` | Deferred from V1. Move the message to the junk mailbox instead (ADR-020, Proposed) |
 
@@ -235,27 +253,35 @@ says otherwise. Until SCR-061 is accepted, expect the standard forms of RFC 8620
 | `envelope` | encrypted headers: from, to, cc, subject, date, a snippet of up to 200 characters, attachment names, authentication and spam results |
 | `pkesk` | the encrypted key of the body. It is gone once the message is deleted |
 | `mailboxIds`, `keywords` | as in ordinary JMAP, for example `$seen` |
-| `receivedHour` | whole hours since 1970-01-01 UTC. The exact time is in the envelope |
+| `receivedHour` | whole hours since 1970-01-01 UTC, set by the edge. No text gives a more exact time of arrival. The `date` in the envelope is the message's own date (its exact form is Open, card T05d). The sender writes it and it can be false, so do not show it as the time of arrival |
 | `sizeBucket` | 0 to 7, for 4, 16, 64, 256 KiB and 1, 4, 16, 64 MiB. The exact size is hidden on purpose |
 | `edgeSig` | the edge's signature, 64 bytes |
 
-1. Get the list. Open each `envelope` with the account's envelope key (`inkfold-envelope`). This fills the message list.
+1. Get the list. Open each `envelope` with the account's envelope key (`inkfold-envelope`). This fills the message list, once card T05d can read
+   the fields.
 2. When a message is opened, download `blobId`, put `pkesk` in front of it, and decrypt it with the account's OpenPGP key
    (`inkfold-pgp`).
-3. Check `edgeSig` before you trust the authentication results (B5.1).
-4. Do not load remote images. V1 has no proxy for them, and loading them tells the sender that the mail was read.
+3. Check `edgeSig` before you trust the authentication results (B5.1). It covers the downloaded body too, so it **cannot be checked in
+   the message list**. Show no "sender verified" mark there. Check with an edge key that you have pinned, never with one that the vault
+   only names. How a client gets that key is Proposed (ADR-001).
+4. Load no remote content: no images, styles, fonts or frames. V1 has no proxy for it, and loading it tells the sender that the mail was
+   read (ADR-020, Proposed). Treat the text of a mail as hostile: run no script from it, and show HTML only in a sandbox.
 
-> **Gap.** Opening an envelope and checking `edgeSig` both need the 39-byte routing record, and the signature needs the seal epoch too.
-> The example of B5.6 returns neither. SCR-061 has to add them.
+> **Gap.** Opening an envelope needs the 39-byte routing record. Checking `edgeSig` needs `pkesk`, the body, the envelope, that record and
+> the seal epoch. The example of B5.6 returns neither the record nor the epoch. SCR-061 has to add them. Do not build the record from
+> `receivedHour` and `sizeBucket`: use the stored bytes only (SCR-047).
 
 ### 6.2 Sending
 
 Fixed by B5.4, except the points marked Proposed (ADR-006, ADR-018).
 
 1. Get the current submission key. It changes every week. Check its signature. How a client gets it is **Open**.
-2. Encrypt sender, recipients and message to that key.
-3. Sign the submission with the device key (Proposed).
-4. Store your own sent copy, encrypted to yourself. The server cannot make one.
+2. Build the message with exactly one `From` address and **no `Bcc` field**. Blind copies stand only in the list of recipients (Proposed,
+   ADR-018).
+3. Sign sender, recipients, hold time and the hash of the message with the device key (Proposed; ADR-018 lists every signed field). Then
+   encrypt the signed part and the message together to the submission key. The signature goes inside, never beside it.
+4. Store your own sent copy, encrypted to yourself. The server cannot make one. B5.4 asks for it, but how is **Open**: the vault stores no
+   mail that a client encrypted until SCR-006 and SCR-007 are answered (SCR-038). Drafts wait for the same.
 5. Call `EmailSubmission/set`. For undo or a scheduled send, set the hold time, `hold_until` in B5.4. The longest hold is 7 days (Proposed).
 
 States to show: `held` → `queued` → `sending` → `delivered`, `failed` or `canceled`. Undo is meant for a message that is still `held`.
@@ -276,8 +302,8 @@ Limits: 300 messages a day and 30 a minute for each account, 100 recipients for 
 **Upload and download.** Both carry ciphertext only. An upload has at most 72 MiB. Four run at once for each account, and the fifth is
 refused at once and does not wait (Built). A blob of another account looks like one that does not exist (Built). There is no `Blob/copy`.
 
-**WebSocket.** It carries `StateChange` and nothing else, so mail itself is always read over HTTPS. The client asks for the types it wants
-(RFC 8887, 4.3.5.2):
+**WebSocket.** The vault sends `StateChange` and nothing else, so mail itself is always read over HTTPS. What a client may send is **Open**.
+Expect the message of RFC 8887, 4.3.5.2, that turns push on. `null` for `dataTypes` asks for both types:
 
 ```json
 {"@type":"WebSocketPushEnable","dataTypes":["Mailbox","EncryptedEmail"]}
@@ -327,6 +353,9 @@ Fixed by B5.10, and nothing is built. The capability is `urn:x-inkfoldmail:admin
 
 - Account states: `invited` → `active` → `suspended` or `offboarding` → `deleted`. Domain states: `pending`, `active`, `disabled`.
 - No admin or owner can read a member's mail. Offer no such screen.
+- Some of these calls will need more than the role (ADR-013 and ADR-017, Proposed). An owner key signs a new domain, a catch-all and an
+  address that moves to another account. The owners sign the final end of an account, so an admin can start `Account/offboard` and cannot
+  finish it.
 
 ## 10. What to build now, and what to wait for
 
@@ -335,6 +364,6 @@ Fixed by B5.10, and nothing is built. The capability is `urn:x-inkfoldmail:admin
 | Screens and local state, over a mock of sections 5 to 9 | the paths, the session object and the sign-in calls: SCR-060 |
 | Values, strict JSON and error names (5.3, 5.4) | exact arguments and objects: SCR-061 |
 | The proof on each request (4.3) | tokens and nonces: card T22b |
-| Opening envelopes and messages with the shared crates | a server that answers: cards T18b and T20c |
+| Decrypting an envelope to raw bytes, and a message body, with the shared crates and test keys | the fields inside the envelope: card T05d. The check of `edgeSig`: no function yet. A server that answers: cards T18b and T20c |
 
 When SCR-060 and SCR-061 are accepted, this document changes with them.

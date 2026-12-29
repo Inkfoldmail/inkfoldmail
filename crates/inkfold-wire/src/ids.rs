@@ -1,4 +1,4 @@
-//! The ids and the state (SCR-053, decisions 2 and 3).
+//! The ids and the state (SCR-053, decisions 2 and 3; SCR-061, 1.5 and sections 5, 8 and 9).
 
 use crate::Error;
 use crate::text::{TextForm, text_form};
@@ -29,12 +29,34 @@ pub struct MailboxId(i64);
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct State(i64);
 
+/// A submission: 32 lower-case hexadecimal digits, as a [`BlobId`]. The client chooses the 16 bytes.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct SubmissionId(pub [u8; 16]);
+
+/// The name that a client gives a new object inside one `/set`: an `Id` of RFC 8620, 1.2, which is 1 to 255
+/// of `A-Z a-z 0-9 - _`. So `#k1` is none.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct CreationId(String);
+
+/// An id that a call asks for where the type has the id [`Singleton`] only: any `Id` of RFC 8620, 1.2, so that
+/// another one is answered `notFound` and does not fail the whole call.
+#[derive(Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct AnyId(String);
+
+/// The id of an object that an account has once: `singleton`.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct Singleton;
+
 text_form!(AccountId);
 text_form!(BlobId);
 text_form!(DeviceId);
 text_form!(EmailId);
 text_form!(MailboxId);
 text_form!(State);
+text_form!(SubmissionId);
+text_form!(CreationId);
+text_form!(AnyId);
+text_form!(Singleton);
 
 impl TextForm for AccountId {
     fn text(&self) -> String {
@@ -74,6 +96,53 @@ impl TextForm for DeviceId {
     fn parse(text: &str) -> Option<Self> {
         from_hex(text.as_bytes()).map(Self)
     }
+}
+
+impl TextForm for SubmissionId {
+    fn text(&self) -> String {
+        hex(&self.0)
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        from_hex(text.as_bytes()).map(Self)
+    }
+}
+
+impl TextForm for CreationId {
+    fn text(&self) -> String {
+        self.0.clone()
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        rfc_id(text).map(Self)
+    }
+}
+
+impl TextForm for AnyId {
+    fn text(&self) -> String {
+        self.0.clone()
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        rfc_id(text).map(Self)
+    }
+}
+
+impl TextForm for Singleton {
+    fn text(&self) -> String {
+        "singleton".to_owned()
+    }
+
+    fn parse(text: &str) -> Option<Self> {
+        (text == "singleton").then_some(Self)
+    }
+}
+
+/// An `Id` of RFC 8620, 1.2.
+fn rfc_id(text: &str) -> Option<String> {
+    let allowed = |byte: u8| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_');
+    let is_id = (1..=255).contains(&text.len()) && text.bytes().all(allowed);
+    is_id.then(|| text.to_owned())
 }
 
 /// Where the hyphens of an account id stand.

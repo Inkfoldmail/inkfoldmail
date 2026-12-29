@@ -1312,7 +1312,7 @@ keeps `%2F` in a download address, shows `WWW-Authenticate`, and does **not** re
 
 ### 16.1 The web page (proposed, not built)
 
-Build the screens against the mock. Do not build the login into anything real before SCR-066 and SCR-082 are accepted.
+Build the screens against the mock. SCR-066 and SCR-082 were accepted on 2026-12-29, but no card is released by that: do not build the login into anything real before its card is.
 
 - **One origin.** The page and its calls are at one address, for example `https://mail.example.org`, and `htu` begins with it. There is no CORS and no cookie.
   The setup proposes `mail.<domain>`; the operator may choose another, so never write the name into the code. Until the server has its first certificate this

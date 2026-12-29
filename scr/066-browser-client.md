@@ -1,8 +1,10 @@
 # SCR-066: A client in a browser
 
-- Status: **proposed, amended twice on 2026-12-29** after the CEO's answers, which the CTO reads as a page and not an extension, and as a browser that stays signed in. Nothing here is in force and nothing here is built. It comes into force only together with [SCR-082](082-web-login-and-public-access.md), because the page needs changed words of INV-3 and INV-12. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 42523b8; not reviewed by a cryptographer; nothing built.** The CTO read the whole text. It holds only together with [SCR-082](082-web-login-and-public-access.md), because the page needs changed words of INV-3 and INV-12. `spec/SPEC.md` is not edited here
+- **What this acceptance does not settle** is the list of five points under the status of SCR-082, which holds here too: whether the password alone is enough at the first login (asked of the CEO, not answered; form A is the working design); the cards for web words; the card for the remembered browser; that both requests hold only as far as SCR-069, 070, 071 and 079 are accepted; and no real mail on the page before the cryptographer's review
+- Amended twice on 2026-12-29, before the acceptance, after the CEO's answers, which the CTO reads as a page and not an extension, and as a browser that stays signed in
 - Date: 2026-12-29
-- Author: drafted by an agent (Opus 5.6) for the CTO. The first version was checked by a second agent; a second one checked the first amendment (at `8f7815b`: "accept after changes"). **What was changed after that has not been checked**
+- Author: drafted by an agent (Opus 5.6) for the CTO. The first version was checked by a second agent; a second one checked the first amendment (at `8f7815b`: "accept after changes"). Later checks: SCR-082, "Author"
 - Spec sections changed: B1.1 (FR-7), B5.8 ("Web Push", "Fallbacks"). B5.11 and the invariants are SCR-082's
 - Protected parts touched (B0.9): none here. SCR-082 touches the cryptographic design
 - Invariants: a page that the vault serves **conflicts with INV-3 and INV-12 as they are written**. SCR-082, 4.3, proposes the new words. INV-13 is kept
@@ -215,7 +217,7 @@ Not edited here. `plan/tasks/T20.md:602`, "no web client in V1": to read "Web Pu
 
 ## What changes in the cards and in merged code
 
-SCR-082 has the whole list. From this request alone:
+SCR-082 has the whole list. The acceptance of 2026-12-29 releases no card. From this request alone:
 
 | Card | Change |
 |---|---|
@@ -242,7 +244,7 @@ SCR-082 has the whole list. From this request alone:
 
 ## Questions
 
-For the CTO: a to h; `vault-core` or a process of its own (b); in the session that forgets, a login after each reload and for each tab (d); the remembered browser (SCR-082, 1.10).
+For the CTO, ruled on 2026-12-29 as the text recommends: a to h; `vault-core` or a process of its own (b); in the session that forgets, a login after each reload and for each tab (d); the remembered browser (SCR-082, 1.10).
 
 For the CEO: the open question of SCR-082, whether the first login on a browser takes the password alone or a confirmation too. Until it is answered ADR-017 stands, so the confirmation is the working design. Whether V1 has the browser client, and whether the pilot waits for it, **was not said**; the second sentence of H40 stands, so the pilot uses the command-line client. Accounts at stores and signing services for the native apps, with their cost.
 

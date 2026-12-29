@@ -1,10 +1,16 @@
 # SCR-082: Login on the web, and access from the Internet
 
-- Status: **proposed.** Nothing here is in force and nothing here is built. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 42523b8; not reviewed by a cryptographer; nothing built.** The CTO read the whole text. `spec/SPEC.md` is not edited here
+- **What this acceptance does not settle:**
+  1. **Form A (the password and a confirmation) is the working design.** Whether the password alone is enough at the first login on a browser was asked of the CEO on 2026-12-29 and is not answered.
+  2. **Web words (2.3) and the browser made ahead for them** are accepted as a design. Their cards are not released until the CEO has said whether web words count as the directive's "independently held recovery secret".
+  3. **The card for the remembered browser** is not released before SCR-069 has answered (a) to (c) of 1.10.
+  4. **This request holds only as far as SCR-069, 070, 071 and 079 are accepted.**
+  5. **No real mail on the page before the cryptographer's review** (B6.9).
 - **One question is the CEO's: is the password alone enough, or is a confirmation asked for too? Asked on 2026-12-29, not answered.** Until it is, ADR-017 stands, and **form A is the working design: for the confirmation on a device by the CEO's directive of 2026-12-28**, not by a new decision; the web words (2.3) are only a proposal under it. Form B is described as the alternative
 - **Amended on 2026-12-29** after the CEO's answer "stay signed in like gmail": a browser is remembered (1.10), and the session that forgets is the choice for a shared computer. And after the check of pull request 117, whose form for the remembered browser the CTO took as the working design
 - Date: 2026-12-29
-- Author: drafted by an agent (Opus 5.6) for the CTO. A second agent checked it at `8f7815b`: "accept after changes". A second check, at `8006971`: "accept after three small changes". A third, at `8290422`: "accept", with one ruling and one small rule to add. **Those two are worked in and not checked yet:** which events revoke every browser (1.7, 1.10), and that the app refuses a key that is listed under another id (1.10)
+- Author: drafted by an agent (Opus 5.6) for the CTO. A second agent checked it at `8f7815b`: "accept after changes". A second check, at `8006971`: "accept after three small changes". A third, at `8290422`: "accept", with one ruling and one small rule to add. **Those two were worked in and then confirmed** by the Fable 5.2 check of head `42523b8` ("nothing must change"): which events revoke every browser (1.7, 1.10), and that the app refuses a key that is listed under another id (1.10)
 - Spec sections changed: B1.2 (INV-3, INV-4, INV-10, INV-12), B2.1 (A9, A11), B2.3, B3 (the diagram), B3.1, B5.7, B5.11, B6.2
 - Protected parts touched (B0.9): the cryptographic design (B6.1, two new key types under the ARK; B6.2, new labels; a new kind in the device list; four new sealed objects: the web keys for a session, for the web words and in a remembered browser, and the web wrapping key) and the tables of `auth.db` (B5.5)
 - Invariants: INV-3 and INV-12 get new words for members who use the page. INV-4 and INV-10 each get a sentence. INV-13 is unchanged
@@ -514,6 +520,8 @@ This is also the notice of ADR-020, point 4, for the page.
 
 ## Part 6. Cards
 
+**The acceptance of 2026-12-29 releases no card.** The CTO releases each one by itself, and points 1 to 5 under the status hold for all of them.
+
 **These do not depend on the CEO's answer:**
 
 | Card | What |
@@ -533,7 +541,7 @@ This is also the notice of ADR-020, point 4, for the page.
 | T44 (`doctor`) | The web address, the certificate, the CAA records, the port (SCR-079, change 6) |
 | New, in the client library: **the page's login** | `/web/login/start`, `/web/login/finish` and `/web/collect`, the first call without a proof, and taking over `deviceId`, tokens and web keys. **A card of its own beside T51d**, which logs in through `/auth/login/*` and serves the native apps and the command-line client. It uses the OPAQUE half of T51b, the exchange of T51a and the token keeper of T51c. `plan/tasks/T51.md`, section 5 (pull request 119, not merged when this was written), lists every difference. *Its `collect` step belongs to form A* |
 
-**Form A** (the working design): `collect`, `approve`, `refuse`, the login picture (drawing it in the page and reading it in the app need code or a crate at G3), the web keys and their seal, a browser's entry in the device list, the web words, the screens in the app. **Form B, only after the CEO's word:** the way `password`, the field in the password change, the password that the app makes, `ServerSetup` in the TPM.
+**Form A** (the working design): `collect`, `approve`, `refuse`, the login picture (drawing it in the page and reading it in the app need code or a crate at G3), the web keys and their seal, a browser's entry in the device list, the web words (**not released before the CEO's word on them**, question 2), the screens in the app. **Form B, only after the CEO's word:** the way `password`, the field in the password change, the password that the app makes, `ServerSetup` in the TPM.
 
 Nothing here is needed for the pilot, which uses the command-line client (ADR-020, point 3). Whether the pilot waits for the page was not said.
 
@@ -566,7 +574,7 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 3. The web name, its DNS records and the account at a certificate authority (G5).
 4. Whether V1 or the pilot waits for the page. Not said.
 
-**The CTO:** the web keys in place of the account key (1.8); web words, and whether they satisfy the directive (2.3); the remembered browser: its own sending key, `kind` 3 and the 256 revoked ids of SCR-069 (1.10, (a) to (c)), no end but 30 days without a visit (1.10); one browser made ahead for the web words (2.3); a login after each reload and for each tab in the session that forgets (1.7); the picture in place of six digits (2.1); that a page may list and end sessions (1.6); a second name and port (1.2); the CAA record as a condition (1.3); the PROXY header (1.4); that a stranger can keep a web login shut (1.5); the times of 1.7.
+**The CTO, ruled on 2026-12-29 as the text recommends,** except what points 2 and 3 under the status leave open: the web keys in place of the account key (1.8); web words, and whether they satisfy the directive (2.3); the remembered browser: its own sending key, `kind` 3 and the 256 revoked ids of SCR-069 (1.10, (a) to (c)), no end but 30 days without a visit (1.10); one browser made ahead for the web words (2.3); a login after each reload and for each tab in the session that forgets (1.7); the picture in place of six digits (2.1); that a page may list and end sessions (1.6); a second name and port (1.2); the CAA record as a condition (1.3); the PROXY header (1.4); that a stranger can keep a web login shut (1.5); the times of 1.7.
 
 **The cryptographer (B6.9), before real mail:** the web keys and their seal; the hash in the login picture; the wraps; **the keys at rest in a remembered browser (1.10)**; the key made ahead for the web words (2.3); that OPAQUE's messages do not bind the session key, which only the vault ties to the attempt.
 

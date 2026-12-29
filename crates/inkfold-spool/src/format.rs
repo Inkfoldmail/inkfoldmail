@@ -256,7 +256,7 @@ impl<R: Read> Hashing<R> {
 }
 
 /// One read, tried again when a signal interrupts it.
-fn read_some(file: &mut impl Read, buffer: &mut [u8]) -> Result<usize, Error> {
+pub(crate) fn read_some(file: &mut impl Read, buffer: &mut [u8]) -> Result<usize, Error> {
     loop {
         match file.read(buffer) {
             Err(error) if error.kind() == ErrorKind::Interrupted => {}

@@ -5,7 +5,7 @@ use std::fmt;
 use blake3::Hasher;
 
 use crate::format::{Checked, check};
-use crate::{Budget, Error, Parts, Spool, Taken, VspHeader, Writer};
+use crate::{Budget, Error, Message, Parts, Spool, Taken, VspHeader, Writer};
 
 impl Spool {
     /// Starts a record. Its name comes from the two ids in the header. Nothing is stored before
@@ -20,19 +20,33 @@ impl Spool {
     /// to more than 75,497,472. [`Error::NameTaken`] if a record of these ids is being written or is stored.
     /// [`Error::NoRoom`] if the header would pass the limit or the disk is full.
     pub fn create(&self, header: &VspHeader) -> Result<RecordWriter<'_>, Error> {
+        self.message().create(header)
+    }
+}
+
+impl<'a> Message<'a> {
+    /// Starts the next record, as [`Spool::create`] does. A failure ends the message: nothing of it is stored,
+    /// and its files are removed.
+    ///
+    /// # Errors
+    ///
+    /// As [`Spool::create`]. Also [`Error::BadRecord`] for a record after the hundredth, and [`Error::NoRoom`]
+    /// if the parts of all records would add up to more than 512 MiB. Both come before a file is made.
+    pub fn create(self, header: &VspHeader) -> Result<RecordWriter<'a>, Error> {
         let bytes = header.encode()?;
-        let file = self.create_raw(header.name())?.write(&bytes)?;
+        let file = self.create_raw(header.name(), header.parts_len())?;
         let mut hash = Hasher::new();
         hash.update(&bytes);
         Ok(RecordWriter {
-            file,
+            file: file.write(&bytes)?,
             hash,
             left: header.parts_len(),
         })
     }
 }
 
-/// A record that is being written. Dropping it before [`RecordWriter::commit`] removes what was written.
+/// A record that is being written. Dropping it before [`RecordWriter::commit`] or [`RecordWriter::finish`]
+/// removes what was written, the other records of its message included.
 pub struct RecordWriter<'a> {
     file: Writer<'a>,
     hash: Hasher,
@@ -40,7 +54,7 @@ pub struct RecordWriter<'a> {
     left: u64,
 }
 
-impl RecordWriter<'_> {
+impl<'a> RecordWriter<'a> {
     /// Adds the next bytes of the four parts, in file order. A failure ends the record, so the writer comes
     /// back only after a success.
     ///
@@ -64,19 +78,29 @@ impl RecordWriter<'_> {
         Ok(Self { file, hash, left })
     }
 
-    /// Adds the trailer and stores the record: only after a success is it safe to tell the sender so. After
-    /// an error it is not stored, unless the spool has stopped: then the record may be there at the next
-    /// start.
+    /// Adds the trailer and stores the message, of which this is the last record: only after a success is it
+    /// safe to tell the sender so. After an error it is not stored, unless the spool has stopped: then the
+    /// message may be there at the next start, with all of its records.
     ///
     /// # Errors
     ///
     /// [`Error::BadRecord`] if parts are missing. Otherwise a step failed, and it is not tried again.
     /// [`Error::NameTaken`] if `ready` has the name: a store never replaces a file.
     pub fn commit(self) -> Result<(), Error> {
+        self.finish()?.commit()
+    }
+
+    /// Adds the trailer and gives the message back, for its next record or its [`Message::commit`]. The record
+    /// is not stored yet.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BadRecord`] if parts are missing. Otherwise a step failed. Either ends the message.
+    pub fn finish(self) -> Result<Message<'a>, Error> {
         if self.left > 0 {
             return Err(self.file.fail(Error::BadRecord));
         }
-        self.file.write(self.hash.finalize().as_bytes())?.commit()
+        self.file.write(self.hash.finalize().as_bytes())?.finish()
     }
 }
 

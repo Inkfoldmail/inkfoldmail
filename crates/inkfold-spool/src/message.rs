@@ -1,0 +1,175 @@
+//! All records of a message are stored, or none (SCR-050).
+
+use crate::fs::{Dir, Entry};
+use crate::list::{MAX_RECORDS, encode_list};
+use crate::{Error, ListName, Name, Spool, Unstored, Writer};
+
+/// The most bytes of the parts of all records of a message (B5.1, 512 MiB).
+const MAX_SEALED: u64 = 536_870_912;
+
+/// A message that is being stored, with one record for each account. Dropping it before [`Message::commit`]
+/// removes what was written.
+pub struct Message<'a> {
+    pub(crate) spool: &'a Spool,
+    /// The finished records: each is whole and synced in `tmp`.
+    pub(crate) records: Vec<Unstored<'a>>,
+    /// The bytes of the parts of all records.
+    pub(crate) sealed: u64,
+}
+
+impl Spool {
+    /// Starts a message of 1 to 100 records. Nothing is stored before [`Message::commit`] returns.
+    #[must_use]
+    pub fn message(&self) -> Message<'_> {
+        Message {
+            spool: self,
+            records: Vec::new(),
+            sealed: 0,
+        }
+    }
+}
+
+impl<'a> Message<'a> {
+    /// Starts a file of any bytes, which counts `sealed` towards the cap on a message.
+    pub(crate) fn create_raw(mut self, name: Name, sealed: u64) -> Result<Writer<'a>, Error> {
+        if self.records.len() == MAX_RECORDS {
+            return Err(Error::BadRecord);
+        }
+        let sum = self.sealed.checked_add(sealed);
+        self.sealed = sum.filter(|sum| *sum <= MAX_SEALED).ok_or(Error::NoRoom)?;
+        let spool = self.spool;
+        let _taken = spool.taken()?;
+        // A spool above its limit takes no record, not even an empty one.
+        spool.charge(0)?;
+        // Part of the commit: a list may name only records that its own store made.
+        for dir in Dir::ALL {
+            spool.must_be_free(dir, &name)?;
+        }
+        let file = spool.fs.create(Dir::Tmp, name.as_str())?;
+        Ok(Writer {
+            file,
+            entry: Unstored {
+                spool,
+                name,
+                len: 0,
+                done: false,
+            },
+            message: self,
+        })
+    }
+
+    /// Stores all records: only after a success is it safe to tell the sender so. After an error nothing is
+    /// stored, unless the spool has stopped: then the next start finds all of them or none.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::BadRecord`] for a message without a record. Otherwise a step failed, and it is not tried again.
+    /// [`Error::NameTaken`] if `ready` has one of the names: a store never replaces a file.
+    pub fn commit(mut self) -> Result<(), Error> {
+        match self.records.len() {
+            0 => Err(Error::BadRecord),
+            1 => self.records.pop().map_or(Ok(()), commit_one),
+            _ => self.commit_all(),
+        }
+    }
+
+    fn commit_all(self) -> Result<(), Error> {
+        let Self {
+            spool, mut records, ..
+        } = self;
+        let list = ListName::of(records[0].name.clone());
+        let bytes = encode_list(records.iter().map(|record| &record.name));
+        let len = bytes.len() as u64;
+        spool.running()?;
+        spool.charge(len)?;
+        let written = spool
+            .fs
+            .create(Dir::Tmp, list.as_str())
+            .and_then(|mut file| {
+                file.write(&bytes)?;
+                file.sync()
+            });
+        if let Err(error) = written {
+            return Err(undo(&mut records, 0, &list, len, error.into()));
+        }
+        // Without it a part of the message could be in `ready` with no list.
+        spool.sync_dir(Dir::Tmp)?;
+
+        // Held to the end, so that nobody takes or lists a record of a message that is not stored whole.
+        let _taken = spool.taken()?;
+        for at in 0..records.len() {
+            if let Err(error) = spool.must_be_free(Dir::Ready, &records[at].name) {
+                return Err(undo(&mut records, 0, &list, len, error));
+            }
+        }
+        for at in 0..records.len() {
+            if let Err(error) = records[at].publish() {
+                if records[at].done {
+                    return Err(error);
+                }
+                return Err(undo(&mut records, at, &list, len, error));
+            }
+        }
+        spool.sync_dir(Dir::Ready)?;
+        if let Err(error) = spool.fs.remove(Dir::Tmp, list.as_str()) {
+            spool.stop();
+            return Err(error.into());
+        }
+        // Until this returns a power cut can bring the list back, and the next start would then delete the
+        // records.
+        spool.sync_dir(Dir::Tmp)?;
+        spool.release(len);
+        Ok(())
+    }
+}
+
+/// The write order of B5.3 for a message with one record. It needs no list.
+fn commit_one(mut entry: Unstored<'_>) -> Result<(), Error> {
+    let spool = entry.spool;
+    let _taken = spool.taken()?;
+    // Nothing is renamed yet: dropping `entry` removes the file, or stops the spool.
+    spool.must_be_free(Dir::Ready, &entry.name)?;
+    if let Err(error) = entry.publish() {
+        return Err(if entry.done { error } else { entry.fail(error) });
+    }
+    spool.sync_dir(Dir::Ready)
+}
+
+/// Undoes a store whose list may be there and whose first `renamed` records are in `ready`. The caller holds
+/// the lock if there are any. Returns what the caller of the store has to know: `cause`, or that a step failed
+/// here too, and then the spool has stopped.
+fn undo(
+    records: &mut [Unstored<'_>],
+    renamed: usize,
+    list: &ListName,
+    list_len: u64,
+    cause: Error,
+) -> Error {
+    let spool = records[0].spool;
+    let (in_ready, in_tmp) = records.split_at_mut(renamed);
+    let result = (|| {
+        spool.running()?;
+        for record in &*in_ready {
+            spool.fs.remove(Dir::Ready, record.name.as_str())?;
+        }
+        if !in_ready.is_empty() {
+            spool.sync_dir(Dir::Ready)?;
+        }
+        // A creation can report an error although it was done.
+        if let Some(Entry::File(_)) = spool.fs.stat(Dir::Tmp, list.as_ref())? {
+            spool.fs.remove(Dir::Tmp, list.as_str())?;
+        }
+        // Or the list could come back after its names were used again.
+        spool.sync_dir(Dir::Tmp)?;
+        spool.release(list_len + in_ready.iter().map(|record| record.len).sum::<u64>());
+        // Last: until here the names are in use.
+        in_tmp.iter_mut().try_for_each(Unstored::remove)
+    })();
+    match result {
+        Ok(()) => cause,
+        Err(error) => {
+            spool.stop();
+            error
+        }
+    }
+}

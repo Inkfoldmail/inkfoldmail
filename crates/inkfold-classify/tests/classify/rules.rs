@@ -297,7 +297,9 @@ fn a_colon_a_control_character_or_a_tail_does_not_hide_an_extension() {
         "a.exe...",
         "a.exe   ",
         "a.exe .:x",
-        "a.exeé",
+        "a.exe\u{202e}",
+        "a.exe\u{200b}",
+        "a.exe\u{feff}",
         "C:\\a.exe::$DATA",
         "invoice:1.exe:x",
         "invoice:1.exe\0.txt",
@@ -317,6 +319,10 @@ fn a_colon_a_control_character_or_a_tail_does_not_hide_an_extension() {
         "a.exe7",
         "a.exe .txt",
         "a:b.txt",
+        "a.exe;.txt",
+        "Node.js入門",
+        "README.js – копия",
+        "a.exeé",
     ] {
         assert_eq!(named(name.as_bytes()), [], "{name:?}");
     }

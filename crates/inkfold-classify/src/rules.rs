@@ -210,26 +210,23 @@ fn rules(facts: &Facts<'_>, blocked_attachment: bool) -> [(Reason, bool); 36] {
 }
 
 /// The blocked attachments of spec B5.1.
-const BLOCKED: [&[u8]; 10] = [
-    b".exe", b".scr", b".js", b".vbs", b".bat", b".cmd", b".ps1", b".jar", b".iso", b".img",
+const BLOCKED: [&str; 10] = [
+    ".exe", ".scr", ".js", ".vbs", ".bat", ".cmd", ".ps1", ".jar", ".iso", ".img",
 ];
 
 /// Whether any piece of the name has a blocked extension. Some systems end a name at a `:` or a control
-/// character, so it is split at each of them.
+/// character, so it is split at each of them. Bytes that are not valid text count as U+FFFD.
 fn is_blocked(name: &[u8]) -> bool {
-    name.split(|byte| *byte == b':' || byte.is_ascii_control())
+    String::from_utf8_lossy(name)
+        .split(|c: char| c == ':' || c.is_ascii_control())
         .any(has_blocked_extension)
 }
 
-/// Looks at the last extension only. What stands behind the last ASCII letter or digit does not hide it.
-fn has_blocked_extension(mut name: &[u8]) -> bool {
-    while let [rest @ .., last] = name
-        && !last.is_ascii_alphanumeric()
-    {
-        name = rest;
-    }
-    let extension = name.iter().rposition(|byte| *byte == b'.');
-    extension.is_some_and(|dot| {
+/// Looks at the last extension only. What stands behind the last letter or digit, of any script, does not
+/// hide it.
+fn has_blocked_extension(name: &str) -> bool {
+    let name = name.trim_end_matches(|c: char| !c.is_alphanumeric());
+    name.rfind('.').is_some_and(|dot| {
         BLOCKED
             .iter()
             .any(|blocked| blocked.eq_ignore_ascii_case(&name[dot..]))

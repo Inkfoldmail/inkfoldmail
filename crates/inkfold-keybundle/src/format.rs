@@ -41,6 +41,10 @@ pub struct MekPub<'a> {
 }
 
 /// The reader of a `KeyBundle`: the only one that [`crate::check`] takes.
+///
+/// Called by itself, [`ReadBundle::read`] checks the signature and the form. It does **not** check the account, the
+/// install, the version or the expiry, so nothing may be sealed to the keys it returns: only to those of a
+/// [`crate::ValidBundle`].
 pub struct Reader;
 
 impl sealed::Sealed for Reader {}
@@ -48,6 +52,8 @@ impl sealed::Sealed for Reader {}
 impl ReadBundle for Reader {
     type Keys<'a> = Keys<'a>;
 
+    /// This does not check the account, the install, the version or the expiry: [`crate::check`] does.
+    ///
     /// The order is that of SCR-049, decision 7. A wrong label is [`ReadError::Malformed`]. A pinned key that cannot
     /// be used is [`ReadError::NotSigned`], so that can also mean that the store of the pins is damaged.
     ///

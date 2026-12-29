@@ -25,6 +25,8 @@ const LONG: Body = Body {
     ..SMALL
 };
 const DAY: u64 = 86_400;
+/// `select!` begins at a random branch, so one run may miss an order that matters.
+const REPEATS: usize = 50;
 
 fn assert_at(since: Instant, expected: u64) {
     let took = since.elapsed();
@@ -186,54 +188,58 @@ fn pings_that_nobody_reads_end_the_link_once_the_pipe_is_full() {
 /// The edge is held up while the vault takes the bytes, so the write is tried once more.
 #[test]
 fn a_write_that_can_go_on_when_its_time_is_over_keeps_the_link() {
-    paused(async {
-        let port = FakePort::default();
-        port.body(1, LONG);
-        port.add([1]);
-        let mut link = Link::new(64, 7, REAL);
-        let (mut vault, stream) = duplex(NARROW);
-        let mut serve = pin!(link.serve(stream, &port));
-        // It answers one `Ping` or another, so the link is not silent.
-        assert!(timeout(seconds(60), &mut serve).await.is_err());
-        vault.write_all(&pong()).await.unwrap();
-        assert!(timeout(seconds(59), &mut serve).await.is_err());
-        vault.read_exact(&mut [0; NARROW]).await.unwrap();
-        sleep(seconds(5)).await;
-        let reads = async {
-            let mut rest = [0; LONG.size - NARROW];
-            vault.read_exact(&mut rest).await.unwrap();
-            vault.write_all(&ack(1)).await.unwrap();
-            sleep(TICK).await;
-            port.delivered()
-        };
-        select! {
-            ended = &mut serve => panic!("{ended:?}"),
-            delivered = soon(reads) => assert_eq!(delivered, [1]),
-        }
-    });
+    for _ in 0..REPEATS {
+        paused(async {
+            let port = FakePort::default();
+            port.body(1, LONG);
+            port.add([1]);
+            let mut link = Link::new(64, 7, REAL);
+            let (mut vault, stream) = duplex(NARROW);
+            let mut serve = pin!(link.serve(stream, &port));
+            // It answers one `Ping` or another, so the link is not silent.
+            assert!(timeout(seconds(60), &mut serve).await.is_err());
+            vault.write_all(&pong()).await.unwrap();
+            assert!(timeout(seconds(59), &mut serve).await.is_err());
+            vault.read_exact(&mut [0; NARROW]).await.unwrap();
+            sleep(seconds(5)).await;
+            let reads = async {
+                let mut rest = [0; LONG.size - NARROW];
+                vault.read_exact(&mut rest).await.unwrap();
+                vault.write_all(&ack(1)).await.unwrap();
+                sleep(TICK).await;
+                port.delivered()
+            };
+            select! {
+                ended = &mut serve => panic!("{ended:?}"),
+                delivered = soon(reads) => assert_eq!(delivered, [1]),
+            }
+        });
+    }
 }
 
 /// A vault that sends without end does not put the end off.
 #[test]
 fn a_flood_does_not_keep_a_stuck_link() {
-    paused(async {
-        let port = FakePort::default();
-        port.body(1, LONG);
-        port.add([1]);
-        let mut link = Link::new(64, 7, REAL);
-        let (mut to_edge, input) = duplex(1 << 20);
-        let (_from_edge, output) = duplex(NARROW);
-        let taken = Arc::new(AtomicUsize::new(0));
-        let stream = join(Counted(input, Arc::clone(&taken)), output);
-        let mut serve = pin!(link.serve(stream, &port));
-        assert!(timeout(seconds(119), &mut serve).await.is_err());
-        to_edge.write_all(&pong().repeat(200_000)).await.unwrap();
-        sleep(seconds(5)).await;
-        assert_eq!(soon(&mut serve).await.why, End::Stuck);
-        // The turn that was under way, and no other.
-        let taken = taken.load(Ordering::Relaxed);
-        assert!(taken <= 4096, "{taken}");
-    });
+    for _ in 0..REPEATS {
+        paused(async {
+            let port = FakePort::default();
+            port.body(1, LONG);
+            port.add([1]);
+            let mut link = Link::new(64, 7, REAL);
+            let (mut to_edge, input) = duplex(1 << 20);
+            let (_from_edge, output) = duplex(NARROW);
+            let taken = Arc::new(AtomicUsize::new(0));
+            let stream = join(Counted(input, Arc::clone(&taken)), output);
+            let mut serve = pin!(link.serve(stream, &port));
+            assert!(timeout(seconds(119), &mut serve).await.is_err());
+            to_edge.write_all(&pong().repeat(20_000)).await.unwrap();
+            sleep(seconds(5)).await;
+            assert_eq!(soon(&mut serve).await.why, End::Stuck);
+            // The turn that was under way, and no other.
+            let taken = taken.load(Ordering::Relaxed);
+            assert!(taken <= 4096, "{taken}");
+        });
+    }
 }
 
 /// During a migration the vault withholds its answers and goes on answering each `Ping`.

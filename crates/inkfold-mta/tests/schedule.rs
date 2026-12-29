@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! The retry schedule of spec B5.4, in the CTO's reading (card T23, rulings 3 to 5).
+//! The retry schedule of spec B5.4, in the CTO's reading (card T23, rulings 3 to 5 and 7).
 
 use core::time::Duration;
 
@@ -121,6 +121,10 @@ fn the_item_expires_at_five_days_whatever_else_is_due() {
 fn an_attempt_comes_before_a_notice() {
     let due = item(min(DAY), 10, min(DAY - 120), None);
     assert_eq!(next_step(&due), Step::Attempt);
+
+    let ended = min(3 * DAY - 120);
+    let due = item(min(3 * DAY), 10, ended, Some(DelayNotice::OneDay));
+    assert_eq!(next_step(&due), Step::Attempt);
 }
 
 /// Spec B5.4: "Delay DSNs at 1 and 3 days". Both are sent, the first one first.
@@ -144,18 +148,13 @@ fn after_a_long_stop_one_attempt_is_due_and_then_each_notice_once() {
 #[test]
 fn extreme_values_give_an_answer() {
     let sent = Some(DelayNotice::ThreeDays);
-    // The clock was set back: the last attempt seems to end in the future.
-    assert_eq!(
-        next_step(&item(min(10), 1, min(20), None)),
-        Step::WaitUntil(min(22))
-    );
-    // The next attempt would lie past the largest age.
+    // An end past the item's age is taken as the age (ruling 7).
     assert_eq!(
         next_step(&item(min(0), u32::MAX, Duration::MAX, None)),
-        Step::WaitUntil(min(DAY))
+        Step::WaitUntil(min(120))
     );
     assert_eq!(
-        next_step(&item(min(4 * DAY), 1, Duration::MAX, sent)),
+        next_step(&item(min(5 * DAY - 1), 1, Duration::MAX, sent)),
         Step::WaitUntil(min(5 * DAY))
     );
     assert_eq!(
@@ -164,14 +163,16 @@ fn extreme_values_give_an_answer() {
     );
 }
 
-#[test]
-fn a_walk_in_which_every_attempt_fails() {
-    let mut item = item(min(0), 0, min(0), None);
+/// Plays the caller until the item expires. Every attempt fails and takes no time. Gives the ages of the
+/// attempts in minutes, and the notices with their ages.
+fn walk(item: &mut Item) -> (Vec<u64>, Vec<(DelayNotice, Duration)>) {
     let mut attempts = Vec::new();
     let mut notices = Vec::new();
-    // Far more steps than the walk needs, so that a schedule that never ends fails the test.
+    // Far more steps than a walk needs, so that a schedule that never ends fails the test.
     for _ in 0..1_000 {
-        match next_step(&item) {
+        // The caller's part of ruling 7.
+        item.last_attempt_ended = item.last_attempt_ended.min(item.age);
+        match next_step(item) {
             Step::Attempt => {
                 attempts.push(item.age.as_secs() / 60);
                 item.attempts += 1;
@@ -185,6 +186,48 @@ fn a_walk_in_which_every_attempt_fails() {
             Step::Expire => break,
         }
     }
+    (attempts, notices)
+}
+
+/// The clock was set back by days after an attempt, so its end lies far ahead of the item's age.
+#[test]
+fn a_last_attempt_that_ended_far_ahead_costs_one_wait() {
+    let ahead = min(4 * DAY);
+    for age in [min(60), just_before(min(62))] {
+        assert_eq!(
+            next_step(&item(age, 1, ahead, None)),
+            Step::WaitUntil(age + min(2))
+        );
+    }
+
+    let mut item = item(min(60), 1, ahead, None);
+    let (attempts, _) = walk(&mut item);
+    assert_eq!(attempts[..4], [62, 67, 77, 92]);
+    assert!(attempts.is_sorted_by(|a, b| a < b), "{attempts:?}");
+    assert_eq!(item.age, min(5 * DAY));
+    assert_eq!(next_step(&item), Step::Expire);
+}
+
+/// Why the caller has to write the end back (ruling 7): the function keeps nothing between two calls, so
+/// each call would count the wait from its own age.
+#[test]
+fn an_end_that_stays_ahead_moves_the_next_attempt_along() {
+    let ahead = min(4 * DAY);
+    assert_eq!(
+        next_step(&item(min(60), 1, ahead, None)),
+        Step::WaitUntil(min(62))
+    );
+    assert_eq!(
+        next_step(&item(min(62), 1, ahead, None)),
+        Step::WaitUntil(min(64))
+    );
+    assert_eq!(next_step(&item(min(62), 1, min(60), None)), Step::Attempt);
+}
+
+#[test]
+fn a_walk_in_which_every_attempt_fails() {
+    let mut item = item(min(0), 0, min(0), None);
+    let (attempts, notices) = walk(&mut item);
     assert_eq!(item.age, min(7_200));
     assert_eq!(next_step(&item), Step::Expire);
     assert_eq!(attempts[..8], [0, 2, 7, 17, 32, 62, 122, 242]);

@@ -1,4 +1,4 @@
-//! The retry schedule of spec B5.4, in the CTO's reading (card T23, rulings 3 to 5).
+//! The retry schedule of spec B5.4, in the CTO's reading (card T23, rulings 3 to 5 and 7).
 
 use core::time::Duration;
 
@@ -28,6 +28,9 @@ pub struct Item {
     /// How many attempts have ended without a final answer. One in which every host was skipped counts.
     pub attempts: u32,
     /// The age at which the last attempt ended. Ignored when `attempts` is 0.
+    ///
+    /// After the clock was set back it can lie past `age`. It is then taken as `age`, and the caller must
+    /// store `age` here before it asks: with the old value kept, each call would count the wait anew.
     pub last_attempt_ended: Duration,
     /// The last delay notice that was sent.
     pub last_notice: Option<DelayNotice>,
@@ -83,5 +86,7 @@ fn next_attempt(item: &Item) -> Duration {
         6 => 60,
         _ => 120,
     };
-    item.last_attempt_ended.saturating_add(minutes(wait))
+    item.last_attempt_ended
+        .min(item.age)
+        .saturating_add(minutes(wait))
 }

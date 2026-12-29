@@ -9,7 +9,7 @@ const ENFORCE: bool = true;
 #[test]
 fn every_combination_gives_what_the_table_says() {
     let table = [
-        (ENFORCE, TlsaRecords::None, TlsRequirement::Pkix),
+        (ENFORCE, TlsaRecords::ProvedNone, TlsRequirement::Pkix),
         (ENFORCE, TlsaRecords::Unusable, TlsRequirement::Pkix),
         (ENFORCE, TlsaRecords::Usable, TlsRequirement::DaneAndPkix),
         (NO_ENFORCE, TlsaRecords::Usable, TlsRequirement::Dane),
@@ -18,7 +18,11 @@ fn every_combination_gives_what_the_table_says() {
             TlsaRecords::Unusable,
             TlsRequirement::Unauthenticated,
         ),
-        (NO_ENFORCE, TlsaRecords::None, TlsRequirement::Opportunistic),
+        (
+            NO_ENFORCE,
+            TlsaRecords::ProvedNone,
+            TlsRequirement::Opportunistic,
+        ),
     ];
     for (enforce, tlsa, expected) in table {
         assert_eq!(
@@ -41,7 +45,7 @@ fn enforce_with_unusable_tlsa_records_still_checks_the_certificate() {
 #[test]
 fn enforce_never_gives_opportunistic_starttls() {
     for tlsa in [
-        TlsaRecords::None,
+        TlsaRecords::ProvedNone,
         TlsaRecords::Usable,
         TlsaRecords::Unusable,
     ] {

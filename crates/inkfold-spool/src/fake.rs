@@ -136,7 +136,9 @@ impl FakeFs {
         state.one_link = true;
         for (dir, name) in disk.keys().filter(|(dir, _)| *dir == Dir::Tmp) {
             if let (Some(tmp), Some(_)) = (state.seen(*dir, name), state.seen(Dir::Ready, name)) {
-                state.names.insert((Dir::Ready, name.clone()), vec![Some(tmp)]);
+                state
+                    .names
+                    .insert((Dir::Ready, name.clone()), vec![Some(tmp)]);
             }
         }
         drop(state);

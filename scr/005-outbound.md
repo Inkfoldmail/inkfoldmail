@@ -1,6 +1,6 @@
 # SCR-005, Part 1: Outgoing mail: the queue, the hand-over to the edge, and an unknown outcome
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head a50314e; not reviewed by a cryptographer; no real mail before T24e, T25d and that review.** `spec/SPEC.md` is not edited here. The CEO answered two questions on 2026-12-29; the words, and what the CTO reads in them, are under "Questions"
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head a50314e; its notes were worked in afterwards and confirmed by the Fable 5.2 review of pull request 139; not reviewed by a cryptographer; no real mail before T24e, T25d and that review.** `spec/SPEC.md` is not edited here. The CEO answered two questions on 2026-12-29; the words, and what the CTO reads in them, are under "Questions"
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.4 ("Submission states", "Delivery"), B5.3 (the bytes of `OutStatus` and `Submit`, four new frames, one sentence in "Semantics"), B5.5 (table `submission`, a table in `system.db`), B3 (the drawing), B3.1 (rows `edge-spool` and `edge-out`), B2.3 (one new row). SCR-059: a fifth directory

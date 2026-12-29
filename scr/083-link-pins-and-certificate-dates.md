@@ -1,6 +1,6 @@
 # SCR-083: The home of the link's pins, and the dates of an EVP certificate
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 27ddb1a; not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 27ddb1a; its notes were worked in afterwards and confirmed by the Fable 5.2 review of pull request 139; not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B4 (the row of `inkfold-evp` and the line "Features"); B5.3, one paragraph after the text of SCR-055; B3.3, "Certificate expiry"; B5.12, one line of `doctor`

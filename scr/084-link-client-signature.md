@@ -1,6 +1,6 @@
 # SCR-084: The client's handshake signature between `edge-spool` and `edge-keyd`
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 27ddb1a; not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 27ddb1a; its notes were worked in afterwards and confirmed by the Fable 5.2 review of pull request 139; not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B2.4, one sentence; B3, one line of the drawing; B3.4 (the section of SCR-051); B5.3, three sentences in the text of SCR-055. Outside the spec: one sentence of SCR-051, section 5, for three deadlines (decision 6)

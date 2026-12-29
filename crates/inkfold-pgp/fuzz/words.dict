@@ -1,0 +1,13 @@
+# New-format OpenPGP packet tag bytes (RFC 9580 section 5): a start for the fuzzer, not a full list.
+"\xc1"
+"\xc2"
+"\xc5"
+"\xc6"
+"\xc7"
+"\xcd"
+"\xce"
+"\xd2"
+# Version 6, and the lengths that mean "partial" and "five bytes".
+"\x06"
+"\xe0"
+"\xff"

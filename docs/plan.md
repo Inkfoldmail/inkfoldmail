@@ -157,7 +157,7 @@ card's own branch and arrives here when that card merges.
 | [T51n](../plan/tasks/T37.md) | the app's side of enrolment | none | none | waits for SCR-070, SCR-067, T51a, T51b, T22c1, T37a and T02h |
 | [T51o](../plan/tasks/T37.md) | the app's side of a device link | none | none | waits for SCR-071, T51d and T51n |
 | [T51p](../plan/tasks/T37.md) | the app's side of a recovery | none | none | waits for SCR-071 and T51n |
-| [T51q](../plan/tasks/T37.md) | the app confirms a web login | none | none | waits for SCR-082, T51a and T37a |
+| [T51q](../plan/tasks/T37.md) | the app confirms a web login | none | none | waits for SCR-069, T51a, T37a and T22c1 |
 
 | No card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|

@@ -33,9 +33,15 @@ r=b'\xc1'*32; c=H(P+b'link/commit'+lp(r)); print('commit',c.hex())
 hpk=b'\xd1'*1216
 hand=P+b'sig/link-handover'+lp(inst)+lp(acc)+lp(d2)+lp(k2)+lp(hpk); print('handover',len(hand),len(hand)+64,H(hand).hex())
 print('code %06d'%(int.from_bytes(H(P+b'link/code'+lp(H(hand))+lp(r))[:8],'big')%1000000))
-appr=P+b'sig/link-approval'+lp(inst)+lp(acc)+lp(H(hand))+lp(H(b))+lp(b'\xe1'*32); print('approval',len(appr),len(appr)+64)
 pt=lp(b'\0'*32)+lp(b'\0'*4)+lp(b'\0'*32)+lp(b'\0'*32); print('plaintext',len(pt),'ct',len(pt)+16,'sealed',1120+len(pt)+16,'aad',len(lp(inst)+lp(acc)+lp(H(hand))))
 if pub: print('invite pub',pub(inv).hex(),'\nlink pub',pub(lnk).hex(),'\nbinding sig',sig(inv,bind).hex())
 L='inkfoldmail://enrol?v=1&h=vault.example.org&port=443&mode=tailnet&spki='+B(H(b'x'))+'&iid='+B(k1)+'&inst='+B(inst)+'&acc='+B(acc)+'&ck='+B(k2)+'&s='+B(s); print('invite link',len(L))
 M='inkfoldmail://link?v=1&h=vault.example.org&port=443&mode=tailnet&spki='+B(H(b'x'))+'&inst='+B(inst)+'&acc='+B(acc)+'&aik='+B(aik)+'&c='+B(c)+'&s='+B(s2); print('device link',len(M))
-print('Enrol',1+16+16+32+192+32,'Recover',1+16+16+32+192,'AddDevice',1+16+16+32,'RegisterStart',1+16+32,'FindRecovery',33,'Recovery',17)
+print('Enrol',1+16+16+32+192+32,'Recover',1+16+16+32+192+32,'AddDevice',1+16+16+32,'RegisterStart',1+16+32+1,'FindRecovery',33,'Recovery',1+16+16+32)
+# The approval, the associated data of the hand-over, and the descriptor. `sealed` is 1,268 times e1: X-Wing is not run here.
+sealed=b'\xe1'*1268; ak=b'\xb3'*32; ik=b'\xc2'*32
+ap=P+b'sig/link-approval'+lp(inst)+lp(acc)+lp(H(hand))+lp(H(b))+lp(H(sealed)); print('approval',len(ap),H(ap).hex())
+aad=lp(inst)+lp(acc)+lp(H(hand)); print('aad',len(aad),aad.hex())
+desc=P+b'sig/install-descriptor'+lp(inst)+lp(b'Example home')+lp(b'https://vault.example.org')+lp(b'tailnet')+lp(k2)+lp(u64(now))
+print('descriptor',len(desc),len(desc)+64,H(desc).hex()); print('descriptor hex',desc.hex())
+if pub: print('approval key',pub(ak).hex(),'\napproval sig',sig(ak,ap).hex(),'\ndescriptor key',pub(ik).hex(),'\ndescriptor sig',sig(ik,desc).hex())

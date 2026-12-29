@@ -1,12 +1,12 @@
 # SCR-069: The bytes of the signed device list
 
-- Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. It is a working reading until a Fable 5.2 check is back and the CTO accepts it; nothing here is in force and nothing is built
+- Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. A Fable 5.2 check of 2026-12-29 (head `00251ff`) says "accept after changes"; its changes and the CTO's rulings on them are worked in. It is a working reading until the CTO accepts it; nothing here is in force and nothing is built
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.7 ("Devices and tokens", one bullet), B6.2 (one label), B6.10 (one block), B5.1 (what `device_list_hash` holds)
 - Protected parts touched: B0.9, "the cryptographic design in B6.1–B6.8": B6.2 gains a label. No invariant changes
 - Human review needed: the CTO, after a check. **Not reviewed by a cryptographer** (B6.9). For disposable test keys only, like SCR-007 part 1, on which it rests
-- Sources: B5.7, B6.10; SCR-007 part 1, Changes 1, 2, 6 and 11; SCR-049; SCR-061, section 9; T22, OP-10; O-37, O-38 and O-40 of `spec/crypto.md`; SCR-082 (**proposed**, pull request 117) for the web page; ADR-003 (**proposed**; the decisions row on SCR-007 says that its points 1 and 2 were accepted with it)
+- Sources: B5.7, B6.10; SCR-007 part 1, Changes 1, 2, 6 and 11; SCR-049; SCR-061, section 9; T22, OP-10; O-37, O-38 and O-40 of `spec/crypto.md`; SCR-082 (accepted by the CTO on 2026-12-29, pull request 117, not on `main` when this was written) for the web page and the remembered browser; ADR-003 (**proposed**; the decisions row on SCR-007 says that its points 1 and 2 were accepted with it)
 
 *Quoted* is from the source named. *Run*: by `scr/069-device-list-bytes.py`, which has the examples of SCR-069 to 071, not by our code. *Worked out*, *judgment* and *recalled* are what they say.
 
@@ -23,17 +23,17 @@ The container is the signed part, then the 64 bytes of an Ed25519 signature by t
 | # | Field | Bytes | Allowed |
 |---|---|---|---|
 | 1 | `version` | 8, unsigned, big-endian | 1 or more |
-| 2 | `devices` | a list; each item is `LP(device_id) ‖ LP(device_pub) ‖ LP(added) ‖ LP(kind)`: 16, 32, 8 and 1 bytes, so 89 for an item and 97 with its own prefix | 1 to 16 items, `device_id` strictly rising as bytes; `kind` is 1 or 2; at least one item of kind 1 and at most one of kind 2 |
+| 2 | `devices` | a list; each item is `LP(device_id) ‖ LP(device_pub) ‖ LP(added) ‖ LP(kind)`: 16, 32, 8 and 1 bytes, so 89 for an item and 97 with its own prefix | 1 to 16 items, `device_id` strictly rising as bytes; `kind` is 1, 2 or 3; at least one item of kind 1 and at most one of kind 2 |
 | 3 | `revoked` | a list; each item is a `device_id`, 16 bytes, 24 with its prefix | 0 to 256 items, strictly rising; none of them stands in `devices` |
 | 4 | `install_id` | 16 | the caller compares it |
 
 - `device_pub` is the Ed25519 key with which the device signs its proofs. `added` is seconds since 1970, by the clock of the device that signed; it is shown to the member and decides nothing.
-- `kind` 1 is an installed app or the command-line client. `kind` 2 is the *web device* of SCR-082, 1.8: the one key with which the web page signs what it sends, "marked 'web'". It costs one byte now; added later it would cost a new label. If SCR-082 is not accepted, 2 is refused and the bytes stay.
+- `kind` 1 is an installed app or the command-line client. `kind` 2 is the *web device* of SCR-082, 1.8: the one key with which a web session that forgets signs what it sends. `kind` 3 is a *remembered browser* (SCR-082, 1.10): a device of its own, with its own key, which an app has confirmed and which holds no account key.
 - *Why the strict order:* SCR-007, Change 2: an object that leaves open "the order of a list that stands for a set, is not complete, and nothing may sign it."
 - *Why no `account_uuid`:* the AIK belongs to one account, and the reader is given that AIK. B5.7 does not list the field.
 - *Why no name and no certificate:* names are the member's secret (`name_enc`), and certificates change every 90 days.
 - *Size:* the largest container is 7,846 bytes (*run*). A reader and a writer refuse more than that. This is below the 16,384 of `signedDeviceList` in SCR-061, which stays.
-- 16 is the working number of ADR-005 and ADR-017 (**proposed**); 256 is *judgment*. A 257th revocation cannot be written: the member then needs new keys (a reset, which is not designed) or a new account. *Worked out:* one lost device a month fills it in 21 years.
+- 16 is the working number of ADR-005 and ADR-017 (**proposed**); 256 is *judgment*. What spends the 256, and what happens when they are full, is decision 6.
 - Any change to a field, a width, an order or a limit takes a new label, as in SCR-049.
 
 ### 2. The reader
@@ -54,20 +54,38 @@ Then the caller's checks, in this order: another install, `WrongInstall`; a list
 - **So an id that was revoked never comes back.** A device that returns has a new id and a new key (SCR-071).
 - *Who checks:* every client, and later the edge. B5.7: "Clients persist the highest version they have seen in the Keychain and reject rollback" (elsewhere: in the platform's key store).
 - **The vault does not check it.** It may not link `inkfold-crypto` (O-37), and SCR-061 has "The vault cannot verify what it stores here". ADR-003, point 4 (**proposed**), wants the vault to verify the list before it adds a device. Ruled, below.
-- *What a client without an earlier list does:* it takes the first list from a source that it can trust, which is the approval of a link (SCR-071). After a recovery it has no such source, and a vault can show it an older list (named in SCR-071).
+- *What a client without an earlier list does:* it takes the first list from a source that it can trust, which is the approval of a link (SCR-071). After a recovery it has no such source, and a vault can show it an older list (named in SCR-071). The list that the member then signs may have a version that the member's other devices have seen with other bytes. They report a fork. **That is the one way in which such a vault is noticed,** so an app never explains a fork away.
 - *The limit of all this:* every device holds the AIK. A thief who copied it can sign a list too (ADR-003, **proposed**; H43).
 
 ### 4. `device_list_hash`
 
 `device_list_hash` in a KeyBundle is the SHA-256 of the signed part of the newest list, label included, without the signature. That is the rule of ADR-003, point 2. A KeyBundle is signed after its list. A change of the list therefore needs a new KeyBundle with a higher version.
 
-### 5. A web session is in no list; the web device is
+### 5. The web in the list
 
-The browser app is a web page. Asked on 2026-12-29 whether it stays signed in or asks for a login each time, the CEO said: "stay signed in like gmail". A web session, a remembered one too, has no line in this list and no row in `device_index`, and does not count towards the 16. So a login in the browser changes neither the list nor the KeyBundle. Only the member's switch does: turning web access on adds one item of kind 2, turning it off revokes that id (SCR-082, 1.8, **proposed**). This is the same whichever way the password question is answered.
+Asked on 2026-12-29 whether the web page stays signed in or asks for a login each time, the CEO said: "stay signed in like gmail". The form is SCR-082's (the CTO's reading, not the CEO's words):
 
-An item of kind 2 may sign what the page sends and nothing else: it never logs in at `/auth/login/*`, approves no link and signs no list.
+| | In the list | Among the 16 |
+|---|---|---|
+| A remembered browser (SCR-082, 1.10) | yes, kind 3, one item for each browser | yes, also while its entry rests |
+| The web device, for sessions that forget (SCR-082, 1.8) | yes, kind 2, once, while web access is on | yes |
+| A session that forgets | no, and no row in `device_index` | no |
+
+- The first confirmed login of a browser that stays signed in therefore changes the list, and with it the KeyBundle. A later login of the same entry changes neither. A session that forgets changes neither.
+- An item of kind 2 or 3 never logs in at `/auth/login/*`, approves no link and signs no list. Kind 2 signs what a session that forgets sends, and nothing else; what kind 3 may do is SCR-082, 1.2.
+- An item of kind 3 does not count as the last app: a list needs one of kind 1.
 
 If an account could begin in a browser, its list would have no item of kind 1. That is not proposed (SCR-070, decision 9), and allowing it later takes a new label.
+
+### 6. What spends one of the 256, and what happens when they are full
+
+Ruled by the CTO on 2026-12-29 (*judgment*). SCR-082, 1.10, asked for it.
+
+- **Only a revoke spends an id:** an entry goes from `devices` to `revoked`. A logout, "end" in an app and an expiry only rest a browser's entry. It stays in `devices`, keeps its place among the 16, and serves the next confirmed login. **So an ended entry does not leave the list by itself after a time.** SCR-082, 1.10, lists which events revoke; revoking an app device revokes every remembered browser with it, one id each.
+- *How long 256 last* (*worked out*): one lost device a month, 21 years. A browser that loses its data every week and is confirmed anew each time, under five years (SCR-082, 1.10).
+- **When they are full, a new revoke is refused.** A list takes no 257th id. The app counts first: if the ids that a revoke needs do not all fit, it does nothing of it, changes nothing and shows an error. For a recovery see SCR-071, decision 6: it can go on without revoking.
+- **What the member sees:** "This device was not removed, and it can still open your mail. Your list of removed devices is full. Ask the person who runs your server to block the device."
+- *What that costs, plainly:* such a member cannot shut out a lost device. An administrator's revocation (SCR-073, **proposed**) still works, because it stands in `device_index` and needs no list. **The way out is owed** and is not designed here: a reset, after which the list starts again (O-12), or a rule by which old ids may leave.
 
 ## Example (*run*; test values)
 
@@ -100,7 +118,7 @@ Version 2 with a second device (id `30 … 3f`, key 32 times `a2`, 60 s later) a
 
 ## Tests for the card (T22c1)
 
-1. The examples, both ways. 2. Each line of the reader, and each neighbouring pair, gives the earlier refusal. 3. 0, 1, 16 and 17 devices; 0, 256 and 257 revoked; equal, falling and doubled ids; an id in both lists; `kind` 0 and 3, two items of kind 2, and only one of kind 2 with no app. 4. A KeyBundle signed by the same AIK, and a list under another label: `Malformed`. A list signed by another key: `NotSigned`. 5. Decision 3: a device dropped, its key, `added` or `kind` changed, a revoked id dropped or back in `devices`, a lower version, the same bytes, the same version with other bytes. 6. A proptest: what the writer makes, the reader takes. 7. A fuzz target `device_list_decode`.
+1. The examples, both ways. 2. Each line of the reader, and each neighbouring pair, gives the earlier refusal. 3. 0, 1, 16 and 17 devices; 0, 256 and 257 revoked; equal, falling and doubled ids; an id in both lists; `kind` 0 and 4, two items of kind 2, two of kind 3, and only items of kinds 2 and 3 with no app. 4. A KeyBundle signed by the same AIK, and a list under another label: `Malformed`. A list signed by another key: `NotSigned`. 5. Decision 3: a device dropped, its key, `added` or `kind` changed, a revoked id dropped or back in `devices`, a lower version, the same bytes, the same version with other bytes. 6. A proptest: what the writer makes, the reader takes. 7. A fuzz target `device_list_decode`. 8. With 256 revoked ids the writer refuses one more, with an error of its own; with 255 it takes one and refuses two, and makes no list of a part.
 
 ## Text the spec gains
 
@@ -108,17 +126,20 @@ Version 2 with a second device (id `30 … 3f`, key 32 times `a2`, 60 s later) a
 
 > **B6.2** gains `inkfoldmail/v1/sig/device-list`: the start of signed bytes.
 
-> **B6.10** gains decisions 1, 2 and 3 of SCR-069, with the table. **B5.1**: "`device_list_hash` is the SHA-256 of the signed part of the account's newest device list."
+> **B6.10** gains decisions 1, 2, 3 and 6 of SCR-069, with the table. **B5.1**: "`device_list_hash` is the SHA-256 of the signed part of the account's newest device list."
 
 ## What this does not decide
 
-Who may add a device and how (SCR-070, SCR-071); the reset, after which the list starts again under a new AIK (O-12); the hybrid signature of B6.5; how the edge gets and stores the list (SCR-004).
+Who may add a device and how (SCR-070, SCR-071); the reset, after which the list starts again under a new AIK (O-12); the way out when 256 ids are revoked (decision 6); the hybrid signature of B6.5; how the edge gets and stores the list (SCR-004).
 
 ## The CTO's rulings (2026-12-29, *judgment*)
 
-**The vault relays the list and does not verify it.** Yes, for V1. A device is added by the authenticated call of a trusted device or with the words, so the signature protects against the vault and not for it. What it loses: a faulty client can store a list that other clients refuse. What would change it: an answer to O-37.
+1. **The vault relays the list and does not verify it:** yes, for V1. A device is added by the authenticated call of a trusted device or with the words, so the signature protects against the vault and not for it. What it loses: a faulty client can store a list that other clients refuse. What would change it: an answer to O-37.
 
-Not ruled one by one, and written here as recommended: 256 revoked ids and 16 devices under the label (*medium*); a fork as a warning to the member (*high*); the byte `kind` before SCR-082 is ruled (*high*), so that the mark "web" of SCR-082, part 6, needs no card of its own.
+2. A remembered browser is a listed device of kind 3 and counts among the 16.
+3. Only a revoke spends one of the 256. When they are full a new revoke is refused with an error that the member sees; the way out is owed (decision 6).
+
+Not ruled one by one, and written here as recommended: the numbers 256 and 16 under the label (*medium*); a fork as a warning to the member (*high*).
 
 Nothing here waits for the CEO.
 
@@ -130,4 +151,4 @@ No Rust was built. The examples came from one script, whose SHA-256 is Python's;
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| (date) | SCR-069 accepted, for test keys only: the bytes of the device list. Label `inkfoldmail/v1/sig/device-list`, then version, 1 to 16 devices with a kind (app or web), 0 to 256 revoked ids and `install_id`, signed by the AIK. A new list may drop nothing in silence and a revoked id never returns. `device_list_hash` is the SHA-256 of the signed part. A web session is in no list; the web device is. The vault relays the list and does not verify it | CTO, under the CEO's delegation | B5.7 gave no bytes, so nobody could sign a list or a KeyBundle | A list without `revoked`; verification in the vault before O-37 is answered | Not reviewed by a cryptographer. 256 is a judgment |
+| (date) | SCR-069 accepted, for test keys only: the bytes of the device list. Label `inkfoldmail/v1/sig/device-list`, then version, 1 to 16 devices with a kind (app, web device or remembered browser), 0 to 256 revoked ids and `install_id`, signed by the AIK. A new list may drop nothing in silence and a revoked id never returns. `device_list_hash` is the SHA-256 of the signed part. A remembered browser and the web device are in the list; a session that forgets is not. Only a revoke spends one of the 256 ids; when they are full a revoke is refused. The vault relays the list and does not verify it | CTO, under the CEO's delegation | B5.7 gave no bytes, so nobody could sign a list or a KeyBundle | A list without `revoked`; verification in the vault before O-37 is answered | Not reviewed by a cryptographer. 256 is a judgment, and nothing yet helps a member whose list is full |

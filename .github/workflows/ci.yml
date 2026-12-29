@@ -55,6 +55,11 @@ jobs:
           XTASK_PUSH_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
         run: cargo xtask ci --without fuzz-smoke
 
+      # The gates build with every feature, and `tls` needs `std`: without this step nobody would notice that the
+      # crate is no longer `no_std` (SCR-083, card T15b1).
+      - name: Build inkfold-evp without its feature tls
+        run: cargo build --locked --package inkfold-evp --no-default-features
+
   # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
   # A pull request needs both jobs.
   fuzz-smoke:

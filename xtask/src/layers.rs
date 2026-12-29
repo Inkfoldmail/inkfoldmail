@@ -644,6 +644,7 @@ mod tests {
                         .contains(&name)
                         .then(|| format!("/{name}").into()),
                     kind: matches!(kind, "dev" | "build").then(|| kind.into()),
+                    features: Vec::new(),
                 }
             })
             .collect();
@@ -653,6 +654,7 @@ mod tests {
             manifest_path: format!("/{name}/Cargo.toml").into(),
             publish: None,
             targets: Vec::new(),
+            features: BTreeMap::new(),
         }
     }
 

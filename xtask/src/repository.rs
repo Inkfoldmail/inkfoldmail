@@ -139,6 +139,49 @@ fn every_crate_is_private_and_takes_the_workspace_lints() {
     }
 }
 
+/// The packages that turn on the feature `tls` of `inkfold-evp`: at the dependency, for tests too, or by a feature
+/// of their own.
+fn with_the_pins(packages: &[Package]) -> Vec<&str> {
+    let turns_on = |package: &&Package| {
+        let mut own = package.features.values().flatten();
+        let mut evp = package.dependencies.iter();
+        evp.any(|d| d.name == "inkfold-evp" && d.features.iter().any(|f| f == "tls"))
+            || own.any(|value| value.ends_with("/tls"))
+    };
+    let packages = packages.iter().filter(turns_on);
+    packages.map(|package| package.name.as_str()).collect()
+}
+
+/// `check-layers` sees no features, so this holds SCR-083's "only `edge-spool` and `vault-core`".
+#[test]
+fn inv_9_only_the_two_ends_of_the_link_turn_the_pins_on() {
+    let package = |kind: &str, on: &str, own: &str| -> Package {
+        let text = format!(
+            r#"{{"name": "edge-keyd", "manifest_path": "", "publish": [], "targets": [],
+                "features": {{"own": [{own}]}}, "dependencies": [
+                {{"name": "inkfold-evp", "source": null, "path": "", "kind": {kind}, "features": [{on}]}}]}}"#
+        );
+        serde_json::from_str(&text).unwrap()
+    };
+    for bad in [
+        package("null", r#""tls""#, ""),
+        package(r#""dev""#, r#""tls""#, ""),
+        package("null", "", r#""inkfold-evp/tls""#),
+        package("null", "", r#""inkfold-evp?/tls""#),
+        package("null", "", r#""renamed/tls""#),
+    ] {
+        assert_eq!(with_the_pins(&[bad]), ["edge-keyd"]);
+    }
+    assert_eq!(with_the_pins(&[package("null", "", "")]), [""; 0]);
+    let packages = packages();
+    for name in with_the_pins(&packages) {
+        assert!(["edge-spool", "vault-core"].contains(&name), "{name}");
+    }
+    // Off unless somebody asks for it.
+    let evp = packages.iter().find(|p| p.name == "inkfold-evp").unwrap();
+    assert!(evp.features.contains_key("tls") && !evp.features.contains_key("default"));
+}
+
 /// The source files under `crates/`, the fuzz crates included, with the ones not yet in git.
 fn sources() -> Vec<(String, String)> {
     let args = [

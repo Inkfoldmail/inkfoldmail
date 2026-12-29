@@ -4,8 +4,8 @@
 //! Its other tables and intents come with the rest of card T32c.
 //!
 //! Every call blocks. Nothing here logs or starts a thread, and only [`system`] knows a table of the
-//! product other than `migration`. The interface is provisional, and no other crate uses it yet: INV-11 and the pool are not
-//! reconciled (card T32, OP-5).
+//! product other than `migration`. The interface is provisional, and no other crate uses it yet: INV-11 and
+//! the pool are not reconciled (card T32, OP-5).
 
 mod copy;
 mod error;

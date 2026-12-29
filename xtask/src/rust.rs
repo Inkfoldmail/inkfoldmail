@@ -11,7 +11,7 @@ pub fn tokens(source: &str) -> Vec<&str> {
     while let Some(first) = rest.chars().next() {
         let comment = rest.starts_with("//") || rest.starts_with("/*");
         let (word, after) = rest.split_at(length(rest, first));
-        if !comment && !first.is_whitespace() {
+        if !comment && !is_space(first) {
             found.push(word.strip_prefix("r#").unwrap_or(word));
         }
         rest = after;
@@ -19,12 +19,20 @@ pub fn tokens(source: &str) -> Vec<&str> {
     found
 }
 
+/// The compiler takes the marks for the direction of text for spaces too.
+fn is_space(c: char) -> bool {
+    c.is_whitespace() || ['\u{200e}', '\u{200f}'].contains(&c)
+}
+
 /// How many bytes the word, comment or space at the start of `text` takes.
 fn length(text: &str, first: char) -> usize {
     let name = |text: &str| {
-        text.find(|c: char| !c.is_alphanumeric() && c != '_')
+        // Of the signs beyond ASCII only some may stand in a name, and the compiler refuses the others.
+        text.find(|c: char| is_space(c) || (c.is_ascii() && !c.is_alphanumeric() && c != '_'))
             .unwrap_or(text.len())
     };
+    // A literal takes the name that follows it, so the `r` of `"a"r"b"` makes nothing raw.
+    let suffixed = |end: usize| end + name(&text[end..]);
     if text.starts_with("//") {
         return text.find('\n').unwrap_or(text.len());
     }
@@ -40,7 +48,7 @@ fn length(text: &str, first: char) -> usize {
             let quote = format!("\"{}", "#".repeat(hashes));
             return text[start..]
                 .find(&quote)
-                .map_or(text.len(), |at| start + at + quote.len());
+                .map_or(text.len(), |at| suffixed(start + at + quote.len()));
         }
         if raw && hashes == 1 {
             return end + 1 + name(&text[end + 1..]);
@@ -48,16 +56,18 @@ fn length(text: &str, first: char) -> usize {
         return end;
     }
     match first {
-        '"' => quoted(text, '"'),
-        '\'' if text[1..].starts_with('\\') => quoted(text, '\''),
+        '"' => suffixed(quoted(text, '"')),
+        '\'' if text[1..].starts_with('\\') => suffixed(quoted(text, '\'')),
         '\'' => {
             // `'a'` is a character, `'a` a lifetime.
             let mut next = text[1..].chars();
             let inside = next.next().map_or(0, char::len_utf8);
             if next.next() == Some('\'') {
-                inside + 2
+                suffixed(inside + 2)
             } else {
-                1
+                // `'r#a` is one lifetime.
+                let start = if text.starts_with("'r#") { 3 } else { 1 };
+                suffixed(start)
             }
         }
         _ => first.len_utf8(),
@@ -131,6 +141,86 @@ fn arguments<'t, 'a>(tokens: &'t [&'a str]) -> Vec<&'t [&'a str]> {
         })
         .filter(|argument| !argument.is_empty())
         .collect()
+}
+
+fn is_name(token: &str) -> bool {
+    token.starts_with(|c: char| c.is_alphabetic() || c == '_')
+}
+
+/// How many tokens the macro call or `macro_rules!` at the start of `tokens` takes, if there is one.
+pub fn macro_length(tokens: &[&str]) -> Option<usize> {
+    let open = match tokens {
+        ["macro_rules", "!", _, "(" | "[" | "{", ..] => 3,
+        [name, "!", "(" | "[" | "{", ..] if is_name(name) => 2,
+        _ => return None,
+    };
+    Some((open + group(&tokens[open..]).len() + 2).min(tokens.len()))
+}
+
+/// `tokens` without the items marked `#[cfg(test)]`, in exactly these words. In doubt a token stays: a
+/// macro may drop the attribute, so its text stays whole, and so does what is marked and is no item.
+pub fn product<'a>(tokens: &[&'a str]) -> Vec<&'a str> {
+    let mut kept = Vec::new();
+    let mut at = 0;
+    while at < tokens.len() {
+        let rest = &tokens[at..];
+        let mut end = 0;
+        let mut test = false;
+        while let ["#", "[", ..] = rest[end..] {
+            let attribute = group(&rest[end + 1..]);
+            test |= attribute == ["cfg", "(", "test", ")"];
+            end = (end + attribute.len() + 3).min(rest.len());
+        }
+        // An item never stands there, and a `const` parameter of a function does.
+        let inside = (at.checked_sub(1)).is_some_and(|at| ["<", ",", "("].contains(&tokens[at]));
+        if test
+            && !inside
+            && let Some(item) = item_length(&rest[end..])
+        {
+            at += end + item;
+            continue;
+        }
+        let length = macro_length(rest).unwrap_or(end.max(1));
+        kept.extend_from_slice(&rest[..length]);
+        at += length;
+    }
+    kept
+}
+
+/// How many tokens the item at the start of `tokens` takes, at most. `None` if it may be no item: a field
+/// can have the name `r#fn`, which is `fn` here.
+fn item_length(tokens: &[&str]) -> Option<usize> {
+    let start = match tokens {
+        ["pub", "(", ..] => group(&tokens[1..]).len() + 3,
+        ["pub", ..] => 1,
+        _ => 0,
+    };
+    let is_item = match tokens.get(start..)? {
+        ["macro_rules", "!", ..] | ["impl", "<", ..] => true,
+        ["extern", abi, ..] if abi.starts_with('"') => true,
+        [
+            "mod" | "fn" | "use" | "struct" | "enum" | "trait" | "type" | "static" | "const"
+            | "impl" | "unsafe" | "async" | "extern",
+            next,
+            ..,
+        ] => is_name(next) && !["as", "if"].contains(next),
+        _ => false,
+    };
+    let mut depth = 0_usize;
+    for (at, token) in tokens.iter().enumerate().skip(start).filter(|_| is_item) {
+        match *token {
+            "(" | "[" | "{" => depth += 1,
+            ")" | "]" | "}" => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 && *token == "}" {
+                    return Some(at + 1);
+                }
+            }
+            ";" if depth == 0 => return Some(at + 1),
+            _ => {}
+        }
+    }
+    None
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -274,6 +364,8 @@ pub struct Module {
     pub name: String,
     /// The file that a `#[path]` attribute names.
     pub path: Option<String>,
+    /// A `cfg_attr`, or a `path` on a module around it, may give it another file.
+    pub path_in_doubt: bool,
     off: BTreeMap<Kind, BTreeSet<String>>,
 }
 
@@ -305,7 +397,10 @@ struct Scope<'t, 'a> {
 }
 
 pub fn contents(source: &str) -> Contents {
-    let tokens = tokens(source);
+    contents_of(&tokens(source))
+}
+
+pub fn contents_of(tokens: &[&str]) -> Contents {
     // A macro that this file calls `proptest` may be any macro.
     let other_proptest = (tokens.windows(3)).any(|w| w == ["macro_rules", "!", "proptest"])
         || tokens.windows(2).any(|w| w == ["as", "proptest"]);
@@ -347,6 +442,9 @@ pub fn contents(source: &str) -> Contents {
                     inside: path().collect(),
                     name: name.into(),
                     path: file,
+                    path_in_doubt: (attributes.iter())
+                        .filter(|a| a.contains(&"path"))
+                        .any(|a| a[0] == "cfg_attr" || !pending.contains(a)),
                     off: Kind::ALL.map(|kind| (kind, off(&attributes, kind))).into(),
                 });
             }
@@ -432,8 +530,7 @@ mod tests {
             [
                 "a",
                 "'e'",
-                "'",
-                "f",
+                "'f",
                 "\"g // h\"",
                 "\"i\"j\"#",
                 "k",
@@ -443,6 +540,86 @@ mod tests {
                 "o"
             ]
         );
+    }
+
+    /// In each, the compiler sees a string that ends before `X`.
+    #[test]
+    fn what_stands_before_a_quote_does_not_make_it_raw() {
+        for before in [
+            "'r",
+            "'br",
+            "'cr",
+            "'r#r",
+            "'a\u{b7}r",
+            "\"a\"r",
+            "'a'r",
+            "'\\n'br",
+            "r\"a\"r",
+            "1r",
+        ] {
+            let source = format!("m!{{{before}\"\\\"\"}} X \"y\"");
+            let found = tokens(&source);
+            assert!(found.contains(&"X"), "{source}: {found:?}");
+        }
+        assert_eq!(tokens("r\"\\\" X"), ["r\"\\\"", "X"]);
+        assert_eq!(
+            tokens("<'r, 'a> 'b: &'static b"),
+            ["<", "'r", ",", "'a", ">", "'b", ":", "&", "'static", "b"]
+        );
+        // The compiler takes these two marks for spaces.
+        assert_eq!(tokens("mod\u{200e}a\u{200f};"), ["mod", "a", ";"]);
+    }
+
+    #[test]
+    fn product_code_is_all_but_the_items_marked_cfg_test() {
+        for (source, expected) in [
+            ("a #[cfg(test)] mod t { x { y } } b", "a b"),
+            (
+                "a #[path = \"t.rs\"] #[cfg(test)] #[x] pub(crate) mod t; b",
+                "a b",
+            ),
+            (
+                "a #[cfg(test)] fn f(x: [u8; 2]) -> [u8; {3}] { y; z } b",
+                "a b",
+            ),
+            ("a #[cfg(test)] impl<T> A<T, u8> for B { x } b", "a b"),
+            (
+                "a #[cfg(test)] use x; #[cfg(test)] extern \"C\" fn f() {} b",
+                "a b",
+            ),
+            ("a #[cfg(test)] pub fn f() {} b", "a b"),
+            (
+                "m!(a b c d e f g h); #[cfg(test)] fn f() {} b",
+                "m!(a b c d e f g h); b",
+            ),
+            ("a #[cfg(test)] macro_rules! m { () => {} } b", "a b"),
+        ] {
+            assert_eq!(product(&tokens(source)), tokens(expected), "{source}");
+        }
+        // Other conditions, what is no item, and what a macro is given.
+        for source in [
+            "#[cfg(any(test, feature = \"x\"))] mod t { x }",
+            "#[cfg(not(test))] fn f() {}",
+            "#[cfg_attr(nightly, cfg(test))] mod t;",
+            "fn f<#[cfg(test)] const N: usize>(a: X) {}",
+            "fn f<T, #[cfg(test)] #[a] const N: usize>(a: X) {}",
+            "struct S { #[cfg(test)] a: u8, b: X }",
+            "struct S { #[cfg(test)] r#fn: u8, b: X }",
+            "enum E { #[cfg(test)] r#fn, #[cfg(test)] r#use { a: u8 }, B(X) }",
+            "match a { #[cfg(test)] r#type if c => d, _ => X }",
+            "match a { #[cfg(test)] r#extern => { b } _ => X }",
+            "f(#[cfg(test)] r#type as u8, X); g();",
+            "m! { #[cfg(test)] mod t { x } }",
+            "macro_rules! m { () => { #[cfg(test)] fn f() {} } }",
+            "#[cfg(test)] m! { x }",
+            "#[cfg(test)] mod t { x",
+            "{ #[cfg(test)] fn f }",
+            "#[cfg(test)]",
+            "#[cfg(test",
+            "m!(",
+        ] {
+            assert_eq!(product(&tokens(source)), tokens(source), "{source}");
+        }
     }
 
     /// Each test as `name` or `name off-reasons`.

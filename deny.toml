@@ -80,6 +80,11 @@ exceptions = [
     { crate = "hpke-rs-libcrux", allow = ["MPL-2.0"] },
     # The CEO allowed Zlib for this crate by name on 2026-12-28. It comes in through flate2, below pgp.
     { crate = "zlib-rs", allow = ["Zlib"] },
+    # The CEO allowed ISC for these four crates by name on 2026-12-29. They are rustls and its provider (card T13a).
+    { crate = "aws-lc-rs", allow = ["ISC"] },
+    { crate = "aws-lc-sys", allow = ["ISC"] },
+    { crate = "rustls-webpki", allow = ["ISC"] },
+    { crate = "untrusted", allow = ["ISC"] },
 ]
 
 [licenses.private]

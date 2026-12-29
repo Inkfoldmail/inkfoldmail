@@ -6,6 +6,8 @@
 #   dev-only <crate>                any crate may use <crate> as a dev-dependency, and in no other way.
 #   never <crate> <target>          <crate> must not reach <target> through any chain of first-party
 #                                   crates, whatever the allow lines say. Dev-dependencies don't count.
+# names <crate> <word> <crate>...   besides the first crate, which defines it, only these may name <word> in product code.
+# sealed <crate> <type>...          no product code of <crate> but `made_by_vault_core` may hand out a <type>.
 #
 # A crate with no allow line may depend on nothing. Changing this file changes the architecture: a
 # task card must ask for the line. A comment has a line of its own.
@@ -30,6 +32,8 @@ dev-allow inkfold-pgp proptest
 # SCR-017: log only for its feature that compiles out the log calls of pgp, which print user ids.
 allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
+# SCR-049: the tests of the KeyBundle's reader and writer.
+dev-allow inkfold-keybundle proptest
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
 # SCR-037, group C: postcard works on serde's types (card T15c).
@@ -75,6 +79,8 @@ allow inkfold-obs tracing
 allow inkfoldmail inkfold-authcheck tokio
 
 dev-only inkfold-testkit
+# Card T07a1, for its tests.
+dev-allow inkfold-testkit proptest
 
 # Layering rule 1: admin code never sees account-database types.
 never inkfold-admin-api inkfold-store
@@ -91,7 +97,12 @@ allow xtask serde serde_json
 # Not in B4: task card T12a, proptest for its tests.
 allow edge-smtpd inkfold-smtp-codec inkfold-obs inkfold-mime-guard inkfold-authcheck tokio
 dev-allow edge-smtpd proptest
+# Card T15d1: the running link drives the window of inkfold-evp over a tokio stream.
+allow edge-spool inkfold-evp tokio
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.
 dev-allow inkfold-classify proptest
+# Not in B4: task card T13a. The provider is a feature of rustls and has no name here.
+allow edge-keyd inkfold-obs tokio rustls
+dev-allow edge-keyd proptest

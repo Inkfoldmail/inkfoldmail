@@ -24,7 +24,7 @@ const USAGE: &str = "\
 usage: cargo xtask <command>
   ci-local                   run every gate; a missing tool skips its gate
   ci                         run every gate; a missing tool fails its gate
-  check-layers               dependencies against xtask/layers.txt
+  check-layers               dependencies and guarded names against xtask/layers.txt
   spec-trace                 every id in spec/requirements.md has a test, or is on the pending list
   codeowners-paths           what this branch changed, against CODEOWNERS
   test-deletion              what this branch changed loses no test

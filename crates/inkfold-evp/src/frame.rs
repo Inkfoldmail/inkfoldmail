@@ -53,8 +53,8 @@ pub enum FrameError {
 
 /// A number of input bytes that may still be read (INV-5). A frame costs its whole length, header included.
 ///
-/// Not `Copy`, so that a second budget never appears unnoticed.
-#[derive(Clone, Debug)]
+/// Neither `Copy` nor `Clone`, so that a second budget never appears unnoticed.
+#[derive(Debug)]
 pub struct Budget(usize);
 
 impl Budget {
@@ -211,7 +211,7 @@ fn split<'a>(
     half: u8,
     budget: &mut Budget,
 ) -> Result<Option<(u8, &'a [u8])>, FrameError> {
-    let mut left = budget.clone();
+    let mut left = Budget(budget.0);
     let result = split_within(input, half, &mut left);
     // An unfinished frame is read again from its start, so it costs nothing yet.
     if !matches!(result, Ok(None)) {

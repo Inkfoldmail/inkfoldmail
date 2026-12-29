@@ -204,6 +204,9 @@ fn inv_5_a_frame_above_the_budget_is_refused_before_its_body_is_there() {
     // Not even the header may be read.
     assert_eq!(with_budget(4, &frame).0, Err(FrameError::OverBudget));
     assert_eq!(with_budget(3, &[0; 4]).0, Err(FrameError::OverBudget));
+    // Each charge comes before the read: the first byte shows a budget under 4, the fourth one of exactly 4.
+    assert_eq!(with_budget(3, &[0]).0, Err(FrameError::OverBudget));
+    assert_eq!(with_budget(4, &[0, 0, 0, 1]).0, Err(FrameError::OverBudget));
     // Nothing has arrived, so nothing is refused.
     assert_eq!(with_budget(0, &[]), (Ok(false), 0));
 }

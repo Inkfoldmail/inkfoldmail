@@ -64,15 +64,15 @@ fn inv_4_an_entry_covers_the_whole_life_of_its_proof() {
     assert_eq!(ask(&mut cache, "a", iat, NOW + 121), Some(TooOld));
 }
 
-// 12, with the limits as far apart as they can be. They are the cache's, so no later call can bring others under
-// which the proof is young again.
+// 25: no call takes limits, so no later call can bring others under which the proof is young again.
 #[test]
 fn inv_4_the_limits_of_a_cache_hold_for_its_life() {
-    let mut cache = ReplayCache::new(9, Limits::new(0, 120, 64).unwrap());
     let iat = NOW + 120;
+    let mut cache = ReplayCache::new(9, Limits::new(0, 120, 64).unwrap());
     assert_eq!(ask(&mut cache, "a", iat, NOW), None);
-    assert_eq!(ask(&mut cache, "a", iat, NOW + 120), Some(Replay));
     assert_eq!(ask(&mut cache, "a", iat, NOW + 121), Some(TooOld));
+    let mut cache = ReplayCache::new(9, Limits::new(120, 0, 64).unwrap());
+    assert_eq!(ask(&mut cache, "a", iat, NOW), Some(TooFarAhead));
 }
 
 // 13
@@ -90,19 +90,23 @@ fn inv_4_a_jti_is_used_once_in_one_account() {
 // 13
 #[test]
 fn inv_4_a_clock_set_back_does_not_make_a_forgotten_proof_young() {
-    // The call at `NOW + 121` drops the entry of `a`. In the second round that call is itself refused: its own
-    // `jti` is used, by an entry that still counts. The proof of `a` is young until `NOW + 120`, so only the time
-    // of that call makes it too old.
-    for refused in [false, true] {
-        let mut cache = cache_for(9);
-        assert_eq!(ask(&mut cache, "a", NOW + 60, NOW), None);
-        let expected = refused.then(|| {
-            assert_eq!(ask(&mut cache, "b", NOW + 100, NOW + 100), None);
-            Replay
-        });
-        assert_eq!(ask(&mut cache, "b", NOW + 121, NOW + 121), expected);
-        assert_eq!(ask(&mut cache, "a", NOW + 60, NOW), Some(TooOld));
-    }
+    let mut cache = cache_for(9);
+    assert_eq!(ask(&mut cache, "a", 60, 0), None);
+    // This call drops the entry of `a`.
+    assert_eq!(ask(&mut cache, "b", 121, 121), None);
+    assert_eq!(ask(&mut cache, "a", 60, 100), Some(TooOld));
+}
+
+// 13
+#[test]
+fn inv_4_a_refused_call_that_drops_an_entry_keeps_its_time() {
+    let mut cache = cache_for(9);
+    assert_eq!(ask(&mut cache, "a", 60, 0), None);
+    assert_eq!(ask(&mut cache, "b", 100, 100), None);
+    // This call drops the entry of `a` and is itself refused.
+    assert_eq!(ask(&mut cache, "b", 100, 121), Some(Replay));
+    // At 100 the proof of `a` would be young. `now` is still 121.
+    assert_eq!(ask(&mut cache, "a", 60, 100), Some(TooOld));
 }
 
 // 13

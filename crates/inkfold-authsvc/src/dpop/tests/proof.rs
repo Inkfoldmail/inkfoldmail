@@ -472,6 +472,8 @@ fn inv_4_step_2_wants_the_body_and_the_device_as_it_is_then() {
         // Registered again with another key: the store no longer knows the device that signed.
         (registered(&other_key()), good, Some(UnknownDevice)),
         (registered(&other_key()), sha256(b""), Some(UnknownDevice)),
+        // The keys are compared as bytes: one that cannot be used is another key like any other.
+        (Standing::Registered([0; 32]), good, Some(UnknownDevice)),
         (Standing::Revoked, good, Some(RevokedDevice)),
         (Standing::Unknown, good, Some(UnknownDevice)),
         // 5: the order of the lines of step 2.

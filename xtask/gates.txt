@@ -15,7 +15,7 @@ live spec-trace: cargo xtask spec-trace (may skip: spec/requirements.md not foun
 live contract-hash: cargo xtask contract-hash
 pending contract-lock-approval (no card named yet)
 pending geiger-delta (no card named yet)
-live fuzz-smoke: cargo fuzz run, 38 s each: inkfold-smtp-codec/smtp_command inkfold-smtp-codec/smtp_data_framer inkfold-smtp-codec/smtp_bdat inkfold-smtp-codec/starttls_boundary inkfold-mime-guard/mime_guard inkfold-pgp/pgp_import inkfold-authcheck/authcheck_headers inkfold-authcheck/dkim_sig_parse inkfold-wire/strict_json inkfold-wire/routing_decode inkfold-spool/spool_file inkfold-spool/spool_list inkfold-envelope/envelope_decode inkfold-authsvc/dpop_proof inkfold-evp/evp_frame inkfold-keybundle/keybundle_decode
+live fuzz-smoke: cargo fuzz run, 36 s each: inkfold-smtp-codec/smtp_command inkfold-smtp-codec/smtp_data_framer inkfold-smtp-codec/smtp_bdat inkfold-smtp-codec/starttls_boundary inkfold-mime-guard/mime_guard inkfold-pgp/pgp_import inkfold-authcheck/authcheck_headers inkfold-authcheck/dkim_sig_parse inkfold-wire/strict_json inkfold-wire/routing_decode inkfold-spool/spool_file inkfold-spool/spool_list inkfold-envelope/envelope_decode inkfold-authsvc/dpop_proof inkfold-evp/evp_frame inkfold-crypto/wrap_decode inkfold-keybundle/keybundle_decode
 live mutation-tests: cargo mutants, 85%: inkfold-smtp-codec inkfold-jmap
 live codeowners-paths: cargo xtask codeowners-paths
 live test-deletion: cargo xtask test-deletion

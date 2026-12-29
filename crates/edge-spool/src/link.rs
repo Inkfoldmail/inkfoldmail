@@ -1,13 +1,17 @@
-//! One connection to the vault, from bytes to the window (card T15d1; spec B5.3, SCR-036, SCR-043). The caller
-//! brings a stream that is past its `Welcome`; the records and the bytes of `Deliver` are behind [`Port`].
+//! One connection to the vault, from bytes to the window (cards T15d1 and T15d4; spec B5.3, SCR-036, SCR-043,
+//! SCR-055). The caller brings a stream that is past its `Welcome`; the records and the bytes of `Deliver` are
+//! behind [`Port`].
 
 use std::convert::Infallible;
 use std::future::pending;
-use std::pin::pin;
+use std::pin::{Pin, pin};
+use std::sync::{Mutex, PoisonError};
+use std::task::{Context, Poll};
 use std::time::Duration;
 
 use inkfold_evp::{
-    Answer, Budget, FrameError, Incoming, Key, LARGEST_FRAME, Offer, VaultToEdge, Window,
+    Answer, Budget, EdgeToVault, FrameError, Incoming, Key, LARGEST_FRAME, Offer, VaultToEdge,
+    Window,
 };
 use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::select;
@@ -69,6 +73,10 @@ pub enum End {
     EarlyAnswer,
     /// A `Welcome`: the link is past its own, so this is a second one.
     SecondWelcome,
+    /// No byte arrived for the silent time, and the connection took none of a record either.
+    Silent,
+    /// Bytes waited to be written for the silent time, and the connection took none.
+    Stuck,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,6 +84,17 @@ pub struct Ended {
     pub why: End,
     /// How many answers were for a record that was not in flight.
     pub not_in_flight: u64,
+}
+
+/// The times of a link. The caller passes them; `inkfold-evp` has the constants.
+#[derive(Clone, Copy)]
+pub struct Times {
+    /// How long a frame may take, from its first byte to its last.
+    pub frame: Duration,
+    /// How often a `Ping` falls due. Not zero.
+    pub ping_every: Duration,
+    /// How long the link may be silent, or stuck.
+    pub silent: Duration,
 }
 
 /// What outlives the connections.
@@ -86,19 +105,18 @@ pub struct Link {
     kept: Option<Key>,
     /// The zero of the window's clock.
     start: Instant,
-    /// How long a frame may take, from its first byte to its last.
-    frame_wait: Duration,
+    times: Times,
 }
 
 impl Link {
     /// `capacity` and `seed` are those of [`Window::new`].
-    pub fn new(capacity: usize, seed: u64, frame_wait: Duration) -> Self {
+    pub fn new(capacity: usize, seed: u64, times: Times) -> Self {
         Self {
             window: Window::new(capacity, seed),
             capacity,
             kept: None,
             start: Instant::now(),
-            frame_wait,
+            times,
         }
     }
 
@@ -118,10 +136,27 @@ impl Link {
         port: &impl Port,
         not_in_flight: &mut u64,
     ) -> Result<Infallible, End> {
+        let times = self.times;
+        let up = self.start.elapsed();
+        let notes = Mutex::new(Notes {
+            waiting: None,
+            record: up,
+        });
         let (mut input, output) = io::split(stream);
+        let output = Watched {
+            inner: output,
+            notes: &notes,
+            start: self.start,
+            record: false,
+        };
         let mut incoming = Incoming::new();
         let mut buffer = [0; READ];
-        // Either the writing half is free, or `writing` has it and `going` names the record.
+        // When the last byte arrived.
+        let mut heard = up;
+        let mut ping_due = up.saturating_add(times.ping_every);
+        // Yes or no, and not a count: one `Ping` asks as much as three.
+        let mut ping_owed = false;
+        // Either the writing half is free, or `writing` has it and `going` names the record, none for a `Ping`.
         let mut free = Some(output);
         let mut going = None;
         let mut writing = pin!(None);
@@ -129,31 +164,52 @@ impl Link {
             if let Some(key) = self.kept.take() {
                 self.offer(key);
             }
+            let now = self.start.elapsed();
+            while ping_due <= now {
+                ping_owed = true;
+                ping_due = ping_due.saturating_add(times.ping_every);
+            }
+            let stuck_at = look(&notes).stuck_at(times.silent);
+            // Then only the write gets a turn, and only one. One, because the loop itself may have been held up;
+            // only the write, because a vault that sends without end must not put this off.
+            let stuck = over(stuck_at, now);
             let mut wake = None;
             // Only when the writer is free: a record is in flight from its first byte (SCR-043, sentence 3).
             if let Some(output) = free.take() {
-                let now = self.start.elapsed();
-                going = self.window.send(now);
-                if let Some(key) = going {
-                    writing.set(Some(write(port, key, output)));
+                if ping_owed {
+                    ping_owed = false;
+                    writing.set(Some(write(port, None, output)));
                 } else {
-                    free = Some(output);
-                    wake = self.window.next_send(now);
+                    going = self.window.send(now);
+                    if going.is_some() {
+                        writing.set(Some(write(port, going, output)));
+                    } else {
+                        free = Some(output);
+                        wake = self.window.next_send(now);
+                    }
                 }
             }
+            let wake = [Some(ping_due), stuck_at, wake].into_iter().flatten().min();
             let room = self.kept.is_none() && self.window.len() < self.capacity;
             // From the first byte of the frame, so that bytes that drip in do not extend it.
             let stalled = incoming
                 .began()
-                .map(|began| began.saturating_add(self.frame_wait));
+                .map(|began| began.saturating_add(times.frame));
+            let late = look(&notes)
+                .silent_at(heard, times.silent)
+                .min(stalled.unwrap_or(Duration::MAX));
             select! {
-                read = within(self.start, stalled, input.read(&mut buffer)) => {
+                read = within(self.start, Some(late), input.read(&mut buffer)), if !stuck => {
+                    let now = self.start.elapsed();
                     let mut unread = match read {
                         Some(Ok(length @ 1..)) => buffer.get(..length).unwrap_or_default(),
                         Some(_) => return Err(End::Closed),
-                        None => return Err(End::Stalled),
+                        None => match look(&notes).late(heard, stalled, times.silent, now) {
+                            Some(end) => return Err(end),
+                            None => continue,
+                        },
                     };
-                    let now = self.start.elapsed();
+                    heard = now;
                     while let Some(frame) = incoming
                         .next(&mut unread, now, &mut Budget::new(LARGEST_FRAME))
                         .map_err(End::Refused)?
@@ -163,20 +219,26 @@ impl Link {
                         }
                     }
                 }
-                key = port.next(), if room => self.offer(key),
-                written = async {
+                key = port.next(), if room && !stuck => self.offer(key),
+                written = within(self.start, stuck.then_some(Duration::ZERO), async {
                     match writing.as_mut().as_pin_mut() {
                         Some(writing) => writing.await,
                         None => pending().await,
                     }
-                } => {
+                }) => {
+                    let Some(written) = written else {
+                        if over(look(&notes).stuck_at(times.silent), self.start.elapsed()) {
+                            return Err(End::Stuck);
+                        }
+                        continue;
+                    };
                     free = Some(written?);
                     writing.set(None);
                     if let Some(key) = going.take() {
                         self.window.body_sent(key, self.start.elapsed());
                     }
                 }
-                _ = within(self.start, wake, pending::<()>()) => {}
+                _ = within(self.start, wake, pending::<()>()), if !stuck => {}
             }
         }
     }
@@ -226,24 +288,128 @@ impl Link {
     }
 }
 
-/// Writes one record and gives the writing half back.
-async fn write<W: AsyncWrite + Unpin + Send>(
+/// What the loop has to know about the writing half while the port holds it.
+#[derive(Clone, Copy)]
+struct Notes {
+    /// Since when a write or a flush waits without a byte taken.
+    waiting: Option<Duration>,
+    /// When the connection last took bytes of a record; at first the start of the link.
+    record: Duration,
+}
+
+impl Notes {
+    fn stuck_at(self, silent: Duration) -> Option<Duration> {
+        self.waiting.map(|since| since.saturating_add(silent))
+    }
+
+    fn silent_at(self, heard: Duration, silent: Duration) -> Duration {
+        self.record.max(heard).saturating_add(silent)
+    }
+
+    /// Whether the link ends now that nothing came in time. The times may have moved while the timer ran. A write
+    /// that is over its time comes first, and the next turn of the loop looks at it.
+    fn late(
+        self,
+        heard: Duration,
+        stalled: Option<Duration>,
+        silent: Duration,
+        now: Duration,
+    ) -> Option<End> {
+        if over(self.stuck_at(silent), now) {
+            None
+        } else if over(stalled, now) {
+            Some(End::Stalled)
+        } else {
+            over(Some(self.silent_at(heard, silent)), now).then_some(End::Silent)
+        }
+    }
+}
+
+fn look(notes: &Mutex<Notes>) -> Notes {
+    *notes.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn over(at: Option<Duration>, now: Duration) -> bool {
+    at.is_some_and(|at| at <= now)
+}
+
+/// The writing half, which notes what the connection takes.
+struct Watched<'a, W> {
+    inner: W,
+    notes: &'a Mutex<Notes>,
+    start: Instant,
+    /// It was lent for a record. A `Ping` is no progress: a dead connection still takes 5 bytes (SCR-055).
+    record: bool,
+}
+
+impl<W> Watched<'_, W> {
+    /// After each write and flush that did not fail: whether it `waits`, or bytes were taken.
+    fn note(&self, waits: bool) {
+        let now = self.start.elapsed();
+        let mut notes = self.notes.lock().unwrap_or_else(PoisonError::into_inner);
+        if waits {
+            notes.waiting.get_or_insert(now);
+        } else {
+            notes.waiting = None;
+            if self.record {
+                notes.record = now;
+            }
+        }
+    }
+}
+
+impl<W: AsyncWrite + Unpin> AsyncWrite for Watched<'_, W> {
+    fn poll_write(
+        mut self: Pin<&mut Self>,
+        context: &mut Context<'_>,
+        bytes: &[u8],
+    ) -> Poll<io::Result<usize>> {
+        let written = Pin::new(&mut self.inner).poll_write(context, bytes);
+        if !matches!(written, Poll::Ready(Ok(0) | Err(_))) {
+            self.note(written.is_pending());
+        }
+        written
+    }
+
+    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        let flushed = Pin::new(&mut self.inner).poll_flush(context);
+        if !matches!(flushed, Poll::Ready(Err(_))) {
+            self.note(flushed.is_pending());
+        }
+        flushed
+    }
+
+    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(context)
+    }
+}
+
+/// Writes one record, or a `Ping` if there is none, and gives the writing half back.
+async fn write<'a, W: AsyncWrite + Unpin + Send>(
     port: &impl Port,
-    key: Key,
-    mut output: W,
-) -> Result<W, End> {
-    let written = port.deliver(key, &mut output).await;
-    written.map_err(|not_whole| match not_whole {
-        NotWhole::Stream => End::Closed,
-        NotWhole::Record => End::Unfinished,
-    })?;
+    record: Option<Key>,
+    mut output: Watched<'a, W>,
+) -> Result<Watched<'a, W>, End> {
+    output.record = record.is_some();
+    if let Some(key) = record {
+        let written = port.deliver(key, &mut output).await;
+        written.map_err(|not_whole| match not_whole {
+            NotWhole::Stream => End::Closed,
+            NotWhole::Record => End::Unfinished,
+        })?;
+    } else {
+        let mut ping = Vec::new();
+        // It has no fields, so it is never refused.
+        EdgeToVault::Ping.write(&mut ping).map_err(End::Refused)?;
+        output.write_all(&ping).await.map_err(|_| End::Closed)?;
+    }
     output.flush().await.map_err(|_| End::Closed)?;
     Ok(output)
 }
 
 /// The one place that sets a timer. `None` if `work` was not done at `deadline`, counted from `start`. It gets
 /// one try even when the deadline has passed. Without a deadline, or with one beyond the clock, it waits for ever.
-async fn within<T>(
+pub async fn within<T>(
     start: Instant,
     deadline: Option<Duration>,
     work: impl Future<Output = T>,
@@ -255,4 +421,4 @@ async fn within<T>(
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

@@ -86,6 +86,8 @@ pub enum Revoked {
 pub enum SystemError {
     /// The database could not be opened, read or written.
     Database(Error),
+    /// The process may read the database and not write it, so it could not revoke a device.
+    ReadOnly,
     /// A row holds an id that is no BLOB of 16 bytes, an unknown role or state, or a device of no account.
     DamagedRow,
 }
@@ -94,6 +96,7 @@ impl fmt::Display for SystemError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Database(error) => error.fmt(f),
+            Self::ReadOnly => f.write_str("the system database cannot be written"),
             Self::DamagedRow => f.write_str("a row of the system database is damaged"),
         }
     }
@@ -125,20 +128,27 @@ impl SystemDb {
     /// Opens the database, which must exist, and brings it up to the newest version. `vault-core` calls this
     /// at its start. `now` is the time in seconds since 1970, for the log of migrations.
     ///
-    /// A file that was never made whole counts as missing and stays as it is: one that is empty, or in which
-    /// no version of `system.db` is logged. So a lost database is an error and does not come back empty.
+    /// A file that was never made whole counts as missing and gets no tables: one that is empty, or in which
+    /// no version of `system.db` is logged. So a lost database is an error and does not come back empty. The
+    /// file of another database can change all the same: one in rollback mode is switched to WAL before it is
+    /// refused.
+    ///
+    /// One damaged row does not stop the vault: see [`Self::damaged_ids`].
     ///
     /// # Errors
     ///
-    /// [`Error::NoDatabase`]; [`Error::DatabaseNewer`]; [`SystemError::DamagedRow`] if the table has an id
-    /// that the vault never writes; or another failure of [`crate::open`] or [`migrate`].
+    /// [`Error::NoDatabase`]; [`SystemError::ReadOnly`]; [`Error::DatabaseNewer`]; or another failure of
+    /// [`crate::open`] or [`migrate`].
     pub fn open(path: &Path, now: i64) -> Result<Self, SystemError> {
         let writer = crate::open(path)?;
+        // SQLite falls back to reading if it may not write, and reports nothing.
+        if writer.is_readonly("main")? {
+            return Err(SystemError::ReadOnly);
+        }
         if !was_made(&writer)? {
             return Err(Error::NoDatabase.into());
         }
         migrate(&writer, DB, now, &MIGRATIONS)?;
-        check_ids(&writer)?;
         Self::with_reader(writer, path)
     }
 
@@ -173,6 +183,24 @@ impl SystemDb {
             reader: Mutex::new(open_reader(path)?),
             writer: Mutex::new(writer),
         })
+    }
+
+    /// How many stored ids are no BLOB of 16 bytes. The vault writes no other, so more than 0 means damage or
+    /// a change from outside (SCR-063, Change 1). The tables take such a row; [`Self::device`] never gives it
+    /// out. `vault-core` reports the number at its start, and `inkfoldmail doctor` does. It reads every row.
+    ///
+    /// # Errors
+    ///
+    /// A failure of `SQLite`.
+    pub fn damaged_ids(&self) -> Result<u32, SystemError> {
+        let count = lock(&self.reader).query_row(
+            "SELECT count(*) FROM (SELECT device_id AS id FROM main.device_index \
+             UNION ALL SELECT account_uuid FROM main.device_index UNION ALL SELECT uuid FROM main.account) \
+             WHERE typeof(id)<>'blob' OR length(id)<>16",
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(count)
     }
 
     /// Whose the device is, whether it is revoked, and the state and role of its account, all of one moment.
@@ -265,21 +293,6 @@ fn was_made(conn: &Connection) -> Result<bool, SystemError> {
             [DB],
             |row| row.get(0),
         )?)
-}
-
-/// An id is a BLOB of 16 bytes, and a row with another is an error (SCR-063, Change 1). The tables take
-/// any. A lookup never meets such a row, so it is looked for here.
-fn check_ids(conn: &Connection) -> Result<(), SystemError> {
-    let damaged: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM (SELECT device_id AS id FROM main.device_index \
-         UNION ALL SELECT uuid FROM main.account) WHERE typeof(id)<>'blob' OR length(id)<>16)",
-        [],
-        |row| row.get(0),
-    )?;
-    if damaged {
-        return Err(SystemError::DamagedRow);
-    }
-    Ok(())
 }
 
 fn account(value: ValueRef<'_>) -> Result<AccountId, SystemError> {

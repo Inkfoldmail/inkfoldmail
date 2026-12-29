@@ -1,6 +1,7 @@
 //! Every database here is a real file below `target`, made and opened by the calls of the product.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::PathBuf;
 use std::process::Command;
@@ -330,26 +331,106 @@ fn a_damaged_row_is_an_error_and_never_an_active_account() {
     }
 }
 
+/// One such row stops neither the vault nor the devices beside it.
 #[test]
-fn an_id_that_is_no_blob_of_16_bytes_is_no_device_and_the_file_does_not_open() {
-    for sql in [
-        // The bytes of `ANNAS` as text.
-        "UPDATE device_index SET device_id=CAST(device_id AS TEXT)",
-        "UPDATE device_index SET device_id=substr(device_id,1,15) WHERE device_id=x'01010101010101010101010101010101'",
-        "UPDATE device_index SET device_id=device_id||x'00'",
-        "UPDATE device_index SET device_id=NULL",
-        "UPDATE account SET uuid=NULL WHERE login='ben'",
+fn an_id_that_is_no_blob_of_16_bytes_is_counted_and_never_a_device() {
+    let damaged = Err(SystemError::DamagedRow);
+    let nothing = Ok(false);
+    // How many ids are wrong, and whether Anna's and Ben's devices are there afterwards.
+    for (sql, count, annas, bens) in [
+        ("", 0, Ok(true), Ok(true)),
+        // The same bytes as text.
+        (
+            "UPDATE device_index SET device_id=CAST(device_id AS TEXT)",
+            3,
+            nothing,
+            nothing,
+        ),
+        (
+            "UPDATE device_index SET device_id=substr(device_id,1,15) \
+             WHERE device_id=x'01010101010101010101010101010101'",
+            1,
+            nothing,
+            Ok(true),
+        ),
+        (
+            "UPDATE device_index SET device_id=CAST(device_id||x'00' AS BLOB)",
+            3,
+            nothing,
+            nothing,
+        ),
+        (
+            "UPDATE device_index SET device_id=NULL",
+            3,
+            nothing,
+            nothing,
+        ),
+        // The device names an account that is not there under its id.
+        (
+            "UPDATE account SET uuid=NULL WHERE login='ben'",
+            1,
+            Ok(true),
+            damaged,
+        ),
+        // The id of the account in its own row and in that of the device.
+        (
+            "UPDATE account SET uuid=x'b2b2b2' WHERE login='ben'; \
+             UPDATE device_index SET account_uuid=x'b2b2b2' WHERE account_uuid=x'b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2b2'",
+            2,
+            Ok(true),
+            damaged,
+        ),
     ] {
         let dir = Dir::new();
         let db = dir.with_devices();
         damage(&db, sql);
-        if sql.contains("device_id") {
-            assert!(db.device(ANNAS).unwrap().is_none(), "{sql}");
+        drop(db);
+        let db = SystemDb::open(&dir.file(), 5).unwrap();
+        assert_eq!(db.damaged_ids(), Ok(count), "{sql}");
+        for (id, expected) in [(ANNAS, annas), (BENS, bens)] {
+            let found = db.device(id).map(|device| device.is_some());
+            assert_eq!(found, expected, "{sql}");
+        }
+        if annas == nothing {
             assert_eq!(revoke(&db, ANNAS), Revoked::NoSuchDevice, "{sql}");
         }
-        let refused = SystemDb::open(&dir.file(), 5).err();
-        assert_eq!(refused, Some(SystemError::DamagedRow), "{sql}");
     }
+}
+
+/// Root may write a file of mode 0444. So the test asks whether this process may, and `open` has to
+/// agree: a database that opens is one in which a device can be revoked.
+#[test]
+fn a_database_that_cannot_be_written_does_not_open() {
+    let dir = Dir::new();
+    drop(dir.with_devices());
+    fs::set_permissions(dir.file(), fs::Permissions::from_mode(0o444)).unwrap();
+    let may_write = fs::OpenOptions::new().write(true).open(dir.file()).is_ok();
+    match SystemDb::open(&dir.file(), 5) {
+        Ok(db) => {
+            assert!(may_write, "opened, and cannot revoke");
+            assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+        }
+        Err(error) => assert_eq!((error, may_write), (SystemError::ReadOnly, false)),
+    }
+}
+
+/// At every step of `revoke`, which holds the writer from the first to the last.
+#[test]
+fn a_lookup_does_not_wait_for_a_revoke() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let mut seen = Vec::new();
+    std::thread::scope(|scope| {
+        db.revoke_in_steps(ReusedDevice::new(ANNAS), &mut || {
+            let (answer, answered) = std::sync::mpsc::channel();
+            let db = &db;
+            scope.spawn(move || answer.send(revoked(db, ANNAS)));
+            // A lookup that waits goes on when `revoke` ends, so the test fails and does not hang.
+            seen.push(answered.recv_timeout(Duration::from_secs(10)));
+        })
+        .unwrap();
+    });
+    assert_eq!(seen, [Ok(false), Ok(false), Ok(true)]);
 }
 
 #[test]

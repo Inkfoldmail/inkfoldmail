@@ -1,11 +1,11 @@
 # SCR-072: `system.db` version 2, orders between databases, the audit chain, and migrations across databases
 
-- Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. It is accepted only after a Fable 5.2 check. Changes 3 and 7 are the CEO's; asked on 2026-12-29 and **open**. Not reviewed by a cryptographer
+- Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. It is accepted only after a Fable 5.2 check. Change 3 is decided by the CEO (question C, 2026-12-29). Change 7 is the CEO's too; asked on 2026-12-29 and **open**. Not reviewed by a cryptographer
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.5 (values beside the SQL, rules 2 and 3, "Migrations"), B5.9 (the bytes of an entry), B3.2 (who migrates), `spec/system.sql` (version 2) and its line in `contracts.lock`
 - Protected parts touched: none in B0.9. **INV-11 is touched by change 7, and `CLAUDE.md` by change 3; both are the CEO's**
-- Human review needed: the CEO for changes 3 and 7. SHA-256 is used as B5.9 has it. **Not reviewed by a cryptographer**
+- Human review needed: the CEO for change 7; change 3 has the CEO's yes. SHA-256 is used as B5.9 has it. **Not reviewed by a cryptographer**
 - Sources: B3.1, B3.2, B5.5, B5.9, B5.10; T32 OP-6 to OP-17; T27b, "What waits: the audit record"; SCR-037 part 1, 038 (decisions 1, 2, 6), 061 (sections 6 and 12), 063 (all accepted). ADR-007, 013 and 019 are **Proposed** and are followed nowhere as authority. Texts read at `783eb9e`
 
 *Observed*: read in the named file. *Run*: tried by a throwaway script in SQLite 3.50.4 (our build has 3.55.0). *Judgment*, *worked out*, *recalled*: what they say.
@@ -64,15 +64,21 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 - **Options.** A kill without an intent, as one transaction in `system.db` after (3): simpler, but a crash leaves a label changed and the alias alive, and SCR-061 ruling 16 has the intent. Not taken.
 - **Making an account** needs no kind: SCR-070 (proposed) finishes it by the app's repeated call. **Deleting one** needs a kind of its own, which comes with T35b.
 
-### Change 3 (question C, open, the CEO's): B5.5, how a member's own change reaches `system.db` (T32 OP-14)
+### Change 3 (question C, decided by the CEO on 2026-12-29): B5.5, how a member's own change reaches `system.db` (T32 OP-14)
 
 - **Now:** B5.10 gives a member "own aliases" and "own" devices (`spec/SPEC.md:791-793`). B11.6 (`:1276`) and `CLAUDE.md:177-178`: "no account-scoped code writes `system.db`". Both cannot hold unless somebody else writes.
 - **Proposed:**
 
 > A member's own change reaches `system.db` through one type of `inkfold-tenancy`, made by `vault-core` for the account that the checked token names. It can: list the aliases of that account, order the kill of one, list the standing of its devices, and revoke some of them. Every statement of it has that account in its `WHERE`. An alias or a device of another account is answered as one that does not exist.
 
-- It is system-scope code called on behalf of a member. SCR-063 could say that `revoke` "is no exception", because it "runs without a caller and takes no account". **That reason does not hold here**, so the sentence in `CLAUDE.md` needs the CEO. Proposed words, with the next point worked in: "…no account-scoped code writes `system.db`, except through types of `inkfold-tenancy` that SCR-072 and SCR-070 name and only `vault-core` makes: for a member's kill of an own alias and revocation of an own device, for the enrolment of a first device, for the approval of a further one, and for a recovery".
-- **Question C is wider than this change (2026-12-29, still open).** SCR-070 and SCR-071 (both proposed) have three more writes of the same nature: a member enrols a first device, approves a further one, or recovers with the words. The caller then holds an invite, a token or a recovery identity. The question to the CEO, whole: *may narrow, named functions write `system.db` for a member, for the own account only, when the member stops an own alias, revokes an own device, enrols a first device, approves a further one, or recovers?* Recommendation: yes. Without the first two a member cannot stop an alias or a lost phone; without the other three nobody can have an account. What the three write is SCR-070's and SCR-071's, not decided here.
+- It is system-scope code called on behalf of a member. SCR-063 could say that `revoke` "is no exception", because it "runs without a caller and takes no account". **That reason does not hold here**, so the sentence in `CLAUDE.md` needed the CEO's yes. It has it (question C, below).
+- **The new sentence for `CLAUDE.md`, a proposal.** This request does not edit that file; a pull request of its own does. "No account-scoped code writes `system.db`" becomes:
+
+  > no account-scoped code writes `system.db`, except in the five cases that the CEO allowed on 2026-12-29 (a member stops an own alias, revokes an own device, enrols a first device, approves a further one, or recovers), and then only for that member's own account and through the types of `inkfold-tenancy` that SCR-072, SCR-070 and SCR-071 name and only `vault-core` makes;
+- **Question C, decided by the CEO on 2026-12-29.** The CTO asked: "may a member's own actions (stop an alias, block a device, set up a first device, approve another, recover) write to the server's shared database? I recommend yes." The CEO's answer to this and to another question, whole: "stay signed in like gmail, and yes to the shared database". The first half answers the other question, which is about the web page.
+  - *What it covers:* these five actions of a member, and no sixth. "Block a device" is `Device/revoke` of an own device; the "shared database" is `system.db`. This change builds the first two. The other three are SCR-070's and SCR-071's (both proposed), which say what they write.
+  - *What is the CTO's and not the CEO's words:* that the writes go through narrow, named functions that only `vault-core` makes, and reach the member's own account only.
+  - *What it does not touch:* questions A (change 7) and B (SCR-073, change 5), which stay open.
 - **The last device.** SCR-061, section 10, refuses a revocation that leaves no device. The question and the write are one transaction, which also reads again that the calling device is not revoked (INV-4). So two devices that revoke each other at the same moment leave one.
 
 ### Change 4: carried by SCR-081

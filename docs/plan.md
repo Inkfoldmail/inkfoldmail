@@ -134,7 +134,7 @@ card's own branch and arrives here when that card merges.
 | [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db` | 93 | merged (93) |
 | [T32c2](../plan/tasks/T32.md) | version 2 of `system.db`, intents, the audit chain | none | none | may be built on a working reading, after T32d; merges after SCR-072 is accepted |
 | [T32c3](../plan/tasks/T32.md) | the administrator's functions on `system.db` | none | none | waits for T32c2 and SCR-073 |
-| [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | none | none | waits for T32c2 and the CEO's answer C |
+| [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | none | none | waits for T32c2 |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | none | none | released; waits for T16b5 and the first part of T22d3 |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |

@@ -160,6 +160,34 @@ fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
     }
 }
 
+/// The audit fails for the first count, which is logged, and panics on the second right after.
+#[test]
+fn the_end_of_the_writing_task_is_logged_behind_another_line() {
+    const LINE: &str = "message=\"the audit of refused connections ended\" left_out=\"0\"\n";
+    let _alone = lock(&ENDS_THE_TASK);
+    capture();
+    let before = output().matches(LINE).count();
+    let audit = FakeAudit::at_first([Act::Fails, Act::Panics]);
+    // No process here has these UIDs.
+    let daemon = Daemon::new(settings(u32::MAX - 2), P256.load(7), IpcFrames, audit);
+    let daemon = Arc::new(daemon.unwrap());
+    assert!(daemon.admit(Some(1)).is_none() && daemon.admit(Some(2)).is_none());
+    let path = new_path();
+    runtime().block_on(async {
+        let listener = UnixListener::bind(&path).unwrap();
+        let mut serving = JoinSet::new();
+        serving.spawn(async move { serve(listener, daemon).await });
+        let logged = async {
+            while output().matches(LINE).count() == before {
+                UnixStream::connect(&path).await.unwrap();
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        timeout(LONG, logged).await.unwrap();
+    });
+    fs::remove_file(&path).unwrap();
+}
+
 /// A socket that takes datagrams: it looks ready and cannot accept.
 fn broken_listener() -> std::os::unix::net::UnixListener {
     let path = new_path();

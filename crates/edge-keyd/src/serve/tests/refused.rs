@@ -84,7 +84,20 @@ fn a_refusal_whose_entry_is_late_is_counted_once() {
 }
 
 #[test]
+fn an_entry_that_is_late_is_waited_for() {
+    let audit = FakeAudit::default();
+    let first = Arc::clone(&audit.first);
+    let (running, _first) = full(audit, Duration::from_millis(20));
+    lock(&first).push_back(Act::IsKeptLate(Duration::from_millis(300)));
+    refuse(&running, 3);
+    wait_until(|| recorded(&running) == 3);
+    // The one of `full`, and one that was sent once.
+    assert_eq!(running.entries().len(), 2);
+}
+
+#[test]
 fn a_writing_task_that_ended_is_started_again_at_the_next_refusal() {
+    let _alone = lock(&ENDS_THE_TASK);
     let audit = FakeAudit::default();
     let first = Arc::clone(&audit.first);
     let (running, _first) = full(audit, LONG);

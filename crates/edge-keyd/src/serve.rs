@@ -434,6 +434,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daemon<F, A>>) -> ! {
     // At most one task, which runs `write_refusals`.
     let mut writer = JoinSet::new();
+    // Of its own: the task may have logged a failed entry just before it ended, and this is said only once.
+    let mut ended_log = LogGate::default();
     loop {
         let Ok((mut stream, _)) = listener.accept().await else {
             if let Some(left_out) = lock(&daemon.log).pass(Instant::now()) {
@@ -446,7 +448,7 @@ pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daem
         let uid = stream.peer_cred().ok().map(|peer| peer.uid());
         let Some((role, place)) = daemon.admit(uid) else {
             if writer.try_join_next().is_some()
-                && let Some(left_out) = lock(&daemon.refusals_log).pass(Instant::now())
+                && let Some(left_out) = ended_log.pass(Instant::now())
             {
                 warn!(
                     "the audit of refused connections ended",

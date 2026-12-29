@@ -79,6 +79,8 @@ enum Act {
     Fails,
     /// The entry is in the audit, and the word comes later than this.
     IsLate(Duration),
+    /// The entry is in the audit only after this time.
+    IsKeptLate(Duration),
     Panics,
 }
 
@@ -115,6 +117,9 @@ impl Audit for FakeAudit {
             return Err(AuditFailed);
         }
         assert!(!matches!(act, Some(Act::Panics)), "a panic for the test");
+        if let Some(Act::IsKeptLate(time)) = act {
+            sleep(time).await;
+        }
         lock(&self.kept).push(entry);
         if let Some(Act::IsLate(time)) = act {
             sleep(time).await;
@@ -122,6 +127,9 @@ impl Audit for FakeAudit {
         Ok(())
     }
 }
+
+/// Held by each test that ends the writing task, because the log line about it does not say whose task it was.
+static ENDS_THE_TASK: Mutex<()> = Mutex::new(());
 
 /// How many connections or requests the entries stand for.
 fn total(entries: &Mutex<Vec<Entry>>) -> u64 {

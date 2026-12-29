@@ -42,6 +42,9 @@ allow inkfold-evp postcard
 allow inkfold-evp serde
 # SCR-064, decision 4: the codec wipes the copies that it makes (card T22d2).
 allow inkfold-evp zeroize
+# SCR-083: the pins of the link (card T15b1), behind the feature `tls`. This file does not see features: a test in
+# xtask/src/repository.rs holds that only edge-spool and vault-core turn it on.
+allow inkfold-evp rustls
 # Card T15a, for its tests.
 dev-allow inkfold-evp proptest
 # B4 says "core only", so nothing but this (task card T08).

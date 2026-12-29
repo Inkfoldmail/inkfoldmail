@@ -410,8 +410,23 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
 dependencies = [
  "cfg-if",
+ "cipher",
  "cpufeatures 0.3.2",
  "rand_core 0.10.1",
+ "zeroize",
+]
+
+[[package]]
+name = "chacha20poly1305"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b89e1c441e926b9c82a8d023f6e1b7ae0adcfaa7d621814e4d60789bac751cb"
+dependencies = [
+ "aead",
+ "chacha20",
+ "cipher",
+ "poly1305",
+ "zeroize",
 ]
 
 [[package]]
@@ -1791,11 +1806,15 @@ version = "0.0.0"
 name = "inkfold-crypto"
 version = "0.0.0"
 dependencies = [
+ "chacha20poly1305",
  "ed25519-dalek",
  "getrandom 0.4.4",
+ "hkdf 0.13.0",
  "hpke-rs",
  "hpke-rs-crypto",
  "proptest",
+ "serde_json",
+ "sha2 0.11.3",
  "zeroize",
 ]
 
@@ -1897,6 +1916,7 @@ name = "inkfold-store"
 version = "0.0.0"
 dependencies = [
  "proptest",
+ "rusqlite",
 ]
 
 [[package]]
@@ -2851,6 +2871,16 @@ name = "pkg-config"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f6b464fbc74e149a392436b17d523f769e057cb6877f6a5c4618bc6f11800548"
+
+[[package]]
+name = "poly1305"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e2d0073b297041425c7c3df6eb4792d598a15323fe63346852b092eca02904c"
+dependencies = [
+ "cpufeatures 0.3.2",
+ "universal-hash",
+]
 
 [[package]]
 name = "polyval"

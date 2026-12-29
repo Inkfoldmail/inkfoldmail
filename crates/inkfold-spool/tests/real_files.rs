@@ -32,7 +32,6 @@ fn header(stem: &str, parts: usize) -> VspHeader {
         delivery_id,
         account: [0xa5; 16],
         routing: b"route".to_vec(),
-        edge_sig: [0x55; 64],
         seal_epoch: 1,
         lens: [0, parts.try_into().unwrap(), 0, 0],
     }
@@ -54,7 +53,7 @@ fn sent(record: &Record<'_>) -> Vec<u8> {
     }
 }
 
-/// The bytes of a file beside its parts: 4 + 2 + 117 + 5 before them, and the trailer.
+/// The bytes of a file beside its parts: 4 + 2 + 53 + 5 before them, and the signature and the trailer.
 const AROUND: u64 = 160;
 
 #[test]
@@ -70,7 +69,7 @@ fn fr_3_records_are_stored_taken_dropped_removed_and_found_again() {
             .unwrap()
             .write(stem.as_bytes())
             .unwrap()
-            .finish()
+            .finish(&[0x55; 64])
             .unwrap()
             .commit()
             .unwrap();
@@ -140,7 +139,11 @@ fn fr_3_a_message_is_stored_whole_and_a_list_that_was_left_is_settled() {
         for stem in ["a", "b"] {
             let record = message.create(&header(stem, 8)).unwrap();
             let record = record.write(b"sealed ").unwrap();
-            message = record.write(stem.as_bytes()).unwrap().finish().unwrap();
+            message = record
+                .write(stem.as_bytes())
+                .unwrap()
+                .finish(&[0x55; 64])
+                .unwrap();
         }
         message
     };
@@ -237,7 +240,11 @@ fn fr_3_a_damaged_file_is_refused_and_kept() {
     let root = new_root("damaged");
     let (spool, _) = Spool::open(&root, 1000).unwrap();
     let writer = spool.message().create(&header("a", 8)).unwrap();
-    let message = writer.write(b"sealed a").unwrap().finish().unwrap();
+    let message = writer
+        .write(b"sealed a")
+        .unwrap()
+        .finish(&[0x55; 64])
+        .unwrap();
     message.commit().unwrap();
     let place = root.join("ready").join(name("a").as_str());
     let whole = fs::read(&place).unwrap();
@@ -255,7 +262,7 @@ fn fr_3_a_damaged_file_is_refused_and_kept() {
         bytes
     };
     assert!(matches!(check(&with(6)), Err(Error::UnknownVersion)));
-    assert!(matches!(check(&with(130)), Err(Error::Damaged)));
+    assert!(matches!(check(&with(66)), Err(Error::Damaged)));
     assert!(matches!(check(&whole[..100]), Err(Error::Damaged)));
     assert!(matches!(check(&[]), Err(Error::Damaged)));
     check(&whole).unwrap();
@@ -263,7 +270,7 @@ fn fr_3_a_damaged_file_is_refused_and_kept() {
     // Damage that comes after the check.
     let taken = spool.take(&name("a")).unwrap();
     let record = taken.check(&mut Budget::new(1000)).unwrap();
-    fs::write(&place, with(130)).unwrap();
+    fs::write(&place, with(66)).unwrap();
     let mut parts = record.parts().unwrap();
     assert!(matches!(parts.read(&mut [0; 64]), Err(Error::Damaged)));
     assert!(place.exists());

@@ -1,11 +1,17 @@
 #![forbid(unsafe_code)]
-//! Account database schema, blobs, commit, shredding (spec B4). So far only the blob files (card T16a).
+//! Account database schema, blobs, commit, shredding (spec B4). So far the blob files (card T16a) and
+//! the file of the account database (card T16b1).
 //!
 //! No crate reaches blobs but through `MessageStore`, which card T16b adds: the blob store takes any account
 //! without an `AuthContext`, so it is private to this crate (INV-11).
 
 mod blobs;
 mod budget;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the callers come with cards T16b2 to T16b5")
+)]
+mod database;
 mod disk;
 mod error;
 mod names;

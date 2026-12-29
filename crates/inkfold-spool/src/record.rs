@@ -22,8 +22,8 @@ impl<'a> Message<'a> {
     /// Starts the next record. Its name comes from the two ids in the header. A failure ends the message:
     /// nothing of it is stored, and its files are removed.
     ///
-    /// The header stands before the parts and holds their lengths and the edge's signature, so the caller has
-    /// the whole sealed record before this call.
+    /// The header stands before the parts and holds their lengths, so the caller knows these before it seals
+    /// the body.
     ///
     /// # Errors
     ///
@@ -76,23 +76,25 @@ impl<'a> RecordWriter<'a> {
         Ok(Self { file, hash, left })
     }
 
-    /// Adds the trailer and gives the message back, for its next record or its [`Message::commit`]. The record
-    /// is not stored yet.
+    /// Adds the edge's signature, which the spool does not check, and the trailer. Gives the message back, for
+    /// its next record or its [`Message::commit`]. The record is not stored yet.
     ///
     /// # Errors
     ///
     /// [`Error::BadRecord`] if parts are missing. Otherwise a step failed. Either ends the message.
-    pub fn finish(self) -> Result<Message<'a>, Error> {
+    pub fn finish(mut self, edge_sig: &[u8; 64]) -> Result<Message<'a>, Error> {
         if self.left > 0 {
             return Err(self.file.fail(Error::BadRecord));
         }
-        self.file.write(self.hash.finalize().as_bytes())?.finish()
+        self.hash.update(edge_sig);
+        let file = self.file.write(edge_sig)?;
+        file.write(self.hash.finalize().as_bytes())?.finish()
     }
 
     /// Stores a message that ends with this record.
     #[cfg(test)]
-    pub(crate) fn commit(self) -> Result<(), Error> {
-        self.finish()?.commit()
+    pub(crate) fn commit(self, edge_sig: &[u8; 64]) -> Result<(), Error> {
+        self.finish(edge_sig)?.commit()
     }
 }
 
@@ -127,6 +129,12 @@ impl Record<'_> {
     #[must_use]
     pub fn header(&self) -> &VspHeader {
         self.checked.header()
+    }
+
+    /// The edge's signature. Nothing here checks it.
+    #[must_use]
+    pub fn edge_sig(&self) -> &[u8; 64] {
+        self.checked.edge_sig()
     }
 
     /// Opens the file again, to read the parts for sending. The budget is not charged for it.

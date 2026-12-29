@@ -233,6 +233,36 @@ fn every_error_has_a_text_of_its_own() {
             "reading the input failed: permission denied",
         ),
         (StoreError::Disk(kind), "disk failure: permission denied"),
+        (
+            StoreError::RelativePath,
+            "the data directory must be an absolute path",
+        ),
+        (StoreError::Busy, "the account is busy"),
+        (
+            StoreError::NoConnection,
+            "the account database could not be opened",
+        ),
+        (
+            StoreError::Setting("synchronous"),
+            "setting not in force: synchronous",
+        ),
+        (
+            StoreError::TemporaryObjects,
+            "the connection holds temporary objects",
+        ),
+        (
+            StoreError::NotMigrated,
+            "the account database is not migrated",
+        ),
+        (
+            StoreError::DatabaseNewer,
+            "the account database is newer than this program",
+        ),
+        (StoreError::DatabaseInUse, "the database is not empty"),
+        (
+            StoreError::Database(11),
+            "database failure with SQLite code 11",
+        ),
     ];
     for (error, text) in texts {
         assert_eq!(error.to_string(), text);

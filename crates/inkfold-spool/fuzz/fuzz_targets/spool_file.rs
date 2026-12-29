@@ -20,10 +20,14 @@ fn read(file: &[u8]) {
     let result = check(file, file.len() as u64, &name, &mut budget);
     assert!(budget.remaining() <= BUDGET);
     let Ok(checked) = result else { return };
-    // Everything but the magic, `hdr_len` and the trailer.
-    assert_eq!(BUDGET - budget.remaining(), file.len() - 38);
+    // Everything but the magic, `hdr_len`, the signature and the trailer.
+    assert_eq!(BUDGET - budget.remaining(), file.len() - 102);
 
-    let mut again = checked.header().encode().unwrap();
+    let Ok(mut again) = checked.header().encode() else {
+        // Only the writer has this bound.
+        assert!(checked.header().routing.len() > 65_418);
+        return;
+    };
     let mut parts = checked.parts(Box::new(file)).unwrap();
     let mut buffer = [0; 61];
     loop {
@@ -32,6 +36,7 @@ fn read(file: &[u8]) {
             read => again.extend(&buffer[..read]),
         }
     }
+    again.extend(checked.edge_sig());
     again.extend(blake3::hash(&again).as_bytes());
     assert_eq!(again, file);
 }

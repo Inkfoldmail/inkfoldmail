@@ -54,6 +54,7 @@ pub(crate) struct Dns {
 
 /// 255 bytes on the wire: 253 characters and the final dot.
 const LONGEST_NAME: usize = 254;
+static TOO_LONG: Stored = Stored::Missing(ResponseCode::NXDomain);
 
 impl Dns {
     pub(crate) fn new(limits: Limits) -> Self {
@@ -83,10 +84,7 @@ impl Dns {
             Key::Aaaa(name) => Question::Aaaa(name),
             Key::Ptr(address) => Question::Ptr(*address),
         };
-        let settled = if key.name().is_some_and(|name| name.len() > LONGEST_NAME) {
-            // No such name can exist. The library's walk makes one from the longest legal domain.
-            Stored::Missing(ResponseCode::NXDomain)
-        } else if self.used.time >= self.limits.total_time {
+        let settled = if self.used.time >= self.limits.total_time {
             Stored::Failed(Failure::Stopped(Stop::Time))
         } else if self.used.queries >= self.limits.queries {
             Stored::Failed(Failure::Stopped(Stop::Queries))
@@ -118,8 +116,6 @@ impl Dns {
         if count > self.limits.answer_records || bytes > self.limits.answer_bytes {
             return Stored::Failed(Failure::Stopped(Stop::AnswerSize));
         }
-        self.used.answer_records = self.used.answer_records.max(count);
-        self.used.answer_bytes = self.used.answer_bytes.max(bytes);
         let right_type = matches!(
             (&records, key),
             (Records::Txt(_), Key::Txt(_))
@@ -128,6 +124,15 @@ impl Dns {
                 | (Records::Aaaa(_), Key::Aaaa(_))
                 | (Records::Ptr(_), Key::Ptr(_))
         );
+        // What is not kept weighs nothing.
+        let weight = if right_type { records.weight() } else { 0 };
+        let all_answers = self.used.all_answers.saturating_add(weight);
+        if all_answers > self.limits.all_answers {
+            return Stored::Failed(Failure::Stopped(Stop::AnswerSize));
+        }
+        self.used.all_answers = all_answers;
+        self.used.answer_records = self.used.answer_records.max(count);
+        self.used.answer_bytes = self.used.answer_bytes.max(bytes);
         if !right_type {
             Stored::Failed(Failure::Stopped(Stop::NoAnswer))
         } else if count == 0 {
@@ -135,6 +140,13 @@ impl Dns {
         } else {
             Stored::Records(records)
         }
+    }
+
+    /// The bytes of the names that are kept.
+    #[cfg(test)]
+    pub(crate) fn name_bytes(&self) -> usize {
+        let names = self.answers.keys().filter_map(Key::name);
+        names.map(str::len).sum()
     }
 
     /// Why the TXT lookup of this name failed, if it did.
@@ -249,6 +261,10 @@ impl<'a> Seam<'a> {
     }
 
     fn look_up(&self, key: Key) -> Option<&'a Stored> {
+        // No such name can exist, and it is not kept: nothing else bounds its length, and it would be held uncharged.
+        if key.name().is_some_and(|name| name.len() > LONGEST_NAME) {
+            return Some(&TOO_LONG);
+        }
         let stored = self.dns.answers.get(&key);
         match stored {
             None if !self.missing.borrow().contains(&key) => self.missing.borrow_mut().push(key),
@@ -441,6 +457,7 @@ pub(crate) fn recovers_names(recover: Recover) -> bool {
         total_time: Duration::ZERO,
         answer_bytes: 0,
         answer_records: 0,
+        all_answers: 0,
         header_bytes: 0,
         from_bytes: 0,
     });

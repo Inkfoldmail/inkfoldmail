@@ -14,7 +14,7 @@ mod model;
 #[cfg(test)]
 mod tests;
 
-const PIECE: usize = 64 * 1024;
+const PIECE: usize = 0x1_0000;
 /// B5.5: an orphan blob is removed "after 1 hour".
 const LEFTOVER_AGE: Duration = Duration::from_hours(1);
 

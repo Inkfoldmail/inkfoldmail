@@ -2,7 +2,7 @@
 
 use std::time::{Duration, Instant};
 
-/// Counts the requests of one role in windows that follow each other. A window starts with its first request.
+/// Counts the requests for one operation in windows that follow each other. A window starts with its first request.
 // shortcut: up to twice the limit can pass around the edge of two windows, until OP-13 asks for a sliding one.
 #[derive(Debug, Default)]
 pub struct Window {

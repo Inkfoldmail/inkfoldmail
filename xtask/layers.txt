@@ -12,7 +12,7 @@
 
 allow inkfold-wire serde serde_json
 # A dev-dependency (task card T02), and it must stay one.
-allow inkfold-wire proptest
+dev-allow inkfold-wire proptest
 allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-dalek zeroize
 # Not in B4: task card T04. hpke-rs-crypto holds the provider trait that generates a key pair;
 # getrandom is for wasm32 only.
@@ -66,4 +66,4 @@ never vault-auth inkfold-crypto
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json
 # Not in B4: dev-dependencies of task card T10.
-allow inkfold-authcheck proptest serde_json
+dev-allow inkfold-authcheck proptest serde_json

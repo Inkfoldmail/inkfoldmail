@@ -60,10 +60,6 @@ impl AccountPaths {
 }
 
 /// `<data>/accounts/<uuid>/account.db`, for whoever opens the connections.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "vault-core gives it to the pool (card T20d)")
-)]
 pub(crate) fn database_path(data: &Path, a: AccountUuid) -> PathBuf {
     AccountPaths::new(data, a).account.join("account.db")
 }

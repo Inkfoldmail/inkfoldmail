@@ -66,7 +66,14 @@ impl Vault {
 
     /// A sweep of Alice's account in which nothing is referred to.
     fn sweep(&self, now: SystemTime) -> Swept {
-        self.store.sweep(ALICE, now, &mut |_| Ok(false)).unwrap()
+        self.store
+            .sweep(ALICE, now, &mut |b| self.drop_blob(ALICE, b))
+            .unwrap()
+    }
+
+    /// Deletes a blob for a sweep, as one that is not in use.
+    fn drop_blob(&self, a: AccountUuid, b: BlobId) -> Result<bool, StoreError> {
+        self.store.delete(a, b).map(|()| true)
     }
 }
 
@@ -159,9 +166,9 @@ fn a_deleted_account_does_not_come_back() {
         Err(StoreError::NoSuchAccount)
     );
     assert_eq!(vault.read(nobody, BLOB), Err(StoreError::NoSuchAccount));
-    let swept = vault
-        .store
-        .sweep(nobody, SystemTime::now(), &mut |_| Ok(false));
+    let swept = vault.store.sweep(nobody, SystemTime::now(), &mut |b| {
+        vault.drop_blob(nobody, b)
+    });
     assert_eq!(swept, Err(StoreError::NoSuchAccount));
     assert_eq!(fs::read_dir(&accounts).unwrap().count(), before);
 }
@@ -341,13 +348,11 @@ fn a_sweep_takes_leftovers_from_the_age_of_one_hour() {
         assert_eq!(vault.sweep(now), Swept::default());
     }
     let mut asked = Vec::new();
-    let mut is_referred = |b| {
+    let mut in_use = |b| {
         asked.push(b);
-        Ok(true)
+        Ok(false)
     };
-    let kept = vault
-        .store
-        .sweep(ALICE, written + 1000 * HOUR, &mut is_referred);
+    let kept = vault.store.sweep(ALICE, written + 1000 * HOUR, &mut in_use);
     assert_eq!((kept, asked), (Ok(Swept::default()), vec![BLOB]));
     assert_eq!(
         vault.sweep(written + HOUR),
@@ -366,12 +371,12 @@ fn a_sweep_stops_when_the_question_fails() {
         vault.save(ALICE, number(n), b"blob").unwrap();
     }
     let mut asked = 0;
-    let mut fails_second = |_| {
+    let mut fails_second = |b| {
         asked += 1;
         if asked == 2 {
             Err(StoreError::Disk(ErrorKind::Other))
         } else {
-            Ok(false)
+            vault.drop_blob(ALICE, b)
         }
     };
     let result = vault
@@ -441,7 +446,9 @@ fn inv_11_a_sweep_does_not_follow_a_link_to_the_blobs_of_another_account() {
         .join("accounts/b0b0b0b0-b0b0-b0b0-b0b0-b0b0b0b0b0b0/blobs");
     symlink(&bobs, vault.blobs()).unwrap();
     let later = SystemTime::now() + 2 * HOUR;
-    let swept = vault.store.sweep(ALICE, later, &mut |_| Ok(false));
+    let swept = vault
+        .store
+        .sweep(ALICE, later, &mut |b| vault.drop_blob(ALICE, b));
     assert_eq!(swept, Err(NOT_A_DIRECTORY));
     assert_eq!(vault.read(BOB, BLOB).unwrap(), b"bob");
     assert_eq!(fs::read_dir(bobs.join("tmp")).unwrap().count(), 1);

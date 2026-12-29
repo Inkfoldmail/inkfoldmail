@@ -141,10 +141,15 @@ impl<'a> Run<'a> {
 
     /// One hour after every file was written.
     fn sweep(&self) -> Result<(), StoreError> {
-        let mut is_referred =
-            |b| Ok((0..BLOBS).any(|blob| id(blob) == b && self.status[blob] == Status::Stored));
-        self.store()
-            .sweep(ACCOUNT, written() + LEFTOVER_AGE, &mut is_referred)
+        let store = self.store();
+        let mut drop_unused = |b| {
+            if (0..BLOBS).any(|blob| id(blob) == b && self.status[blob] == Status::Stored) {
+                return Ok(false);
+            }
+            store.delete(ACCOUNT, b).map(|()| true)
+        };
+        store
+            .sweep(ACCOUNT, written() + LEFTOVER_AGE, &mut drop_unused)
             .map(|_| ())
     }
 

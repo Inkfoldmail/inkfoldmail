@@ -1,4 +1,5 @@
-# The CI gates of spec B10.4, in the order `cargo xtask ci` runs them, each with what it runs. A test
+# The CI gates of spec B10.4, in the order `cargo xtask ci` runs them, each with what it runs. The workflow
+# runs `fuzz-smoke` in a job of its own, and a test fails if a gate is in no job (card T01c). A test
 # compares this file with the code, so a gate cannot be dropped, weakened, or stay pending, without a
 # reviewed change here. A gate that skips fails `ci`, unless its line names that reason.
 live fmt: cargo fmt --all --check

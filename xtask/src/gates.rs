@@ -291,6 +291,9 @@ fn fuzz(root: &Path, mode: Mode) -> Outcome {
     }
     let seconds = fuzz_seconds(mode);
     let limit = format!("-max_total_time={seconds}");
+    // One build folder for all fuzz crates: a dependency that several lock files name in one version is
+    // built once.
+    let builds = root.join("target/fuzz").display().to_string();
     for (package, target) in FUZZ_TARGETS {
         let folder = format!("crates/{package}/fuzz");
         let words = format!("-dict={folder}/words.dict");
@@ -307,6 +310,8 @@ fn fuzz(root: &Path, mode: Mode) -> Outcome {
             "run",
             "--fuzz-dir",
             &folder,
+            "--target-dir",
+            &builds,
             target,
             &corpus,
             &seeds,
@@ -716,6 +721,9 @@ mod tests {
         let mut listed = FUZZ_TARGETS.map(|(package, name)| (package.into(), name.into()));
         listed.sort();
         assert_eq!(found[..], listed[..]);
+        // The crates share a build folder, where two programs of one name would overwrite each other.
+        let names: std::collections::BTreeSet<_> = FUZZ_TARGETS.iter().map(|t| t.1).collect();
+        assert_eq!(names.len(), FUZZ_TARGETS.len());
     }
 
     #[test]

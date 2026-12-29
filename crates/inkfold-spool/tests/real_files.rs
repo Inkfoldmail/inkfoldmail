@@ -128,4 +128,8 @@ fn a_root_without_its_three_directories_is_refused_and_nothing_is_created() {
         Spool::open(&root.join("missing"), 100),
         Err(Error::Io(_))
     ));
+
+    let file = root.join("file");
+    File::create(&file).unwrap();
+    assert!(matches!(Spool::open(&file, 100), Err(Error::Io(_))));
 }

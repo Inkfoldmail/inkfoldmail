@@ -141,7 +141,8 @@ impl AsyncRead for Counted {
 fn inv_5_a_refused_frame_ends_the_link_and_what_is_behind_it_stays_unread() {
     for (frame, error) in [
         (&[0, 0, 0, 34, 0x82][..], FrameError::Length),
-        (&[0, 0, 0, 33, 0x81], FrameError::UnknownType),
+        (&[0, 0, 0, 33, 0x81], FrameError::Length),
+        (&[0, 0, 0, 33, 0x84], FrameError::UnknownType),
         (&[0, 0, 0, 1, 0x06], FrameError::WrongDirection),
         // One byte behind an empty `signed`.
         (&[0, 0, 0, 3, 0x85, 0, 0xaa], FrameError::Body),

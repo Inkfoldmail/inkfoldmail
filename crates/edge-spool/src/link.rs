@@ -67,6 +67,8 @@ pub enum End {
     Unfinished,
     /// An `Ack` or a `Nack` for the record that was still being written.
     EarlyAnswer,
+    /// A `Welcome`: the link is past its own, so this is a second one.
+    SecondWelcome,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -201,6 +203,7 @@ impl Link {
                 return Ok(None);
             }
             VaultToEdge::Pong => return Ok(None),
+            VaultToEdge::Welcome(_) => return Err(End::SecondWelcome),
         };
         let key = Key {
             delivery_id,

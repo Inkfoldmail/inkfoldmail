@@ -136,7 +136,7 @@ impl<'a> SessionToKeyd<'a> {
     ///
     /// Any [`FrameError`], as soon as the bytes that show it are there.
     pub fn read(input: &'a [u8], budget: &mut Budget) -> Result<Option<(Self, usize)>, FrameError> {
-        let Some((kind, body)) = split(input, &TO_KEYD, budget)? else {
+        let Some((kind, body)) = split(input, &TO_KEYD, None, budget)? else {
             return Ok(None);
         };
         let frame = match kind {
@@ -176,7 +176,7 @@ impl<'a> KeydToSession<'a> {
     ///
     /// Any [`FrameError`], as soon as the bytes that show it are there.
     pub fn read(input: &'a [u8], budget: &mut Budget) -> Result<Option<(Self, usize)>, FrameError> {
-        let Some((kind, body)) = split(input, &TO_SESSION, budget)? else {
+        let Some((kind, body)) = split(input, &TO_SESSION, None, budget)? else {
             return Ok(None);
         };
         let frame = match kind {

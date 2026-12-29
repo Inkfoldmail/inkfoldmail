@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
-//! Strict JSON and the error names of the JMAP API (spec B4, B5.6), and the [`RoutingRecord`] of B5.2. Ids,
-//! wire structs and the rest of the error registry come with later task cards.
+//! Strict JSON, the error names and the text forms of the JMAP API (spec B4, B5.6), and the [`RoutingRecord`]
+//! of B5.2. Wire structs and the rest of the error registry come with later task cards.
 //!
 //! [`read`] is the only way in for JSON from outside. It refuses what a lax parser lets through: a key given
 //! twice, a number that does not fit, and anything over the [`Budget`].
@@ -35,12 +35,41 @@
 //!
 //! **No 128-bit integers and no floats.** `-0` is read into an `i128` and refused for every smaller integer.
 //! A float is rounded, may become infinite, and is then written as `null`.
+//!
+//! # Which type stands for which value (SCR-053)
+//!
+//! | Value | Type | In JSON |
+//! |---|---|---|
+//! | account id | [`AccountId`] | `"00010203-0405-0607-0809-0a0b0c0d0e0f"` |
+//! | blob id | [`BlobId`] | `"b9f00102030405060708090a0b0c0d0e"` |
+//! | device id | [`DeviceId`] | as a blob id |
+//! | email id | [`EmailId`] | `"e7Q"`, which is 250 |
+//! | mailbox id | [`MailboxId`] | `"m1"`, which is 1 |
+//! | state | [`State`] | `"s4K2"`, which is 4738 |
+//! | bytes | [`Bytes`] | `"VkUB"`, which is `56 45 01` |
+//! | bytes of a fixed length, such as `edgeSig` | [`FixedBytes`] | as bytes |
+//! | integer | [`Int`] | a number from −(2^53 − 1) to 2^53 − 1 |
+//! | integer that is never negative | [`UnsignedInt`] | a number from 0 to 2^53 − 1 |
+//!
+//! **One value has one text.** Each type reads exactly the text that it writes, once the escapes of JSON are
+//! decoded. The ids and the state can be keys of a map.
+//!
+//! **A wire struct of the API uses [`Int`] or [`UnsignedInt`], never a bare `u64`, `i64`, `usize` or `isize`.**
+//! [`read`] does not see a forgotten one. A narrower type, such as `u32`, keeps its own range. JSON outside the
+//! API, such as the claims of a proof, is not bound by this.
 
+mod bytes;
 mod error_name;
+mod ids;
+mod integers;
 mod json;
 mod objects;
 mod routing;
+mod text;
 
+pub use bytes::{Bytes, FixedBytes};
 pub use error_name::ErrorName;
+pub use ids::{AccountId, BlobId, DeviceId, EmailId, MailboxId, State};
+pub use integers::{Int, UnsignedInt};
 pub use json::{Budget, Error, read, write};
 pub use routing::{Mailbox, RoutingError, RoutingRecord, SizeBucket};

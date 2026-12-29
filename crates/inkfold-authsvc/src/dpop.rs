@@ -1,9 +1,12 @@
 //! The check of a `DPoP` proof (RFC 9449) with the profile of SCR-045: did this device sign exactly this
 //! request, now, and for the first time?
 //!
-//! Two steps, because the proof covers a body that may be large. [`check`] runs before a byte of the body
-//! is read. [`Checked::finish`] runs before the request has any effect. Only the second gives an
-//! [`Accepted`].
+//! A request with an access token goes through [`check`]. Login and refresh have none and go through
+//! [`check_without_token`]. No proof passes both: the first wants the claim `ath` and the second refuses it.
+//!
+//! Two steps, because the proof covers a body that may be large. For a request with a token, [`check`] runs
+//! before a byte of the body is read. [`Checked::finish`] runs before the request has any effect. Only the
+//! second gives an [`Accepted`].
 //!
 //! No clock, no I/O, no log line. **Not reviewed by a cryptographer** (spec B6.9).
 
@@ -12,8 +15,8 @@ use std::fmt;
 
 use ed25519_dalek::{Signature, VerifyingKey};
 use inkfold_wire::{Budget, Error as JsonError, read};
-use serde::Deserialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer};
 use sha2::{Digest, Sha256};
 use subtle::{Choice, ConstantTimeEq};
 use zeroize::{Zeroize, Zeroizing};
@@ -93,8 +96,8 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// What the caller's store says of the device that the token names. Looked up for every request, and again
-/// for [`Checked::finish`]; never taken from the token.
+/// What the caller's store says of the device that the token names, or the body where there is no token.
+/// Looked up for every request, and again for step 2; never taken from the token.
 #[derive(Clone, Copy)]
 pub enum Standing {
     /// With its Ed25519 public key.
@@ -112,6 +115,13 @@ pub struct Request<'a> {
     pub token_sha256: [u8; 32],
     /// The token's `cnf.jkt`.
     pub token_jkt: &'a str,
+}
+
+/// The request of a call that has no access token: login and refresh (SCR-060, decision 5).
+pub struct RequestWithoutToken<'a> {
+    pub method: &'a str,
+    /// As in [`Request`].
+    pub url: &'a str,
 }
 
 /// How old a proof may be, how far ahead its time may lie, and how long its `jti` may be.
@@ -222,6 +232,52 @@ pub fn check(
     freshness: &Freshness<'_>,
     cache: &mut ReplayCache,
 ) -> Result<Checked, Error> {
+    let call = RequestWithoutToken {
+        method: request.method,
+        url: request.url,
+    };
+    let token = Token {
+        sha256: &request.token_sha256,
+        jkt: request.token_jkt,
+    };
+    step_1(proof, budget, device, &call, Some(&token), freshness, cache)
+}
+
+/// [`check`] for a call that has no access token. The device is the one that the body names, so the caller
+/// has read the body. The cache is the one that the account's other requests use.
+///
+/// `RevokedDevice` and `UnknownDevice` go to a sender who has shown nothing yet: the caller decides what a
+/// client may hear of them.
+///
+/// # Errors
+/// Those of [`check`], without `TokenKey` and `TokenHash`. A proof with `ath` is `ClaimsShape`.
+pub fn check_without_token(
+    proof: &[u8],
+    budget: &mut Budget,
+    device: Standing,
+    request: &RequestWithoutToken<'_>,
+    freshness: &Freshness<'_>,
+    cache: &mut ReplayCache,
+) -> Result<CheckedWithoutToken, Error> {
+    step_1(proof, budget, device, request, None, freshness, cache).map(CheckedWithoutToken)
+}
+
+/// What a proof with `ath` must be bound to.
+struct Token<'a> {
+    sha256: &'a [u8; 32],
+    jkt: &'a str,
+}
+
+/// Step 1 of both entries. Without a token the proof must have no `ath`.
+fn step_1(
+    proof: &[u8],
+    budget: &mut Budget,
+    device: Standing,
+    request: &RequestWithoutToken<'_>,
+    token: Option<&Token<'_>>,
+    freshness: &Freshness<'_>,
+    cache: &mut ReplayCache,
+) -> Result<Checked, Error> {
     let now = cache.advance(freshness.now);
     let key = match device {
         Standing::Registered(key) => usable(&key)?,
@@ -232,7 +288,7 @@ pub fn check(
     let left = budget.bytes.checked_sub(proof.len());
     budget.bytes = left.ok_or(Refusal::TooLarge)?;
     let compact = Compact::split(proof).ok_or(Refusal::CompactForm)?;
-    check_header(&compact.header, budget, &key, request.token_jkt)?;
+    check_header(&compact.header, budget, &key, token)?;
     if !verifies(&key, compact.signed, &compact.signature) {
         return Err(Refusal::Signature.into());
     }
@@ -244,7 +300,7 @@ pub fn check(
         Refusal::ClaimsJson,
         Refusal::ClaimsShape,
     )?;
-    check_claims(&claims, request, freshness.nonces, cache.limits, now)?;
+    check_claims(&claims, request, token, freshness.nonces, cache.limits, now)?;
     cache.remember(&claims.jti)?;
     Ok(Checked {
         key: key.to_bytes(),
@@ -267,6 +323,31 @@ impl Checked {
             Standing::Revoked => Err(Refusal::RevokedDevice),
             Standing::Unknown => Err(Refusal::UnknownDevice),
         }
+    }
+}
+
+/// [`Checked`] for a call without a token. A type of its own, so that neither result can stand for the other.
+#[must_use]
+pub struct CheckedWithoutToken(Checked);
+
+/// [`Accepted`] for a call without a token. **It says nothing of a token**: a caller that needs one asks for
+/// [`Accepted`].
+#[must_use]
+pub struct AcceptedWithoutToken(());
+
+impl CheckedWithoutToken {
+    /// Step 2, as [`Checked::finish`].
+    ///
+    /// # Errors
+    /// Those of [`Checked::finish`].
+    pub fn finish(
+        self,
+        device: Standing,
+        body_sha256: &[u8; 32],
+    ) -> Result<AcceptedWithoutToken, Refusal> {
+        self.0
+            .finish(device, body_sha256)
+            .map(|Accepted(())| AcceptedWithoutToken(()))
     }
 }
 
@@ -320,10 +401,17 @@ struct Claims {
     htm: String,
     htu: String,
     iat: u64,
-    ath: String,
+    /// None only when the member is not there: each entry has its own rule for that. `null` is refused.
+    #[serde(default, deserialize_with = "text_if_there")]
+    ath: Option<String>,
     /// Optional, so that a missing one is `FreshNonce`.
     nonce: Option<String>,
     bh: String,
+}
+
+/// Runs only when the member is there, so `null` is a wrong type and not an absent member.
+fn text_if_there<'de, D: Deserializer<'de>>(value: D) -> Result<Option<String>, D::Error> {
+    String::deserialize(value).map(Some)
 }
 
 // Not `Zeroizing<String>`: to read into that, `zeroize` needs a feature that is off.
@@ -357,7 +445,7 @@ fn check_header(
     json: &[u8],
     budget: &mut Budget,
     key: &VerifyingKey,
-    token_jkt: &str,
+    token: Option<&Token<'_>>,
 ) -> Result<(), Refusal> {
     let header: Header = object(json, budget, Refusal::HeaderJson, Refusal::HeaderShape)?;
     let member = |name| header.jwk.get(name).map(String::as_str);
@@ -376,7 +464,7 @@ fn check_header(
     if x != ours {
         return Err(Refusal::OtherKey);
     }
-    if thumbprint(&ours) != token_jkt {
+    if token.is_some_and(|token| thumbprint(&ours) != token.jkt) {
         return Err(Refusal::TokenKey);
     }
     Ok(())
@@ -384,20 +472,28 @@ fn check_header(
 
 fn check_claims(
     claims: &Claims,
-    request: &Request<'_>,
+    request: &RequestWithoutToken<'_>,
+    token: Option<&Token<'_>>,
     nonces: &[&str],
     limits: Limits,
     now: u64,
 ) -> Result<(), Refusal> {
+    let binding = match (token, &claims.ath) {
+        (Some(token), Some(ath)) => Some((token, ath)),
+        (None, None) => None,
+        _ => return Err(Refusal::ClaimsShape),
+    };
     if claims.htm != request.method {
         return Err(Refusal::Method);
     }
     if !same_url(&claims.htu, request.url) {
         return Err(Refusal::Url);
     }
-    let ath = Zeroizing::new(base64url(&request.token_sha256));
-    if !bool::from(ath.as_bytes().ct_eq(claims.ath.as_bytes())) {
-        return Err(Refusal::TokenHash);
+    if let Some((token, ath)) = binding {
+        let ours = Zeroizing::new(base64url(token.sha256));
+        if !bool::from(ours.as_bytes().ct_eq(ath.as_bytes())) {
+            return Err(Refusal::TokenHash);
+        }
     }
     if now.saturating_sub(claims.iat) > limits.age {
         return Err(Refusal::TooOld);

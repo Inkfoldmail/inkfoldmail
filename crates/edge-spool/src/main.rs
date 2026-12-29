@@ -12,6 +12,21 @@ mod attempts;
     expect(dead_code, reason = "a later part of card T15 opens the link")
 )]
 mod link;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the card of the service starts the listener")
+)]
+mod receive;
 mod sandbox;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the card of the service starts the listener")
+)]
+mod stop;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the card of the service starts the listener")
+)]
+mod store;
 
 fn main() {}

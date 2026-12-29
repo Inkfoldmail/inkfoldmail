@@ -1,6 +1,12 @@
 # SCR-044: The bytes of a spool file, and its name
 
-- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after two Fable 5.2 checks (the first text, then the corrected text, with both example files and trailers computed again) and the CTO's read of the whole text. The trailer uses a hash: **not reviewed by a cryptographer**, and the review of B6.9 stays owed before real mail. The crate `blake3` still needs its check at gate G3 before T14b is built. `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after two Fable 5.2 checks (the first text, with both
+  example files and trailers computed again by the check; then the corrected text, where the check compared the example
+  bytes and did not compute the trailers again) and the CTO's read of the whole text. The nine fixes that followed the
+  second check (D1 to D9) were applied in the check's own words. They were read by the CTO at acceptance, and independently
+  in the review of pull request 32. Protected parts: the spool file of B5.3, and B7 (B0.9). The trailer uses a hash: **not reviewed by a
+  cryptographer**, and the review of B6.9 stays owed before real mail. Still owed: the crate `blake3` has no G3 check yet.
+  `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: CTO (Fable 5.2), drafted by an agent (Opus 5.6)
 - Spec sections changed: B5.3, "Spool file"; B7, two added sentences
@@ -433,7 +439,8 @@ The CTO allows this change to merged tests (2026-12-29). It is for the pull requ
   `-.vsp`, and 251 times `a` with `.vsp`. That last one is the 255-byte case. The good name is now the one of the two
   example files. Every name the test refuses today stays refused.
   - *The bad characters keep their meaning.* `a_b.vsp` is now refused for its length too, so each bad character of that list
-    is also put into a name that is right but for it.
+    is also put into a name that is right but for it. The same for the endings: the example name with `.VSP`, with a line feed
+    after `.vsp`, with `.vsp.vsp`, and without an ending.
   - *The 255-byte bound* (`MAX_BYTES` in `src/name.rs`) keeps a test as long as `Name::new` keeps the bound. A name of this request has 73
     characters, always. If no way is left to make a name of 255 bytes, the bound and its good case go together. The name one
     byte too long stays in the refused list.
@@ -451,8 +458,9 @@ their old names those tests would pass because of the name, and no longer becaus
 through `VspHeader`. Every assertion stays in kind. Its values change with the form of a record: the stored bytes, the
 count of bytes in use, and the limits it opens with.
 
-**The gate `test-deletion`** is not on `main` yet. As its text stands on branch `06-t01b-gates`, it goes by the name of a test
-and not by what the test says. So both tests keep their names, and the gate has nothing to excuse. If a test is
+**The gate `test-deletion`** is on `main` (`xtask/README.md`, "Losing a test"). It goes by the name of a test within its
+file, not by what the test says. It also counts a deleted file below a `tests/` directory and a removed `mod` line. So both
+tests keep their names, no test file of T14a is deleted or moved, and the gate has nothing to excuse. If a test is
 renamed or moved after all, the gate wants the path in a line that *the same change* adds to a file `scr/NNN-*.md`: this section
 does not count once it is on `main`, and the pull request must then add its own line here.
 

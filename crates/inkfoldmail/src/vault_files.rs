@@ -9,7 +9,7 @@ use inkfold_tenancy::Error;
 use inkfold_tenancy::system::{Look, SystemError, look};
 use std::fs::{self, Metadata};
 use std::io::{self, ErrorKind, Write};
-use std::os::unix::fs::PermissionsExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
 
 /// The length of the header that every `SQLite` database starts with.
@@ -73,7 +73,11 @@ pub(crate) fn inspect(data: &Path) -> Vec<Line> {
         ("rights of auth", auth_rights(&data.join("auth"))),
         (
             "owners",
-            not_yet("the user numbers of the vault are not fixed yet"),
+            owners(
+                fs::metadata(data)
+                    .ok()
+                    .and_then(|found| strangers(data, found.uid())),
+            ),
         ),
         ("backup", not_yet("the vault makes no backups yet")),
         (
@@ -192,16 +196,61 @@ fn blob_directories(found: Option<Accounts>) -> Verdict {
 
 const NO_ACCOUNTS: &str = "the directory accounts is missing or cannot be read; run doctor as root";
 
-/// SCR-064: "`/data/auth` belongs to `vault-auth`, mode 0700." The owner is in the line on owners.
+/// SCR-064: "`/data/auth` belongs to `vault-auth`, mode 0700." No configuration tells the number of that user
+/// yet, so the text says that the owner was not checked.
 fn auth_rights(auth: &Path) -> Verdict {
     match fs::symlink_metadata(auth) {
         Ok(found) if !found.is_dir() => fail("auth is not a directory"),
         Ok(found) if found.permissions().mode() & 0o7777 == 0o700 => {
-            pass("only the owner may enter the directory auth")
+            pass("only the owner may enter the directory auth; who that is was not checked")
         }
         Ok(_) => fail("the directory auth must have the mode 0700"),
         Err(_) => fail("the directory auth is missing or cannot be read; run doctor as root"),
     }
+}
+
+fn owners(strangers: Option<usize>) -> Verdict {
+    match strangers {
+        Some(0) => {
+            pass("system.db and all that is in accounts belong to the owner of the data directory")
+        }
+        Some(count) => fail(format!(
+            "{count} files or directories do not belong to the owner of the data directory, though system.db \
+             and all that is in accounts must"
+        )),
+        None => fail("not every file in accounts could be looked at; run doctor as root"),
+    }
+}
+
+/// How many of the entries that must belong to `owner` do not: `system.db` with its two side files, `accounts`
+/// and everything in it. `None` if `accounts` is missing or an entry cannot be looked at. Links are not followed. What is root's by design (SCR-078) lies elsewhere, so an entry of root's counts here too.
+pub(crate) fn strangers(data: &Path, owner: u32) -> Option<usize> {
+    fs::symlink_metadata(data.join("accounts")).ok()?;
+    let mut open = ["accounts", "system.db", "system.db-wal", "system.db-shm"]
+        .map(|name| data.join(name))
+        .to_vec();
+    let mut count = 0;
+    while let Some(path) = open.pop() {
+        match fs::symlink_metadata(&path) {
+            // A running vault makes and removes files, and a missing `system.db` has a line of its own.
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(_) => return None,
+            Ok(found) => {
+                count += usize::from(found.uid() != owner);
+                if found.is_dir() {
+                    match fs::read_dir(&path) {
+                        Err(error) if error.kind() == ErrorKind::NotFound => {}
+                        entries => {
+                            for entry in entries.ok()? {
+                                open.push(entry.ok()?.path());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Some(count)
 }
 
 /// Not through a link: the vault makes none, and one could lead anywhere.

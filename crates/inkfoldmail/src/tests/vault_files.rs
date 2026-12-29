@@ -1,10 +1,10 @@
 //! Every directory here is real, and so is each database that has to be whole.
 
 use crate::report::Outcome::{self, Fail, NotCheckedYet, Pass};
-use crate::vault_files::{doctor, inspect};
+use crate::vault_files::{doctor, inspect, strangers};
 use inkfold_tenancy::system::SystemDb;
 use std::fs::{self, Permissions};
-use std::os::unix::fs::{MetadataExt, PermissionsExt, symlink};
+use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -17,8 +17,8 @@ PASS  system database: system.db can be read and holds no damaged id
 PASS  login database: auth/auth.db is there; only its length was checked
 PASS  account databases: each of the 2 accounts has its file; only the lengths were checked
 PASS  blob directories: every directory can be read
-PASS  rights of auth: only the owner may enter the directory auth
-NOT CHECKED YET  owners: the user numbers of the vault are not fixed yet
+PASS  rights of auth: only the owner may enter the directory auth; who that is was not checked
+PASS  owners: system.db and all that is in accounts belong to the owner of the data directory
 NOT CHECKED YET  backup: the vault makes no backups yet
 NOT CHECKED YET  space: this version cannot measure the free space
 ";
@@ -28,6 +28,7 @@ const LOGIN: usize = 1;
 const ACCOUNTS: usize = 2;
 const BLOBS: usize = 3;
 const RIGHTS: usize = 4;
+const OWNERS: usize = 5;
 
 /// A data directory of its own for one test, removed at the end.
 struct Vault(PathBuf);
@@ -72,6 +73,11 @@ impl Vault {
     fn only(&self, wrong: usize) -> (Outcome, String) {
         let mut lines = inspect(&self.0);
         let mut healthy = inspect(&Self::healthy().0);
+        if wrong == BLOBS {
+            // Behind a closed directory nobody but root can see who owns what.
+            assert_ne!(lines.remove(OWNERS).outcome, NotCheckedYet);
+            healthy.remove(OWNERS);
+        }
         let line = lines.remove(wrong);
         healthy.remove(wrong);
         assert_eq!(lines, healthy);
@@ -127,7 +133,7 @@ fn a_healthy_vault_passes_what_can_be_checked_and_no_file_changes() {
     let vault = Vault::healthy();
     let before = everything(&vault.0);
     let mut report = Vec::new();
-    // Three checks cannot be made yet.
+    // Two checks cannot be made yet.
     assert_eq!(doctor(&vault.0, &mut report).unwrap(), 1);
     assert_eq!(String::from_utf8(report).unwrap(), PASSING);
     assert_eq!(everything(&vault.0), before);
@@ -139,10 +145,7 @@ fn an_empty_or_missing_directory_fails_every_check_that_is_made() {
     for dir in [vault.0.clone(), vault.path("missing")] {
         let outcomes: Vec<_> = inspect(&dir).iter().map(|line| line.outcome).collect();
         let later = NotCheckedYet;
-        assert_eq!(
-            outcomes,
-            [Fail, Fail, Fail, Fail, Fail, later, later, later]
-        );
+        assert_eq!(outcomes, [Fail, Fail, Fail, Fail, Fail, Fail, later, later]);
     }
 }
 
@@ -280,6 +283,8 @@ fn accounts_that_cannot_be_listed_fail_both_of_their_checks() {
         assert_eq!(lines[check].outcome, Fail);
         assert!(lines[check].text.contains("the directory accounts"));
     }
+    fs::remove_file(vault.path("accounts")).unwrap();
+    assert!(inspect(&vault.0)[OWNERS].text.contains("not every file"));
 }
 
 #[test]
@@ -289,4 +294,37 @@ fn the_rights_of_auth_are_exactly_0700() {
         vault.mode("auth", mode);
         vault.fails(RIGHTS, "must have the mode 0700");
     }
+}
+
+/// Only root can give a file away, so any other user asks for an owner that nothing here has.
+#[test]
+fn what_belongs_to_another_user_is_counted() {
+    let vault = Vault::healthy();
+    let owner = fs::metadata(&vault.0).unwrap().uid();
+    assert_eq!(strangers(&vault.0, owner), Some(0));
+    // `accounts`, two accounts with a database each, `blobs` with its six directories, and `system.db`.
+    assert_eq!(strangers(&vault.0, owner + 1), Some(1 + 4 + 7 + 1));
+    // The log and the index of `system.db` count; the login database and the snapshots do not.
+    for name in ["system.db-wal", "system.db-shm", "snapshots", "closing"] {
+        fs::write(vault.path(name), "").unwrap();
+    }
+    assert_eq!(strangers(&vault.0, owner + 1), Some(15));
+
+    let vault = Vault::healthy();
+    if chown(vault.path(&account_db(BEN)), Some(owner + 1), None).is_ok() {
+        vault.fails(OWNERS, "1 files or directories do not belong");
+    }
+}
+
+#[test]
+fn a_file_that_cannot_be_looked_at_does_not_pass_for_one_of_the_right_owner() {
+    let vault = Vault::healthy();
+    let closed = vault.path(ANNA).join("blobs/0a");
+    fs::set_permissions(&closed, Permissions::from_mode(0o0)).unwrap();
+    // As root the directory can be listed all the same.
+    let is_root = fs::read_dir(&closed).is_ok();
+    let owners = inspect(&vault.0).swap_remove(OWNERS);
+    fs::set_permissions(&closed, Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(owners.outcome, if is_root { Pass } else { Fail });
+    assert_eq!(owners.text.contains("not every file"), !is_root);
 }

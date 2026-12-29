@@ -1,9 +1,10 @@
 #![forbid(unsafe_code)]
 #![no_main]
 //! Any bytes as frames of both directions, on the link to the vault and on the sockets of `edge-keyd`,
-//! `edge-spool` and `vault-auth`: as they are, and with a right `len` in front, since random bytes rarely carry one.
-//! A frame that is accepted costs its bytes and has one form: written again it gives them. The two readers of a first frame on
-//! the link take what the link's readers take, and nothing else. The counter over the records takes frame after frame.
+//! `edge-spool` and `vault-auth`: as they are, and with a right `len` in front, since random bytes rarely carry
+//! one. A frame that is accepted costs its bytes and has one form: written again it gives them. The two readers of
+//! a first frame on the link take what the link's readers take, and nothing else. The counter over the records
+//! takes frame after frame.
 
 use inkfold_evp::{
     AuthToCore, Budget, CoreToAuth, EdgeToVault, First, FrameError, Hello, KeydToOut,

@@ -131,11 +131,11 @@ card's own branch and arrives here when that card merges.
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | none | none | released, not started |
-| [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | none | none | waits for SCR-072, T32b1, T32c2 and the CEO's answer A |
+| [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | none | none | waits for SCR-072, T32b1, T32c2 and the CEO's answer to question A (asked, not answered) |
 | [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db`, `142-system-db-open` | 93, 111 | merged (93), and the log settled at the opening (111) |
 | [T32c2](../plan/tasks/T32.md) | version 2 of `system.db`, intents, the audit chain | none | none | may be built on a working reading, after T32d; merges after SCR-072 is accepted |
 | [T32c3](../plan/tasks/T32.md) | the administrator's functions on `system.db` | none | none | waits for T32c2 and SCR-073 |
-| [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | none | none | waits for T32c2 |
+| [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | none | none | waits for T32c2 and for pull request 137 (`CLAUDE.md`) |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | none | none | released; waits for T16b5 and the first part of T22d3 |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
@@ -143,7 +143,7 @@ card's own branch and arrives here when that card merges.
 | [T34a](../plan/tasks/T34.md) | the authorisation table of administration | none | none | may be built on a working reading, not started; merges after SCR-073 is accepted |
 | [T34b](../plan/tasks/T34.md) | the handlers of administration | none | none | waits for T34a, T02g and T32c3 |
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | none | none | waits for SCR-073 |
-| [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b and the CEO's answer B |
+| [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b and the CEO's answer to question B (asked, not answered) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | none | being built |
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |

@@ -308,9 +308,10 @@ impl BlobStore for FsBlobStore {
         for dir in [&blob.second, &blob.first, &account.blobs, &account.account] {
             // The name is ours since the rename, and no row has it: the caller hears that there is no blob. If
             // the removal fails too, the sweep takes the file, and the first error is the one that counts.
-            self.disk
-                .sync_dir(dir)
-                .inspect_err(|_| drop(self.delete(a, b)))?;
+            if let Err(error) = self.disk.sync_dir(dir) {
+                self.delete(a, b).ok();
+                return Err(error.into());
+            }
         }
         Ok(())
     }

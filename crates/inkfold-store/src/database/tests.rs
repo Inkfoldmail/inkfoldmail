@@ -81,9 +81,9 @@ impl Drop for Data {
 }
 
 /// Runs SQL on each connection before it hands it over, as a holder with bad manners would have.
-struct Spoiled(OneAtATime, &'static str);
+struct Spoiled<S>(S, &'static str);
 
-impl Databases for Spoiled {
+impl<S: Databases> Databases for Spoiled<S> {
     fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
         self.0.writer(a).map(|lease| self.spoil(lease))
     }
@@ -93,7 +93,7 @@ impl Databases for Spoiled {
     }
 }
 
-impl Spoiled {
+impl<S> Spoiled<S> {
     fn spoil<'a>(&self, lease: Lease<'a>) -> Lease<'a> {
         lease.0.execute_batch(self.1).unwrap();
         lease
@@ -148,6 +148,9 @@ fn assert_refused(sql: &'static str, expected: StoreError) {
         };
         let store = data.store(Spoiled(source, sql));
         assert_eq!(store.writer(ALICE).err(), Some(expected), "{sql}");
+        assert_eq!(store.reader(ALICE).err(), Some(expected), "{sql}");
+        // An account that is not settled gets a writer first. This is the reader's own check.
+        store.settled().insert(ALICE);
         assert_eq!(store.reader(ALICE).err(), Some(expected), "{sql}");
         assert_eq!(store.make_tables(ALICE, LIMIT), Err(expected), "{sql}");
         assert_eq!(state(&data.connection()).0, i64::from(ready), "{sql}");
@@ -422,6 +425,8 @@ fn version_0_is_not_migrated_and_version_2_is_refused() {
             let before = state(&data.connection());
             for store in data.stores() {
                 assert_eq!(store.writer(ALICE).err(), Some(expected), "{version}");
+                assert_eq!(store.reader(ALICE).err(), Some(expected), "{version}");
+                store.settled().insert(ALICE); // the reader's own check
                 assert_eq!(store.reader(ALICE).err(), Some(expected), "{version}");
             }
             assert_eq!(state(&data.connection()), before, "{version}");

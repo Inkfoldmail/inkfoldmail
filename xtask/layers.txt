@@ -38,6 +38,8 @@ allow inkfold-tenancy rusqlite
 allow inkfold-jmap inkfold-store inkfold-tenancy axum
 allow inkfold-admin-api inkfold-tenancy
 allow inkfold-authsvc opaque-ke webauthn-rs
+# Not in B4: task card T21 allows these for OPAQUE (the hash's name, system randomness, wiping).
+allow inkfold-authsvc rand_core sha2 zeroize
 # B4 says "rcgen or equivalent".
 allow inkfold-devca rcgen p256
 # B4 says "hickory", which is a family of crates; this is the member B4 names for inkfold-authcheck.

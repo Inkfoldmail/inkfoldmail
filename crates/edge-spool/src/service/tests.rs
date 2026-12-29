@@ -367,14 +367,18 @@ fn hand_over(stream: UnixStream, message: &[u8]) -> Vec<u8> {
 
 /// Also says whether the end came. If nothing at all comes for `limit`, it did not.
 fn try_hand_over(mut stream: UnixStream, message: &[u8], limit: Duration) -> (Vec<u8>, bool) {
-    // It can fail if the other side is gone already, and then the read ends by itself.
-    stream.set_read_timeout(Some(limit)).ok();
+    let limited = stream.set_read_timeout(Some(limit));
+    if limited.is_err() {
+        // The other side can be gone already. Then the end is there, and the read must not have to wait for it.
+        stream.set_nonblocking(true).unwrap();
+    }
     // The program can be gone in the middle of it.
     stream.write_all(message).ok();
     stream.shutdown(Shutdown::Write).ok();
     let mut heard = Vec::new();
     let read = stream.read_to_end(&mut heard);
     let ended = !read.is_err_and(|error| error.kind() == ErrorKind::WouldBlock);
+    assert!(ended || limited.is_ok(), "no end, and {limited:?}");
     (heard, ended)
 }
 

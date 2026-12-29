@@ -1,16 +1,21 @@
 //! The `Ping`, and the ends of a link that seems up and is dead (SCR-055, decision 5).
 
 use std::mem;
+use std::pin::pin;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
+use inkfold_evp::PING_EVERY;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, BufWriter, duplex, join};
-use tokio::time::{Instant, advance, sleep};
+use tokio::select;
+use tokio::time::{Instant, sleep, timeout};
 
 use super::fakes::{
     Body, FakePort, REAL, SMALL, TICK, Vault, ack, paused, pong, seconds, soon, start_real,
 };
-use crate::link::{End, Link};
+use super::reading::Counted;
+use crate::link::{End, Link, Times};
 
 const PIPE: usize = 8192;
 /// Smaller than the long bodies here.
@@ -72,43 +77,60 @@ fn a_byte_every_119_s_keeps_the_link_and_120_s_after_the_last_it_ends() {
     });
 }
 
-/// The clock passes the time while the bytes lie in the pipe.
+/// The edge is held up: its timer and the bytes are both there when it gets its turn. `advance` cannot show that,
+/// because the link would read before the timer has fired. So nobody polls the link meanwhile.
 #[test]
-fn a_pong_that_came_in_time_and_is_read_late_keeps_the_link() {
-    paused(async {
-        let mut vault = start_real([], PIPE);
-        sleep(seconds(119)).await;
-        vault.say(&pong()).await;
-        advance(seconds(5)).await;
-        let read = Instant::now();
-        assert_eq!(vault.ended().await.1.why, End::Silent);
-        assert_at(read, 120);
-    });
+fn what_came_in_time_and_is_read_late_keeps_the_link() {
+    // A `Pong` in second 119, or the end of a frame that has begun in second 110.
+    for (before, then) in [
+        (vec![], pong()),
+        (ack(1)[..5].to_vec(), ack(1)[5..].to_vec()),
+    ] {
+        paused(async {
+            let port = FakePort::default();
+            let mut link = Link::new(64, 7, REAL);
+            let (mut vault, stream) = duplex(PIPE);
+            let mut serve = pin!(link.serve(stream, &port));
+            assert!(timeout(seconds(110), &mut serve).await.is_err());
+            vault.write_all(&before).await.unwrap();
+            assert!(timeout(seconds(9), &mut serve).await.is_err());
+            vault.write_all(&then).await.unwrap();
+            sleep(seconds(30)).await;
+            let read = Instant::now();
+            assert_eq!(soon(&mut serve).await.why, End::Silent);
+            assert_at(read, 120);
+        });
+    }
 }
 
-/// 10 bytes a second, and not one byte from the vault.
+/// 10 bytes a second, and not one byte from the vault. Without a `Ping` no other timer gives the loop a turn.
 #[test]
 fn a_body_that_is_taken_for_604_s_keeps_the_link() {
-    paused(async {
-        let port = Arc::new(FakePort::default());
-        // The last byte goes into the pipe in second 604.
-        let size = 6040 + NARROW;
-        port.body(1, Body { size, ..SMALL });
-        port.add([1]);
-        let begin = Instant::now();
-        let mut vault = Vault::connect(Link::new(64, 7, REAL), &port, NARROW);
-        for _ in 0..604 {
-            sleep(seconds(1)).await;
-            vault.from_edge.read_exact(&mut [0; 10]).await.unwrap();
-        }
-        let mut rest = [0; NARROW];
-        vault.from_edge.read_exact(&mut rest).await.unwrap();
-        // One, though twenty fell due.
-        vault.ping().await;
-        assert_at(begin, 604);
-        assert_eq!(vault.ended().await.1.why, End::Silent);
-        assert_at(begin, 604 + 120);
-    });
+    for ping_every in [PING_EVERY, Duration::MAX] {
+        paused(async {
+            let port = Arc::new(FakePort::default());
+            // The last byte goes into the pipe in second 604.
+            let size = 6040 + NARROW;
+            port.body(1, Body { size, ..SMALL });
+            port.add([1]);
+            let begin = Instant::now();
+            let times = Times { ping_every, ..REAL };
+            let mut vault = Vault::connect(Link::new(64, 7, times), &port, NARROW);
+            for _ in 0..604 {
+                sleep(seconds(1)).await;
+                vault.from_edge.read_exact(&mut [0; 10]).await.unwrap();
+            }
+            let mut rest = [0; NARROW];
+            vault.from_edge.read_exact(&mut rest).await.unwrap();
+            if ping_every == PING_EVERY {
+                // One, though twenty fell due.
+                vault.ping().await;
+                assert_at(begin, 604);
+            }
+            assert_eq!(vault.ended().await.1.why, End::Silent);
+            assert_at(begin, 604 + 120);
+        });
+    }
 }
 
 #[test]
@@ -161,24 +183,56 @@ fn pings_that_nobody_reads_end_the_link_once_the_pipe_is_full() {
     });
 }
 
-/// The edge itself was held up while the vault took the bytes, so the write is tried once more.
+/// The edge is held up while the vault takes the bytes, so the write is tried once more.
 #[test]
 fn a_write_that_can_go_on_when_its_time_is_over_keeps_the_link() {
     paused(async {
-        let mut vault = start_real([], NARROW);
-        vault.port.body(1, LONG);
-        vault.port.add([1]);
-        sleep(seconds(119)).await;
-        vault.from_edge.read_exact(&mut [0; NARROW]).await.unwrap();
-        advance(seconds(5)).await;
-        let mut rest = [0; LONG.size - NARROW];
-        soon(vault.from_edge.read_exact(&mut rest)).await.unwrap();
-        vault.ping().await;
-        vault.port.next_begun();
-        vault.ack(1).await;
-        sleep(TICK).await;
-        assert_eq!(vault.port.delivered(), [1]);
-        assert_eq!(vault.close().await.1.why, End::Closed);
+        let port = FakePort::default();
+        port.body(1, LONG);
+        port.add([1]);
+        let mut link = Link::new(64, 7, REAL);
+        let (mut vault, stream) = duplex(NARROW);
+        let mut serve = pin!(link.serve(stream, &port));
+        // It answers one `Ping` or another, so the link is not silent.
+        assert!(timeout(seconds(60), &mut serve).await.is_err());
+        vault.write_all(&pong()).await.unwrap();
+        assert!(timeout(seconds(59), &mut serve).await.is_err());
+        vault.read_exact(&mut [0; NARROW]).await.unwrap();
+        sleep(seconds(5)).await;
+        let reads = async {
+            let mut rest = [0; LONG.size - NARROW];
+            vault.read_exact(&mut rest).await.unwrap();
+            vault.write_all(&ack(1)).await.unwrap();
+            sleep(TICK).await;
+            port.delivered()
+        };
+        select! {
+            ended = &mut serve => panic!("{ended:?}"),
+            delivered = soon(reads) => assert_eq!(delivered, [1]),
+        }
+    });
+}
+
+/// A vault that sends without end does not put the end off.
+#[test]
+fn a_flood_does_not_keep_a_stuck_link() {
+    paused(async {
+        let port = FakePort::default();
+        port.body(1, LONG);
+        port.add([1]);
+        let mut link = Link::new(64, 7, REAL);
+        let (mut to_edge, input) = duplex(1 << 20);
+        let (_from_edge, output) = duplex(NARROW);
+        let taken = Arc::new(AtomicUsize::new(0));
+        let stream = join(Counted(input, Arc::clone(&taken)), output);
+        let mut serve = pin!(link.serve(stream, &port));
+        assert!(timeout(seconds(119), &mut serve).await.is_err());
+        to_edge.write_all(&pong().repeat(200_000)).await.unwrap();
+        sleep(seconds(5)).await;
+        assert_eq!(soon(&mut serve).await.why, End::Stuck);
+        // The turn that was under way, and no other.
+        let taken = taken.load(Ordering::Relaxed);
+        assert!(taken <= 4096, "{taken}");
     });
 }
 

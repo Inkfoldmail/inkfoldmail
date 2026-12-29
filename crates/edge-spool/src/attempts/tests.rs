@@ -3,6 +3,7 @@
 
 use std::collections::{BTreeSet, VecDeque};
 use std::future::pending;
+use std::pin::pin;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -10,7 +11,7 @@ use std::time::Duration;
 use inkfold_evp::{HANDSHAKE, VaultToEdge, Welcome};
 use tokio::io::{self, AsyncReadExt, AsyncWriteExt, DuplexStream, Join, duplex};
 use tokio::select;
-use tokio::time::{Instant, advance, sleep};
+use tokio::time::{Instant, sleep, timeout};
 
 use super::{Connect, Notice, keep_up};
 use crate::link::tests::fakes::{
@@ -290,13 +291,13 @@ fn another_version_is_told_again_if_it_changed_or_a_link_was_up() {
             sleep(seconds(200)).await;
             // The sixth is up.
             assert_eq!(dial.calls().len(), 6);
-            drop(vaults);
+            drop(vaults.remove(5));
             sleep(seconds(6)).await;
         };
         dial.during(&mut link(), &FakePort::default(), work).await;
         let other = |vault| Notice::OtherVersion { ours: 1, vault };
-        let first = [other(2), other(3), other(2), ended(End::Closed)];
-        assert_eq!(dial.notices(), first);
+        let up = ended(End::Closed);
+        assert_eq!(dial.notices(), [other(2), other(3), other(2), up, other(2)]);
     });
 }
 
@@ -338,7 +339,7 @@ fn a_start_that_hangs_ends_30_s_after_the_call_of_connect() {
     }
 }
 
-/// The clock passes the time while the last byte lies in the pipe.
+/// The edge is held up: nobody polls it while the last byte comes and its time runs out.
 #[test]
 fn a_welcome_that_came_in_time_and_is_read_late_counts() {
     paused(async {
@@ -346,15 +347,17 @@ fn a_welcome_that_came_in_time_and_is_read_late_counts() {
         let port = FakePort::default();
         port.add([1]);
         let mut vault = dial.vault(&welcome(1)[..5]).await;
-        let work = async {
-            vault.hello().await;
-            sleep(seconds(29)).await;
-            vault.say(&welcome(1)[5..]).await;
-            advance(seconds(5)).await;
-            assert_eq!(vault.record(&port).await, 1);
-            assert_eq!(dial.calls(), [0]);
-        };
-        dial.during(&mut link(), &port, work).await;
+        let mut link = link();
+        let mut up = pin!(keep_up(&mut link, &dial, &port, HANDSHAKE, &|_| ()));
+        assert!(timeout(seconds(29), &mut up).await.is_err());
+        vault.hello().await;
+        vault.say(&welcome(1)[5..]).await;
+        sleep(seconds(5)).await;
+        select! {
+            never = up => match never {},
+            record = vault.record(&port) => assert_eq!(record, 1),
+        }
+        assert_eq!(dial.calls(), [0]);
     });
 }
 

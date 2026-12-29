@@ -60,3 +60,5 @@ never vault-auth inkfold-crypto
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json
+# Not in B4: dev-dependencies of task card T10.
+allow inkfold-authcheck proptest serde_json

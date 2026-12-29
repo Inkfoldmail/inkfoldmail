@@ -88,20 +88,22 @@ fn what_came_in_time_and_is_read_late_keeps_the_link() {
         (vec![], pong()),
         (ack(1)[..5].to_vec(), ack(1)[5..].to_vec()),
     ] {
-        paused(async {
-            let port = FakePort::default();
-            let mut link = Link::new(64, 7, REAL);
-            let (mut vault, stream) = duplex(PIPE);
-            let mut serve = pin!(link.serve(stream, &port));
-            assert!(timeout(seconds(110), &mut serve).await.is_err());
-            vault.write_all(&before).await.unwrap();
-            assert!(timeout(seconds(9), &mut serve).await.is_err());
-            vault.write_all(&then).await.unwrap();
-            sleep(seconds(30)).await;
-            let read = Instant::now();
-            assert_eq!(soon(&mut serve).await.why, End::Silent);
-            assert_at(read, 120);
-        });
+        for _ in 0..REPEATS {
+            paused(async {
+                let port = FakePort::default();
+                let mut link = Link::new(64, 7, REAL);
+                let (mut vault, stream) = duplex(PIPE);
+                let mut serve = pin!(link.serve(stream, &port));
+                assert!(timeout(seconds(110), &mut serve).await.is_err());
+                vault.write_all(&before).await.unwrap();
+                assert!(timeout(seconds(9), &mut serve).await.is_err());
+                vault.write_all(&then).await.unwrap();
+                sleep(seconds(30)).await;
+                let read = Instant::now();
+                assert_eq!(soon(&mut serve).await.why, End::Silent);
+                assert_at(read, 120);
+            });
+        }
     }
 }
 
@@ -182,6 +184,40 @@ fn pings_that_nobody_reads_end_the_link_once_the_pipe_is_full() {
         keeps_talking(&mut vault, seconds(10));
         assert_eq!(vault.ended().await.1.why, End::Stuck);
         assert_at(begin, 90 + 120);
+    });
+}
+
+/// A stream that buffers would keep it back, and the vault would have nothing to answer.
+#[test]
+fn a_ping_is_flushed_out_of_a_stream_that_buffers() {
+    paused(async {
+        let port = Arc::new(FakePort::default());
+        let begin = Instant::now();
+        let buffered = |input, output| join(input, BufWriter::with_capacity(4096, output));
+        let mut vault = Vault::connect_over(Link::new(64, 7, REAL), &port, PIPE, buffered);
+        vault.ping().await;
+        assert_at(begin, 30);
+    });
+}
+
+#[test]
+fn a_flush_that_waited_and_ended_does_not_make_a_quiet_link_stuck() {
+    paused(async {
+        let port = Arc::new(FakePort::default());
+        port.body(1, LONG);
+        port.add([1]);
+        let buffered = |input, output| join(input, BufWriter::with_capacity(4096, output));
+        let times = Times {
+            ping_every: Duration::MAX,
+            ..REAL
+        };
+        let mut vault = Vault::connect_over(Link::new(64, 7, times), &port, NARROW, buffered);
+        sleep(seconds(10)).await;
+        assert_eq!(vault.record().await, 1);
+        keeps_talking(&mut vault, seconds(10));
+        sleep(seconds(300)).await;
+        vault.port.add([2]);
+        assert_eq!(vault.record().await, 2);
     });
 }
 

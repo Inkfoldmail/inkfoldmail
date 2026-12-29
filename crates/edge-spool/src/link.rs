@@ -220,7 +220,8 @@ impl Link {
                     }
                 }
                 key = port.next(), if room && !stuck => self.offer(key),
-                written = within(self.start, stuck.then_some(Duration::ZERO), async {
+                // Not a time in the past: tokio would end the wait before its driver has seen that a socket has room.
+                written = within(self.start, stuck.then_some(now), async {
                     match writing.as_mut().as_pin_mut() {
                         Some(writing) => writing.await,
                         None => pending().await,

@@ -1,0 +1,163 @@
+# SCR-073: The administration methods
+
+- Status: **proposed.** The CTO's rulings of 2026-12-29 are worked in. It is accepted only after a Fable 5.2 check. Change 5 is the CEO's; asked on 2026-12-29 and **open**. Change 7 is SCR-082's
+- Date: 2026-12-29
+- Author: drafted for the CTO by an agent (Opus 5.6)
+- Spec sections changed: B5.10 (which methods V1 has, their shapes, who may act on whom, the example), B5.6 (the authorisation table for administration), B2.1 row A9 and INV-11 (words)
+- Protected parts touched: "JSON strictness and the error model (B5.6)": no new error name, one new member object. **INV-11: change 5, the CEO's**
+- Human review needed: the CEO for change 5. No cryptography
+- Replaces: SCR-061, section 15 (`scr/061-jmap-methods.md:607`), and the row on AF-33 (`:682`): the key of the authorisation table (change 2)
+- Sources: B0.2, B2.1, B5.6, B5.10; SCR-038 decision 2, 053, 060, 061 (accepted), 072 (**proposed**, this one rests on it); T18 OP-11; AF-33; the decisions rows of 2026-12-28 on organisation recovery and on suspension; the CEO's answer of 2026-12-29 on the web app. ADR-013, 017, 018, 019 are **Proposed**
+
+It takes over the part of SCR-009 (not written) that T34 and T35 need. *Observed*, *worked out*, *judgment*, *recalled* as in SCR-061.
+
+## Summary
+
+B5.10 names the administration methods and shows one call. SCR-061, section 15, left their shapes to a later request. This is it, with the smallest set that runs an organisation: see the accounts, suspend, change a role or a limit, revoke a device, begin an offboarding, read the log.
+
+## Change 1: which methods V1 has
+
+| Method of B5.10 | V1 | Why |
+|---|---|---|
+| `Account/get`, `/query`, `/set` | yes | |
+| `Device/revoke` with `"install"` | yes, after change 5 | |
+| `Account/offboard` | the start only, after change 5 | The deletion waits: T35b |
+| `AuditLog/query` | yes | |
+| `Domain/get` | yes | |
+| `Domain/set`, `Address/get`, `Address/set` | `unknownMethod` until SCR-003 | How a route is made is not accepted, and the vault holds only an HMAC of an address: an administrator would see a list of numbers |
+| `Invite/set` | `unknownMethod` until the enrolment request | |
+| `Install/get`, `/set` | `unknownMethod` until O-31 and SCR-033 | The configuration is signed by the owners' key (B5.9), so a method cannot change it |
+| `OrgRecovery/get`, `/set` | **`unknownMethod`, no code** | The CEO, 2026-12-28: "No organisation recovery in V1" |
+
+## Change 2: the door
+
+- An administration call has `accountId` `"install"` and needs `urn:x-inkfoldmail:admin` in `using`. **`"install"` chooses the list:** with it a name is looked up among the administration methods first, without it among the 24 of SCR-061. So `Device/revoke`, which is in both (AF-33), has one meaning for each `accountId`, also when `using` has both capabilities.
+- **This replaces a sentence of an accepted request.** SCR-061, section 15: "the authorisation table is keyed on capability **and** method". `using` can name both capabilities, and then that key gives two rows for one call. The capability is still asked for; `accountId` decides. *Worked out*, high confidence.
+- `Mailbox/get` with `"install"` stays `forbidden`. `Account/get` with an account id is `unknownMethod`: without `"install"` no such name exists. A name that is in neither list is `unknownMethod`. `Device/revoke` with `"install"` and without the admin capability in `using` is `forbidden`, as today.
+- **Who sees the capability.** The Session shows it to every caller once the server has the methods (`Served`, T18b1), since a member may use three of them. It stays out of `accountCapabilities` (SCR-060).
+- The order of refusals is that of SCR-061, 1.7: method, row, role, account, number of objects. The door counts `ids` of `Device/revoke` and `Account/offboard`.
+- **The table** is `&[(AdminMethod, Role, Reach)]`, one row for each method **and** role. A missing row is refused, and CI fails on it.
+
+| Method | owner | admin | member |
+|---|---|---|---|
+| `Account/get`, `/query` | all | all | self |
+| `Account/set` | all but self | members | none |
+| `Device/revoke` | all but self | members | none |
+| `Account/offboard` | all but self | members | none |
+| `AuditLog/query` | all | all | entries about self |
+| `Domain/get` | all | all | all |
+
+  One exception to "all but self": an owner may change the `quotaBytes` of the own account.
+- **Two things are narrower than B5.10** (*judgment*, high confidence). (1) An administrator acts on members only, not on an owner or another administrator. B5.10 only bars "granting owner or admin"; without this rule an administrator could suspend every owner. (2) Nobody changes the own role or state. A member who calls `Device/revoke` with `"install"` is `forbidden` and uses the own `accountId`.
+- **There is always an owner.** The caller's role and state, and the standing of the calling device, are read again **inside the write transaction**. Two owners who demote each other at the same moment: the second is no owner any more and is `forbidden`. Two owners who revoke each other's only device: the second call comes from a revoked device and is `forbidden`, so one owner can still log in. So no count of owners is needed (*worked out*).
+
+## Change 3: the shapes
+
+Rules of SCR-061, section 1. No type here has a `state` (D1). **The example of B5.10 therefore loses `"newState":"s91"`, and its id `u7K` takes the form of SCR-053.**
+
+**Account**
+
+| Member | Type | Set by `/set` | Meaning |
+|---|---|---|---|
+| `id` | account id | no | |
+| `login` | text | no | |
+| `role` | `owner`, `admin`, `member` | yes | |
+| `state` | the five of B5.10 | `active`, `suspended` | |
+| `quotaBytes` | integer | yes | The limit in force |
+| `quotaPending` | integer or `null` | no | A limit that was ordered and has not taken effect yet |
+| `updated` | integer | no | Seconds since 1970 |
+
+There is **no member for the storage used**, for device ids, for aliases or for the last login. SCR-038 lets an administrator learn only that "the mailbox holds more than the new limit".
+
+- **`Account/get`**: `ids`, or `null` for all. More than 256 for `null`: `requestTooLarge`, then the client asks `/query`. For a member `null` gives the own account, and another id is `notFound`, the same as one that nobody has.
+- **`Account/query`**: `position` (0 or more), `limit` (1 to 256, optional). Answer: `accountId`, `position`, `ids` in the order of the ids, `total`. No filter: a client has at most a few hundred accounts and sorts them itself.
+- **`Account/set`**: `update` only. Patch keys `role`, `state`, `quotaBytes`. **A patch with `quotaBytes` has no other key,** else `invalidArguments`: a limit can be refused by the other database after the rest is done, and an entry is done whole or not at all.
+  - Set errors, in order: `notFound` → `forbidden` (reach; an administrator who grants `admin` or `owner`) → `invalidProperties` `["state"]` (only `active` ↔ `suspended`) → `invalidProperties` `["role"]` (the account is `invited`, `offboarding` or `deleted`) → `invalidProperties` `["quotaBytes"]` (the same three states, since an invited account may have no mailbox yet and gets its limit with the invitation; or the mailbox holds more than that).
+  - `updated` with `null` for a limit means that the order is taken. If the account's database was busy, `quotaPending` shows it and the vault goes on trying. The call tries each limit once and stops trying after 10 s (*judgment*).
+  - `role` and `state` of a whole call are one transaction in `system.db`, with their audit entries.
+- **`Device/revoke`**: the shape of SCR-061, section 10. An unknown id, and one outside the caller's reach, are both `notRevoked` `notFound`. **It may take the last device**, unlike a member's own call. The administrator gets the id from the member; no method lists it.
+- **`Account/offboard`**: `accountId`, `ids` (1 to 16 accounts). Answer: `offboarded` (ids), `notOffboarded` (id → set error: `notFound`; `forbidden`; `invalidProperties` `["state"]` unless `active` or `suspended`).
+- **`AuditLog/query`**: `before` (a `seq`, or `null` or absent for the newest), `limit` (1 to 256, optional). Answer: `accountId`, `list`, `hasMore`. An entry has `seq`, `at`, `actor` (account id or `null`), `action` (SCR-072, change 5), `account`, `role`, `quotaBytes`; the last two are `null` unless the action has them. The id of a device is not shown.
+- **`Domain/get`**: `ids` or `null`; `id` (text of the number), `name`, `state`.
+
+```json
+["Account/set",{"accountId":"install","update":{"10111213-1415-1617-1819-1a1b1c1d1e1f":{"state":"suspended"}}},"a0"]
+```
+```json
+["Account/set",{"accountId":"install","updated":{"10111213-1415-1617-1819-1a1b1c1d1e1f":null},"notUpdated":{}},"a0"]
+```
+```json
+["Account/get",{"accountId":"install","ids":null,"properties":["login","role","state","quotaBytes","quotaPending"]},"a1"]
+```
+```json
+["Account/get",{"accountId":"install","list":[{"id":"10111213-1415-1617-1819-1a1b1c1d1e1f","login":"b","role":"member","state":"suspended","quotaBytes":10737418240,"quotaPending":null}],"notFound":[]},"a1"]
+```
+```json
+["Account/offboard",{"accountId":"install","ids":["10111213-1415-1617-1819-1a1b1c1d1e1f"]},"a2"]
+```
+```json
+["Account/offboard",{"accountId":"install","offboarded":["10111213-1415-1617-1819-1a1b1c1d1e1f"],"notOffboarded":{}},"a2"]
+```
+```json
+["AuditLog/query",{"accountId":"install","before":null,"limit":1},"a3"]
+```
+```json
+["AuditLog/query",{"accountId":"install","list":[{"seq":1,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null}],"hasMore":false},"a3"]
+```
+
+## Change 4: what the two states do
+
+- **`suspended`.** Every request of the account is refused from the next one on (SCR-060, row 9), and its open sockets are closed. No device is revoked and no token ended, so `active` gives everything back. Mail goes on arriving. **The edge does not hear of it yet:** its frame is SCR-005's, so before that a message the vault has already handed over still goes out.
+- **`offboarding`.** In one transaction: the state; every device revoked; every address `killed`; the audit entry. *Observed* in `crates/inkfold-authsvc/src/gate.rs`: a revoked device and any state but `active` are both refused, so "Revoke all devices and tokens" (B5.10, step 1) needs no new question to `vault-auth`. The mailbox is kept.
+- **There is no way back from `offboarding`** (B5.10 has no such arrow), and the devices would stay revoked. The client says so before it sends the call, and offers "suspend" as the form that can be undone.
+- The successor of B5.10, step 2, waits for SCR-003. The rule stands: new mail only, and no key of one account ever goes to another. The auto-reply waits too.
+
+## Change 5 (question B, open, the CEO's): INV-11 and B5.10 contradict each other
+
+- *Observed:* INV-11 (`spec/SPEC.md:204`): "No member or admin can read, enumerate or modify another account's mail, keys, devices or metadata". B5.10 (`:793-794`) gives an administrator `Device/revoke` "(others)" and `Account/offboard`. The CEO's words of 2026-12-28 name suspension only.
+- **Proposed,** added to INV-11: "An administrator may suspend an account, set its role and limit, revoke its devices and stop its addresses (B5.10). No administration method returns anything of its mail, keys, device names or labels."
+- **It needs the CEO.** Without it, suspension remains, and the two rows that revoke are not built.
+
+## Change 6: what is promised about an owner
+
+- The web app is a page that the install serves itself (the CEO, 2026-12-29). Whoever runs the server can change that page and take the key of a member who logs in with it. **So no text may say that an owner cannot read a member's mail.** What is true, and may be said:
+
+> No administration function shows an administrator a member's mail, keys or labels. Administrators act through these functions, and what they do stands in a list that the member can read. The person who runs the server can change its programs, the list and the web page. A member who logs in on the web page trusts that person with the mailbox.
+
+- B2.1, row A9, gains: "with host root also the web page and the audit list". The words of INV-3 and INV-12 belong to SCR-082.
+
+## Change 7: administration from a web session. **Open, for SCR-082**
+
+A web session has no lasting device, and INV-4 binds "every state-changing call" to "a registered, non-revoked device key" (`:197`). Whether a web session has such a key is SCR-082's. Recommendation, on either answer:
+
+| From a web session | Functions | Why |
+|---|---|---|
+| yes | `Account/get`, `/query`, `AuditLog/query`, `Domain/get` | They change nothing |
+| no | `Account/set`, `Device/revoke`, `Account/offboard` | A password typed on a borrowed computer would be enough to lock out or end other people's accounts. An administrator uses a device that is registered |
+
+*Judgment*, medium confidence. What would change it: an administrator who has only the browser; then `suspended` alone could be let in, since it can be undone. **Until SCR-082 is accepted nothing is built for it:** the door knows registered devices only, so every administration call from a web session is refused.
+
+For the member's own methods (T47), with the same mark: `Quota/get`, `Alias/get`, `/set`, `Device/get`, `/set` and `/revoke` could be allowed; `Key/set` should not, since it replaces the keys of every device.
+
+## Tests that the build cards must carry
+
+- **Shapes.** Every example is read and written back byte for byte. `quotaBytes` −1, 2^53, with a second key; `state` `offboarding`; an unknown member; a double key: refused.
+- **The matrix, `inv_11_…`:** every method × owner, administrator, member × target self, member, administrator, owner, unknown. The expected table is written out in the test. A refused call changes no byte of `system.db`.
+- **The door:** every one of the 24 methods with `"install"`; every administration method with the own account id; `Device/revoke` with each `accountId` and each `using`.
+- **At once:** two owners demote each other; two owners revoke each other's only device; an administrator is suspended between the door and the transaction; a limit and an offboarding of one account.
+- **Limits:** below the use; busy, then taken by the replay; a crash after every step.
+- **Nothing leaks:** a marker in the login, in a label, in an encrypted name and in the mail appears in no log, and only the login in an answer.
+
+## What this does not decide
+
+Routes and successors; making an account; the deletion of an account and what the owners sign for it (ADR-019, proposed); what the edge is told; the command line's way in (`inkfoldmail-admin`, T30); the web session itself (SCR-082).
+
+## Not checked
+
+No Rust was run, and the examples were written by hand, not by our code. Whether 10 s fits the time limit of a request was not compared with T20c.
+
+## Draft row for `docs/company/decisions.md`
+
+| Date | Decision | Who | Why | Rejected alternative | Dissent |
+|---|---|---|---|---|---|
+| — | **SCR-073 accepted: the administration methods.** Seven methods in V1; the rest of B5.10 answers `unknownMethod`, organisation recovery without code. `"install"` chooses the list. An administrator acts on members only; nobody changes the own role or state. No method shows the storage used, device ids or labels. | CTO, under the CEO's delegation; change 5 by the CEO | B5.10 names the methods and shows one call | An administrator who can suspend an owner; a count of owners | An administrator cannot see how full a mailbox is. The Fable 5.2 read is owed |

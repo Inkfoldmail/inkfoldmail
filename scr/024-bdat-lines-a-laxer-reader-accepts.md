@@ -1,6 +1,6 @@
 # SCR-024: A line that a laxer reader could take for `BDAT` ends the connection
 
-- Status: open; working reading of the CTO, built in pull request 9, which does not merge before the CEO's yes
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-024"). Built in pull request 9. `spec/SPEC.md` is not edited here: the sentence below is the text B5.1 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.1, "Smuggling defence (MUST)", one added line

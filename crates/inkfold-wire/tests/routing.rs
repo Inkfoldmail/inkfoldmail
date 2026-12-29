@@ -84,6 +84,7 @@ fn read(input: &[u8]) -> Result<RoutingRecord, RoutingError> {
 fn read_within(input: &[u8], bytes: usize) -> (Result<RoutingRecord, RoutingError>, usize) {
     let mut left = budget(bytes);
     let result = RoutingRecord::read(input, &mut left);
+    assert_eq!((left.items, left.depth), (3, 5));
     (result, left.bytes)
 }
 

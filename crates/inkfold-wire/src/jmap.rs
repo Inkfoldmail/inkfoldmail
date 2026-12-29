@@ -1,27 +1,46 @@
-//! What the objects of the JMAP methods have in common (SCR-061, sections 1 and 7), and the objects of its
-//! Part 1 (sections 2 to 5).
+//! What the objects of the JMAP methods have in common (SCR-061, sections 1 and 7), and its objects
+//! (sections 2 to 5 and 8 to 12).
 
+mod alias;
+mod device;
 mod email;
 mod errors;
 mod fields;
 mod key;
 mod mailbox;
 mod methods;
+mod push;
+mod quota;
 mod submission;
 mod thread;
 
+pub use alias::{
+    AliasGet, AliasGetAnswer, AliasId, AliasObject, AliasPatch, AliasProperty, AliasSet,
+    AliasSetAnswer, AliasState, EncLabel, Kill,
+};
+pub use device::{
+    DeviceGet, DeviceGetAnswer, DeviceObject, DevicePatch, DeviceProperty, DeviceRenewCert,
+    DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer,
+};
 pub use email::{
     EmailFilter, EmailGet, EmailGetAnswer, EmailObject, EmailPatch, EmailProperty, EmailQuery,
     EmailQueryAnswer, EmailSet, EmailSetAnswer, EmailSort, EmailSortProperty, False, Keyword,
 };
 pub use errors::{MethodError, MethodErrorType, SetError, SetErrorName};
 pub use fields::{Given, True, never_null};
-pub use key::{KeyGet, KeyGetAnswer, KeyObject, KeyProperty};
+pub use key::{
+    KeyBundle, KeyGet, KeyGetAnswer, KeyHashes, KeyObject, KeyPatch, KeyProperty, KeySet,
+    KeySetAnswer, SignedDeviceList, WrappedArks,
+};
 pub use mailbox::{
     EncName, MailboxCreate, MailboxGet, MailboxGetAnswer, MailboxObject, MailboxPatch,
     MailboxProperty, MailboxRole, MailboxSet, MailboxSetAnswer, MailboxSort, Updated,
 };
 pub use methods::{Changes, ChangesArgs, Get, GetAnswer, GetAnswerWithState};
+pub use push::{
+    PushCreate, PushGet, PushGetAnswer, PushObject, PushProperty, PushSet, PushSetAnswer,
+};
+pub use quota::{QuotaGet, QuotaGetAnswer, QuotaObject, QuotaProperty};
 pub use submission::{
     Cancel, RecipientCount, SubmissionCreate, SubmissionFailure, SubmissionGet,
     SubmissionGetAnswer, SubmissionObject, SubmissionPatch, SubmissionProperty, SubmissionSet,

@@ -30,6 +30,8 @@ dev-allow inkfold-pgp proptest
 # SCR-017: log only for its feature that compiles out the log calls of pgp, which print user ids.
 allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
+# SCR-049: the tests of the KeyBundle's reader and writer.
+dev-allow inkfold-keybundle proptest
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
 # SCR-037, group C: postcard works on serde's types (card T15c).

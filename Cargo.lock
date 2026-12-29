@@ -1729,6 +1729,7 @@ version = "0.0.0"
 name = "inkfold-crypto"
 version = "0.0.0"
 dependencies = [
+ "ed25519-dalek",
  "getrandom 0.4.4",
  "hpke-rs",
  "hpke-rs-crypto",
@@ -1768,6 +1769,10 @@ version = "0.0.0"
 [[package]]
 name = "inkfold-keybundle"
 version = "0.0.0"
+dependencies = [
+ "inkfold-crypto",
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-mime-guard"

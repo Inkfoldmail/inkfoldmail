@@ -3866,6 +3866,17 @@ dependencies = [
 [[package]]
 name = "vault-auth"
 version = "0.0.0"
+dependencies = [
+ "inkfold-authsvc",
+ "inkfold-evp",
+ "inkfold-obs",
+ "inkfold-tenancy",
+ "inkfold-wire",
+ "opaque-ke",
+ "sha2 0.10.9",
+ "tokio",
+ "zeroize",
+]
 
 [[package]]
 name = "vault-core"

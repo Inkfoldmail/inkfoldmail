@@ -1,6 +1,8 @@
 #![forbid(unsafe_code)]
 //! The door from outside: whole requests, who gets through to the handlers, and the bytes of the answers, over
 //! a fake store.
+//!
+//! `cfg(test)` is always on here. Clippy allows `unwrap` in helpers only where it sees that.
 
 use std::collections::BTreeMap;
 
@@ -107,6 +109,7 @@ impl<F: FnMut(Method, Arguments) -> Result<Answer, MethodErrorType>> Handlers fo
     }
 }
 
+#[cfg(test)]
 fn empty() -> Answer {
     Answer::of(&BTreeMap::<String, String>::new()).unwrap()
 }
@@ -139,6 +142,7 @@ fn call(name: &str, account: Option<&str>, more: &str) -> String {
 }
 
 /// The entries of the response, without what stands around them.
+#[cfg(test)]
 fn ask(
     caller: Caller<'_>,
     body: &str,
@@ -158,6 +162,7 @@ fn ask(
 }
 
 /// Asks for one call, with every capability in `using`.
+#[cfg(test)]
 fn ask_one(caller: Caller<'_>, call: String, handlers: &mut impl Handlers) -> String {
     ask(caller, &request(&SERVED, &[call]), handlers).unwrap()
 }

@@ -144,7 +144,7 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   crate exists on crates.io, with its age and its owner (B11.8).
   A licence outside the allowed set is the CEO's, by crate name (so far: MPL-2.0 for the three
   `hpke-rs` crates, NCSA for `libfuzzer-sys` in the fuzz crates, and Zlib for `zlib-rs`, all
-  2026-12-28).
+  2026-12-28; ISC for `rustls-webpki`, `untrusted`, `aws-lc-rs` and `aws-lc-sys`, 2026-12-29).
 - **SCRs (CEO decision, 2026-12-28, replacing "the CEO accepts an SCR"):** the CTO takes every
   technical decision ("Let CTO take all the decision as he is the most technical experiecned person
   in the company. Build everything as he says and do thorough testing and then in last we will make

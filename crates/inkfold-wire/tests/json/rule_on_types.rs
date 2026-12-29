@@ -6,7 +6,7 @@ use std::path::Path;
 const KEYS: [&str; 4] = ["tag", "content", "untagged", "flatten"];
 
 /// The names and signs of `source`, without comments and without what stands in quotes.
-fn words(source: &str) -> Vec<&str> {
+pub fn words(source: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let mut rest = source;
     while let Some(first) = rest.chars().next() {
@@ -105,7 +105,7 @@ fn forbidden(source: &str) -> Vec<&str> {
     found
 }
 
-fn sources(folder: &Path) -> std::io::Result<Vec<(String, String)>> {
+pub fn sources(folder: &Path) -> std::io::Result<Vec<(String, String)>> {
     let mut found = Vec::new();
     for entry in std::fs::read_dir(folder)? {
         let path = entry?.path();

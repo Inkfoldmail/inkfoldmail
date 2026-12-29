@@ -17,6 +17,11 @@ pub struct Int(i64);
 #[serde(try_from = "u64", into = "u64")]
 pub struct UnsignedInt(u64);
 
+/// An integer from `MIN` to `MAX`, both allowed, and never outside the range of [`Int`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(try_from = "i64")]
+pub struct Between<const MIN: i64, const MAX: i64>(Int);
+
 /// [`Error::WrongShape`] for a number out of range.
 impl TryFrom<i64> for Int {
     type Error = Error;
@@ -41,6 +46,18 @@ impl TryFrom<u64> for UnsignedInt {
     }
 }
 
+/// [`Error::WrongShape`] for a number out of range.
+impl<const MIN: i64, const MAX: i64> TryFrom<i64> for Between<MIN, MAX> {
+    type Error = Error;
+
+    fn try_from(number: i64) -> Result<Self, Error> {
+        if !(MIN..=MAX).contains(&number) {
+            return Err(Error::WrongShape);
+        }
+        Int::try_from(number).map(Self)
+    }
+}
+
 impl Int {
     #[must_use]
     pub const fn get(self) -> i64 {
@@ -52,6 +69,13 @@ impl UnsignedInt {
     #[must_use]
     pub const fn get(self) -> u64 {
         self.0
+    }
+}
+
+impl<const MIN: i64, const MAX: i64> Between<MIN, MAX> {
+    #[must_use]
+    pub const fn get(self) -> i64 {
+        self.0.get()
     }
 }
 

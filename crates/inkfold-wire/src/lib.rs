@@ -1,6 +1,7 @@
 #![forbid(unsafe_code)]
 //! Strict JSON, the error names and the text forms of the JMAP API (spec B4, B5.6), and the [`RoutingRecord`]
-//! of B5.2. Wire structs and the rest of the error registry come with later task cards.
+//! of B5.2; the envelope of a request and a response, and what the JMAP methods have in common (SCR-060,
+//! SCR-061). The objects of the methods come with later task cards.
 //!
 //! [`read`] is the only way in for JSON from outside. It refuses what a lax parser lets through: a key given
 //! twice, a number that does not fit, and anything over the [`Budget`].
@@ -36,6 +37,34 @@
 //! **No 128-bit integers and no floats.** `-0` is read into an `i128` and refused for every smaller integer.
 //! A float is rounded, may become infinite, and is then written as `null`.
 //!
+//! # Fields that may be left out or be `null` (SCR-061, 1.2)
+//!
+//! `serde` reads a plain `Option` field from `null` **and** when it is missing. So a field of the API is one of
+//! four kinds, and never a bare `Option`:
+//!
+//! | The field | Type | `#[serde(…)]` |
+//! |---|---|---|
+//! | is required | `T` | nothing |
+//! | is required, may be `null` | `Option<T>` | `deserialize_with = "Option::deserialize"`, and no `default` |
+//! | may be left out, is never `null` | `Option<T>` | `default, deserialize_with = "never_null", skip_serializing_if = "Option::is_none"` |
+//! | may be left out, may be `null` | [`Given<T>`](Given) | `default, skip_serializing_if = "Given::is_absent"` |
+//!
+//! A field whose type is a type parameter is read by `deserialize_with` too, as `ids` in [`Get`]: the parameter
+//! may stand for an `Option`.
+//!
+//! **A closed list of texts is read from a string**, never by a derived reader, which also takes
+//! `{"inbox":null}` for `"inbox"`. The macro `closed_list` in `src/jmap.rs` makes such an enum.
+//!
+//! **An answer is written from its type and never from a stored value**, whose members come back in the order of
+//! the alphabet. So [`Arguments`] has no writer.
+//!
+//! # Patches (SCR-061, 1.6)
+//!
+//! - A patch whose keys are all whole members (`"sort"`) is a derived struct, its fields of the kinds above.
+//! - A patch with keys such as `"keywords/$seen"` is read by a visitor written by hand: first the key, then the
+//!   type of the value that this key names. It asks for a map, so an array is an error. [`read`] has already
+//!   refused a key given twice.
+//!
 //! # Which type stands for which value (SCR-053)
 //!
 //! | Value | Type | In JSON |
@@ -48,28 +77,45 @@
 //! | state | [`State`] | `"s4K2"`, which is 4738 |
 //! | bytes | [`Bytes`] | `"VkUB"`, which is `56 45 01` |
 //! | bytes of a fixed length, such as `edgeSig` | [`FixedBytes`] | as bytes |
+//! | bytes with limits to their number | [`BytesBetween`] | as bytes |
+//! | submission id | [`SubmissionId`] | as a blob id |
+//! | creation id | [`CreationId`] | 1 to 255 of `A-Z a-z 0-9 - _` |
+//! | id of an object that exists once | [`Singleton`] | `"singleton"` |
+//! | id asked for, of such an object | [`AnyId`] | as a creation id |
+//! | the value in a map that is a set | [`True`] | `true` |
 //! | integer | [`Int`] | a number from −(2^53 − 1) to 2^53 − 1 |
 //! | integer that is never negative | [`UnsignedInt`] | a number from 0 to 2^53 − 1 |
+//! | integer with limits | [`Between`] | a number |
 //!
 //! **One value has one text.** Each type reads exactly the text that it writes, once the escapes of JSON are
 //! decoded. The ids and the state can be keys of a map.
 //!
 //! **A wire struct of the API uses [`Int`] or [`UnsignedInt`], never a bare `u64`, `i64`, `usize` or `isize`.**
-//! [`read`] does not see a forgotten one. A narrower type, such as `u32`, keeps its own range. JSON outside the
+//! [`read`] does not see a forgotten one; a test searches `src/jmap/` for them. A narrower type, such as `u32`, keeps its own range. JSON outside the
 //! API, such as the claims of a proof, is not bound by this.
 
 mod bytes;
+mod envelope;
 mod error_name;
 mod ids;
 mod integers;
+mod jmap;
 mod json;
 mod objects;
 mod routing;
 mod text;
 
-pub use bytes::{Bytes, FixedBytes};
+pub use bytes::{Bytes, BytesBetween, FixedBytes};
+pub use envelope::{Answer, Arguments, Call, Request, Response};
 pub use error_name::ErrorName;
-pub use ids::{AccountId, BlobId, DeviceId, EmailId, MailboxId, State};
-pub use integers::{Int, UnsignedInt};
+pub use ids::{
+    AccountId, AnyId, BlobId, CreationId, DeviceId, EmailId, MailboxId, Singleton, State,
+    SubmissionId,
+};
+pub use integers::{Between, Int, UnsignedInt};
+pub use jmap::{
+    Changes, ChangesArgs, Get, GetAnswer, GetAnswerWithState, Given, MethodError, MethodErrorType,
+    SetError, SetErrorName, True, never_null,
+};
 pub use json::{Budget, Error, read, write};
 pub use routing::{Mailbox, RoutingError, RoutingRecord, SizeBucket};

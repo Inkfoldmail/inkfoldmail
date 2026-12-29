@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::fmt::Debug;
 
-use inkfold_wire::{Budget, Error, read};
+use inkfold_wire::{Budget, Error, read, write};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
@@ -48,5 +48,18 @@ where
         assert_eq!(read_as::<T>(array), Err(Error::WrongShape), "{array}");
         let nested = read_as::<Nested<T>>(nest(array));
         assert_eq!(nested, Err(Error::WrongShape), "{array}");
+    }
+}
+
+/// Reads `text` and writes it again: the same bytes.
+pub fn assert_same_text<T: Serialize + DeserializeOwned>(text: &str) {
+    let written = read_as::<T>(text).and_then(|value| write(&value));
+    assert_eq!(written.as_deref(), Ok(text.as_bytes()), "{text}");
+}
+
+pub fn assert_refused<T: DeserializeOwned>(texts: &[&str]) {
+    for text in texts {
+        let error = read_as::<T>(text).err();
+        assert_eq!(error, Some(Error::WrongShape), "{text}");
     }
 }

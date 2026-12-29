@@ -39,6 +39,13 @@ pub fn find_own_headers(
     // A name may be written with the final dot of DNS.
     let undotted = |name: &[u8]| name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
     let identifier = undotted(identifier.as_bytes());
+    // No name in DNS ends in two dots, but a careless reader may trim them all.
+    let trimmed = |mut name: &[u8]| {
+        while let Some(shorter) = name.strip_suffix(b".") {
+            name = shorter;
+        }
+        name.to_ascii_lowercase()
+    };
     let mut bytes = limits.bytes;
     let mut found = Vec::new();
     let ours = fields
@@ -58,9 +65,10 @@ pub fn find_own_headers(
         };
         // A careless reader joins the name and the version: `mx.example 1` or `mx.example. 1` for `mx.example1`.
         let unreadable = named.as_ref().is_none_or(|(name, version)| {
-            let starts = [name.to_ascii_lowercase(), undotted(name)];
+            let starts = [name.to_ascii_lowercase(), undotted(name), trimmed(name)];
             let ours = |start: &Vec<u8>| [&start[..], version].concat() == identifier;
-            !version.is_empty() && starts.iter().any(ours)
+            let joined = !version.is_empty() && starts.iter().any(ours);
+            joined || (trimmed(name) == identifier && undotted(name) != identifier)
         });
         if unreadable || named.is_some_and(|(name, _)| undotted(&name) == identifier) {
             found.push(Found {

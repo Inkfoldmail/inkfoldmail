@@ -127,9 +127,9 @@ card's own branch and arrives here when that card merges.
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b](../plan/tasks/T23.md) | the queue, the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
-| [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | none | none | waits for SCR-076 and SCR-077; after sending and receiving |
+| [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | none | none | not released: it comes after sending and receiving mail |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
-| [T26c1](../plan/tasks/T26.md) | push: the handles in the store (outline) | none | none | waits for the CEO (SCR-077, decision 3), SCR-077, T16b5 and T16c |
+| [T26c1](../plan/tasks/T26.md) | push: the handles in the store (outline) | none | none | waits for the CEO (SCR-077, decision 3(a)), T16b5 and T16c |
 | [T26c2](../plan/tasks/T26.md) | push: the vault around it (outline) | none | none | waits for T26a, T26b, T26c1, T17, T18b2 and T20d |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
@@ -141,7 +141,7 @@ card's own branch and arrives here when that card merges.
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd` | none | none | card on `main`, not started |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | none | being built |
-| [T40a](../plan/tasks/T40.md) | the relay's types, signed bytes and puzzle | none | none | waits for SCR-076; its puzzle for H11 (the CEO) |
+| [T40a](../plan/tasks/T40.md) | the relay's types, signed bytes and puzzle | none | none | not released: it comes after sending and receiving mail; its puzzle waits for H11 (the CEO) |
 | [T40b](../plan/tasks/T40.md) | the relay's rules and its table | none | none | waits for T40a |
 | [T40c](../plan/tasks/T40.md) | the relay's HTTP server | none | none | waits for T40b |
 | [T40d](../plan/tasks/T40.md) | the relay's Apple adapter, against a mock | none | none | waits for T40b and HTTP/2 at G3 |

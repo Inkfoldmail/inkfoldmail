@@ -129,7 +129,7 @@ base64url without `=`.
 | | `nonce` | the last `DPoP-Nonce` you received. Leave it out only when you have none |
 | | `bh` | SHA-256 of the body as sent. Without a body, the hash of no bytes |
 
-The check of a proof with a token is **Built**; the proof without a token is Fixed.
+The check of a proof is **Built**, with a token and without one.
 
 - **The first nonce.** Send the first request without `nonce`. You get `401` with `use_dpop_nonce` and a `DPoP-Nonce`. Send it again with a
   **new** proof. There is no endpoint for a nonce.
@@ -1095,8 +1095,8 @@ being honest.
 | `id` | device id | no | the calling device; one subscription for each |
 | `handle` | bytes 32 | create, required | from the push relay. Never returned |
 
-**`PushSubscription/set`**: `create` (one entry; it replaces the old one) and `destroy`; error `notFound`. **`PushSubscription/get`**: `ids` may
-be `null`. An empty list means "register again".
+**`PushSubscription/set`**: `create` (one entry; it replaces the old one) and `destroy`, which may be left out;
+error `notFound`. To replace, send `create` alone. **`PushSubscription/get`**: `ids` may be `null`. An empty list means "register again".
 
 ```json
 ["PushSubscription/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","create":{"k1":{"handle":"ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g"}}},"c0"]
@@ -1289,7 +1289,7 @@ If the proposal is taken:
   a try before you send it, and drop an answer whose number is no longer the stored one. Everything in 6.2 holds. Write the new pair, its
   `Date`, the one kept token and the end of the try in **one** IndexedDB transaction, and delete the kept token only if the stored pair is still
   the one whose request was accepted. Give each request under the lock 30 s. After 60 s of waiting for the lock say "another window of this app
-  is busy: close it", and never steal the lock. One tab holds the socket for all.
+  is busy: close it", and never steal the lock. A wait that the server asks for is not spent under the lock. The tab stores the time until which to wait and lets the lock go; whoever takes it next keeps to that time. One tab holds the socket for all.
 - **A lost answer means "not known", in every tab.** Note in the shared store that a `/set` is on its way, before you send it. A tab that finds such a note
   from a tab that is gone follows 8.7: read the changes first. Chromium repeats a `POST` by itself after a dropped connection (seen in version 160); then `invalid_dpop_proof` does not
   show that the first one did nothing.

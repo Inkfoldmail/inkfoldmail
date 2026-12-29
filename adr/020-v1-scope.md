@@ -28,7 +28,6 @@ names what is deferred.
    | Organisation recovery (ADR-017) | No copy of any member key outside the member's devices and recovery secret | Nothing |
    | Passkey login, and a passkey as a way to unwrap keys (CTO decision H18, ADR-017) | A password logs in. Keys are unwrapped with a trusted device or the recovery secret only | The wrap list stays extensible |
    | Edge and vault on one host (H14, proposed by the CTO, awaits the CEO, ADR-012) | Two hosts | ADR-012 stays as the later design |
-   | The browser client | Named by the CEO as a platform on 2026-12-29. Version not said | SCR-066 (proposed) |
    | A delayed release for an address when the account that is its `send_holder` can no longer sign, because every device and the recovery words are lost, or because the member has left and will not sign (CTO decision H42, ADR-013) | The address can still be given to another account to receive mail. It can never send again in V1. The onboarding text and the operator guide say so | A two-way door. Revisited before primary mail, or before the first install that is not one household |
    | A signing key for each device, certified by a key that no device holds (CTO decision H43) | When a member revokes a device as stolen, the client asks for the recovery words and makes a reset in the same step. Every other device of the account is then linked again from the device that made the reset. A member who has no words is told that the revocation then depends on the vault being honest, and that the sure remedy is a new account | Nothing. Revisited after V1 |
    | Hide-my-email aliases (FR-8) that a member makes alone in a domain that has, or ever had, a catch-all (CTO decision H44, ADR-013) | In such a domain each member's alias needs an owner key. In a domain that never had a catch-all, members make aliases themselves | A two-way door |
@@ -55,6 +54,10 @@ names what is deferred.
      point 7);
    - a rule is designed under which the edge keeps a record until a signed backup covers it (ADR-019
      point 7).
+
+   *The CTO's condition of 2026-12-29, not the CEO's words:* before real mail, every member of an install whose operator also
+   makes or hands out the client, native or for a browser, has been told in plain words that this person could take their
+   key. The operator guide repeats this when it is written (SCR-066, "A limit to tell the members").
 5. **What the product says about itself.** The running edge processes ordinary SMTP mail in plaintext.
    The vault keeps some metadata. The product is never described as universal end-to-end encryption.
 6. **Keys in design and test are disposable.** No key in a vector, fixture or test is ever used by an
@@ -69,7 +72,8 @@ names what is deferred.
    waits for it or for a native app.
    *Proposed by the CTO's side and not in force (SCR-066):* the browser client is a packaged extension, so that neither the
    vault nor the edge serves its code; it works on the private network only; it is an enrolled device that joins by a device
-   link; Web Push comes later. SCR-066, point i, lists what is missing for each native platform.
+   link; Web Push comes later. Whether an installed extension is acceptable, or whether it must be a page at an address, was
+   asked of the CEO on 2026-12-29 and is not answered. The CTO rules on the rest after that. SCR-066, point i, lists what is missing for each native platform.
 
 ## Alternatives
 
@@ -103,4 +107,4 @@ names what is deferred.
 
 ## Revisit trigger
 
-Any feature the CEO restores; the pilot's results; the CTO's ruling on SCR-066.
+Any feature the CEO restores; the pilot's results; the CEO's answer to question 1 of SCR-066, and the CTO's ruling on the rest.

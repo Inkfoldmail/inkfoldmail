@@ -1,11 +1,11 @@
 # SCR-066: A client in a browser
 
-- Status: **proposed.** Nothing here is in force and nothing here is built. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **proposed.** Nothing here is in force and nothing here is built. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here. It stays proposed until the CEO has answered question 1. The CTO rules on the rest after that
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO. An independent check by a second agent is worked in
 - Spec sections changed: B1.1 (FR-7), B5.8 ("Web Push", "Fallbacks"), B5.11 ("Web client")
 - Protected parts touched (B0.9): none
-- Invariants: none is changed. Three ways to serve a page conflict with INV-3, INV-10 or INV-12
+- Invariants: none is changed. Three ways to serve a page conflict with INV-3, INV-10 or INV-12: from the vault, from the edge, and from a site that an owner or admin runs
 - Human review needed: the CTO under the CEO's delegation. The questions at the end are the CEO's
 - Sources: the CEO's words of 2026-12-29; CTO decision H40 (`adr/000-decisions.md:464`); findings RC-19 (`spec/review/second-review/recovery.md`), R-32 and AF-25; ADR-009, 017 and 020 (**proposed**); SCR-045, 060, 061, 062 and 064; the code of card T20c1 on `main` at `ae7f2f4`
 
@@ -14,7 +14,7 @@
 
 ## Summary
 
-The CEO on 2026-12-29: "UI is for a browser and a native app for mac/windows/ios/android". The words name the platforms and no more. **Every technical point below is a proposal for the CTO to rule.**
+The CEO on 2026-12-29: "UI is for a browser and a native app for mac/windows/ios/android". The words name the platforms and no more. **Every technical point below is a proposal.** Question 1 is the CEO's; the CTO rules on the rest after the answer.
 
 The browser client is a **packaged extension**, so that neither the vault nor the edge ever sends its code. It is a full enrolled device, on the private network only, and joins by a device link. **The server changes nothing:** no CORS, no cookie, no page, no new endpoint. The vault's certificate must be one that browsers accept, over the key that native apps pin. Push for browsers waits.
 
@@ -28,7 +28,7 @@ A client in a browser holds the account key (ARK) while it works. Whoever can ch
 |---|---|---|
 | **1. The vault** | *"The server cannot read your mail unless whoever controls it changes the page."* They can do that for one member, once, and it leaves no trace that the member would see | **Conflicts with INV-3 and INV-12.** Stopped here |
 | **2. The edge** | The same, for the host that faces the Internet | **Conflicts with INV-10.** Stopped here |
-| **3. A separate static origin** | *"Your vault cannot read your stored mail. Whoever runs or breaks into the site that sends this app can, each time you open it. They can do it to you alone, once, and nothing shows it. They would get the key to all your mail, old and new, until you reset your keys with your recovery words."* Run by the operator, it is as 1. Run by the project, one host could take the keys of the browser users of every install | Possible, weaker. Only if the CEO chooses it (a public service), with point b2 |
+| **3. A separate static origin** | *"Your vault cannot read your stored mail. Whoever runs or breaks into the site that sends this app can, each time you open it. They can do it to you alone, once, and nothing shows it. They would get the key to all your mail, old and new, until you reset your keys with your recovery words."* Run by an owner or an admin of the install, it is as 1. Run by the project, one host could take the keys of the browser users of every install | **Conflicts with INV-12** if an owner or an admin of the install runs it. Otherwise possible, weaker, and only if the CEO chooses it (a public service), with point b2 |
 | **4. A packaged extension** | *"Your vault cannot read your mail. The edge handles a message in the clear for a moment while it arrives or leaves, and cannot read stored mail. The vault sees who has mail, when, and roughly how large. The publisher of the app, its store and your browser are trusted: a bad update from one of them could take your keys, and you would not see it."* That is the promise of a native app from a store. **It does not hold when the operator makes the build, loads it by hand or manages the browser. Then the operator is the publisher, as in row 1.** A pilot in which one person is both is that case. | **Recommended** |
 
 **What lowers the risk with 4:** another party delivers the code than stores the mail; one signed package for everybody, not loaded anew each time; a reproducible build, if somebody compares; all code inside the package, under the policy `script-src 'self' 'wasm-unsafe-eval'; object-src 'none'` (*observed*, MDN: WebAssembly needs the second word). Other extensions with broad permissions can run scripts in a web page, and by default not in an extension's page (*recalled*).
@@ -80,9 +80,9 @@ SCR-045 stands without a change: Ed25519, `EdDSA`, the same claims.
 - **Several tabs.** They are one device, with one store in the extension's IndexedDB. One install for each browser profile in the first version (A13).
   1. Every login, refresh and logout runs under one exclusive Web Lock, `inkfold.tokens`. Under the lock the client first reads the store again: another tab may have refreshed already.
   2. Before it sends, it stores the number of this try. It takes an answer only if that number is still the stored one. So a late answer is dropped, as SCR-060, decision 5, wants.
-  3. The new pair is stored before it is used, by "The client's half" of SCR-060, decision 5. The new pair, its `Date`, the one kept token and the end of the try are written in **one** IndexedDB transaction, with `durability: "strict"`. The kept token is deleted only if the stored pair is still the one whose request was accepted, in one transaction too. Otherwise a crash between two writes leaves a spent token as "kept", and the vault revokes the device when it is sent (*worked out*).
+  3. The new pair is stored before it is used, by "The client's half" of SCR-060, decision 5. The new pair, its `Date`, the one kept token and the end of the try are written in **one** IndexedDB transaction, with `durability: "strict"`. After an accepted request the kept token is deleted only if the stored pair is still the one whose request was accepted, in one transaction too. Otherwise a crash between two writes leaves a spent token as "kept", and the vault revokes the device when it is sent (*worked out*).
   4. A tab that is closed loses its lock (*run*). The next holder finds a try without an answer and repeats it with the same refresh token and a new proof. SCR-060 allows this, and no device is revoked for it.
-  5. A frozen tab keeps the lock (*run*). Every request under the lock has a time limit (30 s, *judgment*). A tab that has waited 60 s for the lock says "another window of this app is busy: close it", and never steals.
+  5. A frozen tab keeps the lock (*run*). Every request under the lock has a time limit (30 s, *judgment*). A tab that has waited 60 s for the lock says "another window of this app is busy: close it", and never steals. A wait that the server asks for is not spent under the lock. The tab stores the time until which to wait and lets the lock go; whoever takes it next keeps to that time.
   6. One tab holds the socket, under a second lock, and tells the others through a `BroadcastChannel`.
 - **A lost answer means "not known"**, in a browser too (SCR-060, row 16; `docs/api/ui-endpoints.md`, 8.7). A browser may send a `POST` again by itself when a kept connection breaks: Chromium does (*run*, 160), and WebKit did not. For an upload that sends up to 72 MiB again. The copy has the same proof, so it is refused with *`invalid_dpop_proof`*. **After a `POST /jmap` whose answer was lost, that refusal does not say that nothing changed.** The client follows 8.7 before it signs a new one. It writes down in the shared store that a `/set` is on its way before it sends it, and takes the mark away with the answer. A tab that finds a mark whose owner is gone does the same: it reads the changes first and never simply sends again. No layer of the client repeats a `POST` by itself. A service worker does not stand between the client and the vault.
 - **Private windows and copied profiles.** The manifest has `"incognito": "not_allowed"`. Chrome gives an extension no access to private windows by default (*run*); Firefox was not tried. A profile that is copied or put back from a backup holds old refresh tokens. That is a reuse, and the vault revokes the device (B5.7). The help text says so.
@@ -111,7 +111,7 @@ SCR-045 stands without a change: Ed25519, `EdDSA`, the same claims.
 | INV-4 | Holds. Every request has a proof by a registered key, the handshake too |
 | INV-5, 7, 11 | Hold. The vault gets no new reader, no new secret and no new way in |
 | INV-10 | Not touched |
-| INV-12 | Holds. No role gains a way to another account's ARK through the edge, the vault or the admin tools. Who publishes the client is trusted outside any role: see "A limit to tell the members" |
+| INV-12 | Holds. No role gains a way to another account's ARK through the edge, the vault, the admin tools or a site that sends the code. Who publishes the client is trusted outside any role: see "A limit to tell the members" |
 | INV-15 | "Updates install only after threshold-verified metadata". **The CTO's reading:** it covers the edge and vault programs (B5.12). A client from a store is updated by the store |
 
 *Judgment*, medium confidence for (1), high for no recovery words. What would change it: members who have no other device.
@@ -210,7 +210,7 @@ The document for clients spoke of a "client app" and excluded nobody but the bro
 - **Now:** "FR-7; no web client in V1 (CTO H40)". **Proposed:** "FR-7; Web Push comes later (SCR-066, point h)".
 
 ### Change 6: mentions elsewhere
-Not edited here. `plan/tasks/T20.md:528`, "no web client in V1": to read "Web Push comes later (SCR-066)". `adr/010-previews-and-edge-seal.md:68`, "Web Push to the web client carries the same signed preview": holds only once Web Push is built. `adr/009-enrolment-before-certificate.md:365` (passkeys for a web client) stays a trigger to look again.
+Not edited here. `plan/tasks/T20.md:602`, "no web client in V1": to read "Web Push comes later (SCR-066)". `adr/010-previews-and-edge-seal.md:68`, "Web Push to the web client carries the same signed preview": holds only once Web Push is built. `adr/009-enrolment-before-certificate.md:365` (passkeys for a web client) stays a trigger to look again.
 
 ### Unchanged
 B5.6, B5.7, SCR-045, 062, 064 and 065; `spec/auth.sql`; the Session object.
@@ -251,12 +251,12 @@ Stopped on these; no text is proposed.
 |---|---|---|
 | 1 | The vault serves the client | INV-12: "no role can obtain another account's ARK", and the residual of A9, an admin with host root: "never past mail". Whoever has the host could change the page and take both. INV-3: "The vault never holds an unwrapped private key, ARK, AIK or MEK": with a changed page, "never" cannot be kept (RC-19) |
 | 2 | The edge serves the client | INV-10: "The edge cannot read stored mail". With a changed page it could |
-| 3 | An operator serves it from a third host | INV-12, as in 1, whenever the operator is an owner or admin. The site sends the code anew at each load, can send other code to one member alone, and leaves nothing to compare |
+| 3 | An owner or an admin of the install serves it from a third host | INV-12, as in 1. The site sends the code anew at each load, can send other code to one member alone, and leaves nothing to compare |
 | 4 | Any browser client in public mode | No invariant; B5.11's certificate before any HTTP byte. Left as it is |
 
 ## A limit to tell the members
 
-**The CTO's reading of INV-12, 2026-12-29:** it binds the roles that the system gives. No role may gain a way to another account's ARK through the edge, the vault or the admin tools, and that holds here. Whoever publishes a member's client is trusted outside any role, for a native app as for an extension. No design here can remove that, so it must be told. **Before real mail, every member of an install whose operator also makes or hands out the client is told in plain words that this person could take their key.** The text of INV-12 is not changed.
+**The CTO's reading of INV-12, 2026-12-29:** it binds the roles that the system gives. No role may gain a way to another account's ARK through the edge, the vault or the admin tools. A site that an owner or admin runs, and that sends the code anew at each load, counts as such a way too (row 3 above). A package that is installed once and is the same for everybody does not. But its publisher is trusted, outside any role, for a native app as for an extension. No design here can remove that, so it must be told. **Before real mail, every member of an install whose operator also makes or hands out the client is told in plain words that this person could take their key.** The duty stands in ADR-020, point 4, among what must be true before real mail, as the CTO's condition. The operator guide repeats it when it is written. The text of INV-12 is not changed.
 
 ## What this does not decide
 
@@ -264,14 +264,14 @@ The device link (ADR-009, proposed); O-08; O-31 and how a pin changes; the toolk
 
 ## Questions
 
-For the CTO, each with the recommendation above: a to h; that a browser never takes recovery words.
+For the CTO, after question 1, each with the recommendation above: a to h; that a browser never takes recovery words.
 
 **Only the CEO can answer:**
-1. **Is an extension that is installed once acceptable, or must it be a page at an address? Asked on 2026-12-29, not answered.** Recommendation: the extension. A page means row 3 of point a with its words to the member, and b2. A page from the vault or the edge would need a changed invariant; not recommended.
+1. **Is an extension that is installed once acceptable, or must it be a page at an address? Asked on 2026-12-29, not answered.** Recommendation: the extension. A page means row 3 of point a with its words to the member, and b2. Run by an owner or an admin of the install, such a page conflicts with INV-12 too. A page from the vault or the edge would need a changed invariant; not recommended.
 2. Accounts at the extension stores, and at the stores and signing services of the native platforms, with their cost. Not needed for development.
 3. The host name of the vault, its DNS and an authority for its certificate (G5).
 4. Whether V1 has the browser client, and whether the pilot waits for it.
-5. To weigh at the approval to carry real mail: "A limit to tell the members", and that the members were told.
+5. To weigh at the approval to carry real mail: "A limit to tell the members" (ADR-020, point 4), and that the members were told.
 
 ## Not checked
 

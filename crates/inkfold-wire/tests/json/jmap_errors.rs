@@ -3,7 +3,7 @@
 
 use inkfold_wire::{MethodError, MethodErrorType, SetError, SetErrorName, SubmissionId, write};
 
-use crate::support::{assert_refused, assert_same_text, read_as};
+use crate::support::{assert_error_hides, assert_refused, assert_same_text, read_as};
 
 const METHOD: [(MethodErrorType, &str); 9] = [
     (MethodErrorType::UnknownMethod, "unknownMethod"),
@@ -86,6 +86,13 @@ fn inv_7_the_debug_text_shows_no_property_and_no_id() {
     ] {
         assert_eq!(format!("{:?}", read_as::<SetError>(text).unwrap()), shown);
     }
+}
+
+/// The error of a closed list is its own. `read` drops it, so this looks at it through plain `serde_json`.
+#[test]
+fn inv_7_a_wrong_name_is_not_in_the_error_of_its_list() {
+    assert_error_hides::<MethodErrorType>("MARKER");
+    assert_error_hides::<SetErrorName>("MARKER");
 }
 
 #[test]

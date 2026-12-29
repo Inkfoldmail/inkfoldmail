@@ -63,3 +63,10 @@ pub fn assert_refused<T: DeserializeOwned>(texts: &[&str]) {
         assert_eq!(error, Some(Error::WrongShape), "{text}");
     }
 }
+
+/// Reads the text by plain `serde_json`, whose error [`read`] never shows: it must not quote the text (INV-7).
+pub fn assert_error_hides<T: DeserializeOwned>(text: &str) {
+    let error = serde_json::from_str::<T>(&format!("\"{text}\"")).err();
+    let shown = error.map(|error| format!("{error} {error:?}"));
+    assert!(shown.is_some_and(|shown| !shown.contains(text)));
+}

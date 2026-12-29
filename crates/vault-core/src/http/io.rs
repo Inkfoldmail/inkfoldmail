@@ -1,6 +1,6 @@
 //! `hyper`'s reads, writes and timer over a `tokio` stream.
 
-use std::io::{self, ErrorKind};
+use std::io::{self, ErrorKind, IoSlice};
 use std::pin::Pin;
 use std::task::{Context, Poll, ready};
 use std::time::{Duration, Instant};
@@ -20,8 +20,12 @@ const LINGER_BYTES: usize = 65_536;
 pub struct Io<S> {
     stream: S,
     longest_write: Duration,
+    longest_answer: Duration,
     /// Runs while a write cannot go on.
     stalled: Option<Pin<Box<Sleep>>>,
+    /// Runs from the first write until all is flushed. `hyper` flushes when it has nothing more to write, and has
+    /// an answer that is in memory as a whole, so this is the time of one answer.
+    answer: Option<Pin<Box<Sleep>>>,
     /// Set once the writing side is shut.
     linger: Option<Linger>,
 }
@@ -32,21 +36,34 @@ struct Linger {
 }
 
 impl<S> Io<S> {
-    pub fn new(stream: S, longest_write: Duration) -> Self {
+    pub fn new(stream: S, longest_write: Duration, longest_answer: Duration) -> Self {
         Self {
             stream,
             longest_write,
+            longest_answer,
             stalled: None,
+            answer: None,
             linger: None,
         }
     }
 
-    /// Fails a write that has waited too long. One that goes on starts the time again.
+    fn begin(&mut self) {
+        let longest = self.longest_answer;
+        self.answer.get_or_insert_with(|| Box::pin(sleep(longest)));
+    }
+
+    /// Fails a write that has waited too long, and one of an answer that takes too long as a whole. A write that goes
+    /// on starts the first time again, and not the second.
     fn deadline<T>(
         &mut self,
         cx: &mut Context<'_>,
         write: Poll<io::Result<T>>,
     ) -> Poll<io::Result<T>> {
+        if let Some(answer) = &mut self.answer
+            && answer.as_mut().poll(cx).is_ready()
+        {
+            return Poll::Ready(Err(ErrorKind::TimedOut.into()));
+        }
         if write.is_ready() {
             self.stalled = None;
             return write;
@@ -79,13 +96,32 @@ impl<S: AsyncRead + AsyncWrite + Unpin> rt::Write for Io<S> {
         cx: &mut Context<'_>,
         from: &[u8],
     ) -> Poll<io::Result<usize>> {
+        self.begin();
         let write = Pin::new(&mut self.stream).poll_write(cx, from);
         self.deadline(cx, write)
     }
 
+    fn poll_write_vectored(
+        mut self: Pin<&mut Self>,
+        cx: &mut Context<'_>,
+        from: &[IoSlice<'_>],
+    ) -> Poll<io::Result<usize>> {
+        self.begin();
+        let write = Pin::new(&mut self.stream).poll_write_vectored(cx, from);
+        self.deadline(cx, write)
+    }
+
+    /// Yes, whatever the stream says: otherwise `hyper` copies a whole answer once more, and drops the bytes that
+    /// hold its share before they are sent. A stream without vectored writes takes the first piece of each.
+    fn is_write_vectored(&self) -> bool {
+        true
+    }
+
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
         let flush = Pin::new(&mut self.stream).poll_flush(cx);
-        self.deadline(cx, flush)
+        ready!(self.deadline(cx, flush))?;
+        self.answer = None;
+        Poll::Ready(Ok(()))
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {

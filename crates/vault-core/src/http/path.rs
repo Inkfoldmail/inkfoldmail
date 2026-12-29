@@ -1,21 +1,23 @@
 //! The table of endpoints (SCR-060, decision 1).
 
+use std::fmt;
+
 use hyper::{Method, Uri};
 
 use super::answer::Refusal;
 
 /// The endpoints for a request with a token. Login and refresh are not here: they have another order (T22d4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Route<'a> {
+#[derive(Clone, PartialEq, Eq)]
+pub enum Route {
     Session,
     Api,
     /// The texts of ids are as received. Nobody has judged them.
     Upload {
-        account: &'a str,
+        account: String,
     },
     Download {
-        account: &'a str,
-        blob: &'a str,
+        account: String,
+        blob: String,
     },
     WebSocket,
     Logout,
@@ -23,9 +25,9 @@ pub enum Route<'a> {
     PasswordFinish,
 }
 
-impl Route<'_> {
+impl Route {
     /// The one method of the path.
-    fn method(self) -> &'static str {
+    fn method(&self) -> &'static str {
         match self {
             Self::Session | Self::Download { .. } | Self::WebSocket => "GET",
             Self::Api
@@ -37,8 +39,24 @@ impl Route<'_> {
     }
 }
 
+/// The name only: the texts are the input's (INV-7).
+impl fmt::Debug for Route {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Session => "Session",
+            Self::Api => "Api",
+            Self::Upload { .. } => "Upload",
+            Self::Download { .. } => "Download",
+            Self::WebSocket => "WebSocket",
+            Self::Logout => "Logout",
+            Self::PasswordStart => "PasswordStart",
+            Self::PasswordFinish => "PasswordFinish",
+        })
+    }
+}
+
 /// Rows 3 and 4 of the order: the path, the method, the query.
-pub fn route<'a>(method: &Method, target: &'a Uri) -> Result<Route<'a>, Refusal> {
+pub fn route(method: &Method, target: &Uri) -> Result<Route, Refusal> {
     // `path` alone hides `http://other` in front of it.
     if target.scheme().is_some() || target.authority().is_some() {
         return Err(Refusal::UnknownPath);
@@ -54,7 +72,7 @@ pub fn route<'a>(method: &Method, target: &'a Uri) -> Result<Route<'a>, Refusal>
 }
 
 /// Compares the path as received, before any decoding: decoded, `/` and `%2F` look alike.
-fn find(path: &str) -> Option<Route<'_>> {
+fn find(path: &str) -> Option<Route> {
     Some(match path {
         "/.well-known/jmap" => Route::Session,
         "/jmap" => Route::Api,
@@ -81,6 +99,6 @@ fn find(path: &str) -> Option<Route<'_>> {
     })
 }
 
-fn segment(text: &str) -> Option<&str> {
-    (!text.is_empty() && !text.contains('/')).then_some(text)
+fn segment(text: &str) -> Option<String> {
+    (!text.is_empty() && !text.contains('/')).then(|| text.to_owned())
 }

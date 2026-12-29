@@ -507,10 +507,8 @@ fn each_verifier_offers_ed25519_and_refuses_a_good_signature_in_tls_1_2() {
         ServerCertVerifier::supported_verify_schemes(&pinned),
         ClientCertVerifier::supported_verify_schemes(&pinned),
     ];
-    assert_eq!(
-        offers.map(|o| o.into_iter().map(u16::from).collect()),
-        [[0x0807]; 2].map(Vec::from)
-    );
+    let ed25519 = || vec![SignatureScheme::from(0x0807)];
+    assert_eq!(offers, [ed25519(), ed25519()]);
     let certificate = CertificateDer::from(certificate(&spki(&*key(VAULT)), TODAY));
     let signer = key(VAULT)
         .choose_scheme(&[SignatureScheme::ED25519])

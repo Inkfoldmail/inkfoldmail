@@ -268,6 +268,14 @@ impl Window {
         Answer::WaitsAgain
     }
 
+    /// How many records have taken eight steps of their own backoff or more: each may be bad, or too long for
+    /// the link (SCR-043, the edge's duty 5). It only counts.
+    #[must_use]
+    pub fn may_be_bad(&self) -> usize {
+        let at_the_longest = |record: &&Record| record.backoff.wait() >= LONGEST_WAIT;
+        self.records.iter().filter(at_the_longest).count()
+    }
+
     /// Where the record is, if it is in flight.
     fn in_flight(&self, key: Key) -> Option<usize> {
         self.records

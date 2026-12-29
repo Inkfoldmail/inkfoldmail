@@ -192,7 +192,7 @@ impl State {
         self.tokens.remove(&device);
     }
 
-    fn from_login(&self, token: &TokenHash, now: u64) -> Result<DeviceId, PasswordRefusal> {
+    fn device_from_login(&self, token: &TokenHash, now: u64) -> Result<DeviceId, PasswordRefusal> {
         let device = self
             .owner(token, now)
             .ok_or(PasswordRefusal::InvalidToken)?;
@@ -212,7 +212,8 @@ impl Store {
         self.0.lock().unwrap()
     }
 
-    fn asked(&self, what: Asked, now: Option<u64>) -> Result<MutexGuard<'_, State>, Failure> {
+    async fn asked(&self, what: Asked, now: Option<u64>) -> Result<MutexGuard<'_, State>, Failure> {
+        std::future::ready(()).await;
         let mut state = self.state();
         state.log.push((what, now));
         if let Some((_, change)) = state.before.take_if(|(when, _)| *when == what) {
@@ -227,14 +228,14 @@ impl Store {
 
 impl Devices for Store {
     async fn device(&self, id: DeviceId) -> Result<Option<Device>, Failure> {
-        let state = self.asked(Asked::Device, None)?;
+        let state = self.asked(Asked::Device, None).await?;
         Ok(state.devices.get(&id).map(|device| Device { ..*device }))
     }
 }
 
 impl Tokens for Store {
     async fn find_access(&self, token: &TokenHash, now: u64) -> Result<Option<Access>, Failure> {
-        let state = self.asked(Asked::FindAccess, Some(now))?;
+        let state = self.asked(Asked::FindAccess, Some(now)).await?;
         Ok(state.owner(token, now).map(|device| {
             let tokens = &state.tokens[&device].0;
             let access = tokens.access(token, now).unwrap();
@@ -256,7 +257,7 @@ impl Tokens for Store {
         token: &TokenHash,
         now: u64,
     ) -> Result<Judgment, Failure> {
-        let state = self.asked(Asked::FindRefresh, Some(now))?;
+        let state = self.asked(Asked::FindRefresh, Some(now)).await?;
         let Some((tokens, _)) = state.tokens.get(&device) else {
             return Ok(Judgment::Unknown);
         };
@@ -269,7 +270,7 @@ impl Tokens for Store {
         token: &TokenHash,
         now: u64,
     ) -> Result<Result<(), InvalidToken>, Failure> {
-        let mut state = self.asked(Asked::UseAccess, Some(now))?;
+        let mut state = self.asked(Asked::UseAccess, Some(now)).await?;
         Ok(state.use_access(token, now))
     }
 
@@ -279,7 +280,7 @@ impl Tokens for Store {
         token: &TokenHash,
         now: u64,
     ) -> Result<Refreshed, Failure> {
-        let mut state = self.asked(Asked::Refresh, Some(now))?;
+        let mut state = self.asked(Asked::Refresh, Some(now)).await?;
         Ok(state.refresh(device, token, now))
     }
 
@@ -288,7 +289,7 @@ impl Tokens for Store {
         token: &TokenHash,
         now: u64,
     ) -> Result<Result<(), InvalidToken>, Failure> {
-        let mut state = self.asked(Asked::LogOut, Some(now))?;
+        let mut state = self.asked(Asked::LogOut, Some(now)).await?;
         Ok(state.log_out(token, now))
     }
 
@@ -297,7 +298,7 @@ impl Tokens for Store {
         device: DeviceId,
         ke1: &[u8; KE1_LEN],
     ) -> Result<Result<[u8; KE2_LEN], LoginStartRefusal>, Failure> {
-        let mut state = self.asked(Asked::LoginStart, None)?;
+        let mut state = self.asked(Asked::LoginStart, None).await?;
         let State {
             tokens,
             setup,
@@ -324,7 +325,7 @@ impl Tokens for Store {
         ke3: &[u8; KE3_LEN],
         now: u64,
     ) -> Result<Result<Pair, LoginFailed>, Failure> {
-        let mut state = self.asked(Asked::LoginFinish, Some(now))?;
+        let mut state = self.asked(Asked::LoginFinish, Some(now)).await?;
         let monotonic = state.monotonic;
         let Ok(login) = state.logins.login_finish(device, ke3, monotonic) else {
             return Ok(Err(LoginFailed));
@@ -344,8 +345,8 @@ impl Tokens for Store {
         request: &[u8; REGISTRATION_REQUEST_LEN],
         now: u64,
     ) -> Result<Result<[u8; REGISTRATION_RESPONSE_LEN], PasswordRefusal>, Failure> {
-        let mut state = self.asked(Asked::PasswordStart, Some(now))?;
-        let device = match state.from_login(token, now) {
+        let mut state = self.asked(Asked::PasswordStart, Some(now)).await?;
+        let device = match state.device_from_login(token, now) {
             Ok(device) => device,
             Err(refusal) => return Ok(Err(refusal)),
         };
@@ -369,8 +370,8 @@ impl Tokens for Store {
         upload: &[u8; RECORD_LEN],
         now: u64,
     ) -> Result<Result<(), PasswordRefusal>, Failure> {
-        let mut state = self.asked(Asked::PasswordFinish, Some(now))?;
-        if let Err(refusal) = state.from_login(token, now) {
+        let mut state = self.asked(Asked::PasswordFinish, Some(now)).await?;
+        if let Err(refusal) = state.device_from_login(token, now) {
             return Ok(Err(refusal));
         }
         let Ok(record) = login::password_finish(upload) else {

@@ -258,7 +258,7 @@ fn inv_7_nothing_that_holds_a_hash_an_id_or_a_nonce_can_be_printed() {
         Probe::<Answer<()>>::HAS_DEBUG,
         Probe::<Signed<'_>>::HAS_DEBUG,
         Probe::<Gate<Store, Store>>::HAS_DEBUG,
+        !Probe::<Refusal>::HAS_DEBUG,
     ];
-    assert_eq!(printable, [false; 9]);
-    assert!(Probe::<Refusal>::HAS_DEBUG);
+    assert_eq!(printable, [false; 10]);
 }

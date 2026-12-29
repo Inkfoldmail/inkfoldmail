@@ -38,7 +38,7 @@ fn row(name: &'static str, spoil: fn(&mut Sent), answer: No, asked: &'static [As
 }
 
 /// Runs each row alone and before each later one. Rows of one group exclude each other.
-fn in_order(groups: &[Vec<Row>], make: fn() -> Sent, send: fn(&mut Sent) -> Option<No>) {
+fn in_order(groups: &[Vec<Row>], make: fn() -> Sent, answer: fn(&mut Sent) -> Option<No>) {
     let check = |first: &Row, later: Option<&Row>| {
         let mut sent = make();
         // The later one first: some rows spoil what an earlier one replaces.
@@ -49,7 +49,7 @@ fn in_order(groups: &[Vec<Row>], make: fn() -> Sent, send: fn(&mut Sent) -> Opti
         let stored = sent.vault.stored();
         sent.vault.log();
         let name = format!("{} before {:?}", first.name, later.map(|row| row.name));
-        assert_eq!(send(&mut sent), Some(first.answer), "{name}");
+        assert_eq!(answer(&mut sent), Some(first.answer), "{name}");
         assert_eq!(sent.vault.log(), first.asked, "{name}");
         // A row that lets the last question through is the answer to it.
         if !matches!(first.asked.last(), Some(UseAccess | Asked::Refresh)) {

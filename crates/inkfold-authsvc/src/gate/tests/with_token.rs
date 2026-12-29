@@ -39,7 +39,8 @@ fn a_good_request_gives_its_caller() {
 #[test]
 fn a_first_step_names_the_account_and_a_token_from_a_refresh_says_so() {
     let (vault, _, newest) = refreshed();
-    assert!(first_step(&vault, &newest.access_token, NOW).account() == ALICE);
+    let step = first_step(&vault, &newest.access_token, NOW);
+    assert_eq!(step.account(), ALICE);
     let caller = good(vault.request(&newest.access_token, Purpose::Any, NOW));
     assert_eq!(caller.origin(), Origin::Refresh);
 }

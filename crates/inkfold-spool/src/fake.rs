@@ -5,6 +5,8 @@
 //! - each name in each directory is, on its own, in any state it had since that directory was last synced.
 //!   So after a rename that was not synced, a file can be under both names or under neither;
 //! - two names that survive a rename are links to one file: they show the same bytes.
+//!
+//! [`FakeFs::with_one_link`] has a worse rule for the last case (SCR-090).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
@@ -67,6 +69,8 @@ struct State {
     before: BTreeMap<usize, Box<dyn FnOnce() + Send>>,
     error: Option<ErrorKind>,
     no_rename: Option<String>,
+    /// A removal frees the file, whatever other name it has.
+    one_link: bool,
     crashed: bool,
     most_bytes: u64,
     syncs: usize,
@@ -119,6 +123,21 @@ impl FakeFs {
             };
             let key = (*dir, name.clone());
             state.names.insert(key, vec![Some(place)]);
+        }
+        drop(state);
+        fs
+    }
+
+    /// The same, but a name in both directories is one file that counts one link: the removal of either name
+    /// frees it, and the other then shows no bytes.
+    pub(crate) fn with_one_link(disk: &Disk) -> Self {
+        let fs = Self::new(disk);
+        let mut state = fs.state();
+        state.one_link = true;
+        for (dir, name) in disk.keys().filter(|(dir, _)| *dir == Dir::Tmp) {
+            if let (Some(tmp), Some(_)) = (state.seen(*dir, name), state.seen(Dir::Ready, name)) {
+                state.names.insert((Dir::Ready, name.clone()), vec![Some(tmp)]);
+            }
         }
         drop(state);
         fs
@@ -367,8 +386,12 @@ impl Fs for FakeFs {
 
     fn remove(&self, dir: Dir, name: &str) -> io::Result<()> {
         self.operation(|state| {
-            if state.seen(dir, name).is_none() {
+            let Some(place) = state.seen(dir, name) else {
                 return Err(ErrorKind::NotFound.into());
+            };
+            if let (true, Place::File(inode)) = (state.one_link, place) {
+                state.inodes[inode].bytes.clear();
+                state.inodes[inode].synced = 0;
             }
             state.set(dir, name, None);
             Ok(())

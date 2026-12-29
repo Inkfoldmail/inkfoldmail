@@ -2,9 +2,10 @@
 
 - Status: Proposed (recommended default). Needs the CEO's decision.
 - Resolves: spec Appendix E, item E-8. Related: finding AF-01 in `spec/review/step-0-findings.md`.
-- Date: 2026-12-28. Amended the same day after the independent review (R-27, R-43). Revised the same day for the CEO's architecture decision.
-  Amended on 2026-12-28 after the second review: ST-01, ST-09, ST-16, FX-28. Amended after the
-  review of the fixes: VB-01.
+- Date: 2026-12-28. Amended the same day after the independent review (R-27, R-43). Revised the same day
+  for the CEO's architecture decision. Amended on 2026-12-28 after the second review: ST-01, ST-09,
+  ST-16, FX-28. Amended after the review of the fixes: VB-01. Rewritten on 2026-12-28 from the redesigns,
+  only where they or ruling X-30 name this record (see "History").
 
 ## Context
 
@@ -33,7 +34,12 @@ ceiling.
 1. **Default limit: 1 GiB per account, and the default is never less than 8 GiB.** `inkfoldmail init`
    writes `spool.max_bytes = max(8 GiB, accounts × 1 GiB)` into the signed configuration, using the account
    limit the owner chooses. That gives 50 GiB at the design point and 250 GiB at the ceiling, which is
-   the 14-day figure with about 45% headroom.
+   the 14-day figure with about 45% headroom for the install as a whole; one account's cover is its share
+   (ADR-016 point 4).
+   The setting reaches the edge as part of the owner-signed configuration, in a
+   file that the operator places on the host, and not over the link from the vault (design B, section 2).
+   Awaits the CEO (WB-09): on a "yes" it stays so. On a "no" the owner device becomes an identity that
+   the hosts accept, and that way still has to be designed.
 2. **Fourteen days is a reception window, not an age limit.** It is how long the edge goes on receiving
    while the vault is away (ADR-016). Accepted mail is never deleted because of its age (ADR-019), so
    the spool can hold more than 14 days of mail after a long outage.
@@ -43,14 +49,20 @@ ceiling.
    - It is not the filesystem of the pin store (ADR-001 point 6), so a full spool cannot block a snapshot
      or a pin change.
    - `init` refuses a limit above the volume size less the staging budget, the outbound cap (ADR-018
-     point 5) and a fixed reserve.
+     point 5) and a fixed reserve. Its test waits for two numbers that are not set, the outbound cap and
+     the reserve.
+   - *Not in force.* Working reading (X-43); needs the CEO's yes through SCR-003: `init` and the configuration
+     check refuse a limit under which one account's share is smaller than one record of the largest padding bucket
+     (B5.2). The check reckons with the account limit of point 1, not with the number of accounts at that moment.
    - A write that fails for lack of space before the commit is answered `452 4.3.1`.
 4. **`doctor` checks cover, from measurement.** It divides the limit by the average sealed bytes per day
    over the last 7 days. Less than 14 days of cover is a WARN. Less than 3 days is a WARN with an alert
-   to admins. It is never a FAIL: a failed check blocks start-up (B0.6), and any sender can lower this
+   to admins; the 3 days are a starting value, judgment. It is never a FAIL: a failed check blocks start-up (B0.6), and any sender can lower this
    measure by sending a week of large mail.
-5. **The limit remains configurable,** as E-8 says, between 4 GiB and the most that point 3 allows on the
-   volume.
+   On an edge that was rebuilt there is no measurement of the last 7 days yet. `doctor` then says so
+   (design A, section 9).
+5. **The limit remains configurable,** as E-8 says, between 4 GiB (starting value, judgment) and the most that
+   point 3 allows on the volume.
 6. **Relative caps, made consistent with the padding buckets.** One message may hold at most 512 MiB
    across its recipients (B5.1), unchanged. One sender network may hold 5% of the spool or 512 MiB,
    whichever is larger, so that one message of the largest allowed size always fits. At the 4 GiB
@@ -64,11 +76,14 @@ ceiling.
      deliver.
    - *A message that can never fit.* A permanent `552 5.3.4` is given only when the sealed record for a
      single recipient exceeds a cap that does not change: the per-message cap, the per-account share or
-     the sender-network floor.
+     the sender-network floor. The working reading of point 3 (X-43) would remove this rule. It is not in force.
    - *Per account.* One account may hold its share of the spool. The shares sum to at most the spool
-     limit. A recipient whose remaining share cannot hold the message, padded, at its declared
-     `SIZE`, or at the advertised limit with none declared, gets `452 4.2.2` at `RCPT`. Only a
-     message larger than it declared can still be refused whole because of one recipient's share
+     limit. A recipient whose remaining share cannot hold the message, padded, at its declared `SIZE`, or
+     at the advertised limit with none declared, gets `452 4.2.2` at `RCPT`. The space counts as being
+     written from that moment, so two transactions cannot both take the last of a share (ruling X-30).
+     The space is freed when the transaction ends without a commit: `RSET`, a new `MAIL`, `QUIT`, a dropped
+     connection, or a session time limit of B5.1 (ruling X-41).
+     Only a message larger than it declared can still be refused whole because of one recipient's share
      (ADR-019 point 3).
    - *Staging* has a byte budget of its own on the same filesystem, and one sender network may use only a
      part of it. When it is used up the reply is `452 4.3.1` (ADR-019 point 3).
@@ -78,6 +93,10 @@ ceiling.
 The per-account share, the staging budget, one sender network's part of staging, the outbound limits and
 the fixed reserve of point 3. ADR-019 lists each one, with its starting value if it has one and the
 measurement that will set it.
+
+Two starting values of this record are judgments (ruling X-38): the 3 days of cover in point 4, set by how
+long the pilot's operator takes to add storage after a warning, and the 4 GiB minimum in point 5, set by the
+measured bytes per account per day in the M5 load test.
 
 ## Alternatives
 
@@ -105,8 +124,56 @@ measurement that will set it.
   ninth and is delivered to eight; a message with no declared `SIZE` gets `452 4.5.3` for the ninth
   recipient, who is served in another transaction; a 20 MB message to two accounts, one of them
   within 10 MiB of its share, gets `452 4.2.2` at `RCPT` for that one and is delivered to the other;
-  a record that is too large for one recipient gets `552 5.3.4`.
+  two transactions at once cannot both take the last of a share; `doctor` on a rebuilt edge says that it
+  has no 7-day measurement; space counted at `RCPT` is free again after each way in which a transaction can
+  end without a commit; a record that is too large for one recipient gets `552 5.3.4`. On a "yes" to X-43 the last
+  one is replaced: `init` and the configuration check refuse a limit under which one account's share, at the
+  account limit, cannot hold one record of the largest bucket.
 
 ## Revisit trigger
 
 The M5 load test's measured bytes per sealed record; the decision to carry primary mail.
+
+## Open
+
+1. *When the space counted at `RCPT` is freed* if the transaction is dropped. Closed by ruling X-41
+   (point 6, "Per account").
+2. The findings marked below as put to the CEO, or as having a working reading that is not in force.
+
+## Spec changes owed (SCR)
+
+| Section | The spec says | Proposed |
+|---|---|---|
+| B5.3 | "**Spool limits:** 8 GB by default, configurable (E-8), or 14 days. Beyond either, reply `452 4.3.1`." | "**Spool limit:** `spool.max_bytes` in the owner-signed configuration, by default the larger of 8 GiB and 1 GiB for each account. Beyond it, reply `452 4.3.1`. Accepted mail is never deleted because of its age. B3.3 says how long the edge goes on receiving without the vault." |
+| B5.1 | "any one /24 or /64 may hold at most 5% of the spool" | "any one /24 or /64 may hold at most 5% of the spool or 512 MiB, whichever is larger" |
+| B5.1 | "above either cap reply `452 4.3.1`" | "above the sender network's cap reply `452 4.3.1`. A recipient beyond the number that fits in 512 MiB at the declared `SIZE`, or at the advertised limit with none declared, gets `452 4.5.3` at `RCPT`. A recipient whose remaining share of the spool cannot hold the message gets `452 4.2.2` at `RCPT`" |
+
+The end of the 14-day rule in B3.3 is owed by ADR-016.
+
+## Findings against this record
+
+| Finding | State |
+|---|---|
+| VB-01 | Answered here in point 6, "Per account" (ruling X-30). When the counted space is freed: ruling X-41 |
+| VB-12 | Working reading (X-60); needs the CEO's yes through SCR-004; not in force. Point 3 lists neither the hand-over list nor the edge audit chain |
+| VB-15 | First part: Working reading (X-43); needs the CEO's yes through SCR-003; not in force. Points 3 and 6 carry it so marked. Second part, the reply for a message over the size limit: put to the CEO (`resolutions.md`, list E) |
+| VB-16 | Working reading (X-61); needs the CEO's yes through SCR-003; not in force. Until then point 6 does not say whether a cap counts sealed bytes or padding buckets, and "No message is left that no retry can deliver" does not hold at the edge of a bucket |
+| VB-19 | Put to the CEO (`resolutions.md`, list E). After a restart the edge cannot count what each sender network holds (point 6) |
+| VB-21 | A record that is not there when `edge-out` starts: Working reading (X-65); needs the CEO's yes through SCR-005; not in force. A spool filesystem that is lost or put back is not detected: put to the CEO (`resolutions.md`, list C) |
+| VB-25 | Working reading (X-44); needs the CEO's yes through SCR-003; not in force. ADR-016 points 4 and 5 |
+| VB-26 | Answered here: the 3 days and the 4 GiB are marked and listed (ruling X-38) |
+| VB-27 | Working reading (X-53); needs the CEO's yes through SCR-003; not in force: ADR-016 point 11 is to become the only place where a reply at `RCPT` is stated. It still lacks the rows for `452 4.5.3` and `452 4.3.1`, which point 6 states here |
+| VB-34 | Answered here in its two seams: "Spec changes owed" names the change in part, and point 3 says that the test of `init` waits for two numbers (ruling X-48) |
+| VB-35 | Answered in design A, section 5. This record is only quoted there (senders retry for about 5 days) |
+| VB-36 | Answered here in point 1 (ruling X-49) |
+| WB-09 | Awaits the CEO. Point 1 |
+| X-4 point 3 | Applied in ADR-016 point 4. The cap is point 6 here |
+| X-5 points 1 to 3 | Applied in points 3 and 6 |
+| X-28 point 3 | Applied in point 6, "Too many recipients for the size" |
+| X-30 | Applied in point 6, "Per account" |
+
+## History
+
+- *2026-12-28, from the redesigns.* Design A: `doctor` says when it has no measurement (point 4). Design
+  B: the setting reaches the edge by file (point 1). Ruling X-30: the space counts from `RCPT` (point 6).
+  Where the record and a design differed, the design won. Nothing else in the decision changed.

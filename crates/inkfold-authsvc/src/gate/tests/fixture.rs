@@ -187,6 +187,11 @@ impl State {
         ]
     }
 
+    /// `vault-auth` does not know the device any more.
+    pub fn forget_tokens(&mut self, device: DeviceId) {
+        self.tokens.remove(&device);
+    }
+
     fn from_login(&self, token: &TokenHash, now: u64) -> Result<DeviceId, PasswordRefusal> {
         let device = self
             .owner(token, now)
@@ -409,8 +414,6 @@ pub struct Proof {
     pub ath: Option<String>,
     pub nonce: Option<String>,
     pub body: Vec<u8>,
-    /// Members in front of the others.
-    pub more: &'static str,
 }
 
 impl Proof {
@@ -430,8 +433,7 @@ impl Proof {
             .as_ref()
             .map(|ath| base64url(&sha256(ath.as_bytes())));
         let claims = format!(
-            r#"{{{}"jti":"{}","htm":"POST","htu":"{}","iat":{},{}{}"bh":"{}"}}"#,
-            self.more,
+            r#"{{"jti":"{}","htm":"POST","htu":"{}","iat":{},{}{}"bh":"{}"}}"#,
             self.jti,
             url(self.path),
             self.iat,
@@ -532,7 +534,6 @@ impl Vault {
             ath: access.map(str::to_owned),
             nonce: Some(self.nonce(account, now)),
             body: BODY.to_vec(),
-            more: "",
         }
     }
 

@@ -3,10 +3,10 @@
 
 use super::*;
 
-mod changes;
 mod fixture;
 mod login;
 mod order;
 mod password;
 mod refresh;
+mod whole;
 mod with_token;

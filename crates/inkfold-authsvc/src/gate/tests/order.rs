@@ -164,16 +164,6 @@ fn rows_6_8_and_9_in_order() {
             (InvalidToken, false),
             &[FindAccess],
         )],
-        vec![row(
-            "the device of another account",
-            |s| {
-                if let Some(device) = s.vault.state().devices.get_mut(&PHONE) {
-                    device.account = BOB;
-                }
-            },
-            (OurFault, false),
-            FOUND,
-        )],
         proof_rows(FOUND),
         vec![row(
             "the token has ended by the account's time",

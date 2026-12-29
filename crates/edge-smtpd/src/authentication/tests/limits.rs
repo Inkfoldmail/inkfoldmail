@@ -1,5 +1,8 @@
 //! Each limit stops a check, says so, and refuses no message.
 
+use tokio::io::{AsyncReadExt, AsyncWriteExt, duplex};
+use tokio::time::{Instant, sleep, timeout};
+
 use super::*;
 
 /// The results of [`signed`] under `limits`. The message is stored whatever they say.
@@ -195,4 +198,107 @@ fn inv_5_the_questions_of_a_message_count_for_the_session() {
             (SpfResult::Pass, stopped),
         ]
     );
+}
+
+/// As with the questions: the time of the checks after `DATA` is the session's too, and that of `MAIL` counts once.
+#[test]
+fn inv_5_the_time_of_a_message_counts_for_the_session() {
+    // Each question takes a second, so this is the test above with seconds.
+    let dns = FakeDns {
+        step: 1_000,
+        ..football()
+    };
+    let mut edge = Edge::new(&dns);
+    edge.limits.total_time = Duration::from_secs(5);
+    let mut flights = send(&OPEN, &signed());
+    flights.extend(send(&OPEN[1..], &signed()));
+    flights.extend(lines(&[OPEN[1], "RSET"]));
+    flights.extend(send(&OPEN[1..], &signed()));
+    edge.run(flights);
+    assert_eq!(dns.asked().len(), 15);
+    let told = edge.told();
+    let results = told.iter().map(|told| match told {
+        Authentication::Checked(results) => (stops(results).0, stops(results).2),
+        Authentication::NotChecked => panic!("not checked"),
+    });
+    assert_eq!(
+        results.collect::<Vec<_>>(),
+        [
+            (SpfResult::Pass, DmarcResult::Pass),
+            (SpfResult::Pass, DmarcResult::Pass),
+            (SpfResult::Pass, DmarcResult::Stopped(Stop::Time)),
+        ]
+    );
+}
+
+/// How long the checks hold a session that got one packet with this many `MAIL`, and what they asked. The name
+/// server is the sender's own, and answers just before the resolver gives up.
+async fn held_by_one_packet(mails: usize, client_goes: bool) -> (Duration, usize) {
+    let late = Duration::from_millis(4_900);
+    let spf = "v=spf1 a:a.example a:b.example a:c.example -all";
+    let dns = FakeDns {
+        zone: vec![("b.example", Say::Txt(spf.into()))],
+        step: 4_900,
+        late,
+        ..FakeDns::default()
+    };
+    let edge = Edge::new(&dns);
+    let (mut client, server) = duplex(1 << 16);
+    let packet = "EHLO a\r\n".to_owned() + &"MAIL FROM:<a@b.example>\r\nRSET\r\n".repeat(mails);
+    client.write_all(packet.as_bytes()).await.unwrap();
+    let started = Instant::now();
+    let settings = settings();
+    let mut layer = edge.layer();
+    let mut recipients = FakeRecipients(edge.world.clone());
+    let mut no_tls = NoTls(PhantomData);
+    let session = serve(
+        &settings,
+        PEER,
+        server,
+        &mut recipients,
+        &mut layer,
+        &mut no_tls,
+    );
+    let answered = async {
+        if client_goes {
+            while dns.asked().is_empty() {
+                sleep(Duration::from_millis(1)).await;
+            }
+            drop(client);
+            return std::future::pending().await;
+        }
+        let mut got = Vec::new();
+        let last = b"250 2.1.0\r\n250 2.0.0\r\n".repeat(mails);
+        while !got.ends_with(&last) {
+            got.push(client.read_u8().await.unwrap());
+        }
+    };
+    // Whichever comes first: the session ends, or the client has every reply.
+    let (mut session, mut answered) = (std::pin::pin!(session), std::pin::pin!(answered));
+    std::future::poll_fn(|context| {
+        let over = session.as_mut().poll(context).is_ready();
+        if over || answered.as_mut().poll(context).is_ready() {
+            std::task::Poll::Ready(())
+        } else {
+            std::task::Poll::Pending
+        }
+    })
+    .await;
+    (started.elapsed(), dns.asked().len())
+}
+
+/// The packets of the review of T12b1: 39, 3,015 and 20,034 bytes. Without a budget of time the last one held the
+/// place for 75 minutes.
+#[test]
+fn inv_5_one_packet_does_not_hold_a_place_for_long() {
+    let most = 3 * LIMITS.total_time + LIMITS.query_time;
+    for client_goes in [false, true] {
+        for mails in [1, 97, 646] {
+            let held = held_by_one_packet(mails, client_goes);
+            let held = paused(async { timeout(Duration::from_hours(3), held).await.unwrap() });
+            println!("{mails} MAIL, client goes: {client_goes}: {held:?}");
+            assert!(held.0 <= most, "{mails} {client_goes} {held:?}");
+            assert_eq!(held.1, if mails == 1 { 4 } else { 13 });
+        }
+    }
 }

@@ -3,10 +3,12 @@
 
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use inkfold_authcheck::{Checker, Clock, EnvelopeCheck, Limits, MessageCheck, Resolver, Results};
+use inkfold_authcheck::{
+    Checker, Clock, EnvelopeCheck, Limits, MessageCheck, Resolver, Results, Used,
+};
 
 use crate::envelope::Envelope;
 use crate::ports::{Message, Messages, Outcome};
@@ -34,8 +36,8 @@ pub const LIMITS: Limits = Limits {
     // One line of B5.1.
     from_bytes: 4_096,
 };
-/// The DNS queries of a session are this many times those of one message: B5.1 has "3 messages per session".
-const SESSION_QUERIES: usize = 3;
+/// A session has this many times the DNS queries and the time of one message: B5.1 has "3 messages per session".
+const SESSION: u32 = 3;
 /// For `HickoryResolver::new`, as in the doctor.
 pub const TRY_TIME: Duration = Duration::from_secs(2);
 pub const RETRIES: usize = 1;
@@ -63,6 +65,52 @@ pub trait Stored: Send {
     fn end(self, authentication: Authentication) -> impl Future<Output = Outcome> + Send;
 }
 
+/// What the checks of a session may still use. `MAIL` and `RSET` can be repeated without end, so the limits for one
+/// message do not bound a session.
+struct Left {
+    queries: AtomicUsize,
+    /// In nanoseconds.
+    time: AtomicU64,
+}
+
+impl Left {
+    fn new(limits: Limits) -> Self {
+        let time = limits.total_time.saturating_mul(SESSION);
+        Self {
+            queries: limits.queries.saturating_mul(SESSION as usize).into(),
+            time: nanos(time).into(),
+        }
+    }
+
+    /// The limits for the next message: no more than what is left.
+    fn cap(&self, limits: Limits) -> Limits {
+        let time = Duration::from_nanos(self.time.load(Ordering::Relaxed));
+        Limits {
+            queries: limits.queries.min(self.queries.load(Ordering::Relaxed)),
+            total_time: limits.total_time.min(time),
+            ..limits
+        }
+    }
+
+    /// Takes off what a message has used since `before`.
+    fn spend(&self, before: Used, after: Used) {
+        // Only one check of a session runs at a time, so nothing changes in between.
+        let queries = after.queries.saturating_sub(before.queries);
+        let left = self.queries.load(Ordering::Relaxed);
+        self.queries
+            .store(left.saturating_sub(queries), Ordering::Relaxed);
+        // The last query may end after the limit.
+        let time = nanos(after.time.saturating_sub(before.time));
+        let left = self.time.load(Ordering::Relaxed);
+        self.time
+            .store(left.saturating_sub(time), Ordering::Relaxed);
+    }
+}
+
+fn nanos(time: Duration) -> u64 {
+    u64::try_from(time.as_nanos()).unwrap_or(u64::MAX)
+}
+
 /// The checks of one session, in front of its store.
 pub struct Authenticating<'c, S, R, C> {
     store: S,
@@ -73,8 +121,8 @@ pub struct Authenticating<'c, S, R, C> {
     limits: Limits,
     /// Seconds since 1970.
     now: fn() -> u64,
-    /// The queries that the session may still make. The message that is open takes its own off.
-    queries: Arc<AtomicUsize>,
+    /// Of the session. The message that is open takes its own off.
+    left: Arc<Left>,
     /// Of the last `MAIL`. `None` if it was not checked.
     envelope: Option<EnvelopeCheck>,
 }
@@ -94,7 +142,7 @@ impl<'c, S, R, C> Authenticating<'c, S, R, C> {
             receiver,
             limits,
             now,
-            queries: Arc::new(limits.queries.saturating_mul(SESSION_QUERIES).into()),
+            left: Arc::new(Left::new(limits)),
             envelope: None,
         }
     }
@@ -114,23 +162,17 @@ impl<'c, S: Store, R: Resolver, C: Clock> Messages for Authenticating<'c, S, R, 
             sender,
             receiver: &self.receiver,
         };
-        let left = self.queries.load(Ordering::Relaxed);
-        let limits = Limits {
-            queries: self.limits.queries.min(left),
-            ..self.limits
-        };
+        let limits = self.left.cap(self.limits);
         let checked = self.checker.check_envelope(envelope, limits).await;
-        // Never more than `left`: it was the limit.
-        self.queries
-            .fetch_sub(checked.used().queries, Ordering::Relaxed);
+        self.left.spend(Used::default(), checked.used());
         self.envelope = Some(checked);
     }
 
     async fn begin(&mut self, envelope: Envelope) -> Self::Message {
         let check = self.envelope.take().map(|envelope| Check {
-            at_mail: envelope.used().queries,
+            at_mail: envelope.used(),
             message: self.checker.start_message(envelope, (self.now)()),
-            queries: Arc::clone(&self.queries),
+            left: Arc::clone(&self.left),
         });
         Authenticated {
             stored: self.store.begin(envelope).await,
@@ -147,10 +189,9 @@ pub struct Authenticated<'c, M, R, C> {
 
 struct Check<'c, R, C> {
     message: MessageCheck<'c, R, C>,
-    /// The queries that `MAIL` made. They are off the session's already.
-    at_mail: usize,
-    /// Of the session.
-    queries: Arc<AtomicUsize>,
+    /// What `MAIL` used. It is off the session's already.
+    at_mail: Used,
+    left: Arc<Left>,
 }
 
 impl<M: Stored, R: Resolver, C: Clock> Message for Authenticated<'_, M, R, C> {
@@ -167,8 +208,7 @@ impl<M: Stored, R: Resolver, C: Clock> Message for Authenticated<'_, M, R, C> {
             Some(check) => {
                 let results = check.message.finish().await;
                 // `used` counts from `MAIL` on.
-                let more = results.used.queries.saturating_sub(check.at_mail);
-                check.queries.fetch_sub(more, Ordering::Relaxed);
+                check.left.spend(check.at_mail, results.used);
                 Authentication::Checked(Box::new(results))
             }
         };

@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The Session as bytes, with its state (card T18b1; SCR-060, decision 2).
 
 use inkfold_jmap::{

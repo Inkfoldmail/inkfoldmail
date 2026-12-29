@@ -29,7 +29,7 @@ together from the rules of the requests; `<…>` stands for bytes that they do n
 [7 Session, API, files, WebSocket](#7-session-api-files-and-websocket) · [8 Errors](#8-errors) · [9 Method rules](#9-rules-for-all-methods) ·
 [10 Reading mail](#10-reading-mail) · [11 Sending](#11-sending) · [12 Other methods](#12-the-other-methods) ·
 [13 Rules for the UI](#13-the-rules-a-ui-must-keep) · [14 Open](#14-what-is-open-and-what-to-do-meanwhile) ·
-[15 What to build now](#15-what-to-build-now)
+[15 What to build now](#15-what-to-build-now) · [16 Each platform](#16-each-platform)
 
 ## 1. The endpoints
 
@@ -59,8 +59,9 @@ together from the rules of the requests; `<…>` stands for bytes that they do n
    `inkfold-envelope`, `inkfold-pgp` and `inkfold-keybundle`. There are no JavaScript or Swift bindings yet. Not in them yet: making a proof
    (section 5), the client's half of OPAQUE, reading the fields of an opened envelope, checking the edge's seal, and parsing the decrypted message, which is ordinary MIME.
 4. **Do not expect a stock JMAP mail library to work.** The transport is JMAP (RFC 8620), but the objects are our own.
-5. **Version 1 has no browser app.** The vault sends no CORS header, and a page cannot set `Authorization` or `DPoP` on a WebSocket. Develop
-   screens in a browser against a mock. A shipped browser app needs a new decision.
+5. **The UI is for a browser and for native apps on macOS, Windows, iOS and Android** (the CEO, 2026-12-29). Section 16 says what differs
+   on each. **How a browser client works is only proposed** ([SCR-066](../../scr/066-browser-client.md)) and not built. Today the vault sends
+   no CORS header, and a page cannot set `Authorization` or `DPoP` on a WebSocket. Develop screens in a browser against a mock.
 
 ## 3. Connecting
 
@@ -128,7 +129,7 @@ base64url without `=`.
 | | `nonce` | the last `DPoP-Nonce` you received. Leave it out only when you have none |
 | | `bh` | SHA-256 of the body as sent. Without a body, the hash of no bytes |
 
-The check of a proof with a token is **Built**; the proof without a token is Fixed.
+The check of a proof is **Built**, with a token and without one.
 
 - **The first nonce.** Send the first request without `nonce`. You get `401` with `use_dpop_nonce` and a `DPoP-Nonce`. Send it again with a
   **new** proof. There is no endpoint for a nonce.
@@ -1094,8 +1095,8 @@ being honest.
 | `id` | device id | no | the calling device; one subscription for each |
 | `handle` | bytes 32 | create, required | from the push relay. Never returned |
 
-**`PushSubscription/set`**: `create` (one entry; it replaces the old one) and `destroy`; error `notFound`. **`PushSubscription/get`**: `ids` may
-be `null`. An empty list means "register again".
+**`PushSubscription/set`**: `create` (one entry; it replaces the old one) and `destroy`, which may be left out;
+error `notFound`. To replace, send `create` alone. **`PushSubscription/get`**: `ids` may be `null`. An empty list means "register again".
 
 ```json
 ["PushSubscription/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","create":{"k1":{"handle":"ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g"}}},"c0"]
@@ -1230,7 +1231,7 @@ No admin or owner can read a member's mail in the planned version 1. Offer no su
 | The largest message that can be sent, and what the client sees when the daily or minute limit is reached | Keep the size a setting. The largest encrypted message is 64 MiB, attachments included |
 | How a device signs in after its certificate has run out (public mode) | Draw the screen only |
 | Layout of `signedDeviceList`; the life of a key bundle; what the hash of the body covers | Use test bytes. Do not fix a form |
-| A browser app | Develop against a mock only (section 2) |
+| The browser client: extension or page, its WebSocket, the certificate | Develop against a mock only (sections 2 and 16) |
 
 ## 15. What to build now
 
@@ -1251,3 +1252,73 @@ No admin or owner can read a member's mail in the planned version 1. Offer no su
 
 Build the mock strict: it should refuse unknown members, a second use of a proof, a request above 1,048,576 bytes and more than 256 entries,
 and now and then answer `use_dpop_nonce`. That shows early what the real server will refuse.
+
+## 16. Each platform
+
+The calls, the proof, the errors and the rules of section 13 are the same everywhere. **Everything in this section is Open:** it is
+proposed in [SCR-066](../../scr/066-browser-client.md) or not decided, and none of it is built. Whether the pilot waits for any of these apps was not said.
+
+| | Browser | macOS | Windows | iOS | Android |
+|---|---|---|---|---|---|
+| Form | not decided; an extension is proposed | app | app | app | app |
+| Shared Rust crates | compiled, never run | compiled and tested on a development machine | **no build yet** | compiled, never run | **no build yet** |
+| Access mode (section 3) | private network only | both planned | private network; public mode not studied | both planned | private network; public mode not studied |
+| How it checks the server | a certificate for the name, from a public authority | the pin in the invite | the pin | the pin | the pin |
+| First device, recovery words, reset | **no.** Device link only | yes | yes | yes | yes |
+| WebSocket | not settled, below | header fields | header fields | header fields | header fields |
+| Push while closed | later | relay, planned | **no plan yet** | relay, planned | **no plan yet** |
+
+**On every platform:** where the account key lies at rest is not decided, so use test keys only. The proof is signed in software: do not
+promise hardware protection. The first thing to try with the platform's HTTP library: it sets `Authorization` and `DPoP` on the WebSocket too,
+keeps `%2F` in a download address, shows `WWW-Authenticate`, and does **not** repeat a `POST` by itself (8.7).
+
+### 16.1 Browser (proposed, not built)
+
+- **Whether the app is an extension or a page is not decided. Build neither yet: build the screens against the mock.**
+- In every form that is proposed, the vault and the edge do not serve it. Whoever serves a page can change it and take the member's keys, and no hash or
+  Content-Security-Policy in that page protects against its own server. So a packaged extension is proposed,
+  with all its code inside.
+
+If the proposal is taken:
+
+- **It cannot compare the server's key with the pin** (6.5): it relies on the certificate's name and authority. There is no such certificate yet.
+- It needs a permission for one address, the vault's. With it, `fetch` can read `DPoP-Nonce`, `Date`, `Retry-After` and `WWW-Authenticate`
+  without CORS. Send `credentials: "omit"` and `redirect: "error"`.
+- **The key of the proof:** Ed25519 from Web Cryptography, not extractable, stored in IndexedDB. Chrome and Edge 137, Firefox 129, Safari 17 or later.
+- **Tabs are one device.** Login, refresh and logout run under one Web Lock; read the shared store again once you hold it; store the number of
+  a try before you send it, and drop an answer whose number is no longer the stored one. Everything in 6.2 holds. Write the new pair, its
+  `Date`, the one kept token and the end of the try in **one** IndexedDB transaction, and delete the kept token only if the stored pair is still
+  the one whose request was accepted. Give each request under the lock 30 s. After 60 s of waiting for the lock say "another window of this app
+  is busy: close it", and never steal the lock. A wait that the server asks for is not spent under the lock. The tab stores the time until which to wait and lets the lock go; whoever takes it next keeps to that time. One tab holds the socket for all.
+- **A lost answer means "not known", in every tab.** Note in the shared store that a `/set` is on its way, before you send it. A tab that finds such a note
+  from a tab that is gone follows 8.7: read the changes first. Chromium repeats a `POST` by itself after a dropped connection (seen in version 160); then `invalid_dpop_proof` does not
+  show that the first one did nothing.
+- **The WebSocket.** Not settled (SCR-066, point c). Until it is, ask `/changes` on a timer.
+- **Uploads.** A browser cannot send `Expect`. Refresh the token and call `GET /.well-known/jmap` just before a large upload, so that the nonce is
+  fresh. Give the whole body as a `Blob`.
+- **Mail is hostile.** Show HTML only in an `<iframe sandbox="">`, without `allow-scripts` and `allow-same-origin`, with nothing loaded from outside.
+  **Save an attachment, never open it in a tab:** a `blob:` address has the rights of your app.
+- **Storage can go,** when the extension is removed or the browser clears it. Then the device is linked again and the old entry is revoked. Say so at the
+  link. Keep the extension out of private windows (`"incognito": "not_allowed"`). Never copy the store to another computer: the vault revokes the device.
+- Never ask for the 24 recovery words in the browser.
+
+### 16.2 macOS
+
+- Builds with today's tools. Public mode needs a P-256 key and a device certificate; its storage in the Secure Enclave or Keychain is a study that is not done.
+- Register `inkfoldmail://`, and offer a field to paste the link, for a computer without a camera.
+
+### 16.3 Windows
+
+- **Missing:** a build of the shared crates, a choice of key store, any way to push. Nothing in the calls stands in the way.
+- While the app runs, use the WebSocket. Register `inkfoldmail://` and offer a field to paste the link.
+
+### 16.4 iOS
+
+- The shared crates compile and have never run on a device. The key of the proof is Ed25519, which the Secure Enclave cannot hold.
+- The app does not run in the background for long: call `/changes` whenever it comes to the front. The relay for push is Open (12.4).
+- One store of tokens for the app and any extension of it: they are one device (6.2, step 1).
+
+### 16.5 Android
+
+- **Missing:** a build of the shared crates, a choice of key store, any way to push: the relay's planned request takes an Apple token only.
+- As on iOS: `/changes` when the app comes to the front, and one store of tokens for all its processes.

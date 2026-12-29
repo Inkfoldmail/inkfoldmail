@@ -69,7 +69,7 @@ names inkfold-store SetQuotaLimit vault-core
 names inkfold-store AuthContext vault-core inkfold-jmap
 sealed inkfold-store InsertDelivery CreateAccount SweepAccount SetQuotaLimit
 allow inkfold-tenancy rusqlite
-# Ruling R8 of card T16: the pool opens any account without asking who wants it.
+# SCR-062, "Effects elsewhere": the pool of the account databases is for vault-core alone.
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
@@ -86,6 +86,8 @@ allow inkfold-authsvc rand_core sha2 zeroize
 allow inkfold-authsvc inkfold-wire
 # SCR-045: the types of a DPoP proof, its signature, and comparing its nonce.
 allow inkfold-authsvc serde ed25519-dalek subtle
+# SCR-062: auth.db.
+allow inkfold-authsvc rusqlite inkfold-tenancy
 # Card T22a, for its tests.
 dev-allow inkfold-authsvc proptest
 # B4 says "rcgen or equivalent".

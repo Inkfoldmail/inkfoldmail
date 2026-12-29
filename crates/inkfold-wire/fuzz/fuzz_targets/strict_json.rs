@@ -8,16 +8,18 @@
 //! SCR-060.
 
 use std::collections::BTreeMap;
-use std::fmt::Debug;
 
 use inkfold_wire::{
-    AccountId, AnyId, Arguments, BlobId, Budget, Bytes, BytesBetween, Changes, ChangesArgs,
-    CreationId, DeviceId, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery,
-    EmailQueryAnswer, EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer,
-    GetAnswerWithState, Given, Int, KeyGet, KeyGetAnswer, MailboxGet, MailboxGetAnswer, MailboxId,
-    MailboxSet, MailboxSetAnswer, MethodError, Problem, Request, Session, SetError, Singleton,
-    State, SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet, SubmissionSetAnswer,
-    ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null, read, write,
+    AccountId, AliasGet, AliasGetAnswer, AliasSet, AliasSetAnswer, AnyId, Arguments, BlobId,
+    Budget, Bytes, BytesBetween, Changes, ChangesArgs, CreationId, DeviceGet, DeviceGetAnswer,
+    DeviceId, DeviceRenewCert, DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer, DeviceSet,
+    DeviceSetAnswer, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
+    EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer, GetAnswerWithState,
+    Given, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet, KeySetAnswer,
+    MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet, MailboxSetAnswer, MethodError, Problem,
+    PushGet, PushGetAnswer, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer, Request, Session,
+    SetError, Singleton, State, SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet,
+    SubmissionSetAnswer, ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null, read, write,
 };
 use libfuzzer_sys::fuzz_target;
 use serde::de::DeserializeOwned;
@@ -101,6 +103,28 @@ macro_rules! for_each_form {
         $function::<SubmissionGetAnswer>($($argument),*);
         $function::<KeyGet>($($argument),*);
         $function::<KeyGetAnswer>($($argument),*);
+        $function::<AliasGet>($($argument),*);
+        $function::<AliasGetAnswer>($($argument),*);
+        $function::<AliasSet>($($argument),*);
+        $function::<AliasSetAnswer>($($argument),*);
+        $function::<DeviceGet>($($argument),*);
+        $function::<DeviceGetAnswer>($($argument),*);
+        $function::<DeviceRenewCert>($($argument),*);
+        $function::<DeviceRenewCertAnswer>($($argument),*);
+        $function::<DeviceRevoke>($($argument),*);
+        $function::<DeviceRevokeAnswer>($($argument),*);
+        $function::<DeviceSet>($($argument),*);
+        $function::<DeviceSetAnswer>($($argument),*);
+        $function::<KeyLookupQuery>($($argument),*);
+        $function::<KeyLookupAnswer>($($argument),*);
+        $function::<KeySet>($($argument),*);
+        $function::<KeySetAnswer>($($argument),*);
+        $function::<PushGet>($($argument),*);
+        $function::<PushGetAnswer>($($argument),*);
+        $function::<PushSet>($($argument),*);
+        $function::<PushSetAnswer>($($argument),*);
+        $function::<QuotaGet>($($argument),*);
+        $function::<QuotaGetAnswer>($($argument),*);
     };
 }
 
@@ -110,7 +134,7 @@ const BUDGET: Budget = Budget {
     depth: 16,
 };
 
-fn check<T: Debug + PartialEq + Serialize + DeserializeOwned>(input: &[u8]) {
+fn check<T: PartialEq + Serialize + DeserializeOwned>(input: &[u8]) {
     let mut left = BUDGET;
     let result = read::<T>(input, &mut left);
     assert!(left.bytes <= BUDGET.bytes && left.items <= BUDGET.items);
@@ -121,8 +145,8 @@ fn check<T: Debug + PartialEq + Serialize + DeserializeOwned>(input: &[u8]) {
             items: usize::MAX,
             ..BUDGET
         };
-        // `Debug` of the types of SCR-053 shows no value, so a failure is found with the input.
-        assert_eq!(read(&write(&value).unwrap(), &mut ample), Ok(value));
+        // Not `assert_eq`: some of the types have no `Debug`, so a failure is found with the input.
+        assert!(read(&write(&value).unwrap(), &mut ample) == Ok(value));
     }
 }
 
@@ -144,20 +168,20 @@ fn stored(input: &[u8]) -> Result<Arguments, Error> {
 }
 
 /// Alone and as the arguments of a call. An input that is not one JSON value could end the call around it.
-fn check_both_ways<T: Debug + PartialEq + Serialize + DeserializeOwned>(input: &[u8]) {
+fn check_both_ways<T: PartialEq + Serialize + DeserializeOwned>(input: &[u8]) {
     check::<T>(input);
     let alone = read::<T>(input, &mut BUDGET.clone());
     if matches!(alone, Ok(_) | Err(Error::WrongShape)) {
-        assert_eq!(stored(input).and_then(Arguments::into_type::<T>), alone);
+        assert!(stored(input).and_then(Arguments::into_type::<T>) == alone);
     }
 }
 
 /// The arguments of the call at `place`, read anew because making a type uses them up.
-fn check_call<T: Debug + PartialEq + Serialize + DeserializeOwned>(input: &[u8], place: usize) {
+fn check_call<T: PartialEq + Serialize + DeserializeOwned>(input: &[u8], place: usize) {
     let mut request = read::<Request>(input, &mut BUDGET.clone()).unwrap();
     let arguments = request.method_calls.swap_remove(place).1;
     if let Ok(value) = arguments.into_type::<T>() {
-        assert_eq!(read(&write(&value).unwrap(), &mut AMPLE.clone()), Ok(value));
+        assert!(read(&write(&value).unwrap(), &mut AMPLE.clone()) == Ok(value));
     }
 }
 

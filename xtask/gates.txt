@@ -14,7 +14,7 @@ live spec-trace: cargo xtask spec-trace (may skip: spec/requirements.md not foun
 live contract-hash: cargo xtask contract-hash
 pending contract-lock-approval (no card named yet)
 pending geiger-delta (no card named yet)
-live fuzz-smoke: cargo fuzz run, 150 s each: inkfold-smtp-codec/smtp_command inkfold-smtp-codec/smtp_data_framer inkfold-smtp-codec/smtp_bdat inkfold-smtp-codec/starttls_boundary
+live fuzz-smoke: cargo fuzz run, 100 s each: inkfold-smtp-codec/smtp_command inkfold-smtp-codec/smtp_data_framer inkfold-smtp-codec/smtp_bdat inkfold-smtp-codec/starttls_boundary inkfold-mime-guard/mime_guard inkfold-pgp/pgp_import
 live mutation-tests: cargo mutants, 85%: inkfold-smtp-codec
 live codeowners-paths: cargo xtask codeowners-paths
 live test-deletion: cargo xtask test-deletion

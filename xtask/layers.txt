@@ -17,12 +17,18 @@ allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-da
 allow inkfold-crypto hpke-rs-crypto getrandom
 allow inkfold-envelope inkfold-crypto inkfold-wire
 allow inkfold-pgp pgp
+# SCR-017: rand only as the operating system's random source. proptest is a dev-dependency (card T06).
+allow inkfold-pgp rand proptest
+# SCR-017: log only for its feature that compiles out the log calls of pgp, which print user ids.
+allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
 # B4 says "core only", so nothing but this (task card T08).
 dev-allow inkfold-smtp-codec proptest
 allow inkfold-mime-guard mail-parser
+# Dev-dependency of its tests (card T09); this file does not tell the two kinds apart.
+allow inkfold-mime-guard proptest
 allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix
 allow inkfold-ingest inkfold-store inkfold-evp
@@ -31,6 +37,8 @@ allow inkfold-tenancy rusqlite
 allow inkfold-jmap inkfold-store inkfold-tenancy axum
 allow inkfold-admin-api inkfold-tenancy
 allow inkfold-authsvc opaque-ke webauthn-rs
+# Not in B4: task card T21 allows these for OPAQUE (the hash's name, system randomness, wiping).
+allow inkfold-authsvc rand_core sha2 zeroize
 # B4 says "rcgen or equivalent".
 allow inkfold-devca rcgen p256
 # B4 says "hickory", which is a family of crates; this is the member B4 names for inkfold-authcheck.

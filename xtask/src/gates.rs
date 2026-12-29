@@ -32,11 +32,13 @@ const FUZZ_TOOLCHAIN: &str = include_str!("../fuzz-toolchain").trim_ascii();
 
 /// The fuzz targets of the smoke test (B10.2), by crate. Each crate has them in `fuzz/`, with a
 /// dictionary in `fuzz/words.dict` and the inputs to start from in `fuzz/seeds`.
-const FUZZ_TARGETS: [(&str, &str); 4] = [
+const FUZZ_TARGETS: [(&str, &str); 6] = [
     ("inkfold-smtp-codec", "smtp_command"),
     ("inkfold-smtp-codec", "smtp_data_framer"),
     ("inkfold-smtp-codec", "smtp_bdat"),
     ("inkfold-smtp-codec", "starttls_boundary"),
+    ("inkfold-mime-guard", "mime_guard"),
+    ("inkfold-pgp", "pgp_import"),
 ];
 
 /// The crates that B10.3 holds to `MUTATION_SCORE`. The other ones it names join with their first logic.
@@ -301,6 +303,10 @@ fn fuzz(root: &Path, mode: Mode) -> Outcome {
             "--",
             &limit,
             &words,
+            // An allocation above this fails the run: a parser that blows up shows here, not in the
+            // resident-memory limit. Inputs stay small enough for many runs in the time.
+            "-malloc_limit_mb=64",
+            "-max_len=16384",
         ];
         match command_gate(root, "rustup", &[&nightly[..], &run].concat()) {
             Outcome::Pass(_) => {}

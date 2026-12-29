@@ -56,8 +56,10 @@ impl<'a> Message<'a> {
     /// [`Error::NameTaken`] if `ready` has one of the names: a store never replaces a file.
     pub fn commit(mut self) -> Result<(), Error> {
         match self.records.len() {
-            0 => Err(Error::BadRecord),
-            1 => self.records.pop().map_or(Ok(()), commit_one),
+            0 | 1 => {
+                let record = self.records.pop();
+                record.map_or(Err(Error::BadRecord), commit_one)
+            }
             _ => self.commit_all(),
         }
     }

@@ -1,5 +1,6 @@
 //! A message with several records is stored whole or not at all (SCR-050).
 
+use std::io::ErrorKind;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::thread;
@@ -401,11 +402,19 @@ fn fr_3_no_store_succeeds_on_a_sync_after_another_message_failed_one() {
     thread::scope(|scope| {
         let store = scope.spawn(|| add(&spool, TWO));
         arrived.recv_timeout(Duration::from_secs(10)).unwrap();
-        // The held operation has no number yet.
-        fs.fail(fs.operations() + SYNC_TMP - 10, Fault::ErrorBefore);
-        let failed = other.commit();
+        // If a step before it is missing, another operation is held, and `other` would wait for its lock.
+        let at_removal = live(&fs).contains_key(&list(&["a", "b"]).0);
+        let failed = at_removal.then(|| {
+            // The held operation has no number yet.
+            fs.fail(fs.operations() + SYNC_TMP - 10, Fault::ErrorBefore);
+            other.commit()
+        });
         drop(go);
-        assert!(matches!(failed, Err(Error::Io(_))));
+        assert!(
+            at_removal,
+            "the held operation is not the removal of the list"
+        );
+        assert!(matches!(failed, Some(Err(Error::Io(_)))));
         assert!(matches!(store.join().unwrap(), Err(Error::Stopped)));
     });
     check_starts(&fs, &[Disk::new(), stored(TWO)].into());
@@ -565,7 +574,7 @@ fn fr_3_a_refused_message_leaves_nothing_and_the_spool_works() {
     let refusing = (0..=SYNC_LIST).chain(LOOKS..SYNC_READY);
     for operation in refusing {
         let (fs, spool, _) = spool_with_faults(&[(operation, Fault::ErrorBefore)]);
-        fs.set_error(std::io::ErrorKind::StorageFull);
+        fs.set_error(ErrorKind::StorageFull);
         assert!(
             matches!(add(&spool, TWO), Err(Error::NoRoom)),
             "{operation}"
@@ -1018,8 +1027,16 @@ fn fr_3_a_list_that_cannot_be_read_keeps_the_spool_closed_until_it_is_removed() 
     let whole = FakeFs::new(&left);
     open(&whole, PLENTY).unwrap();
     let mut unreadable = 0;
-    for operation in 0..whole.operations() {
+    // The last two are "no room" everywhere else.
+    let kinds = [
+        ErrorKind::Other,
+        ErrorKind::StorageFull,
+        ErrorKind::QuotaExceeded,
+    ];
+    let operations = 0..whole.operations();
+    for (operation, kind) in operations.flat_map(|at| kinds.map(|kind| (at, kind))) {
         let fs = FakeFs::new(&left);
+        fs.set_error(kind);
         fs.fail(operation, Fault::ErrorBefore);
         let error = open(&fs, PLENTY).err().unwrap();
         let Error::UnreadableList { list, .. } = &error else {
@@ -1032,10 +1049,8 @@ fn fr_3_a_list_that_cannot_be_read_keeps_the_spool_closed_until_it_is_removed() 
             assert!(!text.contains("a5a5") && !text.contains(".vsi"), "{text}");
         }
         assert_eq!(texts[1], "ListName(..)");
-        assert_eq!(
-            texts[2],
-            "the list of a message cannot be read: other error"
-        );
+        assert!(texts[2].starts_with("the list of a message cannot be read: "));
+        assert!(kind != ErrorKind::Other || texts[2].ends_with(": other error"));
         assert_eq!(live(&fs), left);
         // The next opening fails in the same way.
         fs.fail(fs.operations() + operation, Fault::ErrorBefore);
@@ -1048,7 +1063,7 @@ fn fr_3_a_list_that_cannot_be_read_keeps_the_spool_closed_until_it_is_removed() 
         check_open(&fs, &spool, &[stored(TWO)].into());
     }
     // The look, the opening, two reads of 50 bytes, and the read that finds the end.
-    assert_eq!(unreadable, 5);
+    assert_eq!(unreadable, 5 * kinds.len());
 }
 
 #[test]

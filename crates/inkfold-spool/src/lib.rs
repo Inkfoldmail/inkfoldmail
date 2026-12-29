@@ -160,6 +160,11 @@ impl Spool {
             }
             Err(Error::Damaged) => found.broken_lists += 1,
             Err(Error::Io(error)) => return Err(Error::UnreadableList { list, error }),
+            // What a full disk or a used-up quota became on the way here. The operator needs the name for it too.
+            Err(Error::NoRoom) => {
+                let error = io::ErrorKind::StorageFull.into();
+                return Err(Error::UnreadableList { list, error });
+            }
             Err(error) => return Err(error),
         }
         Ok(self.fs.remove(Dir::Tmp, list.as_str())?)

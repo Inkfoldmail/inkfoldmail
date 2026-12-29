@@ -105,6 +105,8 @@ dev-allow inkfold-testkit proptest
 never inkfold-admin-api inkfold-store
 # Layering rule 2: edge-gate depends on rustix and tokio only.
 allow edge-gate rustix tokio
+# Card T39, for its tests.
+dev-allow edge-gate proptest
 # Layering rule 3: ARK unwrap code is never linked into a vault binary. B4 puts the ARK wrap code in
 # inkfold-crypto and names no smaller unit, so the whole crate is refused.
 never vault-core inkfold-crypto

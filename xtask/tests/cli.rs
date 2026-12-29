@@ -328,7 +328,7 @@ fn inv_11_check_layers_follows_a_mod_line_or_refuses_it() -> Test {
             (
                 "jmap/src/dead.rs",
                 "#[cfg_attr(all(), path = \"../../core/src/lib.rs\")] mod c;",
-                "jmap/src/dead/c.txt",
+                "jmap/src/dead/c.rs",
                 "jmap/src/dead.rs: cannot tell which file `mod c;` is".into(),
             ),
             (

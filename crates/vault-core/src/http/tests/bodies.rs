@@ -611,7 +611,8 @@ fn a_check_or_an_upload_that_hangs_gives_the_connections_place_back() {
                 }
             };
             let request = if hangs == Hangs::Upload {
-                upload()
+                // Nobody asks for its body, so it gets no `100`.
+                upload().with("Expect", "100-continue").body("abc")
             } else {
                 api()
             };

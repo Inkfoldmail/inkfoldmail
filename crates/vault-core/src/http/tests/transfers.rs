@@ -529,6 +529,45 @@ fn a_download_is_whole_at_each_side_of_a_piece_and_ignores_range() {
     });
 }
 
+/// A blob whose file takes long to close.
+struct Closing(io::Take<io::Repeat>, Gate);
+
+impl Read for Closing {
+    fn read(&mut self, to: &mut [u8]) -> io::Result<usize> {
+        self.0.read(to)
+    }
+}
+
+impl Drop for Closing {
+    fn drop(&mut self) {
+        self.1.pass();
+    }
+}
+
+#[test]
+fn who_has_the_last_byte_of_a_download_finds_its_place_free() {
+    on_loopback(async {
+        for bytes in [0, 1, 3 * PIECE] {
+            let gate = Gate::default();
+            let here = gate.clone();
+            let length = u64::try_from(bytes).unwrap();
+            let opens = move || {
+                let bytes = io::repeat(b'a').take(length);
+                Ok((length, Box::new(Closing(bytes, here.clone())) as _))
+            };
+            let limits = Limits {
+                downloads: 1,
+                ..Limits::START
+            };
+            let vault = Vault::with(opening(opens), limits).await;
+            for _ in 0..5 {
+                assert_eq!(vault.ask(&download()).await, a_blob(&"a".repeat(bytes)));
+            }
+            gate.open();
+        }
+    });
+}
+
 /// Gives so many bytes and then fails, panics, or ends.
 struct Breaking(usize, &'static str);
 

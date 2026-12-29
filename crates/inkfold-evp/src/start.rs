@@ -5,7 +5,7 @@ use core::time::Duration;
 
 use serde::{Deserialize, Serialize};
 
-use crate::frame::{EDGE, HELLO, VAULT, WELCOME, decode, split};
+use crate::frame::{HELLO, TO_EDGE, TO_VAULT, Table, WELCOME, decode, split};
 use crate::{Budget, FrameError, Hello, Welcome};
 
 /// The version that this code speaks, on both sides. 0 is never a version.
@@ -41,7 +41,7 @@ impl Hello {
     /// Any [`FrameError`], as soon as the bytes that show it are there: at five bytes at the latest, unless
     /// only the body shows it.
     pub fn read_first(input: &[u8], budget: &mut Budget) -> Result<First<Self>, FrameError> {
-        read_first(input, EDGE, HELLO, budget)
+        read_first(input, &TO_VAULT, HELLO, budget)
     }
 }
 
@@ -52,17 +52,17 @@ impl Welcome {
     ///
     /// Those of [`Hello::read_first`].
     pub fn read_first(input: &[u8], budget: &mut Budget) -> Result<First<Self>, FrameError> {
-        read_first(input, VAULT, WELCOME, budget)
+        read_first(input, &TO_EDGE, WELCOME, budget)
     }
 }
 
 fn read_first<'a, T: Deserialize<'a> + Serialize>(
     input: &'a [u8],
-    half: u8,
+    table: &Table,
     awaited: u8,
     budget: &mut Budget,
 ) -> Result<First<T>, FrameError> {
-    if let Some((_, body)) = split(input, half, Some(awaited), budget)? {
+    if let Some((_, body)) = split(input, table, Some(awaited), budget)? {
         return decode(body).map(First::Frame);
     }
     let more = match input.split_first_chunk() {

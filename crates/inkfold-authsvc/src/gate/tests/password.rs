@@ -125,3 +125,23 @@ fn a_token_from_a_refresh_is_refused_after_the_proof_and_is_no_use() {
     assert_eq!(send(&proof), NEEDED);
     assert!(!vault.log().contains(&UseAccess));
 }
+
+#[test]
+fn inv_4_a_token_from_a_refresh_changes_no_password_whatever_the_caller_and_the_store_forget() {
+    let (vault, pair) = logged_in();
+    let newest = good(vault.refresh(&pair.refresh_token, NOW));
+    let record = vault.state().record.clone();
+    vault.state().forgets_the_origin = true;
+    let caller = || good(vault.request(&newest.access_token, Purpose::Any, NOW));
+    let (one, two) = (caller(), caller());
+    vault.log();
+    let started = run(vault.gate.password_start(one, &Change::new(NEW).request));
+    assert_eq!(refusal(started), NEEDED);
+    let upload = record.clone().unwrap().try_into().unwrap();
+    assert_eq!(
+        refusal(run(vault.gate.password_finish(two, &upload))),
+        NEEDED
+    );
+    assert_eq!(vault.log(), []);
+    assert_eq!(vault.state().record, record);
+}

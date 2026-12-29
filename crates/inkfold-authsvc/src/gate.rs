@@ -94,7 +94,8 @@ pub enum PasswordRefusal {
 /// [`login_finish`](Self::login_finish) and [`password_finish`](Self::password_finish) are one transaction each,
 /// which judges the stored state again and is on disk before the answer.** What a find said before gives no right.
 pub trait Tokens: Sync {
-    /// `None` for every token that is no access token, has ended or has expired. Changes nothing.
+    /// `None` for every token that is no access token, has ended or has expired. Changes nothing. An [`Access`]
+    /// does not say which token it is about, so an answer to another question must never come out here.
     fn find_access(
         &self,
         token: &TokenHash,
@@ -116,7 +117,9 @@ pub trait Tokens: Sync {
         now: u64,
     ) -> impl Future<Output = Result<Result<(), InvalidToken>, Failure>> + Send;
 
-    /// [`tokens::Tokens::refresh`](crate::tokens::Tokens::refresh). It does not revoke.
+    /// [`tokens::Tokens::refresh`](crate::tokens::Tokens::refresh). It does not revoke. The gate also asks this for
+    /// a token that is no longer live, whatever the state of the account is: that changes nothing and never
+    /// gives a pair.
     fn refresh(
         &self,
         device: DeviceId,
@@ -200,6 +203,15 @@ pub struct Device {
 
 /// The devices. The gate asks for every request and again at its second step, and keeps no answer. Neither may
 /// whoever implements this.
+///
+/// A [`Device`] comes from two stores: its key and account from `vault-auth`, and its account, its standing and
+/// the account's state and role from `system.db`. So:
+///
+/// - **Compare the two accounts. If they differ, it is [`Failure::OurFault`].** With an access token the gate
+///   compares the token's account too, but at a refresh or a login it has nothing to compare with.
+/// - **Ask both stores for every id, also for one that the first does not know.** Otherwise a failure that only a
+///   known device can cause, or the time, tells a stranger at a login that the device exists.
+/// - **A revoked device is `Some` with `revoked: true`**, never `None`.
 pub trait Devices: Sync {
     /// `None` for a device that nobody knows.
     fn device(&self, id: DeviceId) -> impl Future<Output = Result<Option<Device>, Failure>> + Send;
@@ -572,6 +584,10 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
 
     async fn row_15a(&self, before: Caller, time: u64) -> Result<Caller, Refusal> {
         let (found, device) = self.look_again(&before.token, time).await?;
+        // No proof is checked here, so nothing else would notice the record of another token.
+        if (found.account, found.device) != (before.account, before.device) {
+            return Err(Refusal::OurFault);
+        }
         let device = in_order(device)?;
         allowed(device.state, found.origin, Purpose::Any)?;
         Ok(caller(&found, &device, before.token, time, before.proofs))
@@ -597,10 +613,12 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         request: &[u8; REGISTRATION_REQUEST_LEN],
     ) -> Result<Answer<[u8; REGISTRATION_RESPONSE_LEN]>, Refused> {
         let nonce = caller.proofs.nonce(caller.time)?;
-        let started = self
-            .tokens
-            .password_start(&caller.token, request, caller.time);
-        with_nonce(nonce, flat(started.await))
+        let work = async {
+            from_login(caller.origin)?;
+            let Caller { token, time, .. } = &caller;
+            flat(self.tokens.password_start(token, request, *time).await)
+        };
+        with_nonce(nonce, work.await)
     }
 
     /// The second half. It needs no start that anything remembers.
@@ -613,10 +631,12 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         upload: &[u8; RECORD_LEN],
     ) -> Result<Answer<()>, Refused> {
         let nonce = caller.proofs.nonce(caller.time)?;
-        let done = self
-            .tokens
-            .password_finish(&caller.token, upload, caller.time);
-        with_nonce(nonce, flat(done.await))
+        let work = async {
+            from_login(caller.origin)?;
+            let Caller { token, time, .. } = &caller;
+            flat(self.tokens.password_finish(token, upload, *time).await)
+        };
+        with_nonce(nonce, work.await)
     }
 
     /// `token` and `device` are those of the body.
@@ -638,13 +658,12 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         }
         let Proven { state, time, nonce } = self.prove(device, signed, now).await?;
         let work = async {
-            // Reuse comes before the state of the account: a suspension must not hide it.
-            match found {
-                Judgment::Live => {}
-                Judgment::Reused => return Err(Refusal::Reused),
-                Judgment::LateCopy | Judgment::Unknown => return Err(Refusal::InvalidToken),
+            // Reuse comes before the state of the account: a suspension must not hide it. What was found with
+            // the clock says only that the token is *spent*. The refresh judges it with the time of the proof,
+            // and gives no pair for it.
+            if found == Judgment::Live {
+                active(state)?;
             }
-            active(state)?;
             match self.tokens.refresh(device, &token, time).await? {
                 Refreshed::Pair(pair) => Ok(pair),
                 Refreshed::InvalidToken => Err(Refusal::InvalidToken),
@@ -724,6 +743,7 @@ impl<T: Tokens, D: Devices> Gate<T, D> {
         time: u64,
     ) -> Result<(Access, Option<Device>), Refusal> {
         let found = self.tokens.find_access(token, time).await?;
+        let found = found.filter(|found| time < found.end);
         let found = found.ok_or(Refusal::InvalidToken)?;
         let device = self.device_of(&found).await?;
         Ok((found, device))
@@ -777,9 +797,16 @@ fn active(state: AccountState) -> Result<(), Refusal> {
 /// Row 9.
 fn allowed(state: AccountState, origin: Origin, purpose: Purpose) -> Result<(), Refusal> {
     active(state)?;
-    match (purpose, origin) {
-        (Purpose::NewPassword, Origin::Refresh) => Err(Refusal::PasswordLoginNeeded),
-        (Purpose::Any, _) | (_, Origin::Login) => Ok(()),
+    match purpose {
+        Purpose::Any => Ok(()),
+        Purpose::NewPassword => from_login(origin),
+    }
+}
+
+fn from_login(origin: Origin) -> Result<(), Refusal> {
+    match origin {
+        Origin::Login => Ok(()),
+        Origin::Refresh => Err(Refusal::PasswordLoginNeeded),
     }
 }
 

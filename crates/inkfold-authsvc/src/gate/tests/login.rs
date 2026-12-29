@@ -261,3 +261,17 @@ fn a_login_start_waits_and_a_device_that_the_tokens_do_not_know_is_a_bad_proof()
     vault.state().forget_tokens(PHONE);
     assert_eq!(start(), Some((Refusal::BadProof, true)));
 }
+
+// SCR-065: the age of a nonce is measured with the account's time.
+#[test]
+fn inv_4_an_old_nonce_is_refused_while_the_clock_is_behind() {
+    for (later, fresh) in [(1200, false), (1201, true)] {
+        let vault = Vault::with_password();
+        let mut proof = vault.proof(None, "/auth/login/start", NOW);
+        let account = vault.gate.proofs.account(ALICE);
+        assert_eq!(account.time(NOW + later), NOW + later);
+        proof.iat = NOW + later;
+        let started = refusal(vault.start(&proof, &Attempt::new(OLD).ke1, NOW));
+        assert_eq!(started, fresh.then_some((Refusal::FreshNonce, true)));
+    }
+}

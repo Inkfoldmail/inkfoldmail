@@ -113,8 +113,7 @@ fn an_unknown_device_makes_no_proof_state() {
         let finished = run(gate.login_finish(device, &[0; 64], &signed, NOW));
         assert_eq!(refusal(finished), bad);
     }
-    // A state that any of these had asked for would have seen the time.
-    assert_eq!(gate.proofs.account(ALICE).time(0), 0);
+    assert_eq!(gate.proofs.states(), 0);
 }
 
 // SCR-064, test 7b.
@@ -306,4 +305,47 @@ fn a_logout_ends_every_token_with_the_time_of_the_second_step() {
     let token = TokenHash::of(&pair.access_token);
     vault.state().log_out(&token, NOW + 20).unwrap();
     assert_eq!(refusal(run(vault.gate.log_out(caller))), INVALID);
+}
+
+// SCR-064, decision 4: the fault of a connection that is used again with an unread answer.
+#[test]
+fn inv_11_no_answer_about_another_token_changes_who_the_caller_is() {
+    for other in [BOBS, LAPTOP] {
+        let (vault, pair) = Vault::logged_in();
+        let step = first_step(&vault, &pair.access_token, NOW);
+        let caller = good(vault.request(&pair.access_token, Purpose::Any, NOW));
+        let others = vault.state().log_in(other, NOW).access_token;
+        vault.state().mixes_up = Some(TokenHash::of(&others));
+        // The proof was signed with another key than that device has.
+        let bad = Some((Refusal::BadProof, true));
+        assert_eq!(refusal(vault.step_2(step, NOW)), bad);
+        let fault = Some((Refusal::OurFault, true));
+        assert_eq!(refusal(run(vault.gate.still_allowed(caller, NOW))), fault);
+    }
+}
+
+#[test]
+fn inv_4_a_store_that_ignores_the_time_wakes_no_dead_token() {
+    for (end, answer) in [(899, None), (900, INVALID)] {
+        let (vault, pair) = Vault::logged_in();
+        vault.state().ignores_the_time = true;
+        let step = first_step(&vault, &pair.access_token, NOW);
+        let caller = good(vault.step_2(first_step(&vault, &pair.access_token, NOW), NOW));
+        assert_eq!(refusal(vault.step_2(step, NOW + end)), answer);
+        assert_eq!(
+            refusal(run(vault.gate.still_allowed(caller, NOW + end))),
+            answer
+        );
+    }
+}
+
+#[test]
+fn inv_4_a_token_of_an_older_key_is_refused_with_the_new_one() {
+    let (vault, pair) = Vault::logged_in();
+    let mut proof = vault.proof(Some(&pair.access_token), "/jmap", NOW);
+    proof.key = key_of(STRANGE);
+    proof.named = key_of(STRANGE);
+    vault.state().device(PHONE).key = key_of(STRANGE).verifying_key().to_bytes();
+    let first = vault.step_1(&pair.access_token, &proof, Purpose::Any, NOW);
+    assert_eq!(refusal(first), Some((Refusal::BadProof, false)));
 }

@@ -51,8 +51,8 @@ fn in_order(groups: &[Vec<Row>], make: fn() -> Sent, answer: fn(&mut Sent) -> Op
         let name = format!("{} before {:?}", first.name, later.map(|row| row.name));
         assert_eq!(answer(&mut sent), Some(first.answer), "{name}");
         assert_eq!(sent.vault.log(), first.asked, "{name}");
-        // A row that lets the last question through is the answer to it.
-        if !matches!(first.asked.last(), Some(UseAccess | Asked::Refresh)) {
+        // These two are uses.
+        if first.asked.last() != Some(&UseAccess) && !matches!(first.answer.0, Wait(_)) {
             assert_eq!(sent.vault.stored(), stored, "{name}");
         }
     };
@@ -272,6 +272,7 @@ fn spend(sent: &mut Sent, ago: u64) {
 #[test]
 fn a_refresh_in_order() {
     const FOUND: &[Asked] = &[FindRefresh, Asked::Device];
+    const JUDGED: &[Asked] = &[FindRefresh, Asked::Device, Asked::Refresh];
     let rows = [
         vec![row(
             "an unknown token",
@@ -289,16 +290,16 @@ fn a_refresh_in_order() {
                 "a late copy",
                 |s| spend(s, 120),
                 (InvalidToken, true),
-                FOUND,
+                JUDGED,
             ),
-            row("a reuse", |s| spend(s, 121), (Reused, true), FOUND),
+            row("a reuse", |s| spend(s, 121), (Reused, true), JUDGED),
         ],
         state_rows(FOUND),
         vec![row(
             "too many live access tokens",
             |_| {},
             (Wait(900), true),
-            &[FindRefresh, Asked::Device, Asked::Refresh],
+            JUDGED,
         )],
     ];
     in_order(&rows, refresh, |s| {

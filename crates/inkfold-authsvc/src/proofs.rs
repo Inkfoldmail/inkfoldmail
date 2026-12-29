@@ -104,6 +104,12 @@ impl Proofs {
         Arc::clone(account)
     }
 
+    /// How many accounts have a state.
+    #[cfg(test)]
+    pub(crate) fn states(&self) -> usize {
+        self.map().len()
+    }
+
     /// Held only to look an account up, never while a proof is checked.
     fn map(&self) -> MutexGuard<'_, BTreeMap<AccountId, Arc<AccountProofs>>> {
         self.accounts.lock().unwrap_or_else(PoisonError::into_inner)

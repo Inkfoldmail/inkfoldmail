@@ -90,6 +90,12 @@ pub struct State {
     pub before: Option<(Asked, Change)>,
     /// Leaves out the comparison of the record, to show that the tests notice.
     pub forgets_the_record: bool,
+    /// Lets any live token change the password.
+    pub forgets_the_origin: bool,
+    /// Finds access tokens that have expired.
+    pub ignores_the_time: bool,
+    /// Finds this access token whatever was asked for, as after an answer that was left unread.
+    pub mixes_up: Option<TokenHash>,
 }
 
 type Numbers = Vec<[u8; 32]>;
@@ -199,6 +205,7 @@ impl State {
         let access = self.tokens[&device].0.access(token, now);
         match access.unwrap().origin {
             Origin::Login => Ok(device),
+            Origin::Refresh if self.forgets_the_origin => Ok(device),
             Origin::Refresh => Err(PasswordRefusal::NotFromLogin),
         }
     }
@@ -236,6 +243,8 @@ impl Devices for Store {
 impl Tokens for Store {
     async fn find_access(&self, token: &TokenHash, now: u64) -> Result<Option<Access>, Failure> {
         let state = self.asked(Asked::FindAccess, Some(now)).await?;
+        let now = if state.ignores_the_time { 0 } else { now };
+        let token = state.mixes_up.as_ref().unwrap_or(token);
         Ok(state.owner(token, now).map(|device| {
             let tokens = &state.tokens[&device].0;
             let access = tokens.access(token, now).unwrap();
@@ -485,6 +494,9 @@ impl Vault {
             fails: None,
             before: None,
             forgets_the_record: false,
+            forgets_the_origin: false,
+            ignores_the_time: false,
+            mixes_up: None,
         })));
         let settings = Settings {
             max_entries: 1024,

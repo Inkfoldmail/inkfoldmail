@@ -268,3 +268,62 @@ fn a_body_that_is_not_the_signed_one_changes_nothing_and_uses_the_jti() {
     proof.body = BODY.to_vec();
     assert_eq!(send(&proof), BAD);
 }
+
+// The clock is behind the account's time in both.
+#[test]
+fn inv_4_an_expired_spent_token_revokes_nobody_while_the_clock_is_behind() {
+    let (vault, first) = spent();
+    let end = NOW + RULES.refresh_seconds;
+    let stored = vault.stored();
+    let proof = vault.proof(None, "/auth/refresh", end + 10);
+    let sent = vault.send_refresh(PHONE, &first.refresh_token, &proof, end - 10);
+    assert_eq!(refusal(sent), INVALID);
+    assert_eq!(vault.stored(), stored);
+}
+
+#[test]
+fn a_reuse_is_noticed_while_the_clock_is_behind() {
+    for state in [AccountState::Active, AccountState::Suspended] {
+        let (vault, first) = spent();
+        vault.state().set_state(state);
+        let proof = vault.proof(None, "/auth/refresh", NOW + 200);
+        let sent = vault.send_refresh(PHONE, &first.refresh_token, &proof, NOW + 100);
+        assert_eq!(refusal(sent), REUSED);
+    }
+}
+
+#[test]
+fn inv_4_a_spent_token_never_gives_a_pair_to_a_suspended_account() {
+    type Event = fn(&mut State, &Pair, u64);
+    // What can come between the find and the refresh.
+    let events: [Event; 6] = [
+        |_, _, _| {},
+        |state, _, now| drop(state.log_in(PHONE, now)),
+        |state, newest, now| {
+            drop(state.refresh(PHONE, &TokenHash::of(&newest.refresh_token), now));
+        },
+        |state, newest, now| spend(state, newest, now),
+        |state, newest, now| {
+            state
+                .log_out(&TokenHash::of(&newest.access_token), now)
+                .unwrap();
+        },
+        |state, _, _| state.change_record(b"another record"),
+    ];
+    let end = RULES.refresh_seconds;
+    for event in events {
+        for (clock, time) in [(0, 0), (0, 121), (121, 121), (0, end), (end - 1, end + 9)] {
+            let (vault, first) = Vault::logged_in();
+            let newest = good(vault.refresh(&first.refresh_token, NOW));
+            assert_eq!(vault.uses(&newest.access_token, NOW), None);
+            vault.state().set_state(AccountState::Suspended);
+            let proof = vault.proof(None, "/auth/refresh", NOW + time);
+            let change = move |state: &mut State| event(state, &newest, NOW);
+            vault.state().before = Some((Asked::Refresh, Box::new(change)));
+            let sent = vault.send_refresh(PHONE, &first.refresh_token, &proof, NOW + clock);
+            let answer = refusal(sent);
+            assert!(answer == INVALID || answer == REUSED, "{answer:?}");
+            assert!(vault.state().before.is_none());
+        }
+    }
+}

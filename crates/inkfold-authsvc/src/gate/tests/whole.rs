@@ -30,7 +30,11 @@ fn fail(call: Run, asked: Asked, failure: Failure) -> Option<No> {
     let (vault, first) = Vault::logged_in();
     // A pair that nobody has used, so that its use is stored.
     let newest = good(vault.refresh(&first.refresh_token, NOW));
-    let access = &newest.access_token;
+    // A new password needs a token from a login.
+    let access = match call {
+        Run::PasswordStart | Run::PasswordFinish => &first.access_token,
+        _ => &newest.access_token,
+    };
     let gate = &vault.gate;
     let proof = vault.proof(Some(access), "/jmap", NOW);
     let break_it = || vault.state().fails = Some((asked, failure));

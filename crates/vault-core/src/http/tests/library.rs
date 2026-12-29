@@ -49,7 +49,7 @@ fn the_preface_of_http_2_is_closed_without_a_byte() {
 }
 
 /// A request with a head of exactly this many bytes.
-fn head_of(bytes: usize) -> Vec<u8> {
+pub fn head_of(bytes: usize) -> Vec<u8> {
     let short = Request::new("GET", "/jmap/ws").with("A", "").bytes().len();
     let head = Request::new("GET", "/jmap/ws").with("A", "a".repeat(bytes - short));
     assert_eq!(head.bytes().len(), bytes);

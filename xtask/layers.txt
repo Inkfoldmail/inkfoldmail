@@ -28,6 +28,8 @@ allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
+# SCR-037, group C: postcard works on serde's types (card T15c).
+allow inkfold-evp serde
 # Card T15a, for its tests.
 dev-allow inkfold-evp proptest
 # B4 says "core only", so nothing but this (task card T08).

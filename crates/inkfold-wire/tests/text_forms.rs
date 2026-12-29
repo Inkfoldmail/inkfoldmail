@@ -141,7 +141,7 @@ fn assert_no_key<T: Text + Ord>(texts: &[&str]) {
     }
 }
 
-const NO_ACCOUNT: [&str; 14] = [
+const NO_ACCOUNT: [&str; 18] = [
     "00010203-0405-0607-0809-0A0B0C0D0E0F",
     "000102030405060708090a0b0c0d0e0f",
     "{00010203-0405-0607-0809-0a0b0c0d0e0f}",
@@ -153,6 +153,11 @@ const NO_ACCOUNT: [&str; 14] = [
     "00010203-04050-607-0809-0a0b0c0d0e0f",
     "00010203-0405-06070-809-0a0b0c0d0e0f",
     "00010203-0405-0607-08090-a0b0c0d0e0f",
+    // A digit in the place of each hyphen, and nothing else wrong.
+    "00010203a0405-0607-0809-0a0b0c0d0e0f",
+    "00010203-0405a0607-0809-0a0b0c0d0e0f",
+    "00010203-0405-0607a0809-0a0b0c0d0e0f",
+    "00010203-0405-0607-0809a0a0b0c0d0e0f",
     "00010203-0405-0607-0809-0a0b0c0d0e0g",
     "a1",
     "install",
@@ -390,6 +395,18 @@ fn the_ids_and_the_state_are_keys_of_a_map() {
     assert_no_key::<EmailId>(&NO_EMAIL);
     assert_no_key::<MailboxId>(&NO_MAILBOX);
     assert_no_key::<State>(&NO_STATE);
+}
+
+/// By number and not by text, in which `e10` comes before `e2`.
+#[test]
+fn numbered_ids_and_states_are_ordered_by_number() {
+    let json = |letter: char| format!(r#"{{"{letter}2":true,"{letter}10":true}}"#);
+    let emails = BTreeMap::from([(email(32), true), (email(2), true)]);
+    assert_eq!(written(&emails), json('e'));
+    let mailboxes = BTreeMap::from([(mailbox(32), true), (mailbox(2), true)]);
+    assert_eq!(written(&mailboxes), json('m'));
+    let states = BTreeMap::from([(state(32), true), (state(2), true)]);
+    assert_eq!(written(&states), json('s'));
 }
 
 #[test]

@@ -2,11 +2,13 @@
 
 use crate::text::{TextForm, text_form};
 
-/// Bytes of any length. Not for a secret: nothing here is wiped.
+/// Bytes of any length. Not for a secret: nothing here is wiped. `==` is not constant time, so it compares no
+/// secrets.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Bytes(pub Vec<u8>);
 
-/// Exactly `N` bytes: `edgeSig` is a `FixedBytes<64>`. Not for a secret: nothing here is wiped.
+/// Exactly `N` bytes: `edgeSig` is a `FixedBytes<64>`. Not for a secret: nothing here is wiped. `==` is not
+/// constant time, so it compares no secrets.
 #[derive(Clone, PartialEq, Eq)]
 pub struct FixedBytes<const N: usize>(pub [u8; N]);
 
@@ -35,7 +37,7 @@ impl<const N: usize> TextForm for FixedBytes<N> {
 
 fn base64url(bytes: &[u8]) -> String {
     const LETTERS: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
-    let mut text = String::new();
+    let mut text = String::with_capacity(bytes.len().div_ceil(3) * 4);
     for chunk in bytes.chunks(3) {
         let mut three = [0; 3];
         three[..chunk.len()].copy_from_slice(chunk);
@@ -52,7 +54,7 @@ fn base64url(bytes: &[u8]) -> String {
 
 /// The other way. None for any text that [`base64url`] does not write.
 fn decode(text: &str) -> Option<Vec<u8>> {
-    let mut bytes = Vec::new();
+    let mut bytes = Vec::with_capacity(text.len() * 3 / 4);
     // Bits that are read and not yet written, fewer than 8 of them after each letter.
     let (mut held, mut bits) = (0_u16, 0);
     for letter in text.bytes() {

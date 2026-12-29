@@ -2,42 +2,45 @@
 #
 #   allow <crate> <dependency>...   <crate> may depend directly on these, and on nothing else.
 #                                   A crate may have several lines; they add up.
+#   dev-allow <crate> <dependency>...  <crate> may have these as dev-dependencies, and in no other way.
 #   dev-only <crate>                any crate may use <crate> as a dev-dependency, and in no other way.
 #   never <crate> <target>          <crate> must not reach <target> through any chain of first-party
 #                                   crates, whatever the allow lines say. Dev-dependencies don't count.
 #
 # A crate with no allow line may depend on nothing. Changing this file changes the architecture: a
-# task card must ask for the line.
+# task card must ask for the line. A comment has a line of its own.
 
 allow inkfold-wire serde serde_json
 # A dev-dependency (task card T02), and it must stay one.
-allow inkfold-wire proptest
+dev-allow inkfold-wire proptest
 allow inkfold-crypto hpke-rs chacha20poly1305 hkdf sha2 blake3 argon2 ed25519-dalek zeroize
 # Not in B4: task card T04. hpke-rs-crypto holds the provider trait that generates a key pair;
 # getrandom is for wasm32 only.
 allow inkfold-crypto hpke-rs-crypto getrandom
 allow inkfold-envelope inkfold-crypto inkfold-wire
 allow inkfold-pgp pgp
-# SCR-017: rand only as the operating system's random source. proptest is a dev-dependency (card T06).
-allow inkfold-pgp rand proptest
+# SCR-017: rand only as the operating system's random source.
+allow inkfold-pgp rand
+# Card T06, for its tests.
+dev-allow inkfold-pgp proptest
 # SCR-017: log only for its feature that compiles out the log calls of pgp, which print user ids.
 allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
-# B4 says "core only": this one is a dev-dependency (task card T08) and must stay one.
-allow inkfold-smtp-codec proptest
+# B4 says "core only", so nothing but this (task card T08).
+dev-allow inkfold-smtp-codec proptest
 allow inkfold-mime-guard mail-parser
-# Dev-dependency of its tests (card T09); this file does not tell the two kinds apart.
-allow inkfold-mime-guard proptest
+# Card T09, for its tests.
+dev-allow inkfold-mime-guard proptest
 allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix
-# Dev-dependency of its tests (card T14a); this file does not tell the two kinds apart.
-allow inkfold-spool proptest
+# Card T14a, for its tests.
+dev-allow inkfold-spool proptest
 allow inkfold-ingest inkfold-store inkfold-evp
 allow inkfold-store rusqlite
-# Dev-dependency of its tests (card T16a); this file does not tell the two kinds apart.
-allow inkfold-store proptest
+# Card T16a, for its tests.
+dev-allow inkfold-store proptest
 allow inkfold-tenancy rusqlite
 allow inkfold-jmap inkfold-store inkfold-tenancy axum
 allow inkfold-admin-api inkfold-tenancy
@@ -69,7 +72,8 @@ never vault-auth inkfold-crypto
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json
 
-# Not in B4: task card T12a. proptest is a dev-dependency and must stay one.
-allow edge-smtpd inkfold-smtp-codec inkfold-obs tokio proptest
+# Not in B4: task card T12a, proptest for its tests.
+allow edge-smtpd inkfold-smtp-codec inkfold-obs tokio
+dev-allow edge-smtpd proptest
 # Not in B4: dev-dependencies of task card T10.
-allow inkfold-authcheck proptest serde_json
+dev-allow inkfold-authcheck proptest serde_json

@@ -166,9 +166,14 @@ const OF_SUBMISSION: [Member; 6] = [
     ("failure", Both, r#""refused""#),
     ("updated", BeLeftOut, "1778803200"),
 ];
-const KEY: [Member; 2] = [
+/// 213 bytes.
+const ARKS: &str = r#""AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA""#;
+const KEY: [Member; 5] = [
     ("id", Neither, r#""singleton""#),
     ("submissionKey", Both, r#""AQID""#),
+    ("keyBundle", Both, r#""AQID""#),
+    ("signedDeviceList", Both, r#""AQID""#),
+    ("wrappedArks", Both, ARKS),
 ];
 
 #[test]
@@ -249,7 +254,7 @@ fn a_get_asks_for_the_members_of_its_object() {
         &OF_SUBMISSION,
         &["blobId", "keyId"],
     );
-    assert_get::<KeyGet>((r#"["singleton","m1"]"#, BeNull), &KEY, &["keyBundle"]);
+    assert_get::<KeyGet>((r#"["singleton","m1"]"#, BeNull), &KEY, &["KeyBundle"]);
 }
 
 #[test]

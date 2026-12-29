@@ -3,9 +3,10 @@
 use std::collections::BTreeMap;
 
 use inkfold_wire::{
-    Cancel, EmailFilter, EmailId, EmailObject, EmailPatch, EmailProperty, EmailQuery,
-    EmailQueryAnswer, EmailSortProperty, EncName, KeyObject, KeyProperty, Keyword, MailboxObject,
-    MailboxProperty, MailboxRole, MailboxSort, RecipientCount, SubmissionCreate, SubmissionFailure,
+    AliasProperty, AliasState, Cancel, DeviceProperty, EmailFilter, EmailId, EmailObject,
+    EmailPatch, EmailProperty, EmailQuery, EmailQueryAnswer, EmailSortProperty, EncName, KeyObject,
+    KeyProperty, Keyword, Kill, MailboxObject, MailboxProperty, MailboxRole, MailboxSort,
+    PushProperty, QuotaProperty, RecipientCount, SubmissionCreate, SubmissionFailure,
     SubmissionPatch, SubmissionProperty, SubmissionState, ThreadObject, ThreadProperty, Updated,
     write,
 };
@@ -115,6 +116,21 @@ fn a_property_is_that_of_its_variant() {
         SubmissionProperty::Updated => "updated",
         KeyProperty::Id => "id",
         KeyProperty::SubmissionKey => "submissionKey",
+        KeyProperty::KeyBundle => "keyBundle",
+        KeyProperty::SignedDeviceList => "signedDeviceList",
+        KeyProperty::WrappedArks => "wrappedArks",
+        QuotaProperty::Id => "id",
+        QuotaProperty::Used => "used",
+        QuotaProperty::HardLimit => "hardLimit",
+        DeviceProperty::Id => "id",
+        DeviceProperty::EncName => "encName",
+        DeviceProperty::Created => "created",
+        DeviceProperty::Revoked => "revoked",
+        DeviceProperty::Cert => "cert",
+        PushProperty::Id => "id",
+        AliasProperty::Id => "id",
+        AliasProperty::State => "state",
+        AliasProperty::EncLabel => "encLabel",
     }
 }
 
@@ -143,6 +159,9 @@ fn a_value_gives_its_own_text() {
         SubmissionFailure::Refused => "refused",
         SubmissionFailure::Undelivered => "undelivered",
         Cancel::Canceled => "canceled",
+        AliasState::Active => "active",
+        AliasState::Killed => "killed",
+        Kill::Killed => "killed",
     }
 }
 

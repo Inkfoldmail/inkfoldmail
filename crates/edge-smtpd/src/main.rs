@@ -21,6 +21,11 @@ mod envelope;
 mod listener;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "card T12c4 calls the guard in a session")
+)]
+mod mime;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod order;

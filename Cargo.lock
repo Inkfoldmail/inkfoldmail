@@ -962,6 +962,12 @@ version = "0.0.0"
 [[package]]
 name = "edge-smtpd"
 version = "0.0.0"
+dependencies = [
+ "inkfold-obs",
+ "inkfold-smtp-codec",
+ "proptest",
+ "tokio",
+]
 
 [[package]]
 name = "edge-spool"
@@ -1743,10 +1749,16 @@ dependencies = [
 [[package]]
 name = "inkfold-spool"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-store"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-tenancy"

@@ -124,7 +124,10 @@ fn short_rsa_key() -> Vec<u8> {
     };
     let algorithm = b"\x30\x0d\x06\x09\x2a\x86\x48\x86\xf7\x0d\x01\x01\x01\x05\x00";
     let body = [b"\x02\x01\x00", &algorithm[..], &long(4, &key)].concat();
-    long(0x30, &body)
+    let whole = long(0x30, &body);
+    // The same container as that of the key that is taken, so only the key can be what is refused.
+    assert_eq!(whole[4..24], rsa_key()[4..24]);
+    whole
 }
 
 /// The `SubjectPublicKeyInfo` of [`rsa_key`].

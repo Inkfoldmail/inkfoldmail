@@ -137,7 +137,7 @@ fn inv_7_no_log_line_and_no_debug_text_holds_mail_or_a_dkim_signature() {
         });
         let mut client = running.connect();
         client.ask_dkim(&request);
-        // The hash with another first byte, a wrong field, and a broken frame.
+        // A name in upper case, and a type that is unknown.
         let mut wrong = request.clone();
         wrong[60] = b'F';
         client.ask_dkim(&wrong);

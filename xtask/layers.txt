@@ -23,6 +23,8 @@ allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
+# B4 says "core only": this one is a dev-dependency (task card T08) and must stay one.
+allow inkfold-smtp-codec proptest
 allow inkfold-mime-guard mail-parser
 allow inkfold-authcheck mail-auth hickory-resolver
 allow inkfold-spool rustix

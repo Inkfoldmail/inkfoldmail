@@ -13,6 +13,8 @@ publish = false
 [workspace.lints.rust]
 unsafe_code = "forbid"
 unused_must_use = "deny"
+# `cargo kani` sets it to compile the proofs.
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
 
 [workspace.lints.clippy]
 all = { level = "deny", priority = -1 }

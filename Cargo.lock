@@ -1157,6 +1157,9 @@ version = "0.0.0"
 [[package]]
 name = "inkfold-smtp-codec"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-spool"

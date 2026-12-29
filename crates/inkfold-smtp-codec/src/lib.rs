@@ -1,3 +1,19 @@
 #![forbid(unsafe_code)]
 #![no_std]
-//! Hand-written line, command and DATA framer (`core` only) (spec B4). Empty until its task card.
+//! The server side of SMTP framing: turns the bytes of a client on port 25 into commands and message
+//! data (spec B5.1). `core` only: no allocation, no I/O, no clock, no dependencies.
+//!
+//! `SPEC.md` next to this crate says what it promises and what it leaves to the session.
+//!
+//! No type that holds client bytes implements `Debug`, so that an address cannot reach a log by
+//! accident (INV-7).
+
+mod budget;
+mod codec;
+mod command;
+mod error;
+
+pub use budget::Budget;
+pub use codec::{COMMAND_LINE, Codec, Event};
+pub use command::{Command, Envelope, Parameter};
+pub use error::Error;

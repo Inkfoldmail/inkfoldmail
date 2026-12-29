@@ -163,6 +163,17 @@ impl Messages for FakeMessages {
     }
 }
 
+/// A store with a defect.
+pub struct Panics;
+
+impl Messages for Panics {
+    type Message = FakeMessage;
+
+    async fn begin(&mut self, _: Envelope) -> FakeMessage {
+        panic!("a defect in the store")
+    }
+}
+
 impl FakeMessage {
     fn text(&self) -> String {
         self.kept.escape_ascii().to_string()

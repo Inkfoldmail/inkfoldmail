@@ -6,6 +6,7 @@ pub mod fakes;
 mod limits;
 mod log;
 mod messages;
+mod place;
 mod properties;
 mod replies;
 mod runtime;

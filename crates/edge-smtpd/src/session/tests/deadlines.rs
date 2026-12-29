@@ -8,7 +8,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 use tokio::task::JoinHandle;
 use tokio::time::{Instant, sleep};
 
-use super::fakes::{NoTls, Run, Seen, World, paused};
+use super::fakes::{NoTls, PEER, Run, Seen, World, paused, settings};
 use crate::ports::Upgrade;
 
 /// tokio's timers fire up to a millisecond late.
@@ -234,7 +234,8 @@ fn inv_5_the_end_of_a_connection_is_bounded() {
         client.expect("554 5.5.2").await;
         let start = Instant::now();
         let mut sent = 0;
-        while client.stream.write_all(b"a").await.is_ok() {
+        // One byte too many ends the loop as well, so that a missing bound fails and does not hang.
+        while sent <= 65_536 && client.stream.write_all(b"a").await.is_ok() {
             sent += 1;
         }
         assert_eq!(sent, 65_536);
@@ -248,6 +249,24 @@ fn inv_5_the_end_of_a_connection_is_bounded() {
         drop(client.stream);
         client.session.await.unwrap();
         assert_eq!(start.elapsed(), Duration::ZERO);
+    });
+}
+
+/// SCR-029, rule 16: the reply at the door gets one try and no wait.
+#[test]
+fn inv_5_a_client_turned_away_that_never_reads_is_closed_at_once() {
+    paused(async {
+        let settings = settings();
+        let enter = |_| settings.admission.enter(PEER).unwrap();
+        let _places: Vec<_> = (0..5).map(enter).collect();
+        // The reply does not fit.
+        let (_client, server) = duplex(1);
+        let start = Instant::now();
+        let mut no_tls = NoTls(PhantomData);
+        Run::new()
+            .serve_from(&settings, PEER, server, &mut no_tls)
+            .await;
+        assert!(start.elapsed() <= TICK, "{:?}", start.elapsed());
     });
 }
 

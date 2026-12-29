@@ -14,7 +14,7 @@ use crate::admission::Admission;
 use crate::envelope::Envelope;
 use crate::ports::{Message, Outcome};
 use crate::session::tests::fakes::{
-    FakeMessage, FakeMessages, FakeRecipients, NoTls, Seen, World, paused,
+    FakeMessage, FakeMessages, FakeRecipients, NoTls, Panics, Seen, World, paused,
 };
 
 const GREETING: &str = "220 edge.example\r\n";
@@ -341,55 +341,87 @@ fn a_place_is_taken_until_the_socket_is_closed() {
     });
 }
 
-/// A stand-in that fails three times, has one client, and then waits. It notes when it is asked.
-struct Failing(Arc<std::sync::Mutex<Vec<Instant>>>, Option<DuplexStream>);
+/// A panic is a defect of ours, and it takes only its own connection with it.
+#[test]
+fn a_session_that_panics_ends_no_other() {
+    on_loopback(async {
+        let edge = Edge::with(5, Outcome::Stored, |listener| listener, |_| Panics).await;
+        let mut other = edge.opened().await;
+        let mut panics = edge.opened().await;
+        panics.send("DATA\r\n").await;
+        panics.expect_last("").await;
+        other.say(&[("NOOP\r\n", "250 2.0.0\r\n"), QUIT]).await;
+        drop(other);
+        edge.wait_until_free().await;
+        edge.greeted().await;
+    });
+}
+
+/// A stand-in that fails with each of these errors, has one client, and then waits. It notes when it is asked.
+struct Failing {
+    errors: std::vec::IntoIter<ErrorKind>,
+    client: Option<DuplexStream>,
+    asked: Arc<std::sync::Mutex<Vec<Instant>>>,
+}
 
 impl Listener for Failing {
     type Stream = DuplexStream;
 
     async fn accept(&mut self) -> io::Result<(DuplexStream, IpAddr)> {
-        let asked = {
-            let mut asked = self.0.lock().unwrap();
-            asked.push(Instant::now());
-            asked.len()
-        };
-        if asked <= 3 {
-            return Err(io::Error::other("no file descriptor is left"));
+        self.asked.lock().unwrap().push(Instant::now());
+        if let Some(error) = self.errors.next() {
+            return Err(error.into());
         }
-        match self.1.take() {
+        match self.client.take() {
             Some(stream) => Ok((stream, Ipv4Addr::LOCALHOST.into())),
             None => std::future::pending().await,
         }
     }
 }
 
-#[test]
-fn an_accept_that_fails_neither_ends_the_loop_nor_spins_it() {
+/// When the loop asks for a connection, in milliseconds. The client that comes after the errors is served.
+fn asked_at(errors: Vec<ErrorKind>) -> Vec<u128> {
     paused(async {
         let asked = Arc::default();
         let (mut client, server) = duplex(64);
-        let listener = Failing(Arc::clone(&asked), Some(server));
-        let world = World::default();
-        let ports = move || {
-            let messages = FakeMessages {
-                world: world.clone(),
-                outcome: Outcome::Stored,
-                delay: Duration::ZERO,
-            };
-            (FakeRecipients(world.clone()), messages, NoTls(PhantomData))
+        let listener = Failing {
+            errors: errors.into_iter(),
+            client: Some(server),
+            asked: Arc::clone(&asked),
+        };
+        let ports = || {
+            let recipients = FakeRecipients(World::default());
+            (recipients, Panics, NoTls(PhantomData))
         };
         let start = Instant::now();
         tokio::spawn(listen(listener, settings(5), ports));
         let mut greeting = [0; GREETING.len()];
         client.read_exact(&mut greeting).await.unwrap();
         assert_eq!(greeting, GREETING.as_bytes());
-        // The next is asked for without a pause. tokio's timers fire up to a millisecond late.
-        let at: Vec<_> = asked
-            .lock()
-            .unwrap()
-            .iter()
-            .map(|at| (*at - start).as_millis() / 10 * 10)
-            .collect();
-        assert_eq!(at, [0, 1_000, 2_000, 3_000, 3_000]);
-    });
+        // tokio's timers fire up to a millisecond late.
+        let asked = asked.lock().unwrap();
+        let at = |at: &Instant| (*at - start).as_millis() / 10 * 10;
+        asked.iter().map(at).collect()
+    })
+}
+
+#[test]
+fn an_accept_that_fails_neither_ends_the_loop_nor_spins_it() {
+    // The one after the client is asked for without a pause.
+    assert_eq!(
+        asked_at(vec![ErrorKind::Other; 3]),
+        [0, 1_000, 2_000, 3_000, 3_000]
+    );
+}
+
+/// Otherwise one peer could hold up all the others, a second at a time.
+#[test]
+fn an_error_of_one_connection_does_not_pause_the_loop() {
+    for error in [
+        ErrorKind::ConnectionAborted,
+        ErrorKind::ConnectionReset,
+        ErrorKind::Interrupted,
+    ] {
+        assert_eq!(asked_at(vec![error; 3]), [0; 5], "{error}");
+    }
 }

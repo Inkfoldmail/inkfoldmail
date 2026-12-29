@@ -104,7 +104,8 @@ pub async fn serve<R: Recipients, M: Messages, U: Upgrade>(
     let Some(_place) = settings.admission.enter(peer) else {
         let mut out = Vec::new();
         reply::TOO_MANY_SESSIONS.write(&settings.name, &mut out);
-        // One try and no `linger`: a client that has no place must not hold anything open.
+        // One try for the write (SCR-029, rule 16), and no `linger`: this client has no place, so nothing would
+        // bound the sockets that linger.
         within(record.started, close(&mut stream, &out)).await;
         record.end = End::TooManySessions;
         return;

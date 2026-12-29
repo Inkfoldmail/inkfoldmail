@@ -111,7 +111,7 @@ SCR-045 stands without a change: Ed25519, `EdDSA`, the same claims.
 | INV-4 | Holds. Every request has a proof by a registered key, the handshake too |
 | INV-5, 7, 11 | Hold. The vault gets no new reader, no new secret and no new way in |
 | INV-10 | Not touched |
-| INV-12 | Holds when the publisher is not an owner or admin of the install. Otherwise see "Conflicts with invariants" |
+| INV-12 | Holds. No role gains a way to another account's ARK through the edge, the vault or the admin tools. Who publishes the client is trusted outside any role: see "A limit to tell the members" |
 | INV-15 | "Updates install only after threshold-verified metadata". **The CTO's reading:** it covers the edge and vault programs (B5.12). A client from a store is updated by the store |
 
 *Judgment*, medium confidence for (1), high for no recovery words. What would change it: members who have no other device.
@@ -251,9 +251,12 @@ Stopped on these; no text is proposed.
 |---|---|---|
 | 1 | The vault serves the client | INV-12: "no role can obtain another account's ARK", and the residual of A9, an admin with host root: "never past mail". Whoever has the host could change the page and take both. INV-3: "The vault never holds an unwrapped private key, ARK, AIK or MEK": with a changed page, "never" cannot be kept (RC-19) |
 | 2 | The edge serves the client | INV-10: "The edge cannot read stored mail". With a changed page it could |
-| 3 | An operator serves it from a third host | INV-12, as in 1, whenever the operator is an owner or admin |
-| 4 | An owner or admin makes the build of a client, loads it for others or manages their browser | INV-12, as in 3. It holds for a native app too. **For the CTO:** a pilot in which one person is operator and publisher is this case |
-| 5 | Any browser client in public mode | No invariant; B5.11's certificate before any HTTP byte. Left as it is |
+| 3 | An operator serves it from a third host | INV-12, as in 1, whenever the operator is an owner or admin. The site sends the code anew at each load, can send other code to one member alone, and leaves nothing to compare |
+| 4 | Any browser client in public mode | No invariant; B5.11's certificate before any HTTP byte. Left as it is |
+
+## A limit to tell the members
+
+**The CTO's reading of INV-12, 2026-12-29:** it binds the roles that the system gives. No role may gain a way to another account's ARK through the edge, the vault or the admin tools, and that holds here. Whoever publishes a member's client is trusted outside any role, for a native app as for an extension. No design here can remove that, so it must be told. **Before real mail, every member of an install whose operator also makes or hands out the client is told in plain words that this person could take their key.** The text of INV-12 is not changed.
 
 ## What this does not decide
 
@@ -261,13 +264,14 @@ The device link (ADR-009, proposed); O-08; O-31 and how a pin changes; the toolk
 
 ## Questions
 
-For the CTO, each with the recommendation above: a to h; that a browser never takes recovery words; row 4 of the conflicts.
+For the CTO, each with the recommendation above: a to h; that a browser never takes recovery words.
 
 **Only the CEO can answer:**
 1. **Is an extension that is installed once acceptable, or must it be a page at an address? Asked on 2026-12-29, not answered.** Recommendation: the extension. A page means row 3 of point a with its words to the member, and b2. A page from the vault or the edge would need a changed invariant; not recommended.
 2. Accounts at the extension stores, and at the stores and signing services of the native platforms, with their cost. Not needed for development.
 3. The host name of the vault, its DNS and an authority for its certificate (G5).
 4. Whether V1 has the browser client, and whether the pilot waits for it.
+5. To weigh at the approval to carry real mail: "A limit to tell the members", and that the members were told.
 
 ## Not checked
 

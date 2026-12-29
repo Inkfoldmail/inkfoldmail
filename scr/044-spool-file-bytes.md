@@ -3,14 +3,17 @@
 - Status: Draft. It changes nothing until it is accepted. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: CTO (Fable 5.2), drafted by an agent (Opus 5.6)
-- Spec sections changed: B5.3, "Spool file"; B7, one added sentence
-- Protected parts touched: B0.9, "the spool write order and EVP semantics (B5.3)". The write order and EVP stay as
-  they are; this fixes the file that the write order writes
+- Spec sections changed: B5.3, "Spool file"; B7, two added sentences
+- Protected parts touched: B0.9, "the spool write order and EVP semantics (B5.3)" and "protocol compatibility rules (B7)".
+  The write order and EVP stay as they are; this fixes the file that the write order writes, and adds the spool file to
+  the version rule of B7
 - Human review needed: the CTO accepts it under the CEO's delegation (`CLAUDE.md`, the SCR rule), after a Fable 5.2 check.
   The trailer uses a hash, so the review of B6.9 stays owed before real mail. **Not reviewed by a cryptographer**
-- Sources: task card T14, OP-6, OP-7, OP-8, OP-20 and OP-21; SCR-032; SCR-036 (decisions 2, 6 and 8, and "Should the spool
-  file header follow?"); SCR-037 part 1, group E; SCR-042 (changes 1 to 3; "Still open for the cards", point 4); the
-  code of T14a on `main` at `169bf53`; `spec/crypto.md` (draft), O-38; finding AF-02; ADR-019 (proposed), points 1 and 2
+- Sources: task card T14, OP-6, OP-7, OP-8, OP-13, OP-14 and OP-18 to OP-22; SCR-007 (Change 2); SCR-032; SCR-036
+  (decisions 1, 2 and 4 to 8, and "Should the spool file header follow?"); SCR-037 part 1, group E, and part 2, group H;
+  SCR-042 (changes 1 to 3; "Still open for the cards", point 4); the code of T14a on `main` at `169bf53`; `spec/crypto.md`
+  (draft), O-38; findings AF-02 and AF-03; ADR-019 (proposed), points 1 and 2; the draft of card T17 (branch
+  `37-card-t17`), OP-13; the Fable 5.2 check of this request, 2026-12-29, and the CTO's rulings on it
 
 ## Summary
 
@@ -55,7 +58,7 @@ SCR-036 recommended "`hdr_len` is big-endian." and that sentence was not accepte
 
 ## The decisions
 
-All are recommendations until this request is accepted.
+All are recommendations until this request is accepted. The CTO's rulings of 2026-12-29 on the check are worked in.
 
 ### 1. The header is fixed fields in the order of the structure
 
@@ -82,8 +85,9 @@ bytes of the account are those of SCR-036, decision 6.
 ### 2. `ver` is 1, and it stands at the same place for ever
 
 **`ver` is `0x01`. The magic, `hdr_len` and `ver` keep their place and form in every version, so `ver` is always the
-seventh byte. A reader looks at it before it judges `hdr_len` or any other field, and refuses any other value. The request that brings a new value says how the files of the
-version before it that still wait are read.**
+seventh byte. A reader takes the magic first, then `ver`, and only then judges `hdr_len` or any other
+field. It refuses any other value. The request that brings a new value says how the files of the version before it that
+still wait are read.**
 
 - *The value.* No text gives it. B5.2 has "`ver 0x01`" for the envelope and "`v: 1`" for the routing record. *Judgment*: the
   same here.
@@ -106,8 +110,10 @@ byte before it, from the first byte of the magic to the last byte of `previews`.
 - *The input.* Every byte before it, so that any changed byte shows.
 
 **What it proves.** It finds damage: a cut file, a changed byte, a part that is missing. **It does not prove who wrote the
-file.** Whoever can write to the spool can compute it. The edge seal (B5.2 step 7) is what shows origin; it does not
-cover the previews, `ver` or `hdr_len`, and nothing here checks it.
+file.** Whoever can write to the spool can compute it. The edge seal (B5.2 step 7) is what shows origin. It covers
+`pkesk`, `seipd`, `envelope`, `routing` and the epoch, and nothing else in the file; nothing here checks it.
+
+**The trailer is never used as an id or to find equal content.** B9 marks "BLAKE3 deduplication" as AVOID.
 
 | Reading | For an engineer | For a later version |
 |---|---|---|
@@ -135,31 +141,53 @@ hexadecimal in the 8-4-4-4-12 form with hyphens, and `.vsp`. No other text is th
 
 *What follows for a start.* SCR-042, change 1: "A record is a regular file with the name of a record." So a file such as
 `tmp/a.vsp` is no record any more. A start leaves it, counts it and reports it.
+The same holds in `ready`: such a file is not listed, not taken and not sent, and it is counted and reported. No spool has been
+written with T14a's wider names, since `edge-spool` has an empty `main`, so no accepted mail is stranded.
 
 *Judgment*, high confidence.
 
 ### 5. A file that is refused is kept
 
-**A reader refuses a file, and hands out no byte of its parts, if any line of this table holds. No refusal deletes,
-renames or changes the file.** The file length is compared in 64-bit numbers before a part is read.
+**A reader refuses a file, and hands out no byte of its parts, if any line of this table holds. It checks them in
+this order and stops at the first. No refusal deletes, renames or changes the file.** Every length is compared as a 64-bit number.
 
-| Refused | Reported as | What it protects (B1.2) |
+| Refused, in this order | Reported as | What it protects (B1.2) |
 |---|---|---|
-| A wrong magic, or, once `ver` is seen to be 1, a `hdr_len` below 117 | damaged | INV-5: nothing is read on the word of a file that is not ours |
-| Another `ver` | unknown version | INV-5: no field is read whose bound is not known (*judgment*). The nearer rule is B7's |
+| A file shorter than 4 + 2 + 1 = 7 bytes | damaged | INV-5: no read runs past the end of the file |
+| A wrong magic | damaged | INV-5: nothing is read on the word of a file that is not ours |
+| Another `ver`, whatever `hdr_len` says | unknown version | INV-5: no field is read whose bound is not known (*judgment*). The nearer rule is B7's |
+| A `hdr_len` below 117 | damaged | INV-5: the fixed fields are all there |
+| A file shorter than 4 + 2 + `hdr_len` + 32 bytes | damaged | INV-5: nothing is reserved for a header that the file cannot hold |
 | Ids in the header that are not those of the name | damaged | No invariant in so many words. INV-11 is the nearest, and its text is about databases. The rule keeps an `Ack` for one pair from ending the record of another (SCR-042: "An `Ack` ends the taken record of this opening that has its id") |
-| A file that is shorter or longer than 4 + 2 + `hdr_len` + the sum of `lens` + 32 bytes | damaged | INV-5: `lens` cannot make the reader read or reserve more than the file has |
+| A file whose length is not 4 + 2 + `hdr_len` + the sum of `lens` + 32 bytes | damaged | INV-5: `lens` cannot make the reader read or reserve more than the file has |
 | A wrong trailer | damaged | No invariant. It serves FR-2 ("seal and deliver to the vault at least once"): damaged bytes are no delivery (*judgment*) |
+
+The smallest file that passes the fifth line has 4 + 2 + 117 + 32 = 155 bytes.
+
+**A file that ends too early is damaged, and never an error of the disk.** Its length is known before a byte is read, so no
+read has to run into the end. If a read ends early all the same, the file is damaged. An error that the disk reports is not
+a refusal: it says nothing about the file, and the record can be tried again.
+
+The reader charges `hdr_len` to its `Budget` before it holds the header, and each piece of a part before it reads it.
+A budget that is used up is no refusal either.
 
 **That the file is kept rests on FR-3 and not on an invariant:** "spool ciphertext for at least 14 days while the vault is
 down". The sender had its `250`. No invariant in B1.2 says that accepted mail is not lost. SCR-042, change 3, has the
-same rule for renames, and card T14a for deletions. The report names no id (INV-7).
+same rule for renames, and card T14a for deletions. The report names no id (*reading* of INV-7: an account id leads
+to an address).
 
-- *A choice: the whole check comes before the first byte is handed out.* The trailer is last, so the file is read once to check
-  it. Recommended (*judgment*, medium confidence). Then either it is read again to be sent, up to 75,563,045 bytes
-  (decision 7), or it is held in memory against the budget of B1.3; that is T14, OP-18. *The other way:* send while checking and
-  break off at a wrong trailer. It saves the second read, and each damaged file closes the link (SCR-036, decision 4: a frame
-  whose rest does not arrive). What would change it: delivery in pieces (AF-03), where the last piece could carry the verdict.
+- *A choice: check first, then read again to send.* The trailer is last, so the file is read once to check it, and nothing is
+  handed out before that. Then it is read a second time, up to 75,563,045 bytes (decision 7). *Judgment*, medium confidence.
+  - If the file is read again to be sent, the second read is not checked. A fault that arises between the two reads is not found on the edge.
+  - *What stands behind it, for the sealed parts:* the edge seal. It covers `pkesk`, `seipd`, `envelope`, `routing` and the
+    epoch, and nothing else in the file. **No text has the vault check it when a record arrives.** B5.5 has it in the weekly `fsck`
+    ("edge signatures"), and B5.1 has the clients trust the result header "only under a valid edge seal signature". By
+    then the `Ack` has ended the spool file. So such a fault is seen late, and not repaired. See open question 3.
+  - *Not taken:* to send while checking and break off at a wrong trailer. It saves the second read, and each damaged file
+    closes the link (SCR-036, decision 4: a frame whose rest does not arrive). What would change it: delivery in pieces
+    (AF-03), where the last piece could carry the verdict.
+  - *Not taken:* to hold the record in memory. B5.3 allows "at most 4 frames in flight", and 4 × 75,497,472 = 301,989,888
+    bytes (288 MiB), against "RSS ≤ 96 MB + 1.5 MB × sessions" (B1.3).
 - *Not taken:* to deliver a damaged file with a mark. No EVP frame has a place for one.
 - *Not taken:* to move it to a directory of its own. That is the rename that SCR-042 forbids.
 - *Cost.* A refused file uses space until somebody ends it. Who may do that is not settled (T14, OP-13).
@@ -169,16 +197,26 @@ same rule for renames, and card T14a for deletions. The report names no id (INV-
 **The order of B5.3 stays. The header is complete before the first byte of the file is written. "Streamed" in B5.2 says how
 the body moves, and does not say that the edge may seal straight into the spool file.**
 
-`lens` needs the length of every part, and `edge_sig` is made over all but the previews (B5.2 step 7). Both are known only
-after the last sealed byte.
+`lens` needs the length of every part, the previews included. `edge_sig` covers `pkesk`, `seipd`, `envelope`, `routing` and the
+epoch, and nothing else in the file (B5.2 step 7). Both are known only after the last sealed byte.
 
 | Reading | For an engineer | For a later version |
 |---|---|---|
-| **(a) The header first (recommended)** | The sealed record waits somewhere before the spool file is begun: in memory, against the budget of B1.3 (AF-02), or in staging (ADR-019, proposed) | Either place can be chosen later. The file does not change |
+| **(a) The header first (recommended)** | The header needs `edge_sig` and `lens`, which are known only after the last sealed byte. So the sealed record waits before the file is begun. In memory, B1.3 cannot hold it for the large buckets (AF-02). ADR-019 (proposed) stages the message before it is sealed, not the sealed record, so no text yet says where a sealed record waits on the disk. T12c4 and OP-14 choose, by a change request of their own. What waits is ciphertext | Either place can be chosen later. The file does not change |
 | (b) Header and trailer at the end | The edge can seal into the file. A reader starts from the end and must seek; T14a's store only appends and reads forward | Changes the order that B5.3 gives |
 | (c) Room left in front and filled in later | A write in the middle of a file, before the sync. T14a's store has none, and the trailer needs a second pass | The same |
 
-*Judgment*, medium confidence. What would change it: staging that turns out too slow or too large, when T12c measures it.
+**The cost: every record is written or made twice.** Once to learn `lens` and `edge_sig`, and once into the spool file.
+- *Why not in memory:* a sealed record of the largest bucket has at least 64 × 1,048,576 = 67,108,864 bytes, against the
+  1.5 MB that B1.3 gives for a session (*judgment*: it cannot hold them).
+- *Making it twice* gives the same bytes only if the random values of the first time are kept, because each sealing uses new
+  ones (SCR-042, option 2 of the message delivered twice; *recalled* there).
+- *Writing it twice* needs a place. A second file under another name in `tmp` would be left and counted at a start, and never
+  removed (SCR-042, change 1).
+
+**T14b is not held by this.** Its writer takes a header and the parts, and does not ask where they waited.
+
+*Judgment*, medium confidence. What would change it: a second pass that turns out too slow or too large, when T12c4 measures it.
 
 ### 7. A record whose parts are larger than a frame is not stored
 
@@ -188,8 +226,8 @@ after the last sealed byte.
   frame, so a record above this can never be sent, and it would have had its `250`.
 - *This is necessary and not sufficient.* `Deliver` also carries the ids, `routing`, `edge_sig` and `seal_epoch`, and its
   bytes are not fixed. A record just below the line can still be too large for the frame. SCR-004 owes the exact bound.
-- *It refuses no message that B5.1 allows, if the previews and the envelope stay small.* No text bounds them. SCR-036 has the largest bucket as 64 MiB, and "72 MiB less
-  64 MiB leaves 8,388,608 bytes for everything else in the record".
+- *It refuses no message that B5.1 allows, if the previews and the envelope stay small.* No text bounds them. SCR-036
+  has the largest bucket as 64 MiB, and "72 MiB less 64 MiB leaves 8,388,608 bytes for everything else in the record".
 - *The writer and not the reader.* A reader with this limit could strand accepted mail if the number is ever lowered. The
   reader is bound by the length of the file (decision 5) and by its `Budget`.
 - *Worked out:* the largest file is then 4 + 2 + 65,535 + 75,497,472 + 32 = 75,563,045 bytes.
@@ -225,14 +263,19 @@ After the structure `VspHeader`, which stays:
 > `ver` is 1. The magic, `hdr_len` and `ver` keep their place and form in every version.
 >
 > The last 32 bytes of the file are the BLAKE3 hash, without a key or a context, of every byte before them. They
-> find damage. They do not prove who wrote the file.
+> find damage. They do not prove who wrote the file. They are never used as an id or to find equal content.
 >
 > The header is complete before the first byte of the file is written. A record whose `lens` add up to more than 72 MiB
 > (75,497,472 bytes) is not stored.
 >
-> A reader refuses a file with a wrong magic, another `ver`, a `hdr_len` below 117, ids that are not those of its name, a
-> length other than the one that `hdr_len` and `lens` give, or a wrong trailer. It hands out no byte of a part before all of this is
-> checked. A refused file is reported and kept: it is not deleted, renamed or changed.
+> A reader checks a file in this order and stops at the first refusal. The length of the file is taken first, as a
+> 64-bit number, and every length below is compared in 64-bit numbers. A file shorter than 7 bytes is refused. A wrong
+> magic is refused. Another `ver` is refused as an unknown version, whatever `hdr_len` says. A `hdr_len` below 117 is
+> refused. A file shorter than 4 + 2 + `hdr_len` + 32 bytes is refused, before the header is read. Ids that are not
+> those of the name are refused. A file whose length is not 4 + 2 + `hdr_len` + the sum of `lens` + 32 bytes is refused,
+> before a part is read. A wrong trailer is refused. Every refusal but the unknown version is reported as damage. An
+> error of the disk is not a refusal. The reader hands out no byte of a part before all of this is checked. A refused
+> file is reported and kept: the reader does not delete, rename or change it. The limit of 72 MiB binds the writer only.
 
 ## Proposed text for B7
 
@@ -311,35 +354,65 @@ An empty `routing` and empty parts are no record of real mail. The spool does no
 
 1. The writer gives the bytes of files 1 and 2, and the reader takes them.
 2. A round trip with proptest: any header, any four parts.
-3. File 1 cut after each of its bytes, and with one byte more, is refused.
-4. Each byte of file 1 changed to every other value is refused.
-5. With the trailer computed again, each line of the table in decision 5 is refused by itself: a wrong magic; `hdr_len` of 116 and of 1, and
-   one too small and one too large; `ver` 0, 2 and 255; each id with one bit changed; `lens` whose sum is one off; four times the largest
-   `u32`.
+3. Every cut of file 1, from no byte to 171 bytes, is damaged, and never an error of the disk. So is file 1 with one byte more.
+4. Each byte of file 1 changed to every other value is refused: the seventh byte as an unknown version, every other as damaged.
+5. With the trailer computed again, each line of the table in decision 5 is refused by itself, with its kind: a wrong magic; a
+   wrong magic together with `ver` 2 (damaged); `ver` 0, 2 and 255; `ver` 2 together with a `hdr_len` of 1 (unknown version);
+   `hdr_len` of 1 and of 116; `hdr_len` one too small and one too large; `hdr_len` 65,535 in a file too short for it; each id
+   with one bit changed; `lens` whose sum is one too small and one too large; four times the largest `u32`.
 6. After each refusal the file is there with the same bytes and the same name.
 7. The writer refuses `lens` that add up to 75,497,473, before it makes a file, and does not refuse 75,497,472 for that reason.
 8. The name above for the ids above. The same name in upper case, without one hyphen, and with one digit more or less is no name.
-9. No refusal shows an id (INV-7).
+9. No refusal shows an id (*reading* of INV-7: an account id leads to an address).
+10. The budget: `hdr_len` is charged before the header is held, and each piece before it is read. One byte too little is a
+    budget used up, and not damage.
+11. An error of the disk at each read is reported as that, and not as damage.
 
 ## Effects elsewhere
 
 - **T14b** builds this. Its points OP-6, OP-7 and OP-8 are answered here, OP-19 follows from decision 4, OP-21 from decision 6, and
   OP-20 in part from decision 7.
 - **The merged code of T14a** (`crates/inkfold-spool`). `Name::new` accepts more than decision 4 does.
-  - In `src/tests/rules.rs`, the test `a_name_is_letters_digits_and_hyphens_before_the_ending` has four good names: `a.vsp`,
-    `0az-9.vsp`, `-.vsp`, and 251 times `a` with `.vsp`. **All four become refused names.** Every name it refuses today stays
-    refused.
-  - The tests also use short names as fixtures: `a`, `b`, `c`, `d`, `e`, `empty`, `link`, `dir`, `commit`, `read`, `secret`,
-    `taken` and `write`, each with `.vsp`. They need names of the new form. `link` and `dir` above all: with their old names
-    those tests would pass because of the name, and no longer because a link or a directory is never followed.
+  - Its tests change: see "Tests of T14a that this request changes".
   - The write order, the start, the marks and the byte limit do not change. The header and the trailer count towards the limit.
 - **T14c.** The commit record needs bytes of its own. This request gives it none. How it names the records it lists can use decision 4.
 - **T15.** It checks a record before it sends the first byte, keeps a refused one, and must not try it without end (T14, OP-22).
   `Deliver` takes its fields from the header. Its bytes are SCR-004's.
-- **T12c.** It has the whole sealed record before it begins the file (decision 6). A record that decision 7 refuses gets no `250`.
-  Which reply it gets is T12c's question.
+  - T15 gives the check a budget that covers the largest record the writer accepts: 65,535 + 75,497,472 = 75,563,007 bytes are
+    enough. With too little, a stored record is never checked and never sent.
+  - It reads the file again to send it. That read is not checked (decision 5).
+- **T12c4.** It has the whole sealed record before it begins the file, and it or OP-14 says where that record waits, by a change
+  request of its own (decision 6). A record that decision 7 refuses gets no `250`. Which reply it gets is T12c4's question.
 - **SCR-037, group E.** Its line for `blake3` stands with decision 3. The crate still needs its check at gate G3.
 - **`spec/crypto.md`, O-38.** Its part on the spool file is answered here, if this is accepted. SCR-004 takes this text over.
+
+## Tests of T14a that this request changes
+
+The CTO allows this change to merged tests (2026-12-29). It is for the pull request of T14b.
+
+**File `crates/inkfold-spool/src/tests/rules.rs`:**
+
+- **`a_name_is_letters_digits_and_hyphens_before_the_ending`.** Its four good names become refused names: `a.vsp`, `0az-9.vsp`,
+  `-.vsp`, and 251 times `a` with `.vsp`. That last one is the 255-byte case. The good name is now the one of the two
+  example files. Every name the test refuses today stays refused.
+  - *The bad characters keep their meaning.* `a_b.vsp` is now refused for its length too, so each bad character of that list
+    is also put into a name that is right but for it.
+  - *The 255-byte bound* (`MAX_BYTES` in `src/name.rs`) keeps a test as long as `Name::new` keeps the bound. A name of this request has 73
+    characters, always. If no way is left to make a name of 255 bytes, the bound and its good case go together. The name one
+    byte too long stays in the refused list.
+- **`an_upper_case_name_is_refused`.** Its three names stay refused. The example name in upper case is added, because the
+  three are now refused for more than their case.
+
+**Fixtures.** The tests also use short names: `a`, `b`, `c`, `d`, `e`, `empty`, `link`, `dir`, `commit`, `read`, `secret`,
+`taken` and `write`, each with `.vsp`. They get names of the new form, and every assertion stays. This touches the helpers and
+literals in `crates/inkfold-spool/src/tests.rs`, `crates/inkfold-spool/src/tests/rules.rs`, `crates/inkfold-spool/src/tests/crash.rs`,
+`crates/inkfold-spool/src/tests/errors.rs` and `crates/inkfold-spool/tests/real_files.rs`. `link` and `dir` above all: with
+their old names those tests would pass because of the name, and no longer because a link or a directory is never followed.
+
+**The gate `test-deletion`** is not on `main` yet. As its text stands on branch `06-t01b-gates`, it goes by the name of a test
+and not by what the test says. So both tests keep their names, and the gate has nothing to excuse. If a test is
+renamed or moved after all, the gate wants the path in a line that *the same change* adds to a file `scr/NNN-*.md`: this section
+does not count once it is on `main`, and the pull request must then add its own line here.
 
 ## What this does not decide
 
@@ -348,9 +421,9 @@ An empty `routing` and empty parts are no record of real mail. The spool does no
 - How a delivery id is made (O-21).
 - A cap on the number of files, and every share (T14c).
 - The exact largest record that fits a frame, and anything about EVP frames.
-- Where the sealed record waits before the file is begun (T12c; T14, OP-14).
+- Where the sealed record waits before the file is begun (T12c4; T14, OP-14).
 - What ends a refused file, and who may do it (T14, OP-13).
-- Whether a checked file is read again to be sent, or held in memory (T14, OP-18). That it is checked first is decision 5.
+- Whether the vault checks the edge seal when a record arrives (T17, OP-13; SCR-037, group H; O-13).
 
 ## Not checked
 
@@ -362,7 +435,18 @@ An empty `routing` and empty parts are no record of real mail. The spool does no
 
 ## Open questions
 
-1. **Should the reader report a file with an unknown `ver` and a wrong trailer as damaged?** That would fix the trailer's place and input
-   for every version. Recommendation: no. It binds later versions, and the file is kept either way (*judgment*).
-2. **Is one check in the writer enough for decision 7,** or does T12c wait for SCR-004's exact bound? Recommendation: T14b does
-   not wait, and T12c does before real mail (*judgment*).
+The CTO keeps the recommendations of the first two (2026-12-29); the check agrees with both.
+
+1. **Should the reader report a file with an unknown `ver` and a wrong trailer as damaged?** That would fix the trailer's place and
+   input for every version. No. It binds later versions, and the file is kept either way (*judgment*).
+2. **Is one check in the writer enough for decision 7,** or does T12c4 wait for SCR-004's exact bound? T14b does not wait, and T12c4
+   does before real mail (*judgment*).
+3. **What catches a fault between the two reads?** New, and for the CTO. The ruling on the second read rests on the vault's own check of
+   the edge seal, and no text gives the vault that check when a record arrives. SCR-037 has "`never vault-core inkfold-crypto`", and
+   the draft of T17 (OP-13) recommends no check. Options:
+   - (a) accept it, as decision 5 now states;
+   - (b) hash the second read too, and hold back its last piece until the trailer agrees. The frame then never ends, the link
+     closes, no `Ack` comes and the record stays. It costs one more hash and no more reading, and changes no byte;
+   - (c) a check at the vault, which needs a request of its own.
+   Recommendation: (b) (*judgment*, medium confidence). It closes the gap on the edge, for the previews too. Decision 5 is
+   written for (a) until the CTO rules.

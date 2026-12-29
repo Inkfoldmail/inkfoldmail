@@ -166,7 +166,7 @@ impl Vault {
     fn finish(&mut self, device: DeviceId, ke3: &[u8; 64], now: u64) -> Result<(), Refusal> {
         let login = self.logins.login_finish(device, ke3, now)?;
         assert!(login.account() == ACCOUNT && login.device() == device);
-        let stored = self.record.as_deref().map(|record| Sha256::digest(record));
+        let stored = self.record.as_deref().map(Sha256::digest);
         if stored.is_none_or(|stored| stored[..] != login.record_sha256()) {
             return Err(Refusal::LoginFailed);
         }
@@ -229,9 +229,9 @@ fn an_old_login_is_wiped_at_the_next_call_of_any_device() {
     ] {
         vault.logins = Logins::new(60);
         vault.open(PHONE, PASSWORD, 0);
-        let _: Result<(), Refusal> = later_call(&mut vault, LAPTOP, 60);
+        later_call(&mut vault, LAPTOP, 60).ok();
         assert!(vault.logins.devices[&PHONE].open.is_some());
-        let _: Result<(), Refusal> = later_call(&mut vault, LAPTOP, 61);
+        later_call(&mut vault, LAPTOP, 61).ok();
         assert!(vault.logins.devices[&PHONE].open.is_none());
         // The wait does not go with it.
         assert_eq!(vault.logins.devices[&PHONE].starts, 1);
@@ -510,7 +510,7 @@ fn after_a_change_the_new_password_works_and_the_old_one_does_not() {
     assert_eq!(vault.finish(PHONE, &ke3, 0), Ok(()));
     // The first start after a finished login is free, so an honest change does not wait.
     vault.change_password(PHONE, 0);
-    assert!(vault.record != old_record);
+    assert_ne!(vault.record, old_record);
     // The change was one start, and finishing it does not set the count back.
     assert_eq!(vault.guess(PHONE, 0), wait(1));
 

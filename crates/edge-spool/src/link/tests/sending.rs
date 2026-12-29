@@ -192,11 +192,16 @@ fn fifty_records_arrive_over_connections_that_break_everywhere() {
             // Smaller than a body, so that one can break off in the middle.
             let mut vault = Vault::connect(link, &port, 64);
             for _ in 0..connections % 3 {
-                if port.delivered().len() + 1 < 50 {
+                if port.delivered().len() < 50 {
                     let record = vault.record().await;
                     stored.insert(record);
                     vault.ack(record).await;
+                    // The port has heard of it before the vault asks whether there is more.
+                    sleep(TICK).await;
                 }
+            }
+            if port.delivered().len() == 50 {
+                break;
             }
             match connections % 5 {
                 0 => {}

@@ -1,5 +1,7 @@
 //! What comes in: the pieces, the time for a frame, and what is refused.
 
+use std::time::Duration;
+
 use inkfold_evp::{FrameError, KeyBundle, VaultToEdge};
 use tokio::io::AsyncWriteExt;
 use tokio::time::{Instant, advance, sleep};
@@ -8,6 +10,8 @@ use super::fakes::{TICK, WAIT, ack, bytes, paused, pong, seconds, soon, start};
 use crate::link::{End, Ended};
 
 const PIPE: usize = 8192;
+/// Not yet the deadline.
+const ALMOST: Duration = WAIT.saturating_sub(TICK).saturating_sub(TICK);
 
 fn quietly(why: End) -> Ended {
     Ended {
@@ -65,7 +69,7 @@ fn inv_5_a_frame_that_stalls_ends_the_link_at_its_deadline() {
                 let began = Instant::now();
                 vault.say(&frame[..sent]).await;
                 if one_more {
-                    sleep(WAIT - 2 * TICK).await;
+                    sleep(ALMOST).await;
                     vault.say(&frame[sent..=sent]).await;
                 }
                 let (_, ended) = vault.ended().await;
@@ -86,7 +90,7 @@ fn a_frame_that_came_in_time_and_is_read_late_counts() {
         vault.record().await;
         let frame = ack(1);
         vault.say(&frame[..5]).await;
-        sleep(WAIT - 2 * TICK).await;
+        sleep(ALMOST).await;
         vault.say(&frame[5..]).await;
         advance(WAIT).await;
         sleep(TICK).await;

@@ -32,7 +32,7 @@ const FUZZ_TOOLCHAIN: &str = include_str!("../fuzz-toolchain").trim_ascii();
 
 /// The fuzz targets of the smoke test (B10.2), by crate. Each crate has them in `fuzz/`, with a
 /// dictionary in `fuzz/words.dict` and the inputs to start from in `fuzz/seeds`.
-const FUZZ_TARGETS: [(&str, &str); 8] = [
+const FUZZ_TARGETS: [(&str, &str); 9] = [
     ("inkfold-smtp-codec", "smtp_command"),
     ("inkfold-smtp-codec", "smtp_data_framer"),
     ("inkfold-smtp-codec", "smtp_bdat"),
@@ -41,6 +41,7 @@ const FUZZ_TARGETS: [(&str, &str); 8] = [
     ("inkfold-pgp", "pgp_import"),
     ("inkfold-authcheck", "authcheck_headers"),
     ("inkfold-authcheck", "dkim_sig_parse"),
+    ("inkfold-wire", "strict_json"),
 ];
 
 /// The crates that B10.3 holds to `MUTATION_SCORE`. The other ones it names join with their first logic.
@@ -270,7 +271,7 @@ fn advisory_database_present() -> bool {
 /// Ten minutes for all targets together in `ci` (B10.4), and a quick look in `ci-local`.
 fn fuzz_seconds(mode: Mode) -> usize {
     match mode {
-        Mode::Ci => 600 / FUZZ_TARGETS.len(),
+        Mode::Ci => 600usize.div_ceil(FUZZ_TARGETS.len()),
         Mode::Local => 10,
     }
 }
@@ -668,7 +669,10 @@ mod tests {
 
     #[test]
     fn ci_fuzzes_for_ten_minutes_in_all() {
-        assert_eq!(fuzz_seconds(Mode::Ci) * FUZZ_TARGETS.len(), 600);
+        assert!(
+            (600..600 + FUZZ_TARGETS.len())
+                .contains(&(fuzz_seconds(Mode::Ci) * FUZZ_TARGETS.len()))
+        );
         assert_eq!(fuzz_seconds(Mode::Local), 10);
     }
 

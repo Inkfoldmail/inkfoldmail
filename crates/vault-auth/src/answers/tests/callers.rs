@@ -5,15 +5,20 @@ use std::net::Shutdown;
 use super::client::*;
 use super::*;
 
-const SHORT: Duration = Duration::from_millis(200);
+/// Long enough for a busy machine to send one question.
+const SHORT: Duration = Duration::from_secs(2);
+
+/// The UID of `vault-core`, ruled on 2026-12-29. No test runs under it, so the test is the stranger.
+const VAULT_CORE: u32 = 47_201;
 
 /// SCR-059, S5: the UID comes first.
 #[test]
 fn a_caller_with_another_uid_gets_no_byte_and_changes_nothing() {
     let place = Place::new();
     let pair = place.serve().connect().log_in(PHONE, NOW);
+    assert_ne!(place.uid(), VAULT_CORE);
     let settings = Settings {
-        uid: place.uid() + 1,
+        uid: VAULT_CORE,
         ..place.settings()
     };
     let vault = place.serve_with(RULES, settings);
@@ -60,9 +65,10 @@ fn a_connection_above_the_limit_is_closed_and_the_others_go_on() {
 
 #[test]
 fn a_silent_and_a_slow_caller_are_closed_at_their_deadlines() {
-    let place = Place::new();
+    let settings = Place::new().settings();
     let question = bytes(&CoreToAuth::FindDevice(Uuid(PHONE.0)));
     let closes_after = |settings, sent: &[u8]| {
+        let place = Place::new();
         let vault = place.serve_with(RULES, settings);
         let mut core = vault.connect();
         // The deadlines hold for the second question too.
@@ -70,22 +76,25 @@ fn a_silent_and_a_slow_caller_are_closed_at_their_deadlines() {
         let began = Instant::now();
         core.0.write_all(sent).unwrap();
         assert_eq!(core.hear(), Got::Closed);
-        assert!(began.elapsed() >= Duration::from_millis(180));
+        assert!(began.elapsed() >= Duration::from_millis(1_900));
         assert!(began.elapsed() < GUARD);
     };
     let idle = Settings {
         idle: SHORT,
-        ..place.settings()
+        ..settings
     };
-    closes_after(idle, &[]);
     // Each byte may come late, but not the whole.
     let frame = Settings {
         frame: SHORT,
-        ..place.settings()
+        ..settings
     };
-    for sent in [1, 4, 5, question.len() - 1] {
-        closes_after(frame, &question[..sent]);
-    }
+    thread::scope(|scope| {
+        scope.spawn(|| closes_after(idle, &[]));
+        for sent in [1, 4, 5, question.len() - 1] {
+            let (closes_after, sent) = (&closes_after, &question[..sent]);
+            scope.spawn(move || closes_after(frame, sent));
+        }
+    });
 }
 
 /// The time between two questions is not that of a question.

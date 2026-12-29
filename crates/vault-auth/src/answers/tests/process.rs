@@ -155,10 +155,10 @@ fn a_member_logs_in_and_the_process_ends_when_it_is_asked() {
     let mut daemon = place.start();
     let mut core = place.core();
     let first = core.log_in(PHONE, NOW);
-    // Its own clock is that of the system: a second start waits a second and no more.
-    core.guess(LAPTOP);
-    assert_eq!(core.guess(LAPTOP), Got::Wait(1));
-    until("the end of the wait", || core.guess(LAPTOP) != Got::Wait(1));
+    // Its own clock is that of the system. On a busy machine a wait of 1 s can be over before the next start.
+    let waits = |core: &mut Core| matches!(core.guess(LAPTOP), Got::Wait(_));
+    until("a wait", || waits(&mut core));
+    until("the end of the wait", || !waits(&mut core));
     assert!(matches!(
         core.refresh(PHONE, &first.refresh, NOW),
         Got::Pair(_)

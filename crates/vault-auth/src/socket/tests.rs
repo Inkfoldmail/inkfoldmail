@@ -7,6 +7,10 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 
 use super::*;
 
+/// The UIDs and GIDs of the vault, ruled on 2026-12-29. No test runs under them.
+const VAULT_CORE: u32 = 47_201;
+const VAULT_AUTH: u32 = 47_202;
+
 /// `d`, the directory of the socket, with a socket in it that nobody serves any more.
 struct Place(PathBuf);
 
@@ -105,7 +109,7 @@ fn a_directory_of_another_owner_or_group_is_refused() {
     let place = Place::new();
     let made = fs::metadata(place.directory()).unwrap();
     let (uid, gid) = (made.uid(), made.gid());
-    for (owner, group) in [(uid + 1, gid), (uid, gid + 1)] {
+    for (owner, group) in [(VAULT_AUTH, gid), (uid, VAULT_CORE)] {
         let refused = try_lock(&place.directory(), owner, group);
         assert!(matches!(refused, Err(Refused::BadDirectory)));
     }

@@ -324,8 +324,9 @@ impl Core {
     }
 
     fn on(stream: UnixStream) -> Self {
-        stream.set_read_timeout(Some(GUARD)).unwrap();
-        stream.set_write_timeout(Some(GUARD)).unwrap();
+        // macOS refuses both once the other side has closed, and then nothing can hang.
+        stream.set_read_timeout(Some(GUARD)).ok();
+        stream.set_write_timeout(Some(GUARD)).ok();
         Self(stream)
     }
 

@@ -9,18 +9,18 @@ impl Vault {
         self.answers.writer.blocking_lock()
     }
 
+    /// Until this many calls wait for the writer. Each has a share in it, and it takes them in the order of their coming.
+    fn until_waiting(&self, calls: usize) {
+        until("the calls that write", || {
+            Arc::strong_count(&self.answers.writer) == 1 + calls
+        });
+    }
+
     fn until_storing(&self, device: DeviceId) {
         until("the finish of the login", || {
             self.answers.guesses.blocking_lock().is_storing(device)
         });
     }
-}
-
-/// Lets `send` wait at the writer before anything else does.
-fn queue(core: &mut Core, question: &CoreToAuth) {
-    core.send(question);
-    // The writer takes them in the order in which they come. This is only about the order between connections.
-    thread::sleep(Duration::from_millis(50));
 }
 
 #[test]
@@ -192,16 +192,14 @@ fn a_login_does_not_set_the_count_back_for_a_later_one() {
     vault.wait(1);
 
     let disk = vault.slow_disk();
-    queue(a, &login_finish(PHONE, &ke3, NOW));
-    vault.until_storing(PHONE);
-    queue(
-        change,
-        &password_finish_question(&laptop.access, &upload, NOW),
-    );
+    a.send(&login_finish(PHONE, &ke3, NOW));
+    vault.until_waiting(1);
+    change.send(&password_finish_question(&laptop.access, &upload, NOW));
+    vault.until_waiting(2);
     let ke3 = b.begin::<Cheap>(PHONE, PASSWORD);
     assert!(!vault.answers.guesses.blocking_lock().is_storing(PHONE));
     b.send(&login_finish(PHONE, &ke3, NOW));
-    vault.until_storing(PHONE);
+    vault.until_waiting(3);
     drop(disk);
 
     a.hear().pair();

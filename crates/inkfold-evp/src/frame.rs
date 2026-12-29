@@ -5,10 +5,15 @@ use alloc::vec::Vec;
 
 use serde::{Deserialize, Serialize};
 
+use crate::handover::{LARGEST_ROUTING, routing};
+
 pub(crate) const HELLO: u8 = 0x01;
+pub(crate) const DELIVER: u8 = 0x02;
 const SUBMISSION_KEY: u8 = 0x04;
 const AUDIT_HEAD: u8 = 0x05;
 const PING: u8 = 0x06;
+pub(crate) const DELIVER_PIECE: u8 = 0x07;
+pub(crate) const DELIVER_STOP: u8 = 0x08;
 pub(crate) const WELCOME: u8 = 0x81;
 const ACK: u8 = 0x82;
 const NACK: u8 = 0x83;
@@ -22,7 +27,7 @@ pub(crate) const HEADER: usize = 4 + 1;
 const EDGE: u8 = 0;
 const VAULT: u8 = 0x80;
 
-/// The largest `len` of any type here (SCR-036, decision 8).
+/// The largest `len` of any type here (SCR-036, decision 8; SCR-054, decision 3).
 const LARGEST_LEN: usize = 1_048_576;
 
 /// The bytes of the largest frame here, header included: a [`Budget`] of this covers any one frame.
@@ -33,7 +38,9 @@ pub const LARGEST_FRAME: usize = 4 + LARGEST_LEN;
 fn limits(kind: u8) -> Option<(usize, usize)> {
     match kind {
         HELLO | WELCOME => Some((2, 4)),
-        PING | PONG => Some((1, 1)),
+        DELIVER => Some((103, 65_543)),
+        DELIVER_PIECE => Some((3, 65_540)),
+        PING | PONG | DELIVER_STOP => Some((1, 1)),
         ACK => Some((33, 33)),
         NACK => Some((35, 41)),
         AUDIT_HEAD => Some((34, 43)),
@@ -67,7 +74,8 @@ pub(crate) const TO_EDGE: Table = Table {
 /// Why a frame is refused. Every one of these closes the connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum FrameError {
-    /// `len` is 0 or outside the limits of the type. Also for a frame to write.
+    /// `len` is 0 or outside the limits of the type, or not that of the piece that is due. Also for a frame to
+    /// write.
     Length,
     /// No frame that is built has this type number, whether it is reserved or not.
     UnknownType,
@@ -75,6 +83,8 @@ pub enum FrameError {
     WrongDirection,
     /// The type may not come first: a side waits for `Hello`, or for `Welcome`, and for nothing else.
     WrongFirst,
+    /// The type may not come now: a `Deliver` inside a record, or a piece or a stop outside one.
+    Order,
     /// The body is not the one form of a value of this type.
     Body,
     /// The [`Budget`] does not cover the frame.
@@ -126,6 +136,29 @@ pub struct Welcome {
     pub proto: u16,
 }
 
+/// Begins a record. The four parts follow, joined, in [`DeliverPiece`] frames; none follows if all are empty.
+/// Nothing here checks `edge_sig`, and [`crate::Records`] judges `lens`.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Deliver<'a> {
+    pub delivery_id: [u8; 16],
+    pub account: Uuid,
+    /// At most 65,418 bytes.
+    #[serde(borrow, deserialize_with = "routing")]
+    pub routing: &'a [u8],
+    pub seal_epoch: u32,
+    /// The lengths of `pkesk`, `envelope`, `seipd` and `previews`, in the order of the spool file. **Two that are
+    /// exchanged pass every check.**
+    pub lens: [u32; 4],
+    /// The 64 bytes in two halves, because `serde` has no form for an array of 64.
+    pub edge_sig: [[u8; 32]; 2],
+}
+
+/// The next bytes of the four parts: the smaller of 65,536 and what is left.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DeliverPiece<'a> {
+    pub bytes: &'a [u8],
+}
+
 /// The weekly submission key. Nothing here looks into `signed`, and an empty one passes.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubmissionKey<'a> {
@@ -163,9 +196,13 @@ pub struct KeyBundle<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EdgeToVault<'a> {
     Hello(Hello),
+    Deliver(Deliver<'a>),
     SubmissionKey(SubmissionKey<'a>),
     AuditHead(AuditHead),
     Ping,
+    DeliverPiece(DeliverPiece<'a>),
+    /// Ends a record early. The vault keeps nothing of it.
+    DeliverStop,
 }
 
 /// The frames that the vault sends.
@@ -180,20 +217,33 @@ pub enum VaultToEdge<'a> {
 
 impl<'a> EdgeToVault<'a> {
     /// Reads the first frame of `input`, which is all that has arrived, and says how many bytes it took.
-    /// `None` means that more bytes are needed; then `budget` is as before.
+    /// `None` means that more bytes are needed; then `budget` is as before. It knows no order between frames:
+    /// that is for [`crate::Records`].
     ///
     /// # Errors
     ///
     /// Any [`FrameError`], as soon as the bytes that show it are there.
     pub fn read(input: &'a [u8], budget: &mut Budget) -> Result<Option<(Self, usize)>, FrameError> {
-        let Some((kind, body)) = split(input, &TO_VAULT, None, budget)? else {
+        Self::read_if(input, |_, _| Ok(()), budget)
+    }
+
+    /// [`Self::read`] with one check more, as [`split_if`] has it.
+    pub(crate) fn read_if(
+        input: &'a [u8],
+        fits: impl Fn(u8, usize) -> Result<(), FrameError>,
+        budget: &mut Budget,
+    ) -> Result<Option<(Self, usize)>, FrameError> {
+        let Some((kind, body)) = split_if(input, &TO_VAULT, None, fits, budget)? else {
             return Ok(None);
         };
         let frame = match kind {
             HELLO => Self::Hello(decode(body)?),
+            DELIVER => Self::Deliver(decode(body)?),
             SUBMISSION_KEY => Self::SubmissionKey(decode(body)?),
             AUDIT_HEAD => Self::AuditHead(decode(body)?),
             PING => Self::Ping,
+            DELIVER_PIECE => Self::DeliverPiece(decode(body)?),
+            DELIVER_STOP => Self::DeliverStop,
             // `split` has refused the others.
             _ => return Err(FrameError::WrongDirection),
         };
@@ -204,13 +254,20 @@ impl<'a> EdgeToVault<'a> {
     ///
     /// # Errors
     ///
-    /// [`FrameError::Length`] if `signed` is too long. Nothing is appended then.
+    /// [`FrameError::Length`] if `signed` is too long, `routing` is above 65,418 bytes, or a piece is empty or
+    /// above 65,536 bytes. Nothing is appended then.
     pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
             Self::Hello(frame) => encode(&TO_VAULT, HELLO, frame, out),
+            Self::Deliver(frame) if frame.routing.len() > LARGEST_ROUTING => {
+                Err(FrameError::Length)
+            }
+            Self::Deliver(frame) => encode(&TO_VAULT, DELIVER, frame, out),
             Self::SubmissionKey(frame) => encode(&TO_VAULT, SUBMISSION_KEY, frame, out),
             Self::AuditHead(frame) => encode(&TO_VAULT, AUDIT_HEAD, frame, out),
             Self::Ping => encode(&TO_VAULT, PING, &(), out),
+            Self::DeliverPiece(frame) => encode(&TO_VAULT, DELIVER_PIECE, frame, out),
+            Self::DeliverStop => encode(&TO_VAULT, DELIVER_STOP, &(), out),
         }
     }
 }
@@ -262,8 +319,20 @@ pub(crate) fn split<'a>(
     awaited: Option<u8>,
     budget: &mut Budget,
 ) -> Result<Option<(u8, &'a [u8])>, FrameError> {
+    split_if(input, table, awaited, |_, _| Ok(()), budget)
+}
+
+/// [`split`] with one check more: `fits` judges a type and a `len` that are within the limits, before the budget
+/// is charged for the body (SCR-054, decision 8).
+fn split_if<'a>(
+    input: &'a [u8],
+    table: &Table,
+    awaited: Option<u8>,
+    fits: impl Fn(u8, usize) -> Result<(), FrameError>,
+    budget: &mut Budget,
+) -> Result<Option<(u8, &'a [u8])>, FrameError> {
     let mut left = Budget(budget.0);
-    let result = split_within(input, table, awaited, &mut left);
+    let result = split_within(input, table, awaited, fits, &mut left);
     // An unfinished frame is read again from its start, so it costs nothing yet.
     if !matches!(result, Ok(None)) {
         *budget = left;
@@ -275,6 +344,7 @@ fn split_within<'a>(
     input: &'a [u8],
     table: &Table,
     awaited: Option<u8>,
+    fits: impl Fn(u8, usize) -> Result<(), FrameError>,
     budget: &mut Budget,
 ) -> Result<Option<(u8, &'a [u8])>, FrameError> {
     if input.is_empty() {
@@ -302,6 +372,7 @@ fn split_within<'a>(
     if !(smallest..=largest).contains(&len) {
         return Err(FrameError::Length);
     }
+    fits(kind, len)?;
     budget.charge(len - 1)?;
     Ok(rest.get(..len - 1).map(|body| (kind, body)))
 }

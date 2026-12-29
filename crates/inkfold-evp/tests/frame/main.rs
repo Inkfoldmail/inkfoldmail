@@ -20,9 +20,12 @@ const H: [u8; 32] = [
 const ACCOUNT: Uuid = Uuid(A);
 
 const HELLO: u8 = 0x01;
+const DELIVER: u8 = 0x02;
 const SUBMISSION_KEY: u8 = 0x04;
 const AUDIT_HEAD: u8 = 0x05;
 const PING: u8 = 0x06;
+const DELIVER_PIECE: u8 = 0x07;
+const DELIVER_STOP: u8 = 0x08;
 const WELCOME: u8 = 0x81;
 const ACK: u8 = 0x82;
 const NACK: u8 = 0x83;

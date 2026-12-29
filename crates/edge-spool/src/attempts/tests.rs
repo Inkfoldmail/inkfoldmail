@@ -112,7 +112,7 @@ impl Dial {
         let up = keep_up(link, self, port, HANDSHAKE, &notice);
         is_send(&up);
         select! {
-            never = up => match never {},
+            Err(stopped) = up => panic!("{stopped:?}"),
             done = soon(work) => done,
         }
     }
@@ -354,7 +354,7 @@ fn a_welcome_that_came_in_time_and_is_read_late_counts() {
         vault.say(&welcome(1)[5..]).await;
         sleep(seconds(5)).await;
         select! {
-            never = up => match never {},
+            Err(stopped) = up => panic!("{stopped:?}"),
             record = vault.record(&port) => assert_eq!(record, 1),
         }
         assert_eq!(dial.calls(), [0]);

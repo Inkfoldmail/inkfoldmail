@@ -1,24 +1,32 @@
-//! One connection to the vault, from bytes to the window (cards T15d1 and T15d4; spec B5.3, SCR-036, SCR-043,
-//! SCR-055). The caller brings a stream that is past its `Welcome`; the records and the bytes of `Deliver` are
+//! One connection to the vault, from bytes to the window (cards T15d1, T15d4 and T15d2; spec B5.3, SCR-036,
+//! SCR-043, SCR-054, SCR-055). The caller brings a stream that is past its `Welcome`; the records and the bytes of `Deliver` are
 //! behind [`Port`].
 
 use std::convert::Infallible;
 use std::future::pending;
+use std::mem;
 use std::pin::{Pin, pin};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
 use inkfold_evp::{
-    Answer, Budget, EdgeToVault, FrameError, Incoming, Key, LARGEST_FRAME, Offer, VaultToEdge,
-    Window,
+    Answer, Budget, EdgeToVault, FrameError, IN_FLIGHT, Incoming, Key, LARGEST_FRAME, Offer,
+    VaultToEdge, Window,
 };
 use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::select;
 use tokio::time::{Instant, timeout_at};
 
+use crate::attempts::Notice;
+
 /// The read buffer.
 const READ: usize = 4096;
+
+/// How long all four places may be without an answer before the operator hears of it. Longer than any commit
+/// should take; a migration may pass it.
+const NO_ANSWER: Duration = Duration::from_secs(3600);
 
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<S: AsyncRead + AsyncWrite + Unpin + Send> Stream for S {}
@@ -27,37 +35,67 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Stream for S {}
 ///
 /// The calls take `&self` because the link reads, writes and waits for the next record at the same time.
 pub trait Port: Sync {
-    /// Waits for the next record to offer. It must be fit to send: the link has no way to give one back.
-    /// Dropping the wait must lose no record. A record that was given is not given again before a restart,
-    /// unless its deletion failed after [`Port::delivered`]: then it is given again after a wait (SCR-042,
-    /// open point 1). A port that is always ready with records already held may never let the thread go.
+    /// A record that was read whole and checked, and not sent yet.
+    type Record: Send;
+
+    /// The right to delete the file of one record. Only [`Port::deliver`] makes one, and only for a whole record.
+    /// Dropping it lets the record be read again.
+    type Sent: Send;
+
+    /// Waits for the next record to offer. Dropping the wait must lose no record. A record that was given is not
+    /// given again before a restart, unless its deletion failed after [`Port::delivered`]: then it is given again
+    /// after a wait (SCR-042, open point 1). A port that is always ready with records already held may never let
+    /// the thread go.
     fn next(&self) -> impl Future<Output = Key> + Send;
 
-    /// Writes the whole `Deliver` of the record, and returns when its last byte was written. On an error the
-    /// link ends, and the record goes again on a later one.
+    /// The first read of the whole record, in which no byte goes out. The link waits for one at a time. Dropping
+    /// the wait must lose nothing: the record is read again on a later link.
+    fn read(&self, key: Key) -> impl Future<Output = Result<Self::Record, NotRead>> + Send;
+
+    /// Writes the record in whole frames. `Some` if its last byte was written. `None` if it was stopped before
+    /// that and the connection can go on. The port looks at `stop` before each frame: when it is set, the vault
+    /// has refused the record. On an error the link ends, and the record goes again on a later one.
     fn deliver(
         &self,
-        key: Key,
+        record: Self::Record,
+        stop: &AtomicBool,
         out: &mut (impl AsyncWrite + Unpin + Send),
-    ) -> impl Future<Output = Result<(), NotWhole>> + Send;
+    ) -> impl Future<Output = Result<Option<Self::Sent>, NotWhole>> + Send;
 
-    /// The vault has this record, so its file may be deleted. Told once each time that the record was given,
-    /// and never for another reason. It must not block, so it must not delete the file itself: the link stands
-    /// still until it returns.
-    fn delivered(&self, key: Key);
+    /// The vault has this record, so its file may be deleted. Never called for another reason. It must not
+    /// block, so it must not delete the file itself: the link stands still until it returns.
+    fn delivered(&self, sent: Self::Sent);
+
+    /// Ends as soon as the spool has stopped, and at once if it had before. Several may wait.
+    fn stopped(&self) -> impl Future<Output = ()> + Send;
 
     /// The `signed` of a `KeyBundle`, which nobody has checked. It must not block either.
     fn key_bundle(&self, signed: &[u8]);
 }
 
-/// Why a `Deliver` was not written to its end.
+/// Why a record was not read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotRead {
+    /// This one cannot be read now. It waits as after a `Nack`, and the link stays.
+    Record,
+    /// The spool has stopped.
+    Spool,
+}
+
+/// Why a record was left in the middle of a frame, or the connection cannot go on behind it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotWhole {
     /// The stream failed.
     Stream,
-    /// The rest of the record cannot be had, also if not one byte was written.
+    /// The rest of the frame cannot be had.
     Record,
+    /// The spool has stopped.
+    Spool,
 }
+
+/// The spool has stopped, so this process opens no further connection (SCR-054, decision 4).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SpoolStopped;
 
 /// Why a connection ended.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -67,10 +105,11 @@ pub enum End {
     Refused(FrameError),
     /// The rest of a frame was not there in time.
     Stalled,
-    /// The port left a record unfinished.
+    /// The port left a frame unfinished.
     Unfinished,
-    /// An `Ack` or a `Nack` for the record that was still being written.
+    /// An `Ack` for a record that was still being written, or was stopped.
     EarlyAnswer,
+    SpoolStopped,
     /// A `Welcome`: the link is past its own, so this is a second one.
     SecondWelcome,
     /// No byte arrived for the silent time, and the connection took none of a record either.
@@ -103,6 +142,8 @@ pub struct Link {
     capacity: usize,
     /// A record that the window had no memory for. It is offered again after the next event.
     kept: Option<Key>,
+    /// How many records may have been bad at the last `Ack`.
+    may_be_bad: usize,
     /// The zero of the window's clock.
     start: Instant,
     times: Times,
@@ -115,25 +156,37 @@ impl Link {
             window: Window::new(capacity, seed),
             capacity,
             kept: None,
+            may_be_bad: 0,
             start: Instant::now(),
             times,
         }
     }
 
     /// Serves one connection until it ends, and closes it. Call it after `Welcome`. The attempts and their
-    /// `Backoff` are the caller's. If the caller drops the future, the next call counts that link as lost.
-    pub async fn serve(&mut self, stream: impl Stream, port: &impl Port) -> Ended {
+    /// `Backoff` are the caller's. If the caller drops the future, the next call counts that link as lost. `notice`
+    /// must not block.
+    pub async fn serve_telling(
+        &mut self,
+        stream: impl Stream,
+        port: &impl Port,
+        notice: &(impl Fn(Notice) + Sync),
+    ) -> Ended {
         self.window.link_up();
         let mut not_in_flight = 0;
-        let Err(why) = self.run(stream, port, &mut not_in_flight).await;
+        let run = self.run(stream, port, notice, &mut not_in_flight);
+        let why = match unless_stopped(port, run).await {
+            Ok(Err(why)) => why,
+            Err(SpoolStopped) => End::SpoolStopped,
+        };
         self.window.link_down(self.start.elapsed());
         Ended { why, not_in_flight }
     }
 
-    async fn run(
+    async fn run<P: Port>(
         &mut self,
         stream: impl Stream,
-        port: &impl Port,
+        port: &P,
+        notice: &(impl Fn(Notice) + Sync),
         not_in_flight: &mut u64,
     ) -> Result<Infallible, End> {
         let times = self.times;
@@ -156,9 +209,17 @@ impl Link {
         let mut ping_due = up.saturating_add(times.ping_every);
         // Yes or no, and not a count: one `Ping` asks as much as three.
         let mut ping_owed = false;
-        // Either the writing half is free, or `writing` has it and `going` names the record, none for a `Ping`.
+        // At most one record is in `reading` or `read`. No byte of it is on this link.
+        let mut reading = pin!(None);
+        let mut read: Option<(Key, P::Record)> = None;
+        let stop = AtomicBool::new(false);
+        let mut sent = Sent {
+            going: None,
+            unanswered: Vec::with_capacity(IN_FLIGHT),
+            tell_at: None,
+        };
+        // Either the writing half is free, or `writing` has it and `sent.going` names the record, none for a `Ping`.
         let mut free = Some(output);
-        let mut going = None;
         let mut writing = pin!(None);
         loop {
             if let Some(key) = self.kept.take() {
@@ -169,27 +230,37 @@ impl Link {
                 ping_owed = true;
                 ping_due = ping_due.saturating_add(times.ping_every);
             }
+            if over(sent.tell_at, now) {
+                sent.tell_at = None;
+                notice(Notice::NoAnswer);
+            }
             let stuck_at = look(&notes).stuck_at(times.silent);
             // Then only the write gets a turn, and only one. One, because the loop itself may have been held up;
             // only the write, because a vault that sends without end must not put this off.
             let stuck = over(stuck_at, now);
             let mut wake = None;
-            // Only when the writer is free: a record is in flight from its first byte (SCR-043, sentence 3).
             if let Some(output) = free.take() {
                 if ping_owed {
                     ping_owed = false;
-                    writing.set(Some(write(port, None, output)));
+                    writing.set(Some(write(port, None, &stop, output)));
+                } else if let Some((key, record)) = read.take() {
+                    sent.going = Some((key, false));
+                    stop.store(false, Ordering::Relaxed);
+                    writing.set(Some(write(port, Some(record), &stop, output)));
                 } else {
-                    going = self.window.send(now);
-                    if going.is_some() {
-                        writing.set(Some(write(port, going, output)));
-                    } else {
-                        free = Some(output);
-                        wake = self.window.next_send(now);
+                    // The writer stays free, so that a `Ping` passes while the file is read.
+                    free = Some(output);
+                    if reading.is_none() {
+                        if let Some(key) = self.window.send(now) {
+                            reading.set(Some(async move { (key, port.read(key).await) }));
+                        } else {
+                            wake = self.window.next_send(now);
+                        }
                     }
                 }
             }
-            let wake = [Some(ping_due), stuck_at, wake].into_iter().flatten().min();
+            let wake = [Some(ping_due), stuck_at, sent.tell_at, wake];
+            let wake = wake.into_iter().flatten().min();
             let room = self.kept.is_none() && self.window.len() < self.capacity;
             // From the first byte of the frame, so that bytes that drip in do not extend it.
             let stalled = incoming
@@ -199,9 +270,9 @@ impl Link {
                 .silent_at(heard, times.silent)
                 .min(stalled.unwrap_or(Duration::MAX));
             select! {
-                read = within(self.start, Some(late), input.read(&mut buffer)), if !stuck => {
+                arrived = within(self.start, Some(late), input.read(&mut buffer)), if !stuck => {
                     let now = self.start.elapsed();
-                    let mut unread = match read {
+                    let mut unread = match arrived {
                         Some(Ok(length @ 1..)) => buffer.get(..length).unwrap_or_default(),
                         Some(_) => return Err(End::Closed),
                         None => match look(&notes).late(heard, stalled, times.silent, now) {
@@ -214,29 +285,44 @@ impl Link {
                         .next(&mut unread, now, &mut Budget::new(LARGEST_FRAME))
                         .map_err(End::Refused)?
                     {
-                        if self.frame(frame, now, going, port)? == Some(Answer::NotInFlight) {
+                        if self.frame(frame, now, &mut sent, &stop, port, notice)? == Some(Answer::NotInFlight) {
                             *not_in_flight = not_in_flight.saturating_add(1);
                         }
                     }
                 }
                 key = port.next(), if room && !stuck => self.offer(key),
-                // Not a time in the past: tokio would end the wait before its driver has seen that a socket has room.
-                written = within(self.start, stuck.then_some(now), async {
-                    match writing.as_mut().as_pin_mut() {
-                        Some(writing) => writing.await,
-                        None => pending().await,
+                (key, done) = turn(reading.as_mut()), if !stuck => {
+                    reading.set(None);
+                    match done {
+                        Ok(record) => read = Some((key, record)),
+                        // No byte went out, and the record takes its step (SCR-054, decision 4).
+                        Err(NotRead::Record) => {
+                            let _waits_again = self.window.nack(key, 0, self.start.elapsed());
+                        }
+                        Err(NotRead::Spool) => return Err(End::SpoolStopped),
                     }
-                }) => {
+                }
+                // Not a time in the past: tokio would end the wait before its driver has seen that a socket has room.
+                written = within(self.start, stuck.then_some(now), turn(writing.as_mut())) => {
                     let Some(written) = written else {
                         if over(look(&notes).stuck_at(times.silent), self.start.elapsed()) {
                             return Err(End::Stuck);
                         }
                         continue;
                     };
-                    free = Some(written?);
+                    let (output, whole) = written?;
+                    free = Some(output);
                     writing.set(None);
-                    if let Some(key) = going.take() {
-                        self.window.body_sent(key, self.start.elapsed());
+                    if let Some((key, refused)) = sent.going.take() {
+                        let now = self.start.elapsed();
+                        self.window.body_sent(key, now);
+                        // One that had its `Nack` waits again, and what it `whole` holds is dropped.
+                        if !refused {
+                            sent.unanswered.push((key, whole));
+                            if sent.unanswered.len() >= IN_FLIGHT {
+                                sent.tell_at = Some(now.saturating_add(NO_ANSWER));
+                            }
+                        }
                     }
                 }
                 _ = within(self.start, wake, pending::<()>()), if !stuck => {}
@@ -250,17 +336,20 @@ impl Link {
         }
     }
 
-    /// What a frame does. `going` is the record whose bytes are being written.
-    fn frame(
+    /// What a frame does.
+    fn frame<P: Port>(
         &mut self,
         frame: VaultToEdge<'_>,
         now: Duration,
-        going: Option<Key>,
-        port: &impl Port,
+        sent: &mut Sent<P::Sent>,
+        stop: &AtomicBool,
+        port: &P,
+        notice: &impl Fn(Notice),
     ) -> Result<Option<Answer>, End> {
-        let (delivery_id, account) = match frame {
-            VaultToEdge::Ack(ack) => (ack.delivery_id, ack.account.0),
-            VaultToEdge::Nack(nack) => (nack.delivery_id, nack.account.0),
+        // `code` has no meaning yet: every one is "try later" (SCR-043, sentence 7).
+        let (delivery_id, account, refused) = match frame {
+            VaultToEdge::Ack(ack) => (ack.delivery_id, ack.account.0, None),
+            VaultToEdge::Nack(nack) => (nack.delivery_id, nack.account.0, Some(nack.retry_after_s)),
             VaultToEdge::KeyBundle(bundle) => {
                 port.key_bundle(bundle.signed);
                 return Ok(None);
@@ -272,20 +361,66 @@ impl Link {
             delivery_id,
             account,
         };
-        // Before the window hears of it: the vault cannot have the whole record, so nothing may be deleted.
-        if going == Some(key) {
+        let answer = if let Some(retry_after_s) = refused {
+            if !sent.refuse(key, stop) {
+                return Ok(Some(Answer::NotInFlight));
+            }
+            self.window.nack(key, retry_after_s, now)
+        } else {
+            let Some(whole) = sent.accept(key)? else {
+                return Ok(Some(Answer::NotInFlight));
+            };
+            let answer = self.window.ack(key);
+            if answer == Answer::Delivered {
+                port.delivered(whole);
+                let may_be_bad = self.window.may_be_bad();
+                if may_be_bad > mem::replace(&mut self.may_be_bad, may_be_bad) {
+                    notice(Notice::MayBeBad(may_be_bad));
+                }
+            }
+            answer
+        };
+        Ok(Some(answer))
+    }
+}
+
+/// The records that were begun on this connection and have no answer. It is dropped with the connection
+/// (SCR-042). The window counts a record from [`Window::send`] on, before its first byte, so an answer is looked
+/// up here first, and the window hears only of one that is here.
+struct Sent<S> {
+    /// The record that is being written, until its last flush returned, and whether it had its `Nack`.
+    going: Option<(Key, bool)>,
+    /// Those whose body is over, at most [`IN_FLIGHT`]. None in place of the `S` if it was stopped.
+    unanswered: Vec<(Key, Option<S>)>,
+    /// When to tell the operator that no answer comes: none before all places are taken, and after it was told.
+    tell_at: Option<Duration>,
+}
+
+impl<S> Sent<S> {
+    /// An `Ack`: the right to delete the record, or none if it is not here.
+    fn accept(&mut self, key: Key) -> Result<Option<S>, End> {
+        if self.going.is_some_and(|(going, _)| going == key) {
             return Err(End::EarlyAnswer);
         }
-        // `code` has no meaning yet: every one is "try later" (SCR-043, sentence 7).
-        let answer = if let VaultToEdge::Nack(nack) = frame {
-            self.window.nack(key, nack.retry_after_s, now)
-        } else {
-            self.window.ack(key)
-        };
-        if answer == Answer::Delivered {
-            port.delivered(key);
+        match self.answered(key) {
+            Some(whole) => whole.map(Some).ok_or(End::EarlyAnswer),
+            None => Ok(None),
         }
-        Ok(Some(answer))
+    }
+
+    /// A `Nack`: whether the record is here and had none yet. What is still being written is told to `stop`.
+    fn refuse(&mut self, key: Key, stop: &AtomicBool) -> bool {
+        if let Some((_, refused)) = self.going.as_mut().filter(|(going, _)| *going == key) {
+            stop.store(true, Ordering::Relaxed);
+            return !mem::replace(refused, true);
+        }
+        self.answered(key).is_some()
+    }
+
+    fn answered(&mut self, key: Key) -> Option<Option<S>> {
+        let index = self.unanswered.iter().position(|(sent, _)| *sent == key)?;
+        self.tell_at = None;
+        Some(self.unanswered.swap_remove(index).1)
     }
 }
 
@@ -385,27 +520,52 @@ impl<W: AsyncWrite + Unpin> AsyncWrite for Watched<'_, W> {
     }
 }
 
-/// Writes one record, or a `Ping` if there is none, and gives the writing half back.
-async fn write<'a, W: AsyncWrite + Unpin + Send>(
-    port: &impl Port,
-    record: Option<Key>,
+/// Writes one record, or a `Ping` if there is none. Gives the writing half back, and what the port made of a
+/// whole record.
+async fn write<'a, P: Port, W: AsyncWrite + Unpin + Send>(
+    port: &P,
+    record: Option<P::Record>,
+    stop: &AtomicBool,
     mut output: Watched<'a, W>,
-) -> Result<Watched<'a, W>, End> {
+) -> Result<(Watched<'a, W>, Option<P::Sent>), End> {
     output.record = record.is_some();
-    if let Some(key) = record {
-        let written = port.deliver(key, &mut output).await;
+    let whole = if let Some(record) = record {
+        let written = port.deliver(record, stop, &mut output).await;
         written.map_err(|not_whole| match not_whole {
             NotWhole::Stream => End::Closed,
             NotWhole::Record => End::Unfinished,
-        })?;
+            NotWhole::Spool => End::SpoolStopped,
+        })?
     } else {
         let mut ping = Vec::new();
         // It has no fields, so it is never refused.
         EdgeToVault::Ping.write(&mut ping).map_err(End::Refused)?;
         output.write_all(&ping).await.map_err(|_| End::Closed)?;
-    }
+        None
+    };
     output.flush().await.map_err(|_| End::Closed)?;
-    Ok(output)
+    Ok((output, whole))
+}
+
+/// Goes on with `work`, and leaves it where it is when this is dropped. Without any it waits for ever.
+async fn turn<F: Future>(work: Pin<&mut Option<F>>) -> F::Output {
+    match work.as_pin_mut() {
+        Some(work) => work.await,
+        None => pending().await,
+    }
+}
+
+/// Does `work` until the spool stops, and drops it then. The port is asked first each time, so that `work` does
+/// nothing more once the spool has stopped.
+pub async fn unless_stopped<T>(
+    port: &impl Port,
+    work: impl Future<Output = T>,
+) -> Result<T, SpoolStopped> {
+    select! {
+        biased;
+        () = port.stopped() => Err(SpoolStopped),
+        done = work => Ok(done),
+    }
 }
 
 /// The one place that sets a timer. `None` if `work` was not done at `deadline`, counted from `start`. It gets

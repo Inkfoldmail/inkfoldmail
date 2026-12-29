@@ -8,7 +8,7 @@ use inkfold_evp::{Backoff, Budget, EdgeToVault, First, Hello, PROTO, Welcome};
 use tokio::io::{self, AsyncReadExt, AsyncWriteExt};
 use tokio::time::Instant;
 
-use crate::link::{Ended, Link, Port, Stream, within};
+use crate::link::{End, Ended, Link, Port, SpoolStopped, Stream, unless_stopped, within};
 
 /// Opens one connection. The real one (TCP, a send buffer of 256 KiB, TLS) is another card's.
 pub trait Connect: Sync {
@@ -27,9 +27,14 @@ pub enum Notice {
         vault: u16,
     },
     Ended(Ended),
+    /// Four records have been without an answer for an hour. The link stays (SCR-043, the edge's duty 5).
+    NoAnswer,
+    /// So many records have taken eight steps while others were delivered: each may be bad, or too long for the
+    /// link (the same duty).
+    MayBeBad(usize),
 }
 
-/// Keeps one link to the vault up, for ever. `handshake` is the time from the call of `connect` to the last byte
+/// Keeps one link to the vault up until the spool stops, and opens no further connection then. `handshake` is the time from the call of `connect` to the last byte
 /// of `Welcome`. `notice` must not block. If the caller drops the future, the connection is gone, and the next
 /// call counts it as lost.
 pub async fn keep_up(
@@ -38,20 +43,24 @@ pub async fn keep_up(
     port: &impl Port,
     handshake: Duration,
     notice: &(impl Fn(Notice) + Sync),
-) -> Infallible {
+) -> Result<Infallible, SpoolStopped> {
     let mut backoff = Backoff::default();
     // The vault's number that the operator has heard of.
     let mut told = None;
     loop {
-        let started = within(Instant::now(), Some(handshake), greet(connect)).await;
+        let started = within(Instant::now(), Some(handshake), greet(connect));
+        let started = unless_stopped(port, started).await?;
         let mut failed = Instant::now();
         match started.flatten() {
             Some((stream, PROTO)) => {
                 backoff.succeeded();
                 told = None;
-                let ended = link.serve(stream, port).await;
+                let ended = link.serve_telling(stream, port, notice).await;
                 failed = Instant::now();
                 notice(Notice::Ended(ended));
+                if ended.why == End::SpoolStopped {
+                    return Err(SpoolStopped);
+                }
             }
             Some((stream, vault)) => {
                 drop(stream);
@@ -62,7 +71,8 @@ pub async fn keep_up(
             None => {}
         }
         backoff.failed();
-        within(failed, Some(backoff.wait()), pending::<()>()).await;
+        let wait = within(failed, Some(backoff.wait()), pending::<()>());
+        unless_stopped(port, wait).await?;
     }
 }
 

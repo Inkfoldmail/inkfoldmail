@@ -152,8 +152,8 @@ fn inv_5_a_refused_frame_ends_the_link_and_what_is_behind_it_stays_unread() {
             let port = Arc::new(FakePort::default());
             let taken = Arc::new(AtomicUsize::new(0));
             let counter = Arc::clone(&taken);
-            let counted = |input, output| join(Counted(input, counter), output);
-            let mut vault = Vault::connect_over(link(), &port, stream.len(), counted);
+            let stream_of = |input, output| join(Counted(input, counter), output);
+            let mut vault = Vault::connect_over(link(), &port, stream.len(), stream_of);
             vault.say(&stream).await;
             assert_eq!(vault.ended().await.1, quietly(End::Refused(error)));
             let taken = taken.load(Ordering::Relaxed);

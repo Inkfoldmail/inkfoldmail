@@ -95,10 +95,13 @@ const STORED: [u8; 5] = [0, 0, 0, 1, 0xa1];
 /// Hands over the Part 3 example of SCR-051 with other ids, and gives all that is heard until the end.
 fn hand_over(mut stream: UnixStream) -> Vec<u8> {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
-    let next = u8::try_from(NEXT.fetch_add(1, SeqCst)).unwrap();
+    // No two messages may have one id, and a caller can be a process of its own.
+    let mut id = [0; 16];
+    id[..8].copy_from_slice(&NEXT.fetch_add(1, SeqCst).to_be_bytes());
+    id[8..12].copy_from_slice(&std::process::id().to_be_bytes());
     let message = [
         &[0, 0, 0, 0x2f, 0x21][..],
-        &[next; 16],
+        &id,
         &[0xa0; 16],
         &[5, 0xc1, 0xc2, 0xc3, 0xc4, 0xc5],
         &[0x84, 0x86, 0x88, 0x08],

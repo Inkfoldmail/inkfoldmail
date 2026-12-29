@@ -3,13 +3,13 @@
 
 use std::collections::BTreeMap;
 use std::ffi::CString;
-use std::fmt::Debug;
+use std::fmt::{self, Debug};
 use std::net::Ipv4Addr;
 use std::ops::Range;
 use std::time::Duration;
 
 use inkfold_wire::{Budget, Error, ErrorName, read};
-use serde::de::DeserializeOwned;
+use serde::de::{DeserializeOwned, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer};
 use serde_json::json;
 
@@ -223,6 +223,28 @@ fn what_is_defined_as_an_array_is_read_from_one() {
             Self { sum: a + b }
         }
     }
+    /// Asks for bytes and takes a list, which `serde_json` hands over there too.
+    #[derive(Debug, PartialEq)]
+    struct Bytes(Vec<u8>);
+    impl<'de> Deserialize<'de> for Bytes {
+        fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
+            struct List;
+            impl<'de> Visitor<'de> for List {
+                type Value = Bytes;
+                fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                    f.write_str("bytes")
+                }
+                fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<Bytes, A::Error> {
+                    let mut bytes = Vec::new();
+                    while let Some(byte) = list.next_element()? {
+                        bytes.push(byte);
+                    }
+                    Ok(Bytes(bytes))
+                }
+            }
+            input.deserialize_bytes(List)
+        }
+    }
 
     assert_eq!(read_as::<Vec<u8>>("[1,2]"), Ok(vec![1, 2]));
     assert_eq!(read_as::<Vec<u8>>("[]"), Ok(vec![]));
@@ -232,6 +254,7 @@ fn what_is_defined_as_an_array_is_read_from_one() {
     assert_eq!(read_as(r#"{"Pair":[{"x":1},2]}"#), Ok(E::Pair(X1, 2)));
     assert_eq!(read_as("[1,2]"), Ok([1_u8, 2]));
     assert_eq!(read_as("[1,2]"), Ok(FromPair { sum: 3 }));
+    assert_eq!(read_as("[1,2]"), Ok(Bytes(vec![1, 2])));
     assert_eq!(read_as("[97]"), Ok(CString::from(c"a")));
     assert_eq!(read_as("[1,2]"), Ok(json!([1, 2])));
     let call = ("m".to_owned(), s(), "c0".to_owned());
@@ -250,6 +273,19 @@ fn known_limit_a_variant_without_fields_is_read_from_an_object_with_null() {
     for input in [r#"{"A":[]}"#, r#"{"A":{}}"#, r#"{"A":1}"#] {
         assert_eq!(read_as::<Unit>(input), Err(Error::WrongShape), "{input}");
     }
+}
+
+#[test]
+fn a_128_bit_integer_keeps_its_value() {
+    let (least, greatest) = (i128::MIN, u128::MAX);
+    assert_eq!(
+        read_as("-170141183460469231731687303715884105728"),
+        Ok(least)
+    );
+    assert_eq!(
+        read_as("340282366920938463463374607431768211455"),
+        Ok(greatest)
+    );
 }
 
 /// `serde` reads an address from its text only where the format says that people read it.

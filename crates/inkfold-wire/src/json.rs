@@ -31,7 +31,7 @@ pub enum Error {
     DepthSpent,
     /// An object gives a key twice.
     DuplicateKey,
-    /// The input is not exactly one JSON value in UTF-8.
+    /// The input is not exactly one JSON value in UTF-8, or it has a number that no `f64` can hold.
     Malformed,
     /// The input is JSON, but not of the type that was asked for: an unknown or missing field, a value of
     /// another type, or a number out of range.

@@ -101,3 +101,9 @@ fn what_is_not_json_is_refused() {
         assert_malformed(input);
     }
 }
+
+#[test]
+fn a_number_beyond_every_type_is_refused_even_where_it_is_skipped() {
+    assert!(read_as::<Lax>(r#"{"id":"","new":1e308}"#).is_ok());
+    assert_malformed(r#"{"id":"","new":1e309}"#);
+}

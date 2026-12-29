@@ -115,6 +115,7 @@ pub fn change(root: &Path) -> Result<Change> {
     let Some(branch) = branch else {
         return Err(Error::NoBase("no branch is checked out".into()));
     };
+    let checked = pushed.is_some();
     let (base, against) = match pushed {
         Some(before) => (before, format!("{branch} before the push")),
         None => left_base(root, &branch)?,
@@ -135,7 +136,8 @@ pub fn change(root: &Path) -> Result<Change> {
         against,
         branch,
     };
-    if change.files.is_empty() {
+    // Against a base that was only looked up, this may mean that it is the wrong one.
+    if change.files.is_empty() && !checked {
         let why = format!("nothing changed since {}", change.since());
         return Err(Error::NoBase(why));
     }

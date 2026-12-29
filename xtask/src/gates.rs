@@ -1,6 +1,6 @@
 //! The gates of spec B10.4 and the summary that `ci` and `ci-local` print.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::fmt;
 use std::io::Write as _;
 use std::path::{Path, PathBuf};
@@ -332,18 +332,30 @@ impl Mutants {
     }
 }
 
+/// Where cargo-mutants writes its results.
+const MUTANTS: &str = "target/mutants";
+
+fn mutants_command(root: &Path) -> Command {
+    let mut command = Command::new("cargo");
+    command
+        // Each copy has its own build folder. In a shared one the last mutant would stay behind.
+        .env_remove("CARGO_TARGET_DIR")
+        .args(["mutants", "--jobs", "2", "--output", MUTANTS])
+        .args(MUTATED_CRATES.iter().flat_map(|name| ["--package", name]))
+        .current_dir(root);
+    command
+}
+
 fn mutants(root: &Path) -> Result<Outcome> {
-    let output = "target/mutants";
-    let folder = root.join(output);
+    let folder = root.join(MUTANTS);
     std::fs::create_dir_all(&folder).map_err(Error::io(&folder))?;
-    let mut args = vec!["mutants", "--jobs", "2", "--output", output];
-    args.extend(MUTATED_CRATES.iter().flat_map(|name| ["--package", name]));
-    let status = Command::new("cargo").args(&args).current_dir(root).status();
-    let status = status.map_err(|error| Error::Command(args.join(" "), error.to_string()))?;
+    let status = mutants_command(root).status();
+    let status =
+        status.map_err(|error| Error::Command("cargo mutants".into(), error.to_string()))?;
     // 2 and 3 say that mutants were missed or timed out, and then the score decides. With any other
     // code the run was not completed.
     if !matches!(status.code(), Some(0 | 2 | 3)) {
-        let why = format!("cargo {} ({status})", args.join(" "));
+        let why = format!("cargo mutants ({status})");
         return Ok(Outcome::Fail(why));
     }
     let results = folder.join("mutants.out/outcomes.json");
@@ -504,20 +516,17 @@ pub fn test_deletion(root: &Path) -> Outcome {
         let change = git::change(root)?;
         let losses = deletion::losses(root, &change)?;
         let excused = deletion::excused(root, &change)?;
-        let (named, open): (BTreeSet<&String>, BTreeSet<&String>) =
-            losses.keys().partition(|path| excused.contains(*path));
-        let found: Vec<String> = open
-            .iter()
-            .map(|path| format!("{path}: {}", losses[*path].join(", ")))
-            .collect();
-        let mut passed = change.describe();
-        if !named.is_empty() {
-            let named: Vec<&str> = named.iter().map(|path| path.as_str()).collect();
-            passed = format!(
-                "{passed}; an SCR names the tests lost in {}",
-                named.join(", ")
-            );
+        let mut found = Vec::new();
+        // Whoever merges reads the request, so the line says which one, and what it excuses.
+        let mut passed = vec![change.describe()];
+        for (path, lost) in &losses {
+            let lost = format!("{path}: {}", lost.join(", "));
+            match excused.get(path) {
+                Some(request) => passed.push(format!("an SCR ({request}) names {lost}")),
+                None => found.push(lost),
+            }
         }
+        let passed = passed.join("; ");
         Ok(findings(&found, passed))
     };
     verdict(check())
@@ -697,6 +706,14 @@ mod tests {
         assert!(matches!(judge(80, 15, 5), Outcome::Pass(_)));
         assert!(matches!(judge(84, 16, 0), Outcome::Fail(_)));
         assert!(matches!(judge(0, 0, 0), Outcome::Fail(_)));
+    }
+
+    /// With a shared folder the last mutant would stay in the build cache of the real crate.
+    #[test]
+    fn mutants_are_built_in_a_folder_of_their_own() {
+        let command = mutants_command(Path::new("."));
+        let removed = ("CARGO_TARGET_DIR".as_ref(), None);
+        assert!(command.get_envs().any(|variable| variable == removed));
     }
 
     #[test]

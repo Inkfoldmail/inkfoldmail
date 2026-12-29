@@ -37,12 +37,10 @@ pub fn losses(root: &Path, change: &Change) -> Result<BTreeMap<String, Vec<Strin
         for (kind, name) in old.tests.keys().filter(|key| !new.tests.contains_key(key)) {
             lose(path, format!("{} {name} removed", kind.noun()));
         }
-        for (key, reasons) in &new.tests {
-            let known = old.tests.get(key);
-            for reason in reasons
-                .iter()
-                .filter(|r| known.is_none_or(|known| !known.contains(*r)))
-            {
+        // A test that is new here ran nowhere before, so it may arrive switched off.
+        for (key, known) in &old.tests {
+            let reasons = new.tests.get(key).into_iter().flatten();
+            for reason in reasons.filter(|reason| !known.contains(*reason)) {
                 lose(
                     path,
                     format!("{} {} switched off by {reason}", key.0.noun(), key.1),
@@ -79,7 +77,7 @@ fn read(root: &Path, path: &str) -> Result<Contents> {
     Ok(rust::contents(&String::from_utf8_lossy(&bytes)))
 }
 
-/// The `mod name;` lines that were built before, or are new, and are not built now.
+/// The `mod name;` lines that were built before and are not built now.
 fn switched_off<'c>(
     old: &'c Contents,
     new: &'c Contents,
@@ -98,7 +96,7 @@ fn switched_off<'c>(
         let known = old.modules.iter().find(|m| m.is_same(module));
         let kinds = Kind::ALL.into_iter().filter_map(|kind| {
             let reasons = module.off(kind)?;
-            let new = known.is_none_or(|known| known.off(kind).is_none());
+            let new = known.is_some_and(|known| known.off(kind).is_none());
             let why = Vec::from_iter(reasons.iter().map(String::as_str)).join(" ");
             new.then(|| (kind, format!("has {why} on `mod {};`", module.name)))
         });
@@ -159,9 +157,10 @@ fn holds(root: &Path, path: &str, kind: Kind, seen: &mut BTreeSet<String>) -> Re
     Ok(false)
 }
 
-/// The paths named in the lines that `change` adds to spec change requests, outside HTML comments.
-pub fn excused(root: &Path, change: &Change) -> Result<BTreeSet<String>> {
-    let mut named = BTreeSet::new();
+/// The paths named in the lines that `change` adds to spec change requests, outside HTML comments, each
+/// with the first request that names it.
+pub fn excused(root: &Path, change: &Change) -> Result<BTreeMap<String, String>> {
+    let mut named = BTreeMap::new();
     let added = git::added_lines(root, &change.base, "scr/")?;
     for (path, numbers) in added.iter().filter(|(path, _)| is_request(path)) {
         let full = root.join(path);
@@ -172,7 +171,9 @@ pub fn excused(root: &Path, change: &Change) -> Result<BTreeSet<String>> {
         let words = written.flat_map(|line| {
             line.split(|c: char| c.is_whitespace() || "`\"'()[]<>,;|*".contains(c))
         });
-        named.extend(words.map(|word| word.trim_end_matches(['.', ':']).to_owned()));
+        for word in words.map(|word| word.trim_end_matches(['.', ':'])) {
+            named.entry(word.into()).or_insert_with(|| path.clone());
+        }
     }
     Ok(named)
 }

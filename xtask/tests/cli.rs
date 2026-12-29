@@ -38,18 +38,32 @@ fn xtask_with(
     args: &[&str],
     env: &[(&str, &str)],
 ) -> Result<(Option<i32>, String), Box<dyn Error>> {
-    let out = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let out = command(root, args, env).output()?;
+    let text = [out.stdout, out.stderr].concat();
+    Ok((out.status.code(), String::from_utf8(text)?))
+}
+
+fn command(root: &Path, args: &[&str], env: &[(&str, &str)]) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+    command
         .args(args)
         .env("CARGO_MANIFEST_DIR", root.join("xtask"))
         // In CI these speak of the real pull request.
         .env_remove("GITHUB_BASE_REF")
         .env_remove("GITHUB_HEAD_REF")
         .env_remove("XTASK_PUSH_BASE")
+        .env_remove("CARGO_TARGET_DIR")
         .envs(env.iter().copied())
-        .current_dir(root)
-        .output()?;
-    let text = [out.stdout, out.stderr].concat();
-    Ok((out.status.code(), String::from_utf8(text)?))
+        .current_dir(root);
+    command
+}
+
+/// Fixtures share crate names, so in one shared folder they would find each other's builds.
+#[test]
+fn a_fixture_builds_in_its_own_folder() {
+    let command = command(Path::new("."), &[], &[]);
+    let removed = ("CARGO_TARGET_DIR".as_ref(), None);
+    assert!(command.get_envs().any(|variable| variable == removed));
 }
 
 /// Runs git in a fixture, without the configuration of the machine.
@@ -494,7 +508,10 @@ fn test_deletion_names_every_lost_test_until_a_request_does() -> Test {
     )?;
     let text = run(Some(0))?;
     assert!(
-        text.contains("an SCR names the tests lost in a/tests/data.bin, a/tests/t.rs"),
+        text.contains(
+            "an SCR (scr/018-x.md) names a/tests/data.bin: deleted; \
+             an SCR (scr/018-x.md) names a/tests/t.rs: test kept removed, test lost removed"
+        ),
         "{text}"
     );
 
@@ -552,6 +569,71 @@ fn only_what_the_change_writes_in_a_request_excuses_a_lost_test() -> Test {
         assert_eq!(code, Some(expected), "{file}: {text}\n{output}");
         git(&root, &["reset", "--quiet", "--hard"])?;
     }
+    Ok(())
+}
+
+#[test]
+fn a_test_behind_an_unknown_cfg_attr_is_not_lost_unseen() -> Test {
+    let root = branch("unknown", "01-work")?;
+    let file = "a/tests/sse.rs";
+    let test = "#[cfg_attr(target_feature = \"sse2\", test)]\nfn alpha() {}\n";
+    write(&root, file, test)?;
+    git(&root, &["add", "."])?;
+    git(&root, &["commit", "--quiet", "--message", "base"])?;
+    git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
+
+    for (path, text, expected) in [
+        // Unchanged, next to a new function.
+        (file, format!("{test}fn beta() {{}}\n"), None),
+        (file, String::new(), Some("sse.rs: test alpha removed")),
+        (
+            file,
+            "fn alpha() {}\n".into(),
+            Some("sse.rs: test alpha removed"),
+        ),
+        (
+            "a/tests/t.rs",
+            TESTS.replace("#[test]\nfn lost", "#[cfg_attr(nightly, test)]\nfn lost"),
+            Some("t.rs: test lost switched off by #[cfg_attr(nightly,test)]"),
+        ),
+    ] {
+        write(&root, path, &text)?;
+        let (code, output) = xtask(&root, &["test-deletion"])?;
+        assert_eq!(code, Some(i32::from(expected.is_some())), "{output}");
+        assert!(output.contains(expected.unwrap_or("PASS")), "{output}");
+        git(&root, &["checkout", "--quiet", "--", "."])?;
+    }
+    Ok(())
+}
+
+#[test]
+fn a_new_test_that_arrives_switched_off_is_no_loss() -> Test {
+    let root = branch("arrives", "01-work")?;
+    let ignored = "#[test]\n#[ignore = \"by hand\"]\nfn fresh() {}\n";
+    write(&root, "a/tests/t.rs", &format!("{TESTS}{ignored}"))?;
+    write(&root, "a/tests/new.rs", ignored)?;
+    write(&root, "a/src/unit.rs", "#[test]\nfn unit() {}\n")?;
+    let lib = "#[cfg(kani)]\nmod proofs;\n#[cfg(windows)]\nmod unit;\n";
+    write(&root, "a/src/lib.rs", lib)?;
+    git(&root, &["add", "."])?;
+    let (code, text) = xtask(&root, &["test-deletion"])?;
+    assert_eq!(code, Some(0), "{text}");
+    assert!(text.contains("PASS: 4 paths"), "{text}");
+
+    // Once it is there, it is known by its name, and a test that ran before may not be switched off.
+    git(&root, &["commit", "--quiet", "--message", "base"])?;
+    git(&root, &["update-ref", "refs/remotes/origin/main", "HEAD"])?;
+    write(&root, "a/tests/new.rs", "")?;
+    let old = TESTS.replace("fn lost", "#[ignore]\nfn lost");
+    write(&root, "a/tests/t.rs", &format!("{old}{ignored}"))?;
+    let (code, text) = xtask(&root, &["test-deletion"])?;
+    assert_eq!(code, Some(1), "{text}");
+    assert!(text.contains("new.rs: test fresh removed"), "{text}");
+    assert!(
+        text.contains("t.rs: test lost switched off by #[ignore]"),
+        "{text}"
+    );
+    assert!(!text.contains("fresh switched off"), "{text}");
     Ok(())
 }
 
@@ -725,6 +807,18 @@ fn a_push_is_compared_with_the_commit_before_it() -> Test {
     )?;
     assert_eq!(code, Some(0), "{text}");
     assert!(text.contains("2 paths changed since"), "{text}");
+
+    // An empty commit: the base is checked, so that nothing changed is an answer and not a doubt.
+    let tip = head()?;
+    git(
+        &root,
+        &["commit", "--quiet", "--allow-empty", "--message", "three"],
+    )?;
+    for gate in ["test-deletion", "codeowners-paths"] {
+        let (code, text) = xtask_with(&root, &[gate], &[("XTASK_PUSH_BASE", &tip)])?;
+        assert_eq!(code, Some(0), "{text}");
+        assert!(text.contains("PASS: 0 paths changed since"), "{text}");
+    }
 
     let zeros = "0".repeat(40);
     let gone = "1".repeat(40);

@@ -186,9 +186,14 @@ const FIXED_LINTS: [&str; 16] = [
     "suspicious",
 ];
 
-/// The same outside clippy. Without the last two, a lint can be named by an old name that is not in
-/// `FIXED_LINTS`.
-const BARE_LINTS: [&str; 3] = ["warnings", "renamed_and_removed_lints", "unknown_lints"];
+/// The same outside clippy. Without the two in the middle, a lint can be named by an old name that is not
+/// in `FIXED_LINTS`. Without the last, a test inside a function never runs and nothing says so.
+const BARE_LINTS: [&str; 4] = [
+    "warnings",
+    "renamed_and_removed_lints",
+    "unknown_lints",
+    "unnameable_test_items",
+];
 
 /// The fixed lints that an attribute in `source` allows or expects.
 fn lints_turned_off(source: &str) -> Vec<String> {
@@ -235,6 +240,11 @@ fn no_attribute_turns_a_banned_call_lint_off() {
             "renamed_and_removed_lints",
         ),
         ("#![allow(unknown_lints)]", "unknown_lints"),
+        // It hides that a `#[test]` inside a function never runs.
+        (
+            "#[allow(unnameable_test_items)] fn a() { #[test] fn b() {} }",
+            "unnameable_test_items",
+        ),
         (
             "#[allow(clippy::pedantic, reason = \"x\")]",
             "clippy::pedantic",

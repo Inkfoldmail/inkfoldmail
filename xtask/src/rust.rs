@@ -241,6 +241,27 @@ fn off(attributes: &[&[&str]], kind: Kind) -> BTreeSet<String> {
         .collect()
 }
 
+/// If a function with the attributes `own` is a test, why the CI build does not run it. `all` are its
+/// attributes and those around it.
+fn as_a_test(own: &[&[&str]], all: &[&[&str]], kind: Kind) -> Option<BTreeSet<String>> {
+    let marking = |unknown| {
+        own.iter().find(|attribute| {
+            let expanded = expand(attribute, kind, unknown);
+            expanded.iter().any(|a| kind.is_marked_by(a))
+        })
+    };
+    let mut reasons = off(all, kind);
+    if marking(false).is_none() {
+        // What only an unknown condition makes a test is known by its name, and is off.
+        reasons.insert(format!("#[{}]", marking(true)?.concat()));
+    }
+    let mut expanded = own.iter().flat_map(|a| expand(a, kind, true));
+    if expanded.any(|attribute| attribute.first() == Some(&"ignore")) {
+        reasons.insert("#[ignore]".into());
+    }
+    Some(reasons)
+}
+
 /// A `mod name;`, whose text is in another file.
 pub struct Module {
     /// The names of the modules around it in this file.
@@ -278,6 +299,9 @@ struct Scope<'t, 'a> {
 
 pub fn contents(source: &str) -> Contents {
     let tokens = tokens(source);
+    // A macro that this file calls `proptest` may be any macro.
+    let other_proptest = (tokens.windows(3)).any(|w| w == ["macro_rules", "!", "proptest"])
+        || tokens.windows(2).any(|w| w == ["as", "proptest"]);
     let mut found = Contents::default();
     let mut scopes = vec![Scope::default()];
     // What stands before the next item.
@@ -323,13 +347,7 @@ pub fn contents(source: &str) -> Contents {
             ["fn", name, ..] if name != "(" && name != "$" => {
                 let name = path().chain([name.into()]).collect::<Vec<_>>().join("::");
                 for kind in Kind::ALL {
-                    // An unknown condition may switch a test off, and never makes a function a test.
-                    let own = |unknown| pending.iter().flat_map(move |a| expand(a, kind, unknown));
-                    if own(false).any(|attribute| kind.is_marked_by(attribute)) {
-                        let mut reasons = off(&around(&pending), kind);
-                        if own(true).any(|attribute| attribute.first() == Some(&"ignore")) {
-                            reasons.insert("#[ignore]".into());
-                        }
+                    if let Some(reasons) = as_a_test(&pending, &around(&pending), kind) {
                         found.add((kind, name.clone()), reasons);
                     }
                 }
@@ -346,7 +364,7 @@ pub fn contents(source: &str) -> Contents {
                 }
             }
             [name, "!", open @ ("(" | "[" | "{"), ..]
-                if name != "proptest"
+                if (name != "proptest" || other_proptest)
                     && name.starts_with(|c: char| c.is_alphabetic() || c == '_') =>
             {
                 at += group(&tokens[at + 2..]).len() + 3;
@@ -505,7 +523,12 @@ mod tests {
         ] {
             assert_eq!(tests_in(source), [expected], "{source}");
         }
-        assert_eq!(tests_in("#[cfg_attr(nightly, test)] fn a() {}"), [""; 0]);
+        // It may be a test, so it is known by its name, and it does not count as one that runs.
+        assert_eq!(
+            tests_in("#[cfg_attr(nightly, test)] fn a() {}"),
+            ["a #[cfg_attr(nightly,test)]"]
+        );
+        assert_eq!(tests_in("#[cfg_attr(windows, test)] fn a() {}"), [""; 0]);
         let source = "#[cfg(all(test, not(target_feature = \"sse2\")))] mod unit;";
         assert!(contents(source).modules[0].off(Kind::Test).is_some());
     }
@@ -517,6 +540,13 @@ mod tests {
             "macro_rules! off { (never) => { #[test] fn a() {} }; () => {}; } off!();",
             "later!(mod m { #[test] fn a() {} });",
             "x::later![ #[test] fn a() {} ];",
+        ] {
+            assert_eq!(tests_in(source), [""; 0], "{source}");
+        }
+        // A macro of this file that only has the name of the real one.
+        for source in [
+            "macro_rules! proptest { ($($t:tt)*) => {}; } proptest! { #[test] fn a() {} }",
+            "use later as proptest; proptest! { #[test] fn a() {} }",
         ] {
             assert_eq!(tests_in(source), [""; 0], "{source}");
         }

@@ -19,6 +19,8 @@ allow inkfold-pgp pgp
 allow inkfold-keybundle inkfold-crypto inkfold-wire
 allow inkfold-relay-proto inkfold-wire
 allow inkfold-evp postcard
+# B4 says "core only": this one is a dev-dependency (task card T08) and must stay one.
+allow inkfold-smtp-codec proptest
 allow inkfold-mime-guard mail-parser
 # Dev-dependency of its tests (card T09); this file does not tell the two kinds apart.
 allow inkfold-mime-guard proptest

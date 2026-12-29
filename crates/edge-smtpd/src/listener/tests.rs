@@ -216,6 +216,10 @@ struct HeldMessage(FakeMessage, Arc<AtomicUsize>);
 impl Messages for Held {
     type Message = HeldMessage;
 
+    async fn mail(&mut self, peer: IpAddr, hello: &[u8], sender: &[u8]) {
+        self.0.mail(peer, hello, sender).await;
+    }
+
     async fn begin(&mut self, envelope: Envelope) -> HeldMessage {
         HeldMessage(self.0.begin(envelope).await, Arc::clone(&self.1))
     }

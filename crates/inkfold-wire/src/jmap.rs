@@ -1,12 +1,33 @@
-//! What the objects of the JMAP methods have in common (SCR-061, sections 1 and 7).
+//! What the objects of the JMAP methods have in common (SCR-061, sections 1 and 7), and the objects of its
+//! Part 1 (sections 2 to 5).
 
+mod email;
 mod errors;
 mod fields;
+mod key;
+mod mailbox;
 mod methods;
+mod submission;
+mod thread;
 
+pub use email::{
+    EmailFilter, EmailGet, EmailGetAnswer, EmailObject, EmailPatch, EmailProperty, EmailQuery,
+    EmailQueryAnswer, EmailSet, EmailSetAnswer, EmailSort, EmailSortProperty, False, Keyword,
+};
 pub use errors::{MethodError, MethodErrorType, SetError, SetErrorName};
 pub use fields::{Given, True, never_null};
+pub use key::{KeyGet, KeyGetAnswer, KeyObject, KeyProperty};
+pub use mailbox::{
+    EncName, MailboxCreate, MailboxGet, MailboxGetAnswer, MailboxObject, MailboxPatch,
+    MailboxProperty, MailboxRole, MailboxSet, MailboxSetAnswer, MailboxSort, Updated,
+};
 pub use methods::{Changes, ChangesArgs, Get, GetAnswer, GetAnswerWithState};
+pub use submission::{
+    Cancel, RecipientCount, SubmissionCreate, SubmissionFailure, SubmissionGet,
+    SubmissionGetAnswer, SubmissionObject, SubmissionPatch, SubmissionProperty, SubmissionSet,
+    SubmissionSetAnswer, SubmissionState,
+};
+pub use thread::{ThreadGet, ThreadGetAnswer, ThreadId, ThreadObject, ThreadProperty};
 
 /// An enum whose values are texts. It is read from a string only: a derived enum also takes `{"inbox":null}`
 /// for `"inbox"`.

@@ -1,7 +1,11 @@
 #![forbid(unsafe_code)]
 //! Strict JSON, the error names and the text forms of the JMAP API (spec B4, B5.6), and the [`RoutingRecord`]
 //! of B5.2; the envelope of a request and a response, and what the JMAP methods have in common (SCR-060,
-//! SCR-061). The objects of the methods come with later task cards.
+//! SCR-061), with the objects of `Mailbox`, `EncryptedEmail`, `Thread`, `EmailSubmission` and `Key`. The other
+//! objects come with later task cards.
+//!
+//! An object in an answer is called `…Object`, because the [`Mailbox`] of this crate is that of the routing
+//! record. A type cannot say which members were asked for: whoever answers a `/get` gives exactly those.
 //!
 //! [`read`] is the only way in for JSON from outside. It refuses what a lax parser lets through: a key given
 //! twice, a number that does not fit, and anything over the [`Budget`].
@@ -119,8 +123,15 @@ pub use ids::{
 };
 pub use integers::{Between, Int, UnsignedInt};
 pub use jmap::{
-    Changes, ChangesArgs, Get, GetAnswer, GetAnswerWithState, Given, MethodError, MethodErrorType,
-    SetError, SetErrorName, True, never_null,
+    Cancel, Changes, ChangesArgs, EmailFilter, EmailGet, EmailGetAnswer, EmailObject, EmailPatch,
+    EmailProperty, EmailQuery, EmailQueryAnswer, EmailSet, EmailSetAnswer, EmailSort,
+    EmailSortProperty, EncName, False, Get, GetAnswer, GetAnswerWithState, Given, KeyGet,
+    KeyGetAnswer, KeyObject, KeyProperty, Keyword, MailboxCreate, MailboxGet, MailboxGetAnswer,
+    MailboxObject, MailboxPatch, MailboxProperty, MailboxRole, MailboxSet, MailboxSetAnswer,
+    MailboxSort, MethodError, MethodErrorType, RecipientCount, SetError, SetErrorName,
+    SubmissionCreate, SubmissionFailure, SubmissionGet, SubmissionGetAnswer, SubmissionObject,
+    SubmissionPatch, SubmissionProperty, SubmissionSet, SubmissionSetAnswer, SubmissionState,
+    ThreadGet, ThreadGetAnswer, ThreadId, ThreadObject, ThreadProperty, True, Updated, never_null,
 };
 pub use json::{Budget, Error, read, write};
 pub use routing::{Mailbox, RoutingError, RoutingRecord, SizeBucket};

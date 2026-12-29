@@ -139,30 +139,34 @@ fn every_crate_is_private_and_takes_the_workspace_lints() {
     }
 }
 
-/// The packages that turn on the feature `tls` of `inkfold-evp`: at the dependency, for tests too, or by a feature
-/// of their own.
-fn with_the_pins(packages: &[Package]) -> Vec<&str> {
+/// The two ends of the link, and what tests the pins: the crate itself and the testkit, which never ships.
+const MAY_HAVE_THE_PINS: [&str; 4] = ["edge-spool", "vault-core", "inkfold-evp", "inkfold-testkit"];
+
+/// The other packages that turn on the feature `tls` of `inkfold-evp`: at the dependency, for tests too, or by a
+/// feature of their own.
+fn wrongly_with_the_pins(packages: &[Package]) -> Vec<&str> {
     let turns_on = |package: &&Package| {
         let mut own = package.features.values().flatten();
         let mut evp = package.dependencies.iter();
         evp.any(|d| d.name == "inkfold-evp" && d.features.iter().any(|f| f == "tls"))
             || own.any(|value| value.ends_with("/tls"))
     };
-    let packages = packages.iter().filter(turns_on);
-    packages.map(|package| package.name.as_str()).collect()
+    let names = packages.iter().filter(turns_on).map(|p| p.name.as_str());
+    names.filter(|n| !MAY_HAVE_THE_PINS.contains(n)).collect()
 }
 
 /// `check-layers` sees no features, so this holds SCR-083's "only `edge-spool` and `vault-core`".
 #[test]
 fn inv_9_only_the_two_ends_of_the_link_turn_the_pins_on() {
-    let package = |kind: &str, on: &str, own: &str| -> Package {
+    let named = |name: &str, kind: &str, on: &str, own: &str| -> Package {
         let text = format!(
-            r#"{{"name": "edge-keyd", "manifest_path": "", "publish": [], "targets": [],
+            r#"{{"name": "{name}", "manifest_path": "", "publish": [], "targets": [],
                 "features": {{"own": [{own}]}}, "dependencies": [
                 {{"name": "inkfold-evp", "source": null, "path": "", "kind": {kind}, "features": [{on}]}}]}}"#
         );
         serde_json::from_str(&text).unwrap()
     };
+    let package = |kind: &str, on: &str, own: &str| named("edge-keyd", kind, on, own);
     for bad in [
         package("null", r#""tls""#, ""),
         package(r#""dev""#, r#""tls""#, ""),
@@ -170,13 +174,15 @@ fn inv_9_only_the_two_ends_of_the_link_turn_the_pins_on() {
         package("null", "", r#""inkfold-evp?/tls""#),
         package("null", "", r#""renamed/tls""#),
     ] {
-        assert_eq!(with_the_pins(&[bad]), ["edge-keyd"]);
+        assert_eq!(wrongly_with_the_pins(&[bad]), ["edge-keyd"]);
     }
-    assert_eq!(with_the_pins(&[package("null", "", "")]), [""; 0]);
+    assert_eq!(wrongly_with_the_pins(&[package("null", "", "")]), [""; 0]);
+    for name in MAY_HAVE_THE_PINS {
+        let fine = named(name, r#""dev""#, r#""tls""#, "");
+        assert_eq!(wrongly_with_the_pins(&[fine]), [""; 0]);
+    }
     let packages = packages();
-    for name in with_the_pins(&packages) {
-        assert!(["edge-spool", "vault-core"].contains(&name), "{name}");
-    }
+    assert_eq!(wrongly_with_the_pins(&packages), [""; 0]);
     // Off unless somebody asks for it.
     let evp = packages.iter().find(|p| p.name == "inkfold-evp").unwrap();
     assert!(evp.features.contains_key("tls") && !evp.features.contains_key("default"));

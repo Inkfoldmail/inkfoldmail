@@ -9,8 +9,8 @@ use std::sync::Arc;
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::{ResolvesClientCert, Resumption};
 use rustls::crypto::aws_lc_rs::default_provider;
-use rustls::crypto::{WebPkiSupportedAlgorithms, verify_tls13_signature};
-use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::crypto::{WebPkiSupportedAlgorithms, verify_tls13_signature_with_raw_key};
+use rustls::pki_types::{CertificateDer, ServerName, SubjectPublicKeyInfoDer, UnixTime};
 use rustls::server::danger::{ClientCertVerified, ClientCertVerifier};
 use rustls::server::{ClientHello, NoServerSessionStorage, ParsedCertificate, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
@@ -20,26 +20,38 @@ use rustls::{
     PeerIncompatible, ServerConfig, SignatureScheme,
 };
 
-/// The public key of one side: the whole DER of its `SubjectPublicKeyInfo`, compared byte for byte.
+/// What stands before the 32 bytes of every Ed25519 key (RFC 8410).
+const ED25519: [u8; 12] = [0x30, 0x2a, 0x30, 5, 6, 3, 0x2b, 0x65, 0x70, 3, 0x21, 0];
+
+/// The public key of one side: the whole DER of its `SubjectPublicKeyInfo`, compared byte for byte. It is an
+/// Ed25519 key (SCR-083, decision 2, rule 6).
 #[derive(Clone, PartialEq, Eq)]
-pub struct Pin(Vec<u8>);
+pub struct Pin([u8; 44]);
 
 impl Pin {
-    /// Nothing is checked: bytes that are no key fit no certificate, so they only lock out.
-    #[must_use]
-    pub fn new(spki_der: Vec<u8>) -> Self {
-        Self(spki_der)
+    /// # Errors
+    ///
+    /// [`PinRefused::Key`] if these are not the 12 fixed bytes of an Ed25519 key and 32 more.
+    pub fn new(spki_der: &[u8]) -> Result<Self, PinRefused> {
+        let pin = <[u8; 44]>::try_from(spki_der).map_err(|_| PinRefused::Key)?;
+        if pin.starts_with(&ED25519) {
+            Ok(Self(pin))
+        } else {
+            Err(PinRefused::Key)
+        }
     }
 
-    /// The key in a certificate. After the handshake, `Pin::of` the peer's first certificate says who it is.
+    /// The key in a certificate. After the handshake, `Pin::of` the peer's first certificate says which pin fitted:
+    /// it is the same parser over the same bytes as in the check.
     ///
     /// # Errors
     ///
-    /// [`PinRefused::Certificate`] if the library cannot read the certificate.
+    /// [`PinRefused::Certificate`] if the library cannot read the certificate, [`PinRefused::Key`] if the key in it
+    /// is not an Ed25519 key.
     pub fn of(certificate: &CertificateDer<'_>) -> Result<Self, PinRefused> {
         let certificate =
             ParsedCertificate::try_from(certificate).map_err(|_| PinRefused::Certificate)?;
-        Ok(Self(certificate.subject_public_key_info().to_vec()))
+        Self::new(&certificate.subject_public_key_info())
     }
 }
 
@@ -55,6 +67,8 @@ impl fmt::Debug for Pin {
 pub enum PinRefused {
     /// The certificate cannot be read, or the own one is missing.
     Certificate,
+    /// The key is not an Ed25519 key in its one form.
+    Key,
     /// The vault was given no edge.
     NoEdge,
     /// The own key is also a pin of the other side (SCR-055, section 3, condition 3).
@@ -69,7 +83,7 @@ pub enum PinRefused {
 ///
 /// # Errors
 ///
-/// The own certificate cannot be read, or its key is the pin of the vault.
+/// The own certificate cannot be read, its key is not an Ed25519 key, or it is the pin of the vault.
 pub fn edge_side(vault: Pin, own: Arc<CertifiedKey>) -> Result<ClientConfig, PinRefused> {
     let (own, pinned) = both(own, vec![vault])?;
     let mut config = ClientConfig::builder_with_provider(Arc::new(default_provider()))
@@ -88,7 +102,7 @@ pub fn edge_side(vault: Pin, own: Arc<CertifiedKey>) -> Result<ClientConfig, Pin
 ///
 /// # Errors
 ///
-/// There is no edge, the own certificate cannot be read, or its key is the pin of an edge.
+/// There is no edge, the own certificate cannot be read, its key is not an Ed25519 key, or it is the pin of an edge.
 pub fn vault_side(edges: Vec<Pin>, own: Arc<CertifiedKey>) -> Result<ServerConfig, PinRefused> {
     if edges.is_empty() {
         return Err(PinRefused::NoEdge);
@@ -140,7 +154,7 @@ impl ResolvesServerCert for Own {
     }
 }
 
-/// The verifier of both sides.
+/// The verifier of both sides. Ed25519 is the only scheme that it offers.
 #[derive(Debug)]
 struct Pinned {
     pins: Vec<Pin>,
@@ -148,24 +162,26 @@ struct Pinned {
 }
 
 impl Pinned {
-    /// The only check of a pin.
-    fn check(&self, certificate: &CertificateDer<'_>) -> Result<(), Error> {
-        let key = Pin::of(certificate).map_err(|_| CertificateError::BadEncoding)?;
-        if self.pins.contains(&key) {
-            Ok(())
-        } else {
-            Err(CertificateError::ApplicationVerificationFailure.into())
+    /// The only check of a pin. Gives the key that fitted.
+    fn check(&self, certificate: &CertificateDer<'_>) -> Result<Pin, Error> {
+        match Pin::of(certificate) {
+            Ok(key) if self.pins.contains(&key) => Ok(key),
+            Err(PinRefused::Certificate) => Err(CertificateError::BadEncoding.into()),
+            _ => Err(CertificateError::ApplicationVerificationFailure.into()),
         }
     }
 
-    /// Without this the pin proves nothing: anybody can show a certificate that they have seen.
+    /// Without this the pin proves nothing: anybody can show a certificate that they have seen. The key is the bytes
+    /// that were compared with the pin, not a second reading of the certificate (SCR-083, decision 2, rule 4).
     fn check_signature(
         &self,
         message: &[u8],
         certificate: &CertificateDer<'_>,
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
-        verify_tls13_signature(message, certificate, signed, &self.algorithms)
+        let Pin(key) = self.check(certificate)?;
+        let key = SubjectPublicKeyInfoDer::from(&key[..]);
+        verify_tls13_signature_with_raw_key(message, &key, signed, &self.algorithms)
     }
 }
 
@@ -184,7 +200,7 @@ impl ServerCertVerifier for Pinned {
         _: UnixTime,
     ) -> Result<ServerCertVerified, Error> {
         self.check(end_entity)
-            .map(|()| ServerCertVerified::assertion())
+            .map(|_| ServerCertVerified::assertion())
     }
 
     fn verify_tls12_signature(
@@ -206,7 +222,7 @@ impl ServerCertVerifier for Pinned {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.algorithms.supported_schemes()
+        vec![SignatureScheme::ED25519]
     }
 }
 
@@ -223,7 +239,7 @@ impl ClientCertVerifier for Pinned {
         _: UnixTime,
     ) -> Result<ClientCertVerified, Error> {
         self.check(end_entity)
-            .map(|()| ClientCertVerified::assertion())
+            .map(|_| ClientCertVerified::assertion())
     }
 
     fn verify_tls12_signature(
@@ -245,7 +261,7 @@ impl ClientCertVerifier for Pinned {
     }
 
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
-        self.algorithms.supported_schemes()
+        vec![SignatureScheme::ED25519]
     }
 }
 

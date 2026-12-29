@@ -25,77 +25,89 @@ const NOT_PINNED: Error =
     Error::InvalidCertificate(CertificateError::ApplicationVerificationFailure);
 const BAD_SIGNATURE: Error = Error::InvalidCertificate(CertificateError::BadSignature);
 
-/// The two types of key that `edge-keyd` loads.
-#[derive(Clone, Copy, Debug)]
-struct Kind {
-    scheme: SignatureScheme,
-    /// PKCS #8 up to the 32 bytes of the key.
-    pkcs8: &'static [u8],
-    /// The `AlgorithmIdentifier` of its signature.
-    algorithm: &'static [u8],
+/// PKCS #8 of an Ed25519 key, and of a P-256 key, up to the 32 bytes of the key.
+const PKCS8: &[u8] = b"\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20";
+const PKCS8_P256: &[u8] =
+    b"\x30\x41\x02\x01\x00\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d\
+      \x03\x01\x07\x04\x27\x30\x25\x02\x01\x01\x04\x20";
+
+/// The published test key of RFC 8032, 7.1, TEST 1, and its pin as SCR-083 writes it.
+const TEST_1: [u8; 32] = *b"\x9d\x61\xb1\x9d\xef\xfd\x5a\x60\xba\x84\x4a\xf4\x92\xec\x2c\xc4\
+    \x44\x49\xc5\x69\x7b\x32\x69\x19\x70\x3b\xac\x03\x1c\xae\x7f\x60";
+const TEST_1_PIN: &[u8; 44] = b"\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00\
+    \xd7\x5a\x98\x01\x82\xb1\x0a\xb7\xd5\x4b\xfe\xd3\xc9\x64\x07\x3a\
+    \x0e\xe1\x72\xf3\xda\xa6\x23\x25\xaf\x02\x1a\x68\xf7\x07\x51\x1a";
+
+/// A certificate for that key, valid from 2020 to 2021, up to the filler: 64 bytes of zero follow (SCR-084,
+/// decision 4). Written by another program than `certificate`.
+const TEST_1_CERTIFICATE: &[u8; 140] = b"\x30\x81\xc9\x30\x7d\xa0\x03\x02\x01\x02\x02\x01\x01\
+    \x30\x05\x06\x03\x2b\x65\x70\
+    \x30\x0f\x31\x0d\x30\x0b\x06\x03\x55\x04\x03\x0c\x04test\
+    \x30\x1e\x17\x0d200101000000Z\x17\x0d210101000000Z\
+    \x30\x0f\x31\x0d\x30\x0b\x06\x03\x55\x04\x03\x0c\x04test\
+    \x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00\
+    \xd7\x5a\x98\x01\x82\xb1\x0a\xb7\xd5\x4b\xfe\xd3\xc9\x64\x07\x3a\
+    \x0e\xe1\x72\xf3\xda\xa6\x23\x25\xaf\x02\x1a\x68\xf7\x07\x51\x1a\
+    \x30\x05\x06\x03\x2b\x65\x70\x03\x41\x00";
+
+fn load(pkcs8: &[u8], key: &[u8; 32]) -> Arc<dyn SigningKey> {
+    let key = PrivatePkcs8KeyDer::from([pkcs8, key].concat());
+    let provider = default_provider().key_provider;
+    provider.load_private_key(key.into()).unwrap()
 }
 
-const KINDS: [Kind; 2] = [
-    Kind {
-        scheme: SignatureScheme::ED25519,
-        pkcs8: b"\x30\x2e\x02\x01\x00\x30\x05\x06\x03\x2b\x65\x70\x04\x22\x04\x20",
-        algorithm: b"\x30\x05\x06\x03\x2b\x65\x70",
-    },
-    Kind {
-        scheme: SignatureScheme::ECDSA_NISTP256_SHA256,
-        pkcs8: b"\x30\x41\x02\x01\x00\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d\
-                 \x03\x01\x07\x04\x27\x30\x25\x02\x01\x01\x04\x20",
-        algorithm: b"\x30\x0a\x06\x08\x2a\x86\x48\xce\x3d\x04\x03\x02",
-    },
-];
+fn key(seed: u8) -> Arc<dyn SigningKey> {
+    load(PKCS8, &[seed; 32])
+}
 
-impl Kind {
-    fn key(self, seed: u8) -> Arc<dyn SigningKey> {
-        let key = [self.pkcs8, &[seed; 32]].concat();
-        default_provider()
-            .key_provider
-            .load_private_key(PrivatePkcs8KeyDer::from(key).into())
-            .unwrap()
-    }
+/// The public key, from the library and not from the code under test.
+fn spki(key: &dyn SigningKey) -> Vec<u8> {
+    key.public_key().unwrap().to_vec()
+}
 
-    /// The public key, from the library and not from the code under test.
-    fn pin(self, seed: u8) -> Pin {
-        Pin::new(self.key(seed).public_key().unwrap().to_vec())
-    }
+fn pin(seed: u8) -> Pin {
+    Pin::new(&spki(&*key(seed))).unwrap()
+}
 
-    fn sign(self, seed: u8, message: &[u8]) -> Vec<u8> {
-        let signer = self.key(seed).choose_scheme(&[self.scheme]).unwrap();
-        signer.sign(message).unwrap()
-    }
+/// A side that shows its own certificate and has the key of it.
+fn own(seed: u8) -> Arc<CertifiedKey> {
+    shows(&[seed], TODAY, seed)
+}
 
-    fn certificate(self, seed: u8, dates: [&str; 2]) -> CertificateDer<'static> {
-        let Pin(spki) = self.pin(seed);
-        certificate(&spki, self.algorithm, dates, |message| {
-            self.sign(seed, message)
-        })
-        .into()
-    }
+/// A side that shows the certificates of `chain` and signs with the key of `signer`.
+fn shows(chain: &[u8], dates: [&str; 2], signer: u8) -> Arc<CertifiedKey> {
+    let chain = chain.iter().map(|&seed| spki(&*key(seed)));
+    let chain = chain.map(|spki| certificate(&spki, dates).into());
+    Arc::new(CertifiedKey::new(chain.collect(), key(signer)))
+}
 
-    /// A side that shows its own certificate and has the key of it.
-    fn own(self, seed: u8) -> Arc<CertifiedKey> {
-        self.shows(&[seed], TODAY, seed)
-    }
+/// The same with one certificate for any key.
+fn shows_key(spki: &[u8], signer: Arc<dyn SigningKey>) -> Arc<CertifiedKey> {
+    let shown = certificate(spki, TODAY).into();
+    Arc::new(CertifiedKey::new(vec![shown], signer))
+}
 
-    /// A side that shows the certificates of `chain` and signs with the key of `signer`.
-    fn shows(self, chain: &[u8], dates: [&str; 2], signer: u8) -> Arc<CertifiedKey> {
-        let chain = chain.iter().map(|&seed| self.certificate(seed, dates));
-        Arc::new(CertifiedKey::new(chain.collect(), self.key(signer)))
-    }
+/// The edge that pins the vault and shows `own`.
+fn edge_with(own: Arc<CertifiedKey>) -> ClientConfig {
+    edge_side(pin(VAULT), own).unwrap()
+}
 
-    /// The edge that pins the vault and shows `own`.
-    fn edge(self, own: Arc<CertifiedKey>) -> ClientConfig {
-        edge_side(self.pin(VAULT), own).unwrap()
-    }
+/// The vault that pins the edge and shows `own`.
+fn vault_with(own: Arc<CertifiedKey>) -> ServerConfig {
+    vault_side(vec![pin(EDGE)], own).unwrap()
+}
 
-    /// The vault that pins the edge and shows `own`.
-    fn vault(self, own: Arc<CertifiedKey>) -> ServerConfig {
-        vault_side(vec![self.pin(EDGE)], own).unwrap()
-    }
+/// The same sides, but they show what our own code would not take as an own certificate.
+fn edge_showing(shown: Arc<CertifiedKey>) -> ClientConfig {
+    let mut edge = edge_with(own(EDGE));
+    edge.client_auth_cert_resolver = Arc::new(Own(shown));
+    edge
+}
+
+fn vault_showing(shown: Arc<CertifiedKey>) -> ServerConfig {
+    let mut vault = vault_with(own(VAULT));
+    vault.cert_resolver = Arc::new(Own(shown));
+    vault
 }
 
 /// How a link went. Both sides had written before the first byte of the handshake.
@@ -183,52 +195,44 @@ fn read(mut from: impl Read) -> Vec<u8> {
 
 #[test]
 fn inv_9_the_right_pins_on_both_sides_make_a_link() {
-    for kind in KINDS {
-        let link = Link::new(kind.edge(kind.own(EDGE)), kind.vault(kind.own(VAULT)));
-        link.is_up();
-        let version = Some(ProtocolVersion::TLSv1_3);
-        assert_eq!(link.edge.protocol_version(), version);
-        let group = link.edge.negotiated_key_exchange_group().unwrap().name();
-        assert_eq!(group, NamedGroup::X25519MLKEM768);
-    }
+    let link = Link::new(edge_with(own(EDGE)), vault_with(own(VAULT)));
+    link.is_up();
+    let version = Some(ProtocolVersion::TLSv1_3);
+    assert_eq!(link.edge.protocol_version(), version);
+    let group = link.edge.negotiated_key_exchange_group().unwrap().name();
+    assert_eq!(group, NamedGroup::X25519MLKEM768);
 }
 
 #[test]
 fn inv_9_a_wrong_vault_key_is_refused_by_the_edge() {
-    for kind in KINDS {
-        for dates in [TODAY, OVER, NOT_YET] {
-            let vault = kind.vault(kind.shows(&[OTHER], dates, OTHER));
-            Link::new(kind.edge(kind.own(EDGE)), vault).is_refused_by("edge", NOT_PINNED);
-        }
+    for dates in [TODAY, OVER, NOT_YET] {
+        let vault = vault_with(shows(&[OTHER], dates, OTHER));
+        Link::new(edge_with(own(EDGE)), vault).is_refused_by("edge", NOT_PINNED);
     }
 }
 
 #[test]
 fn inv_9_a_wrong_edge_key_is_refused_by_the_vault() {
-    for kind in KINDS {
-        for dates in [TODAY, OVER, NOT_YET] {
-            let edge = kind.edge(kind.shows(&[OTHER], dates, OTHER));
-            Link::new(edge, kind.vault(kind.own(VAULT))).is_refused_by("vault", NOT_PINNED);
-        }
+    for dates in [TODAY, OVER, NOT_YET] {
+        let edge = edge_with(shows(&[OTHER], dates, OTHER));
+        Link::new(edge, vault_with(own(VAULT))).is_refused_by("vault", NOT_PINNED);
     }
 }
 
 #[test]
 fn inv_9_each_of_two_pinned_edges_is_accepted_and_known_by_its_key() {
     const SECOND: u8 = 4;
-    for kind in KINDS {
-        let vault = || {
-            let edges = vec![kind.pin(EDGE), kind.pin(SECOND)];
-            vault_side(edges, kind.own(VAULT)).unwrap()
-        };
-        for seed in [EDGE, SECOND] {
-            let link = Link::new(kind.edge(kind.own(seed)), vault());
-            link.is_up();
-            let shown = link.vault.peer_certificates().unwrap();
-            assert_eq!(Pin::of(&shown[0]), Ok(kind.pin(seed)));
-        }
-        Link::new(kind.edge(kind.own(OTHER)), vault()).is_refused_by("vault", NOT_PINNED);
+    let vault = || {
+        let edges = vec![pin(EDGE), pin(SECOND)];
+        vault_side(edges, own(VAULT)).unwrap()
+    };
+    for seed in [EDGE, SECOND] {
+        let link = Link::new(edge_with(own(seed)), vault());
+        link.is_up();
+        let shown = link.vault.peer_certificates().unwrap();
+        assert_eq!(Pin::of(&shown[0]), Ok(pin(seed)));
     }
+    Link::new(edge_with(own(OTHER)), vault()).is_refused_by("vault", NOT_PINNED);
 }
 
 /// An edge that has no certificate.
@@ -247,47 +251,38 @@ impl ResolvesClientCert for Nothing {
 
 #[test]
 fn inv_9_an_edge_without_a_certificate_is_refused() {
-    for kind in KINDS {
-        let mut edge = kind.edge(kind.own(EDGE));
-        edge.client_auth_cert_resolver = Arc::new(Nothing);
-        Link::new(edge, kind.vault(kind.own(VAULT)))
-            .is_refused_by("vault", Error::NoCertificatesPresented);
-    }
+    let mut edge = edge_with(own(EDGE));
+    edge.client_auth_cert_resolver = Arc::new(Nothing);
+    Link::new(edge, vault_with(own(VAULT))).is_refused_by("vault", Error::NoCertificatesPresented);
 }
 
 #[test]
 fn inv_9_the_pinned_certificate_without_its_key_is_refused_by_each_side() {
-    for kind in KINDS {
-        let vault = kind.vault(kind.shows(&[VAULT], TODAY, OTHER));
-        Link::new(kind.edge(kind.own(EDGE)), vault).is_refused_by("edge", BAD_SIGNATURE);
-        let edge = kind.edge(kind.shows(&[EDGE], TODAY, OTHER));
-        Link::new(edge, kind.vault(kind.own(VAULT))).is_refused_by("vault", BAD_SIGNATURE);
-    }
+    let vault = vault_with(shows(&[VAULT], TODAY, OTHER));
+    Link::new(edge_with(own(EDGE)), vault).is_refused_by("edge", BAD_SIGNATURE);
+    let edge = edge_with(shows(&[EDGE], TODAY, OTHER));
+    Link::new(edge, vault_with(own(VAULT))).is_refused_by("vault", BAD_SIGNATURE);
 }
 
 #[test]
 fn inv_9_only_the_first_certificate_counts() {
-    for kind in KINDS {
-        let vault = kind.vault(kind.shows(&[OTHER, VAULT], TODAY, OTHER));
-        Link::new(kind.edge(kind.own(EDGE)), vault).is_refused_by("edge", NOT_PINNED);
-        let edge = kind.edge(kind.shows(&[OTHER, EDGE], TODAY, OTHER));
-        Link::new(edge, kind.vault(kind.own(VAULT))).is_refused_by("vault", NOT_PINNED);
-        // A further one does no harm either.
-        let vault = kind.vault(kind.shows(&[VAULT, OTHER], TODAY, VAULT));
-        Link::new(kind.edge(kind.shows(&[EDGE, OTHER], TODAY, EDGE)), vault).is_up();
-    }
+    let vault = vault_with(shows(&[OTHER, VAULT], TODAY, OTHER));
+    Link::new(edge_with(own(EDGE)), vault).is_refused_by("edge", NOT_PINNED);
+    let edge = edge_with(shows(&[OTHER, EDGE], TODAY, OTHER));
+    Link::new(edge, vault_with(own(VAULT))).is_refused_by("vault", NOT_PINNED);
+    // A further one does no harm either.
+    let vault = vault_with(shows(&[VAULT, OTHER], TODAY, VAULT));
+    Link::new(edge_with(shows(&[EDGE, OTHER], TODAY, EDGE)), vault).is_up();
 }
 
 #[test]
 fn inv_9_a_certificate_outside_its_dates_is_accepted_from_each_side() {
-    for kind in KINDS {
-        for dates in [OVER, NOT_YET] {
-            let edge = || kind.edge(kind.own(EDGE));
-            let vault = kind.vault(kind.shows(&[VAULT], dates, VAULT));
-            Link::new(edge(), vault).is_up();
-            let edge = kind.edge(kind.shows(&[EDGE], dates, EDGE));
-            Link::new(edge, kind.vault(kind.own(VAULT))).is_up();
-        }
+    for dates in [OVER, NOT_YET] {
+        let edge = || edge_with(own(EDGE));
+        let vault = vault_with(shows(&[VAULT], dates, VAULT));
+        Link::new(edge(), vault).is_up();
+        let edge = edge_with(shows(&[EDGE], dates, EDGE));
+        Link::new(edge, vault_with(own(VAULT))).is_up();
     }
 }
 
@@ -306,17 +301,16 @@ fn hello(kind: u8, rest: &[u8]) -> Vec<u8> {
 
 #[test]
 fn inv_9_a_peer_that_has_only_tls_1_2_is_refused_by_each_side() {
-    let kind = KINDS[1];
     // The suite 0xc02b, no compression, the group P-256, the signature ECDSA with P-256.
     let extensions = b"\x00\x0a\x00\x04\x00\x02\x00\x17\x00\x0d\x00\x04\x00\x02\x04\x03";
     let offer = [&b"\x00\x02\xc0\x2b\x01\x00"[..], &sized(&[], extensions)].concat();
-    let mut vault = ServerConnection::new(Arc::new(kind.vault(kind.own(VAULT)))).unwrap();
+    let mut vault = ServerConnection::new(Arc::new(vault_with(own(VAULT)))).unwrap();
     vault.read_tls(&mut &*hello(1, &offer)).unwrap();
     assert_eq!(
         vault.process_new_packets().unwrap_err(),
         PeerIncompatible::SupportedVersionsExtensionRequired.into()
     );
-    let mut edge = client(&Arc::new(kind.edge(kind.own(EDGE))));
+    let mut edge = client(&Arc::new(edge_with(own(EDGE))));
     edge.write_tls(&mut Vec::new()).unwrap();
     edge.read_tls(&mut &*hello(2, b"\xc0\x2b\x00")).unwrap();
     assert_eq!(
@@ -341,41 +335,38 @@ fn second(edge: ClientConfig, vault: ServerConfig) -> Option<HandshakeKind> {
 
 #[test]
 fn inv_9_a_second_link_shows_and_checks_both_certificates_again() {
-    for kind in KINDS {
-        // What `rustls` does by itself.
-        let resuming_edge = || {
-            let mut edge = kind.edge(kind.own(EDGE));
-            edge.resumption = Resumption::default();
-            edge
-        };
-        let resuming_vault = || {
-            let mut vault = kind.vault(kind.own(VAULT));
-            vault.send_tls13_tickets = 2;
-            vault.session_storage = rustls::server::ServerSessionMemoryCache::new(256);
-            vault
-        };
-        let edge = || kind.edge(kind.own(EDGE));
-        let vault = || kind.vault(kind.own(VAULT));
-        let resumed = second(resuming_edge(), resuming_vault());
-        assert_eq!(resumed, Some(HandshakeKind::Resumed));
-        // Each of our sides stops it alone.
-        for (edge, vault) in [
-            (edge(), vault()),
-            (edge(), resuming_vault()),
-            (resuming_edge(), vault()),
-        ] {
-            assert_eq!(second(edge, vault), Some(HandshakeKind::Full));
-        }
-        // And by both of its switches.
-        assert_eq!(vault().send_tls13_tickets, 0);
-        assert!(!vault().session_storage.can_cache());
+    // What `rustls` does by itself.
+    let resuming_edge = || {
+        let mut edge = edge_with(own(EDGE));
+        edge.resumption = Resumption::default();
+        edge
+    };
+    let resuming_vault = || {
+        let mut vault = vault_with(own(VAULT));
+        vault.send_tls13_tickets = 2;
+        vault.session_storage = rustls::server::ServerSessionMemoryCache::new(256);
+        vault
+    };
+    let edge = || edge_with(own(EDGE));
+    let vault = || vault_with(own(VAULT));
+    let resumed = second(resuming_edge(), resuming_vault());
+    assert_eq!(resumed, Some(HandshakeKind::Resumed));
+    // Each of our sides stops it alone.
+    for (edge, vault) in [
+        (edge(), vault()),
+        (edge(), resuming_vault()),
+        (resuming_edge(), vault()),
+    ] {
+        assert_eq!(second(edge, vault), Some(HandshakeKind::Full));
     }
+    // And by both of its switches.
+    assert_eq!(vault().send_tls13_tickets, 0);
+    assert!(!vault().session_storage.can_cache());
 }
 
 #[test]
 fn neither_side_logs_keys_or_takes_early_data() {
-    let kind = KINDS[0];
-    let (edge, vault) = (kind.edge(kind.own(EDGE)), kind.vault(kind.own(VAULT)));
+    let (edge, vault) = (edge_with(own(EDGE)), vault_with(own(VAULT)));
     assert!(!edge.enable_early_data && !edge.enable_secret_extraction);
     assert!(!vault.send_half_rtt_data && !vault.enable_secret_extraction);
     assert_eq!((vault.max_early_data_size, vault.max_tls13_tickets), (0, 0));
@@ -386,115 +377,178 @@ fn neither_side_logs_keys_or_takes_early_data() {
 
 #[test]
 fn the_edge_sends_no_name() {
-    let kind = KINDS[0];
     let hello = |edge: ClientConfig| {
         let mut bytes = Vec::new();
         client(&Arc::new(edge)).write_tls(&mut bytes).unwrap();
         bytes
     };
     let named = |bytes: Vec<u8>| bytes.windows(NAME.len()).any(|w| w == NAME.as_bytes());
-    assert!(!named(hello(kind.edge(kind.own(EDGE)))));
-    let mut edge = kind.edge(kind.own(EDGE));
+    assert!(!named(hello(edge_with(own(EDGE)))));
+    let mut edge = edge_with(own(EDGE));
     edge.enable_sni = true;
     assert!(named(hello(edge)));
 }
 
 #[test]
 fn inv_9_an_empty_list_and_the_own_key_as_a_pin_make_no_configuration() {
-    for kind in KINDS {
-        let refused = vault_side(Vec::new(), kind.own(VAULT)).err();
-        assert_eq!(refused, Some(PinRefused::NoEdge));
-        let refused = edge_side(kind.pin(EDGE), kind.own(EDGE)).err();
-        assert_eq!(refused, Some(PinRefused::OwnKey));
-        let edges = vec![kind.pin(EDGE), kind.pin(VAULT)];
-        let refused = vault_side(edges, kind.own(VAULT)).err();
-        assert_eq!(refused, Some(PinRefused::OwnKey));
-        // Without an own certificate that can be read, nothing says that the two keys differ.
-        let broken = CertifiedKey::new(vec![vec![0x30, 0].into()], kind.key(EDGE));
-        for own in [kind.shows(&[], TODAY, EDGE), Arc::new(broken)] {
-            let refused = edge_side(kind.pin(VAULT), Arc::clone(&own)).err();
-            assert_eq!(refused, Some(PinRefused::Certificate));
-            let refused = vault_side(vec![kind.pin(OTHER)], own).err();
-            assert_eq!(refused, Some(PinRefused::Certificate));
-        }
+    let refused = vault_side(Vec::new(), own(VAULT)).err();
+    assert_eq!(refused, Some(PinRefused::NoEdge));
+    let refused = edge_side(pin(EDGE), own(EDGE)).err();
+    assert_eq!(refused, Some(PinRefused::OwnKey));
+    let edges = vec![pin(EDGE), pin(VAULT)];
+    let refused = vault_side(edges, own(VAULT)).err();
+    assert_eq!(refused, Some(PinRefused::OwnKey));
+    // Without an own certificate that can be read, nothing says that the two keys differ.
+    let broken = CertifiedKey::new(vec![vec![0x30, 0].into()], key(EDGE));
+    for own in [shows(&[], TODAY, EDGE), Arc::new(broken)] {
+        let refused = edge_side(pin(VAULT), Arc::clone(&own)).err();
+        assert_eq!(refused, Some(PinRefused::Certificate));
+        let refused = vault_side(vec![pin(OTHER)], own).err();
+        assert_eq!(refused, Some(PinRefused::Certificate));
     }
 }
 
-fn pinned(pin: &[u8]) -> Pinned {
-    Pinned {
-        pins: vec![Pin::new(pin.to_vec())],
+#[test]
+fn inv_9_the_worked_example_of_the_change_request_makes_a_link_from_each_side() {
+    let key = load(PKCS8, &TEST_1);
+    assert_eq!(spki(&*key), TEST_1_PIN);
+    let filled = [&TEST_1_CERTIFICATE[..], &[0; 64]].concat();
+    // The certificates of the other tests have the same form.
+    assert_eq!(certificate(TEST_1_PIN, OVER), filled);
+    let shown = || {
+        Arc::new(CertifiedKey::new(
+            vec![filled.clone().into()],
+            Arc::clone(&key),
+        ))
+    };
+    let pin = Pin::new(TEST_1_PIN).unwrap();
+    let edge = edge_side(pin.clone(), own(EDGE)).unwrap();
+    Link::new(edge, vault_with(shown())).is_up();
+    let vault = vault_side(vec![pin], own(VAULT)).unwrap();
+    Link::new(edge_with(shown()), vault).is_up();
+}
+
+#[test]
+fn inv_9_a_key_that_differs_in_one_bit_is_refused_by_each_side() {
+    for bit in 0..32 * 8 {
+        let other = |seed| {
+            let mut spki = spki(&*key(seed));
+            spki[12 + bit / 8] ^= 1 << (bit % 8);
+            shows_key(&spki, key(seed))
+        };
+        let edge = edge_with(own(EDGE));
+        Link::new(edge, vault_with(other(VAULT))).is_refused_by("edge", NOT_PINNED);
+        let vault = vault_with(own(VAULT));
+        Link::new(edge_with(other(EDGE)), vault).is_refused_by("vault", NOT_PINNED);
+    }
+}
+
+#[test]
+fn inv_9_a_certificate_that_cannot_be_read_is_refused_by_each_side() {
+    let cut = |seed| {
+        let mut shown = certificate(&spki(&*key(seed)), TODAY);
+        shown.pop();
+        Arc::new(CertifiedKey::new(vec![shown.into()], key(seed)))
+    };
+    let unreadable = || Error::from(CertificateError::BadEncoding);
+    let vault = vault_showing(cut(VAULT));
+    Link::new(edge_with(own(EDGE)), vault).is_refused_by("edge", unreadable());
+    let edge = edge_showing(cut(EDGE));
+    Link::new(edge, vault_with(own(VAULT))).is_refused_by("vault", unreadable());
+}
+
+#[test]
+fn inv_9_a_pin_is_an_ed25519_key_and_nothing_else() {
+    let p256 = load(PKCS8_P256, &[VAULT; 32]);
+    let mut wrong = vec![vec![], spki(&*p256), TEST_1_PIN[..43].to_vec()];
+    wrong.push([&TEST_1_PIN[..], &[0]].concat());
+    for bit in 0..12 * 8 {
+        let mut pin = TEST_1_PIN.to_vec();
+        pin[bit / 8] ^= 1 << (bit % 8);
+        wrong.push(pin);
+    }
+    for pin in wrong {
+        assert_eq!(Pin::new(&pin), Err(PinRefused::Key));
+    }
+    // The own key has the same type.
+    let own = shows_key(&spki(&*p256), Arc::clone(&p256));
+    let refused = edge_side(pin(VAULT), Arc::clone(&own)).err();
+    assert_eq!(refused, Some(PinRefused::Key));
+    let refused = vault_side(vec![pin(EDGE)], own).err();
+    assert_eq!(refused, Some(PinRefused::Key));
+}
+
+#[test]
+fn inv_9_a_peer_with_a_p_256_key_makes_no_link() {
+    let p256 = load(PKCS8_P256, &[OTHER; 32]);
+    let shown = |signer| shows_key(&spki(&*p256), signer);
+    let vault = || vault_with(own(VAULT));
+    let edge = || edge_with(own(EDGE));
+    // It is offered 0x0807 alone, so it cannot sign: the vault gives up, and the edge has no certificate to show.
+    let nothing = PeerIncompatible::NoSignatureSchemesInCommon.into();
+    let link = Link::new(edge(), vault_showing(shown(Arc::clone(&p256))));
+    link.is_refused_by("vault", nothing);
+    let link = Link::new(edge_showing(shown(Arc::clone(&p256))), vault());
+    link.is_refused_by("vault", Error::NoCertificatesPresented);
+    // The certificate alone is not a pin either.
+    let link = Link::new(edge(), vault_showing(shown(key(OTHER))));
+    link.is_refused_by("edge", NOT_PINNED);
+    let link = Link::new(edge_showing(shown(key(OTHER))), vault());
+    link.is_refused_by("vault", NOT_PINNED);
+}
+
+#[test]
+fn each_verifier_offers_ed25519_and_refuses_a_good_signature_in_tls_1_2() {
+    let pinned = Pinned {
+        pins: vec![pin(VAULT)],
         algorithms: default_provider().signature_verification_algorithms,
-    }
-}
-
-#[test]
-fn inv_9_a_pin_fits_when_every_byte_does() {
-    for kind in KINDS {
-        let certificate = kind.certificate(VAULT, TODAY);
-        let Pin(right) = kind.pin(VAULT);
-        assert_eq!(pinned(&right).check(&certificate), Ok(()));
-        let mut wrong = vec![vec![], right[..right.len() - 1].to_vec()];
-        wrong.push([&right[..], &[0]].concat());
-        for bit in 0..right.len() * 8 {
-            let mut pin = right.clone();
-            pin[bit / 8] ^= 1 << (bit % 8);
-            wrong.push(pin);
-        }
-        for pin in wrong {
-            assert_eq!(pinned(&pin).check(&certificate), Err(NOT_PINNED));
-        }
-        // What the library cannot read has no key.
-        let cut = CertificateDer::from(&certificate[..certificate.len() - 1]);
-        let unreadable = Err(CertificateError::BadEncoding.into());
-        assert_eq!(pinned(&right).check(&cut), unreadable);
-        assert_eq!(Pin::of(&cut), Err(PinRefused::Certificate));
-    }
-}
-
-#[test]
-fn a_good_signature_in_tls_1_2_is_refused() {
-    for kind in KINDS {
-        let certificate = kind.certificate(VAULT, TODAY);
-        let Pin(pin) = kind.pin(VAULT);
-        let pinned = pinned(&pin);
-        let signature = kind.sign(VAULT, b"message");
-        let signed = sized(&u16::from(kind.scheme).to_be_bytes(), &signature);
-        let signed = DigitallySignedStruct::read(&mut Reader::init(&signed)).unwrap();
-        // The signature is good: TLS 1.3 takes it.
-        let good = ServerCertVerifier::verify_tls13_signature;
-        assert!(good(&pinned, b"message", &certificate, &signed).is_ok());
-        let edge = ServerCertVerifier::verify_tls12_signature;
-        assert!(edge(&pinned, b"message", &certificate, &signed).is_err());
-        let vault = ClientCertVerifier::verify_tls12_signature;
-        assert!(vault(&pinned, b"message", &certificate, &signed).is_err());
-    }
+    };
+    let offers = [
+        ServerCertVerifier::supported_verify_schemes(&pinned),
+        ClientCertVerifier::supported_verify_schemes(&pinned),
+    ];
+    assert_eq!(
+        offers.map(|o| o.into_iter().map(u16::from).collect()),
+        [[0x0807]; 2].map(Vec::from)
+    );
+    let certificate = CertificateDer::from(certificate(&spki(&*key(VAULT)), TODAY));
+    let signer = key(VAULT)
+        .choose_scheme(&[SignatureScheme::ED25519])
+        .unwrap();
+    let signed = sized(&[8, 7], &signer.sign(b"message").unwrap());
+    let signed = DigitallySignedStruct::read(&mut Reader::init(&signed)).unwrap();
+    // The signature is good: TLS 1.3 takes it.
+    let good = ServerCertVerifier::verify_tls13_signature;
+    assert!(good(&pinned, b"message", &certificate, &signed).is_ok());
+    let edge = ServerCertVerifier::verify_tls12_signature;
+    assert!(edge(&pinned, b"message", &certificate, &signed).is_err());
+    let vault = ClientCertVerifier::verify_tls12_signature;
+    assert!(vault(&pinned, b"message", &certificate, &signed).is_err());
 }
 
 #[test]
 fn inv_7_no_debug_text_holds_a_key_or_a_certificate() {
-    for kind in KINDS {
-        let Pin(edge) = kind.pin(EDGE);
-        let Pin(vault) = kind.pin(VAULT);
-        // The last bytes of each key, as a list and as `rustls` prints a certificate.
-        let mut content = Vec::new();
-        for key in [&edge, &vault] {
-            let end = &key[key.len() - 8..];
-            content.push(format!("{end:?}").trim_matches(['[', ']']).to_owned());
-            let end = u64::from_be_bytes(end.try_into().unwrap());
-            content.push(format!("{end:016x}"));
-        }
-        let holds = |text: &str| content.iter().any(|part| text.contains(part));
-        assert!(holds(&format!("{edge:?}")));
-        assert!(holds(&format!("{:?}", kind.certificate(EDGE, TODAY))));
-        assert_eq!(format!("{:?}", kind.pin(EDGE)), "Pin(..)");
-        let own = kind.edge(kind.own(EDGE)).client_auth_cert_resolver;
-        assert!(own.has_certs());
-        assert_eq!(format!("{own:?}"), "Own(..)");
-        for text in [
-            format!("{:?}", kind.edge(kind.own(EDGE))),
-            format!("{:?}", kind.vault(kind.own(VAULT))),
-        ] {
-            assert!(!holds(&text), "{text}");
-        }
+    let Pin(edge) = pin(EDGE);
+    let Pin(vault) = pin(VAULT);
+    // The last bytes of each key, as a list and as `rustls` prints a certificate.
+    let mut content = Vec::new();
+    for key in [&edge, &vault] {
+        let end = &key[key.len() - 8..];
+        content.push(format!("{end:?}").trim_matches(['[', ']']).to_owned());
+        let end = u64::from_be_bytes(end.try_into().unwrap());
+        content.push(format!("{end:016x}"));
+    }
+    let holds = |text: &str| content.iter().any(|part| text.contains(part));
+    assert!(holds(&format!("{edge:?}")));
+    assert!(holds(&format!("{:?}", own(EDGE).cert)));
+    assert_eq!(format!("{:?}", pin(EDGE)), "Pin(..)");
+    let shown = edge_with(own(EDGE)).client_auth_cert_resolver;
+    assert!(shown.has_certs());
+    assert_eq!(format!("{shown:?}"), "Own(..)");
+    for text in [
+        format!("{:?}", edge_with(own(EDGE))),
+        format!("{:?}", vault_with(own(VAULT))),
+    ] {
+        assert!(!holds(&text), "{text}");
     }
 }

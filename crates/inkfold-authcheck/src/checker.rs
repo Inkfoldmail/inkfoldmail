@@ -13,6 +13,10 @@ use std::net::IpAddr;
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
+/// More passes than any check can need: the largest found took 129. The loop ends without it, because each pass
+/// settles a name; this holds if that ever slips.
+const MOST_PASSES: usize = 256;
+
 /// Checks messages. One is enough for the whole process.
 pub struct Checker<R, C> {
     pub(crate) library: MessageAuthenticator,
@@ -168,7 +172,7 @@ impl<R: Resolver, C: Clock> Checker<R, C> {
         run: impl Fn(&Seam<'_>) -> Option<T>,
     ) -> Result<(T, Failed), Stop> {
         let mut parsed = Parsed::new();
-        loop {
+        for _ in 0..MOST_PASSES {
             let missing = {
                 let seam = Seam::new(dns, expect, client, self.recover, parsed);
                 let result = run(&seam).ok_or(Stop::Internal)?;
@@ -193,6 +197,7 @@ impl<R: Resolver, C: Clock> Checker<R, C> {
                 }
             }
         }
+        Err(Stop::Internal)
     }
 }
 

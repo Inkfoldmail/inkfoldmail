@@ -40,7 +40,7 @@ enum Intake {
 
 /// Why no check runs.
 #[derive(Clone, Copy)]
-enum Refusal {
+pub(crate) enum Refusal {
     Stopped(Stop),
     Unreadable { has_arc: bool },
     NoFields,
@@ -53,7 +53,7 @@ struct Accepted {
 }
 
 /// What our reading of the header block allows the library to do.
-struct Plan {
+pub(crate) struct Plan {
     block: Vec<u8>,
     fields: Vec<Field>,
     /// One for each `DKIM-Signature` up to the limit: its bytes, its result, and who judges it.
@@ -226,7 +226,7 @@ fn signatures(block: &[u8], fields: &[Field]) -> usize {
 }
 
 /// Judges the header block before the library sees a byte of it.
-fn plan(block: Vec<u8>, limits: Limits, now: u64) -> Result<Plan, Refusal> {
+pub(crate) fn plan(block: Vec<u8>, limits: Limits, now: u64) -> Result<Plan, Refusal> {
     let fields = split(&block);
     let has_arc = [
         "ARC-Seal",
@@ -318,7 +318,7 @@ fn plan_arc(block: &[u8], fields: &[Field], room: usize) -> ArcPlan {
 }
 
 /// Whether the library split the header block as we did.
-fn same_fields(message: &AuthenticatedMessage<'_>, plan: &Plan) -> bool {
+pub(crate) fn same_fields(message: &AuthenticatedMessage<'_>, plan: &Plan) -> bool {
     let ours = plan
         .fields
         .iter()

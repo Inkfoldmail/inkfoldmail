@@ -402,3 +402,34 @@ fn a_call_dropped_at_any_query_leaves_the_checker_usable() {
         assert_eq!(wait(run()).dmarc.result, DmarcResult::Pass);
     }
 }
+
+/// A slip in the loop, or a check that wants another name in each pass, must not run for ever.
+#[test]
+fn inv_5_the_replay_loop_ends_by_itself() {
+    use crate::seam::{Dns, Expect};
+    use mail_auth::{ResolverCache, TxtRecord};
+    let dns = FakeDns::default();
+    let checker = Checker::new(&dns, &dns).unwrap();
+    let client = CLIENT.parse().unwrap();
+    let limits = Limits {
+        queries: 5000,
+        ..WIDE
+    };
+    let run = |last: usize| {
+        let pass = std::cell::Cell::new(0);
+        let ended = wait(
+            checker.replay(&mut Dns::new(limits), Expect::Dmarc, client, |seam| {
+                let number = pass.get().min(last);
+                pass.set(pass.get() + 1);
+                assert!(pass.get() < 5000, "no end");
+                let _: Option<TxtRecord> = seam.get::<str>(&format!("n{number}."));
+                Some(())
+            }),
+        );
+        ended.err()
+    };
+    // Pass 256 finds nothing missing, for the 255 before it asked for a name each.
+    assert_eq!(run(254), None);
+    assert_eq!(run(255), Some(Stop::Internal));
+    assert_eq!(run(usize::MAX), Some(Stop::Internal));
+}

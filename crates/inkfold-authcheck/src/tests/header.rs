@@ -235,13 +235,74 @@ fn an_identifier_that_cannot_be_read_is_marked() {
         let block = format!("Authentication-Results:{value}\r\n");
         assert_eq!(find(&block, TEXT), [(block.as_str(), true)], "{value:?}");
     }
-    // No line end, and a block that is no clean header block.
-    let block = "junk\r\nAuthentication-Results: mx.inkfold.example";
-    assert_eq!(find(block, TEXT), [(&block[6..], false)]);
-    // A line that belongs to no field ends the field before it.
-    let ours = "Authentication-Results: mx.inkfold.example\r\n";
-    let block = format!("{ours}junk\r\n folded\r\n");
-    assert_eq!(find(&block, TEXT), [(ours, false)]);
+}
+
+#[test]
+fn a_block_that_is_not_clean_is_an_error() {
+    let ours = "Authentication-Results: mx.inkfold.example; dmarc=pass\r\n";
+    for block in [
+        format!("X: a\n{ours}"),
+        format!("X: a\r{ours}"),
+        format!("junk\r\n{ours}"),
+        format!(" folded\r\n{ours}"),
+        format!("\r\n{ours}"),
+        ours.trim_end().to_owned(),
+    ] {
+        let found = find_own_headers(block.as_bytes(), OURS, TEXT);
+        assert_eq!(found, Err(HeaderRefused::Block), "{block:?}");
+    }
+    assert_eq!(find("", TEXT), []);
+}
+
+#[test]
+fn what_follows_the_identifier_must_be_the_end_a_semicolon_or_a_version() {
+    for (value, unreadable) in [
+        (" mx(c).inkfold.example; dmarc=pass", true),
+        (" mx.inkfold.example (c) x; dmarc=pass", true),
+        (" mx.inkfold.example (c; dmarc=pass", true),
+        (" other.example dmarc=pass", true),
+        (" mx.inkfold.example (c)", false),
+        (" mx.inkfold.example (c) ; dmarc=pass", false),
+        (" mx.inkfold.example (c) 1; dmarc=pass", false),
+    ] {
+        let block = format!("Authentication-Results:{value}\r\n");
+        assert_eq!(
+            find(&block, TEXT),
+            [(block.as_str(), unreadable)],
+            "{value:?}"
+        );
+    }
+}
+
+#[test]
+fn a_final_dot_does_not_hide_our_identifier() {
+    let block = "Authentication-Results: mx.inkfold.example.; dmarc=pass\r\n";
+    assert_eq!(find(block, TEXT), [(block, false)]);
+    // Nor does one in the identifier the caller gives.
+    for block in [
+        block,
+        "Authentication-Results: mx.inkfold.example; dmarc=pass\r\n",
+    ] {
+        let found = find_own_headers(block.as_bytes(), "mx.inkfold.example.", TEXT).unwrap();
+        assert_eq!(found.len(), 1, "{block:?}");
+    }
+}
+
+/// It may be the U-label form of ours (RFC 8601, 5).
+#[test]
+fn an_identifier_that_is_not_ascii_is_marked() {
+    for value in ["b\u{fc}cher.example", "\"b\u{fc}cher.example\""] {
+        let block = format!("Authentication-Results: {value}; dmarc=pass\r\n");
+        let found = find_own_headers(block.as_bytes(), "xn--bcher-kva.example", TEXT).unwrap();
+        assert_eq!(
+            found,
+            [Found {
+                range: 0..block.len(),
+                unreadable: true
+            }],
+            "{value:?}"
+        );
+    }
 }
 
 #[test]
@@ -260,9 +321,9 @@ fn inv_5_the_search_keeps_to_its_budget() {
     let two = one.repeat(2);
     assert_eq!(find(&two, TextLimits { items: 2, ..TEXT }), []);
     assert_eq!(find(&two, TextLimits { items: 1, ..TEXT }), [(one, true)]);
-    // One space and five letters, twice.
-    assert_eq!(find(&two, TextLimits { bytes: 12, ..TEXT }), []);
-    assert_eq!(find(&two, TextLimits { bytes: 11, ..TEXT }), [(one, true)]);
+    // One space, five letters and the line end, twice.
+    assert_eq!(find(&two, TextLimits { bytes: 16, ..TEXT }), []);
+    assert_eq!(find(&two, TextLimits { bytes: 15, ..TEXT }), [(one, true)]);
 }
 
 #[test]
@@ -274,7 +335,12 @@ fn our_own_header_is_found_again() {
 #[test]
 fn inv_7_debug_output_and_errors_name_nobody() {
     let results = check_from(&bank(), "joe@bounce.example", signed().as_bytes(), WIDE);
-    let errors = [HeaderRefused::Identifier, HeaderRefused::Budget].map(|error| error.to_string());
+    let errors = [
+        HeaderRefused::Identifier,
+        HeaderRefused::Budget,
+        HeaderRefused::Block,
+    ]
+    .map(|error| error.to_string());
     let others = [SelfTestFailed.to_string(), ResolverUnusable.to_string()];
     assert!(errors.iter().chain(&others).all(|error| !error.is_empty()));
     let text = format!("{results:?} {errors:?} {others:?}");

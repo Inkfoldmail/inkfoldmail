@@ -108,7 +108,10 @@ proptest! {
 
     #[test]
     fn the_search_returns_fields_of_the_block(rest in vec(any::<u8>(), 0..200)) {
-        let block = [b"Authentication-Results:", &rest[..]].concat();
+        // Clean, or the search is refused.
+        let value: Vec<u8> =
+            rest.into_iter().map(|byte| if b"\r\n".contains(&byte) { b' ' } else { byte }).collect();
+        let block = [b"Authentication-Results:", &value[..], b"\r\n"].concat();
         let limits = TextLimits { bytes: 100, items: 3, depth: 2 };
         for found in find_own_headers(&block, "mx.example", limits).unwrap() {
             let field = &block[found.range];

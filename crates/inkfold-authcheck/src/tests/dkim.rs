@@ -172,11 +172,11 @@ fn an_rsa_key_has_one_of_two_forms() {
 #[test]
 fn a_tag_name_is_letters_digits_and_underscores() {
     let read = |list: &str| crate::tags::Tags::parse(list.as_bytes()).is_some();
-    for good in ["a=", "a_1=x", "A9 = x ; b=y;", "a=;\r\n b=;  "] {
+    for good in ["a=", "a_1=x", "a9 = x ; b=y;", "a=;\r\n b=;  "] {
         assert!(read(good), "{good:?}");
     }
     for bad in [
-        "", ";", "a", "1a=", "_=", "a-b=", "a b=", "=x", "a=;;b=", "a=;a=", "a=;;",
+        "", ";", "a", "1a=", "_=", "a-b=", "A=", "aB=", "a b=", "=x", "a=;;b=", "a=;a=", "a=;;",
     ] {
         assert!(!read(bad), "{bad:?}");
     }
@@ -224,6 +224,48 @@ fn an_expired_signature_is_neutral() {
     assert_eq!(at(expires - 1), DkimResult::Pass);
     assert_eq!(at(expires), DkimResult::Neutral);
     assert_eq!(at(expires + 1), DkimResult::Neutral);
+}
+
+/// The library reads `X=` as `x=`, but knows only its own clock.
+#[test]
+fn an_expiry_in_upper_case_is_refused() {
+    let signer = DkimSigner::from_key(ed25519_key())
+        .domain("bank.example")
+        .selector("s");
+    let signer = signer
+        .headers(["From"])
+        .expiration(Duration::from_hours(365 * 24));
+    let field = signer.sign(PLAIN.as_bytes()).unwrap().to_header();
+    let message = field.replace(" x=", " X=") + PLAIN;
+    assert!(message.contains(" X="));
+    let dns = bank();
+    assert_eq!(dkim(&dns, &message), [DkimResult::Neutral]);
+    assert!(!asked_for_a_key(&dns));
+}
+
+#[test]
+fn a_key_record_with_a_tag_in_upper_case_is_refused() {
+    let record = ED25519_RECORD.replace("p=", "P=");
+    assert_eq!(with_key(&record, &signed()), DkimResult::PermError);
+}
+
+/// The library reads both as if they were in lower case.
+fn assert_arc_refused(from: &str, to: &str) {
+    let (dns, message) = suites::arc_chain();
+    let changed = message.replacen(from, to, 1);
+    assert_ne!(changed, message);
+    assert_eq!(check(&dns, changed.as_bytes()).arc, crate::Arc::Fail);
+    assert!(!asked_for_a_key(&dns));
+}
+
+#[test]
+fn an_arc_signature_with_a_tag_in_upper_case_is_refused() {
+    assert_arc_refused("h=from:to", "H=arc-seal:from:to");
+}
+
+#[test]
+fn an_arc_seal_with_a_tag_in_upper_case_is_refused() {
+    assert_arc_refused("cv=none", "CV=none");
 }
 
 #[test]
@@ -479,4 +521,24 @@ fn an_arc_chain_with_a_field_we_refuse_fails() {
         // Refused before the library: no key was asked for.
         assert!(!asked_for_a_key(&dns), "{to}");
     }
+}
+
+/// No block that we accept is known to be split otherwise by the library, so this asks the guard itself.
+#[test]
+fn a_block_the_library_splits_otherwise_is_noticed() {
+    let plan = crate::message::plan(
+        PLAIN.split_inclusive("\r\n\r\n").next().unwrap().into(),
+        WIDE,
+        NOW,
+    );
+    let plan = plan.ok().unwrap();
+    let same = |message: &str| {
+        let library = mail_auth::AuthenticatedMessage::parse(message.as_bytes()).unwrap();
+        crate::message::same_fields(&library, &plan)
+    };
+    assert!(same(PLAIN));
+    assert!(!same(&PLAIN.replace("hello", "hallo")));
+    assert!(!same(&PLAIN.replace("Subject", "SUBJECT")));
+    assert!(!same(&format!("X: y\r\n{PLAIN}")));
+    assert!(!same("From: Joe <joe@bank.example>\r\n\r\n"));
 }

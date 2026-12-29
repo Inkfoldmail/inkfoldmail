@@ -7,13 +7,15 @@ use crate::budget::TextLimits;
 use crate::results::{DmarcResult, Name, Results};
 use std::fmt;
 
-/// Why no header was written.
+/// Why no header was written, or no search was made.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum HeaderRefused {
     /// The server's identifier is empty, or has something else than letters, digits, "." and "-".
     Identifier,
     /// The header would go over the budget.
     Budget,
+    /// The header block is not clean: a bare CR or LF, a line that belongs to no field, or no line end.
+    Block,
 }
 
 impl fmt::Display for HeaderRefused {
@@ -21,6 +23,7 @@ impl fmt::Display for HeaderRefused {
         f.write_str(match self {
             Self::Identifier => "the server identifier cannot stand in a header",
             Self::Budget => "the results do not fit in the header budget",
+            Self::Block => "the header block cannot be read",
         })
     }
 }

@@ -22,7 +22,8 @@ pub struct Found {
 ///
 /// # Errors
 ///
-/// When `identifier` could not stand in a header that [`write_header`](crate::write_header) wrote.
+/// When `identifier` could not stand in a header that [`write_header`](crate::write_header) wrote, and when
+/// the block is not clean. Then fields may be hidden in it, and the message must not be taken as it is.
 pub fn find_own_headers(
     block: &[u8],
     identifier: &str,
@@ -31,10 +32,17 @@ pub fn find_own_headers(
     if !is_identifier(identifier) {
         return Err(HeaderRefused::Identifier);
     }
+    let fields = split(block);
+    if !fields.readable {
+        return Err(HeaderRefused::Block);
+    }
+    // A name may be written with the final dot of DNS.
+    let undotted = |name: &[u8]| name.strip_suffix(b".").unwrap_or(name).to_ascii_lowercase();
+    let identifier = undotted(identifier.as_bytes());
     let mut bytes = limits.bytes;
     let mut found = Vec::new();
-    let fields = split(block).list;
     let ours = fields
+        .list
         .into_iter()
         .filter(|field| field.is(block, "Authentication-Results"));
     for (index, field) in ours.enumerate() {
@@ -49,7 +57,7 @@ pub fn find_own_headers(
             None
         };
         let unreadable = named.is_none();
-        if named.is_none_or(|named| named.eq_ignore_ascii_case(identifier.as_bytes())) {
+        if named.is_none_or(|named| undotted(&named) == identifier) {
             found.push(Found {
                 range: field.range,
                 unreadable,
@@ -74,7 +82,7 @@ impl Reader<'_> {
         Some(byte)
     }
 
-    /// `[CFWS] authserv-id`, and then something that ends it.
+    /// `[CFWS] authserv-id [CFWS]`, and then the end, a version or the ";" before the results.
     fn identifier(&mut self) -> Option<Vec<u8>> {
         self.skip_comments()?;
         let quoted = self.rest.first() == Some(&b'"');
@@ -83,11 +91,10 @@ impl Reader<'_> {
         } else {
             self.token()?
         };
-        let ends = matches!(
-            self.rest.first(),
-            None | Some(b' ' | b'\t' | b'\r' | b'\n' | b';' | b'(')
-        );
-        (ends && !value.is_empty()).then_some(value)
+        self.skip_comments()?;
+        let ends = matches!(self.rest.first(), None | Some(b';' | b'0'..=b'9'));
+        // A name that is not ASCII may be the U-label form of ours.
+        (ends && !value.is_empty() && value.is_ascii()).then_some(value)
     }
 
     /// Skips spaces, folds and nested comments.

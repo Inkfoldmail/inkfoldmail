@@ -21,7 +21,10 @@ pub(crate) fn trim(mut bytes: &[u8]) -> &[u8] {
     bytes
 }
 
-/// A tag list that keeps to the grammar. Names are case-sensitive and appear once.
+/// A tag list that keeps to the grammar. Each name appears once.
+///
+/// A name with an upper-case letter is refused, though the grammar has it: names are case-sensitive, but the
+/// library reads `H=` as `h=`, and would act on a tag that we do not see.
 pub(crate) struct Tags<'a>(Vec<(&'a [u8], &'a [u8])>);
 
 impl<'a> Tags<'a> {
@@ -36,10 +39,10 @@ impl<'a> Tags<'a> {
             let (name, value) = spec.split_at(equals);
             let name = trim(name);
             let (first, rest) = name.split_first()?;
-            let well_formed = first.is_ascii_alphabetic()
+            let well_formed = first.is_ascii_lowercase()
                 && rest
                     .iter()
-                    .all(|&byte| byte.is_ascii_alphanumeric() || byte == b'_');
+                    .all(|byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'_'));
             if !well_formed || !seen.insert(name) {
                 return None;
             }

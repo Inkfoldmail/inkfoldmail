@@ -121,7 +121,7 @@ fn four_records_without_an_answer_for_three_days_do_not_end_the_link() {
 }
 
 /// Counts the bytes that the link takes from the stream.
-struct Counted(DuplexStream, Arc<AtomicUsize>);
+pub struct Counted(pub DuplexStream, pub Arc<AtomicUsize>);
 
 impl AsyncRead for Counted {
     fn poll_read(

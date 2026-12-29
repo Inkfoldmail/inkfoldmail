@@ -6,6 +6,11 @@
     not(test),
     expect(dead_code, reason = "a later part of card T15 opens the link")
 )]
+mod attempts;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "a later part of card T15 opens the link")
+)]
 mod link;
 mod sandbox;
 

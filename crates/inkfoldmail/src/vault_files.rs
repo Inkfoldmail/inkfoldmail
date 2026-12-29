@@ -1,0 +1,275 @@
+//! `inkfoldmail doctor --data <dir>`: what would stop the vault, or what it could only log (card T44d1).
+//!
+//! It changes no file. Of the databases it opens `system.db` alone, through [`look`]: `auth.db` belongs to
+//! `vault-auth` (SCR-062) and an account's to its account (INV-11), so it asks for their length only. No line
+//! holds a path below `accounts` or an id.
+
+use crate::report::Outcome;
+use inkfold_tenancy::Error;
+use inkfold_tenancy::system::{Look, SystemError, look};
+use std::fs::{self, Metadata};
+use std::io::{self, ErrorKind, Write};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+/// The length of the header that every `SQLite` database starts with.
+const HEADER: u64 = 100;
+
+/// One line of the report.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct Line {
+    pub(crate) name: &'static str,
+    pub(crate) outcome: Outcome,
+    pub(crate) text: String,
+}
+
+/// What stands where a database should be.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Database {
+    Missing,
+    /// It holds nothing: too short to be a database, and no log beside it.
+    HalfMade,
+    /// Too short to be a database, and a log with something in it beside it.
+    CutOff,
+    /// It cannot be looked up, or is no file.
+    Unreadable,
+    /// Long enough. Nothing else is known.
+    Present,
+}
+
+/// The accounts, as numbers.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+struct Accounts {
+    all: usize,
+    without_database: usize,
+    closed_directories: usize,
+}
+
+/// Writes the report and gives the exit code.
+///
+/// # Errors
+///
+/// When the writer fails.
+pub(crate) fn doctor(data: &Path, out: &mut impl Write) -> io::Result<u8> {
+    for line in inspect(data) {
+        writeln!(out, "{}  {}: {}", line.outcome.word(), line.name, line.text)?;
+    }
+    out.flush()?;
+    // SCR-040: 0 needs a line for every check, and this report has none for those of DNS and of the hosts.
+    Ok(1)
+}
+
+/// One line for each check.
+pub(crate) fn inspect(data: &Path) -> Vec<Line> {
+    let accounts = accounts(&data.join("accounts"));
+    [
+        ("system database", system(&data.join("system.db"))),
+        (
+            "login database",
+            login(database(&data.join("auth/auth.db"))),
+        ),
+        ("account databases", account_databases(accounts)),
+        ("blob directories", blob_directories(accounts)),
+        ("rights of auth", auth_rights(&data.join("auth"))),
+        (
+            "owners",
+            not_yet("the user numbers of the vault are not fixed yet"),
+        ),
+        ("backup", not_yet("the vault makes no backups yet")),
+        (
+            "space",
+            not_yet("this version cannot measure the free space"),
+        ),
+    ]
+    .into_iter()
+    .map(|(name, (outcome, text))| Line {
+        name,
+        outcome,
+        text,
+    })
+    .collect()
+}
+
+type Verdict = (Outcome, String);
+
+fn pass(text: impl Into<String>) -> Verdict {
+    (Outcome::Pass, text.into())
+}
+
+fn fail(text: impl Into<String>) -> Verdict {
+    (Outcome::Fail, text.into())
+}
+
+fn not_yet(text: &str) -> Verdict {
+    (Outcome::NotCheckedYet, text.into())
+}
+
+fn system(path: &Path) -> Verdict {
+    let file = database(path);
+    if file != Database::Present {
+        return absent("system.db", file);
+    }
+    match look(path) {
+        Ok(Look { damaged_ids: 0, .. }) => pass("system.db can be read and holds no damaged id"),
+        Ok(Look { damaged_ids, .. }) => fail(format!(
+            "system.db holds {damaged_ids} damaged ids; the devices and accounts they belong to cannot be used"
+        )),
+        Err(SystemError::Database(Error::NoDatabase)) => absent("system.db", Database::HalfMade),
+        Err(SystemError::Database(Error::DatabaseNewer)) => {
+            fail("system.db was written by a newer version; install that version of inkfoldmail")
+        }
+        Err(SystemError::OtherDatabase) => fail(
+            "system.db is another database; do not delete it, and put the right file in its place",
+        ),
+        Err(_) => absent("system.db", Database::Unreadable),
+    }
+}
+
+fn login(file: Database) -> Verdict {
+    if file == Database::Present {
+        // Its content is `vault-auth`'s alone, and the line must not promise more.
+        pass("auth/auth.db is there; only its length was checked")
+    } else {
+        absent("auth/auth.db", file)
+    }
+}
+
+/// Why a database that is not whole fails. `name` is its path below the data directory.
+fn absent(name: &str, file: Database) -> Verdict {
+    fail(match file {
+        Database::Missing => {
+            format!("{name} is missing; if this vault had accounts, restore a backup")
+        }
+        Database::HalfMade => format!(
+            "{name} was never made whole: it holds nothing and may be removed; if this vault had accounts, \
+             restore a backup"
+        ),
+        Database::CutOff => {
+            format!("{name} is cut off, and its log beside it is not empty; delete neither")
+        }
+        Database::Unreadable | Database::Present => format!(
+            "{name} cannot be read; run doctor as root, and once more if the vault was just starting; \
+             otherwise it is damaged. Delete no file beside it"
+        ),
+    })
+}
+
+fn account_databases(found: Option<Accounts>) -> Verdict {
+    match found {
+        None => fail(NO_ACCOUNTS),
+        Some(Accounts {
+            all,
+            without_database: 0,
+            ..
+        }) => pass(format!(
+            "each of the {all} accounts has its file; only the lengths were checked"
+        )),
+        Some(Accounts {
+            all,
+            without_database,
+            ..
+        }) => fail(format!(
+            "{without_database} of {all} accounts have no usable account.db: it is missing, too short or cannot \
+             be read"
+        )),
+    }
+}
+
+fn blob_directories(found: Option<Accounts>) -> Verdict {
+    match found {
+        None => fail(NO_ACCOUNTS),
+        Some(Accounts {
+            closed_directories: 0,
+            ..
+        }) => pass("every directory can be read"),
+        Some(Accounts {
+            closed_directories, ..
+        }) => fail(format!(
+            "{closed_directories} directories cannot be read; deleted mail behind them is never cleaned up"
+        )),
+    }
+}
+
+const NO_ACCOUNTS: &str = "the directory accounts is missing or cannot be read; run doctor as root";
+
+/// SCR-064: "`/data/auth` belongs to `vault-auth`, mode 0700." The owner is in the line on owners.
+fn auth_rights(auth: &Path) -> Verdict {
+    match fs::symlink_metadata(auth) {
+        Ok(found) if !found.is_dir() => fail("auth is not a directory"),
+        Ok(found) if found.permissions().mode() & 0o7777 == 0o700 => {
+            pass("only the owner may enter the directory auth")
+        }
+        Ok(_) => fail("the directory auth must have the mode 0700"),
+        Err(_) => fail("the directory auth is missing or cannot be read; run doctor as root"),
+    }
+}
+
+/// Not through a link: the vault makes none, and one could lead anywhere.
+fn database(path: &Path) -> Database {
+    match fs::symlink_metadata(path) {
+        Ok(found) if !found.is_file() => Database::Unreadable,
+        Ok(found) if found.len() >= HEADER => Database::Present,
+        Ok(_) => {
+            let mut log = path.as_os_str().to_owned();
+            log.push("-wal");
+            match fs::symlink_metadata(log) {
+                Ok(log) if log.len() > 0 => Database::CutOff,
+                Err(error) if error.kind() != ErrorKind::NotFound => Database::Unreadable,
+                _ => Database::HalfMade,
+            }
+        }
+        Err(error) if error.kind() == ErrorKind::NotFound => Database::Missing,
+        Err(_) => Database::Unreadable,
+    }
+}
+
+/// `None` if the directory cannot be listed.
+fn accounts(dir: &Path) -> Option<Accounts> {
+    let mut found = Accounts::default();
+    for entry in fs::read_dir(dir).ok()? {
+        let entry = entry.ok()?;
+        if !entry.file_type().ok()?.is_dir() {
+            continue;
+        }
+        found.all += 1;
+        if database(&entry.path().join("account.db")) != Database::Present {
+            found.without_database += 1;
+        }
+        found.closed_directories += closed(&entry.path().join("blobs"), 0);
+    }
+    Some(found)
+}
+
+/// How many directories a sweep of the store would fail at, from this one down: `blobs/<aa>/<bb>` and
+/// `blobs/tmp`. It passes over every other name, and over what is not there.
+fn closed(dir: &Path, depth: u8) -> usize {
+    let entries = match fs::symlink_metadata(dir) {
+        Err(error) if error.kind() == ErrorKind::NotFound => return 0,
+        Ok(found) if may_list(&found) => fs::read_dir(dir),
+        _ => return 1,
+    };
+    let Ok(entries) = entries else { return 1 };
+    if depth == 2 {
+        return 0;
+    }
+    let mut count = 0;
+    for entry in entries {
+        let Ok(entry) = entry else { return count + 1 };
+        let name = entry.file_name();
+        let is_tmp = depth == 0 && name == "tmp";
+        let is_byte = name.len() == 2
+            && name
+                .as_encoded_bytes()
+                .iter()
+                .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'));
+        if (is_tmp || is_byte) && entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            count += closed(&entry.path(), if is_tmp { 2 } else { depth + 1 });
+        }
+    }
+    count
+}
+
+/// By its rights, because root, who may run this, can list a directory that the vault cannot.
+fn may_list(found: &Metadata) -> bool {
+    found.is_dir() && found.permissions().mode() & 0o500 == 0o500
+}

@@ -3,14 +3,17 @@
 //!
 //! No caller gets a connection, and no function takes SQL, a login name or an account id.
 
-use std::fmt;
+use std::fmt::{self, Write as _};
+use std::fs;
+use std::io::ErrorKind;
+use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, Transaction, TransactionBehavior, ffi};
+use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, ffi};
 
-use crate::open::{open_reader, remove};
+use crate::open::{absolute, open_reader, remove};
 use crate::{Error, Migration, migrate};
 
 #[cfg(test)]
@@ -91,6 +94,8 @@ pub enum SystemError {
     ReadOnly,
     /// A row holds an id that is no BLOB of 16 bytes, an unknown role or state, or a device of no account.
     DamagedRow,
+    /// [`look`] found tables, and no version of `system.db` logged: the file is another database.
+    OtherDatabase,
 }
 
 impl fmt::Display for SystemError {
@@ -99,6 +104,7 @@ impl fmt::Display for SystemError {
             Self::Database(error) => error.fmt(f),
             Self::ReadOnly => f.write_str("the system database cannot be written"),
             Self::DamagedRow => f.write_str("a row of the system database is damaged"),
+            Self::OtherDatabase => f.write_str("the file is not a system database"),
         }
     }
 }
@@ -201,14 +207,7 @@ impl SystemDb {
     ///
     /// A failure of `SQLite`.
     pub fn damaged_ids(&self) -> Result<u32, SystemError> {
-        let count = lock(&self.reader).query_row(
-            "SELECT count(*) FROM (SELECT device_id AS id FROM main.device_index \
-             UNION ALL SELECT account_uuid FROM main.device_index UNION ALL SELECT uuid FROM main.account) \
-             WHERE typeof(id)<>'blob' OR length(id)<>16",
-            [],
-            |row| row.get(0),
-        )?;
-        Ok(count)
+        count_damaged_ids(&lock(&self.reader))
     }
 
     /// Whose the device is, whether it is revoked, and the state and role of its account, all of one moment.
@@ -280,6 +279,140 @@ impl SystemDb {
             _ => Revoked::Now,
         })
     }
+}
+
+/// What [`look`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Look {
+    /// The newest version of `system.db` that is logged in the file. It can be older than this program's.
+    pub version: u32,
+    /// As [`SystemDb::damaged_ids`].
+    pub damaged_ids: u32,
+}
+
+/// Looks at the database for `inkfoldmail doctor` and changes no file: it does not migrate, does not
+/// checkpoint, and makes no `-wal` or `-shm`. The vault may be running.
+///
+/// [`SystemDb::open`] does all of these. So does a connection that only reads: it makes the two files if they
+/// are missing.
+///
+/// # Errors
+///
+/// [`Error::NoDatabase`] if the file is missing or holds nothing; [`SystemError::OtherDatabase`];
+/// [`Error::DatabaseNewer`]; [`Error::MigrationLog`]; [`Error::Io`]; or [`Error::Sqlite`], with the code for "cannot open"
+/// (14) also for a log without its `-shm`, which nobody can read without making one, and "busy" (5) if the
+/// vault started or stopped at each try.
+pub fn look(path: &Path) -> Result<Look, SystemError> {
+    look_in_steps(path, &mut || {})
+}
+
+/// `step` is called after each try, for the test of a vault that starts meanwhile.
+fn look_in_steps(path: &Path, step: &mut dyn FnMut()) -> Result<Look, SystemError> {
+    absolute(path)?;
+    for _ in 0..3 {
+        let before = files(path);
+        let [_, log, index] = before;
+        match fs::metadata(path) {
+            // SQLite would take a file of 0 bytes for a new database.
+            Ok(file) if file.len() < 100 => return Err(Error::NoDatabase.into()),
+            Err(error) if error.kind() == ErrorKind::NotFound => {
+                return Err(Error::NoDatabase.into());
+            }
+            other => other.map_err(Error::from)?,
+        };
+        let shared = log.is_some() && index.is_some();
+        let found = if shared {
+            look_once(path, "readonly_shm=1")
+        } else if log.is_some_and(|(length, _)| length > 0) {
+            Err(Error::Sqlite {
+                code: ffi::SQLITE_CANTOPEN,
+            }
+            .into())
+        } else {
+            // No log to read. This takes no lock, so a vault that starts now is noticed below.
+            look_once(path, "immutable=1")
+        };
+        step();
+        if (shared && found.is_ok()) || files(path) == before {
+            return found;
+        }
+    }
+    Err(Error::Sqlite {
+        code: ffi::SQLITE_BUSY,
+    }
+    .into())
+}
+
+/// Length and time of the last change of the database, its `-wal` and its `-shm`.
+fn files(path: &Path) -> [Option<(u64, Option<std::time::SystemTime>)>; 3] {
+    ["", "-wal", "-shm"].map(|end| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(end);
+        let file = fs::metadata(name).ok()?;
+        Some((file.len(), file.modified().ok()))
+    })
+}
+
+fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
+    let mut uri = String::from("file:");
+    for byte in path.as_os_str().as_bytes() {
+        match byte {
+            b'/' | b'-' | b'_' | b'.' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' => {
+                uri.push(char::from(*byte));
+            }
+            // Writing to a `String` does not fail.
+            _ => drop(write!(uri, "%{byte:02x}")),
+        }
+    }
+    uri.push('?');
+    uri.push_str(how);
+    let conn = Connection::open_with_flags(
+        uri,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_URI
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    conn.execute_batch("PRAGMA trusted_schema=OFF")?;
+    // One transaction, so that all answers are of one moment.
+    let conn = conn.unchecked_transaction()?;
+    if !was_made(&conn)? {
+        let empty: bool = conn.query_row(
+            "SELECT NOT EXISTS(SELECT 1 FROM main.sqlite_schema)",
+            [],
+            |row| row.get(0),
+        )?;
+        return Err(if empty {
+            Error::NoDatabase.into()
+        } else {
+            SystemError::OtherDatabase
+        });
+    }
+    let (version, whole): (u32, bool) = conn.query_row(
+        "SELECT max(version), min(version)=1 AND max(version)=count(*) FROM main.migration WHERE db=?1",
+        [DB],
+        |row| row.try_into(),
+    )?;
+    if !whole {
+        return Err(Error::MigrationLog.into());
+    }
+    if MIGRATIONS.iter().all(|known| known.version < version) {
+        return Err(Error::DatabaseNewer.into());
+    }
+    Ok(Look {
+        version,
+        damaged_ids: count_damaged_ids(&conn)?,
+    })
+}
+
+fn count_damaged_ids(conn: &Connection) -> Result<u32, SystemError> {
+    let count = conn.query_row(
+        "SELECT count(*) FROM (SELECT device_id AS id FROM main.device_index \
+         UNION ALL SELECT account_uuid FROM main.device_index UNION ALL SELECT uuid FROM main.account) \
+         WHERE typeof(id)<>'blob' OR length(id)<>16",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(count)
 }
 
 /// A thread that panicked with the lock leaves no open transaction: `rusqlite` rolls it back.

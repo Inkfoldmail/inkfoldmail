@@ -4,6 +4,7 @@ mod arguments;
 mod fake;
 mod missing;
 mod pairs;
+mod vault_files;
 mod verdicts;
 mod zones;
 

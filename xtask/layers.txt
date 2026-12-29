@@ -94,6 +94,8 @@ allow inkfold-audit sha2
 allow inkfold-obs tracing
 # SCR-037, group K: doctor asks DNS through the resolver of card T10, which needs a Tokio runtime.
 allow inkfoldmail inkfold-authcheck tokio
+# Card T44d1: doctor looks at system.db through `system::look`, which only reads.
+allow inkfoldmail inkfold-tenancy
 
 dev-only inkfold-testkit
 # Card T07a1, for its tests.

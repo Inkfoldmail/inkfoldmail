@@ -1,19 +1,21 @@
 //! **No `Deliver` is made up here.** The port writes filler bytes without a header, a length or an id. How many
-//! they are, and for which record, reaches the vault through [`FakePort`], which both share, and never through
-//! the stream. What the vault sends are real frames.
+//! they are, for which record, and where the port stopped one, reaches the vault through [`FakePort`], which both
+//! share, and never through the stream. What the vault sends are real frames.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::future::Future;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use inkfold_evp::{Ack, Key, Nack, PING_EVERY, SILENT, Uuid, VaultToEdge};
 use tokio::io::{AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, duplex, join};
-use tokio::sync::Notify;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
-use tokio::time::{sleep, timeout};
+use tokio::time::{Instant, sleep, timeout};
 
-use crate::link::{Ended, Link, NotWhole, Port, Stream, Times};
+use crate::attempts::Notice;
+use crate::link::{Ended, Link, NotRead, NotWhole, Port, Stream, Times};
 
 /// The time for a frame in these tests.
 pub const WAIT: Duration = Duration::from_secs(20);
@@ -54,15 +56,37 @@ fn number(key: Key) -> u8 {
 pub struct Body {
     pub size: usize,
     pub takes: Duration,
-    /// Give up after this many bytes.
+    /// Give up after this many bytes, in the middle of a frame.
     pub stops_at: Option<usize>,
+    /// How many bytes stand for one frame. Between two of them the port looks whether to stop.
+    pub piece: usize,
+    /// What it meets between two frames, after this many bytes: none is a stop of its own, as for a second read
+    /// that fails.
+    pub breaks: Option<(usize, Option<NotWhole>)>,
 }
 
 pub const SMALL: Body = Body {
     size: 8,
     takes: Duration::ZERO,
     stops_at: None,
+    piece: usize::MAX,
+    breaks: None,
 };
+
+/// What the first read of a record does.
+#[derive(Clone, Copy, Default)]
+pub struct Reading {
+    pub takes: Duration,
+    pub fails: Option<NotRead>,
+}
+
+/// A record that was read, or one that was written whole.
+pub struct Held {
+    record: u8,
+    /// Only counted, by [`FakePort::held`].
+    #[expect(dead_code, reason = "its life is what counts")]
+    mark: Arc<()>,
+}
 
 #[derive(Default)]
 pub struct FakePort {
@@ -73,6 +97,15 @@ pub struct FakePort {
     begun: Mutex<VecDeque<(u8, usize)>>,
     delivered: Mutex<Vec<u8>>,
     bundles: Mutex<Vec<Vec<u8>>>,
+    reads: Mutex<BTreeMap<u8, Reading>>,
+    /// Which records were read, and when each read began.
+    tries: Mutex<Vec<(u8, Instant)>>,
+    /// The records that were left between two frames, and after how many bytes.
+    stops: Mutex<Vec<(u8, usize)>>,
+    /// One more reference for each [`Held`].
+    held: Arc<()>,
+    spool_stopped: watch::Sender<bool>,
+    notices: Mutex<Vec<Notice>>,
 }
 
 impl FakePort {
@@ -112,9 +145,42 @@ impl FakePort {
     pub fn bundles(&self) -> Vec<Vec<u8>> {
         self.bundles.lock().unwrap().clone()
     }
+
+    pub fn reading(&self, record: u8, reading: Reading) {
+        self.reads.lock().unwrap().insert(record, reading);
+    }
+
+    pub fn tries(&self) -> Vec<(u8, Instant)> {
+        self.tries.lock().unwrap().clone()
+    }
+
+    pub fn stops(&self) -> Vec<(u8, usize)> {
+        self.stops.lock().unwrap().clone()
+    }
+
+    /// How many records are held in memory: read and not sent, or sent whole and not answered.
+    pub fn held(&self) -> usize {
+        Arc::strong_count(&self.held) - 1
+    }
+
+    pub fn stop_the_spool(&self) {
+        self.spool_stopped.send_replace(true);
+    }
+
+    pub fn notices(&self) -> Vec<Notice> {
+        self.notices.lock().unwrap().clone()
+    }
+
+    fn hold(&self, record: u8) -> Held {
+        let mark = Arc::clone(&self.held);
+        Held { record, mark }
+    }
 }
 
 impl Port for FakePort {
+    type Record = Held;
+    type Sent = Held;
+
     async fn next(&self) -> Key {
         loop {
             let news = self.news.notified();
@@ -125,35 +191,74 @@ impl Port for FakePort {
         }
     }
 
+    async fn read(&self, key: Key) -> Result<Held, NotRead> {
+        let record = number(key);
+        self.tries.lock().unwrap().push((record, Instant::now()));
+        let reading = self.reads.lock().unwrap().get(&record).copied();
+        let Reading { takes, fails } = reading.unwrap_or_default();
+        if takes > Duration::ZERO {
+            sleep(takes).await;
+        }
+        fails.map_or_else(|| Ok(self.hold(record)), Err)
+    }
+
     async fn deliver(
         &self,
-        key: Key,
+        read: Held,
+        stop: &AtomicBool,
         out: &mut (impl AsyncWrite + Unpin + Send),
-    ) -> Result<(), NotWhole> {
-        let record = number(key);
+    ) -> Result<Option<Held>, NotWhole> {
+        let record = read.record;
         let body = self.bodies.lock().unwrap().get(&record).copied();
         let body = body.unwrap_or(SMALL);
         self.begun.lock().unwrap().push_back((record, body.size));
         let filler = vec![FILLER; body.stops_at.unwrap_or(body.size)];
-        let (last, first) = filler.split_last().ok_or(NotWhole::Record)?;
         let failed = |_| NotWhole::Stream;
-        out.write_all(first).await.map_err(failed)?;
-        if body.takes > Duration::ZERO {
-            sleep(body.takes).await;
+        for (index, piece) in filler.chunks(body.piece).enumerate() {
+            let written = index * body.piece;
+            let breaks = body.breaks.filter(|(at, _)| *at <= written);
+            if let Some((_, Some(why))) = breaks {
+                return Err(why);
+            }
+            if breaks.is_some() || stop.load(Ordering::Relaxed) {
+                self.stops.lock().unwrap().push((record, written));
+                return Ok(None);
+            }
+            if written + piece.len() < filler.len() {
+                out.write_all(piece).await.map_err(failed)?;
+                continue;
+            }
+            let (last, first) = piece.split_last().unwrap();
+            out.write_all(first).await.map_err(failed)?;
+            if body.takes > Duration::ZERO {
+                sleep(body.takes).await;
+            }
+            out.write_all(&[*last]).await.map_err(failed)?;
         }
-        out.write_all(&[*last]).await.map_err(failed)?;
         match body.stops_at {
             Some(_) => Err(NotWhole::Record),
-            None => Ok(()),
+            None => Ok(Some(self.hold(record))),
         }
     }
 
-    fn delivered(&self, key: Key) {
-        self.delivered.lock().unwrap().push(number(key));
+    fn delivered(&self, sent: Held) {
+        self.delivered.lock().unwrap().push(sent.record);
+    }
+
+    async fn stopped(&self) {
+        let mut stopped = self.spool_stopped.subscribe();
+        stopped.wait_for(|stopped| *stopped).await.unwrap();
     }
 
     fn key_bundle(&self, signed: &[u8]) {
         self.bundles.lock().unwrap().push(signed.to_vec());
+    }
+}
+
+impl Link {
+    /// One connection whose notices nobody hears.
+    pub async fn serve_unheard(&mut self, stream: impl Stream, port: &impl Port) -> Ended {
+        self.serve(stream, port, &|_| ()).await
     }
 }
 
@@ -183,7 +288,8 @@ impl Vault {
         let stream = stream(input, output);
         let shared = Arc::clone(port);
         let link = tokio::spawn(async move {
-            let ended = link.serve(stream, &*shared).await;
+            let notice = |notice| shared.notices.lock().unwrap().push(notice);
+            let ended = link.serve(stream, &*shared, &notice).await;
             (link, ended)
         });
         Self {

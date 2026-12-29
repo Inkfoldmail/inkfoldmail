@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The rules, the score and the verdict, through the public interface.
 //!
 //! Every weight in these tests is made up. None is a proposal for the product.

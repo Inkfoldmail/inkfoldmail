@@ -605,7 +605,8 @@ fn the_reader_has_no_bound_of_its_own_on_the_parts() {
 #[test]
 fn the_reader_has_no_bound_of_its_own_on_routing() {
     let ids = &file_1()[7..39];
-    let bytes = [b"VSP1\xff\xff\x01", ids, &[7; 65_482], &[0; 20], &SIG].concat();
+    let routing = vec![7; 65_482];
+    let bytes = [b"VSP1\xff\xff\x01", ids, &routing, &[0; 20], &SIG].concat();
     let mut budget = Budget::new(65_535);
     check_file(&sealed(bytes), &mut budget).unwrap();
     assert_eq!(budget.remaining(), 0);

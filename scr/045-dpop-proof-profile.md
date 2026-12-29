@@ -3,7 +3,10 @@
 - Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after one Fable 5.2 check ("accept after
   fixes"), the drafter's fixes with the CTO's rulings, a Fable 5.2 read of that diff ("accept") and the CTO's read of
   the whole text. The lines for `xtask/layers.txt` below are accepted with it. Not reviewed by a cryptographer: B6.9
-  stays owed before real mail. `spec/SPEC.md` is not edited here: the block below is the text B5.7 gains
+  stays owed before real mail. `spec/SPEC.md` is not edited here: the block below is the text B5.7 gains. Amended on
+  2026-12-29 after the Fable review of pull request 42 (the key at step 2; the limits fixed with the cache), with a
+  second Fable read of that diff done on 2026-12-29 ("accept"). The wording of tests 13, 24 and 25 and the one note on
+  comparing the keys at step 2 that followed are the checker's own words.
 - Date: 2026-12-29
 - Author: CTO (Fable 5.2), drafted by an agent (Opus 5.6)
 - Spec sections changed: B5.7, "Devices and tokens", one added block. No sentence is changed or removed
@@ -245,14 +248,15 @@ That is not changed here.
 
 ### 6. A proof never outlives its entry in the cache
 
-**The caller gives two limits in whole seconds: how old a proof may be, and how far ahead its time may lie. Their sum is
-at most 120. Limits with a larger sum cannot be made. With `now` the later of the time given in this call and the latest
-time given to this cache in any earlier call, whatever that call's outcome: a proof is too old if `now` − `iat` is more
-than the first limit, and too far ahead if `iat` − `now` is more than the second. An entry is made with that `now` as
-its time. It counts while `now` − that time is at most 120, and it is dropped only when it no longer counts by this
-rule.**
+**A cache is made with two limits in whole seconds: how old a proof may be, and how far ahead its time may lie. Their
+sum is at most 120. Limits with a larger sum cannot be made. The two limits are fixed when the cache is made and hold
+for its life; no call gives them. With `now` the later of the time given in this call and the latest time given to this
+cache in any earlier call, whatever that call's outcome: a proof is too old if `now` − `iat` is more than the first
+limit, and too far ahead if `iat` − `now` is more than the second. An entry is made with that `now` as its time. It
+counts while `now` − that time is at most 120, and it is dropped only when it no longer counts by this rule.**
 
-*Worked out*, for a proof first accepted when `now` is *t*, with age limit *A* and limit ahead *F*:
+*Worked out*, for a proof first accepted when `now` is *t*, by a cache made with age limit *A* and limit ahead *F*,
+which hold for every call:
 
 | Step | Value |
 |---|---|
@@ -267,8 +271,9 @@ At *F* + *A* = 120 both end in the same second, and both count that second, so n
   accept DPoP proofs for a limited time after their creation (preferably only for a relatively brief period on the order
   of seconds or minutes)." On time ahead: "the server MAY accept DPoP proofs that carry an iat time in the reasonably
   near future".
-- *The two numbers stay the caller's*, and the crate has no default. **Starting values: 60 and 60** (*judgment*: no
-  source gives them; both directions alike, and together the 120 of B5.7).
+- *The two numbers stay the caller's*, who chooses them once, when it makes the cache. The crate has no default.
+  **Starting values: 60 and 60** (*judgment*: no source gives them; both directions alike, and together the 120 of
+  B5.7).
 - *Why the later time.* If the clock were set back, a proof whose entry had gone would be young again (*judgment*). Two
   shorter readings leave that open: an entry made with the time given instead of `now` ends too early, and a latest time
   that a refused call does not keep lets a dropped entry's proof come back. Tests 13 and 24 have both.
@@ -340,10 +345,11 @@ exponent. The JSON of the header and of the claims obeys the four sentences of S
 
 ### 9. What T22a takes as given, and what waits for T22b
 
-**T22a takes the valid nonces, all limits and the size of the cache from its caller. It treats a nonce as a text without
-meaning. When the cache is full of entries that still count, the proof is refused as `CacheFull`, which the caller
-answers as it answers `FreshNonce`, and no entry is dropped. How a nonce is made, how long it lives, whose it is, how
-large the cache is, what frees it, and proofs without a token are for a second request, before T22b.**
+**T22a takes the valid nonces, all limits and the size of the cache from its caller. The two limits of decision 6 and
+the size are given once, when the cache is made. It treats a nonce as a text without meaning. When the cache is full of
+entries that still count, the proof is refused as `CacheFull`, which the caller answers as it answers `FreshNonce`, and
+no entry is dropped. How a nonce is made, how long it lives, whose it is, how large the cache is, what frees it, and
+proofs without a token are for a second request, before T22b.**
 
 - *Observed*, B5.7: "On overflow it demands a fresh nonce." A fresh nonce alone frees nothing, because the entries still
   count (T22, OP-4). Refusing is the safe half: the account waits at most 120 s for the oldest entries to go.
@@ -371,7 +377,10 @@ any order." Two things about it are rules: **no claim is read before the signatu
 step 1**, so that nobody without the device key can fill it.
 
 There are two steps, because `bh` is known only after the whole body. Step 1 runs before a byte of the body is read.
-Step 2 takes the result of step 1, the hash of the body, and the standing of the device, looked up again (ruling 1).
+Step 2 takes the result of step 1, the hash of the body, and the standing of the device, looked up again (ruling 1). The
+device must still have the key that the proof was checked with at step 1 (ruling 6). The two keys are compared as 32
+bytes; nothing is decoded at step 2. Whether a device may ever change its key under its id is not decided here; line 25
+makes the check safe either way.
 
 | # | Step | Reason | Refused when | Protects (B1.2) |
 |---|---|---|---|---|
@@ -399,7 +408,7 @@ Step 2 takes the result of step 1, the hash of the body, and the standing of the
 | 22 | 1 | `Replay` | the `jti` has an entry that still counts | INV-4: one proof, one call |
 | 23 | 1 | `CacheFull` | there is no room for an entry | INV-5 and INV-4 |
 | 24 | 2 | `RevokedDevice` | the caller says, at step 2, that the device is revoked | INV-4, as 1 |
-| 25 | 2 | `UnknownDevice` | the caller, at step 2, knows no such device | INV-4, as 2 |
+| 25 | 2 | `UnknownDevice` | the caller, at step 2, knows no such device, or the device's registered key is not the key of step 1 | INV-4, as 2 |
 | 26 | 2 | `Body` | `bh` is not the hash of the body | INV-4: the proof is for this call |
 
 - *What the caller must tell apart* is less: `RevokedDevice` (B5.6: `urn:x-inkfoldmail:error:deviceRevoked`), a fresh
@@ -529,15 +538,16 @@ After the list "Devices and tokens", as a block of its own. The list stays as it
 > - `htm` is the method, compared byte for byte. `htu` and the URL of the request are cut at the first `?` or `#` and
 >   compared byte for byte, without normalising.
 > - A proof is refused when it is older than a first limit or further ahead than a second. The two add up to at most 120
->   s. The time used is the later of the server's time and the latest time used before for that account, whatever the
->   outcome of that request, so it never runs back. An entry of the `jti` cache is made with that time and counts for
->   120 s of it, the last second included.
+>   s. The two limits are fixed for the life of a cache. The time used is the later of the server's time and the latest
+>   time used before for that account, whatever the outcome of that request, so it never runs back. An entry of the
+>   `jti` cache is made with that time and counts for 120 s of it, the last second included.
 > - A missing nonce, or one that is not valid now, is answered with a demand for a fresh nonce, and the proof is not
 >   accepted. No nonce outlives the `jti` cache it was used with. A full cache is answered the same way, and no entry
 >   that still counts is dropped.
-> - The device's standing is looked up for every request, and again when the body has been read. No claim is read before
->   the signature holds. The `jti` is looked up and stored in one step, after every other check except `bh`. `bh` is
->   checked when the body has been read, and before the request has any effect.
+> - The device's standing is looked up for every request, and again when the body has been read, when the device must
+>   still have the key the proof was checked with. No claim is read before the signature holds. The `jti` is looked up
+>   and stored in one step, after every other check except `bh`. `bh` is checked when the body has been read, and before
+>   the request has any effect.
 > - A proof is read within a `Budget`. A refusal carries no text of the proof.
 > - The order of the checks and the name of each refusal are those of SCR-045.
 
@@ -647,14 +657,16 @@ that only the named fault is left.
    not zero, in each part. One dot, three dots, an empty text.
 10. `iat`: `1.0`, `1e9`, `-1` and a text give `ClaimsShape`; the largest `u64` gives `TooFarAhead`; 0 gives `TooOld`. No
     panic and no wrap.
-11. Time: exactly the age limit and one second more; exactly the limit ahead and one second more. Limits that add up to
-    120 can be made; 121 cannot, nor can two numbers whose sum overflows.
+11. Time: exactly the age limit and one second more; exactly the limit ahead and one second more. The limits are made
+    with the cache: a cache with limits that add up to 120 can be made; with 121 it cannot, nor with two numbers whose
+    sum overflows.
 12. Replay with a sum of 120: a proof with `iat` as far ahead as allowed, accepted at *t*; again at *t* + 1, *t* + 120
     (`Replay`) and *t* + 121 (`TooOld`).
 13. Replay: the same `jti` in a new proof; the same `jti` spelled with a JSON escape; two accounts with the same `jti`
     both pass; the clock set back after an entry has gone; the clock set back after an entry has gone, where the call
-    that dropped the entry was itself refused; and an entry made while the clock was set back, which counts for 120 s of
-    `now`.
+    that dropped the entry was itself refused: with the limits 60 and 60, proof a with `iat` 60 is accepted at 0 and
+    proof b at 100; b again at 121 gives `Replay`; then the clock gives 100, and a again gives `TooOld`, because `now`
+    is still 121. And an entry made while the clock was set back, which counts for 120 s of `now` (test 24).
 14. A full cache: `CacheFull`, no entry dropped, and room again when the oldest entry has gone. A replay on a full cache
     gives `Replay`.
 15. Every refusal of lines 1 to 21 leaves the entries of the cache as they were. The latest time is kept by every call,
@@ -667,7 +679,8 @@ that only the named fault is left.
 19. Step 2: another body; no body; a request that never reaches step 2 is never accepted (by the types: neither result
     has a public constructor, and step 2 takes the result of step 1 by value, so it cannot finish two bodies). A device
     revoked between the two steps is refused as `RevokedDevice`, and its `jti` stays used. The same for a device that is
-    unknown at step 2, as `UnknownDevice`.
+    unknown at step 2, as `UnknownDevice`, and for one that is registered at step 2 with another key than that of step
+    1, also as `UnknownDevice`.
 20. The budget: one byte, one item and one level too little are `TooLarge`; exactly enough passes (887, 13 and 2 for the
     worked example).
 21. INV-7: a marker planted in `jti`, `htu`, `nonce`, the token and an unknown member is in no text of a refusal, in
@@ -675,9 +688,13 @@ that only the named fault is left.
 22. proptest: any bytes never panic and are never accepted; in any order of proofs and times no `jti` of one account is
     accepted twice while its proof is young enough.
 23. The fuzz target `dpop_proof` (B10.2), with raw bytes and with signed raw claims, as card T22 describes it.
-24. The clock set back from 1000 to 900, with the limits 60 and 60. The cache has seen 1000, and the call gives 900, so
-    `now` is 1000. A proof with `iat` 1060 is accepted, and its entry is made at 1000 and not at 900. The same proof
-    again gives `Replay` while the time given is below 1000, at 1021 and at 1120, and `TooOld` at 1121.
+24. The clock set back from 1000 to 900, with the limits 60 and 60. The cache has seen 1000 through a call that was
+    refused (a revoked device), so that it holds no other entry. The next call gives 900, so `now` is 1000. A proof with
+    `iat` 1060 is accepted, and its entry is made at 1000 and not at 900. The same proof again gives `Replay` while the
+    time given is below 1000, at 1021 and at 1120, and `TooOld` at 1121.
+25. One pair of limits for a cache. A cache made with the limits 0 (age) and 120 (ahead) accepts a proof with `iat`
+    *t* + 120 at *t* and answers `TooOld` to it at *t* + 121. A cache made with 120 and 0 answers `TooFarAhead` to that
+    proof at *t*. No call takes limits, so the sequence of ruling 7 cannot be written.
 
 *Test keys.* The key of RFC 8037, A.1, and keys derived from it by SHA-256 in the test. `spec/crypto.md` (draft) wants
 every fixture key "derived from a public seed listed in `vectors/`"; the placed RFC is taken as that seed (*judgment*).
@@ -691,8 +708,8 @@ For T18b, T20 and T22b. T22a cannot see these.
 - Check the token itself before T22a is called, and call T22a only when it holds. The device whose standing is looked
   up, for every request, is the one that the checked token names. So lines 1 and 2 tell nothing to a sender without a
   valid token: such a sender is never answered `RevokedDevice` or `UnknownDevice`.
-- Look up the standing again for step 2. Check at step 2 that the token has not expired, or end a request whose body is
-  not read within the life of its token.
+- Look up the standing again for step 2, with the key that is registered then, and not the key kept from step 1. Check
+  at step 2 that the token has not expired, or end a request whose body is not read within the life of its token.
 - Never give as valid a nonce that was made before this account's cache was made. A cache that is lost or dropped, by a
   restart or to save memory, ends every nonce of its account. The latest time of the cache is lost with it, so this rule
   is all that stops a replay then.
@@ -701,6 +718,8 @@ For T18b, T20 and T22b. T22a cannot see these.
 - Give the URL from the configured address of the listener and the path as received, never from `Host` (ruling 5). The
   configured address is written in the form that RFC 3986, 6.2.2 and 6.2.3 lead to: lower-case scheme and host, no
   default port, a path that is not empty. The server gives clients exactly this text.
+- Keep the result of step 1 with the request it was made for, and give it to step 2 of that request only. Of the request
+  it holds only the `bh` of its proof.
 - Hash the body while reading it, and let nothing take effect before step 2.
 
 ## Effects elsewhere
@@ -744,7 +763,8 @@ For T18b, T20 and T22b. T22a cannot see these.
 
 ## Ruled by the CTO (2026-12-29)
 
-The five questions of the first draft. The rulings take effect with the rest, when this request is accepted.
+Rulings 1 to 5 answer the five questions of the first draft. Rulings 6 and 7 are the amendment after the Fable review of
+pull request 42. The rulings take effect with the rest, when this request is accepted.
 
 1. **Should step 2 ask for the device's standing again?** Yes. An upload may have 72 MiB (B5.6), and a device can be
    revoked while its body arrives. INV-4 wants a "non-revoked device key" for every call that changes state. It costs
@@ -759,3 +779,11 @@ The five questions of the first draft. The rulings take effect with the rest, wh
 5. **Where does the caller take its own address from?** From the configuration, one address for each listener, and never
    from the `Host` field, which the sender writes. B5.11 has two modes, the private network and `mail-api.<domain>`, so
    an install may have two addresses. An address in a form that clients do not keep refuses every request, loudly.
+6. **What if the device has another key at step 2?** It is refused as `UnknownDevice`, line 25: the store no longer
+   knows the device that signed. Otherwise a request signed with a replaced key, whose body is still arriving, would be
+   accepted after the replacement. It is not `RevokedDevice`, which has its own error on the wire (B5.6): a device that
+   only has a new key must not be told that it is revoked.
+7. **Whose are the two time limits?** The cache's. They are fixed when it is made and hold for its life, and no call
+   gives them. With limits for each call, a proof accepted at *t* with the limits 0 (age) and 120 (ahead) and `iat`
+   *t* + 120 passes again at *t* + 121 with the limits 120 and 0: its entry has gone, and the proof is young under the
+   other limits (test 25).

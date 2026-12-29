@@ -175,10 +175,8 @@ const DEVICES: &str = r#"["dddab0c5fe1ec70989d926c1d6e988d2"]"#;
 const DEVICE_DONE: &str = r#"{"dddab0c5fe1ec70989d926c1d6e988d2":null}"#;
 const DEVICE_NOT: &str = r#"{"dddab0c5fe1ec70989d926c1d6e988d2":{"type":"notFound"}}"#;
 
-/// 213 bytes are 284 letters.
-fn arks() -> &'static str {
-    Box::leak(format!(r#""{}""#, "A".repeat(284)).into_boxed_str())
-}
+/// 213 bytes.
+const ARKS: &str = r#""AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA""#;
 
 #[test]
 fn a_quota() {
@@ -198,7 +196,7 @@ fn a_set_of_keys() {
     assert_members::<KeyPatch>(&[
         ("keyBundle", BeLeftOut, r#""AQID""#),
         ("signedDeviceList", BeLeftOut, r#""AQID""#),
-        ("wrappedArks", BeLeftOut, arks()),
+        ("wrappedArks", BeLeftOut, ARKS),
     ]);
     assert_wrong::<KeyPatch>(r#"{"submissionKey":"AQID"}"#);
     assert_wrong::<KeyPatch>(r#"{"id":"singleton"}"#);

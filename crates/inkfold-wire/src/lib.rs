@@ -55,6 +55,9 @@
 //! **A closed list of texts is read from a string**, never by a derived reader, which also takes
 //! `{"inbox":null}` for `"inbox"`. The macro `closed_list` in `src/jmap.rs` makes such an enum.
 //!
+//! **Nothing of the input in a `Debug` text (INV-7).** The `P` of [`Get`] is a closed list, never a `String`. A
+//! type with a free text, such as an address, has no derived `Debug`.
+//!
 //! **An answer is written from its type and never from a stored value**, whose members come back in the order of
 //! the alphabet. So [`Arguments`] has no writer.
 //!
@@ -91,8 +94,10 @@
 //! decoded. The ids and the state can be keys of a map.
 //!
 //! **A wire struct of the API uses [`Int`] or [`UnsignedInt`], never a bare `u64`, `i64`, `usize` or `isize`.**
-//! [`read`] does not see a forgotten one; a test searches `src/jmap/` for them. A narrower type, such as `u32`, keeps its own range. JSON outside the
-//! API, such as the claims of a proof, is not bound by this.
+//! [`read`] does not see a forgotten one. A test searches all of `src/` for these words, for the `NonZero` types
+//! and for `serde_json`, and has a list of the files that may use some of them. It does not see an alias from
+//! another file. A narrower type, such as `u32`, keeps its own range. JSON outside the API, such as the claims of
+//! a proof, is not bound by this.
 
 mod bytes;
 mod envelope;

@@ -99,6 +99,13 @@ fn each_rule_fires_alone_on_its_own_input() {
         (leaves(&not_checked), Reason::MacrosNotChecked),
         (leaves(&encoded), Reason::EncodedMessage),
         (leaves(&unopened), Reason::UnopenedMultipart),
+        (
+            Facts {
+                damaged: true,
+                ..CLEAN
+            },
+            Reason::Damaged,
+        ),
         (headers(HeaderCounts { date: 0, ..COUNTS }), Reason::NoDate),
         (headers(HeaderCounts { from: 0, ..COUNTS }), Reason::NoFrom),
         (
@@ -138,7 +145,7 @@ fn each_rule_fires_alone_on_its_own_input() {
         assert_eq!(flag, reason == Reason::BlockedAttachment, "{reason:?}");
     }
     let tested: HashSet<Reason> = rows.iter().map(|(_, reason)| *reason).collect();
-    assert_eq!(tested.len(), 36, "a rule has no row in this test");
+    assert_eq!(tested.len(), 37, "a rule has no row in this test");
 }
 
 #[test]
@@ -214,21 +221,22 @@ fn a_rule_counts_once_however_many_parts_fire_it() {
 }
 
 #[test]
-fn a_signature_that_passes_silences_one_that_fails_and_nothing_else() {
-    assert_eq!(reasons(&dkim(&[Dkim::Fail, Dkim::Pass])), []);
-    assert_eq!(reasons(&dkim(&[Dkim::Pass, Dkim::Fail])), []);
+fn a_signature_that_passes_silences_every_other_result() {
     for (result, reason) in [
+        (Dkim::Fail, Reason::DkimFail),
         (Dkim::Neutral, Reason::DkimNeutral),
         (Dkim::TempError, Reason::DkimTempError),
         (Dkim::PermError, Reason::DkimPermError),
         (Dkim::Stopped, Reason::DkimStopped),
     ] {
-        assert_eq!(reasons(&dkim(&[Dkim::Pass, result])), [reason]);
-        assert_eq!(
-            reasons(&dkim(&[Dkim::Fail, result])),
-            [Reason::DkimFail, reason]
-        );
+        assert_eq!(reasons(&dkim(&[result])), [reason]);
+        assert_eq!(reasons(&dkim(&[Dkim::Pass, result])), []);
+        assert_eq!(reasons(&dkim(&[result, Dkim::Pass])), []);
     }
+    assert_eq!(
+        reasons(&dkim(&[Dkim::Stopped, Dkim::Fail])),
+        [Reason::DkimFail, Reason::DkimStopped]
+    );
 }
 
 #[test]
@@ -263,6 +271,29 @@ fn the_ten_extensions_are_blocked_in_any_case_and_behind_dots_and_spaces() {
         ] {
             assert_eq!(named(name.as_bytes()), [], "{name}");
         }
+    }
+}
+
+#[test]
+fn what_stands_behind_an_extension_does_not_hide_it() {
+    for behind in [
+        "\0", "\t", "\r\n", "\u{a0}", "\u{fffd}", "...", "   ", "::$DATA", ":x.txt", "\0:", "é",
+    ] {
+        let name = format!("a.exe{behind}");
+        assert_eq!(
+            named(name.as_bytes()),
+            [Reason::BlockedAttachment],
+            "{name:?}"
+        );
+    }
+    assert_eq!(named(b"a.exe\xff"), [Reason::BlockedAttachment]);
+    for name in [
+        "file.exe.txt",
+        "file.exe.txt\0",
+        "file.txt::$DATA",
+        "a.exe7",
+    ] {
+        assert_eq!(named(name.as_bytes()), [], "{name:?}");
     }
 }
 

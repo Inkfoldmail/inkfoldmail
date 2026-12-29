@@ -16,6 +16,8 @@ pub struct Facts<'a> {
     pub arc: Arc,
     pub dmarc: Dmarc,
     pub headers: HeaderCounts,
+    /// Another reader may divide the message into other parts: `Structure::damaged` of the MIME guard.
+    pub damaged: bool,
     /// The parts that hold no other part.
     pub leaves: &'a [Leaf<'a>],
 }

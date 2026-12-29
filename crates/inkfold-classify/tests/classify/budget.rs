@@ -13,7 +13,7 @@ fn inv_5_each_cap_lets_its_number_through_and_cuts_the_next() {
     let leaves = [leaf(FileName::Absent), content(Content::EncodedMessage)];
     let facts = Facts {
         block_lists: &[BlockList::NotListed, BlockList::Listed],
-        dkim: &[Dkim::Pass, Dkim::Stopped],
+        dkim: &[Dkim::Neutral, Dkim::Stopped],
         leaves: &leaves,
         ..CLEAN
     };
@@ -24,10 +24,11 @@ fn inv_5_each_cap_lets_its_number_through_and_cuts_the_next() {
         steps: 6,
     };
     let list = Reason::BlockListed(1);
+    let first = Reason::DkimNeutral;
     let (signature, part) = (Reason::DkimStopped, Reason::EncodedMessage);
     assert_eq!(
         fired(&facts, exact),
-        (vec![list, signature, part], false, exact)
+        (vec![list, first, signature, part], false, exact)
     );
     assert_eq!(fired(&facts, ENOUGH).2, exact);
 
@@ -38,7 +39,7 @@ fn inv_5_each_cap_lets_its_number_through_and_cuts_the_next() {
     };
     assert_eq!(
         fired(&facts, budget),
-        (vec![signature, part], true, one_less(budget))
+        (vec![first, signature, part], true, one_less(budget))
     );
     let budget = Budget {
         signatures: 1,
@@ -46,17 +47,17 @@ fn inv_5_each_cap_lets_its_number_through_and_cuts_the_next() {
     };
     assert_eq!(
         fired(&facts, budget),
-        (vec![list, part], true, one_less(budget))
+        (vec![list, first, part], true, one_less(budget))
     );
     let budget = Budget { leaves: 1, ..exact };
     assert_eq!(
         fired(&facts, budget),
-        (vec![list, signature], true, one_less(budget))
+        (vec![list, first, signature], true, one_less(budget))
     );
     // Too few steps cut the last leaf.
     assert_eq!(
         fired(&facts, one_less(exact)),
-        (vec![list, signature], true, one_less(budget))
+        (vec![list, first, signature], true, one_less(budget))
     );
 }
 

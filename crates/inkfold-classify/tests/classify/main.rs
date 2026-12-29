@@ -33,6 +33,7 @@ const CLEAN: Facts<'static> = Facts {
         message_id: 1,
         subject: 1,
     },
+    damaged: false,
     leaves: &[leaf(FileName::Absent)],
 };
 

@@ -116,12 +116,13 @@ proptest! {
         dkim in vec(dkim(), 0..8),
         dmarc in dmarc(),
         headers in headers(),
+        damaged in any::<bool>(),
         leaves in vec(owned_leaf(), 0..8),
         budget in budget(),
         points in 0..1_000u32,
     ) {
         let leaves = borrow(&leaves);
-        let facts = Facts { block_lists: &block_lists, spf, dkim: &dkim, arc: Arc::Pass, dmarc, headers, leaves: &leaves };
+        let facts = Facts { block_lists: &block_lists, spf, dkim: &dkim, arc: Arc::Pass, dmarc, headers, damaged, leaves: &leaves };
         let outcome = classify(&facts, |_| points, budget);
         prop_assert!(outcome.used.block_lists <= budget.block_lists);
         prop_assert!(outcome.used.signatures <= budget.signatures);

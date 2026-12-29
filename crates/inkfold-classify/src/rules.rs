@@ -1,6 +1,6 @@
 use crate::{BlockList, Content, Dkim, Dmarc, Facts, FileName, Macros, Policy, Spf};
 
-/// Why a message got points. A closed set of names that holds no message data (INV-7).
+/// Why a message got points. A closed set of kinds that holds no message data (INV-7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Reason {
     /// The block list at this place in [`Facts::block_lists`] lists the sender. The only reason that can
@@ -14,7 +14,7 @@ pub enum Reason {
     SpfTempError,
     SpfPermError,
     SpfStopped,
-    /// A signature fails, and none passes.
+    /// This and the other DKIM reasons: a signature has this result, and none passes.
     DkimFail,
     DkimNeutral,
     DkimTempError,
@@ -36,6 +36,7 @@ pub enum Reason {
     MacrosNotChecked,
     EncodedMessage,
     UnopenedMultipart,
+    Damaged,
     NoDate,
     NoFrom,
     NoMessageId,
@@ -131,14 +132,15 @@ pub fn classify(facts: &Facts<'_>, points: impl Fn(Reason) -> u32, budget: Budge
 
 /// The rule table: each reason, and the input that fires it. Only [`Reason::BlockListed`] is not here,
 /// because it has a row for each list.
-fn rules(facts: &Facts<'_>, blocked_attachment: bool) -> [(Reason, bool); 35] {
+fn rules(facts: &Facts<'_>, blocked_attachment: bool) -> [(Reason, bool); 36] {
     let Facts {
         spf,
         dmarc,
         headers,
         ..
     } = *facts;
-    let dkim = |result| facts.dkim.contains(&result);
+    // One signature that passes is enough, whatever the others say.
+    let dkim = |result| facts.dkim.contains(&result) && !facts.dkim.contains(&Dkim::Pass);
     let content = |content| facts.leaves.iter().any(|leaf| leaf.content == content);
     [
         (
@@ -152,7 +154,7 @@ fn rules(facts: &Facts<'_>, blocked_attachment: bool) -> [(Reason, bool); 35] {
         (Reason::SpfTempError, spf == Spf::TempError),
         (Reason::SpfPermError, spf == Spf::PermError),
         (Reason::SpfStopped, spf == Spf::Stopped),
-        (Reason::DkimFail, dkim(Dkim::Fail) && !dkim(Dkim::Pass)),
+        (Reason::DkimFail, dkim(Dkim::Fail)),
         (Reason::DkimNeutral, dkim(Dkim::Neutral)),
         (Reason::DkimTempError, dkim(Dkim::TempError)),
         (Reason::DkimPermError, dkim(Dkim::PermError)),
@@ -196,6 +198,7 @@ fn rules(facts: &Facts<'_>, blocked_attachment: bool) -> [(Reason, bool); 35] {
             Reason::UnopenedMultipart,
             content(Content::UnopenedMultipart),
         ),
+        (Reason::Damaged, facts.damaged),
         (Reason::NoDate, headers.date == 0),
         (Reason::NoFrom, headers.from == 0),
         (Reason::NoMessageId, headers.message_id == 0),
@@ -211,9 +214,13 @@ const BLOCKED: [&[u8]; 10] = [
     b".exe", b".scr", b".js", b".vbs", b".bat", b".cmd", b".ps1", b".jar", b".iso", b".img",
 ];
 
-/// Looks at the last extension only. Dots and spaces behind it do not hide it.
-fn is_blocked(mut name: &[u8]) -> bool {
-    while let [rest @ .., b'.' | b' '] = name {
+/// Looks at the last extension only. Nothing behind it hides it: the name ends at its first `:`, and then
+/// at its last ASCII letter or digit.
+fn is_blocked(name: &[u8]) -> bool {
+    let mut name = name.split(|byte| *byte == b':').next().unwrap_or(name);
+    while let [rest @ .., last] = name
+        && !last.is_ascii_alphanumeric()
+    {
         name = rest;
     }
     let extension = name.iter().rposition(|byte| *byte == b'.');

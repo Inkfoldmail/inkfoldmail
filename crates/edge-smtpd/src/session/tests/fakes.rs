@@ -58,6 +58,7 @@ pub struct Inner {
     pub output: Vec<u8>,
     /// The TLS client.
     pub secure_output: Vec<u8>,
+    pub writes: usize,
     pub longest_write: usize,
     /// How many bytes of the client the session has read.
     pub taken: usize,
@@ -182,9 +183,9 @@ impl Message for FakeMessage {
             replies.iter().filter(accepted).count()
         };
         let before = written(&self.world);
-        assert_eq!(
-            before,
-            self.world.stored(),
+        // Fewer if the message before came in the same read: its reply is not written yet.
+        assert!(
+            before <= self.world.stored(),
             "a 250 without a stored message"
         );
         if !self.delay.is_zero() {
@@ -340,6 +341,7 @@ impl AsyncWrite for Script {
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
         let mut world = self.world.lock();
+        world.writes += 1;
         world.longest_write = world.longest_write.max(bytes.len());
         if self.secure {
             world.secure_output.extend_from_slice(bytes);

@@ -361,6 +361,8 @@ fn commands_in_one_read_are_answered_in_their_order() {
             "221 2.0.0 edge.example",
         ]
     );
+    // The greeting, the five replies together, and one for each of the others.
+    assert_eq!(world.lock().writes, 4);
 }
 
 fn after_starttls(tls: FakeTls, world: World, flights: &[&str]) -> World {

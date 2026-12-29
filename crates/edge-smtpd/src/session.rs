@@ -137,7 +137,7 @@ struct Session<'a, R, M: Messages, U> {
     incoming: Option<Incoming>,
     /// Messages that count toward the three.
     counted: u8,
-    /// The bytes since the last accepted `MAIL` that came as message bytes and were not handed on.
+    /// The bytes of refused messages and chunks, over the whole session (SCR-029, rule 7).
     dropped: usize,
     /// Replies not yet written.
     out: Vec<u8>,
@@ -147,8 +147,9 @@ struct Session<'a, R, M: Messages, U> {
 struct Incoming {
     /// The reply to give at the end, if the bytes are only read to be dropped.
     refusal: Option<Reply>,
-    /// How many of the bytes that are never handed on are no content: the last line of `DATA`.
-    framing: usize,
+    /// How many of the bytes were not handed on.
+    // Question 4 in plan/status/T12a.md: in `DATA`, stuffed dots and the last line count.
+    kept_back: usize,
 }
 
 /// Why the session ends, and the last reply.
@@ -164,7 +165,6 @@ enum Step {
 
 impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
     async fn run(mut self, mut plain: U::Plain) -> End {
-        // Question 4 in plan/status/T12a.md: which bytes of `DATA` count as dropped.
         let mut codec = Codec::new(Budget::new(MESSAGE_BYTES));
         self.say(reply::GREETING);
         if let Some(end) = self.talk(&mut plain, &mut codec).await {
@@ -216,10 +216,13 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     break;
                 };
                 let step = self.event(event).await?;
-                let mut early = [0; 1];
                 let unread = match step {
                     Step::Next => &[],
-                    _ if input.is_empty() => poll_once(stream, &mut early).await?,
+                    _ if input.is_empty() => {
+                        input = &[];
+                        poll_once(stream, &mut buffer).await?
+                    }
+                    // The framer has failed by itself: one look more would change nothing.
                     _ => input,
                 };
                 match step {
@@ -259,23 +262,31 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
 
     /// `used` bytes were taken from the input.
     fn count_dropped(&mut self, used: usize) -> Result<(), Stop> {
-        let Some(incoming) = &self.incoming else {
+        let Some(incoming) = &mut self.incoming else {
             return Ok(());
         };
-        self.dropped = self.dropped.saturating_add(used);
-        if incoming.refusal.is_some() && self.dropped > MESSAGE_BYTES + incoming.framing {
-            return Err(Stop(End::TooMuchDropped, Some(reply::TOO_MUCH_DROPPED)));
+        incoming.kept_back = incoming.kept_back.saturating_add(used);
+        match incoming.refusal {
+            Some(refusal) if incoming.kept_back > MESSAGE_BYTES - self.dropped => {
+                let last = if refusal == reply::TOO_LARGE {
+                    refusal
+                } else {
+                    reply::TOO_MUCH_DROPPED
+                };
+                Err(Stop(End::TooMuchDropped, Some(last)))
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     async fn event(&mut self, event: Event<'_>) -> Result<Step, Stop> {
         match event {
             Event::Command(command) => return self.command(&command).await,
             Event::Message(bytes) => {
-                if let Some(message) = &mut self.message {
+                if let (Some(message), Some(incoming)) = (&mut self.message, &mut self.incoming) {
                     message.piece(bytes).await;
-                    self.dropped = self.dropped.saturating_sub(bytes.len());
+                    // The CR of a CRLF may have been counted in the chunk before.
+                    incoming.kept_back = incoming.kept_back.saturating_sub(bytes.len());
                 }
             }
             Event::OverBudget => {
@@ -297,9 +308,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     self.incoming = None;
                     reply::DONE
                 };
-                if reply == reply::STORED {
-                    self.state.transaction = Transaction::None;
-                } else if self.state.transaction == Transaction::Chunks && (last || refused) {
+                if refused && self.state.transaction == Transaction::Chunks {
                     self.state.transaction = Transaction::Failed;
                 }
                 self.say(reply);
@@ -310,8 +319,12 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
 
     /// The last bytes of a message are there, or those of a refused chunk.
     async fn end_of_message(&mut self) -> Result<Reply, Stop> {
-        let refusal = self.incoming.take().and_then(|incoming| incoming.refusal);
-        if let Some(refusal) = refusal {
+        if let Some(Incoming {
+            refusal: Some(refusal),
+            kept_back,
+        }) = self.incoming.take()
+        {
+            self.dropped += kept_back;
             return Ok(refusal);
         }
         let Some(message) = self.message.take() else {
@@ -332,7 +345,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             Decision::Go(next) => next,
             Decision::Refuse(next) => {
                 self.state = next;
-                if next.transaction == Transaction::Failed {
+                if next.transaction != Transaction::Chunks {
                     self.message = None;
                 }
                 match command {
@@ -343,7 +356,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     Command::Bdat { .. } => {
                         self.incoming = Some(Incoming {
                             refusal: Some(reply::OUT_OF_ORDER),
-                            framing: 0,
+                            kept_back: 0,
                         });
                     }
                     _ => self.say(reply::OUT_OF_ORDER),
@@ -387,7 +400,6 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                 match envelope::sender(argument, self.state) {
                     Ok(envelope) => {
                         self.envelope = envelope;
-                        self.dropped = 0;
                         self.state = next;
                         self.say(reply::SENDER_OK);
                     }
@@ -406,18 +418,18 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                 self.begin().await;
                 self.incoming = Some(Incoming {
                     refusal: None,
-                    framing: b".\r\n".len(),
+                    kept_back: 0,
                 });
                 return Ok(Step::Data);
             }
             Command::Bdat { .. } => {
-                if self.state != next {
-                    self.state = next;
+                if self.state.transaction == Transaction::Rcpt {
                     self.begin().await;
                 }
+                self.state = next;
                 self.incoming = Some(Incoming {
                     refusal: None,
-                    framing: 0,
+                    kept_back: 0,
                 });
             }
         }
@@ -428,7 +440,13 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
         if self.envelope.recipients.len() >= RECIPIENTS {
             return reply::TOO_MANY_RECIPIENTS;
         }
-        match self.recipients.look_up(path).await {
+        // `Postmaster` alone is always a recipient (rule 11).
+        let answer = if path.eq_ignore_ascii_case(b"Postmaster") {
+            Recipient::Accepted
+        } else {
+            self.recipients.look_up(path).await
+        };
+        match answer {
             Recipient::Accepted => {
                 self.envelope.recipients.push(path.to_vec());
                 self.state = next;
@@ -487,9 +505,9 @@ async fn close(stream: &mut impl Stream, last: &[u8]) -> io::Result<()> {
     stream.shutdown().await
 }
 
-/// What the client has sent already, without waiting for more: one byte is enough to know.
-async fn poll_once<'a>(stream: &mut impl Stream, byte: &'a mut [u8; 1]) -> Result<&'a [u8], Stop> {
-    let mut buffer = ReadBuf::new(byte);
+/// What the client has sent already, without waiting for more.
+async fn poll_once<'a>(stream: &mut impl Stream, unread: &'a mut [u8]) -> Result<&'a [u8], Stop> {
+    let mut buffer = ReadBuf::new(unread);
     let read =
         poll_fn(|context| Poll::Ready(Pin::new(&mut *stream).poll_read(context, &mut buffer)));
     match read.await {
@@ -498,7 +516,7 @@ async fn poll_once<'a>(stream: &mut impl Stream, byte: &'a mut [u8; 1]) -> Resul
         Poll::Ready(Ok(())) | Poll::Pending => {}
     }
     let length = buffer.filled().len();
-    Ok(byte.get(..length).unwrap_or_default())
+    Ok(unread.get(..length).unwrap_or_default())
 }
 
 /// Rows 36 to 39 and 41.

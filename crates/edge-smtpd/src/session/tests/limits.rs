@@ -2,7 +2,7 @@
 
 use super::fakes::{
     FakeTls, Flight, NoTls, PEER, Run, Script, Seen, World, body, flight, lines, paused, run,
-    settings,
+    run_tls, settings,
 };
 use crate::envelope::MESSAGE_BYTES;
 
@@ -19,6 +19,9 @@ fn inv_5_a_hundred_recipients_and_no_more() {
                 flights.extend(lines(&["RCPT TO:<unknown@x> A=B"]));
             }
         }
+        if sent > 100 {
+            flights.extend(lines(&["RCPT TO:<Postmaster>"]));
+        }
         flights.push(flight(1, "DATA\r\n"));
         flights.push(body("Hi\r\n.\r\n"));
         let world = run(flights);
@@ -30,8 +33,8 @@ fn inv_5_a_hundred_recipients_and_no_more() {
                 .count()
         };
         assert_eq!(count("250 2.1.5"), sent.min(100));
-        // The unknown one and the good one after the hundredth: `Recipients` is not asked.
-        assert_eq!(count("452 4.5.3"), if sent > 100 { 2 } else { 0 });
+        // The unknown one, the good one and `Postmaster` after the hundredth: `Recipients` is not asked.
+        assert_eq!(count("452 4.5.3"), if sent > 100 { 3 } else { 0 });
         assert_eq!(world.lock().looked_up.len(), 2 * sent.min(100));
         assert_eq!(count("555 5.5.4"), usize::from(sent >= 100));
         assert_eq!(count("250 2.6.0"), 1);
@@ -75,13 +78,13 @@ fn inv_5_one_byte_more_by_data() {
     assert!(matches!(&*world.seen(), [Seen::Begin, Seen::Abandoned(_)]));
 }
 
-/// The limit once handed on and once dropped. The last line, a dot, is not counted.
+/// The limit handed on, and then as much dropped, the last line of three bytes included (rule 7).
 #[test]
 fn inv_5_the_most_that_is_dropped_of_a_message_by_data() {
-    let most = by_data(2 * MESSAGE_BYTES);
+    let most = by_data(2 * MESSAGE_BYTES - 3);
     assert_eq!(most.replies()[5..], ["552 5.3.4", "250 2.0.0"]);
-    let more = by_data(2 * MESSAGE_BYTES + 1);
-    assert_eq!(more.replies()[5..], ["421 4.3.0 edge.example"]);
+    let more = by_data(2 * MESSAGE_BYTES - 2);
+    assert_eq!(more.replies()[5..], ["552 5.3.4"]);
 }
 
 #[test]
@@ -100,7 +103,6 @@ fn inv_5_the_largest_message_in_chunks() {
 fn inv_5_one_byte_more_in_chunks() {
     let after = [
         chunk(1, " LAST"),
-        flight(1, "RSET\r\n"),
         flight(1, "MAIL FROM:<>\r\n"),
         flight(1, "RCPT TO:<b@x>\r\n"),
         // The refused bytes don't count for the next message.
@@ -115,7 +117,6 @@ fn inv_5_one_byte_more_in_chunks() {
             "250 2.0.0",
             "552 5.3.4",
             "503 5.5.1",
-            "250 2.0.0",
             "250 2.1.0",
             "250 2.1.5",
             "250 2.6.0",
@@ -125,33 +126,62 @@ fn inv_5_one_byte_more_in_chunks() {
     assert_eq!(world.lock().seen[1], Seen::Abandoned("aa".into()));
 }
 
-/// One chunk above the limit is refused whole, and its last byte is one too many (rule 7).
+/// One chunk above the limit is refused whole, and its last byte is one too many. It is refused for its
+/// size, so the reply is permanent.
 #[test]
 fn inv_5_the_most_that_is_dropped_of_a_chunk() {
     let world = in_chunks([chunk(MESSAGE_BYTES + 1, " LAST")]);
-    assert_eq!(world.replies()[4..], ["421 4.3.0 edge.example"]);
+    assert_eq!(world.replies()[4..], ["552 5.3.4"]);
     // Above 32 bits it is followed as far, and never read as commands.
     let mut endless = b"BDAT 4294967301 LAST\r\n".to_vec();
     endless.extend(b"NOOP\r\n");
     endless.resize(endless.len() + MESSAGE_BYTES, b'a');
     let world = in_chunks([flight(1, endless)]);
-    assert_eq!(world.replies()[4..], ["421 4.3.0 edge.example"]);
+    assert_eq!(world.replies()[4..], ["552 5.3.4"]);
     assert_eq!(world.stored(), 0);
 }
 
 #[test]
 fn inv_5_chunks_out_of_place_are_dropped_up_to_the_limit() {
-    let first = chunk(MESSAGE_BYTES - 1, "");
-    let world = run(vec![first.clone(), chunk(1, ""), chunk(1, "")]);
+    let world = run(vec![
+        chunk(MESSAGE_BYTES - 1, ""),
+        chunk(1, ""),
+        chunk(1, ""),
+    ]);
     assert_eq!(
         world.replies()[1..],
         ["503 5.5.1", "503 5.5.1", "421 4.3.0 edge.example"]
     );
-    // A new count starts at the next accepted `MAIL`, and the budget of the framer is whole again.
-    let mut flights = vec![first];
-    flights.extend(lines(&OPEN));
-    flights.push(chunk(MESSAGE_BYTES, " LAST"));
-    assert_eq!(run(flights).replies().last().unwrap(), "250 2.6.0");
+}
+
+/// One count for the session: nothing starts it again, and what is accepted does not add to it.
+#[test]
+fn inv_5_the_count_of_dropped_bytes_is_never_reset() {
+    let mut secure = lines(&OPEN);
+    // The framer's own budget is whole again, and stuffed dots of an accepted message don't count.
+    secure.extend([chunk(MESSAGE_BYTES, " LAST")]);
+    secure.extend(lines(&["MAIL FROM:<>", "RCPT TO:<b@x>", "DATA"]));
+    secure.push(body("..\r\n..\r\n.\r\n"));
+    secure.extend(lines(&["HELO a", "RSET", "MAIL FROM:<>"]));
+    secure.extend([chunk(1, ""), chunk(0, " LAST")]);
+    for (size, reply) in [
+        (1, "421 4.3.0 edge.example"),
+        (MESSAGE_BYTES + 1, "552 5.3.4"),
+    ] {
+        let mut secure = secure.clone();
+        // The first is out of place, the second refused for its size.
+        if size > 1 {
+            secure.extend(lines(&OPEN));
+        }
+        secure.push(chunk(size, " LAST"));
+        let world = run_tls(vec![chunk(MESSAGE_BYTES - 1, "")], secure);
+        assert_eq!(world.replies()[2..], ["503 5.5.1", "220"]);
+        let replies = world.secure_replies();
+        assert_eq!(world.stored(), 2);
+        assert_eq!(replies[11..13], ["503 5.5.1", "503 5.5.1"]);
+        assert_eq!(replies.last().unwrap(), reply);
+        assert_eq!(replies.len(), if size > 1 { 17 } else { 14 });
+    }
 }
 
 #[test]
@@ -251,5 +281,4 @@ fn inv_5_a_session_takes_a_fixed_amount_of_memory() {
     let script = Script::new(&run.world, vec![]);
     let size = size_of_val(&run.serve(script, FakeTls(None)));
     assert!(size < 16 * 1024, "{size} bytes");
-    println!("{size} bytes for one session");
 }

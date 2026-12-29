@@ -19,7 +19,8 @@ pub struct Envelope {
     pub eight_bit: bool,
     pub smtputf8: bool,
     pub require_tls: bool,
-    /// The accepted ones, as [`look_up`](crate::ports::Recipients::look_up) got them.
+    /// The accepted ones, without a source route. `Postmaster` may be one, without a domain and in any case
+    /// of letters, and nobody has looked it up.
     pub recipients: Vec<Vec<u8>>,
 }
 

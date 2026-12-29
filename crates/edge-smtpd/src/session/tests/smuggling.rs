@@ -1,6 +1,8 @@
 //! The look-alikes of card T08, sent through the whole session, and the other errors that end it.
 
-use super::fakes::{Run, Seen, body, flight, lines, run, run_with};
+use std::marker::PhantomData;
+
+use super::fakes::{FakeTls, NoTls, Run, Script, Seen, body, flight, lines, paused, run, run_with};
 
 const OPEN: [&str; 3] = [
     "EHLO a",
@@ -118,5 +120,49 @@ fn errors_of_the_framer_get_one_reply_and_abandon_the_message() {
             [Seen::Begin, Seen::Abandoned("Hi".into())],
             "{bad:?}"
         );
+    }
+}
+
+/// Rule 18: whatever is unread goes to the framer, however much it is, whether it came in the read of the
+/// command or in the next, and whether the command is accepted or refused.
+#[test]
+fn every_unread_byte_goes_to_accept_and_refuse() {
+    let greeted = &OPEN[..1];
+    for (before, command, tls) in [
+        (&OPEN[..], "DATA\r\n", true),
+        (greeted, "DATA\r\n", true),
+        (greeted, "STARTTLS\r\n", true),
+        (greeted, "STARTTLS\r\n", false),
+        (&[], "STARTTLS\r\n", true),
+    ] {
+        for count in [1, 6, 4_000] {
+            let unread = &b"NOOP\r\n".repeat(700)[..count];
+            for together in [true, false] {
+                let mut flights = lines(before);
+                if together {
+                    flights.push(flight(1, [command.as_bytes(), unread].concat()));
+                } else {
+                    flights.push(flight(0, command));
+                    flights.push(flight(1, unread));
+                }
+                let sent: usize = flights.iter().map(|flight| flight.bytes.len()).sum();
+                let run = Run::new();
+                let script = Script::new(&run.world, flights);
+                let world = if tls {
+                    let secure = Script::new(&run.world, lines(&["EHLO a"])).secure();
+                    paused(run.serve(script, FakeTls(Some(secure))))
+                } else {
+                    paused(run.serve(script, NoTls(PhantomData)))
+                };
+                assert_eq!(
+                    world.replies()[before.len() + 1..],
+                    ["554 5.5.1"],
+                    "{command}"
+                );
+                assert_eq!(world.lock().secure_output, b"");
+                assert_eq!(world.lock().taken, sent, "all of it was looked at");
+                assert_eq!(world.stored(), 0);
+            }
+        }
     }
 }

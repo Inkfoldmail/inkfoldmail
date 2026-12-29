@@ -3,6 +3,7 @@
 use std::time::Duration;
 
 use super::fakes::{Flight, Run, Seen, body, flight, lines, run, run_with};
+use crate::envelope::MESSAGE_BYTES;
 use crate::ports::Outcome;
 
 const OPEN: [&str; 3] = [
@@ -89,13 +90,11 @@ fn each_answer_of_the_store_gives_its_reply() {
         );
         let in_chunks = start(&[flight(1, "BDAT 2 LAST\r\nHi")]);
         assert_eq!(in_chunks.replies()[4], reply);
-        // After a refused last chunk, only with RSET (rule 6).
-        let next = if outcome == Outcome::Stored {
-            "250 2.1.0"
-        } else {
-            "503 5.5.1"
-        };
-        assert_eq!(in_chunks.replies()[5..], [next, "250 2.0.0", "250 2.1.0"]);
+        // And after a last chunk, refused or not (rule 6).
+        assert_eq!(
+            in_chunks.replies()[5..],
+            ["250 2.1.0", "250 2.0.0", "250 2.1.0"]
+        );
         assert_eq!(in_chunks.seen().len(), 2);
     }
 }
@@ -192,5 +191,92 @@ fn a_connection_that_ends_early_stores_nothing() {
         let world = run(opened(data(&content[..length])));
         assert_eq!(world.stored(), usize::from(length == content.len()));
         assert_eq!(world.seen().len(), 2);
+    }
+}
+
+/// Rule 6: whatever the refusal, the transaction is over and the next `MAIL` is accepted, and no byte of the
+/// chunk is read as a command.
+#[test]
+fn a_refused_last_chunk_ends_the_transaction() {
+    const COMMANDS: &str = "\r\nRSET\r\nMAIL FROM:<forged@x>\r\nRCPT TO:<b@x>\r\nDATA\r\nQUIT\r\n";
+    let last = |size: usize| {
+        let mut bytes = format!("BDAT {size} LAST\r\n{COMMANDS}").into_bytes();
+        let fill = size - 2 * COMMANDS.len();
+        bytes.resize(bytes.len() + fill, b'a');
+        bytes.extend(COMMANDS.as_bytes());
+        bytes
+    };
+    let small = last(2 * COMMANDS.len());
+    let first = flight(1, "BDAT 4\r\nHi\r\n");
+    let refused_first = flight(1, "BDAT 6\r\nQUIT\r\n");
+    for (outcome, before, chunk, reply) in [
+        (
+            Outcome::NoKey,
+            vec![first.clone()],
+            small.clone(),
+            "451 4.7.0",
+        ),
+        (
+            Outcome::NoRoom,
+            vec![first.clone()],
+            small.clone(),
+            "452 4.3.1",
+        ),
+        // Too large together with the first one, and just small enough to be dropped.
+        (
+            Outcome::Stored,
+            vec![first.clone()],
+            last(MESSAGE_BYTES),
+            "552 5.3.4",
+        ),
+        // Out of order: after a refused `DATA`, after another refused chunk, and with no transaction.
+        (
+            Outcome::Stored,
+            vec![first, flight(1, "DATA\r\n")],
+            small.clone(),
+            "503 5.5.1",
+        ),
+        (
+            Outcome::Stored,
+            vec![
+                flight(1, "RSET\r\n"),
+                flight(1, "MAIL FROM:<>\r\n"),
+                refused_first,
+            ],
+            small.clone(),
+            "503 5.5.1",
+        ),
+        (
+            Outcome::Stored,
+            vec![flight(1, "RSET\r\n")],
+            small.clone(),
+            "503 5.5.1",
+        ),
+    ] {
+        let at = 4 + before.len();
+        let mut flights = opened(before);
+        // The next message in the same read as the end of the chunk.
+        let mut bytes = chunk;
+        bytes.extend(b"MAIL FROM:<>\r\nRCPT TO:<next@x>\r\nBDAT 4 LAST\r\nnext");
+        flights.push(flight(4, bytes));
+        let run = Run {
+            outcome,
+            ..Run::new()
+        };
+        let world = run_with(run, flights, &[usize::MAX]);
+        let replies = world.replies();
+        assert_eq!(replies[at..at + 3], [reply, "250 2.1.0", "250 2.1.5"]);
+        assert_eq!(replies.len(), at + 4, "{replies:?}");
+        let inner = world.lock();
+        assert!(inner.envelopes.iter().all(|one| one.sender != b"forged@x"));
+        assert_eq!(inner.envelopes.last().unwrap().recipients, [b"next@x"]);
+        let next = "next".to_owned();
+        assert_eq!(
+            inner.seen.last().unwrap(),
+            &match outcome {
+                Outcome::Stored => Seen::Stored(next),
+                _ => Seen::NotStored(next),
+            }
+        );
     }
 }

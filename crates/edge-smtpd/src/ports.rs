@@ -6,7 +6,7 @@ use crate::envelope::Envelope;
 
 pub trait Recipients {
     /// `path` is what the client sent between `<` and `>`, without a source route, and never empty. It may
-    /// hold any byte but CR and LF, and may be `Postmaster` alone, in any case of letters.
+    /// hold any byte but CR and LF. Never `Postmaster` alone: that one is always accepted.
     async fn look_up(&mut self, path: &[u8]) -> Recipient;
 }
 

@@ -27,7 +27,8 @@ pub enum Transaction {
     Rcpt,
     /// At least one `BDAT` was accepted, and the last one is still to come.
     Chunks,
-    /// A chunk was refused, or `DATA` after a chunk. Only `RSET`, `EHLO` or `HELO` gets out of it.
+    /// A chunk that was not the last was refused, or `DATA` after a chunk. `RSET`, `EHLO`, `HELO` or a last
+    /// chunk, itself refused, gets out of it.
     Failed,
 }
 
@@ -53,7 +54,7 @@ pub fn decide(state: State, command: &Command<'_>) -> Decision {
     match (command, state.transaction) {
         (Command::Ehlo(_), _) => Go(greeted(Hello::Ehlo)),
         (Command::Helo(_), _) => Go(greeted(Hello::Helo)),
-        // After `DATA`, the message that follows is all that is left of the transaction.
+        // After `DATA` or a last chunk, the message that follows is all that is left of the transaction.
         (Command::Rset, _) | (Command::Data, Transaction::Rcpt) => Go(to(Transaction::None)),
         (
             Command::Noop
@@ -74,11 +75,16 @@ pub fn decide(state: State, command: &Command<'_>) -> Decision {
             Go(to(Transaction::Mail))
         }
         (Command::Rcpt(_), Transaction::Mail | Transaction::Rcpt) => Go(to(Transaction::Rcpt)),
-        (Command::Bdat { .. }, Transaction::Rcpt | Transaction::Chunks)
+        (Command::Bdat { last, .. }, Transaction::Rcpt | Transaction::Chunks)
             if state.hello == Hello::Ehlo =>
         {
-            Go(to(Transaction::Chunks))
+            Go(to(if *last {
+                Transaction::None
+            } else {
+                Transaction::Chunks
+            }))
         }
+        (Command::Bdat { last: true, .. }, _) => Refuse(to(Transaction::None)),
         (Command::Bdat { .. }, Transaction::None) => Refuse(state),
         (Command::Bdat { .. }, _) | (Command::Data, Transaction::Chunks) => {
             Refuse(to(Transaction::Failed))
@@ -112,23 +118,23 @@ mod tests {
     ];
 
     // A cell is what the command gives: `=` go and stay, `x` refuse and stay, `F` refuse and fail the
-    // transaction, `S` STARTTLS begins, or go to: `E` after EHLO, `H` after HELO, `0` no transaction,
+    // transaction, `f` refuse and end it, `S` STARTTLS begins, or go to: `E` after EHLO, `H` after HELO, `0` no transaction,
     // `M` after MAIL, `R` with a recipient, `C` in chunks.
     //                                        EHLO     TLS   RCPT     BDAT     RSET     QUIT     EXPN     HELP
     //                                           HELO     MAIL  DATA     LAST     NOOP     VRFY   malformed
     #[rustfmt::skip]
     const TABLE: [(Hello, Transaction, &str); 11] = [
-        (Hello::None, Transaction::None,     "E H x x x x x x 0 = = = = = ="),
-        (Hello::Ehlo, Transaction::None,     "E H S M x x x x 0 = = = = = ="),
-        (Hello::Ehlo, Transaction::Mail,     "E H x x R x F F 0 = = = = = ="),
-        (Hello::Ehlo, Transaction::Rcpt,     "E H x x R 0 C C 0 = = = = = ="),
-        (Hello::Ehlo, Transaction::Chunks,   "E H x x x F C C 0 = = = = = ="),
-        (Hello::Ehlo, Transaction::Failed,   "E H x x x x F F 0 = = = = = ="),
-        (Hello::Helo, Transaction::None,     "E H x M x x x x 0 = = = = = ="),
-        (Hello::Helo, Transaction::Mail,     "E H x x R x F F 0 = = = = = ="),
-        (Hello::Helo, Transaction::Rcpt,     "E H x x R 0 F F 0 = = = = = ="),
-        (Hello::Helo, Transaction::Failed,   "E H x x x x F F 0 = = = = = ="),
-        (Hello::None, Transaction::Failed,   "E H x x x x F F 0 = = = = = ="),
+        (Hello::None, Transaction::None,     "E H x x x x x f 0 = = = = = ="),
+        (Hello::Ehlo, Transaction::None,     "E H S M x x x f 0 = = = = = ="),
+        (Hello::Ehlo, Transaction::Mail,     "E H x x R x F f 0 = = = = = ="),
+        (Hello::Ehlo, Transaction::Rcpt,     "E H x x R 0 C 0 0 = = = = = ="),
+        (Hello::Ehlo, Transaction::Chunks,   "E H x x x F C 0 0 = = = = = ="),
+        (Hello::Ehlo, Transaction::Failed,   "E H x x x x F f 0 = = = = = ="),
+        (Hello::Helo, Transaction::None,     "E H x M x x x f 0 = = = = = ="),
+        (Hello::Helo, Transaction::Mail,     "E H x x R x F f 0 = = = = = ="),
+        (Hello::Helo, Transaction::Rcpt,     "E H x x R 0 F f 0 = = = = = ="),
+        (Hello::Helo, Transaction::Failed,   "E H x x x x F f 0 = = = = = ="),
+        (Hello::None, Transaction::Failed,   "E H x x x x F f 0 = = = = = ="),
     ];
 
     fn decided(state: State, line: &str) -> Decision {
@@ -170,6 +176,10 @@ mod tests {
                         "x" => Decision::Refuse(state),
                         "F" => Decision::Refuse(State {
                             transaction: Transaction::Failed,
+                            ..state
+                        }),
+                        "f" => Decision::Refuse(State {
+                            transaction: Transaction::None,
                             ..state
                         }),
                         "E" => to(Hello::Ehlo, Transaction::None),

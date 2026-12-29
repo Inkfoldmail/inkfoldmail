@@ -59,6 +59,8 @@ pub struct Inner {
     /// The TLS client.
     pub secure_output: Vec<u8>,
     pub longest_write: usize,
+    /// How many bytes of the client the session has read.
+    pub taken: usize,
     /// How many replies the client is owed for what it sent, the greeting included.
     pub owed: usize,
     waiting: Option<Waker>,
@@ -176,7 +178,8 @@ impl Message for FakeMessage {
         self.world.lock().lengths.push(self.length);
         let written = |world: &World| {
             let accepted = |reply: &&String| reply.starts_with("250 2.6.0");
-            world.replies().iter().filter(accepted).count()
+            let replies = [world.replies(), world.secure_replies()].concat();
+            replies.iter().filter(accepted).count()
         };
         let before = written(&self.world);
         assert_eq!(
@@ -325,6 +328,7 @@ impl AsyncRead for Script {
         let size = rest.len().min(cut).min(buffer.remaining());
         buffer.put_slice(&rest[..size]);
         this.sent += size;
+        this.world.lock().taken += size;
         Poll::Ready(Ok(()))
     }
 }

@@ -148,10 +148,11 @@ fn a_new_greeting_drops_the_transaction() {
 
 #[test]
 fn a_failed_transaction_stays_failed_until_it_is_cleared() {
-    for failing in ["BDAT 0", "BDAT 0 LAST"] {
-        let got = answers(&["EHLO a", MAIL, failing, RCPT, MAIL, "DATA", "RSET", MAIL]);
-        assert_eq!(got[2..6], ["503 5.5.1"; 4], "{failing}");
-        assert_eq!(got[6..], ["250 2.0.0", "250 2.1.0"], "{failing}");
+    let failed = ["EHLO a", MAIL, "BDAT 0", RCPT, MAIL, "DATA", "BDAT 0"];
+    for clearing in ["RSET", "EHLO b", "HELO b", "BDAT 0 LAST"] {
+        let got = answers(&[&failed[..], &[clearing, MAIL]].concat());
+        assert_eq!(got[2..7], ["503 5.5.1"; 5]);
+        assert_eq!(got[8], "250 2.1.0", "{clearing}");
     }
     // Nothing is open, so nothing fails.
     assert_eq!(
@@ -282,14 +283,40 @@ fn rcpt_paths() {
     assert_eq!(looked_up, expected);
 }
 
+/// Whatever a lookup would say, but after the checks that come before it (rule 11).
 #[test]
 fn postmaster_without_a_domain_is_a_recipient() {
     for path in ["Postmaster", "postmaster", "POSTMASTER"] {
         let rcpt = format!("RCPT TO:<{path}>");
-        let world = run(lines(&["EHLO a", MAIL, &rcpt]));
-        assert_eq!(world.replies()[3], "250 2.1.5");
-        assert_eq!(world.lock().looked_up, [path.as_bytes()]);
+        let with_parameter = format!("{rcpt} A=B");
+        let world = run(lines(&[
+            "EHLO a",
+            &rcpt,
+            MAIL,
+            &with_parameter,
+            &rcpt,
+            RCPT,
+            "BDAT 2 LAST\r\nHi",
+        ]));
+        assert_eq!(
+            world.replies()[2..7],
+            [
+                "503 5.5.1",
+                "250 2.1.0",
+                "555 5.5.4",
+                "250 2.1.5",
+                "250 2.1.5"
+            ]
+        );
+        let inner = world.lock();
+        assert_eq!(inner.looked_up, [b"b@example.com"]);
+        assert_eq!(
+            inner.envelopes[0].recipients,
+            [path.as_bytes(), b"b@example.com"]
+        );
     }
+    let world = run(lines(&["EHLO a", MAIL, "RCPT TO:<postmaster@example.com>"]));
+    assert_eq!(world.lock().looked_up, [b"postmaster@example.com"]);
 }
 
 #[test]

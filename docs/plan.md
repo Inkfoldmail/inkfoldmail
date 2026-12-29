@@ -100,7 +100,7 @@ card's own branch and arrives here when that card merges.
 | [T16c1](../plan/tasks/T16.md) | mailboxes, and how a `/set` runs in the store | none | none | released for the moment T16b5 is on `main` |
 | [T16c2](../plan/tasks/T16.md) | reading, listing and changing mail | none | none | released; waits for T16c1 |
 | [T16c3](../plan/tasks/T16.md) | destroying mail | none | none | held: the ruling on shredding |
-| [T16c4](../plan/tasks/T16.md) | keys, devices and alias labels | none | none | waits for T16c1; SCR-081, SCR-070 and SCR-071 are accepted |
+| [T16c4](../plan/tasks/T16.md) | keys, devices and alias labels | none | none | Not released: the CTO releases it by itself. Waits for T16c1; SCR-081, SCR-070 and SCR-071 are accepted |
 | T17 | ingest | `37-card-t17` (local, not pushed) | none | card drafted on branch `37-card-t17`, not on `main` |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |

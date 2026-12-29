@@ -2,6 +2,7 @@
 
 mod crash;
 mod errors;
+mod format;
 mod rules;
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -13,8 +14,11 @@ use crate::{Error, Name, Recovered, Spool, Taken, Writer};
 
 const PLENTY: u64 = 1_000_000;
 
+/// The record that a short name stands for. Such names keep their order.
 fn name(stem: &str) -> Name {
-    Name::new(&format!("{stem}.vsp")).unwrap()
+    let mut delivery_id = [0; 16];
+    delivery_id[..stem.len()].copy_from_slice(stem.as_bytes());
+    Name::of(delivery_id, [0xa5; 16])
 }
 
 fn open(fs: &FakeFs, limit: u64) -> Result<(Spool, Recovered), Error> {
@@ -29,15 +33,20 @@ fn empty_spool(limit: u64) -> (FakeFs, Spool) {
     (fs, spool)
 }
 
+/// `a.vsp` stands for the record `name("a")`. Any other ending stays as it is.
 fn disk(files: &[(Dir, &str, &[u8])]) -> Disk {
     files
         .iter()
-        .map(|(dir, name, bytes)| ((*dir, (*name).to_owned()), Node::File(bytes.to_vec())))
+        .map(|(dir, file, bytes)| {
+            let record = file.strip_suffix(".vsp").map(name);
+            let file = record.as_ref().map_or(*file, Name::as_str);
+            ((*dir, file.to_owned()), Node::File(bytes.to_vec()))
+        })
         .collect()
 }
 
 fn store(spool: &Spool, stem: &str, bytes: &[u8]) -> Result<(), Error> {
-    spool.create(name(stem))?.write(bytes)?.commit()
+    spool.create_raw(name(stem))?.write(bytes)?.commit()
 }
 
 fn listed(spool: &Spool) -> BTreeSet<Name> {
@@ -99,7 +108,7 @@ impl<'a> Program<'a> {
         }
         match call {
             Call::Create => {
-                if let Ok(writer) = self.spool.create(name.clone()) {
+                if let Ok(writer) = self.spool.create_raw(name.clone()) {
                     self.writers.insert(name.clone(), (writer, Vec::new()));
                 }
             }
@@ -122,9 +131,10 @@ impl<'a> Program<'a> {
             }
             Call::DropWriter => drop(self.writers.remove(name)),
             Call::Take => {
-                if let Ok(mut taken) = self.spool.take(name) {
+                if let Ok(taken) = self.spool.take(name) {
                     let mut bytes = Vec::new();
-                    if taken.read_to_end(&mut bytes).is_ok() {
+                    let read = taken.open().map(|mut file| file.read_to_end(&mut bytes));
+                    if matches!(read, Ok(Ok(_))) {
                         assert_eq!(taken.len(), bytes.len() as u64);
                         let (Expect::Stored(expected) | Expect::Maybe(expected)) =
                             &self.expected[name]

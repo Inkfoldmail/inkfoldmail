@@ -1,6 +1,6 @@
 # SCR-017: `inkfold-pgp` needs a random source that card T06 does not list
 
-- Status: Draft; working reading by the CTO, 2026-12-28: option 1
+- Status: accepted by the CEO on 2026-12-28 ("yes accept SCR-017 and merge them as CI passes"), option 1. Built in pull request 10
 - Date: 2026-12-28
 - Author: backend engineer (Opus 5.6), card T06
 - Spec sections changed: B4 (the dependencies of `inkfold-pgp`)

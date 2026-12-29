@@ -3,8 +3,9 @@
 use std::io::{self, ErrorKind, Read};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, ffi, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
+use super::limit::update_quota;
 use super::{AccountStore, Step};
 use crate::blobs::BlobStore;
 use crate::{AccountUuid, BlobId, Budget, StoreError};
@@ -210,28 +211,17 @@ impl AccountStore {
             .map_err(|error| not_begun(error.into()))?;
 
         if let Err(why) = self.write_rows(&transaction, a, blob, delivery, size) {
-            let undone = self
-                .step(Step::RollBack, Some(&transaction))
-                // Asks first whether a transaction is open: on a full disk SQLite has rolled back by itself.
-                .and_then(|()| Ok(transaction.finish()?));
-            if undone.is_err() {
-                self.unsettle(a);
-                return Err(Ended::Unknown(why));
-            }
-            return Err(Ended::RolledBack(why));
+            return Err(match self.roll_back(a, transaction) {
+                Ok(()) => Ended::RolledBack(why),
+                Err(_) => Ended::Unknown(why),
+            });
         }
-
-        self.step(Step::Commit, Some(&transaction))
-            .and_then(|()| Ok(transaction.commit()?))
-            .and_then(|()| self.step(Step::Committed, Some(&lease.0)))
-            .map_err(|error| {
-                // Before the lease ends, so that nobody uses the account in between.
-                self.unsettle(a);
-                Ended::Unknown(match error {
-                    StoreError::NoSpace => Inserted::NoSpace,
-                    _ => Inserted::CommitFailed,
-                })
+        self.commit(a, &lease.0, transaction).map_err(|error| {
+            Ended::Unknown(match error {
+                StoreError::NoSpace => Inserted::NoSpace,
+                _ => Inserted::CommitFailed,
             })
+        })
     }
 
     /// The statements of SCR-038, "The transaction of step 2", in their order.
@@ -276,7 +266,10 @@ impl AccountStore {
         let sql = "INSERT INTO changelog VALUES(2, ?1, ?1, 1)";
         conn.execute(sql, [change])?;
         step(Step::Charge)?;
-        charge_quota(conn, size)?;
+        let sql = "UPDATE quota SET used_bytes = used_bytes + ?1 WHERE id = 1";
+        if !update_quota(conn, sql, size)? {
+            return Err(Inserted::OverQuota);
+        }
         step(Step::Remember)?;
         conn.execute(
             "INSERT INTO ingest_dedupe VALUES(?1, ?2)",
@@ -303,17 +296,6 @@ fn find_mailbox(conn: &Connection, role: Role) -> Result<i64, Inserted> {
         .query_row(sql, [role.name()], |row| row.get(0))
         .optional()?;
     id.ok_or(Inserted::NoMailbox)
-}
-
-fn charge_quota(conn: &Connection, size: i64) -> Result<(), Inserted> {
-    let sql = "UPDATE quota SET used_bytes = used_bytes + ?1 WHERE id = 1";
-    match conn.execute(sql, [size]).map_err(StoreError::from) {
-        Ok(1) => Ok(()),
-        // Without its row the account would have no limit.
-        Ok(_) => Err(Inserted::Failed),
-        Err(StoreError::Database(ffi::SQLITE_CONSTRAINT_CHECK)) => Err(Inserted::OverQuota),
-        Err(why) => Err(why.into()),
-    }
 }
 
 /// What the quota is charged: the stored length of the four parts (SCR-038, decision 2). Never negative. A sum

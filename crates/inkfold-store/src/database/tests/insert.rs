@@ -11,12 +11,19 @@ use std::time::{Duration, Instant, SystemTime};
 use proptest::prelude::*;
 
 use super::super::Step;
+use super::super::create::Created;
 use super::super::insert::{Delivery, Inserted, Role};
+use super::super::limit::LimitSet;
+use super::super::sweep::Sweeping;
 use super::*;
 use crate::blobs::model::{ModelDisk, Trouble};
-use crate::blobs::{BlobStore, FsBlobStore, Swept};
+use crate::blobs::{BlobStore, FsBlobStore};
 use crate::names::AccountPaths;
 use crate::{BlobId, Budget};
+
+mod create;
+mod limit;
+mod sweep;
 
 const BOB: AccountUuid = AccountUuid([0xb0; 16]);
 const HOUR: Duration = Duration::from_hours(1);
@@ -182,14 +189,20 @@ impl Data {
     }
 }
 
-/// As card T16b3 will sweep: it asks for each blob on a connection of the store.
-fn sweep(store: &AccountStore) -> Result<Swept, StoreError> {
-    let lease = store.writer(ALICE)?;
-    let later = SystemTime::now() + 2 * HOUR;
-    store.blobs.sweep(ALICE, later, &mut |blob| {
-        let sql = "SELECT EXISTS(SELECT 1 FROM email WHERE blob_id=?1)";
-        Ok(lease.0.query_row(sql, [&blob.0[..]], |row| row.get(0))?)
-    })
+/// Two hours from now, when everything that is there is old enough.
+fn later() -> SystemTime {
+    SystemTime::now() + 2 * HOUR
+}
+
+fn sweep(store: &AccountStore) -> Sweeping {
+    store.sweep(ALICE, later())
+}
+
+fn done(deleted: u64) -> Sweeping {
+    Sweeping::Done {
+        deleted,
+        strange: 0,
+    }
 }
 
 /// Another id for each call, in every process.
@@ -209,7 +222,7 @@ fn random() -> Option<[u8; 16]> {
 #[derive(Clone)]
 struct Mail {
     to: AccountUuid,
-    id: u8,
+    id: [u8; 16],
     role: Role,
     announced: u64,
     budget: usize,
@@ -219,7 +232,7 @@ struct Mail {
 fn mail(id: u8, body: &[u8]) -> Mail {
     Mail {
         to: ALICE,
-        id,
+        id: [id; 16],
         role: Role::Inbox,
         announced: body.len() as u64,
         budget: usize::MAX,
@@ -239,7 +252,7 @@ impl Mail {
         random: &dyn Fn() -> Option<[u8; 16]>,
     ) -> Inserted {
         let delivery = Delivery {
-            id: [self.id; 16],
+            id: self.id,
             routing: ROUTING,
             pkesk: PKESK,
             envelope: ENVELOPE,
@@ -323,11 +336,15 @@ fn meanwhile(store: &mut AccountStore, at: Step, act: impl Fn() + Send + Sync + 
 
 /// This test in a new process, with `value` for it to work on.
 fn child(test: &str, value: &str) -> Output {
-    Command::new(std::env::current_exe().unwrap())
+    command(test, value).output().unwrap()
+}
+
+fn command(test: &str, value: &str) -> Command {
+    let mut command = Command::new(std::env::current_exe().unwrap());
+    command
         .args([&format!("database::tests::insert::{test}"), "--exact"])
-        .env(CHILD, value)
-        .output()
-        .unwrap()
+        .env(CHILD, value);
+    command
 }
 
 /// What a parent gave its child: some numbers, and the directory, which the child does not remove.
@@ -706,7 +723,7 @@ fn a_crash_at_every_step_leaves_the_whole_message_or_none() {
             let store = data.on(source);
             assert_eq!(send(&store, 1, b"body"), again, "step {step}");
             assert_eq!(data.check(false), 1, "step {step}");
-            sweep(&store).unwrap();
+            assert!(matches!(sweep(&store), Sweeping::Done { strange: 0, .. }));
             assert_eq!(data.check(true), 1, "step {step}");
             assert_eq!(data.files().1, 0, "step {step}");
             assert_eq!(data.body(), b"body", "step {step}");
@@ -742,7 +759,7 @@ fn a_failure_at_every_step_leaves_nothing_but_leftovers() {
 
             let again = [Inserted::Committed, Inserted::StoredAlready][stored];
             assert_eq!(send(&store, 1, b"body"), again, "{step:?}");
-            sweep(&store).unwrap();
+            assert_eq!(sweep(&store), done(u64::from(step == Step::Commit)));
             assert_eq!(data.check(true), 1, "{step:?}");
             assert_eq!(data.files().1, 0, "{step:?}");
         }
@@ -772,7 +789,7 @@ fn a_blob_that_cannot_be_deleted_is_left_to_the_sweep() {
         fail_at(&mut store, &[Step::Charge, Step::DropBlob], BROKEN);
         assert_eq!(send(&store, 1, b"body"), Inserted::Failed);
         assert_eq!(data.files().0.len(), 1);
-        assert_eq!(sweep(&store).unwrap().blobs, 1);
+        assert_eq!(sweep(&store), done(1));
         assert_eq!(data.check(true), 0);
     });
 }
@@ -898,18 +915,50 @@ fn a_commit_that_sqlite_refuses_is_rolled_back() {
     });
 }
 
-type Call = fn(&AccountStore) -> Result<(), StoreError>;
+type Call = fn(&AccountStore) -> String;
 
-/// Every call there is so far. Each one's answer when it goes through is the second value.
-fn calls() -> [(Call, Result<(), StoreError>); 4] {
+/// Every call there is, but for the insert. For each its answer while the checkpoint is busy, its answer when
+/// it goes through, and how many steps it makes after the checkpoint.
+fn calls() -> [(Call, &'static str, &'static str, usize); 6] {
     [
-        (|store| store.writer(ALICE).map(drop), Ok(())),
-        (|store| store.reader(ALICE).map(drop), Ok(())),
         (
-            |store| store.make_tables(ALICE, 1),
-            Err(StoreError::DatabaseInUse),
+            |store| format!("{:?}", store.writer(ALICE).err()),
+            "Some(Busy)",
+            "None",
+            0,
         ),
-        (|store| sweep(store).map(drop), Ok(())),
+        (
+            |store| format!("{:?}", store.reader(ALICE).err()),
+            "Some(Busy)",
+            "None",
+            0,
+        ),
+        (
+            |store| format!("{:?}", store.make_tables(ALICE, 1)),
+            "Err(Busy)",
+            "Err(DatabaseInUse)",
+            0,
+        ),
+        // SCR-038 has no "busy" for it.
+        (
+            |store| format!("{:?}", store.create(ALICE, 1)),
+            "Failed",
+            "ExistsAlready",
+            0,
+        ),
+        // It keeps one blob and deletes the other.
+        (
+            |store| format!("{:?}", sweep(store)),
+            "Busy",
+            "Done { deleted: 1, strange: 0 }",
+            9,
+        ),
+        (
+            |store| format!("{:?}", store.set_limit(ALICE, 900)),
+            "Busy",
+            "Set",
+            3,
+        ),
     ]
 }
 
@@ -927,17 +976,19 @@ fn after_a_failed_commit_every_call_settles_first() {
             assert_eq!(data.files().0.len(), 2, "the blob stays");
             (data, store, seen)
         };
-        for (call, answer) in calls() {
+        for (call, busy, answer, steps) in calls() {
             let (data, store, seen) = prepare();
             let blocker = data.blocker();
             for _ in 0..2 {
-                assert_eq!(call(&store), Err(StoreError::Busy));
+                assert_eq!(call(&store), busy);
                 assert_eq!(take(&seen), [Step::Checkpoint]);
                 assert_eq!(data.files().0.len(), 2, "nothing is deleted");
             }
             blocker.execute_batch("ROLLBACK").unwrap();
             assert_eq!(call(&store), answer);
-            assert_eq!(take(&seen), [Step::Checkpoint]);
+            let seen = take(&seen);
+            assert_eq!((seen[0], seen.len()), (Step::Checkpoint, 1 + steps));
+            assert!(!seen[1..].contains(&Step::Checkpoint));
         }
         // And the insert.
         let (data, store, seen) = prepare();
@@ -950,7 +1001,7 @@ fn after_a_failed_commit_every_call_settles_first() {
         blocker.execute_batch("ROLLBACK").unwrap();
         assert_eq!(send(&store, 2, b"body"), Inserted::Committed);
         assert_eq!(take(&seen)[..2], [Step::Checkpoint, Step::Ask]);
-        assert_eq!(sweep(&store).unwrap().blobs, 1);
+        assert_eq!(sweep(&store), done(1));
         assert_eq!(data.check(true), 2);
     });
 }

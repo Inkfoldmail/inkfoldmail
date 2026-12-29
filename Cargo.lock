@@ -962,6 +962,12 @@ version = "0.0.0"
 [[package]]
 name = "edge-smtpd"
 version = "0.0.0"
+dependencies = [
+ "inkfold-obs",
+ "inkfold-smtp-codec",
+ "proptest",
+ "tokio",
+]
 
 [[package]]
 name = "edge-spool"

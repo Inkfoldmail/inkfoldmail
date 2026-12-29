@@ -64,5 +64,8 @@ never vault-auth inkfold-crypto
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json
+
+# Not in B4: task card T12a. proptest is a dev-dependency and must stay one.
+allow edge-smtpd inkfold-smtp-codec inkfold-obs tokio proptest
 # Not in B4: dev-dependencies of task card T10.
 allow inkfold-authcheck proptest serde_json

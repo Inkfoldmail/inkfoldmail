@@ -1,6 +1,9 @@
 # SCR-045: The DPoP proof profile
 
-- Status: Draft. It changes nothing until it is accepted
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after one Fable 5.2 check ("accept after
+  fixes"), the drafter's fixes with the CTO's rulings, a Fable 5.2 read of that diff ("accept") and the CTO's read of
+  the whole text. The lines for `xtask/layers.txt` below are accepted with it. Not reviewed by a cryptographer: B6.9
+  stays owed before real mail. `spec/SPEC.md` is not edited here: the block below is the text B5.7 gains
 - Date: 2026-12-29
 - Author: CTO (Fable 5.2), drafted by an agent (Opus 5.6)
 - Spec sections changed: B5.7, "Devices and tokens", one added block. No sentence is changed or removed
@@ -24,8 +27,8 @@ different ones. This request fixes the members of a proof, how each is written, 
 the name of each refusal. It adds no algorithm and no key.
 
 *Observed* marks what was read in a file; words in quotation marks are copied from it. *Worked out* marks a sum, which
-is shown. *Judgment* marks an opinion. A sentence of an RFC is quoted with its section. Every decision is a
-recommendation until this request is accepted.
+is shown. *Judgment* marks an opinion. A sentence of an RFC is quoted with its section. The decisions
+were recommendations until this request was accepted; the options stay as the record of what was weighed.
 
 ## The problem
 
@@ -477,7 +480,7 @@ hash thereof." Card T22 does both, and this request leaves that as it is.
 
 ## Lines for `xtask/layers.txt`
 
-Recommendations. The CTO rules on them. All facts are *observed* in `Cargo.lock`, `supply-chain/config.toml`,
+Accepted with this request (CTO, 2026-12-29). All facts are *observed* in `Cargo.lock`, `supply-chain/config.toml`,
 `deny.toml` and the manifests of the crates, at `2f77901`.
 
 ```text

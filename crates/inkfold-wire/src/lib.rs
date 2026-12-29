@@ -111,7 +111,9 @@ mod integers;
 mod jmap;
 mod json;
 mod objects;
+mod problem;
 mod routing;
+mod session;
 mod text;
 
 pub use bytes::{Bytes, BytesBetween, FixedBytes};
@@ -134,4 +136,9 @@ pub use jmap::{
     ThreadGet, ThreadGetAnswer, ThreadId, ThreadObject, ThreadProperty, True, Updated, never_null,
 };
 pub use json::{Budget, Error, read, write};
+pub use problem::{LimitName, Problem, ProblemKind, ProblemName};
 pub use routing::{Mailbox, RoutingError, RoutingRecord, SizeBucket};
+pub use session::{
+    Account, AccountCapabilities, Capabilities, CoreCapability, Empty, Session,
+    SubmissionCapability, WebSocketCapability,
+};

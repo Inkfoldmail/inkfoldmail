@@ -220,18 +220,23 @@ The claims in that proof:
 The answer is `200` with a new pair, in the form shown under Login. **Follow these steps exactly.** The server revokes the device if an old
 refresh token comes more than 120 s after a token of a newer pair, **access or refresh**, was first used. It takes that as theft.
 
-1. Run **one refresh at a time**. All other calls wait for it. Refresh shortly before the token ends, and before a large upload. The access token
-   that you have stays good until it expires, so a running upload and the WebSocket go on.
+1. Run **one refresh at a time for the whole device: over all windows and processes of the app, with one shared store of tokens.** Two
+   windows that refresh side by side can get this device revoked. All other calls wait for the refresh. Refresh shortly before the token
+   ends, and before a large upload. The access token that you have stays good until it expires, so a running upload and the WebSocket go on.
 2. Repeat it only after a timeout or the wait of a `429`, with the same refresh token and a new proof.
 3. **Only the answer to your latest refresh counts.** Drop an answer to a refresh that you gave up, or that you began before a login.
-4. Store the new pair safely **before** you use it. **Keep the older refresh token too.**
-5. Once a request with the new pair has been accepted, delete the older refresh token and never send it again.
+4. Store the new pair safely **before** you use it, **with the `Date` of the answer that brought it** (also after a login).
+   **Keep exactly one older refresh token too: the one that you sent to get this pair.** Delete any that you kept before it.
+5. Once a request with the new pair has been accepted, a refresh included, delete the older refresh token and never send it again.
 6. If the new access token **and** the new refresh token both get `invalid_token`, send the kept older one, once. If that fails too, ask
    for the password. If you keep no older one, ask for the password at once.
+7. **One exception to step 6.** Compare the `Date` of the answer that refused the new refresh token with the `Date` that you stored with it. If
+   30 days less 120 seconds (2,591,880 seconds) or more lie between them, **do not send the older token**. Ask for the password. The pair
+   has expired, or the server's clock was wrong for a while, and then the older token could get this device revoked.
 
 | Answer | Meaning | What the UI does |
 |---|---|---|
-| `401` `invalid_token` | the refresh token is unknown, expired, ended or already used up | step 6 |
+| `401` `invalid_token` | the refresh token is unknown, expired, ended or already used up | steps 6 and 7 |
 | `403` `deviceRevoked` | the device is revoked | section 13, rule 6. Keep the keys |
 | `403` `accountSuspended` | the account is suspended. The tokens stay good | say so, keep the tokens, try later |
 | `429` `rateLimit` | the device has 32 live access tokens, so it refreshes too often | wait as long as `Retry-After` says, and keep the refresh token. Refresh about once every 15 minutes, not at every start of the app |
@@ -244,8 +249,18 @@ Authorization: DPoP example-access-token-1
 DPoP: <proof>
 ```
 
-`204`, without a body. All tokens of this device end and its WebSocket closes. The device stays registered. Take `401` `invalid_token` as
-done.
+`204`, without a body. All tokens of this device end and its WebSocket closes. The device stays registered.
+
+**If the access token has expired, refresh first (6.2) and then log out with the new one.** Do the same if the logout gets `401`
+`invalid_token`. Otherwise the refresh token stays good on the server for up to 30 days. If the refresh ends in `invalid_token` too,
+after steps 6 and 7 of 6.2, take the logout as done and do not ask for the password.
+
+- **After `204`, or when you take the logout as done, delete every stored token,** the kept older one included.
+- **`429`, `403` `accountSuspended` or `forbidden`, or `503`, to the logout or to the refresh before it: the logout has not happened. No answer
+  or `500`: you cannot know.** In all these cases keep the tokens, say so and try again. If the logout did happen, the new try ends in
+  `invalid_token` and counts as done. If you delete the tokens here, the refresh token can stay good on the server for up to 30 days.
+- A logout that you only take as done is no proof that every token is dead: when the server's clock was wrong, or a token was stolen, one can
+  live on until the next login on this device.
 
 ### 6.4 A new password
 
@@ -532,7 +547,7 @@ Content-Length: 0
 | Value | Meaning | What the client does |
 |---|---|---|
 | `DPoP algs="EdDSA"` | no usable `Authorization` field | sends the token |
-| `DPoP error="invalid_token", algs="EdDSA"` | the token is unknown, ended or expired | refreshes once, then follows 6.2, step 6 |
+| `DPoP error="invalid_token", algs="EdDSA"` | the token is unknown, ended or expired | refreshes once, then follows 6.2, steps 6 and 7 |
 | `DPoP error="invalid_dpop_proof", algs="EdDSA"` | the proof is wrong, or the clock is | sets its clock offset from `Date`, tries **once** more with a new proof, then reports a fault |
 | `DPoP error="use_dpop_nonce", algs="EdDSA"` | the nonce is missing or old. Normal | takes `DPoP-Nonce` and sends again with a new proof. A second one in a row: wait 5 s, then double the wait, up to 120 s |
 

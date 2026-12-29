@@ -3,8 +3,8 @@
 use inkfold_wire::{
     AliasGet, AliasGetAnswer, AliasSet, AliasSetAnswer, DeviceGet, DeviceGetAnswer,
     DeviceRenewCert, DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer, DeviceSet,
-    DeviceSetAnswer, KeySet, KeySetAnswer, PushGet, PushGetAnswer, PushSet, PushSetAnswer,
-    QuotaGet, QuotaGetAnswer,
+    DeviceSetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet, KeySetAnswer, PushGet, PushGetAnswer,
+    PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -93,5 +93,15 @@ fn the_examples_of_aliases_come_back_byte_for_byte() {
     );
     assert_example::<AliasSetAnswer>(
         r#"["Alias/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","updated":{"ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g":null},"notUpdated":{}},"c1"]"#,
+    );
+}
+
+#[test]
+fn the_examples_of_a_key_lookup_come_back_byte_for_byte() {
+    assert_example::<KeyLookupQuery>(
+        r#"["KeyLookup/query",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","address":"someone@example.org"},"c0"]"#,
+    );
+    assert_example::<KeyLookupAnswer>(
+        r#"["KeyLookup/query",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","address":"someone@example.org","keys":["xsBN"]},"c0"]"#,
     );
 }

@@ -8,9 +8,10 @@ use inkfold_wire::{
     AliasSetAnswer, AliasState, AnyId, Bytes, CreationId, DeviceGet, DeviceGetAnswer, DeviceId,
     DeviceObject, DevicePatch, DeviceProperty, DeviceRenewCert, DeviceRenewCertAnswer,
     DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, FixedBytes, Given, KeyHashes,
-    KeyPatch, KeySet, KeySetAnswer, Kill, PushCreate, PushGet, PushGetAnswer, PushObject,
-    PushProperty, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer, QuotaObject, QuotaProperty,
-    SetError, SetErrorName, Singleton, UnsignedInt, Updated, WrappedArks, write,
+    KeyLookupAnswer, KeyLookupQuery, KeyPatch, KeySet, KeySetAnswer, Kill, LookupAddress,
+    PushCreate, PushGet, PushGetAnswer, PushObject, PushProperty, PushSet, PushSetAnswer, QuotaGet,
+    QuotaGetAnswer, QuotaObject, QuotaProperty, SetError, SetErrorName, Singleton, UnsignedInt,
+    Updated, WrappedArks, write,
 };
 use proptest::array::uniform32;
 use proptest::collection::{btree_map, vec};
@@ -139,6 +140,17 @@ fn assert_same<T: Serialize + DeserializeOwned + PartialEq>(
 }
 
 proptest! {
+    #[test]
+    fn a_key_lookup_and_its_answer_come_back(
+        account_id in account(),
+        address in any::<String>().prop_filter("3 to 254 bytes", |text| (3..=254).contains(&text.len())),
+        keys in vec(bytes(), 0..=8),
+    ) {
+        let address = LookupAddress::try_from(address).unwrap();
+        assert_same(&KeyLookupQuery { account_id, address: address.clone() })?;
+        assert_same(&KeyLookupAnswer { account_id, address, keys })?;
+    }
+
     #[test]
     fn a_get_and_its_answer_come_back(
         account_id in account(),

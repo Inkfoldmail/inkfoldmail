@@ -15,11 +15,11 @@ use inkfold_wire::{
     DeviceId, DeviceRenewCert, DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer, DeviceSet,
     DeviceSetAnswer, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
     EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer, GetAnswerWithState,
-    Given, Int, KeyGet, KeyGetAnswer, KeySet, KeySetAnswer, MailboxGet, MailboxGetAnswer,
-    MailboxId, MailboxSet, MailboxSetAnswer, MethodError, Problem, PushGet, PushGetAnswer, PushSet,
-    PushSetAnswer, QuotaGet, QuotaGetAnswer, Request, Session, SetError, Singleton, State,
-    SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet, SubmissionSetAnswer,
-    ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null, read, write,
+    Given, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet, KeySetAnswer,
+    MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet, MailboxSetAnswer, MethodError, Problem,
+    PushGet, PushGetAnswer, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer, Request, Session,
+    SetError, Singleton, State, SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet,
+    SubmissionSetAnswer, ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null, read, write,
 };
 use libfuzzer_sys::fuzz_target;
 use serde::de::DeserializeOwned;
@@ -115,6 +115,8 @@ macro_rules! for_each_form {
         $function::<DeviceRevokeAnswer>($($argument),*);
         $function::<DeviceSet>($($argument),*);
         $function::<DeviceSetAnswer>($($argument),*);
+        $function::<KeyLookupQuery>($($argument),*);
+        $function::<KeyLookupAnswer>($($argument),*);
         $function::<KeySet>($($argument),*);
         $function::<KeySetAnswer>($($argument),*);
         $function::<PushGet>($($argument),*);

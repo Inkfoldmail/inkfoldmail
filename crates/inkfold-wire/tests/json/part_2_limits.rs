@@ -7,9 +7,10 @@ use std::marker::PhantomData;
 
 use inkfold_wire::{
     AliasId, AliasObject, AliasPatch, AliasProperty, AliasState, DeviceObject, DevicePatch,
-    DeviceProperty, DeviceRevoke, EncLabel, FixedBytes, KeyBundle, KeyGetAnswer, KeyHashes,
-    KeyObject, KeyPatch, KeyProperty, KeySet, KeySetAnswer, Kill, PushCreate, PushProperty,
-    PushSet, QuotaObject, QuotaProperty, SignedDeviceList, Updated, WrappedArks, write,
+    DeviceProperty, DeviceRevoke, EncLabel, Error, FixedBytes, KeyBundle, KeyGetAnswer, KeyHashes,
+    KeyLookupAnswer, KeyLookupQuery, KeyObject, KeyPatch, KeyProperty, KeySet, KeySetAnswer, Kill,
+    LookupAddress, PushCreate, PushProperty, PushSet, QuotaObject, QuotaProperty, SignedDeviceList,
+    Updated, WrappedArks, write,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -250,10 +251,10 @@ fn a_map_is_written_by_the_bytes_of_its_ids() {
     assert_eq!(write(&map).unwrap(), br#"{"AAAA":null,"-Pj4":null}"#);
 }
 
-/// They hold a push handle or a wrapped key. Of the two constants the one in the `impl` for the type wins,
+/// They hold a push handle, a wrapped key or an address. Of the two constants the one in the `impl` for the type wins,
 /// where its bound holds.
 #[test]
-fn inv_7_what_holds_a_handle_or_a_wrapped_key_has_no_debug_text() {
+fn inv_7_what_holds_a_handle_a_wrapped_key_or_an_address_has_no_debug_text() {
     struct Shown<T>(PhantomData<T>);
     impl<T: Debug> Shown<T> {
         const DEBUG: bool = true;
@@ -274,6 +275,12 @@ fn inv_7_what_holds_a_handle_or_a_wrapped_key_has_no_debug_text() {
         Shown::<KeySet>::DEBUG,
     ];
     assert_eq!(keys, [false; 4]);
+    let lookup = [
+        Shown::<LookupAddress>::DEBUG,
+        Shown::<KeyLookupQuery>::DEBUG,
+        Shown::<KeyLookupAnswer>::DEBUG,
+    ];
+    assert_eq!(lookup, [false; 3]);
     // The search itself works, and the bytes alone show their type only.
     assert_eq!([Shown::<KeyHashes>::DEBUG], [true]);
     assert_eq!(format!("{:?}", FixedBytes([1; 32])), "FixedBytes");
@@ -281,7 +288,7 @@ fn inv_7_what_holds_a_handle_or_a_wrapped_key_has_no_debug_text() {
 
 /// The texts of `serde`, which [`inkfold_wire::read`] never shows.
 #[test]
-fn inv_7_an_error_quotes_no_handle_and_no_key() {
+fn inv_7_an_error_quotes_no_handle_no_key_and_no_address() {
     let quotes = |error: Option<serde_json::Error>| {
         error.is_none_or(|error| format!("{error} {error:?}").contains("MARKER"))
     };
@@ -289,4 +296,41 @@ fn inv_7_an_error_quotes_no_handle_and_no_key() {
     assert!(!quotes(create.err()));
     let patch = serde_json::from_str::<KeyPatch>(r#"{"wrappedArks":"MARKER"}"#);
     assert!(!quotes(patch.err()));
+    let address = "MARKER".repeat(43);
+    let address = serde_json::from_str::<LookupAddress>(&format!("\"{address}\""));
+    assert!(!quotes(address.err()));
+}
+
+/// The limit counts bytes: `é` has two.
+#[test]
+fn an_address_keeps_its_lengths() {
+    let address = |text: &str| format!(r#""{text}""#);
+    for text in ["a@b", "\u{e9}a", &"a".repeat(254), &"\u{e9}".repeat(127)] {
+        assert_same_text::<LookupAddress>(&address(text));
+        let made = LookupAddress::try_from(text.to_owned());
+        assert_eq!(made.as_ref().map(LookupAddress::get), Ok(text));
+    }
+    for text in [
+        "",
+        "ab",
+        "\u{e9}",
+        &"a".repeat(255),
+        &format!("{}a", "\u{e9}".repeat(127)),
+    ] {
+        assert_refused::<LookupAddress>(&[&address(text)]);
+        let refused = LookupAddress::try_from(text.to_owned()).err();
+        assert_eq!(refused, Some(Error::WrongShape));
+    }
+}
+
+#[test]
+fn a_lookup_gives_0_to_8_certificates() {
+    let answer = |count: usize| {
+        let keys = vec![r#""xsBN""#; count].join(",");
+        format!(r#"{{{ACCOUNT},"address":"a@b","keys":[{keys}]}}"#)
+    };
+    for count in [0, 8] {
+        assert_same_text::<KeyLookupAnswer>(&answer(count));
+    }
+    assert_refused::<KeyLookupAnswer>(&[&answer(9)]);
 }

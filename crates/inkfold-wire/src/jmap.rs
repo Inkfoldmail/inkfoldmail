@@ -1,5 +1,5 @@
 //! What the objects of the JMAP methods have in common (SCR-061, sections 1 and 7), and its objects
-//! (sections 2 to 5 and 8 to 12).
+//! (sections 2 to 5 and 8 to 13).
 
 mod alias;
 mod device;
@@ -7,6 +7,7 @@ mod email;
 mod errors;
 mod fields;
 mod key;
+mod lookup;
 mod mailbox;
 mod methods;
 mod push;
@@ -32,6 +33,7 @@ pub use key::{
     KeyBundle, KeyGet, KeyGetAnswer, KeyHashes, KeyObject, KeyPatch, KeyProperty, KeySet,
     KeySetAnswer, SignedDeviceList, WrappedArks,
 };
+pub use lookup::{KeyLookupAnswer, KeyLookupQuery, LookupAddress};
 pub use mailbox::{
     EncName, MailboxCreate, MailboxGet, MailboxGetAnswer, MailboxObject, MailboxPatch,
     MailboxProperty, MailboxRole, MailboxSet, MailboxSetAnswer, MailboxSort, Updated,

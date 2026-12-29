@@ -4,9 +4,10 @@
 use inkfold_wire::{
     AliasGet, AliasGetAnswer, AliasObject, AliasPatch, AliasSet, AliasSetAnswer, DeviceGet,
     DeviceGetAnswer, DeviceObject, DevicePatch, DeviceRenewCert, DeviceRenewCertAnswer,
-    DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, Error, KeyHashes, KeyPatch,
-    KeySet, KeySetAnswer, PushCreate, PushGet, PushGetAnswer, PushObject, PushSet, PushSetAnswer,
-    QuotaGet, QuotaGetAnswer, QuotaObject, Request, write,
+    DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, Error, KeyHashes,
+    KeyLookupAnswer, KeyLookupQuery, KeyPatch, KeySet, KeySetAnswer, PushCreate, PushGet,
+    PushGetAnswer, PushObject, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer, QuotaObject,
+    Request, write,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -367,4 +368,15 @@ fn an_alias() {
             r#"{"ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g":{"type":"notFound"}}"#,
         ),
     ]);
+}
+
+#[test]
+fn a_key_lookup() {
+    const ADDRESS: Member = ("address", Neither, r#""someone@example.org""#);
+    assert_members::<KeyLookupQuery>(&[ACCOUNT, ADDRESS]);
+    assert_no_more::<KeyLookupQuery>(
+        &[(ACCOUNT.0, ACCOUNT.2), (ADDRESS.0, ADDRESS.2)],
+        &["filter", "sort", "limit", "position", "ids"],
+    );
+    assert_members::<KeyLookupAnswer>(&[ACCOUNT, ADDRESS, ("keys", Neither, r#"["xsBN","xsBN"]"#)]);
 }

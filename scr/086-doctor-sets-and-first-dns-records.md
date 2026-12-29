@@ -2,7 +2,7 @@
 
 - Status: **proposed.** Nothing here is in force and nothing here is built. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
-- Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". The changes are worked in; **the new text has not been checked again**
+- Author: drafted by an agent (Opus 5.6) for the CTO. A Fable 5.2 check of pull request 125 at `5e992209`: "accept after changes". The changes are worked in; a delta check at `13151b0` says "accept", and its points are worked in too; **the text after `13151b0` has not been checked again**
 - Spec sections changed: B0.6 (one line), B2.1 (A16), B5.10 ("Domains"), B5.12 (`init`, `doctor`). It changes the text that [SCR-040](040-doctor-not-checked.md) (accepted) gave B5.12
 - Protected parts touched: none. `doctor`, B5.10 and B5.12 are not in the list of B0.9, and no invariant changes
 - Human review needed: the CTO. **The CEO's:** the records of the real domain (G5), and a mailbox outside the install for the test mail
@@ -30,10 +30,10 @@
 inkfoldmail doctor --host edge --before-start
 inkfoldmail doctor --host vault --data /data --before-start
 inkfoldmail doctor --host edge --domain <domain> --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address> --port25-to <name> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] [--dnsbl-spamcop <zone>]
-inkfoldmail doctor --host vault --data /data --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address> [--web-name <name> --ca-account <uri>]
+inkfoldmail doctor --host vault --data /data [--web-name <name> --ca-account <uri> --edge-ipv4 <address> [--edge-ipv6 <address>] --resolver <address>]
 ```
 
-T45b's unit has the first one, T45c's service the second, letter for letter. An option of the other host, or one that is missing, gives exit code 2; only a missing `--port25-to` is a FAIL (decision 3). Until this request is accepted, the forms that the program has today hold, `doctor --data <dir>` of T44d1 among them; T44d4 changes them to these.
+T45b's unit has the first one, T45c's service the second, letter for letter. On the vault, `--ca-account`, `--edge-ipv4` and `--resolver` are required together with `--web-name` and refused without it, because only the web checks use them (*ruled by the CTO, 2026-12-29*). An option of the other host, or one that is missing, gives exit code 2; only a missing `--port25-to` is a FAIL (decision 3). Until this request is accepted, the forms that the program has today hold, `doctor --data <dir>` of T44d1 among them; T44d4 changes them to these.
 
 **The rule for "start":** only what can be read on this host, without the network. So neither a block list, nor a DNS server, nor a time server can keep a mail server down after a power cut (OP-8). *Judgment*, high confidence.
 

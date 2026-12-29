@@ -1,6 +1,6 @@
 # SCR-030: What the spool does at a start, and what its byte limit counts
 
-- Status: submitted to the CEO on 2026-12-28. Until accepted it is the CTO's working reading: card T14a is built on it, and its pull request does not merge before the CEO's yes
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Built in card T14a. `spec/SPEC.md` is not edited here: the sentences below are the text B5.3 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.3, two added sentences

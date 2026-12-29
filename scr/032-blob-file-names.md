@@ -1,6 +1,6 @@
 # SCR-032: The names of the blob files on the vault's disk
 
-- Status: submitted to the CEO on 2026-12-28. Until accepted it is the CTO's working reading: card T16a is built on it, and its pull request does not merge before the CEO's yes
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-030 and SCR-032"). Built in card T16a. `spec/SPEC.md` is not edited here: the sentences below are the text B5.5 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.5, "Layout" and "Blobs", added sentences

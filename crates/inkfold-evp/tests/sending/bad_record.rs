@@ -185,6 +185,7 @@ impl Run {
             let Some(next) = events.into_iter().flatten().min() else {
                 break;
             }; // stuck for ever
+            assert!(next > now, "time stands still");
             now = next;
         }
         delivered

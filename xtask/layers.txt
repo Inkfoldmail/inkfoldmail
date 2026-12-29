@@ -59,6 +59,8 @@ allow inkfold-store rusqlite
 dev-allow inkfold-store proptest
 allow inkfold-tenancy rusqlite
 allow inkfold-jmap inkfold-store inkfold-tenancy axum
+# Card T18a3, for its tests.
+dev-allow inkfold-jmap proptest
 allow inkfold-admin-api inkfold-tenancy
 allow inkfold-authsvc opaque-ke webauthn-rs
 # Not in B4: task card T21 allows these for OPAQUE (the hash's name, system randomness, wiping).

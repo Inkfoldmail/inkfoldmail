@@ -5,7 +5,7 @@
 - Resolves: finding AF-07; parts of AF-06, AF-20, R-13, R-14, R-33, R-36, R-38. Related: ADR-004,
   ADR-005, ADR-010, ADR-012, ADR-017.
 - Date: 2026-12-28. Amended on 2026-12-28 after the second review: RC-19, SG-18, ST-12, RS-09, FX-03,
-  FX-34, FX-42, FX-46, FX-51, and the CTO decisions H14 and H18.
+  FX-34, FX-42, FX-46, FX-51, and the CTO decisions H14 and H18. Amended by rulings X-46 and X-47.
 
 ## Context
 
@@ -21,7 +21,7 @@ names what is deferred.
    | Deferred | V1 does this instead | Kept for later |
    |---|---|---|
    | Password-protected mail to outside recipients (FR-9) | Not offered | Nothing on the edge |
-   | Push previews (ADR-005, ADR-010) | A push is a wake-up with no content; the device shows "New message" and fetches | The relay field stays in the schema, empty |
+   | Push previews (ADR-005, ADR-010) | A push is a wake-up with no content; the device shows "New message" and fetches | The relay field stays in the schema. The field keeps its fixed size and carries padding only (INV-14) |
    | Remote image fetching through the vault | Clients do not load remote content | Nothing |
    | Content-based spam feedback to the edge (ADR-004) | The edge classifies with rules and a prior shipped with the release; a member's "junk" only moves the message | The `Feedback` frame number is reserved |
    | Organisation recovery (ADR-017) | No copy of any member key outside the member's devices and recovery secret | Nothing |
@@ -46,7 +46,10 @@ names what is deferred.
 4. **Production approval is held.** Carrying primary mail needs the external audit and the
    cryptographer's review, their fixes retested, proof of recovery after the loss of the edge volume
    (ADR-019 point 9), and an explicit decision by the CEO. The install then runs with `durability` set to
-   `primary`. Two things come before that:
+   `primary`. Everything that ADR-019's table under "Numbers still to set" marks "before primary mail" comes
+   before that. So do two items that the table lacks: whether and how `edge-out`'s record is kept in the second
+   store (ADR-018 point 6, "Primary mail"), and what ADR-019 point 9 lists as not designed yet. And so do two
+   designs:
    - the second store is designed and built, and it also keeps the return path (ADR-019 point 9, ADR-015
      point 7);
    - a rule is designed under which the edge keeps a record until a signed backup covers it (ADR-019

@@ -143,7 +143,7 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   and the PR that adds a crate carries the spec's checks as evidence: cargo vet, and that the
   crate exists on crates.io, with its age and its owner (B11.8).
   A licence outside the allowed set is the CEO's, by crate name (so far: MPL-2.0 for the three
-  `hpke-rs` crates, 2026-12-28).
+  `hpke-rs` crates, and NCSA for `libfuzzer-sys` in the fuzz crates, both 2026-12-28).
 - **SCRs:** the CEO accepts an SCR (B0.9). Until then the CTO may record in an SCR a working
   reading that lets a card go on, but never one that changes protocol, cryptography, schema or a
   part B0.9 protects: a pull request that needs such a change does not merge before the CEO's yes.

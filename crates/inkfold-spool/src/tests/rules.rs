@@ -294,7 +294,7 @@ fn a_record_costs_three_syncs_and_a_failed_delivery_none() {
         act();
         fs.syncs() - before
     };
-    assert_eq!(syncs(&|| store(&spool, "a", b"one").unwrap()), 2);
+    assert_eq!(syncs(&|| store(&spool, "a", b"one").unwrap()), 3);
     let changes = live(&fs);
     assert_eq!(syncs(&|| drop(spool.take(&name("a")).unwrap())), 0);
     assert_eq!(live(&fs), changes);

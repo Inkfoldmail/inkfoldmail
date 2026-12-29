@@ -2,7 +2,7 @@
 
 Kept by the CTO. One row per task card or card part, in the order of the card numbers, and one pull
 request per card or part. Each row links its card in `plan/tasks/` (spec B11.6) if the card is on
-`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-29 at 18:45 UTC, not
+`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-29 at 18:59 UTC, not
 the status line inside the card on `main`. It is one of:
 
 - `merged`, with the pull request's number;
@@ -29,8 +29,8 @@ card's own branch and arrives here when that card merges.
 | [T02b](../plan/tasks/T02.md) | the text forms of ids, states and bytes, and the integers of the API | `97-t02b-text-forms` | 70 | merged (70) |
 | [T02c1](../plan/tasks/T02.md) | the envelope, the common forms and the errors | `115-t02c1-envelope` | 87 | merged (87) |
 | T02c2 | the objects of mailboxes, messages, threads, submissions and the submission key | `122-t02c2-objects` | 100 | open |
-| T02d1 | the other objects of the API | none | none | named in T02c1's card, no card yet |
-| T02d2 | the Session object and the problem details object | `125-t02d2-session` | 95 | open |
+| T02d1 | the other objects of the API | `134-t02d1-objects` | none | not started: the branch is local and has nothing of its own; no card yet |
+| [T02d2](../plan/tasks/T02.md) | the Session object and the problem details object | `125-t02d2-session` | 95 | merged (95) |
 | T02d3 | the bodies of login | none | none | named in T02d2's card, no card yet |
 | [T02e](../plan/tasks/T02e.md) | an array in place of an object is refused | `74-t02e-objects` | 45 | merged (45) |
 | [T02f](../plan/tasks/T02.md) | the rest of the error registry | none | none | card on `main`, not started |
@@ -113,13 +113,13 @@ card's own branch and arrives here when that card merges.
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | [T22a](../plan/tasks/T22.md) | the check of a DPoP proof, and the replay cache | `72-t22a-dpop` | 42 | merged (42) |
 | [T22b1](../plan/tasks/T22.md) | a proof without a token | `113-t22b1-proof-without-token` | 86 | merged (86) |
-| T22b2 | nonces, and the proof state of one account | `129-t22b2-nonces` | 97 | open |
+| [T22b2](../plan/tasks/T22.md) | nonces, and the proof state of one account | `129-t22b2-nonces` | 97 | merged (97) |
 | [T22b3](../plan/tasks/T22.md) | the rules of the tokens | `118-t22b3-token-rules` | 91 | merged (91) |
-| T22b4 | the real check of a caller, behind the trait of T20c1 | none | none | waits for T22b2; no card on `main` |
-| T22b5 | the tokens stored in `auth.db` | `130-t22b5-auth-db` | none | being built; no card on `main` |
+| T22b4 | the gate: the one order in which a request is let in | `133-t22b4-gate` | none | being built; its card is on that branch |
+| T22b5 | `auth.db` | `130-t22b5-auth-db` | none | being built; its card is on that branch |
 | [T22c](../plan/tasks/T22.md) | the device list (outline) | none | none | card on `main`, not started |
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
-| T22d2 | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | none | being built; its card is on the branch `131-t22d2-auth-frames` |
+| T22d2 | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | none | being built; its card is on that branch |
 | T22d3 | a part of the rest of SCR-064 | none | none | waits for T22d2; no card on `main` |
 | T22d4 | a part of the rest of SCR-064, with the three calls without a token | none | none | waits for T22d2; no card on `main` |
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
@@ -129,7 +129,7 @@ card's own branch and arrives here when that card merges.
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b](../plan/tasks/T32.md) | migrations across all databases at start-up | none | none | card on `main`, not started |
-| T32c1 | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db` | 93 | open |
+| [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db` | 93 | merged (93) |
 | [T32c](../plan/tasks/T32.md) (the rest) | the other tables of `system.db`, the typed interface, intents (outline) | none | none | card on `main`, not started |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |

@@ -148,12 +148,13 @@ pull request.
 
 ## 2026-12-29 · The rest of the day's merges, and the reads that are owed · CTO
 
-- **Merged.** 68 pull requests on 2026-12-29 up to 18:45 UTC (13:45 in the time zone of the commits, UTC-5, in which the
-  day is counted), from GitHub's merge times. 26 are in the table above. The other 42 are 29, 52, 54 to 92 and 94. The day was not over, and
-  seven were open at that time: 93 and 95 to 100.
-- **Reviews.** Of these 42, pull request 52 was reviewed by Fable 5.2, and 29 by Fable 5.2 but for its last commit.
-  That commit and the other 40 were reviewed and approved by Opus 5.6 agents that had not written the work, under the CEO's interim
-  rule until Fable 5.2 is available (the row of 2026-12-29 in `decisions.md`).
+- **Merged.** 71 pull requests on 2026-12-29 up to 18:59 UTC (13:59 in the time zone of the commits, UTC-5, in which the
+  day is counted), from GitHub's merge times. 26 are in the table above. The other 45 are 29, 52, 54 to 95 and 97. The day was not over, and
+  five were open at that time: 96 and 98 to 101.
+- **Reviews.** Of these 45, pull request 52 was reviewed by Fable 5.2, and 29 by Fable 5.2 but for its last commit.
+  That commit and the other 43 were reviewed by Opus 5.6 agents that had not written the work, under the CEO's interim rule until Fable 5.2
+  is available (the row of 2026-12-29 in `decisions.md`). Where the verdict was "approve after fixes", the fixes were read by the reviewer
+  again or by the CTO alone; the comments say which.
 - **A Fable 5.2 read is still owed** for these security-critical parts, all merged. The list is the CTO's:
 
   | Area | Parts (pull request) |

@@ -1010,6 +1010,10 @@ dependencies = [
 [[package]]
 name = "edge-spool"
 version = "0.0.0"
+dependencies = [
+ "inkfold-evp",
+ "tokio",
+]
 
 [[package]]
 name = "either"

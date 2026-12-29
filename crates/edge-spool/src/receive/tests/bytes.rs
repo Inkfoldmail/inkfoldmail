@@ -1,5 +1,6 @@
 //! The bytes, from the socket to the file.
 
+use super::failures::shared;
 use super::*;
 
 /// The Part 3 example of SCR-051, by hand. The last length and the piece differ between file 1 and file 3.
@@ -171,5 +172,30 @@ async fn inv_5_a_refused_header_makes_no_buffer() {
         ));
         assert_eq!(reader.frame, *frame);
         assert!(reader.frame.capacity() <= SessionToSpool::LARGEST_FRAME);
+    }
+}
+
+/// One `Budget` for the whole connection (SCR-051, section 11): each byte of each frame is paid from it once, and the
+/// message ends when it is used up, at whatever frame.
+#[tokio::test(start_paused = true)]
+async fn inv_5_all_frames_of_a_connection_share_one_budget() {
+    let frames = two_records(1);
+    let whole = frames.concat().len();
+    let last = frames.last().unwrap().len();
+    // Up to the first byte that is missing: in the last frame, and in the one before it.
+    for (bytes, kept) in [(whole, 2), (whole - 1, 0), (whole - last - 1, 0)] {
+        let dir = Dir::new();
+        let (shared, place) = shared(&dir, on_a_thread);
+        let (mut client, mut stream) = Client::new(1 << 20);
+        client.send(&frames.concat()).await;
+        let mut reader = Reader::new();
+        assert_eq!(reader.budget.remaining(), CONNECTION_BUDGET);
+        reader.budget = Budget::new(bytes);
+        let quitting = watch::Sender::new(false);
+        let taken = receive(&shared, &mut stream, reader, quitting.subscribe(), &place);
+        let answer = busy(taken).await;
+        let stored = (kept > 0).then_some(SpoolToSession::Stored);
+        assert!(answer == stored, "{bytes}");
+        assert_eq!(dir.count(), (0, kept), "{bytes}");
     }
 }

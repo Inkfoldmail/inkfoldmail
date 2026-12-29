@@ -4,12 +4,15 @@ use std::fmt;
 
 use blake3::Hasher;
 
+#[cfg(test)]
+use crate::Spool;
 use crate::format::{Checked, check};
-use crate::{Budget, Error, Message, Parts, Spool, Taken, VspHeader, Writer};
+use crate::message::MessageWriter;
+use crate::{Budget, Error, Message, Parts, Taken, VspHeader};
 
+#[cfg(test)]
 impl Spool {
     /// Starts the only record of a message.
-    #[cfg(test)]
     pub(crate) fn create(&self, header: &VspHeader) -> Result<RecordWriter<'_>, Error> {
         self.message().create(header)
     }
@@ -44,7 +47,7 @@ impl<'a> Message<'a> {
 /// A record that is being written. Dropping it before [`RecordWriter::finish`] removes what was
 /// written, the other records of its message included.
 pub struct RecordWriter<'a> {
-    file: Writer<'a>,
+    file: MessageWriter<'a>,
     hash: Hasher,
     /// The bytes of the parts that are still to come.
     left: u64,

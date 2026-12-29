@@ -2,7 +2,7 @@
 
 use crate::fs::{Dir, Entry};
 use crate::list::{MAX_RECORDS, encode_list};
-use crate::{Error, ListName, Name, Spool, Unstored, Writer};
+use crate::{Error, Failure, ListName, Name, Spool, Unstored, Writer};
 
 /// The most bytes of the parts of all records of a message (B5.1, 512 MiB).
 const MAX_SEALED: u64 = 536_870_912;
@@ -30,31 +30,19 @@ impl Spool {
 }
 
 impl<'a> Message<'a> {
-    /// Starts a file of any bytes, which counts `sealed` towards the cap on a message.
-    pub(crate) fn create_raw(mut self, name: Name, sealed: u64) -> Result<Writer<'a>, Error> {
+    /// Starts a record of any bytes, which counts `sealed` towards the cap on a message.
+    pub(crate) fn create_raw(
+        mut self,
+        name: Name,
+        sealed: u64,
+    ) -> Result<MessageWriter<'a>, Error> {
         if self.records.len() == MAX_RECORDS {
             return Err(Error::BadRecord);
         }
         let sum = self.sealed.checked_add(sealed);
         self.sealed = sum.filter(|sum| *sum <= MAX_SEALED).ok_or(Error::NoRoom)?;
-        let spool = self.spool;
-        // Held for the looks together with the creation.
-        let _taken = spool.taken()?;
-        // A spool above its limit takes no record, not even an empty one.
-        spool.charge(0)?;
-        // Part of the commit: a list may name only records that its own store made.
-        for dir in Dir::ALL {
-            spool.must_be_free(dir, &name)?;
-        }
-        let file = spool.fs.create(Dir::Tmp, name.as_str())?;
-        Ok(Writer {
-            file,
-            entry: Unstored {
-                spool,
-                name,
-                len: 0,
-                done: false,
-            },
+        Ok(MessageWriter {
+            file: self.spool.create_raw(name)?,
             message: self,
         })
     }
@@ -124,14 +112,56 @@ impl<'a> Message<'a> {
     }
 }
 
+/// A record of a message that is being written. Dropping it, or a failure, ends the message.
+pub(crate) struct MessageWriter<'a> {
+    file: Writer<'a>,
+    message: Message<'a>,
+}
+
+impl<'a> MessageWriter<'a> {
+    pub(crate) fn write(self, bytes: &[u8]) -> Result<Self, Error> {
+        let Self { file, message } = self;
+        match file.add(bytes) {
+            Ok(file) => Ok(Self { file, message }),
+            Err(failure) => Err(refuse(message.spool, failure)),
+        }
+    }
+
+    pub(crate) fn finish(self) -> Result<Message<'a>, Error> {
+        let Self { file, mut message } = self;
+        match file.finish() {
+            Ok(entry) => {
+                message.records.push(entry);
+                Ok(message)
+            }
+            Err(failure) => Err(refuse(message.spool, failure)),
+        }
+    }
+
+    pub(crate) fn fail(self, cause: Error) -> Error {
+        refuse(self.message.spool, self.file.fail(cause))
+    }
+}
+
+/// What the caller of a message gets. A file of it that could not be removed stops the spool.
+fn refuse(spool: &Spool, failure: Failure) -> Error {
+    if failure.left {
+        spool.stop();
+    }
+    failure.error
+}
+
 /// The write order of B5.3 for a message with one record. It needs no list.
-fn commit_one(mut entry: Unstored<'_>) -> Result<(), Error> {
+pub(crate) fn commit_one(mut entry: Unstored<'_>) -> Result<(), Error> {
     let spool = entry.spool;
     let _taken = spool.taken()?;
     // Nothing is renamed yet: dropping `entry` removes the file, or stops the spool.
     spool.must_be_free(Dir::Ready, &entry.name)?;
     if let Err(error) = entry.publish() {
-        return Err(if entry.done { error } else { entry.fail(error) });
+        if entry.done {
+            return Err(error);
+        }
+        return Err(refuse(spool, entry.fail(error)));
     }
     spool.sync_dir(Dir::Ready)
 }

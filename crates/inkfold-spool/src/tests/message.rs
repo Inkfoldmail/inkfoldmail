@@ -10,6 +10,7 @@ use super::*;
 use crate::fake::Fault;
 use crate::fs::Fs;
 use crate::list::{ListName, encode_list, read_list};
+use crate::message::MessageWriter;
 use crate::{Budget, Message, VspHeader};
 
 type Records = [(&'static str, &'static [u8])];
@@ -275,7 +276,7 @@ fn fr_3_two_messages_at_once_keep_their_own_expectations() {
                     let raw = message.take().unwrap();
                     *writer = Some(raw.create_raw(name(records[at / 2].0), 0)?);
                 } else {
-                    let raw: Writer<'_> = writer.take().unwrap();
+                    let raw: MessageWriter<'_> = writer.take().unwrap();
                     *message = Some(raw.write(records[at / 2].1)?.finish()?);
                 }
                 Ok(())
@@ -515,6 +516,15 @@ fn fr_3_a_refused_message_leaves_nothing_and_the_spool_works() {
     add(&spool, TWO).unwrap();
     assert_eq!((fs.most_bytes(), spool.used_bytes().unwrap()), (103, 3));
 
+    // The bytes of the list are given back only when it cannot come back.
+    let (fs, spool, start) = spool_with_faults(&[]);
+    let spool: &'static Spool = Box::leak(Box::new(spool));
+    fs.before(start + LAST_SYNC, || {
+        assert_eq!(spool.used_bytes().unwrap(), 103);
+    });
+    add(spool, TWO).unwrap();
+    assert_eq!(spool.used_bytes().unwrap(), 3);
+
     // A full disk at the second rename, and at every other step that refuses.
     let refusing = (0..=SYNC_LIST).chain(LOOKS..SYNC_READY);
     for operation in refusing {
@@ -584,12 +594,6 @@ fn fr_3_a_failure_that_leaves_the_disk_unknown_stops_the_spool() {
     for step in [SYNC_TMP, SYNC_READY, REMOVE_LIST, LAST_SYNC] {
         stops.extend([ErrorBefore, ErrorAfter].map(|fault| vec![(step, fault)]));
     }
-    // The first step: a failed write or file sync, and then the removal of either file.
-    for (failed, removal) in [(8, 9), (8, 10), (9, 10), (9, 11)] {
-        stops.extend(
-            [ErrorBefore, ErrorAfter].map(|fault| vec![(failed, ErrorBefore), (removal, fault)]),
-        );
-    }
     for step in UNDO {
         // Whether an error was reported by a look that was made or not is the same.
         stops.extend(
@@ -616,6 +620,49 @@ fn fr_3_a_failure_that_leaves_the_disk_unknown_stops_the_spool() {
         spool_with_faults(&[(second_rename, ErrorBefore), (UNDO.end() + 1, ErrorBefore)]);
     add(&spool, TWO).unwrap_err();
     assert!(!is_stopped(&spool));
+}
+
+/// The first step: after a failed write or a failed sync of a file, or if the caller gives up. T14a went on.
+#[test]
+fn fr_3_a_file_of_a_message_that_cannot_be_removed_stops_the_spool() {
+    use Fault::{ErrorAfter, ErrorBefore};
+    const ONE: &Records = TWO.split_at(1).0;
+    let either = |records| Allowed::from([Disk::new(), stored(records)]);
+    // The write of the last record is operation 3 or 8, and its file is removed before the one of the first.
+    let cases: [(&Records, usize, usize); 7] = [
+        (ONE, 3, 4),
+        (ONE, 4, 5),
+        // Its rename, and the look after that.
+        (ONE, 6, 8),
+        (TWO, 8, 9),
+        (TWO, 8, 10),
+        (TWO, 9, 10),
+        (TWO, 9, 11),
+    ];
+    for (records, failed, removal) in cases {
+        for fault in [ErrorBefore, ErrorAfter] {
+            let (fs, spool, _) = spool_with_faults(&[(failed, ErrorBefore), (removal, fault)]);
+            assert!(matches!(add(&spool, records), Err(Error::Io(_))));
+            assert!(is_stopped(&spool), "{failed} {removal}");
+            check_starts(&fs, &either(records));
+            drop(spool);
+            let (spool, _) = open(&fs, PLENTY).unwrap();
+            check_open(&fs, &spool, &[Disk::new()].into());
+        }
+    }
+    for records in [ONE, TWO] {
+        for removal in 0..records.len() {
+            let (fs, spool) = empty_spool(PLENTY);
+            let mut message = spool.message();
+            for (stem, bytes) in records {
+                message = add_one(message, stem, bytes).unwrap();
+            }
+            fs.fail(fs.operations() + removal, ErrorBefore);
+            drop(message);
+            assert!(is_stopped(&spool));
+            check_starts(&fs, &[Disk::new()].into());
+        }
+    }
 }
 
 /// A creation can report an error although it was done.
@@ -819,6 +866,10 @@ fn fr_3_a_list_that_is_not_whole_deletes_nothing_from_ready() {
     let hash = blake3::hash(&other_magic);
     add(&[other_magic.as_slice(), hash.as_bytes()].concat());
     // A whole list, but under the name of its second record.
+    // The longest list with one byte more.
+    let longest = encode_list([&one, &two].into_iter().cycle().take(100));
+    assert_eq!(longest.len(), 3_236);
+    add(&[longest.as_slice(), b"\0"].concat());
     let second = ListName::of(two).as_str().to_owned();
     broken.push((second, EXAMPLE_LIST.to_vec()));
 
@@ -904,6 +955,23 @@ fn a_whole_list_takes_back_its_records_and_nothing_else() {
     let (_, found) = open(&fs, PLENTY).unwrap();
     assert_eq!((found.taken_back, found.foreign), (1, 1));
     assert_eq!(live(&fs), Disk::from([foreign]));
+}
+
+#[test]
+fn fr_3_a_start_that_fails_while_it_settles_a_list_is_done_again_whole() {
+    let mut left = stored(TWO);
+    left.extend([list(&["a", "b"])]);
+    let whole = FakeFs::new(&left);
+    open(&whole, PLENTY).unwrap();
+    for operation in 0..whole.operations() {
+        for fault in [Fault::ErrorBefore, Fault::ErrorAfter] {
+            let fs = FakeFs::new(&left);
+            fs.fail(operation, fault);
+            assert!(open(&fs, PLENTY).is_err());
+            let (spool, _) = open(&fs, PLENTY).unwrap();
+            check_open(&fs, &spool, &[Disk::new()].into());
+        }
+    }
 }
 
 /// D16. The error carries the name for the operator, and no text of it shows the name (INV-7).
@@ -1061,7 +1129,9 @@ fn inv_5_a_message_has_1_to_100_records() {
     assert_eq!(fs.operations(), before);
     for count in [100, 101] {
         let mut result = Ok(spool.message());
+        let mut before = 0;
         for id in 0..count {
+            before = fs.operations();
             result = result.and_then(|message| message.create(&header(id, [0; 4]))?.finish());
         }
         let result = result.and_then(Message::commit);
@@ -1073,6 +1143,8 @@ fn inv_5_a_message_has_1_to_100_records() {
             }
         } else {
             assert!(matches!(result, Err(Error::BadRecord)));
+            // Refused when it was begun: only the hundred removals.
+            assert_eq!(fs.operations() - before, 100);
         }
         assert_eq!(live(&fs), Disk::new());
         assert_eq!(spool.used_bytes().unwrap(), 0);

@@ -165,10 +165,25 @@ impl Spool {
         Ok(self.fs.remove(Dir::Tmp, list.as_str())?)
     }
 
-    /// Starts a file of any bytes, as the only record of its message.
-    #[cfg(test)]
+    /// Starts a file of any bytes in `tmp`. The looks are part of the commit of a message: its list may name
+    /// only records that its own store made. So the lock is held for them together with the creation.
     fn create_raw(&self, name: Name) -> Result<Writer<'_>, Error> {
-        self.message().create_raw(name, 0)
+        let _taken = self.taken()?;
+        // A spool above its limit takes no record, not even an empty one.
+        self.charge(0)?;
+        for dir in Dir::ALL {
+            self.must_be_free(dir, &name)?;
+        }
+        let file = self.fs.create(Dir::Tmp, name.as_str())?;
+        Ok(Writer {
+            file,
+            entry: Unstored {
+                spool: self,
+                name,
+                len: 0,
+                done: false,
+            },
+        })
     }
 
     /// The names of the stored records that are not taken, in no order, read from the directory one at a
@@ -308,22 +323,19 @@ impl Spool {
     }
 }
 
-/// A file that is being written, and the message it belongs to. Dropping it removes what was written, the
-/// other records of the message included.
+/// A file that is being written. Dropping it removes what was written.
 struct Writer<'a> {
     // Declared first, so that it is closed before its file is removed.
     file: Box<dyn NewFile>,
     entry: Unstored<'a>,
-    message: Message<'a>,
 }
 
 impl<'a> Writer<'a> {
-    /// Adds a piece. A failure ends the record, so the writer comes back only after a success.
-    fn write(self, bytes: &[u8]) -> Result<Self, Error> {
+    /// Adds a piece. A failure ends the file, so the writer comes back only after a success.
+    fn add(self, bytes: &[u8]) -> Result<Self, Failure> {
         let Self {
             mut file,
             mut entry,
-            message,
         } = self;
         let len = bytes.len() as u64;
         let written = entry.spool.running().and_then(|()| {
@@ -332,11 +344,7 @@ impl<'a> Writer<'a> {
             Ok(file.write(bytes)?)
         });
         match written {
-            Ok(()) => Ok(Self {
-                file,
-                entry,
-                message,
-            }),
+            Ok(()) => Ok(Self { file, entry }),
             Err(error) => {
                 drop(file);
                 Err(entry.fail(error))
@@ -344,37 +352,42 @@ impl<'a> Writer<'a> {
         }
     }
 
-    /// Ends the message without storing it, and returns what the caller has to know.
-    fn fail(self, cause: Error) -> Error {
-        let Self {
-            file,
-            entry,
-            message: _message,
-        } = self;
+    /// Ends the file and removes it.
+    fn fail(self, cause: Error) -> Failure {
+        let Self { file, entry } = self;
         drop(file);
         entry.fail(cause)
     }
 
-    /// Syncs the file. The record is stored with its message.
-    fn finish(self) -> Result<Message<'a>, Error> {
-        let Self {
-            mut file,
-            entry,
-            mut message,
-        } = self;
+    /// Syncs the file. It is whole now, and still in `tmp`.
+    fn finish(self) -> Result<Unstored<'a>, Failure> {
+        let Self { mut file, entry } = self;
         let synced = entry.spool.running().and_then(|()| Ok(file.sync()?));
         drop(file);
-        if let Err(error) = synced {
-            return Err(entry.fail(error));
+        match synced {
+            Ok(()) => Ok(entry),
+            Err(error) => Err(entry.fail(error)),
         }
-        message.records.push(entry);
-        Ok(message)
+    }
+
+    #[cfg(test)]
+    fn write(self, bytes: &[u8]) -> Result<Self, Error> {
+        self.add(bytes).map_err(|failure| failure.error)
     }
 
     #[cfg(test)]
     fn commit(self) -> Result<(), Error> {
-        self.finish()?.commit()
+        let entry = self.finish().map_err(|failure| failure.error)?;
+        message::commit_one(entry)
     }
+}
+
+/// Why a file ended before it was stored.
+struct Failure {
+    /// What the caller has to know: the cause, or that the removal failed too.
+    error: Error,
+    /// The removal failed, so the file can still be there.
+    left: bool,
 }
 
 /// A file in `tmp`. Its end is a rename to `ready` or a removal.
@@ -408,15 +421,14 @@ impl Unstored<'_> {
         Ok(())
     }
 
-    /// Removes the file and returns what the caller has to know: `cause`, or that the removal failed too, and
-    /// then the spool has stopped.
-    fn fail(mut self, cause: Error) -> Error {
+    /// Removes the file because of `cause`.
+    fn fail(mut self, cause: Error) -> Failure {
         match self.remove() {
-            Ok(()) => cause,
-            Err(error) => {
-                self.spool.stop();
-                error
-            }
+            Ok(()) => Failure {
+                error: cause,
+                left: false,
+            },
+            Err(error) => Failure { error, left: true },
         }
     }
 }

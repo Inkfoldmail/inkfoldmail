@@ -1,7 +1,6 @@
 //! What the caller sees when a step fails, and what the spool does then.
 
 use std::io::ErrorKind;
-use std::sync::atomic::Ordering::SeqCst;
 
 use super::*;
 use crate::fake::Fault;
@@ -238,25 +237,8 @@ fn a_file_that_cannot_be_cleaned_up_is_reported_and_stays_counted() {
     fail_in(&fs, 0);
     // "No room" alone would hide that the removal failed.
     assert!(matches!(writer.write(b"two"), Err(Error::Io(_))));
-    // SCR-050: the spool stops. The bytes stay counted, and the next start empties `tmp`.
-    assert_eq!(spool.used.load(SeqCst), 3);
-    assert!(matches!(spool.create_raw(name("a")), Err(Error::Stopped)));
-    drop(spool);
-    let (spool, found) = open(&fs, 4).unwrap();
-    assert_eq!((found.removed, spool.used_bytes().unwrap()), (1, 0));
-}
-
-/// The same after a failed sync of the file, or a rename that was surely not done.
-#[test]
-fn a_file_that_cannot_be_removed_after_a_failed_commit_stops_the_spool() {
-    for (step, removal) in [(SYNC_FILE, 1), (RENAME, LOOK_AFTER_A_FAILED_RENAME + 1)] {
-        let (fs, spool) = empty_spool(PLENTY);
-        let writer = spool.create_raw(name("a")).unwrap().write(b"one").unwrap();
-        fail_in(&fs, step);
-        fail_in(&fs, removal);
-        assert!(matches!(writer.commit(), Err(Error::Io(_))));
-        assert!(matches!(spool.used_bytes(), Err(Error::Stopped)));
-    }
+    assert_eq!(spool.used_bytes().unwrap(), 3);
+    assert!(matches!(spool.create_raw(name("a")), Err(Error::NameTaken)));
 }
 
 #[test]

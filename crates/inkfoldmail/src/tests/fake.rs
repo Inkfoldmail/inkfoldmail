@@ -2,6 +2,7 @@
 
 use inkfold_authcheck::{Answer, Clock, Question, Records, Resolver};
 use std::collections::HashMap;
+use std::future::ready;
 use std::pin::pin;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -52,10 +53,8 @@ impl FakeDns {
         let asked = self.asked.lock().unwrap();
         asked.iter().map(|(_, limit)| *limit).collect()
     }
-}
 
-impl Resolver for FakeDns {
-    async fn resolve(&self, question: Question<'_>, limit: Duration) -> Answer {
+    fn answer(&self, question: Question<'_>, limit: Duration) -> Answer {
         let question = match question {
             Question::Txt(name) => format!("TXT {name}"),
             Question::Mx(name) => format!("MX {name}"),
@@ -85,6 +84,16 @@ impl Resolver for FakeDns {
             }
             Some(Reply::Ptr(names)) => Records::Ptr(hosts(names)),
         })
+    }
+}
+
+impl Resolver for FakeDns {
+    fn resolve(
+        &self,
+        question: Question<'_>,
+        limit: Duration,
+    ) -> impl Future<Output = Answer> + Send {
+        ready(self.answer(question, limit))
     }
 }
 

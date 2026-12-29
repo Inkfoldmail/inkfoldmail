@@ -211,9 +211,7 @@ impl<R: Resolver, C: Clock> Run<'_, R, C> {
         let must_be_listed = self
             .has_entry(zone, Ipv4Addr::new(127, 0, 0, 2).into())
             .await;
-        let must_not_be = self
-            .has_entry(zone, Ipv4Addr::new(127, 0, 0, 1).into())
-            .await;
+        let must_not_be = self.has_entry(zone, Ipv4Addr::LOCALHOST.into()).await;
         if (must_be_listed?, must_not_be?) != (true, false) {
             return Err(Missing::BadList);
         }

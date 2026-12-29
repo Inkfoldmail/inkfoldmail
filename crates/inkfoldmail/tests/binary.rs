@@ -1,3 +1,4 @@
+#![forbid(unsafe_code)]
 //! The binary as a process. Never `doctor` with a right command line: that would open a socket.
 
 use std::ffi::{OsStr, OsString};
@@ -16,7 +17,7 @@ fn run(words: &[&OsStr]) -> std::io::Result<Output> {
 fn init_is_not_built_yet() {
     let output = run(&["init".as_ref()]).unwrap();
     assert_eq!(output.status.code(), Some(1));
-    assert!(output.stdout.is_empty());
+    assert_eq!(output.stdout, b"");
     assert_eq!(output.stderr, b"inkfoldmail: init is not built yet\n");
 }
 
@@ -37,7 +38,7 @@ fn a_wrong_command_line_prints_the_usage() {
     for words in wrong {
         let output = run(words).unwrap();
         assert_eq!(output.status.code(), Some(2));
-        assert!(output.stdout.is_empty());
+        assert_eq!(output.stdout, b"");
         assert_eq!(output.stderr, USAGE.as_bytes());
     }
 }

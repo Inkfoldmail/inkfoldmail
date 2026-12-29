@@ -111,8 +111,14 @@ fn doctor(words: &[String]) -> Option<Options> {
     for [option, value] in pairs {
         match option.as_str() {
             "--domain" => set(&mut domain, DomainName::parse(value)),
-            "--edge-ipv4" => set(&mut edge_ipv4, value.parse().ok().filter(is_public_ipv4)),
-            "--edge-ipv6" => set(&mut edge_ipv6, value.parse().ok().filter(is_public_ipv6)),
+            "--edge-ipv4" => set(
+                &mut edge_ipv4,
+                value.parse().ok().filter(|a| is_public_ipv4(*a)),
+            ),
+            "--edge-ipv6" => set(
+                &mut edge_ipv6,
+                value.parse().ok().filter(|a| is_public_ipv6(*a)),
+            ),
             "--resolver" => set(&mut resolver, value.parse().ok()),
             "--dnsbl-zen" => set(&mut zen, DomainName::parse(value)),
             "--dnsbl-barracuda" => set(&mut barracuda, DomainName::parse(value)),
@@ -139,7 +145,7 @@ fn set<T>(option: &mut Option<T>, value: Option<T>) -> Option<()> {
 // The edge is on the Internet. `hickory` answers the reverse name of a loopback address without asking, so
 // that such an address would confirm itself.
 
-fn is_public_ipv4(address: &Ipv4Addr) -> bool {
+fn is_public_ipv4(address: Ipv4Addr) -> bool {
     !(address.is_loopback()
         || address.is_unspecified()
         || address.is_multicast()
@@ -147,7 +153,7 @@ fn is_public_ipv4(address: &Ipv4Addr) -> bool {
         || address.is_link_local())
 }
 
-fn is_public_ipv6(address: &Ipv6Addr) -> bool {
+fn is_public_ipv6(address: Ipv6Addr) -> bool {
     // `to_ipv4` knows both ways to write an IPv4 address, and takes `::` and `::1` for one too.
     !(address.to_ipv4().is_some()
         || address.is_multicast()

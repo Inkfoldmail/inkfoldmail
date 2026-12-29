@@ -136,7 +136,7 @@ fn with_the_time_over_at_the_first_question_nothing_is_asked() {
         .each_ref()
         .map(|(line, text)| (*line, text.as_str()));
     assert_changes(&report(&passing_options(), &zone), &expected);
-    assert!(zone.asked().is_empty());
+    assert_eq!(zone.asked().len(), 0);
 }
 
 #[test]

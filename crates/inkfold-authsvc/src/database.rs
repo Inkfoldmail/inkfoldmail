@@ -166,9 +166,13 @@ impl AuthDb {
     /// # Errors
     /// [`inkfold_tenancy::Error::DatabaseExists`], or another failure.
     pub fn create(path: &Path, now: u64) -> Result<(), Error> {
+        Self::create_with(path, now, &MIGRATIONS)
+    }
+
+    fn create_with(path: &Path, now: u64, list: &[Migration<'_>]) -> Result<(), Error> {
         let now = time(now)?;
         let conn = inkfold_tenancy::create(path)?;
-        let made = migrate(&conn, DB, now, &MIGRATIONS);
+        let made = migrate(&conn, DB, now, list);
         // Closed before the file goes, and with it the WAL.
         drop(conn);
         if made.is_err() {

@@ -31,6 +31,18 @@ fn a_file_that_exists_is_not_made_again() {
     assert_eq!(content(&dir.open().conn), before);
 }
 
+#[test]
+fn a_file_that_cannot_be_finished_is_removed() {
+    let dir = Dir::new();
+    let bad = Migration {
+        version: 1,
+        sql: "CREATE TABLE a(x); no SQL",
+    };
+    assert!(AuthDb::create_with(&dir.file(), NOW, &[bad]).is_err());
+    assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
+    AuthDb::create(&dir.file(), NOW).unwrap();
+}
+
 /// Without this check each of the two would get empty tables, and every *spent* token would be forgotten.
 #[test]
 fn a_file_without_our_tables_gets_none() {

@@ -20,3 +20,7 @@
 "\\ude00"
 "\xef\xbb\xbf"
 "\xff"
+# The routing record: its version, and the mailbox, hour and bucket of the two examples of SCR-047.
+"\x01"
+"\x00\x00\x07\x8a\x20\x02"
+"\x01\xff\xff\xff\xff\x07"

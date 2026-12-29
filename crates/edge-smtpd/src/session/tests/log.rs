@@ -24,6 +24,18 @@ impl Write for Capture {
     }
 }
 
+/// Captures the log of the whole process from now on.
+pub fn install() {
+    static INSTALLED: OnceLock<()> = OnceLock::new();
+    INSTALLED.get_or_init(|| assert!(inkfold_obs::log_to("edge-smtpd", Capture).is_ok()));
+}
+
+/// All that every session has logged since.
+pub fn output() -> String {
+    let output = OUTPUT.lock().unwrap_or_else(PoisonError::into_inner);
+    String::from_utf8(output.clone()).unwrap()
+}
+
 /// Runs the session and gives every log line that names the network of `peer`. The sink belongs to the
 /// whole process, so each call needs a network of its own.
 fn logged<U: Upgrade<Plain = Script>>(
@@ -31,8 +43,7 @@ fn logged<U: Upgrade<Plain = Script>>(
     flights: Vec<Flight>,
     mut upgrade: U,
 ) -> Vec<String> {
-    static INSTALLED: OnceLock<()> = OnceLock::new();
-    INSTALLED.get_or_init(|| assert!(inkfold_obs::log_to("edge-smtpd", Capture).is_ok()));
+    install();
     let peer: IpAddr = peer.parse().unwrap();
     paused(async {
         let run = Run::new();
@@ -49,8 +60,7 @@ fn lines_of(peer: IpAddr) -> Vec<String> {
     };
     let [a, b, c, _] = ip.octets();
     let network = format!("{a}.{b}.{c}.");
-    let output = OUTPUT.lock().unwrap_or_else(PoisonError::into_inner);
-    let text = String::from_utf8(output.clone()).unwrap();
+    let text = output();
     let ours = text.lines().filter(|line| line.contains(&network));
     ours.map(str::to_owned).collect()
 }

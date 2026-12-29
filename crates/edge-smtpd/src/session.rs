@@ -116,6 +116,8 @@ pub async fn serve<R: Recipients, M: Messages, U: Upgrade>(
         messages,
         upgrade,
         record: &mut record,
+        peer,
+        hello: Vec::new(),
         state: State::default(),
         envelope: Envelope::default(),
         message: None,
@@ -135,6 +137,9 @@ struct Session<'a, R, M: Messages, U> {
     messages: &'a mut M,
     upgrade: &'a mut U,
     record: &'a mut Record,
+    peer: IpAddr,
+    /// The argument of the last `EHLO` or `HELO`: part of one command line, so under 512 bytes.
+    hello: Vec<u8>,
     state: State,
     /// Of the transaction that is open, until its message begins.
     envelope: Envelope,
@@ -394,19 +399,22 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             }
         };
         match command {
-            Command::Ehlo(_) => {
+            Command::Ehlo(name) => {
                 self.drop_transaction();
+                self.hello = name.to_vec();
                 self.state = next;
                 reply::write_ehlo(&self.settings.name, next.tls, &mut self.out);
             }
-            Command::Helo(_) | Command::Rset => {
+            Command::Helo(name) => {
+                self.drop_transaction();
+                self.hello = name.to_vec();
+                self.state = next;
+                self.say(reply::HELO);
+            }
+            Command::Rset => {
                 self.drop_transaction();
                 self.state = next;
-                self.say(if matches!(command, Command::Rset) {
-                    reply::DONE
-                } else {
-                    reply::HELO
-                });
+                self.say(reply::DONE);
             }
             Command::Noop => self.say(reply::DONE),
             Command::Quit => return Err(Stop(End::Quit, Some(reply::BYE))),
@@ -419,6 +427,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     return Ok(Step::Refuse(reply::NO_TLS_NOW));
                 }
                 self.drop_transaction();
+                self.hello.clear();
                 self.state = next;
                 return Ok(Step::Tls);
             }
@@ -427,14 +436,11 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
                     let last = Some(reply::TOO_MANY_MESSAGES);
                     return Err(Stop(End::TooManyMessages, last));
                 }
-                match envelope::sender(argument, self.state) {
-                    Ok(envelope) => {
-                        self.envelope = envelope;
-                        self.state = next;
-                        self.say(reply::SENDER_OK);
-                    }
-                    Err(refusal) => self.say(refusal),
-                }
+                let reply = match envelope::sender(argument, self.state) {
+                    Ok(envelope) => self.sender(envelope, next).await,
+                    Err(refusal) => refusal,
+                };
+                self.say(reply);
             }
             Command::Rcpt(argument) => {
                 let reply = match envelope::recipient(argument) {
@@ -466,6 +472,15 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             }
         }
         Ok(Step::Next)
+    }
+
+    async fn sender(&mut self, envelope: Envelope, next: State) -> Reply {
+        self.messages
+            .mail(self.peer, &self.hello, &envelope.sender)
+            .await;
+        self.envelope = envelope;
+        self.state = next;
+        reply::SENDER_OK
     }
 
     async fn recipient(&mut self, path: &[u8], next: State) -> Reply {

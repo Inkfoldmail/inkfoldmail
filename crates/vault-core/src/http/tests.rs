@@ -8,6 +8,7 @@ mod library;
 mod limits;
 mod order;
 mod paths;
+mod transfers;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -18,7 +19,7 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
 use super::serve::{Limits, Settings, listen};
-use fakes::World;
+use fakes::{ME, World};
 
 const PROBLEM: (&str, &str) = ("content-type", "application/problem+json");
 
@@ -48,6 +49,7 @@ impl Vault {
         tokio::spawn(listen(
             bound,
             settings,
+            Arc::clone(&world),
             Arc::clone(&world),
             Arc::clone(&world),
         ));
@@ -91,6 +93,16 @@ struct Client(TcpStream);
 impl Client {
     async fn send(&mut self, bytes: impl AsRef<[u8]>) {
         self.0.write_all(bytes.as_ref()).await.unwrap();
+    }
+
+    /// So many bytes, of which it holds a few at a time.
+    async fn send_many(&mut self, mut bytes: usize) {
+        let piece = [b'a'; 0x1_0000];
+        while bytes > 0 {
+            let now = bytes.min(piece.len());
+            self.send(&piece[..now]).await;
+            bytes -= now;
+        }
     }
 
     /// The next answer, and not a byte behind it.
@@ -239,5 +251,6 @@ fn api() -> Request {
 }
 
 fn upload() -> Request {
-    Request::new("POST", "/jmap/upload/mine").with("Content-Type", "application/octet-stream")
+    Request::new("POST", &format!("/jmap/upload/{ME}"))
+        .with("Content-Type", "application/octet-stream")
 }

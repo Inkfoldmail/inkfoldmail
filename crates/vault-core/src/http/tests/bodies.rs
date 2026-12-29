@@ -4,7 +4,8 @@ use std::sync::{Condvar, Mutex};
 
 use tokio::time::{Instant, sleep};
 
-use super::fakes::{Call, Hangs, NONCE, World};
+use super::fakes::{Call, Hangs, ME, NONCE, World};
+use super::transfers::{DOWNLOAD, blob, stored};
 use super::*;
 use crate::http::answer::Refusal;
 use crate::http::serve::Ended;
@@ -184,11 +185,8 @@ fn the_second_step_has_the_hash_of_the_body_as_sent_and_comes_before_the_work() 
         let [_, _, _, Call::SecondStep(account, step, _), rest @ ..] = &calls[..] else {
             panic!("{calls:?}");
         };
-        assert_eq!(
-            (account.as_str(), step.as_str()),
-            ("mine", "example.proof.1")
-        );
-        let work = Call::Work("Api".into(), "mine".into(), Some(29));
+        assert_eq!((account.as_str(), step.as_str()), (ME, "example.proof.1"));
+        let work = Call::Work("Api".into(), ME.into(), Some(29));
         assert_eq!(rest, [Call::Read(body.into()), work]);
 
         // In pieces, with an extension and a trailer, and the connection goes on behind it.
@@ -212,19 +210,17 @@ fn a_request_without_a_body_has_a_second_step_too() {
     on_loopback(async {
         for (method, path) in [
             ("GET", "/.well-known/jmap"),
-            (
-                "GET",
-                "/jmap/download/mine/b/application%2Foctet-stream/blob",
-            ),
+            ("GET", DOWNLOAD),
             ("GET", "/jmap/ws"),
             ("POST", "/auth/logout"),
         ] {
             let vault = Vault::start(World::default()).await;
             let request = Request::new(method, path);
-            assert_eq!(vault.ask(&request).await, done(), "{path}");
+            let answer = if path == DOWNLOAD { blob() } else { done() };
+            assert_eq!(vault.ask(&request).await, answer, "{path}");
             assert_eq!(hashes(&vault.world.calls()), [OF_NOTHING], "{path}");
             *vault.world.ended.lock().unwrap() = Some(Ended::Revoked);
-            assert_ne!(vault.ask(&request).await, done(), "{path}");
+            assert_ne!(vault.ask(&request).await, answer, "{path}");
             assert_eq!(vault.world.calls().len(), 4, "{path}");
         }
     });
@@ -339,7 +335,7 @@ fn a_transfer_has_one_coding_and_it_is_chunked() {
     on_loopback(async {
         let vault = Vault::start(World::default()).await;
         let refusal = not_request().with("connection", "close");
-        for request in [api(), password(), upload()] {
+        for (request, answer) in [(api(), done()), (password(), done()), (upload(), stored(0))] {
             let with = |coding: &str| request.clone().with("Transfer-Encoding", coding);
             for coded in [
                 with("gzip, chunked"),
@@ -360,13 +356,13 @@ fn a_transfer_has_one_coding_and_it_is_chunked() {
             client
                 .send([with("chunked").bytes(), b"0\r\n\r\n".into()].concat())
                 .await;
-            assert_eq!(client.reply().await, done());
+            assert_eq!(client.reply().await, answer);
             vault.world.calls();
         }
     });
 }
 
-/// Requests of `mine` whose bodies do not come.
+/// Requests of [`ME`] whose bodies do not come.
 async fn without_bodies(vault: &Vault, count: usize) -> Vec<Client> {
     vault.world.calls();
     let mut open = Vec::new();
@@ -500,7 +496,7 @@ fn held_back() -> (World, Gate) {
     let here = gate.clone();
     let world = World {
         during: Box::new(move |account| {
-            if account == "mine" {
+            if account == ME {
                 here.pass();
             }
         }),
@@ -582,7 +578,7 @@ fn a_panic_in_reading_a_body_is_a_fault_and_the_connection_goes_on() {
 
 /// The client has left, but a second request stands before the end of its connection, so nobody reads that end.
 #[test]
-fn a_check_or_an_upload_that_hangs_gives_the_connections_place_back() {
+fn a_check_that_hangs_gives_the_connections_place_back() {
     let limits = Limits {
         connections: 1,
         check: SHORT,
@@ -595,17 +591,12 @@ fn a_check_or_an_upload_that_hangs_gives_the_connections_place_back() {
             (Hangs::Token, false),
             (Hangs::FirstStep, false),
             (Hangs::SecondStep, true),
-            (Hangs::Upload, true),
         ] {
             let world = || World {
                 hangs: Some(hangs),
                 ..World::default()
             };
-            let request = if hangs == Hangs::Upload {
-                upload()
-            } else {
-                api()
-            };
+            let request = api();
             let vault = Vault::with(world(), limits).await;
             let mut client = vault.connect().await;
             client
@@ -627,15 +618,11 @@ fn a_check_or_an_upload_that_hangs_gives_the_connections_place_back() {
             let vault = Vault::with(world(), limits).await;
             let mut client = vault.connect().await;
             client.send(request.bytes()).await;
-            if hangs == Hangs::Upload {
-                client.expect_end().await;
-            } else {
-                let mut wanted = fault();
-                if !has_nonce {
-                    wanted.fields.retain(|(name, _)| name != "dpop-nonce");
-                }
-                assert_eq!(client.reply().await, wanted, "{hangs:?}");
+            let mut wanted = fault();
+            if !has_nonce {
+                wanted.fields.retain(|(name, _)| name != "dpop-nonce");
             }
+            assert_eq!(client.reply().await, wanted, "{hangs:?}");
         }
     });
 }

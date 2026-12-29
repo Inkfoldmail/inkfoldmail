@@ -411,6 +411,11 @@ fn tables_are_made_only_in_an_empty_database() {
         for store in data.stores() {
             let refused = store.make_tables(ALICE, LIMIT);
             assert_eq!(refused, Err(StoreError::DatabaseInUse), "{sql}");
+            if before.0 == 0 {
+                let expected = Some(StoreError::NotMigrated);
+                assert_eq!(store.writer(ALICE).err(), expected, "{sql}");
+                assert_eq!(store.reader(ALICE).err(), expected, "{sql}");
+            }
         }
         assert_eq!(state(&data.connection()), before, "{sql}");
     }

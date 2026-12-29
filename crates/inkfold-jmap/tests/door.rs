@@ -1,6 +1,5 @@
+#![forbid(unsafe_code)]
 //! The door from outside: who gets through to the handlers, over a fake store.
-
-use std::collections::BTreeMap;
 
 use inkfold_jmap::{AllowedCall, Caller, DeviceStanding, Handlers, Method, Refusal, Role, call};
 
@@ -31,7 +30,7 @@ const METHODS: [(&str, Method); 23] = [
     ("Quota/get", Method::QuotaGet),
 ];
 
-/// The accounts of the fake store, each with the role of its holder. `OTHERS` has a second one of each.
+/// Accounts that exist, each with the role of its holder. `OTHERS` has a second one of each.
 const CALLERS: [(&str, Role); 3] = [
     ("m1", Role::Member),
     ("a1", Role::Admin),
@@ -39,36 +38,18 @@ const CALLERS: [(&str, Role); 3] = [
 ];
 const OTHERS: [&str; 3] = ["m2", "a2", "o2"];
 
-/// A store that notes which account each call touched.
+/// A store that only notes which account each call touched.
+#[derive(Default)]
 struct FakeStore {
-    accounts: BTreeMap<&'static str, Vec<Method>>,
-}
-
-impl FakeStore {
-    fn new() -> Self {
-        let ids = CALLERS.map(|(id, _)| id).into_iter().chain(OTHERS);
-        Self {
-            accounts: ids.map(|id| (id, Vec::new())).collect(),
-        }
-    }
-
-    /// Every call that reached the store, with its account.
-    fn touched(&self) -> Vec<(&'static str, Method)> {
-        let calls = self.accounts.iter();
-        calls
-            .flat_map(|(id, methods)| methods.iter().map(|method| (*id, *method)))
-            .collect()
-    }
+    touched: Vec<(String, Method)>,
 }
 
 impl Handlers for FakeStore {
     type Answer = Method;
 
     fn handle(&mut self, call: AllowedCall<'_>) -> Method {
-        let account = self.accounts.get_mut(call.account());
-        account
-            .expect("an account of the store")
-            .push(call.method());
+        self.touched
+            .push((call.account().to_owned(), call.method()));
         call.method()
     }
 }
@@ -88,7 +69,7 @@ fn only_a_registered_device_may_call(method: &str) {
             (DeviceStanding::Revoked, Refusal::RevokedDevice),
             (DeviceStanding::NotProven, Refusal::UnprovenDevice),
         ] {
-            let mut store = FakeStore::new();
+            let mut store = FakeStore::default();
             let caller = Caller {
                 account: own,
                 role,
@@ -98,7 +79,7 @@ fn only_a_registered_device_may_call(method: &str) {
                 let answer = call(caller, method, account, &mut store);
                 assert_eq!(answer, Err(refusal), "{role:?}");
             }
-            assert_eq!(store.touched(), [], "{role:?}");
+            assert_eq!(store.touched, [], "{role:?}");
         }
     }
 }
@@ -148,7 +129,7 @@ fn inv_11_every_method_reaches_only_the_callers_own_account() {
     for (name, method) in METHODS {
         for (own, role) in CALLERS {
             let caller = registered(own, role);
-            let mut store = FakeStore::new();
+            let mut store = FakeStore::default();
             // The last ones differ from the caller's id by a case, a space or their length.
             let near = [own.to_uppercase(), format!("{own} "), own[..1].to_owned()];
             let foreign = CALLERS.map(|(id, _)| id).into_iter().chain(OTHERS);
@@ -164,17 +145,17 @@ fn inv_11_every_method_reaches_only_the_callers_own_account() {
             }
             let answer = call(caller, name, None, &mut store);
             assert_eq!(answer, Err(Refusal::NoAccount), "{name}, {role:?}");
-            assert_eq!(store.touched(), [], "{name}, {role:?}");
+            assert_eq!(store.touched, [], "{name}, {role:?}");
 
             assert_eq!(call(caller, name, Some(own), &mut store), Ok(method));
-            assert_eq!(store.touched(), [(own, method)]);
+            assert_eq!(store.touched, [(own.to_owned(), method)]);
         }
     }
 }
 
 #[test]
 fn a_method_outside_the_list_is_refused() {
-    let mut store = FakeStore::new();
+    let mut store = FakeStore::default();
     for name in [
         "",
         "Mailbox",
@@ -191,7 +172,7 @@ fn a_method_outside_the_list_is_refused() {
             assert_eq!(answer, Err(Refusal::UnknownMethod), "{name:?}");
         }
     }
-    assert_eq!(store.touched(), []);
+    assert_eq!(store.touched, []);
 }
 
 #[test]
@@ -200,7 +181,7 @@ fn a_device_is_judged_before_the_method() {
         device: DeviceStanding::Revoked,
         ..registered("m1", Role::Member)
     };
-    let answer = call(caller, "Email/get", None, &mut FakeStore::new());
+    let answer = call(caller, "Email/get", None, &mut FakeStore::default());
     assert_eq!(answer, Err(Refusal::RevokedDevice));
 }
 
@@ -208,7 +189,7 @@ fn a_device_is_judged_before_the_method() {
 fn inv_7_a_refusal_shows_nothing_of_the_input() {
     const MARKER: &str = "canary";
     let caller = registered("m1", Role::Member);
-    let mut store = FakeStore::new();
+    let mut store = FakeStore::default();
     for (method, account) in [(MARKER, None), ("Mailbox/get", Some(MARKER))] {
         let refusal = call(caller, method, account, &mut store).unwrap_err();
         let text = format!("{refusal:?} {refusal}");

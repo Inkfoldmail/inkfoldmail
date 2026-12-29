@@ -57,7 +57,7 @@ static TABLE: &[Row] = &[
     (Method::QuotaGet, Role::Member, Scope::OwnAccount),
 ];
 
-/// What the DPoP check found out about the calling device (INV-4).
+/// What the `DPoP` check found out about the calling device (INV-4).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum DeviceStanding {
     Registered,
@@ -65,7 +65,7 @@ pub enum DeviceStanding {
     NotProven,
 }
 
-/// Who calls. The door trusts this value: build it after both steps of the DPoP check (SCR-045) have
+/// Who calls. The door trusts this value: build it after both steps of the `DPoP` check (SCR-045) have
 /// passed, with the standing looked up for the second one.
 // No `Debug`: the account id must not reach a log (INV-7).
 #[derive(Clone, Copy)]

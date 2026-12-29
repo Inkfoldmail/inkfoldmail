@@ -353,6 +353,39 @@ fn inv_11_check_layers_follows_a_mod_line_or_refuses_it() -> Test {
     )
 }
 
+/// A macro can make a `mod` line of what it is given, so no word `mod` may stand in one.
+#[test]
+fn inv_11_check_layers_refuses_a_mod_line_in_a_macro() -> Test {
+    let root = doors("names-macro")?;
+    let dead = "jmap/src/dead.rs";
+    let refused = || format!("{dead}: a `mod` line in a macro may be any file");
+    assert_found(
+        &root,
+        &[
+            (
+                dead,
+                "macro_rules! m { ($n:ident) => { #[path = \"../tests/c.rs\"] pub mod $n; } } m!(c);",
+                "jmap/tests/c.rs",
+                refused(),
+            ),
+            (
+                dead,
+                "macro_rules! m { ($n:ident) => { pub mod $n; } }
+                 #[cfg(not(test))] m!(c); #[cfg(test)] #[path = \"dead/c.rs\"] mod c;",
+                "jmap/src/dead/c.rs",
+                refused(),
+            ),
+            (
+                dead,
+                "macro_rules! m { ($k:ident $n:ident {}) => { $k $n; } }
+                 #[cfg(not(test))] m!(mod c {}); #[cfg(test)] #[path = \"dead/c.rs\"] mod c;",
+                "jmap/src/dead/c.rs",
+                refused(),
+            ),
+        ],
+    )
+}
+
 /// The compiler looks beside a file that a `#[path]` named, and below the folder of its name for others.
 /// Each layout has an empty file in the other place, and a line for tests that names the real one.
 #[test]

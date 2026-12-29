@@ -480,9 +480,14 @@ impl File {
         let kept = rust::product(&tokens);
         let product = rust::contents_of(&kept).modules;
         let mut doubts = Vec::new();
-        let lines = kept.windows(3).filter(|w| w[0] == "mod" && w[2] == ";");
-        if lines.count() != product.len() {
-            doubts.push("a `mod` line in a macro may be any file");
+        let mut at = 0;
+        while at < kept.len() {
+            let length = rust::macro_length(&kept[at..]);
+            // `mod $n;`, and also `mod a {}`, which a macro can write as `mod a;`.
+            if length.is_some_and(|length| kept[at..at + length].contains(&"mod")) {
+                doubts.push("a `mod` line in a macro may be any file");
+            }
+            at += length.unwrap_or(1);
         }
         // The compiler drops such a line whole, so a `/*` in it opens no comment.
         if text.starts_with("#!") && !text[2..].trim_start().starts_with('[') {

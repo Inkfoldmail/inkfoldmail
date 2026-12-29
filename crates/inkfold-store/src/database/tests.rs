@@ -8,8 +8,8 @@ use std::path::PathBuf;
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-use rusqlite::Connection;
 use rusqlite::types::Value;
+use rusqlite::{Connection, ffi};
 
 use super::sources::{Access, KeepsOpen, OneAtATime, configure, open};
 use super::{AccountStore, Databases, Lease, LeaseError, TABLES};
@@ -225,6 +225,13 @@ fn a_connection_that_does_not_wait_is_refused() {
     assert_refused("PRAGMA busy_timeout=0", expected);
 }
 
+/// The quota is a `CHECK`.
+#[test]
+fn a_connection_that_ignores_checks_is_refused() {
+    let expected = StoreError::Setting("ignore_check_constraints");
+    assert_refused("PRAGMA ignore_check_constraints=ON", expected);
+}
+
 #[test]
 fn a_connection_with_temporary_objects_is_refused() {
     for sql in [
@@ -300,6 +307,30 @@ fn a_missing_or_short_file_is_no_such_account() {
     fs::remove_dir_all(&directory).unwrap();
     assert_none();
     assert!(!directory.exists());
+}
+
+#[test]
+fn inv_11_each_account_has_a_file_of_its_own() {
+    let id = AccountUuid([
+        0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
+        0xff,
+    ]);
+    assert_eq!(
+        database_path("/data".as_ref(), id),
+        PathBuf::from("/data/accounts/00112233-4455-6677-8899-aabbccddeeff/account.db")
+    );
+
+    let mut other = ALICE;
+    other.0[15] ^= 1;
+    let data = Data::new();
+    data.empty().stores()[0].make_tables(ALICE, LIMIT).unwrap();
+    for store in data.stores() {
+        store.writer(ALICE).unwrap();
+        store.reader(ALICE).unwrap();
+        let none = Some(StoreError::NoSuchAccount);
+        assert_eq!(store.writer(other).err(), none);
+        assert_eq!(store.reader(other).err(), none);
+    }
 }
 
 #[test]
@@ -435,6 +466,29 @@ fn tables_are_not_made_twice() {
     }
 }
 
+/// The version comes with the tables, not after them: a stop in between would leave tables with version 0,
+/// which nothing repairs.
+#[test]
+fn the_version_is_set_inside_the_transaction() {
+    let data = Data::new();
+    let [store, _] = data.empty().stores();
+    let mut seen = Vec::new();
+    let mut step = |conn: &Connection| {
+        let version = state(conn).0;
+        seen.push((conn.is_autocommit(), version));
+    };
+    store.make_tables_in_steps(ALICE, LIMIT, &mut step).unwrap();
+    let expected = [
+        (true, 0),
+        (false, 0),
+        (false, 0),
+        (false, 0),
+        (false, 1),
+        (true, 1),
+    ];
+    assert_eq!(seen, expected);
+}
+
 /// So nobody can fill the database between the look at it and the first table.
 #[test]
 fn the_database_is_locked_before_it_is_looked_at() {
@@ -443,7 +497,7 @@ fn the_database_is_locked_before_it_is_looked_at() {
     let other = data.connection();
     other.execute_batch("PRAGMA busy_timeout=0").unwrap();
     let mut answers = Vec::new();
-    let mut step = || {
+    let mut step = |_: &Connection| {
         let locked = other.execute_batch("BEGIN IMMEDIATE; ROLLBACK");
         answers.push(locked.map_err(StoreError::from));
     };
@@ -501,6 +555,18 @@ fn a_full_and_a_locked_database_are_told_apart() {
 }
 
 #[test]
+fn every_kind_of_busy_is_busy() {
+    for code in [
+        ffi::SQLITE_BUSY,
+        ffi::SQLITE_BUSY_RECOVERY,
+        ffi::SQLITE_BUSY_SNAPSHOT,
+    ] {
+        let error = rusqlite::Error::SqliteFailure(ffi::Error::new(code), None);
+        assert_eq!(StoreError::from(error), StoreError::Busy, "{code}");
+    }
+}
+
+#[test]
 fn inv_7_an_error_repeats_no_path_and_no_stored_value() {
     const MARKER: &str = "xyzzy-marker";
     let path = std::env::temp_dir().join(MARKER).join("account.db");
@@ -555,7 +621,7 @@ fn a_crash_while_the_tables_are_made_leaves_version_0_or_1() {
         // Not dropped: the parent looks at the directory.
         let data = std::mem::ManuallyDrop::new(Data(next().into()));
         let mut passed = 0;
-        let mut step = || {
+        let mut step = |_: &Connection| {
             if passed == last {
                 std::process::abort();
             }

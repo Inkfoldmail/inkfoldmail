@@ -111,33 +111,33 @@ impl AccountStore {
     /// [`StoreError::DatabaseInUse`] if the database has a version or holds anything; it is not changed. After
     /// any other error the tables may be there: a `COMMIT` that failed can still have taken effect.
     fn make_tables(&self, a: AccountUuid, limit: i64) -> Result<(), StoreError> {
-        self.make_tables_in_steps(a, limit, &mut || ())
+        self.make_tables_in_steps(a, limit, &mut |_| ())
     }
 
-    /// `step` is called before the transaction, after each part of it and after the commit.
+    /// `step` gets the connection before the transaction, after each part of it and after the commit.
     fn make_tables_in_steps(
         &self,
         a: AccountUuid,
         limit: i64,
-        step: &mut dyn FnMut(),
+        step: &mut dyn FnMut(&Connection),
     ) -> Result<(), StoreError> {
         let lease = self.databases.writer(a)?;
         check_connection(&lease.0)?;
-        step();
+        step(&lease.0);
         // Dropped without a commit, it rolls back.
         let transaction = Transaction::new_unchecked(&lease.0, TransactionBehavior::Immediate)?;
-        step();
+        step(&transaction);
         if version(&transaction)? != 0 || holds_anything(&transaction, "main")? {
             return Err(StoreError::DatabaseInUse);
         }
         transaction.execute_batch(TABLES)?;
-        step();
+        step(&transaction);
         transaction.execute("INSERT INTO quota(id, limit_bytes) VALUES(1, ?1)", [limit])?;
-        step();
+        step(&transaction);
         transaction.pragma_update(None, "user_version", VERSION)?;
-        step();
+        step(&transaction);
         transaction.commit()?;
-        step();
+        step(&lease.0);
         Ok(())
     }
 }
@@ -153,6 +153,8 @@ fn check_connection(conn: &Connection) -> Result<(), StoreError> {
         ("foreign_keys", 1),
         ("secure_delete", 1),
         ("trusted_schema", 0),
+        // Not one of the five of B5.5. The quota is a CHECK, and a holder can leave this on.
+        ("ignore_check_constraints", 0),
     ] {
         if number(conn, name)? != wanted {
             return Err(StoreError::Setting(name));

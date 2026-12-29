@@ -24,7 +24,8 @@ pub enum StoreError {
     Busy,
     /// The source of connections could not open the database.
     NoConnection,
-    /// This setting of B5.5, or the busy timeout, is not in force on a connection.
+    /// This setting of a connection is not as the store needs it: the five of B5.5, the busy timeout, and
+    /// `ignore_check_constraints`, which must be off.
     Setting(&'static str),
     /// A connection holds a temporary table, index, trigger or view.
     TemporaryObjects,

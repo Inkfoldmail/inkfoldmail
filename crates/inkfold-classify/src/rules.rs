@@ -1,4 +1,4 @@
-use crate::{BlockList, Content, Dkim, Dmarc, Facts, FileName, Macros, Policy, Spf};
+use crate::{BlockList, Content, Dkim, Dmarc, Facts, FileName, HeaderCounts, Macros, Policy, Spf};
 
 /// Why a message got points. A closed set of kinds that holds no message data (INV-7).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -37,6 +37,8 @@ pub enum Reason {
     EncodedMessage,
     UnopenedMultipart,
     Damaged,
+    /// Then none of the seven rules on header counts below fires.
+    HeaderCountsNotKnown,
     NoDate,
     NoFrom,
     NoMessageId,
@@ -132,7 +134,7 @@ pub fn classify(facts: &Facts<'_>, points: impl Fn(Reason) -> u32, budget: Budge
 
 /// The rule table: each reason, and the input that fires it. Only [`Reason::BlockListed`] is not here,
 /// because it has a row for each list.
-fn rules(facts: &Facts<'_>, blocked_attachment: bool) -> [(Reason, bool); 36] {
+fn rules(facts: &Facts<'_>, blocked_attachment: bool) -> [(Reason, bool); 37] {
     let Facts {
         spf,
         dmarc,
@@ -141,6 +143,7 @@ fn rules(facts: &Facts<'_>, blocked_attachment: bool) -> [(Reason, bool); 36] {
     } = *facts;
     // One signature that passes is enough, whatever the others say.
     let dkim = |result| facts.dkim.contains(&result) && !facts.dkim.contains(&Dkim::Pass);
+    let counts = |rule: fn(HeaderCounts) -> bool| headers.is_some_and(rule);
     let content = |content| facts.leaves.iter().any(|leaf| leaf.content == content);
     [
         (
@@ -199,13 +202,23 @@ fn rules(facts: &Facts<'_>, blocked_attachment: bool) -> [(Reason, bool); 36] {
             content(Content::UnopenedMultipart),
         ),
         (Reason::Damaged, facts.damaged),
-        (Reason::NoDate, headers.date == 0),
-        (Reason::NoFrom, headers.from == 0),
-        (Reason::NoMessageId, headers.message_id == 0),
-        (Reason::SeveralDates, headers.date > 1),
-        (Reason::SeveralFroms, headers.from > 1),
-        (Reason::SeveralMessageIds, headers.message_id > 1),
-        (Reason::SeveralSubjects, headers.subject > 1),
+        (Reason::HeaderCountsNotKnown, headers.is_none()),
+        (Reason::NoDate, counts(|headers| headers.date == 0)),
+        (Reason::NoFrom, counts(|headers| headers.from == 0)),
+        (
+            Reason::NoMessageId,
+            counts(|headers| headers.message_id == 0),
+        ),
+        (Reason::SeveralDates, counts(|headers| headers.date > 1)),
+        (Reason::SeveralFroms, counts(|headers| headers.from > 1)),
+        (
+            Reason::SeveralMessageIds,
+            counts(|headers| headers.message_id > 1),
+        ),
+        (
+            Reason::SeveralSubjects,
+            counts(|headers| headers.subject > 1),
+        ),
     ]
 }
 

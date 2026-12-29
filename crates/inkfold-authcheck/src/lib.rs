@@ -33,5 +33,5 @@ pub use hickory::{HickoryResolver, ResolverUnusable};
 pub use message::MessageCheck;
 pub use render::{HeaderRefused, write_header};
 pub use results::{
-    Arc, Dkim, DkimResult, Dmarc, DmarcResult, Name, Policy, Results, Spf, SpfResult,
+    Arc, Dkim, DkimResult, Dmarc, DmarcResult, HeaderCounts, Name, Policy, Results, Spf, SpfResult,
 };

@@ -52,6 +52,8 @@ const KEPT: usize = 1 << 16;
 pub struct Inner {
     pub seen: Vec<Seen>,
     pub envelopes: Vec<Envelope>,
+    /// The peer, the `EHLO` name and the sender of each `MAIL`.
+    pub mails: Vec<(IpAddr, Vec<u8>, Vec<u8>)>,
     pub looked_up: Vec<Vec<u8>>,
     pub lengths: Vec<usize>,
     /// What the client got.
@@ -147,6 +149,11 @@ pub struct FakeMessage {
 impl Messages for FakeMessages {
     type Message = FakeMessage;
 
+    async fn mail(&mut self, peer: IpAddr, hello: &[u8], sender: &[u8]) {
+        let mail = (peer, hello.to_vec(), sender.to_vec());
+        self.world.lock().mails.push(mail);
+    }
+
     async fn begin(&mut self, envelope: Envelope) -> FakeMessage {
         let mut world = self.world.lock();
         world.seen.push(Seen::Begin);
@@ -168,6 +175,8 @@ pub struct Panics;
 
 impl Messages for Panics {
     type Message = FakeMessage;
+
+    async fn mail(&mut self, _: IpAddr, _: &[u8], _: &[u8]) {}
 
     async fn begin(&mut self, _: Envelope) -> FakeMessage {
         panic!("a defect in the store")

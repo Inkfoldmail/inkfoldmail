@@ -54,14 +54,16 @@ pub fn ranges(text: &str) -> Vec<&str> {
     found
 }
 
-/// `T` and a number, with one small letter for a card that was split off: `T01b`. In either case.
+/// `T` and a number, with a small letter and a number in turn for each time the card was split: `T01b`,
+/// `T16b4`, `T15d4a`. In either case.
 pub fn is_card(word: &str) -> bool {
     let word = word.to_ascii_lowercase();
-    let number = word.strip_prefix('t').unwrap_or_default();
-    let number = number
+    let id = word.strip_prefix('t').unwrap_or_default();
+    let id = id
         .strip_suffix(|c: char| c.is_ascii_lowercase())
-        .unwrap_or(number);
-    !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit())
+        .unwrap_or(id);
+    let mut numbers = id.split(|c: char| c.is_ascii_lowercase());
+    numbers.all(|number| !number.is_empty() && number.bytes().all(|b| b.is_ascii_digit()))
 }
 
 /// The ids in the pending list. A line is `<id> <card>...`, with `T?` where no card is known yet.
@@ -208,6 +210,7 @@ mod tests {
             "T08 INV-5",
             "INV-5 later",
             "INV-5, T08",
+            "INV-5 T08,",
             "INV-5 T1\nINV-5 T2",
         ] {
             assert!(pending(bad).is_err(), "{bad}");

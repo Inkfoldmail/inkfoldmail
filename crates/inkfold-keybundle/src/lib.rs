@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
-//! The edge's decision on a `KeyBundle` (spec B5.1, INV-16): may it seal to this account's keys now?
+//! A `KeyBundle` (spec B5.1, INV-16): its bytes and its signature ([`write()`], [`Reader`]), and the edge's decision
+//! ([`check`]): may it seal to this account's keys now?
 //!
-//! **No signature is checked in this crate yet.** The format of a bundle is not settled, so reading one and
-//! checking its signature stand behind [`ReadBundle`], and no reader ships (card T33b).
+//! Not reviewed by a cryptographer. For disposable test keys only (SCR-049).
 //!
 //! No type here derives `Debug` over an account id. The bare arrays stay printable until `inkfold-wire` has an id
 //! type (T02): [`ValidBundle::account`] returns the bytes, and the caller must not print them.
@@ -10,8 +10,11 @@
 use core::fmt;
 use core::time::Duration;
 
+mod format;
 #[cfg(test)]
 mod tests;
+
+pub use format::{BUDGET, Keys, MekPub, Reader, WriteError, write};
 
 /// An account's public identity key: an Ed25519 public key.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -21,6 +24,8 @@ pub struct AikPublic(pub [u8; 32]);
 pub struct Pinned {
     /// The account's UUID, in the order in which its text form shows the bytes.
     pub account: [u8; 16],
+    /// The edge's own install, which the caller puts here. It is not part of a stored pin.
+    pub install: [u8; 16],
     pub aik: AikPublic,
     /// `None` only if the edge never accepted a bundle for this account. A store that could not be read is
     /// **not** `None`: that would let an old bundle back in. The caller then does not call [`check`], and
@@ -40,37 +45,44 @@ pub struct Budget {
     pub fields: usize,
 }
 
-/// What a bundle says. The types are those in memory and not a format: nothing here is serialised.
+/// What a bundle says.
 pub struct Contents<K> {
     /// As in [`Pinned::account`].
     pub account: [u8; 16],
+    /// The install that the bundle is for.
+    pub install: [u8; 16],
     pub version: u64,
-    /// Since the Unix epoch.
+    /// Since the Unix epoch, in whole seconds in the signed bytes.
     pub expires: Duration,
     /// Everything else in the bundle. This crate does not look at it.
     pub keys: K,
 }
 
+mod sealed {
+    pub trait Sealed {}
+}
+
 /// Reads a bundle and checks its signature.
-pub trait ReadBundle {
-    type Keys;
+///
+/// Only this crate can implement it, and it has one implementation, [`Reader`]. A reader from outside could answer
+/// `Ok` to anything, and [`ValidBundle`] would prove nothing.
+pub trait ReadBundle: sealed::Sealed {
+    /// They borrow from the bytes that were read.
+    type Keys<'a>;
 
     /// Checks the signature under `aik`, and under no other key, over the bytes as received, before it returns
     /// any field.
-    ///
-    /// The order of the errors is the reader's. The real one (T33b) refuses a wrong label first, before it
-    /// looks at the signature (SCR-007, Change 2).
     ///
     /// # Errors
     ///
     /// Any [`ReadError`]. Input that `budget` does not cover is [`ReadError::OverBudget`], never
     /// [`ReadError::Malformed`].
-    fn read(
+    fn read<'a>(
         &self,
         aik: &AikPublic,
-        signed: &[u8],
+        signed: &'a [u8],
         budget: &mut Budget,
-    ) -> Result<Contents<Self::Keys>, ReadError>;
+    ) -> Result<Contents<Self::Keys<'a>>, ReadError>;
 }
 
 /// Why a reader returned nothing.
@@ -102,6 +114,8 @@ pub enum Refusal {
     OverBudget,
     /// The bundle names another account than the pin.
     WrongAccount,
+    /// The bundle names another install than the edge's own.
+    WrongInstall,
     /// The bundle is older than one that the edge accepted.
     LowerVersion,
     /// The bundle's `expires` is now or in the past.
@@ -117,6 +131,7 @@ impl fmt::Display for Refusal {
             Self::Malformed => "the key bundle cannot be read",
             Self::OverBudget => "the key bundle is larger than the budget allows",
             Self::WrongAccount => "the key bundle is for another account",
+            Self::WrongInstall => "the key bundle is for another install",
             Self::LowerVersion => "the key bundle is older than one accepted before",
             Self::Expired => "the key bundle has expired",
         })
@@ -137,9 +152,7 @@ impl From<ReadError> for Refusal {
 
 /// A bundle that passed [`check`], which is the only way to get one.
 ///
-/// The guarantee is as strong as the reader. This type proves that the bundle went through [`check`] with some
-/// reader, not that the pinned AIK signed it: anyone can write a [`ReadBundle`] that always answers `Ok`. T33b has
-/// to close that.
+/// So the pinned AIK signed it: [`check`] takes no reader but [`Reader`].
 ///
 /// It was valid at the `now` of that call, and by the bundle's own `expires` only: an expiry inside the
 /// certificate is not looked at (SCR-019 is open). Check again before sealing if time has passed.
@@ -176,13 +189,13 @@ impl<K> ValidBundle<K> {
 /// The first [`Refusal`] that applies, in the order of that type, with one exception: more bytes than the budget
 /// has are [`Refusal::OverBudget`] before the reader is called. The reader decides which of its three comes
 /// first. It is not called without a pin or a bundle either.
-pub fn check<R: ReadBundle>(
+pub fn check<'a, R: ReadBundle>(
     reader: &R,
     pinned: Option<&Pinned>,
-    signed: Option<&[u8]>,
+    signed: Option<&'a [u8]>,
     now: Duration,
     budget: &mut Budget,
-) -> Result<ValidBundle<R::Keys>, Refusal> {
+) -> Result<ValidBundle<R::Keys<'a>>, Refusal> {
     let pinned = pinned.ok_or(Refusal::NoPin)?;
     let signed = signed.ok_or(Refusal::NoBundle)?;
     if signed.len() > budget.bytes {
@@ -191,6 +204,9 @@ pub fn check<R: ReadBundle>(
     let contents = reader.read(&pinned.aik, signed, budget)?;
     if contents.account != pinned.account {
         return Err(Refusal::WrongAccount);
+    }
+    if contents.install != pinned.install {
+        return Err(Refusal::WrongInstall);
     }
     if pinned
         .highest_version

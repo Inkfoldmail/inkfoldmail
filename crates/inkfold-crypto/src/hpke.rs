@@ -28,6 +28,16 @@ pub enum Suite {
 }
 
 impl Suite {
+    /// The suite with this number, or `None` if spec B6.6 lists none.
+    #[must_use]
+    pub const fn from_number(number: u16) -> Option<Self> {
+        match number {
+            0x0001 => Some(Self::X25519),
+            0x0002 => Some(Self::XWing),
+            _ => None,
+        }
+    }
+
     /// The length of a public key, in bytes.
     #[must_use]
     pub const fn public_key_len(self) -> usize {

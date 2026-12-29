@@ -5,7 +5,9 @@
 // A module, because clippy allows `unwrap` in helpers only below `cfg(test)`.
 #[cfg(test)]
 mod tests {
-    use std::io::{self, BufRead, BufReader, Read, Write};
+    use std::io::{self, BufRead, BufReader, PipeReader, Read, Write};
+    use std::os::fd::OwnedFd;
+    use std::os::unix::net::UnixStream;
     use std::process::{Child, Command, ExitStatus, Stdio};
     use std::sync::mpsc;
     use std::thread;
@@ -33,6 +35,9 @@ mod tests {
         Ok(text) => text,
         Err(_) => "",
     };
+
+    /// A panic, and the line of this file that it is on: both stand on one line.
+    const PANIC: (fn(String), u32) = (|secret| panic!("a message of {secret}"), line!());
 
     fn is_alone() -> bool {
         std::env::var_os(ALONE).is_some()
@@ -71,8 +76,13 @@ mod tests {
     }
 
     /// Runs `test` with a standard error that nobody reads until the process says [`answer`]. Gives the log.
-    fn blocked_until_answer(test: &str) -> String {
-        let mut child = again(test).stderr(Stdio::piped()).spawn().unwrap();
+    fn blocked_until_answer(test: &str, pipe: Option<(PipeReader, OwnedFd)>) -> String {
+        let (mut stderr, into) = pipe.unwrap_or_else(|| {
+            let (out, into) = io::pipe().unwrap();
+            (out, into.into())
+        });
+        // The command holds the end to write into, and is gone after this line.
+        let mut child = again(test).stderr(into).spawn().unwrap();
         let stdout = BufReader::new(child.stdout.take().unwrap());
         let (heard, answer) = mpsc::channel();
         let listener = thread::spawn(move || {
@@ -91,7 +101,6 @@ mod tests {
             child.wait().unwrap();
             panic!("the process does not answer while its standard error is blocked");
         }
-        let mut stderr = child.stderr.take().unwrap();
         let reader = thread::spawn(move || {
             let mut log = String::new();
             stderr.read_to_string(&mut log).unwrap();
@@ -148,7 +157,7 @@ mod tests {
 
     fn panic_in_a_thread() {
         let secret = String::from(SECRET);
-        let thread = thread::spawn(move || panic!("a message of {secret}"));
+        let thread = thread::spawn(move || PANIC.0(secret));
         // The payload is still there for whoever joins: the panic went on as it does without the hook.
         let payload = thread.join().unwrap_err();
         assert!(payload.downcast_ref::<String>().unwrap().contains(SECRET));
@@ -167,6 +176,7 @@ mod tests {
         }
         let log = blocked_until_answer(
             "a_blocked_standard_error_holds_nobody_and_each_lost_line_is_counted",
+            None,
         );
         let (end, lost) = follow(&log);
         assert_eq!(end, FILLS_THE_QUEUE + 1);
@@ -189,7 +199,7 @@ mod tests {
             assert!(log_written_within(FOREVER));
             std::process::exit(RAN);
         }
-        let log = blocked_until_answer("no_later_line_stands_before_the_report_of_a_loss");
+        let log = blocked_until_answer("no_later_line_stands_before_the_report_of_a_loss", None);
         assert_eq!(follow(&log), (FILLS_THE_PIPE + 10, 10));
     }
 
@@ -221,13 +231,12 @@ mod tests {
             assert!(log_written_within(FOREVER));
             std::process::exit(RAN);
         }
-        let log = blocked_until_answer("inv_7_a_panic_is_one_line_without_its_message");
+        let log = blocked_until_answer("inv_7_a_panic_is_one_line_without_its_message", None);
         assert!(!log.contains("canary"), "{log}");
         let (numbers, panic) = log.trim_end().rsplit_once('\n').unwrap();
         assert_eq!(follow(numbers), (FILLS_THE_PIPE, 0));
         let (_, panic) = panic.split_once(' ').unwrap();
-        let line = field(panic, "line").unwrap();
-        assert!(line.parse::<u32>().unwrap() > 0);
+        let line = PANIC.1;
         let file = file!().escape_default();
         assert_eq!(
             panic,
@@ -292,21 +301,22 @@ mod tests {
         assert_eq!(follow(&log), (3, 1));
     }
 
-    /// What a process does when its lines go nowhere: the same as ever.
-    fn log_into_the_void() -> ! {
+    /// What a process does when its lines go nowhere: the same as ever. `written` is what the wait says, at once.
+    fn log_into_the_void(written: bool) -> ! {
         log_to_stderr("alone").unwrap();
         log_numbers(0..3);
         panic_in_a_thread();
-        assert!(log_written_within(FOREVER));
+        assert_eq!(log_written_within(FOREVER), written);
         log_numbers(3..6);
-        assert!(log_written_within(FOREVER));
+        assert_eq!(log_written_within(FOREVER), written);
         std::process::exit(RAN)
     }
 
     #[test]
     fn a_closed_standard_error_changes_nothing() {
         if is_alone() {
-            log_into_the_void();
+            // The standard library puts `/dev/null` in its place.
+            log_into_the_void(true);
         }
         let program = again("a_closed_standard_error_changes_nothing");
         let mut child = Command::new("/bin/sh")
@@ -325,7 +335,7 @@ mod tests {
         if is_alone() {
             // The other side has closed the pipe before the first line.
             answer();
-            log_into_the_void();
+            log_into_the_void(false);
         }
         let mut child = again("a_standard_error_that_nobody_can_read_changes_nothing")
             .stderr(Stdio::piped())
@@ -334,6 +344,61 @@ mod tests {
         drop(child.stderr.take());
         child.stdin.take().unwrap().write_all(b"\n").unwrap();
         assert_eq!(end(&mut child).code(), Some(RAN));
+    }
+
+    /// Lines of which a pipe takes some and then a part of one, on every system.
+    fn log_long(number: u32) {
+        const PAD: &str = LONG.split_at(5_000).0;
+        info!("line", number = number, pad = PAD, end = true);
+    }
+
+    #[test]
+    fn lines_that_standard_error_refuses_are_counted() {
+        /// Fewer than the queue takes, so that none is lost there.
+        const LINES: u32 = 45;
+        if is_alone() {
+            log_to_stderr("alone").unwrap();
+            (0..LINES).for_each(log_long);
+            // The pipe is full and does not wait, so the thread is through, and its report was refused too.
+            assert!(!log_written_within(FOREVER));
+            answer();
+            let mut number = LINES;
+            loop {
+                log_long(number);
+                if log_written_within(FOREVER) {
+                    std::process::exit(RAN);
+                }
+                number += 1;
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        let (out, into) = io::pipe().unwrap();
+        // Only a socket has the call that turns the waiting off, and it works on every descriptor.
+        let into = UnixStream::from(OwnedFd::from(into));
+        into.set_nonblocking(true).unwrap();
+        let log = blocked_until_answer(
+            "lines_that_standard_error_refuses_are_counted",
+            Some((out, OwnedFd::from(into))),
+        );
+        let (mut next, mut lost, mut torn) = (0, 0, 0);
+        let mut last_is_whole = false;
+        for line in log.lines() {
+            last_is_whole = line.ends_with(r#" end="true""#);
+            if last_is_whole {
+                assert!(line.starts_with("time=\"") && line.matches("time=").count() == 1);
+                assert_eq!(field(line, "number").unwrap(), next.to_string());
+                next += 1;
+            } else if let Some(count) = field(line, "count") {
+                let count: u32 = count.parse().unwrap();
+                next += count;
+                lost += count;
+            } else {
+                // Its number is in the next report.
+                torn += 1;
+            }
+        }
+        assert!(last_is_whole && lost > 0 && torn > 0, "{lost} {torn}");
+        assert!(next > LINES);
     }
 
     #[test]

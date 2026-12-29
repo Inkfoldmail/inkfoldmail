@@ -25,6 +25,7 @@ static QUEUE: Queue = Queue {
         lost: 0,
         arrived: 0,
         done: 0,
+        unreported: 0,
     }),
     work: Condvar::new(),
     progress: Condvar::new(),
@@ -46,8 +47,10 @@ struct State {
     lost: u64,
     /// All lines so far, the lost ones too.
     arrived: u64,
-    /// Those of `arrived` that are written, or reported as lost.
+    /// Those of `arrived` that the thread is through with.
     done: u64,
+    /// Those of `done` that are not in the log and that no line there has counted yet.
+    unreported: u64,
 }
 
 impl Queue {
@@ -71,6 +74,8 @@ impl Queue {
     /// The work of the thread.
     fn write_out(&self, program: &str) -> ! {
         let mut batch = Vec::with_capacity(LIMIT);
+        let mut output = Output { torn: false };
+        let mut missing = 0;
         loop {
             let mut state = self
                 .work
@@ -80,22 +85,72 @@ impl Queue {
             let lost = std::mem::take(&mut state.lost);
             drop(state);
             for line in batch.split_inclusive(|byte| *byte == b'\n') {
-                self.write(line, 1);
+                // The report stands where the gap is, so no line passes it.
+                missing = output.report(program, missing);
+                if missing > 0 || !output.write(line) {
+                    missing += 1;
+                }
+                self.through_with(1, missing);
             }
             batch.clear();
-            if lost > 0 {
-                let line = whole_line(program, Level::WARN, "log lines lost", &[("count", &lost)]);
-                self.write(line.as_bytes(), lost);
-            }
+            missing = output.report(program, missing + lost);
+            self.through_with(lost, missing);
         }
     }
 
-    /// Writes a line that stands for `count` of those that arrived.
-    fn write(&self, line: &[u8], count: u64) {
-        // A log line that cannot be written has nowhere to be reported.
-        io::stderr().write_all(line).ok();
-        self.state().done += count;
+    fn through_with(&self, count: u64, unreported: u64) {
+        let mut state = self.state();
+        state.done += count;
+        state.unreported = unreported;
+        drop(state);
         self.progress.notify_all();
+    }
+}
+
+/// Standard error, which can refuse a line, or the rest of one: a pipe that does not wait, or one that nobody reads.
+struct Output {
+    /// The last byte that went out was not a line end.
+    torn: bool,
+}
+
+impl Output {
+    /// Says whether the whole line went out. A line that was torn before is ended first, so that no two are joined.
+    fn write(&mut self, line: &[u8]) -> bool {
+        let owed: &[u8] = if self.torn { b"\n" } else { b"" };
+        let bytes = [owed, line].concat();
+        let mut left = &bytes[..];
+        while !left.is_empty() {
+            match io::stderr().write(left) {
+                Ok(0) => break,
+                Ok(count) => {
+                    let (gone, rest) = left.split_at(count);
+                    self.torn = !gone.ends_with(b"\n");
+                    left = rest;
+                }
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                Err(_) => break,
+            }
+        }
+        // A line without its end is there, and the end comes with the next line.
+        left.is_empty() || left == b"\n"
+    }
+
+    /// Reports `missing` lines as lost, if there are any. Gives those that are still not reported.
+    fn report(&mut self, program: &str, missing: u64) -> u64 {
+        if missing == 0 {
+            return 0;
+        }
+        let line = whole_line(
+            program,
+            Level::WARN,
+            "log lines lost",
+            &[("count", &missing)],
+        );
+        if self.write(line.as_bytes()) {
+            0
+        } else {
+            missing
+        }
     }
 }
 
@@ -116,7 +171,8 @@ impl Write for ToQueue {
 /// caller.
 ///
 /// A line goes into a queue of 256 KiB, and a thread of its own writes it. If the queue is full, the line is
-/// dropped, and when the thread gets on again it writes how many were lost:
+/// dropped, and when the thread gets on again it writes how many were lost. A line that standard error refuses is
+/// lost too, and is reported before the next one that it takes:
 ///
 /// ```text
 /// time="1798416000.123" level="WARN" program="edge-smtpd" message="log lines lost" count="3"
@@ -175,11 +231,11 @@ impl Render for SourceFile<'_> {
 }
 
 /// Waits until every line that was logged before this call has gone to standard error, but no longer than `limit`.
-/// `false` says that the time was over first. For a process that is about to end.
+/// For a process that is about to end. `true` says that each of them is in the log, or counted there as lost.
 ///
-/// A line counts as gone when standard error refused it, or when its loss is reported. With [`log_to`], and without
-/// a sink, nothing ever waits, and the answer is `true` at once.
-#[must_use = "false says that lines are still waiting"]
+/// `false` says that the time was over first, or, without waiting for that, that standard error refused lines and no
+/// report of it went out yet. With [`log_to`], and without a sink, nothing ever waits, and the answer is `true` at once.
+#[must_use = "false says that lines are missing from the log"]
 pub fn log_written_within(limit: Duration) -> bool {
     let state = QUEUE.state();
     let last = state.arrived;
@@ -187,7 +243,7 @@ pub fn log_written_within(limit: Duration) -> bool {
         .progress
         .wait_timeout_while(state, limit, |state| state.done < last)
         .unwrap_or_else(PoisonError::into_inner);
-    state.done >= last
+    state.done >= last && state.unreported == 0
 }
 
 /// Why [`log_to_stderr`] did not start the log.

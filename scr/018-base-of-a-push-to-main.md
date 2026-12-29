@@ -1,11 +1,11 @@
 # SCR-018: what a push to `main` is compared with
 
-- Status: Accepted by the CTO on 2026-12-28, in the rulings on pull request 12. No text of the spec changes
+- Status: Working reading of the CTO, 2026-12-28, in the rulings on pull request 12. It is a rule for the gates and changes no text of the spec. Recorded here for the CEO to accept
 - Date: 2026-12-28
 - Author: backend engineer of task card T01b (Opus 5.6)
 - Spec sections changed: none. This is a ruling on task card T01b, deliverable 4
 - Protected parts touched: none
-- Human review needed: none by B0.9, since it changes no part of the spec. The CTO ruled on it
+- Human review needed: the CEO accepts an SCR (B0.9). This one changes no part of the spec, so the CTO ruled the gate rule and the pull request does not wait
 - Sources: task card T01b, deliverable 4; `.github/workflows/ci.yml`
 
 ## Summary

@@ -45,7 +45,7 @@ base. Files that are not in git yet are not seen: `git add` them first. The base
 4. The branch that the current one tracks, unless that is its own copy on the remote.
 
 Without any of these the gate skips and says so, which fails `ci`. It never guesses. A change of zero paths
-is a skip too: nothing was compared.
+is a skip too, because the base may be the wrong one. For a push the base is checked, so there it passes.
 
 ## Losing a test
 
@@ -53,32 +53,39 @@ is a skip too: nothing was compared.
 - deletes a file below a `tests/` directory, or below `corpus/` or `seeds/` in a `fuzz/` directory;
 - removes a function marked `#[test]` (or `#[…::test]`, also inside `proptest!`), a function marked
   `#[kani::proof]`, or a `fuzz_target!`;
-- adds `#[ignore]` to a test, or a `cfg` around it, its module or its file that the CI build does not set,
+- adds `#[ignore]` to a test that was there before, or a `cfg` around it, its module or its file that the CI build does not set,
   also through `cfg_attr`. The CI build is Linux on x86-64 with every feature. Kani sets `kani` for a
   proof, and cargo-fuzz sets `fuzzing` for a fuzz target. A condition that the gate does not know, such as
-  `target_feature`, counts as one that switches the test off, also under `not`;
+  `target_feature`, counts as one that switches the test off, also under `not` and in
+  `cfg_attr(…, test)`;
 - moves a test into `macro_rules!` or into a call of any macro but `proptest!`, which may throw it away;
 - removes a `mod name;` line, or puts such a `cfg` on it, when the file it names holds tests.
 
 It passes again when the same change writes each path in the message into a file `scr/NNN-*.md`. Only the
 lines that the change adds count, outside `<!-- -->`; a request that only got another name adds none. Paths
 are compared as whole words. So a new request that names a file of tests for another reason excuses that file
-too: name the test there, not the path. The request need not be accepted: the summary line names the paths,
-and whoever merges reads it.
+too: name the test there, not the path. The request need not be accepted.
+
+The summary line gives the request and the losses it excuses. A path can stand in a request where the
+rendered page does not show it, as in a link definition or `<span hidden>`, and that counts. So whoever
+merges reads the text of the request that the line names.
 
 A test is known by its file, its modules and its name. So a test that is renamed, or moved to another file
 or module, counts as removed. That is accepted.
+
+A new test may arrive with `#[ignore]` or behind a `cfg` that CI does not set, and a new `mod` line too:
+nothing that ran before stops running. From then on the test is known, and deleting it fails.
 
 It reads the source text and does not compile it. It cannot see:
 - a test that still exists and checks less, or nothing, or that got `#[should_panic]`;
 - cases taken out of a table inside a test, or out of a file that a test reads: a seed or data file that is
   cut short or emptied;
 - a test in a doc comment, or one inside a macro other than `proptest!` or written by it, so losing such a
-  test shows nowhere. A macro of our own with the name `proptest` is taken for the real one;
+  test shows nowhere. A macro named `proptest` is taken for the real one, unless the same file defines it
+  or imports it `as proptest`;
 - a test that `Cargo.toml` (`autotests`, `test`, `harness`, `required-features`) or a filter of nextest
   turns off. `spec-trace` does see the filter, for a test that names an id;
-- a new test in a file whose `mod` line was already off, or one whose own `#[test]` stands in a
-  `cfg_attr` that CI does not set;
+- a new test that CI does not run: see above;
 - a change to `xtask` itself. The review does.
 
 ## Owners of a change
@@ -154,7 +161,8 @@ endings. That a human approved the new lock is not checked yet: `contract-lock-a
 
 Tests in `src/repository.rs` read every source file under `crates/` and refuse
 - an `allow` or `expect` attribute that names a banned-call lint, `warnings`, a clippy group, or
-  `renamed_and_removed_lints` or `unknown_lints`, which let a lint be turned off under an old name;
+  `renamed_and_removed_lints` or `unknown_lints`, which let a lint be turned off under an old name, or
+  `unnameable_test_items`, which hides that a test inside a function never runs;
 - `include!`, and a `#[path]` to a file that does not end in `.rs`: these tests would not read that text;
 - outside `inkfold-obs`, the ways around its log door that the crate cannot close itself: `__private`,
   the word `leak`, an attribute other than `derive` or `doc` inside `claim_carries_no_mail_data!`, another

@@ -298,6 +298,9 @@ fn a_colon_a_control_character_or_a_tail_does_not_hide_an_extension() {
         "a.exe   ",
         "a.exe .:x",
         "a.exeé",
+        "C:\\a.exe::$DATA",
+        "invoice:1.exe:x",
+        "invoice:1.exe\0.txt",
     ] {
         assert_eq!(
             named(name.as_bytes()),
@@ -313,6 +316,7 @@ fn a_colon_a_control_character_or_a_tail_does_not_hide_an_extension() {
         "file.txt\0.pdf",
         "a.exe7",
         "a.exe .txt",
+        "a:b.txt",
     ] {
         assert_eq!(named(name.as_bytes()), [], "{name:?}");
     }

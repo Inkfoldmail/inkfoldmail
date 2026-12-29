@@ -214,11 +214,11 @@ const BLOCKED: [&[u8]; 10] = [
     b".exe", b".scr", b".js", b".vbs", b".bat", b".cmd", b".ps1", b".jar", b".iso", b".img",
 ];
 
-/// Whether the name has a blocked extension, either whole or cut where some systems end it: at its first
-/// `:` or control character.
+/// Whether any piece of the name has a blocked extension. Some systems end a name at a `:` or a control
+/// character, so it is split at each of them.
 fn is_blocked(name: &[u8]) -> bool {
-    let cut = name.split(|byte| *byte == b':' || byte.is_ascii_control());
-    has_blocked_extension(name) || cut.take(1).any(has_blocked_extension)
+    name.split(|byte| *byte == b':' || byte.is_ascii_control())
+        .any(has_blocked_extension)
 }
 
 /// Looks at the last extension only. What stands behind the last ASCII letter or digit does not hide it.

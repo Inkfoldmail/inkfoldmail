@@ -134,11 +134,16 @@ impl SystemDb {
     /// file of another database can change all the same: one in rollback mode is switched to WAL before it is
     /// refused.
     ///
+    /// What another process left in the log is on disk before this returns, so that [`Self::revoke`] can answer
+    /// [`Revoked::Already`] without a write.
+    ///
     /// One damaged row does not stop the vault: see [`Self::damaged_ids`].
     ///
     /// # Errors
     ///
-    /// [`Error::NoDatabase`]; [`SystemError::ReadOnly`]; [`Error::DatabaseNewer`]; or another failure of
+    /// [`Error::NoDatabase`]; [`SystemError::ReadOnly`]; [`Error::DatabaseNewer`]; [`Error::Sqlite`] with the
+    /// code for "busy" (5) if another connection keeps the log in use for 5 seconds, or at once if another
+    /// checkpoint runs at that moment, as when two processes open the database together; or another failure of
     /// [`crate::open`] or [`migrate`].
     pub fn open(path: &Path, now: i64) -> Result<Self, SystemError> {
         let writer = crate::open(path)?;
@@ -151,6 +156,7 @@ impl SystemDb {
         }
         check_writable(&writer)?;
         migrate(&writer, DB, now, &MIGRATIONS)?;
+        settle(&writer)?;
         Self::with_reader(writer, path)
     }
 
@@ -291,6 +297,22 @@ fn check_writable(conn: &Connection) -> Result<(), SystemError> {
             Error::Sqlite { code } if code & 0xff == ffi::SQLITE_READONLY => SystemError::ReadOnly,
             error => error.into(),
         })
+}
+
+/// Moves the log into the database and empties it, each synced. A process can die after the sync of its `COMMIT`
+/// has failed; the next one sees the rows all the same, and they may not be on disk (the rule of SCR-038,
+/// decision 5, for the account databases).
+fn settle(conn: &Connection) -> Result<(), SystemError> {
+    let busy: bool =
+        conn.query_row("PRAGMA main.wal_checkpoint(TRUNCATE)", [], |row| row.get(0))?;
+    if busy {
+        // The pragma tells this in its row and not as an error.
+        return Err(Error::Sqlite {
+            code: ffi::SQLITE_BUSY,
+        }
+        .into());
+    }
+    Ok(())
 }
 
 /// Whether a version of `system.db` is logged in the file. Without this check a file that a crash left

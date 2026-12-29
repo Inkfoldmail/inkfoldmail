@@ -125,3 +125,24 @@ fn inv_5_with_no_budget_the_facts_that_are_no_list_still_count() {
         (vec![Reason::SpfFail], true, nothing)
     );
 }
+
+#[test]
+fn inv_5_header_counts_that_are_not_known_cost_no_step() {
+    let nothing = Budget {
+        block_lists: 0,
+        signatures: 0,
+        leaves: 0,
+        steps: 0,
+    };
+    let facts = Facts {
+        block_lists: &[],
+        dkim: &[],
+        leaves: &[],
+        headers: None,
+        ..CLEAN
+    };
+    assert_eq!(
+        fired(&facts, nothing),
+        (vec![Reason::HeaderCountsNotKnown], false, nothing)
+    );
+}

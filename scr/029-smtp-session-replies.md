@@ -1,6 +1,6 @@
 # SCR-029: The replies of the SMTP session that B5.1 does not give
 
-- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first draft, then the corrected text) and the CTO's read of the whole text. Card T12a is being built on it (pull request 24). `spec/SPEC.md` is not edited here: the text below is what B5.1 gains
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first draft, then the corrected text) and the CTO's read of the whole text. Card T12a is being built on it (pull request 24). Amendment 1, at the end, changed rows 12, 27, 34 and 40 and rules 2, 7, 16 and 17 in place after the Fable 5.2 review of that pull request. `spec/SPEC.md` is not edited here: the text below is what B5.1 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2), drafted by an agent
 - Spec sections changed: B5.1
@@ -93,7 +93,7 @@ enhanced code. It calls itself "a non-exclusive list".
 | 37 | Bytes after `DATA` or `STARTTLS` and before the reply (`EarlyBytes`), whatever that reply would be | `554 5.5.1` | closes | B5.1 has a bare `554` after `DATA`, and an empty buffer after `STARTTLS`. The enhanced code and the close are new (rules 1 and 9). Departure from RFC 5321 §3.8. For `STARTTLS` also from RFC 2920 §3.2 and from the list of replies in RFC 3207 §4 |
 | 38 | A bad `BDAT` line (`BadChunkSize`) | `501 5.5.4` | closes | SCR-024, accepted. Departure from RFC 5321 §3.8 |
 | 39 | A command line above 512 bytes, its CRLF included (`LineTooLong`) | `500 5.5.2` | closes | RFC 5321 §4.3.2: `500` is for the "command line too long" case. Departure from §3.8 in the close (rule 9), and from three extensions in the length (rule 8) |
-| 40 | A deadline passed | `421 4.4.2 <name>` | closes | RFC 5321 §3.8 allows the close: "After a timeout, as specified in Section 4.5.3.2, occurs waiting for the client to send a command or data." That `421` goes with it is *judgment* |
+| 40 | A deadline passed while waiting for the client | `421 4.4.2 <name>` | closes | RFC 5321 §3.8 allows the close: "After a timeout, as specified in Section 4.5.3.2, occurs waiting for the client to send a command or data." That `421` goes with it is *judgment* |
 | 41 | `NothingToAnswer`, a defect of ours | `421 4.3.0 <name>` | closes | RFC 5321 §3.8 allows `421` and a close when the service must stop. *Judgment* that a defect is such a case |
 
 ## Where each enhanced code comes from
@@ -188,6 +188,8 @@ B5.1 advertises: "`SIZE 52428800`". There is one count for the session. It start
 with the first bytes of a `DATA` that do not fit, whether or not a `MAIL` was given. It takes in a message that is
 too large, a `BDAT` out of place and a `BDAT` in a failed transaction. Nothing starts it again: not `MAIL`,
 `RSET`, `EHLO` or TLS.
+Bytes handed on to a message that is later abandoned or refused are bounded by the three messages of rule 13, not
+by this count, except as the next sentences say.
 Past the bound the session answers and closes. If the `DATA` or the chunk being dropped is refused for its size,
 the reply is `552 5.3.4`, so an honest sender learns at once that the message is too large for ever. In every other
 case, a chunk that gets `503` included, it is `421 4.3.0`. Also when the bound is passed in a later chunk of a message
@@ -271,8 +273,9 @@ server SHOULD have a timeout of at least 5 minutes while it is awaiting the next
 the client it says "the overall timeout is inherently proportional to the size of the message", which is against
 a total. *Judgment.*
 The TLS handshake has 5 minutes, counted from the `220`. The last reply of a session gets 5 minutes, but after a deadline
-has passed, and for a client turned away at the door, it gets one try and no wait. *Judgment*: the texts give no time
-for either.
+has passed, and for a client turned away at the door, it gets one try and no wait. A handshake that takes longer is row 15, and a
+reply that cannot be written in its time is a close with no `421`, because part of a reply may be out. *Judgment*: the
+texts give no time for either.
 *Cost:* a client that sends one byte every nine minutes holds its place. Five networks with five sessions each
 fill the 25 places of a five-account install (card T12, OP-3).
 
@@ -412,4 +415,7 @@ The rows and rules above are changed in place. What changed:
    bytes handed on; of a message in chunks only its last chunk counts. If that passes the bound, the reply is
    `421 4.3.0` and a close. Before, the sentence named only a chunk.
 5. **Rule 16:** the TLS handshake has 5 minutes, counted from the `220`. The last reply gets 5 minutes, but after a deadline
-   has passed, and for a client turned away at the door, it gets one try and no wait.
+   has passed, and for a client turned away at the door, it gets one try and no wait. A handshake that takes longer is row 15; a reply that cannot be written in its time is a
+   close with no `421`. Row 40 is a deadline passed while waiting for the client.
+6. **Rule 7, one more sentence** (after the re-review): bytes handed on to a message that is later abandoned or refused
+   are bounded by the three messages of rule 13, not by the count.

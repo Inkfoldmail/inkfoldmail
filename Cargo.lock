@@ -1908,6 +1908,12 @@ dependencies = [
 [[package]]
 name = "inkfold-ingest"
 version = "0.0.0"
+dependencies = [
+ "inkfold-evp",
+ "inkfold-wire",
+ "proptest",
+ "tokio",
+]
 
 [[package]]
 name = "inkfold-jmap"

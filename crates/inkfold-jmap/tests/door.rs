@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 
 use inkfold_jmap::{
-    AllowedCall, Caller, DeviceStanding, Handlers, Method, RequestRefusal, Role, serve,
+    AdminCall, AllowedCall, Caller, DeviceStanding, Handlers, Method, RequestRefusal, Role, serve,
 };
 use inkfold_wire::{
     Answer, Arguments, Budget, ChangesArgs, EmailId, Error, FixedBytes, Get, MethodErrorType,
@@ -323,6 +323,288 @@ fn a_method_outside_the_list_is_refused() {
         }
     }
     assert_eq!(store.touched, []);
+}
+
+const ADMIN: &str = "urn:x-inkfoldmail:admin";
+const ADMIN_SERVED: [&str; 4] = [CORE, SUBMISSION, CRYPTO, ADMIN];
+
+/// The administration methods of SCR-073 that wait for nothing.
+const ADMIN_METHODS: [&str; 5] = [
+    "Account/get",
+    "Account/query",
+    "Account/set",
+    "AuditLog/query",
+    "Domain/get",
+];
+
+/// Administration as `vault-core` will join it, with a judge that knows one rule: a member may not call a `/set`
+/// or a `/revoke`. It notes what it was given.
+#[derive(Default)]
+struct Install {
+    names: Vec<&'static str>,
+    administered: Vec<(String, String, Role, usize)>,
+    handled: Vec<(String, Method)>,
+}
+
+impl Install {
+    fn new(names: &[&'static str]) -> Self {
+        Self {
+            names: names.to_vec(),
+            ..Self::default()
+        }
+    }
+}
+
+impl Handlers for Install {
+    fn handle(&mut self, call: AllowedCall<'_>, _: Arguments) -> Result<Answer, MethodErrorType> {
+        self.handled
+            .push((call.account().to_owned(), call.method()));
+        Ok(empty())
+    }
+
+    fn administers(&self, name: &str) -> bool {
+        self.names.contains(&name)
+    }
+
+    fn administer(
+        &mut self,
+        call: AdminCall<'_>,
+        arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType> {
+        assert_eq!(arguments.text("accountId"), Some("install"));
+        let (name, account) = (call.name().to_owned(), call.account().to_owned());
+        self.administered
+            .push((name, account, call.role(), call.objects()));
+        let writes = call.name().ends_with("/set") || call.name().ends_with("/revoke");
+        if writes && call.role() == Role::Member {
+            return Err(MethodErrorType::Forbidden);
+        }
+        if call.objects() > 256 {
+            return Err(MethodErrorType::RequestTooLarge);
+        }
+        Ok(by_install())
+    }
+}
+
+#[cfg(test)]
+fn by_install() -> Answer {
+    Answer::of(&BTreeMap::from([("by", "install")])).unwrap()
+}
+
+fn administered(name: &str) -> String {
+    format!(r#"["{name}",{{"by":"install"}},"c0"]"#)
+}
+
+/// One call, with these capabilities in `using`, on a server that shows the admin capability too.
+#[cfg(test)]
+fn ask_install(
+    caller: Caller<'_>,
+    using: &[&str],
+    call: String,
+    handlers: &mut impl Handlers,
+) -> String {
+    let body = request(using, &[call]);
+    let mut left = AMPLE;
+    let answer = serve(caller, body.as_bytes(), &mut left, &ADMIN_SERVED, handlers).unwrap();
+    let body = String::from_utf8(answer.finish(&FixedBytes([0; 32])).unwrap()).unwrap();
+    let body = body.strip_prefix(r#"{"methodResponses":["#).unwrap();
+    let (entries, _) = body.rsplit_once(r#"],"sessionState":"#).unwrap();
+    entries.to_owned()
+}
+
+/// The account and the role are the caller's, also if the arguments name others.
+#[test]
+fn a_call_to_install_reaches_administration_as_the_caller() {
+    let others = r#","account":"o2","role":"owner","caller":{"accountId":"o2"}"#;
+    for name in ADMIN_METHODS {
+        for (own, role) in CALLERS {
+            for more in ["", others] {
+                let mut install = Install::new(&ADMIN_METHODS);
+                let call = call(name, Some("install"), more);
+                let answer = ask_install(registered(own, role), &[ADMIN], call, &mut install);
+                let expected = if name == "Account/set" && role == Role::Member {
+                    error("forbidden")
+                } else {
+                    administered(name)
+                };
+                assert_eq!(answer, expected, "{name}, {role:?}");
+                let seen = [(name.to_owned(), own.to_owned(), role, 0)];
+                assert_eq!(install.administered, seen);
+                assert_eq!(install.handled, []);
+            }
+        }
+    }
+}
+
+/// SCR-073, change 2: without the exact id, or without the capability in `using`, no such name exists.
+#[test]
+fn an_administration_method_needs_install_and_the_capability() {
+    for name in ADMIN_METHODS {
+        for (own, role) in CALLERS {
+            let mut install = Install::new(&ADMIN_METHODS);
+            let caller = registered(own, role);
+            let texts = [own, "m2", "", "Install", "install "];
+            let calls = texts.map(|account| call(name, Some(account), ""));
+            let no_text = ["", r#""accountId":["install"]"#, r#""accountId":null"#];
+            let no_text = no_text.map(|more| call(name, None, more));
+            for call in calls.into_iter().chain(no_text) {
+                let answer = ask_install(caller, &ADMIN_SERVED, call.clone(), &mut install);
+                assert_eq!(answer, error("unknownMethod"), "{call}");
+            }
+            for using in [&SERVED[..], &[]] {
+                let call = call(name, Some("install"), "");
+                let answer = ask_install(caller, using, call, &mut install);
+                assert_eq!(answer, error("unknownMethod"), "{name}, {using:?}");
+            }
+            assert_eq!(install.administered, []);
+            assert_eq!(install.handled, []);
+        }
+    }
+}
+
+#[test]
+fn none_of_the_24_methods_reaches_anything_through_install() {
+    for (name, ..) in METHODS {
+        for (own, role) in CALLERS {
+            let mut install = Install::new(&ADMIN_METHODS);
+            let call = call(name, Some("install"), "");
+            let caller = registered(own, role);
+            let answer = ask_install(caller, &ADMIN_SERVED, call, &mut install);
+            assert_eq!(answer, error("forbidden"), "{name}, {role:?}");
+            assert_eq!(install.administered, []);
+            assert_eq!(install.handled, []);
+        }
+    }
+}
+
+/// The one name in both lists (AF-33): the account chooses the list, also when `using` has both capabilities.
+#[test]
+fn device_revoke_means_what_its_account_says() {
+    const NAME: &str = "Device/revoke";
+    let owner = registered("o1", Role::Owner);
+    let handled = format!(r#"["{NAME}",{{}},"c0"]"#);
+    let install = administered(NAME);
+    let forbidden = error("forbidden");
+    let unknown = error("unknownMethod");
+    let before = &ADMIN_METHODS[..];
+    let after = &[NAME][..];
+    for (names, using, account, expected) in [
+        (before, &[CRYPTO][..], "o1", &handled),
+        (before, &[ADMIN], "o1", &unknown),
+        (before, &[CRYPTO, ADMIN], "o1", &handled),
+        (before, &[CRYPTO], "install", &forbidden),
+        (before, &[ADMIN], "install", &unknown),
+        (before, &[CRYPTO, ADMIN], "install", &forbidden),
+        (after, &[CRYPTO], "o1", &handled),
+        (after, &[ADMIN], "o1", &unknown),
+        (after, &[CRYPTO, ADMIN], "o1", &handled),
+        (after, &[CRYPTO], "install", &forbidden),
+        (after, &[ADMIN], "install", &install),
+        (after, &[CRYPTO, ADMIN], "install", &install),
+        (after, &[CRYPTO, ADMIN], "m2", &forbidden),
+    ] {
+        let mut handlers = Install::new(names);
+        let call = call(NAME, Some(account), "");
+        let answer = ask_install(owner, using, call, &mut handlers);
+        assert_eq!(&answer, expected, "{names:?}, {using:?}, {account}");
+        let ran = (handlers.handled.len(), handlers.administered.len());
+        let own = usize::from(*expected == handled);
+        let admin = usize::from(*expected == install);
+        assert_eq!(ran, (own, admin), "{names:?}, {using:?}, {account}");
+    }
+}
+
+/// SCR-061, 1.7: the role before the number. So the door hands the number on and refuses nothing for it.
+#[test]
+fn the_number_of_objects_is_handed_to_administration() {
+    const SET: &str = "Account/set";
+    const GET: &str = "Account/get";
+    const REVOKE: &str = "Device/revoke";
+    let member = registered("m1", Role::Member);
+    let owner = registered("o1", Role::Owner);
+    let ids = |count| format!(r#","ids":[{}]"#, list(count));
+    let set = |update| {
+        let (create, update, destroy) = (members(1), members(update), list(2));
+        format!(r#","create":{{{create}}},"update":{{{update}}},"destroy":[{destroy}]"#)
+    };
+    let too_large = error("requestTooLarge");
+    for (caller, name, more, count, expected) in [
+        (member, SET, set(254), 257, error("forbidden")),
+        (owner, SET, set(254), 257, too_large.clone()),
+        (owner, SET, set(253), 256, administered(SET)),
+        (owner, GET, ids(257), 257, too_large.clone()),
+        (owner, GET, ids(256), 256, administered(GET)),
+        (member, REVOKE, ids(257), 257, error("forbidden")),
+        (owner, REVOKE, ids(257), 257, too_large),
+    ] {
+        let mut install = Install::new(&[SET, GET, REVOKE]);
+        let call = call(name, Some("install"), &more);
+        let answer = ask_install(caller, &[ADMIN], call, &mut install);
+        assert_eq!(answer, expected, "{name}, {count}");
+        assert_eq!(install.administered[0].3, count, "{name}");
+    }
+}
+
+#[test]
+fn inv_4_only_a_registered_device_reaches_administration() {
+    for name in ADMIN_METHODS.into_iter().chain(["Device/revoke"]) {
+        for (own, role) in CALLERS {
+            for (device, refusal) in [
+                (DeviceStanding::Revoked, RequestRefusal::RevokedDevice),
+                (DeviceStanding::NotProven, RequestRefusal::UnprovenDevice),
+            ] {
+                let mut install = Install::new(&[name]);
+                let caller = Caller {
+                    account: own,
+                    role,
+                    device,
+                };
+                let body = request(&[ADMIN], &[call(name, Some("install"), "")]);
+                let mut left = AMPLE;
+                let body = body.as_bytes();
+                let answer = serve(caller, body, &mut left, &ADMIN_SERVED, &mut install);
+                assert_eq!(answer.err(), Some(refusal), "{name}, {role:?}");
+                assert_eq!(left, AMPLE, "{name}, {role:?}");
+                assert_eq!(install.administered, []);
+            }
+        }
+    }
+}
+
+/// A server that does not show the capability has no administration, whatever its handlers say.
+#[test]
+fn administration_needs_the_capability_in_the_session() {
+    let mut install = Install::new(&ADMIN_METHODS);
+    let body = request(&[ADMIN], &[call("Account/get", Some("install"), "")]);
+    let answer = ask(registered("o1", Role::Owner), &body, &mut install);
+    assert_eq!(answer, Err(RequestRefusal::UnknownCapability));
+    assert_eq!(install.administered, []);
+}
+
+/// Handlers that say yes and bring no `administer`.
+struct OnlyYes;
+
+impl Handlers for OnlyYes {
+    fn handle(&mut self, _: AllowedCall<'_>, _: Arguments) -> Result<Answer, MethodErrorType> {
+        Ok(empty())
+    }
+
+    fn administers(&self, _: &str) -> bool {
+        true
+    }
+}
+
+#[test]
+fn handlers_with_the_default_bodies_administer_nothing() {
+    let owner = registered("o1", Role::Owner);
+    let mut store = FakeStore::default();
+    // A yes by default would give `unknownMethod`, from the default of `administer`.
+    let mailbox = call("Mailbox/get", Some("install"), "");
+    let answer = ask_install(owner, &ADMIN_SERVED, mailbox.clone(), &mut store);
+    assert_eq!(answer, error("forbidden"));
+    assert_eq!(store.touched, []);
+    let answer = ask_install(owner, &ADMIN_SERVED, mailbox, &mut OnlyYes);
+    assert_eq!(answer, error("unknownMethod"));
 }
 
 #[test]

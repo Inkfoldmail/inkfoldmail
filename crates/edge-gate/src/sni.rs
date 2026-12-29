@@ -264,4 +264,6 @@ fn host_name(mut extension: Part<'_>, budget: &mut Budget) -> Result<Option<Vec<
 }
 
 #[cfg(test)]
+// Named, so that rustfmt finds it from the fuzz crate too.
+#[path = "sni/tests.rs"]
 mod tests;

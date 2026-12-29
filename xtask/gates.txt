@@ -2,7 +2,7 @@
 # runs `fuzz-smoke` in a job of its own, and a test fails if a gate is in no job (card T01c). A test
 # compares this file with the code, so a gate cannot be dropped, weakened, or stay pending, without a
 # reviewed change here. A gate that skips fails `ci`, unless its line names that reason.
-live fmt: cargo fmt --all --check, and in the fuzz folder of each: inkfold-smtp-codec inkfold-mime-guard inkfold-pgp inkfold-authcheck inkfold-wire inkfold-spool inkfold-envelope inkfold-authsvc inkfold-evp inkfold-crypto inkfold-keybundle inkfold-jmap
+live fmt: cargo fmt --all --check, and in the fuzz folder of each: inkfold-smtp-codec inkfold-mime-guard inkfold-pgp inkfold-authcheck inkfold-wire inkfold-spool inkfold-envelope inkfold-authsvc inkfold-evp inkfold-crypto inkfold-keybundle inkfold-jmap edge-gate
 live clippy: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 live nextest: cargo nextest run --workspace --all-features --locked
 live build-wasm: cargo build --lib --locked --target wasm32-unknown-unknown --package inkfold-wire --package inkfold-crypto --package inkfold-envelope --package inkfold-pgp --package inkfold-keybundle --package inkfold-relay-proto

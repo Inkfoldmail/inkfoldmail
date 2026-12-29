@@ -3,6 +3,7 @@
 
 #![expect(clippy::unused_async_trait_impl, reason = "the fakes answer at once")]
 
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::sync::OnceLock;
 
@@ -208,9 +209,20 @@ fn record(name: &str) -> String {
     }
 }
 
-/// Every TXT answer has as much data as is wanted: the record, and one of no meaning beside it. What does not
-/// fit into 512 bytes comes over TCP (RFC 1035, 4.2.1).
+/// Every TXT answer has as much data as is wanted: the record, and one of no meaning beside it.
 fn large_answers(query: &[u8], tcp: bool) -> Vec<u8> {
+    encoded(query, tcp, |name| {
+        let record = record(name);
+        let rest = "x".repeat(ANSWER.load(Ordering::Relaxed).saturating_sub(record.len()));
+        let mut texts = vec![record, rest];
+        texts.retain(|text| !text.is_empty());
+        Some(texts)
+    })
+}
+
+/// The answer with the TXT records of the name asked for; `None` is "no such name", and so is every other type. What
+/// does not fit into 512 bytes comes over TCP (RFC 1035, 4.2.1).
+fn encoded(query: &[u8], tcp: bool, texts: impl Fn(&str) -> Option<Vec<String>>) -> Vec<u8> {
     let mut labels = Vec::new();
     let mut at = 12;
     while query[at] > 0 {
@@ -226,13 +238,12 @@ fn large_answers(query: &[u8], tcp: bool) -> Vec<u8> {
         }
         [&head, question].concat()
     };
-    if question[question.len() - 3] != 16 {
+    let texts = (question[question.len() - 3] == 16)
+        .then(|| texts(&labels.join(".")))
+        .flatten();
+    let Some(texts) = texts else {
         return head(0x8183, 0);
-    }
-    let record = record(&labels.join("."));
-    let rest = "x".repeat(ANSWER.load(Ordering::Relaxed).saturating_sub(record.len()));
-    let texts = [record, rest];
-    let texts: Vec<_> = texts.iter().filter(|text| !text.is_empty()).collect();
+    };
     let mut answer = head(0x8180, texts.len().try_into().unwrap());
     for text in texts {
         let data: Vec<u8> = text
@@ -256,6 +267,27 @@ fn large_answers(query: &[u8], tcp: bool) -> Vec<u8> {
 struct Last {
     resolver: HickoryResolver,
     sessions: usize,
+}
+
+/// As [`Last`], but it holds the answer to this one question, and others may follow.
+struct HeldAt {
+    resolver: HickoryResolver,
+    sessions: usize,
+    name: String,
+}
+
+impl Resolver for HeldAt {
+    async fn resolve(&self, question: Question<'_>, limit: Duration) -> Answer {
+        let held = matches!(question, Question::Txt(name) if name == self.name);
+        let answer = self.resolver.resolve(question, limit).await;
+        if held {
+            WAITING.fetch_add(1, Ordering::Relaxed);
+            while WAITING.load(Ordering::Relaxed) < self.sessions {
+                tokio::time::sleep(Duration::from_millis(1)).await;
+            }
+        }
+        answer
+    }
 }
 
 impl Resolver for Last {
@@ -310,6 +342,66 @@ fn answers() {
         });
         let sender = format!("MAIL FROM:<a@{SENDER}>");
         at_once(sessions, checker, limits, &sender, message).await;
+        println!("queries over UDP and TCP: {count:?}");
+    });
+    assert_eq!(WAITING.load(Ordering::Relaxed), sessions, "all at once");
+}
+
+/// The TXT records of the names in [`filled`]. A name that is not here does not exist.
+static ZONE: OnceLock<HashMap<String, Vec<String>>> = OnceLock::new();
+
+fn from_the_zone(query: &[u8], tcp: bool) -> Vec<u8> {
+    encoded(query, tcp, |name| ZONE.get().unwrap().get(name).cloned())
+}
+
+/// Eleven SPF records, each of which includes the next and is filled with ` a`, two bytes for a term that takes 64
+/// when it is read. None of these terms is evaluated. The `exp=` of the first is asked for after all eleven were read,
+/// and it is no lookup that RFC 7208 counts.
+fn chain(record_bytes: usize) -> HashMap<String, Vec<String>> {
+    let records = (0..11).map(|n| {
+        let own = match n {
+            0 => "v=spf1 include:i1.example -all exp=why.example".into(),
+            10 => "v=spf1 -all".into(),
+            n => format!("v=spf1 include:i{}.example -all", n + 1),
+        };
+        let terms = fill(" a", record_bytes - own.len());
+        (format!("i{n}.example"), vec![own + &terms])
+    });
+    records.collect()
+}
+
+/// Answers that are built to take as much memory as the limits allow.
+#[test]
+#[ignore = "a measurement, run by hand"]
+fn filled() {
+    static MESSAGE: &str = "From: a@b.example\r\n\r\n";
+    static CHECKER: OnceLock<Checker<HeldAt, MonotonicClock>> = OnceLock::new();
+
+    let sessions = std::env::var("SESSIONS").map_or(25, |value| value.parse().unwrap());
+    ZONE.set(chain(LIMITS.answer_bytes)).unwrap();
+
+    let mut builder = tokio::runtime::Builder::new_current_thread();
+    let runtime = builder.enable_all().build().unwrap();
+    runtime.block_on(async {
+        let (address, count) = server_that(from_the_zone).await;
+        let checker = CHECKER.get_or_init(|| {
+            let resolver = HickoryResolver::new(address, TRY_TIME, RETRIES).unwrap();
+            let name = "why.example.".into();
+            let resolver = HeldAt {
+                resolver,
+                sessions,
+                name,
+            };
+            Checker::new(resolver, MonotonicClock::new()).unwrap()
+        });
+        at_once(
+            sessions,
+            checker,
+            LIMITS,
+            "MAIL FROM:<a@i0.example>",
+            MESSAGE,
+        )
+        .await;
         println!("queries over UDP and TCP: {count:?}");
     });
     assert_eq!(WAITING.load(Ordering::Relaxed), sessions, "all at once");

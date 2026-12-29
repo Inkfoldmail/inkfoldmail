@@ -1048,6 +1048,7 @@ version = "0.0.0"
 name = "edge-keyd"
 version = "0.0.0"
 dependencies = [
+ "inkfold-evp",
  "inkfold-obs",
  "proptest",
  "rustls",

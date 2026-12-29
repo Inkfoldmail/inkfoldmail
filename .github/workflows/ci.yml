@@ -117,7 +117,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install --yes --no-install-recommends musl-tools
 
-      - name: Build statically and run a TLS handshake
+      - name: Build statically, run a TLS handshake and the test with real UIDs
         shell: bash
         run: |
           binary=$(cargo test --release --locked --package edge-keyd --target "$MUSL_TARGET" --no-run --message-format=json \
@@ -129,3 +129,9 @@ jobs:
           grep --quiet 'handshake_with_the_key_in_the_daemon \.\.\. ok$' run.txt
           strip "$binary"
           stat --format '%s bytes, stripped, tests included' "$binary"
+
+          # Root starts the test, and three UIDs without a home folder run the same program again.
+          test=serve::tests::uids::each_real_uid_gets_what_its_role_may_have
+          install --mode 0755 "$binary" /tmp/edge-keyd-tests
+          sudo /tmp/edge-keyd-tests --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt

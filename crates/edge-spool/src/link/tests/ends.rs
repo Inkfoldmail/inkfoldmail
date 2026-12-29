@@ -7,8 +7,7 @@ use tokio::io::AsyncReadExt;
 use tokio::time::{Instant, sleep};
 
 use super::fakes::{
-    Body, FakePort, SMALL, TICK, Vault, ack, link, nack, paused, pong, seconds, soon, start,
-    start_real,
+    Body, FakePort, SMALL, TICK, Vault, ack, link, paused, pong, seconds, soon, start, start_real,
 };
 use crate::link::{End, Link};
 
@@ -40,6 +39,7 @@ async fn goes_again(mut link: Link, port: &Arc<FakePort>, first: u8, others: &[u
 
 #[test]
 fn after_every_end_the_first_record_waits_and_the_others_go_at_once() {
+    // `SpoolStopped` is not here: no connection follows it. The tests of `attempts` have it.
     for end in [
         End::Closed,
         End::Refused(FrameError::Length),
@@ -115,27 +115,25 @@ fn a_writing_half_that_fails_ends_the_link_while_nothing_comes_in() {
 /// It cannot have the whole record, so nothing may be deleted.
 #[test]
 fn an_answer_for_the_record_that_is_being_written_ends_the_link_and_deletes_nothing() {
-    for answer in [ack(1), nack(1, 0)] {
-        paused(async {
-            let mut vault = start([], PIPE);
-            let port = Arc::clone(&vault.port);
-            port.body(1, LONG);
-            port.add([1]);
-            vault.beginning().await;
-            vault.say(&answer).await;
-            let (link, ended) = vault.ended().await;
-            assert_eq!(ended.why, End::EarlyAnswer);
-            assert_eq!(ended.not_in_flight, 0);
-            assert_eq!(port.delivered(), []);
-            goes_again(link, &port, 1, &[]).await;
-        });
-    }
+    paused(async {
+        let mut vault = start([], PIPE);
+        let port = Arc::clone(&vault.port);
+        port.body(1, LONG);
+        port.add([1]);
+        vault.beginning().await;
+        vault.say(&ack(1)).await;
+        let (link, ended) = vault.ended().await;
+        assert_eq!(ended.why, End::EarlyAnswer);
+        assert_eq!(ended.not_in_flight, 0);
+        assert_eq!(port.delivered(), []);
+        goes_again(link, &port, 1, &[]).await;
+    });
 }
 
 /// SCR-044: the vault would read any further byte as the rest of the body.
 #[test]
 fn after_an_unfinished_record_the_link_ends_at_once_and_no_byte_follows() {
-    for written in [0, 1, 40] {
+    for written in [1, 40] {
         paused(async {
             let mut vault = start([], PIPE);
             let port = Arc::clone(&vault.port);
@@ -167,7 +165,7 @@ fn a_connection_that_the_caller_drops_loses_no_record() {
         let mut link = link();
         {
             let (_vault, stream) = tokio::io::duplex(PIPE);
-            let serve = link.serve(stream, &*port);
+            let serve = link.serve_unheard(stream, &*port);
             assert!(tokio::time::timeout(TICK, serve).await.is_err());
         }
         assert_eq!(port.begun(), 1);

@@ -125,6 +125,15 @@ fn system(path: &Path) -> Verdict {
         Err(SystemError::OtherDatabase) => fail(
             "system.db is another database; do not delete it, and put the right file in its place",
         ),
+        // SQLITE_CANTOPEN: no right to read it, or a log without its index.
+        Err(SystemError::Database(Error::Sqlite { code })) if code & 0xff == 14 => fail(
+            "system.db cannot be opened; run doctor as root. If that does not help, only the vault can read \
+             the log beside it: start the vault. Delete no file beside it",
+        ),
+        // SQLITE_BUSY.
+        Err(SystemError::Database(Error::Sqlite { code })) if code & 0xff == 5 => {
+            fail("system.db was changing at each try; run doctor again")
+        }
         Err(_) => absent("system.db", Database::Unreadable),
     }
 }
@@ -145,8 +154,8 @@ fn absent(name: &str, file: Database) -> Verdict {
             format!("{name} is missing; if this vault had accounts, restore a backup")
         }
         Database::HalfMade => format!(
-            "{name} was never made whole: it holds nothing and may be removed; if this vault had accounts, \
-             restore a backup"
+            "{name} was never made whole: it holds nothing and may be removed if the vault is not running; if \
+             this vault had accounts, restore a backup"
         ),
         Database::CutOff => {
             format!("{name} is cut off, and its log beside it is not empty; delete neither")
@@ -223,7 +232,8 @@ fn owners(strangers: Option<usize>) -> Verdict {
 }
 
 /// How many of the entries that must belong to `owner` do not: `system.db` with its two side files, `accounts`
-/// and everything in it. `None` if `accounts` is missing or an entry cannot be looked at. Links are not followed. What is root's by design (SCR-078) lies elsewhere, so an entry of root's counts here too.
+/// and everything in it. `None` if `accounts` is missing or an entry cannot be looked at. Links are not followed.
+/// What is root's by design (SCR-078) lies elsewhere, so an entry of root's counts here too.
 pub(crate) fn strangers(data: &Path, owner: u32) -> Option<usize> {
     fs::symlink_metadata(data.join("accounts")).ok()?;
     let mut open = ["accounts", "system.db", "system.db-wal", "system.db-shm"]

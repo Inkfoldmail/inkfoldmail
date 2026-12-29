@@ -291,7 +291,11 @@ pub struct Look {
 }
 
 /// Looks at the database for `inkfoldmail doctor` and changes no file: it does not migrate, does not
-/// checkpoint, and makes no `-wal` or `-shm`. The vault may be running.
+/// checkpoint, and makes no `-wal` or `-shm`. The vault may be running, in another process: in the process of
+/// an open [`SystemDb`] the two share one index, and this call can change the bytes of the `-shm`.
+///
+/// One exception: if the vault stops between the search for the `-shm` and the open, `SQLite` leaves an empty
+/// `-wal`. It holds nothing, and the next try and the next start of the vault take it for no log.
 ///
 /// [`SystemDb::open`] does all of these. So does a connection that only reads: it makes the two files if they
 /// are missing.
@@ -299,9 +303,9 @@ pub struct Look {
 /// # Errors
 ///
 /// [`Error::NoDatabase`] if the file is missing or holds nothing; [`SystemError::OtherDatabase`];
-/// [`Error::DatabaseNewer`]; [`Error::MigrationLog`]; [`Error::Io`]; or [`Error::Sqlite`], with the code for "cannot open"
-/// (14) also for a log without its `-shm`, which nobody can read without making one, and "busy" (5) if the
-/// vault started or stopped at each try.
+/// [`Error::DatabaseNewer`]; [`Error::MigrationLog`]; [`Error::Io`]; or [`Error::Sqlite`], with the code for
+/// "cannot open" (14) also for a log without its `-shm`, which nobody can read without making one, and "busy"
+/// (5) if the files changed at each try.
 pub fn look(path: &Path) -> Result<Look, SystemError> {
     look_in_steps(path, &mut || {})
 }
@@ -354,7 +358,8 @@ fn files(path: &Path) -> [Option<(u64, Option<std::time::SystemTime>)>; 3] {
 }
 
 fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
-    let mut uri = String::from("file:");
+    // The empty host name keeps the start of a path like `//data` from being read as one.
+    let mut uri = String::from("file://");
     for byte in path.as_os_str().as_bytes() {
         match byte {
             b'/' | b'-' | b'_' | b'.' | b'0'..=b'9' | b'A'..=b'Z' | b'a'..=b'z' => {
@@ -388,7 +393,8 @@ fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
         });
     }
     let (version, whole): (u32, bool) = conn.query_row(
-        "SELECT max(version), min(version)=1 AND max(version)=count(*) FROM main.migration WHERE db=?1",
+        "SELECT max(version), min(version)=1 AND max(version)=count(*) AND count(DISTINCT version)=count(*) \
+         AND min(typeof(version)='integer') FROM main.migration WHERE db=?1",
         [DB],
         |row| row.try_into(),
     )?;

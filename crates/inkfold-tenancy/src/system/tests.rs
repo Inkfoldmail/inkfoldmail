@@ -784,6 +784,10 @@ fn a_look_at_a_closed_database_gives_its_version_and_damage() {
     fs::create_dir(&odd).unwrap();
     fs::rename(dir.file(), odd.join("system.db")).unwrap();
     assert_eq!(look(&odd.join("system.db")), Ok(damaged));
+    // SQLite must not take the first name after two slashes for a host.
+    let doubled = format!("/{}", odd.join("system.db").to_str().unwrap());
+    assert!(doubled.starts_with("//"));
+    assert_eq!(look(Path::new(&doubled)), Ok(damaged));
 }
 
 #[test]
@@ -859,6 +863,25 @@ fn a_look_while_the_vault_starts_looks_again() {
     assert_eq!(found, Err(Error::Sqlite { code }.into()));
 }
 
+/// A read beside the log is of one moment by itself, so a busy vault does not make it "busy".
+#[test]
+fn a_look_while_the_vault_commits_answers_at_the_first_try() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let mut tries = 0;
+    let found = look_in_steps(&dir.file(), &mut || {
+        tries += 1;
+        let before = log_length(&dir);
+        damage(&db, DAMAGE);
+        assert!(log_length(&dir) > before, "the files changed");
+    });
+    let healthy = Look {
+        version: 1,
+        damaged_ids: 0,
+    };
+    assert_eq!((found, tries), (Ok(healthy), 1));
+}
+
 #[test]
 fn a_look_at_what_is_no_whole_system_database_says_why() {
     let none = Err(Error::NoDatabase.into());
@@ -904,6 +927,14 @@ fn a_look_at_what_is_no_whole_system_database_says_why() {
         ),
         (
             "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 0), ('system', 2)",
+            Error::MigrationLog.into(),
+        ),
+        (
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 3), ('system', 3)",
+            Error::MigrationLog.into(),
+        ),
+        (
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 1.5), ('system', 3)",
             Error::MigrationLog.into(),
         ),
     ];

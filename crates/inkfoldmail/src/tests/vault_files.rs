@@ -158,7 +158,7 @@ fn a_database_that_is_missing_half_made_or_cut_off() {
             fs::write(&file, vec![0; length]).unwrap();
             vault.fails(
                 check,
-                &format!("{name} was never made whole: it holds nothing and may be removed"),
+                &format!("{name} was never made whole: it holds nothing and may be removed if the vault is not running"),
             );
         }
         // An empty log holds nothing either.
@@ -209,7 +209,7 @@ fn a_system_database_whose_creation_was_killed_may_be_removed() {
     assert!(fs::metadata(&file).unwrap().len() >= 100);
     vault.fails(
         SYSTEM,
-        "system.db was never made whole: it holds nothing and may be removed",
+        "system.db was never made whole: it holds nothing and may be removed if the vault is not running",
     );
 }
 
@@ -230,6 +230,11 @@ fn a_system_database_that_opens_and_is_wrong() {
     let vault = Vault::healthy();
     fs::write(vault.path("system.db"), [7; 5000]).unwrap();
     vault.fails(SYSTEM, "system.db cannot be read");
+
+    // A copy of a healthy database and its log, without the index.
+    let vault = Vault::healthy();
+    fs::write(vault.path("system.db-wal"), "x").unwrap();
+    vault.fails(SYSTEM, "start the vault");
 }
 
 #[test]

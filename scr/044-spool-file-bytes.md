@@ -65,7 +65,7 @@ in the order of `VspHeader` with nothing between them. Integers are big-endian a
 length of its own: it is what `hdr_len` leaves.**
 
 *Worked out:* the other fields take 1 + 16 + 16 + 64 + 4 + 16 = 117 bytes. So `routing` has `hdr_len` − 117 bytes, a
-`hdr_len` below 117 is refused, and `routing` has at most 65,535 − 117 = 65,418 bytes. No accepted text gives a smaller bound.
+version 1 file with a `hdr_len` below 117 is refused, and `routing` has at most 65,535 − 117 = 65,418 bytes. No accepted text gives a smaller bound.
 
 *Why big-endian:* SCR-036, decision 1, has it for `len`, and SCR-007, Change 2, for the integers of signed bytes. The 16
 bytes of the account are those of SCR-036, decision 6.
@@ -82,7 +82,7 @@ bytes of the account are those of SCR-036, decision 6.
 ### 2. `ver` is 1, and it stands at the same place for ever
 
 **`ver` is `0x01`. The magic, `hdr_len` and `ver` keep their place and form in every version, so `ver` is always the
-seventh byte. A reader refuses any other value. The request that brings a new value says how the files of the
+seventh byte. A reader looks at it before it judges `hdr_len` or any other field, and refuses any other value. The request that brings a new value says how the files of the
 version before it that still wait are read.**
 
 - *The value.* No text gives it. B5.2 has "`ver 0x01`" for the envelope and "`v: 1`" for the routing record. *Judgment*: the
@@ -102,7 +102,7 @@ byte before it, from the first byte of the magic to the last byte of `previews`.
 - *Plain or keyed.* The sentence says `blake3` and no more. Where the spec means a keyed use it says so: B5.2 step 7 has
   "a BLAKE3 hash keyed with `derive_key("inkfoldmail/v1/edge-seal")`". The smallest reading is plain (*judgment*).
 - *The length.* **No sentence gives it.** 32 bytes is the length of a hash in the crate `blake3` (*observed* in the
-  source of version 1.8.9, `OUT_LEN`). *Judgment*: take it whole. A shorter one saves a few bytes and needs a reason.
+  source of version 1.8.9, `OUT_LEN`; that is the copy found on this machine, and gate G3 has chosen no version). *Judgment*: take it whole. A shorter one saves a few bytes and needs a reason.
 - *The input.* Every byte before it, so that any changed byte shows.
 
 **What it proves.** It finds damage: a cut file, a changed byte, a part that is missing. **It does not prove who wrote the
@@ -145,8 +145,8 @@ renames or changes the file.** The file length is compared in 64-bit numbers bef
 
 | Refused | Reported as | What it protects (B1.2) |
 |---|---|---|
-| A wrong magic, or a `hdr_len` below 117 | damaged | INV-5: nothing is read on the word of a file that is not ours |
-| Another `ver` | unknown version | INV-5: no field is read whose bound is not known |
+| A wrong magic, or, once `ver` is seen to be 1, a `hdr_len` below 117 | damaged | INV-5: nothing is read on the word of a file that is not ours |
+| Another `ver` | unknown version | INV-5: no field is read whose bound is not known (*judgment*). The nearer rule is B7's |
 | Ids in the header that are not those of the name | damaged | No invariant in so many words. INV-11 is the nearest, and its text is about databases. The rule keeps an `Ack` for one pair from ending the record of another (SCR-042: "An `Ack` ends the taken record of this opening that has its id") |
 | A file that is shorter or longer than 4 + 2 + `hdr_len` + the sum of `lens` + 32 bytes | damaged | INV-5: `lens` cannot make the reader read or reserve more than the file has |
 | A wrong trailer | damaged | No invariant. It serves FR-2 ("seal and deliver to the vault at least once"): damaged bytes are no delivery (*judgment*) |
@@ -155,6 +155,11 @@ renames or changes the file.** The file length is compared in 64-bit numbers bef
 down". The sender had its `250`. No invariant in B1.2 says that accepted mail is not lost. SCR-042, change 3, has the
 same rule for renames, and card T14a for deletions. The report names no id (INV-7).
 
+- *A choice: the whole check comes before the first byte is handed out.* The trailer is last, so the file is read once to check
+  it. Recommended (*judgment*, medium confidence). Then either it is read again to be sent, up to 75,563,045 bytes
+  (decision 7), or it is held in memory against the budget of B1.3; that is T14, OP-18. *The other way:* send while checking and
+  break off at a wrong trailer. It saves the second read, and each damaged file closes the link (SCR-036, decision 4: a frame
+  whose rest does not arrive). What would change it: delivery in pieces (AF-03), where the last piece could carry the verdict.
 - *Not taken:* to deliver a damaged file with a mark. No EVP frame has a place for one.
 - *Not taken:* to move it to a directory of its own. That is the rename that SCR-042 forbids.
 - *Cost.* A refused file uses space until somebody ends it. Who may do that is not settled (T14, OP-13).
@@ -183,7 +188,7 @@ after the last sealed byte.
   frame, so a record above this can never be sent, and it would have had its `250`.
 - *This is necessary and not sufficient.* `Deliver` also carries the ids, `routing`, `edge_sig` and `seal_epoch`, and its
   bytes are not fixed. A record just below the line can still be too large for the frame. SCR-004 owes the exact bound.
-- *It refuses no message that B5.1 allows*, as far as the texts go: SCR-036 has the largest bucket as 64 MiB, and "72 MiB less
+- *It refuses no message that B5.1 allows, if the previews and the envelope stay small.* No text bounds them. SCR-036 has the largest bucket as 64 MiB, and "72 MiB less
   64 MiB leaves 8,388,608 bytes for everything else in the record".
 - *The writer and not the reader.* A reader with this limit could strand accepted mail if the number is ever lowered. The
   reader is bound by the length of the file (decision 5) and by its `Budget`.
@@ -225,7 +230,7 @@ After the structure `VspHeader`, which stays:
 > The header is complete before the first byte of the file is written. A record whose `lens` add up to more than 72 MiB
 > (75,497,472 bytes) is not stored.
 >
-> A reader refuses a file with a wrong magic, a `hdr_len` below 117, another `ver`, ids that are not those of its name, a
+> A reader refuses a file with a wrong magic, another `ver`, a `hdr_len` below 117, ids that are not those of its name, a
 > length other than the one that `hdr_len` and `lens` give, or a wrong trailer. It hands out no byte of a part before all of this is
 > checked. A refused file is reported and kept: it is not deleted, renamed or changed.
 
@@ -308,7 +313,7 @@ An empty `routing` and empty parts are no record of real mail. The spool does no
 2. A round trip with proptest: any header, any four parts.
 3. File 1 cut after each of its bytes, and with one byte more, is refused.
 4. Each byte of file 1 changed to every other value is refused.
-5. With the trailer computed again, each line of the table in decision 5 is refused by itself: a wrong magic; `hdr_len` of 116, and
+5. With the trailer computed again, each line of the table in decision 5 is refused by itself: a wrong magic; `hdr_len` of 116 and of 1, and
    one too small and one too large; `ver` 0, 2 and 255; each id with one bit changed; `lens` whose sum is one off; four times the largest
    `u32`.
 6. After each refusal the file is there with the same bytes and the same name.
@@ -345,7 +350,7 @@ An empty `routing` and empty parts are no record of real mail. The spool does no
 - The exact largest record that fits a frame, and anything about EVP frames.
 - Where the sealed record waits before the file is begun (T12c; T14, OP-14).
 - What ends a refused file, and who may do it (T14, OP-13).
-- Whether a file is read twice, once to check and once to send (T14, OP-18).
+- Whether a checked file is read again to be sent, or held in memory (T14, OP-18). That it is checked first is decision 5.
 
 ## Not checked
 

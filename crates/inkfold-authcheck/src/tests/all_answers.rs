@@ -1,6 +1,7 @@
 //! The one bound for all DNS answers of a message (INV-5, card T10c).
 
 use super::*;
+use std::fmt::Write as _;
 
 /// SPF for `bounce.example`, with this bound, and what it used.
 fn mail(dns: &FakeDns, client: &str, all_answers: usize) -> (SpfResult, Used) {
@@ -10,8 +11,8 @@ fn mail(dns: &FakeDns, client: &str, all_answers: usize) -> (SpfResult, Used) {
         ..WIDE
     };
     let envelope = envelope(client, "mx.example", "joe@bounce.example");
-    let checked = wait(checker.check_envelope(envelope, limits));
-    (checked.spf().result, checked.used())
+    let first = wait(checker.check_envelope(envelope, limits));
+    (first.spf().result, first.used())
 }
 
 const TOO_LARGE: SpfResult = SpfResult::Stopped(Stop::AnswerSize);
@@ -159,12 +160,14 @@ fn many_signatures() -> String {
     for set in 1..=50 {
         let chain = if set == 1 { "none" } else { "pass" };
         let of_the_set = format!("i={set}; a=rsa-sha256; d=arc.example; s=s{set}; b=YQ==");
-        fields += &format!(
+        write!(
+            fields,
             "ARC-Seal: {of_the_set}; cv={chain}\r\n\
              ARC-Message-Signature: {of_the_set}; c=relaxed/relaxed; h=from; \
              bh=UrA8rmgY3eNBotmDWtzAmHyn5RyZv8Gea45sNGsP0zw=\r\n\
              ARC-Authentication-Results: i={set}; arc.example; none\r\n"
-        );
+        )
+        .unwrap();
     }
     let others = (1..16).map(|number| sign(&format!("d{number}.example"), PLAIN));
     sign("bank.example", PLAIN) + &others.collect::<String>() + &fields + PLAIN
@@ -313,10 +316,10 @@ fn inv_5_slow_answers_end_in_time() {
         };
         let checker = Checker::new(&dns, &dns).unwrap();
         let envelope = envelope(CLIENT, "mx.example", "joe@bounce.example");
-        let checked = wait(checker.check_envelope(envelope, limits));
-        assert_eq!(checked.spf().result, SpfResult::Stopped(Stop::Time));
-        assert_eq!(checked.used().queries, 5);
-        assert!(checked.used().time < most);
+        let first = wait(checker.check_envelope(envelope, limits));
+        assert_eq!(first.spf().result, SpfResult::Stopped(Stop::Time));
+        assert_eq!(first.used().queries, 5);
+        assert!(first.used().time < most);
     }
     let dns = FakeDns {
         delay,
@@ -424,7 +427,9 @@ fn ordinary_mail_fits_the_bound_of_the_edge() {
         }
         record
     };
-    let includes: String = (0..10).map(|n| format!(" include:i{n}.example")).collect();
+    let includes = (0..10).fold(String::new(), |terms, n| {
+        terms + &format!(" include:i{n}.example")
+    });
     let mut dns = FakeDns::new([(
         "bounce.example",
         txt(&networks(&("v=spf1".to_owned() + &includes))),

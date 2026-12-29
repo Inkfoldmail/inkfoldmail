@@ -13,7 +13,7 @@ mod units;
 
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{Read, Write as _};
+use std::io::{ErrorKind, Read, Write as _};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
@@ -145,9 +145,10 @@ impl Place {
         Settings {
             uid: self.uid(),
             connections: 16,
-            idle: GUARD,
-            frame: GUARD,
-            answer: GUARD,
+            // Longer than the client waits, so that a deadline is never taken for a refusal.
+            idle: GUARD * 2,
+            frame: GUARD * 2,
+            answer: GUARD * 2,
         }
     }
 
@@ -336,8 +337,10 @@ impl Core {
 
     fn hear(&mut self) -> Got {
         let mut len = [0; 4];
-        // A connection that was closed with unread bytes in it can end with an error.
-        if self.0.read_exact(&mut len).is_err() {
+        if let Err(error) = self.0.read_exact(&mut len) {
+            // A connection that was closed with unread bytes in it can end with an error. A silence is no end.
+            let silent = [ErrorKind::WouldBlock, ErrorKind::TimedOut].contains(&error.kind());
+            assert!(!silent, "neither an answer nor the end");
             return Got::Closed;
         }
         let mut bytes = len.to_vec();

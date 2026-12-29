@@ -80,12 +80,14 @@ fn try_lock(directory: &Path, owner: u32, group: u32) -> Result<Held, Refused> {
     check(&directory, owner, group)?;
     let lock = File::open(&directory)?;
     lock.try_lock()?;
-    Ok(Held {
+    let held = Held {
         directory,
         owner,
         group,
         lock,
-    })
+    };
+    held.in_its_place()?;
+    Ok(held)
 }
 
 impl Held {
@@ -97,12 +99,19 @@ impl Held {
         Ok(socket)
     }
 
-    fn try_bind(self) -> Result<(UnixListener, File), Refused> {
-        // The lock has to be on the directory that lies there now, not on one that was there before.
+    /// The lock has to be on the directory that lies there now, not on one that was there before.
+    fn in_its_place(&self) -> Result<(), Refused> {
         let locked = self.lock.metadata()?;
-        if check(&self.directory, self.owner, self.group)? != (locked.dev(), locked.ino()) {
-            return Err(Refused::BadDirectory);
+        if check(&self.directory, self.owner, self.group)? == (locked.dev(), locked.ino()) {
+            Ok(())
+        } else {
+            Err(Refused::BadDirectory)
         }
+    }
+
+    fn try_bind(self) -> Result<(UnixListener, File), Refused> {
+        // Again, because the database was opened since.
+        self.in_its_place()?;
         let path = self.directory.join(NAME);
         let address = SocketAddr::from_pathname(&path).map_err(|_| Refused::PathTooLong)?;
         match fs::symlink_metadata(&path) {

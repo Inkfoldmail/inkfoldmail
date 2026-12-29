@@ -232,6 +232,9 @@ fn each_check_refuses_alone_behind_a_right_trailer() {
         assert!(is_unknown_version(&file_1_with(6, &[ver])));
     }
     assert!(is_unknown_version(&file_1_with(4, &[0, 1, 2])));
+    // A header that the file cannot hold is damage before it is charged.
+    let result = check_file(&file_1_with(4, &[255, 255]), &mut Budget::new(0));
+    assert!(matches!(result, Err(Error::Damaged)));
     // Seven bytes are enough to see the version, and six are not.
     assert!(is_unknown_version(b"VSP1\x00\x75\x02"));
     assert!(is_damaged(b"VSP1\x00\x75"));

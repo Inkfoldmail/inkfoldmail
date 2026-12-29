@@ -6,6 +6,8 @@
 use std::process::ExitCode;
 
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
+// Not in the file, where a macro makes the enum and lets no other attribute in.
+#[expect(clippy::enum_variant_names, reason = "the names of the frames")]
 mod callers;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod dkim;

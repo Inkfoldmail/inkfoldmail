@@ -10,7 +10,6 @@ inkfold_obs::claim_carries_no_mail_data! {
 
 inkfold_obs::claim_carries_no_mail_data! {
     /// What a request asks for.
-    #[expect(clippy::enum_variant_names, reason = "the names of the frames")]
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub enum Operation { SignTls, SignSeal, SignDkim }
 }

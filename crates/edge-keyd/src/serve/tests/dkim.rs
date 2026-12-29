@@ -126,8 +126,7 @@ fn sha256(bytes: &[u8]) -> String {
     let hash = aws_lc_rs::digest::digest(&aws_lc_rs::digest::SHA256, bytes);
     hash.as_ref()
         .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect()
+        .fold(String::new(), |text, byte| text + &format!("{byte:02x}"))
 }
 
 #[test]
@@ -458,6 +457,50 @@ fn one_key_that_fails_gives_failed_and_not_one_field() {
     }
 }
 
+/// As the provider's Ed25519 call does when the library fails.
+#[derive(Debug)]
+struct Panics;
+
+impl Signer for Panics {
+    fn sign(&self, _: &[u8]) -> Result<Vec<u8>, rustls::Error> {
+        panic!("a panic for the test")
+    }
+
+    fn scheme(&self) -> SignatureScheme {
+        SignatureScheme::ED25519
+    }
+}
+
+#[test]
+fn a_library_that_ends_the_task_closes_the_connection_and_frees_its_place() {
+    let rsa = Box::new(FakeSigner::default());
+    let domain = Domain::with(
+        DOMAIN.into(),
+        ("one".into(), Box::new(Panics)),
+        ("two".into(), rsa),
+    );
+    let domains = Domains::new(vec![domain.ok().unwrap()]).unwrap();
+    let audit = FakeAudit::default();
+    let running = start_at(
+        SystemTime::now,
+        IpcFrames,
+        P256.load(7),
+        domains,
+        audit,
+        |settings| {
+            as_edge_out(settings);
+            settings.edge_out.connections = 1;
+        },
+    );
+    let mut client = running.connect();
+    assert_eq!(client.ask_dkim(&example()), DkimReply::Closed);
+    assert_eq!(running.entries(), []);
+    let reply = running
+        .connect()
+        .ask_dkim(&dkim_frame("a.b", FIELDS.as_bytes()));
+    assert_eq!(reply, DKIM_WRONG_VALUE);
+}
+
 #[test]
 fn a_clock_without_a_date_gives_failed_and_no_key_is_used() {
     let clocks: [fn() -> SystemTime; 2] = [
@@ -501,7 +544,7 @@ fn inv_5_the_role_says_how_large_a_request_may_be() {
     let largest = dkim_frame(DOMAIN, format!("from:{value}\r\n").as_bytes());
     assert!(matches!(client.ask_dkim(&largest), DkimReply::Fields(_)));
     let long = "a".repeat(253);
-    let largest = dkim_frame(&long, &[b'x'; 65_536]);
+    let largest = dkim_frame(&long, &vec![b'x'; 65_536]);
     assert_eq!(largest.len(), 65_831);
     assert_eq!(client.ask_dkim(&largest), DKIM_WRONG_VALUE);
     assert_eq!(

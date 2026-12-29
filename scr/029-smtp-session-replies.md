@@ -1,11 +1,11 @@
 # SCR-029: The replies of the SMTP session that B5.1 does not give
 
-- Status: working reading, not accepted. Submitted to the CEO on 2026-12-28. Until accepted it is the CTO's working reading: card T12a is built on it, and its pull request does not merge before the CEO's yes
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-28, after two Fable 5.2 checks (the first draft, then the corrected text) and the CTO's read of the whole text. Card T12a is built on it. `spec/SPEC.md` is not edited here: the text below is what B5.1 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2), drafted by an agent
 - Spec sections changed: B5.1
 - Protected parts touched: the SMTP rules (B0.9)
-- Human review needed: CEO only
+- Human review needed: none beyond the CTO. No cryptography is touched
 - Sources: card T12, points OP-2 and OP-3; a check of its reply table against the RFC texts; the texts in `vectors/third-party/smtp/`; the merged `inkfold-smtp-codec`; SCR-024
 
 ## Summary
@@ -171,6 +171,9 @@ transaction may be aborted by the RSET, a new EHLO, or the QUIT command."
 **After a refused last chunk the transaction is over, and the next `MAIL` is accepted.** That is so whatever the
 refusal was: `552`, `503`, `451` or `452`. The codec has reset the message at that boundary, and both sides agree
 where the chunk ended. It is the same as after `DATA`.
+**The session calls the codec's `reset_message` at every accepted `EHLO`, `HELO` and `MAIL`.** The codec resets itself
+only at a last chunk, at `RSET` and at the end of `DATA`. Without the call, a chunk that did not fit followed by `EHLO`
+in the place of `RSET` would give the next message a `552`, however small it is.
 RFC 3030 §2 leaves the state open: "The resulting state from a failed BDAT command is indeterminate. A RSET
 command MUST be issued to clear the transaction before additional commands may be sent." The second sentence is a
 duty of the client. That RFC 3030 wins here over the "same state" of RFC 5321 §4.1.4 is *judgment*, and so is the
@@ -186,7 +189,9 @@ too large, a `BDAT` out of place and a `BDAT` in a failed transaction. Nothing s
 `RSET`, `EHLO` or TLS.
 Past the bound the session answers and closes. If the `DATA` or the chunk being dropped is refused for its size,
 the reply is `552 5.3.4`, so an honest sender learns at once that the message is too large for ever. In every other
-case, a chunk that gets `503` included, it is `421 4.3.0`.
+case, a chunk that gets `503` included, it is `421 4.3.0`. Also when the bound is passed in a later chunk of a message
+whose first refused chunk already had its `552`. A chunk that is read whole and refused only at its end (rows 21 and 34)
+counts as dropped.
 RFC 3030 §2: "the receiver-SMTP MUST accept and discard the associated message data before sending the appropriate
 5XX or 4XX code". That sentence has no upper bound, so the close is a departure, and *judgment*. The codec follows a
 chunk of any size it can count, so without a bound one `BDAT` could go on for ever. The `552` with a close departs
@@ -230,7 +235,9 @@ and the limit of 100. After them the reply is `250 2.1.5`, never `550` or `451`,
 path goes to `Messages` with the other recipients. Whose mailbox it is, is for T12c, and so is `Postmaster` with one
 of our domains, which is an ordinary path here.
 *Cost:* the edge accepts a recipient before it knows that a mailbox stands behind it. If that one has no valid
-KeyBundle at the end, row 21 refuses the message for everybody.
+KeyBundle at the end, row 21 refuses the message for everybody. Until card T12c gives `<Postmaster>` a mailbox, that is
+the fate of every message that names it: `250` at `RCPT`, then `451` at the end, each time the sender tries. This is
+accepted for the time before T12c, and no install carries mail before it.
 
 **12. Limits on sessions and messages answer `421`.** Too many sessions, or too many from one network: `421` as
 the opening line, then close. A fourth message: `421` at `MAIL`, then close. A deadline: `421`, then close. The
@@ -278,7 +285,7 @@ early bytes noticed (row 37), and only so can message bytes never be read as com
 rule. The codec's `SPEC.md` asks for it.
 *Cost:* bytes that the system has not yet delivered when the session looks cannot be noticed.
 
-**19. The session checks no more of a path than row 19 says.** Any other bytes between `<` and `>` are taken as they
+**19. The session checks no more of a path than row 19 and rules 4 and 11 say.** Any other bytes between `<` and `>` are taken as they
 are. A `MAIL` with such a path gets `250 2.1.0`, and a `RCPT` gets what the lookup answers. *Judgment:* the address
 parser is a card of its own (card T12, OP-10), and a second one here would be a second reading of one address.
 *Cost:* until that card, a sender with bad syntax is accepted.
@@ -302,7 +309,8 @@ The costs of a rule stand under it. These come from several rules together, or f
 
 Under "States", added:
 
-> `HELO` is accepted in the place of `EHLO`. After it no extension is in force.
+> `HELO` is accepted in the place of `EHLO`. After it `MAIL` and `RCPT` take no parameter, and `STARTTLS` and `BDAT` are
+> refused. Enhanced codes stay.
 
 Under "Extensions advertised", added:
 
@@ -324,8 +332,8 @@ Under "Smuggling defence (MUST)", in place of the line on bytes pipelined after 
 
 After "Smuggling defence (MUST)", added:
 
-> **Replies.** Every reply that T12a sends is a row of the table in SCR-029, and its rules apply. A reply for
-> another case is added by a change request.
+> **Replies.** Every reply of the session for a case of the table in SCR-029 is that row, and its rules apply. A reply
+> for another case is added by a change request.
 
 ## Replies of later cards, not in this table
 
@@ -345,14 +353,11 @@ request. No code is proposed here; where a text has one, it is named.
 - A sender domain with a null MX. RFC 7505 §4.1 names `550` and `5.7.27`, as a `SHOULD`.
 - A planned shutdown of the edge.
 
-## Options
+## Decision
 
-1. **Accept all.** T12a merges on its own evidence.
-2. **Accept all but named rows or rules.** Name them by number. The replies stand in one table in the code, so a
-   changed code is one line. A changed rule 4, 6, 7, 11 or 13 changes behaviour and tests.
-
-The CTO recommends option 1 (*judgment*, medium confidence). What would change this: an interoperability run in
-which a real client fails on one of these replies.
+All rows and rules are accepted as written (the CTO, under the CEO's delegation; *judgment*, medium confidence). The
+replies stand in one table in the code, so a changed code is one line. What would reopen a row: an interoperability
+run in which a real client fails on it.
 
 ## Effects elsewhere
 

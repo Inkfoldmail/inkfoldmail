@@ -125,7 +125,19 @@ impl Vault {
         }
     }
 
-    /// Waits until so many requests are past row 15.
+    /// Waits until so many requests have come to row 15a, where they wait. Only for `on_one_thread`: the password
+    /// request has its turn behind the readers of the others.
+    async fn until_waiting(&self, count: usize) {
+        self.until_read(count).await;
+        let password = Request::new("POST", "/auth/password/start");
+        let password = password
+            .with("Content-Type", "application/json")
+            .body("abc");
+        // It has a small share, and no more than that is free.
+        assert_eq!(short(&self.ask(&password).await), (OK, 2 * EIGHT));
+    }
+
+    /// Waits until so many bodies are read.
     async fn until_read(&self, count: usize) {
         let read = |call: &Call| matches!(call, Call::Read(_));
         self.world.until(count, read).await;
@@ -134,6 +146,17 @@ impl Vault {
 
 fn short(reply: &Reply) -> (&str, usize) {
     (&reply.status, reply.body.len())
+}
+
+/// One thread for everything that blocks.
+fn on_one_thread(work: impl Future<Output = ()>) {
+    let mut builder = tokio::runtime::Builder::new_current_thread();
+    let runtime = builder
+        .enable_all()
+        .max_blocking_threads(1)
+        .build()
+        .unwrap();
+    runtime.block_on(async { timeout(Duration::from_mins(1), work).await.unwrap() });
 }
 
 const OK: &str = "HTTP/1.1 200 OK";
@@ -290,13 +313,7 @@ fn a_body_that_is_read_too_long_is_a_fault_and_keeps_its_place_and_its_share() {
 #[test]
 fn work_that_has_not_begun_does_not_begin_after_its_connection() {
     for leaves in [false, true] {
-        let mut builder = tokio::runtime::Builder::new_current_thread();
-        let runtime = builder
-            .enable_all()
-            .max_blocking_threads(1)
-            .build()
-            .unwrap();
-        let test = async {
+        on_one_thread(async {
             let gate = Gate::default();
             let busy = Mutex::new(Some(gate.clone()));
             let world = World {
@@ -336,8 +353,7 @@ fn work_that_has_not_begun_does_not_begin_after_its_connection() {
             assert!(!calls.iter().any(is_work), "{leaves}: {calls:?}");
             drop(idle);
             vault.until_all_is_free("mine").await;
-        };
-        runtime.block_on(async { timeout(Duration::from_mins(1), test).await.unwrap() });
+        });
     }
 }
 
@@ -389,18 +405,12 @@ fn an_account_holds_one_answers_share_and_only_the_length_of_the_answer() {
 
 #[test]
 fn a_body_is_taken_while_an_answer_waits() {
-    on_loopback(async {
+    on_one_thread(async {
         let world = long_answers(2 * EIGHT);
         let vault = Vault::with(world, limits(ONE_REQUEST, LONG)).await;
         let first = vault.stuck(of("a", api())).await;
         let mut second = vault.send(&of("b", api())).await;
-        vault.until_read(2).await;
-        // It has a small share, and no more than that is free: 2,097,152 bytes.
-        let password = Request::new("POST", "/auth/password/start")
-            .with("Content-Type", "application/json")
-            .body("abc");
-        let reply = vault.ask(&password).await;
-        assert_eq!(short(&reply), (OK, 2 * EIGHT));
+        vault.until_waiting(2).await;
         drop(first);
         assert_eq!(short(&second.reply().await), (OK, 2 * EIGHT));
         // It was asked once more who it is, because it had waited.
@@ -414,18 +424,19 @@ fn a_body_is_taken_while_an_answer_waits() {
 
 #[test]
 fn whoever_loses_the_right_while_an_answer_waits_gets_the_reason_and_nothing_runs() {
-    on_loopback(async {
+    on_one_thread(async {
         for (ended, refusal) in endings() {
             let world = long_answers(2 * EIGHT);
             let vault = Vault::with(world, limits(ONE_REQUEST, LONG)).await;
             let first = vault.stuck(of("a", api())).await;
             let mut second = vault.send(&of("b", api())).await;
-            vault.until_read(2).await;
+            vault.until_waiting(2).await;
             *vault.world.ended.lock().unwrap() = Some(ended);
             drop(first);
             assert_eq!(second.reply().await, refusal, "{ended:?}");
             let calls = vault.world.calls();
-            assert_eq!(calls.iter().filter(|call| is_work(call)).count(), 1);
+            // Of the first and of the password.
+            assert_eq!(calls.iter().filter(|call| is_work(call)).count(), 2);
             // Its share is free again.
             *vault.world.ended.lock().unwrap() = None;
             assert_eq!(short(&vault.ask(&api()).await), (OK, 2 * EIGHT));
@@ -435,7 +446,7 @@ fn whoever_loses_the_right_while_an_answer_waits_gets_the_reason_and_nothing_run
 
 #[test]
 fn a_last_question_that_hangs_ends_and_frees_the_share() {
-    on_loopback(async {
+    on_one_thread(async {
         let limits = Limits {
             check: SHORT,
             ..limits(ONE_REQUEST, LONG)
@@ -447,7 +458,7 @@ fn a_last_question_that_hangs_ends_and_frees_the_share() {
         let vault = Vault::with(world, limits).await;
         let first = vault.stuck(of("a", api())).await;
         let mut second = vault.send(&of("b", api())).await;
-        vault.until_read(2).await;
+        vault.until_waiting(2).await;
         drop(first);
         assert_eq!(second.reply().await, fault());
         assert_eq!(short(&vault.ask(&api()).await), (OK, 2 * EIGHT));

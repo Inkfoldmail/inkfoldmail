@@ -55,135 +55,36 @@ fn with_a_full_house(work: impl Future<Output = ()>) {
 
 #[test]
 fn settings_refuse_zero_and_what_the_library_would_panic_on() {
-    let start = Limits::START;
-    let made = |limits| Settings::new("https://vault.example.org".into(), limits).is_some();
-    assert!(made(start));
-    let hour = Duration::from_hours(1);
-    let over = hour + Duration::from_nanos(1);
-    for (limits, fits) in [
-        (Limits { head: 0, ..start }, false),
-        (
-            Limits {
-                head: 16_384,
-                ..start
-            },
-            true,
-        ),
-        (
-            Limits {
-                head: 16_385,
-                ..start
-            },
-            false,
-        ),
-        (Limits { fields: 0, ..start }, false),
-        (
-            Limits {
-                fields: 8_192,
-                ..start
-            },
-            true,
-        ),
-        (
-            Limits {
-                fields: 8_193,
-                ..start
-            },
-            false,
-        ),
-        (
-            Limits {
-                buffer: 8_191,
-                ..start
-            },
-            false,
-        ),
-        (
-            Limits {
-                buffer: 8_192,
-                ..start
-            },
-            true,
-        ),
-        (
-            Limits {
-                buffer: 65_536,
-                ..start
-            },
-            true,
-        ),
-        (
-            Limits {
-                buffer: 65_537,
-                ..start
-            },
-            false,
-        ),
-        (
-            Limits {
-                read: Duration::ZERO,
-                ..start
-            },
-            false,
-        ),
-        (
-            Limits {
-                read: hour,
-                ..start
-            },
-            true,
-        ),
-        (
-            Limits {
-                read: over,
-                ..start
-            },
-            false,
-        ),
-        (
-            Limits {
-                write: Duration::ZERO,
-                ..start
-            },
-            false,
-        ),
-        (
-            Limits {
-                write: hour,
-                ..start
-            },
-            true,
-        ),
-        (
-            Limits {
-                write: over,
-                ..start
-            },
-            false,
-        ),
-        (
-            Limits {
-                connections: 0,
-                ..start
-            },
-            false,
-        ),
-        (
-            Limits {
-                connections: 1,
-                ..start
-            },
-            true,
-        ),
-        (
-            Limits {
-                connections: usize::MAX,
-                ..start
-            },
-            false,
-        ),
-    ] {
-        assert_eq!(made(limits), fits, "{limits:?}");
+    const HOUR: Duration = Duration::from_hours(1);
+    const OVER: Duration = Duration::from_nanos(3_600_000_000_001);
+    type Change = fn(&mut Limits);
+    let table: [(Change, bool); 20] = [
+        (|_| {}, true),
+        (|limits| limits.head = 0, false),
+        (|limits| limits.head = 16_384, true),
+        (|limits| limits.head = 16_385, false),
+        (|limits| limits.fields = 0, false),
+        (|limits| limits.fields = 8_192, true),
+        (|limits| limits.fields = 8_193, false),
+        (|limits| limits.buffer = 8_191, false),
+        (|limits| limits.buffer = 8_192, true),
+        (|limits| limits.buffer = 65_536, true),
+        (|limits| limits.buffer = 65_537, false),
+        (|limits| limits.read = Duration::ZERO, false),
+        (|limits| limits.read = HOUR, true),
+        (|limits| limits.read = OVER, false),
+        (|limits| limits.write = Duration::ZERO, false),
+        (|limits| limits.write = HOUR, true),
+        (|limits| limits.write = OVER, false),
+        (|limits| limits.connections = 0, false),
+        (|limits| limits.connections = 1, true),
+        (|limits| limits.connections = usize::MAX, false),
+    ];
+    for (change, fits) in table {
+        let mut limits = Limits::START;
+        change(&mut limits);
+        let settings = Settings::new("https://vault.example.org".into(), limits);
+        assert_eq!(settings.is_some(), fits, "{limits:?}");
     }
 }
 
@@ -424,7 +325,7 @@ fn inv_7_nothing_of_a_request_is_in_an_answer_or_in_the_log() {
     logged("");
     inkfold_obs::warn!("the sink of the test");
     assert!(logged("the sink of the test") >= 1);
-    let marked = |request: Request| request.with("Zqmarkerqz", marker);
+    let with_marker = |request: Request| request.with("Zqmarkerqz", marker);
     on_loopback(async {
         let json = "application/json";
         let mut requests = vec![
@@ -463,7 +364,7 @@ fn inv_7_nothing_of_a_request_is_in_an_answer_or_in_the_log() {
         ] {
             let vault = Vault::start(World::answering(step)).await;
             for request in &requests {
-                let reply = vault.ask(&marked(request.clone())).await;
+                let reply = vault.ask(&with_marker(request.clone())).await;
                 let text = format!("{reply:?}").to_ascii_lowercase();
                 assert!(!text.contains(marker), "{text}");
             }

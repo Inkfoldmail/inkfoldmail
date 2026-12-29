@@ -1,5 +1,6 @@
 //! The check of the caller and the work, which record every call.
 
+use std::future::ready;
 use std::sync::{Arc, Mutex};
 
 use hyper::body::{Body, Bytes, Incoming};
@@ -76,17 +77,23 @@ impl World {
 impl Checks for Arc<World> {
     type Token = String;
 
-    async fn serving(&self) -> bool {
+    fn serving(&self) -> impl Future<Output = bool> + Send {
         self.record(Call::Serving);
-        self.serving
+        ready(self.serving)
     }
 
-    async fn token(&self, text: &str) -> Option<String> {
+    fn token(&self, text: &str) -> impl Future<Output = Option<String>> + Send {
         self.record(Call::Token(text.into()));
-        self.token_lives.then(|| text.into())
+        ready(self.token_lives.then(|| text.into()))
     }
 
-    async fn first_step(&self, token: String, proof: &str, method: &str, url: &str) -> FirstStep {
+    fn first_step(
+        &self,
+        token: String,
+        proof: &str,
+        method: &str,
+        url: &str,
+    ) -> impl Future<Output = FirstStep> + Send {
         self.record(Call::FirstStep(
             token,
             proof.into(),
@@ -94,7 +101,7 @@ impl Checks for Arc<World> {
             url.into(),
         ));
         let nonce = Nonce::new(NONCE).unwrap();
-        match self.step {
+        ready(match self.step {
             Step::Passed => FirstStep::Passed(
                 Caller {
                     account: "mine".into(),
@@ -108,14 +115,19 @@ impl Checks for Arc<World> {
             Step::Suspended => FirstStep::Suspended(nonce),
             Step::NotActive => FirstStep::NotActive(nonce),
             Step::PasswordLoginNeeded => FirstStep::PasswordLoginNeeded(nonce),
-        }
+        })
     }
 }
 
 impl Work for Arc<World> {
-    async fn run(&self, route: Route<'_>, caller: Caller, body: Incoming) -> Option<Answer> {
+    fn run(
+        &self,
+        route: Route<'_>,
+        caller: Caller,
+        body: Incoming,
+    ) -> impl Future<Output = Option<Answer>> + Send {
         let declared = body.size_hint().exact();
         self.record(Call::Work(format!("{route:?}"), caller.account, declared));
-        self.answer.clone().map(Answer::Done)
+        ready(self.answer.clone().map(Answer::Done))
     }
 }

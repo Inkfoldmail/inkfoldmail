@@ -23,7 +23,9 @@ pub struct Counted<'a> {
     /// Only with a `Deliver`: the vault never takes this record and answers `Nack`. Its pieces still come, and are
     /// counted like any others.
     pub over_limits: bool,
-    /// This frame brought the last byte of its record. A `DeliverStop` never does.
+    /// This frame brought the last byte of its record. A `DeliverStop` never does. Also true with the last piece of a
+    /// record over the limits, where `over_limits` is false: the caller must remember the mark of the `Deliver`, and
+    /// no `Ack` rests on this alone.
     pub whole: bool,
 }
 

@@ -1281,7 +1281,7 @@ it can read and send, and cannot manage devices or keys.
 | **Signing in on an app again** | The password, on a device that the account lists | **Fixed** (6.1); the cryptography and the tokens are **Built**, the calls are not |
 | **Switching the page on** | Off at first. The member switches it on in an app, after reading what it costs | **Proposed** |
 | **A web login** | On any computer: login name and password on the page. The page shows six digits. The member opens an app, chooses "Log in on the web" and types them. The app hands the page its keys, and the mail opens. After closing, logging out, a reload or 12 hours: again | **Proposed.** Password alone is the alternative, and is **Open** |
-| **A lost phone or computer** | On another app: Devices, revoke. It works at once. If it was **stolen**, the member also needs the 24 words and gets new keys, and links the other apps again. If it was the only device: an app, the 24 words and a new password | Revoking: **Fixed** (12.3). New keys and recovery: **Open** |
+| **A lost phone or computer** | On another app: Devices, revoke. It works at once. If it was **stolen**, the member also needs the 24 words and gets new keys, and links the other apps again. If it was the only device: an app, the 24 words and a new password | Revoking: **Fixed** (12.3). That it also ends every open web session of the member: **Proposed**. New keys and recovery: **Open** |
 | **A forgotten web session** | It ends by itself after 30 minutes. Any app shows open sessions and can end them | **Proposed** |
 | **A lost password** | An app and the 24 words. No administrator and no web page can set a new one | the rule: planned (6.5); the calls **Open** |
 | **A member who has only a browser** | Makes the account once on a borrowed device with the app. There the member can make **twelve web words** on paper. A web login is then the password and those words. The borrowed device is needed again for a recovery and once a year for new keys | **Proposed** |
@@ -1318,7 +1318,7 @@ Build the screens against the mock. Do not build the login into anything real be
 - **Store nothing:** no IndexedDB, `localStorage`, `sessionStorage`, cookie, cache or service worker. Keys, tokens and mail stay in memory. The key of the
   proof is a new Ed25519 key for each login, not extractable (Chrome and Edge 137, Firefox 129, Safari 17 or later).
 - **Each tab is a session of its own,** with its own login and key. An account has at most 4 at once, beside its 16 devices; a fifth login ends the one refreshed
-  longest ago. The server ends a session after 12 hours, or 30 minutes without a refresh. Open messages and drafts inside the page. Warn before a reload while something is unsaved.
+  longest ago. The server ends a session after 12 hours, or 30 minutes without a refresh, and at once when the member revokes any app device. Open messages and drafts inside the page. Warn before a reload while something is unsaved.
 - **The end.** "Log out" in every view; then load the page anew. Log out after 15 minutes without a key or mouse. Drop the keys on `pagehide`, and load
   anew on a `pageshow` from the browser's cache.
 - **A lost answer means "not known"** (8.7). Chromium repeats a `POST` by itself after a dropped connection (seen in version 160); then

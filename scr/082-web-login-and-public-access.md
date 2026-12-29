@@ -8,7 +8,8 @@
 - Protected parts touched (B0.9): the cryptographic design (new labels and one new sealed object)
 - Invariants: INV-3 and INV-12 get new words for members who use the page. INV-4 and INV-10 each get a sentence. INV-13 is unchanged
 - Human review needed: the CTO under the CEO's delegation; the cryptographer before real mail (B6.9); the CEO for the questions at the end
-- Sources: the CEO's words of 2026-12-28 and 2026-12-29 (`docs/company/decisions.md`); ADR-003, 009, 017, 018 and 020 (**proposed**); findings R-06, RC-19, AF-21 and R-28; SCR-045, 060, 062, 064 and [066](066-browser-client.md); card T39; RFC 8657, 8737, 9449 and 9807
+- Rulings of the CTO of 2026-12-29 worked in: the frame numbers (part 6), `auth.db` version 1 (1.7), the web device's key under the ARK (1.8), the end of all web sessions when an app device is revoked (1.7)
+- Sources: the CEO's words of 2026-12-28 and 2026-12-29 (`docs/company/decisions.md`); SCR-069, 070 and 071, the requests on enrolment (**proposed**, not on `main` when this was written); ADR-003, 009, 017, 018 and 020 (**proposed**); findings R-06, RC-19, AF-21 and R-28; SCR-045, 060, 062, 064 and [066](066-browser-client.md); card T39; RFC 8657, 8737, 9449 and 9807
 
 *Observed*: read in the named text. *Worked out*: a step of logic or a sum. *Judgment*: an opinion. *Recalled*: from memory.
 
@@ -46,7 +47,7 @@ SCR-066 has the page. This request has what the page needs from the server: a na
 2. **Before a login only these are answered:** the files of SCR-066, and `POST /web/login/start`, `/web/login/finish` and `/web/collect`. Every other known path gives `401` from its header fields alone, before a byte of a body is read. That is the order SCR-060 has today.
 3. The bodies of those three calls are at most 4,096 bytes, read by the strict reader with a `Budget` of 8 items and depth 1 (INV-5).
 4. The limits of 1.5 stand in front of the password.
-5. **Never served on `:8444`:** `/enrol`, `/link`, `/recovery`, `/auth/login/*`, `/auth/password/*` (all `404`), the methods of administration, and from the API `Device/set`, `Device/revoke`, `Device/renewCert`, `Key/set` and `Alias/set` (all `forbidden`). An owner who uses the page is a plain member there.
+5. **Never served on `:8444`:** `/enrol`, `/link`, `/recovery`, `/auth/login/*`, `/auth/password/*` (all `404`), `/web/request`, `/web/approve`, `/web/refuse` and `/web/access` (all `404`: they are the apps'), the methods of administration, and from the API `Device/set`, `Device/revoke`, `Device/renewCert`, `Key/set` and `Alias/set` (all `forbidden`). An owner who uses the page is a plain member there.
 
 *What it costs, plainly.* A11 has "mutual TLS before any HTTP byte". For this name that wall is gone. A fault in the TLS library, the HTTP library, the JSON reader or the OPAQUE code can then be tried by anybody, and members who never use the page share the process. So the switch is off by default, and `doctor` says what it opens.
 
@@ -140,24 +141,25 @@ So a session key never logs in by itself: the login is what registers it. After 
 
 - **Two tabs are two sessions.** Each has its own key, login and tokens, and each counts among the 4. A reload is a new session too. The old one lives on for up to 30 minutes, if the page's logout did not arrive.
 - **One open request for each account.** If two tabs log in at the same moment, the second replaces the first, and the first says "start again".
-- **The server ends a session** at the first of: 12 hours; 30 minutes without a refresh; a logout; a fifth login; "end" in an app; a suspension; web access switched off; a finished password change or a reset of the account's keys. Its WebSocket closes with it.
+- **The server ends a session** at the first of: 12 hours; 30 minutes without a refresh; a logout; a fifth login; "end" in an app; a suspension; web access switched off; a finished password change, a recovery or a reset of the account's keys; **an app device of the account revoked**. Its WebSocket closes with it.
+- **Revoking any app device ends all web sessions of the account,** whichever device confirmed them, and the open request too. `vault-auth` deletes the device and the sessions in one transaction. So a session that a lost phone confirmed does not outlive the phone. Web access stays on.
 - Every app of the member shows the open sessions with their begin.
 - `/auth/login/*` refuses the id of a web session. Its access tokens have a third origin, `web`, which `Key/set` and the password change refuse.
 - *Against ADR-003, point 4* ("the vault may always stop access, and may never grant it"): the vault grants a session without a signature of the AIK. In form A a device of the member, or the web words, stand behind it. A vault that cheats gains nothing by it that it does not have: it holds the ciphertext, and it cannot make web keys.
 - The numbers 4, 30 minutes and 12 hours are *judgment*.
 
-`spec/auth.sql`, version 2, gains:
+`spec/auth.sql` gains these tables **in version 1, which is amended**: no install exists, so there is nothing to migrate. Version 2 begins with the first install.
 
 ```sql
 CREATE TABLE web_session(device_id BLOB PRIMARY KEY REFERENCES device_key ON DELETE CASCADE, begun INTEGER NOT NULL, ends INTEGER NOT NULL) WITHOUT ROWID, STRICT;
-CREATE TABLE web_access(account_uuid BLOB PRIMARY KEY REFERENCES credential ON DELETE CASCADE, web_device BLOB NOT NULL CHECK(length(web_device)=16)) WITHOUT ROWID, STRICT;
+CREATE TABLE web_access(account_uuid BLOB PRIMARY KEY REFERENCES credential ON DELETE CASCADE, web_device BLOB NOT NULL CHECK(length(web_device)=16), wrapped_web_device BLOB NOT NULL CHECK(length(wrapped_web_device)=131)) WITHOUT ROWID, STRICT;
 ```
 
-and `access_token.origin` allows `'web'`. The table for web words is in 2.3.
+and `access_token.origin` allows `'web'`. `wrapped_web_device` is in 1.8, and the table for web words in 2.3.
 
 ### 1.8 The web keys, and sending
 
-**Web access is off for each member until one of the member's own devices switches it on.** That device first shows the text of part 5. It then makes a *web device*: one Ed25519 key that stands in the signed device list as one of the 16, marked "web". The edge learns of it as it does of any device (ADR-018), so sending from the page needs no new rule there. That key signs submissions and nothing else. The calls are signed by the session's own key.
+**Web access is off for each member until one of the member's own devices switches it on.** That device first shows the text of part 5. It then makes a *web device*: one Ed25519 key that stands in the signed device list as one of the 16. Each entry there has a kind byte (SCR-069): 1 is an app or the command-line client, **2 is the web device, and a list has at most one**. An entry of kind 2 never logs in at `/auth/login/*`, approves nothing and signs no list. The edge learns of it as it does of any device (ADR-018), so sending from the page needs no new rule there. That key signs submissions and nothing else. The calls are signed by the session's own key.
 
 **The web keys** are exactly:
 
@@ -173,6 +175,13 @@ and `access_token.origin` allows `'web'`. The table for web words is in 2.3.
 
 - *Why not the account key,* which was the first idea. Whoever holds the ARK has the AIK, and with it and the vault can list a device of their own for good (ADR-017, point 6). Without it, a thief of a web session can read the mail and send as the member until a device of the member stops the web device and makes new reading keys. That needs no recovery words. **What was read stays read,** and stored mail that the thief copied stays open to the thief.
 - The exact bytes belong in `spec/crypto.md`.
+
+**How the member's other apps get the web device's key.** Any app may have to confirm a login, so each needs it. The app that makes the key wraps it under the ARK, in the form that `spec/crypto.md`, 4.2, has for the other keys, with a new `key_type`: `web-device`, label `inkfoldmail/v1/ark-key/web-device`, plaintext the 32-byte Ed25519 seed. A `WrappedKey` of it has 131 bytes (*worked out*: 124 for `aik`, and the name is 7 bytes longer). It lies in `web_access`.
+
+- The apps read it with `GET /web/access`, on their own listener. The answer has the web device's id, the wrapped key and the open sessions. `404` there means that web access is off.
+- An app takes the opened key only if its public half is the one of the kind 2 entry in the signed list. An older wrap that the vault sends fails there.
+- It adds nothing to what the vault can open: ciphertext under the ARK, as the AIK is today.
+- **After a lost or stolen app device** the app that revokes it also revokes the web device, makes a new one, and writes the web keys for the web words anew, if there are any. *Why:* the lost device knew the old key. (*Asked for by SCR-071; not ruled yet.*) It also knew the ARK. So if it was stolen, only the reset of the account's keys shuts it out for good, as for all keys under the ARK (ADR-017).
 
 ### 1.9 One interface for the way the keys reach the page
 
@@ -211,7 +220,7 @@ New labels: `inkfoldmail/v1/web/code` and `inkfoldmail/v1/web/keys`. No primitiv
 
 ### 2.2 What the vault stores
 
-The two tables of 1.7 and the web device in the signed list. **No key of any kind, wrapped or not,** unless the member asks for web words. ADR-017, point 2, stays: the export key of OPAQUE is used for nothing.
+The two tables of 1.7 and the web device in the signed list. **The only key among them is the web device's, wrapped under the ARK** (1.8), which the vault cannot open. The keys that open mail are not stored for the web, unless the member asks for web words. ADR-017, point 2, stays: the export key of OPAQUE is used for nothing.
 
 ### 2.3 A member whose only client is the browser: web words
 
@@ -226,14 +235,14 @@ The directive of 2026-12-28 asks for "an existing trusted device or the member�
 
 **The protocol.**
 1. In the app the member chooses "Web words". The app makes 128 random bits and shows them as twelve BIP-39 words, once.
-2. It encrypts the web keys with XChaCha20-Poly1305 under a random 32-byte *web wrapping key*, and that key the same way under `HKDF-SHA256(128 bits, salt = account_uuid, info = "inkfoldmail/v1/web/words-wrap")`. The app keeps the web wrapping key under the ARK, so that it can write the web keys anew when a reading key changes. Associated data: the label, `install_id`, `account_uuid`, the web device's id and a serial that rises.
+2. It encrypts the web keys with XChaCha20-Poly1305 under a random 32-byte *web wrapping key*, and that key the same way under `HKDF-SHA256(128 bits, salt = account_uuid, info = "inkfoldmail/v1/web/words-wrap")`. The app also wraps the web wrapping key under the ARK, as in 1.8 (`key_type` `web-wrap`, label `inkfoldmail/v1/ark-key/web-wrap`, 129 bytes). So any app of the member can write the web keys anew when a reading key or the web device changes. Associated data: the label, `install_id`, `account_uuid`, the web device's id and a serial that rises.
 3. At a login with `"way":"words"` the page gets both ciphertexts after a right password. The member types the twelve words, and the page opens the web keys.
 4. The page signs `label ‖ LP(install_id) ‖ LP(account_uuid) ‖ LP(request) ‖ LP(sessionKey)` with the *words key* and sends it to `/web/collect`. The words key is an Ed25519 key whose seed is `HKDF-SHA256(128 bits, salt = account_uuid, info = "inkfoldmail/v1/web/words-key")`; the vault has its public half from the app. Only after that check are there tokens. So the password without the words gets no metadata. *It is not the web device's key,* because every session holds that one: whoever kept it from an earlier session, and had the password, would come in without the words.
 
 New labels: `inkfoldmail/v1/web/words-wrap`, `inkfoldmail/v1/web/keys-at-rest`, `inkfoldmail/v1/web/words-key` and `inkfoldmail/v1/web/open`. Stored:
 
 ```sql
-CREATE TABLE web_wrap(account_uuid BLOB PRIMARY KEY REFERENCES web_access ON DELETE CASCADE, way TEXT NOT NULL CHECK(way IN('words')), serial INTEGER NOT NULL, open_pub BLOB NOT NULL CHECK(length(open_pub)=32), wrapped_key BLOB NOT NULL CHECK(length(wrapped_key)=72), web_keys BLOB NOT NULL) WITHOUT ROWID, STRICT;
+CREATE TABLE web_wrap(account_uuid BLOB PRIMARY KEY REFERENCES web_access ON DELETE CASCADE, way TEXT NOT NULL CHECK(way IN('words')), serial INTEGER NOT NULL, open_pub BLOB NOT NULL CHECK(length(open_pub)=32), wrapped_key BLOB NOT NULL CHECK(length(wrapped_key)=72), wrapped_web_wrap BLOB NOT NULL CHECK(length(wrapped_web_wrap)=129), web_keys BLOB NOT NULL) WITHOUT ROWID, STRICT;
 ```
 
 - 128 random bits cannot be guessed from a stolen disk.
@@ -272,7 +281,7 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 
 | The attacker has | A | B |
 |---|---|---|
-| The vault's disk or a backup, without the login secret | Metadata, as today (A4). No key | The same |
+| The vault's disk or a backup, without the login secret | Metadata, as today (A4). No key that it can open | The same |
 | The disk **and** the login secret | Can guess passwords offline. A found one opens nothing without the device or the web words | **A found password opens all mail of that web member** |
 | The running vault | Changes the page. **Each web member who logs in from then on loses the reading keys: all mail, old and new** | The same. **And offline guessing at once, also for web members who never log in again** |
 | The password only (guessed, reused, seen) | An open request, which the member would have to confirm by typing the thief's code. No mail and no metadata | **All mail, from anywhere, until the password is changed** |
@@ -320,7 +329,7 @@ A lost password is as 2.4, and the app then writes the wrap anew. **Whoever has 
 - "There is no public login surface" gains: "unless `web_name` is set".
 - The paragraph "**Web client.**" becomes: "**Web page.** Served by the vault on `web_name`, off by default. It is a session and no device: SCR-066 and SCR-082."
 
-**B5.7** gains 1.5 to 1.7. **B6.2** gains the labels of part 2 (six); B's two only with B.
+**B5.7** gains 1.5 to 1.7. **B6.2** gains the labels of part 2 (six) and the two `ark-key` labels of 1.8 and 2.3; B's two only with B. **B6.1** gains the two key types. **B5.5** gains the tables, in version 1 of `auth.db`.
 
 ## Part 5. What members read
 
@@ -352,10 +361,11 @@ This is also the notice of ADR-020, point 4, for the page.
 | New: the files and the web table | SCR-066, point b; the closed lists of 1.2 |
 | T20c4 (WebSocket) | SCR-066, point c |
 | New: the web login | `start` and `finish` up to the open request of 1.9; the limits of 1.5; unknown names |
-| New: the session | `web_session`, `web_access`, its life, listing and ending; `spec/auth.sql` version 2 and its line in `contracts.lock` |
-| New: the frames | New questions between `vault-core` and `vault-auth`, with numbers after SCR-064's `0x3a` |
+| New: the session | `web_session`, `web_access`, its life, listing and ending, the end by a revoked app device included; `GET /web/access`; `spec/auth.sql`, version 1 amended, and its line in `contracts.lock` |
+| New: the frames | New questions between `vault-core` and `vault-auth`, **with the numbers `0x40` to `0x4f`** (the CTO's ruling; `0x3b` to `0x3f` are SCR-070's). The card gives each its number |
 | T18, and the card for submissions | The methods that a web session may call; a submission by the web device that comes from a session |
-| `inkfold-keybundle` | The mark "web" in the device list |
+| `inkfold-keybundle` | Nothing of its own: the kind byte comes with SCR-069's card |
+| `inkfold-crypto` | The key types `web-device` and `web-wrap` (1.8, 2.3) |
 | T44 (`doctor`) | The CAA record, the name, the port |
 | New, in the client library: **the page's login** | `/web/login/start`, `/web/login/finish` and `/web/collect`, the first call without a proof, and taking over `deviceId`, tokens and web keys. **A card of its own beside T51d**, which logs in through `/auth/login/*` and serves the native apps and the command-line client. It uses the OPAQUE half of T51b, the exchange of T51a and the token keeper of T51c. `plan/tasks/T51.md`, section 5 (pull request 119, not merged when this was written), lists every difference. *Its `collect` step belongs to form A* |
 
@@ -370,8 +380,8 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 3. The PROXY header: missing, twice, cut, another version, from another address: closed. It is fuzzed (INV-5). The first TLS byte behind it arrives unchanged.
 4. **Limits:** the 30th and 31st start of a source; one account from 1,000 sources gets the 13 of the first hour; an app's login does not wait meanwhile; a restart.
 5. Known, unknown, suspended and switched-off names: the same status, fields and lengths; the times are measured.
-6. **The session:** 12 hours, 30 minutes, the fifth, a spent refresh token, a suspension, "switch off", a password change. Two tabs have two ids, and one ends without the other. The `deviceId` of `collect` is the one that `/auth/refresh` takes, no `waiting` answer has it, and with another session's id a refresh is refused and ends neither session. With 16 devices a web login still works. Its id at `/auth/login/start` is refused. It is in no signed list.
-7. **The web keys** have no ARK, AIK, primary key or words (`inv_3_…`, by type and by a search of the bytes). A session cannot sign a device list that the vault or the edge accepts.
+6. **The session:** 12 hours, 30 minutes, the fifth, a spent refresh token, a suspension, "switch off", a password change. Two tabs have two ids, and one ends without the other. The `deviceId` of `collect` is the one that `/auth/refresh` takes, no `waiting` answer has it, and with another session's id a refresh is refused and ends neither session. With 16 devices a web login still works. Its id at `/auth/login/start` is refused. It is in no signed list. **One of two app devices is revoked: every web session and the open request end at once,** also those that the other app confirmed, and that app stays.
+7. **The web keys** have no ARK, AIK, primary key or words (`inv_3_…`, by type and by a search of the bytes). A session cannot sign a device list that the vault or the edge accepts. A second app opens the wrapped web device's key; one whose public half is not in the list, one of another account and one with another `key_type` are refused. `/web/access` is `404` on `:8444`.
 8. **The code:** another session's code; a request that a newer one replaced; 5 minutes; three wrong codes; `sealed` for another request, account or install does not open; `collect` twice; a right password without a confirmation gets no token.
 9. **The web words:** a wrong word; no signature, one for another request, or **one by the web device's key**; an older serial; new words make the old ones useless on the vault.
 10. An unknown way is refused by the vault and by the client. `password` is unknown.

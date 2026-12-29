@@ -147,10 +147,10 @@ mod tests {
             let mut frames = 0;
             for read in stream.chunks(size) {
                 frames += usize::from(next(&mut incoming, read));
-                assert!(
-                    incoming.unfinished.held.capacity() <= 1_048_580,
-                    "reads of {size}"
-                );
+                let held = &incoming.unfinished.held;
+                assert!(held.capacity() <= 1_048_580, "reads of {size}");
+                // It follows the bytes that came, not the number of reads.
+                assert!(held.capacity() < 2 * held.len(), "reads of {size}");
             }
             assert_eq!(frames, 1);
             assert!(!next(&mut incoming, &[]));

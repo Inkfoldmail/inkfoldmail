@@ -75,6 +75,7 @@ CREATE INDEX access_device ON access_token(device_id);
 
 > A nonce is 16 random bytes in unpadded base64url. Each account has its own, for every endpoint. They are made together with the account's `jti` cache, live only in memory, and end with it. A new one is made when the present one is older than 300 s; the one before stays valid until the next. The cache holds 1,024 entries for an account. When it is full nothing is freed early: the request is refused and the client waits (SCR-060).
 
+- **Changed by [SCR-065](065-nonce-greatest-age.md), 2026-12-29:** after "the one before stays valid until the next" comes a greatest age of 1,200 s.
 - **Why:** SCR-045, decision 9, left this to "a second request, before T22b". Ruled (OP-20). 300 and 1,024 are *judgment* and settings. *Worked out:* 1,024 in 120 s are 8.5 requests a second for one account.
 
 ### Change 5: B5.7, "Rate limiting"
@@ -128,7 +129,7 @@ The life of the tokens; the proof (SCR-045); the endpoints and the rule of reuse
 
 - SCR-006 no longer owes the tables of `auth.db`. `spec/crypto.md`: O-34 and O-35 are answered; K-40 falls away.
 - `xtask/layers.txt`: `inkfold-authsvc` gets `rusqlite` and `inkfold-tenancy`, and only `vault-core` may name `AccountDbPool` (OP-28, ruled). They come with T22b5. No new package.
-- **T22d1 changes:** the wait is for each device. T22b5 is no longer blocked by this request. T22b2, T22b3 and T22b4 do not change.
+- **T22d1 changes:** the wait is for each device. T22b5 is no longer blocked by this request. T22b2, T22b3 and T22b4 do not change (T22b4 does: SCR-065).
 - SCR-060, decision 5, and SCR-064, decision 3, say the same of the wait.
 
 ## Open question

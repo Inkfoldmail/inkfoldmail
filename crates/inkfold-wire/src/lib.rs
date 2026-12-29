@@ -1,7 +1,11 @@
 #![forbid(unsafe_code)]
 //! Strict JSON, the error names and the text forms of the JMAP API (spec B4, B5.6), and the [`RoutingRecord`]
 //! of B5.2; the envelope of a request and a response, and what the JMAP methods have in common (SCR-060,
-//! SCR-061). The objects of the methods come with later task cards.
+//! SCR-061), with the objects of `Mailbox`, `EncryptedEmail`, `Thread`, `EmailSubmission` and `Key`. The other
+//! objects come with later task cards.
+//!
+//! An object in an answer is called `…Object`, because the [`Mailbox`] of this crate is that of the routing
+//! record. A type cannot say which members were asked for: whoever answers a `/get` gives exactly those.
 //!
 //! [`read`] is the only way in for JSON from outside. It refuses what a lax parser lets through: a key given
 //! twice, a number that does not fit, and anything over the [`Budget`].
@@ -55,6 +59,9 @@
 //! **A closed list of texts is read from a string**, never by a derived reader, which also takes
 //! `{"inbox":null}` for `"inbox"`. The macro `closed_list` in `src/jmap.rs` makes such an enum.
 //!
+//! **Nothing of the input in a `Debug` text (INV-7).** The `P` of [`Get`] is a closed list, never a `String`. A
+//! type with a free text, such as an address, has no derived `Debug`.
+//!
 //! **An answer is written from its type and never from a stored value**, whose members come back in the order of
 //! the alphabet. So [`Arguments`] has no writer.
 //!
@@ -91,8 +98,10 @@
 //! decoded. The ids and the state can be keys of a map.
 //!
 //! **A wire struct of the API uses [`Int`] or [`UnsignedInt`], never a bare `u64`, `i64`, `usize` or `isize`.**
-//! [`read`] does not see a forgotten one; a test searches `src/jmap/` for them. A narrower type, such as `u32`, keeps its own range. JSON outside the
-//! API, such as the claims of a proof, is not bound by this.
+//! [`read`] does not see a forgotten one. A test searches all of `src/` for these words, for the `NonZero` types
+//! and for `serde_json`, and has a list of the files that may use some of them. It does not see an alias from
+//! another file. A narrower type, such as `u32`, keeps its own range. JSON outside the API, such as the claims of
+//! a proof, is not bound by this.
 
 mod bytes;
 mod envelope;
@@ -116,8 +125,15 @@ pub use ids::{
 };
 pub use integers::{Between, Int, UnsignedInt};
 pub use jmap::{
-    Changes, ChangesArgs, Get, GetAnswer, GetAnswerWithState, Given, MethodError, MethodErrorType,
-    SetError, SetErrorName, True, never_null,
+    Cancel, Changes, ChangesArgs, EmailFilter, EmailGet, EmailGetAnswer, EmailObject, EmailPatch,
+    EmailProperty, EmailQuery, EmailQueryAnswer, EmailSet, EmailSetAnswer, EmailSort,
+    EmailSortProperty, EncName, False, Get, GetAnswer, GetAnswerWithState, Given, KeyGet,
+    KeyGetAnswer, KeyObject, KeyProperty, Keyword, MailboxCreate, MailboxGet, MailboxGetAnswer,
+    MailboxObject, MailboxPatch, MailboxProperty, MailboxRole, MailboxSet, MailboxSetAnswer,
+    MailboxSort, MethodError, MethodErrorType, RecipientCount, SetError, SetErrorName,
+    SubmissionCreate, SubmissionFailure, SubmissionGet, SubmissionGetAnswer, SubmissionObject,
+    SubmissionPatch, SubmissionProperty, SubmissionSet, SubmissionSetAnswer, SubmissionState,
+    ThreadGet, ThreadGetAnswer, ThreadId, ThreadObject, ThreadProperty, True, Updated, never_null,
 };
 pub use json::{Budget, Error, read, write};
 pub use problem::{LimitName, Problem, ProblemKind, ProblemName};

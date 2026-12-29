@@ -119,6 +119,16 @@ fn another_private_key_of_the_same_suite_does_not_open_the_envelope() {
     }
 }
 
+/// Private keys of both suites have 32 bytes, so only HPKE can notice.
+#[test]
+fn a_private_key_of_the_other_suite_does_not_open_the_envelope() {
+    let [mut first, mut second] = keys();
+    std::mem::swap(&mut first.private, &mut second.private);
+    for key in [first, second] {
+        assert_eq!(key.refusal(&key.seal()), NOT_OPENED);
+    }
+}
+
 #[test]
 fn a_public_key_of_the_other_suite_seals_nothing() {
     let [first, second] = keys();

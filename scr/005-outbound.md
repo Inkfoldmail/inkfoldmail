@@ -1,11 +1,11 @@
 # SCR-005, Part 1: Outgoing mail: the queue, the hand-over to the edge, and an unknown outcome
 
-- Status: **Proposed.** The CTO took R1 to R12 as the working reading on 2026-12-29. The Fable 5.2 check of 2026-12-29 says "accept after changes"; its points are worked in here. It is accepted only after the CTO has read it whole, because it touches a protected part. **The CEO answered two questions on 2026-12-29;** the words, and what the CTO reads in them, are under "Questions". Not reviewed by a cryptographer
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head a50314e; not reviewed by a cryptographer; no real mail before T24e, T25d and that review.** `spec/SPEC.md` is not edited here. The CEO answered two questions on 2026-12-29; the words, and what the CTO reads in them, are under "Questions"
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.4 ("Submission states", "Delivery"), B5.3 (the bytes of `OutStatus` and `Submit`, four new frames, one sentence in "Semantics"), B5.5 (table `submission`, a table in `system.db`), B3 (the drawing), B3.1 (rows `edge-spool` and `edge-out`), B2.3 (one new row). SCR-059: a fifth directory
 - Protected parts touched (B0.9): the EVP semantics (B5.3). INV-11 and INV-4 (B1.2), only through question C2
-- Human review needed: the CTO for R1 to R12. The CEO for C1 (what the member sees): answered on 2026-12-29. For C2: the CEO allowed the server to keep sending a member's queued mail while they are logged out; that this means the four calls, and what they return, is the CTO's reading. B6.9 for one point: the edge's journal is not encrypted because it holds no address (R5)
+- Human review needed: the CTO for R1 to R12: given on 2026-12-29. The CEO for C1 (what the member sees): answered on 2026-12-29. For C2: the CEO allowed the server to keep sending a member's queued mail while they are logged out; that this means the four calls, and what they return, is the CTO's reading. B6.9 for one point: the edge's journal is not encrypted because it holds no address (R5)
 - Sources: B1.2, B1.3, B2.3, B3.1, B5.3 to B5.5, B7; SCR-036, 038, 042, 043, 054, 055, 057, 059, 060, 061 (accepted); the CEO's directive of 2026-12-28; card T23 (open points 8 and 9) and its rulings; rulings X-42, X-56, X-57, X-58, X-65; findings R-23, VB-14, VB-21, VB-22; RFC 5321. **Proposed only, and named so where used:** ADR-006, 011, 015, 018. Read on `main` at `783eb9e`
 
 *Worked out*: a sum or a step of logic. *Judgment*: an opinion. *Recalled*: from memory. *By script*: a short script outside the repository. *Modelled*: another one, a walk through every order of steps for one message with one recipient; the chapter "The model" has its rules and its output. No product code has run.
@@ -37,7 +37,7 @@ In that last case the member sees the state `unknown`, with "send again" and a w
 | The outbound record "holds addresses, so it is encrypted under a key in the TPM-sealed key file" | `adr/018-permission-to-send.md:153`, point 6 | Proposed. R5 departs from it |
 | "A fifth call without a user needs a new answer." | `scr/038-account-database-for-mail-from-the-edge.md:350` | Accepted. The CEO allowed the server to keep sending a member's queued mail while they are logged out; that this means the four calls, and what they return, is the CTO's reading (C2) |
 
-The working readings X-42, X-57, X-58 and X-65 need "the CEO's yes through SCR-005", and X-56 in part, by `spec/review/second-review/resolutions.md`. Under the SCR rule of `CLAUDE.md` ("SCRs (CEO decision, 2026-12-28 …)") the CTO accepts SCRs in the CEO's place, so they are the CTO's to rule here. (`scr/README.md:12-14` says the same of older SCRs and ADRs only.) VB-14, first part, is not one of them: `resolutions.md`, list E, gives it to the CEO.
+The working readings X-42, X-57, X-58 and X-65 need "the CEO's yes through SCR-005", and X-56 in part, by `spec/review/second-review/resolutions.md`. Under the SCR rule of `CLAUDE.md` ("SCRs (CEO decision, 2026-12-28 …)") the CTO accepts SCRs in the CEO's place, so they are the CTO's to rule here, and are ruled by the acceptance (R4, R9). (`scr/README.md:12-14` says the same of older SCRs and ADRs only.) VB-14, first part, is not one of them: `resolutions.md`, list E, gives it to the CEO.
 
 # The rules
 
@@ -339,9 +339,9 @@ No client exists, so the new value costs little now; a new value in a closed lis
 
 *Begin* and *settle* change state without a device key, as mail from the edge does (INV-4). They are in addition to the four calls allowed the same day (`docs/company/decisions.md:95`) and go further: they return ids and ciphertext. The question named "encrypted mail and message IDs". The size, key id, hold time and state that go with an id are the CTO's reading of that, and nothing beyond this list is allowed by it. *Not taken:* sending only while the member's own request is open (no undo, no delayed send, no second try); a general system user (the sender could then read every mailbox).
 
-## For the CTO (the recommendations are the working reading since 2026-12-29)
+## For the CTO: all twelve ruled yes on 2026-12-29
 
-| # | Ruling asked | Recommendation | Confidence | What would change it |
+| # | Ruled | Recommendation | Confidence | What would change it |
 |---|---|---|---|---|
 | R1 | The edge holds the queue from its `Accepted` on. The sentence "drops its local state" goes | yes | high | |
 | R2 | One link; `edge-spool` passes the frames on. `edge-out` loses `wg0` | yes | medium-high | A slow `edge-out` that measurably delays incoming mail |
@@ -494,7 +494,3 @@ After a lost store a row is unresolved with no copy out as well as with one. So 
 - The memory that opening a large message takes was not measured.
 - `edge-spool`'s behaviour with a slow `edge-out` under full incoming load.
 - The redesign papers A, B and C were searched for outgoing mail, not read from end to end.
-
-# Draft row for `docs/company/decisions.md`, for the day of the acceptance
-
-| 2026-12-29 | SCR-005, Part 1, accepted: outgoing mail. The vault holds a submission until the edge has it on disk, and the edge holds the queue from then on, with a journal for each recipient that has no address in it and no key. After a lost answer or a restart the vault asks again with the same id; the edge answers a known id from its journal. A second copy is possible only for the recipients of one SMTP transaction whose answer was lost or not yet synced, or if the edge's disk is put back. The edge names its store on every link, so its loss is seen; the vault never sends again what an old store had. `Submit` goes in pieces, after the edge has asked for them, over the one link, and `edge-spool` passes it on. The queue ends after 5 days or an hour before the key does. X-42, X-56, X-57, X-58 and X-65 are ruled with it. | CTO, under the CEO's delegation | The spec lets the edge forget its progress, against the CEO's directive; SCR-061 left the lost answer and the end of an unknown outcome to this request | The vault as the only queue; a second link; an encrypted record; never trying again after a lost answer | The CEO's two answers have rows of their own (`unknown`, and sending while logged out). No real mail before the checks on who may send, a rule for a restored vault (T25d) and the cryptographer's review. Numbers are start values. Not reviewed by a cryptographer |

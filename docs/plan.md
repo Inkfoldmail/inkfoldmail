@@ -91,15 +91,15 @@ card's own branch and arrives here when that card merges.
 | T15g2 | its socket (outline) | none | none | waits for T15g1 (outline on the branch `126-t15g1-spool-service`) |
 | T15g3 | its link (outline) | none | none | waits for T15g1, T15b and T15d2b (outline on the branch `126-t15g1-spool-service`) |
 | T15g4 | its `main` (outline) | none | none | waits for T15g2, T15g3 and T27c (outline on the branch `126-t15g1-spool-service`) |
-| [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | none | none | waits for SCR-005 |
-| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for SCR-005, T15h and T15g3 |
+| [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | none | none | card on `main`, not released |
+| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15h and T15g3 |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
 | [T16b3](../plan/tasks/T16.md) | create, sweep, set the limit | `127-t16b3-create-sweep-limit` | none | released, being built |
 | [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | `93-t16b4-names` | 66 | merged (66) |
 | [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | none | none | waits for T16b3 |
-| [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | none | none | waits for SCR-005 and T16b5 |
+| [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | none | none | waits for T16b5 |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | T17 | ingest | `37-card-t17` (local, not pushed) | none | card drafted on branch `37-card-t17`, not on `main` |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
@@ -129,18 +129,18 @@ card's own branch and arrives here when that card merges.
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b](../plan/tasks/T23.md) | the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
-| [T23c](../plan/tasks/T23.md) | the queue of one message, pure | none | none | waits for SCR-005 |
-| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | waits for SCR-005; its byte layout is owed |
+| [T23c](../plan/tasks/T23.md) | the queue of one message, pure | none | none | card on `main`, not released |
+| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released; its byte layout is owed |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | none | none | released, not started |
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | waits for T08b |
-| [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for SCR-005, T15h, T15i, T23c and T23d |
+| [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15h, T15i, T23c and T23d |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (outline) | none | none | waits for the text of RFC 3464, a request for the seal, T12c4 and T13c |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (outline) | none | none | waits for O-23, SCR-003 and SCR-004 |
 | [T24f](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b and T24a to T24e |
 | [T25a](../plan/tasks/T25.md) | `EmailSubmission/get` and `/set` | none | none | waits for T16c5 and T19 |
-| [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | none | none | waits for SCR-005 |
-| [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for SCR-005 and T16c5 |
-| [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for SCR-005, T25b2, T25b1, T15h and T17 |
+| [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | none | none | card on `main`, not released |
+| [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for T16c5 |
+| [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for T25b2, T25b1, T15h and T17 |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms | none | none | needed before real mail; not drafted |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
@@ -236,4 +236,4 @@ here, so the heading stands for every split.
 ## Change requests on a branch that the work above waits for or may meet
 
 - SCR-033 (the signed configuration, T27c) is on `36-scr-config`, not on `main`. T13b2 and T15g4 wait for it.
-- SCR-005 (outgoing mail) is on `main` as proposed. The CEO answered its two questions on 2026-12-29. No real mail before T24e (the checks on who may send), T25d (a restored vault does not send) and the cryptographer's review (B6.9).
+- SCR-005, Part 1 (outgoing mail) is accepted. The CEO answered its two questions on 2026-12-29. No real mail before T24e (the checks on who may send), T25d (a restored vault does not send) and the cryptographer's review (B6.9).

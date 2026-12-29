@@ -4,5 +4,12 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
+serde = { version = "1.0.230", default-features = false, features = ["derive"] }
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 [lints]
 workspace = true

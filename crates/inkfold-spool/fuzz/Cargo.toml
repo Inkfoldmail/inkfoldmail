@@ -1,0 +1,27 @@
+[package]
+name = "inkfold-spool-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own: fuzzing needs a nightly toolchain, and the root workspace does not.
+[workspace]
+
+[dependencies]
+# For the trailer, in the version and with the features of the crate itself.
+blake3 = { version = "1.8.9", default-features = false, features = ["std", "pure"] }
+inkfold-spool = { path = ".." }
+libfuzzer-sys = "0.4.13"
+
+[[bin]]
+name = "spool_file"
+path = "fuzz_targets/spool_file.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "forbid"

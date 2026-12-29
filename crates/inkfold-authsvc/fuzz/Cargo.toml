@@ -1,0 +1,27 @@
+[package]
+name = "inkfold-authsvc-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own: fuzzing needs a nightly toolchain, and the root workspace does not.
+[workspace]
+
+[dependencies]
+ed25519-dalek = { version = "3.0.0", default-features = false }
+inkfold-authsvc = { path = ".." }
+inkfold-wire = { path = "../../inkfold-wire" }
+libfuzzer-sys = "0.4.13"
+
+[[bin]]
+name = "dpop_proof"
+path = "fuzz_targets/dpop_proof.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -40,6 +40,10 @@ criteria = "safe-to-deploy"
 version = "0.1.1"
 criteria = "safe-to-deploy"
 
+[[exemptions.arrayvec]]
+version = "0.7.9"
+criteria = "safe-to-deploy"
+
 [[exemptions.async-trait]]
 version = "0.1.95"
 criteria = "safe-to-deploy"
@@ -86,6 +90,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.blake2]]
 version = "0.11.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.blake3]]
+version = "1.8.9"
 criteria = "safe-to-deploy"
 
 [[exemptions.block-buffer]]
@@ -176,12 +184,20 @@ criteria = "safe-to-deploy"
 version = "0.5.4"
 criteria = "safe-to-deploy"
 
+[[exemptions.cobs]]
+version = "0.3.0"
+criteria = "safe-to-deploy"
+
 [[exemptions.const-oid]]
 version = "0.9.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.const-oid]]
 version = "0.10.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.constant_time_eq]]
+version = "0.6.2"
 criteria = "safe-to-deploy"
 
 [[exemptions.convert_case]]
@@ -390,6 +406,14 @@ criteria = "safe-to-deploy"
 
 [[exemptions.elliptic-curve]]
 version = "0.14.3"
+criteria = "safe-to-deploy"
+
+[[exemptions.embedded-io]]
+version = "0.4.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.embedded-io]]
+version = "0.6.1"
 criteria = "safe-to-deploy"
 
 [[exemptions.encodify]]
@@ -942,6 +966,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.portable-atomic]]
 version = "1.15.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.postcard]]
+version = "1.2.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.potential_utf]]

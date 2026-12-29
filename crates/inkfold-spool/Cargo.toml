@@ -4,5 +4,12 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+# `pure` keeps the C and assembly versions out of the build.
+blake3 = { version = "1.8.9", default-features = false, features = ["std", "pure"] }
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+
 [lints]
 workspace = true

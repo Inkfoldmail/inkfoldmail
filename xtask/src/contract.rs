@@ -3,9 +3,11 @@
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
 use std::fs;
+use std::io::ErrorKind;
 use std::path::Path;
 
 use crate::error::{Error, Result};
+use crate::git;
 use crate::sha256;
 
 pub const LOCK: &str = "contracts.lock";
@@ -18,65 +20,31 @@ const HEADER: &str = "\
 /// Path relative to the repository root, with `/`, to SHA-256 in hex.
 type Hashes = BTreeMap<String, String>;
 
-/// The hash of every contract file. A directory that does not exist holds no files.
+/// The hash of every contract file that git tracks. `.gitattributes` keeps git from changing their line
+/// endings, so the bytes on disk are the ones in the repository.
 pub fn hashes(root: &Path) -> Result<Hashes> {
     let mut found = Hashes::new();
-    for directory in DIRECTORIES {
-        if root.join(directory).exists() {
-            visit(root, directory, &mut found)?;
-        }
-    }
-    for (path, is_dir) in entries(root, "spec")? {
-        if !is_dir && Path::new(&path).extension().is_some_and(|e| e == "sql") {
-            hash(root, path, &mut found)?;
-        }
-    }
-    Ok(found)
-}
-
-fn visit(root: &Path, directory: &str, found: &mut Hashes) -> Result<()> {
-    for (path, is_dir) in entries(root, directory)? {
-        if is_dir {
-            visit(root, &path, found)?;
-        } else {
-            hash(root, path, found)?;
-        }
-    }
-    Ok(())
-}
-
-/// What is directly in `directory`, and whether each entry is a directory. A symlink is an error: its
-/// target could change without the lock noticing.
-fn entries(root: &Path, directory: &str) -> Result<Vec<(String, bool)>> {
-    let full = root.join(directory);
-    let mut found = Vec::new();
-    if !full.exists() {
-        return Ok(found);
-    }
-    for entry in fs::read_dir(&full).map_err(Error::io(&full))? {
-        let entry = entry.map_err(Error::io(&full))?;
-        let kind = entry.file_type().map_err(Error::io(&entry.path()))?;
-        let name = entry.file_name();
-        let name = name
-            .to_str()
-            .filter(|name| !name.contains('\n') && !kind.is_symlink());
-        let Some(name) = name else {
-            let path = entry.path();
+    let args = [&["--stage", "--"], &DIRECTORIES[..], &[":(glob)spec/*.sql"]].concat();
+    for entry in git::files(root, &args)? {
+        // `<mode> <object> <stage>\t<path>`
+        let (mode, path) = entry.split_once('\t').unwrap_or(("", &entry));
+        // A symlink could lead to another text without the lock noticing.
+        if !mode.starts_with("100") || path.contains('\n') {
             return Err(Error::Input(format!(
-                "{}: a symlink or an unusable name",
-                path.display()
+                "{path}: a symlink or an unusable name"
             )));
-        };
-        found.push((format!("{directory}/{name}"), kind.is_dir()));
+        }
+        let full = root.join(path);
+        match fs::read(&full) {
+            Ok(bytes) => {
+                found.insert(path.into(), sha256::hex(&bytes));
+            }
+            // Deleted, but not yet in git: `differences` reports it.
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => return Err(Error::io(&full)(error)),
+        }
     }
     Ok(found)
-}
-
-fn hash(root: &Path, path: String, found: &mut Hashes) -> Result<()> {
-    let full = root.join(&path);
-    let bytes = fs::read(&full).map_err(Error::io(&full))?;
-    found.insert(path, sha256::hex(&bytes));
-    Ok(())
 }
 
 pub fn read_lock(root: &Path) -> Result<Hashes> {

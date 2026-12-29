@@ -1,6 +1,83 @@
 #![forbid(unsafe_code)]
-//! The `inkfoldmail` binary (spec B4). Does nothing until its task card.
+//! The `inkfoldmail` binary (spec B4), with `inkfoldmail doctor` (spec B5.12, task card T44a): is the DNS of
+//! one domain and one edge right?
+//!
+//! Three steps: `parse` makes `Options` of the arguments, `gather` asks DNS for the `Facts`, and `judge`
+//! makes one `Line` for each check. Only `gather` asks anything. A fact that is missing is a value, so that
+//! a check that was not made cannot look like one that passed.
 
+mod facts;
+mod options;
+mod report;
 mod sandbox;
 
-fn main() {}
+#[cfg(test)]
+mod tests;
+
+use facts::{RETRIES, TRY_TIME, gather};
+use inkfold_authcheck::{Clock, HickoryResolver, MonotonicClock, Resolver};
+use options::{Command, Options, parse};
+use report::{exit_code, judge, write_report};
+use std::error::Error;
+use std::io::Write;
+use std::net::{IpAddr, SocketAddr};
+use std::process::ExitCode;
+use tokio::runtime::{Builder, Runtime};
+
+fn main() -> ExitCode {
+    let mut errors = std::io::stderr();
+    let code = match parse(std::env::args_os().skip(1)) {
+        Ok(Command::Doctor(options)) => {
+            let result = product(options.resolver).and_then(|(runtime, resolver)| {
+                runtime.block_on(async move {
+                    let mut out = std::io::stdout().lock();
+                    doctor(&options, &resolver, &MonotonicClock::new(), &mut out).await
+                })
+            });
+            settle(result, &mut errors)
+        }
+        Ok(Command::Init) => settle(
+            Err("inkfoldmail: init is not built yet".into()),
+            &mut errors,
+        ),
+        Err(wrong) => {
+            complain(&wrong, &mut errors);
+            2
+        }
+    };
+    ExitCode::from(code)
+}
+
+/// The runtime and the resolver of the product. No test runs what they do: it would open a socket.
+fn product(server: IpAddr) -> Result<(Runtime, HickoryResolver), Box<dyn Error>> {
+    let runtime = Builder::new_current_thread().enable_all().build()?;
+    let server = SocketAddr::new(server, 53);
+    let resolver = runtime.block_on(async { HickoryResolver::new(server, TRY_TIME, RETRIES) })?;
+    Ok((runtime, resolver))
+}
+
+/// The whole of `doctor`. The exit code comes only after the report was written.
+async fn doctor<R: Resolver, C: Clock>(
+    options: &Options,
+    resolver: &R,
+    clock: &C,
+    out: &mut impl Write,
+) -> Result<u8, Box<dyn Error>> {
+    let facts = gather(options, resolver, clock).await?;
+    let lines = judge(options, &facts);
+    write_report(out, &options.domain, &lines)?;
+    Ok(exit_code(&lines))
+}
+
+/// The exit code: 1 for an error, which gets a line of its own.
+fn settle(result: Result<u8, Box<dyn Error>>, errors: &mut impl Write) -> u8 {
+    result.unwrap_or_else(|error| {
+        complain(error.as_ref(), errors);
+        1
+    })
+}
+
+/// When the line cannot be written either, the exit code still tells.
+fn complain(error: &dyn Error, errors: &mut impl Write) {
+    drop(writeln!(errors, "{error}"));
+}

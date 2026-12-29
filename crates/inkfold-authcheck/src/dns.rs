@@ -50,6 +50,10 @@ pub trait Resolver: Send + Sync {
     ) -> impl Future<Output = Answer> + Send;
 }
 
+/// What one record or one parsed item takes, but for its data: a term of an SPF record is 64 bytes, and there is some room
+/// for the allocation (card T10c, OP-28). A test compares it with the types of the library.
+pub(crate) const PIECE: usize = 96;
+
 impl Records {
     pub(crate) fn count(&self) -> usize {
         match self {
@@ -70,5 +74,23 @@ impl Records {
             Self::Aaaa(records) => 16 * records.len(),
             Self::Ptr(records) => records.iter().map(String::len).sum(),
         }
+    }
+
+    /// At least the memory the answer takes, as it came and as the library parsed it (card T10c). Only a key may
+    /// take more.
+    pub(crate) fn weight(&self) -> usize {
+        // Where the parsers of the library make one more item: a term, a macro, a report address.
+        let marks = match self {
+            Self::Txt(records) => records
+                .iter()
+                .flatten()
+                .filter(|byte| b" %,".contains(byte))
+                .count(),
+            _ => 0,
+        };
+        self.count()
+            .saturating_add(marks)
+            .saturating_mul(PIECE)
+            .saturating_add(self.bytes())
     }
 }

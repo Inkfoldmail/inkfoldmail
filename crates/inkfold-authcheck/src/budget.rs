@@ -18,6 +18,9 @@ pub struct Limits {
     pub answer_bytes: usize,
     /// Records in one DNS answer.
     pub answer_records: usize,
+    /// All DNS answers of the message together, SPF included, in bytes. Each counts for what it holds, read and unread:
+    /// its data, and 96 for each record and for each space, `%` and `,` in a TXT record.
+    pub all_answers: usize,
     /// Bytes of the header block, with the empty line that ends it.
     pub header_bytes: usize,
     /// Bytes of all `From` fields together, names included.
@@ -34,6 +37,8 @@ pub struct Used {
     pub answer_bytes: usize,
     /// The most records in one DNS answer.
     pub answer_records: usize,
+    /// All DNS answers that were kept, as [`Limits::all_answers`] counts them.
+    pub all_answers: usize,
     pub header_bytes: usize,
     pub from_bytes: usize,
 }
@@ -58,7 +63,7 @@ pub enum Stop {
     NoAnswer,
     /// The DNS queries were used up.
     Queries,
-    /// A DNS answer had too many bytes or records.
+    /// A DNS answer had too many bytes or records, or all answers together were too large.
     AnswerSize,
     /// The signatures were used up.
     Signatures,

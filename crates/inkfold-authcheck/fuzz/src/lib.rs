@@ -35,6 +35,7 @@ const LIMITS: Limits = Limits {
     total_time: Duration::from_secs(100),
     answer_bytes: 4096,
     answer_records: 10,
+    all_answers: 2048,
     header_bytes: 1 << 16,
     from_bytes: 1 << 10,
 };
@@ -52,6 +53,7 @@ fn judged(dns: &FakeDns, message: &[u8]) -> Results {
     assert!(used.signatures <= LIMITS.signatures);
     assert!(used.answer_bytes <= LIMITS.answer_bytes);
     assert!(used.answer_records <= LIMITS.answer_records);
+    assert!(used.all_answers <= LIMITS.all_answers);
     assert!(used.header_bytes <= LIMITS.header_bytes);
     assert!(used.from_bytes <= LIMITS.from_bytes);
 

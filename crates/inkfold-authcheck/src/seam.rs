@@ -118,8 +118,6 @@ impl Dns {
         if count > self.limits.answer_records || bytes > self.limits.answer_bytes {
             return Stored::Failed(Failure::Stopped(Stop::AnswerSize));
         }
-        self.used.answer_records = self.used.answer_records.max(count);
-        self.used.answer_bytes = self.used.answer_bytes.max(bytes);
         let right_type = matches!(
             (&records, key),
             (Records::Txt(_), Key::Txt(_))
@@ -128,6 +126,15 @@ impl Dns {
                 | (Records::Aaaa(_), Key::Aaaa(_))
                 | (Records::Ptr(_), Key::Ptr(_))
         );
+        // What is not kept weighs nothing.
+        let weight = if right_type { records.weight() } else { 0 };
+        let all_answers = self.used.all_answers.saturating_add(weight);
+        if all_answers > self.limits.all_answers {
+            return Stored::Failed(Failure::Stopped(Stop::AnswerSize));
+        }
+        self.used.all_answers = all_answers;
+        self.used.answer_records = self.used.answer_records.max(count);
+        self.used.answer_bytes = self.used.answer_bytes.max(bytes);
         if !right_type {
             Stored::Failed(Failure::Stopped(Stop::NoAnswer))
         } else if count == 0 {
@@ -441,6 +448,7 @@ pub(crate) fn recovers_names(recover: Recover) -> bool {
         total_time: Duration::ZERO,
         answer_bytes: 0,
         answer_records: 0,
+        all_answers: 0,
         header_bytes: 0,
         from_bytes: 0,
     });

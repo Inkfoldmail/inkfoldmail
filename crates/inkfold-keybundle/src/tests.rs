@@ -57,6 +57,22 @@ impl ReadBundle for Fake {
     }
 }
 
+/// A reader that forgets the budget it was given.
+struct ChargesNothing(Fake);
+
+impl ReadBundle for ChargesNothing {
+    type Keys = &'static str;
+
+    fn read(
+        &self,
+        aik: &AikPublic,
+        signed: &[u8],
+        _budget: &mut Budget,
+    ) -> Result<Contents<Self::Keys>, ReadError> {
+        self.0.read(aik, signed, &mut budget())
+    }
+}
+
 /// A bundle that passes against [`pinned`].
 fn good() -> Fake {
     Fake {
@@ -184,6 +200,22 @@ fn a_used_up_budget_is_a_refusal_of_its_own() {
 }
 
 #[test]
+fn the_byte_limit_does_not_rest_on_the_reader() {
+    for (bytes, expected, calls) in [
+        (BYTES.len() - 1, Some(Refusal::OverBudget), 0),
+        (BYTES.len(), None, 1),
+    ] {
+        let reader = ChargesNothing(good());
+        let given = Budget { bytes, fields: 0 };
+        let mut left = given.clone();
+        let refused = check(&reader, Some(&pinned()), Some(BYTES), NOW, &mut left).err();
+        assert_eq!(refused, expected, "a budget of {bytes} bytes");
+        assert_eq!(reader.0.calls.borrow().len(), calls);
+        assert_eq!(left, given);
+    }
+}
+
+#[test]
 fn a_bundle_for_another_account_is_refused() {
     let bundle = Fake {
         account: OTHER_ACCOUNT,
@@ -277,6 +309,18 @@ fn the_earlier_refusal_wins() {
         ..right_account
     };
     assert_eq!(refusal(&right_version, &pinned()), Some(Refusal::Expired));
+}
+
+#[test]
+fn a_missing_pin_and_a_missing_bundle_are_told_apart() {
+    assert_eq!(
+        Refusal::NoPin.to_string(),
+        "no identity key is pinned for the account"
+    );
+    assert_eq!(
+        Refusal::NoBundle.to_string(),
+        "there is no key bundle for the account"
+    );
 }
 
 #[test]

@@ -4,7 +4,8 @@
 //! **No signature is checked in this crate yet.** The format of a bundle is not settled, so reading one and
 //! checking its signature stand behind [`ReadBundle`], and no reader ships (card T33b).
 //!
-//! No type here that holds an account id has a `Debug`, so none can reach a log.
+//! No type here derives `Debug` over an account id. The bare arrays stay printable until `inkfold-wire` has an id
+//! type (T02): [`ValidBundle::account`] returns the bytes, and the caller must not print them.
 
 use core::fmt;
 use core::time::Duration;
@@ -28,6 +29,9 @@ pub struct Pinned {
 }
 
 /// What a reader may still use (INV-5). A reader takes what it uses out of both numbers.
+///
+/// [`check`] refuses more bytes than `bytes` by itself, without charging. The limit on `fields` rests on the
+/// reader alone.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Budget {
     /// Bytes of input that may still be read.
@@ -133,6 +137,10 @@ impl From<ReadError> for Refusal {
 
 /// A bundle that passed [`check`], which is the only way to get one.
 ///
+/// The guarantee is as strong as the reader. This type proves that the bundle went through [`check`] with some
+/// reader, not that the pinned AIK signed it: anyone can write a [`ReadBundle`] that always answers `Ok`. T33b has
+/// to close that.
+///
 /// It was valid at the `now` of that call, and by the bundle's own `expires` only: an expiry inside the
 /// certificate is not looked at (SCR-019 is open). Check again before sealing if time has passed.
 pub struct ValidBundle<K>(Contents<K>);
@@ -158,12 +166,16 @@ impl<K> ValidBundle<K> {
 /// Decides whether the edge may seal to a bundle: `signed`, the bytes as received, against what the edge has
 /// pinned for the account. `now` is the time since the Unix epoch.
 ///
+/// A clock that could not be read is **not** `Duration::ZERO`: that would make every bundle unexpired. The caller
+/// then does not call this function, and treats the recipient as one without a valid key.
+///
 /// A version equal to the highest is accepted: it is the bundle that the edge serves every day.
 ///
 /// # Errors
 ///
-/// The first [`Refusal`] that applies, in the order of that type, except that the reader decides which of its
-/// three comes first. Without a pin or a bundle the reader is not called.
+/// The first [`Refusal`] that applies, in the order of that type, with one exception: more bytes than the budget
+/// has are [`Refusal::OverBudget`] before the reader is called. The reader decides which of its three comes
+/// first. It is not called without a pin or a bundle either.
 pub fn check<R: ReadBundle>(
     reader: &R,
     pinned: Option<&Pinned>,
@@ -173,6 +185,9 @@ pub fn check<R: ReadBundle>(
 ) -> Result<ValidBundle<R::Keys>, Refusal> {
     let pinned = pinned.ok_or(Refusal::NoPin)?;
     let signed = signed.ok_or(Refusal::NoBundle)?;
+    if signed.len() > budget.bytes {
+        return Err(Refusal::OverBudget);
+    }
     let contents = reader.read(&pinned.aik, signed, budget)?;
     if contents.account != pinned.account {
         return Err(Refusal::WrongAccount);

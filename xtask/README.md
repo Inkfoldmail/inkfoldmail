@@ -139,7 +139,8 @@ the crate calls it, and no `macro_rules!` may say `Self`.
 The file of a `mod` line is looked for beside the file and in the folder of its name, and both count. A `mod` line
 whose file stays in doubt fails: a `#[path]` in a `cfg_attr`, on or inside a `mod a { … }`, the word `mod` in
 a macro, also as `mod $n;` or `mod a { … }`, a file outside the crate's folder. So does a file that starts with a byte
-order mark, or with a `#!` that `[` does not follow at once. A
+order mark, or with a `#!` that `[` does not follow at once, and a file with the word `include`, which would bring in text
+that is not read. A
 word that the first crate does not define fails, so a rename cannot switch a line off.
 
 The words are compared without their crate: another type with the same name fails too, and needs another name.
@@ -158,7 +159,6 @@ It reads text and does not compile it. It cannot see:
 - three functions. It does not see `open`, `create` and `copy` of `inkfold-tenancy`. They reach a database
   file without the pool. Who may call them is in card T16;
 - a target of a fuzz crate whose `path` leaves the `fuzz/` folder: `cargo metadata` does not list fuzz crates;
-- `include!`. A test in `src/repository.rs` refuses it below `crates/`;
 - a file that git does not track, unless a `mod` line of product code names it, and a crate that is neither in
   the workspace nor below one that is;
 - a second definition of the word that hides the loss of the first.

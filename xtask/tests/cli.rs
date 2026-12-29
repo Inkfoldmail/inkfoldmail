@@ -477,6 +477,32 @@ fn inv_11_check_layers_reads_a_file_from_its_first_byte() -> Test {
     )
 }
 
+#[test]
+fn inv_11_check_layers_refuses_the_word_include() -> Test {
+    let root = doors("names-include")?;
+    let dead = "jmap/src/dead.rs";
+    let door = "jmap/src/door.inc";
+    let refused = || format!("{dead}: `include!` brings in text that is not read");
+    assert_found(
+        &root,
+        &[
+            (
+                dead,
+                "macro_rules! c { ($m:ident, $f:literal) => { $m!($f); } } c!(include, \"door.inc\");",
+                door,
+                refused(),
+            ),
+            (dead, "include!(\"door.inc\");", door, refused()),
+            (
+                dead,
+                "use std::include as text; text!(\"door.inc\");",
+                door,
+                refused(),
+            ),
+        ],
+    )
+}
+
 /// A macro can make a `mod` line of what it is given, so no word `mod` may stand in one.
 #[test]
 fn inv_11_check_layers_refuses_a_mod_line_in_a_macro() -> Test {

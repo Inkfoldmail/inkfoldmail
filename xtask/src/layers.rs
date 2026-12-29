@@ -527,6 +527,10 @@ impl File {
             at += length.unwrap_or(1);
         }
         // The compiler drops such a line whole, so a `/*` in it opens no comment.
+        // The word alone, because a macro can be given it.
+        if kept.contains(&"include") {
+            doubts.push("`include!` brings in text that is not read");
+        }
         let line = text.starts_with("#!") && !text.starts_with("#![");
         if line || text.starts_with('\u{feff}') {
             doubts.push("a byte order mark or a `#!` line at the start cannot be read");

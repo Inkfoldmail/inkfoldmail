@@ -62,6 +62,7 @@ fn the_tables_refuse_every_wrong_row() {
         device(ID, nobody, X32),
         device("NULL", nobody, X32),
         device(text16, nobody, X32),
+        device("1234567890123456", nobody, X32),
         device(phone, nobody, X32),
         device(id, short, X32),
         device(id, "NULL", X32),
@@ -115,6 +116,7 @@ fn the_tables_refuse_every_wrong_row() {
         access(new, phone, X32, jkt, "NULL", "9"),
         access(new, phone, X32, jkt, "'login'", "NULL"),
         access(new, phone, X32, jkt, "'login'", "'never'"),
+        access(new, phone, X32, jkt, "'login'", "9.5"),
     ];
     for row in good {
         let sql = format!("INSERT INTO {row}");

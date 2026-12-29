@@ -396,3 +396,41 @@ fn inv_7_debug_output_and_errors_name_nobody() {
     }
     assert_eq!(format!("{:?}", results.spf.domain), "Name(..)");
 }
+
+/// Issue 39. No name in DNS ends in two dots, but a reader that trims them all finds ours.
+#[test]
+fn several_final_dots_do_not_hide_our_identifier() {
+    for (ours, value, want) in [
+        // What the fuzzer found, as its harness writes it.
+        ("mx.example", "MX.example..\r\n \r\n ; x", Some(true)),
+        ("mx.example", "mx.example..", Some(true)),
+        ("mx.example", "mx.example...; x", Some(true)),
+        ("mx.example.", "mx.example..; x", Some(true)),
+        ("mx.example", "mx.example..\r\n\t; x", Some(true)),
+        ("mx.example", "(c) mx.example..(c); x", Some(true)),
+        ("mx.example", "\"mx.example..\"; x", Some(true)),
+        ("mx.example", "mx.example.. 1; x", Some(true)),
+        ("mx.example1", "mx.example.. 1; x", Some(true)),
+        ("mx.example1", "\"mx.example...\"\r\n 1; x", Some(true)),
+        // Dots that a space or a comment sets apart.
+        ("mx.example", "mx.example. .; x", Some(true)),
+        ("mx.example", "mx.example.(c).; x", Some(true)),
+        ("mx.example", "mx.example\r\n ..; x", Some(true)),
+        // One final dot is the name itself.
+        ("mx.example", "mx.example.\r\n \r\n ; x", Some(false)),
+        ("mx.example", "mx.example. 1; x", Some(false)),
+        // Other names.
+        ("mx.example", "mx.example..evil.example; x", None),
+        ("mx.example", "mx..example; x", None),
+        ("mx.example", "mx.other.example..; x", None),
+        ("mx.example", "..; x", None),
+    ] {
+        let block = format!("Authentication-Results:{value}\r\n");
+        let found = find_own_headers(block.as_bytes(), ours, TEXT).unwrap();
+        let want = want.map(|unreadable| Found {
+            range: 0..block.len(),
+            unreadable,
+        });
+        assert_eq!(found, Vec::from_iter(want), "{ours:?} {value:?}");
+    }
+}

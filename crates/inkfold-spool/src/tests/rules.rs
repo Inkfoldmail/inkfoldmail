@@ -96,15 +96,18 @@ fn fr_3_nobody_takes_a_record_before_its_directory_is_synced() {
     fs.block_syncs();
     thread::scope(|scope| {
         let commit = scope.spawn(|| writer.commit());
-        fs.wait_for_a_blocked_sync();
-        // The rename is done and the sync is not.
-        assert_eq!(live(&fs), disk(&[(Dir::Ready, "a.vsp", b"one")]));
+        let blocked = fs.a_sync_is_blocked();
+        let renamed = live(&fs);
         let next = fs.operations();
         let take = scope.spawn(|| spool.take(&name("a")).err());
         thread::sleep(Duration::from_millis(100));
-        assert_eq!(fs.operations(), next, "take did not wait");
+        let after = fs.operations();
         fs.fail(next, Fault::ErrorBefore);
+        // Before the first assertion: a failure must not leave the threads waiting.
         fs.let_sync_go();
+        assert!(blocked, "commit did not sync the directory");
+        assert_eq!(renamed, disk(&[(Dir::Ready, "a.vsp", b"one")]));
+        assert_eq!(after, next, "take did not wait");
         assert!(matches!(commit.join().unwrap(), Err(Error::Io(_))));
         assert!(matches!(take.join().unwrap(), Some(Error::Stopped)));
     });

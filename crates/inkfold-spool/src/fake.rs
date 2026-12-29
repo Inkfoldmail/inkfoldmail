@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ffi::OsStr;
 use std::io::{self, ErrorKind, Read};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::Duration;
 
 use crate::fs::{Dir, Entry, Fs, Names, NewFile};
 
@@ -208,9 +209,12 @@ impl FakeFs {
         self.state().syncs_blocked = true;
     }
 
-    pub(crate) fn wait_for_a_blocked_sync(&self) {
-        let waiting = self.0.1.wait_while(self.state(), |state| !state.sync_waits);
-        drop(waiting.unwrap());
+    /// Whether a sync came to wait, in the ten seconds that this waits for it.
+    pub(crate) fn a_sync_is_blocked(&self) -> bool {
+        let limit = Duration::from_secs(10);
+        let waiting = |state: &mut State| !state.sync_waits;
+        let result = self.0.1.wait_timeout_while(self.state(), limit, waiting);
+        !result.unwrap().1.timed_out()
     }
 
     pub(crate) fn let_sync_go(&self) {

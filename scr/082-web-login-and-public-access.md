@@ -105,12 +105,14 @@ The web base address is `https://web.example.org`, and `htu` begins with it. SCR
 |---|---|---|
 | `POST /web/login/start` | `{"login":"alice","ke1":"<96 bytes>","sessionKey":"<32 bytes>"}` | `200` `{"attempt":"<32 bytes>","ke2":"<320 bytes>"}` and a `DPoP-Nonce` |
 | `POST /web/login/finish` | `{"attempt":…,"ke3":"<64 bytes>","way":"device","sealTo":"<1,216 bytes>"}`, or `"way":"words"` without `sealTo` | `200` `{"request":"<16 bytes>"}`; for `words` also `"wrappedKey"` and `"webKeys"` |
-| `POST /web/collect` | `{"request":…}`; for `words` also `"signature"` | `200` `{"state":"waiting"}`, or once a pair of tokens; for `device` also `"sealed"` |
+| `POST /web/collect` | `{"request":…}`; for `words` also `"signature"` | `200` `{"state":"waiting"}`, or once a pair of tokens **and `"deviceId":"<32 hex digits>"`, the id of the session**; for `device` also `"sealed"` |
 | `/auth/refresh`, `/auth/logout`, `/.well-known/jmap`, `/jmap`, upload, download, `/jmap/ws` | as in SCR-060 and SCR-066 | as there |
 
 - Bytes are unpadded base64url (SCR-053). The page makes the session key (Ed25519) before `start`.
 - `start` has no proof, because no key is known yet. **`finish` and `collect` have a proof without `ath`** (SCR-060, decision 5), checked against the `sessionKey` of that `start`. The nonce is made for the attempt and serves for nothing else.
 - An attempt ends after one `finish`, right or wrong, and after 60 s. A wrong one is `403` `x:loginFailed`, also for an unknown name, an account that is not active and one without web access. So nobody learns which it was; the app tells the member.
+- **The page learns its id only from that answer.** `/auth/refresh` needs a `deviceId` (SCR-060), and the vault makes the id when it registers the session (1.7). The page sends it with each refresh and forgets it with the tokens. It is no secret: without the session's key and the refresh token it opens nothing. A refresh does not repeat it, so SCR-060's pair of tokens stays as it is.
+- *If that answer is lost,* the page has neither id nor tokens and logs in anew. The session without a page ends after 30 minutes.
 - **A right password alone gets no token,** and so no list of messages, times or sizes.
 
 ### 1.7 The session, and how its key may log in
@@ -197,7 +199,7 @@ A client or vault that gets an unknown way refuses it.
 
    After three wrong codes the app refuses the request.
 5. The app asks for the phone's unlock and sends `POST /web/approve` `{"request":…,"sealed":…}`. `sealed` is the web keys under HPKE `seal_once` to `sealTo`; the associated data are the label and the same five fields. `POST /web/refuse` ends the request.
-6. The page asks `/web/collect` every 2 s, gets the tokens and `sealed` once, and opens it. The vault forgets `sealed`.
+6. The page asks `/web/collect` every 2 s, gets the tokens, its `deviceId` and `sealed` once, and opens it. The vault forgets `sealed`.
 
 New labels: `inkfoldmail/v1/web/code` and `inkfoldmail/v1/web/keys`. No primitive is new.
 
@@ -355,6 +357,7 @@ This is also the notice of ADR-020, point 4, for the page.
 | T18, and the card for submissions | The methods that a web session may call; a submission by the web device that comes from a session |
 | `inkfold-keybundle` | The mark "web" in the device list |
 | T44 (`doctor`) | The CAA record, the name, the port |
+| New, in the client library: **the page's login** | `/web/login/start`, `/web/login/finish` and `/web/collect`, the first call without a proof, and taking over `deviceId`, tokens and web keys. **A card of its own beside T51d**, which logs in through `/auth/login/*` and serves the native apps and the command-line client. It uses the OPAQUE half of T51b, the exchange of T51a and the token keeper of T51c. `plan/tasks/T51.md`, section 5 (pull request 119, not merged when this was written), lists every difference. *Its `collect` step belongs to form A* |
 
 **Form A** (the working design): `collect`, `approve`, `refuse`, the code, the web keys and their seal, the web words, the screens in the app. **Form B, only after the CEO's word:** the way `password`, the field in the password change, the password that the app makes, `ServerSetup` in the TPM.
 
@@ -367,7 +370,7 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 3. The PROXY header: missing, twice, cut, another version, from another address: closed. It is fuzzed (INV-5). The first TLS byte behind it arrives unchanged.
 4. **Limits:** the 30th and 31st start of a source; one account from 1,000 sources gets the 13 of the first hour; an app's login does not wait meanwhile; a restart.
 5. Known, unknown, suspended and switched-off names: the same status, fields and lengths; the times are measured.
-6. **The session:** 12 hours, 30 minutes, the fifth, a spent refresh token, a suspension, "switch off", a password change. Two tabs have two ids, and one ends without the other. With 16 devices a web login still works. Its id at `/auth/login/start` is refused. It is in no signed list.
+6. **The session:** 12 hours, 30 minutes, the fifth, a spent refresh token, a suspension, "switch off", a password change. Two tabs have two ids, and one ends without the other. The `deviceId` of `collect` is the one that `/auth/refresh` takes, no `waiting` answer has it, and with another session's id a refresh is refused and ends neither session. With 16 devices a web login still works. Its id at `/auth/login/start` is refused. It is in no signed list.
 7. **The web keys** have no ARK, AIK, primary key or words (`inv_3_…`, by type and by a search of the bytes). A session cannot sign a device list that the vault or the edge accepts.
 8. **The code:** another session's code; a request that a newer one replaced; 5 minutes; three wrong codes; `sealed` for another request, account or install does not open; `collect` twice; a right password without a confirmation gets no token.
 9. **The web words:** a wrong word; no signature, one for another request, or **one by the web device's key**; an older serial; new words make the old ones useless on the vault.

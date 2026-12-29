@@ -1312,7 +1312,7 @@ Build the screens against the mock. Do not build the login into anything real be
 - **Five files:** `/`, `/app.js`, `/app.css`, `/app.wasm` and `/icon.png`. No address has a `?`. No inline script and no `eval`: the content security policy forbids both.
 - **The login: a working design, and Open.** The CEO has not answered whether the password alone is enough, so keep the six digits in the mock only and easy to
   take out. `POST /web/login/start` with the login name, then `/web/login/finish`, then ask `/web/collect` every 2 s until the member has confirmed in the
-  app. Show the six digits and what to do with them. Keep the step that brings the keys apart from the rest of the login: another way may be added.
+  app. The answer that brings the tokens also has `deviceId`, the id of this session: send it with each `/auth/refresh` (6.2), and keep it in memory only. Show the six digits and what to do with them. Keep the step that brings the keys apart from the rest of the login: another way may be added.
   `403` `loginFailed` never says why: write "The name or password is wrong, or web access is switched off". For `429` show the wait; a stranger can cause it, so add "The app still works".
 - **No "forgot password?"** Say: "Use the app and your 24 recovery words". **Never ask for the 24 words on the page,** and write that under the login.
 - **Store nothing:** no IndexedDB, `localStorage`, `sessionStorage`, cookie, cache or service worker. Keys, tokens and mail stay in memory. The key of the

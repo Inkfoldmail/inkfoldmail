@@ -145,9 +145,16 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   A licence outside the allowed set is the CEO's, by crate name (so far: MPL-2.0 for the three
   `hpke-rs` crates, NCSA for `libfuzzer-sys` in the fuzz crates, and Zlib for `zlib-rs`, all
   2026-12-28).
-- **SCRs:** the CEO accepts an SCR (B0.9). Until then the CTO may record in an SCR a working
-  reading that lets a card go on, but never one that changes protocol, cryptography, schema or a
-  part B0.9 protects: a pull request that needs such a change does not merge before the CEO's yes.
+- **SCRs (CEO decision, 2026-12-28, replacing "the CEO accepts an SCR"):** the CTO takes every
+  technical decision and accepts SCRs, parts B0.9 protects included ("Let CTO take all the decision
+  as he is the most technical experiecned person in the company. Build everything as he says and do
+  thorough testing and then in last we will make optimization if needed."). The SCR file stays the
+  record, with the status "accepted by the CTO under the CEO's delegation". The CTO accepts an SCR
+  on a protected part only after reading it whole and after a Fable 5.2 check of it is back; cards
+  may be built on a working reading meanwhile. Cryptographic choices use only primitives the spec
+  names and are marked "not reviewed by a cryptographer": that review (B6.9) stays owed before real
+  mail. Still the CEO's: money (the cryptographer's review included), accounts, anything public,
+  the G5 items, a licence outside the allowed set, and approval to carry real mail.
   Releasing cards that need no contested design before the design phase ends is the CTO's plan
   under the CEO's "code first" of 2026-12-28 (the decisions log).
 - **Never:** `unsafe`; `unwrap`, `expect`, `panic!` or `todo!` outside tests; delete, skip or weaken
@@ -169,6 +176,9 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   - Independent PRs are built in parallel: one engineer per PR, each in its own worktree, at most 6
     running at once (B11.5: human review is the bottleneck). This overrides the CTO's default of one
     PR per kind of engineer: several backend engineers may run at the same time.
+    Later the same day the CEO lifted the 6: keep 10 to 12 agents running, and 15 to 20 when
+    needed ("if needed use 15-20 agents in parallel as well. Do not hestitate."). The machine's
+    disk and memory, not a number here, limit how many of them build with cargo at once.
   - Every PR is reviewed on Fable 5.2 (`claude-fable-5-2`): the CTO starts every review subagent
     with the Agent tool's `model` set to `fable`, and no PR merges without a Fable 5.2 review posted
     on it. This replaces the spec's fresh-context Opus 5.6 PR reviewer (B11.1). The CTO's own read

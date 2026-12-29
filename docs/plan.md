@@ -141,6 +141,7 @@ card's own branch and arrives here when that card merges.
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | none | none | waits for SCR-005 |
 | [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for SCR-005 and T16c5 |
 | [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for SCR-005, T25b2, T25b1, T15h and T17 |
+| [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms | none | none | needed before real mail; not drafted |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
@@ -202,7 +203,7 @@ here, so the heading stands for every split.
   rest of `account.db`).
 - **T20** is split into T20a to T20d, **T23** into T23a to T23d, and **T33** into T33a, T33b and T33c, each by
   its card. T20c is split into T20c1 to T20c5.
-- **T24** is split into T24a to T24f and **T25** into T25a, T25b1, T25b2 and T25c, each by its card. T08b, T15h, T15i and
+- **T24** is split into T24a to T24f and **T25** into T25a, T25b1, T25b2, T25c and T25d, each by its card. T08b, T15h, T15i and
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
 - **T22** is split into T22a to T22e, T22b into T22b1 to T22b5 and T22d into T22d1 to T22d4. The card on `main` still
   has T22b and T22d as one row each.
@@ -235,4 +236,4 @@ here, so the heading stands for every split.
 ## Change requests on a branch that the work above waits for or may meet
 
 - SCR-033 (the signed configuration, T27c) is on `36-scr-config`, not on `main`. T13b2 and T15g4 wait for it.
-- SCR-005 (outgoing mail) is on `main` as proposed. The CEO answered its two questions on 2026-12-29. No real mail before T24e.
+- SCR-005 (outgoing mail) is on `main` as proposed. The CEO answered its two questions on 2026-12-29. No real mail before T24e (the checks on who may send), T25d (a restored vault does not send) and the cryptographer's review (B6.9).

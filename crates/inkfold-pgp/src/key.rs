@@ -119,7 +119,8 @@ impl SecretKey {
     ///
     /// Its packets must have the form that [`Certificate::from_bytes`] asks for. Its signatures are not
     /// verified, and old mail must stay readable, so a key whose primary key carries a valid revocation is
-    /// accepted.
+    /// accepted. Its subkeys are compared with each other only, so one that the owner never signed, such as
+    /// a copy of the primary key, is not noticed.
     ///
     /// # Errors
     /// [`Error::LockedKey`] if any part of the key is locked with a passphrase; otherwise what the bytes
@@ -223,11 +224,14 @@ fn check_packets(
 }
 
 /// The library drops a signature that it cannot read, that has bytes left over, or whose type does not
-/// belong to the packet before it.
+/// belong to the packet before it. A signature without a length is refused, as a key is.
 fn check_signature<R: BufRead>(packet: &mut PacketBodyReader<R>, owner: Tag) -> Result<(), Error> {
     let version = packet.fill_buf().map_err(|_| Error::Damaged)?.first();
     if version.is_some_and(|version| *version != 6) {
         return Err(Error::SignatureVersion);
+    }
+    if packet.packet_header().packet_length() == PacketLength::Indeterminate {
+        return Err(Error::Damaged);
     }
     let signature = Signature::try_from_reader(packet.packet_header(), &mut *packet)
         .map_err(|_| Error::Damaged)?;

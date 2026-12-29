@@ -167,5 +167,5 @@ fn nothing_in_an_accepted_key_is_dropped_and_a_revoked_subkey_stays_revoked() {
         }
     }
     // A sweep that accepts nothing shows nothing. The keys are random, but not what is accepted.
-    assert_eq!(accepted, [32, 52]);
+    assert_eq!(accepted, [29, 48]);
 }

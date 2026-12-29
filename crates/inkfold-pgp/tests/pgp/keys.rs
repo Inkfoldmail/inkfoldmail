@@ -215,6 +215,17 @@ fn a_malformed_revocation_is_refused_and_not_dropped() {
     );
 }
 
+/// The old form of the header with an indeterminate length, on the last packet: a good binding.
+#[test]
+fn a_signature_packet_without_a_length_is_refused() {
+    let binding = sign_subkey(SignatureType::SubkeyBinding, 10, true);
+    let body = binding.to_bytes().unwrap();
+    let with_length = with_signature(After::Subkey, &body);
+    assert_eq!(with_length, [Ok(()); 2]);
+    let without = with_packet(After::Subkey, &[&[0x8B], &body[..]].concat());
+    assert_eq!(without, [Err(Error::Damaged); 2]);
+}
+
 #[test]
 fn a_signature_of_a_type_that_has_no_place_is_refused_and_not_dropped() {
     let refused = [Err(Error::UnexpectedPacket); 2];

@@ -199,7 +199,8 @@ l. 321); in test 5, that nothing is asked; and tests 8 and 9.
 5. No zone, each zone alone, all three: only the line of that list changes, and nothing is asked for a list
    without a zone.
 6. Each question that gets no answer makes its check a FAIL, never a PASS and never a NOT CHECKED.
-7. A block list that lacks `127.0.0.2`, or has an entry for `127.0.0.1`, is a FAIL with the *no answer* text.
+7. A block list that lacks `127.0.0.2`, or has an entry for `127.0.0.1`, is a FAIL with the text for a list that
+   fails its test addresses. A test address that gets no reply at all is a FAIL with the common *no answer* text.
 8. New: the only lines that can be NOT CHECKED are the four that the two cases of Change 2
    give: reverse DNS on IPv6 and the three block lists. For any facts, no other check gives it.
 9. New: a report without a line for every check never gives 0, and one without any line does not either.

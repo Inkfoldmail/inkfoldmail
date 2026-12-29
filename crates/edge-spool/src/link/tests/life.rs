@@ -93,7 +93,7 @@ fn what_came_in_time_and_is_read_late_keeps_the_link() {
                 let port = FakePort::default();
                 let mut link = Link::new(64, 7, REAL);
                 let (mut vault, stream) = duplex(PIPE);
-                let mut serve = pin!(link.serve(stream, &port));
+                let mut serve = pin!(link.serve_unheard(stream, &port));
                 assert!(timeout(seconds(110), &mut serve).await.is_err());
                 vault.write_all(&before).await.unwrap();
                 assert!(timeout(seconds(9), &mut serve).await.is_err());
@@ -231,7 +231,7 @@ fn a_write_that_can_go_on_when_its_time_is_over_keeps_the_link() {
             port.add([1]);
             let mut link = Link::new(64, 7, REAL);
             let (mut vault, stream) = duplex(NARROW);
-            let mut serve = pin!(link.serve(stream, &port));
+            let mut serve = pin!(link.serve_unheard(stream, &port));
             // It answers one `Ping` or another, so the link is not silent.
             assert!(timeout(seconds(60), &mut serve).await.is_err());
             vault.write_all(&pong()).await.unwrap();
@@ -266,7 +266,7 @@ fn a_flood_does_not_keep_a_stuck_link() {
             let (_from_edge, output) = duplex(NARROW);
             let taken = Arc::new(AtomicUsize::new(0));
             let stream = join(Counted(input, Arc::clone(&taken)), output);
-            let mut serve = pin!(link.serve(stream, &port));
+            let mut serve = pin!(link.serve_unheard(stream, &port));
             assert!(timeout(seconds(119), &mut serve).await.is_err());
             to_edge.write_all(&pong().repeat(20_000)).await.unwrap();
             sleep(seconds(5)).await;

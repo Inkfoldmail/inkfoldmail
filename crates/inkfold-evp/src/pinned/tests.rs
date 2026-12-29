@@ -6,8 +6,11 @@ use std::io::{Read, Write};
 use inkfold_testkit::certificate;
 use rustls::internal::msgs::codec::{Codec, Reader};
 use rustls::pki_types::PrivatePkcs8KeyDer;
-use rustls::sign::SigningKey;
-use rustls::{ClientConnection, HandshakeKind, NamedGroup, ProtocolVersion, ServerConnection};
+use rustls::sign::{Signer, SigningKey};
+use rustls::{
+    ClientConnection, HandshakeKind, NamedGroup, ProtocolVersion, ServerConnection,
+    SignatureAlgorithm,
+};
 
 use super::*;
 
@@ -495,6 +498,54 @@ fn inv_9_a_peer_with_a_p_256_key_makes_no_link() {
     link.is_refused_by("edge", NOT_PINNED);
     let link = Link::new(edge_showing(shown(key(OTHER))), vault());
     link.is_refused_by("vault", NOT_PINNED);
+}
+
+/// A key that signs as it should and gives its signature the name of another scheme.
+#[derive(Debug)]
+struct Mislabelled(Arc<dyn SigningKey>, SignatureScheme);
+
+#[derive(Debug)]
+struct MislabelledSigner(Box<dyn Signer>, SignatureScheme);
+
+impl SigningKey for Mislabelled {
+    fn choose_scheme(&self, offered: &[SignatureScheme]) -> Option<Box<dyn Signer>> {
+        let signer = self.0.choose_scheme(offered)?;
+        Some(Box::new(MislabelledSigner(signer, self.1)))
+    }
+
+    fn algorithm(&self) -> SignatureAlgorithm {
+        self.0.algorithm()
+    }
+}
+
+impl Signer for MislabelledSigner {
+    fn sign(&self, message: &[u8]) -> Result<Vec<u8>, Error> {
+        self.0.sign(message)
+    }
+
+    fn scheme(&self) -> SignatureScheme {
+        self.1
+    }
+}
+
+/// `BadSignature` is the answer of our own line: for these the library has another error.
+#[test]
+fn inv_9_a_good_signature_under_the_name_of_another_scheme_is_refused_by_each_side() {
+    let shown = |seed, scheme| {
+        let signer = Mislabelled(key(seed), scheme);
+        shows_key(&spki(&*key(seed)), Arc::new(signer))
+    };
+    // With its own name it is good, so the name alone decides.
+    let right = SignatureScheme::ED25519;
+    let vault = vault_with(shown(VAULT, right));
+    Link::new(edge_with(shown(EDGE, right)), vault).is_up();
+    // ECDSA with P-256, RSA-PSS, and a number that nobody has given out.
+    for scheme in [0x0403, 0x0804, 0xfeed].map(SignatureScheme::from) {
+        let vault = vault_with(shown(VAULT, scheme));
+        Link::new(edge_with(own(EDGE)), vault).is_refused_by("edge", BAD_SIGNATURE);
+        let edge = edge_with(shown(EDGE, scheme));
+        Link::new(edge, vault_with(own(VAULT))).is_refused_by("vault", BAD_SIGNATURE);
+    }
 }
 
 #[test]

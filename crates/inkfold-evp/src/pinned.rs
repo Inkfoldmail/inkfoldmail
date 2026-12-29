@@ -180,6 +180,11 @@ impl Pinned {
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
         let Pin(key) = self.check(certificate)?;
+        // Only the scheme that this side offers. The library would refuse another one too, but only because it
+        // compares the algorithm with the key.
+        if signed.scheme != SignatureScheme::ED25519 {
+            return Err(CertificateError::BadSignature.into());
+        }
         let key = SubjectPublicKeyInfoDer::from(&key[..]);
         verify_tls13_signature_with_raw_key(message, &key, signed, &self.algorithms)
     }

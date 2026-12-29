@@ -28,8 +28,12 @@ fn unauthorized(authenticate: &str) -> Reply {
 }
 
 fn done() -> Reply {
-    Reply::ours("200 OK", &[("dpop-nonce", NONCE)], "done")
+    let fields = [("content-type", "application/json"), ("dpop-nonce", NONCE)];
+    Reply::ours("200 OK", &fields, "done")
 }
+
+/// What `reached` says of a request that ran.
+const WORK: usize = 6;
 
 /// How far a request has come, by the calls that it caused.
 fn reached(calls: &[Call]) -> usize {
@@ -37,11 +41,17 @@ fn reached(calls: &[Call]) -> usize {
         Call::Serving => 1,
         Call::Token(_) => 2,
         Call::FirstStep(..) => 3,
-        Call::Work(..) => 4,
+        Call::SecondStep(..) => 4,
+        Call::Read(_) => 5,
+        Call::StillAllowed(_) => panic!("nothing has waited: {calls:?}"),
+        Call::Work(..) => WORK,
     });
     let order: Vec<_> = order.collect();
-    assert_eq!(order, (1..=calls.len()).collect::<Vec<_>>(), "{calls:?}");
-    calls.len()
+    // An upload goes from the first step to the work, until card T20c3.
+    if order != [1, 2, 3, WORK] {
+        assert_eq!(order, (1..=calls.len()).collect::<Vec<_>>(), "{calls:?}");
+    }
+    order.last().copied().unwrap_or(0)
 }
 
 struct Row {
@@ -523,16 +533,25 @@ fn a_declared_length_is_judged_at_the_limit_of_its_route_before_any_byte() {
             // Only the head is sent. A client that waits for `100 Continue` gets none: `reply` would show it.
             for request in [request.clone(), request.with("Expect", "100-continue")] {
                 let declare =
-                    |length: u64| request.clone().with("Content-Length", length.to_string());
+                    |length: usize| request.clone().with("Content-Length", length.to_string());
                 let reply = vault.ask(&declare(most + 1)).await;
                 assert_eq!(reply, refusal);
                 assert_eq!(reached(&vault.world.calls()), 3);
-                let reply = vault.ask(&declare(most)).await;
+                let mut whole = declare(most).bytes();
+                // Card T20c3 reads an upload, and nothing here does.
+                if !request.target.contains("upload") {
+                    if request.fields.iter().any(|(name, _)| *name == "Expect") {
+                        // `bodies.rs` has the `100`.
+                        continue;
+                    }
+                    whole.extend(vec![b'a'; most]);
+                }
+                let reply = vault.ask_bytes(&whole).await;
                 assert_eq!(reply, done());
-                assert_eq!(reached(&vault.world.calls()), 4);
+                assert_eq!(reached(&vault.world.calls()), WORK);
             }
         }
-        // Without a declared length the body itself is counted, by card T20c2.
+        // Without a declared length the body itself is counted: `bodies.rs`.
         let mut chunked = api().with("Transfer-Encoding", "chunked");
         chunked.body = "0\r\n\r\n";
         assert_eq!(vault.ask(&chunked).await, done());
@@ -550,7 +569,7 @@ fn work_that_gives_no_answer_closes_the_connection() {
         let mut client = vault.connect().await;
         client.send(api().bytes()).await;
         client.expect_end().await;
-        assert_eq!(reached(&vault.world.calls()), 4);
+        assert_eq!(reached(&vault.world.calls()), WORK);
     });
 }
 

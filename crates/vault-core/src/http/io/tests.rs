@@ -14,7 +14,10 @@ fn run(work: impl Future<Output = ()>) {
 
 fn pair(bytes: usize) -> (Io<DuplexStream>, DuplexStream) {
     let (here, there) = duplex(bytes);
-    (Io::new(here, Duration::from_mins(1)), there)
+    (
+        Io::new(here, Duration::from_mins(1), Duration::from_mins(1)),
+        there,
+    )
 }
 
 /// One poll: whether the end was there at once.
@@ -26,7 +29,11 @@ async fn shutdown_at_once(io: &mut Io<DuplexStream>) -> bool {
 fn a_flush_reaches_the_stream() {
     run(async {
         let (here, mut there) = duplex(16);
-        let mut io = Io::new(BufWriter::new(here), Duration::from_mins(1));
+        let mut io = Io::new(
+            BufWriter::new(here),
+            Duration::from_mins(1),
+            Duration::from_mins(1),
+        );
         let written = poll_fn(|cx| Pin::new(&mut io).poll_write(cx, b"abc")).await;
         assert_eq!(written.unwrap(), 3);
         poll_fn(|cx| Pin::new(&mut io).poll_flush(cx))
@@ -45,7 +52,7 @@ fn a_flush_and_a_shutdown_that_cannot_go_on_end() {
         let short = Duration::from_millis(50);
         for shuts in [false, true] {
             let (here, _there) = duplex(1);
-            let mut io = Io::new(BufWriter::new(here), short);
+            let mut io = Io::new(BufWriter::new(here), short, Duration::from_mins(1));
             let written = poll_fn(|cx| Pin::new(&mut io).poll_write(cx, b"abc")).await;
             assert_eq!(written.unwrap(), 3);
             let start = Instant::now();

@@ -1,369 +1,1209 @@
 # Endpoints for a UI
 
-What a client app needs from the vault: how it connects, signs in, reads and sends mail, and manages an install.
-For developers of a UI. State of 2026-12-29.
+What a client app needs from the server: how it connects, signs in, and reads and sends mail. For developers who have not read the
+specification. State of 2026-12-29.
 
-> **No endpoint answers yet.** `vault-core` and `vault-auth` have no HTTP server. `vault-core` stops at the start with "refusing to
-> start". The rules behind some calls are built and tested, but nothing listens. A UI can be built against a mock of this
-> document today, and not against a running server.
+> **No endpoint answers yet.** There is no HTTP server. `vault-core`, the program that will serve these calls, stops at the start with
+> "refusing to start". A UI can be built against a mock of this document today, and not against a running server.
 
-Each part carries one mark:
+Two words: the **vault** is the server at the member's home or office. It keeps the mail and serves this API. The **edge** is the public
+mail server. It receives mail, encrypts it for the member and hands it to the vault.
 
 | Mark | Meaning |
 |---|---|
-| **Built** | The rule is in the code with tests. It cannot be reached over the network yet |
-| **Fixed** | An accepted text fixes it. Not built |
-| **Proposed** | A decision record proposes it. It can change |
-| **Open** | No text fixes it. Do not hard-code it. Two change requests are being drafted: SCR-060 (paths, session, statuses, login) and SCR-061 (arguments and objects of each method) |
+| **Built** | The rule is in the code today, with tests. It still cannot be reached over a network |
+| **Fixed** | Decided in an accepted change request. Not built |
+| **Open** | Not decided, or only proposed. Do not hard-code it |
 
-Sources: `spec/SPEC.md` (sections named B*n*), the change requests in `scr/`, the decision records in `adr/`.
+Endpoints, methods, limits and errors here are **Fixed** unless a line says otherwise. Three things rest on the specification alone and are
+not built either: the two access modes (section 3), the number of messages sent in a day and a minute, and the 35 days of backups. What a UI
+should say is advice. The two sources are [SCR-060](../../scr/060-http-binding.md) (addresses, session,
+errors, sign-in, WebSocket) and [SCR-061](../../scr/061-jmap-methods.md) (methods and objects). They win where this page differs. Limits are
+starting values and may change. No cryptographer has reviewed any of this, so **do not carry real mail**.
 
-## 1. The list
+The JSON examples are copied from the two requests, and the `StateChange` from [SCR-053](../../scr/053-json-text-forms.md). The HTTP examples of login, logout, password, Session, download and WebSocket are put
+together from the rules of the requests; `<…>` stands for bytes that they do not give.
 
-| What | Endpoint | Mark |
+**Contents:** [1 Endpoints](#1-the-endpoints) · [2 Before you start](#2-before-you-start) · [3 Connecting](#3-connecting) ·
+[4 Values](#4-how-values-are-written) · [5 Proof](#5-the-proof-on-every-request) · [6 Signing in](#6-signing-in) ·
+[7 Session, API, files, WebSocket](#7-session-api-files-and-websocket) · [8 Errors](#8-errors) · [9 Method rules](#9-rules-for-all-methods) ·
+[10 Reading mail](#10-reading-mail) · [11 Sending](#11-sending) · [12 Other methods](#12-the-other-methods) ·
+[13 Rules for the UI](#13-the-rules-a-ui-must-keep) · [14 Open](#14-what-is-open-and-what-to-do-meanwhile) ·
+[15 What to build now](#15-what-to-build-now)
+
+## 1. The endpoints
+
+| Method and path | What | Proof |
 |---|---|---|
-| Session object | `GET /.well-known/jmap` (RFC 8620, 2.2) | Open: our path is not confirmed |
-| All mail, key, device and admin methods | `POST` to the session's `apiUrl` | Names Fixed, those of section 6 Built. Arguments and path Open |
-| Upload a blob | `POST` to the session's `uploadUrl` | Limits Built, path Open |
-| Download a blob | `GET` from the session's `downloadUrl` | Rule Built, path Open |
-| Live changes | WebSocket (RFC 8887) | `StateChange` Fixed. What a client may send, and the path, Open |
-| Sign in with a password | OPAQUE, two round trips | Cryptography Built, paths Open |
-| Refresh a token, sign out, change the password | – | Behaviour partly Fixed, paths Open |
-| Enrol, link a device, recover | – | Proposed (ADR-009), paths Open |
-| Page behind an invite | `GET /.well-known/inkfoldmail/enrol` | Fixed (B5.10). It says "install the app"; it is no API (ADR-009, Proposed) |
-| Register for push, at the relay and not the vault | `POST /v1/handles` | Fixed (B5.8) |
+| `POST /auth/login/start`, `POST /auth/login/finish` | sign in with the password | device |
+| `POST /auth/refresh` | a new pair of tokens | device |
+| `POST /auth/logout` | end the tokens of this device | token |
+| `POST /auth/password/start`, `POST /auth/password/finish` | set a new password | token, from a login |
+| `GET /.well-known/jmap` | the Session object | token |
+| `POST /jmap` | all mail, key and device methods | token |
+| `POST /jmap/upload/{accountId}` | store a file | token |
+| `GET /jmap/download/{accountId}/{blobId}/{type}/{name}` | read a file | token |
+| `GET /jmap/ws` | the WebSocket | token |
 
-Read the URLs from the session object. Do not build them in the client.
+*Token* means an access token and a signed proof. *Device* means a proof without a token (section 5).
 
 ## 2. Before you start
 
-1. **The vault cannot read mail, so the UI does the cryptography.** The server returns ciphertext. Subject, sender, text, attachment
-   names and mailbox names are readable only in the client. The server cannot search them, sort by them or show a snippet.
-   The server does see keywords, mailbox roles, which message is in which mailbox, the hour and the rough size. Never put private text, such
-   as the name of a label, in a keyword. The edge handles ordinary mail in plaintext for a moment, so do not write "end-to-end encrypted"
-   in the UI (ADR-020, Proposed).
-2. **Use the shared Rust crates** and do not write this again: `inkfold-wire`, `inkfold-crypto`, `inkfold-envelope`,
-   `inkfold-pgp` and `inkfold-keybundle`. They are meant to build for `wasm32-unknown-unknown` and iOS (B4). There are no
-   JavaScript or Swift bindings yet. Not in them yet: reading the fields of an opened envelope (card T05d) and checking `edgeSig`. A
-   decrypted body is an ordinary MIME message, and no shared crate for clients parses it.
-3. **V1 has no web client** (ADR-020, Proposed). The pilot uses a command-line client. A browser UI needs a decision on who serves its
-   code. B5.11 allows a web client in tailnet mode only.
-4. **Nothing here has been reviewed by a cryptographer.** Do not carry real mail.
+1. **The vault cannot read mail, so the UI does the cryptography.** The server returns ciphertext. Subject, sender, text, file names and
+   mailbox names are readable only in the client. The server cannot search them, sort by them or show a snippet. It does see the five
+   keywords, mailbox roles, which message is in which mailbox, the hour and the rough size. The edge handles ordinary mail in plaintext for a
+   moment, so do not write "end-to-end encrypted" in the UI.
+2. **There is no "name and password" screen for a new device.** A password signs in only on a device that the account already lists. A new
+   device needs an invite, a link from another device, or the recovery words. Those calls are **Open** (6.5).
+3. **Use the shared Rust crates** and do not write this again: `inkfold-wire` (values and strict JSON), `inkfold-crypto`,
+   `inkfold-envelope`, `inkfold-pgp` and `inkfold-keybundle`. There are no JavaScript or Swift bindings yet. Not in them yet: making a proof
+   (section 5), the client's half of OPAQUE, reading the fields of an opened envelope, checking the edge's seal, and parsing the decrypted message, which is ordinary MIME.
+4. **Do not expect a stock JMAP mail library to work.** The transport is JMAP (RFC 8620), but the objects are our own.
+5. **Version 1 has no browser app.** The vault sends no CORS header, and a page cannot set `Authorization` or `DPoP` on a WebSocket. Develop
+   screens in a browser against a mock. A shipped browser app needs a new decision.
 
 ## 3. Connecting
 
-| Mode | How the UI reaches the vault | Mark |
+`https://vault.example.org` stands for the **base address**. The client gets it from its invite or link. There is one for each install.
+
+| Mode | How the client reaches the vault |
+|---|---|
+| Private network (default) | HTTPS, on the private network only. There is no public sign-in page |
+| Public (opt-in) | `mail-api.<domain>`, port 443. The edge passes the bytes on and cannot read them. The vault asks for a **device certificate** in the TLS handshake, before any HTTP |
+
+In public mode a revoked device fails in the handshake, without a reason. Show "the server refuses this device", keep the keys, and do not
+try in a loop: repeated failures ban the address for 15 minutes. A failed handshake does not prove a revocation. A certificate
+lasts 90 days. **Open:** how a device whose certificate has run out signs in again.
+
+Rules for every request:
+
+- HTTP/1.1. Send paths exactly as they are written here: `/jmap/` is not `/jmap`. **No query:** any `?` is refused. Do not follow redirects;
+  the server sends none.
+- JSON is sent as exactly `Content-Type: application/json`, in lower case and without `; charset=utf-8`. Send no `Content-Encoding`. Do not
+  send a body where none is listed.
+- An answer is `200` with a body, `204` without one, or `101`. Everything else is a refusal (section 8).
+- Every answer has `Cache-Control: no-store`, `X-Content-Type-Options: nosniff` and `Date`. The one exception is a request so broken that the
+  HTTP library refuses it. Most examples below leave these three out, and `Host`.
+- If the server closes the connection after a refusal, the refusal has `Connection: close`. Open a new one.
+
+## 4. How values are written
+
+The readers are **Built**, except the one for a submission id.
+
+| Value | Form | Example |
 |---|---|---|
-| Tailnet (default) | HTTPS on port 443, on the private network only. There is no public login page | Fixed (B5.11, B3.1) |
-| Public (opt-in) | `mail-api.<domain>`, port 443. The edge passes the bytes on and cannot read them. The vault asks for a **device certificate before any HTTP byte** | Fixed (B5.11) |
+| Account id | lower-case UUID with hyphens | `00010203-0405-0607-0809-0a0b0c0d0e0f` |
+| Blob, device and submission id | 32 lower-case hexadecimal digits | `b9f00102030405060708090a0b0c0d0e` |
+| Email id, mailbox id, state | `e`, `m` or `s`, and a number in base 32 | `e7Q`, `m1`, `s4K2` |
+| Bytes | base64url **without** `=` | `VkUB` |
+| Integer | −(2^53 − 1) to 2^53 − 1 | `5368709120` |
 
-A device certificate is ECDSA P-256, valid for 90 days, and is renewed with `Device/renewCert` from day 60. Browsers handle client
-certificates badly, so public mode is for native apps.
+Treat ids and states as opaque text. Capitals matter. **The JSON reader is strict:** it refuses an unknown member, a member given twice,
+an array in place of an object, and numbers written as `1.0`, `1e2` or `-0`.
 
-## 4. Signing in
+In the tables below, "bytes 32" means a text that decodes to exactly 32 bytes. "Null" says whether `null` is allowed. The examples show
+very short byte values, such as `AQID`: they are cut or made up and carry no meaning.
 
-Every call after sign-in needs three things: a registered device key, an access token, and a fresh proof signed for that one request. The
-proof of a call that has no token yet (login, refresh, enrolment, recovery) is **Open**.
-
-### 4.1 Password (OPAQUE, RFC 9807): Built on the server side
-
-The password never leaves the client. The suite is ristretto255-SHA512, 3DH, Argon2id (64 MiB, 3 passes, 1 lane) with the context
-`inkfoldmail/opaque/v1`. **Set the Argon2id values yourself, at registration and at login:** the library silently uses weaker ones
-if you do not.
-
-| Step | Client sends | Server answers |
-|---|---|---|
-| Register 1 | registration request, 32 bytes | registration response, 64 bytes |
-| Register 2 | record, 192 bytes | done |
-| Log in 1 | KE1, 96 bytes | KE2, 320 bytes |
-| Log in 2 | KE3, 64 bytes | session |
-
-- An unknown user and a wrong password look the same. Show one message for both.
-- After failures the server makes the account wait 1 s × 2ⁿ, at most 15 minutes, and allows 30 attempts an hour for each IP address
-  (Fixed, B5.7).
-- **The password only signs in.** It does not decrypt mail. That takes a trusted device or the 24 recovery words (Fixed, SCR-007,
-  Change 6; it replaces those sentences of B5.7 and B6.1). Passkeys are out of V1 (ADR-017, ADR-020).
-- An administrator cannot reset a forgotten password. Only the recovery words can (ADR-017, Proposed; B5.7
-  still says that an admin can reset sign-in factors, though never read mail).
-
-### 4.2 Tokens: Fixed (B5.7)
-
-- The access token lives for 15 minutes. Treat it as opaque.
-- The refresh token lives for 30 days and changes at each use. **Using an old one revokes the device**, so refresh from one place at
-  a time and store the new token before you use it.
-
-### 4.3 The proof on every request (DPoP, RFC 9449): Built
-
-Headers of a call. The header names are those of RFC 9449:
+## 5. The proof on every request
 
 ```http
 Authorization: DPoP <access token>
 DPoP: <proof>
 ```
 
-The proof is a compact JWS, signed with the device's Ed25519 key. It has exactly these members. One more, or one less, is refused.
+Send exactly one of each, with `DPoP` in this case and one space after it. A call with a *device* proof has **no** `Authorization` field.
+
+The proof is a compact JWS (RFC 9449), signed with the device's Ed25519 key. It has exactly these members. Hashes and keys are
+base64url without `=`.
 
 | Part | Member | Value |
 |---|---|---|
-| Header | `typ` | `dpop+jwt` |
-| | `alg` | `EdDSA` |
+| Header | `typ`, `alg` | `dpop+jwt`, `EdDSA` |
 | | `jwk` | `{"kty":"OKP","crv":"Ed25519","x":"<public key>"}` |
 | Claims | `jti` | a new random text for each request |
-| | `htm` | the HTTP method, such as `POST` |
-| | `htu` | the URL without query and fragment, exactly as the server gives it. The query is not signed, so put nothing in it that matters |
+| | `htm` | the HTTP method |
+| | `htu` | the full address, exactly as sent. For the WebSocket it is the `https` form |
 | | `iat` | whole seconds since 1970 |
-| | `ath` | SHA-256 of the access token |
-| | `nonce` | the newest `DPoP-Nonce` from the server |
-| | `bh` | SHA-256 of the request body as sent. Without a body, the hash of no bytes |
+| | `ath` | SHA-256 of the access token. **Leave it out in a device proof**: there it is refused |
+| | `nonce` | the last `DPoP-Nonce` you received. Leave it out only when you have none |
+| | `bh` | SHA-256 of the body as sent. Without a body, the hash of no bytes |
 
-Hashes and keys are base64url without padding.
+The check of a proof with a token is **Built**; the proof without a token is Fixed.
 
-- **A missing or old nonce is normal.** The server refuses the call and gives a new nonce. Make a new proof, with a new `jti` and `iat`,
-  and send the call once more.
-- **Each retry needs a new `jti`.** The same proof twice is a replay.
-- **The device clock must be right.** The server has one limit for a proof that is too old and one for a time in the future. Together they
-  are at most 120 seconds (Fixed). The split is Open; the starting values are 60 and 60. A new nonce does not repair a wrong clock, so do
-  not try again in a loop.
-- `bh` covers the whole body, so hash an upload before you send it.
-- A worked example, byte by byte, is in `scr/045-dpop-proof-profile.md`.
+- **The first nonce.** Send the first request without `nonce`. You get `401` with `use_dpop_nonce` and a `DPoP-Nonce`. Send it again with a
+  **new** proof. There is no endpoint for a nonce.
+- **The next ones.** Most answers carry a `DPoP-Nonce`, refusals too. Keep the one you received last. One nonce serves many requests, on every
+  endpoint.
+- **Every retry needs a new proof** with a new `jti` and `iat`. The same proof twice is refused.
+- **The clock.** A proof that is more than about 60 s off is refused. The server does not say that this was the reason: correct your clock
+  offset from the `Date` of the answer (8.2).
 
-### 4.4 Adding a device: Proposed (ADR-009)
+[The proof profile](../../scr/045-dpop-proof-profile.md) has a worked proof with a token, byte by byte. A whole device proof is in 6.2.
+
+## 6. Signing in
+
+The access token lives 15 minutes, a refresh token 30 days from its own making. Read nothing in them. Store them safely.
+
+### 6.1 Login
+
+The password never leaves the client. The method is OPAQUE (RFC 9807) with ristretto255-SHA512, 3DH and Argon2id (64 MiB, 3 passes,
+1 lane), the context `inkfoldmail/opaque/v1`, and no identities. **Set the Argon2id values yourself, at login and at a
+new password (6.4):** the library silently uses weaker ones. The server's half of the cryptography is **Built**.
+
+1. Make KE1 from the password. No login name is sent: the device names the account.
+2. Send `start`, with a device proof:
+
+   ```http
+   POST /auth/login/start HTTP/1.1
+   DPoP: <device proof>
+   Content-Type: application/json
+
+   {"deviceId":"0f0e0d0c0b0a09080706050403020100","ke1":"<96 bytes, 128 characters>"}
+   ```
+
+   ```http
+   HTTP/1.1 200 OK
+   Content-Type: application/json
+   DPoP-Nonce: example-nonce-2
+
+   {"ke2":"<320 bytes, 427 characters>"}
+   ```
+
+3. Read KE2. **A wrong password shows here, in the client.** Say "wrong password" and send no `finish`.
+4. Send `finish` within 60 s of the start:
+
+   ```http
+   POST /auth/login/finish HTTP/1.1
+   DPoP: <device proof>
+   Content-Type: application/json
+
+   {"deviceId":"0f0e0d0c0b0a09080706050403020100","ke3":"<64 bytes, 86 characters>"}
+   ```
+
+   The answer is `200` with a pair of tokens:
+
+   ```json
+   {"access_token":"example-access-token-2","token_type":"DPoP","expires_in":900,"refresh_token":"example-refresh-token-2"}
+   ```
+
+5. Replace all stored tokens. A login ends every earlier token of this device, its WebSocket and any running upload. Drop a late answer to
+   an earlier refresh.
+
+| Answer | Meaning | What the UI does |
+|---|---|---|
+| `403` `loginFailed` | the login did not finish: 60 s have passed, a second start replaced it, or the password was just changed | start again at step 1 |
+| `401` `invalid_dpop_proof`, also after the one retry of 8.2 | the server does not accept this device. It never says here whether the device was revoked | say so, keep the keys |
+| `403` `accountSuspended` or `forbidden` | the account is suspended, or not active for another reason | say so. Trying the password again does not help |
+| `429` `rateLimit` | too many starts from this device. Starts of a password change (6.4) count too | show "too many attempts, try again in …" with the time from `Retry-After`, in seconds, at most 900. Do not repeat by yourself before that |
+| no answer to `finish` | the login may have worked | ask for the password again. Nothing is revoked |
+
+### 6.2 Refresh
+
+A whole example. The key is a published test key; never use it for anything else. The proof is put together from the parts in SCR-060.
+
+```http
+POST /auth/refresh HTTP/1.1
+Host: vault.example.org
+DPoP: eyJ0eXAiOiJkcG9wK2p3dCIsImFsZyI6IkVkRFNBIiwiandrIjp7Imt0eSI6Ik9LUCIsImNydiI6IkVkMjU1MTkiLCJ4IjoiMTFxWUFZS3hDcmZWU183VHlXUUhPZzdoY3ZQYXBpTWxyd0lhYVBjSFVSbyJ9fQ.eyJqdGkiOiJBQUVDQXdRRkJnY0lDUW9MIiwiaHRtIjoiUE9TVCIsImh0dSI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5vcmcvYXV0aC9yZWZyZXNoIiwiaWF0IjoxNzk4NTAyNDAwLCJub25jZSI6ImV4YW1wbGUtbm9uY2UtMSIsImJoIjoiU21EdXZkU2gzMzFENXgycHdPQ2tlajNGTENRNHVaQ3ZRMzNVSTVlZHgzQSJ9.7eDwrRVwL3wTFxpKZvyr_uZddniUKr82SS6qJ8sBqJKcIUo13DBmJSukVHEaeGelEHE0OJVlrbTQsIPamRySAQ
+Content-Type: application/json
+Content-Length: 89
+
+{"deviceId":"0f0e0d0c0b0a09080706050403020100","refresh_token":"example-refresh-token-1"}
+```
+
+The claims in that proof:
+
+```json
+{"jti":"AAECAwQFBgcICQoL","htm":"POST","htu":"https://vault.example.org/auth/refresh","iat":1798502400,"nonce":"example-nonce-1","bh":"SmDuvdSh331D5x2pwOCkej3FLCQ4uZCvQ33UI5edx3A"}
+```
+
+The answer is `200` with a new pair, in the form shown under Login. **Follow these steps exactly.** The server revokes the device if an old
+refresh token comes more than 120 s after a token of a newer pair, **access or refresh**, was first used. It takes that as theft.
+
+1. Run **one refresh at a time**. All other calls wait for it. Refresh shortly before the token ends, and before a large upload. The access token
+   that you have stays good until it expires, so a running upload and the WebSocket go on.
+2. Repeat it only after a timeout or the wait of a `429`, with the same refresh token and a new proof.
+3. **Only the answer to your latest refresh counts.** Drop an answer to a refresh that you gave up, or that you began before a login.
+4. Store the new pair safely **before** you use it. **Keep the older refresh token too.**
+5. Once a request with the new pair has been accepted, delete the older refresh token and never send it again.
+6. If the new access token **and** the new refresh token both get `invalid_token`, send the kept older one, once. If that fails too, ask
+   for the password. If you keep no older one, ask for the password at once.
+
+| Answer | Meaning | What the UI does |
+|---|---|---|
+| `401` `invalid_token` | the refresh token is unknown, expired, ended or already used up | step 6 |
+| `403` `deviceRevoked` | the device is revoked | section 13, rule 6. Keep the keys |
+| `403` `accountSuspended` | the account is suspended. The tokens stay good | say so, keep the tokens, try later |
+| `429` `rateLimit` | the device has 32 live access tokens, so it refreshes too often | wait as long as `Retry-After` says, and keep the refresh token. Refresh about once every 15 minutes, not at every start of the app |
+
+### 6.3 Logout
+
+```http
+POST /auth/logout HTTP/1.1
+Authorization: DPoP example-access-token-1
+DPoP: <proof>
+```
+
+`204`, without a body. All tokens of this device end and its WebSocket closes. The device stays registered. Take `401` `invalid_token` as
+done.
+
+### 6.4 A new password
+
+It needs an access token that came **from a login, not from a refresh**. So ask for the old password, log in (6.1), and then send:
+
+`registrationRequest` and `registrationUpload` are the two messages of an OPAQUE registration. **Use exactly the settings of 6.1: the same
+Argon2id values and no identities.** With other values the new password does not sign in.
+
+```http
+POST /auth/password/start HTTP/1.1
+Authorization: DPoP example-access-token-1
+DPoP: <proof>
+Content-Type: application/json
+
+{"registrationRequest":"<32 bytes, 43 characters>"}
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+DPoP-Nonce: example-nonce-2
+
+{"registrationResponse":"<64 bytes, 86 characters>"}
+```
+
+```http
+POST /auth/password/finish HTTP/1.1
+Authorization: DPoP example-access-token-1
+DPoP: <proof>
+Content-Type: application/json
+
+{"registrationUpload":"<192 bytes, 256 characters>"}
+```
+
+`204`. The tokens stay good, but **no token made before the change counts as one from a login any more**. Logins under way on other devices
+end with `loginFailed`.
+
+| Answer | Meaning | What the UI does |
+|---|---|---|
+| `403` `passwordLoginNeeded` | the token did not come from a login, or the password has changed since | ask for the password, log in, repeat |
+| `429` `rateLimit`, to `start` | too many starts from this device | as for a login: show the time from `Retry-After`, and keep the form open |
+| no answer to `finish` | the password may have changed | say "we do not know yet whether the password changed". Log in with the **new** password, and if that is wrong, with the old one |
+
+**`password/start` and `login/start` count in one limit of the device.** The first `password/start` after a finished login is free, so an honest
+change does not wait. A second one at once gets `429`, and then a `login/start` has to wait too on this device. The member's other devices do not wait. A finished change
+does not reset the count. So send `start` once, when the person confirms the new password, and not while they type.
+
+**If the recovery wrap changes too** (`wrappedArks` in `Key/set`, 12.2), it also needs a token from a login. With one login: **write the wrap
+first, then change the password**. The other way round the wrap is refused with `forbidden`, until you log in again. Do not refresh in
+between.
+
+The password only signs in. It does not decrypt mail. That takes a trusted device or the 24 recovery words.
+
+### 6.5 Adding a device: Open
+
+SCR-060 names paths for an invite, a device link and recovery, and says not to build from them. The plan, for screens only:
 
 | Way | Who | What the UI does |
 |---|---|---|
-| Invite | a new account | Scans the QR code or opens the `inkfoldmail://` link, makes the keys, shows 24 recovery words and has the member type them again |
-| Device link | a member with a trusted device | The old device shows a QR code, valid for 15 minutes. The new device logs in with the password. The old one passes the account key on, encrypted |
-| Recovery | a member without a device | The member types the 24 words, then sets a new password. The words are BIP-39 with the English list, 24 of them, with no passphrase. Refuse an unknown word, another count or a wrong checksum before anything else (Fixed, SCR-007). How typed words are cleaned up is Open |
+| Invite | a new account | scans a QR code, makes the keys, shows 24 recovery words and has the member type them again. An invite is good for 24 hours and once |
+| Device link | a member with a trusted device | the old device shows a QR code. The new one logs in with the password. The old one hands over the account key, encrypted |
+| Recovery | a member without a device | the member types the 24 words and sets a new password. The words are BIP-39, English list, no passphrase. Refuse an unknown word, another count or a wrong checksum at once |
 
-An invite is valid for 24 hours and once (B5.10). B5.10 also shows an `https` form of the link with the secret behind `#`. ADR-009 drops
-it: the secret travels only in the `inkfoldmail://` form.
+An app must connect only if the server's key matches the pin in the invite. The install descriptor must also be signed
+by the install key in the invite, and public mode shows a 6-digit code to compare. On a mismatch stop, with no "continue anyway". The plan is
+that an administrator cannot reset a forgotten password; only the recovery words can.
 
-**Checks that the app must make:**
+## 7. Session, API, files and WebSocket
 
-- *Invite.* Connect only if the server's key matches the pin in the link and the install descriptor is signed by the install key in the
-  link. On a mismatch stop, with no "continue anyway". In public mode show the 6-digit code too (Fixed, B5.10; how the code is made is
-  Open).
-- *Device link.* The form of the hand-over is not defined yet, and nothing may build it before it is (SCR-007, Change 6). When it is: the
-  old device checks the new device's signature against the link key that it made itself. Only then does it hand over the account key or
-  sign the device list (Proposed, ADR-009).
-- *Recovery after a loss.* A reset follows, with new recovery words. Every other device is then linked again (Proposed, ADR-017).
+### 7.1 The Session object
 
-## 5. The API call
+```http
+GET /.well-known/jmap HTTP/1.1
+Authorization: DPoP example-access-token-1
+DPoP: <proof>
+```
 
-### 5.1 Session object
+The answer is `200`, here with line breaks:
 
-The form is that of RFC 8620, section 2. These capabilities and limits are **Fixed** (B5.6):
+```json
+{"capabilities":{
+   "urn:ietf:params:jmap:core":{"maxSizeUpload":75497472,"maxConcurrentUpload":4,"maxSizeRequest":1048576,"maxConcurrentRequests":4,
+     "maxCallsInRequest":16,"maxObjectsInGet":256,"maxObjectsInSet":256,"collationAlgorithms":[]},
+   "urn:ietf:params:jmap:submission":{},
+   "urn:ietf:params:jmap:websocket":{"url":"wss://vault.example.org/jmap/ws","supportsPush":true},
+   "urn:x-inkfoldmail:crypto":{},
+   "urn:x-inkfoldmail:admin":{}},
+ "accounts":{"00010203-0405-0607-0809-0a0b0c0d0e0f":{"name":"alice","isPersonal":true,"isReadOnly":false,
+   "accountCapabilities":{"urn:ietf:params:jmap:submission":{"maxDelayedSend":604800,"submissionExtensions":{}},
+     "urn:x-inkfoldmail:crypto":{}}}},
+ "primaryAccounts":{"urn:ietf:params:jmap:submission":"00010203-0405-0607-0809-0a0b0c0d0e0f",
+   "urn:x-inkfoldmail:crypto":"00010203-0405-0607-0809-0a0b0c0d0e0f"},
+ "username":"alice",
+ "apiUrl":"https://vault.example.org/jmap",
+ "downloadUrl":"https://vault.example.org/jmap/download/{accountId}/{blobId}/{type}/{name}",
+ "uploadUrl":"https://vault.example.org/jmap/upload/{accountId}",
+ "state":"_fIkOUlFz8r8WM1WTbcDiGmVLKBZys_zOCwEDRbU0FI"}
+```
 
-| Capability | What it is for |
+| Member | Meaning |
 |---|---|
-| `urn:ietf:params:jmap:core` | `maxSizeUpload` 75497472 (72 MiB), `maxConcurrentUpload` 4, `maxCallsInRequest` 16, `maxObjectsInGet` 256, `maxObjectsInSet` 256 |
-| `urn:ietf:params:jmap:submission` | sending |
-| `urn:ietf:params:jmap:websocket` | live changes |
-| `urn:x-inkfoldmail:crypto` | encrypted mail |
-| `urn:x-inkfoldmail:admin` | administration |
+| `capabilities` | what this server serves. The example shows all five. **A real server leaves out what it does not have yet**: `submission` until sending is built, and `admin`. Read it and hide those screens. The limits are in 9, point 6 |
+| `accounts` | exactly one: the caller's own. `name` and `username` are the login name |
+| `accountCapabilities` | `maxDelayedSend` is the longest hold of a message, in seconds: 7 days. `submissionExtensions` is empty |
+| `primaryAccounts` | the same account again |
+| `apiUrl`, `downloadUrl`, `uploadUrl`, `url` | use these, and do not build your own |
+| `state` | opaque. Every API answer repeats it as `sessionState`. If it differs, read the Session again |
 
-The maximum size of a request is **Open**, and so is which method needs which capability.
+Ignore members that you do not know in the Session. There is no `eventSourceUrl`.
 
-### 5.2 Request and response: Fixed
+### 7.2 The API call
+
+```http
+POST /jmap HTTP/1.1
+Authorization: DPoP example-access-token-1
+DPoP: <proof>
+Content-Type: application/json
+Content-Length: 29
+
+{"using":[],"methodCalls":[]}
+```
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json
+DPoP-Nonce: example-nonce-2
+
+{"methodResponses":[],"sessionState":"_fIkOUlFz8r8WM1WTbcDiGmVLKBZys_zOCwEDRbU0FI"}
+```
+
+The body has exactly `using` and `methodCalls`. A call is `[name, arguments, call id]`, and so is its answer. A whole request with one call:
 
 ```json
 {"using":["urn:ietf:params:jmap:core","urn:x-inkfoldmail:crypto"],
- "methodCalls":[
-   ["EncryptedEmail/get",
-    {"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":["e7Q"],
-     "properties":["blobId","envelope","pkesk","mailboxIds","keywords","receivedHour","sizeBucket","edgeSig"]},
-    "c0"]]}
+ "methodCalls":[["EncryptedEmail/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":["e7Q","e9"],
+   "properties":["blobId","pkesk","envelope","routing","edgeSig","sealEpoch","mailboxIds","keywords","receivedHour","sizeBucket","threadHint"]},"c0"]]}
 ```
 
-The result inside `methodResponses`, with long values shortened by `…`:
+- `using` names the capabilities that the calls need. `EmailSubmission/*` needs `urn:ietf:params:jmap:submission`, `PushSubscription/*` needs
+  `urn:ietf:params:jmap:core`, every other method here `urn:x-inkfoldmail:crypto`. A method without its capability is `unknownMethod`.
+- Calls run in order. **A refused call does not stop the next one.** So a request can be half done.
+- `createdIds` and references to earlier results (`#ids`, `#k1`) are refused. Send a second request instead.
+- When the answers so far are above 8,388,608 bytes, later calls get `requestTooLarge` and do not run. Send them in a new request.
+
+### 7.3 Upload
+
+The body is ciphertext. Encrypt it into a file first and hash it, because the proof's `bh` covers the whole body.
+
+```http
+POST /jmap/upload/00010203-0405-0607-0809-0a0b0c0d0e0f HTTP/1.1
+Host: vault.example.org
+Authorization: DPoP example-access-token-1
+DPoP: <a proof with the bh of the file>
+Content-Type: application/octet-stream
+Content-Length: 75497472
+Expect: 100-continue
+```
+
+The answer is `200`:
 
 ```json
-["EncryptedEmail/get",
- {"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","state":"s4K2",
-  "list":[{"id":"e7Q","blobId":"b9f00102030405060708090a0b0c0d0e","envelope":"VkUB…","pkesk":"wcF…",
-           "mailboxIds":{"m1":true},"keywords":{"$seen":true},
-           "receivedHour":494112,"sizeBucket":2,"edgeSig":"…"}],
-  "notFound":[]},
- "c0"]
+{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","blobId":"b9f00102030405060708090a0b0c0d0e","type":"application/octet-stream","size":75497472}
 ```
 
-- Each call names its `accountId`, and it must be the caller's own. Any other id gets one and the same refusal, whether or not the account
-  exists (Built).
-- The calls of one request run in order. One refused call does not stop the next (RFC 8620, 3.6.2).
-- Result references (`#ids`) and `createdIds` are not planned for the first build (card T18). Send a second request instead.
+- **Send `Expect: 100-continue` and wait for the `100`** before the body. Without the wait you send the whole file only to hear a refusal,
+  such as an old nonce. Do not wait without end: after a timeout you may send.
+- **The access token must live to the last byte.** The largest upload needs about 0.67 Mbit/s for 15 minutes. Refresh just before.
+- Errors: `400` `limit` `maxSizeUpload` (above 72 MiB), `429` `limit` `maxConcurrentUpload` (a fifth at once, all devices of the account
+  together), `403` `overQuota`, `403` `forbidden` (not your account), `503` `serverUnavailable`. The limits are **Built**, the statuses Fixed.
+- An upload counts against the quota and expires if nothing uses it. When it expires is **Open**, so use it at once. There is no way to
+  read it back.
+- If the answer is lost, upload again. The first copy counts against the quota until it expires.
 
-### 5.3 How values are written: Built (SCR-053)
+### 7.4 Download
 
-| Value | Form | Example |
-|---|---|---|
-| Account id | lower-case UUID with hyphens | `00010203-0405-0607-0809-0a0b0c0d0e0f` |
-| Blob id, device id | 32 lower-case hexadecimal digits | `b9f00102030405060708090a0b0c0d0e` |
-| Email id | `e` and a number in base 32 | `e7Q` |
-| Mailbox id | `m` and a number in base 32 | `m1` |
-| State | `s` and a number in base 32 | `s4K2` |
-| Bytes | base64url **without** `=` | `VkUB` |
-| Integer | −(2^53 − 1) to 2^53 − 1 | `10737418240` |
+`{type}` is always `application%2Foctet-stream` and `{name}` always `blob`. Send `%2F` as it stands; some libraries turn it into `/`, which
+is `404`.
 
-Treat ids and states as opaque text and send them back unchanged. Capitals matter.
+```http
+GET /jmap/download/00010203-0405-0607-0809-0a0b0c0d0e0f/b9f00102030405060708090a0b0c0d0e/application%2Foctet-stream/blob HTTP/1.1
+Authorization: DPoP example-access-token-1
+DPoP: <proof>
+```
 
-**The JSON reader is strict.** It refuses an unknown member, a member given twice, an array in place of an object, and numbers written as
-`1.0`, `1e2` or `-0`.
+```http
+HTTP/1.1 200 OK
+Content-Type: application/octet-stream
+Content-Disposition: attachment; filename="blob"
+Content-Length: <length>
+DPoP-Nonce: example-nonce-2
 
-### 5.4 Errors
+<the encrypted body>
+```
 
-The names are **Built**. Which call sends which one, the HTTP statuses and further names are **Open**. The last column is advice.
+Only the body of a stored message can be downloaded. Everything else is `404` `notFound`: an unknown id, a malformed one, an upload, a
+message waiting to be sent. Another account in the path is `403` `forbidden`. `Range` is ignored. Cache files yourself; HTTP caches must not.
 
-| Error | Meaning | What the UI does |
-|---|---|---|
-| `invalidArguments` | the arguments are wrong | a bug in the client; report it |
-| `tooLarge` | the object or upload is too large | say so before the upload starts |
-| `overQuota` | the mailbox is full | show the quota |
-| `stateMismatch` | something changed in the meantime | read the changes, then try again |
-| `forbidden` | not allowed for this caller | hide the action for this role |
-| `cannotCalculateChanges` | the vault cannot count from this state: it is too old (changes are kept for at least 90 days), or newer than the vault's own, for example after a restore | load everything again |
-| `urn:x-inkfoldmail:error:deviceRevoked` | the server revoked this device | stop all calls and show "revoked by the server". **Do not delete the local keys on this answer alone:** it is not signed, and a refresh token used twice causes it too. If this is the only device and the recovery words are lost, deleting the keys loses the mailbox for good. The device comes back through a device link or recovery (ADR-003, ADR-017, Proposed) |
+### 7.5 The WebSocket
 
-## 6. Methods of a member
+It tells the client that something changed, and nothing else. Mail is always read over HTTPS.
 
-The 23 names and the rule "any role, own account only" are **Built**. The arguments are **Open** except where this section
-says otherwise. Until SCR-061 is accepted, expect the standard forms of RFC 8620: `/get` (5.1), `/changes` (5.2), `/set` (5.3) and
-`/query` (5.5).
+```http
+GET /jmap/ws HTTP/1.1
+Authorization: DPoP example-access-token-1
+DPoP: <a proof with htu https://vault.example.org/jmap/ws>
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Version: 13
+Sec-WebSocket-Key: <24 characters>
+Sec-WebSocket-Protocol: jmap
+```
 
-| Screen | Methods | What is known |
-|---|---|---|
-| Mailbox list | `Mailbox/get`, `/changes`, `/set` | The name is stored encrypted. A mailbox has a role, a parent and a sort order. New mail goes to the one with the role `inbox` or `junk` |
-| Message list | `EncryptedEmail/query`, `/get`, `/changes` | See 6.1. What `query` can filter by is Open. It cannot be text, sender or subject |
-| Move, mark, delete | `EncryptedEmail/set` | Changes `mailboxIds` and `keywords`. Deleting destroys the key of the message. Backups can hold it for up to 35 days, and the UI **must** say so (B5.5) |
-| Import | `EncryptedEmail/import` | The client encrypts first, uploads, then imports. Open: it waits for the same answer as sent copies (6.2) |
-| Conversation | `Thread/get` | "Client-assisted": the server only has a keyed hash of the first message id |
-| Compose, undo, schedule | `EmailSubmission/set` | See 6.2 |
-| Keys | `Key/get`, `/set` | The account's KeyBundle, signed device list and wrapped keys. The client signs them; the server only stores them. Before the first KeyBundle, create the mailboxes with the roles `inbox` and `junk`; the vault refuses it otherwise (SCR-038, Fixed). Sign the KeyBundle again, with a higher version, once a third of its lifetime has passed. The default lifetime is 90 days, so after 30 days. When it runs out, new mail is no longer accepted (ADR-002, Proposed) |
-| Look up a recipient's key | `KeyLookup/query` | The vault asks for the client, so the UI contacts no other server |
-| Devices | `Device/get`, `/set`, `/revoke`, `/renewCert` | Refuse a device list with a lower version than the last one seen (B5.7). Before a revocation, ask whether the device was stolen. If so, ask for the recovery words and make a reset in the same step. Without the words, say that the revocation depends on the server being honest (ADR-017, Proposed) |
-| Aliases | `Alias/get`, `/set` | Make an alias and switch it off. The label is encrypted. In a domain that has or had a catch-all, an owner must sign (ADR-020, Proposed) |
-| Storage | `Quota/get` | Limit and used bytes. Padding counts: a body just over 16 MiB is charged as 64 MiB, and the UI has to explain that (SCR-038, Fixed) |
-| Notifications | `PushSubscription/get`, `/set` | See 8 |
-| "This is spam" | `Feedback/set` | Deferred from V1. Move the message to the junk mailbox instead (ADR-020, Proposed) |
+```http
+HTTP/1.1 101 Switching Protocols
+Upgrade: websocket
+Connection: Upgrade
+Sec-WebSocket-Accept: <the answer to the key>
+Sec-WebSocket-Protocol: jmap
+DPoP-Nonce: example-nonce-2
+```
 
-### 6.1 Showing a message
+A wrong handshake is `400` `notRequest`. If the version is missing or not `13`, that answer has `Sec-WebSocket-Version: 13`.
 
-| Member of `EncryptedEmail` | What it is |
-|---|---|
-| `id`, `blobId` | the email id, and the id of the encrypted body to download |
-| `envelope` | encrypted headers: from, to, cc, subject, date, a snippet of up to 200 characters, attachment names, authentication and spam results |
-| `pkesk` | the encrypted key of the body. It is gone once the message is deleted |
-| `mailboxIds`, `keywords` | as in ordinary JMAP, for example `$seen` |
-| `receivedHour` | whole hours since 1970-01-01 UTC, set by the edge. No text gives a more exact time of arrival. The `date` in the envelope is the message's own date (its exact form is Open, card T05d). The sender writes it and it can be false, so do not show it as the time of arrival |
-| `sizeBucket` | 0 to 7, for 4, 16, 64, 256 KiB and 1, 4, 16, 64 MiB. The exact size is hidden on purpose |
-| `edgeSig` | the edge's signature, 64 bytes |
-
-1. Get the list. Open each `envelope` with the account's envelope key (`inkfold-envelope`). This fills the message list, once card T05d can read
-   the fields.
-2. When a message is opened, download `blobId`, put `pkesk` in front of it, and decrypt it with the account's OpenPGP key
-   (`inkfold-pgp`).
-3. Check `edgeSig` before you trust the authentication results (B5.1). It covers the downloaded body too, so it **cannot be checked in
-   the message list**. Show no "sender verified" mark there. Check with an edge key that you have pinned, never with one that the vault
-   only names. How a client gets that key is Proposed (ADR-001).
-4. Load no remote content: no images, styles, fonts or frames. V1 has no proxy for it, and loading it tells the sender that the mail was
-   read (ADR-020, Proposed). Treat the text of a mail as hostile: run no script from it, and show HTML only in a sandbox.
-
-> **Gap.** Opening an envelope needs the 39-byte routing record. Checking `edgeSig` needs `pkesk`, the body, the envelope, that record and
-> the seal epoch. The example of B5.6 returns neither the record nor the epoch. SCR-061 has to add them. Do not build the record from
-> `receivedHour` and `sizeBucket`: use the stored bytes only (SCR-047).
-
-### 6.2 Sending
-
-Fixed by B5.4, except the points marked Proposed (ADR-006, ADR-018).
-
-1. Get the current submission key. It changes every week. Check its signature. How a client gets it is **Open**.
-2. Build the message with exactly one `From` address and **no `Bcc` field**. Blind copies stand only in the list of recipients (Proposed,
-   ADR-018).
-3. Sign sender, recipients, hold time and the hash of the message with the device key (Proposed; ADR-018 lists every signed field). Then
-   encrypt the signed part and the message together to the submission key. The signature goes inside, never beside it.
-4. Store your own sent copy, encrypted to yourself. The server cannot make one. B5.4 asks for it, but how is **Open**: the vault stores no
-   mail that a client encrypted until SCR-006 and SCR-007 are answered (SCR-038). Drafts wait for the same.
-5. Call `EmailSubmission/set`. For undo or a scheduled send, set the hold time, `hold_until` in B5.4. The longest hold is 7 days (Proposed).
-
-States to show: `held` → `queued` → `sending` → `delivered`, `failed` or `canceled`. Undo is meant for a message that is still `held`.
-ADR-018 (Proposed) adds "outcome unknown", for a message that was passed on and whose result never came back. Do not offer to send that one
-again without a warning.
-
-Limits: 300 messages a day and 30 a minute for each account, 100 recipients for each message. An admin can raise the daily number to
-2,000 at most.
-
-### 6.3 Staying up to date
-
-1. Keep the `state` of `Mailbox` and of `EncryptedEmail`.
-2. Call `/changes` with it. Repeat while `hasMoreChanges` is true.
-3. On `cannotCalculateChanges`, throw the local list away and load it again.
-
-## 7. Files and live changes
-
-**Upload and download.** Both carry ciphertext only. An upload has at most 72 MiB. Four run at once for each account, and the fifth is
-refused at once and does not wait (Built). A blob of another account looks like one that does not exist (Built). There is no `Blob/copy`.
-
-**WebSocket.** The vault sends `StateChange` and nothing else, so mail itself is always read over HTTPS. What a client may send is **Open**.
-Expect the message of RFC 8887, 4.3.5.2, that turns push on. `null` for `dataTypes` asks for both types:
+The client may send two messages. `dataTypes` is required; `null` asks for both types. Send an enable after every connect, also after a
+reconnect. Until then the vault sends nothing.
 
 ```json
 {"@type":"WebSocketPushEnable","dataTypes":["Mailbox","EncryptedEmail"]}
 ```
 
-The vault answers at once with the current states, and again after each change (SCR-053, Fixed):
+```json
+{"@type":"WebSocketPushDisable"}
+```
+
+The vault answers an enable at once with the current states, and sends this again after each change. Where a state differs from yours, call
+`/changes` (10.5):
 
 ```json
 {"@type":"StateChange","changed":{"00010203-0405-0607-0809-0a0b0c0d0e0f":{"Mailbox":"s91","EncryptedEmail":"s4K2"}}}
 ```
 
-Compare them with your own states and call `/changes` where they differ. How the socket is authenticated is **Open**.
+`changed` has your account and one or both of the two types. A type that is missing says nothing about it.
 
-## 8. Push notifications
+| Close code | Why | What the client does |
+|---|---|---|
+| 1008 | the access token ended (at most 15 minutes), a login or logout, a second socket of this device, the device was revoked, the account is not active | **Hold one socket for each device, shared by all windows.** If you opened a second one yourself, do not reconnect the first. Otherwise refresh if needed and connect again. The handshake then says what is wrong. If your library hides that answer, send `GET /.well-known/jmap`: it gets the same refusal |
+| 1009 | a message above 4,096 bytes | a bug in the client |
+| 1007 | text that is not valid UTF-8 | a bug in the client |
+| 1003 | a binary message, or any other text. API calls do not go over the socket | a bug in the client |
 
-For apps from the App Store (Fixed, B5.8; nothing is built):
+If the connection breaks without one of these codes, connect again with a growing wait. **Open:** how often either side sends a ping. Until
+then also call `/changes` when the app comes to the front and when the network returns.
 
-1. The app sends `POST /v1/handles` to the project's relay with `apns_token` (encrypted to the relay) and `bundle_id`, and gets a
-   `handle`.
-2. It gives only the `handle` to its vault with `PushSubscription/set`.
-3. In V1 a push has no content. The app shows "New message" and then fetches (ADR-020, Proposed).
+## 8. Errors
 
-If the relay fails, fall back to the WebSocket while the app is open, and show "notifications delayed".
+There are three levels: the whole HTTP request, one method call, and one entry of a `/set`. **Treat an error name that you do not know as
+`serverFail`.**
 
-## 9. Administration
+### 8.1 The body of an HTTP refusal
 
-Fixed by B5.10, and nothing is built. The capability is `urn:x-inkfoldmail:admin`, and `accountId` is `"install"`.
-
-| Method | Owner | Admin | Member |
-|---|---|---|---|
-| `Account/get`, `Account/query` | yes | yes | self |
-| `Account/set` (suspend, quota, role) | yes | yes, but cannot make owners or admins | no |
-| `Account/offboard` | yes | yes | no |
-| `Domain/get` | yes | yes | yes |
-| `Domain/set` | yes | yes | no |
-| `Address/get`, `Address/set` | yes | yes | own aliases |
-| `Invite/set` | yes | members only | no |
-| `Device/revoke` for others | yes | yes | own only |
-| `AuditLog/query` | yes | yes | entries about self |
-| `Install/get` | yes | yes | no |
-| `Install/set` | yes | no | no |
-| `OrgRecovery/get`, `/set` | out of V1 (ADR-017, Proposed) | | |
+`Content-Type: application/problem+json`, with `type`, `status` and, for `limit` only, `limit`. A `401`, a `405` and a refusal by the HTTP
+library (`400`, `431`) have **no body**.
 
 ```json
-["Account/set",{"accountId":"install","update":{"00010203-0405-0607-0809-0a0b0c0d0e0f":{"state":"suspended","quotaBytes":10737418240}}},"a0"]
+{"type":"urn:ietf:params:jmap:error:limit","status":400,"limit":"maxCallsInRequest"}
 ```
 
-- Account states: `invited` → `active` → `suspended` or `offboarding` → `deleted`. Domain states: `pending`, `active`, `disabled`.
-- No admin or owner can read a member's mail. Offer no such screen.
-- Some of these calls will need more than the role (ADR-013 and ADR-017, Proposed). An owner key signs a new domain, a catch-all and an
-  address that moves to another account. The owners sign the final end of an account, so an admin can start `Account/offboard` and cannot
-  finish it.
+In HTTP refusals the names carry a prefix. Four have `urn:x-inkfoldmail:error:`: `deviceRevoked`, `accountSuspended`, `loginFailed` and
+`passwordLoginNeeded`. All others have `urn:ietf:params:jmap:error:`. This page leaves the prefix out in text. Method and set errors
+have no prefix.
 
-## 10. What to build now, and what to wait for
+### 8.2 `401`: read `WWW-Authenticate`
 
-| A UI can start on | It has to wait for |
+```http
+HTTP/1.1 401 Unauthorized
+WWW-Authenticate: DPoP error="use_dpop_nonce", algs="EdDSA"
+DPoP-Nonce: example-nonce-1
+Cache-Control: no-store
+X-Content-Type-Options: nosniff
+Date: Tue, 29 Dec 2026 00:00:00 GMT
+Content-Length: 0
+```
+
+| Value | Meaning | What the client does |
+|---|---|---|
+| `DPoP algs="EdDSA"` | no usable `Authorization` field | sends the token |
+| `DPoP error="invalid_token", algs="EdDSA"` | the token is unknown, ended or expired | refreshes once, then follows 6.2, step 6 |
+| `DPoP error="invalid_dpop_proof", algs="EdDSA"` | the proof is wrong, or the clock is | sets its clock offset from `Date`, tries **once** more with a new proof, then reports a fault |
+| `DPoP error="use_dpop_nonce", algs="EdDSA"` | the nonce is missing or old. Normal | takes `DPoP-Nonce` and sends again with a new proof. A second one in a row: wait 5 s, then double the wait, up to 120 s |
+
+### 8.3 `403`: tell the person
+
+| Name | Meaning | What the UI does |
+|---|---|---|
+| `deviceRevoked` | the server revoked this device | section 13, rule 6. **Keep the keys** |
+| `accountSuspended` | the account is suspended | say so. Keep tokens and local data; a suspension ends no token |
+| `forbidden` | the account is not active for another reason, or the account in the path is not the caller's | say "this account is not active". For a wrong path: a bug in the client |
+| `passwordLoginNeeded` | a new password needs a token from a login | ask for the password, log in, repeat |
+| `loginFailed` | the login did not finish | 6.1 |
+| `overQuota` | an upload does not fit | show the storage used |
+
+### 8.4 The other statuses
+
+| Status and name | Meaning | What the client does |
+|---|---|---|
+| `400` `notJSON`, `notRequest`, `unknownCapability` | the request has the wrong form | a bug; report it. `unknownCapability`: read the Session again |
+| `400` `limit` | `limit` names it: `maxSizeRequest`, `maxCallsInRequest` or `maxSizeUpload` | send less |
+| `404` `notFound` | no such path or file | for a file: it is gone; call `/changes` |
+| `405`, no body, with `Allow` | wrong HTTP method, `HEAD` included | a bug |
+| `429` `limit` | `maxConcurrentRequests` or `maxConcurrentUpload` | wait and try again with a growing wait. The limit counts all devices of the account |
+| `429` `rateLimit` | too many starts of a login or a password change, or too many refreshes | wait as long as `Retry-After` says (6.1, 6.2, 6.4) |
+| `500` `serverFail` | a fault of the server | say so, try later |
+| `503` `serverUnavailable` | starting, busy or full | try again later, with a growing wait and a new proof |
+
+### 8.5 Errors of one call
+
+The status is `200`, and the entry in `methodResponses` is an `error`. The other calls still run.
+
+```json
+{"methodResponses":[["error",{"type":"forbidden"},"c0"]],"sessionState":"_fIkOUlFz8r8WM1WTbcDiGmVLKBZys_zOCwEDRbU0FI"}
+```
+
+| Name | Meaning | What the client does |
+|---|---|---|
+| `unknownMethod` | this version does not have it, or `using` lacks its capability | hide the feature |
+| `invalidArguments` | an unknown or missing member, a wrong type, a value outside its limits. **The whole call fails** | a bug; report it |
+| `forbidden` | not your account, or your role is too low | hide the action |
+| `requestTooLarge` | more than 256 entries, too large an answer, or too much before it in this request | halve the list, or send it alone |
+| `stateMismatch` | something changed in the meantime. Nothing was written | read the changes, then decide anew |
+| `cannotCalculateChanges` | the server cannot count from this state | load the list again (10.5) |
+| `rateLimit` | too many key lookups | wait |
+| `serverFail`, `serverUnavailable` | a fault; busy or full | try later |
+
+### 8.6 Errors of one entry of a `/set`
+
+They stand in `notCreated`, `notUpdated` and `notDestroyed`. One entry gets one error, the first that holds. Each method lists its own below.
+
+| Name | Meaning |
 |---|---|
-| Screens and local state, over a mock of sections 5 to 9 | the paths, the session object and the sign-in calls: SCR-060 |
-| Values, strict JSON and error names (5.3, 5.4) | exact arguments and objects: SCR-061 |
-| The proof on each request (4.3) | tokens and nonces: card T22b |
-| Decrypting an envelope to raw bytes, and a message body, with the shared crates and test keys | the fields inside the envelope: card T05d. The check of `edgeSig`: no function yet. A server that answers: cards T18b and T20c |
+| `notFound` | no such object in this account |
+| `forbidden` | not allowed |
+| `willDestroy` | the same call destroys it, so the update was not done |
+| `invalidProperties` | `properties` names the wrong member |
+| `overQuota` | too many of them |
+| `alreadyExists` | the server has this id already; it stands in `existingId` |
+| `mailboxHasChild`, `mailboxHasEmail`, `cannotUnsend`, `blobNotFound` | see the method |
 
-When SCR-060 and SCR-061 are accepted, this document changes with them.
+`tooLarge` is reserved. Nobody sends it in version 1.
+
+## 9. Rules for all methods
+
+1. **`/get`** takes `accountId`, `ids` (at most 256; `null` for all where the method allows it) and `properties`. It answers with `list` and
+   `notFound`. **Always send `properties`,** so that a member added later never reaches an old client. `id` always comes with it. A
+   member without a value is `null`.
+2. **`/set`** takes `accountId` and some of `create`, `update`, `destroy`: together at most 256 entries. A key in `create` is a name of your
+   own, such as `k1`: 1 to 255 of `A-Z a-z 0-9 - _`. The answer always has all its maps, empty where nothing happened. A value in `updated` is always `null`. `created` gives
+   the `id` and what the server set.
+3. **A patch** in `update` has a whole member (`"sort":9`) or one entry of a map (`"keywords/$seen":true`). For an entry, `true` sets
+   and `null` removes. Each method lists its keys.
+4. **Entries succeed or fail one by one.** Creates run first, then updates, then destroys. Always read the `not…` maps.
+5. Only `Mailbox` and `EncryptedEmail` have a `state`, `ifInState` and `/changes`. With `ifInState`, nothing is written if the state is
+   another one: `stateMismatch`.
+6. **Limits:**
+
+| What | Limit |
+|---|---|
+| A request to `/jmap` | **1,048,576 bytes**. Larger is `400` `limit`. The body of a message goes by upload and never inside JSON |
+| A request to `/auth/*` | 4,096 bytes. Larger is `400` `notRequest` |
+| Calls in a request; requests at once; uploads at once | 16; 4; 4 |
+| Entries in a `/get` or `/set` | 256 |
+| Ids in one answer of `/changes` | 4,096 |
+| An upload | 75,497,472 bytes (72 MiB) |
+| Mailboxes; aliases; devices | 256; 256; 16 |
+| A name or a label, encrypted | 1,024 bytes |
+| Messages sent, for an account | 300 a day and 30 a minute. An administrator can raise the daily number, to 2,000 at most |
+| Recipients of a message | 100. Count your own copy (11.4) |
+| Messages that wait to be sent | 2,000 |
+
+The names of 23 methods and the rule "own account only" are **Built**. `EmailSubmission/get` is new and Fixed.
+
+## 10. Reading mail
+
+### 10.1 Mailboxes
+
+| Member | Type | Client sets | Null | Meaning |
+|---|---|---|---|---|
+| `id` | mailbox id | no | no | |
+| `role` | text | at create only | yes, default | `inbox`, `junk`, `sent`, `drafts`, `trash`, `archive`, each at most once |
+| `encName` | bytes, 1 to 1,024 | create (required), update | no | the encrypted name. **Open: no key format yet** |
+| `parentId` | mailbox id | create, update | yes, default | no circles |
+| `sort` | integer, 0 to 2^31 − 1 | create, update | no, default 0 | lower comes first; equal ones by `id` |
+
+**`Mailbox/get`**: `ids` may be `null`. All mailboxes fit in one call.
+
+```json
+["Mailbox/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null,"properties":["role","encName","parentId","sort"]},"c0"]
+```
+
+```json
+["Mailbox/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","state":"s2","list":[
+  {"id":"m1","role":"inbox","encName":"AQID","parentId":null,"sort":0},
+  {"id":"m2","role":"junk","encName":"BAUG","parentId":null,"sort":1}],"notFound":[]},"c0"]
+```
+
+**`Mailbox/changes`**: `sinceState`, `maxChanges` (optional, from 1). See 10.5.
+
+```json
+["Mailbox/changes",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","sinceState":"s0"},"c1"]
+```
+
+```json
+["Mailbox/changes",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","oldState":"s0","newState":"s2","hasMoreChanges":false,"created":["m1","m2"],"updated":[],"destroyed":[]},"c1"]
+```
+
+**`Mailbox/set`**: `ifInState` (optional), `create`, `update`, `destroy`. Patch keys: `encName`, `parentId`, `sort`.
+
+```json
+["Mailbox/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ifInState":"s2","create":{"k1":{"role":"sent","encName":"BwgJ","sort":2}},"update":{"m2":{"sort":9}},"destroy":["m1"]},"c2"]
+```
+
+```json
+["Mailbox/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","oldState":"s2","newState":"s4","created":{"k1":{"id":"m3","parentId":null}},"notCreated":{},
+  "updated":{"m2":null},"notUpdated":{},"destroyed":[],"notDestroyed":{"m1":{"type":"forbidden"}}},"c2"]
+```
+
+| For | Errors, in this order |
+|---|---|
+| create | `overQuota` (256 exist), `invalidProperties` `role` (taken), `invalidProperties` `parentId` (does not exist) |
+| update | `notFound`, `willDestroy`, `invalidProperties` `parentId` (does not exist, or makes a circle) |
+| destroy | `notFound`, `forbidden` (`inbox` and `junk`), `mailboxHasChild`, `mailboxHasEmail` |
+
+- Only an empty mailbox can be deleted. Move its messages out first, 256 at a time.
+- A child of a new mailbox takes two requests, because you need the parent's id.
+- There are no message counts. For the unread number, ask `EncryptedEmail/query` as in 10.3.
+
+### 10.2 Messages
+
+| Member | Type | Client sets | Null | Meaning |
+|---|---|---|---|---|
+| `id` | email id | no | no | |
+| `blobId` | blob id | no | no | the encrypted body, to download |
+| `pkesk` | bytes | no | no | the encrypted key of the body. Put it in front of the body to decrypt it |
+| `envelope` | bytes | no | no | encrypted headers: from, to, cc, subject, date, a snippet, file names, authentication and spam results. **Open:** the exact layout. With `pkesk` at most 1,048,576 bytes |
+| `routing` | bytes 39 | no | no | the edge's delivery record. Needed to open the envelope. **Use these bytes as they come;** never build them yourself |
+| `edgeSig` | bytes 64 | no | no | the edge's seal over all of it, the body too |
+| `sealEpoch` | integer | no | no | which edge key made the seal |
+| `mailboxIds` | map: mailbox id → `true` | update | no | at least one |
+| `keywords` | map: keyword → `true` | update | no | only `$seen`, `$flagged`, `$answered`, `$forwarded`, `$draft`. For a label use a mailbox, whose name is encrypted |
+| `receivedHour` | integer | no | no | whole **hours** since 1970, UTC. There is no more exact time of arrival |
+| `sizeBucket` | integer, 0 to 7 | no | no | rough size: 4, 16, 64, 256 KiB, 1, 4, 16, 64 MiB |
+| `threadHint` | bytes 32 | update | yes | groups a conversation (10.6) |
+
+**`EncryptedEmail/get`**: `ids` is required, not `null`. The call is in 7.2. The answer (`e9` is a message that does not exist):
+
+```json
+["EncryptedEmail/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","state":"s4K2","list":[{"id":"e7Q","blobId":"b9f00102030405060708090a0b0c0d0e","pkesk":"wcFM","envelope":"VkUB",
+  "routing":"AQABAgMEBQYHCAkKCwwNDg8AAAeKIALi_LSZE8oCrTOf_QyyEpri",
+  "edgeSig":"GlvssnGiaIQ0aPMrDr4u7pSm_qbwuIMuHQPHhFThF2JVwpLO9kuyzHNljQobdxlQbm98BvsaAmYQE7yy-eWp9A","sealEpoch":1,
+  "mailboxIds":{"m1":true},"keywords":{"$seen":true},"receivedHour":494112,"sizeBucket":2,"threadHint":null}],"notFound":["e9"]},"c0"]
+```
+
+If more than one message is asked for and the whole answer of the call would be above 8,388,608 bytes, the call is `requestTooLarge`. Halve the list.
+One message always passes this limit.
+
+### 10.3 The message list and paging
+
+**`EncryptedEmail/query`** can filter and sort by this and nothing else. **Search by sender, subject or text happens in the client**, over
+what it has opened.
+
+| Argument | Rule |
+|---|---|
+| `filter` | optional. One object; all its members must hold: `inMailbox`, `hasKeyword`, `notKeyword`, `afterHour` (from this hour on), `beforeHour` (before this hour) |
+| `sort` | optional. `[{"property":"receivedHour","isAscending":false}]` is the default: newest first. Both members are required. `true` is oldest first |
+| `position` | optional, from 0. Where the page starts |
+| `limit` | optional, at most 256, which is the default |
+| `calculateTotal` | optional. With `true` the answer has `total` |
+
+The unread number of a mailbox:
+
+```json
+["EncryptedEmail/query",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","filter":{"inMailbox":"m1","notKeyword":"$seen"},"limit":0,"calculateTotal":true},"c0"]
+```
+
+```json
+["EncryptedEmail/query",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","queryState":"s4K2","canCalculateChanges":false,"position":0,"ids":[],"total":17},"c0"]
+```
+
+**Paging:** ask with `position` 0, then 256, 512 and so on, and read each page's ids with `/get`. If `queryState` differs between two pages,
+start again at 0. The answer has `limit` when the server used 256 because yours was missing or larger. Within one hour the order is not the
+order of arrival.
+
+### 10.4 Move, mark, delete
+
+**`EncryptedEmail/set`**: `ifInState` (optional), `update`, `destroy`. Patch keys: `mailboxIds/<id>`, `keywords/<keyword>`, `threadHint`. The
+maps cannot be written whole, so two devices do not undo each other's flags.
+
+```json
+["EncryptedEmail/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","update":{"e7Q":{"keywords/$flagged":true,"mailboxIds/m1":null,"mailboxIds/m3":true}},"destroy":["e8","e9"]},"c0"]
+```
+
+```json
+["EncryptedEmail/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","oldState":"s4K2","newState":"s4K3","updated":{"e7Q":null},"notUpdated":{},"destroyed":[],"notDestroyed":{"e8":{"type":"forbidden"},"e9":{"type":"notFound"}}},"c0"]
+```
+
+| For | Errors, in this order |
+|---|---|
+| update | `notFound`, `willDestroy`, `invalidProperties` `mailboxIds` (does not exist, or none would be left) |
+| destroy | `notFound`, `forbidden` for **every** message |
+
+**There is no permanent delete yet** (Open). Offer "Move to Trash", which is an update, and no "Delete for good".
+
+### 10.5 Staying up to date
+
+Keep one state for `Mailbox` and one for `EncryptedEmail`. **The first one:** for `Mailbox`, the `state` of the `Mailbox/get` that loaded the
+whole list. For `EncryptedEmail`, the `queryState` of the pages that you loaded, or start `/changes` at `s0`. After that, `/changes` moves
+your state. **Do not store the `state` of a later `/get` or `/query`:** another device's change may lie before it, and you would never hear of
+it. Of a `/set`, take `newState` only if its `oldState` is the state that you have; otherwise call `/changes`.
+
+```json
+["EncryptedEmail/changes",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","sinceState":"s4K0","maxChanges":100},"c0"]
+```
+
+```json
+["EncryptedEmail/changes",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","oldState":"s4K0","newState":"s4K2","hasMoreChanges":false,"created":[],"updated":["e7Q"],"destroyed":["e9"]},"c0"]
+```
+
+(This shows the form. Until permanent delete exists, `destroyed` stays empty for messages.)
+
+1. Call `/changes` with your state: at start, after each `StateChange` that differs, and after a new connection.
+2. Read `created` and `updated` with `/get`, at most 256 ids at a time. Remove `destroyed`. An id that is `notFound` was destroyed later; a
+   later page says so.
+3. Store `newState` once you have applied the page.
+4. Repeat while `hasMoreChanges` is true, **also when a page is empty**.
+5. On `cannotCalculateChanges` load the list again: from `s0`, which gives everything, or with `/query`. Keep what exists only on this device:
+   drafts, unsent messages and your copies of sent mail.
+
+### 10.6 Conversations
+
+The client works out `threadHint` from a message that it has opened, and writes it with `EncryptedEmail/set`. The vault only groups equal
+hints. **How the hint is computed is not final** (Open). A message without one is a conversation of its own.
+
+| Member | Type | Meaning |
+|---|---|---|
+| `id` | the `threadHint`, 43 characters | |
+| `emailIds` | list of email ids | oldest first; at most the newest 1,024 |
+
+**`Thread/get`**: `ids` is required, not `null`. It has no state: ask again when `EncryptedEmail/changes` shows something. A hint that no
+message has is in `notFound`.
+
+```json
+["Thread/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":["ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g"]},"c0"]
+```
+
+```json
+["Thread/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","list":[{"id":"ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g","emailIds":["e7Q","e7S"]}],"notFound":[]},"c0"]
+```
+
+The hint is not signed. Once a message is open, compute the hint yourself, and do not show the message in a conversation whose hint does not
+match.
+
+### 10.7 What to show before a message is checked
+
+The seal covers the whole body, so **it cannot be checked in the message list**. Until then anybody who knows the account's public key, the
+vault included, could have made the envelope.
+
+| Stage | The client does | It may show |
+|---|---|---|
+| 1. In the list | reads `routing` and checks that it names its own account and the same hour and size as `receivedHour` and `sizeBucket`. Opens the envelope | sender, subject, date and snippet, as claims, with a sign that the message is not checked yet. No "verified" mark and no SPF, DKIM or DMARC result |
+| 2. The body is downloaded | checks `edgeSig` with the edge key that it has **pinned**, never with one that only the vault names. **Open:** how it gets that key | nothing of the body yet |
+| 3. The seal is good | opens the body and compares its hash with the one in the envelope (**Open:** what exactly the hash covers) | the message, and the authentication results as the edge's statement |
+| Any check fails | keeps the message. Does not delete, move or answer it by itself | "This message failed its check", and no content |
+
+- **In stage 1 nothing is done with a field:** no reply address, no contact, no filter or automatic move, no link. Any of them may be forged.
+- A spam result in an unchecked envelope may add a warning and never remove one.
+- `date` is the sender's and can be false. Do not show it as the time of arrival.
+- If the pinned record says that this edge key was compromised, the seal proves nothing. Show the opened message as "not verified", without
+  authentication results, and keep the limits of stage 1.
+- You may store the good result on the device, bound to the checked bytes, and mark the message in the list.
+- Show two messages as one only if both passed stage 3 and `routing` **and** `edgeSig` are equal byte for byte.
+- Load no remote content, because it tells the sender that the mail was read. Run no script from a mail, and show HTML only in a sandbox.
+
+## 11. Sending
+
+### 11.1 The steps
+
+1. Read the submission key, just before you encrypt. Check its signature with the pinned edge key, and its dates. If it is `null` or out of
+   date, keep the message on the device and say so.
+   **Open:** the layout of these bytes, so neither the signature nor the dates can be read yet.
+
+   ```json
+   ["Key/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null,"properties":["submissionKey"]},"c0"]
+   ```
+
+   ```json
+   ["Key/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","list":[{"id":"singleton","submissionKey":"AQID"}],"notFound":[]},"c0"]
+   ```
+
+2. Make a random id of 16 bytes. Build the message, sign it and encrypt it to that key. **Open: the bytes of this sealed message.** Planned:
+   the signature goes inside, and the message has no `Bcc` field.
+3. Upload the sealed bytes (7.3).
+4. Create the submission.
+5. Keep your own copy at least until the state is final.
+
+### 11.2 The submission
+
+| Member | Type | Client sets | Null | Meaning |
+|---|---|---|---|---|
+| `id` | 32 hexadecimal digits | create, required | no | **chosen by the client**; the same id stands inside the sealed message |
+| `blobId` | blob id | create, required | – | the upload. Never returned |
+| `keyId` | bytes 32 | create, required | – | SHA-256 of the submission public key. Never returned |
+| `recipientCount` | integer, 1 to 100 | create, required | no | |
+| `holdUntil` | integer | create | yes, default | whole seconds since 1970. For undo or a later send; at most 7 days ahead. `null` or a time already past means no hold. The vault's clock counts, so use the clock offset of 8.2 |
+| `state` | text | update, to `canceled` only | no | see 11.3 |
+| `failure` | text | no | yes | why it `failed`: `keyExpired`, `refused`, `undelivered` |
+| `updated` | integer | no | no | when `state` last changed, in seconds |
+
+**`EmailSubmission/set`**: `create` and `update`. The only patch is `{"state":"canceled"}`. There is no `destroy`.
+
+```json
+["EmailSubmission/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","create":{"k1":{"id":"d24d31ffb4ef5d15fba115260bc3c0e0","blobId":"b9f00102030405060708090a0b0c0d0e",
+  "keyId":"aHubLHClxmXOsn-yl2Hu2RaIZQhROP1uEsEzYtcR_0E","recipientCount":2,"holdUntil":1778803210}}},"c0"]
+```
+
+```json
+["EmailSubmission/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","created":{"k1":{"id":"d24d31ffb4ef5d15fba115260bc3c0e0","state":"held","failure":null,"updated":1778803200}},"notCreated":{},"updated":{},"notUpdated":{}},"c0"]
+```
+
+Undo, here too late:
+
+```json
+["EmailSubmission/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","update":{"d24d31ffb4ef5d15fba115260bc3c0e0":{"state":"canceled"}}},"c1"]
+```
+
+```json
+["EmailSubmission/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","created":{},"notCreated":{},"updated":{},"notUpdated":{"d24d31ffb4ef5d15fba115260bc3c0e0":{"type":"cannotUnsend"}}},"c1"]
+```
+
+| Error, in this order | What the client does |
+|---|---|
+| create: `alreadyExists` | the server has this id. Read the state with `/get` and show that |
+| create: `overQuota` | 2,000 messages wait already. Say so |
+| create: `invalidProperties` `holdUntil` | more than 7 days ahead |
+| create: `invalidProperties` `keyId` | read the key again, seal again **under the same id** |
+| create: `blobNotFound` | seal and upload again, under the same id |
+| update: `notFound` | no such submission |
+| update: `cannotUnsend` | too late for undo. Do not send a new version in its place |
+
+**If the answer to a create is lost,** send the same create again with the same `id`. It can never become two messages. To change anything
+after a create that worked, cancel it and make a new id.
+
+**`EmailSubmission/get`**: `ids` as a list, or `null` for the 256 that are not final and changed last. No signal comes when a state changes:
+ask at start, and while a screen about sending is open.
+
+```json
+["EmailSubmission/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null,"properties":["recipientCount","holdUntil","state","failure","updated"]},"c0"]
+```
+
+```json
+["EmailSubmission/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","list":[{"id":"d24d31ffb4ef5d15fba115260bc3c0e0","recipientCount":2,"holdUntil":1778803210,"state":"held","failure":null,"updated":1778803200}],"notFound":[]},"c0"]
+```
+
+### 11.3 States, and when to send again
+
+| State | Show | Undo | Send again |
+|---|---|---|---|
+| `held` | waiting until `holdUntil` | yes | – |
+| `queued` | waiting to go out | yes | – |
+| `sending` | "being sent". If it stays: "we do not know yet whether it went out". **Never "not sent"** | no | **no** |
+| `delivered` | sent | no | – |
+| `failed`, `keyExpired` | not sent: it waited too long | – | yes, with a new id |
+| `failed`, `refused` | not sent: the edge refused it | – | yes, with a new id |
+| `failed`, `undelivered` | at least one recipient did not get it. The bounce mail says who | – | only to those recipients, with a new id, and only once the bounce passed stage 3 of 10.7 |
+| `canceled` | canceled | – | yes, with a new id |
+
+`sending` can last: the server sets it before the message leaves, and an answer from the edge can be lost. How such a message ends is
+**Open**. Call the button "Undo" and promise no more than that.
+
+### 11.4 Sent copies and drafts
+
+The vault cannot store mail that a client encrypted yet. So:
+
+- **Sent mail.** Add the member's own address to the recipients of the sending, not to the text of the message. The copy comes back like any
+  mail. It takes one of the 100 recipients and counts against the quota. If the member is a recipient already, add nothing. If the copy
+  cannot be delivered, the submission ends as `undelivered`.
+- **Filing it.** Move it to `sent` and mark it read only after stage 3 of 10.7, and only if the sealed authentication result says that this
+  account sent it. Never go by the `Message-ID`: every recipient knows it and could forge a "sent" mail. That result has no fixed form yet
+  (**Open**), so for now the copy stays in the Inbox, unread. Bcc recipients are not in it; keep those on the device.
+- **Drafts** live on this device only. Say so in the UI.
+- **Import** of old mail: do not offer it. `EncryptedEmail/import` answers `unknownMethod`.
+
+## 12. The other methods
+
+None of these types has a `state`.
+
+### 12.1 Quota
+
+| Member | Type | Meaning |
+|---|---|---|
+| `id` | `singleton` | |
+| `used`, `hardLimit` | integer | bytes charged, and the limit |
+
+**`Quota/get`**: `ids` may be `null`.
+
+```json
+["Quota/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null},"c0"]
+```
+
+```json
+["Quota/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","list":[{"id":"singleton","used":67109478,"hardLimit":5368709120}],"notFound":[]},"c0"]
+```
+
+Call it "storage used". Say once that sizes are rounded up for privacy: a message just over 16 MiB counts as 64 MiB. Never show a sum of
+message sizes beside it, because the two will not agree.
+
+### 12.2 Keys
+
+| Member | Type | Client sets | Null | Meaning |
+|---|---|---|---|---|
+| `id` | `singleton` | no | no | |
+| `submissionKey` | bytes, up to 1,048,572 | no | yes | see 11.1. **Open:** its layout |
+| `keyBundle` | bytes, 1 to 16,384 | yes | until the first | the account's public keys, signed by the client |
+| `signedDeviceList` | bytes, 1 to 16,384 | yes | until the first | **Open:** its layout |
+| `wrappedArks` | bytes 213 | yes | yes | the account key, wrapped with the recovery words |
+
+**`Key/get`**: `ids` may be `null`; the example is in 11.1.
+
+**`Key/set`**: `update` with the id `singleton`, and `ifUnchanged`, which is required. The new value of a member is never
+`null`. For each member that you write, and no other,
+`ifUnchanged` has the SHA-256 (bytes 32) of the bytes that you read, or `null` if there were none. If another device was faster, the answer is
+`stateMismatch` and nothing is written.
+
+```json
+["Key/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ifUnchanged":{"keyBundle":null},"update":{"singleton":{"keyBundle":"AQID"}}},"c0"]
+```
+
+```json
+["Key/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","updated":{"singleton":null},"notUpdated":{}},"c0"]
+```
+
+Set errors, in this order: `notFound`; `forbidden` (`wrappedArks` with a token that did not come from a login, see 6.4);
+`invalidProperties` `keyBundle` (create the mailboxes `inbox` and `junk` before the first one). The vault stores these bytes and does not
+check them. Refuse a device list with a lower version than the last one you saw. **Open:** the life of a key bundle; the plan is 90 days, and
+to sign a new one, with a higher version, after 30. Until the cryptography is reviewed, sign with test keys only.
+
+### 12.3 Devices
+
+| Member | Type | Client sets | Null | Meaning |
+|---|---|---|---|---|
+| `id` | device id | no | no | |
+| `encName` | bytes, 1 to 1,024 | update | yes | the encrypted name. **Open: no key format yet** |
+| `created` | integer | no | no | seconds since 1970 |
+| `revoked` | bool | by `Device/revoke` | no | the server's word, unsigned. Show it beside the signed device list, not in place of it |
+| `cert` | bytes (DER) | no | yes | public mode only |
+
+**`Device/get`**: `ids` may be `null`. **`Device/set`**: `update` with `encName`; error `notFound`. It cannot add a device.
+
+```json
+["Device/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null,"properties":["encName","created","revoked"]},"c0"]
+```
+
+```json
+["Device/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","list":[{"id":"dddab0c5fe1ec70989d926c1d6e988d2","encName":"AQID","created":1778803200,"revoked":false}],"notFound":[]},"c0"]
+```
+
+```json
+["Device/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","update":{"dddab0c5fe1ec70989d926c1d6e988d2":{"encName":"BAUG"}}},"c1"]
+```
+
+```json
+["Device/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","updated":{"dddab0c5fe1ec70989d926c1d6e988d2":null},"notUpdated":{}},"c1"]
+```
+
+**`Device/revoke`**: `ids`, 1 to 16. Errors, in `notRevoked`: `notFound`, `forbidden` (no device would be left). It works at once. The client then
+signs a new device list and sends it with `Key/set`.
+
+```json
+["Device/revoke",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":["dddab0c5fe1ec70989d926c1d6e988d2"]},"c2"]
+```
+
+```json
+["Device/revoke",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","revoked":["dddab0c5fe1ec70989d926c1d6e988d2"],"notRevoked":{}},"c2"]
+```
+
+*Ask whether the device was stolen.* If so, a revocation is not enough, because a thief with the copied keys can sign a new list. Ask for the
+recovery words and make a reset in the same step (the reset is Open). Without the words, say that the revocation depends on the server
+being honest.
+
+**`Device/renewCert`**: renews the certificate of the **calling** device for the same key. `forbidden` before day 60 and on the private network.
+
+```json
+["Device/renewCert",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f"},"c3"]
+```
+
+```json
+["Device/renewCert",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","cert":"MIIB"},"c3"]
+```
+
+### 12.4 Push notifications
+
+| Member | Type | Client sets | Meaning |
+|---|---|---|---|
+| `id` | device id | no | the calling device; one subscription for each |
+| `handle` | bytes 32 | create, required | from the push relay. Never returned |
+
+**`PushSubscription/set`**: `create` (one entry; it replaces the old one) and `destroy`; error `notFound`. **`PushSubscription/get`**: `ids` may
+be `null`. An empty list means "register again".
+
+```json
+["PushSubscription/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","create":{"k1":{"handle":"ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g"}}},"c0"]
+```
+
+```json
+["PushSubscription/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","created":{"k1":{"id":"dddab0c5fe1ec70989d926c1d6e988d2"}},"notCreated":{},"destroyed":[],"notDestroyed":{}},"c0"]
+```
+
+```json
+["PushSubscription/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null},"c1"]
+```
+
+```json
+["PushSubscription/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","list":[{"id":"dddab0c5fe1ec70989d926c1d6e988d2"}],"notFound":[]},"c1"]
+```
+
+**The relay itself is Open.** The plan: the app gets its `handle` from a relay that the project runs, and a push only wakes the app. It says
+"New message" and no more. Until then use the WebSocket while the app is open.
+
+### 12.5 Aliases
+
+| Member | Type | Client sets | Null | Meaning |
+|---|---|---|---|---|
+| `id` | bytes 32 | no | no | **changes over time.** Never store it |
+| `state` | `active`, `killed` | update, to `killed` only | no | |
+| `encLabel` | bytes, 1 to 1,024 | update | yes | the encrypted label. **Open: no key format yet** |
+
+The vault cannot tell you the address of an alias. Put the address itself inside `encLabel`. An alias without a label can only be shown as
+"unnamed". **`Alias/get`**: `ids` may be `null`. **`Alias/set`**: `update`; error `notFound`.
+
+```json
+["Alias/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ids":null},"c0"]
+```
+
+```json
+["Alias/get",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","list":[{"id":"ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g","state":"active","encLabel":"AQID"}],"notFound":[]},"c0"]
+```
+
+```json
+["Alias/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","update":{"ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g":{"state":"killed"}}},"c1"]
+```
+
+```json
+["Alias/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","updated":{"ieN0b0QleQQv2NkzttKr_kLpO5oWaR20jDz9oNO7g5g":null},"notUpdated":{}},"c1"]
+```
+
+After `notFound` for a kill, read the list again, find the alias by its label and repeat. Never show `notFound` as switched off. Making an
+alias, or switching one on again, is **Open**; until then an administrator makes them.
+
+### 12.6 A recipient's key
+
+**`KeyLookup/query`**: `address`, one for each call, 3 to 254 bytes. `keys` has 0 to 8 OpenPGP certificates. It will be built last. An empty
+list can mean "none", "refused" or "no answer". A key found here is **not proven** to be the recipient's. The vault learns the address, so
+look up only when the person asks for it. Too many calls: `rateLimit` for the call.
+
+```json
+["KeyLookup/query",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","address":"someone@example.org"},"c0"]
+```
+
+```json
+["KeyLookup/query",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","address":"someone@example.org","keys":["xsBN"]},"c0"]
+```
+
+### 12.7 Methods that answer `unknownMethod`
+
+`EncryptedEmail/import` (11.4) and `Feedback/set`. For "This is spam", move the message to the mailbox with the role `junk`.
+
+```json
+["EncryptedEmail/import",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","emails":{}},"c0"]
+```
+
+```json
+["error",{"type":"unknownMethod"},"c0"]
+```
+
+### 12.8 Administration: Open
+
+Names are listed, shapes are not: `Account/*`, `Domain/*`, `Address/*`, `Invite/set`, `Device/revoke` for others, `AuditLog/query`,
+`OrgRecovery/*`, `Install/*`. The specification plans three roles:
+
+| | Owner | Admin | Member |
+|---|---|---|---|
+| Accounts: suspend, quota, role, end | yes | yes, but cannot make owners or admins | sees own |
+| Domains | yes | yes | sees |
+| Addresses | yes | yes | own aliases |
+| Invites | yes | members only | no |
+| Revoke a device | yes | yes | own |
+| Audit log | yes | yes | entries about self |
+| Install settings | yes | sees | no |
+
+No admin or owner can read a member's mail in the planned version 1. Offer no such screen.
+
+## 13. The rules a UI must keep
+
+1. **Nothing in a message list is verified.** Show it as a claim and do nothing with it (10.7), because the envelope can be forged until the
+   seal is checked.
+2. **A message that fails its check stays.** Do not delete, move or answer it, because the fault may be the server's.
+3. **Never say "not sent" for `sending`,** and offer no "send again": it may have gone out, and the recipient would get it twice.
+4. **No permanent delete.** Offer Trash, because the server refuses every destroy for now. Say what follows: deleting frees no storage, and a
+   full quota stops incoming mail and sending until an administrator raises the limit.
+5. When permanent delete comes, the UI must say that copies in backups last up to 35 days.
+6. **On `deviceRevoked`, never delete keys.** The answer is not signed, and these may be the only keys to the mailbox:
+   - Stop every call, close the WebSocket, forget the tokens. Do not try in a loop.
+   - Keep the keys, local mail, drafts and unsent messages. Show "revoked by the server". Local mail stays readable, behind the device's lock.
+   - Offer the ways back: a device link or recovery.
+   - Delete keys only when the person at the device asks and confirms, after the warning "this may be your only copy". Never by a timer or a
+     message from the server, a signed device list included: a thief with one device could otherwise wipe the others.
+   - Do not promise a remote wipe. A thief keeps the device offline.
+7. **Drafts are on this device only.** Say so, because losing the device loses them.
+8. **A sent copy is filed only after its check** (11.4), because anybody can send mail that looks like yours.
+9. **Quota:** write "storage used", rounded up for privacy (12.1), because the number is what is charged and not the size of the mail.
+10. **Put no private text in the clear.** Names and labels go into `encName` and `encLabel` only, encrypted, because the server can read
+    what is not.
+
+## 14. What is open, and what to do meanwhile
+
+| Open | What a UI can do now |
+|---|---|
+| Key and layout of `encName` and `encLabel` | Use any test bytes. **No real mailbox can be created before this is decided**, the Inbox included |
+| The sealed message for sending; the layout of the submission key; the end of a message that stays `sending` | Build compose, undo and the state screens with bytes of no meaning. Do not send |
+| Fields of the opened envelope, the form of the authentication result | Let the mock hand over plain fields. Keep "not checked" visible |
+| How a client gets and pins the edge's key | Build the three stages of 10.7 against a test key |
+| How `threadHint` is computed | Show each message as a conversation of its own, or use test hints |
+| Permanent delete | Offer Trash |
+| Stored sent copies, drafts and import | 11.4 |
+| Enrolment, device link, recovery, reset | Draw the screens of 6.5. Do not build against the paths |
+| A place for the keys that open old mail on a new device | Nothing. A new device could not read old mail yet |
+| The push relay | Use the WebSocket while the app is open |
+| Admin methods; making an alias | Draw the screens. Do not fix the calls |
+| When an unused upload expires | Create the submission right after the upload |
+| The largest message that can be sent, and what the client sees when the daily or minute limit is reached | Keep the size a setting. The largest encrypted message is 64 MiB, attachments included |
+| How a device signs in after its certificate has run out (public mode) | Draw the screen only |
+| Layout of `signedDeviceList`; the life of a key bundle; what the hash of the body covers | Use test bytes. Do not fix a form |
+| A browser app | Develop against a mock only (section 2) |
+
+## 15. What to build now
+
+| Screen | Against a mock |
+|---|---|
+| Sign in on a known device, sign out, new password | yes. The calls are complete; the password mathematics needs an OPAQUE library |
+| Token refresh and the proof, as a layer under everything | yes. Test the lost answer, the late answer and `deviceRevoked` first |
+| Mailbox list, unread numbers, create, sort and delete folders | yes, with test names |
+| Message list, paging, move, mark, Trash, live updates | yes |
+| Reading a message, with the three stages | yes, with mocked fields and a test key |
+| Conversations | yes, with test hints |
+| Compose, undo, scheduled send, outbox with every state | yes, with a made-up sealed message |
+| Storage used | yes |
+| Devices: list, rename, revoke | yes, with test names. The reset after a theft is Open |
+| Aliases: list, label, switch off | yes, with test labels |
+| "Revoked", "suspended", "server unavailable" and "failed its check" | yes. Build these early |
+| Add a device, recovery, administration, push set-up | drawings only |
+
+Build the mock strict: it should refuse unknown members, a second use of a proof, a request above 1,048,576 bytes and more than 256 entries,
+and now and then answer `use_dpop_nonce`. That shows early what the real server will refuse.

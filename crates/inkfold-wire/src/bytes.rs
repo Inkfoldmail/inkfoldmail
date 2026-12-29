@@ -1,5 +1,8 @@
 //! Bytes in JSON: base64url without padding (SCR-053, decision 4; RFC 4648, section 5).
 
+use serde::{Deserialize, Serialize};
+
+use crate::Error;
 use crate::text::{TextForm, text_form};
 
 /// Bytes of any length. Not for a secret: nothing here is wiped. `==` is not constant time, so it compares no
@@ -11,6 +14,31 @@ pub struct Bytes(pub Vec<u8>);
 /// constant time, so it compares no secrets.
 #[derive(Clone, PartialEq, Eq)]
 pub struct FixedBytes<const N: usize>(pub [u8; N]);
+
+/// From `MIN` to `MAX` bytes, both allowed. Made from [`Bytes`]. Not for a secret: nothing here is wiped. `==`
+/// is not constant time, so it compares no secrets.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(try_from = "Bytes")]
+pub struct BytesBetween<const MIN: usize, const MAX: usize>(Bytes);
+
+/// [`Error::WrongShape`] for too few or too many bytes.
+impl<const MIN: usize, const MAX: usize> TryFrom<Bytes> for BytesBetween<MIN, MAX> {
+    type Error = Error;
+
+    fn try_from(bytes: Bytes) -> Result<Self, Error> {
+        if !(MIN..=MAX).contains(&bytes.0.len()) {
+            return Err(Error::WrongShape);
+        }
+        Ok(Self(bytes))
+    }
+}
+
+impl<const MIN: usize, const MAX: usize> BytesBetween<MIN, MAX> {
+    #[must_use]
+    pub fn get(&self) -> &[u8] {
+        &self.0.0
+    }
+}
 
 text_form!(Bytes);
 text_form!(FixedBytes<N>);

@@ -3,10 +3,10 @@
 //! Any bytes as frames of both directions, on the link to the vault and on the sockets of `edge-keyd` and
 //! `edge-spool`: as they are, and with a right `len` in front, since random bytes rarely carry one. A frame that
 //! is accepted costs its bytes and has one form: written again it gives them. The two readers of a first frame on
-//! the link take what the link's readers take, and nothing else.
+//! the link take what the link's readers take, and nothing else. The counter over the records takes frame after frame.
 
 use inkfold_evp::{
-    Budget, EdgeToVault, First, FrameError, Hello, KeydToOut, KeydToSession, OutToKeyd,
+    Budget, EdgeToVault, First, FrameError, Hello, KeydToOut, KeydToSession, OutToKeyd, Records,
     SessionToKeyd, SessionToSpool, SpoolToSession, VaultToEdge, Welcome,
 };
 use libfuzzer_sys::fuzz_target;
@@ -57,6 +57,50 @@ fn read_first(input: &[u8]) {
     check_first(input, &budget, answer, by_read);
 }
 
+/// Until more bytes are needed or a frame is refused.
+fn read_records(mut input: &[u8]) {
+    let mut records = Records::new();
+    // What the pieces of the open record have still to bring.
+    let mut missing = 0;
+    loop {
+        let mut budget = Budget::new(BUDGET);
+        let answer = records.read(input, &mut budget);
+        let alone = EdgeToVault::read(input, &mut Budget::new(BUDGET));
+        if let Ok(Some(counted)) = &answer {
+            assert!(alone == Ok(Some((counted.frame, counted.taken))));
+            let mut brings_the_last = false;
+            match &counted.frame {
+                EdgeToVault::Deliver(record) => {
+                    assert_eq!(missing, 0);
+                    missing = record.lens.iter().map(|len| u64::from(*len)).sum();
+                    brings_the_last = missing == 0;
+                }
+                EdgeToVault::DeliverPiece(piece) => {
+                    let bytes = piece.bytes.len() as u64;
+                    assert!((1..=missing).contains(&bytes));
+                    missing -= bytes;
+                    brings_the_last = missing == 0;
+                }
+                EdgeToVault::DeliverStop => {
+                    assert_ne!(missing, 0);
+                    missing = 0;
+                }
+                _ => {}
+            }
+            assert_eq!(counted.whole, brings_the_last);
+        }
+        let taken = answer
+            .as_ref()
+            .ok()
+            .and_then(Option::as_ref)
+            .map(|counted| counted.taken);
+        let answer = answer.map(|counted| counted.map(|counted| (counted.frame, counted.taken)));
+        check(input, &budget, answer, |frame, out| frame.write(out));
+        let Some(taken) = taken else { return };
+        input = &input[taken..];
+    }
+}
+
 fn check_first<T: PartialEq>(
     input: &[u8],
     budget: &Budget,
@@ -105,8 +149,10 @@ fn check<T>(
 fuzz_target!(|input: &[u8]| {
     read(input);
     read_first(input);
+    read_records(input);
     let len = u32::try_from(input.len()).unwrap();
     let framed = [&len.to_be_bytes(), input].concat();
     read(&framed);
     read_first(&framed);
+    read_records(&framed);
 });

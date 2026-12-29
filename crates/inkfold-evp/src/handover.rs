@@ -38,9 +38,9 @@ fn limits(kind: u8) -> Option<(usize, usize)> {
 }
 
 /// The largest `routing` (SCR-056, decision 6). `len` alone lets 65,438 bytes pass beside short numbers.
-const LARGEST_ROUTING: usize = 65_418;
+pub(crate) const LARGEST_ROUTING: usize = 65_418;
 
-fn routing<'de, D: Deserializer<'de>>(input: D) -> Result<&'de [u8], D::Error> {
+pub(crate) fn routing<'de, D: Deserializer<'de>>(input: D) -> Result<&'de [u8], D::Error> {
     let routing = <&[u8]>::deserialize(input)?;
     if routing.len() > LARGEST_ROUTING {
         return Err(D::Error::custom("too long"));

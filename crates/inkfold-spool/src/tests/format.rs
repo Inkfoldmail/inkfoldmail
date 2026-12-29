@@ -560,7 +560,15 @@ fn parts_that_do_not_match_lens_store_nothing() {
 fn inv_5_parts_larger_than_a_frame_are_refused_first() {
     let (fs, spool) = empty_spool(PLENTY);
     let before = fs.operations();
-    for lens in [[MAX_PARTS, 0, 0, 1], [1, 1, MAX_PARTS, 0], [u32::MAX; 4]] {
+    for lens in [
+        // The four together. The large part is `seipd`, or the second limit would refuse it first.
+        [0, 0, MAX_PARTS, 1],
+        [1, 1, MAX_PARTS, 0],
+        // `pkesk` and `envelope` together (SCR-054, decision 3).
+        [1_048_576, 1, 0, 0],
+        [0, 1_048_577, 0, 0],
+        [u32::MAX; 4],
+    ] {
         let header = VspHeader { lens, ..header_1() };
         assert!(matches!(
             spool.create(&header).err(),
@@ -575,14 +583,17 @@ fn inv_5_parts_larger_than_a_frame_are_refused_first() {
     ));
     assert_eq!(fs.operations(), before);
 
-    let largest = VspHeader {
-        lens: [MAX_PARTS - 3, 1, 1, 1],
-        ..longest_header(0)
-    };
-    drop(spool.create(&largest).unwrap());
+    for lens in [[1, 1, MAX_PARTS - 3, 1], [1_048_575, 1, 0, 0]] {
+        let largest = VspHeader {
+            lens,
+            ..longest_header(0)
+        };
+        drop(spool.create(&largest).unwrap());
+    }
 }
 
-/// SCR-044 gives the reader no bound of 72 MiB, or a lower one could strand stored mail.
+/// SCR-044 gives the reader no bound of 72 MiB, or a lower one could strand stored mail. All the bytes are
+/// `pkesk`, so this shows the same for the writer's limit on that part (SCR-054, decision 3).
 #[test]
 fn the_reader_has_no_bound_of_its_own_on_the_parts() {
     let mut header = header_2().encode().unwrap();

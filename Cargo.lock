@@ -1687,6 +1687,9 @@ dependencies = [
 [[package]]
 name = "inkfold-classify"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-config"

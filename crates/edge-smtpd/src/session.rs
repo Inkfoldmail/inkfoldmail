@@ -154,7 +154,7 @@ struct Incoming {
 
 impl Incoming {
     /// The bytes that were not handed on.
-    // Question 4 in plan/status/T12a.md: in `DATA`, stuffed dots and the last line count.
+    // In `DATA`, the stuffed dots and the last line count.
     fn kept_back(&self) -> usize {
         // Less than nothing if the chunk before ended in the CR of a CRLF.
         self.read.saturating_sub(self.handed_on)
@@ -348,7 +348,6 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             Outcome::NoRoom => reply::NO_ROOM,
         };
         // What was handed on has been dropped after all (rule 7).
-        // Question 4 in plan/status/T12a.md: by `DATA` as in a chunk.
         self.dropped += incoming.handed_on;
         if self.dropped > MESSAGE_BYTES {
             return Err(Stop(End::TooMuchDropped, Some(reply::TOO_MUCH_DROPPED)));
@@ -361,8 +360,8 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             Decision::Go(next) => next,
             Decision::Refuse(next) => {
                 self.state = next;
-                if next.transaction != Transaction::Chunks {
-                    self.message = None;
+                if matches!(next.transaction, Transaction::None | Transaction::Failed) {
+                    self.drop_transaction();
                 }
                 match command {
                     Command::Data | Command::StartTls => {
@@ -383,12 +382,12 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
         };
         match command {
             Command::Ehlo(_) => {
-                self.message = None;
+                self.drop_transaction();
                 self.state = next;
                 reply::write_ehlo(&self.settings.name, next.tls, &mut self.out);
             }
             Command::Helo(_) | Command::Rset => {
-                self.message = None;
+                self.drop_transaction();
                 self.state = next;
                 self.say(if matches!(command, Command::Rset) {
                     reply::DONE
@@ -399,13 +398,14 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             Command::Noop => self.say(reply::DONE),
             Command::Quit => return Err(Stop(End::Quit, Some(reply::BYE))),
             Command::Vrfy | Command::Expn => self.say(reply::NOT_VERIFIED),
-            // Question 3 in plan/status/T12a.md: the framer does not say which verb it was.
+            // Wherever it stands (rule 17): the framer does not say which verb it was.
             Command::Malformed => self.say(reply::MALFORMED),
             Command::Unknown => self.say(reply::UNKNOWN_COMMAND),
             Command::StartTls => {
                 if !self.upgrade.ready().await {
                     return Ok(Step::Refuse(reply::NO_TLS_NOW));
                 }
+                self.drop_transaction();
                 self.state = next;
                 return Ok(Step::Tls);
             }
@@ -474,6 +474,12 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             Recipient::Unknown => reply::NO_SUCH_RECIPIENT,
             Recipient::NoKey => reply::NO_KEY,
         }
+    }
+
+    /// Abandons the message, if one has begun, and forgets the paths.
+    fn drop_transaction(&mut self) {
+        self.message = None;
+        self.envelope = Envelope::default();
     }
 
     async fn begin(&mut self) {

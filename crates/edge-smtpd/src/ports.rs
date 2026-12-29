@@ -23,7 +23,7 @@ pub trait Messages {
     /// A message that has begun. **Dropping it without [`Message::end`] abandons it**: it must not be stored.
     type Message: Message;
 
-    // Question 2 in plan/status/T12a.md: it cannot refuse. Without room or a key, `Message::end` says so.
+    /// It cannot refuse. Without room or a key, [`Message::end`] says so (SCR-029, rows 21 and 34).
     async fn begin(&mut self, envelope: Envelope) -> Self::Message;
 }
 

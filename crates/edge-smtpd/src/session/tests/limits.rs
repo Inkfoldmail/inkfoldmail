@@ -176,7 +176,10 @@ fn inv_5_the_count_of_dropped_bytes_is_never_reset() {
         }
         secure.push(chunk(size, " LAST"));
         let world = run_tls(vec![chunk(MESSAGE_BYTES - 1, "")], secure);
-        assert_eq!(world.replies()[2..], ["503 5.5.1", "220"]);
+        assert_eq!(
+            world.replies()[2..],
+            ["503 5.5.1", "220 Ready to start TLS"]
+        );
         let replies = world.secure_replies();
         assert_eq!(world.stored(), 2);
         assert_eq!(replies[11..13], ["503 5.5.1", "503 5.5.1"]);

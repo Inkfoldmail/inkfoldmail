@@ -25,7 +25,7 @@ fn data(content: &str) -> [Flight; 2] {
 #[test]
 fn a_message_by_data() {
     let world = run(opened(data("Hi\r\n..dot\r\n.\r\n")));
-    assert_eq!(world.replies()[4..], ["354", "250 2.6.0"]);
+    assert_eq!(world.replies()[4..], ["354 Start mail input", "250 2.6.0"]);
     assert_eq!(
         world.seen(),
         [Seen::Begin, Seen::Stored(r"Hi\r\n.dot\r\n".into())]
@@ -121,6 +121,33 @@ fn data_after_a_chunk_is_refused_and_abandons_the_message() {
         world.seen(),
         [Seen::Begin, Seen::Abandoned(r"Hi\r\n.".into())]
     );
+}
+
+/// As above, with the commands in the read of the chunk.
+#[test]
+fn data_after_a_chunk_in_the_same_read() {
+    for cuts in [&[usize::MAX][..], &[1], &[13, 3]] {
+        let world = run_with(
+            Run::new(),
+            opened([
+                flight(2, "BDAT 5\r\nHi\r\n.DATA\r\n"),
+                flight(2, "BDAT 6 LAST\r\nQUIT\r\nMAIL FROM:<>\r\n"),
+            ]),
+            cuts,
+        );
+        assert_eq!(
+            world.replies()[4..],
+            ["250 2.0.0", "503 5.5.1", "503 5.5.1", "250 2.1.0"]
+        );
+        let abandoned = [Seen::Begin, Seen::Abandoned(r"Hi\r\n.".into())];
+        assert_eq!(world.seen(), abandoned);
+
+        // With bytes behind the `DATA`, the client did not wait.
+        let early = "BDAT 5\r\nHi\r\n.DATA\r\nNOOP\r\nQUIT\r\n";
+        let world = run_with(Run::new(), opened([flight(2, early)]), cuts);
+        assert_eq!(world.replies()[4..], ["250 2.0.0", "554 5.5.1"]);
+        assert_eq!(world.seen(), abandoned);
+    }
 }
 
 #[test]

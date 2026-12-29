@@ -356,7 +356,7 @@ fn commands_in_one_read_are_answered_in_their_order() {
             "250 2.1.0",
             "550 5.1.1",
             "250 2.1.5",
-            "354",
+            "354 Start mail input",
             "250 2.6.0",
             "221 2.0.0 edge.example",
         ]
@@ -389,7 +389,7 @@ fn tls_begins_with_nothing_from_before_it() {
             "BDAT 0 LAST",
         ]),
     );
-    assert_eq!(world.replies().last().unwrap(), "220");
+    assert_eq!(world.replies().last().unwrap(), "220 Ready to start TLS");
     assert_eq!(
         world.secure_replies(),
         [
@@ -425,7 +425,7 @@ fn a_failed_handshake_closes_in_silence() {
         World::default(),
         &["EHLO a", "STARTTLS", "NOOP"],
     );
-    assert_eq!(world.replies()[2..], ["220"]);
+    assert_eq!(world.replies()[2..], ["220 Ready to start TLS"]);
 }
 
 #[test]

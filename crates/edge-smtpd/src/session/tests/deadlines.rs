@@ -46,12 +46,20 @@ impl Client {
 
     /// With a transaction that has a recipient.
     async fn opened() -> Self {
-        let mut client = Self::greeted().await;
-        client
-            .send("HELO a\r\nEHLO a\r\nMAIL FROM:<>\r\nRCPT TO:<b@x>\r\n")
-            .await;
-        client.expect("250 edge.example").await;
-        while client.line().await != "250 2.1.5" {}
+        Self::opened_through(4096).await
+    }
+
+    async fn opened_through(pipe: usize) -> Self {
+        let mut client = Self::new(pipe);
+        client.expect("220 edge.example").await;
+        for (command, last) in [
+            ("EHLO a\r\n", "250 STARTTLS"),
+            ("MAIL FROM:<>\r\n", "250 2.1.0"),
+            ("RCPT TO:<b@x>\r\n", "250 2.1.5"),
+        ] {
+            client.send(command).await;
+            while client.line().await != last {}
+        }
         client
     }
 
@@ -125,7 +133,7 @@ fn inv_5_ten_minutes_for_the_next_bytes_of_data() {
     paused(async {
         let mut client = Client::opened().await;
         client.send("DATA\r\n").await;
-        client.expect("354").await;
+        client.expect("354 Start mail input").await;
         // More than an hour in all, and some bytes give the session nothing to hand on.
         for byte in ["H", "i", "\r", "\n", ".", ".", "\r", "\n"] {
             sleep(ALMOST_TEN).await;
@@ -140,7 +148,7 @@ fn inv_5_ten_minutes_for_the_next_bytes_of_data() {
 
         let mut client = Client::opened().await;
         client.send("DATA\r\n").await;
-        client.expect("354").await;
+        client.expect("354 Start mail input").await;
         client.expect_timeout(Instant::now(), TEN).await;
     });
 }
@@ -212,7 +220,7 @@ fn a_dropped_session_abandons_its_message() {
     paused(async {
         let mut client = Client::opened().await;
         client.send("DATA\r\n").await;
-        client.expect("354").await;
+        client.expect("354 Start mail input").await;
         client.send("Hi").await;
         tokio::task::yield_now().await;
         client.session.abort();
@@ -252,7 +260,10 @@ fn inv_5_five_minutes_for_the_handshake() {
         client.read_to_string(&mut all).await.unwrap();
         let waited = start.elapsed();
         assert!(waited >= FIVE && waited <= FIVE + TICK, "{waited:?}");
-        assert!(all.ends_with("250 STARTTLS\r\n220\r\n"), "{all}");
+        assert!(
+            all.ends_with("250 STARTTLS\r\n220 Ready to start TLS\r\n"),
+            "{all}"
+        );
         session.await.unwrap();
     });
 }
@@ -287,5 +298,25 @@ fn the_first_command_after_tls_has_its_five_minutes() {
         secure.read_to_string(&mut all).await.unwrap();
         assert_eq!(all, "250 2.0.0\r\n221 2.0.0 edge.example\r\n");
         session.await.unwrap();
+    });
+}
+
+/// The store does not wait for a client that is slow to read the last reply.
+#[test]
+fn a_message_is_abandoned_before_the_last_reply_is_written() {
+    paused(async {
+        // `221 2.0.0 edge.example` does not fit.
+        let mut client = Client::opened_through(20).await;
+        client.send("BDAT 2\r\nHi").await;
+        client.expect("250 2.0.0").await;
+        client.send("QUIT\r\n").await;
+        sleep(Duration::from_secs(1)).await;
+        assert!(!client.session.is_finished());
+        assert_eq!(
+            client.world.seen(),
+            [Seen::Begin, Seen::Abandoned("Hi".into())]
+        );
+        client.expect("221 2.0.0 edge.example").await;
+        client.session.await.unwrap();
     });
 }

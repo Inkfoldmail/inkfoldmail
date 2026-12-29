@@ -221,7 +221,7 @@ pub struct Flight {
     pub bytes: Vec<u8>,
     /// How many replies it is owed for them.
     pub replies: usize,
-    /// Sent only if the last reply was `354`.
+    /// Sent only if the last reply was `354 Start mail input`.
     pub body: bool,
 }
 
@@ -302,7 +302,9 @@ impl AsyncRead for Script {
                 &world.output
             };
             let got = replies(output);
-            let go_ahead = got.last().is_some_and(|reply| reply == "354");
+            let go_ahead = got
+                .last()
+                .is_some_and(|reply| reply == "354 Start mail input");
             if got.len() < this.owed && !this.flights.is_empty() {
                 world.waiting = Some(context.waker().clone());
                 return Poll::Pending;

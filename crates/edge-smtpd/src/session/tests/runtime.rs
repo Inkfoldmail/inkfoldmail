@@ -42,7 +42,7 @@ fn a_whole_session_by_data_and_one_in_chunks() {
     on_the_real_clock(async {
         let (mut client, session) = connect();
         exchange(&mut client, OPEN, "250 2.1.5").await;
-        exchange(&mut client, "DATA\r\n", "354").await;
+        exchange(&mut client, "DATA\r\n", "354 Start mail input").await;
         exchange(&mut client, "Hi\r\n.\r\n", "250 2.6.0").await;
         exchange(&mut client, "QUIT\r\n", "221 2.0.0 edge.example").await;
         assert_eq!(client.read(&mut [0; 1]).await.unwrap(), 0);
@@ -98,7 +98,7 @@ fn a_client_that_closes_in_the_middle_of_a_message() {
     on_the_real_clock(async {
         let (mut client, session) = connect();
         exchange(&mut client, OPEN, "250 2.1.5").await;
-        exchange(&mut client, "DATA\r\n", "354").await;
+        exchange(&mut client, "DATA\r\n", "354 Start mail input").await;
         client.write_all(b"Hi\r\n.\r").await.unwrap();
         drop(client);
         let world = session.await.unwrap();
@@ -114,7 +114,7 @@ fn a_slow_session_does_not_hold_up_another() {
     on_the_real_clock(async {
         let (mut slow, slow_session) = connect();
         exchange(&mut slow, OPEN, "250 2.1.5").await;
-        exchange(&mut slow, "DATA\r\n", "354").await;
+        exchange(&mut slow, "DATA\r\n", "354 Start mail input").await;
         slow.write_all(b"slow").await.unwrap();
 
         let (mut quick, quick_session) = connect();

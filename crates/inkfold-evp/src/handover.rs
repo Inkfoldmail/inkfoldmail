@@ -205,3 +205,99 @@ impl SpoolToSession {
         }
     }
 }
+
+/// The most bytes in one [`Piece`] (SCR-051, section 9).
+pub const LARGEST_PIECE: usize = 65_536;
+/// The most bytes in `pkesk` and `envelope` together (SCR-054, decision 3).
+pub const LARGEST_PKESK_AND_ENVELOPE: u64 = 1_048_576;
+/// The most bytes in the four parts of a record together (SCR-044, decision 7).
+pub const LARGEST_RECORD: u64 = 75_497_472;
+/// The most bytes in the parts of all records of a message (B5.1; SCR-050, section 5).
+pub const LARGEST_MESSAGE: u64 = 536_870_912;
+/// The most records in a message (SCR-051, section 10).
+pub const MOST_RECORDS: usize = 100;
+/// The one [`Budget`] of a connection to `edge-spool`, for all its frames together (SCR-051, section 11): the
+/// largest message in the most pieces, and one more `Record`, so that a 101st gets its answer.
+pub const CONNECTION_BUDGET: usize = 543_557_928;
+
+/// What `edge-spool` does after a frame.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Verdict {
+    /// The frame is in order. After a `Commit` the message is complete, and nothing more is read.
+    GoOn,
+    /// Close without an answer and undo the message.
+    Close,
+    /// Undo the message, then answer with this code.
+    Refuse(SpoolRefusal),
+}
+
+/// Whether the frames of one connection come in the order of SCR-051, section 10, and within the limits that
+/// can be told from the frames alone. It counts, and holds nothing of a frame.
+#[derive(Default)]
+pub struct Order {
+    /// How many records have begun.
+    records: usize,
+    /// The bytes that are still to come in the open record, if one is open.
+    open: Option<u64>,
+    /// The bytes of all records that have begun.
+    message: u64,
+    over: bool,
+}
+
+impl Order {
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// `frame` is the next one, whole and decoded. After a `Commit`, or any answer but [`Verdict::GoOn`], the
+    /// caller asks no more; if it does, the answer is [`Verdict::Close`].
+    pub fn next(&mut self, frame: &SessionToSpool<'_>) -> Verdict {
+        let verdict = if self.over {
+            Verdict::Close
+        } else {
+            self.judge(frame)
+        };
+        self.over = verdict != Verdict::GoOn || matches!(frame, SessionToSpool::Commit);
+        verdict
+    }
+
+    fn judge(&mut self, frame: &SessionToSpool<'_>) -> Verdict {
+        match (frame, self.open) {
+            (SessionToSpool::Record(record), None) => self.begin(record),
+            // An empty piece never passes the reader. Without the guard it would fit a record that has all its bytes.
+            (SessionToSpool::Piece(piece), Some(left))
+                if left > 0 && piece.bytes.len() as u64 == left.min(LARGEST_PIECE as u64) =>
+            {
+                self.open = Some(left - piece.bytes.len() as u64);
+                Verdict::GoOn
+            }
+            (SessionToSpool::EdgeSig(_), Some(0)) => {
+                self.open = None;
+                Verdict::GoOn
+            }
+            (SessionToSpool::Commit, None) if self.records > 0 => Verdict::GoOn,
+            _ => Verdict::Close,
+        }
+    }
+
+    /// The order of the checks decides which code is sent (SCR-051, section 11, lines 4 and 5).
+    fn begin(&mut self, record: &Record<'_>) -> Verdict {
+        let head = u64::from(record.pkesk_len) + u64::from(record.envelope_len);
+        let size = head + u64::from(record.seipd_len) + u64::from(record.previews_len);
+        let message = self.message + size;
+        if self.records == MOST_RECORDS
+            || head > LARGEST_PKESK_AND_ENVELOPE
+            || size > LARGEST_RECORD
+        {
+            return Verdict::Refuse(SpoolRefusal::BadRecord);
+        }
+        if message > LARGEST_MESSAGE {
+            return Verdict::Refuse(SpoolRefusal::NoRoom);
+        }
+        self.records += 1;
+        self.open = Some(size);
+        self.message = message;
+        Verdict::GoOn
+    }
+}

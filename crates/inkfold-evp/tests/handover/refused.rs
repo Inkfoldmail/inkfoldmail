@@ -170,7 +170,7 @@ fn answer_with(bytes: usize, input: &[u8]) -> (Result<bool, FrameError>, usize) 
 
 #[test]
 fn inv_5_65544_and_6_bytes_are_enough_and_one_less_is_refused_before_the_body() {
-    let piece = framed(PIECE, &[&[0x80, 0x80, 4], &[0x55; 65_536]]);
+    let piece = framed(PIECE, &[&[0x80, 0x80, 4], &vec![0x55; 65_536]]);
     assert_eq!(sent_with(65_544, &piece), (Ok(true), 0));
     assert_eq!(sent_with(65_544, &piece[..5]), (Ok(false), 65_544));
     assert_eq!(

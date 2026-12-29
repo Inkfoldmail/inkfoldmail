@@ -19,7 +19,11 @@ pub use frame::{
     Ack, AuditHead, Budget, EdgeToVault, FrameError, Hello, KeyBundle, LARGEST_FRAME, Nack,
     SubmissionKey, Uuid, VaultToEdge, Welcome,
 };
-pub use handover::{EdgeSig, Piece, Record, SessionToSpool, SpoolRefusal, SpoolToSession};
+pub use handover::{
+    CONNECTION_BUDGET, EdgeSig, LARGEST_MESSAGE, LARGEST_PIECE, LARGEST_PKESK_AND_ENVELOPE,
+    LARGEST_RECORD, MOST_RECORDS, Order, Piece, Record, SessionToSpool, SpoolRefusal,
+    SpoolToSession, Verdict,
+};
 pub use incoming::Incoming;
 pub use ipc::{
     KeydToSession, Refusal, SealSignature, SessionToKeyd, SignSeal, SignTls, TlsSignature,

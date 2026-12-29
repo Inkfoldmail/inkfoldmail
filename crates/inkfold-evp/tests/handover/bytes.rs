@@ -114,7 +114,7 @@ fn the_smallest_and_the_largest_record() {
         &[&D, &A, &[0, 0, 0, 0, 0, 0]],
     );
     // 65,479 is ff c7, and 65,418 is 8a ff 03. The codec does not judge the lengths.
-    let routing = &[0xcc; 65_418];
+    let routing = &*vec![0xcc; 65_418];
     let largest = Record {
         routing,
         seal_epoch: u32::MAX,
@@ -142,7 +142,7 @@ fn the_smallest_and_the_largest_record() {
 fn a_piece_has_1_to_65536_bytes() {
     let piece = |bytes| SessionToSpool::Piece(Piece { bytes });
     sent(&piece(&[0xaa]), [0, 0, 0, 3, 0x22], &[&[1, 0xaa]]);
-    let bytes = &[0x55; 65_536];
+    let bytes = &*vec![0x55; 65_536];
     let taken = sent(
         &piece(bytes),
         [0, 1, 0, 4, 0x22],
@@ -185,7 +185,7 @@ fn inv_5_a_frame_outside_its_limits_is_not_written() {
     // `routing` one byte above its limit with the longest numbers behind it, then two sizes that `len` allows.
     for (count, number) in [(65_419, u32::MAX), (65_419, 0), (65_438, 0)] {
         let record = Record {
-            routing: &[0xcc; 65_438][..count],
+            routing: &vec![0xcc; count],
             seal_epoch: number,
             pkesk_len: number,
             envelope_len: number,
@@ -196,7 +196,7 @@ fn inv_5_a_frame_outside_its_limits_is_not_written() {
         let refused = SessionToSpool::Record(record).write(&mut written);
         assert_eq!(refused, Err(FrameError::Length), "{count} {number}");
     }
-    for bytes in [&[][..], &[0x55; 65_537]] {
+    for bytes in [&[][..], &*vec![0x55; 65_537]] {
         let refused = SessionToSpool::Piece(Piece { bytes }).write(&mut written);
         assert_eq!(refused, Err(FrameError::Length), "{}", bytes.len());
     }

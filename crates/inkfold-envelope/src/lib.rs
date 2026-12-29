@@ -105,6 +105,10 @@ fn read<'a>(
     if version != VERSION {
         return Err(Error::UnknownVersion);
     }
+    // No wildcard arm: a new suite must stop the build here until the list below has it too.
+    match suite {
+        Suite::X25519 | Suite::XWing => {}
+    }
     let named = [Suite::X25519, Suite::XWing]
         .into_iter()
         .find(|listed| integer(*listed as u16) == [s0, s1])

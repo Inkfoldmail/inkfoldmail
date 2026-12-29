@@ -2,6 +2,7 @@
 //! stored copy are in `known_limit_stored.rs`.
 
 use std::collections::BTreeMap;
+use std::ffi::CString;
 use std::fmt::Debug;
 use std::net::Ipv4Addr;
 use std::ops::Range;
@@ -10,6 +11,7 @@ use std::time::Duration;
 use inkfold_wire::{Budget, Error, ErrorName, read};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Deserializer};
+use serde_json::json;
 
 use crate::support::{AMPLE, assert_object_only, read_as};
 
@@ -230,8 +232,24 @@ fn what_is_defined_as_an_array_is_read_from_one() {
     assert_eq!(read_as(r#"{"Pair":[{"x":1},2]}"#), Ok(E::Pair(X1, 2)));
     assert_eq!(read_as("[1,2]"), Ok([1_u8, 2]));
     assert_eq!(read_as("[1,2]"), Ok(FromPair { sum: 3 }));
+    assert_eq!(read_as("[97]"), Ok(CString::from(c"a")));
+    assert_eq!(read_as("[1,2]"), Ok(json!([1, 2])));
     let call = ("m".to_owned(), s(), "c0".to_owned());
     assert_eq!(read_as(r#"["m",{"id":"a","n":1},"c0"]"#), Ok(call));
+}
+
+/// Not a promise: a derived enum reads this form too, and SCR-048 leaves that as it is.
+#[test]
+fn known_limit_a_variant_without_fields_is_read_from_an_object_with_null() {
+    #[derive(Debug, PartialEq, Deserialize)]
+    enum Unit {
+        A,
+    }
+    assert_eq!(read_as(r#""A""#), Ok(Unit::A));
+    assert_eq!(read_as(r#"{"A":null}"#), Ok(Unit::A));
+    for input in [r#"{"A":[]}"#, r#"{"A":{}}"#, r#"{"A":1}"#] {
+        assert_eq!(read_as::<Unit>(input), Err(Error::WrongShape), "{input}");
+    }
 }
 
 /// `serde` reads an address from its text only where the format says that people read it.

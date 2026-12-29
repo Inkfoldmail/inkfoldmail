@@ -230,7 +230,10 @@ impl<'de, A: VariantAccess<'de>> VariantAccess<'de> for Objects<A> {
 
 #[cfg(test)]
 mod tests {
-    use serde::Deserialize;
+    use core::fmt;
+
+    use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
+    use serde::{Deserialize, Deserializer};
     use serde_json::{Value, json};
 
     use super::Objects;
@@ -245,5 +248,33 @@ mod tests {
         let read = |value: Value| Vec::<X>::deserialize(Objects(value)).ok();
         assert_eq!(read(json!([{"x": 1}])), Some(vec![X { x: 1 }]));
         assert_eq!(read(json!([[1]])), None);
+    }
+
+    /// A stored value knows how many elements and members it has. The text does not.
+    #[test]
+    fn the_number_of_values_is_passed_on() {
+        struct Count;
+        impl<'de> Visitor<'de> for Count {
+            type Value = Option<usize>;
+
+            fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.write_str("a list or an object")
+            }
+
+            fn visit_seq<A: SeqAccess<'de>>(self, mut list: A) -> Result<Self::Value, A::Error> {
+                let count = list.size_hint();
+                while list.next_element::<IgnoredAny>()?.is_some() {}
+                Ok(count)
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
+                let count = map.size_hint();
+                while map.next_entry::<IgnoredAny, IgnoredAny>()?.is_some() {}
+                Ok(count)
+            }
+        }
+        for value in [json!([1, 2]), json!({"a": 1, "b": 2})] {
+            assert_eq!(Objects(value).deserialize_any(Count).unwrap(), Some(2));
+        }
     }
 }

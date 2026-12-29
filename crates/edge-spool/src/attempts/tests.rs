@@ -10,15 +10,15 @@ use std::time::Duration;
 
 use inkfold_evp::{HANDSHAKE, VaultToEdge, Welcome};
 use tokio::io::{self, AsyncReadExt, AsyncWriteExt, DuplexStream, Join, duplex};
-use tokio::select;
 use tokio::time::{Instant, sleep, timeout};
+use tokio::{join, select};
 
 use super::{Connect, Notice, keep_up};
 use crate::link::tests::fakes::{
-    Body, FakePort, REAL, SMALL, TICK, ack, bytes, link, nack, paused, seconds, soon,
+    Body, FakePort, REAL, Reading, SMALL, TICK, ack, bytes, link, nack, paused, seconds, soon,
 };
 use crate::link::tests::reading::Counted;
-use crate::link::{End, Ended, Link};
+use crate::link::{End, Ended, Link, NotRead, NotWhole, SpoolStopped};
 
 const PIPE: usize = 8192;
 const DAY: u64 = 86_400;
@@ -112,7 +112,7 @@ impl Dial {
         let up = keep_up(link, self, port, HANDSHAKE, &notice);
         is_send(&up);
         select! {
-            never = up => match never {},
+            Err(stopped) = up => panic!("{stopped:?}"),
             done = soon(work) => done,
         }
     }
@@ -354,7 +354,7 @@ fn a_welcome_that_came_in_time_and_is_read_late_counts() {
         vault.say(&welcome(1)[5..]).await;
         sleep(seconds(5)).await;
         select! {
-            never = up => match never {},
+            Err(stopped) = up => panic!("{stopped:?}"),
             record = vault.record(&port) => assert_eq!(record, 1),
         }
         assert_eq!(dial.calls(), [0]);
@@ -482,11 +482,186 @@ fn wherever_the_link_is_cut_each_record_arrives_and_is_delivered_once() {
     }
 }
 
+/// Where the spool stops.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Stops {
+    BeforeTheFirstAttempt,
+    Opening,
+    Greeting,
+    /// An attempt failed.
+    Waiting,
+    Idle,
+    Reading,
+    /// The connection takes no more of the record.
+    Writing,
+    /// In the same turn the connection takes bytes again.
+    WritingGoesOn,
+    Unanswered,
+    /// A link was up and is lost.
+    Lost,
+    /// Only the first read says so.
+    InTheRead,
+    /// Only the port's `deliver` says so.
+    InTheRecord,
+}
+
+impl Stops {
+    /// Its port, and how many bytes go out behind the `Hello`.
+    fn port(self) -> (FakePort, usize) {
+        let port = FakePort::default();
+        let mut written = 0;
+        match self {
+            Self::Reading => port.reading(
+                1,
+                Reading {
+                    takes: seconds(100),
+                    fails: None,
+                },
+            ),
+            Self::InTheRead => {
+                let fails = Some(NotRead::Spool);
+                port.reading(
+                    1,
+                    Reading {
+                        takes: seconds(3),
+                        fails,
+                    },
+                );
+            }
+            Self::Writing | Self::WritingGoesOn => {
+                port.body(
+                    1,
+                    Body {
+                        size: 3 * PIPE,
+                        piece: 100,
+                        ..SMALL
+                    },
+                );
+                written = PIPE;
+            }
+            Self::InTheRecord => {
+                let breaks = Some((4, Some(NotWhole::Spool)));
+                port.body(
+                    1,
+                    Body {
+                        piece: 4,
+                        breaks,
+                        ..SMALL
+                    },
+                );
+                written = 4;
+            }
+            Self::Unanswered => written = 4 * SMALL.size,
+            _ => {}
+        }
+        (port, written)
+    }
+}
+
+/// SCR-054, decision 4: "no attempt follows in this process".
+#[test]
+fn a_stopped_spool_ends_one_connection_at_most_and_no_other_is_opened() {
+    let up = [
+        Stops::Idle,
+        Stops::Reading,
+        Stops::Writing,
+        Stops::WritingGoesOn,
+        Stops::Unanswered,
+        Stops::InTheRead,
+        Stops::InTheRecord,
+    ];
+    let down = [
+        Stops::BeforeTheFirstAttempt,
+        Stops::Opening,
+        Stops::Greeting,
+        Stops::Waiting,
+        Stops::Lost,
+    ];
+    // `select!` begins at a random branch, so one run may miss an order that matters.
+    for stops in [&up[..], &down].concat().repeat(50) {
+        paused(async {
+            let dial = Dial::new(false);
+            let (port, mut written) = stops.port();
+            let mut vault = None;
+            match stops {
+                Stops::BeforeTheFirstAttempt => port.stop_the_spool(),
+                Stops::Opening => dial.meets(Meets::Silence),
+                Stops::Greeting => vault = Some(dial.vault(&[]).await),
+                Stops::Waiting => {}
+                _ => vault = Some(dial.vault(&welcome(1)).await),
+            }
+            let work = async {
+                if let Some(vault) = &mut vault {
+                    vault.hello().await;
+                }
+                sleep(seconds(3)).await;
+                match stops {
+                    Stops::Idle | Stops::Lost => {}
+                    Stops::Unanswered => port.add(1..=5),
+                    _ => port.add([1]),
+                }
+                if stops == Stops::Lost {
+                    vault = None;
+                }
+                sleep(TICK).await;
+                if stops == Stops::WritingGoesOn {
+                    let from_edge = &mut vault.as_mut().unwrap().from_edge;
+                    from_edge.read_exact(&mut [0; 1000]).await.unwrap();
+                    written -= 1000;
+                }
+                if !matches!(stops, Stops::InTheRead | Stops::InTheRecord) {
+                    port.stop_the_spool();
+                }
+            };
+            let notice = |notice| dial.notices.lock().unwrap().push(notice);
+            let mut link = link();
+            let up_to_the_stop = async {
+                let kept = keep_up(&mut link, &dial, &port, HANDSHAKE, &notice);
+                let kept = timeout(seconds(DAY), kept).await;
+                (kept, dial.begin.elapsed())
+            };
+            let ((kept, at), ()) = join!(up_to_the_stop, work);
+            assert_eq!(kept, Ok(Err(SpoolStopped)), "{stops:?}");
+            let expected = match stops {
+                Stops::BeforeTheFirstAttempt => Duration::ZERO,
+                // The read begins at 3 s and takes 3 s.
+                Stops::InTheRead => seconds(6),
+                _ => seconds(3),
+            };
+            assert!(
+                (expected..expected + TICK * 3).contains(&at),
+                "{stops:?} {at:?}"
+            );
+            let calls = usize::from(stops != Stops::BeforeTheFirstAttempt);
+            assert_eq!(dial.calls().len(), calls, "{stops:?}");
+            let told = match stops {
+                Stops::Lost => vec![ended(End::Closed)],
+                _ if up.contains(&stops) => vec![ended(End::SpoolStopped)],
+                _ => vec![],
+            };
+            assert_eq!(dial.notices(), told, "{stops:?}");
+            assert_eq!(port.held(), 0);
+            assert_eq!(port.delivered(), []);
+            if let Some(mut vault) = vault {
+                let mut got = Vec::new();
+                vault.from_edge.read_to_end(&mut got).await.unwrap();
+                assert_eq!(got.len(), written, "{stops:?}");
+            }
+        });
+    }
+}
+
 #[test]
 fn inv_7_a_notice_shows_names_and_numbers_only() {
     let other = Notice::OtherVersion { ours: 1, vault: 2 };
     assert_eq!(format!("{other:?}"), "OtherVersion { ours: 1, vault: 2 }");
-    for (why, name) in [(End::Silent, "Silent"), (End::Stuck, "Stuck")] {
+    assert_eq!(format!("{:?}", Notice::NoAnswer), "NoAnswer");
+    assert_eq!(format!("{:?}", Notice::MayBeBad(2)), "MayBeBad(2)");
+    for (why, name) in [
+        (End::Silent, "Silent"),
+        (End::Stuck, "Stuck"),
+        (End::SpoolStopped, "SpoolStopped"),
+    ] {
         let expected = format!("Ended(Ended {{ why: {name}, not_in_flight: 0 }})");
         assert_eq!(format!("{:?}", ended(why)), expected);
     }

@@ -226,6 +226,19 @@ fn handed_out(tokens: &[&str], types: &BTreeSet<&str>) -> BTreeSet<String> {
         let named = tokens.iter().filter(|token| types.contains(*token));
         named.map(ToString::to_string).collect()
     };
+    // Whoever calls the maker can hide what it gives behind a trait, a generic type or a closure.
+    if (0..tokens.len()).any(|at| tokens[at] == MAKER && (at == 0 || tokens[at - 1] != "fn")) {
+        found.insert(format!(
+            "{MAKER} may only stand after `fn` in a crate with sealed types"
+        ));
+    }
+    // In the `impl` of a sealed type it would be that type.
+    if (0..tokens.len()).any(|at| match tokens[at..] {
+        ["macro_rules", "!", _, ..] => rust::group(&tokens[at + 3..]).contains(&"Self"),
+        _ => false,
+    }) {
+        found.insert("`Self` stands in a `macro_rules!` of a crate with sealed types".into());
+    }
     let mut at = 0;
     while at < tokens.len() {
         let rest = &tokens[at..];
@@ -979,6 +992,42 @@ mod tests {
                 own("SweepAccount"),
             ),
         ]);
+    }
+
+    /// The probes of the review: each of them compiles.
+    #[test]
+    fn inv_11_the_store_does_not_call_the_maker() {
+        let called = "made_by_vault_core may only stand after `fn` in a crate with sealed types";
+        for text in [
+            "impl InsertDelivery { fn a(b: B) -> impl Door { Self::made_by_vault_core(b) } }",
+            "impl Give for InsertDelivery { fn a(b: B) -> Self::Me { Self::made_by_vault_core(b) } }",
+            "trait M { fn made_by_vault_core() -> Self; } fn a<T: M>() -> T { T::made_by_vault_core() }",
+            "impl InsertDelivery { fn a() -> Box<dyn Door> { Box::new(Self::made_by_vault_core(b)) } }",
+            "impl InsertDelivery { fn a() -> impl Fn() -> u8 { || Self::made_by_vault_core(b).n() } }",
+            "macro_rules! a { ($t:ty) => { <$t>::made_by_vault_core(b) } }",
+        ] {
+            assert_refused(&[(text, called.into())]);
+        }
+        let own = "`Self` stands in a `macro_rules!` of a crate with sealed types";
+        assert_refused(&[
+            (
+                "macro_rules! a { () => { fn b() -> Self { Self { c } } } } impl InsertDelivery { a!(); }",
+                own.into(),
+            ),
+            ("m! { macro_rules! a { () => { Self } } }", own.into()),
+        ]);
+        // Another crate, and a macro without `Self`, are free.
+        assert_eq!(
+            named(
+                "vault-core",
+                "macro_rules! a { () => { Self::made_by_vault_core() } }"
+            ),
+            [""; 0]
+        );
+        assert_eq!(
+            named("inkfold-store", "macro_rules! a { () => { b } }"),
+            [""; 0]
+        );
     }
 
     #[test]

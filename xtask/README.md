@@ -131,7 +131,8 @@ In doubt a file or a token counts as product code.
 In the crate that defines it, a sealed type may stand only directly after `struct`, `impl` or `for`, and in a
 `pub use` without `as`. So it has no type parameters, it is written without a path, and it stands in no
 macro. In its `impl` blocks, heads included, `Self` may stand only in `made_by_vault_core` and before `::`. It
-may derive `Debug` only.
+may derive `Debug` only. In the whole crate, `made_by_vault_core` may stand only directly after `fn`, so nothing in
+the crate calls it, and no `macro_rules!` may say `Self`.
 
 The file of a `mod` line is looked for beside the file and in the folder of its name, and both count. A `mod` line
 whose file stays in doubt fails: a `#[path]` in a `cfg_attr`, on or inside a `mod a { … }`, a `mod` line in a macro, a
@@ -142,14 +143,13 @@ The words are compared without their crate: another type with the same name fail
 
 It reads text and does not compile it. It cannot see:
 - a macro that builds a name (`paste!`, `$a`), what an attribute or derive macro writes, and a macro of an allowed
-  crate that names the word for its caller, such as one of the store that calls `made_by_vault_core`;
+  crate that names the word for its caller. The store itself cannot have one for a sealed type or its maker;
 - a call that `vault-core` wraps in a closure or a trait object and hands on. **The review of card T20d has
   to look for that**;
 - another name that an allowed crate gives a type: `pub use … as`, `pub type`, a field or a function that
   returns it. `sealed` closes this in the store for its four types. It does not for `AuthContext` and
   `AccountDbPool`, nor in `vault-core` and `inkfold-ingest`;
-- a type that the store hands out without its name: a `Box<dyn Trait>` or a closure that a function in its `impl`
-  makes with `Self::made_by_vault_core(…)`, or a macro of the store that writes `Self`;
+- `Self` that an `impl` of the store gives to a macro as `m!(Self::)`, if the macro puts it in a type;
 - a build that sets `test` itself: a build script that prints `cargo:rustc-cfg=test`, or `rustflags`. Then the code of
   `#[cfg(test)]` items ships. *Measured* on 2026-12-29: Cargo builds that without a word;
 - three functions. It does not see `open`, `create` and `copy` of `inkfold-tenancy`. They reach a database

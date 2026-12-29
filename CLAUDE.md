@@ -190,6 +190,9 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
     with the Agent tool's `model` set to `fable`, and no PR merges without a Fable 5.2 review posted
     on it. This replaces the spec's fresh-context Opus 5.6 PR reviewer (B11.1). The CTO's own read
     of 🔴 files comes on top of that review, not instead of it.
+    **Until Fable 5.2 is available again (CEO decision, 2026-12-29: "Let opus 5.6 review everything and
+    approve until Fable is available"):** a fresh Opus 5.6 subagent, never the author, does these reviews
+    and the checks of SCRs, and each review says so. When Fable 5.2 is back, this paragraph ends.
   - "Parallel agents" means subagents in worktrees, never agent teams: `.claude/settings.json` sets
     `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` to `0` (B11.7).
   - Effort (CEO decision, 2026-12-28, replacing the same day's "high" for engineers): engineers run

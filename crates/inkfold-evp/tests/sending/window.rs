@@ -125,7 +125,7 @@ fn an_answer_for_a_record_that_is_not_in_flight_changes_nothing() {
 }
 
 #[test]
-fn a_lost_link_frees_the_places_and_the_records_go_again_at_once() {
+fn a_lost_link_frees_the_places_and_only_the_first_one_sent_waits() {
     let mut window = holding(5);
     assert_eq!(send_all(&mut window, s(7)), [0, 1, 2, 3]);
     window.link_down(s(7));
@@ -139,7 +139,7 @@ fn a_lost_link_frees_the_places_and_the_records_go_again_at_once() {
 }
 
 #[test]
-fn a_link_that_is_reported_up_twice_keeps_what_is_in_flight() {
+fn a_link_that_is_reported_up_twice_counts_the_old_one_as_lost() {
     let mut window = holding(5);
     assert_eq!(send_all(&mut window, s(9)), [0, 1, 2, 3]);
     window.link_up();

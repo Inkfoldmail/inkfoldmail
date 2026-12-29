@@ -277,3 +277,29 @@ fn the_time_after_a_loss_does_not_overflow() {
     lose(&mut window, Duration::MAX);
     assert_eq!(window.len(), 3);
 }
+
+#[test]
+fn the_ten_minutes_after_the_last_byte_do_not_overflow() {
+    let mut window = two_marked();
+    assert_eq!(send_all(&mut window, s(10)), [0, 2]);
+    let late = s(u64::MAX - 1);
+    window.body_sent(key(0), late);
+    assert_eq!(window.next_send(late), None, "1 is held back for ever");
+    assert!(window.send(late).is_none());
+}
+
+#[test]
+fn a_loss_moves_the_time_on_and_an_earlier_time_counts_as_the_last_one() {
+    let mut window = holding(2);
+    assert_eq!(send_all(&mut window, s(1_000)), [0, 1]);
+    lose(&mut window, s(3));
+    assert_eq!(send_all(&mut window, s(1_000)), [1]);
+    assert!(
+        window.send(ms(1_002_499)).is_none(),
+        "0 waits from 1,000 s on"
+    );
+    assert_eq!(send_all(&mut window, s(1_005)), [0]);
+
+    lose(&mut window, s(2_000)); // 1 was sent first, so 0 may go at once
+    assert_eq!(window.next_send(s(0)), Some(s(2_000)));
+}

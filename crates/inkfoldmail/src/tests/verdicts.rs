@@ -1,6 +1,7 @@
 //! What a result of the sender checks means, the exit code and the writer.
 
 use super::*;
+use crate::{doctor, settle};
 use inkfold_authcheck::{DmarcResult, Policy, SpfResult, Stop};
 use std::io::{self, Write};
 
@@ -217,4 +218,40 @@ fn a_writer_that_fails_gives_an_error() {
         let mut broken = Broken { on_write };
         assert!(write_report(&mut broken, &domain("home.example"), &all_pass()).is_err());
     }
+}
+
+#[test]
+fn doctor_writes_the_report_and_gives_the_exit_code_of_its_lines() {
+    let (zone, mut out) = (passing_zone(), Vec::new());
+    let code = wait(doctor(&passing_options(), &zone, &zone, &mut out)).unwrap();
+    assert_eq!(String::from_utf8(out).unwrap(), PASSING);
+    assert_eq!(code, 1);
+}
+
+#[test]
+fn doctor_that_cannot_write_its_report_says_so_and_exits_with_1() {
+    for on_write in [true, false] {
+        let (zone, mut errors) = (passing_zone(), Vec::new());
+        let result = wait(doctor(
+            &passing_options(),
+            &zone,
+            &zone,
+            &mut Broken { on_write },
+        ));
+        assert!(result.is_err());
+        assert_eq!(settle(result, &mut errors), 1);
+        assert_eq!(errors, b"broken pipe\n");
+    }
+}
+
+#[test]
+fn only_a_result_without_an_error_keeps_its_exit_code() {
+    for code in [0, 1] {
+        let mut errors = Vec::new();
+        assert_eq!(settle(Ok(code), &mut errors), code);
+        assert_eq!(errors, b"");
+    }
+    // Also when the line about the error cannot be written.
+    let mut broken = Broken { on_write: true };
+    assert_eq!(settle(Err("no resolver".into()), &mut broken), 1);
 }

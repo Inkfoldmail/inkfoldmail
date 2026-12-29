@@ -15,43 +15,69 @@ mod sandbox;
 mod tests;
 
 use facts::{RETRIES, TRY_TIME, gather};
-use inkfold_authcheck::{HickoryResolver, MonotonicClock};
+use inkfold_authcheck::{Clock, HickoryResolver, MonotonicClock, Resolver};
 use options::{Command, Options, parse};
 use report::{exit_code, judge, write_report};
 use std::error::Error;
-use std::fmt::Display;
 use std::io::Write;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 use std::process::ExitCode;
+use tokio::runtime::{Builder, Runtime};
 
 fn main() -> ExitCode {
-    match parse(std::env::args_os().skip(1)) {
-        Ok(Command::Doctor(options)) => match doctor(&options) {
-            Ok(code) => ExitCode::from(code),
-            Err(error) => complain(&error, 1),
-        },
-        Ok(Command::Init) => complain(&"inkfoldmail: init is not built yet", 1),
-        Err(wrong) => complain(&wrong, 2),
-    }
-}
-
-/// One line on standard error. When that cannot be written either, the exit code still tells.
-fn complain(message: &dyn Display, code: u8) -> ExitCode {
-    drop(writeln!(std::io::stderr(), "{message}"));
+    let mut errors = std::io::stderr();
+    let code = match parse(std::env::args_os().skip(1)) {
+        Ok(Command::Doctor(options)) => {
+            let result = product(options.resolver).and_then(|(runtime, resolver)| {
+                runtime.block_on(async move {
+                    let mut out = std::io::stdout().lock();
+                    doctor(&options, &resolver, &MonotonicClock::new(), &mut out).await
+                })
+            });
+            settle(result, &mut errors)
+        }
+        Ok(Command::Init) => settle(
+            Err("inkfoldmail: init is not built yet".into()),
+            &mut errors,
+        ),
+        Err(wrong) => {
+            complain(&wrong, &mut errors);
+            2
+        }
+    };
     ExitCode::from(code)
 }
 
-fn doctor(options: &Options) -> Result<u8, Box<dyn Error>> {
-    let runtime = tokio::runtime::Builder::new_current_thread()
-        .enable_all()
-        .build()?;
-    let facts = runtime.block_on(async {
-        let server = SocketAddr::new(options.resolver, 53);
-        let resolver = HickoryResolver::new(server, TRY_TIME, RETRIES)?;
-        let facts = gather(options, &resolver, &MonotonicClock::new()).await?;
-        Ok::<_, Box<dyn Error>>(facts)
-    })?;
+/// The runtime and the resolver of the product. No test runs what they do: it would open a socket.
+fn product(server: IpAddr) -> Result<(Runtime, HickoryResolver), Box<dyn Error>> {
+    let runtime = Builder::new_current_thread().enable_all().build()?;
+    let server = SocketAddr::new(server, 53);
+    let resolver = runtime.block_on(async { HickoryResolver::new(server, TRY_TIME, RETRIES) })?;
+    Ok((runtime, resolver))
+}
+
+/// The whole of `doctor`. The exit code comes only after the report was written.
+async fn doctor<R: Resolver, C: Clock>(
+    options: &Options,
+    resolver: &R,
+    clock: &C,
+    out: &mut impl Write,
+) -> Result<u8, Box<dyn Error>> {
+    let facts = gather(options, resolver, clock).await?;
     let lines = judge(options, &facts);
-    write_report(&mut std::io::stdout().lock(), &options.domain, &lines)?;
+    write_report(out, &options.domain, &lines)?;
     Ok(exit_code(&lines))
+}
+
+/// The exit code: 1 for an error, which gets a line of its own.
+fn settle(result: Result<u8, Box<dyn Error>>, errors: &mut impl Write) -> u8 {
+    result.unwrap_or_else(|error| {
+        complain(error.as_ref(), errors);
+        1
+    })
+}
+
+/// When the line cannot be written either, the exit code still tells.
+fn complain(error: &dyn Error, errors: &mut impl Write) {
+    drop(writeln!(errors, "{error}"));
 }

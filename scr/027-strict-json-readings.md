@@ -1,6 +1,6 @@
 # SCR-027: What "strict JSON" refuses, in four sentences
 
-- Status: submitted to the CEO on 2026-12-28. Until accepted it is the CTO's working reading, and the pull request of card T02a does not merge
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-027 and SCR-028"). Built in card T02a. `spec/SPEC.md` is not edited here: the sentences below are the text B5.6 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.6, "JSON", four added sentences

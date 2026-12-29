@@ -178,6 +178,7 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   - Effort (CEO decision, 2026-12-28, replacing the same day's "high" for engineers): engineers run
     at medium effort and review subagents at medium effort. The CTO sets the Agent tool's `effort`
     to `medium` for both.
+  - The CTO session itself runs on Fable 5.2 at medium effort (CEO decision, 2026-12-28).
   - Fable 5.2 costs twice Opus 5.6 per token at list price (B11.1); review spend goes in the factory
     log.
 

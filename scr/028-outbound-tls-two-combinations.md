@@ -1,6 +1,6 @@
 # SCR-028: Two combinations the outbound TLS table does not settle
 
-- Status: submitted to the CEO on 2026-12-28. Not built: no card that needs it is released
+- Status: accepted by the CEO on 2026-12-28, option 1 ("yes accept SCR-027 and SCR-028"). Not built: no card that needs it is released. `spec/SPEC.md` is not edited here: the rows and the sentence below are the text B5.4 gains
 - Date: 2026-12-28
 - Author: CTO (Fable 5.2)
 - Spec sections changed: B5.4, "TLS decision table", two added rows and one sentence

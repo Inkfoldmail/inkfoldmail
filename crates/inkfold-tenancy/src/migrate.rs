@@ -85,16 +85,17 @@ pub(crate) fn migrate_account_in_steps(
 ///
 /// [`Error::NotCreated`], [`Error::AccountVersion`], or a failure of `SQLite`.
 pub fn account_version(conn: &Connection) -> Result<u32, Error> {
-    // Before the number: *create* commits both at once, so tables seen here have their number below.
-    let table: bool = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table')",
+    // One statement: between two, a *create* could commit, and the number would not fit the tables.
+    let (version, table): (i64, bool) = conn.query_row(
+        "SELECT user_version, EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table')
+         FROM pragma_user_version",
         [],
-        |row| row.get(0),
+        |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
-    match u32::try_from(user_version(conn)?) {
+    match u32::try_from(version) {
         Ok(0) if !table => Err(Error::NotCreated),
-        Ok(0) | Err(_) => Err(Error::AccountVersion),
-        Ok(version) => Ok(version),
+        Ok(version) if version > 0 && table => Ok(version),
+        _ => Err(Error::AccountVersion),
     }
 }
 

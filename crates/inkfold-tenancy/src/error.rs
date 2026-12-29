@@ -29,7 +29,7 @@ pub enum Error {
     DatabaseNewer,
     /// The account database has version 0 and no table: *create* of the store did not finish it.
     NotCreated,
-    /// The account database has tables and version 0, or a negative version.
+    /// The account database has tables and version 0, a version and no table, or a negative version.
     AccountVersion,
     /// This migration failed and was rolled back. The ones before it stay applied.
     Migration { version: u32, code: i32 },

@@ -112,6 +112,46 @@ fn a_database_without_a_version_or_with_a_newer_one_is_refused_and_not_changed()
 }
 
 #[test]
+fn a_version_without_any_table_is_refused() {
+    let dir = Dir::new();
+    let conn = create(&dir.file("a.db")).unwrap();
+    for version in [1, 4, 5] {
+        conn.execute_batch(&format!("PRAGMA user_version={version}"))
+            .unwrap();
+        assert_eq!(account_version(&conn), Err(Error::AccountVersion));
+        assert_eq!(
+            migrate_account(&conn, &list(&FILES)),
+            Err(Error::AccountVersion)
+        );
+        assert_eq!(number(&conn), version);
+        assert_eq!(tables(&conn), [""; 0]);
+    }
+}
+
+/// The number and the tables are read at one moment, so a *create* that commits meanwhile is never damage.
+#[test]
+fn an_account_that_is_being_created_is_unfinished_or_whole() {
+    for _ in 0..50 {
+        let dir = Dir::new();
+        let path = dir.file("a.db");
+        let creator = create(&path).unwrap();
+        let reader = open_database(&path).unwrap();
+        std::thread::scope(|scope| {
+            let creating = scope.spawn(move || {
+                creator
+                    .execute_batch("BEGIN; CREATE TABLE a(x); PRAGMA user_version=1; COMMIT")
+                    .unwrap();
+            });
+            while !creating.is_finished() {
+                let seen = account_version(&reader);
+                assert!(matches!(seen, Err(Error::NotCreated) | Ok(1)), "{seen:?}");
+            }
+        });
+        assert_eq!(account_version(&reader), Ok(1));
+    }
+}
+
+#[test]
 fn a_faulty_list_is_refused_before_the_account_is_touched() {
     let dir = Dir::new();
     let conn = at_version_1(&dir.file("a.db"));
@@ -164,6 +204,68 @@ fn a_failure_at_any_statement_leaves_the_account_at_the_version_before() {
             assert_eq!(tables(&conn), TABLES[3]);
         }
     }
+}
+
+#[test]
+fn a_failure_at_the_commit_leaves_the_account_at_the_version_before() {
+    let dir = Dir::new();
+    let conn = at_version_1(&dir.file("a.db"));
+    // The reference is checked at the commit only. 787 is SQLITE_CONSTRAINT_FOREIGNKEY.
+    let late = "CREATE TABLE p(x PRIMARY KEY);
+                CREATE TABLE q(x REFERENCES p DEFERRABLE INITIALLY DEFERRED);
+                INSERT INTO q VALUES(1)";
+    assert_eq!(
+        migrate_account(&conn, &list(&[FILES[0], late])),
+        Err(Error::Migration {
+            version: 2,
+            code: 787
+        })
+    );
+    assert!(conn.is_autocommit());
+    assert_eq!(account_version(&conn), Ok(1));
+    assert_eq!(tables(&conn), TABLES[0]);
+}
+
+#[test]
+fn a_full_account_is_rolled_back_and_says_so() {
+    let dir = Dir::new();
+    let conn = at_version_1(&dir.file("a.db"));
+    conn.execute_batch("PRAGMA max_page_count=10").unwrap();
+    let large = "CREATE TABLE b(y); INSERT INTO b VALUES(zeroblob(100000))";
+    // 13 is SQLITE_FULL.
+    assert_eq!(
+        migrate_account(&conn, &list(&[FILES[0], large])),
+        Err(Error::Migration {
+            version: 2,
+            code: 13
+        })
+    );
+    assert!(conn.is_autocommit());
+    assert_eq!(account_version(&conn), Ok(1));
+    assert_eq!(tables(&conn), TABLES[0]);
+}
+
+#[test]
+fn an_account_that_another_connection_holds_for_writing_is_refused_and_not_changed() {
+    let dir = Dir::new();
+    let path = dir.file("a.db");
+    let conn = at_version_1(&path);
+    conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let other = open_database(&path).unwrap();
+    other.execute_batch("BEGIN IMMEDIATE").unwrap();
+    let before = content(&conn);
+    // 5 is SQLITE_BUSY.
+    assert_eq!(
+        migrate_account(&conn, &list(&FILES)),
+        Err(Error::Sqlite { code: 5 })
+    );
+    assert!(conn.is_autocommit());
+    assert_eq!(account_version(&conn), Ok(1));
+    assert_eq!(content(&conn), before);
+
+    other.execute_batch("ROLLBACK").unwrap();
+    migrate_account(&conn, &list(&FILES)).unwrap();
+    assert_eq!(account_version(&conn), Ok(4));
 }
 
 /// Also one that sets the number the runner would have set, and one that takes it away.

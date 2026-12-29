@@ -177,12 +177,17 @@ fn a_method_outside_the_list_is_refused() {
 
 #[test]
 fn a_device_is_judged_before_the_method() {
-    let caller = Caller {
-        device: DeviceStanding::Revoked,
-        ..registered("m1", Role::Member)
-    };
-    let answer = call(caller, "Email/get", None, &mut FakeStore::default());
-    assert_eq!(answer, Err(Refusal::RevokedDevice));
+    for (device, refusal) in [
+        (DeviceStanding::Revoked, Refusal::RevokedDevice),
+        (DeviceStanding::NotProven, Refusal::UnprovenDevice),
+    ] {
+        let caller = Caller {
+            device,
+            ..registered("m1", Role::Member)
+        };
+        let answer = call(caller, "Email/get", None, &mut FakeStore::default());
+        assert_eq!(answer, Err(refusal));
+    }
 }
 
 #[test]

@@ -67,6 +67,10 @@ pub enum DeviceStanding {
 
 /// Who calls. The door trusts this value: build it after both steps of the `DPoP` check (SCR-045) have
 /// passed, with the standing looked up for the second one.
+///
+/// The account id and the role come from the checked token only, after the second step, and never from the
+/// request. Whoever builds a `Caller` must never give `""` or `"install"` as its account: the door has no rule
+/// for them, and would let a call that names the same id through.
 // No `Debug`: the account id must not reach a log (INV-7).
 #[derive(Clone, Copy)]
 pub struct Caller<'a> {

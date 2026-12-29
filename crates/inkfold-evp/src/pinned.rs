@@ -171,8 +171,8 @@ impl Pinned {
         }
     }
 
-    /// Without this the pin proves nothing: anybody can show a certificate that they have seen. The key is the bytes
-    /// that were compared with the pin, not a second reading of the certificate (SCR-083, decision 2, rule 4).
+    /// Without this the pin proves nothing: anybody can show a certificate that they have seen. The key comes
+    /// from `check` again, so from the same parser over the same bytes (SCR-083, decision 2, rule 4).
     fn check_signature(
         &self,
         message: &[u8],

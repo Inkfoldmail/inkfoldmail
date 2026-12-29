@@ -2,7 +2,7 @@
 
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-29**; checked by Opus 5.6 agents under the CEO's interim rule (decisions row of 2026-12-29), the Fable 5.2 read is owed; not reviewed by a cryptographer.
   `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the reviews of cards T22b3 and T22d1: the texts of decision 5 that are marked *Corrected*, with their lines in decision 4, in the text for B5.7 and in the tests.
-  **Corrected again on the same day, accepted by the CTO in the same way,** with card T18a2 (pull request 98): the name of a type in test 2 of T18b
+  **Corrected again on the same day, accepted by the CTO in the same way,** with card T18a2 (pull request 98): the name of a type in test 2 of T18b, and the place of the two refusals of the device in decision 3; and, found while SCR-065 was written, when a client may repeat a refresh (decision 5, "The client's half")
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B4 (the row of `inkfold-jmap`) and Appendix B (the row HTTP); B5.6 ("Capabilities", "Errors", "Endpoints": added text; one phrase corrected); B5.7 ("OPAQUE", "Devices and tokens": added text);
@@ -233,8 +233,9 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 
 **The request** (`POST /jmap`). The object has exactly `using` and `methodCalls`. `createdIds` and any other member are refused, as T18 (deliverable 7) has it.
 
-| Case | In code | Answer |
+| Case | In code (`door::RequestRefusal`) | Answer |
 |---|---|---|
+| the device is revoked; the device is not proven (*corrected*: they stood in the table of the errors of one call) | `RevokedDevice`; `UnprovenDevice` | as row 8: `403` `x:deviceRevoked`; `401` *`invalid_dpop_proof`* |
 | not one JSON value, or a key twice | `Malformed`, `DuplicateKey` | `400` `notJSON` |
 | too many bytes, items or levels | `BytesSpent`, `ItemsSpent`, `DepthSpent` | `400` `limit`, `"limit":"maxSizeRequest"` |
 | not the object above | `WrongShape` | `400` `notRequest` |
@@ -247,7 +248,6 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 | Case | In code (`door::Refusal`) | `type` |
 |---|---|---|
 | the answers before this call are above 8,388,608 bytes (decision 2) | T18a2 | `requestTooLarge` |
-| the device is revoked; the device is not proven | `RevokedDevice`; `UnprovenDevice` | **none: the whole request** gets row 8, `403` `x:deviceRevoked` or `401` *`invalid_dpop_proof`* |
 | no such method, or its capability is not in `using` | `UnknownMethod` | `unknownMethod` |
 | the method has no row: a fault of ours | `NoRow` | `serverFail` |
 | the role is too low | `RoleTooLow` | `forbidden` |
@@ -423,8 +423,9 @@ of it carries. A client that refreshes every 15 minutes leaves 2,880 in 30 days 
 - *Corner left open* (*worked out*): a device whose clock is ahead by more than the limit can sign a proof that is refused now and accepted later, so its late copy could still revoke it.
 - *Checked with a model:* a throwaway search over this table, with a clock, retries, lost and late answers and a thief with the key, up to 11 steps (7 with the thief), and a second one by the check, with suspension, a login during a refresh, clock jumps and a restart, up to 9 steps; run once more with the rule on late answers below, up to 10 steps. **If the client drops late answers**, they find no order in which an honest device is revoked or asked for the password. Without the 120 s, without the kept token, or if the client takes a late answer, they find one.
 - *Why the proof comes first:* a stolen refresh token without the device key must not be enough to revoke a device.
-- *The client's half:* **one refresh at a time for the device, over all windows and processes, with one shared store of tokens,** and a retry only after a timeout. The new pair is stored safely before it is used, **and exactly one older refresh token is kept, the one that was sent to get this pair, until a request with the new pair has been accepted,** a refresh included. Any kept before it is deleted. If both tokens of the new pair get *`invalid_token`*, the client sends the kept one
+- *The client's half:* **one refresh at a time for the device, over all windows and processes, with one shared store of tokens,** and a retry only after a timeout **or after *`use_dpop_nonce`***, with the same refresh token, the new nonce and a new proof. The new pair is stored safely before it is used, **and exactly one older refresh token is kept, the one that was sent to get this pair, until a request with the new pair has been accepted,** a refresh included. Any kept before it is deleted. If both tokens of the new pair get *`invalid_token`*, the client sends the kept one
   once, and only then asks for the password. **Only the answer to its latest refresh counts.** The client drops an answer to a refresh that it gave up, or that it began before a login.
+  *Corrected again:* "or after *`use_dpop_nonce`*" was missing, so this line forbade the repeat that decision 4 asks for. The refused try used no token, because the proof is checked before the token's state.
   *Corrected:* it said "one refresh at a time" without "for the device", and "the refresh token before it". *Worked out* by the check of this correction: two windows both send R1, one gets pair 2 and the other pair 3, and pair 3 is used. The window with pair 2 gets *`invalid_token`* for both tokens and sends R1, and after 120 s that revokes the device. A client that keeps two older tokens and sends the oldest is revoked in the same way.
 - *The client's half, one exception* (*corrected*, new): the client stores with each pair the `Date` of the answer that brought it. If the refresh token of that pair gets *`invalid_token`*, and the `Date` of that answer is 30 days less 120 s (2,592,000 − 120 = 2,591,880 s) or more after the stored one, **the client does not send the kept token** and asks for the password.
   *Why:* a token that has expired is refused before the proof is looked at. If the vault's clock was weeks ahead for a while, both tokens of a pair in use look expired; when the clock is right again the kept token is a reuse, and an honest device would be revoked. A search in a throwaway model by the review of T22b3, 8,000 histories aimed at this: 22 revoked without the rule, none with it.

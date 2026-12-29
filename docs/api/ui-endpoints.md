@@ -223,7 +223,8 @@ refresh token comes more than 120 s after a token of a newer pair, **access or r
 1. Run **one refresh at a time for the whole device: over all windows and processes of the app, with one shared store of tokens.** Two
    windows that refresh side by side can get this device revoked. All other calls wait for the refresh. Refresh shortly before the token
    ends, and before a large upload. The access token that you have stays good until it expires, so a running upload and the WebSocket go on.
-2. Repeat it only after a timeout or the wait of a `429`, with the same refresh token and a new proof.
+2. Repeat it only after a timeout, after the wait of a `429`, or after `use_dpop_nonce` with the new nonce (8.2). Always with the same
+   refresh token and a new proof. A try that got `use_dpop_nonce` has used no token.
 3. **Only the answer to your latest refresh counts.** Drop an answer to a refresh that you gave up, or that you began before a login.
 4. Store the new pair safely **before** you use it, **with the `Date` of the answer that brought it** (also after a login).
    **Keep exactly one older refresh token too: the one that you sent to get this pair.** Delete any that you kept before it.

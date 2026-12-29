@@ -386,7 +386,7 @@ fn bytes_behind_starttls_end_the_session() {
         &["EHLO a", "STARTTLS\r\nEHLO b"],
     );
     assert_eq!(world.replies()[2..], ["554 5.5.1"]);
-    assert!(world.lock().secure_output.is_empty());
+    assert_eq!(world.lock().secure_output, b"");
 }
 
 #[test]

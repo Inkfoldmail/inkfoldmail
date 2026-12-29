@@ -15,6 +15,8 @@ use crate::ports::Upgrade;
 const TICK: Duration = Duration::from_millis(2);
 const FIVE: Duration = Duration::from_mins(5);
 const TEN: Duration = Duration::from_mins(10);
+const ALMOST_FIVE: Duration = FIVE.saturating_sub(TICK);
+const ALMOST_TEN: Duration = TEN.saturating_sub(TICK);
 
 struct Client {
     stream: DuplexStream,
@@ -85,7 +87,7 @@ fn inv_5_five_minutes_for_a_command() {
     paused(async {
         let mut client = Client::greeted().await;
         for _ in 0..3 {
-            sleep(FIVE - TICK).await;
+            sleep(ALMOST_FIVE).await;
             client.send("NOOP\r\n").await;
             client.expect("250 2.0.0").await;
         }
@@ -126,7 +128,7 @@ fn inv_5_ten_minutes_for_the_next_bytes_of_data() {
         client.expect("354").await;
         // More than an hour in all, and some bytes give the session nothing to hand on.
         for byte in ["H", "i", "\r", "\n", ".", ".", "\r", "\n"] {
-            sleep(TEN - TICK).await;
+            sleep(ALMOST_TEN).await;
             client.send(byte).await;
         }
         tokio::task::yield_now().await;
@@ -148,9 +150,9 @@ fn inv_5_ten_minutes_for_the_next_bytes_of_a_chunk() {
     paused(async {
         let mut client = Client::opened().await;
         client.send("BDAT 2\r\n").await;
-        sleep(TEN - TICK).await;
+        sleep(ALMOST_TEN).await;
         client.send("H").await;
-        sleep(TEN - TICK).await;
+        sleep(ALMOST_TEN).await;
         client.send("i").await;
         client.expect("250 2.0.0").await;
         // Between two chunks the session waits for a command.
@@ -160,7 +162,7 @@ fn inv_5_ten_minutes_for_the_next_bytes_of_a_chunk() {
         // A refused chunk is waited for as long.
         let mut client = Client::greeted().await;
         client.send("BDAT 3\r\n").await;
-        sleep(TEN - TICK).await;
+        sleep(ALMOST_TEN).await;
         client.send("H").await;
         tokio::task::yield_now().await;
         client.expect_timeout(Instant::now(), TEN).await;
@@ -265,7 +267,7 @@ impl Upgrade for SlowTls {
     }
 
     async fn upgrade(&mut self, _plain: DuplexStream) -> Option<DuplexStream> {
-        sleep(FIVE - TICK).await;
+        sleep(ALMOST_FIVE).await;
         self.0.take()
     }
 }

@@ -166,7 +166,7 @@ impl FakeMessage {
 
 impl Message for FakeMessage {
     async fn piece(&mut self, bytes: &[u8]) {
-        assert!(!bytes.is_empty());
+        assert_ne!(bytes, b"");
         self.length += bytes.len();
         let room = KEPT - self.kept.len();
         self.kept.extend(bytes.iter().take(room));

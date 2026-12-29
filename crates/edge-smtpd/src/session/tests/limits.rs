@@ -219,7 +219,7 @@ fn inv_5_a_sixth_session_of_a_network_is_turned_away() {
             let session = run.serve_from(&settings, PEER, stream, &mut no_tls);
             let waited = tokio::time::timeout(std::time::Duration::from_secs(1), session).await;
             assert!(waited.is_err(), "still open when it is dropped");
-            assert!(world.seen().is_empty());
+            assert_eq!(world.seen(), []);
         }
     });
 }

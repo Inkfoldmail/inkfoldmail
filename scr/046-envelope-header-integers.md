@@ -1,6 +1,6 @@
 # SCR-046: The two integers of the sealed envelope's header
 
-- Status: Draft. It changes nothing until it is accepted
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after one Fable 5.2 check of the first text ("accept after fixes"), the same checker's diff-only read of the corrected text ("accept"), and the CTO's read of the whole text. It is a wire format: **not reviewed by a cryptographer**, and the review of B6.9 stays owed before real mail. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: CTO (Fable 5.2), drafted by an agent (Opus 5.6)
 - Spec sections changed: B5.2, step 3 "Envelope": added text after the layout. The layout itself stays
@@ -35,7 +35,7 @@ All *observed*:
 
 ## The decisions
 
-All are recommendations until this request is accepted.
+All were recommendations until this request was accepted.
 
 ### 1. Both integers are big-endian
 
@@ -143,7 +143,7 @@ in `scr/README.md` does not name the header, so it stays too.
   - *Over the budget* and *cut short* depend on the container's length, the caller's budget and `enc_len`. The other five
     depend on header bytes, which stand in the clear, and *wrong suite* also on the suite of the caller's key (*worked out*
     from the steps above). No step reads a byte of the key.
-  - The suite of the key is no secret either. The vault relays the KeyBundle that holds `mek_pub` (B5.3), and the length of a public key
+  - The suite of the key is no secret either. The vault relays the KeyBundle that holds `mek_pub` (B5.1 for the field, B5.3 for the relay), and the length of a public key
     shows its suite: 32 bytes for `0x0001` and 1,216 for `0x0002` (*observed*, `Suite::public_key_len`).
   - So the kind of error tells nothing that is secret (*judgment*, as in the Fable 5.2 check). HPKE still gives one error, `Open`, for a
     message that does not open.
@@ -272,7 +272,7 @@ and not an `HpkeError`.
 
 ## Ruled by the CTO
 
-Both on 2026-12-29, as recommended. The request stays a draft until it is accepted.
+Both on 2026-12-29, as recommended. The request was accepted on the same day (the status line).
 
 1. **Ruled: yes.** The reader refuses a wrong `enc_len` before any call to HPKE, and does not leave it to `open` (decision 2,
    option (a)). Both ways accept the same envelopes.

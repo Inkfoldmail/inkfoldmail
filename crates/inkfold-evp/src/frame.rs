@@ -14,7 +14,7 @@ const KEY_BUNDLE: u8 = 0x85;
 const PONG: u8 = 0x88;
 
 /// `len` and the type byte.
-const HEADER: usize = 4 + 1;
+pub(crate) const HEADER: usize = 4 + 1;
 
 /// The highest bit of a type number says who sends the frame (SCR-036, decision 3).
 const EDGE: u8 = 0;
@@ -35,6 +35,28 @@ fn limits(kind: u8) -> Option<(usize, usize)> {
         _ => None,
     }
 }
+
+/// What one reader and its writer know of their types. The frames between the edge's processes have tables of
+/// their own (SCR-051).
+pub(crate) struct Table {
+    /// The smallest and the largest `len` of a type, or `None` for an unknown one.
+    pub(crate) limits: fn(u8) -> Option<(usize, usize)>,
+    /// The largest `len` of any type in this direction.
+    pub(crate) largest: usize,
+    /// The highest bit of the types of this direction.
+    pub(crate) half: u8,
+}
+
+const TO_VAULT: Table = Table {
+    limits,
+    largest: LARGEST_LEN,
+    half: EDGE,
+};
+const TO_EDGE: Table = Table {
+    limits,
+    largest: LARGEST_LEN,
+    half: VAULT,
+};
 
 /// Why a frame is refused. Every one of these closes the connection.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -140,7 +162,7 @@ impl<'a> EdgeToVault<'a> {
     ///
     /// Any [`FrameError`], as soon as the bytes that show it are there.
     pub fn read(input: &'a [u8], budget: &mut Budget) -> Result<Option<(Self, usize)>, FrameError> {
-        let Some((kind, body)) = split(input, EDGE, budget)? else {
+        let Some((kind, body)) = split(input, &TO_VAULT, budget)? else {
             return Ok(None);
         };
         let frame = match kind {
@@ -160,9 +182,9 @@ impl<'a> EdgeToVault<'a> {
     /// [`FrameError::Length`] if `signed` is too long. Nothing is appended then.
     pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
-            Self::SubmissionKey(frame) => encode(SUBMISSION_KEY, frame, out),
-            Self::AuditHead(frame) => encode(AUDIT_HEAD, frame, out),
-            Self::Ping => encode(PING, &(), out),
+            Self::SubmissionKey(frame) => encode(&TO_VAULT, SUBMISSION_KEY, frame, out),
+            Self::AuditHead(frame) => encode(&TO_VAULT, AUDIT_HEAD, frame, out),
+            Self::Ping => encode(&TO_VAULT, PING, &(), out),
         }
     }
 }
@@ -175,7 +197,7 @@ impl<'a> VaultToEdge<'a> {
     ///
     /// Any [`FrameError`], as soon as the bytes that show it are there.
     pub fn read(input: &'a [u8], budget: &mut Budget) -> Result<Option<(Self, usize)>, FrameError> {
-        let Some((kind, body)) = split(input, VAULT, budget)? else {
+        let Some((kind, body)) = split(input, &TO_EDGE, budget)? else {
             return Ok(None);
         };
         let frame = match kind {
@@ -196,23 +218,23 @@ impl<'a> VaultToEdge<'a> {
     /// [`FrameError::Length`] if `signed` is too long. Nothing is appended then.
     pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
-            Self::Ack(frame) => encode(ACK, frame, out),
-            Self::Nack(frame) => encode(NACK, frame, out),
-            Self::KeyBundle(frame) => encode(KEY_BUNDLE, frame, out),
-            Self::Pong => encode(PONG, &(), out),
+            Self::Ack(frame) => encode(&TO_EDGE, ACK, frame, out),
+            Self::Nack(frame) => encode(&TO_EDGE, NACK, frame, out),
+            Self::KeyBundle(frame) => encode(&TO_EDGE, KEY_BUNDLE, frame, out),
+            Self::Pong => encode(&TO_EDGE, PONG, &(), out),
         }
     }
 }
 
 /// The type and the body of the first frame of `input`; `None` if more bytes are needed. It checks in the
-/// order of SCR-036, decision 2. `half` is the highest bit of the types of this direction.
-fn split<'a>(
+/// order of SCR-036, decision 2.
+pub(crate) fn split<'a>(
     input: &'a [u8],
-    half: u8,
+    table: &Table,
     budget: &mut Budget,
 ) -> Result<Option<(u8, &'a [u8])>, FrameError> {
     let mut left = Budget(budget.0);
-    let result = split_within(input, half, &mut left);
+    let result = split_within(input, table, &mut left);
     // An unfinished frame is read again from its start, so it costs nothing yet.
     if !matches!(result, Ok(None)) {
         *budget = left;
@@ -222,7 +244,7 @@ fn split<'a>(
 
 fn split_within<'a>(
     input: &'a [u8],
-    half: u8,
+    table: &Table,
     budget: &mut Budget,
 ) -> Result<Option<(u8, &'a [u8])>, FrameError> {
     if input.is_empty() {
@@ -233,15 +255,15 @@ fn split_within<'a>(
         return Ok(None);
     };
     let len = usize::try_from(u32::from_be_bytes(*len)).map_err(|_| FrameError::Length)?;
-    if !(1..=LARGEST_LEN).contains(&len) {
+    if !(1..=table.largest).contains(&len) {
         return Err(FrameError::Length);
     }
     budget.charge(1)?;
     let Some((&kind, rest)) = rest.split_first() else {
         return Ok(None);
     };
-    let (smallest, largest) = limits(kind).ok_or(FrameError::UnknownType)?;
-    if kind & VAULT != half {
+    let (smallest, largest) = (table.limits)(kind).ok_or(FrameError::UnknownType)?;
+    if kind & VAULT != table.half {
         return Err(FrameError::WrongDirection);
     }
     if !(smallest..=largest).contains(&len) {
@@ -253,7 +275,7 @@ fn split_within<'a>(
 
 /// Encoding again finds what postcard lets pass: bytes left over, and numbers longer than needed (SCR-036,
 /// decision 7).
-fn decode<'a, T: Deserialize<'a> + Serialize>(body: &'a [u8]) -> Result<T, FrameError> {
+pub(crate) fn decode<'a, T: Deserialize<'a> + Serialize>(body: &'a [u8]) -> Result<T, FrameError> {
     let frame = postcard::from_bytes(body).map_err(|_| FrameError::Body)?;
     let again = postcard::to_allocvec(&frame).map_err(|_| FrameError::Body)?;
     if again == body {
@@ -263,11 +285,18 @@ fn decode<'a, T: Deserialize<'a> + Serialize>(body: &'a [u8]) -> Result<T, Frame
     }
 }
 
-fn encode(kind: u8, frame: &impl Serialize, out: &mut Vec<u8>) -> Result<(), FrameError> {
+/// Refuses a frame outside the limits of its own type. Then nothing is appended.
+pub(crate) fn encode(
+    table: &Table,
+    kind: u8,
+    frame: &impl Serialize,
+    out: &mut Vec<u8>,
+) -> Result<(), FrameError> {
     // Encoding these types into memory does not fail, so callers are not told of this error.
     let body = postcard::to_allocvec(frame).map_err(|_| FrameError::Body)?;
     let len = body.len() + 1;
-    if len > LARGEST_LEN {
+    let (smallest, largest) = (table.limits)(kind).ok_or(FrameError::UnknownType)?;
+    if !(smallest..=largest).contains(&len) {
         return Err(FrameError::Length);
     }
     let len = u32::try_from(len).map_err(|_| FrameError::Length)?;

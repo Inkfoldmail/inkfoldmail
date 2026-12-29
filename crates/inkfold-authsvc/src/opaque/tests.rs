@@ -564,6 +564,13 @@ fn damaged_storage_is_refused() {
     assert_eq!(login.err(), Some(Error::InvalidStoredData));
 }
 
+/// A `finish` that takes the state by value leaves its bytes in the caller's box, not wiped. Seeing them would
+/// need `unsafe`, so this holds the signature: by value it does not compile.
+#[test]
+fn a_login_state_is_borrowed_by_finish() {
+    let _: fn(&LoginState, &[u8]) -> Result<SessionKey, Error> = LoginState::finish;
+}
+
 #[test]
 fn the_buffer_a_secret_came_from_is_wiped() {
     let mut buffer = [7; 4];

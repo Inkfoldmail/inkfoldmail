@@ -3,5 +3,6 @@
 //! their task cards.
 
 pub mod dpop;
+pub mod login;
 pub mod opaque;
 pub mod tokens;

@@ -90,7 +90,7 @@ jobs:
         run: cargo xtask ci fuzz-smoke
 
   # The static binaries of B1.3: builds `edge-keyd`'s tests for musl, each on its own processor, and runs
-  # the TLS handshake in them (card T13a).
+  # the TLS handshake in them (card T13a). Then the tests with real UIDs of `edge-spool` (card T15g2).
   musl:
     strategy:
       fail-fast: false
@@ -135,3 +135,16 @@ jobs:
           install --mode 0755 "$binary" /tmp/edge-keyd-tests
           sudo /tmp/edge-keyd-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      - name: Run the socket of edge-spool with real UIDs
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-spool --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          # Root starts the tests, and UIDs without a home folder run the same program again.
+          install --mode 0755 "$binary" /tmp/edge-spool-tests
+          for test in only_the_real_uid_of_edge_smtpd_is_served \
+            a_directory_that_really_has_another_owner_or_group_is_refused; do
+            sudo /tmp/edge-spool-tests --ignored --exact "socket::tests::$test" | tee root.txt
+            grep --quiet "^test socket::tests::$test \.\.\. ok\$" root.txt
+          done

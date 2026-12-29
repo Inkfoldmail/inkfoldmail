@@ -1022,7 +1022,8 @@ message sizes beside it, because the two will not agree.
 **`Key/set`**: `update` with the id `singleton`, and `ifUnchanged`, which is required. The new value of a member is never
 `null`. For each member that you write, and no other,
 `ifUnchanged` has the SHA-256 (bytes 32) of the bytes that you read, or `null` if there were none. If another device was faster, the answer is
-`stateMismatch` and nothing is written.
+`stateMismatch` and nothing is written. If `ifUnchanged` does not name exactly the members that `update` sets, the whole call is refused
+with `invalidArguments`, and nothing is written.
 
 ```json
 ["Key/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","ifUnchanged":{"keyBundle":null},"update":{"singleton":{"keyBundle":"AQID"}}},"c0"]

@@ -24,8 +24,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Stream for S {}
 /// The calls take `&self` because the link reads, writes and waits for the next record at the same time.
 pub trait Port: Sync {
     /// Waits for the next record to offer. It must be fit to send: the link has no way to give one back.
-    /// Dropping the wait must lose no record. A record that was given is not given again before a restart;
-    /// a port that does so all the time keeps the link busy for nothing.
+    /// Dropping the wait must lose no record. A record that was given is not given again before a restart,
+    /// unless its deletion failed after [`Port::delivered`]: then it is given again after a wait (SCR-042,
+    /// open point 1). A port that is always ready with records already held may never let the thread go.
     fn next(&self) -> impl Future<Output = Key> + Send;
 
     /// Writes the whole `Deliver` of the record, and returns when its last byte was written. On an error the
@@ -36,8 +37,9 @@ pub trait Port: Sync {
         out: &mut (impl AsyncWrite + Unpin + Send),
     ) -> impl Future<Output = Result<(), NotWhole>> + Send;
 
-    /// The vault has this record, so its file may be deleted. Told once, and never for another reason. It
-    /// must not block: the link stands still until it returns.
+    /// The vault has this record, so its file may be deleted. Told once each time that the record was given,
+    /// and never for another reason. It must not block, so it must not delete the file itself: the link stands
+    /// still until it returns.
     fn delivered(&self, key: Key);
 
     /// The `signed` of a `KeyBundle`, which nobody has checked. It must not block either.

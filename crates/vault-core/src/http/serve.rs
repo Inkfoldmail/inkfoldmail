@@ -241,11 +241,130 @@ async fn serve(
     work: &impl Work,
 ) -> Result<Response<Whole>, Closed> {
     let (head, body) = request.into_parts();
-    let _ = (base, checks, &head.version);
-    let route = route(&head.method, &head.uri).unwrap_or(Route::Session);
-    let caller = Caller {
-        account: String::new(),
+    // Nobody will read the body of a request that is refused, however small it is. `hyper` also closes after
+    // HTTP/1.0, and says neither.
+    let closes = head.version != Version::HTTP_11 || length(&body) != Some(0);
+    let refused = |refusal, nonce| Ok(respond(Answer::Refused(refusal), nonce, closes));
+
+    let (route, token, proof) = match before_the_proof(&head, checks).await {
+        Ok(passed) => passed,
+        Err(refusal) => return refused(refusal, None),
     };
+    // The path is all of the target: there is no query, and `hyper` has dropped a `#` and what is behind it.
+    let url = format!("{base}{}", head.uri.path());
+    let first = checks.first_step(token, proof, head.method.as_str(), &url);
+    let (caller, nonce) = match first.await {
+        FirstStep::Passed(caller, nonce) => (caller, nonce),
+        FirstStep::Revoked => return refused(Refusal::Revoked, None),
+        FirstStep::WantsNonce(nonce) => return refused(Refusal::WantsNonce, Some(nonce)),
+        FirstStep::NotValid => return refused(Refusal::ProofNotValid, None),
+        FirstStep::Fault => return refused(Refusal::Fault, None),
+        FirstStep::Suspended(nonce) => return refused(Refusal::Suspended, Some(nonce)),
+        FirstStep::NotActive(nonce) => return refused(Refusal::Forbidden, Some(nonce)),
+        FirstStep::PasswordLoginNeeded(nonce) => {
+            return refused(Refusal::PasswordLoginNeeded, Some(nonce));
+        }
+    };
+    if let Err(refusal) = after_the_proof(route, &caller, &head.headers, length(&body)) {
+        return refused(refusal, Some(nonce));
+    }
     let answer = work.run(route, caller, body).await.ok_or(Closed)?;
-    Ok(respond(answer, None))
+    Ok(respond(answer, Some(nonce), closes))
+}
+
+/// The declared length of a body, 0 for a request without one, and `None` for a chunked one.
+fn length(body: &Incoming) -> Option<u64> {
+    body.size_hint().exact()
+}
+
+/// Rows 1b to 7, and of row 8 the bytes of the field.
+async fn before_the_proof<'a, C: Checks>(
+    head: &'a Parts,
+    checks: &C,
+) -> Result<(Route<'a>, C::Token, &'a str), Refusal> {
+    if head.version != Version::HTTP_11 || only(&head.headers, HOST).is_none() {
+        return Err(Refusal::NotRequest);
+    }
+    if !checks.serving().await {
+        return Err(Refusal::NotServing);
+    }
+    let route = route(&head.method, &head.uri)?;
+    let token = only(&head.headers, AUTHORIZATION)
+        .and_then(credentials)
+        .ok_or(Refusal::NoCredentials)?;
+    let token = checks.token(token).await.ok_or(Refusal::TokenNotValid)?;
+    let proof = only(&head.headers, DPOP)
+        .and_then(|proof| proof.to_str().ok())
+        .filter(|proof| proof.bytes().all(|byte| byte.is_ascii_graphic()))
+        .ok_or(Refusal::ProofNotValid)?;
+    Ok((route, token, proof))
+}
+
+/// Rows 10 to 12: the account in the path, the fields of the body, the declared length.
+fn after_the_proof(
+    route: Route<'_>,
+    caller: &Caller,
+    headers: &HeaderMap,
+    length: Option<u64>,
+) -> Result<(), Refusal> {
+    if let Route::Upload { account } | Route::Download { account, .. } = route
+        && account != caller.account
+    {
+        return Err(Refusal::Forbidden);
+    }
+    let (kind, wrong_kind, most, too_long) = match route {
+        Route::Api => (
+            "application/json",
+            Refusal::NotJson,
+            MOST_REQUEST,
+            Refusal::RequestTooLong,
+        ),
+        Route::Upload { .. } => (
+            "application/octet-stream",
+            Refusal::NotRequest,
+            MOST_UPLOAD,
+            Refusal::UploadTooLong,
+        ),
+        Route::PasswordStart | Route::PasswordFinish => (
+            "application/json",
+            Refusal::NotRequest,
+            MOST_PASSWORD,
+            Refusal::NotRequest,
+        ),
+        Route::Session | Route::Download { .. } | Route::WebSocket | Route::Logout => {
+            return if length == Some(0) && !headers.contains_key(CONTENT_ENCODING) {
+                Ok(())
+            } else {
+                Err(Refusal::NotRequest)
+            };
+        }
+    };
+    if only(headers, CONTENT_TYPE).is_none_or(|here| here != kind) {
+        return Err(wrong_kind);
+    }
+    if headers.contains_key(CONTENT_ENCODING) {
+        return Err(Refusal::NotRequest);
+    }
+    if length.is_some_and(|bytes| bytes > most) {
+        return Err(too_long);
+    }
+    Ok(())
+}
+
+/// The value of a field that is there exactly once.
+fn only(headers: &HeaderMap, name: HeaderName) -> Option<&HeaderValue> {
+    let mut values = headers.get_all(name).iter();
+    let value = values.next()?;
+    values.next().is_none().then_some(value)
+}
+
+/// The token of `DPoP`, one space and a `token68` (RFC 9449, 7.1). SCR-060 takes the word in this case only.
+fn credentials(value: &HeaderValue) -> Option<&str> {
+    let token = value.to_str().ok()?.strip_prefix("DPoP ")?;
+    let text = token.trim_end_matches('=');
+    let is_token68 = !text.is_empty()
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"-._~+/".contains(&byte));
+    is_token68.then_some(token)
 }

@@ -6,12 +6,13 @@ use std::task::{Context, Poll};
 
 use hyper::body::{Body, Bytes, Frame, SizeHint};
 use hyper::header::{
-    ALLOW, CACHE_CONTROL, CONTENT_TYPE, HeaderName, HeaderValue, WWW_AUTHENTICATE,
+    ALLOW, CACHE_CONTROL, CONNECTION, CONTENT_TYPE, HeaderName, HeaderValue, WWW_AUTHENTICATE,
     X_CONTENT_TYPE_OPTIONS,
 };
 use hyper::{Response, StatusCode};
 
 const DPOP_NONCE: HeaderName = HeaderName::from_static("dpop-nonce");
+const PROBLEM: HeaderValue = HeaderValue::from_static("application/problem+json");
 
 /// Why a request is refused. It carries no text of the input (INV-7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,6 +34,74 @@ pub enum Refusal {
     RequestTooLong,
     UploadTooLong,
     Fault,
+}
+
+impl Refusal {
+    /// `401` and `405` have no body.
+    fn status_and_body(self) -> (StatusCode, Option<&'static str>) {
+        let (status, body) = match self {
+            Self::NotServing => (
+                StatusCode::SERVICE_UNAVAILABLE,
+                r#"{"type":"urn:ietf:params:jmap:error:serverUnavailable","status":503}"#,
+            ),
+            Self::UnknownPath => (
+                StatusCode::NOT_FOUND,
+                r#"{"type":"urn:ietf:params:jmap:error:notFound","status":404}"#,
+            ),
+            Self::WrongMethod(_) => return (StatusCode::METHOD_NOT_ALLOWED, None),
+            Self::NotRequest => (
+                StatusCode::BAD_REQUEST,
+                r#"{"type":"urn:ietf:params:jmap:error:notRequest","status":400}"#,
+            ),
+            Self::NotJson => (
+                StatusCode::BAD_REQUEST,
+                r#"{"type":"urn:ietf:params:jmap:error:notJSON","status":400}"#,
+            ),
+            Self::NoCredentials | Self::TokenNotValid | Self::ProofNotValid | Self::WantsNonce => {
+                return (StatusCode::UNAUTHORIZED, None);
+            }
+            Self::Revoked => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:x-inkfoldmail:error:deviceRevoked","status":403}"#,
+            ),
+            Self::Suspended => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:x-inkfoldmail:error:accountSuspended","status":403}"#,
+            ),
+            Self::PasswordLoginNeeded => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:x-inkfoldmail:error:passwordLoginNeeded","status":403}"#,
+            ),
+            Self::Forbidden => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:ietf:params:jmap:error:forbidden","status":403}"#,
+            ),
+            Self::RequestTooLong => (
+                StatusCode::BAD_REQUEST,
+                r#"{"type":"urn:ietf:params:jmap:error:limit","status":400,"limit":"maxSizeRequest"}"#,
+            ),
+            Self::UploadTooLong => (
+                StatusCode::BAD_REQUEST,
+                r#"{"type":"urn:ietf:params:jmap:error:limit","status":400,"limit":"maxSizeUpload"}"#,
+            ),
+            Self::Fault => (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                r#"{"type":"urn:ietf:params:jmap:error:serverFail","status":500}"#,
+            ),
+        };
+        (status, Some(body))
+    }
+
+    /// `WWW-Authenticate` (SCR-060, decision 4).
+    fn challenge(self) -> Option<&'static str> {
+        match self {
+            Self::NoCredentials => Some(r#"DPoP algs="EdDSA""#),
+            Self::TokenNotValid => Some(r#"DPoP error="invalid_token", algs="EdDSA""#),
+            Self::ProofNotValid => Some(r#"DPoP error="invalid_dpop_proof", algs="EdDSA""#),
+            Self::WantsNonce => Some(r#"DPoP error="use_dpop_nonce", algs="EdDSA""#),
+            _ => None,
+        }
+    }
 }
 
 /// What a request gets.
@@ -58,19 +127,42 @@ impl Nonce {
 }
 
 /// Writes an answer. `hyper` adds `Date` and `Content-Length`.
-pub fn respond(answer: Answer, nonce: Option<Nonce>) -> Response<Whole> {
-    let _ = (
-        answer,
-        nonce,
-        StatusCode::OK,
-        ALLOW,
-        CACHE_CONTROL,
-        CONTENT_TYPE,
-        WWW_AUTHENTICATE,
-        X_CONTENT_TYPE_OPTIONS,
-        DPOP_NONCE,
-    );
-    Response::new(Whole(None))
+///
+/// `closes`: the server will not read the rest of the request, so a refusal ends the connection and says so.
+pub fn respond(answer: Answer, nonce: Option<Nonce>, closes: bool) -> Response<Whole> {
+    let refusal = match answer {
+        Answer::Done(bytes) => return finish(StatusCode::OK, Whole(Some(bytes)), nonce),
+        Answer::Refused(refusal) => refusal,
+    };
+    let (status, body) = refusal.status_and_body();
+    let mut response = finish(status, Whole(body.map(Bytes::from)), nonce);
+    let fields = response.headers_mut();
+    if body.is_some() {
+        fields.insert(CONTENT_TYPE, PROBLEM);
+    }
+    if closes {
+        fields.insert(CONNECTION, HeaderValue::from_static("close"));
+    }
+    if let Refusal::WrongMethod(method) = refusal {
+        fields.insert(ALLOW, HeaderValue::from_static(method));
+    }
+    if let Some(challenge) = refusal.challenge() {
+        fields.insert(WWW_AUTHENTICATE, HeaderValue::from_static(challenge));
+    }
+    response
+}
+
+/// The fields that every answer of ours has.
+fn finish(status: StatusCode, body: Whole, nonce: Option<Nonce>) -> Response<Whole> {
+    let mut response = Response::new(body);
+    *response.status_mut() = status;
+    let fields = response.headers_mut();
+    fields.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    fields.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    if let Some(Nonce(nonce)) = nonce {
+        fields.insert(DPOP_NONCE, nonce);
+    }
+    response
 }
 
 /// A body that is in memory, or none.

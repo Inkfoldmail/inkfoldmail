@@ -54,7 +54,11 @@ fn each_path_of_the_table_has_one_method_and_its_route() {
             );
             let other = if method == "GET" { "POST" } else { "GET" };
             for wrong in [other, "HEAD", "OPTIONS", "PUT", "DELETE", "get", "CONNECT"] {
-                let answer = Reply::ours("405 Method Not Allowed", &[("allow", method)], "");
+                let mut answer = Reply::ours("405 Method Not Allowed", &[("allow", method)], "");
+                if wrong == "HEAD" {
+                    // `hyper` leaves the length out where the body would be empty anyway.
+                    answer.fields.retain(|(name, _)| name != "content-length");
+                }
                 let reply = vault.ask(&Request::new(wrong, target)).await;
                 assert_eq!(reply, answer, "{wrong} {target}");
                 assert_eq!(vault.world.calls(), [Call::Serving]);

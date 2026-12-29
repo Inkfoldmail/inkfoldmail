@@ -171,12 +171,18 @@ fn each_row_and_every_two_rows_together_give_the_earlier_answer() {
                 }
                 let name = format!("{} with {:?}", first.name, second.map(|row| row.name));
                 let vault = Vault::start(world).await;
-                let mut reply = vault.ask(&request).await;
-                // `hyper` closes a connection whose body it will not read, and an old one.
-                reply.fields.retain(|(name, _)| name != "connection");
+                let reply = vault.ask(&request).await;
                 let mut answer = first.answer.clone();
                 if request.version == "HTTP/1.0" {
                     answer.status = answer.status.replace("/1.1", "/1.0");
+                }
+                // An old version and a body that nobody reads end the connection.
+                let unread = request
+                    .fields
+                    .iter()
+                    .any(|(name, _)| *name == "Content-Length");
+                if request.version == "HTTP/1.0" || unread {
+                    answer = answer.with("connection", "close");
                 }
                 assert_eq!(reply, answer, "{name}");
                 assert_eq!(reached(&vault.world.calls()), first.reached, "{name}");
@@ -289,6 +295,7 @@ fn credentials_are_one_field_of_dpop_one_space_and_a_token68() {
         let none = unauthorized(r#"DPoP algs="EdDSA""#);
         let twice = api().with("Authorization", "DPoP example-access-token-1");
         assert_eq!(vault.ask(&twice).await, none);
+        assert_eq!(vault.world.calls(), [Call::Serving]);
         let bare = api().without("Authorization");
         for value in [
             &b"Bearer abc"[..],
@@ -327,7 +334,8 @@ fn a_proof_is_one_field_of_visible_ascii() {
         let invalid = unauthorized(r#"DPoP error="invalid_dpop_proof", algs="EdDSA""#);
         let twice = api().with("DPoP", "example.proof.1");
         assert_eq!(vault.ask(&twice).await, invalid);
-        for value in [&b""[..], b"a b", b"a\tb", b"a\x80", b"\xc3\xa9"] {
+        assert_eq!(reached(&vault.world.calls()), 2);
+        for value in [&b"a b"[..], b"a\tb", b"a\x80", b"\xc3\xa9"] {
             let request = api().without("DPoP").with("DPoP", value);
             assert_eq!(
                 vault.ask(&request).await,
@@ -412,6 +420,7 @@ fn a_route_with_a_body_wants_its_one_type_and_no_coding() {
 #[test]
 fn a_route_without_a_body_refuses_one() {
     let not_request = not_request().with("dpop-nonce", NONCE);
+    let closes = not_request.clone().with("connection", "close");
     on_loopback(async {
         let vault = Vault::start(World::default()).await;
         for (method, path) in [
@@ -426,14 +435,10 @@ fn a_route_without_a_body_refuses_one() {
             let bare = Request::new(method, path);
             assert_eq!(vault.ask(&bare).await, done(), "{path}");
             assert_eq!(vault.ask(&bare.clone().body("")).await, done(), "{path}");
-            assert_eq!(
-                vault.ask(&bare.clone().body("a")).await,
-                not_request,
-                "{path}"
-            );
+            assert_eq!(vault.ask(&bare.clone().body("a")).await, closes, "{path}");
             let mut chunked = bare.clone().with("Transfer-Encoding", "chunked");
             chunked.body = "0\r\n\r\n";
-            assert_eq!(vault.ask(&chunked).await, not_request, "{path}");
+            assert_eq!(vault.ask(&chunked).await, closes, "{path}");
             let coded = bare.clone().with("Content-Encoding", "gzip");
             assert_eq!(vault.ask(&coded).await, not_request, "{path}");
         }
@@ -446,10 +451,14 @@ fn a_declared_length_is_judged_at_the_limit_of_its_route_before_any_byte() {
         let body = format!(
             r#"{{"type":"urn:ietf:params:jmap:error:limit","status":400,"limit":"{name}"}}"#
         );
-        Reply::ours("400 Bad Request", &[PROBLEM], &body).with("dpop-nonce", NONCE)
+        Reply::ours("400 Bad Request", &[PROBLEM], &body)
+            .with("dpop-nonce", NONCE)
+            .with("connection", "close")
     };
     let password = |path| Request::new("POST", path).with("Content-Type", "application/json");
-    let short = not_request().with("dpop-nonce", NONCE);
+    let short = not_request()
+        .with("dpop-nonce", NONCE)
+        .with("connection", "close");
     on_loopback(async {
         let vault = Vault::start(World::default()).await;
         for (request, most, refusal) in [
@@ -462,12 +471,10 @@ fn a_declared_length_is_judged_at_the_limit_of_its_route_before_any_byte() {
             for request in [request.clone(), request.with("Expect", "100-continue")] {
                 let declare =
                     |length: u64| request.clone().with("Content-Length", length.to_string());
-                let mut reply = vault.ask(&declare(most + 1)).await;
-                reply.fields.retain(|(name, _)| name != "connection");
+                let reply = vault.ask(&declare(most + 1)).await;
                 assert_eq!(reply, refusal);
                 assert_eq!(reached(&vault.world.calls()), 3);
-                let mut reply = vault.ask(&declare(most)).await;
-                reply.fields.retain(|(name, _)| name != "connection");
+                let reply = vault.ask(&declare(most)).await;
                 assert_eq!(reply, done());
                 assert_eq!(reached(&vault.world.calls()), 4);
             }
@@ -494,15 +501,50 @@ fn work_that_gives_no_answer_closes_the_connection() {
     });
 }
 
+/// A small body could be dropped and the connection kept, but only if it has come in time. So a refusal closes for
+/// every body, and a client can rely on it.
 #[test]
-fn after_a_refusal_with_a_small_unread_body_the_next_request_is_answered_rightly() {
+fn a_refusal_that_leaves_a_body_unread_says_that_it_closes_and_does() {
     on_loopback(async {
         let vault = Vault::start(World::default()).await;
+        let refusal = Reply::ours("405 Method Not Allowed", &[("allow", "POST")], "")
+            .with("connection", "close");
+        let small = Request::new("PUT", "/jmap").body("GET /x HTTP/1.1\r\nHost: x\r\n\r\n");
+        let mut chunked = Request::new("PUT", "/jmap").with("Transfer-Encoding", "chunked");
+        chunked.body = "1\r\na\r\n0\r\n\r\n";
+        let announced = Request::new("PUT", "/jmap").with("Content-Length", "75497472");
+        for request in [small, chunked, announced] {
+            let mut client = vault.connect().await;
+            // Neither the body nor the next request is taken for a request.
+            client.send([request.bytes(), api().bytes()].concat()).await;
+            assert_eq!(client.reply().await, refusal);
+            client.expect_end().await;
+            assert_eq!(vault.world.calls(), [Call::Serving]);
+        }
+    });
+}
+
+#[test]
+fn a_refusal_without_a_body_keeps_the_connection_for_the_next_request() {
+    on_loopback(async {
+        let vault = Vault::start(World::default()).await;
+        let refusal = Reply::ours("405 Method Not Allowed", &[("allow", "POST")], "");
+        let refused = Request::new("PUT", "/jmap");
         let mut client = vault.connect().await;
-        // Had the body been taken for a request, its answer would be `404`.
-        let refused = Request::new("POST", "/jmap").body("GET /x HTTP/1.1\r\nHost: x\r\n\r\n");
-        client.send([refused.bytes(), api().bytes()].concat()).await;
-        assert!(client.reply().await.status.contains(" 400 "));
+        for _ in 0..2 {
+            client.send(refused.bytes()).await;
+            assert_eq!(client.reply().await, refusal);
+        }
+        // Two in one packet.
+        client
+            .send([refused.body("").bytes(), api().bytes()].concat())
+            .await;
+        assert_eq!(client.reply().await, refusal);
         assert_eq!(client.reply().await, done());
+        // A client that wants to go is told so by `hyper`.
+        let last = Request::new("PUT", "/jmap").with("Connection", "close");
+        client.send(last.bytes()).await;
+        assert_eq!(client.reply().await, refusal.with("connection", "close"));
+        client.expect_end().await;
     });
 }

@@ -718,10 +718,22 @@ mod tests {
         }
     }
 
-    /// A small repository with the crates of `FUZZ_TARGETS`, in which one fuzz target is not formatted.
+    /// Removes its folder also when a test fails midway.
+    struct Folder(PathBuf);
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            std::fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    /// A small repository with the crates of `FUZZ_TARGETS`. One file at a time is not formatted: that of
+    /// the workspace, then that of each fuzz crate.
     #[test]
     fn a_fuzz_crate_that_is_not_formatted_fails_the_format_gate() {
-        let root = std::env::temp_dir().join(format!("xtask-format-{}", std::process::id()));
+        let folder = format!("xtask-format-{}", std::process::id());
+        let folder = Folder(std::env::temp_dir().join(folder));
+        let root = &folder.0;
         let write = |path: &str, text: &str| {
             let path = root.join(path);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -734,19 +746,23 @@ mod tests {
             write(&format!("crates/{name}/fuzz/Cargo.toml"), package);
             write(&format!("crates/{name}/fuzz/src/main.rs"), "fn main() {}\n");
         }
-        let formatted = judge(&root, Mode::Ci, Gate::Format);
-        let mut missed = Vec::new();
-        for name in fuzz_packages() {
-            let file = format!("crates/{name}/fuzz/src/main.rs");
-            write(&file, "fn  main() {}\n");
-            if !matches!(judge(&root, Mode::Ci, Gate::Format), Outcome::Fail(why) if why.contains(name))
-            {
-                missed.push(name);
-            }
-            write(&file, "fn main() {}\n");
-        }
-        std::fs::remove_dir_all(&root).unwrap();
+        let formatted = judge(root, Mode::Ci, Gate::Format);
         assert!(matches!(formatted, Outcome::Pass(_)), "{formatted}");
+
+        let workspace = ("src/lib.rs".to_owned(), "fn a() {}\n", "fmt --all --check");
+        let fuzz = fuzz_packages().into_iter().map(|name| {
+            let file = format!("crates/{name}/fuzz/src/main.rs");
+            (file, "fn main() {}\n", name)
+        });
+        let mut missed = Vec::new();
+        for (file, text, named) in std::iter::once(workspace).chain(fuzz) {
+            write(&file, &text.replace("fn ", "fn  "));
+            let outcome = judge(root, Mode::Ci, Gate::Format);
+            if !matches!(outcome, Outcome::Fail(why) if why.contains(named)) {
+                missed.push(file.clone());
+            }
+            write(&file, text);
+        }
         assert_eq!(missed, [""; 0]);
     }
 

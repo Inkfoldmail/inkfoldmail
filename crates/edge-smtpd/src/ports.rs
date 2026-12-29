@@ -2,6 +2,8 @@
 //!
 //! Every future is `Send`, so that the listener can give each connection a task on any runtime.
 
+use std::net::IpAddr;
+
 use tokio::io::{AsyncRead, AsyncWrite};
 
 use crate::envelope::Envelope;
@@ -24,6 +26,16 @@ pub enum Recipient {
 pub trait Messages: Send {
     /// A message that has begun. **Dropping it without [`Message::end`] abandons it**: it must not be stored.
     type Message: Message;
+
+    /// A `MAIL` was accepted, and its `250` waits for this. It cannot refuse. `hello` is the argument of the
+    /// last `EHLO` or `HELO`, and `sender` is [`Envelope::sender`]; neither need be UTF-8. A `RSET`, `EHLO` or
+    /// `HELO` that drops the transaction is not told: the next [`Messages::begin`] belongs to the last `MAIL`.
+    fn mail(
+        &mut self,
+        peer: IpAddr,
+        hello: &[u8],
+        sender: &[u8],
+    ) -> impl Future<Output = ()> + Send;
 
     /// It cannot refuse. Without room or a key, [`Message::end`] says so (SCR-029, rows 21 and 34).
     fn begin(&mut self, envelope: Envelope) -> impl Future<Output = Self::Message> + Send;

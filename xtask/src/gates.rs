@@ -32,7 +32,7 @@ const FUZZ_TOOLCHAIN: &str = include_str!("../fuzz-toolchain").trim_ascii();
 
 /// The fuzz targets of the smoke test (B10.2), by crate. Each crate has them in `fuzz/`, with a
 /// dictionary in `fuzz/words.dict` and the inputs to start from in `fuzz/seeds`.
-const FUZZ_TARGETS: [(&str, &str); 14] = [
+const FUZZ_TARGETS: [(&str, &str); 15] = [
     ("inkfold-smtp-codec", "smtp_command"),
     ("inkfold-smtp-codec", "smtp_data_framer"),
     ("inkfold-smtp-codec", "smtp_bdat"),
@@ -42,6 +42,7 @@ const FUZZ_TARGETS: [(&str, &str); 14] = [
     ("inkfold-authcheck", "authcheck_headers"),
     ("inkfold-authcheck", "dkim_sig_parse"),
     ("inkfold-wire", "strict_json"),
+    ("inkfold-wire", "routing_decode"),
     ("inkfold-spool", "spool_file"),
     ("inkfold-envelope", "envelope_decode"),
     ("inkfold-authsvc", "dpop_proof"),

@@ -93,3 +93,5 @@ allow edge-smtpd inkfold-smtp-codec inkfold-obs inkfold-mime-guard tokio
 dev-allow edge-smtpd proptest
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
+# Not in B4: a dev-dependency of task card T11.
+dev-allow inkfold-classify proptest

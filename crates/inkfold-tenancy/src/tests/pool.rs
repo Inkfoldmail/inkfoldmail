@@ -1,0 +1,343 @@
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::{Arc, mpsc};
+use std::thread;
+use std::time::Duration;
+
+use super::*;
+use crate::{AccountDbPool, Error};
+
+const NOW: Duration = Duration::ZERO;
+/// Longer than any test takes. A test that waits this long has failed.
+const LONG: Duration = Duration::from_mins(1);
+const TEN_MINUTES: u64 = 600_000;
+
+type Pool = AccountDbPool<usize>;
+
+/// A pool on a directory of databases named by number, with a clock in milliseconds that only the test moves.
+struct Fixture {
+    pool: Pool,
+    clock: Arc<AtomicU64>,
+    dir: Dir,
+}
+
+impl Fixture {
+    fn new(databases: usize) -> Self {
+        let dir = Dir::new();
+        for key in 0..databases {
+            dir.database(&key.to_string());
+        }
+        let clock = Arc::new(AtomicU64::new(0));
+        let (home, time) = (dir.0.clone(), Arc::clone(&clock));
+        let pool = AccountDbPool::new(
+            8192,
+            move |key: &usize| home.join(key.to_string()),
+            move || Duration::from_millis(time.load(Ordering::SeqCst)),
+        );
+        Self {
+            pool: pool.unwrap(),
+            clock,
+            dir,
+        }
+    }
+
+    fn pass(&self, milliseconds: u64) {
+        self.clock.fetch_add(milliseconds, Ordering::SeqCst);
+    }
+
+    /// The WAL of an open account is there; closing the account removes it.
+    fn is_open(&self, key: usize) -> bool {
+        self.dir.file(&format!("{key}-wal")).exists()
+    }
+
+    /// Opens an account, writes a row and gives the connection back.
+    fn write(&self, key: usize) {
+        let writer = self.pool.writer(&key, NOW).unwrap();
+        writer.execute_batch("INSERT INTO t VALUES(1)").unwrap();
+    }
+}
+
+#[test]
+fn a_file_limit_below_8192_is_refused() {
+    let pool = |limit| AccountDbPool::new(limit, |_: &u8| PathBuf::new(), Duration::default);
+    assert_eq!(pool(8191).err(), Some(Error::FileLimit));
+    assert!(pool(8192).is_ok());
+}
+
+#[test]
+fn every_connection_has_the_five_settings_also_after_an_idle_close() {
+    let f = Fixture::new(1);
+    for _ in 0..2 {
+        let leases = [
+            f.pool.reader(&0, NOW).unwrap(),
+            f.pool.reader(&0, NOW).unwrap(),
+            f.pool.writer(&0, NOW).unwrap(),
+        ];
+        for lease in &leases {
+            super::open::assert_five(lease);
+        }
+        drop(leases);
+        f.pass(TEN_MINUTES);
+        assert_eq!(f.pool.close_idle().accounts, 1);
+        assert!(!f.is_open(0));
+    }
+}
+
+#[test]
+fn a_reader_sees_what_the_writer_wrote_and_cannot_write() {
+    let f = Fixture::new(1);
+    f.write(0);
+    let reader = f.pool.reader(&0, NOW).unwrap();
+    assert_eq!(count(&reader, "t"), 1);
+    let refused = reader.execute_batch("INSERT INTO t VALUES(2)").unwrap_err();
+    // 8 is SQLITE_READONLY.
+    assert_eq!(Error::from(refused), Error::Sqlite { code: 8 });
+}
+
+#[test]
+fn a_second_writer_and_a_third_reader_are_busy_until_one_is_given_back() {
+    let f = Fixture::new(1);
+    let writer = f.pool.writer(&0, NOW).unwrap();
+    let readers = [
+        f.pool.reader(&0, NOW).unwrap(),
+        f.pool.reader(&0, NOW).unwrap(),
+    ];
+    assert_eq!(f.pool.writer(&0, NOW).unwrap_err(), Error::Busy);
+    assert_eq!(f.pool.reader(&0, NOW).unwrap_err(), Error::Busy);
+    let short = Duration::from_millis(5);
+    assert_eq!(f.pool.reader(&0, short).unwrap_err(), Error::Busy);
+
+    thread::scope(|scope| {
+        let waiting = [
+            scope.spawn(|| f.pool.writer(&0, LONG).map(drop)),
+            scope.spawn(|| f.pool.reader(&0, LONG).map(drop)),
+        ];
+        drop(writer);
+        drop(readers);
+        for thread in waiting {
+            assert_eq!(thread.join().unwrap(), Ok(()));
+        }
+    });
+    // The connections were used again, not opened a second time.
+    let _writer = f.pool.writer(&0, NOW).unwrap();
+    let _readers = [
+        f.pool.reader(&0, NOW).unwrap(),
+        f.pool.reader(&0, NOW).unwrap(),
+    ];
+    assert_eq!(f.pool.reader(&0, NOW).unwrap_err(), Error::Busy);
+}
+
+#[test]
+fn a_transaction_left_open_is_rolled_back() {
+    let f = Fixture::new(1);
+    for _ in 0..2 {
+        let writer = f.pool.writer(&0, NOW).unwrap();
+        assert!(writer.is_autocommit());
+        assert_eq!(count(&writer, "t"), 0);
+        writer
+            .execute_batch("BEGIN IMMEDIATE; INSERT INTO t VALUES(1)")
+            .unwrap();
+    }
+    let reader = f.pool.reader(&0, NOW).unwrap();
+    assert_eq!(count(&reader, "t"), 0);
+}
+
+#[test]
+fn a_connection_with_a_changed_setting_is_not_used_again() {
+    let f = Fixture::new(1);
+    let writer = f.pool.writer(&0, NOW).unwrap();
+    writer.execute_batch("PRAGMA foreign_keys=OFF").unwrap();
+    drop(writer);
+    super::open::assert_five(&f.pool.writer(&0, NOW).unwrap());
+
+    // The same for an account that then goes without a writer: it closes, and the result counts it.
+    let writer = f.pool.writer(&0, NOW).unwrap();
+    writer.execute_batch("PRAGMA foreign_keys=OFF").unwrap();
+    drop(writer);
+    f.pass(TEN_MINUTES);
+    let closed = f.pool.close_idle();
+    assert_eq!((closed.accounts, closed.not_checkpointed), (1, 1));
+}
+
+#[test]
+fn an_account_closes_after_ten_minutes_without_a_lease() {
+    let f = Fixture::new(3);
+    f.write(0);
+    let held = f.pool.reader(&1, NOW).unwrap();
+    f.pass(1);
+    f.write(2);
+
+    f.pass(TEN_MINUTES - 2);
+    assert_eq!(f.pool.close_idle().accounts, 0);
+    f.pass(1);
+    let closed = f.pool.close_idle();
+    assert_eq!((closed.accounts, closed.not_checkpointed), (1, 0));
+    assert_eq!([0, 1, 2].map(|key| f.is_open(key)), [false, true, true]);
+    f.pass(1);
+    assert_eq!(f.pool.close_idle().accounts, 1);
+    assert_eq!([0, 1, 2].map(|key| f.is_open(key)), [false, true, false]);
+
+    // The time counts from the end of the lease, not from its start.
+    drop(held);
+    f.pass(TEN_MINUTES - 1);
+    assert_eq!(f.pool.close_idle().accounts, 0);
+    f.pass(1);
+    assert_eq!(f.pool.close_idle().accounts, 1);
+    assert_eq!(f.dir.names(), ["0", "1", "2"]);
+
+    let reader = f.pool.reader(&0, NOW).unwrap();
+    assert_eq!(count(&reader, "t"), 1);
+}
+
+#[test]
+fn the_129th_account_closes_the_least_recently_used_one_without_a_lease() {
+    let f = Fixture::new(131);
+    let oldest = f.pool.reader(&0, NOW).unwrap();
+    for key in 1..128 {
+        f.pass(1);
+        f.write(key);
+    }
+    f.pass(1);
+    f.write(1);
+    // 0 has a lease and 1 was used again, so 2 goes.
+    f.pass(1);
+    f.write(128);
+    let closed: Vec<_> = (0..129).filter(|key| !f.is_open(*key)).collect();
+    assert_eq!(closed, [2]);
+    drop(oldest);
+    f.pass(1);
+    f.write(129);
+    let closed: Vec<_> = (0..130).filter(|key| !f.is_open(*key)).collect();
+    assert_eq!(closed, [2, 3]);
+    assert_eq!(f.pool.close_idle().not_checkpointed, 0);
+}
+
+#[test]
+fn an_account_that_fails_to_open_uses_up_no_place() {
+    let f = Fixture::new(128);
+    for key in 1000..1200 {
+        assert_eq!(f.pool.writer(&key, NOW).unwrap_err(), Error::NoDatabase);
+        assert_eq!(f.pool.reader(&key, NOW).unwrap_err(), Error::NoDatabase);
+    }
+    let leases: Vec<_> = (0..128)
+        .map(|key| f.pool.writer(&key, NOW).unwrap())
+        .collect();
+    assert_eq!(f.pool.writer(&1000, NOW).unwrap_err(), Error::Busy);
+    drop(leases);
+    // It comes in once the file is there.
+    f.dir.database("1000");
+    f.write(1000);
+}
+
+#[test]
+fn a_reader_that_fails_to_open_uses_up_no_place() {
+    let f = Fixture::new(1);
+    let _writer = f.pool.writer(&0, NOW).unwrap();
+    let (path, aside) = (f.dir.file("0"), f.dir.file("aside"));
+    fs::rename(&path, &aside).unwrap();
+    for _ in 0..3 {
+        assert_eq!(f.pool.reader(&0, NOW).unwrap_err(), Error::NoDatabase);
+    }
+    fs::rename(&aside, &path).unwrap();
+    let _readers = [
+        f.pool.reader(&0, NOW).unwrap(),
+        f.pool.reader(&0, NOW).unwrap(),
+    ];
+}
+
+/// Holds the database so that opening it blocks inside `SQLite`, up to its limit of 5 seconds.
+fn block(path: &std::path::Path) -> Connection {
+    let conn = Connection::open(path).unwrap();
+    conn.execute_batch(
+        "PRAGMA locking_mode=EXCLUSIVE; BEGIN IMMEDIATE; INSERT INTO t VALUES(9); COMMIT",
+    )
+    .unwrap();
+    conn
+}
+
+#[test]
+fn an_account_that_is_slow_to_open_blocks_no_other_and_opens_once() {
+    let f = Fixture::new(2);
+    let blocker = block(&f.dir.file("0"));
+    thread::scope(|scope| {
+        let slow = [(); 2].map(|()| scope.spawn(|| f.pool.reader(&0, LONG)));
+        // Until one of the two is inside the opening.
+        while !f.pool.is_moving(&0) {
+            thread::yield_now();
+        }
+        assert_eq!(f.pool.writer(&0, NOW).unwrap_err(), Error::Busy);
+        f.write(1);
+        assert!(f.pool.is_moving(&0), "it was not slow");
+        drop(blocker);
+        let leases = slow.map(|thread| thread.join().unwrap().unwrap());
+        // Both have the same account: its readers are used up, and its one writer is free.
+        assert_eq!(f.pool.reader(&0, NOW).unwrap_err(), Error::Busy);
+        f.write(0);
+        drop(leases);
+    });
+}
+
+/// A reader outside the pool keeps the checkpoint from finishing. `SQLite` waits 5 seconds for it.
+#[test]
+fn a_checkpoint_that_is_blocked_is_counted_blocks_no_other_account_and_loses_nothing() {
+    let f = Fixture::new(2);
+    let outside = open_database(&f.dir.file("0")).unwrap();
+    outside.execute_batch("BEGIN").unwrap();
+    assert_eq!(count(&outside, "t"), 0);
+    f.write(0);
+    f.pass(TEN_MINUTES);
+    thread::scope(|scope| {
+        let (done, closed) = mpsc::channel();
+        let pool = &f.pool;
+        scope.spawn(move || done.send(pool.close_idle()).unwrap());
+        while !f.pool.is_moving(&0) {
+            thread::yield_now();
+        }
+        assert_eq!(f.pool.writer(&0, NOW).unwrap_err(), Error::Busy);
+        f.write(1);
+        assert!(
+            closed.try_recv().is_err(),
+            "the checkpoint was over already"
+        );
+        let closed = closed.recv().unwrap();
+        assert_eq!(closed.not_checkpointed, 1);
+    });
+    drop(outside);
+    let reader = f.pool.reader(&0, LONG).unwrap();
+    assert_eq!(count(&reader, "t"), 1);
+}
+
+#[test]
+fn many_threads_on_more_accounts_than_places_lose_no_row_and_never_share_a_writer() {
+    const KEYS: usize = 140;
+    const THREADS: u32 = 16;
+    let f = Fixture::new(KEYS);
+    let writing: Vec<_> = (0..KEYS).map(|_| AtomicBool::new(false)).collect();
+    thread::scope(|scope| {
+        for number in 0..THREADS {
+            let (f, writing) = (&f, &writing);
+            scope.spawn(move || {
+                for i in 0..KEYS {
+                    // Every thread in an order of its own; 3 and 140 have no common factor.
+                    let key = (i * 3 + number as usize * 9) % KEYS;
+                    let writer = f.pool.writer(&key, LONG).unwrap();
+                    assert!(!writing[key].swap(true, Ordering::SeqCst));
+                    writer
+                        .execute("INSERT INTO t VALUES(?1)", [number])
+                        .unwrap();
+                    writing[key].store(false, Ordering::SeqCst);
+                    drop(writer);
+                    let reader = f.pool.reader(&key, LONG).unwrap();
+                    assert!(count(&reader, "t") >= 1);
+                    f.pass(1);
+                }
+            });
+        }
+    });
+    for key in 0..KEYS {
+        let reader = f.pool.reader(&key, NOW).unwrap();
+        let rows: i64 = reader
+            .query_row("SELECT count(DISTINCT x) FROM t", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!((rows, count(&reader, "t")), (16, 16), "account {key}");
+    }
+}

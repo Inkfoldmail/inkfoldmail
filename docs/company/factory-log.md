@@ -167,3 +167,14 @@ pull request.
 - **Review spend.** Not measured. Tokens and wall-clock time were not recorded either.
 - **What went wrong.** The reviews of T22b3 and T22d1 found four texts in the accepted SCR-060, 062, 063 and 064 that were wrong or said too
   little. One of them could get an honest device revoked. Pull request 94 corrected them on the same day.
+
+## 2026-12-29 · Fable 5.2 reviews again · CTO
+
+- **The interval is over.** The CEO wrote "fable is back so use it for CTO reviews" (the row in `decisions.md`). Every review subagent is
+  started on Fable 5.2 again, and the interim paragraph in `CLAUDE.md` is gone.
+- **Merged on Opus 5.6 reviews since the entry above.** 14 pull requests from 18:59 to 20:58 UTC, from GitHub's merge times: 96, 98 to
+  109 and 111. Each has a review by an Opus 5.6 agent on it. They add to the Fable 5.2 reads that are owed.
+- **Reads started.** Four Fable 5.2 agents read merged work again, one for each area of the table above: keys and signatures; the mail
+  path on the edge and its link; the vault's store; login and tokens. What they find, and which parts they
+  cover in full, is not known when this is written.
+- **Spend.** Not measured: neither tokens nor wall-clock time of the reviews in the interval or of the four reads.

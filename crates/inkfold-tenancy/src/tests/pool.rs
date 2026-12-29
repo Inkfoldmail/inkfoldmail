@@ -435,7 +435,7 @@ fn a_panic_in_the_clone_of_a_key_leaves_no_account_marked() {
     // Panics at the first clone, then at the second, until the call needs no more. Every account answers
     // after each panic.
     let at_every_clone = |call: &dyn Fn(), accounts: usize| {
-        for clones in 0.. {
+        for clones in 0..10 {
             CLONES.set(clones);
             let done = catch_unwind(AssertUnwindSafe(call)).is_ok();
             CLONES.set(u32::MAX);
@@ -446,7 +446,7 @@ fn a_panic_in_the_clone_of_a_key_leaves_no_account_marked() {
                 assert!(pool.writer(&key, NOW).is_ok(), "account {}", key.0);
             }
         }
-        0
+        panic!("the account stays marked");
     };
     let lease = |key| drop(pool.writer(&Fused(key), NOW).unwrap());
 

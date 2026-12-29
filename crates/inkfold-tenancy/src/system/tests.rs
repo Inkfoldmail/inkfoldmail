@@ -484,10 +484,10 @@ fn a_database_syncs_each_commit() {
     let made = SystemDb::create(&dir.file(), 5).unwrap();
     let opened = SystemDb::open(&dir.file(), 5).unwrap();
     for db in [&made, &opened] {
-        let mode: i64 = lock(&db.writer)
+        let value: i64 = lock(&db.writer)
             .pragma_query_value(None, "synchronous", |row| row.get(0))
             .unwrap();
-        assert_eq!(mode, 2);
+        assert_eq!(value, 2);
     }
 }
 

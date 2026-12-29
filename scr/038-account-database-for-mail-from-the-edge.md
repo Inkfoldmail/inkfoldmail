@@ -5,7 +5,7 @@
 - Author: agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.5 (values, units, one line of SQL, "Commit protocol", cross-database rule 3, "`/changes`"), B5.3 ("Semantics", two sentences), B1.2 (the words of INV-11), B2.3 (how long two data stay), B10.1 (the account-data rule), B11.7 and B11.9 (the same rule, repeated), B4 (the words for `inkfold-ingest`). The new file `spec/account.sql`. The project rules file `CLAUDE.md`, one sentence
 - Protected parts touched, all B0.9: the commit ordering and the `/changes` design, retention included (decisions 3, 4, 5); the EVP semantics (5, 8; 7 and 9 each add a case without an answer); the coding rules, B10.1 (6). INV-11 (6). The schema (1, 2, 9; decision 2 changes a `CREATE` line)
-- Human review needed: none beyond the CTO for decisions 1 to 9 and 11; the cryptographer for shredding. Decision 6 changes the words of INV-11 and of the account-data rule in `CLAUDE.md`. The CTO has asked the CEO for that exception; until the answer, decision 6 is a working reading and no pull request that needs it merges
+- Human review needed: none beyond the CTO for decisions 1 to 9 and 11; the cryptographer for shredding. Decision 6 changes the words of INV-11 and of the account-data rule in `CLAUDE.md`. The CEO allowed the exception for the four calls on 2026-12-29 ("yes allow the INV-11 exception for the four store calls"). The answer names the four calls and not the account database pool underneath them, which stays open
 - Sources: two checks of this draft, 2026-12-28 ("the check"); the draft cards T16, T17, T18, T32 and T05, each on its own branch; findings AF-08, AF-09, AF-12, AF-23, AF-30, R-25, R-37, R-41; ADR-019 and ADR-020 (both Proposed)
 
 *Measured* means run for this request or by its checks, in SQLite 3.54.0 or 3.50.4 on the build machine. Neither is the SQLite that
@@ -332,6 +332,8 @@ This is INV-11. Every way in that is not `MessageStore::account(auth)` is a seco
   - *sweep*: removes leftover blobs of one account;
   - *set the limit*: gives one account a new quota limit (decision 2).
 
+  **Allowed by the CEO** on 2026-12-29 for these four calls. A fifth call without a user needs a new answer.
+
   **What they return.** Outcome codes, and for the sweep counts: never a row, an id or bytes of an account.
 
   | Call | Results |
@@ -387,13 +389,14 @@ byte for byte the same, and no result type can carry bytes, ids or rows of an ac
 > Only `vault-core` makes their types. `inkfold-ingest` may name the insert type and may not make it. No other crate names one.
 
 - B10.1, after "Account data is reached only through `MessageStore::account(auth)`."
-- The project rules file `CLAUDE.md`, after "Account data only via `MessageStore::account(auth)`." This request does not edit that file. Until the sentence is there, a pull request that builds the four calls breaks a hard rule, so
-  acceptance includes that edit.
+- The project rules file `CLAUDE.md`, after "Account data only via `MessageStore::account(auth)`." Until the sentence is there, a pull request that builds the four calls breaks a hard rule. The
+  edit travels in the pull request of this request.
 - INV-11 (B1.2), "Enforced by": "per-account databases opened only via `MessageStore::account(auth)`, **or by four calls of the store that take no user and return only outcome codes and counts (B10.1)**; admin handlers have no
   account-database type in scope".
 - B11.7 (the copy of the rules file) and B11.9 (the reviewer's brief) repeat the rule. Each gains "(exception: B10.1)".
 
-The last words of INV-11, on admin handlers, are not fully true today: the pool is an account-database type that admin code can name (SCR-037, group J, open). This request does not settle that.
+The last words of INV-11, on admin handlers, are not fully true today: the pool is an account-database type that admin code can name (SCR-037, group J, open). This request does not settle that,
+and the CEO's answer of 2026-12-29 does not name the pool.
 Migration, copies and `fsck` also open databases without a user; that is T32 OP-11 and SCR-001.
 
 Confidence: high on the shape, medium on the CI check. What would change it: a type arrangement that lets the compiler enforce it.
@@ -573,12 +576,12 @@ The test: does T16b or T17a write a byte, or give an answer, that depends on the
 **The subset is decisions 1 to 9, and from 11 the sentence "the line stays".** So everything proposed now is in it. Shredding moves from T16b to T16c and waits for the cryptographer.
 
 Accepting it lets both cards be written out, together with the list below. T17a also needs T16b on `main`. Decisions 3, 4, 5 and 8 touch protected parts, 6 touches INV-11 and B10.1, and 1, 2 and 9 fix the schema. So no pull request
-that builds them merges before this request is accepted. Both cards need decision 6, so neither merges before the CEO has answered on that exception.
+that builds them merges before this request is accepted. Both cards need decision 6, and the CEO allowed that exception on 2026-12-29.
 
 ### Needed before the store card that is not in this request
 
 - **What an `AuthContext` holds, and who may make one** (T16 OP-16, second half; SCR-037, group J, open). T16b builds `MessageStore::account`, and T17a's tests read through it.
-- **The edit of the project rules file** for the four calls (decision 6), which waits for the CEO's answer.
+- **The account database pool** underneath the four calls, which checks no user by itself: the CEO's answer does not name it.
 - **`rusqlite` at gate G3** for `inkfold-store`. The CTO allowed it for T32a, in that card. T16b takes the same version and features.
 - **Who makes the account's directory** (T16 OP-17). T16a says it "must exist already", and *create* needs it.
 - **For T17a:** the reader of the routing record. SCR-037, group A, gives its crate; until its bytes are settled, the decoder is an argument.

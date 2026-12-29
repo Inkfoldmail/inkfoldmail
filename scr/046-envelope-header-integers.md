@@ -9,7 +9,8 @@
   It is a wire format, so the review of B6.9 stays owed before real mail. **Not reviewed by a cryptographer**
 - Sources: B0.8 (D2), B1.2 (INV-5), B5.2, B6.6 and B7; `spec/crypto.md` (draft), 4.6, O-01, O-14 and O-15; SCR-007
   part 1 (Changes 2 and 10; "Effects elsewhere"); SCR-036 (decision 1); SCR-044 (accepted, on branch `60-card-t14b`, not
-  on `main`); the draft of card T05 (branch `25-card-t05`, local), OP-2 and deliverable 2; `hpke.rs` and `labels.rs` in
+  on `main`); the draft of card T05 (branch `25-card-t05`, local), OP-2 and deliverable 2; the drafts of cards T12
+  (branch `61-card-t12bc`) and T17 (branch `37-card-t17`, local); `hpke.rs` and `labels.rs` in
   `inkfold-crypto`, on `main` at `2f77901`
 
 ## Summary
@@ -62,15 +63,16 @@ found.
 **A reader refuses a `suite` that B6.6 does not list, and an `enc_len` that is not the length of an encapsulation of the
 named suite. It does so before any call to HPKE. Each refusal is an error of its own kind.**
 
-What the code gives (*observed*, `hpke.rs`): `Suite::encapsulation_len` is 32 for `X25519` (`0x0001`) and 1120 for
-`XWing` (`0x0002`). `open` compares the length itself, before it calls the library, and answers `EncapsulationLength`. So
+What the code gives (*observed*, `hpke.rs`): in `Suite::encapsulation_len`, "`Self::X25519 => 32`" (`0x0001`) and
+"`Self::XWing => 1120`" (`0x0002`). `open` compares the length itself, before it calls the library, and answers `EncapsulationLength`. So
 a wrong length never opens an envelope today either. What is new is where it is refused, and the name of the error.
 
 *Why here and not in `open`:*
 
 - The envelope's associated data is `routing_bytes` only (B5.2), so the header is not in it. With this rule, and those for the magic
   and `ver`, a header has exactly one valid form for each suite (*worked out*: every one of its seven bytes is compared with a
-  fixed value). A changed header is refused without leaning on HPKE.
+  fixed value). With the check for the wrong suite in decision 4, one valid header cannot be swapped for the other, and a
+  changed header is refused without leaning on HPKE. This does not answer whether the header is authenticated (decision 3).
 - The rule can be checked without a private key.
 - An unknown suite has to be refused here in any case. `open` takes a `Suite`, which has two values, and `hpke.rs` has
   no way from a number to a `Suite` (*observed*).
@@ -125,8 +127,10 @@ in `scr/README.md` does not name the header, so it stays too.
 - *Why this order.* `ver` comes before every field whose meaning it could change, as in SCR-044, decision 2. `suite` comes
   before `enc_len`, because it says what `enc_len` must be. INV-5: "Every untrusted parser is bounded in bytes, items, depth and
   time". The format has no items, no depth and no loop, so bytes are enough (*worked out*).
-- *The wrong suite* is a *reading* that the draft of T05 has already. Private keys of both suites have 32 bytes (`hpke.rs`,
-  `PRIVATE_KEY_LEN`), so the key's length does not show the mistake.
+- ***The wrong suite* is a rule that no spec text has.** It is a *reading* in the draft of T05, and this request would put it into
+  B5.2. Private keys of both suites have 32 bytes (`hpke.rs`, `PRIVATE_KEY_LEN`), so the key's length does not show the
+  mistake. Without the rule, a key could be used under the other suite's algorithm. The other way is to leave it to the card.
+  *Judgment*, medium confidence; see open question 2.
 - *A `ct` that is too short* needs no rule. HPKE refuses it with `Open` (the test `a_ciphertext_cut_short_is_refused`).
 - *Nothing can be left over*, since `ct` has no length of its own (*reading* of the layout).
 - *No limit is set.* No accepted text caps an envelope. The caller gives the number (T05, OP-9).
@@ -229,19 +233,23 @@ and not an `HpkeError`.
   suite of a `mek_pub`.
 - **Card T17** (ingest). No effect: its draft lists "reading the envelope" as not in the card, and does not allow
   `inkfold-envelope` in T17a. The vault keeps the bytes as they are, so a wrong header is found by the client.
-- **The spool file and EVP.** No effect: both carry the envelope as bytes with a length of their own.
+- **The spool file.** No effect: it carries the envelope as bytes, with its length in `lens` (B5.3). In `SealedRecord` it is
+  `envelope: Vec<u8>` (B5.2).
 - **Stored data.** None to convert: `inkfold-envelope` is empty on `main` (*observed*).
 
 ## Not checked
 
 - No code of the project was run. The headers are worked out by hand, and a one-line script that packs the numbers gave the
   same bytes. The lengths are read in `hpke.rs`.
-- The drafts of T12 and T17 were read only where they name the envelope.
+- `spec/crypto.md`, SCR-007 and SCR-036 were read in the parts that touch this header, not whole. The drafts of T12 and T17
+  were read only where they name the envelope. Card T33, which O-15 also lists as blocked, was not looked at.
+- The length of the tag and the smallest `ct` are not stated here, because no text read for this gives them for the envelope.
 - No outside standard was opened.
 
 ## Open questions for the CTO
 
 1. **Refuse a wrong `enc_len` in the reader, or leave it to `open`?** The draft card leaves it. Recommendation: the reader (decision 2, option
    (a)). Both accept the same envelopes, so this can change later without touching a stored byte.
-2. **Is "wrong suite" an error of its own, or the same as "unknown suite"?** Recommendation: its own. A client that holds an old
+2. **Does the "wrong suite" rule belong in B5.2, or does it stay a reading of the card? And is it an error of its own?**
+   Recommendation: in B5.2, because the argument of decision 2 leans on it, and an error of its own. A client that holds an old
    and a new MEK can then tell "take the other key" from "this app is too old".

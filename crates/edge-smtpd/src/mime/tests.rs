@@ -164,22 +164,84 @@ fn a_reused_boundary_is_refused() {
     assert_blamed(inside("b"), Refusal::BoundaryReused);
 }
 
+/// `at` is just within `limits` and `above` just beyond. The numbers of [`LIMITS`] accept both, so the refusal
+/// comes from the limits that the caller passed.
+fn assert_the_callers(limits: Limits, at: &str, above: &str, refusal: Refusal) {
+    let with = |message: &str| {
+        let mut budget = Budget::for_limits(&LIMITS);
+        guard(message.as_bytes(), &limits, &mut budget)
+    };
+    assert!(guarded(above).is_ok());
+    assert!(with(at).is_ok());
+    assert_eq!(with(above), Err(Refused::Message(refusal)));
+}
+
 #[test]
-fn inv_5_the_limits_are_the_callers() {
+fn inv_5_the_limit_on_the_message_is_the_callers() {
     let limits = Limits {
         message_bytes: 40,
         ..LIMITS
     };
-    let of = |bytes: usize| {
-        let message = format!("Subject: x\r\n\r\n{}", "a".repeat(bytes - 14));
-        guard(
-            message.as_bytes(),
-            &limits,
-            &mut Budget::for_limits(&limits),
-        )
+    let of = |bytes: usize| format!("Subject: x\r\n\r\n{}", "a".repeat(bytes - 14));
+    assert_the_callers(limits, &of(40), &of(41), Refusal::MessageTooLong);
+}
+
+#[test]
+fn inv_5_the_limit_on_header_lines_is_the_callers() {
+    let limits = Limits {
+        header_line_bytes: 20,
+        ..LIMITS
     };
-    assert_eq!(of(40).map(|found| found.parts), Ok(1));
-    assert_eq!(of(41), Err(Refused::Message(Refusal::MessageTooLong)));
+    assert_the_callers(limits, &line(20), &line(21), Refusal::HeaderLineTooLong);
+}
+
+#[test]
+fn inv_5_the_limit_on_header_fields_is_the_callers() {
+    let limits = Limits {
+        header_fields: 2,
+        ..LIMITS
+    };
+    let of = |count: usize| line(4).repeat(count);
+    assert_the_callers(limits, &of(2), &of(3), Refusal::TooManyHeaderFields);
+}
+
+#[test]
+fn inv_5_the_limit_on_depth_is_the_callers() {
+    let limits = Limits { depth: 1, ..LIMITS };
+    assert_the_callers(limits, &nested(1), &nested(2), Refusal::TooDeep);
+}
+
+#[test]
+fn inv_5_the_limit_on_parts_is_the_callers() {
+    let limits = Limits { parts: 3, ..LIMITS };
+    assert_the_callers(limits, &flat(2), &flat(3), Refusal::TooManyParts);
+}
+
+#[test]
+fn inv_5_the_limit_on_names_is_the_callers() {
+    let limits = Limits {
+        name_bytes: 10,
+        ..LIMITS
+    };
+    let (at, above) = (
+        "Content-Type: text/aaaaa\r\n\r\nx",
+        "Content-Type: text/aaaaaa\r\n\r\nx",
+    );
+    assert_the_callers(limits, at, above, Refusal::NameTooLong);
+}
+
+#[test]
+fn inv_5_the_limit_on_decoding_is_the_callers() {
+    // The guard counts 99 bytes for each byte of the field: 33 in the first message, 34 in the second.
+    let limits = Limits {
+        decoding_bytes: 99 * 33,
+        ..LIMITS
+    };
+    let (at, above) = (
+        "Content-Transfer-Encoding: 7bit\r\n\r\nx",
+        "Content-Transfer-Encoding: 7bitx\r\n\r\nx",
+    );
+    assert_the_callers(limits, at, above, Refusal::DecodingTooLarge);
 }
 
 #[test]

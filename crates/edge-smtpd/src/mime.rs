@@ -18,13 +18,9 @@ pub enum Refused {
 ///
 /// # Errors
 ///
-/// The first limit that the message breaks, sorted. It holds no message data (INV-7).
+/// The refusal of the guard, sorted. It holds no message data (INV-7).
 pub fn guard(message: &[u8], limits: &Limits, budget: &mut Budget) -> Result<Structure, Refused> {
-    let limits = Limits {
-        message_bytes: message.len().min(limits.message_bytes),
-        ..*limits
-    };
-    check(message, &limits, budget).map_err(sorted)
+    check(message, limits, budget).map_err(sorted)
 }
 
 /// Whose fault `refusal` is. Every variant known today is named. `Refusal` is `non_exhaustive`, so a new one

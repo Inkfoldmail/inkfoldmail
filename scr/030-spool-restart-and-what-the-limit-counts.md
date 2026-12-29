@@ -43,12 +43,14 @@ sentences above stand. Once accepted, it does this to them:
 
 - It replaces "and moves every file in `inflight` back to `ready`" in the first sentence. A record stays in
   `ready` until its `Ack`, and there is no `inflight`.
+- It changes one word of the first sentence: "every file in `tmp`" becomes "every record in `tmp`". Anything else
+  there is left, counted and reported.
 - It takes `inflight` out of what the byte limit counts, in the second sentence.
 - It names the crash model: after a power cut each name is, on its own, in any state it had since its
   directory was last synced. This replaces the model under "Not measured". Under it, the move to `inflight`
   can lose an accepted message.
 
-The rest stays: a start deletes the files in `tmp`, and files that are being written count. SCR-042 also says
+The rest stays: a start clears `tmp`, and files that are being written count. SCR-042 also says
 what "at a start" means, that the directory synced is `ready`, and that a message whose `250` did not reach the
 sender can be delivered twice.
 

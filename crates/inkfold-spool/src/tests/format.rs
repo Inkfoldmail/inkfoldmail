@@ -651,6 +651,8 @@ fn names_of_t14a_are_left_alone_and_counted() {
     let expected = Recovered {
         removed: 0,
         foreign: 2,
+        taken_back: 0,
+        broken_lists: 0,
     };
     assert_eq!(found, expected);
     assert_eq!(spool.used_bytes().unwrap(), 5);

@@ -1,7 +1,9 @@
 use std::fmt;
 use std::io::{self, ErrorKind};
 
-/// What went wrong. It never names a file.
+use crate::ListName;
+
+/// What went wrong. No text of it names a file.
 #[derive(Debug)]
 pub enum Error {
     /// The byte limit is reached or the disk is full.
@@ -19,7 +21,7 @@ pub enum Error {
     /// `tmp` or `ready` is missing, is no directory or is on another file system than the other.
     BadDirectory,
     /// The caller's record is at fault: a header too long, parts too large for a frame, or parts that do not
-    /// match `lens`.
+    /// match `lens`. Or its message is: it has no record, or more than 100.
     BadRecord,
     /// The stored file is not whole, or not the record of its name. It is kept.
     Damaged,
@@ -27,6 +29,10 @@ pub enum Error {
     UnknownVersion,
     /// The budget of the check is used up. This says nothing about the file.
     OverBudget,
+    /// The disk failed at the read of the list of a message, a file in `tmp`. The spool does not open until an
+    /// operator removes that file. Its name comes from
+    /// [`ListName::for_operator_alert`] only.
+    UnreadableList { list: ListName, error: io::Error },
     /// Input or output failed. This says nothing about the file.
     Io(io::Error),
 }
@@ -55,6 +61,9 @@ impl fmt::Display for Error {
             Self::Damaged => "the record is damaged",
             Self::UnknownVersion => "the record has an unknown version",
             Self::OverBudget => "the budget is used up",
+            Self::UnreadableList { error, .. } => {
+                return write!(f, "the list of a message cannot be read: {error}");
+            }
             Self::Io(error) => return write!(f, "input or output failed: {error}"),
         })
     }

@@ -1,9 +1,14 @@
 #![forbid(unsafe_code)]
 #![no_main]
-//! Any bytes as frames of both directions: as they are, and with a right `len` in front, since random bytes
-//! rarely carry one. A frame that is accepted costs its bytes and has one form: written again it gives them.
+//! Any bytes as frames of both directions, on the link to the vault and on the socket of `edge-keyd`: as they
+//! are, and with a right `len` in front, since random bytes rarely carry one. A frame that is accepted costs
+//! its bytes and has one form: written again it gives them. The two readers of a first frame on the link take
+//! what the link's readers take, and nothing else.
 
-use inkfold_evp::{Budget, EdgeToVault, FrameError, VaultToEdge};
+use inkfold_evp::{
+    Budget, EdgeToVault, First, FrameError, Hello, KeydToSession, SessionToKeyd, VaultToEdge,
+    Welcome,
+};
 use libfuzzer_sys::fuzz_target;
 
 const BUDGET: usize = 1 << 21;
@@ -15,6 +20,52 @@ fn read(input: &[u8]) {
     let mut budget = Budget::new(BUDGET);
     let answer = VaultToEdge::read(input, &mut budget);
     check(input, &budget, answer, |frame, out| frame.write(out));
+    let mut budget = Budget::new(BUDGET);
+    let answer = SessionToKeyd::read(input, &mut budget);
+    check(input, &budget, answer, |frame, out| frame.write(out));
+    let mut budget = Budget::new(BUDGET);
+    let answer = KeydToSession::read(input, &mut budget);
+    check(input, &budget, answer, |frame, out| frame.write(out));
+}
+
+fn read_first(input: &[u8]) {
+    let by_read = match EdgeToVault::read(input, &mut Budget::new(BUDGET)) {
+        Ok(Some((EdgeToVault::Hello(hello), taken))) => Some((hello, taken)),
+        _ => None,
+    };
+    let mut budget = Budget::new(BUDGET);
+    let answer = Hello::read_first(input, &mut budget);
+    check_first(input, &budget, answer, by_read);
+    let by_read = match VaultToEdge::read(input, &mut Budget::new(BUDGET)) {
+        Ok(Some((VaultToEdge::Welcome(welcome), taken))) => Some((welcome, taken)),
+        _ => None,
+    };
+    let mut budget = Budget::new(BUDGET);
+    let answer = Welcome::read_first(input, &mut budget);
+    check_first(input, &budget, answer, by_read);
+}
+
+fn check_first<T: PartialEq>(
+    input: &[u8],
+    budget: &Budget,
+    answer: Result<First<T>, FrameError>,
+    by_read: Option<(T, usize)>,
+) {
+    let cost = BUDGET - budget.remaining();
+    match answer {
+        Ok(First::Frame(frame)) => assert!(by_read == Some((frame, cost))),
+        Ok(First::More(more)) => {
+            assert!(by_read.is_none());
+            assert_eq!(cost, 0);
+            assert!((1..=4).contains(&more));
+            assert!(input.len() + more <= 8);
+        }
+        Err(error) => {
+            assert!(by_read.is_none());
+            assert_ne!(error, FrameError::OverBudget);
+            assert!(cost <= input.len().min(8));
+        }
+    }
 }
 
 fn check<T>(
@@ -41,6 +92,9 @@ fn check<T>(
 
 fuzz_target!(|input: &[u8]| {
     read(input);
+    read_first(input);
     let len = u32::try_from(input.len()).unwrap();
-    read(&[&len.to_be_bytes(), input].concat());
+    let framed = [&len.to_be_bytes(), input].concat();
+    read(&framed);
+    read_first(&framed);
 });

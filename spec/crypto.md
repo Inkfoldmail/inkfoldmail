@@ -1,8 +1,10 @@
 # inkfoldmail: the cryptographic contract
 
-- Status: **draft**. Design artefact 4 of spec B11.3 ("`spec/crypto.md` and `vectors/`"). Nothing here is approved.
+- Status: **draft**. Design artefact 4 of spec B11.3 ("`spec/crypto.md` and `vectors/`"). Nothing here is approved,
+  except what is marked SCR-007, for disposable test keys only.
 - Date: 2026-12-28. Written against `main` at `6f512e4`, then compared with `44640cf`, whose changes
-  touch this file in two places (O-19 and section 6).
+  touch this file in two places (O-19 and section 6). Sections 3, 4.1 to 4.3, 4.12 and 5 to 9, and in section 2 the rows
+  K-03, K-05, K-13, K-18 and K-19, follow the accepted SCR-007, part 1, since 2026-12-29.
 - Reviewers owed: the CEO at gate G2 ("cryptographic specification and vectors", B11.2), and the human
   cryptographer of B6.9 before production use.
 
@@ -27,6 +29,7 @@ O-11, is accepted by the CTO for building with disposable test keys only, after 
 | Mark | Source | Weight |
 |---|---|---|
 | **S** | The text of `spec/SPEC.md` | The contract |
+| **SCR-007** | Part 1 of `scr/007-auth-keys-and-crypto.md` (Changes 1 to 8, 10 and 11), accepted by the CTO under the CEO's delegation | Decided for building with disposable test keys only. Not reviewed by a cryptographer, and that review may change these bytes. `spec/SPEC.md` is not edited yet |
 | **CEO** | A CEO decision in `docs/company/decisions.md` or the directive of 2026-12-28 | Decided; the spec text has not been changed yet |
 | **CTO** | A CTO decision in `adr/000-decisions.md` | Decided; the CEO may overturn it |
 | **R** | A decision record, in a part its banner does not cover | Proposed. `adr/README.md`: "**Nothing here is accepted.**" |
@@ -58,9 +61,9 @@ How to read the table:
 |---|---|---|---|---|---|---|---|---|
 | K-01 | ARK, account root key | 32 random bytes | not stated (O-42) | The account's devices | Wrapped once per factor; the wraps sit in `keyset.wrapped_arks` on the vault. V1 keeps one wrap, under the recovery secret, and the copy in each trusted device's key store (CEO, R) | `ark_version` exists; when it rises is not stated (O-12) | INV-3, INV-12 | S B6.1, B5.5; R ADR-017 p1 |
 | K-02 | Member's recovery secret | 24 BIP-39 words, 256 bits | The member's first device | The member, on paper | "No server and no device stores them" | Until a reset, which makes new words. Lost words cannot be replaced (CTO H34) | FR-6; CEO H29 | S B5.7, B6.7; R ADR-017 p3 |
-| K-03 | Recovery wrap key | Key for XChaCha20-Poly1305 | Derived from the words | Nobody; derived when needed | Not stored | As the words | INV-3 | S B6.1; R ADR-017 p3 (O-06, O-07) |
+| K-03 | Recovery wrap key | 32 bytes, key for XChaCha20-Poly1305 (SCR-007) | Derived from the words | Nobody; derived when needed | Not stored | As the words | INV-3 | S B6.1; R ADR-017 p3; SCR-007, Changes 7 and 8 (4.1, 4.12) |
 | K-04 | Recovery identity, TLS half | not stated (O-07) | Derived from the words, on a device | Derived when needed | Its public key is registered with the vault | As the words | Reaching the recovery endpoints | R ADR-009 p9 |
-| K-05 | Recovery identity, signing half | not stated (O-07) | Derived from the words, on a device | Derived when needed | Its public key is registered with the vault | As the words | Recovery calls; the call that activates an account | R ADR-009 p3, p9 |
+| K-05 | Recovery identity, signing half | Ed25519, from a 32-byte seed (SCR-007, Change 8) | Derived from the words, on a device | Derived when needed | Its public key is registered with the vault | As the words | Recovery calls; the call that activates an account | R ADR-009 p3, p9 |
 | K-06 | Member recovery key (`recovery_pub`) | Signature key; Ed25519 by B6.5 | Derived from the words, on a device | Derived when needed | Public half in the account's pin chain | As the words. "It signs resets and nothing else" | INV-16 | R ADR-001 p8, ADR-017 p3 |
 | K-07 | Device factor secret | not stated (O-08) | not stated (O-08) | One device | "the device keychain" | not stated (O-08) | Unlocking the ARK on a device | S B6.1 |
 | K-08 | Password | Chosen by the member | The member | The member | Never sent; OPAQUE | Replaced only with the recovery words (CTO H36) | FR-6 | S B5.7; CTO H36 |
@@ -68,13 +71,13 @@ How to read the table:
 | K-10 | OPAQUE session key | 64 bytes (code on branch) | Both ends of a login | Client and `vault-auth` | Memory | One login; its use after the login is not stated (O-35) | FR-6 | Branch `10-t21-opaque` |
 | K-11 | Passkey PRF output | not stated (O-05) | The authenticator | The device | Not stored | not stated (O-05) | Out of V1 (CTO H18) | S B5.7, B6.1 |
 | K-12 | AIK, account identity key | Ed25519 | The account's first device | Every device of the account | Wrapped under the ARK (O-09) | Rotated by a signature of the old key; replaced after a theft by a reset | INV-16 | S B6.10, B0.5; R ADR-001 p5, p8 |
-| K-13 | Device-list key | Ed25519 (B5.7: "Ed25519-signed") | not stated (O-11) | not stated (O-11) | Wrapped under the ARK | not stated (O-11). ADR-003 removes it: the AIK signs the list | FR-6 | S B6.1, B5.7 |
+| K-13 | Device-list key. **Does not exist** (SCR-007, Change 11): the AIK signs the list | none; the list is "Ed25519-signed" (B5.7), by the AIK | none | none | Nothing wraps one (SCR-007, Change 11) | none. ADR-003 removes it too | FR-6 | S B6.1, B5.7 |
 | K-14 | OpenPGP primary key | v6 Ed25519 | not stated (O-42) | Devices | Wrapped under the ARK (O-09) | not stated (O-42) | FR-2, FR-10 | S B6.4 |
 | K-15 | OpenPGP encryption subkey | RFC 9980 algorithm 35, ML-KEM-768+X25519 | not stated (O-42) | Devices; public half in the KeyBundle's `cert` | "old subkeys are retained under the ARK" | "Subkeys rotate yearly" | FR-2, INV-10 | S B6.4, B5.2 |
 | K-16 | OpenPGP compatibility subkey | X25519, optional (`compat_x25519`) | not stated (O-42) | As above | As above | "Subkeys rotate yearly" | FR-10. Default off, awaits the CEO (H8, O-19) | S B6.4, B5.2 |
 | K-17 | MEK, metadata HPKE key | HPKE key pair; the suite is not stated (O-15) | not stated (O-42) | Devices; public half is the KeyBundle's `mek_pub` | Wrapped under the ARK (O-09) | not stated (O-12) | INV-3 | S B0.5, B6.1, B5.1 |
-| K-18 | Index key | not stated (O-10) | not stated (O-10) | not stated (O-10) | Wrapped under the ARK | not stated (O-10) | not stated (O-10) | S B6.1 |
-| K-19 | Thread-HMAC key | not stated (O-27) | not stated (O-42) | Devices | Wrapped under the ARK (O-09) | not stated (O-12) | `thread_hint = HMAC(thread_key, root Message-ID)` | S B6.1, B8 |
+| K-18 | Index key | not stated (O-10) | not stated (O-10) | not stated (O-10) | Not defined, and nothing wraps one (SCR-007, Change 11) | not stated (O-10) | not stated (O-10) | S B6.1 |
+| K-19 | Thread-HMAC key | 32 bytes (SCR-007, Change 10). Its use is open (O-27) | not stated (O-42) | Devices | Wrapped under the ARK (O-09) | not stated (O-12) | `thread_hint = HMAC(thread_key, root Message-ID)` | S B6.1, B8 |
 | K-20 | Device key | Ed25519 | The device; not stated in those words (O-42) | That device. AF-25: Apple's Secure Enclave cannot hold it | not stated (O-42) | Until revoked; a new device makes a new one | INV-4; signs submissions (R ADR-018) | S B5.7; R ADR-018 p1 |
 | K-21 | Device certificate key | ECDSA P-256 | not stated (O-42) | That device | iOS fallback: a Keychain key (B5.11) | Certificate: "valid 90 days, renewed through `Device/renewCert` from day 60" | FR-15 | S B5.11 |
 | K-22 | Device push key | not stated (O-22) | not stated (O-22) | The device; public half in `push_pubs` | not stated (O-22) | not stated (O-22) | Previews; deferred from V1 (CEO H30) | S B5.2 step 6 |
@@ -159,22 +162,33 @@ The password of password-protected external mail (B8, FR-9) is not in the table.
 
 B6.2: "`inkfold-crypto` holds the only registry of labels." Where code can reach that registry is O-37.
 
-**Encoding.** Each label is the string as written, one byte for each ASCII character. The sources state no terminator,
-no length prefix and no padding for any label. The merged code of card T21 does the same for its label:
-`b"inkfoldmail/opaque/v1"`.
+**Encoding.** Each label is its ASCII bytes, with no terminator and no length prefix, and "is made of ASCII bytes `0x21` to
+`0x7E` only" (SCR-007, Change 1). The merged code of card T21 does the same for its label: `b"inkfoldmail/opaque/v1"`.
+
+**One role** (SCR-007, Change 6): "Each label has one role: the start of associated data or signed bytes, an HKDF `info`, an HPKE
+`info`, or a hash context. As an `info` or a context it is the whole input. The registry records the role." The roles of
+`thread-hmac` and `dir-hmac` (O-27) and how `edge-seal` is fed (O-13) are open, and the registry records them as open.
+
+**The list of B6.2** as Change 6 has it: `ark-wrap`, `ark-wrap/device`, `recovery/{wrap,sig,reset}`, `ark-key`,
+`ark-key/{openpgp,mek,thread-hmac,aik}`, `thread-hmac`, `envelope`, `push-preview`, `submission`, `feedback`, `dir-hmac` and
+`edge-seal`, each after `inkfoldmail/v1/`, and `inkfoldmail/opaque/v1`. `inkfoldmail/v1/recovery/tls` is reserved: "Nothing
+derives a key under it until its derivation is defined."
+
+**Withdrawn,** "and not to be used again for anything else": `inkfoldmail/v1/ark-wrap/{opaque,prf,recovery,org}` and
+`inkfoldmail/v1/prf-salt`.
 
 ### 3.1 Labels in the spec's text
 
-B6.2 writes the first five with braces: "`inkfoldmail/v1/ark-wrap/{opaque,prf,recovery,device,org}`".
+B6.2 writes L-02 to L-06 with braces: "`inkfoldmail/v1/ark-wrap/{opaque,prf,recovery,device,org}`".
 
 | # | Label | Separates | Feeds | State |
 |---|---|---|---|---|
-| L-01 | `inkfoldmail/v1/ark-wrap` | The ARK wrap from every other AEAD use | AAD prefix of the ARK wrap (B6.1) | In B6.1 only; B6.2 does not list it (O-03) |
-| L-02 | `inkfoldmail/v1/ark-wrap/opaque` | Wrap under the OPAQUE export key | HKDF `info` (B6.1) | Factor out of V1 (CEO H29); O-05 |
-| L-03 | `inkfoldmail/v1/ark-wrap/prf` | Wrap under a passkey PRF output | HKDF `info` (B6.1) | Factor out of V1 (CTO H18); O-05 |
-| L-04 | `inkfoldmail/v1/ark-wrap/recovery` | Wrap under the recovery key | HKDF `info` (B6.1) | ADR-017 on `main` (proposed) drops it and keeps `recovery/wrap` for the same job (O-06) |
-| L-05 | `inkfoldmail/v1/ark-wrap/device` | Wrap under the device keychain | HKDF `info` (B6.1) | O-08 |
-| L-06 | `inkfoldmail/v1/ark-wrap/org` | Wrap to the ORK | HPKE `info` (B5.10) | Out of V1 (CEO H10) |
+| L-01 | `inkfoldmail/v1/ark-wrap` | The ARK wrap from every other AEAD use | Start of the AAD of the ARK wrap (4.1) | In force. SCR-007 adds it to the list of B6.2 |
+| L-02 | `inkfoldmail/v1/ark-wrap/opaque` | Wrap under the OPAQUE export key | HKDF `info` (B6.1) | Withdrawn (SCR-007; CEO H29) |
+| L-03 | `inkfoldmail/v1/ark-wrap/prf` | Wrap under a passkey PRF output | HKDF `info` (B6.1) | Withdrawn (SCR-007; CTO H18) |
+| L-04 | `inkfoldmail/v1/ark-wrap/recovery` | Wrap under the recovery key | HKDF `info` (B6.1) | Withdrawn (SCR-007). `recovery/wrap` (L-16) does its job |
+| L-05 | `inkfoldmail/v1/ark-wrap/device` | Wrap under the device keychain | HKDF `info` (B6.1) | In the list, and nothing uses it: the device wrap is not accepted (O-08) |
+| L-06 | `inkfoldmail/v1/ark-wrap/org` | Wrap to the ORK | HPKE `info` (B5.10) | Withdrawn (SCR-007; CEO H10). B5.10 still names it; nobody may build it |
 | L-07 | `inkfoldmail/v1/thread-hmac` | The thread hint | not stated: B8 gives `HMAC(thread_key, root Message-ID)` with no label (O-27) | In force |
 | L-08 | `inkfoldmail/v1/envelope` | The metadata envelope | HPKE `info` (B5.2 step 3) | In force |
 | L-09 | `inkfoldmail/v1/push-preview` | A notification preview | HPKE `info` (B5.2 step 6) | Deferred from V1 (CEO H30) |
@@ -182,21 +196,32 @@ B6.2 writes the first five with braces: "`inkfoldmail/v1/ark-wrap/{opaque,prf,re
 | L-11 | `inkfoldmail/v1/feedback` | Spam feedback to the edge | not stated; B5.1 says clients "seal" it | Deferred from V1 (CEO H30) |
 | L-12 | `inkfoldmail/v1/dir-hmac` | The address lookup | not stated: B5.1 gives `HMAC-SHA256(dir_key, normalised address)` with no label (O-27) | O-27 |
 | L-13 | `inkfoldmail/v1/edge-seal` | The seal on a stored message | BLAKE3 `derive_key` context (B5.2 step 7) | O-13 |
-| L-14 | `inkfoldmail/v1/prf-salt` | The WebAuthn PRF salt | Prefix of a SHA-256 input (B5.7) | Out of V1 (CTO H18) |
+| L-14 | `inkfoldmail/v1/prf-salt` | The WebAuthn PRF salt | Prefix of a SHA-256 input (B5.7) | Withdrawn (SCR-007; CTO H18). B5.7 still names it; nobody may build it |
 | L-15 | `inkfoldmail/opaque/v1` | The login protocol | OPAQUE context (B5.7) | In force; built and merged, card T21 |
+
+Added by SCR-007, Changes 6, 7, 8 and 10, beside L-16, L-18 and L-19 below:
+
+| # | Label | Separates | Feeds | State |
+|---|---|---|---|---|
+| L-51 | `inkfoldmail/v1/ark-key` | A key wrapped under the ARK from every other AEAD use | Start of the AAD (4.2) | In force |
+| L-52 | `inkfoldmail/v1/ark-key/openpgp` | The key that wraps the OpenPGP secret key | HKDF `info` (4.2) | In force |
+| L-53 | `inkfoldmail/v1/ark-key/mek` | The key that wraps the MEK | HKDF `info` (4.2) | In force |
+| L-54 | `inkfoldmail/v1/ark-key/thread-hmac` | The key that wraps the thread-HMAC key | HKDF `info` (4.2) | In force |
+| L-55 | `inkfoldmail/v1/ark-key/aik` | The key that wraps the AIK | HKDF `info` (4.2) | In force |
 
 ### 3.2 Labels from proposed records, outside their banners (mark R)
 
-These are not in B6.2. They join the registry only when the CEO accepts the records and SCR-007.
+L-16, L-18 and L-19 are in force through SCR-007 and L-17 is reserved by it. The others are not in B6.2, and each joins the
+registry only when an accepted change request adds it.
 
 **Derivation and HPKE labels**
 
 | # | Label | Separates | Feeds | Record |
 |---|---|---|---|---|
-| L-16 | `inkfoldmail/v1/recovery/wrap` | The key that wraps the ARK | "derived from them, each under its own label"; the function is not stated (O-07) | ADR-017 p3 |
-| L-17 | `inkfoldmail/v1/recovery/tls` | Recovery identity, TLS half | "HKDF labels" (O-07) | ADR-009 p9 |
-| L-18 | `inkfoldmail/v1/recovery/sig` | Recovery identity, signing half | "HKDF labels" (O-07) | ADR-009 p9 |
-| L-19 | `inkfoldmail/v1/recovery/reset` | The member recovery key | As `recovery/wrap` (O-07) | ADR-001 p8 |
+| L-16 | `inkfoldmail/v1/recovery/wrap` | The key that wraps the ARK | HKDF `info` (4.1, 4.12) | **In force** by SCR-007, Changes 6 to 8; ADR-017 p3 |
+| L-17 | `inkfoldmail/v1/recovery/tls` | Recovery identity, TLS half | Nothing: reserved (O-07) | SCR-007, Change 6; ADR-009 p9 |
+| L-18 | `inkfoldmail/v1/recovery/sig` | Recovery identity, signing half | HKDF `info` (4.12) | **In force** by SCR-007, Changes 6 and 8; ADR-009 p9 |
+| L-19 | `inkfoldmail/v1/recovery/reset` | The member recovery key | HKDF `info` (4.12) | **In force** by SCR-007, Changes 6 and 8; ADR-001 p8 |
 | L-20 | `inkfoldmail/v1/invite/sig` | Invite signing key | "HKDF label" (O-28) | ADR-001 p2 |
 | L-21 | `inkfoldmail/v1/invite/tls` | Invite TLS key | "HKDF label" (O-28) | ADR-009 p1 |
 | L-22 | `inkfoldmail/v1/link/sig` | Link signing key | "HKDF labels" (O-28) | ADR-009 p8 |
@@ -260,7 +285,6 @@ None is invented here.
 
 | Use | Open row |
 |---|---|
-| Keys wrapped under the ARK | O-09 |
 | The two key pairs derived from the owner's words | O-30 |
 | The ARK sealed to a hand-over key | O-28 |
 | The signature on client-made mail (sent copies, drafts, imports) | O-20 |
@@ -272,62 +296,127 @@ None is invented here.
 | The APNs token sealed to the relay, and the vault's signed relay requests | O-32 |
 | The address commitment | O-27 |
 
-**An observation for the reviewer, not a rule.** Some labels are the start of others: `…/v1/ark-wrap` and
-`…/v1/ark-wrap/opaque`; `…/sig/submission` and `…/sig/submission-key`. The label itself carries no length prefix. Whether
-the bytes that follow always keep such a pair apart depends on O-01 and O-02. It is on the checklist of section 7.
+**Labels that start other labels.** Some do: `…/v1/ark-wrap` and `…/v1/ark-wrap/device`; `…/v1/ark-key` and its four;
+`…/sig/submission` and `…/sig/submission-key`. SCR-007, Change 1: "After a label comes either the end of the input or an `LP`, whose
+first byte is zero for any field shorter than 2^56 bytes", and no label holds a zero byte, "so a label followed by fields can never
+be read as a longer label". The argument is on the checklist of section 7.
 
 ## 4. Constructions
 
 Each entry gives the inputs, the steps, the output and the failure cases that the sources state. "Exact" at the end
 says whether two engineers would get the same bytes from the quoted text alone. "No" always names the open rows.
 
-`‖` is concatenation. `LP(x)` is the length of `x` as a u64, followed by `x`. Its byte order is O-01.
+`‖` is concatenation. `LP(x)` is "the number of bytes in `x`, as an unsigned 64-bit big-endian integer (8 bytes), followed by the
+bytes of `x`" (SCR-007, Change 1). That holds for 4.1, 4.2, 4.12 and section 5. The byte order of the `LP` in the edge seal
+(4.8) is still open (O-01).
 
-### 4.1 Wrapping the ARK under a factor (S, B6.1)
+### 4.1 Wrapping the ARK (S, B6.1; SCR-007, Changes 3, 4, 6 and 7)
 
-> Each wrap uses XChaCha20-Poly1305 under `HKDF-SHA256(factor_secret, salt = account_uuid, info = label)`, with
-> `aad = "inkfoldmail/v1/ark-wrap" ‖ account_uuid ‖ factor_kind ‖ factor_id ‖ ark_version`.
+For disposable test keys only. Not reviewed by a cryptographer.
 
-Inputs: the ARK (32 bytes), `factor_secret`, `account_uuid`, `factor_kind`, `factor_id`, `ark_version`.
+**Factors:** "the recovery key and the device keychain. No other factor wraps the ARK at rest in V1". How the device keychain keeps
+the ARK "is not defined yet, and nothing builds it until it is" (O-08). So one wrap can be built: the recovery wrap.
 
-1. `key = HKDF-SHA256(ikm = factor_secret, salt = account_uuid, info = label)`. `label` is the
-   `inkfoldmail/v1/ark-wrap/…` string of the factor (section 3.1). The output length is not written in the spec. The
-   cipher takes a 32-byte key.
-2. `nonce` = 24 random bytes (section 4.3).
-3. `aad` as quoted.
-4. `ct = XChaCha20-Poly1305.Seal(key, nonce, aad, plaintext)`. In B6.1 the plaintext is the ARK. ADR-017 p3 (R) adds
-   the roster fingerprint and the install identity key to it for the recovery wrap (O-06).
-5. Store the wrap in `keyset.wrapped_arks`. Its layout is not stated (O-04).
+| Input | Recovery wrap |
+|---|---|
+| `factor_secret` | "The 32 bytes of entropy behind the recovery words" (4.12) |
+| `label` | `inkfoldmail/v1/recovery/wrap` |
+| `layout` | "The one byte `0x01`, the first byte of the stored wrap" |
+| `account_uuid` | "The 16 bytes of the account's UUID" |
+| `factor_kind` | "The 8 ASCII bytes `recovery`" |
+| `factor_id` | "The empty byte string, so its `LP` is eight zero bytes. It is not an absent field" |
+| `ark_version` | u32, 4 bytes, big-endian. "`ark_version` is 1 for an account's first ARK. A reader refuses 0" |
 
-Failure: the spec names no error. An AEAD open that fails gives no plaintext.
+**Seal.**
 
-Factors in B6.1: "the OPAQUE export key, a passkey PRF output, the recovery key, the device keychain, and optionally
-the ORK (an HPKE wrap, B5.10)". Factors in V1 by decision: a trusted device and the recovery secret only (O-05).
+1. `key = HKDF-SHA256(ikm = factor_secret, salt = account_uuid, info = label)`, "extract, then expand to 32 bytes". The salt is the
+   16 bytes, without a prefix.
+2. `nonce`: 24 bytes (4.3).
+3. `aad = "inkfoldmail/v1/ark-wrap" ‖ LP(layout) ‖ LP(account_uuid) ‖ LP(factor_kind) ‖ LP(factor_id) ‖ LP(ark_version)`: 92 bytes.
+4. `plaintext = LP(ark) ‖ LP(roster_fingerprint) ‖ LP(identity_pub)`, "three fields of 32 bytes, 120 bytes in all".
+   `roster_fingerprint` is "the SHA-256 of the owner roster that the wrapping device has pinned, taken over the roster's signed bytes
+   without the signatures", and `identity_pub` is "the install's Ed25519 identity key that the device has pinned". The wrap code
+   takes both as 32 opaque bytes.
+5. `ct` = XChaCha20-Poly1305 of `plaintext` under `key`, `nonce` and `aad`: the ciphertext, then its 16-byte tag, 136 bytes.
+6. The stored wrap, `WrappedArk`, is `0x01 ‖ LP(factor_kind) ‖ LP(factor_id) ‖ LP(ark_version) ‖ LP(nonce) ‖ LP(ct)`: 213 bytes. The
+   `account_uuid` is not in it.
 
-Rule that binds the code: "ARK unwrap code is never linked into a vault binary" (B4, INV-3).
+HKDF-SHA256 is that of RFC 5869, and XChaCha20-Poly1305 that of draft-irtf-cfrg-xchacha-03. Both texts are pinned (section 6).
 
-**Exact: no.** O-01, O-02, O-03, O-04, O-06, O-07, O-08.
+**Open.** The caller gives the `account_uuid`, the `factor_kind`, the `factor_id` and the lowest `ark_version` that it accepts, "which
+is 1 when it knows no better. None of the four may be left out."
 
-### 4.2 Wrapping other keys under the ARK (S, B6.1)
+1. "Before opening, the reader refuses, in this order: input longer than the largest layout; any other first byte; everything B6.12
+   refuses; a `factor_kind` or `factor_id` that is not the caller's; an `ark_version` of 0 or below the caller's lowest; a `nonce`
+   that is not 24 bytes; a `ct` of another length." Each is `Refused`.
+2. It opens the wrap with associated data built from the caller's `account_uuid`, `factor_kind` and `factor_id` and from the
+   `ark_version` in the stored bytes.
+3. "A plaintext that opens and does not have the stated form counts as a failure to open."
+4. It returns the three fields together, with that `ark_version`, "and applies no other rule to a version".
 
-> 32 random bytes. It wraps the OpenPGP secret key, the MEK, the index key, the device-list key, the thread-HMAC key
-> and the AIK (E-3).
+**Errors.** `Refused` before opening, and `Open` for a failure to open. "Neither error carries data, the second does not say why, and
+neither gives any plaintext." A sealer refuses with `Refused` "any input that its reader would refuse", and has two more:
+`Randomness` and `Seal`.
 
-That sentence is all there is. The text on "each wrap" describes a wrap under a factor. No source gives a key
-derivation, label, AAD or layout for a key wrapped under the ARK.
+*Reading* (CTO ruling of 2026-12-29 on card T03c): Change 7's test line says that "a plaintext of another length gives `Open`". A
+`ct` of another length is `Refused` by step 1, so that line is about a plaintext of the right total length whose inner lengths are wrong.
 
-**Exact: no.** O-09, and O-10 for the index key. O-01 and O-02 too, if O-09 is answered with length-prefixed fields.
+**No rollback protection.** "The vault can keep an old `WrappedArk` or an old `WrappedKey` and serve it again. It opens cleanly, with
+no error." No code may add a rule of its own (O-12).
 
-### 4.3 Nonces (S, B6.3)
+Rule that binds the code: "ARK unwrap code is never linked into a vault binary" (B4, INV-3; O-37).
+
+**Exact: yes** for the recovery wrap. Not defined: the device wrap (O-08), how `wrapped_arks` holds a wrap (SCR-006), and where a
+caller learns the true lowest version (O-12).
+
+### 4.2 Wrapping other keys under the ARK (S, B6.1; SCR-007, Changes 10 and 11)
+
+For disposable test keys only. Not reviewed by a cryptographer.
+
+"It wraps the OpenPGP secret key, the MEK, the thread-HMAC key and the AIK. The AIK also signs the device list: there is no
+separate device-list key. An index key is not defined, and nothing wraps one until it is." "The ARK is never an encryption key
+itself."
+
+| `key_type` (ASCII) | `label` | Plaintext | AAD | `ct` | Stored |
+|---|---|---|---|---|---|
+| `openpgp` | `inkfoldmail/v1/ark-key/openpgp` | "One OpenPGP transferable secret key: binary, not armoured, with no passphrase, holding the primary key and every subkey, the retired ones included" | 94 | plaintext + 16 | plaintext + 96 |
+| `mek` | `inkfoldmail/v1/ark-key/mek` | "The HPKE suite number of B6.6 as a big-endian u16, then the 32-byte private key: 34 bytes" | 90 | 50 | 126 |
+| `thread-hmac` | `inkfoldmail/v1/ark-key/thread-hmac` | "The key: 32 bytes" | 98 | 48 | 132 |
+| `aik` | `inkfoldmail/v1/ark-key/aik` | "The 32-byte Ed25519 private key (seed)" | 90 | 48 | 124 |
+
+**Seal.** `key = HKDF-SHA256(ikm = ARK, salt = account_uuid, info = label)`, as in 4.1.
+`aad = "inkfoldmail/v1/ark-key" ‖ LP(layout) ‖ LP(account_uuid) ‖ LP(key_type) ‖ LP(key_version) ‖ LP(ark_version)`. The stored key,
+`WrappedKey`, is `0x01 ‖ LP(key_type) ‖ LP(key_version) ‖ LP(ark_version) ‖ LP(nonce) ‖ LP(ct)`, "with the same rules as a
+`WrappedArk`", its errors included. Both versions are u32. "`key_version` is 1 for an account's first key of a type and rises by one
+each time that type's plaintext changes. A reader refuses 0."
+
+**Open.** The caller gives the `account_uuid`, the `key_type`, the ARK with its `ark_version`, and the lowest `key_version` it accepts,
+"which is 1 when it knows no better. None of them may be left out." The reader refuses with `Refused` "an `ark_version` that is not the
+ARK's and a `key_version` of 0 or below the caller's lowest". It returns the key with its `key_version`. "After opening a `mek`, a suite
+number that B6.6 does not list counts as a failure to open (`Open`), and no key is returned."
+
+**The largest `openpgp`** is "a number that the card states, and the caller's budget applies": card T03c states it.
+
+A `WrappedArk` and a `WrappedKey` "both start with `0x01`, so storage must tell them apart".
+
+**Exact: yes** for the four types. Not defined: an index key (O-10), where the vault keeps these (SCR-006), and what happens when two
+devices write the same `key_version` (SCR-006).
+
+### 4.3 Nonces (S, B6.3; SCR-007, Change 5)
 
 > Random 192-bit nonces for XChaCha20. One message per HPKE context: the API exposes only `seal_once`.
 
-1. Every XChaCha20-Poly1305 seal draws a new random 24-byte nonce.
-2. Every HPKE seal makes a new encapsulation. The merged module has no way to use one twice.
-3. Failure, for HPKE as merged: no randomness is `HpkeError::Randomness`, and nothing is sealed. The spec states neither the
-   source of the randomness nor this failure for XChaCha20.
+1. Every XChaCha20-Poly1305 seal takes "24 bytes drawn directly from the operating system's random source (in a browser, the
+   browser's cryptographic one) and not through a library's generator, drawn again for every seal and never supplied by a caller".
+2. "If that source fails, nothing is sealed. `inkfold-crypto` then returns an error": `Randomness`.
+3. Every HPKE seal makes a new encapsulation. The merged module has no way to use one twice. No randomness is
+   `HpkeError::Randomness`, and nothing is sealed.
+4. "The ARK and every other random key come directly from the same source, with one exception: the HPKE module draws through its
+   library's generator, which is seeded from that source." That generator is an HMAC-DRBG, which B6 does not name.
+5. "No feature and no public function takes a nonce." A known-answer test fixes it through a function that only the crate's own
+   tests can reach.
 
-**Exact: yes** for the size, and that the nonce is random. Where the nonce is stored is O-04.
+**Exact: yes.** The nonce is stored beside the ciphertext (4.1, 4.2).
 
 ### 4.4 HPKE (S, B6.6; built and merged, card T04)
 
@@ -497,20 +586,29 @@ Failure: a destroyed or unknown key gives `OutStatus {failed, key-expired}` (R A
 
 **Exact: no.** O-23.
 
-### 4.12 Recovery kit and recovery secret (S, B6.7, B5.7; R, ADR-017)
+### 4.12 Recovery kit and recovery secret (S, B6.7, B5.7; SCR-007, Change 8; R, ADR-017)
 
 > A client-generated PDF with the words, the account id, the install name and a QR code. Optional Shamir 2-of-3.
 
-1. The first device makes 24 BIP-39 words (256 bits).
-2. S: the words "unwrap the ARK". R: three things come from the words. They are the wrap key, the recovery identity in
-   two halves, and the member recovery key. Each has its own label (section 3.2).
-3. R: enrolment ends only after the member has entered the words again and they have reproduced those keys.
-4. R: the sheet "also carries the account id and the host".
+**The secret** (SCR-007). It "is the 32 bytes of entropy that the 24 words encode in BIP-39, with its English word list. It is not the
+64-byte BIP-39 seed, and there is no passphrase. An unknown word, a count other than 24 or a wrong checksum is refused before
+anything is derived. The member's first device draws the 32 bytes at random."
 
-ADR-017 lists "B6.7, the optional Shamir split" among the text that the decision against organisation recovery changes.
-What is in the QR code is not stated.
+**What comes from it** (SCR-007), each by `HKDF-SHA256(ikm = the 32 bytes, salt = account_uuid, info = label)`, expanded to 32 bytes:
 
-**Exact: no.** O-07, O-06.
+| Label | The 32 bytes are |
+|---|---|
+| `inkfoldmail/v1/recovery/wrap` | "The XChaCha20-Poly1305 key of the recovery wrap itself" (4.1), and not a `factor_secret` |
+| `inkfoldmail/v1/recovery/sig` | "The Ed25519 private key (seed) that signs recovery calls and the call that activates the account" |
+| `inkfoldmail/v1/recovery/reset` | "The Ed25519 private key (seed) of the member recovery key. Its public key is `recovery_pub`" |
+
+**The rest is proposed (R).** Enrolment ends only after the member has entered the words again and they have reproduced those keys.
+The sheet "also carries the account id and the host". ADR-017 lists "B6.7, the optional Shamir split" among the text that the
+decision against organisation recovery changes. What is in the QR code is not stated.
+
+**Exact: yes** for the three derivations from the 32 bytes. For disposable test keys only; not reviewed by a cryptographer. Still open,
+all in O-07: the key for `recovery/tls`; which typed words two clients accept, and the copy of the word list; and where the
+first device gets `account_uuid`.
 
 ### 4.13 The backup of the install identity key (R, ADR-007 p7)
 
@@ -596,21 +694,42 @@ What the sources state:
 |---|---|---|
 | Wire structures | postcard, for EVP frames, the envelope plaintext and the Directory | S B5.1, B5.2, B5.3 |
 | `LP` in the edge seal | "a u64 length prefix"; no byte order | S B5.2 |
-| `LP` in the other signatures | big-endian u64 | R ADR-003 p2 |
+| `LP` in B6.1 and B6.12: every wrap, and every object that is a label and fields | big-endian u64 | SCR-007, Change 1 |
 | `epoch` in a preview signature | big-endian u32 | R ADR-010, deferred |
 | Integers in `"VE"` | `u16`; no byte order | S B5.2 |
 | Addresses before hashing | lower-case ASCII; "for SMTPUTF8 addresses, NFC-normalised U-labels". R adds: strip the `+tag` first | S B5.1; R ADR-013 p3 |
 | Stored bytes | A signed object is relayed "unchanged" and carried as `signed: Vec<u8>` | S B5.3 |
+| Signed objects | "stored and sent as the bytes that were signed, with the signature beside them". A verifier checks the bytes it received, reads the fields from them, and "never encodes the object again" | SCR-007, Change 2 |
+
+**How a field becomes bytes** (SCR-007, Change 2; the new B6.12). "Where this specification defines associated data or signed bytes as a
+label and fields, the bytes are `label ‖ LP(field 1) ‖ LP(field 2) ‖ …`, with the fields in the order that the object's definition
+lists them. Every field has its own prefix." The envelope's associated data, the input of the edge seal and any signature whose
+form an outside standard fixes keep their own form.
+
+| Field | Bytes |
+|---|---|
+| Byte string, key, hash, signature, ciphertext | As it is |
+| UUID or 16-byte id | Its 16 bytes, in the order in which the text form shows them |
+| Unsigned integer | Big-endian, at the width that the object's definition states |
+| Boolean | One byte, `0x00` or `0x01`. **Open: no accepted text says which one is true.** Nothing with a boolean may be written before an amendment to SCR-007 |
+| Text, and a name out of a fixed set | UTF-8, with no terminator. The encoder does not normalise it |
+| A file, such as the TOML configuration | The bytes of the file |
+| A field that may be absent | One byte `0x00` if absent. If present, `0x01` followed by the field's bytes |
+| List | `LP(item 1) ‖ LP(item 2) ‖ …`, in the order of the list. An empty list is zero bytes |
+| Nested structure | `LP(field 1) ‖ LP(field 2) ‖ …`, with no label |
+
+There is no signed integer. The reader's rules (the label first, a budget in bytes and in fields, the list of refusals) are in
+Change 2. Built and merged, card T03b: `crates/inkfold-crypto/src/fields.rs`.
 
 What this file needs from `spec/wire/*.rs`, which is not written:
 
 1. The postcard form of the routing record, field by field, because its bytes are an AAD (4.7).
 2. The postcard form of the envelope plaintext, with its limits (AF-32 proposes 64 KiB).
-3. How a signed object is carried: whether `signed` holds the bytes that were signed plus the signature, or a structure
-   from which a verifier builds the signed bytes again (O-02).
-4. The byte form of `account_uuid`, `device_id`, `submission_id` and `delivery_id`. The spec writes some as `[u8; 16]` and
-   some as `Uuid`.
-5. The container for wrapped keys (O-04).
+3. How a signature travels beside the signed bytes: SCR-007 leaves it to each object's definition.
+4. The byte form of `submission_id` and `delivery_id` outside the objects of B6.12. The spec writes some ids as `[u8; 16]` and
+   some as `Uuid`. In B6.12 an id is its 16 bytes.
+5. Nothing for `WrappedArk` and `WrappedKey`: `spec/wire/` "repeats the two layouts and does not define them again" (4.1, 4.2).
+   How the column holds them is SCR-006's.
 6. The plaintext of a submission (O-23).
 
 ## 6. Test vectors owed
@@ -622,12 +741,13 @@ What this file needs from `spec/wire/*.rs`, which is not written:
 - `hpke/xwing-11-appendix-C.txt`: the KEM alone.
 - `opaque/rfc9807.txt`: OPAQUE (card T21).
 - `pgp/`: the three files of RFC 9980 A.1 (card T06).
+- `hkdf/rfc5869.txt`: HKDF, with the SHA-256 cases 1 to 3 of its appendix A (card T03c).
+- `xchacha20poly1305/draft-irtf-cfrg-xchacha-03.txt`: XChaCha20-Poly1305, with the example of its appendix A (card T03c).
 
 | Construction | Published vectors | Own vectors, and the check on them |
 |---|---|---|
 | HPKE (4.4) | Pinned; pass on aarch64 macOS and x86-64 Linux (T04). B6.8 also names Wycheproof `hpke_mlkem*`: not pinned, and nobody has checked that they exist (O-41) | None needed |
-| ARK wrap (4.1) | None can exist for the whole. The parts, HKDF-SHA256 and XChaCha20-Poly1305, have published vectors that B6.8 does not name and nobody has pinned (O-41) | `vectors/ark.json`: one for each factor in V1; a changed byte in each AAD field; a wrong label. The cross-check is not stated (O-41) |
-| Keys under the ARK (4.2) | None | Blocked by O-09 |
+| ARK wrap (4.1), keys under the ARK (4.2), recovery keys (4.12) | None can exist for the whole. The parts have: HKDF-SHA256 and XChaCha20-Poly1305, pinned | `vectors/ark.json`, made by `vectors/ark.py` from a seed in `vectors/public-seeds.txt`. The script shares no code with the product and first checks itself against the pinned texts (O-41) |
 | Content (4.5) | RFC 9980 Appendix A.1: pinned | Every content blob "MUST decrypt with Sequoia `sq` ≥ 1.4", built with the OpenSSL or the pure-Rust backend (`spec/facts.md`, D11). With `sqop` only so far |
 | Envelope (4.6) | None | `vectors/envelope.json`. The seal is random, so a vector fixes an input to `open`, or the sender's randomness |
 | Routing record (4.7) | None | `vectors/routing.json` |
@@ -654,7 +774,7 @@ on `inkfold-crypto`.
 
 The list of B6.9, against this file.
 
-- [ ] ARK wrapping and its AAD: 4.1, 4.2; O-03, O-09, O-05.
+- [ ] ARK wrapping and its AAD: 4.1, 4.2, and the points that SCR-007 names for this review: the bare label as `info`, a cipher that does not commit to its key, and a salt that the vault may choose.
 - [ ] Envelope AAD binding: 4.6, 4.7; O-15.
 - [ ] Use of the X-Wing draft: 4.4; O-36.
 - [ ] Split-PKESK storage and what shredding achieves: 4.5. R-37 adds that shredding leaves the envelope.
@@ -674,82 +794,55 @@ Added by the records and by this file:
 - [ ] Keys derived from the recovery words, the owner's words, an invite and a link: O-07, O-30, O-28.
 - [ ] The TPM policy: O-25.
 - [ ] Encryption that stays on the edge: O-26.
+- [ ] The HMAC-DRBG of the HPKE library, through which that module draws its keys and encapsulations: 4.3 (SCR-007, Change 5).
 
 ## 8. Open
 
 Each row has the passages, the options, a recommendation and the cards it blocks. **A recommendation is the drafter's
 judgment and not a decision.** "Blocks" means: that part of the card cannot be built to its final bytes.
 
+"**Answered**" means by SCR-007, part 1, as accepted on 2026-12-28: for disposable test keys only, and not reviewed by a
+cryptographer. Such a row keeps its number and says what is still open under it.
+
 ### 8.1 Encodings
 
 #### O-01: the byte order of `LP`
-- *Passages.* B5.2: "`LP` is a u64 length prefix". ADR-003 p2 (proposed): "a big-endian u64 followed by `x`", and
-  "`spec/crypto.md` fixes one order for every use".
-- *Options.* (a) Big-endian everywhere. (b) Little-endian everywhere. (c) A different order for the edge seal.
-- *Recommendation.* (a). It is the only order any source names. This draft may not fix it.
-- *Blocks.* T13, T33, T22, T16 (fsck), T30, and any test vector with a signature.
+- **Answered** for B6.1 and B6.12, Change 1: big-endian (section 4).
+- *Still open.* The `LP` of the edge seal, B5.2 step 7: "is not fixed here". SCR-004 decides it, with O-13. SCR-007 notes that two orders for one name would be a
+  trap (*judgment*).
+- *Blocks.* T13.
 
 #### O-02: how a field becomes bytes before `LP`
-- *Passages.* ADR-003 p2 gives `label ‖ LP(field) ‖ …` and "Each field has its own length prefix". No text says how an
-  integer, a UUID, an absent field, a list (`push_pubs`, `owners`, `recipients`) or a nested body (a grant's `body`) is
-  written. A `config` is TOML. EVP carries signed objects as `signed: Vec<u8>`.
-- *Options.* (a) A table of field encodings here, with a rule for lists and absent fields. (b) Each field is its postcard
-  encoding. (c) Sign the whole postcard body as one field, which ruling X-27 point 4 rejects ("The older form, one prefix
-  over the whole payload, goes").
-- *Recommendation.* (a), written together with `spec/wire/*.rs`. A verifier should check the bytes it received and not
-  encode the object again.
-- *Blocks.* T33, T22, T13, T15, T27 (configuration), T30, T34, T37, T24.
+- **Answered**, Change 2: the table and the reader's rules (section 5).
+- *Still open.* Which byte of a boolean is true: an amendment to SCR-007 is owed. The field list of every signed object (O-40).
+- *Blocks.* Any object with a boolean. The signed objects wait for O-40.
 
 ### 8.2 The ARK and what it wraps
 
 #### O-03: the AAD of the ARK wrap
-- *Passages.* B6.1: "`aad = "inkfoldmail/v1/ark-wrap" ‖ account_uuid ‖ factor_kind ‖ factor_id ‖ ark_version`". AF-14: "The
-  ARK wrap's associated data joins fields with no length prefixes, and `factor_id` has no fixed length, so two different
-  inputs can produce the same bytes."
-- *Silent on.* The values and width of `factor_kind`; what `factor_id` is for each factor; the width and order of
-  `ark_version`; the byte form of `account_uuid`. The label is missing from B6.2.
-- *Options.* (a) Keep the B6.1 form and fix a width for every field. (b) AF-14's rule: "a label followed by
-  length-prefixed fields". (c) Add an explicit version of the AAD layout as well.
-- *Recommendation.* (b), the same rule as the signatures. It changes B6.1, so it needs SCR-007.
-- *Blocks.* T03 (the wrap and its vectors), T22.
+- **Answered**, Change 3 (4.1).
+- *For the cryptographer.* The bare label as HKDF `info`, against finding AF-14; a cipher that does not commit to its key; a salt that the vault may choose.
 
 #### O-04: the layout of a stored wrap
-- *Passages.* B5.5: "`wrapped_arks BLOB NOT NULL`". B6.3: "Random 192-bit nonces". Nothing says where the nonce sits, how
-  several wraps share the column, or how a reader learns the factor, its id and `ark_version`.
-- *Options.* (a) One versioned structure in `spec/wire/`. (b) One row for each wrap in `account.sql`.
-- *Recommendation.* (a) if V1 keeps one wrap for each account; the schema then does not change.
-- *Blocks.* T03, T16, T22.
+- **Answered**, Changes 4 and 5: `WrappedArk`, its reader, its errors and its nonce (4.1, 4.3).
+- *Still open.* How the column `wrapped_arks` holds no wrap, or one that was set aside, and how storage tells a `WrappedArk` from a `WrappedKey`: SCR-006.
+- *Blocks.* T16, T22.
 
 #### O-05: which factors exist
-- *Passages.* B6.1 lists five. The CEO (2026-12-28): "A password alone cannot unlock historical mail or enrol a trusted
-  device" (H29) and no organisation recovery in V1 (H10). The CTO: passkey unlock is out of V1 (H18). ADR-017 p1
-  (proposed): "in the key store of each trusted device, and wrapped under the member's recovery secret".
-- *Conflict.* The spec's text still has the OPAQUE, PRF and ORK wraps. The first part of SCR-007
-  (`scr/007-auth-keys-and-crypto.md`, a draft) proposes the new text for B6.1 and B6.2.
-- *Options.* (a) T03 builds the recovery and device wraps only. (b) T03 builds all five as B6.1 says.
-- *Recommendation.* (a). The decisions are made; only the spec's text is behind.
-- *Blocks.* T03 (its scope), T21 and T22 (no use of the export key), T36 (no V1 work).
+- **Answered**, Change 6: "the recovery key and the device keychain", and no other factor at rest in V1. The text of `spec/SPEC.md` still has the
+  others. Nobody may build them.
+- *Still open.* How the device keychain keeps the ARK (O-08).
 
 #### O-06: the recovery wrap has two labels and two plaintexts
-- *Passages.* B6.2: `inkfoldmail/v1/ark-wrap/recovery`. ADR-017 p3: "a key that wraps the ARK
-  (`inkfoldmail/v1/recovery/wrap`)". B6.1 wraps the ARK alone. ADR-017 p3: "The wrap of the ARK also carries, inside the
-  authenticated plaintext, the roster fingerprint and the install identity key that the first device pinned."
-- *Not clear.* Whether `recovery/wrap` replaces the B6.2 label, or makes a `factor_secret` that then goes through B6.1
-  under the B6.2 label. ADR-017 on `main` (proposed) keeps `ark-wrap/device` only, so `ark-wrap/recovery` goes.
-- *Options.* (a) `recovery/wrap` replaces `ark-wrap/recovery`. (b) Two steps, both labels. (c) Keep B6.2's label.
-- *On `main`.* ADR-017 drops `ark-wrap/recovery` in its table of owed changes. SCR-007 part 1 follows that text and so marks the label as restated.
-- *Recommendation.* None on the label: it is the cryptographer's choice. On the plaintext: a layout in `spec/wire/`.
-- *Blocks.* T03, T22, T37.
+- **Answered**, Changes 6 and 7: `recovery/wrap` is the only label, `ark-wrap/recovery` is withdrawn, and the plaintext has three fields (4.1).
+- *For the cryptographer.* "whether one recovery secret makes one recovery wrap, so that a new ARK or new pinned values need new words. Nothing here says so."
 
 #### O-07: from 24 words to keys
-- *Passages.* B5.7: "24 BIP-39 words (256 bits) unwrap the ARK." ADR-017 p3: "Three things are derived from them, each under
-  its own label". ADR-009 p9: "HKDF labels".
-- *Silent on.* Whether the secret is the 32 bytes of entropy or BIP-39's 64-byte seed, and with what passphrase; the KDF and
-  salt for the four `recovery/…` labels; the type of the two recovery identity keys; how a P-256 key would come out of a
-  KDF output.
-- *Options.* (a) The 32 bytes of entropy into HKDF-SHA256, salt `account_uuid`. (b) The BIP-39 seed into the same.
-- *Recommendation.* (a): the words already carry 256 bits, and it is what B6.1 does with every `factor_secret`.
-- *Blocks.* T03 (the recovery wrap), T22, T37, T33 (reset).
+- **Answered** in part, Change 8: the 32 bytes of entropy, and the three derivations (4.12).
+- *Still open.* The TLS half of the recovery identity: `recovery/tls` is reserved, and no P-256 key is made from a KDF output "until a human cryptographer has
+  looked". How typed words are accepted, which copy of the word list counts, and which card owns the step from words to entropy (SCR-007, open question 4). Where the
+  first device gets `account_uuid` (open question 5).
+- *Blocks.* T22, T37. Not T03.
 
 #### O-08: the device factor
 - *Passages.* B6.1 names "the device keychain" as a factor, and B6.2 has `ark-wrap/device`. ADR-017 p1 says the ARK itself is
@@ -760,17 +853,15 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Options.* (a) A random 32-byte secret in the key store, and the wrap in the client's own storage. (b) The ARK in the key
   store, with no `device` wrap and no label.
 - *Recommendation.* None. It depends on the client platforms.
-- *Blocks.* T03 (the device wrap), T22, and the command-line client.
+- *Where it stands.* **Not answered.** SCR-007 keeps a draft in its Part 1b, "not proposed now": "Accepting this request does not accept it, and T03 does not build it." It
+  lists three questions to answer first.
+- *Blocks.* The device wrap, T22, and the command-line client.
 
 #### O-09: how the ARK wraps other keys
-- *Passages.* B6.1: "It wraps the OpenPGP secret key, the MEK, the index key, the device-list key, the thread-HMAC key and
-  the AIK". Nothing more.
-- *Silent on.* Whether the ARK is the AEAD key or the input to a KDF; labels; AAD (key type, key id, version); layout; where
-  the wrapped keys are stored. The schema has no named column for them (redesign C, request 4, "suspected").
-- *Options.* (a) The B6.1 pattern with the ARK as input and one new label for each key type. (b) The ARK as the AEAD key,
-  with the key type in the AAD.
-- *Recommendation.* (a), so that one key has one use. The labels are the CEO's and the cryptographer's to add.
-- *Blocks.* T03 (in part), T06's callers, T16, T22, T33, T47.
+- **Answered**, Change 10: one label for each type, the ARK as input to HKDF, `WrappedKey` (4.2).
+- *Still open.* Where the vault keeps a `WrappedKey`, the place of a replaced MEK, and two devices that each write version *n* + 1 (SCR-006). Nothing gives the
+  public half of a MEK after a recovery. No function in `inkfold-pgp` writes a secret key out yet.
+- *Blocks.* T16, T22, T47.
 
 #### O-10: the index key and the small encrypted columns
 - *Passages.* AF-24 lists the index key "wrapped under the ARK" among "Undefined terms". B5.5 has `enc_name`, `name_enc`,
@@ -779,14 +870,11 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Options.* (a) Define the index key as the key of the client's columns, with a label for each. (b) Drop it, and seal those
   columns to the MEK.
 - *Recommendation.* None. First say what the index key is for.
+- *Where it stands.* Open. SCR-007, Change 11: "An index key is not defined, and nothing wraps one until it is."
 - *Blocks.* T16, T19, T26, T47.
 
 #### O-11: the device-list key
-- *Passages.* B6.1 lists it beside the AIK. E-3: "One key, unless review finds a reason to separate them." ADR-003 p1
-  (proposed): "**One key: the AIK.**"
-- *Options.* (a) One key. (b) Two.
-- *Recommendation.* (a), as the record argues.
-- *Blocks.* T03 (the wrap list), T22, T33.
+- **Answered**, Change 11: "The AIK also signs the device list: there is no separate device-list key." This closes E-3.
 
 #### O-12: replacing an account's keys after a theft
 - *Passages.* ADR-001 p8: "`spec/crypto.md` gives the full procedure." ADR-017 p6: "The steps for replacing the keys and
@@ -800,6 +888,7 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Options.* (a) Replace everything, keep the old reading keys under the new ARK. (b) Replace the AIK and the words only. A
   thief who copied the ARK then still opens what it wraps.
 - *Recommendation.* (a), which is where the records lean. The steps need a design of their own, by SCR.
+- *Where it stands.* **Not designed.** SCR-007 authenticates the versions and gives no protection against an old wrap that is served again (4.1).
 - *Blocks.* T22, T33, T37, T30 (restore drill), T47.
 
 ### 8.3 Sealed messages
@@ -935,7 +1024,8 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
   vault-signed Directory. ADR-013 p2 (proposed) replaces it with "a lookup key of its own, which only `edge-keyd` holds", and adds
   `addr_commit = SHA-256(salt ‖ LP(address))` with no label. AF-14: "Every MAC, KDF and signature input is a label followed by
   length-prefixed fields."
-- *Silent on.* The size of these keys; the hash of the thread HMAC, and what the client does with a missing or malformed root
+- *Fixed since.* The thread-HMAC key is 32 bytes (SCR-007, Change 10).
+- *Silent on.* The size of the other key; the hash of the thread HMAC, and what the client does with a missing or malformed root
   Message-ID.
 - *Options.* For each HMAC: (a) the label goes in front of the input; (b) the label derives the key; (c) no label.
 - *Recommendation.* (a) with AF-14's form, for both HMACs. A label for `addr_commit` is a question to the cryptographer.
@@ -1027,7 +1117,8 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 - *Options.* (a) Move ARK wrap and unwrap to a client-only crate, and lift the ban on the rest. (b) Put labels and signature checks in a
   small crate that everyone may link. (c) A cargo feature for unwrap, which `check-layers` cannot see.
 - *Recommendation.* (a). It changes B4's list of crates, so it needs an SCR.
-- *Blocks.* T03 (where the unwrap goes), T17, T22, T27, T33.
+- *Where it stands.* Open. The CTO ruled on card T03 that all of T03 is built in `inkfold-crypto`, as separate modules, and that the place is decided before T22.
+- *Blocks.* T17, T22, T27, T33.
 
 #### O-38: hashes with no definition
 - *Passages.* `device_list_hash` (B5.1), `store_head` and `routes_head` ("the count and hash of", ADR-001 p4), `entry` in the audit chain
@@ -1057,7 +1148,8 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
   file for the edge seal. Nothing says how our own vectors are checked.
 - *Options.* For the check: (a) a second implementation that shares no cryptography crate with the first; (b) the same library twice.
 - *Recommendation.* (a), made by the CTO's side before the card is released, with the script kept beside the file.
-- *Blocks.* T03, T04's remaining acceptance, T05, T33, T13.
+- *Where it stands.* Done so for `vectors/ark.json` (section 6), and the two texts for its parts are pinned. The rest is open.
+- *Blocks.* T04's remaining acceptance, T05, T33, T13.
 
 #### O-42: attributes missing from the inventory
 - *Passages.* None: the sources are silent. AF-17 asked for "a key inventory: for each key, who holds it, where, how it is backed up, how it is
@@ -1092,28 +1184,21 @@ judgment and not a decision.** "Blocks" means: that part of the card cannot be b
 
 T03 in B11.6: "labels, ARK wrap with AAD, known-answer tests", in `inkfold-crypto`; acceptance "vectors; wasm and iOS builds"; size L.
 
-**The test used here.** A part can be built today if two engineers would produce the same bytes from quoted spec text, and if no decision
-since then has removed it.
+Written again on 2026-12-29 from the accepted SCR-007, part 1. **The card, `plan/tasks/T03.md`, decides what is built.**
 
-| Part of T03 | Today? | Why |
+| Part of T03 | State | Why |
 |---|---|---|
-| The label registry, for four strings: `inkfoldmail/v1/envelope`, `inkfoldmail/v1/submission`, `inkfoldmail/v1/edge-seal`, `inkfoldmail/v1/thread-hmac` | **Yes** | B6.2 lists them and no source proposes another string. A test pins each string and that no two are equal. How the last two are fed is open (O-13, O-27); the registry must not suggest otherwise. SCR-007 part 1 is accepted for test keys, so T03's registry grows to the 13 strings listed there. The deferred labels, the doubted `dir-hmac`, `recovery/tls` and the OPAQUE label stay out of it |
-| `inkfoldmail/v1/ark-wrap` and `inkfoldmail/v1/ark-wrap/device` | Wait for the wrap | B6.2 does not list the first (O-03). The second may go (O-08) |
-| The other spec labels | No | Out of V1 (`opaque`, `prf`, `org`, `prf-salt`, `push-preview`, `feedback`); in conflict (`ark-wrap/recovery`, O-06); in doubt (`dir-hmac`, O-27); or in another crate (`inkfoldmail/opaque/v1`, O-37) |
-| The labels of the records | No | Proposed only |
-| HKDF-SHA256, XChaCha20-Poly1305 and the 24-byte random nonce, as private functions with published vectors | Only after the CTO pins such vectors | The algorithms are fixed by B6.1 and B6.3, and B4 allows the crates. No vector is pinned (O-41). Alone they have no user |
-| HPKE | Done | Card T04, merged |
-| The ARK wrap with its AAD | **No** | O-01, O-02, O-03, O-04, O-05; O-07 and O-06 for the recovery wrap; O-08 for the device wrap |
-| ARK unwrap | **No** | The same, and O-37 |
-| Keys wrapped under the ARK | **No** | O-09, O-11, with O-01 and O-02; O-10 for the index key |
-| Known-answer tests for the wrap | **No** | `vectors/ark.json` cannot be made before the wrap is exact (O-41) |
-| wasm and iOS builds | Yes | The gates exist and build this crate already |
+| The registry with four strings | Built, T03a | B6.2 |
+| `LP`, the field encodings and the strict reader | Built, T03b, without the boolean | O-01, O-02 |
+| Nine more labels: `ark-wrap`, `recovery/{wrap,sig,reset}`, `ark-key`, `ark-key/{openpgp,mek,thread-hmac,aik}` | T03c | 13 in all, as SCR-007 lists under "What card T03 may build". `ark-wrap/device`, the deferred labels, the doubted `dir-hmac`, `recovery/tls` and the OPAQUE label stay out of the code's registry |
+| The three derivations from the recovery secret | T03c | 4.12 |
+| The recovery wrap and its reader | T03c | 4.1 |
+| The keys under the ARK and their reader | T03c | 4.2 |
+| Known answers | T03c, from `vectors/ark.json` and the two pinned texts | Section 6 |
+| The device wrap | **No** | O-08: not accepted |
+| An index key, `recovery/tls`, words to entropy, any rule against an old wrap | **No** | O-10, O-07, O-12. SCR-007, "Not before a human cryptographer" |
 
-**So T03 as B11.6 writes it cannot be released from this file.** What can be released is a small first part: the registry with those four
-strings and its test. That is a small gain; holding T03 until SCR-007 is as reasonable. The vectors for the two primitives could join it once they are pinned.
-
-**The shortest way to the rest** is one accepted SCR-007 that answers nine rows: O-01 to O-07, O-09 and O-11. O-08, the device wrap, is in its Part 1b and is not proposed now. O-01 and O-02 are among them because the recommended form of
-O-03 has length-prefixed fields and integers. The index key waits for O-10 as well. Then O-37 says where the unwrap goes, and the CTO makes `vectors/ark.json` (O-41).
+Everything is for disposable test keys. The review of B6.9 stays owed before any other key.
 
 ## 10. What was not read or checked for this draft
 

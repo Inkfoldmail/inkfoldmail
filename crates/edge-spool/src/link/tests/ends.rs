@@ -43,6 +43,7 @@ fn after_every_end_the_first_record_waits_and_the_others_go_at_once() {
         End::Stalled,
         End::Unfinished,
         End::EarlyAnswer,
+        End::SecondWelcome,
     ] {
         paused(async {
             let mut vault = start([], PIPE);
@@ -65,6 +66,7 @@ fn after_every_end_the_first_record_waits_and_the_others_go_at_once() {
                 End::Refused(_) => vault.say(&[0; 4]).await,
                 End::Stalled => vault.say(&[0]).await,
                 End::EarlyAnswer => vault.ack(4).await,
+                End::SecondWelcome => vault.say(&[0, 0, 0, 2, 0x81, 1]).await,
                 _ => {}
             }
             let (link, ended) = if end == End::Closed {

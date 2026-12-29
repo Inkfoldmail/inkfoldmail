@@ -1,6 +1,9 @@
 # SHA-256 of every contract file (spec B11.4). Written by `cargo xtask contract-hash --update`.
 # A change here needs an accepted SCR (scr/README.md).
 22b250d65c40b8a6202540aa60fc4cdf4f1580eba032d2a4879b6ca2dabc2cac  spec/account.sql
+6a68e1137e8d1a801304671e8b52d7982b7b5855c76155f703484a10355c0e44  vectors/ark.json
+f8c793cc7fbdbc83bee873c8a5134fcc493b3f964a54848a5fefb9b789e5675b  vectors/ark.py
+71e9f109b3b4aa046acdb6cb8dde44fc10924a10f562ec228b8f44d2053b99f4  vectors/public-seeds.txt
 7e54f9a92d571aeeb4350ab3c5f122cd82b3028e8058834c5392ec6a996569a4  vectors/third-party/authcheck/README.md
 67342cd6f00816a82da19bd0cf97eab8783b6accd6130ed7448fb9f8fa68ca80  vectors/third-party/authcheck/arc-validation-tests.LICENSE
 aa616b2f4dce12a2298f9bb3755e5067a0e988ac99e6e37da1badcc4dff54ccd  vectors/third-party/authcheck/arc-validation-tests.json
@@ -20,6 +23,8 @@ ecbf84674118e62526511c1237e1deaa86aada86d25b247623a2a7e04ae62e40  vectors/third-
 ed63657ff389301282b169b0abde9b5dd2c7e4d524fdfa5da6ff3094fc93c4c3  vectors/third-party/dpop/rfc8032.txt
 f14347f9d8eead78ef6e7a1ea3d795d35d664033095a76a80fcd567904aaedaa  vectors/third-party/dpop/rfc8037.txt
 3842c58e1f6043389416023b9bb8d765048266024982fbbd90640e05943f4e13  vectors/third-party/dpop/rfc9449.txt
+e050f1ed19f5ad643da32c1b6cf23d379a90eb728b8ec9581ef4a92de9e4c113  vectors/third-party/hkdf/README.md
+7a40eb3835b35fc947eb12a2ed614db079d43b26e50dbc537c31fba16397089c  vectors/third-party/hkdf/rfc5869.txt
 2a7df2d4f122cd9bab2402de0ead794102e804de2b4d5eb4aa8f981683fbd846  vectors/third-party/hpke/README.md
 bc41e38cc20446557f197a82775f6cf723be7bd7e1d828e806bf2c1a135aa4e4  vectors/third-party/hpke/hpke-pq-05-A5.txt
 f21ec6156ccbb7865296c9cd32c21d8b608a53421065efb6e6fdbd7b363fe01b  vectors/third-party/hpke/rfc9180-A2-1.txt
@@ -49,3 +54,5 @@ f3bb53c64929a09984fc2c34daaf3ea4d4e8e90e771decf3c2453ed6c9035ad7  vectors/third-
 4f48303f7b7659d0b3149730b51a03d59799a95b4d2ca7d913533f97b9db4b40  vectors/third-party/smtp/rfc6531.txt
 c746618ea6f26fab7828075696be275d42f4aa134a3e9853cbc6f7ed4d859eb9  vectors/third-party/smtp/rfc7505.txt
 391d0bc5e980932b7539dd00cb538c7fc00a37935aebdce7c74df98f44d66598  vectors/third-party/smtp/rfc8689.txt
+0d019bbfc9592cbe0a4b08a0cefff9b48000f5c8289bacb7c8c3df60f619b5cb  vectors/third-party/xchacha20poly1305/README.md
+fa796b50265eeee383d40e82fed880267c7835e1b3d64c50c4f06162adaa1cfd  vectors/third-party/xchacha20poly1305/draft-irtf-cfrg-xchacha-03.txt

@@ -32,7 +32,7 @@ const FUZZ_TOOLCHAIN: &str = include_str!("../fuzz-toolchain").trim_ascii();
 
 /// The fuzz targets of the smoke test (B10.2), by crate. Each crate has them in `fuzz/`, with a
 /// dictionary in `fuzz/words.dict` and the inputs to start from in `fuzz/seeds`.
-const FUZZ_TARGETS: [(&str, &str); 14] = [
+const FUZZ_TARGETS: [(&str, &str); 16] = [
     ("inkfold-smtp-codec", "smtp_command"),
     ("inkfold-smtp-codec", "smtp_data_framer"),
     ("inkfold-smtp-codec", "smtp_bdat"),
@@ -44,9 +44,11 @@ const FUZZ_TARGETS: [(&str, &str); 14] = [
     ("inkfold-wire", "strict_json"),
     ("inkfold-wire", "routing_decode"),
     ("inkfold-spool", "spool_file"),
+    ("inkfold-spool", "spool_list"),
     ("inkfold-envelope", "envelope_decode"),
     ("inkfold-authsvc", "dpop_proof"),
     ("inkfold-evp", "evp_frame"),
+    ("inkfold-keybundle", "keybundle_decode"),
 ];
 
 /// The crates that B10.3 holds to `MUTATION_SCORE`. The other ones it names join with their first logic.
@@ -441,12 +443,19 @@ pub fn check_layers(root: &Path) -> Outcome {
         let path = root.join(layers::FILE);
         let text = std::fs::read_to_string(&path).map_err(Error::io(&path))?;
         let packages = cargo::metadata(root)?.packages;
-        let found = Layers::parse(&text)?.violations(&packages);
+        let layers = Layers::parse(&text)?;
+        let mut found = layers.violations(&packages);
         let edges: usize = packages
             .iter()
             .map(|package| package.dependencies.len())
             .sum();
-        let passed = format!("{} crates, {edges} dependencies", packages.len());
+        let mut passed = format!("{} crates, {edges} dependencies", packages.len());
+        if layers.reads_sources() {
+            let (sources, doubts) = layers::product_sources(root, &packages)?;
+            found.extend(doubts);
+            found.extend(layers.name_violations(&sources));
+            passed = format!("{passed}, {} files of product code", sources.len());
+        }
         Ok(findings(&found, passed))
     };
     verdict(check())

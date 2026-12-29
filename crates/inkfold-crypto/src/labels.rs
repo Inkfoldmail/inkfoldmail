@@ -2,8 +2,7 @@
 //! length prefix. The card that first needs another label adds it here and to the test.
 
 /// A label that stands before fields (spec B6.12, [`crate::fields`]). A card that defines such an object adds its label
-/// here with this type; there is none yet. No accepted text puts one of the four
-/// below before fields, so they are plain text.
+/// here with this type. No accepted text puts one of the four that are plain text before fields.
 ///
 /// Only this module can make one, so what takes a `Label` never gets bytes that a caller made up.
 #[derive(Clone, Copy)]
@@ -26,6 +25,9 @@ pub const EDGE_SEAL: &str = "inkfoldmail/v1/edge-seal";
 
 /// The thread HMAC (spec B6.2). How it is fed is open: O-27 in `spec/crypto.md`.
 pub const THREAD_HMAC: &str = "inkfoldmail/v1/thread-hmac";
+
+/// The start of the signed bytes of a `KeyBundle` (spec B6.10, SCR-049).
+pub const KEYBUNDLE: Label = Label("inkfoldmail/v1/sig/keybundle");
 
 #[cfg(test)]
 mod tests;

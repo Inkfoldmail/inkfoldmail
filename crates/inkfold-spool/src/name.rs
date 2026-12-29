@@ -25,6 +25,27 @@ impl Name {
         ))
     }
 
+    /// The 16 bytes of the delivery id and the 16 of the account.
+    pub(crate) fn ids(&self) -> [u8; 32] {
+        let mut ids = [0; 32];
+        let digits = self.0.bytes().filter(|byte| *byte != b'-');
+        // The 64 digits come before the ending.
+        for (at, digit) in (0..64).zip(digits) {
+            let value = match digit {
+                b'0'..=b'9' => digit - b'0',
+                _ => digit - b'a' + 10,
+            };
+            ids[at / 2] = ids[at / 2] << 4 | value;
+        }
+        ids
+    }
+
+    /// The name with these [`Name::ids`].
+    pub(crate) fn of_ids(ids: &[u8; 32]) -> Self {
+        let half = |from: usize| std::array::from_fn(|at| ids[from + at]);
+        Self::of(half(0), half(16))
+    }
+
     /// A text that is exactly what [`Name::of`] writes for some pair of ids.
     pub(crate) fn new(name: &str) -> Result<Self, Error> {
         let stem = name.strip_suffix(".vsp").ok_or(Error::BadName)?;

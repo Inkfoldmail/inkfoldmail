@@ -1073,6 +1073,8 @@ name = "edge-spool"
 version = "0.0.0"
 dependencies = [
  "inkfold-evp",
+ "inkfold-obs",
+ "inkfold-spool",
  "tokio",
 ]
 

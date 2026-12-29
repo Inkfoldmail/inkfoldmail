@@ -1,12 +1,12 @@
 # SCR-077: What wakes a device, and where the vault keeps a push handle
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. Not reviewed by a cryptographer.** **Decision 3(a) is NOT accepted: asked of the CEO, not answered; card T26c1 waits.** The CEO allowed the vault to **store** the handle, and no more. The acceptance releases no card. `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. Not reviewed by a cryptographer.** **Decision 3(a) is accepted: the CEO's answer of 2026-12-29** (the row "The server may read a member's push handle and hand it to the relay" in `docs/company/decisions.md`). **Its cost stands:** the handle is stored unencrypted in the account's file and its backups. The acceptance releases no card; T26c1 still waits for T16b5, T16c and its full card text. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
-- Spec sections changed: B5.5 (`device`, `push_outbox`, commit step 2), B5.8 ("Vault behaviour", "Fallbacks"), B11.6 (T26). **B2.3 stays as it is**, and decision 4 departs from it for a time. Also SCR-038, decision 6 (accepted), if the CEO says yes; and `spec/crypto.md`, K-25, K-47 and O-10
-- Protected parts touched (B0.9): "the commit ordering and `/changes` design (B5.5)": step 2 loses its insert into `push_outbox` and gains one read, the second only with the CEO's yes
-- Invariants: **INV-11 is touched by decision 3(a): asked of the CEO, not answered.** His answer of 2026-12-29, quoted there, covers storing the handle and no more
-- Human review needed: **the CEO, on decision 3(a): asked, not answered.** The rest needs none beyond the CTO
+- Spec sections changed: B5.5 (`device`, `push_outbox`, commit step 2), B5.8 ("Vault behaviour", "Fallbacks"), B11.6 (T26). **B2.3 stays as it is**, and decision 4 departs from it for a time. Also SCR-038, decision 6 (accepted), by the CEO's yes; and `spec/crypto.md`, K-25, K-47 and O-10
+- Protected parts touched (B0.9): "the commit ordering and `/changes` design (B5.5)": step 2 loses its insert into `push_outbox` and gains one read, the second by the CEO's yes of 2026-12-29
+- Invariants: **INV-11 is touched by decision 3(a), accepted by the CEO's answer of 2026-12-29.** His earlier answer of that day covers storing the handle and no more; both are quoted there
+- Human review needed: **the CEO, on decision 3(a): answered yes on 2026-12-29.** The rest needs none beyond the CTO
 - Sources: B5.5, B5.8; SCR-038, decisions 5 ("the store writes none") and 6; SCR-061, section 11; SCR-076; T16 OP-18; T20 OP-17; O-10; O-31; the decisions rows of 2026-12-29 on INV-11; ADR-020 (**proposed**)
 
 ## Summary
@@ -40,19 +40,19 @@ A push task has no caller. INV-11 opens an account only through `MessageStore::a
 
 | Option | For | Against |
 |---|---|---|
-| **(a) *Insert a delivery* also reads the handles of that account, in its own transaction, and gives them back with "committed" (recommended; waits for the CEO)** | One allowed call stays the only way; no new opening; no window between | The call gives something out. Today it gives only a result |
+| **(a) *Insert a delivery* also reads the handles of that account, in its own transaction, and gives them back with "committed" (recommended; accepted: the CEO's answer of 2026-12-29)** | One allowed call stays the only way; no new opening; no window between | The call gives something out. Today it gives only a result |
 | (b) A fifth call, "the handles of an account" | Clean to read | A new exception, usable at any time for any account |
 | (c) Only memory: the vault learns a handle when the device calls | No exception at all | After a restart a closed app gets no push until it is opened |
 
-**The CEO was asked on 2026-12-29, in these words:** "Phone notifications: may the server store the handle it needs to wake a phone when mail arrives? This only matters once push is built, so it can wait." **His answer:** "yes" (to the third of three questions: "3. yes").
+**First, the CEO was asked on 2026-12-29, in these words:** "Phone notifications: may the server store the handle it needs to wake a phone when mail arrives? This only matters once push is built, so it can wait." **His answer:** "yes" (to the third of three questions: "3. yes").
 
 **What that answers:** the vault may store the handle. By decision 5 each write is made in the caller's own right, so storing needs no exception to INV-11.
 
-**What it does not answer, and is asked of the CEO, not answered:** may *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? He was not told of that part. The row on the four calls was read narrowly and asked again, and so is this. **Until he answers, (a) is not built, and card T26c1 waits. The rest of this request does not.** If he says no, (c) is the way, with the same queue and the same relay. **(c) has no text of its own yet, and gets it only if his answer is no**, before T26c is built.
+**What it did not answer:** may *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? He was not told of that part then. **So he was asked again on 2026-12-29:** "When new mail arrives while a member is logged out, may the server itself read that member's stored phone-wake handle and hand it to the push relay, so the phone gets a "new mail" notification? I recommend yes. The handle is stored unencrypted in the account's file and its backups." **His answer, whole, to this and two other questions:** "yes to all three questions". *The CTO's reading, not the CEO's words:* this accepts (a): one more thing that a call without a user does, on the push handles only. (c) is not needed and gets no text.
 
-**Told to the CEO with the question, not answered:** the handle lies unencrypted in the account's file and in its backups until O-31 is answered (decision 4).
+**Told to the CEO in the question:** the handle is stored unencrypted in the account's file and its backups. That lasts until O-31 is answered (decision 4).
 
-**What (a) changes in SCR-038, decision 6 (accepted).** These sentences of it would no longer hold and are amended with his yes:
+**What (a) changes in SCR-038, decision 6 (accepted).** These sentences of it no longer hold and are amended by his yes:
 
 | SCR-038 now | Becomes |
 |---|---|
@@ -78,7 +78,7 @@ CREATE TABLE push_handle(device_id BLOB PRIMARY KEY CHECK(length(device_id)=16),
 **At rest: not encrypted, for now. This departs from B2.3** ("vault (encrypted column)"), **from 2026-12-29 until O-31 is answered.** B2.3 keeps its words. When O-31 gives the vault a key for its own data at rest, the column gets a new `form` under that key, and the departure ends.
 
 - *Why not now:* an encrypted column needs a label that no text gives, an AEAD in a crate of the vault (O-37 is open), and a key with a home (O-31 is open). O-10 (`spec/crypto.md:869`) already says that no client key can serve, because "the vault must use a push handle in the clear".
-- *What it costs:* the handle lies in the clear in the account's file and in every copy and backup of it. **The CEO was not told this when he allowed storing;** he is told with the question on decision 3(a).
+- *What it costs:* the handle lies in the clear in the account's file and in every copy and backup of it. **The CEO was not told this when he allowed storing;** the question on decision 3(a) told him, and he said yes.
 - *What a thief can do with it* (*judgment*): a handle that is bound can be used only with the install key. That key lies on the same disk, in `system.db`, wrapped under something O-31 has not named, so it is no separate protection today. A handle that no push has bound yet can be bound by any install for up to 24 hours (SCR-076, decision 3); the vault binds it at once, so that is a matter of seconds unless the relay is away. In each case the harm is a false "New message", or notices that do not come. No mail and no name can be read with it.
 
 In memory it is a wiped type without `Debug`, compared with `subtle` (ruled).
@@ -107,7 +107,7 @@ Row 1 of `relay_registration` (B5.5). It is made when a relay is configured and 
 
 ## Tests that the build cards must carry
 
-1. *Only with the CEO's yes:* over the store: committed to the Inbox gives the handles of that account and no other; Junk, a repeat, and every failure give none. `inv_11_…` with two real account files.
+1. Over the store: committed to the Inbox gives the handles of that account and no other; Junk, a repeat, and every failure give none. `inv_11_…` with two real account files.
 2. The queue: ten messages in a second are one waiting push; the gap; each step of the backoff; `Retry-After`; 24 hours on both sides, and an entry with less than a second left is dropped and not sent with `ttl` 0; a changed clock.
 3. `gone` for the present handle and for a replaced one; then `get`: the list is empty and nothing was written; the next `set` replaces the row. The same with a restart between. `set` gives the provider nothing (captured at the fake relay: `ttl` 0). A row of another `form`, or of 31 bytes, is no handle.
 4. A device revoked, and an account suspended, while a push waits: nothing goes out.
@@ -116,12 +116,12 @@ Row 1 of `relay_registration` (B5.5). It is made when a relay is configured and 
 
 ## What this does not decide
 
-**The CEO's answer on decision 3(a).** **"The app shows 'notifications delayed' if the relay fails" (B5.8) leaves V1** (ruled by the CTO on 2026-12-29): no member of the API tells the app. How the socket hears of a change (T20 OP-17): another signal, since it needs every change and no handle. O-10 for the other columns; O-31.
+**"The app shows 'notifications delayed' if the relay fails" (B5.8) leaves V1** (ruled by the CTO on 2026-12-29): no member of the API tells the app. How the socket hears of a change (T20 OP-17): another signal, since it needs every change and no handle. O-10 for the other columns; O-31.
 
 ## The text the spec gains
 
 - B5.5: the table above; `push_handle_enc` leaves `device`; `push_outbox` is marked "with previews".
-- B5.5, commit step 2, whole: "One transaction in the account database: insert the email and its links, bump `state`, append to `changelog`, add to `used_bytes`, record `ingest_dedupe`. While previews are deferred, none is stored. The `CHECK` on `quota` makes the quota atomic." **Only with the CEO's yes to decision 3(a)**, added at its end: "For a new message in the Inbox it also reads the account's push handles."
+- B5.5, commit step 2, whole: "One transaction in the account database: insert the email and its links, bump `state`, append to `changelog`, add to `used_bytes`, record `ingest_dedupe`. While previews are deferred, none is stored. The `CHECK` on `quota` makes the quota atomic." By the CEO's yes to decision 3(a), added at its end: "For a new message in the Inbox it also reads the account's push handles."
 - B5.8, "Vault behaviour": "A new message in the Inbox wakes each device that has a handle, and nothing else shows a notice. When a device gives its handle, the vault sends the relay one push with `ttl` 0, which binds the handle and reaches no push service. At most one push waits for each device, in memory, for at most 24 hours. A restart loses it. While previews are deferred nothing waits on disk." The sentence on "notifications delayed" leaves.
 - **B2.3: no change.** The vault's half keeps "vault (encrypted column)" and "until revoked". The departures are decisions 4 and 5.
 - `spec/crypto.md`: K-25 loses `push_handle_enc`, "now `push_handle`, **not encrypted at rest** until O-31 is answered (SCR-077)". K-47, where it is kept: "`push_handle`, **not encrypted at rest** until O-31 is answered". O-10 loses the push handle, which waits for O-31 and for no client key.
@@ -129,9 +129,11 @@ Row 1 of `relay_registration` (B5.5). It is made when a relay is configured and 
 
 ## Questions
 
-1. **The CEO: asked of the CEO, not answered.** May *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? It reads nothing else, and only when it has just stored a new message in that account's Inbox. **Told to the CEO with the question, not answered:** the handle lies unencrypted in the account's file and in its backups. Recommendation: yes. *High confidence.* With no, handles are kept in memory only, and after a restart of the vault a closed app gets no notice until it is opened.
+1. **The CEO: answered yes on 2026-12-29 (decision 3).** May *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? It reads nothing else, and only when it has just stored a new message in that account's Inbox. **Told to the CEO in the question:** the handle is stored unencrypted in the account's file and its backups.
 
 ## The row in `docs/company/decisions.md`
+
+As it was entered, before the CEO's answer on decision 3(a). That answer has a later row of its own.
 
 | 2026-12-29 | SCR-077 accepted, for building with test keys only: a new message in the Inbox wakes each device with a handle; one waiting push for each device, in memory, 24 hours at most; the handle lies in a table of its own in the account's file, **not encrypted**, until O-31 is answered. **Decision 3(a), that *insert a delivery* gives the handles back, is NOT accepted: asked of the CEO, not answered; card T26c1 waits.** No card is released. | CTO, under the CEO's delegation. The CEO's answer on storing the handle has a row of its own | `push_outbox` was for previews, and draining it would need a new way into every account. | The table of B5.5; a fifth call; an encrypted column whose key lies beside it; handles in memory only. | **The handle is not encrypted at rest:** it lies in the clear in the account's file and in every copy of it, against B2.3 as it stands. Not reviewed by a cryptographer. A restart of the vault loses the pushes that wait. |
 

@@ -291,8 +291,8 @@ fn a_member_whose_unused_last_bits_are_not_zero_is_refused() {
 fn a_string_without_room_is_given_its_room_once() {
     let mut out = String::new();
     assert_eq!(invite().write(&from(0x40), &mut out), Ok(()));
-    // 267 letters stand before the secret: a string that had grown for it would have twice their room.
-    assert!((289..534).contains(&out.capacity()));
+    // A string that had grown by itself would have twice the room of an earlier step.
+    assert_eq!(out.capacity(), INVITE.len());
 }
 
 /// The table of SCR-101, point 3.

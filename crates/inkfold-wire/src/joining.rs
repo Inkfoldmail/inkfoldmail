@@ -24,7 +24,8 @@ pub use recovery::{RecoveryDevice, RecoveryHashes, RecoveryWrapAnswer};
 pub use texts::{Host, InviteText, LinkText};
 
 /// More than any shape here has: 22 items in a [`RecoveryDevice`] and two levels. The rest is room, so that a body with
-/// a member twice or one too many gets the answer for that and not the one for a body that is too large.
+/// a member twice or one too many gets the answer for that and not the one for a body that is too large. The bodies of
+/// `/link/create`, `/link/pending` and `/link/reveal` have `maxSizeRequest` and no constant here (SCR-101, point 9).
 const SHAPE: Budget = Budget {
     bytes: 0,
     items: 64,
@@ -41,12 +42,6 @@ pub const SMALL_BODY: Budget = Budget {
 /// The body of `/enrol/account` (SCR-070, decision 6).
 pub const ENROL_ACCOUNT_BODY: Budget = Budget {
     bytes: 98_304,
-    ..SHAPE
-};
-
-/// The body of `/link/create`, `/link/pending` and `/link/reveal`: `maxSizeRequest` of SCR-060 (SCR-101, point 9).
-pub const LINK_BODY: Budget = Budget {
-    bytes: 1_048_576,
     ..SHAPE
 };
 

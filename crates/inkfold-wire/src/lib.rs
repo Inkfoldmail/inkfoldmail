@@ -156,11 +156,11 @@ pub use jmap::{
 };
 pub use joining::{
     ENROL_ACCOUNT_BODY, EnrolAccount, EnrolmentBinding, Handover, Host, InviteCreate,
-    InviteCreated, InviteSet, InviteSetAnswer, InviteText, LINK_APPROVE_BODY, LINK_BODY,
-    LinkApprove, LinkApproved, LinkCollected, LinkCreate, LinkCreateAnswer, LinkDevice,
-    LinkPending, LinkPendingAnswer, LinkReveal, LinkText, RECOVERY_DEVICE_BODY,
-    RECOVERY_WRAP_ANSWER, RecoveryDevice, RecoveryHashes, RecoveryWrapAnswer, RegistrationStart,
-    RegistrationStartAnswer, SMALL_BODY,
+    InviteCreated, InviteSet, InviteSetAnswer, InviteText, LINK_APPROVE_BODY, LinkApprove,
+    LinkApproved, LinkCollected, LinkCreate, LinkCreateAnswer, LinkDevice, LinkPending,
+    LinkPendingAnswer, LinkReveal, LinkText, RECOVERY_DEVICE_BODY, RECOVERY_WRAP_ANSWER,
+    RecoveryDevice, RecoveryHashes, RecoveryWrapAnswer, RegistrationStart, RegistrationStartAnswer,
+    SMALL_BODY,
 };
 pub use json::{Budget, Error, read, write};
 pub use problem::{LimitName, Problem, ProblemKind, ProblemName};

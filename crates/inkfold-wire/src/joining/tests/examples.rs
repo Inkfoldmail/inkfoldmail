@@ -3,8 +3,8 @@
 
 use super::*;
 use crate::{
-    AuditEntry, Bytes, ENROL_ACCOUNT_BODY, Empty, LINK_APPROVE_BODY, LINK_BODY, Problem,
-    RECOVERY_DEVICE_BODY, RECOVERY_WRAP_ANSWER, SMALL_BODY,
+    AuditEntry, Bytes, ENROL_ACCOUNT_BODY, Empty, LINK_APPROVE_BODY, Problem, RECOVERY_DEVICE_BODY,
+    RECOVERY_WRAP_ANSWER, SMALL_BODY,
 };
 
 /// The example with each `<…>` written out.
@@ -55,8 +55,8 @@ fn the_examples_of_an_enrolment() {
 
 #[test]
 fn the_examples_of_a_link() {
-    assert_example!(LinkCreate, LINK_BODY, 57, r#"{"linkKey":"<b1*32>"}"#);
-    assert_example!(LinkPending, LINK_BODY, 57, r#"{"linkKey":"<b1*32>"}"#);
+    assert_example!(LinkCreate, AMPLE, 57, r#"{"linkKey":"<b1*32>"}"#);
+    assert_example!(LinkPending, AMPLE, 57, r#"{"linkKey":"<b1*32>"}"#);
     assert_example!(LinkCreateAnswer, AMPLE, 22, r#"{"expires":1798503300}"#);
     assert_example!(LinkDevice, SMALL_BODY, 1_925, r#"{"handover":"<b2*1432>"}"#);
     assert_example!(
@@ -68,7 +68,7 @@ fn the_examples_of_a_link() {
     assert_example!(LinkPendingAnswer, AMPLE, 17, r#"{"handover":null}"#);
     assert_example!(
         LinkReveal,
-        LINK_BODY,
+        AMPLE,
         107,
         r#"{"linkKey":"<b1*32>","r":"<b3*32>"}"#
     );
@@ -188,8 +188,6 @@ fn each_body_has_its_limit_and_one_byte_more_is_refused() {
         }
     }
     let start = whole(r#"{"registrationRequest":"<a3*32>"}"#);
-    let key = whole(r#"{"linkKey":"<b1*32>"}"#);
-    let reveal = whole(r#"{"linkKey":"<b1*32>","r":"<b3*32>"}"#);
     let handover = whole(r#"{"handover":"<b2*1432>"}"#);
     let approve = whole(
         r#"{"linkKey":"<b1*32>","sealed":"<b4*1268>","approval":"<b5*264>","signedDeviceList":"<b6*7846>","ifUnchanged":"<b7*32>"}"#,
@@ -204,10 +202,20 @@ fn each_body_has_its_limit_and_one_byte_more_is_refused() {
     assert_limit::<Empty>(SMALL_BODY, 4_096, "{}");
     assert_limit::<LinkDevice>(SMALL_BODY, 4_096, &handover);
     assert_limit::<EnrolAccount>(ENROL_ACCOUNT_BODY, 98_304, &account(65_632));
-    assert_limit::<LinkCreate>(LINK_BODY, 1_048_576, &key);
-    assert_limit::<LinkReveal>(LINK_BODY, 1_048_576, &reveal);
     assert_limit::<LinkApprove>(LINK_APPROVE_BODY, 16_384, &approve);
     assert_limit::<RecoveryDevice>(RECOVERY_DEVICE_BODY, 32_768, &device);
+    // The most items and levels that a body here has.
+    let with = |items, depth| {
+        let mut budget = Budget {
+            items,
+            depth,
+            ..RECOVERY_DEVICE_BODY
+        };
+        read::<RecoveryDevice>(device.as_bytes(), &mut budget).err()
+    };
+    assert_eq!(with(22, 2), None);
+    assert_eq!(with(21, 2), Some(Error::ItemsSpent));
+    assert_eq!(with(22, 1), Some(Error::DepthSpent));
 
     let hashes: Vec<_> = HASHES.iter().map(|(name, _)| (*name, zeros(32))).collect();
     let largest = object(&[

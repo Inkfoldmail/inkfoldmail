@@ -4097,7 +4097,9 @@ name = "vault-core"
 version = "0.0.0"
 dependencies = [
  "hyper",
+ "inkfold-authsvc",
  "inkfold-config",
+ "inkfold-evp",
  "inkfold-jmap",
  "inkfold-obs",
  "inkfold-store",

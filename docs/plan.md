@@ -52,7 +52,7 @@ card's own branch and arrives here when that card merges.
 | [T07](../plan/tasks/T07.md) (the rest) | `FakeFs`, the EVP fakes, the contract suite (T07a2, T07b, T07d) | none | none | card on `main`, not started |
 | [T07c](../plan/tasks/T40.md) | `FakeRelay` | none | none | waits for T40a |
 | [T08](../plan/tasks/T08.md) | SMTP framer and bounded proofs | `04-t08-smtp-codec` | 9 | merged (9) |
-| [T08b](../plan/tasks/T08.md) | the reader of SMTP replies | `196-t08b-reply-reader` | 162 | open (162) |
+| [T08b](../plan/tasks/T08.md) | the reader of SMTP replies | `196-t08b-reply-reader` | 162 | merged (162) |
 | [T09](../plan/tasks/T09.md) | MIME guard | `05-t09-mime-guard` | 7 | merged (7) |
 | [T10](../plan/tasks/T10.md) | sender authentication and the RFC 9989 tree walk | `16-t10-authcheck` | 17 | merged (17) |
 | [T10b](../plan/tasks/T10.md) | header counts | `88-t10b-header-counts` | 58 | merged (58) |
@@ -155,8 +155,8 @@ card's own branch and arrives here when that card merges.
 | [T23b](../plan/tasks/T23.md) | the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | none | none | card on `main`, not released |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released; its byte layout is owed |
-| [T24a](../plan/tasks/T24.md) | DKIM, the client half | none | none | released, not started |
-| [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | waits for T08b |
+| [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
+| [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | not released; waits for SCR-098 (proposed) |
 | [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15h, T15i, T23c and T23d |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (outline) | none | none | waits for the text of RFC 3464, a request for the seal, T12c4 and T13c |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (outline) | none | none | waits for O-23, SCR-003 and SCR-004 |

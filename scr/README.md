@@ -58,6 +58,8 @@ Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 
 [SCR-073](073-admin-methods.md) (B5.10, B5.6, B2.1, INV-11: the administration methods) is accepted by the CTO under the CEO's delegation on 2026-12-29. It replaces the key of the authorisation table in SCR-061, section 15. What rests on question B (revoking another account's devices, stopping its addresses) is accepted: the CEO's answer of 2026-12-29.
 
+[SCR-098](098-smtp-client-dialogue.md) (B5.4: one SMTP dialogue as a client, what each reply means and what the client never does) is **proposed**. It waits for a Fable 5.2 check, and card T24b waits for it. Plain text after a failed TLS handshake stays the CEO's question.
+
 [SCR-091](091-logout-and-proof-cache.md) (B5.7: a logout keeps the spent refresh tokens, and each device has its own `jti` cache) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with disposable test keys only; not reviewed by a cryptographer.
 
 A request may say "no change needed here" for a section, so that the reader knows the section was

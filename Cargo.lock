@@ -1060,9 +1060,12 @@ dependencies = [
  "inkfold-evp",
  "inkfold-obs",
  "inkfold-signed",
+ "landlock",
+ "libc",
  "proptest",
  "rustix",
  "rustls",
+ "seccompiler",
  "tokio",
 ]
 
@@ -1088,11 +1091,13 @@ version = "0.0.0"
 dependencies = [
  "inkfold-authcheck",
  "inkfold-classify",
+ "inkfold-config",
  "inkfold-evp",
  "inkfold-mime-guard",
  "inkfold-obs",
  "inkfold-smtp-codec",
  "proptest",
+ "rustix",
  "tokio",
 ]
 

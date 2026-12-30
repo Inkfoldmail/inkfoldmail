@@ -12,6 +12,7 @@ use proptest::prelude::*;
 
 use super::super::Step;
 use super::super::create::Created;
+use super::super::email::{EmailPatch, EmailRefused, EmailSet, Emails, Filter};
 use super::super::insert::{Delivery, Inserted, Role};
 use super::super::limit::LimitSet;
 use super::super::mailbox::{MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
@@ -29,9 +30,12 @@ mod create;
 // one for product code.
 #[path = "insert/doors.rs"]
 mod doors;
+#[path = "insert/email.rs"]
+mod email;
 mod limit;
 #[path = "insert/mailbox.rs"]
 mod mailbox;
+mod submission;
 mod sweep;
 
 const HOUR: Duration = Duration::from_hours(1);
@@ -43,6 +47,11 @@ const ENVELOPE: &[u8] = b"xyzzy-marker-envelope";
 const ROUTING: &[u8] = b"xyzzy-marker-routing-of-39-bytes-------";
 /// An error that no step of its own gives.
 const BROKEN: StoreError = StoreError::Database(10);
+
+/// What `quota.used_bytes` has to be: mail, uploads and submissions.
+const CHARGED: &str = "(SELECT coalesce(sum(size_bytes),0) FROM email)
+    + (SELECT coalesce(sum(size),0) FROM upload)
+    + (SELECT coalesce(sum(size_bytes),0) FROM submission)";
 
 /// The step of an insert into a settled account, in their order.
 const STEPS: [Step; 14] = [
@@ -162,10 +171,7 @@ impl Data {
         ] {
             assert_eq!(one(sql), messages, "{sql}");
         }
-        assert_eq!(
-            one("SELECT used_bytes FROM quota"),
-            one("SELECT coalesce(sum(size_bytes),0) FROM email")
-        );
+        assert_eq!(one("SELECT used_bytes FROM quota"), one(CHARGED));
         let mut statement = conn
             .prepare("SELECT lower(hex(blob_id)), size_bytes FROM email ORDER BY 1")
             .unwrap();
@@ -183,7 +189,10 @@ impl Data {
             assert_eq!(i64::try_from(length).unwrap(), *size);
         }
         if all_blobs {
-            assert_eq!(blobs.len(), named.len(), "a blob without a message");
+            let sent =
+                one("(SELECT count(*) FROM upload) + (SELECT count(blob_id) FROM submission)");
+            let sent: usize = sent.parse().unwrap();
+            assert_eq!(blobs.len(), named.len() + sent, "a blob without a row");
         }
         named.len()
     }
@@ -1059,6 +1068,53 @@ fn calls() -> [(Call, &'static str, &'static str, usize); 13] {
     ]
 }
 
+/// The four calls for mail.
+fn calls_for_mail() -> [(Call, &'static str, &'static str, usize); 4] {
+    [
+        (
+            |store| {
+                let found = store.emails(ALICE, &[1].into(), true, true, 0);
+                format!("{:?}", found.map(|found| found.list.len()))
+            },
+            "Err(Busy)",
+            "Ok(1)",
+            1,
+        ),
+        (
+            |store| {
+                let found = store.query(ALICE, &Filter::default(), false, 0, 9, true);
+                format!("{:?}", found.map(|found| (found.ids, found.total)))
+            },
+            "Err(Busy)",
+            "Ok(([1], Some(1)))",
+            1,
+        ),
+        (
+            |store| {
+                let found = store.threads(ALICE, &[[7; 32]].into(), most(9));
+                format!("{:?}", found.map(|found| found.len()))
+            },
+            "Err(Busy)",
+            "Ok(0)",
+            1,
+        ),
+        (
+            |store| {
+                let set = EmailSet {
+                    if_in_state: None,
+                    update: &[],
+                    destroy: &[9],
+                };
+                let done = store.set_emails(ALICE, &set, |done| Some(done.destroyed.clone()));
+                format!("{done:?}")
+            },
+            "Err(Busy)",
+            "Ok(Some([Err(NotFound)]))",
+            7,
+        ),
+    ]
+}
+
 /// The first test that SCR-038, decision 5, owes.
 #[test]
 fn after_a_failed_commit_every_call_settles_first() {
@@ -1073,7 +1129,8 @@ fn after_a_failed_commit_every_call_settles_first() {
             assert_eq!(data.files().0.len(), 2, "the blob stays");
             (data, store, seen)
         };
-        for (call, busy, answer, steps) in calls() {
+        let calls = calls().into_iter().chain(calls_for_mail());
+        for (call, busy, answer, steps) in calls.chain(submission::calls()) {
             let (data, store, seen) = prepare();
             let blocker = data.blocker();
             for _ in 0..2 {

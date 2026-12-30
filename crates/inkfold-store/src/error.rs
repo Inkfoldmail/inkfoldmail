@@ -7,6 +7,8 @@ use rusqlite::ffi;
 pub enum StoreError {
     /// The blob is larger than the caller's [`Budget`](crate::Budget).
     OverBudget,
+    /// The account may not hold that much.
+    OverQuota,
     /// The disk is full, or the disk quota of the process is.
     NoSpace,
     /// The account has no directory, or no database: no file, or one too short to be a database.
@@ -31,6 +33,14 @@ pub enum StoreError {
     StateMismatch,
     /// The `COMMIT` of a `/set` failed. It is not known whether it took effect: all of the call or none of it.
     CommitFailed,
+    /// The call asks for more than one call may: ids, entries, or bytes of the answer. No value was read and nothing
+    /// changed.
+    TooLarge,
+    /// A patch names too many keywords or mailboxes. Nothing was changed. T19b answers it as `invalidArguments`, not as
+    /// `requestTooLarge` (SCR-061, 1.2 and 1.7 (3)).
+    TooManyKeys,
+    /// A keyword is empty or too long.
+    KeywordLength,
     /// The name of a mailbox is empty or too long.
     NameLength,
     /// The account has a mailbox with this role.
@@ -87,6 +97,7 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OverBudget => f.write_str("blob over the budget"),
+            Self::OverQuota => f.write_str("over the quota"),
             Self::NoSpace => f.write_str("no space left"),
             Self::NoSuchAccount => f.write_str("no such account"),
             Self::NoSuchBlob => f.write_str("no such blob"),
@@ -100,6 +111,9 @@ impl fmt::Display for StoreError {
             Self::CannotCalculateChanges => f.write_str("cannot calculate the changes"),
             Self::StateMismatch => f.write_str("the account is in another state"),
             Self::CommitFailed => f.write_str("not known whether the changes were stored"),
+            Self::TooLarge => f.write_str("too much for one call"),
+            Self::TooManyKeys => f.write_str("too many keys in one patch"),
+            Self::KeywordLength => f.write_str("a keyword is empty or too long"),
             Self::NameLength => f.write_str("the name is empty or too long"),
             Self::MailboxExists => f.write_str("there is a mailbox with this role"),
             Self::Busy => f.write_str("the account is busy"),

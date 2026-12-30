@@ -60,7 +60,7 @@ jobs:
       - name: Build inkfold-evp without its feature tls
         run: cargo build --locked --package inkfold-evp --no-default-features
 
-      - run: cargo test --locked --doc --package inkfold-config # nextest runs no compile-fail example (card T27c1)
+      - run: cargo test --locked --doc --package inkfold-config --package inkfold-authsvc # nextest runs no compile-fail example (card T27c1)
 
   # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
   # A pull request needs both jobs.
@@ -98,7 +98,8 @@ jobs:
 
   # The static binaries of B1.3: builds `edge-keyd`'s tests for musl, each on its own processor, and runs
   # the TLS handshake in them (card T13a). Then the tests with real UIDs of `edge-keyd` (card T13b2a), of
-  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` in its sandbox (card T28a).
+  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` (card T28a) and `edge-keyd` (card
+  # T28b) in their sandboxes.
   musl:
     strategy:
       fail-fast: false
@@ -129,7 +130,7 @@ jobs:
         shell: bash
         run: |
           binary=$(cargo test --release --locked --package edge-keyd --target "$MUSL_TARGET" --no-run --message-format=json \
-            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "edge-keyd") | .executable')
           readelf --file-header --program-headers "$binary" | tee headers.txt
           if grep --quiet INTERP headers.txt; then echo "not static"; exit 1; fi
           "$binary" handshake | tee run.txt
@@ -160,6 +161,22 @@ jobs:
               /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
             grep --quiet "^test $test \.\.\. ok\$" root.txt
           done
+
+      # With the program of the first step. Root starts only the full load, whose callers have the UIDs of the edge.
+      - name: Run edge-keyd in its sandbox (card T28b)
+        shell: bash
+        run: |
+          uname --kernel-release
+          binary=$(cargo test --release --locked --package edge-keyd --test one_thread --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "one_thread") | .executable')
+          "$binary" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          /tmp/edge-keyd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 20 passed; 0 failed; 1 ignored;' sandbox.txt
+          test=sandbox_tests::work::inv_1_a_full_load_is_signed_and_new_memory_is_still_locked
+          sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+            /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
 
       - name: Run the socket of edge-spool with real UIDs
         shell: bash
@@ -215,6 +232,23 @@ jobs:
             inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability; do
             sudo timeout 120 "$binary" --ignored --exact --show-output "$test" | tee root.txt
             grep --quiet "^test $test \.\.\. ok\$" root.txt
+          done
+
+      # The program itself. Root writes the files of a host, and `setpriv` gives the UID and the capability. One run for
+      # each test, because they share these files.
+      - name: Start edge-smtpd on port 25 with real UIDs (card T12c5a)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-smtpd --test start --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          for test in inv_1_port_25_is_held_without_listening_and_the_capability_is_gone \
+            a_high_port_needs_no_capability_and_runs_the_same_code \
+            port_25_without_the_capability_is_a_refusal \
+            inv_8_a_configuration_that_is_refused_binds_nothing \
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration; do
+            sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+              "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
+            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
           done
 
       # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.

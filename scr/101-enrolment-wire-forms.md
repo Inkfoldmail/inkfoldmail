@@ -1,6 +1,6 @@
 # SCR-101: The wire forms of enrolment, links and recovery
 
-- Status: **proposed.** Checked by Fable 5.2 on 2026-12-30 ("accept after changes"); the changes and the CTO's rulings on them are worked in. The CTO accepts. Not reviewed by a human
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30,** for building with disposable test keys only. The CTO read it whole; the Fable 5.2 check and its delta check are posted on pull request 191. Not reviewed by a cryptographer or any other human. `spec/SPEC.md` is not edited here
 - Date: 2026-12-30
 - Author: drafted by an agent (Opus 5.6) for the CTO. Points 1 to 8 are the CTO's working readings, given with the order for this request; card T02h is being built on them. Points 9 and 10, and what is marked "CTO ruling, 2026-12-30", are his rulings after the check
 - Spec sections changed: none by itself. It is an addendum to SCR-070 (decisions 2, 6, 8 and 10) and SCR-071 (decisions 2, 3, 5 and 6), whose text the spec gains
@@ -193,7 +193,7 @@ The first is in the form that `070:160` has for a taken id, the second is what S
 - **`/link/approve`:** the 16,384 are SCR-071's (`071:76`). The other three have `maxSizeRequest` itself, 1,048,576, for bodies of 57 and 107 bytes.
 - **`429` with `maxLinks`,** as SCR-060 has it for the two limits on things that are open at the same time (`060:210`). No `Retry-After`, because a link ends early if it is used.
 - **`/link/reveal` out of turn:** `071:48` has "Only after step 3, once", and `/link/approve` answers "not at step 6" in the same way (`071:77`).
-- **Cost.** `maxLinks` is the first name of a limit that the Session object does not show, so a client has to know that it means "4 links are open, wait or use one". With `/link/approve` the name `maxSizeRequest` stands for a number that is not the one in the Session. Whoever holds a token can make the vault read up to 1,048,576 bytes for a body of 57.
+- **Cost.** `maxLinks` is the first name of a limit that the Session object does not show, so a client has to know that it means "4 links are open, wait or use one". With `/link/approve` the name `maxSizeRequest` stands for a number that is not the one in the Session. **If the answer to `/link/reveal` is lost,** the trusted device cannot tell whether it landed, and the same `r` again is `x:linkUsed`: it has to make a new link. `/link/device` takes the same bytes again; this call does not, on purpose (`071:48`: "once"). Whoever holds a token can make the vault read up to 1,048,576 bytes for a body of 57.
 - **Touches.** Tests: each limit and one byte more, declared and not declared; the largest answer of `/recovery/wrap` is read, 131,073 bytes are refused; `/link/pending` and `/link/reveal` after 15 minutes, after three wrong tries and for a key that no link has; `/link/reveal` before a hand-over was given, and twice; the fifth link, with `429`. **Built by** T02h (the name `maxLinks`, the client's limit as a constant), T37f and T37g; read by T51o and T51p.
 
 ### 10. An install in public mode (*CTO ruling, 2026-12-30*)
@@ -201,10 +201,10 @@ The first is in the form that `070:160` has for a taken id, the second is what S
 - **Now.** `070:131`: "Until a request of its own settles it, **a new device joins over the private network, also in an install in public mode.**" That cannot work: the descriptor of such an install says `public` (`070:39`), an invite can say `tailnet` only (`070:33`), and the app stops if the two differ in mode or address (`070:38`).
 - **Proposed,** in place of that sentence, which is **withdrawn:**
 
-  > Until a request of its own settles it, nobody enrols in an install in public mode, and no device is linked there. `init` makes no invite there and an app no link, and both say why. A recovery there waits for the same request. *(CTO ruling, 2026-12-30)*
+  > Until a request of its own settles it, nobody enrols in an install in public mode, and no device is linked there. `init` makes no invite there and an app no link, and both say why. A recovery there waits for the same request. The vault's calls are unchanged: they do not look at the mode, and no builder of T37e to T37g adds a refusal of his own. *(CTO ruling, 2026-12-30)*
 
 - **Cost. No enrolment, no further device by a link and no recovery in an install in public mode until the request on public mode.** An install that began on the private network and changes its mode is hit too: a member there who loses the last device has no way back until then. The private network is the default (B5.11), so version 1 can be used without it. The text of a link has `mode=tailnet` like that of an invite (`071:37`), so it fails for the same reason.
-- **Touches.** Tests: `init` in public mode makes no invite and says why; the app of an install in public mode makes no link and says why. **Built by** T44e1 and T51o; the recovery is T51p's.
+- **Touches.** Tests: `init` in public mode makes no invite and says why; the app of an install in public mode makes no link and says why; asked to recover in such an install, the app starts no recovery and says why. **Built by** T44e1 and T51o; the recovery is T51p's.
 
 ## Order of refusals
 
@@ -396,11 +396,9 @@ Also ruled: the limits of the calls (9), the answers for a body that is too larg
 
 No point is open.
 
-## Draft row for the decisions log
+## Row in the decisions log
 
-| Date | Decision | Who | Why | Rejected alternative | Dissent |
-|---|---|---|---|---|---|
-| (on acceptance) | SCR-101 accepted, for test keys only: the wire forms that SCR-070 and SCR-071 left open. The names in the answer of `/recovery/wrap`; `{"handover":null}`; a host name of `a-z 0-9 . -` in the QR texts and no address; one spelling for each value there; 0 to 16 ids in `revoke`, none twice and not the new one; 4,096 bytes for the four small calls without a token and 131,072 for the answer of `/recovery/wrap`; `x:linkUsed` for a dead link and `429` `maxLinks` for a fifth; no enrolment, link or recovery in an install in public mode until its own request, which withdraws a sentence of SCR-070; `expiresIn` from 1; one hash in `ifUnchanged`; the secret of a QR text only in the caller's buffers; `inviteMade` and `inviteWithdrawn` in the audit list | CTO, under the CEO's delegation | Card T02h could not be built without guessing | A bare `null`; an object for one hash; `zeroize` in `inkfold-wire` | No address and no name with `_` in a QR text; nothing joins an install in public mode for now |
+The row of 2026-12-30 on SCR-101 in `docs/company/decisions.md`.
 
 ## Not checked
 
@@ -408,5 +406,5 @@ No point is open.
 - SCR-081 was read on the branch of pull request 126 and may change.
 - That 253 is the greatest length of a DNS name, and that no real install needs `_` or an address, is *recalled* and *judgment*.
 - How a name outside ASCII becomes `xn--` was not looked at; the crate for it, if one is needed, is the writer's question.
-- The rulings of 2026-12-30 were worked in after the Fable 5.2 check, which has not read them.
+- What was added with the acceptance, after the delta check: the clause on the vault's calls and the test of a recovery in point 10, and the cost of a lost answer in point 9.
 - Not reviewed by a cryptographer or any other human.

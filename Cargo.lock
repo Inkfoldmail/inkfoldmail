@@ -1924,8 +1924,10 @@ dependencies = [
 name = "inkfold-evp"
 version = "0.0.0"
 dependencies = [
+ "inkfold-testkit",
  "postcard",
  "proptest",
+ "rustls",
  "serde",
  "zeroize",
 ]

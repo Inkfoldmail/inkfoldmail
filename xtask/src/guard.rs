@@ -8,7 +8,7 @@ use crate::cargo::{self, Package};
 use crate::error::{Error, Result};
 use crate::gates::{self, Outcome};
 
-const FEATURE: &str = "test-install";
+pub const FEATURE: &str = "test-install";
 
 /// The crate with the compile error and the marker.
 const CONFIG: &str = "inkfold-config";
@@ -24,10 +24,6 @@ const REFUSAL: &str = "error: SCR-074: the feature test-install must not be in a
 const MARKER: &str = "inkfoldmail test-install: disposable keys, never real mail";
 
 /// Whether a finished program comes from a test build.
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the release build calls it from card T01h2 on")
-)]
 pub fn has_marker(file: &[u8]) -> bool {
     file.windows(MARKER.len()).any(|w| w == MARKER.as_bytes())
 }
@@ -302,6 +298,7 @@ mod tests {
         for wrong in [
             "[profile.release]\ndebug-assertions = true",
             "[profile.release.package.x]\ndebug-assertions = true",
+            "[profile.release.package]\nx.opt-level = 0",
             "[profile.other]\ninherits = \"release\"\ndebug-assertions = true",
             "[profile.test-install.package.x]\ndebug-assertions = true",
             "package.x.debug-assertions = true",

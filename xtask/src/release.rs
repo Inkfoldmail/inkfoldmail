@@ -1,12 +1,16 @@
 //! `release`: every program as B1.3 asks, checked, with `SHA256SUMS` (card T45a). `reproducible-builds`
 //! compares the sums of two builders.
 
+use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
+
+use serde::Deserialize;
 
 use crate::error::{Error, Result};
 use crate::gates::{self, Outcome};
+use crate::guard;
 use crate::sha256;
 
 /// The programs of B4.
@@ -56,16 +60,22 @@ fn build(root: &Path, target: &str, out: &Path) -> Result<Outcome> {
     let cargo_home = gates::cargo_home()
         .ok_or_else(|| Error::Input("neither CARGO_HOME nor a home folder is known".into()))?;
     let places = [(text(root)?, "/build"), (text(&cargo_home)?, "/cargo")];
-    let status = command(root, target, &places)?
-        .status()
+    let variables = std::env::vars_os().map(|(name, _)| name);
+    let built = command(root, target, &places, variables)?
+        .stderr(Stdio::inherit())
+        .output()
         .map_err(|error| Error::Command("cargo build".into(), error.to_string()))?;
-    if !status.success() {
-        return Err(Error::Command("cargo build".into(), status.to_string()));
+    if !built.status.success() {
+        return Err(Error::Command(
+            "cargo build".into(),
+            built.status.to_string(),
+        ));
     }
+    let mut found = unit_faults(&built.stdout)?;
 
     let built = root.join("target").join(target).join("release");
     let secret = places.map(|(place, _)| place);
-    let (mut found, mut sums, mut files) = (Vec::new(), Vec::new(), Vec::new());
+    let (mut sums, mut files) = (Vec::new(), Vec::new());
     for name in PROGRAMS {
         let path = built.join(name);
         let file = std::fs::read(&path).map_err(Error::io(&path))?;
@@ -96,8 +106,14 @@ fn text(path: &Path) -> Result<&str> {
         .ok_or_else(|| Error::Input(format!("{} is not UTF-8 or has a space", path.display())))
 }
 
-/// The build, with every path below `places` written as its second name, in Rust and in C.
-fn command(root: &Path, target: &str, places: &[(&str, &str)]) -> Result<Command> {
+/// The build, with every path below `places` written as its second name, in Rust and in C. `variables` are the
+/// names in the caller's environment.
+fn command(
+    root: &Path,
+    target: &str,
+    places: &[(&str, &str)],
+    variables: impl Iterator<Item = OsString>,
+) -> Result<Command> {
     let rust: Vec<String> = places
         .iter()
         .map(|(from, to)| format!("--remap-path-prefix={from}={to}"))
@@ -111,16 +127,89 @@ fn command(root: &Path, target: &str, places: &[(&str, &str)]) -> Result<Command
     let mut command = Command::new("cargo");
     command
         .args(["build", "--release", "--locked", "--bins"])
+        // `json`, but the compiler's own messages stay readable on standard error.
+        .arg("--message-format=json-render-diagnostics")
         .args(["--target", target, "--target-dir"])
         .arg(root.join("target"))
-        // Joins the flags of `.cargo/config.toml`, where either of these two variables replaces them.
+        // Joins the flags of `.cargo/config.toml`, where `RUSTFLAGS` in either form replaces them.
         .args(["--config", &format!("target.{target}.rustflags={rust}")])
-        .env_remove("RUSTFLAGS")
-        .env_remove("CARGO_ENCODED_RUSTFLAGS")
         .env(format!("CFLAGS_{}", target.replace('-', "_")), c.join(" "))
         .args(PROGRAMS.iter().flat_map(|name| ["--package", name]))
         .current_dir(root);
+    for name in variables.filter(|name| changes_the_build(&name.to_string_lossy())) {
+        command.env_remove(name);
+    }
     Ok(command)
+}
+
+/// The variables of SCR-074, part 2, rule 4: each can turn debug assertions on in a release.
+fn changes_the_build(name: &str) -> bool {
+    [
+        "RUSTFLAGS",
+        "CARGO_ENCODED_RUSTFLAGS",
+        "CARGO_BUILD_RUSTFLAGS",
+    ]
+    .contains(&name)
+        || (name.starts_with("CARGO_TARGET_") && name.ends_with("_RUSTFLAGS"))
+        || name.starts_with("CARGO_PROFILE_")
+}
+
+/// One line of cargo's `--message-format=json`.
+#[derive(Deserialize)]
+#[serde(tag = "reason", rename_all = "kebab-case")]
+enum Message {
+    CompilerArtifact(Unit),
+    #[serde(other)]
+    Other,
+}
+
+/// What cargo built, or found built.
+#[derive(Deserialize)]
+struct Unit {
+    target: Named,
+    profile: Profile,
+    features: Vec<String>,
+    /// Only a program has one.
+    executable: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct Named {
+    name: String,
+}
+
+#[derive(Deserialize)]
+struct Profile {
+    debug_assertions: bool,
+}
+
+/// Why the units in cargo's `output` may not be in a release. Debug assertions that come from rustflags are not in
+/// it (SCR-074, part 2, rule 4), so the features are the line to trust.
+fn unit_faults(output: &[u8]) -> Result<Vec<String>> {
+    let (mut found, mut programs) = (Vec::new(), Vec::new());
+    for message in serde_json::Deserializer::from_slice(output).into_iter() {
+        let message = message.map_err(|e| Error::Json("cargo build".into(), e))?;
+        let Message::CompilerArtifact(unit) = message else {
+            continue;
+        };
+        let name = unit.target.name;
+        if unit.features.iter().any(|on| on == guard::FEATURE) {
+            found.push(format!("{name} is built with {}", guard::FEATURE));
+        }
+        if unit.profile.debug_assertions {
+            found.push(format!("{name} is built with debug assertions"));
+        }
+        if unit.executable.is_some() {
+            programs.push(name);
+        }
+    }
+    // Else a change in cargo's output could pass and have checked nothing.
+    for name in PROGRAMS {
+        if !programs.iter().any(|program| program == name) {
+            found.push(format!("cargo did not report {name}"));
+        }
+    }
+    Ok(found)
 }
 
 /// Why `file` may not be released.
@@ -145,6 +234,9 @@ fn faults(file: &[u8], machine: u16, secret: &[&str]) -> Vec<String> {
     }
     if file.len() >= LIMIT {
         found.push(format!("{} bytes, not under {LIMIT}", file.len()));
+    }
+    if guard::has_marker(file) {
+        found.push("it holds the marker of a test build".into());
     }
     for place in secret {
         if file.windows(place.len()).any(|w| w == place.as_bytes()) {
@@ -329,7 +421,8 @@ mod tests {
     #[test]
     fn rust_and_c_both_forget_where_they_were_built() {
         let places = [("/home/x/repo", "/build"), ("/home/x/.cargo", "/cargo")];
-        let command = command(Path::new("/home/x/repo"), TARGETS[0].0, &places).unwrap();
+        let root = Path::new("/home/x/repo");
+        let command = command(root, TARGETS[0].0, &places, std::iter::empty()).unwrap();
         let flags = "target.x86_64-unknown-linux-musl.rustflags=[\"--remap-path-prefix=/home/x/repo=/build\",\
                      \"--remap-path-prefix=/home/x/.cargo=/cargo\"]";
         assert!(command.get_args().any(|arg| arg == flags), "{command:?}");
@@ -340,10 +433,142 @@ mod tests {
                 .get_envs()
                 .any(|v| v == (variable, Some(c.as_ref())))
         );
-        // Either would replace the flags of `.cargo/config.toml`.
-        for name in ["RUSTFLAGS", "CARGO_ENCODED_RUSTFLAGS"] {
-            assert!(command.get_envs().any(|v| v == (name.as_ref(), None)));
+    }
+
+    #[test]
+    fn a_variable_that_can_turn_debug_assertions_on_is_removed_and_no_other() {
+        let removed = [
+            // Each of the first two would also replace the flags of `.cargo/config.toml`.
+            "RUSTFLAGS",
+            "CARGO_ENCODED_RUSTFLAGS",
+            "CARGO_BUILD_RUSTFLAGS",
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUSTFLAGS",
+            "CARGO_TARGET_AARCH64_UNKNOWN_LINUX_MUSL_RUSTFLAGS",
+            "CARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS",
+            "CARGO_PROFILE_RELEASE_OPT_LEVEL",
+        ];
+        let kept = [
+            "PATH",
+            "CARGO_HOME",
+            "TARGET_CC",
+            "MY_RUSTFLAGS",
+            "CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER",
+        ];
+        let variables = removed.into_iter().chain(kept).map(OsString::from);
+        let command = command(Path::new("/x"), TARGETS[0].0, &[], variables).unwrap();
+        let mut found: Vec<_> = command
+            .get_envs()
+            .filter(|(_, value)| value.is_none())
+            .map(|(name, _)| name)
+            .collect();
+        let mut expected = removed.map(std::ffi::OsStr::new);
+        found.sort();
+        expected.sort();
+        assert_eq!(found, expected);
+    }
+
+    /// Cargo's line for one program, in the form that cargo 1.100.1 prints.
+    fn line(name: &str, features: &str, debug_assertions: bool) -> String {
+        format!(
+            r#"{{"reason":"compiler-artifact","package_id":"path+file:///x/{name}#0.0.0","manifest_path":"/x/Cargo.toml","target":{{"kind":["bin"],"crate_types":["bin"],"name":"{name}","src_path":"/x/main.rs","edition":"2024","doc":true,"doctest":false,"test":true}},"profile":{{"opt_level":"3","debuginfo":0,"debug_assertions":{debug_assertions},"overflow_checks":true,"test":false}},"features":[{features}],"filenames":["/x/{name}"],"executable":"/x/{name}","fresh":false}}"#
+        ) + "\n"
+    }
+
+    /// A whole build, and then `more`.
+    fn units(more: &str) -> Vec<String> {
+        let programs = PROGRAMS.map(|name| line(name, r#""default""#, false));
+        let other = "{\"reason\":\"build-script-executed\",\"env\":[]}\n";
+        let end = "{\"reason\":\"build-finished\",\"success\":true}\n";
+        unit_faults([&programs.concat(), other, more, end].concat().as_bytes()).unwrap()
+    }
+
+    #[test]
+    fn a_unit_with_the_feature_or_with_debug_assertions_is_refused() {
+        assert_eq!(units(""), [""; 0]);
+        assert_eq!(units(&line("x", r#""test-install-2""#, false)), [""; 0]);
+        let feature = line("inkfold-config", r#""a","test-install""#, false);
+        assert_eq!(
+            units(&feature),
+            ["inkfold-config is built with test-install"]
+        );
+        assert_eq!(
+            units(&line("x", "", true)),
+            ["x is built with debug assertions"]
+        );
+    }
+
+    #[test]
+    fn output_that_does_not_show_every_program_is_refused() {
+        assert_eq!(unit_faults(b"").unwrap().len(), PROGRAMS.len());
+        let all = PROGRAMS.map(|name| line(name, "", false)).concat();
+        // A library of the same name is not the program.
+        let library = all.replace(r#""executable":"/x/vault-core""#, r#""executable":null"#);
+        assert_eq!(
+            unit_faults(library.as_bytes()).unwrap(),
+            ["cargo did not report vault-core"]
+        );
+        for (from, to) in [
+            (r#""features":[],"#, ""),
+            (r#""debug_assertions":false,"#, ""),
+            (r#"{"reason""#, r#"x{"reason""#),
+        ] {
+            assert!(unit_faults(all.replace(from, to).as_bytes()).is_err());
         }
+    }
+
+    #[test]
+    fn a_program_with_the_marker_is_refused() {
+        let mut file = made(3, &[LOAD]);
+        file.extend(b"..inkfoldmail test-install: disposable keys, never real mail..");
+        assert_eq!(fault(&file), "it holds the marker of a test build");
+    }
+
+    /// The other way round: the checks see a real test build. It uses `inkfold-config` and the profiles of the
+    /// workspace, so it also fails if the profile `test-install` no longer builds with the feature.
+    #[test]
+    fn a_real_test_build_has_the_marker_and_the_feature_and_a_release_has_neither() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let workspace = std::fs::read_to_string(root.join("Cargo.toml")).unwrap();
+        let profiles = &workspace[workspace.find("[profile.release]").unwrap()
+            ..workspace.find("[workspace.lints.rust]").unwrap()];
+        let config = root.join("crates/inkfold-config");
+        let folder = root.join(format!("target/xtask-marker-{}", std::process::id()));
+        std::fs::create_dir_all(folder.join("src")).unwrap();
+        let manifest = format!(
+            "[package]\nname = \"prints\"\nedition = \"2024\"\n[dependencies]\n\
+             inkfold-config.path = {config:?}\n[workspace]\n{profiles}"
+        );
+        std::fs::write(folder.join("Cargo.toml"), manifest).unwrap();
+        let source = "fn main() { println!(\"{:?}\", inkfold_config::TEST_MARKER); }";
+        std::fs::write(folder.join("src/main.rs"), source).unwrap();
+        // SCR-074, part 2, rule 3: the feature of the dependency, on the command line.
+        let feature = ["--features", "inkfold-config/test-install"];
+        let builds = [("release", &[][..]), ("test-install", &feature)].map(|(profile, more)| {
+            let out = Command::new("cargo")
+                .args(["build", "--offline", "--message-format=json"])
+                .args(["--profile", profile, "--target-dir", "target"])
+                .args(more)
+                .current_dir(&folder)
+                .output()
+                .unwrap();
+            let program = std::fs::read(folder.join("target").join(profile).join("prints"));
+            (out, program)
+        });
+        std::fs::remove_dir_all(&folder).unwrap();
+        let [release, test] = builds.map(|(out, program)| {
+            let errors = String::from_utf8_lossy(&out.stderr);
+            assert!(out.status.success(), "{errors}");
+            let mut units = unit_faults(&out.stdout).unwrap();
+            units.retain(|why| !why.starts_with("cargo did not report"));
+            (guard::has_marker(&program.unwrap()), units)
+        });
+        assert_eq!(release, (false, vec![]));
+        let units = [
+            "inkfold_config is built with test-install",
+            "inkfold_config is built with debug assertions",
+            "prints is built with debug assertions",
+        ];
+        assert_eq!(test, (true, units.map(String::from).to_vec()));
     }
 
     /// The C compiler would get such a path as two arguments.

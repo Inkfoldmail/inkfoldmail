@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncWrite};
-use tokio::net::{TcpListener, TcpStream};
+use tokio::net::{TcpListener, TcpSocket, TcpStream};
 use tokio::time::{Instant, sleep, timeout};
 
 use crate::clock;
@@ -17,9 +17,12 @@ use crate::splice::{Hello, hello, join};
 /// The wait after an `accept` that failed, unless the error is about one connection only. As in `edge-smtpd`.
 const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
 
-/// Binds `settings.listen` and serves until it is dropped. It returns only if it cannot bind.
-pub async fn run(settings: Settings) -> io::Error {
-    match TcpListener::bind(settings.listen).await {
+/// As many connections wait for the first `accept` as with the listener of `std`.
+const BACKLOG: u32 = 128;
+
+/// Listens on `socket`, which is bound, and serves until it is dropped. It returns only if it cannot listen.
+pub async fn run(socket: TcpSocket, settings: Settings) -> io::Error {
+    match socket.listen(BACKLOG) {
         Ok(listener) => listen(listener, settings).await,
         Err(error) => error,
     }
@@ -92,11 +95,8 @@ async fn serve<C, F, O>(
         Hello::Close => return,
         Hello::Failed => return place.failed(),
     };
-    let far = if settings.vault_names.contain(&name) {
-        settings.vault
-    } else {
-        settings.public
-    };
+    let far = settings.vault_names.address(&name);
+    let far = far.unwrap_or(settings.public);
     if let Ok(Ok(far)) = timeout(settings.connect_deadline, connect(far)).await {
         join(client, received, far, settings).await;
     }

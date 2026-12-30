@@ -10,10 +10,18 @@ place named beside it. Calendar, contacts and the admin console have documents o
 - The prototype's mail features can nearly all be had. The server cannot read mail, so search, rules, blocking and Ori work on the member's
   own device, and only while the app is running there.
 - Most of the server's part of the rest is designed. Little of it is built, and no app can call the server yet.
-- Nine things in the prototype contradict the design, among them app passwords, six-digit login codes and resetting a password with a code. Each has a
-  replacement below.
+- Nine things in the prototype contradict the design, among them app passwords, six-digit login codes and resetting a password with a code. The look of the
+  prototype is binding, so this document changes none of them: **each is a question to the CEO**, with a proposed replacement.
 - New server work comes to six change requests (*proposed*). The first two, "drafts and sent mail on every device" and "settings on every
-  device", serve the most screens.
+  device", serve the most screens. **All six are in scope, and nothing is dropped.** The order only says what comes first.
+
+**The CEO's words of 2026-12-30 that this follows**, as the CTO passed them on:
+
+- Aim: "Our goal is to built this end to end product as early as possible."
+- Scope: "I want full fledged UI and supporting functionalities in the backend".
+- Look: "we wont to use everything from prototype including fonts, style colors, illustrations, animations everything pixel to pixel as is".
+- Web login: "keep with your original spec for security". So the accepted design of SCR-066 and SCR-082 stands. The screens are built in the browser first, and the
+  Mac app follows directly.
 
 ## The problem
 
@@ -31,8 +39,10 @@ If nobody sorts this out first, the client gets built with buttons that do nothi
 - **What the prototype shows** (*observed*): repository `Inkfoldmail/website`, folder `app-prototypes/`, read at commit `f6dc9db0`. Its own
   `SERVER-NOTES.md` already says "App passwords and two-step alternatives need an explicit policy" and "Password reset alone cannot unlock
   historical mail".
-- **What the server can do** (*observed*): this repository at commit `096d2eca`. "**No endpoint answers yet.**"
+- **What the server can do** (*observed*): this repository at commit `2335d9e2`. "**No endpoint answers yet.**"
   (`docs/api/ui-endpoints.md`, top): the server program still refuses to start.
+- **What is planned for the app** (*observed*): "the client plan", `docs/plan.md` in the repository `Inkfoldmail/inkfoldmail-client`, read at commit `cf8e2f8`. It has cards
+  C01 to C18. For its later phases it says "Their cards are not written yet"; they wait for this idea, among others.
 
 ### How to read the table
 
@@ -44,9 +54,10 @@ Each row has one of five states:
 | **the server has it (merged)** | The code of the calls the app would use is on `main`. No program serves them yet |
 | **designed, not merged** | An accepted change request (SCR) says how. The calls are not on `main`, though parts below them may be |
 | **needs new server work** | No accepted text covers it. The letter in brackets is the proposed request further down |
-| **conflicts with the design as shown** | A text in force rules it out in this form. The row says what to show instead |
+| **conflicts with the design as shown** | A text in force rules it out in this form. The row *proposes* what to show instead; **the CEO decides**, and until then the screen stays in the plan as it is |
 
-"T…" is a task card, in `plan/tasks/`. "No card" means that nobody has planned the app's part. The accepted SCRs are accepted by the CTO, most of
+"T…" is a task card of the server, in `plan/tasks/`. "C…" is a card of the client plan, for the screens. "Client phase 3" or "6" means that the client plan has the
+feature in that phase and its card is not written yet. The accepted SCRs are accepted by the CTO, most of
 them for test keys only, and none is reviewed by a cryptographer.
 
 ### The table
@@ -54,59 +65,59 @@ them for test keys only, and none is reviewed by a cryptographer.
 | # | Feature | What the prototype shows | State | Where it runs, why, and what to know |
 |---|---|---|---|---|
 | | **(a) Mail** | | | |
-| 1 | All inboxes in one | Two accounts and an "All inboxes" view | on the device only | The app logs in to each account by itself and mixes the lists. The server never links them: a login has one account (SCR-060). No text describes two accounts in one app; no card |
-| 2 | Adding an account | A form with a name and an e-mail address | conflicts with the design as shown | An account begins with an invite, or reaches a new device by a link (SCR-070, SCR-071). Show "Scan an invite" and "Link this device". Accounts at other mail companies are not planned anywhere |
-| 3 | Threads | "In this conversation", with the number of letters | designed, not merged | SCR-061 (`Thread/get`), T19. The app computes a scrambled hint and the server groups by it. How to compute the hint is open (O-27) |
-| 4 | Drafts, on the device where they were begun | A Drafts folder | on the device only | "Drafts are on this device only" (`ui-endpoints.md`, 13). Lose the device, lose the draft. In the web page a draft is gone when the page closes |
+| 1 | All inboxes in one | Two accounts and an "All inboxes" view | on the device only | The app logs in to each account by itself and mixes the lists. The server never links them: a login has one account (SCR-060). No text of the server describes two accounts in one app. Client phase 3 |
+| 2 | Adding an account | A form with a name and an e-mail address | conflicts with the design as shown | An account begins with an invite, or reaches a new device by a link (SCR-070, SCR-071). *Proposed:* show "Scan an invite" and "Link this device". Accounts at other mail companies are not planned anywhere |
+| 3 | Threads | "In this conversation", with the number of letters | designed, not merged | SCR-061 (`Thread/get`), T19, C06. The app computes a scrambled hint and the server groups by it. How to compute the hint is open (O-27) |
+| 4 | Drafts, on the device where they were begun | A Drafts folder | on the device only | "Drafts are on this device only" (`ui-endpoints.md`, 13). Lose the device, lose the draft. In the web page a draft is gone when the page closes. C07 |
 | 5 | Drafts on all devices, and sent mail stored directly | Drafts and Sent everywhere after a transfer | needs new server work (A) | The server does not yet accept mail that an app encrypted: "sent copies, drafts and imports wait" (SCR-038, decision 11) |
 | 6 | Sent folder, first form | A Sent folder | designed, not merged | SCR-061, 3.5: the app sends the member a copy. Costs one of the 100 recipients and does not show Bcc. Until the sealed check results have a form (T05d) the copy stays in the Inbox, unread |
-| 7 | Attachments, also when forwarding | Add, remove, save, forward with files | the server has it (merged) | Upload and download, T20c3 (pull request 110), with the table of uploads, T16c5 (213). Tested over a stand-in store; T20d3 joins the two. Files are part of the encrypted message, whose limit is 64 MiB. App: T51g. How a message to be sent is sealed is open (O-23) |
-| 8 | Labels | One coloured label for a letter; new labels | designed, not merged | SCR-061: "A label is a mailbox: its name is encrypted, and a message may be in several". So better than shown. At most 256 folders and labels together. T19; the key for the names is open (O-10) |
-| 9 | Stars, read and unread | Star, filters All, Unread, Starred | designed, not merged | SCR-061, T16c2 (in review), T19. The server sees that a message is starred, not what it says |
-| 10 | Archive, spam, trash | Folders and moves; "Not spam" | designed, not merged | SCR-061, T16c2, T19. Moving to spam teaches the filter nothing (ADR-020, proposed). **Emptying the trash is refused for now**, so deleting frees no space |
-| 11 | Bulk actions | Select many; read, archive, trash; undo | designed, not merged | SCR-061: 256 messages in a call, more in several calls. Undo is a second move by the app |
-| 12 | Blocking a sender | Blocked list; the sender's mail goes to Spam | on the device only | The app moves the letter when it next runs. Until then it is in the Inbox and the phone has already said "New message". A sender's address can be forged, so the app acts only after its check of the letter. No card |
+| 7 | Attachments, also when forwarding | Add, remove, save, forward with files | the server has it (merged) | Upload and download, T20c3 (pull request 110), with the table of uploads, T16c5 (213). Tested over a stand-in store; T20d3 joins the two. Files are part of the encrypted message, whose limit is 64 MiB. App: T51g, C07. How a message to be sent is sealed is open (O-23) |
+| 8 | Labels | One coloured label for a letter; new labels | designed, not merged | SCR-061: "A label is a mailbox: its name is encrypted, and a message may be in several". So better than shown. At most 256 folders and labels together. T19, C05; the key for the names is open (O-10) |
+| 9 | Stars, read and unread | Star, filters All, Unread, Starred | designed, not merged | SCR-061, T19, C05. The store's part is merged (T16c2, pull request 219). The server sees that a message is starred, not what it says |
+| 10 | Archive, spam, trash | Folders and moves; "Not spam" | designed, not merged | SCR-061, T19, C05; the store's part is merged (T16c2). Moving to spam teaches the filter nothing (ADR-020, proposed). **Emptying the trash is refused for now**, so deleting frees no space |
+| 11 | Bulk actions | Select many; read, archive, trash; undo | designed, not merged | SCR-061: 256 messages in a call, more in several calls. Undo is a second move by the app. C05 |
+| 12 | Blocking a sender | Blocked list; the sender's mail goes to Spam | on the device only | The app moves the letter when it next runs. Until then it is in the Inbox and the phone has already said "New message". A sender's address can be forged, so the app acts only after its check of the letter. Client phase 3 |
 | 13 | Blocked mail that never reaches the Inbox | Blocked letters land in Spam at once | needs new server work (E) | The VPS would have to know the list. The spec has "Per-sender edge screening" as "v1 or later" (B8) |
-| 14 | Rules on sender, subject, text | Star, mark read, archive, trash, label; also on existing mail | on the device only | The app fetches and checks the whole letter first, then acts (SCR-061, 3.1). **With every device off, nothing is filed.** Two devices may both act, so a rule must be safe to run twice. No card |
-| 15 | Search with operators | `from:`, `to:`, `subject:`, `label:`, `in:`, `is:`, `has:attachment` and a form | on the device only | "Server-side search or decryption" is a non-goal (spec, B0.2). It finds only what this device has downloaded and indexed. No card |
-| 16 | Undo send | A button for 10 seconds, which also takes back a delivered letter | designed, not merged | SCR-061 (`holdUntil`), T25a. The server waits before sending. **After that nothing can be taken back** |
-| 17 | Sending later, up to 7 days ahead | A date and time; "Send now"; "Cancel send" | designed, not merged | As above: "At most 604,800 s, 7 days". Goes out with every device off. The phrase "Keep this demo open until delivery" goes. "Send now" would be a cancel and a new sending (*judgment*) |
-| 18 | Sending later, beyond 7 days | Any future date | needs new server work (none proposed) | The key that protects a waiting message lives 21 days (ADR-006, proposed). *Judgment:* limit the date picker to 7 days |
-| 19 | Snooze on one device | 1 hour, tomorrow, or a chosen time | on the device only | The app hides the letter and brings it back when it runs. Other devices still show it. No card |
+| 14 | Rules on sender, subject, text | Star, mark read, archive, trash, label; also on existing mail | on the device only | The app fetches and checks the whole letter first, then acts (SCR-061, 3.1). **With every device off, nothing is filed.** Two devices may both act, so a rule must be safe to run twice. Client phase 3 |
+| 15 | Search with operators | `from:`, `to:`, `subject:`, `label:`, `in:`, `is:`, `has:attachment` and a form | on the device only | "Server-side search or decryption" is a non-goal (spec, B0.2). It finds only what this device has downloaded and indexed. Client phase 3 |
+| 16 | Undo send | A button for 10 seconds, which also takes back a delivered letter | designed, not merged | SCR-061 (`holdUntil`), T25a, C07. The server waits before sending. **After that nothing can be taken back** |
+| 17 | Sending later, up to 7 days ahead | A date and time; "Send now"; "Cancel send" | designed, not merged | As above: "At most 604,800 s, 7 days". Goes out with every device off. The phrase "Keep this demo open until delivery" is not true of the server, so a new text is proposed in the client plan (C07). "Send now" would be a cancel and a new sending (*judgment*) |
+| 18 | Sending later, beyond 7 days | Any future date | needs new server work (none proposed) | The key that protects a waiting message lives 21 days (ADR-006, proposed). A longer wait needs a ruling on that. *Proposed until then:* the date picker stops at 7 days, if the CEO agrees |
+| 19 | Snooze on one device | 1 hour, tomorrow, or a chosen time | on the device only | The app hides the letter and brings it back when it runs. Other devices still show it. Client phase 3 |
 | 20 | Snooze on all devices | The same | needs new server work (B) | With B every app knows the time and shows the letter again when it is open. A signal to a closed phone needs more: the server would have to know the time |
-| 21 | Signatures and rich text | A signature for each account; bold, lists, preview | on the device only | The app writes the letter. The server never sees its form. No card |
+| 21 | Signatures and rich text | A signature for each account; bold, lists, preview | on the device only | The app writes the letter. The server never sees its form. C07 for the editor, C15 for the signature |
 | 22 | The same settings on all devices | Signatures, rules, blocked list, label colours, moved by "Send demo" | needs new server work (B) | The server has no place for a member's settings. Until then each device has its own |
 | 23 | My addresses: see, label, switch off | Primary address, "Receive only" addresses, "Disable" | designed, not merged | SCR-061 (`Alias/get`, `Alias/set`), T47c. The server cannot tell the app the address itself; the app keeps it in the encrypted label |
 | 24 | My addresses: ask for a new one | "New alias", then "Sent for owner approval" | needs new server work (C) | "Until then a new alias comes from an administrator" (SCR-061). Sending from an alias is a right of its own: "Receiving does not imply sending" (ADR-018, proposed) |
-| 25 | What became of my letter | Sent, scheduled; `SERVER-NOTES.md` asks for more states | designed, not merged | SCR-061 and SCR-005, T25a: waiting, on its way, delivered, failed, cancelled, and `unknown`, with "send again" and a warning that it may arrive twice. "Send again" needs a device that still has the letter |
+| 25 | What became of my letter | Sent, scheduled; `SERVER-NOTES.md` asks for more states | designed, not merged | SCR-061 and SCR-005, T25a, C07: waiting, on its way, delivered, failed, cancelled, and `unknown`, with "send again" and a warning that it may arrive twice. "Send again" needs a device that still has the letter |
 | 26 | The same for each recipient | Asked for in `SERVER-NOTES.md`; no screen | needs new server work (D) | Today the state is for the whole letter, and a returned mail names who did not get it. The app can read that mail and show it |
 | | **(b) Account security** | | | |
-| 27 | Login by name and password | Mailbox name and password | conflicts with the design as shown | "It names a registered device and no login name" (SCR-060): in an app the member types only the password. In a new browser: name, password **and** a confirmation in an app (SCR-082) |
-| 28 | Two-step verification | A switch, and a six-digit authenticator code | conflicts with the design as shown | Every login already needs a second thing, a known device: "Every state-changing call is bound to a registered, non-revoked device key" (spec, INV-4). No text has authenticator codes. Show "Your password and a trusted device", without a switch |
-| 29 | Browser sessions: list and sign out | "Sessions", "Sign out" | designed, not merged | SCR-082 (`GET /web/sessions`, `POST /web/end`): begin, last use, remembered or not |
-| 30 | Devices: list, rename, revoke | "Trusted devices", "Revoke" | designed, not merged | SCR-061 and SCR-081, T47b. There is no "last used" for an app. A lost device can be blocked; it cannot be wiped from afar |
-| 31 | App passwords | Create one for a device name, revoke it | conflicts with the design as shown | They are for other mail programs, and "IMAP, POP3" are non-goals (spec, B0.2). The server could only hand such a program mail it cannot open. Show the device list instead |
-| 32 | Locking the mailbox | "Lock mailbox", "Unlock on trusted device" | on the device only | The app closes itself and drops the opened keys from memory. How keys rest on a device is open (O-08), so do not promise more than a screen lock yet. No card |
-| 33 | Linking a device | Name it, tick "The code matches on both demo devices" | designed, not merged | SCR-071, T37f, T51o. The old device shows a picture, the new one scans it and shows six digits, **which are typed into the old one**. A tick box is not enough. At most 16 devices |
-| 34 | Recovery with a recovery kit | "Use a recovery kit"; other devices must be linked again | designed, not merged | SCR-071, T37g, T51p: the 24 words and the recovery sheet, in an app. "No real account before it is merged" (`docs/plan.md`). **Lose every device and the words, and the mail is gone** |
-| 35 | Password reset with a code | Mailbox name, six digits, a new password | conflicts with the design as shown | "A password alone cannot unlock historical mail or enroll a trusted device" (directive, R-06). No code by mail or from an administrator. Show "Use the app and your 24 recovery words" |
-| 36 | Joining with an invitation | An invitation text, then "ready" | designed, not merged | SCR-070, T37e, T51n: scan or paste the invite, choose a password, write down 24 words and type them again. In an app or the command-line client, not in the browser |
-| 37 | Choosing the mailbox name; a code to verify it | The member types a name, then six digits | conflicts with the design as shown | Whoever invites fixes the name: "a login is reserved from the start" (SCR-070). And: "No code for an invite in tailnet mode", that is, on the private network. Show the name, not a field. Codes for the public mode come later |
+| 27 | Login by name and password | Mailbox name and password | conflicts with the design as shown | "It names a registered device and no login name" (SCR-060). *Proposed:* in an app the member types only the password. In a new browser: name, password **and** a confirmation in an app (SCR-082). C08, C16 |
+| 28 | Two-step verification | A switch, and a six-digit authenticator code | conflicts with the design as shown | Every login already needs a second thing, a known device: "Every state-changing call is bound to a registered, non-revoked device key" (spec, INV-4). No text has authenticator codes. *Proposed:* show "Your password and a trusted device", without a switch |
+| 29 | Browser sessions: list and sign out | "Sessions", "Sign out" | designed, not merged | SCR-082 (`GET /web/sessions`, `POST /web/end`): begin, last use, remembered or not. C16 |
+| 30 | Devices: list, rename, revoke | "Trusted devices", "Revoke" | designed, not merged | SCR-061 and SCR-081, T47b, C10. There is no "last used" for an app. A lost device can be blocked; it cannot be wiped from afar |
+| 31 | App passwords | Create one for a device name, revoke it | conflicts with the design as shown | They are for other mail programs, and "IMAP, POP3" are non-goals (spec, B0.2). The server could only hand such a program mail it cannot open. *Proposed:* show the device list instead |
+| 32 | Locking the mailbox | "Lock mailbox", "Unlock on trusted device" | on the device only | The app closes itself and drops the opened keys from memory. How keys rest on a device is open (O-08), so do not promise more than a screen lock yet. C15 |
+| 33 | Linking a device | Name it, tick "The code matches on both demo devices" | designed, not merged | SCR-071, T37f, T51o, C10. The old device shows a picture, the new one scans it and shows six digits, **which are typed into the old one**. The tick box is not enough, so this screen needs a new design and the CEO's yes. At most 16 devices |
+| 34 | Recovery with a recovery kit | "Use a recovery kit"; other devices must be linked again | designed, not merged | SCR-071, T37g, T51p, C18: the 24 words and the recovery sheet, in an app. "No real account before it is merged" (`docs/plan.md`). **Lose every device and the words, and the mail is gone** |
+| 35 | Password reset with a code | Mailbox name, six digits, a new password | conflicts with the design as shown | "A password alone cannot unlock historical mail or enroll a trusted device" (directive, R-06). No code by mail or from an administrator. *Proposed:* show "Use the app and your 24 recovery words" |
+| 36 | Joining with an invitation | An invitation text, then "ready" | designed, not merged | SCR-070, T37e, T51n, C09 (T37d, below it, is merged with pull request 221): scan or paste the invite, choose a password, write down 24 words and type them again. In an app or the command-line client, not in the browser |
+| 37 | Choosing the mailbox name; a code to verify it | The member types a name, then six digits | conflicts with the design as shown | Whoever invites fixes the name: "a login is reserved from the start" (SCR-070). And: "No code for an invite in tailnet mode", that is, on the private network. *Proposed:* show the name, not a field. Codes for the public mode come later |
 | | **(c) Ori** | | | |
-| 38 | Finding and ranking by a question | Results with a reason for each | on the device only | As for search: only what this device has. The prototype's small method needs no model. No card |
-| 39 | Recaps and summaries | The first sentence of the four best letters; a summary of one | on the device only | Letters are what strangers wrote: their text must never act as a command. No card |
-| 40 | Drafts and polish, with an optional model | "Draft with Ori", "Polish with Ori"; a model in the browser, off at first | on the device only | The member reads and sends; Ori never sends. *Proposed rule:* no letter goes to a model outside the device. Which devices have such a model was not checked. No card |
+| 38 | Finding and ranking by a question | Results with a reason for each | on the device only | As for search: only what this device has. The prototype's small method needs no model. Client phase 3 |
+| 39 | Recaps and summaries | The first sentence of the four best letters; a summary of one | on the device only | Letters are what strangers wrote: their text must never act as a command. Client phase 3 |
+| 40 | Drafts and polish, with an optional model | "Draft with Ori", "Polish with Ori"; a model in the browser, off at first | on the device only | The member reads and sends; Ori never sends. *Proposed rule:* no letter goes to a model outside the device. Which devices have such a model was not checked. Client phase 6 |
 | | **(d) The rest** | | | |
-| 41 | Notices while the app is open | An alerts panel with a preview | on the device only | The app opens the letter, so it can show the sender. Its signal from the server is the WebSocket (T20c4), or asking again |
+| 41 | Notices while the app is open | An alerts panel with a preview | on the device only | The app opens the letter, so it can show the sender. Its signal from the server is the WebSocket (T20c4), or asking again. C14 |
 | 42 | Notices with the app closed: iPhone, Mac, Windows | A system notice | designed, not merged | SCR-076 and SCR-077; T26b, T26c1, T26c2, T40. It says "New message" and no more, for new mail in the Inbox only. Needs accounts at Apple and, for Windows, at Microsoft, which are the CEO's. Windows is only an outline (T40f): "not built until an app in the tray has been tried with members" |
 | 43 | The same on Android, and in a closed browser | A system notice | needs new server work (F) | For Google the text "stays a proposal" (SCR-076) and its card T40e is held. The browser is "Not in the first version" (SCR-066). While the app runs, row 41 holds |
-| 44 | Reading offline in an app | "Offline access" | on the device only | An encrypted store in the app (SCR-066, table i, row 16). Changes made offline wait for the next connection. Search and Ori build on the same store. No card |
-| 45 | Offline in the browser | The page's files are kept for offline use | conflicts with the design as shown | A remembered browser stores "No mail, no subject and no search index", and no service worker (SCR-066). Leave the switch out of the page |
-| 46 | Moving a snapshot between tabs | "Devices & sync": send, accept, "Replace demo" | conflicts with the design as shown | The server is the meeting point, so nothing is copied by hand. The tabs of a remembered browser share one login (SCR-066). For a new device: row 33 |
-| 47 | Security badges: SPF, DKIM, DMARC | "Pass" or "Unknown" | designed, not merged | The VPS makes the checks (code merged with T10). Their place in the sealed letter is open (T05d, O-16). Shown only in an opened, checked letter, never in the list |
-| 48 | Security badge: TLS | "Mail transport TLS 1.3" | needs new server work (D) | No text was found that tells the app how a letter travelled to us. Leave the badge out until then |
-| 49 | "Sealed body" demo | Encrypt a letter's text in the tab and open it | conflicts with the design as shown | All stored mail is sealed already, so a switch misleads. And: "The product is never described as universal end-to-end encryption" (ADR-020, proposed). Show one line: "Stored encrypted. Opened on this device" |
-| 50 | Look and feel | Paper, themes, large text, density, hidden previews, animations | on the device only | Each device has its own until B. An animation must not say "delivered" before the server does |
+| 44 | Reading offline in an app | "Offline access" | on the device only | An encrypted store in the app (SCR-066, table i, row 16). Changes made offline wait for the next connection. Search and Ori build on the same store. Client phase 3 |
+| 45 | Offline in the browser | The page's files are kept for offline use | conflicts with the design as shown | A remembered browser stores "No mail, no subject and no search index", and no service worker (SCR-066). *Proposed:* the switch only in the installed app |
+| 46 | Moving a snapshot between tabs | "Devices & sync": send, accept, "Replace demo" | conflicts with the design as shown | The server is the meeting point, so nothing is copied by hand. The tabs of a remembered browser share one login (SCR-066). *Proposed:* the panel leads to linking a device (row 33) |
+| 47 | Security badges: SPF, DKIM, DMARC | "Pass" or "Unknown" | designed, not merged | The VPS makes the checks (code merged with T10). Their place in the sealed letter is open (T05d, O-16). Shown only in an opened, checked letter, never in the list. C06 |
+| 48 | Security badge: TLS | "Mail transport TLS 1.3" | needs new server work (D) | No text was found that tells the app how a letter travelled to us. *Proposed until D is built:* show nothing there, if the CEO agrees |
+| 49 | "Sealed body" demo | Encrypt a letter's text in the tab and open it | conflicts with the design as shown | All stored mail is sealed already, so a switch misleads. And: "The product is never described as universal end-to-end encryption" (ADR-020, proposed). *Proposed:* show one line: "Stored encrypted. Opened on this device" |
+| 50 | Look and feel | Paper, themes, large text, density, hidden previews, animations | on the device only | Each device has its own until B. An animation must not say "delivered" before the server does. C04, C15; C13 compares our screens with the prototype's |
 
 ### The count
 
@@ -133,13 +144,14 @@ confidence, and counts server and client library together, without screens.
 | **E** | **Blocking at the VPS** | 13 | `edge-smtpd`, `inkfold-classify`, `inkfold-wire`, `vault-core`. A list of scrambled sender addresses in the directory that the vault signs for the VPS | INV-7, and the review of what the VPS may keep | The VPS would keep whom each member blocks. Whoever takes it over could test guessed addresses against the list | 4 |
 | **F** | **Notices on Android and in a closed browser** | 43 | `inkfold-relay`, `inkfold-relay-proto`, `inkfold-pushsvc`. T40e as a start, which waits for a ruling on the signature that Google asks for (RS256); for the browser a guard on where the vault may send (SCR-066) | INV-14 | The vault: nothing for Android, a browser's notice address for the browser. Google or the browser's maker would see when a device gets mail, not what it says | 3 |
 
-**Not proposed as requests:** sending later than 7 days ahead (row 18), and emptying the trash, which waits for the ruling on shredding and is
-already known.
+**All six are in scope** (the CEO's words at the top). **Not yet a request:** sending later than 7 days ahead (row 18), which first needs a ruling on how long a key may live, and emptying
+the trash, which waits for the ruling on shredding and is already known.
 
 ## What only the app does, and its limits
 
 Rows 1, 4, 12, 14, 15, 19, 21, 32, 38, 39, 40, 41, 44 and 50. **Free for the server, but not free:** the card of the client library excludes "a mail cache, search"
-and "reading MIME for display" (`plan/tasks/T51.md`), so nobody has planned them. What the CEO should know:
+and "reading MIME for display" (`plan/tasks/T51.md`). The client plan has the screens: C04, C07, C14 and C15 for rows 4, 21, 32, 41 and 50, and its phases 3 and 6 for the others, where cards
+are not written yet. **The encrypted store on the device has no design:** the client plan lists it as open for the CTO. What the CEO should know:
 
 1. **Search and Ori know only the mail on this device.** It has to be downloaded, opened and indexed there first. A new phone finds little at first.
 2. **The web page knows less than an app.** By SCR-066 it stores no mail and no index, so its search covers what it has loaded since it
@@ -152,75 +164,102 @@ and "reading MIME for display" (`plan/tasks/T51.md`), so nobody has planned them
 
 ## Options
 
-Effort is a count of requests and cards. There are no dates, because none can be derived from what was read.
+Effort is a count of requests and cards. The aim is "as early as possible"; no date is given. All three options end with the whole prototype. They differ in the order.
 
 ### A. Mail first, then the cheap parts, then the rest
-- **Serves:** the first install, the goal in `CLAUDE.md`.
+- **Serves:** the members of the first install, who get real mail soonest.
 - **Riskiest assumption:** members accept drafts on one device and no search across everything at the start.
 - **Smallest version that tests it:** step 1 below, with two accounts.
-- **Effort:** no new request for steps 1 and 2; the cards that exist, plus client cards that are not written.
+- **Effort:** no new request for steps 1 and 2; the server's cards that exist and the client's C01 to C18. Then all six requests, about 22 cards.
 - **In two weeks we'll know it works if:** *(two weeks after step 1 is installed)* both members use it for their daily mail, and we have a list of what they missed.
 
 ### B. The whole prototype before the first install
-- **Serves:** the CEO's wish for a full UI, literally.
+- **Serves:** whoever wants to see nothing before all of it is there.
 - **Riskiest assumption:** that the open questions (aliases, notices, blocking) do not hold up plain mail.
 - **Smallest version that tests it:** none; that is its weakness.
-- **Effort:** the same, plus all six requests and about 22 cards, before anyone gets a letter.
+- **Effort:** the same as A, but everything is finished before anyone gets a letter.
 - **In two weeks we'll know it works if:** we would not know; nothing would be in use.
 
 ### C. Every screen now, against a mock server
 - **Serves:** the CEO's view of the product, early.
 - **Riskiest assumption:** that the mock behaves like the server. `ui-endpoints.md`, 15, lists what can be built that way.
 - **Smallest version that tests it:** inbox, reading, compose, and the states "failed its check" and "revoked".
-- **Effort:** client work only. Screens for the nine conflicts are drawn new.
-- **In two weeks we'll know it works if:** the CEO can click through the corrected screens and the mock refuses what the server will refuse.
+- **Effort:** client work only: C03 to C10 and C14 to C18. The nine conflicts keep the prototype's screens until the CEO answers.
+- **In two weeks we'll know it works if:** the CEO can click through the screens and the mock refuses what the server will refuse.
 
 ## Recommendation
 
-**A, with C running beside it** (*judgment*, medium confidence). Screens do not have to wait for the server, but nothing should be promised in them that this
-document marks as a conflict. What would change it: members of the first install who say that they cannot start without search over all mail, or without
+**A, with C running beside it** (*judgment*, medium confidence). The client plan does the same: its screens are built in the browser against a pretend server, and the Mac app follows
+directly. Screens do not have to wait for the server. What would change it: members of the first install who say that they cannot start without search over all mail, or without
 drafts on two devices.
 
 ### The proposed order (*judgment*)
 
+The order of the server's work. Nothing in it is left out. Screens of a later step may be built earlier.
+
 | Step | What | Rows | Waits for |
 |---|---|---|---|
-| **1. Mail end to end** | Join, log in, link, recover; list, read, threads; folders, labels, stars, bulk; attachments; send, undo, state of a letter; plain drafts on the device; device list; checks of the sender | 3, 4, 6 to 11, 16, 25, 27, 28, 30, 33 to 37, 47 | T19, T25, T37e to T37g, T47b, T51, T05d, and the open questions O-10, O-13, O-15, O-16, O-23, O-24, O-27. Also the cards that let the servers start (T20c5, T20d3, T22d3b, T22d4) and, before real mail, T24e and T25d. Not a full list: see `docs/plan.md` |
-| **2. Cheap, in the app** | Rich text and signatures, sending later up to 7 days, screen lock, notices while open, look, own addresses | 17, 21, 23, 32, 41, 50 | Step 1; T47c for the addresses; T20c4 for live notices |
-| **3. The store on the device** | Offline, search, Ori's ranking and recap, rules, blocking, snooze on one device | 12, 14, 15, 19, 38, 39, 44 | Step 1; a card for the encrypted store; O-08, how keys rest on a device |
+| **1. Mail end to end** | Join, log in, link, recover; list, read, threads; folders, labels, stars, bulk; attachments; send, undo, state of a letter; plain drafts on the device; device list; checks of the sender | 2, 3, 4, 6 to 11, 16, 25, 27, 28, 30, 31, 33 to 37, 47 | T19, T25, T37e to T37g, T47b, T51, T05d, and the open questions O-10, O-13, O-15, O-16, O-23, O-24, O-27. Also the cards that let the servers start (T20c5, T20d3, T22d3b, T22d4) and, before real mail, T24e and T25d. Not a full list: see `docs/plan.md`. The CEO's answers on the conflicts |
+| **2. The web page, and what is cheap in the app** | The page as a real client, with its sessions; rich text and signatures, sending later up to 7 days, screen lock, notices while open, look | 17, 21, 29, 32, 41, 45, 46, 50 | Step 1; the cards of SCR-082, none released; T20c4 for live notices |
+| **3. The store on the device** | Offline, search, Ori's ranking and recap, rules, blocking, snooze on one device; several accounts in one app; own addresses | 1, 12, 14, 15, 19, 23, 38, 39, 44 | Step 1; a design for the encrypted store; O-08, how keys rest on a device; T47c |
 | **4. The same on all devices** | Requests A and B | 5, 20, 22 | O-20 and O-10 |
-| **5. Reach** | The web page and its sessions; notices with the app closed; several accounts in one app; request D | 1, 2, 26, 29, 42, 45, 46, 48 | The cards of SCR-082; the relay T40; the accounts at Apple and Microsoft, the CEO's |
-| **6. Late or perhaps never** | Asking for an address (C), blocking at the VPS (E), Android and browser notices (F), Ori with a model, more than 7 days ahead | 13, 18, 24, 40, 43 | SCR-003; the CEO's answers; proof that somebody misses them |
+| **5. Reach** | Notices with the app closed; request D | 26, 42, 48 | The relay T40; the accounts at Apple and Microsoft, the CEO's |
+| **6. Last** | Asking for an address (C), blocking at the VPS (E), Android and browser notices (F), Ori with a model, more than 7 days ahead, the "sealed body" screens | 13, 18, 24, 40, 43, 49 | SCR-003; a ruling on each request; the CEO's answers; the account at Google, the CEO's |
 
-Row 31, app passwords, waits for question 1 below. Row 49, the demo, is dropped and not built. **Expensive or risky** (*judgment*): the encrypted store on the device, because six other features stand on it; A, because a mistake there lets
+**Expensive or risky** (*judgment*): the encrypted store on the device, because six other features stand on it; A, because a mistake there lets
 somebody pass off a forged letter; E, because the VPS is the machine we trust least.
 
 ## Questions for the CEO
 
-1. **May we drop "app passwords"?** They would let other mail programs in, and those cannot open our encrypted mail. *Recommendation: yes. Show the list of devices instead.*
-2. **May "password and a trusted device" replace the six-digit login code?** It asks for two things at every login already. *Recommendation: yes, and no switch to turn it off.*
+The CTO has put both lists to the CEO. **There is no answer yet.**
+
+### The nine conflicts
+
+The look of the prototype is binding, so no plan may change these screens on its own. For each: may we show the replacement? Fonts, colours, pictures and motion stay as they are.
+*Recommendation: yes to all nine.*
+
+| | Row | The prototype shows | Why it cannot work as shown | Proposed replacement |
+|---|---|---|---|---|
+| **a** | 2 | Add an account by typing a name and an e-mail address | An account begins with an invite, not with an address | "Scan an invite" and "Link this device" |
+| **b** | 27 | Log in with mailbox name and password, anywhere | The password works only together with a device that the account knows | In an app: the password only. In a new browser: name, password, then a confirmation in an app or the web words |
+| **c** | 28 | A switch for two-step verification, and a six-digit code | Two things are needed at every login already, so there is nothing to switch on | A screen that says "Your password and a trusted device", without a switch |
+| **d** | 31 | App passwords | They are for other mail programs, which cannot open our encrypted mail | The list of devices, with "Revoke" |
+| **e** | 35 | A new password with a six-digit code | The server does not hold the keys, so a code and a new password would not open the old mail | "Recover with your 24 words", in the app |
+| **f** | 37 | The new member chooses a mailbox name and types a code | Whoever invites has already fixed the name; the invite itself is the proof | The name shown, not typed; no code |
+| **g** | 45 | A switch for offline use in the browser | The accepted web design stores no mail in the browser | The switch in the installed app only |
+| **h** | 46 | Send a copy of the mailbox to another tab | Tabs share one login and all devices get the same mail from the server | The panel leads to "Link this device" |
+| **i** | 49 | A demo that encrypts a letter's text | All stored mail is encrypted already; a switch suggests that the rest is not | One line in the letter: "Stored encrypted. Opened on this device" |
+
+Smaller differences (rows 17, 18, 33 and 48) are also for the CEO. The client plan keeps the list of changed texts in its section b.
+
+### Six more questions
+
+1. **May we drop the function "app passwords"?** This is conflict d. *Recommendation: yes. Show the list of devices instead.*
+2. **May "password and a trusted device" replace the six-digit login code?** This is conflict c. *Recommendation: yes, and no switch to turn it off.*
 3. **Is it all right that rules, blocking and snooze work only while one of your devices is on?** The other way would be to tell the server more.
    *Recommendation: yes, and say so on the screen.*
-4. **Is it all right that drafts and signatures stay on one device in the first version?** *Recommendation: yes; requests A and B come next.*
-5. **Should members be able to ask for a new address in the app?** It would let a member's own action write to the server's shared database in a sixth case; you allowed five.
-   *Recommendation: not yet. In a household the owner makes it.*
-
-6. **Do you want notices on a closed Windows computer, and later on Android?** They need accounts at Microsoft and Google. *Recommendation: not now. An app that stays in the
-   Windows tray can show notices without them. For a closed iPhone nothing else is dependable (SCR-076), so Apple's account comes first.*
+4. **Is it all right that drafts and signatures stay on one device in the first version?** *Recommendation: yes; requests A and B follow.*
+5. **May a member's own request for an address be written to the server's shared database?** It would be a sixth such case; you allowed five.
+   *Recommendation: yes, when request C is built, in the last step. Until then the owner makes the address.*
+6. **Will you open accounts at Microsoft and Google for notices when the app is closed?** *Recommendation: yes, but Apple's first, because for a closed iPhone nothing else is
+   dependable (SCR-076). An app that stays in the Windows tray can show notices without an account.*
 
 ## Questions for the CTO
 
 1. Two accounts in one app: two separate logins and stores side by side (*recommended*), or something the library knows about?
-2. The encrypted store on the device: who writes its card, and does the first version of rules and blocking wait for it?
+2. The encrypted store on the device: who writes its design, which the client plan also asks for, and does the first version of rules and blocking wait for it?
 3. Snooze: may the server ever know the time, so that it can wake a phone? *Recommendation: no; it would also be a new act without a logged-in user, against INV-11's present exceptions.*
 4. Does A go into SCR-006 as one request, or drafts and sent copies first? *Recommendation: these two first, import later.*
 5. Two devices run the same rule at once: is "the last move wins" enough? *Recommendation: yes, with only moves, stars and labels as actions.*
 6. The texts disagree in places: `plan/tasks/T51.md` calls SCR-005, SCR-066 and SCR-082 proposed, and `CLAUDE.md` calls SCR-070 to SCR-072 proposed, while the files say accepted. This document
    follows the files. `docs/api/ui-endpoints.md`, 16, says "no plan yet" for notices on Windows and Android, while T40e and T40f exist.
+7. Recovery: the client plan puts its screens in phase 2, after mail for one member, while the server's plan says of T37g "No real account before it is merged". Which holds, now that the CEO accepts that a
+   lost phone means a new account in the first install? *Recommendation: keep the server's rule. The step above follows it.*
 
 ## Not checked
 
 - The prototype was read, not run. `console.js` was read in part; its member tools were looked up by name.
+- The client plan was read, its cards' pull requests were not. The CEO's words are quoted as the CTO passed them on.
 - No user was asked, and no other mail product was looked at.
 - How long a browser keeps what a page stores, which devices have a model for Ori, and what phones allow in the background: only what our own texts say.
 - SCR-005, SCR-066, SCR-076, SCR-082 and the ADRs were read in the parts quoted, not whole.

@@ -209,9 +209,10 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
 - Hooks are advisory; CI is the gate.
 - **Models (CEO directive, 2026-12-30, replacing that of 2026-12-28): "can you switch to sonnet 5.6 model
   for all the development work and opus 5.6 to review please".**
-  - Engineers and drafters build on Sonnet 5.6 (`claude-sonnet-5-6`): the CTO starts each of them with
-    the Agent tool's `model` set to `sonnet`. Until 2026-12-30 they ran on Opus 5.6 (directive of
-    2026-12-28: "Build this using opus 5.6 in parallel agents and Fable 5.2 to review it").
+  - Engineers build on Sonnet 5.6 (`claude-sonnet-5-6`): the CTO starts each of them with the Agent
+    tool's `model` set to `sonnet`. Until 2026-12-30 they ran on Opus 5.6 (directive of 2026-12-28:
+    "Build this using opus 5.6 in parallel agents and Fable 5.2 to review it"). The CTO's reading:
+    "all the development work" includes the agents that write cards and draft SCRs.
   - Independent PRs are built in parallel: one engineer per PR, each in its own worktree. Several
     backend engineers may run at the same time (this overrides the CTO's default of one PR per kind
     of engineer). How many agents (CEO, 2026-12-28): "Use at least 10-12 agents in parallel to get
@@ -220,11 +221,12 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
     all agents, and the machine's disk and memory limit how many of them build with cargo at once.
   - Every PR is reviewed on Opus 5.6 (`claude-opus-5-6`): the CTO starts every review subagent with
     the Agent tool's `model` set to `opus`, and no PR merges without such a review posted on it, in a
-    fresh context, as the spec has it (B11.1). A Fable 5.2 review posted before 2026-12-30, or by a
-    reviewer that was already running on that day, counts as that review. The CTO's own read of 🔴
-    files comes on top of the review, not instead of it.
-  - The CTO's reading, not the CEO's words: agents that were running when the directive came finish
-    on their models. Whether the second pass over the cryptography stays on Fable 5.2, which the CEO
+    fresh context. The CTO's own read of 🔴 files comes on top of the review, not instead of it.
+  - The CTO's readings, not the CEO's words: agents that were running when the directive came finish
+    on their models; a Fable 5.2 review posted before 2026-12-30, or by a reviewer that was already
+    running on that day, counts as that review; the checks of SCRs follow the reviews; and "to
+    review" covers the spec's separate Fable 5.2 security reviewer (B11.1: crypto, parsers, auth,
+    INV-11 and INV-16) as well, so those pull requests are reviewed on Opus 5.6 too. Whether the second pass over the cryptography stays on Fable 5.2, which the CEO
     named for it on 2026-12-30 ("Fable should do it thoroughly"), is asked and open; until he answers
     it stays on Fable 5.2.
   - "Parallel agents" means subagents in worktrees, never agent teams: `.claude/settings.json` sets

@@ -156,3 +156,47 @@ fn inv_4_a_login_against_a_password_change_and_two_changes() {
         assert_eq!(**db.record(ACCOUNT).unwrap().unwrap(), *winner.as_bytes());
     }
 }
+
+/// SCR-070, decision 7: the first write decides which of two bodies wins, and it wins whole.
+#[test]
+fn of_two_enrolments_one_wins_whole_and_two_alike_are_both_done() {
+    let (dir, mut db) = new_database();
+    let vault = Vault::new();
+    let account = AccountId([6; 16]);
+    let records = [vault.record(PASSWORD), vault.record(NEW_PASSWORD)];
+    let enrol = |bodies: [u8; 2]| {
+        let [one, two] = bodies.map(|body| {
+            let record = &records[usize::from(body)];
+            move |db: &mut AuthDb| {
+                let key = DeviceKey {
+                    account,
+                    pubkey: [body; 32],
+                };
+                db.enrol(DeviceId([0x70 + body; 16]), &key, record, &[body; 32])
+            }
+        });
+        at_once(&dir, one, two)
+    };
+    for _ in 0..30 {
+        let (one, two) = enrol([0, 1]);
+        let winner = match (one, two) {
+            (Ok(Enrolled::Done), Ok(Enrolled::AlreadyStored)) => 0,
+            (Ok(Enrolled::AlreadyStored), Ok(Enrolled::Done)) => 1,
+            other => panic!("{other:?}"),
+        };
+        let stored = db.record(account).unwrap().unwrap();
+        assert_eq!(stored[..], records[usize::from(winner)].as_bytes()[..]);
+        for body in [0, 1] {
+            let found = db.find_recovery(&[body; 32]).unwrap();
+            assert_eq!(found.is_some(), body == winner);
+            let device = db.find_device(DeviceId([0x70 + body; 16])).unwrap();
+            assert_eq!(device.is_some(), body == winner);
+        }
+        db.forget_accounts_except(&[ACCOUNT, OTHER_ACCOUNT])
+            .unwrap();
+        let done = Ok(Enrolled::Done);
+        assert_eq!(enrol([1, 1]), (done, done));
+        db.forget_accounts_except(&[ACCOUNT, OTHER_ACCOUNT])
+            .unwrap();
+    }
+}

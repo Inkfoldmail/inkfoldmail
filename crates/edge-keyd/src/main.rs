@@ -109,12 +109,16 @@ fn main() -> ExitCode {
 fn start() -> Result<(Config, Abi), &'static str> {
     memory::lock().map_err(memory::Refused::line)?;
     let config = installed(Program::EdgeKeyd, take).map_err(Error::line)?;
-    let [smtpd, out, spool] = PLACES.map(|place| Path::new(RUN).join(place.directory));
-    let view = View {
-        sockets: [&smtpd, &out, &spool],
-    };
-    let abi = sandbox::confine(&view).map_err(sandbox::Refused::line)?;
+    let abi = with_view(sandbox::confine).map_err(sandbox::Refused::line)?;
     Ok((config, abi))
+}
+
+/// Gives `act` the view of step 4: the directory of each socket that `socket::bind` makes, in the order of `PLACES`.
+fn with_view<R>(act: impl FnOnce(&View<'_>) -> R) -> R {
+    let [smtpd, out, spool] = PLACES.map(|place| Path::new(RUN).join(place.directory));
+    act(&View {
+        sockets: [&smtpd, &out, &spool],
+    })
 }
 
 /// An install without an entry of `dkim` does not start.
@@ -256,6 +260,20 @@ mod tests {
 
     /// The memory was measured with these connections (`plan/status/T13b2a.md`), and the deadlines are SCR-084's. The
     /// limit of requests is a working value (OP-13).
+    /// Card T28c2, test 5. A new field of the view does not compile here until somebody looks at it.
+    #[test]
+    fn the_view_is_these_places() {
+        with_view(|view| {
+            let &View { sockets } = view;
+            let expected = [
+                "/run/inkfoldmail/keyd-smtpd",
+                "/run/inkfoldmail/keyd-out",
+                "/run/inkfoldmail/keyd-spool",
+            ];
+            assert_eq!(sockets, expected.map(Path::new));
+        });
+    }
+
     #[test]
     fn inv_1_the_settings_are_those_that_were_measured_and_ruled() {
         let none = SealKeys::new(&[]).ok().unwrap();

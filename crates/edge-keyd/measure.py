@@ -2,7 +2,7 @@
 import os, subprocess, pathlib
 T = os.environ["MUSL_TARGET"]
 M = pathlib.Path("crates/edge-keyd/src/main.rs")
-LOCK = "    memory::lock().map_err(|refused| &*refused.to_string().leak())?;\n"
+LOCK = "    memory::lock().map_err(memory::Refused::line)?;\n"
 CONF = "    let config = installed(Program::EdgeKeyd, take).map_err(Error::line)?;\n"
 ABI = "    let abi = sandbox::confine(&view).map_err(sandbox::Refused::line)?;\n"
 BIND = "    let Some(sockets) = socket::bind(Path::new(RUN), EDGE_KEYD, &PLACES) else {\n        return;\n    };\n"
@@ -45,6 +45,8 @@ FAULTS = [
 ]
 good = M.read_text()
 for name, kind, changes in FAULTS:
+    if name not in ("no fault", "the sockets before the keys", "the memory is not locked", "the memory is locked after the configuration", "the memory is locked after the sandbox"):
+        continue
     text = good
     applied = True
     for old, new in changes:

@@ -137,12 +137,12 @@ fn inv_2_a_test_install_signs_for_each_role_and_starts_again_after_a_kill() {
 #[ignore = "needs root and Linux"]
 fn a_standard_input_that_is_not_closed_holds_the_start_up() {
     let host = Host::new();
+    let (dead, _) = host_state();
     let keys = good_input();
     let mut started = host.start(&needed(), &keys[..keys.len() - 1]);
     until("the first two lines", || {
         lines(&started.daemon.log()).len() == 2
     });
-    let before = host_state();
     thread::sleep(Duration::from_secs(3));
     assert!(!started.daemon.has_ended(), "{}", started.daemon.log());
     let waiting = lines(&started.daemon.log());
@@ -150,12 +150,12 @@ fn a_standard_input_that_is_not_closed_holds_the_start_up() {
     assert_eq!(waiting[0], marker());
     assert!(is_landlock(&waiting[1]), "{waiting:?}");
 
-    // The dead sockets are there still.
-    assert_eq!(host_state(), before);
+    // The dead sockets are there still. Only the mark is another one, since step 2.
+    assert_eq!(host_state().0, dead);
     drop(started.writer);
     assert_eq!(started.daemon.end(), Some(1));
     assert_eq!(lines(&started.daemon.log())[2..], [CUT]);
-    assert_eq!(host_state(), before);
+    assert_eq!(host_state().0, dead);
 }
 
 /// The gap of card T13d1: the seal key has no way in.
@@ -167,11 +167,13 @@ fn a_configuration_with_seal_keys_does_not_start() {
     let seal_keys = format!("[[edge.seal_keys]]\nepoch = 1\nkey = \"{public}\"\n");
     let file = config(install_id(TEST_INSTALL), DOMAINS, &seal_keys);
     write_file("config", &file);
+    let (dead, _) = host_state();
     let mut daemon = host.start(&needed(), &good_input()).daemon;
     assert_eq!(daemon.end(), Some(1));
     let line = "\"ERROR\" message=\"refusing to start: the configuration has edge.seal_keys, and this version has no way to \
                 their private key\"";
     assert_eq!(lines(&daemon.log())[2..], [line]);
+    assert_eq!(host_state().0, dead);
 }
 
 /// Lines of `/proc/<pid>/status`, all from one look.

@@ -170,7 +170,7 @@ card's own branch and arrives here when that card merges.
 | [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | none | none | waits for T01h2 and T27c2; a release also for the CEO (O-33) |
 | T22d4 | a part of the rest of SCR-064, with the three calls without a token | none | none | not started; no card on `main` |
 | [T22d5](../plan/tasks/T22.md) | five frames for enrolment, links and recovery | none | none | waits for SCR-070 |
-| [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | none | none | waits for T22d5 and T22f |
+| [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | `301-t22d6` | none | in review ([status](../plan/status/T22d6.md)) |
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
 | [T22f](../plan/tasks/T22.md) | `auth.db`: the first record with its device, a further device, a recovery | `269-t22f` | 208 | in review ([status](../plan/status/T22f.md)) |
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |

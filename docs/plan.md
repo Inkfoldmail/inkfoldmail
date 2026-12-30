@@ -54,7 +54,7 @@ card's own branch and arrives here when that card merges.
 | [T05c](../plan/tasks/T05.md) | the Padding packet; the choice of a bucket (outline) | none | none | card on `main`, not started |
 | [T05d](../plan/tasks/T05.md) | the envelope's plaintext | none | none | card written; released by the CTO when pull request 248 merges |
 | [T06](../plan/tasks/T06.md) | OpenPGP facade and the PKESK split | `11-t06-pgp` | 10 | merged (10) |
-| [T06b](../plan/tasks/T06.md) | the writer and the reader for staging, in `inkfold-pgp` (SCR-107, proposed) | none | none | card written, not released: waits for SCR-107's acceptance |
+| [T06b](../plan/tasks/T06.md) | the writer and the reader for staging, in `inkfold-pgp` (SCR-107) | none | none | card released when pull request 274 merges |
 | [T07a1](../plan/tasks/T07.md) | a clock and a DNS fake | `87-t07a1-fakes` | 57 | merged (57) |
 | [T07](../plan/tasks/T07.md) (the rest) | `FakeFs`, the EVP fakes, the contract suite (T07a2, T07b, T07d) | none | none | card on `main`, not started |
 | [T07c](../plan/tasks/T40.md) | `FakeRelay` | none | none | waits for T40a |
@@ -131,8 +131,8 @@ card's own branch and arrives here when that card merges.
 | [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15g3b; T15g3a is merged (231) |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory (outline) | none | none | not released; waits for the CTO's release |
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory (outline) | none | none | not released; waits for T15j and T15g4 |
-| [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107, proposed) | none | none | card written, not released: waits for SCR-107's acceptance |
-| [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107, proposed) | none | none | card written, not released: waits for T15l1 and SCR-107's acceptance |
+| [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | none | none | card released when pull request 274 merges |
+| [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | none | none | card released when pull request 274 merges: waits for T15l1 |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |

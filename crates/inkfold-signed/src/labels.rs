@@ -25,7 +25,7 @@ pub const ENVELOPE: &str = "inkfoldmail/v1/envelope";
 /// HPKE `info` of a submission (spec B5.4).
 pub const SUBMISSION: &str = "inkfoldmail/v1/submission";
 
-/// `derive_key` of the edge seal (spec B5.2 step 7). Its role is open, like how it is fed: O-13 in `spec/crypto.md`.
+/// The hash context of the edge seal: BLAKE3 in key-derivation mode (spec B5.2 step 7; SCR-089, decision 1).
 pub const EDGE_SEAL: &str = "inkfoldmail/v1/edge-seal";
 
 /// The thread HMAC (spec B6.2). Its role is open, like how it is fed: O-27 in `spec/crypto.md`.
@@ -60,6 +60,10 @@ pub const ARK_KEY_AIK: &str = "inkfoldmail/v1/ark-key/aik";
 
 /// The start of the signed bytes of a `KeyBundle` (spec B6.10, SCR-049).
 pub const KEYBUNDLE: Label = Label("inkfoldmail/v1/sig/keybundle");
+
+/// The start of the signed bytes of an edge seal (SCR-089, decision 2). Only [`crate::seal`] signs or checks with it, so
+/// no other crate can sign a text of its own as a seal.
+pub(crate) const EDGE_SEAL_SIG: Label = Label("inkfoldmail/v1/sig/edge-seal");
 
 #[cfg(test)]
 mod tests;

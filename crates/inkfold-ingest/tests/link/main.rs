@@ -179,7 +179,12 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Edge<S> {
                         Said::Nack(id(nack.delivery_id, nack.account), nack.code)
                     }
                     VaultToEdge::Pong => Said::Pong,
-                    VaultToEdge::Welcome(_) | VaultToEdge::KeyBundle(_) => panic!("not its task"),
+                    VaultToEdge::Welcome(_)
+                    | VaultToEdge::KeyBundle(_)
+                    | VaultToEdge::Submit(_)
+                    | VaultToEdge::SubmitPiece(_)
+                    | VaultToEdge::SubmitStop
+                    | VaultToEdge::OutDone(_) => panic!("not its task"),
                 };
                 self.unread.drain(..taken);
                 return Some(said);

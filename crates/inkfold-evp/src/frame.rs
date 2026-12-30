@@ -8,19 +8,26 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::handover::{LARGEST_ROUTING, routing};
+use crate::{OutDone, OutStatus, OutStore, Submit, SubmitPiece};
 
 pub(crate) const HELLO: u8 = 0x01;
 pub(crate) const DELIVER: u8 = 0x02;
+const OUT_STATUS: u8 = 0x03;
 const SUBMISSION_KEY: u8 = 0x04;
 const AUDIT_HEAD: u8 = 0x05;
 const PING: u8 = 0x06;
 pub(crate) const DELIVER_PIECE: u8 = 0x07;
 pub(crate) const DELIVER_STOP: u8 = 0x08;
+const OUT_STORE: u8 = 0x09;
 pub(crate) const WELCOME: u8 = 0x81;
 const ACK: u8 = 0x82;
 const NACK: u8 = 0x83;
 const KEY_BUNDLE: u8 = 0x85;
+const SUBMIT: u8 = 0x87;
 const PONG: u8 = 0x88;
+const SUBMIT_PIECE: u8 = 0x89;
+const SUBMIT_STOP: u8 = 0x8a;
+const OUT_DONE: u8 = 0x8b;
 
 /// `len` and the type byte.
 pub(crate) const HEADER: usize = 4 + 1;
@@ -41,11 +48,14 @@ fn limits(kind: u8) -> Option<(usize, usize)> {
     match kind {
         HELLO | WELCOME => Some((2, 4)),
         DELIVER => Some((103, 65_543)),
-        DELIVER_PIECE => Some((3, 65_540)),
-        PING | PONG | DELIVER_STOP => Some((1, 1)),
-        ACK => Some((33, 33)),
+        DELIVER_PIECE | SUBMIT_PIECE => Some((3, 65_540)),
+        PING | PONG | DELIVER_STOP | SUBMIT_STOP => Some((1, 1)),
+        ACK | OUT_DONE => Some((33, 33)),
         NACK => Some((35, 41)),
         AUDIT_HEAD => Some((34, 43)),
+        OUT_STORE => Some((18, 27)),
+        OUT_STATUS => Some((35, 44)),
+        SUBMIT => Some((66, 69)),
         SUBMISSION_KEY | KEY_BUNDLE => Some((2, LARGEST_LEN)),
         _ => None,
     }
@@ -205,6 +215,9 @@ pub enum EdgeToVault<'a> {
     DeliverPiece(DeliverPiece<'a>),
     /// Ends a record early. The vault keeps nothing of it.
     DeliverStop,
+    /// The first frame of each connection of `edge-out`.
+    OutStore(OutStore),
+    OutStatus(OutStatus),
 }
 
 /// The frames that the vault sends.
@@ -215,6 +228,11 @@ pub enum VaultToEdge<'a> {
     Nack(Nack),
     KeyBundle(KeyBundle<'a>),
     Pong,
+    Submit(Submit),
+    SubmitPiece(SubmitPiece<'a>),
+    /// Ends the body of a submission early. The edge drops what it has and answers nothing.
+    SubmitStop,
+    OutDone(OutDone),
 }
 
 impl<'a> EdgeToVault<'a> {
@@ -246,6 +264,8 @@ impl<'a> EdgeToVault<'a> {
             PING => Self::Ping,
             DELIVER_PIECE => Self::DeliverPiece(decode(body)?),
             DELIVER_STOP => Self::DeliverStop,
+            OUT_STORE => Self::OutStore(decode(body)?),
+            OUT_STATUS => Self::OutStatus(decode(body)?),
             // `split` has refused the others.
             _ => return Err(FrameError::WrongDirection),
         };
@@ -257,7 +277,8 @@ impl<'a> EdgeToVault<'a> {
     /// # Errors
     ///
     /// [`FrameError::Length`] if `signed` is too long, `routing` is above 65,418 bytes, or a piece is empty or
-    /// above 65,536 bytes. Nothing is appended then.
+    /// above 65,536 bytes. [`FrameError::Body`] for an [`crate::OutCode::Refused`] with a number outside 16 to 31.
+    /// Nothing is appended then.
     pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
             Self::Hello(frame) => encode(&TO_VAULT, HELLO, frame, out),
@@ -270,6 +291,8 @@ impl<'a> EdgeToVault<'a> {
             Self::Ping => encode(&TO_VAULT, PING, &(), out),
             Self::DeliverPiece(frame) => encode(&TO_VAULT, DELIVER_PIECE, frame, out),
             Self::DeliverStop => encode(&TO_VAULT, DELIVER_STOP, &(), out),
+            Self::OutStore(frame) => encode(&TO_VAULT, OUT_STORE, frame, out),
+            Self::OutStatus(frame) => encode(&TO_VAULT, OUT_STATUS, frame, out),
         }
     }
 }
@@ -291,6 +314,10 @@ impl<'a> VaultToEdge<'a> {
             NACK => Self::Nack(decode(body)?),
             KEY_BUNDLE => Self::KeyBundle(decode(body)?),
             PONG => Self::Pong,
+            SUBMIT => Self::Submit(decode(body)?),
+            SUBMIT_PIECE => Self::SubmitPiece(decode(body)?),
+            SUBMIT_STOP => Self::SubmitStop,
+            OUT_DONE => Self::OutDone(decode(body)?),
             // `split` has refused the others.
             _ => return Err(FrameError::WrongDirection),
         };
@@ -301,7 +328,9 @@ impl<'a> VaultToEdge<'a> {
     ///
     /// # Errors
     ///
-    /// [`FrameError::Length`] if `signed` is too long. Nothing is appended then.
+    /// [`FrameError::Length`] if `signed` is too long, or a piece is empty or above 65,536 bytes.
+    /// [`FrameError::Body`] for a [`Submit`] whose `size` is 0 or above [`crate::LARGEST_SUBMISSION`]. Nothing is
+    /// appended then.
     pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
             Self::Welcome(frame) => encode(&TO_EDGE, WELCOME, frame, out),
@@ -309,6 +338,10 @@ impl<'a> VaultToEdge<'a> {
             Self::Nack(frame) => encode(&TO_EDGE, NACK, frame, out),
             Self::KeyBundle(frame) => encode(&TO_EDGE, KEY_BUNDLE, frame, out),
             Self::Pong => encode(&TO_EDGE, PONG, &(), out),
+            Self::Submit(frame) => encode(&TO_EDGE, SUBMIT, frame, out),
+            Self::SubmitPiece(frame) => encode(&TO_EDGE, SUBMIT_PIECE, frame, out),
+            Self::SubmitStop => encode(&TO_EDGE, SUBMIT_STOP, &(), out),
+            Self::OutDone(frame) => encode(&TO_EDGE, OUT_DONE, frame, out),
         }
     }
 }

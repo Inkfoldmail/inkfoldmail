@@ -511,6 +511,18 @@ fn fr_3_the_fake_catches_a_success_before_the_last_sync() {
     assert_eq!(losses(), 0);
 }
 
+/// SCR-090, for a message with several records. `crash.rs` has the same for one, and shows that the fake sees a loss.
+#[test]
+fn fr_3_a_start_that_frees_what_it_removes_keeps_every_accepted_message() {
+    let (fs, spool) = empty_spool(PLENTY);
+    add(&spool, TWO).unwrap();
+    for left in fs.all_crashes() {
+        let fs = FakeFs::with_one_link(&left);
+        open(&fs, PLENTY).unwrap();
+        assert_eq!(live(&fs), stored(TWO));
+    }
+}
+
 #[test]
 fn fr_3_nobody_takes_a_record_before_the_last_sync_of_its_message() {
     for step in [SYNC_READY, LAST_SYNC] {
@@ -732,7 +744,7 @@ fn a_foreign_entry_under_the_name_of_the_list_refuses_the_message() {
     store(&spool, "a", b"on").unwrap();
 }
 
-/// The same operations as the store of one record before SCR-050, seen by what a power cut at each leaves.
+/// The same operations as the store of one record before SCR-050, and the sync of `tmp` of SCR-090, seen by what a power cut at each leaves.
 #[test]
 fn one_record_is_stored_as_before_without_a_list() {
     const ONE: &Records = &[("a", b"on")];
@@ -746,9 +758,10 @@ fn one_record_is_stored_as_before_without_a_list() {
         file.sync()?;
         fs.stat(Dir::Ready, record.as_ref())?;
         fs.publish(record.as_str())?;
-        Ok(fs.sync_dir(Dir::Ready)?)
+        fs.sync_dir(Dir::Ready)?;
+        Ok(fs.sync_dir(Dir::Tmp)?)
     };
-    for operation in 0..8 {
+    for operation in 0..9 {
         for fault in [Fault::CrashBefore, Fault::CrashAfter] {
             let left = |act: &dyn Fn(&FakeFs, &Spool) -> Result<(), Error>| {
                 let (fs, spool, _) = spool_with_faults(&[(operation, fault)]);
@@ -760,7 +773,7 @@ fn one_record_is_stored_as_before_without_a_list() {
             assert_eq!(left(&|_, spool| store(spool, "a", b"on")), before);
         }
     }
-    for (records, operations, syncs) in [(ONE, 8, 2), (TWO, LAST_SYNC + 1, 6), (THREE, 28, 7)] {
+    for (records, operations, syncs) in [(ONE, 9, 3), (TWO, LAST_SYNC + 1, 6), (THREE, 28, 7)] {
         let (fs, spool, start) = spool_with_faults(&[]);
         let before = fs.syncs();
         add(&spool, records).unwrap();

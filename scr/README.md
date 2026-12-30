@@ -58,6 +58,8 @@ Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 
 [SCR-073](073-admin-methods.md) (B5.10, B5.6, B2.1, INV-11: the administration methods) is accepted by the CTO under the CEO's delegation on 2026-12-29. It replaces the key of the authorisation table in SCR-061, section 15. What rests on question B (revoking another account's devices, stopping its addresses) is accepted: the CEO's answer of 2026-12-29.
 
+[SCR-090](090-spool-sync-tmp-for-one-record.md) (B5.3: a message with one record syncs `tmp` too before `250`) is accepted by the CTO under the CEO's delegation on 2026-12-29.
+
 [SCR-091](091-logout-and-proof-cache.md) (B5.7: a logout keeps the spent refresh tokens, and each device has its own `jti` cache) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with disposable test keys only; not reviewed by a cryptographer.
 
 [SCR-092](092-memory-of-one-api-request.md) (B5.6: the memory that one API request may hold while its JSON is read, 704 bytes for each item that its body can have, and row 15a of SCR-060 before row 15) is accepted by the CTO under the CEO's delegation on 2026-12-29. Not reviewed by a human.
@@ -113,5 +115,7 @@ Anything the author could not settle, each with a recommendation.
 ```
 
 [SCR-097](097-edge-out-store-bytes.md) (B5.3, B5.4, B7, B2.3, B3.1, B4: the store of `edge-out` on disk, its bytes and the order of its syncs) is accepted by the CTO under the CEO's delegation on 2026-12-29. Its point O2, a delivery id for recipients inside the install, is not part of that and stays open. Not reviewed by a cryptographer.
+
+[SCR-098](098-smtp-client-dialogue.md) (B5.4, B4, Appendix A: one SMTP dialogue as a client, what each reply means and what the client never does) is accepted by the CTO under the CEO's delegation on 2026-12-29. Plain text after a refused `STARTTLS` or a failed handshake is the CEO's question, is not part of that and stays open. Not reviewed by a human.
 
 [SCR-099](099-landlock-floor-for-renames.md) (B3.1; corrects SCR-075, decision 7: `edge-spool`, `edge-out` and `vault-core` rename files across directories, so they need Landlock ABI 2, Linux 5.19, or do not start) is **proposed**, 2026-12-29. Card T28a builds on it as a working reading.

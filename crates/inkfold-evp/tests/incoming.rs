@@ -4,7 +4,8 @@
 use std::time::Duration;
 
 use inkfold_evp::{
-    Ack, Budget, FrameError, Incoming, KeyBundle, LARGEST_FRAME, Nack, Uuid, VaultToEdge, Welcome,
+    Ack, Budget, Directory, FrameError, Incoming, KeyBundle, LARGEST_FRAME, Nack, Uuid,
+    VaultToEdge, Welcome,
 };
 use proptest::array::uniform16;
 use proptest::collection::vec;
@@ -49,6 +50,8 @@ fn frame() -> impl Strategy<Value = Vec<u8>> {
                 code,
             }))
         }),
+        vec(any::<u8>(), 0..300)
+            .prop_map(|signed| bytes(VaultToEdge::Directory(Directory { signed: &signed }))),
         vec(any::<u8>(), 0..300)
             .prop_map(|signed| bytes(VaultToEdge::KeyBundle(KeyBundle { signed: &signed }))),
     ]
@@ -100,7 +103,7 @@ fn inv_5_a_refused_header_leaves_what_is_behind_it() {
         ([0x21, 0, 0, 0, 0x82], LARGEST_FRAME, FrameError::Length),
         (header(33, 0x82), 36, FrameError::OverBudget),
     ];
-    for kind in [0, 0x80, 0x84, 0x86, 0x8c, 0x0a, 0xff] {
+    for kind in [0, 0x80, 0x86, 0x8c, 0x0a, 0xff] {
         cases.push((header(33, kind), LARGEST_FRAME, FrameError::UnknownType));
     }
     for (len, kind) in [
@@ -117,6 +120,7 @@ fn inv_5_a_refused_header_leaves_what_is_behind_it() {
         cases.push((header(len, kind), LARGEST_FRAME, FrameError::WrongDirection));
     }
     cases.push((header(33, 0x81), LARGEST_FRAME, FrameError::Length));
+    cases.push((header(398_645, 0x84), LARGEST_FRAME, FrameError::Length));
     // One below the smallest and one above the largest `len` (SCR-036, decision 8; SCR-055, decision 2).
     for (kind, smallest, largest) in [
         (0x81, 2, 4),

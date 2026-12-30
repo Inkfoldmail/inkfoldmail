@@ -4,6 +4,8 @@
 use alloc::vec::Vec;
 use core::time::Duration;
 
+use zeroize::Zeroizing;
+
 use crate::{Budget, FrameError, VaultToEdge};
 
 /// `len` and the type byte: all that [`VaultToEdge::read`] needs to refuse a frame before its body.
@@ -13,7 +15,8 @@ const HEADER: usize = 5;
 /// frames.
 #[derive(Default)]
 pub(crate) struct Unfinished {
-    pub(crate) held: Vec<u8>,
+    /// Wiped when it is freed: a `Directory` holds `dir_key` (SCR-088, decision 5).
+    pub(crate) held: Zeroizing<Vec<u8>>,
     /// When the first byte of `held` was taken; `None` once the frame was given.
     pub(crate) began: Option<Duration>,
 }
@@ -28,7 +31,7 @@ impl Unfinished {
         refuse: impl FnOnce(&[u8]) -> Result<(), FrameError>,
     ) -> Result<(), FrameError> {
         if self.began.is_none() {
-            self.held = Vec::new();
+            self.held = Zeroizing::default();
         }
         self.fill(HEADER, input, now);
         if let Some((&[a, b, c, d], [_kind, ..])) = self.held.split_first_chunk() {
@@ -52,7 +55,10 @@ impl Unfinished {
             let room = self.held.capacity();
             if needed > room {
                 let room = needed.max(size.min(room.saturating_mul(2)));
-                self.held.reserve_exact(room - self.held.len());
+                // A `Vec` that grows frees its old room unwiped, so the old one is dropped here, wiped.
+                let mut grown = Zeroizing::new(Vec::with_capacity(room));
+                grown.extend_from_slice(&self.held);
+                self.held = grown;
             }
             self.held.extend_from_slice(taken);
             self.began.get_or_insert(now);
@@ -153,6 +159,35 @@ mod tests {
                 assert!(held.capacity() < 2 * held.len(), "reads of {size}");
             }
             assert_eq!(frames, 1);
+            assert!(!next(&mut incoming, &[]));
+            assert_eq!(incoming.unfinished.held.capacity(), 0);
+        }
+    }
+
+    /// The line with the type does not compile if the wipe is taken out. That the memory is wiped, no test can
+    /// see without `unsafe`.
+    #[test]
+    fn inv_5_the_largest_directory_is_held_in_a_wiped_buffer_of_its_own_size() {
+        let signed = vec![7; crate::LARGEST_DIRECTORY];
+        let frame = VaultToEdge::Directory(crate::Directory { signed: &signed });
+        let mut stream = Vec::new();
+        assert_eq!(frame.write(&mut stream), Ok(()));
+        for size in [1, 7, 4_096, stream.len()] {
+            let mut incoming = Incoming::new();
+            let mut came = 0;
+            for read in stream.chunks(size) {
+                let mut input = read;
+                let mut budget = Budget::new(LARGEST_FRAME);
+                let next = incoming.next(&mut input, Duration::ZERO, &mut budget);
+                if let Some(next) = next.unwrap() {
+                    assert!(next == frame, "reads of {size}");
+                    came += 1;
+                }
+                let held: &Zeroizing<Vec<u8>> = &incoming.unfinished.held;
+                assert!(held.capacity() <= stream.len(), "reads of {size}");
+                assert!(held.capacity() < 2 * held.len(), "reads of {size}");
+            }
+            assert_eq!(came, 1);
             assert!(!next(&mut incoming, &[]));
             assert_eq!(incoming.unfinished.held.capacity(), 0);
         }

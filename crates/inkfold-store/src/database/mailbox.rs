@@ -292,10 +292,14 @@ fn role_taken(conn: &Connection, role: &str) -> Result<bool, StoreError> {
     exists(conn, "SELECT 1 FROM mailbox WHERE role = ?1", [role])
 }
 
-fn is_mailbox(conn: &Connection, id: i64) -> Result<bool, StoreError> {
+pub(super) fn is_mailbox(conn: &Connection, id: i64) -> Result<bool, StoreError> {
     exists(conn, "SELECT 1 FROM mailbox WHERE id = ?1", [id])
 }
 
-fn exists(conn: &Connection, sql: &str, values: impl Params) -> Result<bool, StoreError> {
+pub(super) fn exists(
+    conn: &Connection,
+    sql: &str,
+    values: impl Params,
+) -> Result<bool, StoreError> {
     Ok(conn.prepare(sql)?.exists(values)?)
 }

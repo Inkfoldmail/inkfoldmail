@@ -10,12 +10,15 @@ pgp = { version = "=0.23.1", default-features = false, features = ["pqc"] }
 # Not used by name: the feature compiles out the log calls of `pgp`, which print user ids (SCR-017).
 log = { version = "0.4.35", default-features = false, features = ["max_level_off"] }
 rand = { version = "0.10.5", default-features = false, features = ["sys_rng"] }
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 pgp = { version = "=0.23.1", default-features = false, features = ["pqc", "wasm"] }
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
+# For the tests of the expected bytes of staging (card T06b).
+sha2 = { version = "0.11.3", default-features = false }
 
 [lints]
 workspace = true

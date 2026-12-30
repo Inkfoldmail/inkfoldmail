@@ -210,6 +210,8 @@ The dropped bytes count towards SCR-029, rule 7. A full disk ends only this mess
 
 **Measurements owed:** T12c4c measures one check on Linux, and T12c5b the peak of the process (test 11). They are no condition of this text. They are a condition of the first test message on a real host.
 
+**Amendment (ruled by the CTO, 2026-12-30; not reviewed by a cryptographer):** the reader of staging may hold up to two chunks of staged input with their tags (2 × 65,552 bytes) and the 16-byte final tag between two calls, because a reader has to see whether a chunk is the last before it gives it out; the writer's limit stays one chunk.
+
 ### R7. Deadlines
 
 All *judgment*, starting values.

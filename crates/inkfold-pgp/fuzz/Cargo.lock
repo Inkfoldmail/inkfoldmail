@@ -836,6 +836,7 @@ dependencies = [
  "log",
  "pgp",
  "rand",
+ "zeroize",
 ]
 
 [[package]]

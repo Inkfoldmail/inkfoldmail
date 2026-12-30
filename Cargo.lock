@@ -2057,6 +2057,8 @@ dependencies = [
  "pgp",
  "proptest",
  "rand 0.10.5",
+ "sha2 0.11.3",
+ "zeroize",
 ]
 
 [[package]]

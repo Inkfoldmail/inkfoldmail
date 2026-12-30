@@ -9,6 +9,7 @@ use inkfold_signed::ed25519;
 use inkfold_signed::seal::SealKeys;
 use serde::Deserialize;
 
+use crate::load::Error;
 use crate::reader::Lists;
 
 #[cfg(test)]
@@ -187,28 +188,24 @@ pub struct Public {
 }
 
 impl Schema {
-    /// `None` if one value of the file is out of its range, whoever reads it.
-    pub(crate) fn fields(self) -> Option<Fields> {
-        let accounts = match self.accounts {
-            Some(count) => Some(u8::try_from(count).ok().filter(|n| (1..=250).contains(n))?),
-            None => None,
-        };
-        let access = match self.access.as_deref() {
-            Some("tailnet") => Some(Access::Tailnet),
-            Some("public") => Some(Access::Public),
-            Some(_) => return None,
-            None => None,
-        };
-        Some(Fields {
-            accounts,
-            access,
+    /// [`Error::Value`] if one value of the file is out of its range, whoever reads it.
+    pub(crate) fn fields(self) -> Result<Fields, Error> {
+        Ok(Fields {
+            accounts: checked(self.accounts, |count| {
+                u8::try_from(count).ok().filter(|n| (1..=250).contains(n))
+            })?,
+            access: checked(self.access, |text| match &*text {
+                "tailnet" => Some(Access::Tailnet),
+                "public" => Some(Access::Public),
+                _ => None,
+            })?,
             edge: checked(self.edge, edge)?,
             vault: checked(self.vault, |text| {
                 let directory_key = key(&text.directory_key)?;
                 Some(Vault { directory_key })
             })?,
-            dkim: dkim(self.dkim)?,
-            link: checked(self.link, link)?,
+            dkim: dkim(self.dkim).ok_or(Error::Value)?,
+            link: checked(self.link, |text| link(&text))?,
             client: checked(self.client, client)?,
             public: checked(self.public, |text| {
                 Some(Public {
@@ -220,12 +217,11 @@ impl Schema {
     }
 }
 
-/// `Some(None)` for a table that is absent, `None` for one with a bad value.
-fn checked<T, U>(table: Option<T>, check: impl FnOnce(T) -> Option<U>) -> Option<Option<U>> {
-    match table {
-        Some(table) => check(table).map(Some),
-        None => Some(None),
-    }
+/// `None` for a field or a table that is absent.
+fn checked<T, U>(value: Option<T>, check: impl FnOnce(T) -> Option<U>) -> Result<Option<U>, Error> {
+    value
+        .map(|value| check(value).ok_or(Error::Value))
+        .transpose()
 }
 
 fn edge(text: EdgeText) -> Option<Edge> {
@@ -270,7 +266,7 @@ fn dkim(list: Vec<DkimText>) -> Option<Vec<Dkim>> {
     Some(entries)
 }
 
-fn link(text: LinkText) -> Option<Link> {
+fn link(text: &LinkText) -> Option<Link> {
     if !(1..=2).contains(&text.edge_certificates.len()) {
         return None;
     }

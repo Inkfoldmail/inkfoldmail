@@ -91,8 +91,7 @@ pub struct Verified {
     version: u64,
     install_id: [u8; 16],
     mark: [u8; MARK_LEN],
-    /// `None` if one value is out of its range.
-    fields: Option<Fields>,
+    fields: Result<Fields, Error>,
 }
 
 impl Verified {
@@ -115,7 +114,7 @@ impl Verified {
 
     /// Every value of the file is in its range, also those that this program does not read. Each accessor below asks it.
     pub(crate) fn fields(&self) -> Result<&Fields, Error> {
-        self.fields.as_ref().ok_or(Error::Value)
+        self.fields.as_ref().map_err(|error| *error)
     }
 
     /// How many accounts the install is for, from 1 to 250.
@@ -252,5 +251,5 @@ pub fn load(
 #[cfg(feature = "fuzzing")]
 pub fn parse_unsigned(toml: &[u8]) -> Result<(), Error> {
     let schema: Schema = parse(toml, &LISTS)?;
-    schema.fields().map(|_| ()).ok_or(Error::Value)
+    schema.fields().map(|_| ())
 }

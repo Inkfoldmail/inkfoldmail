@@ -9,14 +9,16 @@ mod tests {
     use std::net::Shutdown;
     use std::os::fd::OwnedFd;
     use std::os::unix::net::UnixStream;
-    use std::process::{Child, Command, ExitStatus, Stdio};
+    use std::process::{Child, Command, ExitCode, ExitStatus, Stdio};
     use std::sync::mpsc;
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use inkfold_obs::{LogNotStarted, info, log_to_stderr, log_written_within};
+    use inkfold_obs::{LogNotStarted, info, log_to_stderr, log_written_within, refuse};
 
     const ALONE: &str = "T27E_ALONE";
+    /// Another writer hangs in standard error already.
+    const HANGING: &str = "T27C2_HANGING";
     /// The exit code that says that the test did run there.
     const RAN: i32 = 42;
     /// Far longer than anything here takes: only a process that hangs gets there.
@@ -435,5 +437,73 @@ mod tests {
             .unwrap();
         assert_eq!(status.code(), Some(RAN), "{log}");
         assert_eq!(follow(&log), (1, 0));
+    }
+
+    const REFUSAL: &str = "the configuration has no good signature";
+
+    /// Refuses, and ends the process as a `main` with this answer does.
+    fn refuse_alone() -> ! {
+        // An `ExitCode` can only be printed. `RAN` here is for "the failure code".
+        let failed = format!("{:?}", refuse(REFUSAL)) == format!("{:?}", ExitCode::FAILURE);
+        std::process::exit(if failed { RAN } else { 1 })
+    }
+
+    #[test]
+    fn a_refusal_is_its_line_and_nothing_else() {
+        if is_alone() {
+            refuse_alone();
+        }
+        let log = read_at_once("a_refusal_is_its_line_and_nothing_else");
+        assert_eq!(log, format!("{REFUSAL}\n"));
+    }
+
+    /// SCR-074, part 1. A socket stands in for the pipe, because `std` can fill one up without waiting.
+    #[test]
+    fn a_refusal_ends_within_2_seconds_when_nobody_reads() {
+        if is_alone() {
+            let hanging = std::env::var_os(HANGING).is_some();
+            if hanging {
+                // It holds the lock of `std`'s standard error for as long as it hangs.
+                thread::spawn(|| eprintln!("a line"));
+                thread::sleep(SHORT);
+            }
+            refuse_alone();
+        }
+        for hanging in [false, true] {
+            let (_unread, mut full) = UnixStream::pair().unwrap();
+            full.set_nonblocking(true).unwrap();
+            let filled = loop {
+                if let Err(error) = full.write(&[b'x'; 1024]) {
+                    break error;
+                }
+            };
+            assert_eq!(filled.kind(), io::ErrorKind::WouldBlock);
+            while full.write(b"x").is_ok() {}
+            full.set_nonblocking(false).unwrap();
+
+            let mut command = again("a_refusal_ends_within_2_seconds_when_nobody_reads");
+            if hanging {
+                command.env(HANGING, "1");
+            }
+            let began = Instant::now();
+            let mut child = command.stderr(OwnedFd::from(full)).spawn().unwrap();
+            assert_eq!(end(&mut child).code(), Some(RAN));
+            let took = began.elapsed();
+            // It did wait: the line had its second.
+            assert!(took >= Duration::from_secs(1), "{took:?}");
+            assert!(took < Duration::from_secs(2), "{took:?}");
+        }
+    }
+
+    #[test]
+    fn a_refusal_ends_when_standard_error_has_no_reader() {
+        if is_alone() {
+            refuse_alone();
+        }
+        let (reader, writer) = io::pipe().unwrap();
+        drop(reader);
+        let mut command = again("a_refusal_ends_when_standard_error_has_no_reader");
+        let mut child = command.stderr(writer).spawn().unwrap();
+        assert_eq!(end(&mut child).code(), Some(RAN));
     }
 }

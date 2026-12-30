@@ -19,9 +19,12 @@ pub(crate) fn signed(toml: &str) -> Vec<u8> {
 
 /// The start of every file: its version and its install.
 pub(crate) fn head(version: u64, install_id: [u8; 16]) -> String {
-    let id: String = install_id
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
+    let id = digits(&install_id);
     format!("version = {version}\ninstall_id = \"{id}\"\n")
+}
+
+pub(crate) fn digits(bytes: &[u8]) -> String {
+    bytes
+        .iter()
+        .fold(String::new(), |text, byte| text + &format!("{byte:02x}"))
 }

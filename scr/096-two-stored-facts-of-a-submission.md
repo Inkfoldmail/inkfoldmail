@@ -5,8 +5,8 @@
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.5 (table `submission`; table `outbound_store` in `system.db`), both as SCR-005, change 4, leaves them
 - Accepted requests changed: SCR-005, change 4 (two columns, one check) and one cell of the table in section 6
-- Protected parts touched (B0.9): none. The commit ordering of B5.5 is applied and not changed. INV-11 (B1.2) only through open point 1
-- Human review needed: none beyond the CTO. Nothing here is cryptographic
+- Protected parts touched (B0.9): the EVP semantics (B5.3), through change 3 only: when a `SubmitStop` goes out. No byte of a frame changes. The commit ordering of B5.5 is applied and not changed. INV-11 (B1.2) only through open point 1
+- Human review needed: none beyond the CTO, after the Fable 5.2 check that a protected part gets. Nothing here is cryptographic
 - Sources: SCR-005, sections 3, 4, 6, 7, 8 and change 4; SCR-061 (table `submission`); cards T16c5 and T25; `docs/company/decisions.md:114`. **Not merged, and named so where used:** pull request 158 (card T25b1) at `94af1a8`, its handoff `plan/status/T25b1.md`, and its Fable 5.2 review, which read `7b7a878`
 - Line numbers: `row.rs` is `crates/vault-core/src/outbox/row.rs` at `94af1a8`; all others are `main` at `431bd9d`
 
@@ -43,7 +43,7 @@ The type in pull request 158 therefore has `Unknown { asks: bool }`, with the wo
 
 Section 8 (`scr/005-outbound.md:244`), for the same store with a lower number:
 
-> The operator is told. No submission becomes `sending`, and every `sending` row is unresolved, **until another store appears**
+> The operator is told. No submission becomes `sending`, and every `sending` row is unresolved, until another store appears
 
 The table of change 4 (`:416`) has `seq`, `store` and `accepted`. `accepted` stays at the highest number heard (`:238`), so an edge that still names a lower number is found again at each `OutStore`. An edge that has reached the number again is not. *Worked out:*
 
@@ -114,6 +114,12 @@ A single put-back to a copy that is not below 300 stays unseen, as section 8 say
 | An `OutStore` with the current name and a lower number | **→ 1** | 178-183 |
 | An `OutStore` with the current name and any other number; every `Accepted` | unchanged | 179, 197-202 |
 
+**The sentence behind the table, now** (`:419`): "When another store appears, `seq` goes up by one and `store` and `accepted` are replaced, also if that store was there before."
+
+**Proposed:**
+
+> When another store appears, `seq` goes up by one, `store` and `accepted` are replaced and `went_back` becomes 0, also if that store was there before. When the current store names a number lower than `accepted`, `went_back` becomes 1 and `accepted` stays; it is 1 until another store appears.
+
 - **Nothing but another store clears it.** No command and no restart does.
 - The code of the link writes it, in the transaction that handles the `OutStore`, before any row is compared with the store. SCR-005 has the rule on the writer already (`:419`).
 - It is a fact of the store and not of a row, so it is in `system.db` and there is one of it.
@@ -178,6 +184,8 @@ CREATE TABLE outbound_store(seq INTEGER PRIMARY KEY, store BLOB NOT NULL CHECK(l
 - The version of `system.db` that gets `outbound_store`, and an index for the rows that ask.
 
 ## Open for the CTO
+
+Points 2, 3 and 4 can change the `CREATE` lines, so they are needed before T16c5; the lines above assume 2(a), the column of 3 and no default. Point 1 is needed before T25b2 only.
 
 1. **May the calls without a user return `asks`?** They return "ids, ciphertext, size, key id, hold time and state, and nothing else" (`docs/company/decisions.md:114`). The rule also needs `edge_store` and `created` of the row (`row.rs:48-57`), which that list does not name either.
    (a) Read all three as part of "state": facts of the vault about its own sending, with nothing about the message. **Recommended**, medium-high, with a line in the decisions log. (b) Ask the CEO. (c) Judge the row inside `inkfold-store`, so that nothing more is returned; the rule of T25b1 then moves out of `vault-core`.

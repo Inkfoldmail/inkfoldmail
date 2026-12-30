@@ -20,6 +20,8 @@ mod fakes;
     )
 )]
 mod http;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T25c has the sender"))]
+mod outbox;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "uploads and the API take their places here")

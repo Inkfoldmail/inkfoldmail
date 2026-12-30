@@ -1,0 +1,439 @@
+//! The walk of SCR-005, chapter "The model", over the real functions of the vault: every order of steps for one submission
+//! with one recipient. The edge here is a model of sections 4 and 5, not the code of card T23c.
+//!
+//! It goes beyond the model of the request: up to three frames under way to the vault and two to the edge, **also across a
+//! change of the store**, a store that is lost, one that goes back, and a damaged journal. A product link would drop most of
+//! those frames, so this is the harder case.
+
+use std::collections::HashMap;
+
+use super::*;
+
+const KEY_END: u64 = 900_000;
+/// The clock before the key's end, after it, and 21 days after the submission was made.
+const TIMES: [u64; 3] = [100, 1_000_000, 100 + 1_814_400];
+
+/// A rule that is broken on purpose, to see that the walk finds it.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Broken {
+    Nothing,
+    /// The edge drops a finished journal before its `OutDone`.
+    EdgeForgets,
+    /// The vault does not notice another store, or one that went back.
+    StoreUnnoticed,
+    /// The vault forgets that an unknown row may not ask any more.
+    RowForgets,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum ToVault {
+    OutStore([u8; 16], u64),
+    Status(Status),
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum ToEdge {
+    Submit,
+    Pieces,
+    SubmitStop,
+    OutDone,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+struct Journal {
+    number: u64,
+    /// The final status. Without one the edge still tries.
+    end: Option<Status>,
+    done: bool,
+}
+
+#[derive(Clone, PartialEq, Eq, Hash)]
+struct World {
+    row: Row,
+    store: Store,
+    /// The vault heard an `OutStore` on this link.
+    link: bool,
+    /// The vault waits for the answer to its last `Submit`.
+    asked: bool,
+    vault_has_key: bool,
+    to_vault: Vec<ToVault>,
+    to_edge: Vec<ToEdge>,
+    name: [u8; 16],
+    number: u64,
+    journal: Option<Journal>,
+    /// A `Submit` was answered `Send`.
+    body: bool,
+    edge_has_key: bool,
+    time: usize,
+    copies: u8,
+    /// The edge stopped between a server's answer and its sync.
+    stops: u8,
+    /// Lost, put back or damaged.
+    faults: u8,
+    put_back: bool,
+}
+
+impl World {
+    fn new() -> Self {
+        Self {
+            row: Row {
+                state: State::Queued,
+                blob: true,
+                store: None,
+                created: TIMES[0],
+                hold_until: None,
+            },
+            // One submission of somebody else was accepted, so a store that goes back can be seen.
+            store: Store::named(None, [1; 16], 1).0,
+            link: true,
+            asked: false,
+            vault_has_key: true,
+            to_vault: Vec::new(),
+            to_edge: Vec::new(),
+            name: [1; 16],
+            number: 1,
+            journal: None,
+            body: false,
+            edge_has_key: true,
+            time: 0,
+            copies: 0,
+            stops: 0,
+            faults: 0,
+            put_back: false,
+        }
+    }
+
+    fn now(&self) -> u64 {
+        TIMES[self.time]
+    }
+
+    fn vault_may_write(&self) -> bool {
+        self.to_edge.len() < 2
+    }
+
+    fn edge_may_write(&self) -> bool {
+        self.to_vault.len() < 3
+    }
+
+    fn with(&self, change: impl FnOnce(&mut Self)) -> Self {
+        let mut next = self.clone();
+        change(&mut next);
+        next
+    }
+
+    fn say(&mut self, status: Status) {
+        self.to_vault.push(ToVault::Status(status));
+    }
+
+    /// A new link, or a new start of either side. What was under way is gone.
+    fn new_link(&mut self) {
+        self.to_vault = vec![ToVault::OutStore(self.name, self.number)];
+        self.to_edge.clear();
+        self.body = false;
+        self.asked = false;
+        self.link = false;
+    }
+
+    /// The edge comes back with another disk, and the frames under way are still there.
+    fn new_disk(&mut self) {
+        self.number = 0;
+        self.journal = None;
+        self.body = false;
+        self.faults += 1;
+        self.to_vault
+            .push(ToVault::OutStore(self.name, self.number));
+    }
+
+    fn vault_steps(&self, broken: Broken, steps: &mut Vec<Self>) {
+        let now = self.now();
+        steps.push(self.with(|next| next.asked = false));
+        steps.push(self.with(|next| next.row = next.row.at(now, Some(&next.store))));
+        if self.row.state == State::Queued {
+            steps.push(self.with(|next| next.row = next.row.cancel().unwrap()));
+        }
+        if !self.vault_may_write() {
+            return;
+        }
+        steps.push(self.with(|next| {
+            let gate = Gate {
+                store: Some(&self.store),
+                link: self.link,
+                active: true,
+                account_from: 0,
+                open: self.asked,
+                key_end: self.vault_has_key.then_some(KEY_END),
+            };
+            let (row, submit) = self.row.begin(now, &gate);
+            next.row = row;
+            if submit {
+                next.to_edge.push(ToEdge::Submit);
+                next.asked = true;
+            }
+        }));
+        if !self.to_vault.is_empty() {
+            steps.push(self.with(|next| match next.to_vault.remove(0) {
+                ToVault::OutStore(name, accepted) => {
+                    next.link = true;
+                    if broken != Broken::StoreUnnoticed {
+                        let (store, named) = Store::named(Some(&next.store), name, accepted);
+                        next.store = store;
+                        next.vault_has_key &= named != Named::Another;
+                    }
+                }
+                ToVault::Status(status) => next.vault_hears(status, broken),
+            }));
+        }
+    }
+
+    fn vault_hears(&mut self, status: Status, broken: Broken) {
+        let status = match status {
+            Status::Send { .. } => Status::Send {
+                in_time: self.asked,
+            },
+            Status::Accepted(number) => {
+                self.store = self.store.accepted(number);
+                status
+            }
+            _ => status,
+        };
+        self.asked = false;
+        let heard = hear(Some(self.row), status, self.now(), &self.store);
+        self.row = heard.row.unwrap();
+        if broken == Broken::RowForgets && self.row.state == (State::Unknown { asks: false }) {
+            self.row.state = State::Unknown { asks: true };
+        }
+        self.to_edge.extend(heard.reply.map(|reply| match reply {
+            Reply::Pieces => ToEdge::Pieces,
+            Reply::SubmitStop => ToEdge::SubmitStop,
+            Reply::OutDone => ToEdge::OutDone,
+        }));
+    }
+
+    fn edge_steps(&self, broken: Broken, faults: bool, steps: &mut Vec<Self>) {
+        if let Some(journal) = self.journal {
+            self.journal_steps(journal, broken, faults, steps);
+        }
+        if !self.edge_may_write() || self.to_edge.is_empty() {
+            return;
+        }
+        let next = self.with(|next| {
+            next.to_edge.remove(0);
+        });
+        match self.to_edge[0] {
+            ToEdge::SubmitStop => steps.push(next.with(|next| next.body = false)),
+            ToEdge::OutDone => steps.push(next.with(|next| {
+                if let Some(journal) = &mut next.journal {
+                    journal.done = journal.end.is_some();
+                }
+            })),
+            ToEdge::Submit => {
+                // From the journal, before every other line.
+                let known = self
+                    .journal
+                    .map(|journal| journal.end.unwrap_or(Status::Accepted(journal.number)));
+                let answer = known.unwrap_or(if self.edge_has_key {
+                    IN_TIME
+                } else {
+                    Status::KeyExpired
+                });
+                steps.push(next.with(|next| {
+                    next.body = answer == IN_TIME;
+                    next.say(answer);
+                }));
+            }
+            ToEdge::Pieces if !self.body => steps.push(next),
+            ToEdge::Pieces => {
+                let next = next.with(|next| next.body = false);
+                steps.push(next.with(|next| next.say(Status::Refused)));
+                if self.edge_has_key {
+                    steps.push(next.with(|next| {
+                        next.number += 1;
+                        next.journal = Some(Journal {
+                            number: next.number,
+                            end: None,
+                            done: false,
+                        });
+                        next.say(Status::Accepted(next.number));
+                    }));
+                }
+            }
+        }
+    }
+
+    fn journal_steps(&self, journal: Journal, broken: Broken, faults: bool, steps: &mut Vec<Self>) {
+        let ends = |end| {
+            self.with(|next| {
+                next.journal = Some(Journal {
+                    end: Some(end),
+                    ..journal
+                });
+            })
+        };
+        let Some(end) = journal.end else {
+            steps.push(ends(Status::Undelivered));
+            steps.push(ends(Status::Delivered).with(|next| next.copies += 1));
+            if self.stops == 0 {
+                steps.push(self.with(|next| {
+                    next.copies += 1;
+                    next.stops += 1;
+                    next.new_link();
+                }));
+            }
+            if faults && self.faults < 2 {
+                steps.push(ends(Status::Lost).with(|next| next.faults += 1));
+            }
+            return;
+        };
+        if !journal.done && self.edge_may_write() {
+            steps.push(self.with(|next| next.say(end)));
+        }
+        if (journal.done && !self.edge_has_key) || broken == Broken::EdgeForgets {
+            steps.push(self.with(|next| next.journal = None));
+        }
+    }
+
+    fn steps(&self, broken: Broken, faults: bool) -> Vec<Self> {
+        let mut steps = Vec::new();
+        self.vault_steps(broken, &mut steps);
+        self.edge_steps(broken, faults, &mut steps);
+        steps.push(self.with(Self::new_link));
+        // The queue of the edge ends before the key does (R10).
+        let tries = self.journal.is_some_and(|journal| journal.end.is_none());
+        if self.time + 1 < TIMES.len() && !tries {
+            steps.push(self.with(|next| {
+                next.time += 1;
+                next.edge_has_key = false;
+            }));
+        }
+        if faults && self.faults < 2 && self.edge_may_write() {
+            steps.push(self.with(|next| {
+                next.name[0] += 1;
+                next.edge_has_key = false;
+                next.new_disk();
+            }));
+            if self.number > 0 {
+                steps.push(self.with(|next| {
+                    next.put_back = true;
+                    next.new_disk();
+                }));
+            }
+        }
+        steps
+    }
+
+    /// The vault says that sending again is safe, and it is not.
+    fn is_false_no(&self) -> bool {
+        let says_no = matches!(
+            self.row.state,
+            State::Failed(Failure::KeyExpired | Failure::Refused)
+        );
+        let tries = self.journal.is_some_and(|journal| journal.end.is_none());
+        says_no && (self.copies > 0 || tries)
+    }
+
+    /// More copies than one, and one for each stop in the window. A disk that was put back tries again what it had finished
+    /// (row S2).
+    fn has_too_many_copies(&self) -> bool {
+        self.copies > 1 + self.stops + u8::from(self.put_back)
+    }
+
+    /// The checks of the table `submission` (SCR-005, change 4).
+    fn fits_the_table(&self) -> bool {
+        let row = &self.row;
+        match row.state {
+            State::Held | State::Queued => row.blob,
+            State::Sending => row.store.is_some(),
+            _ => !row.blob,
+        }
+    }
+}
+
+fn is_final(state: State) -> bool {
+    matches!(state, State::Delivered | State::Failed(_) | State::Canceled)
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Found {
+    states: usize,
+    false_no: usize,
+    too_many_copies: usize,
+    /// States from which no order of steps leads to a final row.
+    never_final: usize,
+}
+
+/// Every state that some order of steps reaches.
+fn walk(broken: Broken, faults: bool) -> Found {
+    let mut numbers = HashMap::from([(World::new(), 0)]);
+    let mut worlds = vec![World::new()];
+    let mut before: Vec<Vec<usize>> = vec![Vec::new()];
+    let mut here = 0;
+    while here < worlds.len() {
+        assert!(here < 1_000_000, "the model has no end");
+        let world = worlds[here].clone();
+        for next in world.steps(broken, faults) {
+            assert!(next.fits_the_table(), "{:?}", next.row);
+            assert!(world.row.blob || !next.row.blob, "the blob came back");
+            if is_final(world.row.state) {
+                assert_eq!(next.row, world.row, "the first result stays");
+            }
+            let number = *numbers.entry(next).or_insert_with_key(|next| {
+                worlds.push(next.clone());
+                before.push(Vec::new());
+                worlds.len() - 1
+            });
+            before[number].push(here);
+        }
+        here += 1;
+    }
+
+    let mut ends: Vec<bool> = worlds
+        .iter()
+        .map(|world| is_final(world.row.state))
+        .collect();
+    let mut open: Vec<usize> = (0..worlds.len()).filter(|&number| ends[number]).collect();
+    while let Some(number) = open.pop() {
+        for &earlier in &before[number] {
+            if !ends[earlier] {
+                ends[earlier] = true;
+                open.push(earlier);
+            }
+        }
+    }
+    let count = |is: fn(&World) -> bool| worlds.iter().filter(|world| is(world)).count();
+    Found {
+        states: worlds.len(),
+        false_no: count(World::is_false_no),
+        too_many_copies: count(World::has_too_many_copies),
+        never_final: ends.iter().filter(|&&ends| !ends).count(),
+    }
+}
+
+#[test]
+fn with_its_store_every_row_ends_and_no_answer_is_false() {
+    let found = walk(Broken::Nothing, false);
+    let expected = Found {
+        states: found.states,
+        ..Found::default()
+    };
+    assert_eq!(found, expected);
+    // The model of the request, with one frame under way, has 115.
+    assert!(found.states > 115, "{found:?}");
+}
+
+#[test]
+fn no_answer_is_false_when_the_store_is_lost_or_goes_back() {
+    let found = walk(Broken::Nothing, true);
+    assert_eq!((found.false_no, found.too_many_copies), (0, 0), "{found:?}");
+    // After a lost store nobody will ever know.
+    assert!(found.never_final > 0, "{found:?}");
+}
+
+#[test]
+fn the_walk_finds_a_broken_rule() {
+    let found = walk(Broken::EdgeForgets, false);
+    assert!(found.false_no > 0 && found.too_many_copies > 0, "{found:?}");
+    let found = walk(Broken::StoreUnnoticed, true);
+    assert!(found.false_no > 0, "{found:?}");
+    let found = walk(Broken::RowForgets, true);
+    assert!(found.false_no > 0, "{found:?}");
+}

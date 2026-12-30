@@ -87,7 +87,7 @@ impl Gate {
 }
 
 impl World {
-    fn has(&self, wanted: impl Fn(&Call) -> bool) -> usize {
+    pub fn has(&self, wanted: impl Fn(&Call) -> bool) -> usize {
         let calls = self.calls.lock().unwrap();
         calls.iter().filter(|call| wanted(call)).count()
     }
@@ -101,6 +101,14 @@ impl World {
 
 pub fn is_work(call: &Call) -> bool {
     matches!(call, Call::Work(..))
+}
+
+pub fn is_second_step(call: &Call) -> bool {
+    matches!(call, Call::SecondStep(..))
+}
+
+pub fn is_read(call: &Call) -> bool {
+    matches!(call, Call::Read(_))
 }
 
 pub fn is_first_step(call: &Call) -> bool {

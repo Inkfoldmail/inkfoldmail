@@ -85,6 +85,8 @@ pub struct World {
     pub answered_at: Mutex<Option<usize>>,
     /// Instead of `answer`.
     pub nothing: bool,
+    /// Instead of `answer`.
+    pub refused: Option<Refusal>,
     /// Of each caller that ran, whether it came from `still_allowed`.
     pub looked_up_again: Mutex<Vec<bool>>,
     pub store: FakeStore,
@@ -107,6 +109,7 @@ impl Default for World {
             answer: Some(b"done".into()),
             answered_at: Mutex::default(),
             nothing: false,
+            refused: None,
             looked_up_again: Mutex::default(),
             store: FakeStore {
                 blobs: vec![(MINE, BLOB, b"blob")],
@@ -244,6 +247,9 @@ impl Work for Arc<World> {
         (self.during)(&account);
         if self.nothing {
             return Some(Answer::Nothing);
+        }
+        if let Some(refusal) = self.refused {
+            return Some(Answer::Refused(refusal));
         }
         let answer = self.answer.clone()?;
         *self.answered_at.lock().unwrap() = Some(answer.as_ptr().addr());

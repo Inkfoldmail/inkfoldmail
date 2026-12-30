@@ -4,7 +4,7 @@
 
 mod answer;
 mod body;
-mod ceiling;
+pub mod ceiling;
 mod io;
 mod path;
 mod serve;

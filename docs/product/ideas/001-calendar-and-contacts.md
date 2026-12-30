@@ -108,11 +108,9 @@ Two limits of A. A phone system may accept only a limited number of waiting alar
 the nearest ones. The web page has no part that runs while it is closed, and push for browsers is put off to a later version (SCR-066, point h).
 So a member who uses only the web page gets reminders **only while the page is open**, and the screen must say so.
 
-A new **invitation** arrives as ordinary mail, so once push is built it wakes the phone as any letter does. The notice says "New message" and no more.
+A new **invitation** arrives as ordinary mail, so once push is built it wakes the phone as any new letter in the Inbox does. The notice says "New message" and no more.
 
-## Options
-
-## 3. The server side
+## 3. Options for the server side
 
 ### A. One store of locked items (recommended)
 
@@ -131,10 +129,10 @@ One new table in the member's own database: a number and the locked bytes. One t
 | The server learns | The table in section 2, and nothing else |
 | Crates, in outline | `inkfold-store`: table, `/set`, reading, recount of the quota. `inkfold-wire`: type, id form, `StateChange`. `inkfold-jmap` and `vault-core`: three methods and their rows in the authorisation table. `inkfold-crypto`: locking one item. `inkfold-client`: sync, merge, what is inside the box, invitations |
 | Reuses | The way a `/set` runs, merged with T16c1 (`plan/tasks/T16.md`, "How a `/set` runs"): one transaction, all or a named refusal. The change log. Deletions are its lines of kind 3, so no other marker is needed |
-| Two devices at once | Proposed: the existing `ifInState` becomes **required** for this type. The second writer is refused, fetches the changes and tries again by itself. If both changed the **same** item, the app keeps the newer one and shows the other as a "conflict copy"; it never drops one in silence. Cost: unrelated edits collide too, which one person rarely causes (*judgment*). It also makes a repeat after a lost answer safe: the second try is refused instead of adding a double |
+| Two devices at once | Proposed: the existing `ifInState` becomes **required** for this type. The second writer is refused, fetches the changes and tries again by itself. If both changed the **same** item, the app keeps the one the server already has and shows its own as a "conflict copy"; it never drops one in silence. Cost: unrelated edits collide too, which one person rarely causes (*judgment*). It also makes a repeat after a lost answer safe: the second try is refused instead of adding a double |
 | Changing the key after a theft | The box starts with the number of its key. The app locks every item again under the new key, at most 256 in a call, and can stop and resume. The thief keeps what was already copied. **Not designed today, for mail either** (O-12 in `spec/crypto.md`) |
 | Backup and restore | It lies in the account's database, so the backup already covers it. After a restore, devices that hold newer items can put them back, but deleted items may reappear. The rules for a restored server are open (SCR-006 is not written) |
-| A dishonest server | It cannot read or forge an item, but it can hold one back or show an old one. Only a device that has seen the newer version can notice. Mail wraps have the same limit ("No rollback protection", `spec/crypto.md`, 4.1) |
+| A dishonest server | It cannot read or forge an item, but it can hold one back or show an old one. Only a device that has seen the newer version can notice. The locked account keys have the same limit ("No rollback protection", `spec/crypto.md`, 4.1) |
 | Quota | The stored size counts, in the same transaction as the save. Proposed: also a limit on size and number; the figures belong in the change request |
 | Invariants | INV-3: only locked bytes. INV-4: device proof on each call. INV-5: limits before reading. INV-7: nothing of it in a log. INV-11: only `MessageStore::account(auth)`, **no new exception**. INV-12: not touched |
 

@@ -360,7 +360,7 @@ O-14 (re-wrapping): nothing re-wraps an envelope before it is ruled (SCR-089, de
 - Status: **proposed, 2026-12-30.** For test installs and disposable test keys only. **Not reviewed by a cryptographer**
 - Author: drafter for the CTO (Opus 5.6), on the CTO's rulings of 2026-12-30, which are working readings until he accepts this part
 - Spec sections changed: B3.1 (two rows), B5.1 "KeyBundle" (rules), B5.9 (one field)
-- Protected parts touched: B0.9, "the Directory and KeyBundle split (B5.1)": who stores a bundle, and how the pin arrives. The bytes and the checks of SCR-049 stay
+- Protected parts touched: B0.9, "the spool write order and EVP semantics (B5.3)": when the vault sends a `KeyBundle`, and that nothing answers it. No frame changes. How a pin arrives is B5.1 and E-1, which B0.9 does not list; it decides whom the edge trusts, so it is treated as protected. The bytes and the checks of SCR-049 stay
 - Invariants: INV-2, 5, 6, 7, 11 and 16 are applied. None is changed
 - Sources, accepted: SCR-029, 033, 036, 049, 061, 069, 070, 071, 075, 078, 088, 099. Sources, no authority: ADR-001, 002 and 014 (proposed); findings in T12, T15, T33 and T47
 - Line numbers of part b: `main` at `910469ae`
@@ -383,7 +383,7 @@ Today a `KeyBundle` that reaches the edge is dropped (`plan/status/T15d2b.md:31`
 
 - **A new member:** the member enrols; the owner gets the AIK (B-O1), adds the entry, raises `version`, signs, and places the file; `edge-spool` and `edge-smtpd` are restarted; the bundle comes with the member's next login (B2). Until all that is done, mail for the member gets `451 4.7.0`.
 - **A restart** cuts the sessions that are open. Their senders try again.
-- **A pin never changes in this part.** B5.1 lets the edge accept a new AIK "only when the old AIK signs the rotation" (`spec/SPEC.md:427`), and nothing here can show that signature. An owner who does change an `aik` gets no mail for that account: the stored bundle fails under the new key and counts as damaged (B5). This fails closed.
+- **A pin never changes in this part.** B5.1 lets the edge accept a new AIK "only when the old AIK signs the rotation" (`spec/SPEC.md:426`), and nothing here can show that signature. An owner who does change an `aik` gets no mail for that account: the stored bundle fails under the new key and counts as damaged (B5). This fails closed.
 - **A pin that is taken out:** `NoPin`, so `451 4.7.0`. The bundle's file stays and is not used.
 - **A build that does not know the field refuses the whole file** (SCR-033, decision 1). So the new programs come first, on both hosts, then the first file with pins.
 - Whether an owner-signed file may change a **real** host is WB-09, which awaits the CEO. A test install accepts a higher version (`scr/033-signed-configuration.md:60`).
@@ -537,15 +537,15 @@ E-2 asks for "At least 90 days" (`spec/SPEC.md:1533`). So a client signs with 90
 
 **B3.1, the row `edge-smtpd`, "Filesystem view":** "read Directory, KeyBundles, spam model" gains where the KeyBundles are: `/var/lib/inkfoldmail/keys`. **The row `edge-spool`:** "read-write `/var/spool/inkfoldmail`" gains "and `/var/lib/inkfoldmail/keys`", beside what SCR-088 adds.
 
-**B5.1, "KeyBundle", Rules.** *Now* (`spec/SPEC.md:427`): "The edge pins each account's AIK at enrolment and accepts a new AIK only when the old AIK signs the rotation (E-1)." *Proposed:*
+**B5.1, "KeyBundle", Rules.** *Now* (`spec/SPEC.md:426`): "The edge pins each account's AIK at enrolment and accepts a new AIK only when the old AIK signs the rotation (E-1)." *Proposed:*
 
 > The edge takes each account's AIK from `pins` in the signed configuration. An owner enters it after the enrolment, from a source other than the vault. Without a pin the account has no valid KeyBundle. In version 1 of this rule a pin does not change; a new AIK is accepted only when the old AIK signs the rotation, and that needs a further request (E-1).
 
-*After* the sentences on the highest versions (`spec/SPEC.md:428`), which stay, *new:*
+*After* the sentences on the highest versions (`spec/SPEC.md:427`), which stay, *new:*
 
 > The vault sends a KeyBundle after the member's `Key/set` and at the member's login, and never without the member. `edge-spool` checks it under the pin and stores the signed bytes in one file for each account; that file is also the record of the highest version. A lower version is refused, and at an equal version the edge keeps the one it has. A file that cannot be read or verified is not treated as a missing one. `edge-smtpd` checks the bundle again at `RCPT` and before sealing. A KeyBundle that expires more than 90 days and 5 minutes ahead is refused (a working value; the lifetime is E-2's).
 
-"and a vault alert" (`spec/SPEC.md:429`) stays as a duty that part c meets.
+"and a vault alert" (`spec/SPEC.md:428`) stays as a duty that part c meets.
 
 **B5.9, the list of fields:** `pins[]`: `account`, `aik`; at most 250, neither twice. **The `Budget` of SCR-033, decision 1:** 2,048 items for 512.
 

@@ -41,6 +41,7 @@ card's own branch and arrives here when that card merges.
 | [T02f](../plan/tasks/T02.md) | the rest of the error registry | none | none | card on `main`, not started |
 | [T02g](../plan/tasks/T02.md) | the administration objects | `177-t02g-admin-objects` | 146 | merged (146) |
 | [T02h](../plan/tasks/T37.md) | the texts and bodies of enrolment, links and recovery | `244-t02h` | 194 | merged (194) |
+| [T02i](../plan/tasks/T02.md) | `Domain/set`, an entry of the log about a domain, the check of a domain's name, 20 domains in the configuration (SCR-003, part a) | none | none | card written, not released; everything it needs is on `main` |
 | [T03a](../plan/tasks/T03.md) | the label registry | `55-t03a-labels` | 27 | merged (27) |
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
@@ -232,6 +233,7 @@ card's own branch and arrives here when that card merges.
 | [T32c5](../plan/tasks/T37.md) | install, invites and new devices in `system.db` | `256-t32c5` | 199 | merged (199) |
 | [T32c6](../plan/tasks/T32.md) | version 4 of `system.db`: the table `outbound_store` | none | none | card written, not released; everything it needs is on `main` |
 | [T32c7](../plan/tasks/T32.md) | ending an account whose invite was used and that was never activated | none | none | card written, not released; waits for SCR-106 (proposed, pull request 236) and for the CEO's answer on its sentence for INV-11 |
+| [T32c8](../plan/tasks/T32.md) | version 5 of `system.db`, domains, and the address of every account (SCR-003, part a) | none | none | card written, not released; built before T32c7; waits for T32c6 (pull request 247), for the contract lines of version 5, for two layer lines (the CTO, G3) and for T02i |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |

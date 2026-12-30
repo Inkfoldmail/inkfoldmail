@@ -143,6 +143,9 @@ impl AccountHandle {
 
     /// All mailboxes, and the state that they belong to.
     ///
+    /// It reads every row. What bounds their number is [`MailboxSet::most`], which the caller gives with each
+    /// [`set_mailboxes`](Self::set_mailboxes): 256 by SCR-061. The store has no limit of its own.
+    ///
     /// # Errors
     /// Only those of every call.
     pub fn mailboxes(&self) -> Result<Mailboxes, StoreError> {
@@ -151,6 +154,9 @@ impl AccountHandle {
 
     /// Creates, then updates, then destroys mailboxes, all in one transaction. A refused entry changes nothing
     /// and does not stop the others.
+    ///
+    /// The store checks only the length of each `enc_name`. The caller checks `role`, `sort` (0 to 2^31 − 1, SCR-061)
+    /// and the number of entries, and gives an id once in `destroy`.
     ///
     /// `answer` sees what was done before it is committed. With `None` from it nothing is done, and the call
     /// gives `Ok(None)`. It runs while the account is locked, so it must not call the store: that would wait

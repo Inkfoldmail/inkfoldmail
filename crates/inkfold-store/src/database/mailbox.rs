@@ -31,11 +31,12 @@ pub struct Mailboxes {
 }
 
 pub struct NewMailbox<'a> {
-    /// Any text. The store knows `inbox` and `junk`.
+    /// Any text: the store does not check it. It knows `inbox` and `junk`.
     pub role: Option<&'a str>,
     /// 1 to 1,024 bytes, stored as they are.
     pub enc_name: &'a [u8],
     pub parent: Option<i64>,
+    /// Not checked here.
     pub sort: i64,
 }
 
@@ -44,15 +45,20 @@ pub struct MailboxPatch<'a> {
     /// 1 to 1,024 bytes.
     pub enc_name: Option<&'a [u8]>,
     pub parent: Edit<i64>,
+    /// Not checked here.
     pub sort: Option<i64>,
 }
 
 /// One call of `Mailbox/set`.
+///
+/// The store checks only the length of each `enc_name`. The rest is left to the caller: which `role` is allowed,
+/// that `sort` is 0 to 2^31 − 1 (SCR-061, section 2), and how many entries a call has.
 pub struct MailboxSet<'a> {
     /// The call is refused if the account is in another state.
     pub if_in_state: Option<i64>,
     pub create: &'a [NewMailbox<'a>],
     pub update: &'a [(i64, MailboxPatch<'a>)],
+    /// Each id once, which the caller sees to: a second one is [`MailboxRefused::NotFound`] after the first is done.
     pub destroy: &'a [i64],
     /// The most mailboxes that a create may lead to.
     pub most: usize,
@@ -116,6 +122,7 @@ impl AccountStore {
         self.insert_mailbox(conn, &new)
     }
 
+    /// Reads every row. [`MailboxSet::most`] bounds their number, 256 by SCR-061; the store has no limit of its own.
     pub(crate) fn mailboxes(&self, a: AccountUuid) -> Result<Mailboxes, StoreError> {
         let lease = self.reader(a)?;
         let transaction = begin(&lease)?;

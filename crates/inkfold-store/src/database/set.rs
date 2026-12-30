@@ -87,6 +87,8 @@ impl AccountStore {
         entries(transaction, &mut done)?;
         done.new_state = last_change(transaction, of)?;
         self.step(Step::Answer, Some(transaction))?;
+        // If `answer` panics, the drop of the transaction rolls it back. A rollback that fails there is not
+        // reported, so it does not unsettle the account.
         Ok(answer(&done))
     }
 

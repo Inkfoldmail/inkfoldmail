@@ -271,12 +271,6 @@ jobs:
           sudo /tmp/edge-spool-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
 
-      # TEMPORARY (card T15g3b): the measurements. It goes with the next commit.
-      - name: Measure the connector
-        shell: bash
-        run: |
-          /tmp/edge-spool-tests vault::tests:: --nocapture --test-threads=1
-
       # The program of the step before. No root: the sandbox needs none, and only the small disk is made by it.
       - name: Run edge-spool in its sandbox (card T28a)
         shell: bash

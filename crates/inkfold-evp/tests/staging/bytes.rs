@@ -54,6 +54,10 @@ fn answer_error(input: &[u8]) -> Option<FrameError> {
 
 #[test]
 fn inv_5_each_limit_of_len() {
+    // The buffer of a reader of `edge-spool` or of a session is sized from these.
+    assert_eq!(StagingToSpool::LARGEST_FRAME, 65_544);
+    assert_eq!(SpoolToStaging::LARGEST_FRAME, 65_544);
+
     // The largest `Stage` and `Staged`: 65,536 is `80 80 04`, and `len` is 65,540.
     let full = vec![0x55; 65_536];
     let frame = |kind| [header(65_540, kind), vec![0x80, 0x80, 4], full.clone()].concat();

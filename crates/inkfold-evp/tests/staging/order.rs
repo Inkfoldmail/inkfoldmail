@@ -40,6 +40,8 @@ fn inv_5_every_order_of_frames() {
             );
         }
     }
+    a_file_of_52441616_bytes_and_not_one_more();
+    the_101_read_backs_and_not_102();
 }
 
 /// 800 full frames are 52,428,800 bytes; 12,816 more make the largest file.
@@ -51,8 +53,7 @@ fn all_full_frames(full: &[u8]) -> StagingOrder {
     order
 }
 
-#[test]
-fn inv_5_a_file_of_52441616_bytes_and_not_one_more() {
+fn a_file_of_52441616_bytes_and_not_one_more() {
     let full = vec![0x55; 65_536];
     assert_eq!(LARGEST_STAGED, 52_441_616);
     assert!(all_full_frames(&full).next(&stage(&full[..12_816])) == Verdict::GoOn);
@@ -60,8 +61,7 @@ fn inv_5_a_file_of_52441616_bytes_and_not_one_more() {
     assert!(all_full_frames(&full).next(&stage(&full)) == Verdict::Close);
 }
 
-#[test]
-fn inv_5_101_read_backs_and_not_102() {
+fn the_101_read_backs_and_not_102() {
     let mut order = StagingOrder::new();
     assert!(order.next(&stage(&[0xaa])) == Verdict::GoOn);
     assert_eq!(MOST_READ_BACKS, 101);

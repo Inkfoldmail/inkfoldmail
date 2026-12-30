@@ -131,16 +131,21 @@ fn a_fifth_deliver_ends_the_link_during_a_migration_too() {
     });
 }
 
+/// Fills a pipe of 15 bytes with three `Pong`s.
+async fn fill(edge: &mut Edge) {
+    for _ in 0..3 {
+        edge.say(&PING).await;
+        sleep(Duration::from_millis(1)).await;
+    }
+}
+
 /// The pipe is full of `Pong`s, so the connection has taken no byte of the answer when the migration begins.
 #[test]
 fn an_answer_that_waits_to_be_written_is_withdrawn() {
     paused(async {
         let (vault, calls) = hangs();
         let (mut edge, link) = vault.link_over(15, REAL);
-        for _ in 0..3 {
-            edge.say(&PING).await;
-            sleep(Duration::from_millis(1)).await;
-        }
+        fill(&mut edge).await;
         edge.say(&record(1, [3, 4, 5, 2]).concat()).await;
         call(&calls, 1).await.reads_and_says(Outcome::Stored);
         vault.idle().await;
@@ -148,6 +153,90 @@ fn an_answer_that_waits_to_be_written_is_withdrawn() {
         vault.migration.send_replace(true);
         sleep(seconds(1)).await;
         for _ in 0..3 {
+            assert_eq!(edge.hear().await, Said::Pong);
+        }
+        closes_once(&vault, edge, link).await;
+    });
+}
+
+/// The pipe is full, one `Ack` is offered to it and one waits behind.
+#[test]
+fn answers_that_wait_behind_another_are_withdrawn_too() {
+    paused(async {
+        let (vault, calls) = hangs();
+        let (mut edge, link) = vault.link_over(15, REAL);
+        fill(&mut edge).await;
+        for id in 1..=2 {
+            edge.say(&record(id, [3, 4, 5, 2]).concat()).await;
+            call(&calls, id).await.reads_and_says(Outcome::Stored);
+        }
+        vault.idle().await;
+        sleep(seconds(1)).await;
+        vault.migration.send_replace(true);
+        sleep(seconds(1)).await;
+        for _ in 0..3 {
+            assert_eq!(edge.hear().await, Said::Pong);
+        }
+        closes_once(&vault, edge, link).await;
+    });
+}
+
+/// Cut there, the edge would read the next frame as the rest of this one.
+#[test]
+fn an_answer_that_is_half_taken_when_a_migration_begins_is_finished() {
+    paused(async {
+        let (vault, calls) = hangs();
+        // An `Ack` has 37 bytes.
+        let (mut edge, link) = vault.link_over(10, REAL);
+        edge.say(&record(1, [3, 4, 5, 2]).concat()).await;
+        call(&calls, 1).await.reads_and_says(Outcome::Stored);
+        vault.idle().await;
+        sleep(seconds(1)).await;
+        vault.migration.send_replace(true);
+        sleep(seconds(1)).await;
+        assert_eq!(edge.hear().await, Said::Ack(1));
+        closes_once(&vault, edge, link).await;
+    });
+}
+
+#[test]
+fn a_withdrawn_answer_counts_as_missing() {
+    paused(async {
+        let (vault, calls) = hangs();
+        let (mut edge, link) = vault.link_over(15, REAL);
+        fill(&mut edge).await;
+        edge.say(&record(1, [3, 4, 5, 2]).concat()).await;
+        call(&calls, 1).await.reads_and_says(Outcome::Stored);
+        vault.idle().await;
+        sleep(seconds(1)).await;
+        vault.migration.send_replace(true);
+        sleep(seconds(1)).await;
+        for _ in 0..3 {
+            assert_eq!(edge.hear().await, Said::Pong);
+        }
+        for id in 2..=4 {
+            edge.say(&record(id, [0; 4]).concat()).await;
+        }
+        edge.only_pong().await;
+        edge.say(&record(5, [0; 4])[0][..5]).await;
+        assert_eq!(patiently(edge.hear_or_end()).await, None);
+        assert_eq!(end(link).await, End::Refused(FrameError::Order));
+    });
+}
+
+#[test]
+fn a_pong_that_waits_to_be_written_when_a_migration_begins_goes_out() {
+    paused(async {
+        let vault = Vault::new(Arc::new(Shelf::default()));
+        // Room for one `Pong`. The second is offered, and no byte of it is taken.
+        let (mut edge, link) = vault.link_over(5, REAL);
+        for _ in 0..2 {
+            edge.say(&PING).await;
+            sleep(Duration::from_millis(1)).await;
+        }
+        vault.migration.send_replace(true);
+        sleep(seconds(1)).await;
+        for _ in 0..2 {
             assert_eq!(edge.hear().await, Said::Pong);
         }
         closes_once(&vault, edge, link).await;

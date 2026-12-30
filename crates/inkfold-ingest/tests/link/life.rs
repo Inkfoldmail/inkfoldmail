@@ -122,6 +122,29 @@ fn a_write_that_moves_in_time_keeps_the_link() {
     });
 }
 
+/// One `Ack` takes 370 s, but never 120 s without a byte.
+#[test]
+fn a_peer_that_takes_an_answer_byte_by_byte_keeps_the_link() {
+    paused(async {
+        let (vault, calls) = hangs();
+        let (mut edge, link) = vault.link_over(1, REAL);
+        edge.say(&record(1, LENS).concat()).await;
+        call(&calls, 1).await.reads_and_says(Outcome::Stored);
+        vault.idle().await;
+        for taken in 0..37 {
+            sleep(seconds(10)).await;
+            let byte = patiently(edge.stream.read_u8()).await;
+            edge.unread.push(byte.expect("the link ended"));
+            if taken % 6 == 0 {
+                // So that it is not silent.
+                edge.say(&PING).await;
+            }
+        }
+        assert_eq!(edge.hear().await, Said::Ack(1));
+        assert!(!link.is_finished());
+    });
+}
+
 #[test]
 fn a_link_that_its_disk_holds_up_reads_on_when_the_disk_is_back() {
     // After 130 s the silent time is over too.

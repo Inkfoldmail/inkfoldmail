@@ -346,6 +346,10 @@ fn an_enrolment_and_a_recovery_set_the_wait_back_and_a_repeat_or_a_refusal_does_
     core.register_guess(NEWCOMER, true);
     vault.wait(1);
     let first = core.enrol_newcomer();
+    // The number of the start is gone with its wait, or the map would only grow.
+    let guesses = &vault.answers.guesses;
+    let last = guesses.blocking_lock().last_register_start(NEWCOMER);
+    assert_eq!(last, None);
     let enrolled = enrol(NEWCOMER, FIRST, KEY, &first, WORDS);
 
     // It answers at once, and the enrolment again does not set this start back.

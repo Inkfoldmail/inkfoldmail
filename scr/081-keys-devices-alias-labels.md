@@ -6,7 +6,7 @@
 - Spec sections changed: B5.5 (three `CREATE` lines, and sentences on what a missing value means); `spec/account.sql` and its line in `contracts.lock`
 - Protected parts touched (B0.9): the schema of B5.5. The commit ordering and `/changes` stay. No invariant changes
 - Human review needed: none beyond the CTO. No cryptography is chosen: the store keeps bytes that it does not read
-- Sources: B5.5; SCR-038 (decisions 1 and 6; "`spec/account.sql` for the subset"), SCR-061 (sections 9, 10 and 12), SCR-063 ("Effects"), all accepted; the CTO's rulings of 2026-12-29 (`plan/tasks/T16.md`, C1 to C11). SCR-070 (decisions 4 and 7) and SCR-071 (decisions 5 and 6), accepted by the CTO on 2026-12-29, pull request 128. SCR-072 and the card of T47, on `161-admin-docs`, are **proposed**
+- Sources: B5.5; SCR-038 (decisions 1 and 6; "`spec/account.sql` for the subset"), SCR-061 (sections 9, 10 and 12), SCR-063 ("Effects"), all accepted; the CTO's rulings of 2026-12-29 (`plan/tasks/T16.md`, C1 to C11). SCR-070 (decisions 4 and 7) and SCR-071 (decisions 5 and 6), accepted in pull request 128. SCR-072 (accepted) and the card of T47, both on `main`
 
 ## Summary
 
@@ -65,7 +65,7 @@ An enrolment writes a member's first keys and device; a link or a recovery adds 
 
 `id` and `pubkey` are written once, so they have their lengths too: 16 and 32. A `BLOB PRIMARY KEY` does not refuse `NULL` in SQLite, and neither does a `CHECK`; the type of the calls, 16 bytes, does. **A reader that meets an `id` that is not a blob of 16 bytes answers with an error** and not with a shorter list, as SCR-063 has it for `device_index`.
 
-**`push_handle_enc`:** SCR-077 (**proposed**, on `159-push-docs`) has a table `push_handle` that "replaces `device.push_handle_enc`". Taking the column out is that request's change, with its own hash. Here the column stands as B5.5 has it, and no call uses it.
+**`push_handle_enc`:** SCR-077 (accepted, on `main`) has a table `push_handle` that "replaces `device.push_handle_enc`". Taking the column out is that request's change, with its own hash. Here the column stands as B5.5 has it, and no call uses it.
 
 ### Change 3: `spec/account.sql`
 
@@ -79,7 +79,7 @@ CREATE TABLE alias_meta(hmac_addr BLOB PRIMARY KEY, enc_label BLOB NOT NULL) WIT
 
 "Until the first real install, the file is rewritten and stays version 1" (SCR-038). The duty to migrate a newly made file during an enrolment starts with the first real version 2.
 
-**The order of the contract commits** (ruled): T16c1's change first; then this one; then, on top, that of T16c5 (`158-outbound-docs`, pull request 122) and that of SCR-077, each with its own hash, worked out when it is placed. The hash below holds only directly on T16c1's file, `74a8b95f3ebcf44546c5aa2a5162c34464e8201423eda6351cdffb133edb8a3d`. If another commit comes between, the CTO works it out again.
+**The order of the contract commits** (ruled): T16c1's change first; then this one; then, on top, that of T16c5 (`plan/tasks/T16.md`) and that of SCR-077, each with its own hash, worked out when it is placed. The hash below holds only directly on T16c1's file, `74a8b95f3ebcf44546c5aa2a5162c34464e8201423eda6351cdffb133edb8a3d`. If another commit comes between, the CTO works it out again.
 
 The change to that file, and the line of `contracts.lock` after it:
 
@@ -144,7 +144,7 @@ On the wire: `wrappedArks`, `wrappedMek`, `wrappedThreadHmac` and `wrappedAik` i
 *Example.* The enrolment made the row with the list `11`. The patch `{"keyBundle":"qg"}` with `ifUnchanged` `{"keyBundle":null}` sets `key_bundle` to `aa` and leaves the rest. The same call again is `stateMismatch`: the hash of what is there is no longer `null`.
 
 **Labels and the intent** (B5.5, cross-database rule 2). The labels of one call are written in one transaction, not yet committed; then the caller's function runs, which writes its answer and the `intent`; then the `COMMIT`. If the function refuses, everything is rolled back. The function must not call the store: the writer of this account is taken.
-That the function writes `system.db` for a member is allowed by the CEO's answer of 2026-12-29 to question C of SCR-072, for "stop an alias" and four other cases (the row "A member's own actions may write `system.db`, in five cases" of `docs/company/decisions.md`, on `161-admin-docs`, pull request 124). It is `vault-core`'s function that writes there, not the store.
+That the function writes `system.db` for a member is allowed by the CEO's answer of 2026-12-29 to question C of SCR-072, for "stop an alias" and four other cases (the row "A member's own actions may write `system.db`, in five cases" of `docs/company/decisions.md`). It is `vault-core`'s function that writes there, not the store.
 
 **A `COMMIT` that fails** is an outcome that is not known (SCR-038, decision 5). The store says `CommitFailed`, and on the wire it is `serverFail`; the client reads the state again (ruled). For a kill the caller then ends the intent as failed and nothing is killed, but a label of that call may still turn up later.
 
@@ -177,7 +177,7 @@ The place of a replaced MEK (O-09). New recovery words, which V1 does not have. 
 - **SCR-070, decision 4: the rule on the wraps is that decision's rule too** (ruled). The sentence that must follow is "**`Key/get` and `Key/set` gain `wrappedOpenpgp` (97 to 65,632 bytes), `wrappedMek` (126), `wrappedThreadHmac` (132) and `wrappedAik` (124)**, under the same `ifUnchanged`." `Key/get` gains all four; `Key/set` gains `wrappedOpenpgp` only, with a token from a login, and refuses the other three as it refuses `wrappedArks`. Its test 10 and the "four members more" in its header follow.
 - **SCR-070, decision 7, write 2:** "`account.db`, one transaction: made if missing (SCR-038's *create*), then `keyset` and `device`" are two transactions, *create* and `enrol`.
 - **SCR-071, decision 5:** "Each step takes the same content again as done and never overwrites" is too wide. The new list overwrites the stored one in `account.db`, on purpose and behind `ifUnchanged`. An approval overwrites nothing else.
-- **`plan/tasks/T47.md`** (`161-admin-docs`), T47b: "the patch has six members, all of those but `wrappedArks`" becomes three, its point 3 names four closed members and the token for the fifth, and its test "Each of the six members alone" follows. **`plan/tasks/T37.md`** (`163-enrolment-docs`), T02h: "The four new members of `Key`" are read by a client in all four cases and written in one.
+- **`plan/tasks/T47.md`** (on `main`), T47b, already follows: the patch has three members, four wraps are closed, and `wrappedOpenpgp` needs a token from a login. **`plan/tasks/T37.md`** (`163-enrolment-docs`), T02h: "The four new members of `Key`" are read by a client in all four cases and written in one.
 
 ## Not checked
 

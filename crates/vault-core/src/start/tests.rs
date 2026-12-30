@@ -31,6 +31,8 @@ const CHILD: &str = "T20D_CHILD";
 const AT: &str = "T20D_AT";
 /// The step at which it panics.
 const PANIC: &str = "T20D_PANIC";
+/// The group that the socket's directory must have, if not the one that it has.
+const GROUP: &str = "T20D_GROUP";
 /// The two accounts of a start.
 const ACCOUNTS: [u8; 2] = [0xa1, 0xb2];
 
@@ -38,7 +40,7 @@ pub fn step(name: &str) {
     let is = |variable| env::var(variable).is_ok_and(|step| step == name);
     if is(AT) {
         #[cfg(target_os = "linux")]
-        eprintln!("threads {}", threads());
+        eprintln!("at-step-threads {}", threads());
         eprintln!("at {name}");
         loop {
             thread::park();
@@ -67,9 +69,10 @@ fn the_start_that_a_test_runs() {
         return;
     };
     #[cfg(target_os = "linux")]
-    eprintln!("threads before {}", threads());
+    eprintln!("threads-before {}", threads());
     let health = dir.join("run");
-    let operator_group = fs::metadata(&health).unwrap().gid();
+    let other = env::var(GROUP).ok().map(|group| group.parse().unwrap());
+    let operator_group = other.unwrap_or_else(|| fs::metadata(&health).unwrap().gid());
     let setup = Setup {
         data: dir.join("data"),
         health,
@@ -437,6 +440,69 @@ mod with_keys {
     }
 
     #[test]
+    fn a_socket_s_directory_of_another_group_is_refused() {
+        let home = Home::new();
+        let other = fs::metadata(home.path("run")).unwrap().gid() + 1;
+        let mut started = start(&home, &[(GROUP, &other.to_string())]);
+        assert_eq!(started.end(), Some(1), "{}", started.log());
+        let line = "message=\"refusing to start: the socket\\'s directory is not as it must be\"";
+        assert!(last_line(&started).ends_with(line), "{}", started.log());
+        assert!(!home.path("run/socket").exists());
+    }
+
+    /// The locks and the marks come before the first file of a database is touched: their line, not that of the file.
+    #[test]
+    fn the_locks_and_the_marks_come_before_system_db() {
+        let keys = keys();
+        let gone = |home: &Home| fs::remove_file(home.path("data/system.db")).unwrap();
+        refused(
+            "another process holds the data directory",
+            8192,
+            &keys,
+            |home| {
+                gone(home);
+                locked(home, "data")
+            },
+        );
+        refused("a restore is not finished", 8192, &keys, |home| {
+            gone(home);
+            fs::write(home.path("data/restoring"), "out x y\n").unwrap();
+            Vec::new()
+        });
+    }
+
+    #[test]
+    fn a_system_db_that_cannot_be_written_or_is_another_one_is_refused() {
+        refused(
+            "the file of the system database is another database",
+            8192,
+            &keys(),
+            |home| {
+                let path = fs::canonicalize(home.path("data"))
+                    .unwrap()
+                    .join("system.db");
+                fs::remove_file(&path).unwrap();
+                let other = create_database(&path).unwrap();
+                other.execute_batch("CREATE TABLE t(x)").unwrap();
+                Vec::new()
+            },
+        );
+        // Root may write whatever the mode says.
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        refused(
+            "the system database cannot be written",
+            8192,
+            &keys(),
+            |home| {
+                home.mode("data/system.db", 0o444);
+                Vec::new()
+            },
+        );
+    }
+
+    #[test]
     fn a_file_at_the_socket_s_name_is_refused_and_stays() {
         for make in [
             |path: &Path| fs::write(path, "kept").unwrap(),
@@ -561,7 +627,7 @@ mod with_keys {
                     let line = log.lines().find_map(|line| line.strip_prefix(start));
                     line.unwrap().parse().unwrap()
                 };
-                assert_eq!(count("threads "), count("threads before "), "{log}");
+                assert_eq!(count("at-step-threads "), count("threads-before "), "{log}");
             }
             drop(started);
             let mut again = start(&home, &[]);

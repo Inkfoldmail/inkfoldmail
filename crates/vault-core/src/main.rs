@@ -146,8 +146,6 @@ fn since_boot() -> Duration {
 }
 
 fn now(clock: rustix::time::ClockId) -> Duration {
-    let time = rustix::time::clock_gettime(clock);
-    // Neither part of a clock that began at the boot is negative.
-    let seconds = u64::try_from(time.tv_sec).unwrap_or_default();
-    Duration::new(seconds, u32::try_from(time.tv_nsec).unwrap_or_default())
+    // A clock that began at the boot is not negative.
+    Duration::try_from(rustix::time::clock_gettime(clock)).unwrap_or_default()
 }

@@ -31,6 +31,8 @@ mod tests;
 pub const NAME: &str = "vault-core";
 /// "`RLIMIT_NOFILE ≥ 8192`" (B5.5).
 const OPEN_FILES: u64 = 8192;
+/// The length of the header of a database: a shorter file is none.
+const HEADER: u64 = 100;
 /// How often `system.db` is opened while it is busy (T20, OP-30).
 const TRIES: u32 = 5;
 
@@ -86,7 +88,7 @@ pub fn run(setup: &Setup, keys: File) -> ExitCode {
         Ok(held) => held,
         Err(refusal) => return refusal.end(),
     };
-    // The kernel frees them with the process, and so no way out of here gives them up before.
+    // The kernel frees them with the process, so no way out of here gives them up before.
     std::mem::forget(held);
     step("lock");
     if there(&setup.data.join("restoring")) {
@@ -135,8 +137,8 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup) {
         // None of them ends by itself.
         tasks.join_next().await;
         error!("a task of the process ended");
-        // The store and its databases are open for as long as the process serves.
-        drop(opened);
+        // The end of the process closes the databases: nothing here waits for a call into them.
+        std::mem::forget(opened);
     });
 }
 
@@ -265,7 +267,14 @@ fn system_database(path: &Path, pause: Duration) -> Result<SystemDb, Refusal> {
                 tries += 1;
                 thread::sleep(pause);
             }
-            Err(error) => return Err(system_refusal(&error)),
+            Err(error) => {
+                // `open` calls a file without a version of `system.db` missing, also one that holds something.
+                let holds = fs::metadata(path).is_ok_and(|found| found.len() >= HEADER);
+                return Err(match system_refusal(&error) {
+                    Refusal::SystemMissing if holds => Refusal::SystemOther,
+                    refusal => refusal,
+                });
+            }
         }
     }
 }
@@ -303,20 +312,27 @@ fn lock(data: &Path, health: &Path, operator_group: u32) -> Result<[File; 2], Re
         TryLockError::WouldBlock => Refusal::DataHeld,
         TryLockError::Error(_) => Refusal::DataLock,
     })?;
-    let as_it_must_be = fs::symlink_metadata(health).is_ok_and(|found| {
-        found.is_dir()
-            && found.uid() == rustix::process::geteuid().as_raw()
-            && found.gid() == operator_group
-            && found.mode() & 0o7777 == 0o710
-    });
-    if !as_it_must_be {
-        return Err(Refusal::SocketDirectory);
-    }
-    let health = locked(health).map_err(|error| match error {
+    let found = socket_directory(health, operator_group).ok_or(Refusal::SocketDirectory)?;
+    let health_lock = locked(health).map_err(|error| match error {
         TryLockError::WouldBlock => Refusal::SocketDirectoryHeld,
         TryLockError::Error(_) => Refusal::SocketDirectoryLock,
     })?;
-    Ok([data, health])
+    // The lock has to be on the directory that was looked at, not on one that lies there since.
+    let locked = health_lock.metadata().map(|m| (m.dev(), m.ino()));
+    if locked.ok() != Some(found) {
+        return Err(Refusal::SocketDirectory);
+    }
+    Ok([data, health_lock])
+}
+
+/// Which directory it is, if it is as it must be. Follows no link.
+fn socket_directory(path: &Path, operator_group: u32) -> Option<(u64, u64)> {
+    let found = fs::symlink_metadata(path).ok()?;
+    let as_it_must_be = found.is_dir()
+        && found.uid() == rustix::process::geteuid().as_raw()
+        && found.gid() == operator_group
+        && found.mode() & 0o7777 == 0o710;
+    as_it_must_be.then(|| (found.dev(), found.ino()))
 }
 
 /// The directory, open and locked.

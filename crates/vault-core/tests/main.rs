@@ -5,7 +5,9 @@
 
 use std::process::Command;
 
-#[cfg(target_os = "linux")]
+// `cfg(test)` so that clippy knows these for tests.
+#[cfg(test)]
+#[cfg(unix)]
 #[path = "../src/start/fixtures.rs"]
 mod fixtures;
 
@@ -27,17 +29,23 @@ fn the_program_says_why_and_fails_whatever_its_arguments() {
     }
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(test)]
+#[cfg(unix)]
 mod as_root {
     use std::fs::{self, File};
-    use std::io::{Read, Write};
+    #[cfg(feature = "test-install")]
+    use std::io::Read;
+    use std::io::Write;
     use std::os::unix::fs::{PermissionsExt, chown};
+    #[cfg(feature = "test-install")]
     use std::os::unix::net::UnixStream;
     use std::os::unix::process::CommandExt;
     use std::path::Path;
     use std::process::{Child, ChildStdin, Command, Stdio};
     use std::thread::sleep;
-    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
+    use std::time::{Duration, Instant};
+    #[cfg(feature = "test-install")]
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     use inkfold_config::TEST_MARKER;
     use inkfold_tenancy::system::SystemDb;
@@ -81,10 +89,7 @@ mod as_root {
 
     /// Version 7, with the link alone, which is all that this program reads.
     fn config() -> Vec<u8> {
-        let id: String = install_ids()[0]
-            .iter()
-            .map(|b| format!("{b:02x}"))
-            .collect();
+        let id = format!("{:032x}", u128::from_be_bytes(install_ids()[0]));
         let signature = if TEST_MARKER.is_some() {
             SIGNATURE_TEST
         } else {
@@ -137,10 +142,17 @@ mod as_root {
             mark(6);
             let system = format!("{DATA}/system.db");
             drop(SystemDb::create(Path::new(&system), 1_800_000_000).unwrap());
-            set(&system, USER, USER, 0o600);
+            // Everything that root left there: a `-wal` or `-shm` that the program may not write is a refusal.
+            for entry in fs::read_dir(DATA).unwrap() {
+                chown(entry.unwrap().path(), Some(USER), Some(USER)).unwrap();
+            }
             host
         }
 
+        #[expect(
+            clippy::unused_self,
+            reason = "there is a program to start only on a host"
+        )]
         fn start(&self, keys: &[u8]) -> Started {
             let program = std::env::var_os(PROGRAM).expect("no program");
             let mut command = Command::new("sh");
@@ -173,6 +185,11 @@ mod as_root {
 
     struct Started {
         child: Child,
+        /// Open until it is taken away.
+        #[cfg_attr(
+            not(feature = "test-install"),
+            expect(dead_code, reason = "only held open")
+        )]
         stdin: Option<ChildStdin>,
     }
 
@@ -206,6 +223,7 @@ mod as_root {
         File::open(DATA).unwrap().try_lock().is_ok()
     }
 
+    #[cfg(feature = "test-install")]
     fn refuses(host: &Host, line: &str) {
         let mut started = host.start(&[]);
         until("the end", || started.child.try_wait().unwrap().is_some());
@@ -279,7 +297,9 @@ mod as_root {
         // Steps 1 to 5 have no place to stop at, since `cfg(test)` is off in the program: kills at moments that
         // nobody chose.
         for _ in 0..50 {
-            let started = host.start(&input(&[&pkcs8(SEED)]));
+            let mut started = host.start(&input(&[&pkcs8(SEED)]));
+            // Closed, so that a kill can land anywhere in the start.
+            started.stdin = None;
             let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
             sleep(Duration::from_micros(
                 u64::from(now.subsec_nanos()) % 100_000,

@@ -1,7 +1,7 @@
 //! The start across all databases (card T32b2). Three or so accounts, the version 1 `system.db` of an old
 //! install, and a list of four account migrations. A stopped process is not a power cut.
 
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
 
 use super::account::{FILES, TABLES, at_version_1};
@@ -910,6 +910,15 @@ fn a_failure_that_is_not_a_missing_file_is_not_taken_for_one() {
     assert_eq!(writer(&data.database(1)).err(), Some(io));
     assert_eq!(free_name(&folder, NOW), Err(io));
     assert_eq!(remove_old_sets(&folder, NOW), Err(io));
+
+    // A `snapshots` that is a folder and cannot be listed is not one with no sets.
+    let snapshots = data.path().join("snapshots");
+    fs::create_dir(&snapshots).unwrap();
+    let mode = |mode| fs::set_permissions(&snapshots, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o000);
+    let listed = remove_old_sets(&data.path(), NOW);
+    mode(0o700);
+    assert_eq!(listed, Err(Error::Io(std::io::ErrorKind::PermissionDenied)));
 }
 
 #[test]

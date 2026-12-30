@@ -46,7 +46,7 @@ card's own branch and arrives here when that card merges.
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
 | [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there | `181-t03d-signed` | 149 | merged (149) |
 | [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | `210-t03e-edge-seal` | 173 | merged (173) |
-| [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup | none | none | card written, not released; T03d is merged |
+| [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup | `231-t03f` | 185 | in review (185) |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
 | [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | merged (54) |
@@ -174,7 +174,7 @@ card's own branch and arrives here when that card merges.
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | in review (188) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
-| [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | released by the CTO on acceptance of SCR-098; SCR-097 is merged (165) |
+| [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | open (189) |
 | [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15h, T15i, T23c and T23d |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (outline) | none | none | waits for the text of RFC 3464, a request for the seal, T12c4 and T13c |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (outline) | none | none | waits for O-23, SCR-003 and SCR-004 |
@@ -193,7 +193,7 @@ card's own branch and arrives here when that card merges.
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; waits for T01h |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | none | none | waits for T27c1 and T01h |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
-| [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | none | none | not released; waits for nothing else |
+| [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | in review |
 | [T28b to T28f](../plan/tasks/T28.md) | the sandboxes of the other processes that start | none | none | each waits for T28a and the start of its process |
 | [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1 | none | none | waits for T01h2, T27c2 and the first start card |
 | [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | none | none | waits for T15g4, T13b2b, T17 and T20d2 |

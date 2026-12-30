@@ -38,7 +38,8 @@ pub use errors::{MethodError, MethodErrorType, SetError, SetErrorName};
 pub use fields::{Given, True, never_null};
 pub use key::{
     KeyBundle, KeyGet, KeyGetAnswer, KeyHashes, KeyObject, KeyPatch, KeyProperty, KeySet,
-    KeySetAnswer, SignedDeviceList, WrappedArks,
+    KeySetAnswer, SignedDeviceList, WrappedAik, WrappedArks, WrappedMek, WrappedOpenpgp,
+    WrappedThreadHmac,
 };
 pub use lookup::{KeyLookupAnswer, KeyLookupQuery, LookupAddress};
 pub use mailbox::{

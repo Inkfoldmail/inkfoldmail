@@ -10,7 +10,8 @@ use inkfold_wire::{
     DeviceProperty, DeviceRenewCertAnswer, DeviceRevoke, EncLabel, Error, FixedBytes, KeyBundle,
     KeyGetAnswer, KeyHashes, KeyLookupAnswer, KeyLookupQuery, KeyObject, KeyPatch, KeyProperty,
     KeySet, KeySetAnswer, Kill, LookupAddress, PushCreate, PushProperty, PushSet, QuotaObject,
-    QuotaProperty, Request, SignedDeviceList, Updated, WrappedArks, write,
+    QuotaProperty, Request, SignedDeviceList, Updated, WrappedAik, WrappedArks, WrappedMek,
+    WrappedOpenpgp, WrappedThreadHmac, write,
 };
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -42,6 +43,10 @@ fn inv_7_a_closed_list_has_its_names_and_no_other() {
         "keyBundle",
         "signedDeviceList",
         "wrappedArks",
+        "wrappedOpenpgp",
+        "wrappedMek",
+        "wrappedThreadHmac",
+        "wrappedAik",
     ]);
     assert_names::<DeviceProperty>(&["id", "encName", "created", "revoked", "cert"]);
     assert_names::<PushProperty>(&["id"]);
@@ -75,6 +80,14 @@ fn bytes_keep_their_lengths() {
     assert_lengths::<SignedDeviceList>([2, 21_846], [0, 21_847]);
     // 212 bytes are 283 letters, 213 are 284 and 214 are 286.
     assert_lengths::<WrappedArks>([284, 284], [283, 286]);
+    // 96 bytes are 128 letters, 97 are 130, 65,632 are 87,510 and 65,633 are 87,511.
+    assert_lengths::<WrappedOpenpgp>([130, 87_510], [128, 87_511]);
+    // 125 bytes are 167 letters, 126 are 168 and 127 are 170.
+    assert_lengths::<WrappedMek>([168, 168], [167, 170]);
+    // 131 bytes are 175 letters, 132 are 176 and 133 are 178.
+    assert_lengths::<WrappedThreadHmac>([176, 176], [175, 178]);
+    // 123 bytes are 164 letters, 124 are 166 and 125 are 167.
+    assert_lengths::<WrappedAik>([166, 166], [164, 167]);
     // 1,024 bytes are 1,366 letters and 1,025 are 1,367.
     assert_lengths::<EncLabel>([2, 1366], [0, 1367]);
     // 31 bytes are 42 letters, 32 are 43 and 33 are 44.
@@ -105,7 +118,16 @@ fn members_keep_their_lengths() {
     assert_member::<KeyPatch>(("", "wrappedArks"), [284, 284], [283, 286]);
     let before = r#""id":"singleton","#;
     assert_member::<KeyObject>((before, "wrappedArks"), [284, 284], [283, 286]);
-    for name in ["keyBundle", "signedDeviceList", "wrappedArks"] {
+    for (name, taken, refused) in [
+        ("wrappedOpenpgp", [130, 87_510], [128, 87_511]),
+        ("wrappedMek", [168, 168], [167, 170]),
+        ("wrappedThreadHmac", [176, 176], [175, 178]),
+        ("wrappedAik", [166, 166], [164, 167]),
+    ] {
+        assert_member::<KeyPatch>(("", name), taken, refused);
+        assert_member::<KeyObject>((before, name), taken, refused);
+    }
+    for name in KEYS {
         assert_member::<KeyHashes>(("", name), [43, 43], [42, 44]);
     }
     assert_member::<PushCreate>(("", "handle"), [43, 43], [42, 44]);
@@ -178,15 +200,25 @@ fn one_call_changes_the_keys_at_most_once() {
     assert_refused::<KeySetAnswer>(&[&answer(r#"{"other":null}"#)]);
 }
 
-/// Every choice of the three members in `ifUnchanged` against every choice in the patch: read if they are the
+/// What a patch of `Key/set` can name, in the order in which it is written.
+const KEYS: [&str; 7] = [
+    "keyBundle",
+    "signedDeviceList",
+    "wrappedArks",
+    "wrappedOpenpgp",
+    "wrappedMek",
+    "wrappedThreadHmac",
+    "wrappedAik",
+];
+
+/// Every choice of the seven members in `ifUnchanged` against every choice in the patch: read if they are the
 /// same, and else refused.
 #[test]
 fn a_set_of_keys_names_exactly_what_it_replaces() {
-    let members = |value: [&str; 3], choice: usize| {
-        let names = ["keyBundle", "signedDeviceList", "wrappedArks"];
-        let chosen = (0..3).filter(|place| choice >> place & 1 == 1);
+    let members = |value: [&str; 7], choice: usize| {
+        let chosen = (0..7).filter(|place| choice >> place & 1 == 1);
         let written: Vec<_> = chosen
-            .map(|place| format!(r#""{}":{}"#, names[place], value[place]))
+            .map(|place| format!(r#""{}":{}"#, KEYS[place], value[place]))
             .collect();
         format!("{{{}}}", written.join(","))
     };
@@ -198,13 +230,15 @@ fn a_set_of_keys_names_exactly_what_it_replaces() {
             assert_refused::<KeySet>(&[&text]);
         }
     };
-    let (hash, arks) = (letters(43), letters(284));
-    for named in 0..8 {
+    let hash = letters(43);
+    let values = [2, 2, 284, 130, 168, 176, 166].map(letters);
+    let values = values.each_ref().map(String::as_str);
+    for named in 0..128 {
         // `null` says that there was nothing, and names the member all the same.
-        for hashes in [["null"; 3], [hash.as_str(); 3]] {
+        for hashes in [["null"; 7], [hash.as_str(); 7]] {
             let hashes = members(hashes, named);
-            for patched in 0..8 {
-                let patch = members([r#""AQID""#, r#""AQID""#, &arks], patched);
+            for patched in 0..128 {
+                let patch = members(values, patched);
                 for id in ["singleton", "other"] {
                     let update = format!(r#"{{"{id}":{patch}}}"#);
                     assert_read(&hashes, &update, named == patched);

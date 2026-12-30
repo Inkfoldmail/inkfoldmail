@@ -254,7 +254,7 @@ pub struct AccountSetAnswer {
 }
 
 closed_list! {
-    /// What was done (SCR-072, change 5, numbers 1 to 7).
+    /// What was done (SCR-072, change 5, numbers 1 to 7; SCR-070, decision 10, numbers 8 and 9).
     pub enum AuditAction {
         AccountSuspended = "accountSuspended",
         AccountReactivated = "accountReactivated",
@@ -263,6 +263,8 @@ closed_list! {
         DeviceRevoked = "deviceRevoked",
         ReuseRevoked = "reuseRevoked",
         OffboardingStarted = "offboardingStarted",
+        InviteMade = "inviteMade",
+        InviteWithdrawn = "inviteWithdrawn",
     }
 }
 
@@ -304,7 +306,8 @@ pub struct AuditEntry {
     pub action: AuditAction,
     /// To whom it was done.
     pub account: AccountId,
-    /// The new role, for [`AuditAction::RoleChanged`] only.
+    /// The new role, for [`AuditAction::RoleChanged`], and that of the invite, for [`AuditAction::InviteMade`]. No
+    /// other action has one.
     #[serde(deserialize_with = "Option::deserialize")]
     pub role: Option<AccountRole>,
     /// The new limit, for [`AuditAction::QuotaChanged`] only.

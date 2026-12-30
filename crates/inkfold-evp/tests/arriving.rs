@@ -202,7 +202,7 @@ fn inv_5_a_refused_header_leaves_what_is_behind_it() {
         (&nothing, header(0, 0x02), 4, FrameError::Length),
         (&nothing, header(1_048_577, 0x04), 4, FrameError::Length),
         (&nothing, header(33, 0x82), 5, FrameError::WrongDirection),
-        (&nothing, header(33, 0x03), 5, FrameError::UnknownType),
+        (&nothing, header(33, 0x0a), 5, FrameError::UnknownType),
         // Row 2.
         (&open, header(103, 0x02), 5, FrameError::Order),
         (&nothing, header(3, 0x07), 5, FrameError::Order),
@@ -215,11 +215,13 @@ fn inv_5_a_refused_header_leaves_what_is_behind_it() {
     for (kind, smallest, largest) in [
         (0x01, 2, 4),
         (0x02, 103, 65_543),
+        (0x03, 35, 44),
         (0x04, 2, 1_048_576),
         (0x05, 34, 43),
         (0x06, 1, 1),
         (0x07, 3, 65_540),
         (0x08, 1, 1),
+        (0x09, 18, 27),
     ] {
         for len in [smallest - 1, largest + 1] {
             let bytes = if (1..=1_048_576).contains(&len) { 5 } else { 4 };

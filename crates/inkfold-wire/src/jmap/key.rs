@@ -53,7 +53,7 @@ pub type KeyGet = Get<Option<Vec<AnyId>>, KeyProperty>;
 pub type KeyGetAnswer = GetAnswer<KeyObject, AnyId>;
 
 /// The keys of an account. A member that was not asked for is left out, and one that the vault does not have is
-/// `null`.
+/// `null`. The last four are never `null`: the vault has them for every account that exists (SCR-081).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct KeyObject {
@@ -68,14 +68,30 @@ pub struct KeyObject {
     pub signed_device_list: Given<SignedDeviceList>,
     #[serde(default, skip_serializing_if = "Given::is_absent")]
     pub wrapped_arks: Given<WrappedArks>,
-    #[serde(default, skip_serializing_if = "Given::is_absent")]
-    pub wrapped_openpgp: Given<WrappedOpenpgp>,
-    #[serde(default, skip_serializing_if = "Given::is_absent")]
-    pub wrapped_mek: Given<WrappedMek>,
-    #[serde(default, skip_serializing_if = "Given::is_absent")]
-    pub wrapped_thread_hmac: Given<WrappedThreadHmac>,
-    #[serde(default, skip_serializing_if = "Given::is_absent")]
-    pub wrapped_aik: Given<WrappedAik>,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_openpgp: Option<WrappedOpenpgp>,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_mek: Option<WrappedMek>,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_thread_hmac: Option<WrappedThreadHmac>,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_aik: Option<WrappedAik>,
 }
 
 /// The arguments of `Key/set`. They are read only if `ifUnchanged` has exactly the members of the patch, or none

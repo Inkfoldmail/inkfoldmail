@@ -182,10 +182,10 @@ const KEY: [Member; 9] = [
     ("keyBundle", Both, r#""AQID""#),
     ("signedDeviceList", Both, r#""AQID""#),
     ("wrappedArks", Both, ARKS),
-    ("wrappedOpenpgp", Both, OPENPGP),
-    ("wrappedMek", Both, MEK),
-    ("wrappedThreadHmac", Both, THREAD_HMAC),
-    ("wrappedAik", Both, AIK),
+    ("wrappedOpenpgp", BeLeftOut, OPENPGP),
+    ("wrappedMek", BeLeftOut, MEK),
+    ("wrappedThreadHmac", BeLeftOut, THREAD_HMAC),
+    ("wrappedAik", BeLeftOut, AIK),
 ];
 
 #[test]

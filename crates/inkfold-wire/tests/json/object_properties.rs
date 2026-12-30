@@ -238,10 +238,10 @@ type Keys = (
     Given<SignedDeviceList>,
     Given<WrappedArks>,
     (
-        Given<WrappedOpenpgp>,
-        Given<WrappedMek>,
-        Given<WrappedThreadHmac>,
-        Given<WrappedAik>,
+        Option<WrappedOpenpgp>,
+        Option<WrappedMek>,
+        Option<WrappedThreadHmac>,
+        Option<WrappedAik>,
     ),
 );
 type SubmissionKey = BytesBetween<1, 1_048_572>;
@@ -257,10 +257,10 @@ fn keys() -> impl Strategy<Value = Keys> {
         given(of(bytes())),
         given(fixed()),
         (
-            given(openpgp),
-            given(fixed()),
-            given(fixed()),
-            given(fixed()),
+            option::of(openpgp),
+            option::of(fixed()),
+            option::of(fixed()),
+            option::of(fixed()),
         ),
     )
 }

@@ -154,7 +154,6 @@ fn the_list_has_no_call_twice_and_no_way_out() {
         libc::SYS_sendmmsg,
         libc::SYS_sendmsg,
         libc::SYS_setns,
-        libc::SYS_setsockopt,
         libc::SYS_setuid,
         libc::SYS_symlinkat,
         libc::SYS_tgkill,
@@ -191,7 +190,7 @@ fn these_calls_are_allowed_with_these_arguments_only() {
     } else {
         &[1030, 2]
     };
-    let family = |family| vec![(0, -1, family), (1, 0xf, 1), (2, -1, 0)];
+    let family = |family, protocol| vec![(0, -1, family), (1, 0xf, 1), (2, -1, protocol)];
     #[cfg(target_arch = "x86_64")]
     let mode = (libc::SYS_chmod, vec![vec![(1, 0o7000, 0)]]);
     #[cfg(target_arch = "aarch64")]
@@ -218,9 +217,34 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         // PR_SET_NAME
         (libc::SYS_prctl, vec![vec![(0, -1, 15)]]),
         // AF_UNIX, AF_INET and AF_INET6
-        (libc::SYS_socket, vec![family(1), family(2), family(10)]),
+        (
+            libc::SYS_socket,
+            vec![
+                family(1, 0),
+                family(2, 0),
+                family(2, 6),
+                family(10, 0),
+                family(10, 6),
+            ],
+        ),
+        // SOL_SOCKET with SO_SNDBUF, SO_SNDTIMEO and SO_RCVTIMEO.
+        (
+            libc::SYS_setsockopt,
+            [7, 21, 20]
+                .map(|name| vec![(1, -1, 1), (2, -1, name)])
+                .to_vec(),
+        ),
     ]);
     assert_eq!(held, expected);
+    // The table alone would not see a `setsockopt` without rules, which allows every option.
+    let mut options = linux::CALLS
+        .iter()
+        .filter(|(call, _)| *call == libc::SYS_setsockopt);
+    let ways = options.next().unwrap().1;
+    assert!(!ways.is_empty());
+    for way in ways {
+        assert!(matches!(way, [(1, -1, _), (2, -1, _)]), "{way:?}");
+    }
 }
 
 /// The harness of this test has a second thread. The start of a process with one is in `one_thread.rs`.

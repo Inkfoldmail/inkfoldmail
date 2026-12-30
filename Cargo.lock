@@ -1113,11 +1113,13 @@ dependencies = [
  "inkfold-evp",
  "inkfold-obs",
  "inkfold-spool",
+ "inkfold-testkit",
  "landlock",
  "libc",
  "rustls",
  "seccompiler",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]
@@ -3931,6 +3933,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.12",
+]
+
+[[package]]
+name = "tokio-rustls"
+version = "0.26.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
+dependencies = [
+ "rustls",
+ "tokio",
 ]
 
 [[package]]

@@ -48,7 +48,7 @@ fn an_account_without_the_mailbox_or_the_tables_is_not_ready() {
     vault.assert_empty(&data, A);
 
     fs::create_dir_all(data.account(B)).unwrap();
-    let empty = inkfold_tenancy::create(&database_path(&data.0, AccountUuid(B)));
+    let empty = inkfold_tenancy::create_database(&database_path(&data.0, AccountUuid(B)));
     drop(empty.unwrap());
     let record = Record::new(D, B, b"body");
     assert_eq!(

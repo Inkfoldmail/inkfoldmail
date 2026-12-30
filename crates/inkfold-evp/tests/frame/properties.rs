@@ -1,9 +1,9 @@
 //! What holds for any frame and for any bytes.
 
 use inkfold_evp::{
-    Ack, AuditHead, Deliver, DeliverPiece, EdgeToVault, FrameError, Hello, KeyBundle, Nack,
-    OutCode, OutDone, OutStatus, OutStore, SubmissionKey, Submit, SubmitPiece, Uuid, VaultToEdge,
-    Welcome,
+    Ack, AuditHead, Deliver, DeliverPiece, Directory, EdgeToVault, FrameError, Hello, KeyBundle,
+    Nack, OutCode, OutDone, OutStatus, OutStore, SubmissionKey, Submit, SubmitPiece, Uuid,
+    VaultToEdge, Welcome,
 };
 use proptest::array::{uniform5, uniform16, uniform32};
 use proptest::collection::vec;
@@ -53,8 +53,8 @@ fn vault_round_trip(frame: VaultToEdge) {
 fn input() -> impl Strategy<Value = Vec<u8>> {
     let kinds = prop_oneof![
         prop::sample::select(vec![
-            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x81, 0x82, 0x83, 0x85, 0x87,
-            0x88, 0x89, 0x8a, 0x8b,
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x81, 0x82, 0x83, 0x84, 0x85,
+            0x87, 0x88, 0x89, 0x8a, 0x8b,
         ]),
         any::<u8>(),
     ];
@@ -109,6 +109,7 @@ proptest! {
         edge_round_trip(EdgeToVault::AuditHead(AuditHead { seq, hash }));
         vault_round_trip(VaultToEdge::Ack(Ack { delivery_id, account }));
         vault_round_trip(VaultToEdge::Nack(Nack { delivery_id, account, retry_after_s, code }));
+        vault_round_trip(VaultToEdge::Directory(Directory { signed }));
         vault_round_trip(VaultToEdge::KeyBundle(KeyBundle { signed }));
         let submission_id = delivery_id;
         edge_round_trip(EdgeToVault::OutStore(OutStore { store: delivery_id, accepted: seq }));

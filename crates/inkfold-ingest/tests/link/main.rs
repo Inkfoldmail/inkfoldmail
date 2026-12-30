@@ -180,6 +180,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Edge<S> {
                     }
                     VaultToEdge::Pong => Said::Pong,
                     VaultToEdge::Welcome(_)
+                    | VaultToEdge::Directory(_)
                     | VaultToEdge::KeyBundle(_)
                     | VaultToEdge::Submit(_)
                     | VaultToEdge::SubmitPiece(_)

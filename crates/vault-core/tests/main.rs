@@ -36,6 +36,8 @@ mod as_root {
     #[cfg(feature = "test-install")]
     use std::io::Read;
     use std::io::Write;
+    #[cfg(feature = "test-install")]
+    use std::os::unix::fs::MetadataExt;
     use std::os::unix::fs::{PermissionsExt, chown};
     #[cfg(feature = "test-install")]
     use std::os::unix::net::UnixStream;
@@ -157,7 +159,11 @@ mod as_root {
             let program = std::env::var_os(PROGRAM).expect("no program");
             let mut command = Command::new("sh");
             command
-                .args(["-c", "ulimit -n 8192 && exec \"$0\""])
+                // Core files as large as may be, so that only the program can turn them off.
+                .args([
+                    "-c",
+                    "ulimit -S -c \"$(ulimit -H -c)\"; ulimit -n 8192 && exec \"$0\"",
+                ])
                 .arg(program)
                 .stdin(Stdio::piped())
                 .stderr(File::create(LOG).unwrap())
@@ -290,6 +296,18 @@ mod as_root {
             let tasks = format!("/proc/{}/task", started.child.id());
             // The main thread and the log's.
             assert_eq!(fs::read_dir(tasks).unwrap().count(), 2);
+            // Step 1: no core file, and not dumpable.
+            let process = format!("/proc/{}", started.child.id());
+            let limits = fs::read_to_string(format!("{process}/limits")).unwrap();
+            let core = limits
+                .lines()
+                .find_map(|line| line.strip_prefix("Max core file size"))
+                .unwrap();
+            let core: Vec<_> = core.split_whitespace().take(2).collect();
+            assert_eq!(core, ["0", "0"]);
+            // The files of a process that is not dumpable belong to root, and not to its user.
+            let status = fs::metadata(format!("{process}/status")).unwrap();
+            assert_eq!(status.uid(), 0);
             assert!(free());
             assert!(!Path::new(SOCKET).exists());
         }

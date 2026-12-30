@@ -33,11 +33,25 @@ fn inv_11_one_file_opens_accounts() {
     for name in ["AuthContext", "MessageStore"] {
         assert_eq!(files_with(name), ["upload_store.rs"], "{name}");
     }
-    // `start.rs` makes the sweep's type once, at the start, and no type with which an account is opened (card T20d1a).
+    // Each type that is made, by the file that makes it. `start.rs` makes the sweep's type once, at the start, and no
+    // type with which an account is opened or written (card T20d1a).
+    let mut made = Vec::new();
+    for file in files_with("made_by_vault_core") {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("src")
+            .join(&file);
+        let source = fs::read_to_string(path).unwrap();
+        for (at, _) in source.match_indices("made_by_vault_core") {
+            let before = source[..at].trim_end_matches("::");
+            let name = before.rsplit(|c: char| !c.is_alphanumeric() && c != '_');
+            made.push(format!("{file} {}", name.take(1).collect::<String>()));
+        }
+    }
     assert_eq!(
-        files_with("made_by_vault_core"),
-        ["start.rs", "upload_store.rs"]
+        made,
+        ["start.rs SweepAccount", "upload_store.rs AuthContext"]
     );
+    assert!(!files_with("AccountDbPool").contains(&"start.rs".to_owned()));
 }
 
 /// `UploadStore` takes a bare account id, so whoever can call it can write into any account.

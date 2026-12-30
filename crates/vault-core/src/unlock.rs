@@ -11,9 +11,7 @@ use std::io::{ErrorKind, Read};
 use inkfold_config::{Link, TEST_MARKER};
 use inkfold_obs::{error, warn};
 #[cfg(feature = "test-install")]
-use rustls::SignatureAlgorithm;
-#[cfg(feature = "test-install")]
-use rustls::crypto::aws_lc_rs::default_provider;
+use rustls::crypto::aws_lc_rs::sign::any_eddsa_type;
 #[cfg(feature = "test-install")]
 use rustls::pki_types::PrivatePkcs8KeyDer;
 #[cfg(feature = "test-install")]
@@ -109,15 +107,8 @@ pub fn unlock(input: File, link: &Link) -> Result<(), Locked> {
     let [key] = &*items else {
         return Err(Locked::WrongCount);
     };
-    // The copy goes to the library, which wipes it.
-    let key = default_provider()
-        .key_provider
-        .load_private_key(PrivatePkcs8KeyDer::from(key.to_vec()).into())
-        .map_err(|_| Locked::KeyRefused)?;
-    // Ed25519 (SCR-084, decision 2).
-    if key.algorithm() != SignatureAlgorithm::ED25519 {
-        return Err(Locked::KeyRefused);
-    }
+    // Borrowed from the wiped buffer: no copy is made here. It takes Ed25519 only (SCR-084, decision 2).
+    let key = any_eddsa_type(&PrivatePkcs8KeyDer::from(*key)).map_err(|_| Locked::KeyRefused)?;
     let certificate = vec![link.vault_certificate.clone().into()];
     // An answer that says "unknown" is a refusal too.
     CertifiedKey::new(certificate, key)

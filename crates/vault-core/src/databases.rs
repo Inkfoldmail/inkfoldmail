@@ -1,22 +1,34 @@
 //! The store's way to the account databases: the pool of `inkfold-tenancy` (T32, OP-5). No other module names the pool.
 
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
-use inkfold_store::{AccountUuid, Databases, Lease, LeaseError};
-use inkfold_tenancy::{AccountDbPool, Error};
+use inkfold_store::{AccountUuid, Databases, Lease, LeaseError, database_path};
+use inkfold_tenancy::{AccountDbPool, Error, IdleClosed};
 
 /// How long a lease is waited for (T20, OP-30).
 const WAIT: Duration = Duration::from_secs(5);
 
-/// The pool, as the store asks for it.
+/// The pool, as the store asks for it. A clone is the same pool.
+#[derive(Clone)]
 pub struct PoolDatabases {
     pool: Arc<AccountDbPool<AccountUuid>>,
 }
 
 impl PoolDatabases {
-    pub fn new(pool: Arc<AccountDbPool<AccountUuid>>) -> Self {
-        Self { pool }
+    /// The pool over the account databases below `data`, a path without links.
+    pub fn open(limit: u64, data: &Path, clock: fn() -> Duration) -> Option<Self> {
+        let data = data.to_path_buf();
+        let pool = AccountDbPool::new(limit, move |a| database_path(&data, *a), clock).ok()?;
+        Some(Self {
+            pool: Arc::new(pool),
+        })
+    }
+
+    /// Closes the accounts that nobody has used for the pool's time.
+    pub fn close_idle(&self) -> IdleClosed {
+        self.pool.close_idle()
     }
 }
 

@@ -9,9 +9,11 @@ use std::io::{self, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::process::{Child, ChildStdin, Command, Stdio};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Instant;
 
+use inkfold_store::database_path;
 use inkfold_tenancy::create_database;
 
 use super::fixtures::{SEED, certificate, input, pkcs8, unhex};
@@ -62,14 +64,22 @@ fn link() -> Link {
     }
 }
 
+fn since_the_start() -> Duration {
+    static SINCE: OnceLock<Instant> = OnceLock::new();
+    SINCE.get_or_init(Instant::now).elapsed()
+}
+
 /// Not a test of its own: the program that the others start. It does nothing without [`CHILD`].
 #[test]
 fn the_start_that_a_test_runs() {
     let Some(dir) = env::var_os(CHILD).map(PathBuf::from) else {
         return;
     };
+    // Only for the test of step 4: in every other one the first line of the log has to be the program's.
     #[cfg(target_os = "linux")]
-    eprintln!("threads-before {}", threads());
+    if env::var(AT).is_ok_and(|step| step == "sandbox") {
+        eprintln!("threads-before {}", threads());
+    }
     let health = dir.join("run");
     let other = env::var(GROUP).ok().map(|group| group.parse().unwrap());
     let operator_group = other.unwrap_or_else(|| fs::metadata(&health).unwrap().gid());
@@ -78,7 +88,7 @@ fn the_start_that_a_test_runs() {
         health,
         operator_group,
         link: link(),
-        clock: || Duration::ZERO,
+        clock: since_the_start,
         idle_every: Duration::from_millis(10),
         look: Duration::from_secs(1),
         busy_pause: Duration::from_millis(10),
@@ -350,7 +360,14 @@ mod with_keys {
         let key = pkcs8(SEED);
         let other = pkcs8(&[9; 32]);
         let long = vec![0; 4097];
-        let cases: [(&str, Vec<u8>); 6] = [
+        let empty: &[u8] = b"";
+        // A good key of another kind: ECDSA on P-256, disposable and published.
+        let ecdsa = unhex(concat!(
+            "308187020100301306072a8648ce3d020106082a8648ce3d030107046d306b02010104207c436e39e227be9ed99cbb9dab4b15b0",
+            "ca188456d9d9b515510042e99038df7ba1440342000437e766da2f6ae15595814adfe13a673d3945fd3793c96462492526acbd0a",
+            "5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8",
+        ));
+        let cases: [(&str, Vec<u8>); 9] = [
             (
                 "too many keys on standard input, or one that is too long",
                 input(&[&long]),
@@ -370,6 +387,19 @@ mod with_keys {
             (
                 "a key on standard input is not of the kind for its place",
                 input(&[b"no key"]),
+            ),
+            (
+                "a key on standard input is not of the kind for its place",
+                input(&[&ecdsa]),
+            ),
+            // 16 items are within the budget, the 17th is not.
+            (
+                "not as many keys on standard input as the configuration needs",
+                input(&[empty; 16]),
+            ),
+            (
+                "too many keys on standard input, or one that is too long",
+                input(&[empty; 17]),
             ),
             (
                 "the key of the link is not that of the configured certificate",

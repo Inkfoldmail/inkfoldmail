@@ -11,18 +11,34 @@ use tokio::time::{sleep, timeout};
 use crate::health::{Health, State};
 use crate::start::step;
 
-/// Calls `close` every `every`, never two at once, each on a blocking thread. A call that does not return cannot be
+/// The most that a wait sleeps before it looks at the clock again: the runtime's own timer stands while the host sleeps.
+const NAP: Duration = Duration::from_secs(1);
+
+/// Until `every` has passed on `clock`.
+async fn wait(clock: fn() -> Duration, every: Duration) {
+    let since = clock();
+    loop {
+        let left = every.saturating_sub(clock().saturating_sub(since));
+        if left.is_zero() {
+            return;
+        }
+        sleep(left.min(NAP)).await;
+    }
+}
+
+/// Calls `close` every `every` of `clock`, never two at once, each on a blocking thread. A call that does not return cannot be
 /// stopped: after `look` one line says so, and health says `degraded` until it is back. It returns only if a call
 /// panicked, which ends the process.
 pub async fn idle(
     close: impl Fn() -> IdleClosed + Send + Sync + 'static,
+    clock: fn() -> Duration,
     every: Duration,
     look: Duration,
     health: Arc<Health>,
 ) {
     let close = Arc::new(close);
     loop {
-        sleep(every).await;
+        wait(clock, every).await;
         let close = Arc::clone(&close);
         let mut call = spawn_blocking(move || {
             step("idle");
@@ -66,6 +82,35 @@ mod tests {
         Builder::new_current_thread().enable_all().build().unwrap()
     }
 
+    fn real() -> Duration {
+        static SINCE: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+        SINCE.get_or_init(Instant::now).elapsed()
+    }
+
+    /// An hour of the clock that is given, however little of the runtime's: so the time the host sleeps counts.
+    #[test]
+    fn the_idle_timer_goes_by_the_clock_that_it_is_given() {
+        static NOW: AtomicU64 = AtomicU64::new(0);
+        let clock = || Duration::from_secs(NOW.load(SeqCst));
+        let (report, reports) = mpsc::channel();
+        let close = move || {
+            report.send(()).ok();
+            IdleClosed {
+                accounts: 0,
+                not_checkpointed: 0,
+            }
+        };
+        let hour = Duration::from_secs(3600);
+        let health = Arc::new(Health::new());
+        runtime().block_on(async {
+            tokio::spawn(idle(close, clock, hour, LONG, health));
+            sleep(5 * TICK).await;
+            assert!(reports.try_recv().is_err());
+            NOW.store(3600, SeqCst);
+            until("the call", || reports.try_recv().is_ok()).await;
+        });
+    }
+
     async fn until(what: &str, mut done: impl FnMut() -> bool) {
         let limit = Instant::now() + LONG;
         while !done() {
@@ -97,7 +142,7 @@ mod tests {
             done
         };
         runtime().block_on(async {
-            tokio::spawn(idle(close, TICK, LONG, Arc::new(Health::new())));
+            tokio::spawn(idle(close, real, TICK, LONG, Arc::new(Health::new())));
             for round in 1..=2 {
                 drop(pool.writer(&AccountUuid([1; 16]), TICK).unwrap());
                 // Not yet: a few calls with the clock where it was.
@@ -127,7 +172,7 @@ mod tests {
         health.set(State::Serving);
         let seen = Arc::clone(&health);
         runtime().block_on(async {
-            tokio::spawn(idle(close, TICK, TICK, health));
+            tokio::spawn(idle(close, real, TICK, TICK, health));
             until("degraded", || seen.state() == State::Degraded).await;
             go.send(()).unwrap();
             until("serving again", || seen.state() == State::Serving).await;

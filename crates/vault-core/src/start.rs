@@ -12,9 +12,9 @@ use std::time::Duration;
 
 use inkfold_config::Link;
 use inkfold_obs::{error, log_to_stderr, refuse, warn};
-use inkfold_store::{AccountStore, SweepAccount, database_path};
+use inkfold_store::{AccountStore, SweepAccount};
+use inkfold_tenancy::Error;
 use inkfold_tenancy::system::{SystemDb, SystemError};
-use inkfold_tenancy::{AccountDbPool, Error};
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinSet;
 
@@ -45,7 +45,7 @@ pub struct Setup {
     /// The group that directory must have.
     pub operator_group: u32,
     pub link: Link,
-    /// The clock of the pool: one that goes on while the host sleeps.
+    /// The clock of the pool and of the idle timer: one that goes on while the host sleeps.
     pub clock: fn() -> Duration,
     /// How often idle accounts are closed.
     pub idle_every: Duration,
@@ -127,9 +127,10 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup) {
         };
         health.set(State::Serving);
         step("serving");
-        let pool = Arc::clone(&opened.pool);
+        let databases = opened.databases.clone();
         tasks.spawn(upkeep::idle(
-            move || pool.close_idle(),
+            move || databases.close_idle(),
+            setup.clock,
             setup.idle_every,
             setup.look,
             health,
@@ -145,7 +146,7 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup) {
 /// What steps 7e to 7h have opened. Piece B and card T20d2 take them from here.
 struct Opened {
     _system: SystemDb,
-    pool: Arc<AccountDbPool<inkfold_store::AccountUuid>>,
+    databases: PoolDatabases,
     _store: Arc<AccountStore>,
     _sweep: SweepAccount,
 }
@@ -242,16 +243,12 @@ fn open(
     // Step 7g for the account databases waits for a call that lists the accounts (T20, OP-23): one that is not
     // migrated is found at its first lease.
     step("open");
-    let in_data = data.clone();
-    let pool = AccountDbPool::new(limit, move |a| database_path(&in_data, *a), clock)
-        .map_err(|_| Refusal::Pool)?;
-    let pool = Arc::new(pool);
-    let store = AccountStore::new(&data, PoolDatabases::new(Arc::clone(&pool)))
-        .map_err(|_| Refusal::Store)?;
+    let databases = PoolDatabases::open(limit, &data, clock).ok_or(Refusal::Pool)?;
+    let store = AccountStore::new(&data, databases.clone()).map_err(|_| Refusal::Store)?;
     let sweep = SweepAccount::made_by_vault_core(Arc::clone(&store));
     Ok(Opened {
         _system: system,
-        pool,
+        databases,
         _store: store,
         _sweep: sweep,
     })

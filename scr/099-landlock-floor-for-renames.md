@@ -1,6 +1,6 @@
 # SCR-099: The Landlock floor of a process that renames across directories
 
-- Status: **proposed.** The CTO's rulings are the working reading, those on O1 to O5 included. An independent Fable 5.2 check of head `8843bac` (pull request 182): "accept after changes"; its changes are worked in. For building with disposable test keys only. `spec/SPEC.md` and `scr/075-sandbox.md` are not edited here
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, after an independent Fable 5.2 check of head `8843bac` ("accept after changes", all worked in) and its delta check of head `968a89f` ("accept as it stands"), both on pull request 182, and the CTO's read of the whole text at `968a89f`. For building with disposable test keys only. Not reviewed by a human. No card is released by it. `spec/SPEC.md` is not edited here, and `scr/075-sandbox.md` only gets a pointer to this file
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B3.1, the paragraph under the table that SCR-075 adds (not yet in the file)
@@ -46,7 +46,7 @@ Searched on `main`, tests and fakes left out: `grep -rnE 'rename|hard_link|linka
 
 **Not one of the eight:** the tool that makes a backup set links blob files into `/data/snapshots` (SCR-078, S3, not on `main`). It runs while `vault-core` is stopped and is not in the table of B3.1, so no floor follows from it.
 
-## Decisions (the CTO's ruling, working reading)
+## Decisions (ruled by the CTO)
 
 1. **The floor is a constant of each process.** A process whose view contains a rename or a link across directories requires ABI 2 (Linux 5.19). Below it, it does not start: one constant line and a failure code, as SCR-075 does for ABI 1. Every other process keeps ABI 1. Today: ABI 2 for `edge-spool`, `edge-out` and `vault-core`.
    **The wall is the crate's hard requirement.** The rights of ABI 1 and, for the three, the cross-directory right are asked for in that mode, so on a kernel without them the crate returns an error and the process ends with its constant line. The crate gives out the ABI only afterwards, in what `restrict_self()` returns (*read*: `RestrictionStatus.landlock`; its own question to the kernel is private, and our code forbids the `unsafe` to ask itself). **Comparing that ABI with the floor is a second check,** which on a kernel with ABI 1 is never reached.
@@ -143,10 +143,10 @@ The other rows of decision 7's table, the views of decision 4 but for the one ri
 
 ## Effects elsewhere
 
-- **T28a** builds `edge-spool` on this reading now. Its deliverable 2 said "Hard requirement ABI 1"; that sentence is changed in `plan/tasks/T28.md` in the same pull request and marked "working reading, SCR-099 proposed". The same mark covers two things more: `link` and `linkat` are refused, and the view has `/var/lib/inkfoldmail/routes` read-write, which SCR-088 rules and test 3 needs.
+- **T28a** builds `edge-spool` on this reading now. Its deliverable 2 said "Hard requirement ABI 1"; that sentence is changed in `plan/tasks/T28.md` in the same pull request. It says two things more: `link` and `linkat` are refused, and the view has `/var/lib/inkfoldmail/routes` read-write, which SCR-088 rules and test 3 needs.
 - **T15k** (the Directory's file) and the card that will write the KeyBundles' files: O2 binds them.
-- **T28e.** To add to its line in the card, at acceptance: "Floor ABI 2 (SCR-099); the cross-directory right on `/data/accounts` only; `link` and `linkat` refused." The card does not contradict the ruling today, so it is not edited.
-- **`edge-out`.** To add to its row in the card, at acceptance: "The profile of `edge-out` has the floor ABI 2 and the cross-directory right on `/var/spool/inkfoldmail-out` only, and refuses `link` and `linkat` (SCR-099, SCR-097)."
+- **T28e.** Its line in the card gains: "Floor ABI 2 (SCR-099); the cross-directory right on `/data/accounts` only; `link` and `linkat` refused."
+- **`edge-out`.** The card gains, among "What each later part adds": "The profile of `edge-out` has the floor ABI 2 and the cross-directory right on `/var/spool/inkfoldmail-out` only, and refuses `link` and `linkat` (SCR-099, SCR-097)."
 - **T28b, T28c, T28d, T28f, `edge-public`:** floor ABI 1, as before.
 - **T20d1** (`plan/tasks/T20.md`, step 4 and OP-25) says "no Landlock, no start" and stays true; T28e brings the number.
 - **T44** (`doctor`) and the operator's guide: Linux 5.19 on both hosts; the versions of Debian and Ubuntu in the matrix of B5.12; and the request that O4 needs.
@@ -162,9 +162,9 @@ The other rows of decision 7's table, the views of decision 4 but for the one ri
 | **O4** | **`doctor` on a kernel below a floor** | **The verdict is FAIL. How `doctor` learns the ABI is open and needs its own ruling, with T44.** The three ways: `doctor` confines itself; a child process does, and reports; or `inkfoldmail` gets `landlock` as a dependency, which SCR-075, decision 1, gives to the eight processes only. All three touch B4 or that decision (*worked out*). Not decided here |
 | **O5** | **The refusal on a real old kernel.** The outer filter of SCR-075's test 5 can refuse Landlock's calls but not answer "ABI 1"; the ways that could need `unsafe` or a new dependency (the check, *recalled*) | **Test 1, with the ABI as an argument.** The hard requirement is the wall there and the comparison only the second check, so the way from the crate's error to the constant line **stays unseen until it is run on such a kernel.** The status file of each of the three cards says so |
 
-## Draft row for the decisions log
+## The row in the decisions log
 
-> | (date) | **SCR-099 accepted: a process that renames files across directories needs Landlock ABI 2 (Linux 5.19), or it does not start.** `edge-spool`, `edge-out` and `vault-core`; the other five keep ABI 1 | CTO, under the CEO's delegation | On Linux 5.13 to 5.18 they would start and could store nothing | ABI 2 for all; another write order; no sandbox on old kernels | A whole install needs Linux 5.19 on both hosts. Which NAS or VPS has it was not checked. `vault-core` can move a file between two accounts' folders in one step, which it could do before only by copy and delete |
+It is in `docs/company/decisions.md`, 2026-12-30, "SCR-099 accepted".
 
 ## Not checked
 

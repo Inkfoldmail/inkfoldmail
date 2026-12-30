@@ -374,9 +374,18 @@ jobs:
             --test install --target "$MUSL_TARGET" --no-run --message-format=json \
             | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
           cargo build --profile test-install --locked --package edge-public --target "$MUSL_TARGET"
+          install --directory --mode 0755 /tmp/t31a1-programs
+          # The real daemons (card T31a1b), each copied as soon as it is built, with the marker of a test install in it.
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          cargo build --profile test-install --features test-install --locked --package edge-keyd --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-keyd" /tmp/t31a1-programs/
+          cargo build --profile test-install --features inkfold-config/test-install --locked --package edge-smtpd --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-smtpd" /tmp/t31a1-programs/
+          for program in edge-keyd edge-smtpd; do
+            grep --quiet --text --fixed-strings "$marker" "/tmp/t31a1-programs/$program"
+          done
           # Outside the home folder, so that every user of the install can run them.
           install --mode 0755 "$binary" /tmp/inkfold-testkit-install
-          install --directory --mode 0755 /tmp/t31a1-programs
           install --mode 0755 "target/$MUSL_TARGET/test-install/edge-public" /tmp/t31a1-programs/
           for test in without_the_variable_or_on_a_used_machine_nothing_is_touched \
             inv_8_each_program_takes_the_right_files_and_refuses_the_five_others \
@@ -386,7 +395,13 @@ jobs:
             a_test_that_panics_ends_its_programs_and_shows_their_logs \
             inv_7_a_planted_text_in_a_log_fails_the_test \
             the_databases_are_made_and_opened_by_their_owners \
-            a_built_program_runs_from_the_folder_of_the_step; do
+            a_built_program_runs_from_the_folder_of_the_step \
+            inv_8_edge_keyd_takes_the_right_files_and_refuses_the_five_others \
+            inv_8_edge_smtpd_takes_the_right_files_and_refuses_the_five_others \
+            edge_keyd_signs_in_the_install \
+            edge_keyd_refuses_keys_that_are_not_the_installs \
+            a_program_that_ends_when_its_peer_is_gone_does_not_fail_the_way_down \
+            inv_7_no_key_of_edge_keyd_is_in_a_log; do
             sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
               env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t31a1-programs \
               /tmp/inkfold-testkit-install --ignored --exact --show-output "tests::$test" | tee root.txt

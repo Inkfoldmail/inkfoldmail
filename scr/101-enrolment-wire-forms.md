@@ -11,7 +11,7 @@
 - Sources: SCR-053, 060, 061, 069 to 073 and 082, all accepted; SCR-081 (pull request 126, not on `main`); `plan/tasks/T37.md` (card T02h); `crates/inkfold-wire/src/`
 - Line numbers: `main` at `bc894d4`. `070:35` is line 35 of `scr/070-invites-and-enrolment.md`, and so on
 
-*Ruled*: a working reading of the CTO. *Computed*: by a throwaway script in Python, not by our code. *Worked out*, *judgment* and *recalled* are what they say. **O-n** is a point that the first text left open: O-1 to O-11 are ruled, the later ones are open (both lists are at the end).
+*Ruled*: a working reading of the CTO. *Computed*: by a throwaway script in Python, not by our code. *Worked out*, *judgment* and *recalled* are what they say. **O-n** is a point that the first text left open: all are ruled, and the list is at the end.
 
 ## Summary
 
@@ -30,7 +30,7 @@ SCR-070 and SCR-071 name the calls and their fields. In some places they leave o
 | 7 | Yes | The secret `s` never lives in a type of `inkfold-wire` |
 | 8 | Small: names and numbers are there, `role` in the answer is not said | Two names more in `AuditAction` |
 | 9 | Yes, found by the check | Limits of size, and the answers to a dead link and to a fifth one |
-| 10 | Yes: two rules of SCR-070 exclude each other | Nobody enrols in an install in public mode for now |
+| 10 | Yes: two rules of SCR-070 exclude each other | Nobody enrols or links in an install in public mode for now |
 
 ### 1. The answer of `/recovery/wrap` (*ruled*)
 
@@ -71,6 +71,7 @@ SCR-070 and SCR-071 name the calls and their fields. In some places they leave o
   - **No IPv6 literal can stand in a QR text:** it needs `:` and brackets.
   - **No IPv4 literal either.** An install that is reached by its address alone needs a name before it can invite or link.
   - **A name outside ASCII** has to be turned into its `xn--` form by whoever writes the text (T44e1, T51n, T51o).
+  - **A last part such as `0x7f` passes** *(CTO ruling, 2026-12-30)*. It is not all digits, and some programs read it as an address (*recalled*). The pin `spki` holds whatever the host is, and no honest name ends so.
   - **No name with `_`.** Such an install needs another name before it can invite.
   - **253 is never reached** (*computed*). The rest of an invite takes 269 characters and the port, that of a link 267 and the port:
 
@@ -80,7 +81,7 @@ SCR-070 and SCR-071 name the calls and their fields. In some places they leave o
     | 3 digits, `443` | 240 | 242 |
     | 5 digits | 238 | 240 |
 
-- **Touches.** Tests: each longest host above and one character more; `A`, `_`, `:`, `[`, `%`, a letter outside ASCII; empty; `.`, `.a`, `a.`, `a..b`; `10.0.0.1`, `a.1` and `1`; `xn--a.example`: taken; one last bit that is not zero in a member of 22 characters, in `s`, and in one of 43; port 0, 65,535, 65,536 and `0443`. The two examples stay at 289 and 287 characters. **Built by** T02h; the host is written by T44e1, T51n and T51o. See O-18.
+- **Touches.** Tests: each longest host above and one character more; `A`, `_`, `:`, `[`, `%`, a letter outside ASCII; empty; `.`, `.a`, `a.`, `a..b`; `10.0.0.1`, `a.1` and `1`; `xn--a.example`: taken; one last bit that is not zero in a member of 22 characters, in `s`, and in one of 43; port 0, 65,535, 65,536 and `0443`. The two examples stay at 289 and 287 characters. **Built by** T02h; the host is written by T44e1, T51n and T51o.
 
 ### 4. `revoke` in `/recovery/device` (*ruled*)
 
@@ -124,9 +125,9 @@ SCR-070 and SCR-071 name the calls and their fields. In some places they leave o
 
 **Set errors of `Invite/set`.** Proposed, added to SCR-070, decision 10:
 
-> A login that is taken is `invalidProperties` `["login"]`. The 65th unused invite is `overQuota`. A role that the caller may not give, or an invite that the caller may not withdraw, is `forbidden`. *(CTO ruling, 2026-12-30)*
+> A login that is taken is `invalidProperties` `["login"]`. The 65th unused invite is `overQuota`. A role that the caller may not give, or an invite that the caller may not withdraw, is `forbidden`, and so is withdrawing a used invite. An id without an invite is `notFound`. A new invite is checked in this order, and the first that holds is the answer: `forbidden`, `overQuota`, `invalidProperties` `["accountUuid"]`, `invalidProperties` `["login"]`. *(CTO ruling, 2026-12-30)*
 
-The first is in the form that `070:160` has for a taken id, the second is what SCR-061, section 7, has for a number that is full, the third is as in `Account/set` (`073:75`). For their order see O-17.
+The first is in the form that `070:160` has for a taken id, the second is what SCR-061, section 7, has for a number that is full, the third is as in `Account/set` (`073:75`). Reach comes first there too.
 
 **6b. Lengths** that `071` has only in its running text, or not at all:
 
@@ -172,11 +173,11 @@ The first is in the form that `070:160` has for a taken id, the second is what S
 - **Now.** SCR-070 has a limit for each of its three calls (`070:96`), SCR-071 for `/link/approve` (`071:76`) and `/recovery/device` (`071:113`). The other calls have none, and SCR-060, decision 6, has their names only. What a dead link answers is said for `/link/approve` alone (`071:77`), and a fifth link (`071:23`: "at most 4") has no answer.
 - **Proposed,** added to SCR-071, decisions 3 and 6:
 
-  > **Without a token** each call has a limit of its own for the request body: `/link/device` 4,096 bytes, `/link/collect` 4,096, `/recovery/wrap` 4,096, `/recovery/password/start` 4,096. More is refused as SCR-060, decision 5, has it for calls without a token. **With a token,** for `/link/create`, `/link/pending`, `/link/reveal` and `/link/approve`, rows 11 to 13 of SCR-060, decision 3, apply as they stand. *(CTO ruling, 2026-12-30)*
+  > **Without a token** each call has a limit of its own for the request body: `/link/device` 4,096 bytes, `/link/collect` 4,096, `/recovery/wrap` 4,096, `/recovery/password/start` 4,096. More is refused as SCR-060, decision 5, has it for calls without a token. **With a token,** for `/link/create`, `/link/pending`, `/link/reveal` and `/link/approve`, rows 11 to 13 of SCR-060, decision 3, apply as they stand. `/link/approve` keeps its 16,384 bytes, which stand in place of `maxSizeRequest` in row 12; the answer is that of the row. *(CTO ruling, 2026-12-30)*
   >
   > A client takes an answer of `/recovery/wrap` of up to 131,072 bytes. *(CTO ruling, 2026-12-30)*
   >
-  > `/link/pending` and `/link/reveal` for a link that is over or unknown: `403` `x:linkUsed`. `/link/create` while the account has 4 open links: `limit` in the form of SCR-060, with the name `maxLinks`. *(CTO ruling, 2026-12-30)*
+  > `/link/pending` and `/link/reveal` for a link that is over or unknown, and `/link/reveal` before `/link/pending` has given a hand-over or a second time: `403` `x:linkUsed`. `/link/create` while the account has 4 open links: `429` `limit` in the form of SCR-060, with the name `maxLinks` and without `Retry-After`. *(CTO ruling, 2026-12-30)*
 
 - **Why these numbers** (*computed*). Without a token: the largest valid body, rounded up to the next multiple of 4,096.
 
@@ -189,20 +190,21 @@ The first is in the form that `070:160` has for a taken id, the second is what S
   | *for comparison:* `/enrol/account` | 89,553 | 98,304 (`070:96`), a multiple of 4,096 too, but two steps above the next one, 90,112. It stays |
 
   The largest answer of `/recovery/wrap` has 99,677 bytes with a list of 7,846 bytes, the most that SCR-069 allows, and 111,061 with one of 16,384, the most that the vault takes. The next power of two is 131,072.
-- **`/link/approve`** keeps its 16,384 bytes (`071:76`): that number stands in place of `maxSizeRequest` in row 12 for this call. The other three have `maxSizeRequest` itself, 1,048,576, for bodies of 57 and 107 bytes. See O-15.
-- **The status with `maxLinks`** is `429` in the examples, as SCR-060 has it for the two limits on things that are open at the same time (`060:210`). The ruling names no status: O-13.
-- **Cost.** `maxLinks` is the first name of a limit that the Session object does not show, so a client has to know that it means "4 links are open, wait or use one". Whoever holds a token can make the vault read up to 1,048,576 bytes for a body of 57.
-- **Touches.** Tests: each limit and one byte more, declared and not declared; the largest answer of `/recovery/wrap` is read, 131,073 bytes are refused; `/link/pending` and `/link/reveal` after 15 minutes, after three wrong tries and for a key that no link has; the fifth link. **Built by** T02h (the name `maxLinks`, the client's limit as a constant), T37f and T37g; read by T51o and T51p.
+- **`/link/approve`:** the 16,384 are SCR-071's (`071:76`). The other three have `maxSizeRequest` itself, 1,048,576, for bodies of 57 and 107 bytes.
+- **`429` with `maxLinks`,** as SCR-060 has it for the two limits on things that are open at the same time (`060:210`). No `Retry-After`, because a link ends early if it is used.
+- **`/link/reveal` out of turn:** `071:48` has "Only after step 3, once", and `/link/approve` answers "not at step 6" in the same way (`071:77`).
+- **Cost.** `maxLinks` is the first name of a limit that the Session object does not show, so a client has to know that it means "4 links are open, wait or use one". With `/link/approve` the name `maxSizeRequest` stands for a number that is not the one in the Session. Whoever holds a token can make the vault read up to 1,048,576 bytes for a body of 57.
+- **Touches.** Tests: each limit and one byte more, declared and not declared; the largest answer of `/recovery/wrap` is read, 131,073 bytes are refused; `/link/pending` and `/link/reveal` after 15 minutes, after three wrong tries and for a key that no link has; `/link/reveal` before a hand-over was given, and twice; the fifth link, with `429`. **Built by** T02h (the name `maxLinks`, the client's limit as a constant), T37f and T37g; read by T51o and T51p.
 
 ### 10. An install in public mode (*CTO ruling, 2026-12-30*)
 
 - **Now.** `070:131`: "Until a request of its own settles it, **a new device joins over the private network, also in an install in public mode.**" That cannot work: the descriptor of such an install says `public` (`070:39`), an invite can say `tailnet` only (`070:33`), and the app stops if the two differ in mode or address (`070:38`).
 - **Proposed,** in place of that sentence, which is **withdrawn:**
 
-  > Until a request of its own settles it, nobody enrols in an install in public mode. `init` makes no invite there and says why. *(CTO ruling, 2026-12-30)*
+  > Until a request of its own settles it, nobody enrols in an install in public mode, and no device is linked there. `init` makes no invite there and an app no link, and both say why. A recovery there waits for the same request. *(CTO ruling, 2026-12-30)*
 
-- **Cost. No enrolment in an install in public mode until the request on public mode.** The private network is the default (B5.11), so version 1 can be used without it. What the withdrawn sentence also said of links and recovery is O-16.
-- **Touches.** Test: `init` in public mode makes no invite and says why. **Built by** T44e1.
+- **Cost. No enrolment, no further device by a link and no recovery in an install in public mode until the request on public mode.** An install that began on the private network and changes its mode is hit too: a member there who loses the last device has no way back until then. The private network is the default (B5.11), so version 1 can be used without it. The text of a link has `mode=tailnet` like that of an invite (`071:37`), so it fails for the same reason.
+- **Touches.** Tests: `init` in public mode makes no invite and says why; the app of an install in public mode makes no link and says why. **Built by** T44e1 and T51o; the recovery is T51p's.
 
 ## Order of refusals
 
@@ -330,7 +332,7 @@ A link, 287 characters, SHA-256 `681a3396d04fcb1cdb8142f81c7fba4eccaf33a6271dc4f
 inkfoldmail://link?v=1&h=vault.example.org&port=443&mode=tailnet&spki=LXEWQrcmsEQBYnyp-6wy9chTD7GQPMTbAiWHF5IaSIE&inst=EBESExQVFhcYGRobHB0eHw&acc=AAECAwQFBgcICQoLDA0ODw&aik=sbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbE&c=qT5kM0QJD0Y5XxOVfWSJVC7b8FjuMb45W7RwkEY9-JA&s=UFFSU1RVVldYWVpbXF1eXw
 ```
 
-Three refusals, with the status that stands in the head too. A dead link, 56 bytes, `08248fc985d13d0a0c5f1a8fc8657a038800eba032969bbedf05e7cc1c60a4c0`; the fifth link, 75 bytes, `adc8bc68ac06b2fb08fb895464c5c18826023a282d5f324830d451790153c8e0` (the `429` is O-13); a body of `/link/approve` that is too large, 81 bytes, `6b8a688825f006c2eddbb1f207a338b124a524df2b05ecb0ce101c3f8692d9bd`:
+Three refusals, with the status that stands in the head too. A dead link, 56 bytes, `08248fc985d13d0a0c5f1a8fc8657a038800eba032969bbedf05e7cc1c60a4c0`; the fifth link, 75 bytes, `adc8bc68ac06b2fb08fb895464c5c18826023a282d5f324830d451790153c8e0` ; a body of `/link/approve` that is too large, 81 bytes, `6b8a688825f006c2eddbb1f207a338b124a524df2b05ecb0ce101c3f8692d9bd`:
 
 ```json
 {"type":"urn:x-inkfoldmail:error:linkUsed","status":403}
@@ -362,7 +364,7 @@ The checks of signatures and of state; how many items and levels the budget of e
 ## Effects elsewhere
 
 - `plan/tasks/T37.md`, card T02h: "Owns" is widened by this pull request (O-6). Its test "in another order" is of the QR texts only.
-- **T44e1:** `init` makes no invite in public mode (point 10). **T37e:** the set errors (point 6). **T37f:** `maxLinks` and `x:linkUsed` (point 9).
+- **T44e1:** `init` makes no invite in public mode (point 10). **T51o, T51p:** no link and no recovery there. **T37e:** the set errors and their order (point 6). **T37f:** `maxLinks` and `x:linkUsed` (point 9).
 - **SCR-082,** `/web/approve` (`082:234`): it has an `ifUnchanged` too, "with the checks … that SCR-071 … has", and replaces the KeyBundle beside the list. Whether one hash is enough there is for the card that builds it. In `/web/login/finish` (`082:123`) `accountUuid` stands without a form: SCR-053's would be the same reading as here.
 
 ## Ruled by the CTO (2026-12-30)
@@ -376,34 +378,29 @@ After the Fable 5.2 check. "Changed" says that a ruling goes beyond the working 
 | O-3 | `h` allowed empty parts and a dot at the end | **Changed:** refused, and so is a last part of digits; `xn--` outside ASCII | 3 |
 | O-4 | An id twice in `revoke` is refused, in `/set` taken once | Kept | 4 |
 | O-5 | The array after a refusal, and a `String` that grows | **Changed:** all zero; room reserved first | 7 |
-| O-6 | T02h did not own files that it must change | "Owns" widened to `crates/inkfold-wire/src/jmap/admin.rs`, `src/jmap/key.rs`, `src/problem.rs`, `src/jmap.rs`, `src/lib.rs` and `crates/inkfold-wire/tests/json/admin.rs`; the assertion at lines 313 and 314 of the last one is turned round | 8, and the card |
+| O-6 | T02h did not own files that it must change | "Owns" widened to `crates/inkfold-wire/src/jmap/admin.rs`, `crates/inkfold-wire/src/jmap/key.rs`, `crates/inkfold-wire/src/problem.rs`, `crates/inkfold-wire/src/jmap.rs`, `crates/inkfold-wire/src/lib.rs` and `crates/inkfold-wire/tests/json/admin.rs`; the assertion at lines 313 and 314 of the last one is turned round | 8, and the card |
 | O-7 | `revoke` may hold the new `deviceId` | **Changed:** the reader refuses, `400` `notRequest` | 4 |
 | O-8 | `Invite/set`: set errors, and what may be left out | **Changed:** `invalidProperties` `["login"]`, `overQuota`, `forbidden`; `create` and `destroy` may each be left out; `login` has at least 1 byte | 6 |
 | O-9 | A dead link, and a fifth one | **Changed:** `x:linkUsed`; `limit` with `maxLinks` | 9 |
 | O-10 | `accountUuid` could be read as base64url | Kept: the form of SCR-053 | 6 |
 | O-11 | `mode=tailnet` alone does not fit an install in public mode | **Changed:** a sentence of `070:131` is withdrawn | 10 |
+| O-12 | New members in `KeyObject`, `KeyHashes` and `KeyPatch` stop two test files from compiling, which build these types whole, and the list of all names in a third has to grow by five names and `maxLinks` | "Owns" of T02h gets `crates/inkfold-wire/tests/json/object_properties.rs`, `crates/inkfold-wire/tests/json/part_2_properties.rs` and `crates/inkfold-wire/tests/json/problem.rs` too. They only gain what the new members and names need | the card |
+| O-13 | The status with `maxLinks` | `429` | 9 |
+| O-14 | `/link/reveal` too early or a second time, on a link that is alive | `403` `x:linkUsed` | 9 |
+| O-15 | "Rows 11 to 13 as they stand" beside the 16,384 bytes of `/link/approve` | The number stays, the answer is the row's | 9 |
+| O-16 | The withdrawn sentence spoke of links and recovery too | **Changed:** no link in an install in public mode either; a recovery there waits for the request on public mode | 10 |
+| O-17 | The order of the set errors of `Invite/set`, and withdrawing a used invite | `forbidden`, `overQuota`, then `invalidProperties`; a used invite is `forbidden` | 6 |
+| O-18 | A last part such as `0x7f` in `h` | Left as it is | 3 |
 
-Also ruled: the limits of the calls (9), the answers for a body that is too large (order of refusals), the last bits in a QR text (3), and B5.6 as touched (header).
+Also ruled: the limits of the calls (9), the answers for a body that is too large (order of refusals), the last bits in a QR text (3), that `/enrol/account` keeps its 98,304 bytes (9), and B5.6 as touched (header).
 
-## Open points
-
-Found while the rulings were worked in. Each has a recommendation, and the text above is written so that it can be built on meanwhile.
-
-| # | Point | Recommendation |
-|---|---|---|
-| O-12 | **T02h has to change three more test files.** New members in `KeyObject`, `KeyHashes` and `KeyPatch` stop `crates/inkfold-wire/tests/json/object_properties.rs` and `part_2_properties.rs` from compiling, which build these types whole; and the list of all names in `tests/json/problem.rs` has to grow by five names and `maxLinks` | Add the three to "Owns". They only gain lines. *High* |
-| O-13 | The status of `limit` with `maxLinks`. SCR-060 has `400` for a size and `429` for things open at once | `429`, as in the example. No `Retry-After`: a link ends early if it is used. *Medium* |
-| O-14 | `/link/reveal` before step 3 or a second time, on a link that is alive. The ruling names a dead link; `071:48` says "Only after step 3, once" | `403` `x:linkUsed`, as `/link/approve` has it for "not at step 6" (`071:77`). *High* |
-| O-15 | "Rows 11 to 13 apply as they stand" and the 16,384 bytes of `/link/approve` (`071:76`) | As written in point 9: the number of SCR-071 stays, the answer is that of the row. The name `maxSizeRequest` then stands for a number that is not the one in the Session. *High* |
-| O-16 | The withdrawn sentence spoke of every new device. The text of a link has `mode=tailnet` too, and a recovery has no text with a mode. The ruling names enrolment alone | In public mode no link either, for the same reason. For a recovery nothing changes here: nobody can enrol there, so only an install that changes its mode later has such members, and the request on public mode has to settle them. *Medium* |
-| O-17 | The order of the set errors of `Invite/set`, and the answer for withdrawing a used invite | `forbidden`, `overQuota`, `invalidProperties` `["accountUuid"]`, then `["login"]`: reach first, as in `073:75`. An id without an invite is `notFound`, a used one `forbidden`. For T37e. *Medium* |
-| O-18 | A last part such as `0x7f` is not all digits, and some programs read it as an address (*recalled*) | Leave it: the pin `spki` holds whatever the host is, and no honest name ends so. *Medium* |
+No point is open.
 
 ## Draft row for the decisions log
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| (on acceptance) | SCR-101 accepted, for test keys only: the wire forms that SCR-070 and SCR-071 left open. The names in the answer of `/recovery/wrap`; `{"handover":null}`; a host name of `a-z 0-9 . -` in the QR texts and no address; one spelling for each value there; 0 to 16 ids in `revoke`, none twice and not the new one; 4,096 bytes for the four small calls without a token and 131,072 for the answer of `/recovery/wrap`; `x:linkUsed` for a dead link and `maxLinks` for a fifth; no enrolment in an install in public mode until its own request, which withdraws a sentence of SCR-070; `expiresIn` from 1; one hash in `ifUnchanged`; the secret of a QR text only in the caller's buffers; `inviteMade` and `inviteWithdrawn` in the audit list | CTO, under the CEO's delegation | Card T02h could not be built without guessing | A bare `null`; an object for one hash; `zeroize` in `inkfold-wire` | No address and no name with `_` in a QR text; no enrolment in public mode for now |
+| (on acceptance) | SCR-101 accepted, for test keys only: the wire forms that SCR-070 and SCR-071 left open. The names in the answer of `/recovery/wrap`; `{"handover":null}`; a host name of `a-z 0-9 . -` in the QR texts and no address; one spelling for each value there; 0 to 16 ids in `revoke`, none twice and not the new one; 4,096 bytes for the four small calls without a token and 131,072 for the answer of `/recovery/wrap`; `x:linkUsed` for a dead link and `429` `maxLinks` for a fifth; no enrolment, link or recovery in an install in public mode until its own request, which withdraws a sentence of SCR-070; `expiresIn` from 1; one hash in `ifUnchanged`; the secret of a QR text only in the caller's buffers; `inviteMade` and `inviteWithdrawn` in the audit list | CTO, under the CEO's delegation | Card T02h could not be built without guessing | A bare `null`; an object for one hash; `zeroize` in `inkfold-wire` | No address and no name with `_` in a QR text; nothing joins an install in public mode for now |
 
 ## Not checked
 

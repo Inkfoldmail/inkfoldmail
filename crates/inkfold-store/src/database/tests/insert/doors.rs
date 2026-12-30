@@ -96,7 +96,7 @@ fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
 type Method = fn(&AccountHandle) -> Vec<i64>;
 
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
-const METHODS: [(&str, Method); 7] = [
+const METHODS: [(&str, Method); 11] = [
     ("changes", |handle| {
         let changes = handle
             .changes(ItemType::EncryptedEmail, 0, most(9))
@@ -140,6 +140,36 @@ const METHODS: [(&str, Method); 7] = [
         let id = handle.set_mailboxes(&set, |done| done.created[0].ok());
         vec![id.unwrap().unwrap()]
     }),
+    ("emails", |handle| {
+        let found = handle.emails(&[1, 2].into(), true, true, 99);
+        let Emails { state, list } = found.ok().unwrap();
+        let ids = list.iter().map(|email| email.id);
+        [state].into_iter().chain(ids).collect()
+    }),
+    ("query", |handle| {
+        let found = handle.query(&Filter::default(), false, 0, 9, true);
+        let found = found.ok().unwrap();
+        let numbers = [found.state, found.total.unwrap()];
+        numbers.into_iter().chain(found.ids).collect()
+    }),
+    ("set_emails", |handle| {
+        let patch = EmailPatch {
+            keywords: [("$seen", true)].into(),
+            mailboxes: [(2, true)].into(),
+            thread_hint: Edit::Set([7; 32]),
+        };
+        let set = EmailSet {
+            if_in_state: None,
+            update: &[(1, patch)],
+            destroy: &[2],
+        };
+        let done = handle.set_emails(&set, |done| Some(vec![done.old_state, done.new_state]));
+        done.unwrap().unwrap()
+    }),
+    ("threads", |handle| {
+        let mut found = handle.threads(&[[7; 32]].into(), most(9)).ok().unwrap();
+        found.remove(0).emails
+    }),
 ];
 
 /// Counts the connections that are asked for.
@@ -171,12 +201,15 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                 };
                 let before = others();
                 let expected = match name {
-                    "changes" => vec![1, 1],
+                    "changes" | "emails" => vec![1, 1],
                     "message" => vec![size],
                     "body" => body(a, 1).into_iter().map(i64::from).collect(),
                     "usage" => vec![size, 1_000],
                     "mailboxes" => [2, 1, 2].into_iter().chain(a.0.map(i64::from)).collect(),
                     "set_mailboxes" => vec![3],
+                    "query" => vec![1, 1, 1],
+                    "set_emails" => vec![1, 2],
+                    "threads" => vec![1],
                     _ => vec![2],
                 };
                 assert_eq!(method(&handle), expected, "{name}");
@@ -855,6 +888,55 @@ fn inv_11_a_mailbox_of_another_account_is_not_there() {
         let expected = ([no_parent, not_there], [no_parent, not_there]);
         assert_eq!(done, Ok(Some(expected)));
         assert_eq!(alice.mailboxes().ok().unwrap().list.len(), 1);
+        assert!(before == everything(&data, BOB), "another account changed");
+    });
+}
+
+#[test]
+fn inv_11_mail_of_another_account_is_not_there() {
+    const BOBS: [u8; 32] = [0xb0; 32];
+    on_both(|_, source| {
+        let (data, doors, next) = three(source);
+        // Both have message 1 and mailbox 1. Only Bob has message 2, mailbox 2, and a hint.
+        let bob = doors.own(BOB);
+        assert_eq!(bob.add_mailbox(Role::Junk, b"x"), Ok(2));
+        assert_eq!(deliver(&doors, &next, BOB, 2), Inserted::Committed);
+        let to = |mailbox, thread_hint| EmailPatch {
+            keywords: [("$seen", true)].into(),
+            mailboxes: [(mailbox, true)].into(),
+            thread_hint,
+        };
+        let set = |handle: &AccountHandle| {
+            let update = [(2, to(1, Edit::Set(BOBS))), (1, to(2, Edit::Set(BOBS)))];
+            let set = EmailSet {
+                if_in_state: None,
+                update: &update,
+                destroy: &[2],
+            };
+            let copy =
+                |done: &SetDone<EmailRefused>| Some((done.updated.clone(), done.destroyed.clone()));
+            handle.set_emails(&set, copy).unwrap().unwrap()
+        };
+        let read = |handle: &AccountHandle| {
+            let emails = handle.emails(&[1, 2].into(), true, true, 999).ok().unwrap();
+            let junk = Filter {
+                mailbox: Some(2),
+                ..Filter::default()
+            };
+            let junk = handle.query(&junk, false, 0, 9, true).ok().unwrap();
+            let threads = handle.threads(&[BOBS].into(), most(9)).ok().unwrap();
+            (emails.list.len(), junk.total, junk.ids.len(), threads.len())
+        };
+        let (ok, not_found) = (Ok(()), Err(EmailRefused::NotFound));
+        let will_destroy = Err(EmailRefused::WillDestroy);
+        let forbidden = Err(EmailRefused::Forbidden);
+        assert_eq!(set(&bob), (vec![will_destroy, ok], vec![forbidden]));
+        assert_eq!(read(&bob), (2, Some(1), 1, 1));
+        let before = everything(&data, BOB);
+        let alice = doors.own(ALICE);
+        let bad = Err(EmailRefused::BadMailboxes);
+        assert_eq!(set(&alice), (vec![not_found, bad], vec![not_found]));
+        assert_eq!(read(&alice), (1, Some(0), 0, 0));
         assert!(before == everything(&data, BOB), "another account changed");
     });
 }

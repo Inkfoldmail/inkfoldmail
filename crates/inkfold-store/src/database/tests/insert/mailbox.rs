@@ -628,7 +628,7 @@ fn without_an_answer_nothing_is_done() {
 }
 
 /// Does `act` at one step, counted from 0.
-fn at_step(
+pub(super) fn at_step(
     store: &mut AccountStore,
     number: usize,
     act: impl Fn() -> StoreError + Send + Sync + 'static,

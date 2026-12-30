@@ -1,12 +1,12 @@
 # SCR-110: The source of the random bytes of `vault-core`
 
-- Status: **proposed**, 2026-12-30. Nothing is built. Not reviewed by a cryptographer
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a human cryptographer**, effective when pull request 268 merges, after a Fable 5.2 review. Nothing is built
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Sonnet 5.6)
 - Spec sections changed: none. The spec says "random" where bytes are needed here (B5.5: the `blob_id` is 128 random bits) and names no source
 - Contract files: none. No frame, table, label or key changes
 - Protected parts touched: none found
-- Sources: card T20 (deliverable 4 of T20d1, "Added with the cards", OP-28); card T19 (J-11); SCR-007 Change 5, SCR-017, SCR-038, SCR-079; `xtask/layers.txt`; the `Cargo.toml` of each crate; the manifest and `src/rand/` of `rustix` 1.1.6
+- Sources: card T20 (deliverable 4 of T20d1, "Added with the cards", OP-28); card T19 (J-11); SCR-007 Change 5 (which also names the source of `inkfold-authsvc`), SCR-017, SCR-038, SCR-079; `xtask/layers.txt`; the `Cargo.toml` of each crate; the manifest and `src/rand/` of `rustix` 1.1.6
 
 *Read* is in a file. *Worked out* is a step of logic. *Recalled* is memory and was not looked up. Nothing was run but `cargo tree`.
 
@@ -30,11 +30,13 @@ The ruling on OP-28 in card T20, as it stands: "a, **only if** `rustix` with tha
 
 - **No crate turns on `rand`.**
 - The feature is `rand = []` in the manifest of `rustix`: it brings no crate. So no package is added or changes its version, and the lock file needs no new line (*worked out*).
-- The module `rustix::rand` exists on Linux only (`#[cfg(linux_kernel)]`).
+- In `rustix` 1.1.6 the module `rand` is compiled on every target but Windows when the feature is on; the function `getrandom` and `GetRandomFlags` in it are for Linux kernels only.
 
-## Decisions proposed
+## Decisions
 
 **1. The source.** The kernel's `getrandom`, through `rustix::rand::getrandom`, with no flags. No new crate.
+
+With no flags the call waits until the kernel's source is ready, with no limit of ours. That is the only place that can wait, and it can matter only at the start of a program, just after a boot (*recalled*). The wait is accepted.
 
 **2. Who may call it: `vault-core`, and no other crate.**
 
@@ -54,21 +56,21 @@ The ruling on OP-28 in card T20, as it stands: "a, **only if** `rustix` with tha
 
 - **Each call asks for at most 256 bytes.** A longer buffer is filled in pieces.
 - **An error, an interrupted call, or fewer bytes than asked for: the function says "none".** Nothing of the buffer is used, and no byte is made up, repeated or left zero in its place. It does not try again. The count that the call returns is checked every time.
-- The kernel is *recalled* to give a request of up to 256 bytes whole and uninterrupted once its pool is ready, so this refusal should not be seen in a running vault. Without flags the call waits for a pool that is not ready yet, just after a boot (*recalled*).
+- The kernel is *recalled* to give a request of up to 256 bytes whole and uninterrupted once its pool is ready, so this refusal should not be seen in a running vault.
 - **The caller then fails as a whole.** A delivery is answered `Failed`; it gets no `Ack`, and card T20d2 has "what has no `Ack` comes again". An upload is refused as a failed store. The reserve is not written: `reserve.new` is removed, the vault warns and is `degraded`, and the next try follows the next sweep, as card T20 has it for any failed write.
 - **The reserve is written piece by piece,** from a buffer of a fixed size, never from one buffer of 16 MB (B1.3). *Worked out:* about 65,000 calls for the file. Not measured.
 
-**5. Not on Linux.** The product is built for Linux (B1.3). On another target, where developers build, the function of decision 2 says "none", and tests pass a function of their own.
+**5. Not on Linux.** The product is built for Linux (B1.3). The one function of decision 2 makes the call under `#[cfg(target_os = "linux")]`; on every other target it says "none" and makes no call. So on a developer's machine that is not Linux, a test that goes through the real function (a delivery through the real program, the reserve) cannot pass: such a test is for Linux only (the `musl` job) or passes its own function.
 
-**6. No keys.** This request makes nothing a source for a key, a token, a nonce, a salt or an id that a peer must not guess. It changes none of these:
+**6. No keys.** This request makes nothing a source for a key, a token, a nonce, a salt or an id that a peer must not guess. This is stricter than "no source for keys unless an accepted request already says so": no exception is taken. The limit is one of scope and not of quality: the bytes are the kernel's own (*judgment*). As for blob names, nothing is known to rely on one being secret: B5.5 asks for random names so that no content hash is kept, and account data is reached only through `MessageStore::account(auth)` (*judgment*; the download path was not read). It changes none of these:
 
-- SCR-007, Change 5 (accepted): nonces and random keys come "directly from the operating system's random source"; in `inkfold-crypto` through the crate `getrandom`. No vault program may link `inkfold-crypto` (the `never` lines of `xtask/layers.txt`).
+- SCR-007, Change 5 (accepted): nonces and random keys come "directly from the operating system's random source"; in `inkfold-crypto` through the crate `getrandom`, and `inkfold-authsvc` draws from it through `OsRng`. No vault program may link `inkfold-crypto` (the `never` lines of `xtask/layers.txt`).
 - SCR-017 (accepted): the source of `inkfold-pgp`.
-- SCR-079 (accepted): `vault-core` makes the web key and the account key "with the system's random source". It names no call, and this request does not either: the card that makes those keys does.
+- SCR-079 (accepted): `vault-core` makes the web key "with the system's random source". For the account key it gives the type and the file and names no source. This request names a call for neither: the card that makes those keys does.
 
 ## The tests owed
 
-With the card that brings the function (T20d1b):
+With the card that brings the function (T20d1b). **T28e1, the sandbox of `vault-core` beside T20d1a, may merge first: whichever of T20d1b and T28e1 merges second adds `getrandom` to the list of system calls, and test 7.** Otherwise the reserve could never be written.
 
 1. With a source that returns an error, an interrupt, a count one byte short, and nothing: each gives "none". With a source that fails at the second piece: "none" too. *Fault:* the count is not checked, or a loop keeps what came.
 2. A buffer of 257 bytes: two calls, none above 256. A buffer of 0 bytes: no call is needed and none may fail it.
@@ -76,27 +78,30 @@ With the card that brings the function (T20d1b):
 4. The reserve with a source that fails half way: no `reserve`, no `reserve.new`, and the vault is `degraded`, not ended.
 5. An insert with a source that says "none": `Failed`, no row and no file.
 6. The `xtask` test of decision 2, seen to fail with `rand` added to another crate.
-7. With T28e: the call still works after `vault-core` has confined itself, so the list of system calls has `getrandom`.
+7. With T28e1: the call still works after `vault-core` has confined itself, so the list of system calls has `getrandom`.
+8. Off Linux the function says "none" and makes no call.
 
 ## Effects elsewhere
 
 - T20d1b and T20d2 wait for this (card T20). T19's J-11 asks for this request before T20d3.
+- T28e1 (card T28): the rule above on the list of system calls. T28e2, which adds the link and so the insert, keeps `getrandom` on it.
 - Card T20 says of `rustix` that it has "the feature `time` alone" (OP-28) and names "features `process`, `time` and `fs`" (T20d1). The table above is what `main` has now. The card is not edited here.
-- `cargo vet`: the same crate and version. Whether the check asks for more for a new feature was not looked at.
+- `cargo vet`: nothing more is asked. The exemption in `supply-chain/config.toml` is for the version 1.1.6 and not for a feature.
 
 ## What stays open
 
 - The source of the link's key, of the web key and of the account key in a release (O-31, SCR-079).
 - What `vault-auth` draws from: its library's source, unchanged, and the vault half of SCR-082 is not looked at here.
 
-## For the CTO
+## Ruled by the CTO, 2026-12-30
 
-| # | Question | Recommendation | Confidence |
-|---|---|---|---|
-| R1 | A short or interrupted call: refuse (decision 4), or go on until the buffer is full? | Refuse, with pieces of 256 bytes. One rule, one path to test, and no loop that could keep a partly filled buffer. To go on is also safe if written right, and would matter only if the recalled behaviour of the kernel is wrong | medium |
-| R2 | May the third use, the name of an upload's blob, stand here beside the two of OP-28? | Yes: J-11 already takes the same source for it as a working reading and says that a request is owed | high |
-| R3 | Off Linux: "none" (decision 5), or a second source for developers? | "None". A second source is a second path that no product runs | high |
-| R4 | SCR-079 has `vault-core` make the web key and the account key "with the system's random source". Is the function of decision 2 that source? | No. A key library takes a generator of its own kind, and the card that makes the keys names it. This function stays one for bytes that are no key | medium |
+| # | Question | Ruling |
+|---|---|---|
+| R1 | A short or interrupted call: refuse, or go on until the buffer is full? | Refuse, with pieces of at most 256 bytes (decision 4) |
+| R2 | The name of an upload's blob as a third use | Yes (decision 3) |
+| R3 | Off Linux | "none" (decision 5) |
+| R4 | Is the function of decision 2 the source of SCR-079's web key and account key? | No. A key library takes a generator of its own kind, and the card that makes the keys names it. A later need for secret bytes of our own in `vault-core` is a request that adds the use to decision 3 |
+| Flags | None, or one that refuses instead of waiting | None (decision 1) |
 
 ## Not checked
 

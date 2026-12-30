@@ -215,3 +215,5 @@ dev-allow edge-keyd inkfold-authcheck
 # Not in B4: card T24a
 allow edge-out inkfold-evp sha2
 dev-allow edge-out inkfold-authcheck proptest
+# Card T24b (SCR-098, decision 1): the dialogue with another mail server.
+allow edge-out inkfold-smtp-codec tokio

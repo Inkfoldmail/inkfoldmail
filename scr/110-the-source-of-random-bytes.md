@@ -1,0 +1,102 @@
+# SCR-110: The source of the random bytes of `vault-core`
+
+- Status: **proposed**, 2026-12-30. Nothing is built. Not reviewed by a cryptographer
+- Date: 2026-12-30
+- Author: drafted for the CTO by an agent (Sonnet 5.6)
+- Spec sections changed: none. The spec says "random" where bytes are needed here (B5.5: the `blob_id` is 128 random bits) and names no source
+- Contract files: none. No frame, table, label or key changes
+- Protected parts touched: none found
+- Sources: card T20 (deliverable 4 of T20d1, "Added with the cards", OP-28); card T19 (J-11); SCR-007 Change 5, SCR-017, SCR-038, SCR-079; `xtask/layers.txt`; the `Cargo.toml` of each crate; the manifest and `src/rand/` of `rustix` 1.1.6
+
+*Read* is in a file. *Worked out* is a step of logic. *Recalled* is memory and was not looked up. Nothing was run but `cargo tree`.
+
+## Summary
+
+`vault-core` needs random bytes that are no key: a name for each blob, and the reserve file. No accepted text names where they come from. This request names the kernel's `getrandom` through the feature `rand` of `rustix`, which is in the lock file already, and says what a caller does when the call does not give all that was asked for.
+
+The ruling on OP-28 in card T20, as it stands: "a, **only if** `rustix` with that feature is in the root lock file already. **It is not, so this stays open and needs an SCR**".
+
+## What is there today (*read*, and `cargo tree -i rustix@1.1.6 -e features`)
+
+`rustix` 1.1.6 is in the root `Cargo.lock`. Three crates use it, each with `default-features = false`:
+
+| Crate | Features | Its line in `xtask/layers.txt` allows `rustix` |
+|---|---|---|
+| `edge-gate` | `thread`, `time` | yes |
+| `edge-keyd` | `mm`, `process` | yes |
+| `edge-smtpd` | `mm`, `process`, `thread` | yes |
+| `inkfold-spool` | none: it has no dependency line yet | yes |
+| `vault-core` | none | **no** |
+
+- **No crate turns on `rand`.**
+- The feature is `rand = []` in the manifest of `rustix`: it brings no crate. So no package is added or changes its version, and the lock file needs no new line (*worked out*).
+- The module `rustix::rand` exists on Linux only (`#[cfg(linux_kernel)]`).
+
+## Decisions proposed
+
+**1. The source.** The kernel's `getrandom`, through `rustix::rand::getrandom`, with no flags. No new crate.
+
+**2. Who may call it: `vault-core`, and no other crate.**
+
+- It gets `allow vault-core rustix` in `xtask/layers.txt`, which the card T20d1a asks for and `main` does not have, and in its `Cargo.toml` the feature `rand` of `rustix` =1.1.6 with `default-features = false`.
+- **One function in one file of `vault-core`** is the only code that names `rustix::rand`. It fills a buffer or says that it did not. The store and the reserve get a function as a value, as `InsertDelivery` and the upload store take it today.
+- `check-layers` does not see features, and cargo builds one `rustix` with every feature that any crate asks for. So a test in `xtask/src/repository.rs` holds it, as one holds the feature `tls`: only `vault-core` turns on `rand`, and no product source of another crate names `rustix::rand`.
+
+**3. What for.** This list is closed. Another use needs a text of its own.
+
+| Use | Bytes | Where |
+|---|---|---|
+| The name of a blob of a delivery | 16 | the function that `InsertDelivery` takes (SCR-038) |
+| The name of a blob of an upload | 16 | the function that the upload store takes (T19, J-11) |
+| The reserve file `/data/reserve` | the length that card T20 gives it, 16 MB | T20d1b |
+
+**4. All the bytes, or none.**
+
+- **Each call asks for at most 256 bytes.** A longer buffer is filled in pieces.
+- **An error, an interrupted call, or fewer bytes than asked for: the function says "none".** Nothing of the buffer is used, and no byte is made up, repeated or left zero in its place. It does not try again. The count that the call returns is checked every time.
+- The kernel is *recalled* to give a request of up to 256 bytes whole and uninterrupted once its pool is ready, so this refusal should not be seen in a running vault. Without flags the call waits for a pool that is not ready yet, just after a boot (*recalled*).
+- **The caller then fails as a whole.** A delivery is answered `Failed`, and the edge sends it again. An upload is refused as a failed store. The reserve is not written: `reserve.new` is removed, the vault warns and is `degraded`, and the next try follows the next sweep, as card T20 has it for any failed write.
+- **The reserve is written piece by piece,** from a buffer of a fixed size, never from one buffer of 16 MB (B1.3). *Worked out:* about 65,000 calls for the file. Not measured.
+
+**5. Not on Linux.** The product is built for Linux (B1.3). On another target, where developers build, the function of decision 2 says "none", and tests pass a function of their own.
+
+**6. No keys.** This request makes nothing a source for a key, a token, a nonce, a salt or an id that a peer must not guess. It changes none of these:
+
+- SCR-007, Change 5 (accepted): nonces and random keys come "directly from the operating system's random source"; in `inkfold-crypto` through the crate `getrandom`. No vault program may link that crate.
+- SCR-017 (accepted): the source of `inkfold-pgp`.
+- SCR-079 (accepted): `vault-core` makes the web key and the account key "with the system's random source". It names no call, and this request does not either: the card that makes those keys does.
+
+## The tests owed
+
+With the card that brings the function (T20d1b):
+
+1. With a source that returns an error, an interrupt, a count one byte short, and nothing: each gives "none". With a source that fails at the second piece: "none" too. *Fault:* the count is not checked, or a loop keeps what came.
+2. A buffer of 257 bytes: two calls, none above 256. A buffer of 0 bytes: no call is needed and none may fail it.
+3. On Linux, both processors: two draws of 16 bytes succeed and differ. This shows that the call is made, not that it is random.
+4. The reserve with a source that fails half way: no `reserve`, no `reserve.new`, and the vault is `degraded`, not ended.
+5. An insert with a source that says "none": `Failed`, no row and no file.
+6. The `xtask` test of decision 2, seen to fail with `rand` added to another crate.
+7. With T28e: the call still works after `vault-core` has confined itself, so the list of system calls has `getrandom`.
+
+## Effects elsewhere
+
+- T20d1b and T20d2 wait for this (card T20). T19's J-11 asks for this request before T20d3.
+- Card T20 says of `rustix` that it has "the feature `time` alone" (OP-28) and names "features `process`, `time` and `fs`" (T20d1). The table above is what `main` has now. The card is not edited here.
+- `cargo vet`: the same crate and version. Whether the check asks for more for a new feature was not looked at.
+
+## What stays open
+
+- The source of the link's key, of the web key and of the account key in a release (O-31, SCR-079).
+- What `vault-auth` draws from: its library's source, unchanged, and the vault half of SCR-082 is not looked at here.
+
+## For the CTO
+
+| # | Question | Recommendation | Confidence |
+|---|---|---|---|
+| R1 | A short or interrupted call: refuse (decision 4), or go on until the buffer is full? | Refuse, with pieces of 256 bytes. One rule, one path to test, and no loop that could keep a partly filled buffer. To go on is also safe if written right, and would matter only if the recalled behaviour of the kernel is wrong | medium |
+| R2 | May the third use, the name of an upload's blob, stand here beside the two of OP-28? | Yes: J-11 already takes the same source for it as a working reading and says that a request is owed | high |
+| R3 | Off Linux: "none" (decision 5), or a second source for developers? | "None". A second source is a second path that no product runs | high |
+
+## Not checked
+
+Nothing was built or run. No compile with the feature was tried. The behaviour of the kernel call is recalled; no manual page was read. The system calls of `vault-core`'s sandbox are not written yet.

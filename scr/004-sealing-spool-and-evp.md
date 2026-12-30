@@ -9,7 +9,7 @@
 - Human review needed: a stored format inside a seal, so the review of B6.9 stays owed before real mail
 - Sources, accepted: SCR-007, 014, 030, 033, 036, 037, 038, 042, 043, 044, 046, 047, 049, 050, 051 (Parts 1 and 2), 054, 055, 056, 061, 069, 070, 074, 078, 085, 088, 089, and 005 (part 1); `spec/SPEC.md` B0.9, B5.1 to B5.3, B6.6; the CEO's directive of 2026-12-28 (`docs/company/directives/2026-12-28-architecture-decision.md`)
 - Sources, no authority: `spec/crypto.md` O-13 to O-27 (a draft); SCR-019 (a draft); ADR-001, 011, 013, 016 and 019 (proposed); findings AF-09, AF-32, R-24, R-26 and R-39; cards T05, T12, T14, T15, T24, T31, T33, T37 and T51
-- Line numbers: `main` at `c508ff28`
+- Line numbers: `main` at `65716a24`
 
 *Measured*: by running it. *Computed*: by a throwaway script in Python, which shares no code with ours. *Worked out*: a sum or a step of logic. *Read*: in the file named. *Recalled*: memory. *Judgment*: opinion, or a value that no text gives.
 
@@ -23,7 +23,7 @@ This part gives each field of the envelope a type and a limit, says how it becom
 
 ## Why no frame is proposed
 
-Card T15d waits for "the frames that wait for SCR-004, and the turmoil tests (outline)" (`docs/plan.md:107`). They are "`OutStatus`, `Directory`, `Submit` and `Feedback`, each as SCR-004 leaves it" (`plan/tasks/T15.md:1571`).
+Card T15d waits for "the frames that wait for SCR-004, and the turmoil tests (outline)" (`docs/plan.md`, row T15d). They are "`OutStatus`, `Directory`, `Submit` and `Feedback`, each as SCR-004 leaves it" (`plan/tasks/T15.md:1571`).
 
 | Frame | Settled by | Left |
 |---|---|---|
@@ -176,7 +176,8 @@ The reader takes a `Budget` and works in this order. It stops at the first refus
 It does **not** refuse a control character, an address that is none or a strange date: its work is to be bounded, not to judge the content.
 
 **Who wrote it, the reader cannot know.** The envelope is sealed in HPKE base mode, which names no sender. That the writer is the edge holds only after the edge's seal is checked. So a client reads the fields as the edge's, `auth_summary` above all, only under a valid edge seal. That rests on how a client learns the edge's seal key, O-24, **which is open.**
- The writer refuses to write what the reader would refuse.
+
+The writer refuses to write what the reader would refuse.
 
 *Memory, worked out:* at most 63,951 bytes of input and 250 texts of 24 bytes on a 64-bit machine, with the numbers beside them: below 72,000 bytes.
 
@@ -294,9 +295,9 @@ The last sentence of that paragraph stays.
 | Text | After acceptance |
 |---|---|
 | T05, OP-7 | closed by P2 to P7, and P9. OP-9: the cap is closed; padding of the envelope stays (O6). OP-8: P10 |
-| `docs/plan.md:107`, `plan/tasks/T15.md:46`, `:68` and `:1571` | T15d no longer waits for SCR-004. Already true today |
+| `docs/plan.md`, row T15d; `plan/tasks/T15.md:46`, `:68` and `:1571` | T15d no longer waits for SCR-004. Already true today |
 | `plan/tasks/T12.md:1300` to `:1305`; `plan/tasks/T14.md:757`, `:786` | the commit over several recipients is SCR-050, the exact bound is SCR-054, decision 3. Already true today |
-| `docs/plan.md:282`, T51h | its second half loses T05d and O-15; it still waits for O-24. O-13 is answered already |
+| `docs/plan.md`, row T51h | its second half loses T05d and O-15; it still waits for O-24. O-13 is answered already |
 | SCR-037, group C | the line `allow inkfold-envelope postcard serde` is accepted as names; the CTO's row at G3 for this crate comes with T05d |
 | T12, OP-9 (removing forged result headers) | not needed for our clients (P9), at the cost named there |
 | SCR-061, `:699` | "The bytes of `auth_summary`" exist; the mark of a local submission does not (O7) |
@@ -376,7 +377,7 @@ O-14 (re-wrapping): nothing re-wraps an envelope before it is ruled (SCR-089, de
 | 16 | How a pin arrives: grant, binding, receipt (`scr/070-invites-and-enrolment.md:126`, `:239`; the idea document of the admin console, pull request 234; X-52) | T37e to T37g for real use | the binding's bytes only: SCR-070, decision 6 | **part b** | R for a real member; a test places the pin itself |
 | 17 | Whether the edge's authority is known (`plan/tasks/T37.md:41`, `:109`) | T37 | no | **part b** | R, as row 16 |
 | 18 | `Submit`, `OutStatus`, the id of a repeat, X-56 (`plan/tasks/T15.md:1571`) | T15d, T24 | SCR-005, part 1; frames built (T15h) | nothing | S |
-| 19 | Opening a submission, its checks, the frames `0x14` and `0x94` (`plan/tasks/T24.md:16`; `docs/plan.md:185`; `scr/005-outbound.md:306`) | T24e | no. SCR-005 names the conditions | **part c**, with SCR-003 for the right to an address | S |
+| 19 | Opening a submission, its checks, the frames `0x14` and `0x94` (`plan/tasks/T24.md:16`; `docs/plan.md`, row T24e; `scr/005-outbound.md:306`) | T24e | no. SCR-005 names the conditions | **part c**, with SCR-003 for the right to an address | S |
 | 20 | How the edge gets the device list (`scr/069-device-list-bytes.md:134`) | T24e | its bytes only: SCR-069 | **part c** | S |
 | 21 | Frames for a stop, a suspension and its lift (`scr/005-outbound.md:309`) | T24e, T35 | no | **part d** | Later, before real mail |
 | 22 | The protected return path (`scr/README.md`, row 004; T14, OP-13) | T24d | no (O-26) | **part d** | Later |

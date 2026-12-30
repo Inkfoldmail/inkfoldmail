@@ -57,7 +57,7 @@ fn settings_refuse_zero_and_what_the_library_would_panic_on() {
     const HOUR: Duration = Duration::from_hours(1);
     const OVER: Duration = Duration::from_nanos(3_600_000_000_001);
     type Change = fn(&mut Limits);
-    let table: [(Change, bool); 40] = [
+    let table: [(Change, bool); 50] = [
         (|_| {}, true),
         (|limits| limits.head = 0, false),
         (|limits| limits.head = 16_384, true),
@@ -93,6 +93,16 @@ fn settings_refuse_zero_and_what_the_library_would_panic_on() {
         (|limits| limits.share = Duration::ZERO, false),
         (|limits| limits.share = HOUR, true),
         (|limits| limits.share = OVER, false),
+        (|limits| limits.download = Duration::ZERO, false),
+        (|limits| limits.download = HOUR, true),
+        (|limits| limits.download = OVER, false),
+        (|limits| limits.others = 0, false),
+        (|limits| limits.uploads = 0, false),
+        (|limits| limits.uploads = 1, true),
+        (|limits| limits.uploads = usize::MAX, false),
+        (|limits| limits.downloads = 0, false),
+        (|limits| limits.downloads = 1, true),
+        (|limits| limits.downloads = usize::MAX, false),
         (|limits| limits.ceiling = 18_874_367, false),
         (|limits| limits.ceiling = 18_874_368, true),
         (|limits| limits.connections = 0, false),
@@ -121,6 +131,10 @@ fn the_starting_values_are_those_of_the_card() {
         check,
         work,
         share,
+        download,
+        others,
+        uploads,
+        downloads,
         connections,
         ceiling,
     } = Limits::START;
@@ -130,6 +144,8 @@ fn the_starting_values_are_those_of_the_card() {
     assert_eq!((answer.as_secs(), share.as_secs()), (300, 5));
     assert_eq!((body.as_secs(), piece.as_secs()), (60, 30));
     assert_eq!((check.as_secs(), work.as_secs()), (10, 60));
+    assert_eq!((others, uploads, downloads), (4, 32, 32));
+    assert_eq!(download.as_secs(), 900);
     assert_eq!((connections, ceiling), (1_000, 75_497_472));
 }
 
@@ -202,6 +218,7 @@ fn a_failed_accept_does_not_end_the_loop_and_pauses_only_for_the_listeners_own_e
             tokio::spawn(listen(
                 listener,
                 settings,
+                Arc::clone(&world),
                 Arc::clone(&world),
                 world.clone(),
             ));
@@ -427,6 +444,7 @@ fn inv_7_debug_shows_nothing_that_a_request_or_an_answer_brought() {
             "{:?}",
             Caller {
                 account: marker.into(),
+                lives: Duration::ZERO,
                 step: marker,
             }
         ),

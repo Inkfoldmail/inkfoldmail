@@ -275,3 +275,35 @@ fn fr_3_a_damaged_file_is_refused_and_kept() {
     assert!(matches!(parts.read(&mut [0; 64]), Err(Error::Damaged)));
     assert!(place.exists());
 }
+
+/// A caller that sends from task to task holds the record and its parts apart from the `Taken` (card T15d2).
+#[test]
+fn a_record_and_its_parts_outlive_their_taken() {
+    let root = new_root("outlive");
+    let (spool, _) = Spool::open(&root, 1000).unwrap();
+    let writer = spool.message().create(&header("a", 8)).unwrap();
+    let message = writer.write(b"sealed a").unwrap().finish(&[0x55; 64]);
+    message.unwrap().commit().unwrap();
+
+    let taken = spool.take(&name("a")).unwrap();
+    let record = taken.check(&mut Budget::new(1000)).unwrap();
+    let mut parts = record.parts().unwrap();
+    let mut first = [0; 3];
+    assert_eq!(parts.read(&mut first).unwrap(), 3);
+    drop(taken);
+    assert_eq!(sent(&record), b"sealed a");
+    drop(record);
+    let mut rest = [0; 9];
+    assert_eq!(parts.read(&mut rest).unwrap(), 5);
+    assert_eq!([&first[..], &rest[..5]].concat(), b"sealed a");
+    // Its mark has ended with it.
+    assert!(spool.take(&name("a")).is_ok());
+}
+
+#[test]
+fn a_name_gives_its_ids_back() {
+    let ids: [u8; 32] = std::array::from_fn(|at| u8::try_from(at).unwrap().wrapping_mul(9) ^ 0xf0);
+    let (delivery_id, account) = ids.split_at(16);
+    let name = Name::of(delivery_id.try_into().unwrap(), account.try_into().unwrap());
+    assert_eq!(name.ids(), ids);
+}

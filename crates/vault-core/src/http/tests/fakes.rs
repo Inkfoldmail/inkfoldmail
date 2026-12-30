@@ -1,15 +1,21 @@
 //! The check of the caller and the work, which record every call.
 
 use std::future::pending;
+use std::io::Read;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-use hyper::body::{Body, Incoming};
-
+use crate::fakes::{FakeStore, MINE};
 use crate::http::answer::{Answer, Nonce, Refusal};
 use crate::http::path::Route;
 use crate::http::serve::{Caller, Checks, Ended, FirstStep, Work};
+use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
 
 pub const NONCE: &str = "example-nonce-2";
+/// The caller's account, unless the token says another: [`MINE`] in the form of SCR-053.
+pub const ME: &str = "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1";
+/// The blob of the caller that an email names. Its bytes are `blob`.
+pub const BLOB: BlobId = BlobId([0xb1; 16]);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Call {
@@ -23,7 +29,11 @@ pub enum Call {
     Read(Vec<u8>),
     /// The account.
     StillAllowed(String),
-    /// The route, the account, and the length of the body; for an upload the declared one.
+    /// The store takes an upload. The fake has not read it yet.
+    Put(AccountId),
+    /// The store opens a blob.
+    Open(AccountId, BlobId),
+    /// The route, the account, and the length of the body.
     Work(String, String, Option<u64>),
 }
 
@@ -48,6 +58,7 @@ pub enum Hangs {
     FirstStep,
     SecondStep,
     StillAllowed,
+    /// The store, which a test holds back by itself.
     Upload,
 }
 
@@ -56,6 +67,8 @@ type Reading = Box<dyn Fn(&[u8]) + Send + Sync>;
 pub struct World {
     pub serving: bool,
     pub token_lives: bool,
+    /// The time that the token still has.
+    pub lives: Duration,
     pub step: Step,
     pub hangs: Option<Hangs>,
     /// What the second step and `still_allowed` find. A test can change it while a body arrives.
@@ -72,15 +85,19 @@ pub struct World {
     pub answered_at: Mutex<Option<usize>>,
     /// Instead of `answer`.
     pub nothing: bool,
+    /// Of each caller that ran, whether it came from `still_allowed`.
+    pub looked_up_again: Mutex<Vec<bool>>,
+    pub store: FakeStore,
     pub calls: Mutex<Vec<Call>>,
 }
 
 impl Default for World {
-    /// Every check passes. The caller's account is `mine`.
+    /// Every check passes. The caller's account is [`ME`].
     fn default() -> Self {
         Self {
             serving: true,
             token_lives: true,
+            lives: Duration::from_mins(15),
             step: Step::Passed,
             hangs: None,
             ended: Mutex::default(),
@@ -90,6 +107,11 @@ impl Default for World {
             answer: Some(b"done".into()),
             answered_at: Mutex::default(),
             nothing: false,
+            looked_up_again: Mutex::default(),
+            store: FakeStore {
+                blobs: vec![(MINE, BLOB, b"blob")],
+                ..FakeStore::default()
+            },
             calls: Mutex::default(),
         }
     }
@@ -123,8 +145,8 @@ impl World {
     }
 }
 
-/// An account that only the second step gives.
-pub struct Accepted(String);
+/// An account that only the second step gives, and whether it has been looked up again since.
+pub struct Accepted(String, bool);
 
 impl Checks for Arc<World> {
     type Token = String;
@@ -151,7 +173,7 @@ impl Checks for Arc<World> {
         method: &str,
         url: &str,
     ) -> FirstStep<String> {
-        let account = token.strip_prefix("of-").unwrap_or("mine").to_owned();
+        let account = token.strip_prefix("of-").unwrap_or(ME).to_owned();
         self.record(Call::FirstStep(
             token,
             proof.into(),
@@ -163,7 +185,13 @@ impl Checks for Arc<World> {
         match self.step {
             Step::Passed => {
                 let step = proof.into();
-                FirstStep::Passed(Caller { account, step }, nonce)
+                let lives = self.lives;
+                let caller = Caller {
+                    account,
+                    lives,
+                    step,
+                };
+                FirstStep::Passed(caller, nonce)
             }
             Step::Revoked => FirstStep::Revoked,
             Step::WantsNonce => FirstStep::WantsNonce(nonce),
@@ -180,27 +208,16 @@ impl Checks for Arc<World> {
         caller: Caller<String>,
         sha256: [u8; 32],
     ) -> Result<Accepted, Ended> {
-        let Caller { account, step } = caller;
+        let Caller { account, step, .. } = caller;
         self.record(Call::SecondStep(account.clone(), step, sha256));
         self.may_hang(Hangs::SecondStep).await;
-        self.found().map(|()| Accepted(account))
+        self.found().map(|()| Accepted(account, false))
     }
 
-    async fn still_allowed(&self, caller: &Accepted) -> Result<(), Ended> {
+    async fn still_allowed(&self, caller: Accepted) -> Result<Accepted, Ended> {
         self.record(Call::StillAllowed(caller.0.clone()));
         self.may_hang(Hangs::StillAllowed).await;
-        self.found()
-    }
-}
-
-/// The route with its texts, which its own `Debug` leaves out.
-fn named(route: &Route) -> String {
-    match route {
-        Route::Upload { account } => format!("Upload {{ account: {account:?} }}"),
-        Route::Download { account, blob } => {
-            format!("Download {{ account: {account:?}, blob: {blob:?} }}")
-        }
-        other => format!("{other:?}"),
+        self.found().map(|()| Accepted(caller.0, true))
     }
 }
 
@@ -215,9 +232,15 @@ impl Work for Arc<World> {
         self.unread.lock().unwrap().map_or(Ok(bytes), Err)
     }
 
-    fn run(&self, route: Route, Accepted(account): Accepted, bytes: usize) -> Option<Answer> {
+    fn run(&self, route: Route, caller: Accepted, bytes: usize) -> Option<Answer> {
+        let Accepted(account, again) = caller;
+        self.looked_up_again.lock().unwrap().push(again);
         let bytes = u64::try_from(bytes).unwrap();
-        self.record(Call::Work(named(&route), account.clone(), Some(bytes)));
+        self.record(Call::Work(
+            format!("{route:?}"),
+            account.clone(),
+            Some(bytes),
+        ));
         (self.during)(&account);
         if self.nothing {
             return Some(Answer::Nothing);
@@ -226,14 +249,21 @@ impl Work for Arc<World> {
         *self.answered_at.lock().unwrap() = Some(answer.as_ptr().addr());
         Some(Answer::Done(answer))
     }
+}
 
-    async fn upload(&self, account: &str, body: Incoming) -> Option<Answer> {
-        let route = Route::Upload {
-            account: account.into(),
-        };
-        let declared = body.size_hint().exact();
-        self.record(Call::Work(named(&route), account.into(), declared));
-        self.may_hang(Hangs::Upload).await;
-        self.answer.clone().map(Answer::Done)
+impl Store for Arc<World> {
+    fn put(
+        &self,
+        account: AccountId,
+        body: &mut dyn Read,
+        most: u64,
+    ) -> Result<Stored, ports::Refusal> {
+        self.record(Call::Put(account));
+        self.store.put(account, body, most)
+    }
+
+    fn open(&self, account: AccountId, blob: BlobId) -> Result<Opened, ports::Refusal> {
+        self.record(Call::Open(account, blob));
+        self.store.open(account, blob)
     }
 }

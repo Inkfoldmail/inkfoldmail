@@ -1,11 +1,12 @@
 # SCR-108: Opening a submission (SCR-004, part d)
 
-- Status: **proposed**. An independent check (Fable 5.2) is owed. **For disposable test keys only. Not reviewed by a cryptographer.** Nothing is released by this text. **The reading of INV-2 in decision 3 is a question to the CEO and is not decided** ("For the CEO")
+- Status: **proposed**. An independent check (Fable 5.2) is owed. **For disposable test keys only. Not reviewed by a cryptographer.** Nothing is released by this text. **The readings of INV-2 (decision 3) and INV-11 (decision 8) are questions to the CEO and are not decided** ("For the CEO")
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
 - **This is part d of SCR-004, kept in a file of its own**, because parts a and b are being changed in other pull requests. It answers rows 19 and 20 of the appendix of SCR-004, O-23, and "What this needs from other requests", points 1 and 2, of SCR-005
 - Spec sections changed, if accepted: B1.2 (a reading of INV-2), B2.3 (two rows), B2.4 and SCR-051 Part 3 (two pairs of frames), B3.1 (`edge-out`, `edge-spool`), B5.3 (one EVP frame), B5.4 (the submission), B6.12 (two labels). The text is under "Text the spec gains"
-- Protected parts touched: **INV-2** (a reading, open), and in B0.9 the outbound path of B5.4. The outbound TLS table is not touched
+- Protected parts touched: **INV-2** and **INV-11** (a reading of each, open), and in B0.9 the outbound path of B5.4. The outbound TLS table is not touched
+- Accepted requests touched: SCR-005, 051, 057, 059, 074, 075, 084 and 098 ("Effects elsewhere"). Their files are not edited
 - Human review needed: the sealed form is a new use of two named ciphers, so it joins the review of B6.9, owed before real mail
 - Sources, accepted: SCR-005, 007, 036, 049, 051, 057, 058, 059, 061, 069, 074, 075, 082, 084, 089, 097, 098; `spec/SPEC.md`
 - Sources not on `main` or not accepted there: SCR-004 part b (pull request 253), cited as a working reading; SCR-107 (proposed), its R1 as changed in pull request 250; RFC 9580 as pinned in pull request 257; ADR-006 and ADR-018 (proposed); `spec/crypto.md` (a draft)
@@ -103,7 +104,7 @@ In the form of SCR-051 (a 4-byte length that counts the type byte, then postcard
 
 - Any other length of a byte string is a broken frame and closes the connection.
 - **`0x16` is needed because the second line of SCR-005's order asks for the key's end before the body comes,** and no head exists then. `edge-out` may remember an answer until that key's end. `edge-spool` asks with zero bytes for the newest record, on `keyd-spool`, and sends its bytes to the vault as `SubmissionKey` (B5.3). `0x14` is unknown on every other connection, `keyd-spool` included.
-- The budgets of SCR-057 for `keyd-out` stand: 65,827 for a question and 1,883 for an answer.
+- The budgets of SCR-057 for `keyd-out` stand: 65,827 for a question and 1,883 for an answer. **On `keyd-spool` accepted SCR-084 changes:** its daemon knows `0x15` "and nothing else", and now also `0x16`; the caller knows `0x96` too. The budget of a question stays 54 (`0x16` has 37 bytes); that of an answer goes from 69 to 1,424. `0x16` has a limit of its own there, so it never uses up the link's.
 - `0x16` and `0x96` are used in no text and no code (*read*: searched in `scr/`, `plan/`, `crates/`).
 
 **What the daemon answers to `0x14`,** first match:
@@ -112,7 +113,7 @@ In the form of SCR-051 (a 4-byte length that counts the type byte, then postcard
 |---|---|---|---|
 | 1 | Not `edge-out`'s UID | closed without a byte (SCR-059) | |
 | 2 | Over the limit of this operation | `Refused` 2 | `Later` 600 |
-| 3 | First 5 bytes are not `VS`, 1, 2, or the key id is not kept | `Refused` 3 | `KeyExpired`. `edge-out` compares the 5 bytes and the key id itself first, so 3 can mean only this |
+| 3 | First 5 bytes are not `VS`, 1, 2, or the key id is not kept | `Refused` 3 | `KeyExpired`. `edge-out` compares the 5 bytes (16) and the key id (23) itself first, so 3 can mean only this |
 | 4 | HPKE does not open | `Refused` 4 | `Refused` 16 |
 | 5 | It opens, but not to exactly 32 bytes | `Refused` 4 | `Refused` 16 |
 
@@ -139,7 +140,7 @@ and then the 64 bytes of the signature: 1,343 + 64 = **1,407 bytes, always**. Th
 - *Life, from ADR-006 (proposed):* a new key every 7 days; each is destroyed 1,814,400 seconds (21 days) after `not_before`, which is `key_ends`; at most four are kept. The key is made by `inkfold-crypto` in `edge-keyd`.
 - *The client* seals only to the newest record, and only if the signature holds under the pinned seal key, `install_id` is its own, and its clock lies between `not_before` − 300 s and `not_after` (300 is *judgment*). **How a client learns the seal key is O-24, which is open. It blocks a real client, not the edge.**
 - *The vault* can check the record's form and compute the key id with `inkfold-signed`. It does not need to trust it: a client that is shown a false record refuses it.
-- *Test installs:* the key comes on standard input with the others (SCR-074, part 2). Keys that turn over and survive a restart need the key file (T13d). **Without it a restart of `edge-keyd` loses the key, and what is queued under it ends as `keyExpired` or undelivered.**
+- *Test installs:* one key comes on standard input with the others (SCR-074, part 2): the 32-byte private key and `not_before` as 8 bytes. Ed25519 gives the same signature again, so the record has the same bytes after a restart. Whoever starts the daemon gives a new key before the 8 days end. Keys that turn over by themselves need the key file (T13d).
 
 ### 6. What the device signs
 
@@ -175,11 +176,11 @@ It changes the source that SCR-098 names, not its client.
 
 > 2a. The edge holds no pin for the account, or no valid pair of KeyBundle and device list for it (decision 8): `Later` 600.
 
-**With the whole body on the disk,** still sealed, in `tmp`, one pass over it. The lowest line that fails is the answer, whatever is found first:
+**With the whole body on the disk,** still sealed, in `tmp`, one pass over it. **The first row of this table that fails gives the answer,** in whatever order the program finds the faults:
 
 | Code | Check | ADR-018, point 3 |
 |---|---|---|
-| 16 | The head opens; every tag and the last one hold; *P* has the form of decision 1; the statement has the form of decision 6; the message has 1 to 52,428,800 bytes | |
+| 16 | The head opens; every tag and the last one hold; *P* has the form of decision 1; the statement has the form of decision 6; the message has 1 to 52,428,800 bytes. **And it can be sent at all:** it ends in CRLF, has no bare CR or LF, and gives no `Unfit` in `dkim.rs` or `client.rs`, except for what rows 20 and 21 name | |
 | 17 | `device_id` is in the current device list, and the signature holds under its key by the strict check of SCR-049. Kinds 1, 2 and 3 may sign (SCR-082) | 1 |
 | 18 | `account_uuid` is the account of the frame | 2 |
 | 19 | The account may send from `envelope_from` | 3 |
@@ -187,10 +188,11 @@ It changes the source that SCR-098 names, not its client.
 | 21 | The recipients are valid paths; no `Bcc` field in the outer header | 5 |
 | 22 | The hash is that of the message | 6, first half |
 | 23 | `submission_id` and `key_id` are those of the frame, `key_id` is that of the head, and `install_id` is this install's | 6, second half; X-56 |
-| 16 | The message can be sent at all: it ends in CRLF, has no bare CR or LF, and gives no `Unfit` in `dkim.rs` or `client.rs` for any other reason | |
 
 - *A mismatch between two texts, for the CTO:* SCR-005 says "17 to 22: checks 1 to 6" and gives code 23 to the key id, which ADR-018 has in check 6. The table follows SCR-005. ADR-018's check 7 has no code: a known id is line 1 of SCR-005, and the hold is its line 8, `NotYet`.
-- **The last line is why no accepted message can fail for its form later.** Without it the edge says `Accepted` to mail that it can never send.
+- *A head whose `key_id` is not the frame's* is 23. `edge-out` sees it before it asks the daemon, and then no other row can be judged.
+- *Not checked here:* that the account is not suspended (ADR-018, check 1). The vault holds back a suspended account's queue (SCR-005); the edge's own check needs the frames for a suspension, which SCR-005 leaves to SCR-004 and part b does not have.
+- **The second half of row 16 is why no accepted message can fail for its form later.** Without it the edge says `Accepted` to mail that it can never send.
 - **An unknown device is not refused at once.** If `device_id` is in neither `devices` nor `revoked`, the edge may be the one that is behind: a new device was approved while the link was down. The answer is then `NotYet` 3,600 (*judgment*), which holds this message alone. It ends when the pair arrives, or with `KeyExpired`. *Cost:* the body crosses the home line again each hour. SCR-005's meaning of `NotYet` gains "or the edge does not know the device yet". A device in `revoked`, or a wrong signature: 17.
 - **Checks 19 and 20 ask a port**, `may_send(account, address)`, with the `+tag` removed. *For the CTO, with SCR-003 part b:* for a test install the Directory's row for the address could be the answer (*recommended for tests only*). Its costs: `edge-out` needs the Directory and its key, as a third program; and whoever receives at an address may send from it, which ADR-018 does not want in general. Until a text answers, the port says no and all is refused.
 - The recipients come from the statement alone. `To` and `Cc` are not compared, so a list and a blind copy work.
@@ -205,7 +207,7 @@ It changes the source that SCR-098 names, not its client.
 
 | At an attempt | Then |
 |---|---|
-| The device is in `revoked`, or gone from the list | The message stops: undelivered, with a bounce to the member. ADR-018, point 7, has the same |
+| The device is in `revoked`, or gone from the list | The message stops: undelivered. The bounce that tells the member is owed by T24d, since `edge-out` has no seal yet. ADR-018, point 7, has the same |
 | The pair has expired, the port has no answer, or `edge-keyd` is away or has not the key | The attempt is put off, until the queue ends |
 | Any other line fails | `Lost` (SCR-005, code 8), and the operator is told |
 
@@ -213,7 +215,8 @@ It changes the source that SCR-098 names, not its client.
 
 **One EVP frame, vault to edge: `0x8c` `DeviceList { signed }`,** 247 to 7,846 bytes in a byte string (SCR-069). `len` is 7,849 at most. The number is used in no text; one test of `inkfold-evp` uses it as an unknown number (`tests/incoming.rs:103`), and the card gives it another one.
 
-- *When:* directly before each `KeyBundle`, at the two occasions of SCR-004 part b, K2, and at no other. It reads the list inside the same live session. **So it needs no exception to INV-11 beyond the reading that part b rests on.**
+- *When:* directly before each `KeyBundle`, at the two occasions of SCR-004 part b, K2, and at no other: inside or beside a live session of that member, through `MessageStore::account(auth)`, and only that member's own list.
+- **INV-11: open.** Part b reads the invariant this way for the KeyBundle alone, and the CEO has been told of that and has not agreed yet. The list is other data of the account: device ids, keys, kinds and dates. So it is **a second question to the CEO**, with the recommendation yes. Until he answers, it may be built with test keys only if the CTO rules a working reading.
 - *What `edge-spool` does:* it holds the list until the KeyBundle of that account comes. If the KeyBundle is taken (part b) and its `device_list_hash` is the SHA-256 of the list's signed part, it writes both. A list that may not follow the one held (SCR-069, decision 3) is not taken and gives an alert. **Frames are handled in order, so a `Submit` behind a pair meets it.**
 - *Where:* `/var/lib/inkfoldmail/devices`, owner `edge-spool`, group `edge-out`, mode 0710. One file for each account, named like part b's; content `LP(KeyBundle) ‖ LP(DeviceList)`, at most 24,246 bytes. It is written as part b writes. **One file, so the two can never disagree,** and part b's folder and its group stay as they are.
 - *What `edge-out` does:* it reads the file for each submission and each attempt. It checks both signatures under the pin in its own signed configuration, the hash, `install_id`, the account, the versions against the highest since its start, and the dates. It trusts nothing that `edge-spool` says.
@@ -228,7 +231,7 @@ It changes the source that SCR-098 names, not its client.
 | **A frame beside the KeyBundle (recommended)** | One frame and one folder |
 | The client puts the list into each submission | No frame. But after any change of the list, held and queued messages carry a list that no longer fits the KeyBundle, and the edge cannot tell whether their device was blocked |
 | The list inside the KeyBundle | Changes accepted bytes (SCR-049), and `edge-smtpd` would carry it for nothing |
-| The list in the frame `Submit` | Changes accepted bytes (SCR-005), and the server reads account data while the member is logged out: a new exception to INV-11 |
+| The list in the frame `Submit` | Changes accepted bytes (SCR-005), and the server would read the list while the member is logged out, which is plainly a new exception to INV-11 |
 | A shorter life for the pair | Members who do not open an app for some weeks could not send held mail. Part b chose 90 days for receiving |
 
 ### 9. Memory and disk
@@ -244,6 +247,7 @@ It changes the source that SCR-098 names, not its client.
 
 - For comparison, whole in memory: a 50 MB message is 52 MB for each attempt. B1.3 gives the edge 96 MB and 1.5 MB for each session.
 - *Price:* `Question::read` and `client.rs` take the message as slices today (*read*). `read` must be split behind the header (`BodyHash` already takes pieces), and the client must take its message from a source of pieces. The checks that need the whole message (CRLF, bare CR and LF) run in the first pass.
+- *Another price:* `edge-out` links `inkfold-pgp` for R1, and with it the OpenPGP library, although no packet from outside is parsed there. That is a larger binary, more code in a program that faces the network, and more for `cargo geiger`. *Alternative:* R1 in a small crate of its own, which moves T06b's file (Q9).
 - *Option:* keep the slices and open one message at a time in the program. No change to merged code; 53 MB more, and a large message blocks all others while a slow server takes it. A fallback if the split turns out hard.
 - *Disk:* only the parcel, at most 64 MiB, inside the limits of SCR-005 (512 MiB for an account, 2 GiB in all). `edge-keyd`: 1,237 bytes for each question.
 
@@ -318,7 +322,7 @@ The frames:
 
 The length of *P* that fills each bucket: 2,827; 15,115; 64,267; 260,827; 1,047,067; 4,192,027; 16,771,867; 67,091,227. The largest valid *P* without padding has 52,455,580 bytes.
 
-**How it was run.** One script of about 110 lines, Python 3.13 with `cryptography` 43.0.3, called as `python3 -I`. Before it prints anything it must reproduce two values of SCR-107, R1 (1 byte, and 65,537 bytes), and `key`, `base_nonce` and the first `ct` of the pinned HPKE vector from its `shared_secret`. It opens its own body again and sees a changed byte and a cut byte refused. **It does not compute the KEM:** the shared secret is taken from the vector.
+**How it was run.** One script of about 110 lines, Python 3.13 with `cryptography` 43.0.3, called as `python3 -I`. Before it prints anything it must reproduce two values of SCR-107, R1 (1 byte, and 65,537 bytes), `key`, `base_nonce` and the first `ct` of the pinned HPKE vector from its `shared_secret`, and the 38-byte `SignLink` of SCR-084. It opens its own body again and sees a changed byte and a cut byte refused. **It does not compute the KEM:** the shared secret is taken from the vector.
 
 ## Text the spec gains
 
@@ -345,7 +349,7 @@ The length of *P* that fills each bucket: 2,827; 15,115; 64,267; 260,827; 1,047,
 | INV-5 | Each reader takes a budget, and no length reserves memory before it is checked |
 | INV-7 | No address, id of a message or key in a log |
 | INV-10 | The vault still sends only what a client sealed. The device's signature lets the edge see that |
-| INV-11 | No new exception; it rests on part b's reading |
+| INV-11 | Decision 8, **a question to the CEO** |
 
 The others are not touched (*judgment*).
 
@@ -355,7 +359,7 @@ The others are not touched (*judgment*).
 2. Each byte of the first 69 changed, one at a time: refused by the daemon with 3 or 4. A head of one message before the body of another: 16.
 3. The body: a chunk missing, twice, two changed places, cut at each border and one byte beside it, a byte too many, the last tag gone. *P* of 1 byte; a length prefix past the end and of 2⁶⁴−1; one byte of the padding not zero.
 4. Each limit of the statement at its edge and one above: 0, 1, 100 and 101 recipients; 254 and 255 bytes; a doubled recipient; a byte left over. The largest statement.
-5. Each line of decision 7 alone gives its code, and each pair of neighbours gives the lower line. After each refusal there is no parcel and no journal.
+5. Each line of decision 7 alone gives its code, and each pair of neighbours gives the earlier row. After each refusal there is no parcel and no journal.
 6. A device that is unknown, then a pair that has it: `NotYet`, then `Accepted`. A blocked device: 17. A device blocked between `Accepted` and the next attempt: undelivered, and no byte reached the server.
 7. The message signed under another account's device; with another `From`; with two `From` fields; with a `Bcc` field; with a `Sender` that differs.
 8. A signature made for one object of the registry never holds for another: device list, KeyBundle, statement, key record.
@@ -379,7 +383,7 @@ The others are not touched (*judgment*).
 | T24e4 | `edge-spool`: the pair and its folder; the record to the vault | T24e3, the card of part b that stores bundles |
 | T24e5 | `vault-core`: sends the list before the KeyBundle | T24e3, the card of part b that sends it |
 | T24e6 | `edge-out`: split `Question::read`, the client's source of pieces | nothing |
-| T24e7 | `edge-out`: the reader, the checks, the port, the first pass. Lines in `xtask/layers.txt` for `inkfold-pgp`, `inkfold-signed`, `inkfold-keybundle`, `inkfold-config` | T24c, T24e1 to T24e6, T13c2; the CEO's answer or the CTO's working reading |
+| T24e7 | `edge-out`: the reader, the checks, the port, the first pass. Lines in `xtask/layers.txt` for `inkfold-pgp`, `inkfold-signed`, `inkfold-keybundle`, `inkfold-config` | T24c, T24e1 to T24e6, T13c2; the CEO's answers or the CTO's working readings |
 
 The second pass is T24f's. The port's real answer comes with SCR-003 part b. T28 and T45 gain the folder.
 
@@ -389,6 +393,8 @@ The second pass is T24f's. The port's real answer comes with SCR-003 part b. T28
 |---|---|
 | SCR-005 | Line 2a; `NotYet` also for an unknown device; "What this needs", points 1 and 2, are answered but for the right to an address |
 | SCR-051, 057 | Two pairs of frames; code 4 on `0x14` |
+| SCR-084 | `0x16` and `0x96` on `keyd-spool`, and the budget of 1,424 for an answer |
+| SCR-074, part 2 | One more key with its date on standard input |
 | SCR-059, 075; T28, T45 | The folder `devices` in two views and in the deployment |
 | SCR-097 | Sealing is randomised |
 | SCR-098, O-2b | The need for `SMTPUTF8` comes from the statement; the client's message comes in pieces |
@@ -401,7 +407,7 @@ The second pass is T24f's. The port's real answer comes with SCR-003 part b. T28
 
 | # | Question | Recommended |
 |---|---|---|
-| Q1 | May cards be built on decision 3 before the CEO answers, with test keys? | Yes, as with SCR-107 |
+| Q1 | May cards be built on decisions 3 and 8 before the CEO answers, with test keys? | Yes, as with SCR-107 |
 | Q2 | Padding to the buckets | Yes |
 | Q3 | Field 9, `needs_smtputf8`, from the client | Yes |
 | Q4 | An unknown device waits instead of being refused | Yes |
@@ -409,12 +415,19 @@ The second pass is T24f's. The port's real answer comes with SCR-003 part b. T28
 | Q6 | `edge-out` locks its memory | Yes |
 | Q7 | The Directory's row as the right to send, for tests only | Yes, by SCR-003 part b |
 | Q8 | The mark of a member's own submission (SCR-004, O7) | **Later.** It can be written only by a program that ran these checks and seals the local copy. That is T24d, which has no accepted seal for `edge-out` yet |
+| Q9 | Where R1 lives for `edge-out`: `inkfold-pgp`, or a small crate of its own | `inkfold-pgp` first, and look at the binary in T24e7 (*judgment*, low) |
 
 ## For the CEO
 
-**One question. It is open; nothing here says that he agreed.**
+**Two questions. Both are open; nothing here says that he agreed.**
+
+1. INV-2:
 
 > "When a member sends a message, the edge must open it to pass it on. Our rule INV-2 says the edge's own keys live only in the key program. The long-lived key stays there. May the key program hand the sending program a key that opens that one message only, kept in memory and wiped after each try? Recommended: yes. Otherwise the program that guards all keys would have to read every outgoing message itself."
+
+2. INV-11:
+
+> "While a member is signed in, may the home server send that member's signed list of devices to the edge? The list has device numbers, public keys and dates, and no names. The edge needs it to refuse mail from a device that the member blocked. Recommended: yes. Without it the edge cannot tell who really sent a message."
 
 **To tell him:**
 
@@ -438,4 +451,4 @@ The second pass is T24f's. The port's real answer comes with SCR-003 part b. T28
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| | SCR-108 accepted, for building with disposable test keys only. **The reading of INV-2 is open with the CEO.** A submission is a small head, sealed to the weekly key and opened by `edge-keyd`, and a body in chunks that `edge-out` reads in parts. The device signs what it asks for. The signed device list goes to the edge before each KeyBundle. | CTO, under the CEO's delegation | 50 MB must open within B1.3, and without the checks any member can send as another (AF-05). | HPKE over the whole message; the list inside each submission. | |
+| | SCR-108 accepted, for building with disposable test keys only. **The readings of INV-2 and INV-11 are open with the CEO.** A submission is a small head, sealed to the weekly key and opened by `edge-keyd`, and a body in chunks that `edge-out` reads in parts. The device signs what it asks for. The signed device list goes to the edge before each KeyBundle. | CTO, under the CEO's delegation | 50 MB must open within B1.3, and without the checks any member can send as another (AF-05). | HPKE over the whole message; the list inside each submission. | |

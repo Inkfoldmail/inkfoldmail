@@ -250,7 +250,8 @@ fn a_configuration_with_seal_keys_cannot_start_yet() {
 fn inv_5_the_budget_is_16_items_of_4096_bytes() {
     let largest = input(&vec![vec![7; 4096]; 16]);
     assert_eq!(largest.len(), 65_600);
-    let bytes = read(piped(largest.clone()), BUDGET).unwrap();
+    // The type is what wipes it: a plain buffer does not compile here.
+    let bytes: Zeroizing<Vec<u8>> = read(piped(largest.clone()), BUDGET).unwrap();
     assert!(*bytes == largest);
     assert_eq!(items(&bytes, BUDGET).unwrap().len(), 16);
     // One byte more is seen, and what comes behind it is not taken.

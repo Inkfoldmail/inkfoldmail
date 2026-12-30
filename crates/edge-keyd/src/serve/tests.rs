@@ -30,6 +30,7 @@ mod sockets;
 mod uids;
 
 pub use dkim::{example as dkim_example, largest as largest_dkim};
+pub use handshake::shakes;
 
 /// More than any test needs. A test that waits this long has failed.
 const LONG: Duration = Duration::from_secs(10);
@@ -389,7 +390,7 @@ pub enum Reply {
     Closed,
 }
 
-const NOT_ALLOWED: Reply = Reply::Refused(1);
+pub const NOT_ALLOWED: Reply = Reply::Refused(1);
 const OVER_LIMIT: Reply = Reply::Refused(2);
 const WRONG_VALUE: Reply = Reply::Refused(3);
 const FAILED: Reply = Reply::Refused(4);

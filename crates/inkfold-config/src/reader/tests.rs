@@ -81,6 +81,8 @@ fn four_arrays_and_inline_tables_may_be_open_at_once() {
     // A closed one no longer counts.
     let row = |count: usize| (0..count).map(|n| format!("k{n} = {{a = {{}}}}\n"));
     assert_eq!(read(&row(20).collect::<String>()), None);
+    let lists = (0..20).map(|n| format!("[t{n}]\nedge_certificates = ['']\n"));
+    assert_eq!(read(&lists.collect::<String>()), None);
     assert_eq!(read("edge_certificates = [{a = {b = {}}}]"), None);
     assert_eq!(
         read("edge_certificates = [{a = {b = {c = {}}}}]"),

@@ -443,6 +443,15 @@ fn no_crate_turns_on_the_feature_of_the_fuzz_target() {
     assert!(seen > 30);
 }
 
+#[cfg(feature = "fuzzing")]
+#[test]
+fn the_step_of_the_fuzz_target_is_the_one_behind_the_signature() {
+    assert_eq!(parse_unsigned(TOML.as_bytes()), Ok(()));
+    assert_eq!(parse_unsigned(b"= ="), Err(Error::Shape));
+    let over = over_budget(TOML);
+    assert_eq!(parse_unsigned(over.as_bytes()), Err(Error::Budget));
+}
+
 proptest! {
     #[test]
     fn inv_8_no_input_stops_the_program(

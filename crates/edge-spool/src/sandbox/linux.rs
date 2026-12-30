@@ -2,8 +2,8 @@
 
 use landlock::{
     ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, LandlockStatus, NetPort,
-    PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError, RulesetStatus,
-    Scope, make_bitflags,
+    PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, RulesetError,
+    RulesetStatus, Scope, make_bitflags,
 };
 use libc::{c_int, c_long};
 use seccompiler::{
@@ -18,45 +18,51 @@ use super::{Abi, Refused, View};
 pub const FLOOR: ABI = ABI::V2;
 
 /// The rights in the root of the spool. `Refer` is the move, and no other path has it.
-const SPOOL: BitFlags<AccessFs> =
+pub const SPOOL: BitFlags<AccessFs> =
     make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile | Refer});
 /// The lock on the directory, a dead socket that goes, and the new one.
 const SOCKET: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ReadDir | RemoveFile | MakeSock});
 
 /// `unlisted` is what a call that is not in [`CALLS`] meets. Only a test chooses it.
 pub fn confine(view: &View<'_>, unlisted: SeccompAction) -> Result<Abi, Refused> {
-    let abi = restrict(view)?;
-    let filter = filter(unlisted).ok_or(Refused::NoFilter)?;
-    apply_filter(&filter).map_err(|_| Refused::NoFilter)?;
-    Ok(abi)
+    enforce(rules(view)?, unlisted)
 }
 
-fn restrict(view: &View<'_>) -> Result<Abi, Refused> {
+/// The view as rules, not in force yet. A test adds one of its own.
+pub fn rules(view: &View<'_>) -> Result<RulesetCreated, Refused> {
     let ruleset = handled().map_err(|_| Refused::NoLandlock)?;
     let open = |path| PathFd::new(path).map_err(|_| Refused::PathMissing);
     let (spool, socket) = (open(view.spool)?, open(view.socket)?);
     let keyd = view.keyd.map(open).transpose()?;
 
     let hard = CompatLevel::HardRequirement;
-    let status = (|| {
-        let mut ruleset = ruleset
-            .create()?
+    let rules = ruleset.create().and_then(|rules| {
+        let rules = rules
             .add_rule(PathBeneath::new(spool, SPOOL).set_compatibility(hard))?
             .add_rule(PathBeneath::new(socket, SOCKET).set_compatibility(hard))?
             .add_rule(NetPort::new(view.vault_port, AccessNet::ConnectTcp))?;
-        if let Some(keyd) = keyd {
-            ruleset = ruleset.add_rule(PathBeneath::new(keyd, AccessFs::ResolveUnix))?;
+        match keyd {
+            Some(keyd) => rules.add_rule(PathBeneath::new(keyd, AccessFs::ResolveUnix)),
+            None => Ok(rules),
         }
-        ruleset.restrict_self()
-    })()
-    .map_err(|_: RulesetError| Refused::NotInForce)?;
+    });
+    rules.map_err(|_| Refused::NotInForce)
+}
+
+pub fn enforce(rules: RulesetCreated, unlisted: SeccompAction) -> Result<Abi, Refused> {
+    let status = rules.restrict_self().map_err(|_| Refused::NotInForce)?;
     if status.ruleset == RulesetStatus::NotEnforced || !status.no_new_privs {
         return Err(Refused::NotInForce);
     }
-    version(&status.landlock).ok_or(Refused::NoLandlock)
+    // The second check of the floor. The first is the hard requirement in `handled`.
+    let abi = version(&status.landlock).ok_or(Refused::NoLandlock)?;
+    let filter = filter(unlisted).ok_or(Refused::NoFilter)?;
+    apply_filter(&filter).map_err(|_| Refused::NoFilter)?;
+    Ok(abi)
 }
 
-/// Everything that a kernel can refuse is refused, but for the rules. An error means a kernel below [`FLOOR`].
+/// Everything that a kernel can refuse is refused, but for the rules. The rights of [`FLOOR`], the move between
+/// directories among them, are a hard requirement: an error means a kernel below it.
 fn handled() -> Result<Ruleset, RulesetError> {
     Ruleset::default()
         .set_compatibility(CompatLevel::HardRequirement)
@@ -206,11 +212,12 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_set_robust_list, ANY),
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
-    // `socket` and `attempts`: streams only.
+    // `socket` and `attempts`: streams only, and of the protocol that each family has by itself. Landlock's rule on
+    // ports does not hold for another, such as MPTCP.
     (libc::SYS_socket, &[
-        &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM)],
-        &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM)],
-        &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM)],
+        &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
+        &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
+        &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
     ]),
     // `std` looks at a file with it if the C library is glibc.
     #[cfg(target_env = "gnu")]

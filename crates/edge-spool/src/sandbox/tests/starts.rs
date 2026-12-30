@@ -62,7 +62,7 @@ fn a_kernel_that_refuses_a_call_of_the_sandbox_is_no_start() {
     }
 }
 
-/// No kernel of a test has version 1, so this is the check alone.
+/// No kernel of a test has version 1, so this is the second check of the floor alone.
 #[test]
 fn landlock_1_is_not_enough() {
     let kernel = |effective_abi| {

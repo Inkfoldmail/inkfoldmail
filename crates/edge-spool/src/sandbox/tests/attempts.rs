@@ -99,6 +99,7 @@ fn attempt(what: &str, place: &Place) -> Attempt {
         "cut a record" => did(|| OpenOptions::new().write(true).open(stored)?.set_len(1)),
         "make a directory in the spool" => did(|| fs::create_dir(ready)),
         "link a file into the spool" => did(|| fs::hard_link(outside, ready)),
+        "link a record out" => did(|| fs::hard_link(stored, new)),
         "make a symbolic link" => did(|| symlink("nothing", ready)),
         "command a device" => did(|| {
             // It answers by `ioctl`.
@@ -154,7 +155,7 @@ fn outcome(what: &str, with: &[&str]) -> String {
 
 const EPERM: &str = "1";
 const EACCES: &str = "13";
-/// Landlock's answer to a move for which a right to move is missing.
+/// Landlock's answer to a move for which only the right to move is missing.
 const EXDEV: &str = "18";
 
 #[test]
@@ -183,17 +184,36 @@ fn a_path_outside_the_view_is_refused() {
     }
 }
 
-/// The right to move is on the spool alone (SCR-099, proposed).
+/// The right to move is on the spool alone (SCR-099, proposed). `EXDEV` is also the answer to a move between file
+/// systems, so each is done here without the sandbox too.
 #[test]
 fn no_file_moves_out_of_the_spool_or_into_it() {
+    // Every other right of the move is there, so only this one is missing.
+    for what in ["make a file outside", "remove a file outside"] {
+        assert_eq!(outcome(what, &[WRITABLE]), "done", "{what}");
+    }
+    for what in ["move a record out", "move a file in"] {
+        assert_eq!(outcome(what, &[WRITABLE]), EXDEV, "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+    // In the view as it is, the right to make a file there or to remove it is missing too.
     for what in [
         "move a record out",
         "move a file in",
         "move a record to the socket",
         "move a file from the socket in",
     ] {
-        let refused = outcome(what, &[]);
-        assert!([EACCES, EXDEV].contains(&&*refused), "{what}: {refused}");
+        assert_eq!(outcome(what, &[]), EACCES, "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+}
+
+/// The wall is the filter: the process ends, where Landlock would answer with an error.
+#[test]
+fn a_hard_link_is_held_by_the_filter() {
+    for what in ["link a file into the spool", "link a record out"] {
+        assert_eq!(outcome(what, &[]), "ended", "{what}");
+        assert_eq!(outcome(what, &[WRITABLE]), "ended", "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
     }
 }
@@ -232,7 +252,6 @@ fn a_call_that_is_not_on_the_list_ends_the_process() {
         "listen on tcp",
         "cut a record",
         "make a directory in the spool",
-        "link a file into the spool",
         "make a symbolic link",
         "command a device",
     ] {

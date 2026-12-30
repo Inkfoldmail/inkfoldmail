@@ -1,6 +1,18 @@
 # SCR-003: Domains and addresses. Part a: a domain, a first address, a second domain
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for building with disposable test keys and for test installs only. Not reviewed by a cryptographer.** The CTO read the whole text at `57211028`, after an independent Fable 5.2 check and its delta check (pull request 241), whose points are worked in. **The sentence for INV-11 is the CEO's and open; T32c7 waits for it.** `spec/SPEC.md`, `spec/system.sql`, `contracts.lock`, the other requests and the cards are not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for building with disposable test keys and for test installs only. Not reviewed by a cryptographer.** The CTO read the whole text at `57211028`, after an independent Fable 5.2 check and its delta check (pull request 241), whose points are worked in. **Ten places are changed since:**
+  - decision 1, the sentence on dots in a local part: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - decision 3, the names and the order of the refusals of `Founding`: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - decision 4, the point "Refusals": amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - decision 4, the two answers in the examples, now with four maps: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - "Part a changes SCR-106 as follows", what the first statement would delete without `used_at`: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - the same part, the SQL for an unused invite and the words for `remove_owner`: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - decision 3, the clause on a run of `init` that was stopped: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - decision 5, "a new invite" while the row is missing: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - test 1, the drawn addresses in place of "Proptest": amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - O7, the clause on the unit tests of `inkfold-tenancy`: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check.
+
+  **The sentence for INV-11 is the CEO's and open; T32c7 waits for it.** `spec/SPEC.md`, `spec/system.sql`, `contracts.lock`, the other requests and the cards are not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.5 (`system.db` version 5; what `login` is), B5.9 (two actions), B5.10 (`Domain/set`), B2.3 (one sentence), B4 (one row)
@@ -59,7 +71,7 @@ What the sources say: `login TEXT UNIQUE NOT NULL` (`SPEC:595`), so one login ex
 
 **No account column is added.** `login` is in B5.5 already, and `directory` holds no field of an account. The Directory's form on the edge, HMACs only, stays.
 
-**The check needs no new function.** The login is split at its one `@`. A login without `A-Z`, for which `row_key` of `inkfold-signed` gives an HMAC, is in the normal form (*read* in `crates/inkfold-signed/src/directory.rs`: it lowers letters, refuses a `+`, and changes nothing else).
+**The check needs no new function.** The login is split at its one `@`. A login without `A-Z`, for which `row_key` of `inkfold-signed` gives an HMAC, is in the normal form (*read* in `crates/inkfold-signed/src/directory.rs`: it lowers letters, refuses a `+`, and changes nothing else). **One condition is added to it:** a local part that begins or ends with a dot, or has two dots in a row, is refused like any other wrong form, because other servers may refuse such an address. `row_key` takes it, so the caller looks for it first.
 
 ### 2. Who may make what, and through which door
 
@@ -97,7 +109,8 @@ One transaction of `system.db` each. Nothing in an account's database, so no `in
 - **An invite may name a `pending` domain,** or no owner could exist before the first domain is active. Its address then has no row in the Directory yet: SCR-088 puts in an address "in an active domain" (`088:85`).
 - **Why the address goes with the invite.** The reference from `address` to `account` stops the removal (*run*: `FOREIGN KEY constraint failed`; with the address deleted first it works). `plan/status/T32c5.md` says so: "until then the reference stops the removal, and with it every new invite". No mail is lost: an account that was never active has sent no KeyBundle, so its mail got `451`.
 - **An address never passes to another account from one that was ever active.** After an offboarding its row stays `killed` (`073:113`) and its login taken, so a new invite for it is refused. **From an account that was never active it can:** the same login may be invited again under a new id. That is safe on the vault: only after the activation the device "makes the mailboxes and sends its first KeyBundle" (`070:104`), and until then the address's mail "gets `451`" (`088:85`), so there is no mail that could reach the wrong one. What the edge may still hold for the old id is SCR-004's.
-- **`init` run again is refused whole** as soon as the row of `directory`, a domain or an account is there, whatever its list says: the same names, others, more, or another owner. Nothing is added and nothing is silently ignored. A run that was stopped before that transaction left none of these rows, so it can be made again. `--new-owner-invite` (SCR-070, decision 9) takes a login in a domain that is there and makes none.
+- **`init` run again is refused whole** as soon as the row of `directory`, a domain or an account is there, whatever its list says: the same names, others, more, or another owner. Nothing is added and nothing is silently ignored. A run that was stopped before that transaction left none of these rows, so it can be made again; if `install` was written already, it goes on only with that same install, which `init` reads (how, T44e1 settles before its release). `--new-owner-invite` (SCR-070, decision 9) takes a login in a domain that is there and makes none.
+- **`Founding` refuses in this order, and writes nothing:** `Again`, the row of `directory`, a domain or an account is there; `Domains`, the list has no name or more than 20, a name of a wrong form, or a name twice; `Owner`, what a new invite is refused for, in SCR-101's order.
 - **One primary address for each account** is held by the database too: a partial unique index (decision 5).
 - **A row of `domain` is never deleted,** in part c neither: a domain that ends becomes `disabled`. The log names a domain by its number alone, and the number of a deleted last row could be given out again.
 - **Who computes the HMAC:** `inkfold-tenancy`, inside the transaction that reads the domains, with `row_key`. It passes **every** name in `domain`, whatever its state: the list only says which domains exist, so the HMAC is the same before and after `active` (*read*). The comment on `row_key` says that the names are "those that go into the Directory" and that the caller "neither stores nor logs" the text; the card corrects both. So a login and an HMAC that do not belong together cannot be stored. This needs `allow inkfold-tenancy inkfold-signed zeroize` in `xtask/layers.txt`, which puts the signature and hash crates under every crate that uses `inkfold-tenancy`. That is **the CTO's decision at G3**. *Alternative:* `vault-core` and `init` each compute it and hand over 32 bytes: no new line, but two callers must get it right, and `dir_key` leaves the crate more often.
@@ -105,7 +118,7 @@ One transaction of `system.db` each. Nothing in an account's database, so no `in
 ### 4. `Domain/set`
 
 - `create`: `{"name":"example.net"}`; the answer has `id` (the text of the number, as `Domain/get`) and `state`. `update`: the patch `{"state":"active"}` and nothing else. `destroy` is an unknown argument. The answer has the common form of SCR-061, 1.5, without a state. The call is refused from a web session like every administration call (SCR-082).
-- **Set errors,** the first that holds. `create`: `forbidden`; `overQuota` (20 domains are there); `invalidProperties` `["name"]` (its form, or it is taken). `update`: `forbidden`; `notFound`; `invalidProperties` `["state"]` (another word than `active`, or the domain is `disabled`). A domain that is `active` already is `updated`, without an entry.
+- **Refusals.** Who may not make the call gets `forbidden` for the whole call, and never as a set error. **Set errors,** the first that holds. `create`: `overQuota` (20 domains are there); `invalidProperties` `["name"]` (its form, or it is taken). `update`: `notFound`; `invalidProperties` `["state"]` (`pending` or `disabled` as the new state, or the domain is `disabled`). A word that is no state at all is `invalidArguments` for the whole call (SCR-061, 1.2). A domain that is `active` already is `updated`, without an entry.
 - **The form of a name** is the stricter of two rules, so that no domain is taken that the configuration refuses later: 1 to 253 bytes; at least two labels; each label 1 to 63 of `a-z 0-9 -`, not starting or ending with `-` and not starting with `xn--`; the last one not of digits only. (*Read:* `host_name` in `crates/inkfold-config/src/fields.rs`; `088:38`.) Capital letters are refused and not lowered.
 - **`active` is the owner's word.** The call checks neither `doctor` nor the DNS nor the configuration. SCR-086: "No program believes another program's word for it."
 - **Three rows more in the table** of SCR-073, change 2: owner *all*, admin *none*, member *none*.
@@ -114,13 +127,13 @@ One transaction of `system.db` each. Nothing in an account's database, so no `in
 ["Domain/set",{"accountId":"install","create":{"d":{"name":"example.net"}}},"a4"]
 ```
 ```json
-["Domain/set",{"accountId":"install","created":{"d":{"id":"2","state":"pending"}},"notCreated":{}},"a4"]
+["Domain/set",{"accountId":"install","created":{"d":{"id":"2","state":"pending"}},"notCreated":{},"updated":{},"notUpdated":{}},"a4"]
 ```
 ```json
 ["Domain/set",{"accountId":"install","update":{"2":{"state":"active"}}},"a5"]
 ```
 ```json
-["Domain/set",{"accountId":"install","updated":{"2":null},"notUpdated":{}},"a5"]
+["Domain/set",{"accountId":"install","created":{},"notCreated":{},"updated":{"2":null},"notUpdated":{}},"a5"]
 ```
 
 **Left out, on purpose:** removing a domain and `disabled`. *The cost:* a name typed wrongly stays in the list as `pending` and takes one of the 20 places until part c. It reaches neither the edge nor the DNS. The same holds for a wrong name given to `init`; if it was the only one, the owner's own login has it too, and the operator does better to begin again with an empty data directory (*worked out*).
@@ -139,7 +152,7 @@ CREATE UNIQUE INDEX address_primary ON address(account_uuid) WHERE kind='primary
 
 - *Run:* a second row, 31 bytes, a text of 32 characters and −1 are refused. A second primary address of one account is refused, an alias beside the primary one is taken.
 - **The migration to version 5 makes the table and no key.** No accepted text says who makes `dir_key`: SCR-088 has that "The vault holds `dir_key` in any case" (`088:76`), and T17d waits for "the store of `dir_key`" (`088:279`). **`init` alone (O7)** draws the 32 bytes, from the operating system's random source, and writes the row in its one transaction.
-- **While the row is missing,** an invite, `Domain/set` and the Directory's writer end in a server failure (`serverFail`; for the writer an alert and no Directory), and nothing is written. It is never `invalidProperties` `["login"]`, which would look like a taken login. A caller without the right still gets `forbidden`. **No program makes a new key because it found none:** with another key every stored HMAC is wrong, and the edge would refuse all mail with `550`.
+- **While the row is missing,** a new invite, `Domain/set` and the Directory's writer end in a server failure (`serverFail`; for the writer an alert and no Directory), and nothing is written. It is never `invalidProperties` `["login"]`, which would look like a taken login. A caller without the right still gets `forbidden`. **No program makes a new key because it found none:** with another key every stored HMAC is wrong, and the edge would refuse all mail with `550`.
 - **The type for the writer:** `Routes` (a proposed name), made from a `SystemDb`: it gives `dir_key`, the active names and the rows, and raises `last_version`. One line, `names inkfold-tenancy Routes vault-core`; the CTO's with the other.
 - `last_version` is raised and on disk **before** a Directory with that version is sent (T17d).
 - **The content of the Directory does not change.** `domains` are the names in state `active`; `entries` are the rows that `088:85` names. With no active domain, or none with an address, nothing is issued. After a restore nothing is issued until an owner has confirmed the addresses (`078:113`); how he does that is not in part a.
@@ -239,7 +252,7 @@ DELETE FROM account WHERE uuid=?1 AND state='invited'
   AND NOT EXISTS(SELECT 1 FROM address AS d WHERE d.account_uuid=?1);
 ```
 
-**The guard is the conditions, and each of the first three statements has all three:** the account is `invited`, its invite is used, and it has no address of another kind. Without `invited` or `used_at` in the first one, an active member's address would be deleted.
+**The guard is the conditions, and each of the first three statements has all three:** the account is `invited`, its invite is used, and it has no address of another kind. Without `invited` in the first one, an active member's address would be deleted. Without `used_at` it would take the address of an invited account whose invite is unused, not an active member's.
 
 *Run,* each case without any rollback; the counts are those of `address`, `device_index`, `invite`, `account`:
 
@@ -255,6 +268,23 @@ DELETE FROM account WHERE uuid=?1 AND state='invited'
 
 **For an unused invite** the statement on `address` comes first in `remove_unused`. It and the one on `invite` ask that `used_at` is empty, that the account is `invited`, that no device has joined and that there is no address of another kind (*run* for the clean-up: an account with an alias stays whole and holds up nothing). When `destroy` calls it, the same counts are asked for. No `invited` account has another address in any case; part c keeps that.
 
+The two statements (*run*; `{which}` is `expires<=?1` for the clean-up and `account_uuid=?1` for the withdrawal; table names shortened), then `DELETE FROM account WHERE uuid=?1` for each id that the second one returns:
+
+```sql
+DELETE FROM address WHERE kind='primary' AND account_uuid IN(
+  SELECT i.account_uuid FROM invite AS i WHERE i.{which} AND i.used_at IS NULL
+    AND EXISTS(SELECT 1 FROM account AS a WHERE a.uuid=i.account_uuid AND a.state='invited')
+    AND NOT EXISTS(SELECT 1 FROM device_index AS d WHERE d.account_uuid=i.account_uuid)
+    AND NOT EXISTS(SELECT 1 FROM address AS x WHERE x.account_uuid=i.account_uuid AND x.kind<>'primary'));
+DELETE FROM invite AS i WHERE i.{which} AND i.used_at IS NULL
+    AND EXISTS(SELECT 1 FROM account AS a WHERE a.uuid=i.account_uuid AND a.state='invited')
+    AND NOT EXISTS(SELECT 1 FROM device_index AS d WHERE d.account_uuid=i.account_uuid)
+    AND NOT EXISTS(SELECT 1 FROM address AS x WHERE x.account_uuid=i.account_uuid AND x.kind<>'primary')
+  RETURNING account_uuid;
+```
+
+The clean-up asks for no count, so an invited account without an address goes as before; the withdrawal asks for exactly one row of each. `remove_owner` deletes `address` where `kind='primary'`, then `device_index`, `invite`, `account`, without these conditions: its guard is the check, in the same transaction, that no account is anything but `invited`.
+
 **Card T32c7** (pull request 228, read at `0771d336`) changes with it, there and not here:
 
 - **Waits:** the new card in `inkfold-tenancy` too, because "exactly one row of `address`" holds only once an invite makes one.
@@ -267,7 +297,7 @@ DELETE FROM account WHERE uuid=?1 AND state='invited'
 
 ## Tests that the build cards must carry
 
-1. **Logins.** `anna@example.org` and `anna@example.net`: two accounts. Refused, and no row changes: `anna`, `Anna@example.org`, `anna+x@example.org`, `anna@other.example`, `anna@`, `@example.org`, two `@`, 255 bytes, a letter outside ASCII. 254 bytes are taken. Proptest: a stored login and its `hmac_addr` always agree with `row_key`, and the edge's lookup finds it.
+1. **Logins.** `anna@example.org` and `anna@example.net`: two accounts. Refused, and no row changes: `anna`, `Anna@example.org`, `anna+x@example.org`, `anna@other.example`, `anna@`, `@example.org`, two `@`, 255 bytes, a letter outside ASCII. 254 bytes are taken. Over many drawn addresses (a proptest, or a small generator with a fixed start): a stored login and its `hmac_addr` always agree with `row_key`, and the edge's lookup finds it.
 2. **An invite and its address are there together or not at all,** with a crash at each step. Withdrawn, run out, `remove_owner`: all three rows are gone, and the same login can be invited again. An invite in a `pending` domain: after `active` the edge's lookup finds that row. An `active` account's address stays in each case.
 3. **Who:** `Domain/set` by owner, administrator, member, a suspended owner, a revoked device: `inv_11_…`, `inv_4_…`. Each reserved name invited by an administrator (`forbidden`) and by an owner (taken).
 4. **Domains:** the 20th is taken and the 21st `overQuota`; two owners who add the 20th at once: one wins; a taken name; each wrong form; `active` twice: one entry; `disabled` in a patch: refused.
@@ -305,7 +335,7 @@ O1 to O6 after the check, O7 to O9 after the delta check.
 | **O4** | 7 `dkim` entries (`074:72`, for a test install; the code, for all) against 20 domains (`SPEC:62`, `088:38`) | 20 for the product, and the test keys' input keeps its own bound (decision 6). *Judgment*, high |
 | **O5** | The web login. `082:122` shows `"login":"alice"`, and a login is "Compared byte by byte" (`joining.rs`). A member who types a capital letter is unknown | The server goes on comparing bytes. **Clients lower the ASCII letters `A` to `Z` and nothing else, never by the platform's locale** (a Turkish `I` would become a letter outside ASCII): on the web page, where an invite is typed, and where `init` asks. A sentence in the card of each |
 | **O6** | `T12c4` is held "only when SCR-003 and SCR-004 are accepted" (`plan/tasks/T12.md`, OP-28), and without it no message is stored | From this request it needs two points, **owed before T12c4**: the replies to refused content (T12, OP-8) and how the guard gets a whole message that the edge must not hold (T12, OP-7). SCR-107 (proposed) answers both (O9). The share of a network (T14, OP-11; finding R-27) is ruled away for the first test install: no shares until T14c2 |
-| **O7** | Who writes the first row of `directory`. No accepted text names the maker of `dir_key` (decision 5) | `init` alone (`Founding`): the first owner's address needs the key in the same transaction, and there is then one maker. **The test harness makes its install through `Founding` too,** never by raw SQL. A file of version 4 that already has an install gets no key and is made anew. No program on `main` can make such an install outside a test (*read*: only `Founding` writes `install`, and nothing calls it), so nothing is lost. *Not taken:* `vault-core` at its start, if the row is missing: it would hide a lost row |
+| **O7** | Who writes the first row of `directory`. No accepted text names the maker of `dir_key` (decision 5) | `init` alone (`Founding`): the first owner's address needs the key in the same transaction, and there is then one maker. **The test harness makes its install through `Founding` too,** never by raw SQL. That is said of a test install (T31): the unit tests of `inkfold-tenancy` may put rows in by raw SQL, the row of `directory` only where a test needs it alone. A file of version 4 that already has an install gets no key and is made anew. No program on `main` can make such an install outside a test (*read*: only `Founding` writes `install`, and nothing calls it), so nothing is lost. *Not taken:* `vault-core` at its start, if the row is missing: it would hide a lost row |
 | **O8** | **Who makes the vault's Directory key.** "`vault-core` holds the private half" (`088:116`), and the public half stands in the signed configuration. No text says who makes it or where it rests, and decision 5 gives it no place | **A test install:** it comes on standard input, with T17d (`074:78`). **A real install:** a request of its own, together with O-31, which is the CEO's before real mail. The natural maker is `init` on the vault, because the public half must be there before the owner signs the configuration |
 | **O9** | **Staging for the first message.** Card T14, OP-14, gives it to SCR-001 and to this request; SCR-004, part a (pull request 240, proposed), names it in O11 | A request of its own: **SCR-107** (pull request 244, proposed). It also answers T12, OP-7, OP-8 and the part of OP-24 on the end of a message |
 

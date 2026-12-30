@@ -76,3 +76,14 @@ pub(super) fn update_quota(conn: &Connection, sql: &str, value: i64) -> Result<b
         Err(error) => Err(error),
     }
 }
+
+/// Takes `size` off what is used.
+pub(super) fn give_back(conn: &Connection, size: i64) -> Result<(), StoreError> {
+    let sql = "UPDATE quota SET used_bytes = used_bytes - ?1 WHERE id = 1";
+    if update_quota(conn, sql, size)? {
+        Ok(())
+    } else {
+        // The account was charged for less than it holds.
+        Err(StoreError::Database(ffi::SQLITE_CONSTRAINT_CHECK))
+    }
+}

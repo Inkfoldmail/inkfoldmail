@@ -60,7 +60,7 @@ jobs:
       - name: Build inkfold-evp without its feature tls
         run: cargo build --locked --package inkfold-evp --no-default-features
 
-      - run: cargo test --locked --doc --package inkfold-config # nextest runs no compile-fail example (card T27c1)
+      - run: cargo test --locked --doc --package inkfold-config --package inkfold-authsvc # nextest runs no compile-fail example (card T27c1)
 
   # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
   # A pull request needs both jobs.
@@ -220,6 +220,23 @@ jobs:
           install --mode 0755 "$binary" /tmp/edge-smtpd-tests
           sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # The program itself. Root writes the files of a host, and `setpriv` gives the UID and the capability. One run for
+      # each test, because they share these files.
+      - name: Start edge-smtpd on port 25 with real UIDs (card T12c5a)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-smtpd --test start --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          for test in inv_1_port_25_is_held_without_listening_and_the_capability_is_gone \
+            a_high_port_needs_no_capability_and_runs_the_same_code \
+            port_25_without_the_capability_is_a_refusal \
+            inv_8_a_configuration_that_is_refused_binds_nothing \
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration; do
+            sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+              "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
+            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+          done
 
       # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.
       - name: Read the deepest configuration (card T27c1)

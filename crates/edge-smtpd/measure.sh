@@ -59,20 +59,15 @@ try() { # what
 }
 L=crates/edge-smtpd/src/sandbox/linux.rs
 S=crates/edge-smtpd/src/sandbox.rs
-plant $L "= 0o2000_1103" "= 0"; try "no condition on open and openat"
-plant $L "= 0o2000_1103" "= 0o2000_0103"; try "O_TRUNC left out of the mask"
-plant $L "= 0o2000_1103" "= 0o1103"; try "the own bit of O_TMPFILE left out of the mask"
-plant $L "    (libc::SYS_close, ANY)," "    (libc::SYS_close, ANY), (libc::SYS_memfd_create, ANY),"; try "memfd_create on the list"
 sed -i 's/(2, WHOLE, libc::IPPROTO_TCP)/(2, WHOLE, 0)/' $L; try "TCP with the protocol 0"
-plant $L "    (libc::SYS_bind, ANY)," ""; try "bind left out"
-plant $L "    (libc::SYS_setsockopt, &[&[(1, WHOLE, libc::IPPROTO_TCP), (2, WHOLE, libc::TCP_NODELAY)]])," ""; try "setsockopt left out"
-plant $L "    (libc::SYS_shutdown, ANY)," ""; try "shutdown left out"
-plant $L "PathBeneath::new(place, AccessFs::ReadFile)" "PathBeneath::new(place, AccessFs::ReadFile | AccessFs::ReadDir | AccessFs::WriteFile | AccessFs::MakeReg | AccessFs::MakeSock)"; try "more rights in the view"
-plant $L "AccessNet::{BindTcp | ConnectTcp | ConnectSendUdp}" "AccessNet::{ConnectTcp | ConnectSendUdp}"; try "Landlock does not look at the binding of a TCP port"
+for call in bind setsockopt shutdown writev; do sed -i "/^    (libc::SYS_$call, /d" $L; try "$call left out"; done
 plant $L "let rules = rules.add_rule(NetPort::new(view.dns_port, DNS))?;" "let _ = (view.dns_port, DNS, NetPort::new(1, DNS));"; try "no rule for the port of the DNS"
 plant $L "open(&keyd)?]" "{ let _ = keyd; open(&spool)? }]"; try "a missing third place is not seen"
-plant $S "seccompiler::SeccompAction::KillProcess" "seccompiler::SeccompAction::Log"; try "the entry only logs"
-plant $S "    std::panic::set_hook(Box::new(write_panic));" "    let _ = write_panic;"; try "no hook"
-plant $S "if !linux::one_thread(" "if false \&\& !linux::one_thread("; sed -i 's/\\&/\&/g' $S; try "the threads are not counted"
-plant $S "6..=8 =>" "6..=7 =>"; plant $S "9 => warn" "8..=9 => warn"; try "the line of ABI 8 is that of 9"
+plant $S "    linux::confine(view, seccompiler::SeccompAction::KillProcess)" "    let _ = linux::confine; let _ = view; Ok(Abi(8))"
+start=$(build --test start "${musl[@]}")
+if [ -z "$start" ]; then echo "DOES NOT BUILD"; grep -m3 -A6 '^error' build.err; else
+  echo "--- the program does not confine itself: the start test of the step before"
+  sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' "$start" --ignored --exact tests::a_high_port_needs_no_capability_and_runs_the_same_code 2>&1 | grep -E '^test |left:|right:|panicked'
+fi
+git checkout -q -- crates/edge-smtpd/src
 echo "=== end"

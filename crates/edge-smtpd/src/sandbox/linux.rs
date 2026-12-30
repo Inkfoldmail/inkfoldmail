@@ -239,6 +239,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     #[cfg(target_env = "gnu")]
     (libc::SYS_statx, ANY),
     (libc::SYS_write, ANY),
+    // The resolver over TCP: a question behind its length.
+    (libc::SYS_writev, ANY),
 ];
 
 type Rules = BTreeMap<c_long, Vec<SeccompRule>>;

@@ -46,12 +46,13 @@ pub fn daemon(root: &Path) {
         path: root.join(SPOOL).join("socket"),
         uid: env::var(SPOOL_UID).unwrap().parse().unwrap(),
     };
+    // Before the sandbox: the program itself never asks for this, so the call is not on the list.
+    println!("\nport {}", socket.local_addr().unwrap().port());
     let abi = confine(root, dns);
     inkfold_obs::log_to_stderr("edge-smtpd").unwrap();
     if let Some(abi) = abi {
         abi.log();
     }
-    println!("\nport {}", socket.local_addr().unwrap().port());
 
     let mut builder = tokio::runtime::Builder::new_current_thread();
     let runtime = builder.enable_all().build().unwrap();

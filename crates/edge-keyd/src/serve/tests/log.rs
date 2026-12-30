@@ -23,21 +23,28 @@ impl Write for Capture {
 }
 
 /// The sink belongs to the whole process, so the lines of other tests may be in it too.
-fn capture() {
+pub fn capture() {
     static INSTALLED: OnceLock<()> = OnceLock::new();
     INSTALLED.get_or_init(|| assert!(inkfold_obs::log_to("edge-keyd", Capture).is_ok()));
 }
 
-fn output() -> String {
+pub fn output() -> String {
     String::from_utf8(lock(&OUTPUT).clone()).unwrap()
 }
 
 /// Eight of the same byte, as it would show in a list, in hexadecimal, or as it is.
 fn assert_not_in(text: &str, byte: u8) {
-    let raw = char::from(byte).to_string().repeat(8);
+    assert_bytes_not_in(text, &[byte; 8]);
+}
+
+/// The same for bytes that differ.
+pub fn assert_bytes_not_in(text: &str, bytes: &[u8]) {
+    let raw: String = bytes.iter().copied().map(char::from).collect();
     let escaped = raw.escape_default().to_string();
-    let list = [byte.to_string().as_str(); 8].join(", ");
-    let hex = format!("{byte:02x}").repeat(8);
+    let list: Vec<_> = bytes.iter().map(u8::to_string).collect();
+    let list = list.join(", ");
+    let hex: Vec<_> = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    let hex = hex.concat();
     for form in [raw, escaped, list, hex.to_uppercase(), hex] {
         assert!(!text.contains(&form), "{form:?} is in {text}");
     }
@@ -65,14 +72,22 @@ fn inv_7_a_line_for_each_kind_of_refusal_and_no_secret() {
     refuse(ok(), as_edge_out, &good);
     refuse(ok(), |settings| settings.sign_tls_requests = 0, &good);
     refuse(ok(), |_| {}, &frame(0x0807, &HASH));
-    refuse(ok(), |_| {}, &seal_frame(EPOCH));
+    refuse(ok(), without_a_seal_key, &seal_frame(EPOCH));
     let fails = FakeAudit {
         fails: true,
         ..ok()
     };
     refuse(fails, |_| {}, &good);
-    let daemon = Daemon::new(settings(71), P256.load(7), no_domains(), IpcFrames, ok()).unwrap();
-    daemon.admit(None);
+    let daemon = Daemon::new(
+        settings(71),
+        P256.load(7),
+        seal_key(),
+        no_domains(),
+        IpcFrames,
+        ok(),
+    )
+    .unwrap();
+    daemon.admit(Some(Role::EdgeSmtpd), None);
     // A signature is given, and then a line is written.
     let key = TlsKey::with(Box::new(FakeSigner::default()));
     let running = start_with(IpcFrames, key, ok(), |_| {});
@@ -113,8 +128,14 @@ fn inv_7_no_debug_text_holds_a_hash_or_a_signature() {
         format!("{request:?}"),
         "SignTls { scheme: 1027, transcript_hash: [redacted] }"
     );
-    let request = Request::SignSeal { seal_epoch: 6 };
-    assert_eq!(format!("{request:?}"), "SignSeal { seal_epoch: 6 }");
+    let request = Request::SignSeal {
+        seal_epoch: 6,
+        digest: Redacted::new(HASH),
+    };
+    assert_eq!(
+        format!("{request:?}"),
+        "SignSeal { seal_epoch: 6, digest: [redacted] }"
+    );
     let answer = Answer::TlsSignature(Redacted::new(FAKE_SIGNATURE.to_vec()));
     assert_eq!(format!("{answer:?}"), "TlsSignature([redacted])");
 }
@@ -187,10 +208,19 @@ fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
         settings.audit_deadline = Duration::from_millis(20);
         let audit = FakeAudit::at_first([act]);
         let kept = Arc::clone(&audit.kept);
-        let daemon =
-            Arc::new(Daemon::new(settings, P256.load(7), no_domains(), IpcFrames, audit).unwrap());
+        let daemon = Arc::new(
+            Daemon::new(
+                settings,
+                P256.load(7),
+                seal_key(),
+                no_domains(),
+                IpcFrames,
+                audit,
+            )
+            .unwrap(),
+        );
         for _ in 0..refusals {
-            assert!(daemon.admit(Some(1)).is_none());
+            assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(1)).is_none());
         }
         runtime().block_on(async {
             let mut writer = JoinSet::new();
@@ -204,7 +234,7 @@ fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
                 // Another caller, so that the first count stays as it is. Its entry comes when that of the first has
                 // ended.
                 while !(kept(1) && kept(2)) {
-                    daemon.admit(Some(2));
+                    daemon.admit(Some(Role::EdgeSmtpd), Some(2));
                     sleep(Duration::from_millis(1)).await;
                 }
             };
@@ -229,17 +259,20 @@ fn the_end_of_the_writing_task_is_logged_behind_another_line() {
     let daemon = Daemon::new(
         settings(u32::MAX - 2),
         P256.load(7),
+        seal_key(),
         no_domains(),
         IpcFrames,
         audit,
     );
     let daemon = Arc::new(daemon.unwrap());
-    assert!(daemon.admit(Some(1)).is_none() && daemon.admit(Some(2)).is_none());
+    for uid in [1, 2] {
+        assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(uid)).is_none());
+    }
     let path = new_path();
     runtime().block_on(async {
         let listener = UnixListener::bind(&path).unwrap();
         let mut serving = JoinSet::new();
-        serving.spawn(async move { serve(listener, daemon).await });
+        serving.spawn(async move { serve(listener, Some(Role::EdgeSmtpd), daemon).await });
         let logged = async {
             while output().matches(LINE).count() == before {
                 UnixStream::connect(&path).await.unwrap();
@@ -272,6 +305,7 @@ fn polls_with(accept_pause: Duration, time: Duration) -> usize {
     let daemon = Daemon::new(
         settings,
         P256.load(7),
+        seal_key(),
         no_domains(),
         IpcFrames,
         FakeAudit::default(),
@@ -280,7 +314,7 @@ fn polls_with(accept_pause: Duration, time: Duration) -> usize {
     let mut polls = 0;
     runtime().block_on(async {
         let listener = UnixListener::from_std(broken_listener()).unwrap();
-        let mut serving = pin!(serve(listener, daemon));
+        let mut serving = pin!(serve(listener, Some(Role::EdgeSmtpd), daemon));
         let counted = poll_fn(|context| {
             polls += 1;
             if polls == ENOUGH {

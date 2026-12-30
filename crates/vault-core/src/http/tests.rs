@@ -1,6 +1,7 @@
 //! Real requests: a listener on loopback, and a client that writes and compares raw bytes. Every expected byte is
 //! typed from SCR-060 and card T20c1, and none is taken from the code.
 
+mod api;
 mod bodies;
 mod ceiling;
 mod fakes;
@@ -14,6 +15,7 @@ use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::Duration;
 
+use inkfold_jmap::BaseAddress;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
@@ -28,7 +30,14 @@ const PROBLEM: (&str, &str) = ("content-type", "application/problem+json");
 fn on_loopback<T>(work: impl Future<Output = T>) -> T {
     let mut builder = tokio::runtime::Builder::new_current_thread();
     let runtime = builder.enable_all().build().unwrap();
-    runtime.block_on(async { timeout(Duration::from_mins(1), work).await.unwrap() })
+    runtime.block_on(async {
+        let done = timeout(Duration::from_mins(1), work).await;
+        done.expect("the test took longer than a minute")
+    })
+}
+
+fn base() -> BaseAddress {
+    BaseAddress::new("https://vault.example.org").unwrap()
 }
 
 /// A vault that listens, with fakes behind its traits.
@@ -51,7 +60,7 @@ impl Vault {
     async fn on(world: Arc<World>, store: impl Store, limits: Limits) -> Self {
         let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = bound.local_addr().unwrap();
-        let settings = Settings::new("https://vault.example.org".into(), limits).unwrap();
+        let settings = Settings::new(base(), limits).unwrap();
         tokio::spawn(listen(
             bound,
             settings,
@@ -118,7 +127,8 @@ impl Client {
     async fn reply(&mut self) -> Reply {
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
-            head.push(self.0.read_u8().await.unwrap());
+            let byte = self.0.read_u8().await;
+            head.push(byte.expect("the connection ended before a whole answer"));
         }
         let head = String::from_utf8(head).unwrap();
         let mut lines = head.trim_end().split("\r\n");

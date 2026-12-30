@@ -21,7 +21,10 @@ fn call(socket: PathBuf, uid: u32) {
         entries: Arc::default(),
         kept: Arc::default(),
     };
-    let mut client = running.connect();
+    let mut client = match uid {
+        OUT => Client::connect(&running.other()),
+        _ => running.connect(),
+    };
     // The file belongs to root, so its `Drop` must not run.
     std::mem::forget(running);
     match uid {
@@ -59,7 +62,9 @@ fn each_real_uid_gets_what_its_role_may_have() {
         settings.edge_out.uid = OUT;
     });
     assert_eq!(running.mine, 0, "this test needs root");
-    fs::set_permissions(&running.path, fs::Permissions::from_mode(0o666)).unwrap();
+    for path in [&running.path, &running.other()] {
+        fs::set_permissions(path, fs::Permissions::from_mode(0o666)).unwrap();
+    }
     for uid in [SMTPD, OUT, NOBODY] {
         let child = Command::new(std::env::current_exe().unwrap())
             .args([NAME, "--exact", "--ignored"])

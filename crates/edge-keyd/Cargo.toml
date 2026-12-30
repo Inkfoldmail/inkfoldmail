@@ -8,8 +8,12 @@ publish.workspace = true
 aws-lc-rs = { version = "1.20.0", default-features = false, features = ["aws-lc-sys"] }
 inkfold-evp = { path = "../inkfold-evp" }
 inkfold-obs = { path = "../inkfold-obs" }
+inkfold-signed = { path = "../inkfold-signed" }
 rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs"] }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "net", "rt", "time"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "=1.1.6", default-features = false, features = ["mm", "process"] }
 
 [dev-dependencies]
 inkfold-authcheck = { path = "../inkfold-authcheck" }

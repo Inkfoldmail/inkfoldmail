@@ -124,19 +124,19 @@ impl Place {
     }
 
     fn sql(&self, sql: &str) {
-        let conn = inkfold_tenancy::open(&self.database()).unwrap();
+        let conn = inkfold_tenancy::open_database(&self.database()).unwrap();
         conn.execute_batch(sql).unwrap();
     }
 
     fn count(&self, table: &str) -> i64 {
-        let conn = inkfold_tenancy::open(&self.database()).unwrap();
+        let conn = inkfold_tenancy::open_database(&self.database()).unwrap();
         let sql = format!("SELECT count(*) FROM {table}");
         conn.query_row(&sql, [], |row| row.get(0)).unwrap()
     }
 
     /// No call of `inkfold-authsvc` stores a first record yet (T37).
     fn store_record(&self, account: AccountId, record: &[u8]) {
-        let conn = inkfold_tenancy::open(&self.database()).unwrap();
+        let conn = inkfold_tenancy::open_database(&self.database()).unwrap();
         let sql = "INSERT OR REPLACE INTO credential(account_uuid, record) VALUES(?1, ?2)";
         conn.execute(sql, (account.0, record)).unwrap();
     }
@@ -420,6 +420,7 @@ fn got(bytes: &[u8]) -> Got {
         AuthToCore::PasswordAnswer(response) => {
             Got::PasswordAnswer(Box::new(response.as_flattened().try_into().unwrap()))
         }
+        AuthToCore::Recovery(_) => panic!("no question is answered with it before T22d6"),
         AuthToCore::Wait(wait) => Got::Wait(wait.seconds),
         AuthToCore::Refused(code) => Got::Refused(code.into()),
     }

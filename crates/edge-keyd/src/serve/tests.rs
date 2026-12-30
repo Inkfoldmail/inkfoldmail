@@ -4,7 +4,7 @@ use std::collections::VecDeque;
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::MetadataExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::thread;
 
@@ -25,15 +25,39 @@ mod log;
 mod order;
 mod properties;
 mod refused;
+mod seals;
+mod sockets;
 mod uids;
+
+pub use dkim::{example as dkim_example, largest as largest_dkim};
 
 /// More than any test needs. A test that waits this long has failed.
 const LONG: Duration = Duration::from_secs(10);
-const HASH: [u8; 32] = [9; 32];
+pub const HASH: [u8; 32] = [9; 32];
 /// The scheme of [`P256`].
-const SCHEME: u16 = 0x0403;
+pub const SCHEME: u16 = 0x0403;
 /// The epoch of the daemon's edge seal.
 const EPOCH: u32 = 5;
+/// The install and the disposable seal key of SCR-089, "Worked example".
+const INSTALL: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+const SEAL_SEED: [u8; 32] = [5; 32];
+
+/// The private seal key that fits [`settings`].
+#[expect(clippy::unnecessary_wraps, reason = "as `Daemon::new` takes it")]
+pub fn seal_key() -> Option<Box<SigningKey>> {
+    Some(Box::new(SigningKey::from_seed(&SEAL_SEED)))
+}
+
+/// A list with the public half of each seed.
+fn seal_keys(seeds: &[(u32, [u8; 32])]) -> SealKeys {
+    let public = |&(epoch, seed)| (epoch, SigningKey::from_seed(&seed).public_half());
+    SealKeys::new(&seeds.iter().map(public).collect::<Vec<_>>()).unwrap()
+}
+
+/// `start_at` then gives the daemon no private key either.
+fn without_a_seal_key(settings: &mut Settings) {
+    settings.seal_keys = seal_keys(&[]);
+}
 
 /// Reads as [`IpcFrames`] and never gets an answer out.
 struct NeverAnswers;
@@ -57,7 +81,7 @@ impl Frames for NeverAnswers {
     }
 }
 
-fn frame(scheme: u16, hash: &[u8]) -> Vec<u8> {
+pub fn frame(scheme: u16, hash: &[u8]) -> Vec<u8> {
     written(&SessionToKeyd::SignTls(SignTls {
         scheme,
         transcript_hash: hash,
@@ -67,6 +91,12 @@ fn frame(scheme: u16, hash: &[u8]) -> Vec<u8> {
 fn seal_frame(seal_epoch: u32) -> Vec<u8> {
     let digest = HASH;
     written(&SessionToKeyd::SignSeal(SignSeal { seal_epoch, digest }))
+}
+
+/// The seal that the daemon of [`settings`] owes for a digest, made by `inkfold-signed`.
+fn seal_of(digest: &[u8; 32]) -> Reply {
+    let (key, epoch) = (seal_key().unwrap(), NonZeroU32::new(EPOCH).unwrap());
+    Reply::Seal(seal::sign(&key, &INSTALL, epoch, digest).unwrap())
 }
 
 fn written(request: &SessionToKeyd<'_>) -> Vec<u8> {
@@ -170,7 +200,7 @@ impl Signer for FakeSigner {
 }
 
 /// The settings of a daemon to which this process is `edge-smtpd`. `mine` is its UID.
-fn settings(mine: u32) -> Settings {
+pub fn settings(mine: u32) -> Settings {
     let role = |uid| RoleSettings {
         uid,
         connections: 8,
@@ -182,7 +212,8 @@ fn settings(mine: u32) -> Settings {
         sign_tls_requests: 1_000_000,
         sign_seal_requests: 1_000_000,
         sign_dkim_requests: 1_000_000,
-        seal_epoch: EPOCH,
+        install_id: INSTALL,
+        seal_keys: seal_keys(&[(EPOCH, SEAL_SEED)]),
         read_deadline: LONG * 10,
         write_deadline: LONG * 10,
         audit_deadline: LONG * 10,
@@ -198,7 +229,7 @@ fn as_nobody(settings: &mut Settings) {
     settings.edge_smtpd.uid += 2;
 }
 
-fn runtime() -> tokio::runtime::Runtime {
+pub fn runtime() -> tokio::runtime::Runtime {
     let mut builder = tokio::runtime::Builder::new_current_thread();
     builder.enable_all().build().unwrap()
 }
@@ -211,6 +242,7 @@ fn new_path() -> PathBuf {
 
 /// A daemon on a thread of its own, until the test program ends.
 struct Running {
+    /// The socket of the role that this process has. If it has none, that of `edge-smtpd`.
     path: PathBuf,
     mine: u32,
     entries: Arc<Mutex<Vec<Entry>>>,
@@ -219,7 +251,9 @@ struct Running {
 
 impl Drop for Running {
     fn drop(&mut self) {
-        fs::remove_file(&self.path).ok();
+        for path in [&self.path, &self.other(), &self.of_nobody()] {
+            fs::remove_file(path).ok();
+        }
     }
 }
 
@@ -236,7 +270,7 @@ fn start_with(
     start_at(SystemTime::now, frames, key, no_domains(), audit, change)
 }
 
-/// A daemon with this clock.
+/// A daemon with this clock. It gets the seal key if the changed settings have a public one.
 fn start_at(
     clock: fn() -> SystemTime,
     frames: impl Frames,
@@ -246,27 +280,56 @@ fn start_at(
     change: impl FnOnce(&mut Settings),
 ) -> Running {
     let path = new_path();
-    let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-    listener.set_nonblocking(true).unwrap();
+    let bind = |path: &PathBuf| {
+        let listener = std::os::unix::net::UnixListener::bind(path).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        listener
+    };
+    let listener = bind(&path);
     // From the file system, so the kernel's word about the peer is not compared with itself.
     let mine = fs::metadata(&path).unwrap().uid();
     let mut settings = settings(mine);
     change(&mut settings);
     let (entries, kept) = (Arc::clone(&audit.entries), Arc::clone(&audit.kept));
-    let mut daemon = Daemon::new(settings, key, domains, frames, audit).unwrap();
+    let seal_key = settings.seal_keys.current().and_then(|_| seal_key());
+    let mut daemon = Daemon::new(settings, key, seal_key, domains, frames, audit).unwrap();
     daemon.clock = clock;
     let daemon = Arc::new(daemon);
-    thread::spawn(move || {
-        runtime().block_on(async {
-            serve(UnixListener::from_std(listener).unwrap(), daemon).await;
-        });
-    });
-    Running {
+    let running = Running {
         path,
         mine,
         entries,
         kept,
+    };
+    let mut roles = [Role::EdgeSmtpd, Role::EdgeOut];
+    if daemon.callers.role(mine) == Some(Role::EdgeOut) {
+        roles.reverse();
     }
+    let sockets = [
+        (listener, Some(roles[0])),
+        (bind(&running.other()), Some(roles[1])),
+        (bind(&running.of_nobody()), None),
+    ];
+    thread::spawn(move || {
+        runtime().block_on(async {
+            serve_all(sockets, &daemon).join_next().await;
+        });
+    });
+    running
+}
+
+/// Serves each socket in a task of its own, until the set is dropped.
+pub fn serve_all<F: Frames, A: Audit>(
+    sockets: impl IntoIterator<Item = (std::os::unix::net::UnixListener, Option<Role>)>,
+    daemon: &Arc<Daemon<F, A>>,
+) -> JoinSet<()> {
+    let mut serving = JoinSet::new();
+    for (listener, served) in sockets {
+        let listener = UnixListener::from_std(listener).unwrap();
+        let daemon = Arc::clone(daemon);
+        serving.spawn(async move { serve(listener, served, daemon).await });
+    }
+    serving
 }
 
 /// A daemon with the P-256 key made from 7.
@@ -275,18 +338,18 @@ fn start(change: impl FnOnce(&mut Settings)) -> Running {
 }
 
 impl Running {
+    /// The socket of the other role.
+    fn other(&self) -> PathBuf {
+        self.path.with_extension("other")
+    }
+
+    /// The socket that serves nobody.
+    fn of_nobody(&self) -> PathBuf {
+        self.path.with_extension("nobody")
+    }
+
     fn connect(&self) -> Client {
-        let stream = std::os::unix::net::UnixStream::connect(&self.path).unwrap();
-        for set in [
-            stream.set_read_timeout(Some(LONG)),
-            stream.set_write_timeout(Some(LONG)),
-        ] {
-            // macOS says this when the daemon has closed already. Then no read and no write waits.
-            if let Err(error) = set {
-                assert_eq!(error.kind(), ErrorKind::InvalidInput);
-            }
-        }
-        Client(stream)
+        Client::connect(&self.path)
     }
 
     fn entries(&self) -> Vec<Entry> {
@@ -299,11 +362,28 @@ impl Running {
     }
 }
 
-struct Client(std::os::unix::net::UnixStream);
+pub struct Client(pub std::os::unix::net::UnixStream);
+
+impl Client {
+    pub fn connect(path: &Path) -> Self {
+        let stream = std::os::unix::net::UnixStream::connect(path).unwrap();
+        for set in [
+            stream.set_read_timeout(Some(LONG)),
+            stream.set_write_timeout(Some(LONG)),
+        ] {
+            // macOS says this when the daemon has closed already. Then no read and no write waits.
+            if let Err(error) = set {
+                assert_eq!(error.kind(), ErrorKind::InvalidInput);
+            }
+        }
+        Self(stream)
+    }
+}
 
 #[derive(Debug, PartialEq, Eq)]
-enum Reply {
+pub enum Reply {
     Signature(Vec<u8>),
+    Seal([u8; SIGNATURE_LEN]),
     Refused(u8),
     /// The end of the stream, and not one byte before it.
     Closed,
@@ -315,7 +395,7 @@ const WRONG_VALUE: Reply = Reply::Refused(3);
 const FAILED: Reply = Reply::Refused(4);
 
 /// One whole answer of at most `largest` bytes, or nothing at the end of the stream.
-fn read_answer(stream: &mut impl Read, largest: usize) -> io::Result<Option<Vec<u8>>> {
+pub fn read_answer(stream: &mut impl Read, largest: usize) -> io::Result<Option<Vec<u8>>> {
     let mut bytes = vec![0];
     if stream.read(&mut bytes)? == 0 {
         return Ok(None);
@@ -342,17 +422,19 @@ fn read_reply(stream: &mut impl Read) -> io::Result<Reply> {
     Ok(match answer {
         KeydToSession::TlsSignature(answer) => Reply::Signature(answer.signature.to_vec()),
         KeydToSession::Refused(code) => Reply::Refused(code.into()),
-        KeydToSession::SealSignature(_) => panic!("a seal signature"),
+        KeydToSession::SealSignature(answer) => {
+            Reply::Seal(answer.edge_sig.concat().try_into().unwrap())
+        }
     })
 }
 
 impl Client {
     /// The daemon may have closed already; then the next read says so.
-    fn send(&mut self, bytes: &[u8]) {
+    pub fn send(&mut self, bytes: &[u8]) {
         self.0.write_all(bytes).ok();
     }
 
-    fn ask(&mut self, scheme: u16, hash: &[u8]) -> Reply {
+    pub fn ask(&mut self, scheme: u16, hash: &[u8]) -> Reply {
         self.send(&frame(scheme, hash));
         self.reply()
     }
@@ -362,7 +444,7 @@ impl Client {
         self.reply()
     }
 
-    fn reply(&mut self) -> Reply {
+    pub fn reply(&mut self) -> Reply {
         match read_reply(&mut self.0) {
             Ok(reply) => reply,
             // Linux says this when the daemon closes and bytes of ours are still unread.
@@ -371,7 +453,7 @@ impl Client {
         }
     }
 
-    fn signs(&mut self) -> bool {
+    pub fn signs(&mut self) -> bool {
         matches!(self.ask(SCHEME, &HASH), Reply::Signature(_))
     }
 }

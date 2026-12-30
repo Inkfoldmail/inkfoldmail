@@ -31,19 +31,20 @@ fn inv_5_a_full_role_does_not_stop_the_other() {
     let daemon = Daemon::new(
         settings,
         P256.load(7),
+        seal_key(),
         no_domains(),
         IpcFrames,
         FakeAudit::default(),
     )
     .unwrap();
-    let smtpd = daemon.admit(Some(71));
+    let smtpd = daemon.admit(Some(Role::EdgeSmtpd), Some(71));
     assert!(smtpd.is_some());
-    assert!(daemon.admit(Some(71)).is_none());
-    let (role, _place) = daemon.admit(Some(72)).unwrap();
+    assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(71)).is_none());
+    let (role, _place) = daemon.admit(Some(Role::EdgeOut), Some(72)).unwrap();
     assert_eq!(role, Role::EdgeOut);
-    assert!(daemon.admit(Some(72)).is_none());
+    assert!(daemon.admit(Some(Role::EdgeOut), Some(72)).is_none());
     drop(smtpd);
-    assert!(daemon.admit(Some(71)).is_some());
+    assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(71)).is_some());
 }
 
 #[test]
@@ -164,6 +165,7 @@ fn inv_5_only_the_first_byte_is_taken_before_the_budget() {
     let daemon = Daemon::new(
         settings(71),
         P256.load(7),
+        seal_key(),
         no_domains(),
         ReadsNothing,
         audit,
@@ -191,8 +193,8 @@ fn inv_5_each_operation_has_a_limit_of_its_own() {
     let mut client = running.connect();
     assert!(client.signs());
     assert_eq!(client.ask(SCHEME, &HASH), OVER_LIMIT);
-    assert_eq!(client.ask_seal(EPOCH), FAILED);
-    assert_eq!(client.ask_seal(EPOCH), FAILED);
+    assert_eq!(client.ask_seal(EPOCH), seal_of(&HASH));
+    assert_eq!(client.ask_seal(EPOCH), seal_of(&HASH));
 }
 
 /// The roles are given here, as above.
@@ -204,6 +206,7 @@ fn inv_5_edge_out_does_not_use_up_a_limit_of_edge_smtpd() {
     let daemon = Daemon::new(
         settings,
         P256.load(7),
+        seal_key(),
         no_domains(),
         IpcFrames,
         FakeAudit::default(),
@@ -214,7 +217,10 @@ fn inv_5_edge_out_does_not_use_up_a_limit_of_edge_smtpd() {
             scheme: SCHEME,
             transcript_hash: Redacted::new(HASH.to_vec()),
         },
-        Request::SignSeal { seal_epoch: EPOCH },
+        Request::SignSeal {
+            seal_epoch: EPOCH,
+            digest: Redacted::new(HASH),
+        },
     ];
     runtime().block_on(async {
         for request in requests.iter().chain(&requests) {
@@ -225,7 +231,7 @@ fn inv_5_edge_out_does_not_use_up_a_limit_of_edge_smtpd() {
         let answer = daemon.decide(Role::EdgeSmtpd, tls).await;
         assert!(matches!(answer, Answer::TlsSignature(_)));
         let answer = daemon.decide(Role::EdgeSmtpd, seal).await;
-        assert!(matches!(answer, Answer::Refused(Refusal::Failed)));
+        assert!(matches!(answer, Answer::SealSignature(_)));
     });
 }
 

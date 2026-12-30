@@ -33,6 +33,12 @@ impl SigningKey {
         Self(ed25519_dalek::SigningKey::from_bytes(seed))
     }
 
+    /// The public half. Nothing gives out the private one.
+    #[must_use]
+    pub fn public_half(&self) -> [u8; 32] {
+        self.0.verifying_key().to_bytes()
+    }
+
     fn sign_bytes(&self, message: &[u8]) -> [u8; SIGNATURE_LEN] {
         self.0.sign(message).to_bytes()
     }
@@ -93,6 +99,15 @@ pub fn verify(
     } else {
         Err(Refusal::NotSigned)
     }
+}
+
+/// Whether `public` is a key that can be used: a point, and not one of small order. [`verify`] refuses every other one too,
+/// and does not say that it was the key. This is for a caller that has to say so (SCR-033, row 6).
+///
+/// Not reviewed by a cryptographer.
+#[must_use]
+pub fn usable(public: &[u8; 32]) -> bool {
+    VerifyingKey::from_bytes(public).is_ok_and(|key| !key.is_weak())
 }
 
 fn labelled(label: Label, message: &[u8]) -> Result<(), Refusal> {

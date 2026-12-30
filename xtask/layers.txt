@@ -25,6 +25,8 @@ dev-allow inkfold-crypto proptest
 dev-allow inkfold-crypto serde_json
 # SCR-089, decision 5: labels, the field codec and signatures, in a crate that a vault program may link (card T03d).
 allow inkfold-signed ed25519-dalek zeroize blake3 hmac sha2
+# Card T03f: two signed parts, each with `dir_key`, are compared in constant time.
+allow inkfold-signed subtle
 allow inkfold-crypto inkfold-signed
 # Card T03d, for its tests.
 dev-allow inkfold-signed proptest
@@ -43,14 +45,24 @@ dev-allow inkfold-pgp proptest
 # SCR-017: log only for its feature that compiles out the log calls of pgp, which print user ids.
 allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
+# Card T22c1: sha2, for the hash of a device list (SCR-069, decision 4).
+allow inkfold-keybundle sha2
 # SCR-049: the tests of the KeyBundle's reader and writer.
 dev-allow inkfold-keybundle proptest
 allow inkfold-relay-proto inkfold-wire
+# SCR-067: what every client does. Its transport and its storage are traits.
+allow inkfold-client inkfold-wire inkfold-crypto inkfold-envelope inkfold-pgp
+allow inkfold-client opaque-ke ed25519-dalek sha2 rand_core getrandom zeroize serde
+# Its tests run against the gate of the vault.
+dev-allow inkfold-client inkfold-authsvc proptest serde_json
 allow inkfold-evp postcard
 # SCR-037, group C: postcard works on serde's types (card T15c).
 allow inkfold-evp serde
 # SCR-064, decision 4: the codec wipes the copies that it makes (card T22d2).
 allow inkfold-evp zeroize
+# SCR-083: the pins of the link (card T15b1), behind the feature `tls`. This file does not see features: a test in
+# xtask/src/repository.rs holds that only edge-spool and vault-core turn it on.
+allow inkfold-evp rustls
 # Card T15a, for its tests.
 dev-allow inkfold-evp proptest
 # B4 says "core only", so nothing but this (task card T08).
@@ -71,6 +83,8 @@ allow inkfold-ingest inkfold-wire
 allow inkfold-ingest tokio
 # Card T17b2, for its tests.
 dev-allow inkfold-ingest proptest
+# Card T17a, for its tests: they join the real pool to the store.
+dev-allow inkfold-ingest inkfold-tenancy
 allow inkfold-store rusqlite
 # Card T16a, for its tests.
 dev-allow inkfold-store proptest
@@ -84,10 +98,29 @@ names inkfold-store SetQuotaLimit vault-core
 names inkfold-store AuthContext vault-core inkfold-jmap
 sealed inkfold-store InsertDelivery CreateAccount SweepAccount SetQuotaLimit
 allow inkfold-tenancy rusqlite
+# SCR-037, part 1: the hash chain of the table audit (card T32c2).
+allow inkfold-tenancy inkfold-audit
 # SCR-062, "Effects elsewhere": the pool of the account databases is for vault-core alone.
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
+# Card T32d: only the owner of a database file opens it. inkfold-authsvc owns auth.db (SCR-062).
+names inkfold-tenancy open_database inkfold-authsvc vault-core
+names inkfold-tenancy create_database inkfold-authsvc vault-core
+names inkfold-tenancy migrate inkfold-authsvc vault-core
+names inkfold-tenancy SystemDb vault-core
+# Card T32c3: what administration may do in system.db. To make one takes a SystemDb, which only vault-core has.
+names inkfold-tenancy AdminScope vault-core inkfold-admin-api
+# Card T32c5; SCR-070, decision 10: invites, and what a member's own call may write in system.db.
+names inkfold-tenancy InviteScope vault-core
+names inkfold-tenancy Joining vault-core
+# Card T32c5; SCR-070, decision 9: `init` makes the install and its first owner, with the vault stopped.
+names inkfold-tenancy Founding inkfoldmail
+# Card T32c4; SCR-072, change 3: a member stops an own alias and revokes an own device. To make one takes a SystemDb.
+names inkfold-tenancy MemberScope vault-core inkfold-jmap
+# Card T32b1: only the start of vault-core migrates an account database or asks for its version.
+names inkfold-tenancy migrate_account vault-core
+names inkfold-tenancy account_version vault-core
 # B4 has axum here too. SCR-060 takes it out: vault-core owns every path (card T18b1).
 allow inkfold-jmap inkfold-store inkfold-tenancy
 # SCR-037, part 1: the strict JSON of a request (card T18a2).
@@ -112,8 +145,18 @@ dev-allow inkfold-authsvc proptest
 allow inkfold-devca rcgen p256
 # B4 says "hickory", which is a family of crates; this is the member B4 names for inkfold-authcheck.
 allow inkfold-mta hickory-resolver rustls
+# Card T23d: the checksums of the store of edge-out (SCR-097, change 10), and its tests.
+allow inkfold-mta blake3
+dev-allow inkfold-mta proptest
 allow inkfold-pushsvc hyper p256
-allow inkfold-config ed25519-dalek
+# Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.
+allow inkfold-pushsvc zeroize subtle
+dev-allow inkfold-pushsvc proptest
+# SCR-033: the label and the check of the signature are those of inkfold-signed; the pass before the reader is ours
+# (card T27c1).
+allow inkfold-config inkfold-signed toml toml_parser serde sha2
+# Card T27c1, for its tests: they sign, and nothing else here does.
+dev-allow inkfold-config ed25519-dalek proptest
 allow inkfold-audit sha2
 allow inkfold-obs tracing
 # SCR-037, group K: doctor asks DNS through the resolver of card T10, which needs a Tokio runtime.
@@ -135,6 +178,17 @@ dev-allow edge-gate proptest
 # inkfold-crypto and names no smaller unit, so the whole crate is refused.
 never vault-core inkfold-crypto
 never vault-auth inkfold-crypto
+# SCR-067: the client is in no program of the install.
+never edge-smtpd inkfold-client
+never edge-keyd inkfold-client
+never edge-spool inkfold-client
+never edge-out inkfold-client
+never edge-public inkfold-client
+never edge-gate inkfold-client
+never vault-core inkfold-client
+never vault-auth inkfold-client
+never inkfoldmail inkfold-client
+never inkfoldmail-admin inkfold-client
 # Card T22d3: the process of the logins, over the library with its rules.
 allow vault-auth inkfold-authsvc inkfold-evp inkfold-tenancy inkfold-obs tokio
 # Card T22d3, ruled by the CTO on 2026-12-29: inkfold-wire for the types of the ids alone, since this process reads no
@@ -147,6 +201,12 @@ dev-allow vault-auth opaque-ke sha2
 allow vault-core hyper inkfold-obs sha2 tokio
 # Card T20c3: the text forms of an account id and a blob id.
 allow vault-core inkfold-wire
+# Card T18b2b: the door of the API and the Session.
+allow vault-core inkfold-jmap
+# Card T37c, ruled by the CTO on 2026-12-30: zeroize, because the link in memory wipes `r` and what is sealed.
+allow vault-core zeroize
+# Card T20b, for its tests.
+dev-allow vault-core proptest
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json
@@ -159,6 +219,8 @@ allow edge-smtpd inkfold-evp
 # Card T15d1: the running link drives the window of inkfold-evp over a tokio stream.
 # Card T15f: the listener stores through inkfold-spool, which has the file order of card T14d (SCR-056, decision 6).
 allow edge-spool inkfold-evp inkfold-spool inkfold-obs tokio
+# Card T28a (SCR-075, decision 1): the sandbox.
+allow edge-spool landlock seccompiler libc
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.
@@ -170,8 +232,14 @@ dev-allow edge-keyd proptest
 allow edge-keyd inkfold-evp
 # Card T13e: SHA-256 for DKIM, from the provider that rustls already brings; in the tests, making the RSA key.
 allow edge-keyd aws-lc-rs
+# Card T13b2a: locked memory, no core file (SCR-058).
+allow edge-keyd rustix
+# Card T13c1: the edge seal (SCR-089, decision 5).
+allow edge-keyd inkfold-signed
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
 # Not in B4: card T24a
 allow edge-out inkfold-evp sha2
 dev-allow edge-out inkfold-authcheck proptest
+# Card T24b (SCR-098, decision 1): the dialogue with another mail server.
+allow edge-out inkfold-smtp-codec tokio

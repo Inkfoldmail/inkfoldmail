@@ -1,4 +1,4 @@
-//! The rules around [`opaque`](crate::opaque) (`scr/060-http-binding.md`, decision 5): which logins are open,
+//! The rules around [`opaque`] (`scr/060-http-binding.md`, decision 5): which logins are open,
 //! how a missing or damaged record is hidden from the client, how a password is changed, and how long a device
 //! must wait before it may guess again.
 //!

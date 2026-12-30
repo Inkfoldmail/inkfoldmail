@@ -70,6 +70,12 @@ pub fn example() -> Vec<u8> {
     dkim_frame(DOMAIN, FIELDS.as_bytes())
 }
 
+/// As large as a request with a right value can be, but for the length of its domain.
+pub fn largest() -> Vec<u8> {
+    let value = "x".repeat(65_536 - "from:\r\n".len());
+    dkim_frame(DOMAIN, format!("from:{value}\r\n").as_bytes())
+}
+
 fn example_keys() -> Domains {
     Domains::new(vec![example_domain(DOMAIN)]).unwrap()
 }
@@ -418,7 +424,15 @@ fn inv_5_a_request_that_is_not_allowed_uses_up_no_dkim_limit() {
     let mut settings = settings(71);
     settings.sign_dkim_requests = 1;
     let audit = FakeAudit::default();
-    let daemon = Daemon::new(settings, P256.load(7), example_keys(), IpcFrames, audit).unwrap();
+    let daemon = Daemon::new(
+        settings,
+        P256.load(7),
+        seal_key(),
+        example_keys(),
+        IpcFrames,
+        audit,
+    )
+    .unwrap();
     let request = Request::SignDkim {
         domain: Redacted::new(DOMAIN.into()),
         body_hash: Redacted::new(BODY_HASH),
@@ -448,18 +462,29 @@ fn inv_5_dkim_has_a_counter_of_its_own() {
         scheme: SCHEME,
         transcript_hash: Redacted::new(HASH.to_vec()),
     };
-    let seal = Request::SignSeal { seal_epoch: EPOCH };
+    let seal = Request::SignSeal {
+        seal_epoch: EPOCH,
+        digest: Redacted::new(HASH),
+    };
     let new = || {
         let mut settings = settings(71);
         settings.sign_tls_requests = 1;
         settings.sign_seal_requests = 1;
         settings.sign_dkim_requests = 1;
         let audit = FakeAudit::default();
-        Daemon::new(settings, P256.load(7), example_keys(), IpcFrames, audit).unwrap()
+        Daemon::new(
+            settings,
+            P256.load(7),
+            seal_key(),
+            example_keys(),
+            IpcFrames,
+            audit,
+        )
+        .unwrap()
     };
     let (out, smtpd) = (Role::EdgeOut, Role::EdgeSmtpd);
     runtime().block_on(async {
-        // DKIM used up: the other two are free. A right seal request fails, because there is no key for it.
+        // DKIM used up: the other two are free.
         let daemon = new();
         let answer = daemon.decide(out, &dkim).await;
         assert!(matches!(answer, Answer::DkimSignatures(_)));
@@ -468,7 +493,7 @@ fn inv_5_dkim_has_a_counter_of_its_own() {
         let answer = daemon.decide(smtpd, &tls).await;
         assert!(matches!(answer, Answer::TlsSignature(_)));
         let answer = daemon.decide(smtpd, &seal).await;
-        assert!(matches!(answer, Answer::Refused(Refusal::Failed)));
+        assert!(matches!(answer, Answer::SealSignature(_)));
         // One of the other two used up: DKIM is free.
         for other in [&tls, &seal] {
             let daemon = new();

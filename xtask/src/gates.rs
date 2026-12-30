@@ -13,13 +13,14 @@ use crate::contract;
 use crate::deletion;
 use crate::error::{Error, Result};
 use crate::git;
+use crate::guard;
 use crate::layers::{self, Layers};
 use crate::owners::{self, Owners};
 use crate::release;
 use crate::trace;
 
 /// The crates marked ★ in B4, which clients share.
-pub const STAR_CRATES: [&str; 7] = [
+pub const STAR_CRATES: [&str; 8] = [
     "inkfold-wire",
     "inkfold-crypto",
     "inkfold-envelope",
@@ -27,6 +28,7 @@ pub const STAR_CRATES: [&str; 7] = [
     "inkfold-keybundle",
     "inkfold-relay-proto",
     "inkfold-signed",
+    "inkfold-client",
 ];
 
 /// The dated nightly toolchain that cargo-fuzz needs. `ci.yml` installs it from the same file.
@@ -34,17 +36,19 @@ const FUZZ_TOOLCHAIN: &str = include_str!("../fuzz-toolchain").trim_ascii();
 
 /// The fuzz targets of the smoke test (B10.2), by crate. Each crate has them in `fuzz/`, with a
 /// dictionary in `fuzz/words.dict` and the inputs to start from in `fuzz/seeds`.
-const FUZZ_TARGETS: [(&str, &str); 20] = [
+const FUZZ_TARGETS: [(&str, &str); 26] = [
     ("inkfold-smtp-codec", "smtp_command"),
     ("inkfold-smtp-codec", "smtp_data_framer"),
     ("inkfold-smtp-codec", "smtp_bdat"),
     ("inkfold-smtp-codec", "starttls_boundary"),
+    ("inkfold-smtp-codec", "smtp_reply"),
     ("inkfold-mime-guard", "mime_guard"),
     ("inkfold-pgp", "pgp_import"),
     ("inkfold-authcheck", "authcheck_headers"),
     ("inkfold-authcheck", "dkim_sig_parse"),
     ("inkfold-wire", "strict_json"),
     ("inkfold-wire", "routing_decode"),
+    ("inkfold-wire", "joining_decode"),
     ("inkfold-spool", "spool_file"),
     ("inkfold-spool", "spool_list"),
     ("inkfold-envelope", "envelope_decode"),
@@ -55,6 +59,10 @@ const FUZZ_TARGETS: [(&str, &str); 20] = [
     ("inkfold-authsvc", "opaque_messages"),
     ("inkfold-jmap", "jmap_request"),
     ("edge-gate", "sni_peek"),
+    ("inkfold-signed", "directory_decode"),
+    ("inkfold-keybundle", "device_list_decode"),
+    ("inkfold-mta", "edge_out_journal"),
+    ("inkfold-config", "config_toml"),
 ];
 
 /// The crates that B10.3 holds to `MUTATION_SCORE`. The other ones it names join with their first logic.
@@ -110,7 +118,7 @@ pub enum Gate {
     Pending(&'static str),
 }
 
-pub const GATES: [(&str, Gate); 19] = [
+pub const GATES: [(&str, Gate); 20] = [
     ("fmt", Gate::Format),
     (
         "clippy",
@@ -153,6 +161,7 @@ pub const GATES: [(&str, Gate); 19] = [
     ("mutation-tests", Gate::Mutants),
     ("codeowners-paths", Gate::Check(codeowners_paths)),
     ("test-deletion", Gate::Check(test_deletion)),
+    ("test-install-guard", Gate::Check(guard::test_install_guard)),
     ("sbom", Gate::Pending("T45")),
     (
         "reproducible-builds",
@@ -443,7 +452,7 @@ fn missing(mode: Mode, what: &str) -> Outcome {
     }
 }
 
-fn cargo_gate(root: &Path, args: &[&str]) -> Outcome {
+pub fn cargo_gate(root: &Path, args: &[&str]) -> Outcome {
     command_gate(root, "cargo", args)
 }
 
@@ -456,7 +465,7 @@ fn command_gate(root: &Path, program: &str, args: &[&str]) -> Outcome {
     }
 }
 
-fn succeeds_quietly(root: &Path, program: &str, args: &[&str]) -> bool {
+pub fn succeeds_quietly(root: &Path, program: &str, args: &[&str]) -> bool {
     let mut command = Command::new(program);
     command
         .args(args)

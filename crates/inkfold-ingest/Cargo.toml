@@ -6,11 +6,14 @@ publish.workspace = true
 
 [dependencies]
 inkfold-evp = { path = "../inkfold-evp" }
+inkfold-store = { path = "../inkfold-store" }
 inkfold-wire = { path = "../inkfold-wire" }
-tokio = { version = "1.55.1", default-features = false, features = ["sync"] }
+tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "sync", "time"] }
 
 [dev-dependencies]
+inkfold-tenancy = { path = "../inkfold-tenancy" }
 proptest = { version = "1", default-features = false, features = ["std"] }
+tokio = { version = "1.55.1", default-features = false, features = ["rt", "test-util"] }
 
 [lints]
 workspace = true

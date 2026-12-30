@@ -11,7 +11,7 @@ use crate::open::{absolute, create_new, remove, sync_directory};
 /// exists yet. Success means that the copy is whole and on the disk. On an error the call removes the file it
 /// made; after a crash an incomplete one may be left.
 ///
-/// The copy is not in WAL mode. [`crate::open`] sets that again.
+/// The copy is not in WAL mode. [`crate::open_database`] sets that again.
 ///
 /// # Errors
 ///

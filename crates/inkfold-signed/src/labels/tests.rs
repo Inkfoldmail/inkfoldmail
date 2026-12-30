@@ -1,7 +1,7 @@
 use super::*;
 
 /// Every constant of the registry beside its string, written out a second time.
-const REGISTRY: [(&str, &str); 14] = [
+const REGISTRY: [(&str, &str); 28] = [
     (ENVELOPE, "inkfoldmail/v1/envelope"),
     (SUBMISSION, "inkfoldmail/v1/submission"),
     (EDGE_SEAL, "inkfoldmail/v1/edge-seal"),
@@ -16,6 +16,23 @@ const REGISTRY: [(&str, &str); 14] = [
     (ARK_KEY_THREAD_HMAC, "inkfoldmail/v1/ark-key/thread-hmac"),
     (ARK_KEY_AIK, "inkfoldmail/v1/ark-key/aik"),
     (KEYBUNDLE.0, "inkfoldmail/v1/sig/keybundle"),
+    (DEVICE_LIST.0, "inkfoldmail/v1/sig/device-list"),
+    (EDGE_SEAL_SIG.0, "inkfoldmail/v1/sig/edge-seal"),
+    (DIRECTORY.0, "inkfoldmail/v1/sig/directory"),
+    (DIR_HMAC.0, "inkfoldmail/v1/dir-hmac"),
+    (CONFIG.0, "inkfoldmail/v1/sig/config"),
+    (INVITE_SIG, "inkfoldmail/v1/invite/sig"),
+    (ENROLMENT_BINDING.0, "inkfoldmail/v1/sig/enrolment-binding"),
+    (
+        INSTALL_DESCRIPTOR.0,
+        "inkfoldmail/v1/sig/install-descriptor",
+    ),
+    (LINK_SIG, "inkfoldmail/v1/link/sig"),
+    (LINK_HANDOVER, "inkfoldmail/v1/link/handover"),
+    (LINK_COMMIT.0, "inkfoldmail/v1/link/commit"),
+    (LINK_CODE.0, "inkfoldmail/v1/link/code"),
+    (LINK_HANDOVER_SIG.0, "inkfoldmail/v1/sig/link-handover"),
+    (LINK_APPROVAL.0, "inkfoldmail/v1/sig/link-approval"),
 ];
 
 /// Two labels for the tests of `fields`. In the product neither stands before fields.
@@ -108,5 +125,17 @@ fn the_one_label_outside_the_registry_is_not_in_it() {
 fn inv_3_no_withdrawn_label_and_no_device_label_is_in_the_registry() {
     for (label, _) in REGISTRY {
         assert!(!NOT_IN_THE_CODE.contains(&label), "{label}");
+    }
+}
+
+/// Whoever signs something else with the owner's key must not have signed a configuration with it (SCR-033, decision 3).
+#[test]
+fn inv_8_no_other_label_is_that_of_the_configuration_or_starts_it_or_starts_with_it() {
+    let config = "inkfoldmail/v1/sig/config";
+    let others: Vec<_> = REGISTRY.iter().filter(|(l, _)| *l != config).collect();
+    assert_eq!(others.len(), REGISTRY.len() - 1);
+    for (label, _) in others {
+        assert!(!label.starts_with(config), "{label}");
+        assert!(!config.starts_with(label), "{label}");
     }
 }

@@ -1,5 +1,6 @@
 //! Every database here is a real file below `target`. No test sleeps: the pool's clock is the test's.
 
+mod account;
 mod copy;
 mod crash;
 mod descriptors;
@@ -16,7 +17,7 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use rusqlite::Connection;
 use rusqlite::types::Value;
 
-use crate::{Migration, create, open as open_database};
+use crate::{Migration, create_database, open_database};
 
 /// Word for word from spec B5.5.
 const MIGRATION_TABLE: &str = "CREATE TABLE migration(db TEXT, version INTEGER, applied INTEGER, \
@@ -69,7 +70,7 @@ impl Dir {
     /// A database with one table, `t(x)`, closed again.
     fn database(&self, name: &str) -> PathBuf {
         let path = self.file(name);
-        let conn = create(&path).unwrap();
+        let conn = create_database(&path).unwrap();
         conn.execute_batch("CREATE TABLE t(x)").unwrap();
         path
     }

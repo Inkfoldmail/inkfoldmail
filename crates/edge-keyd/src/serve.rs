@@ -3,11 +3,14 @@
 
 use std::fmt;
 use std::io;
+use std::num::NonZeroU32;
 use std::pin::pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use inkfold_obs::{Redacted, warn};
+use inkfold_signed::ed25519::{SIGNATURE_LEN, SigningKey};
+use inkfold_signed::seal::{self, SealKeys};
 use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncWrite, BufReader};
 use tokio::net::{UnixListener, UnixStream};
 use tokio::task::JoinSet;
@@ -33,8 +36,11 @@ pub struct Settings {
     pub sign_tls_requests: u32,
     pub sign_seal_requests: u32,
     pub sign_dkim_requests: u32,
-    /// The epoch of the edge seal. A request that names another one gets no seal.
-    pub seal_epoch: u32,
+    /// The install that each edge seal names. Nothing here can tell a wrong one.
+    pub install_id: [u8; 16],
+    /// The public keys of the edge seal. The epoch of the last one is the daemon's: a request that names another one
+    /// gets no seal.
+    pub seal_keys: SealKeys,
     /// From the first byte of a request to its last.
     pub read_deadline: Duration,
     pub write_deadline: Duration,
@@ -59,6 +65,12 @@ pub enum SettingsRefused {
     ZeroWindow,
     /// An `accept` that keeps failing would be tried without a rest.
     ZeroAcceptPause,
+    /// There are public seal keys and no private one.
+    NoSealKey,
+    /// There is a private seal key and no public one.
+    NoSealKeys,
+    /// The private seal key is not that of the last epoch, so nobody could check a seal.
+    OtherSealKey,
 }
 
 impl fmt::Display for SettingsRefused {
@@ -67,6 +79,11 @@ impl fmt::Display for SettingsRefused {
             Self::Uids(refused) => refused.fmt(f),
             Self::ZeroWindow => f.write_str("the window of requests is zero"),
             Self::ZeroAcceptPause => f.write_str("the pause after a failed accept is zero"),
+            Self::NoSealKey => f.write_str("there are public seal keys and no private one"),
+            Self::NoSealKeys => f.write_str("there is a private seal key and no public one"),
+            Self::OtherSealKey => {
+                f.write_str("the private seal key does not belong to the last public one")
+            }
         }
     }
 }
@@ -87,8 +104,11 @@ pub enum Request {
         scheme: u16,
         transcript_hash: Redacted<Vec<u8>>,
     },
-    /// The digest is not kept: nothing may sign it before O-13 is ruled.
-    SignSeal { seal_epoch: u32 },
+    /// The digest of one record (SCR-089, decision 1). The daemon cannot check it, and never signs it bare.
+    SignSeal {
+        seal_epoch: u32,
+        digest: Redacted<[u8; 32]>,
+    },
     SignDkim {
         domain: Redacted<Vec<u8>>,
         body_hash: Redacted<[u8; 32]>,
@@ -110,6 +130,7 @@ impl Request {
 #[derive(Debug)]
 pub enum Answer {
     TlsSignature(Redacted<Vec<u8>>),
+    SealSignature(Redacted<[u8; SIGNATURE_LEN]>),
     /// Both fields, whole.
     DkimSignatures(Redacted<Vec<u8>>),
     Refused(Refusal),
@@ -174,7 +195,7 @@ inkfold_obs::claim_carries_no_mail_data! {
         OverLimit,
         WrongValue,
         SigningFailed,
-        /// The daemon has no key for the edge seal (O-13).
+        /// The daemon was started without a key for the edge seal.
         NoSealKey,
         AuditFailed,
     }
@@ -206,6 +227,8 @@ pub trait Audit: Send + Sync + 'static {
 /// The keys, who may use them, and what is counted.
 pub struct Daemon<F, A> {
     key: TlsKey,
+    /// The key of the edge seal and its epoch.
+    seal: Option<(Box<SigningKey>, NonZeroU32)>,
     domains: Domains,
     /// For the dates of DKIM signatures. The tests set another one.
     clock: fn() -> SystemTime,
@@ -224,12 +247,17 @@ pub struct Daemon<F, A> {
     log: Mutex<LogGate>,
     /// Of its own, so that a flood of refusals does not hide that they are not recorded.
     refusals_log: Mutex<LogGate>,
+    /// One reference here, and one for the task that runs `write_refusals`.
+    writer: Arc<()>,
 }
 
 impl<F: Frames, A: Audit> Daemon<F, A> {
+    /// `seal_key` comes in its box, so that it has one place in memory, which is wiped when it is dropped. It must
+    /// belong to the last of [`Settings::seal_keys`], or both must be missing.
     pub fn new(
         settings: Settings,
         key: TlsKey,
+        seal_key: Option<Box<SigningKey>>,
         domains: Domains,
         frames: F,
         audit: A,
@@ -240,8 +268,18 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
         if settings.accept_pause.is_zero() {
             return Err(SettingsRefused::ZeroAcceptPause);
         }
+        let seal = match (seal_key, settings.seal_keys.current()) {
+            (None, None) => None,
+            (None, Some(_)) => return Err(SettingsRefused::NoSealKey),
+            (Some(_), None) => return Err(SettingsRefused::NoSealKeys),
+            (Some(key), Some((epoch, public))) if key.public_half() == *public => {
+                Some((key, epoch))
+            }
+            (Some(_), Some(_)) => return Err(SettingsRefused::OtherSealKey),
+        };
         Ok(Self {
             key,
+            seal,
             domains,
             clock: SystemTime::now,
             frames,
@@ -256,13 +294,16 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
             refusals: Mutex::default(),
             log: Mutex::default(),
             refusals_log: Mutex::default(),
+            writer: Arc::default(),
         })
     }
 
-    /// The role of a new connection, and its place, which is free again when it is dropped. Only the accept loop
-    /// calls this, one connection after the other, so nothing comes between the check and the taking.
-    fn admit(&self, uid: Option<u32>) -> Option<(Role, Arc<()>)> {
-        let Some(role) = uid.and_then(|uid| self.callers.role(uid)) else {
+    /// The place of a new connection on the socket of `served`, which is free again when it is dropped. Only the
+    /// accept loop of that socket calls this, one connection after the other, so nothing comes between the check and
+    /// the taking. A UID with another role has none here, and is counted by its number.
+    fn admit(&self, served: Option<Role>, uid: Option<u32>) -> Option<(Role, Arc<()>)> {
+        let role = uid.and_then(|uid| self.callers.role(uid));
+        let Some(role) = role.filter(|role| served == Some(*role)) else {
             let caller = uid.map_or(Caller::OtherUid, Caller::Uid);
             self.refuse(caller, Outcome::UnknownCaller);
             return None;
@@ -355,7 +396,7 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
         }
     }
 
-    /// The order of refusals (SCR-051, section 8; SCR-057, decision 5). A failed audit goes before every other answer.
+    /// The order of refusals (SCR-051, section 8; SCR-057, decision 5; for a seal without a key, card T13c1). A failed audit goes before every other answer.
     async fn decide(&self, role: Role, request: &Request) -> Answer {
         let operation = request.operation();
         let signed = if !role.may(operation) {
@@ -396,10 +437,18 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
                 .key
                 .sign_tls13(*scheme, transcript_hash.expose_redacted())
                 .map(Answer::TlsSignature),
-            Request::SignSeal { seal_epoch } if *seal_epoch != self.settings.seal_epoch => {
-                return Err(Outcome::WrongValue);
+            Request::SignSeal { seal_epoch, digest } => {
+                // Without a key there is no epoch that could be wrong.
+                let (key, epoch) = self.seal.as_ref().ok_or(Outcome::NoSealKey)?;
+                if *seal_epoch != epoch.get() {
+                    return Err(Outcome::WrongValue);
+                }
+                let install_id = &self.settings.install_id;
+                seal::sign(key, install_id, *epoch, digest.expose_redacted())
+                    .map(|signature| Answer::SealSignature(Redacted::new(signature)))
+                    // It cannot happen: `seal::sign` writes the label that it checks.
+                    .map_err(|_| SignRefused::Failed)
             }
-            Request::SignSeal { .. } => return Err(Outcome::NoSealKey),
             Request::SignDkim {
                 domain,
                 body_hash,
@@ -470,10 +519,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Accepts connections and serves each in a task of its own. If this is dropped, the open connections go on, and the
-/// counts of refused connections that are not in the audit yet are lost.
-pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daemon<F, A>>) -> ! {
-    // At most one task, which runs `write_refusals`.
+/// Accepts connections on the socket of `served` and serves each in a task of its own. Every other caller is closed
+/// without a byte, and so is everybody if the socket has no role. One role has one socket. If this is dropped, the open
+/// connections go on, and the counts of refused connections that are not in the audit yet can be lost.
+pub async fn serve<F: Frames, A: Audit>(
+    listener: UnixListener,
+    served: Option<Role>,
+    daemon: Arc<Daemon<F, A>>,
+) -> ! {
+    // The task that runs `write_refusals`, if this socket started it: there is one for all sockets of the daemon.
     let mut writer = JoinSet::new();
     // Of its own: the task may have logged a failed entry just before it ended, and this is said only once.
     let mut ended_log = LogGate::default();
@@ -487,7 +541,7 @@ pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daem
         };
         // The UID of the process when it connected (`SO_PEERCRED`). Nothing has been read yet.
         let uid = stream.peer_cred().ok().map(|peer| peer.uid());
-        let Some((role, place)) = daemon.admit(uid) else {
+        let Some((role, place)) = daemon.admit(served, uid) else {
             if writer.try_join_next().is_some()
                 && let Some(left_out) = ended_log.pass(Instant::now())
             {
@@ -496,8 +550,12 @@ pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daem
                     left_out = left_out
                 );
             }
-            if writer.is_empty() {
-                writer.spawn(Arc::clone(&daemon).write_refusals());
+            if Arc::strong_count(&daemon.writer) == 1 {
+                let (place, daemon) = (Arc::clone(&daemon.writer), Arc::clone(&daemon));
+                writer.spawn(async move {
+                    daemon.write_refusals().await;
+                    drop(place);
+                });
             }
             continue;
         };
@@ -511,4 +569,4 @@ pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daem
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

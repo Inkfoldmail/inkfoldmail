@@ -12,6 +12,7 @@ use inkfold_wire::{
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
+use crate::members::{AIK, MEK, OPENPGP, THREAD_HMAC};
 use crate::support::read_as;
 
 #[derive(Clone, Copy, PartialEq)]
@@ -197,13 +198,17 @@ fn a_quota() {
     assert_get::<QuotaGet, QuotaGetAnswer>(r#"["singleton","other"]"#, &quota, &others);
 }
 
-/// `Key/get` and its object, all five members, are in `members.rs`.
+/// `Key/get` and its object, all nine members, are in `members.rs`.
 #[test]
 fn a_set_of_keys() {
     assert_members::<KeyPatch>(&[
         ("keyBundle", BeLeftOut, r#""AQID""#),
         ("signedDeviceList", BeLeftOut, r#""AQID""#),
         ("wrappedArks", BeLeftOut, ARKS),
+        ("wrappedOpenpgp", BeLeftOut, OPENPGP),
+        ("wrappedMek", BeLeftOut, MEK),
+        ("wrappedThreadHmac", BeLeftOut, THREAD_HMAC),
+        ("wrappedAik", BeLeftOut, AIK),
     ]);
     assert_wrong::<KeyPatch>(r#"{"submissionKey":"AQID"}"#);
     assert_wrong::<KeyPatch>(r#"{"id":"singleton"}"#);
@@ -211,6 +216,10 @@ fn a_set_of_keys() {
         ("keyBundle", Both, HASH),
         ("signedDeviceList", Both, HASH),
         ("wrappedArks", Both, HASH),
+        ("wrappedOpenpgp", Both, HASH),
+        ("wrappedMek", Both, HASH),
+        ("wrappedThreadHmac", Both, HASH),
+        ("wrappedAik", Both, HASH),
     ]);
     assert_wrong::<KeyHashes>(r#"{"submissionKey":null}"#);
     assert_members::<KeySet>(&[

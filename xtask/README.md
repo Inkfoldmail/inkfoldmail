@@ -14,6 +14,7 @@ The checks of spec B10.4, run with `cargo xtask <command>`. Exit code 0 is succe
 | `test-deletion` | Fails when the branch loses a test and no SCR in the same change names the path |
 | `contract-hash` | Compares the contract files that git tracks with `contracts.lock` |
 | `contract-hash --update` | Rewrites `contracts.lock`. That needs an accepted SCR (B11.4) |
+| `test-install-guard` | Fails when a release could be built with the feature `test-install` (SCR-074), and runs clippy and the tests of each package that has it, without it |
 | `reproducible-builds` | Compares the `SHA256SUMS` of two builders, which only CI has |
 | `release --target <target> --out <folder>` | Builds every program, checks it and writes `SHA256SUMS`: see "The release build" |
 
@@ -66,7 +67,12 @@ A program is refused, and no file is written, if it
 - names an interpreter (`INTERP`), so it is not static;
 - is not position-independent (type `DYN`), or is for another processor;
 - has 25,000,000 bytes or more (B1.3);
-- holds the path of the checkout or of Cargo's home folder.
+- holds the path of the checkout or of Cargo's home folder;
+- holds the marker of a test build (SCR-074).
+
+The same goes for the whole build if cargo reports a unit with the feature `test-install` or with debug assertions, or
+does not report every program. The variables that could turn debug assertions on (`RUSTFLAGS` in every form,
+`CARGO_PROFILE_*`) are removed from the environment of the build.
 
 It reads the ELF header and the program headers only. It does not look for a stack that may be executed, or
 for writable tables of addresses.
@@ -210,8 +216,8 @@ It reads text and does not compile it. It cannot see:
   `AuthContext` and `AccountDbPool`, nor in `vault-core` and `inkfold-ingest`;
 - a build that sets `test` itself: a build script that prints `cargo:rustc-cfg=test`, or `rustflags`. Then the code of
   `#[cfg(test)]` items ships. *Measured* on 2026-12-29: Cargo builds that without a word;
-- three functions. It does not see `open`, `create` and `copy` of `inkfold-tenancy`. They reach a database
-  file without the pool. Who may call them is in card T16;
+- one function. It does not see `copy` of `inkfold-tenancy`, which writes a copy of a database to a new file. It
+  needs a connection. Who may call it is in card T16;
 - a target of a fuzz crate whose `path` leaves the `fuzz/` folder: `cargo metadata` does not list fuzz crates;
 - a file that git does not track, unless a `mod` line of product code names it, and a crate that is neither in
   the workspace nor below one that is;

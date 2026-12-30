@@ -30,9 +30,12 @@ use crate::tokens::{
     Rules, SpentChange, SpentToken, Step, TokenHash, Tokens,
 };
 
+mod enrolment;
 mod sql;
 #[cfg(test)]
 mod tests;
+
+pub use enrolment::{Enrolled, LatestRecovery, Recovered, Recovery};
 
 /// `migration.db` of this file.
 const DB: &str = "auth";
@@ -54,7 +57,7 @@ pub enum Error {
     Time,
     /// The system gives no randomness.
     NoRandomness,
-    /// The device has a key already. Nothing was changed.
+    /// The device has another key already, or is another account's. Nothing was changed.
     DeviceExists,
     /// Rows that belong together do not fit together.
     Damaged,
@@ -107,6 +110,7 @@ impl From<NoRandomness> for Error {
 }
 
 /// What is stored of a device.
+#[derive(PartialEq, Eq)]
 pub struct DeviceKey {
     pub account: AccountId,
     pub pubkey: [u8; 32],
@@ -171,7 +175,7 @@ impl AuthDb {
 
     fn create_with(path: &Path, now: u64, list: &[Migration<'_>]) -> Result<(), Error> {
         let now = time(now)?;
-        let conn = inkfold_tenancy::create(path)?;
+        let conn = inkfold_tenancy::create_database(path)?;
         let made = migrate(&conn, DB, now, list);
         // Closed before the file goes, and with it the WAL.
         drop(conn);
@@ -190,7 +194,7 @@ impl AuthDb {
     /// failure.
     pub fn open(path: &Path, rules: Rules, now: u64) -> Result<Self, Error> {
         let now = time(now)?;
-        let conn = inkfold_tenancy::open(path)?;
+        let conn = inkfold_tenancy::open_database(path)?;
         // SQLite falls back to reading if it may not write, and reports nothing.
         if conn.is_readonly("main")? {
             return Err(Error::ReadOnly);
@@ -212,19 +216,6 @@ impl AuthDb {
             rules,
             step: || {},
         })
-    }
-
-    /// Stores the key of a new device, for the cards of enrolment.
-    ///
-    /// # Errors
-    /// [`Error::DeviceExists`]; its key and its tokens stay.
-    pub fn add_device(&mut self, device: DeviceId, key: &DeviceKey) -> Result<(), Error> {
-        let write = self.begin()?;
-        let row = params![device.0, key.account.0, key.pubkey];
-        if write.run(sql::ADD_DEVICE, row)? == 0 {
-            return Err(Error::DeviceExists);
-        }
-        write.commit()
     }
 
     /// # Errors

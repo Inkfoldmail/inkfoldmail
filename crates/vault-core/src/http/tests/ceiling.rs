@@ -1,23 +1,35 @@
-//! The install's ceiling, and the one answer's share of an account (SCR-060, decision 2, and its test 13a).
+//! The install's ceiling, and the one share of an account for the values and the answer of a request (SCR-060,
+//! decision 2, and its test 13a; SCR-092).
 
 use std::io::{self, IoSlice};
 use std::pin::Pin;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
 use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpSocket;
+use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
-use tokio::time::sleep;
+use tokio::time::{Instant, sleep};
 
-use super::bodies::{Gate, announced, done, endings, fault, is_work, of, too_many, unavailable};
+use super::bodies::{
+    Gate, announced, chunk, chunked, done, endings, fault, is_read, is_second_step, is_work, of,
+    problem, too_many, unavailable,
+};
 use super::fakes::{Call, Hangs, NONCE, World};
 use super::*;
 use crate::http::answer::Refusal;
-use crate::http::serve::Listener;
+use crate::http::ceiling::hold;
+use crate::http::serve::{Ended, Listener};
 
-/// The least that the settings take: one request of the API. Twice 1,048,576, and 16,777,216.
-const ONE_REQUEST: usize = 18_874_368;
+/// The least that the settings take: one request of the API. Twice 1,048,576, and 16,777,216, and 704 times 65,536.
+/// It is also 31 times twice 1,048,576.
+const ONE_REQUEST: usize = 65_011_712;
+/// The largest body.
+const LARGEST: usize = 1_048_576;
+/// The shortest body whose values are counted as the most there can be. With its answer it takes 63,176,704 bytes, so
+/// it does not fit under [`ONE_REQUEST`] beside 2 MB of another.
+const MOST_VALUES: usize = 131_072;
 const EIGHT: usize = 8_388_608;
 const SHORT: Duration = Duration::from_millis(300);
 const LONG: Duration = Duration::from_secs(30);
@@ -36,6 +48,23 @@ fn limits(ceiling: usize, share: Duration) -> Limits {
         ceiling,
         ..Limits::START
     }
+}
+
+/// A request of the API with so many bytes in its body.
+fn filled(account: &str, bytes: usize) -> Request {
+    static BODY: LazyLock<String> = LazyLock::new(|| "a".repeat(LARGEST));
+    of(account, api()).body(&BODY[..bytes])
+}
+
+/// What happened from row 15a on: who was asked again who it is, how long a body was read, and who ran.
+fn from_the_share_on(calls: &[Call]) -> Vec<String> {
+    let line = |call: &Call| match call {
+        Call::StillAllowed(account) => Some(format!("again {account}")),
+        Call::Read(body) => Some(format!("read {}", body.len())),
+        Call::Work(_, account, _) => Some(format!("run {account}")),
+        _ => None,
+    };
+    calls.iter().filter_map(line).collect()
 }
 
 impl Vault {
@@ -94,21 +123,52 @@ impl Vault {
         }
     }
 
+    /// Goes on only when exactly so many bytes are free: bodies that do not come take all of them. Fails when there is
+    /// no room for the next of them for 5 s.
+    async fn until_free(&self, bytes: usize) {
+        const WAIT: Duration = Duration::from_secs(5);
+        let mut open = Vec::new();
+        let mut left = bytes / 2;
+        while left > 0 {
+            let body = left.min(LARGEST);
+            // Four for each account.
+            let account = format!("full{}", open.len() / 4);
+            let entered = timeout(WAIT, self.enter(&account, body)).await;
+            let taken = bytes - 2 * left;
+            let next = taken + 2 * body;
+            open.push(entered.unwrap_or_else(|_| {
+                panic!("expected {bytes} bytes free, saw {taken} or more and fewer than {next}")
+            }));
+            left -= body;
+        }
+        let closes = unavailable().with("connection", "close");
+        let reply = self.announce_one_byte("one-more").await;
+        assert_eq!(reply, Some(closes), "expected {bytes} bytes free, saw more");
+    }
+
+    /// The answer to a request that announces one byte and does not send it. `None` if there is room for it: the vault
+    /// would wait 30 s for that byte.
+    async fn announce_one_byte(&self, account: &str) -> Option<Reply> {
+        let head = announced(of(account, api()), 1);
+        let reply = timeout(Duration::from_secs(5), self.ask_bytes(&head)).await;
+        reply.ok()
+    }
+
     /// Goes on only when the account has its four places, and nothing is taken of the smallest ceiling.
     async fn until_all_is_free(&self, account: &str) {
-        // Twice this, twice the three single bytes, and one answer's share are the ceiling.
+        // Twice this, twice the three single bytes, and the share of its values and its answer are the ceiling.
         const LARGE: usize = 1_048_573;
         let mut last = self.enter(account, LARGE).await;
         let mut others = Vec::new();
         for _ in 0..3 {
             others.push(self.enter(account, 1).await);
         }
+        last.send(vec![b'a'; LARGE]).await;
+        assert_eq!(last.reply().await, done());
         for client in &mut others {
             client.send("a").await;
             assert_eq!(client.reply().await, done());
         }
-        last.send(vec![b'a'; LARGE]).await;
-        assert_eq!(last.reply().await, done());
     }
 
     /// Asks until there is a share for the answer. Only its first line is read: the rest may be cut off by a
@@ -125,22 +185,28 @@ impl Vault {
         }
     }
 
-    /// Waits until so many requests have come to row 15a, where they wait. Only for `on_one_thread`: the password
-    /// request has its turn behind the readers of the others.
+    /// Waits until so many requests have come to row 15a, where the last of them waits and is not read.
     async fn until_waiting(&self, count: usize) {
-        self.until_read(count).await;
+        self.until_checked(count).await;
+        assert_eq!(self.world.has(is_read), count - 1);
         let password = Request::new("POST", "/auth/password/start");
         let password = password
             .with("Content-Type", "application/json")
             .body("abc");
-        // It has a small share, and no more than that is free.
+        // Its share is taken at once, past the one that waits.
         assert_eq!(short(&self.ask(&password).await), (OK, 2 * EIGHT));
     }
 
     /// Waits until so many bodies are read.
     async fn until_read(&self, count: usize) {
-        let read = |call: &Call| matches!(call, Call::Read(_));
-        self.world.until(count, read).await;
+        self.world.until(count, is_read).await;
+    }
+
+    /// Waits until so many requests have passed row 14. On the one thread of a test's runtime such a request has then
+    /// also come as far as it can go: it has its share and its reader, or it waits. The reader's thread may not have
+    /// begun.
+    async fn until_checked(&self, count: usize) {
+        self.world.until(count, is_second_step).await;
     }
 }
 
@@ -165,15 +231,15 @@ const OK: &str = "HTTP/1.1 200 OK";
 fn bodies_take_twice_their_length_before_their_first_byte() {
     on_loopback(async {
         let vault = Vault::with(World::default(), limits(ONE_REQUEST, SHORT)).await;
-        // Nine times twice the largest body is the ceiling.
-        let mut open = vault.open_bodies("aaaabbbbc").await;
+        // 31 times twice the largest body is the ceiling.
+        let mut open = vault.open_bodies("aaaabbbbccccddddeeeeffffggggiii").await;
         let closes = unavailable().with("connection", "close");
         let password = Request::new("POST", "/auth/password/start")
             .with("Content-Type", "application/json")
             .with("Expect", "100-continue");
         for request in [
-            of("d", api()),
-            of("d", api().with("Expect", "100-continue")),
+            of("z", api()),
+            of("z", api().with("Expect", "100-continue")),
             password.clone(),
         ] {
             // Not a byte is free, and nobody is told to send one.
@@ -191,12 +257,12 @@ fn bodies_take_twice_their_length_before_their_first_byte() {
         sleep(Duration::from_millis(100)).await;
         let mut again = vault.connect().await;
         vault.world.calls();
-        again.send(announced(of("c", api()), 1_048_576)).await;
+        again.send(announced(of("i", api()), 1_048_576)).await;
         vault
             .world
             .until(1, |call| matches!(call, Call::FirstStep(..)))
             .await;
-        assert_eq!(vault.ask_bytes(&announced(of("d", api()), 1)).await, closes);
+        assert_eq!(vault.announce_one_byte("z").await, Some(closes));
     });
 }
 
@@ -214,7 +280,7 @@ fn an_answer_holds_its_share_until_it_is_sent_or_given_up() {
             let vault = Vault::with(long_answers(2 * EIGHT), limits).await;
             let start = tokio::time::Instant::now();
             let mut first = vault.stuck(of("a", api())).await;
-            let reply = vault.ask(&of("b", api())).await;
+            let reply = vault.ask(&filled("b", MOST_VALUES)).await;
             // A machine that is slower than the deadline has nothing to compare.
             if way != "deadline" || start.elapsed() < DEADLINE {
                 assert_eq!(reply, unavailable(), "{way}");
@@ -228,7 +294,9 @@ fn an_answer_holds_its_share_until_it_is_sent_or_given_up() {
                 "broken" => drop(first),
                 _ => {}
             }
-            vault.until_there_is_a_share(&of("b", api())).await;
+            vault
+                .until_there_is_a_share(&filled("b", MOST_VALUES))
+                .await;
             assert!(way != "deadline" || start.elapsed() >= DEADLINE);
         }
     });
@@ -263,10 +331,9 @@ fn an_answer_gives_back_what_it_has_taken_and_no_more() {
         for _ in 0..3 {
             assert_eq!(vault.ask(&api()).await, done());
         }
-        let _open = vault.open_bodies("aaaabbbbc").await;
-        let one_byte = announced(of("d", api()), 1);
+        let _open = vault.open_bodies("aaaabbbbccccddddeeeeffffggggiii").await;
         let closes = unavailable().with("connection", "close");
-        assert_eq!(vault.ask_bytes(&one_byte).await, closes);
+        assert_eq!(vault.announce_one_byte("z").await, Some(closes));
     });
 }
 
@@ -286,20 +353,27 @@ fn a_body_that_is_read_too_long_is_a_fault_and_keeps_its_place_and_its_share() {
         };
         let limits = Limits {
             work: Duration::from_secs(1),
-            ..limits(ONE_REQUEST, SHORT)
+            ..limits(ONE_REQUEST, LONG)
         };
         let vault = Vault::with(world, limits).await;
         let mut client = vault.connect().await;
         client.send(announced(of("a", api()), 1_048_576)).await;
         client.send(vec![b'a'; 1_048_576]).await;
         assert_eq!(client.reply().await, fault());
-        // Of nine shares and of four places one is taken.
-        let open = vault.open_bodies("aaabbbbc").await;
+        // Of four places one is taken, and of the ceiling everything. Without a body the other three need none of it, and
+        // they wait for the account's turn, which the reader has too.
+        let mut open = Vec::new();
+        for _ in 0..3 {
+            open.push(vault.send(&of("a", api())).await);
+        }
+        vault.until_checked(4).await;
         let closes = |reply: Reply| reply.with("connection", "close");
         let fifth = vault.ask_bytes(&announced(of("a", api()), 1)).await;
         assert_eq!(fifth, closes(too_many()));
-        let one_byte = announced(of("d", api()), 1);
-        assert_eq!(vault.ask_bytes(&one_byte).await, closes(unavailable()));
+        assert_eq!(
+            vault.announce_one_byte("d").await,
+            Some(closes(unavailable()))
+        );
         gate.open();
         drop(open);
         let calls = vault.world.calls();
@@ -387,14 +461,16 @@ fn an_account_holds_one_answers_share_and_only_the_length_of_the_answer() {
         for _ in 0..3 {
             waiting.push(vault.send(&api()).await);
         }
-        vault.until_read(4).await;
-        let reply = vault.ask(&of("other", api())).await;
+        vault.until_checked(4).await;
+        // It needs every byte that the length of the first answer leaves.
+        let reply = vault.ask(&filled("other", LARGEST)).await;
         assert_eq!(short(&reply), (OK, EIGHT));
         // At once: a request that has waited is asked once more who it is.
         let calls = vault.world.calls();
         let waited = |call: &Call| matches!(call, Call::StillAllowed(_));
         assert!(!calls.iter().any(waited), "{calls:?}");
         assert_eq!(calls.iter().filter(|call| is_work(call)).count(), 2);
+        assert_eq!(calls.iter().filter(|call| is_read(call)).count(), 2);
         for client in &mut waiting {
             assert_eq!(client.reply().await, unavailable());
         }
@@ -409,7 +485,7 @@ fn a_body_is_taken_while_an_answer_waits() {
         let world = long_answers(2 * EIGHT);
         let vault = Vault::with(world, limits(ONE_REQUEST, LONG)).await;
         let first = vault.stuck(of("a", api())).await;
-        let mut second = vault.send(&of("b", api())).await;
+        let mut second = vault.send(&filled("b", MOST_VALUES)).await;
         vault.until_waiting(2).await;
         drop(first);
         assert_eq!(short(&second.reply().await), (OK, 2 * EIGHT));
@@ -432,7 +508,7 @@ fn whoever_loses_the_right_while_an_answer_waits_gets_the_reason_and_nothing_run
             let world = long_answers(2 * EIGHT);
             let vault = Vault::with(world, limits(ONE_REQUEST, LONG)).await;
             let first = vault.stuck(of("a", api())).await;
-            let mut second = vault.send(&of("b", api())).await;
+            let mut second = vault.send(&filled("b", MOST_VALUES)).await;
             vault.until_waiting(2).await;
             *vault.world.ended.lock().unwrap() = Some(ended);
             drop(first);
@@ -440,6 +516,7 @@ fn whoever_loses_the_right_while_an_answer_waits_gets_the_reason_and_nothing_run
             let calls = vault.world.calls();
             // Of the first and of the password.
             assert_eq!(calls.iter().filter(|call| is_work(call)).count(), 2);
+            assert_eq!(calls.iter().filter(|call| is_read(call)).count(), 2);
             // Its share is free again.
             *vault.world.ended.lock().unwrap() = None;
             assert_eq!(short(&vault.ask(&api()).await), (OK, 2 * EIGHT));
@@ -460,7 +537,7 @@ fn a_last_question_that_hangs_ends_and_frees_the_share() {
         };
         let vault = Vault::with(world, limits).await;
         let first = vault.stuck(of("a", api())).await;
-        let mut second = vault.send(&of("b", api())).await;
+        let mut second = vault.send(&filled("b", MOST_VALUES)).await;
         vault.until_waiting(2).await;
         drop(first);
         assert_eq!(second.reply().await, fault());
@@ -468,20 +545,311 @@ fn a_last_question_that_hangs_ends_and_frees_the_share() {
     });
 }
 
-/// Row 15 stands before row 15a.
+/// Row 15a stands before row 15.
 #[test]
-fn a_body_that_says_nothing_does_not_wait_for_an_answers_share() {
+fn a_body_that_says_nothing_waits_for_the_share_first() {
     on_loopback(async {
         let vault = Vault::with(long_answers(2 * EIGHT), limits(ONE_REQUEST, SHORT)).await;
-        let _first = vault.stuck(of("a", api())).await;
-        vault
-            .world
-            .unread
-            .lock()
-            .unwrap()
-            .replace(Refusal::NotRequest);
-        let reply = vault.ask(&of("b", api())).await;
-        assert!(reply.status.contains(" 400 "), "{}", reply.status);
+        let mut first = vault.stuck(of("a", api())).await;
+        vault.world.calls();
+        vault.world.unread.lock().unwrap().replace(Refusal::NotJson);
+        let start = Instant::now();
+        assert_eq!(vault.ask(&filled("b", MOST_VALUES)).await, unavailable());
+        assert!(start.elapsed() >= SHORT);
+        assert_eq!(from_the_share_on(&vault.world.calls()), [""; 0]);
+        first.reply().await;
+        let not_json = r#"{"type":"urn:ietf:params:jmap:error:notJSON","status":400}"#;
+        let reply = vault.ask(&filled("b", MOST_VALUES)).await;
+        assert_eq!(reply, problem("400 Bad Request", not_json));
+        assert_eq!(vault.world.has(is_read), 1);
+    });
+}
+
+#[test]
+fn the_hold_of_a_length() {
+    for (length, bytes) in [
+        (0, 0),
+        (1, 0),
+        (2, 704),
+        (3, 704),
+        (131_071, 46_136_640),
+        (131_072, 46_137_344),
+        (1_048_576, 46_137_344),
+    ] {
+        assert_eq!(hold(length), bytes, "{length}");
+    }
+}
+
+/// With a share for the values and another for the answer, each account would get the first and wait for the second.
+#[test]
+fn two_accounts_with_100_000_bytes_are_served_one_after_the_other() {
+    on_loopback(async {
+        for bytes in [100_000, LARGEST] {
+            let gate = Gate::default();
+            let here = gate.clone();
+            let world = World {
+                reading: Box::new(move |_| here.pass()),
+                ..World::default()
+            };
+            let vault = Vault::with(world, limits(75_497_472, Duration::from_secs(5))).await;
+            let mut first = vault.send(&filled("a", bytes)).await;
+            vault.until_checked(1).await;
+            let mut second = vault.send(&filled("b", bytes)).await;
+            vault.until_checked(2).await;
+            gate.open();
+            assert_eq!(first.reply().await, done());
+            assert_eq!(second.reply().await, done());
+            let read = format!("read {bytes}");
+            let calls = from_the_share_on(&vault.world.calls());
+            assert_eq!(calls, [&read, "run a", "again b", &read, "run b"]);
+        }
+    });
+}
+
+#[test]
+fn the_second_request_of_an_account_waits_and_then_runs() {
+    let endings = endings().into_iter();
+    let revoked = endings.filter(|(ended, _)| *ended == Ended::Revoked);
+    let revoked = revoked.map(|(ended, reply)| (Some(ended), reply));
+    on_loopback(async {
+        for (ended, answer) in revoked.chain([(None, done())]) {
+            let gate = Gate::default();
+            let here = gate.clone();
+            let world = World {
+                reading: Box::new(move |_| here.pass()),
+                ..World::default()
+            };
+            let vault = Vault::start(world).await;
+            let mut first = vault.send(&filled("a", 1)).await;
+            vault.until_checked(1).await;
+            let mut second = vault.send(&filled("a", 2)).await;
+            vault.until_checked(2).await;
+            *vault.world.ended.lock().unwrap() = ended;
+            gate.open();
+            assert_eq!(first.reply().await, done());
+            assert_eq!(second.reply().await, answer);
+            let mut wanted = vec!["read 1", "run a", "again a"];
+            if ended.is_none() {
+                wanted.extend(["read 2", "run a"]);
+            }
+            assert_eq!(from_the_share_on(&vault.world.calls()), wanted);
+        }
+    });
+}
+
+#[test]
+fn the_share_is_whole_again_after_each_way_to_end() {
+    let not_json = r#"{"type":"urn:ietf:params:jmap:error:notJSON","status":400}"#;
+    let mut nothing = Reply::ours("204 No Content", &[("dpop-nonce", NONCE)], "");
+    nothing.fields.retain(|(name, _)| name != "content-length");
+    let ways: [(&str, World, Option<Reply>); 7] = [
+        (
+            "refused in row 15",
+            World {
+                unread: Mutex::new(Some(Refusal::NotJson)),
+                ..World::default()
+            },
+            Some(problem("400 Bad Request", not_json)),
+        ),
+        (
+            "a panic in read",
+            World {
+                reading: Box::new(|_| panic!("the reader panics")),
+                ..World::default()
+            },
+            Some(fault()),
+        ),
+        (
+            "refused by the work",
+            World {
+                refused: Some(Refusal::NotServing),
+                ..World::default()
+            },
+            Some(unavailable()),
+        ),
+        (
+            "no content",
+            World {
+                nothing: true,
+                ..World::default()
+            },
+            Some(nothing),
+        ),
+        ("too long", long_answers(16_777_217), Some(fault())),
+        (
+            "a panic in run",
+            World {
+                during: Box::new(|_| panic!("the work panics")),
+                ..World::default()
+            },
+            None,
+        ),
+        (
+            "no answer",
+            World {
+                answer: None,
+                ..World::default()
+            },
+            None,
+        ),
+    ];
+    on_loopback(async {
+        for (way, world, answer) in ways {
+            // Shown only with a failure, also with one inside a helper.
+            eprintln!("way to end: {way}");
+            let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
+            let mut client = vault.send(&filled("a", LARGEST)).await;
+            match answer {
+                Some(answer) => assert_eq!(client.reply().await, answer, "{way}"),
+                None => client.expect_end().await,
+            }
+            vault.until_free(ONE_REQUEST).await;
+        }
+    });
+}
+
+#[test]
+fn a_connection_that_breaks_gives_the_share_back_when_its_reader_or_its_answer_ends() {
+    on_loopback(async {
+        let gate = Gate::default();
+        let here = gate.clone();
+        let begun = Arc::new(Notify::new());
+        let begins = Arc::clone(&begun);
+        let world = World {
+            reading: Box::new(move |_| {
+                begins.notify_one();
+                here.pass();
+            }),
+            ..long_answers(2 * EIGHT)
+        };
+        let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
+        eprintln!("way to end: the client leaves while its body is read");
+        // The reader goes on and keeps everything.
+        let client = vault.send(&filled("a", LARGEST)).await;
+        // A reader that still waits for its thread when the client leaves never begins, and gives everything back.
+        begun.notified().await;
+        drop(client);
+        sleep(Duration::from_millis(100)).await;
+        let closes = unavailable().with("connection", "close");
+        assert_eq!(vault.announce_one_byte("b").await, Some(closes));
+        gate.open();
+        vault.until_free(ONE_REQUEST).await;
+        assert_eq!(vault.world.has(is_work), 0);
+        eprintln!("way to end: the client leaves while its answer is sent");
+        // Exactly its length is held, after half of it too.
+        let mut client = vault.stuck(filled("a", LARGEST)).await;
+        vault.until_free(48_234_496).await;
+        client.0.read_exact(&mut vec![0; EIGHT]).await.unwrap();
+        vault.until_free(48_234_496).await;
+        drop(client);
+        vault.until_free(ONE_REQUEST).await;
+        eprintln!("way to end: all of the answer is sent");
+        let mut client = vault.stuck(filled("a", LARGEST)).await;
+        vault.until_free(48_234_496).await;
+        assert_eq!(client.reply().await.body.len(), 2 * EIGHT);
+        vault.until_free(ONE_REQUEST).await;
+    });
+}
+
+/// 1,001 bytes can have 500 items. While they are read, the ceiling lacks 500 times 704 bytes, the answer's 16,777,216,
+/// and twice the length: the declared one, or the largest.
+#[test]
+fn a_chunked_body_holds_by_what_was_received() {
+    on_loopback(async {
+        let declared = filled("a", 1_001).bytes();
+        let pieces = [chunk(1_000), chunk(1), b"0\r\n\r\n".into()].concat();
+        let in_chunks = [chunked(of("a", api())), pieces].concat();
+        for (request, free) in [(declared, 47_880_494), (in_chunks, 45_785_344)] {
+            let gate = Gate::default();
+            let here = gate.clone();
+            let world = World {
+                reading: Box::new(move |_| here.pass()),
+                ..World::default()
+            };
+            let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
+            let mut client = vault.connect().await;
+            client.send(request).await;
+            vault.until_checked(1).await;
+            vault.until_free(free).await;
+            gate.open();
+            assert_eq!(client.reply().await, done());
+        }
+    });
+}
+
+/// The order of the install's line, not of the sizes.
+#[test]
+fn who_comes_first_is_served_first() {
+    const SHARE: Duration = Duration::from_secs(1);
+    on_loopback(async {
+        for room_comes in [true, false] {
+            let share = if room_comes { LONG } else { SHARE };
+            let vault = Vault::with(long_answers(2 * EIGHT), limits(ONE_REQUEST, share)).await;
+            let mut first = vault.stuck(of("a", api())).await;
+            vault.world.calls();
+            let start = Instant::now();
+            let mut large = vault.send(&filled("b", MOST_VALUES)).await;
+            vault.until_checked(1).await;
+            // So that the small one has time left when the large one gives up.
+            sleep(SHARE / 2).await;
+            let mut small = vault.send(&filled("c", 3)).await;
+            vault.until_checked(2).await;
+            if room_comes {
+                sleep(SHORT).await;
+                // The large one holds its body and no part of its share: the first answer's 16,777,216, 262,144 and 6.
+                vault.until_free(47_972_346).await;
+                // It would fit, and nobody has read it.
+                assert_eq!(from_the_share_on(&vault.world.calls()), [""; 0]);
+                first.reply().await;
+                assert_eq!(short(&large.reply().await), (OK, 2 * EIGHT));
+                assert_eq!(short(&small.reply().await), (OK, 2 * EIGHT));
+                let calls = from_the_share_on(&vault.world.calls());
+                let wanted = [
+                    "again b",
+                    "read 131072",
+                    "run b",
+                    "again c",
+                    "read 3",
+                    "run c",
+                ];
+                assert_eq!(calls, wanted);
+            } else {
+                assert_eq!(large.reply().await, unavailable());
+                assert!(start.elapsed() >= SHARE);
+                // The first answer is still unsent.
+                assert_eq!(short(&small.reply().await), (OK, 2 * EIGHT));
+                let calls = from_the_share_on(&vault.world.calls());
+                assert_eq!(calls, ["again c", "read 3", "run c"]);
+                drop(first);
+            }
+        }
+    });
+}
+
+/// What the order of the line costs (SCR-092, decision 2).
+#[test]
+fn a_small_request_behind_a_large_one_can_be_late() {
+    const SHARE: Duration = Duration::from_secs(1);
+    on_loopback(async {
+        let vault = Vault::with(long_answers(2 * EIGHT), limits(ONE_REQUEST, SHARE)).await;
+        let _other = vault.stuck(of("a", api())).await;
+        let mut before = vault.stuck(of("c", api())).await;
+        vault.world.calls();
+        // Its time begins while it waits for the turn of its own account.
+        let start = Instant::now();
+        let mut small = vault.send(&filled("c", 3)).await;
+        vault.until_checked(1).await;
+        sleep(SHARE / 2).await;
+        let mut large = vault.send(&filled("b", MOST_VALUES)).await;
+        vault.until_checked(2).await;
+        // Now it has its turn, and stands behind the large one.
+        before.reply().await;
+        assert_eq!(small.reply().await, unavailable());
+        assert!(start.elapsed() >= SHARE);
+        assert_eq!(large.reply().await, unavailable());
+        assert_eq!(from_the_share_on(&vault.world.calls()), [""; 0]);
+        // It would have fitted all the time.
+        assert_eq!(short(&vault.ask(&filled("c", 3)).await), (OK, 2 * EIGHT));
     });
 }
 
@@ -581,14 +949,14 @@ fn the_bytes_of_an_answer_are_written_from_where_the_work_has_put_them() {
             let limits = limits(ONE_REQUEST, SHORT);
             tokio::spawn(listen(
                 Spying(bound, vectored, Arc::clone(&seen)),
-                Settings::new(String::new(), limits).unwrap(),
+                Settings::new(base(), limits).unwrap(),
                 Arc::clone(&world),
                 Arc::clone(&world),
                 Arc::clone(&world),
             ));
             let vault = Vault { address, world };
             let mut client = vault.stuck(of("a", api())).await;
-            assert_eq!(vault.ask(&of("b", api())).await, unavailable());
+            assert_eq!(vault.ask(&filled("b", MOST_VALUES)).await, unavailable());
             client.reply().await;
             let answer = vault.world.answered_at.lock().unwrap().unwrap();
             assert!(seen.lock().unwrap().contains(&answer), "{vectored}");

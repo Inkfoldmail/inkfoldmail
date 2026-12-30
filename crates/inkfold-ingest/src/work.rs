@@ -169,6 +169,12 @@ impl Work {
         })
     }
 
+    /// How many of the [`IN_FLIGHT`] places are taken now, those of ended links included.
+    #[must_use]
+    pub fn taken(&self) -> usize {
+        self.places().len()
+    }
+
     fn places(&self) -> MutexGuard<'_, Places> {
         // Nothing panics while it holds the lock.
         self.places.lock().unwrap_or_else(PoisonError::into_inner)

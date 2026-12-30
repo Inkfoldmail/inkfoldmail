@@ -122,7 +122,7 @@ card's own branch and arrives here when that card merges.
 | [T16b3](../plan/tasks/T16.md) | create, sweep, set the limit | `127-t16b3-create-sweep-limit` | 103 | merged (103) |
 | [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | `93-t16b4-names` | 66 | merged (66) |
 | [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | `141-t16b5-doors` | 115 | merged (115) |
-| [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | `268-t16c5` | PRNUM | in review ([status](../plan/status/T16c5.md)); `outbound_store` waits for version 4 of `system.db` |
+| [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | `268-t16c5` | PRNUM | in review ([status](../plan/status/T16c5.md)); `outbound_store` in `system.db` is not in it |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | [T16c1](../plan/tasks/T16.md) | mailboxes, and how a `/set` runs in the store | none | none | released for the moment T16b5 is on `main` |
 | [T16c2](../plan/tasks/T16.md) | reading, listing and changing mail | none | none | released; waits for T16c1 |

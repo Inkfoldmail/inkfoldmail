@@ -181,7 +181,8 @@ impl AccountHandle {
     ///
     /// `most` is what those two may take together as base64url, over all messages: the caller gives 8,388,608
     /// (SCR-061, 3.2). It bounds the memory of the call, but for a call with one id, which always passes: there
-    /// the bound is what the delivery was allowed. The other fields of a message are not counted.
+    /// the bound is what the delivery was allowed. The other fields of a message are not counted:
+    /// they are small while the caller of [`set_emails`](Self::set_emails) keeps to the five keywords of SCR-061.
     ///
     /// # Errors
     /// [`StoreError::TooLarge`] for more than 256 ids, and for more than `most`.

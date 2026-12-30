@@ -13,7 +13,8 @@ use crate::{AccountUuid, BlobId, StoreError};
 
 /// The most ids, hints or entries of one call (SCR-061, 1.3 and 1.5), and the most keys of each kind in one patch.
 const MOST: usize = 256;
-/// The most bytes of a keyword (RFC 8621, section 4.1.1).
+/// The most bytes of a keyword. No text of ours has a number. This is the one of RFC 8621, 4.1.1, from memory: the
+/// five that SCR-061 allows are far shorter.
 const LONGEST_KEYWORD: usize = 255;
 /// A row without `pkesk` is no message to a client (SCR-061, section 3). [`AccountStore::query`] does not look:
 /// it goes by the links.
@@ -55,6 +56,7 @@ pub struct Filter<'a> {
     pub mailbox: Option<i64>,
     /// Any text. One that no message has finds nothing.
     pub has_keyword: Option<&'a str>,
+    /// Any text, as above. One that no message has leaves nothing out.
     pub not_keyword: Option<&'a str>,
     /// `received_hour` is this or later.
     pub from_hour: Option<i64>,
@@ -91,7 +93,12 @@ pub struct EmailPatch<'a> {
 /// One call of `EncryptedEmail/set`.
 ///
 /// `update` and `destroy` have at most 256 entries together. The store checks that, and what [`EmailPatch`] gives
-/// as numbers. Left to the caller: which keywords are allowed (SCR-061, section 3).
+/// as numbers.
+///
+/// Left to the caller:
+/// - which keywords are allowed, five by SCR-061, section 3. The store does not bound how many a message collects
+///   over several calls;
+/// - that an id stands once in `update` and once in `destroy`. A second one is done, or refused, and answered again.
 pub struct EmailSet<'a> {
     /// The call is refused if the account is in another state.
     pub if_in_state: Option<i64>,

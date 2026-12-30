@@ -23,5 +23,19 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "mta_sts_txt"
+path = "fuzz_targets/mta_sts_txt.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "mta_sts_policy"
+path = "fuzz_targets/mta_sts_policy.rs"
+test = false
+doc = false
+bench = false
+
 [lints.rust]
 unsafe_code = "forbid"

@@ -346,6 +346,58 @@ fn the_first_refusal_in_the_order_of_the_request_is_given() {
     assert_eq!(make(&cara, &new, NOW), Ok(Ok(OVER)));
 }
 
+/// SCR-101, point 8.
+#[test]
+fn the_log_shows_the_role_of_an_invite() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let roles = [Role::Member, Role::Admin, Role::Owner];
+    for (n, role) in (0x10..).zip(roles) {
+        invited(&db, n, role);
+    }
+    assert_eq!(withdraw(&anna(&db), id(0x10), NOW), Ok(()));
+    let log = AdminScope::new(&db, ANNA, ANNAS).log(None, 9, None);
+    let shown: Vec<_> = log
+        .unwrap()
+        .list
+        .iter()
+        .map(|entry| (entry.action, entry.role, entry.quota))
+        .collect();
+    let expected = [
+        ("inviteWithdrawn", None, None),
+        ("inviteMade", Some(Role::Owner), None),
+        ("inviteMade", Some(Role::Admin), None),
+        ("inviteMade", Some(Role::Member), None),
+    ];
+    assert_eq!(shown, expected);
+}
+
+/// The CTO's ruling on the review: the fifth and last check, after the login.
+#[test]
+fn a_taken_key_is_told_after_a_taken_login() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Member);
+    let joined = Joining::new(&db, id(0x10)).first_device(NEW, &AIK, &BODY, NOW);
+    assert_eq!(joined, Ok(Ok(())));
+    let mut new = NewInvite {
+        key: [0x10; 32],
+        login: "anna".into(),
+        ..invite(0x11, Role::Member)
+    };
+    // The key of a used invite stays taken, also when that is over.
+    for now in [NOW, OVER] {
+        new.login = "anna".into();
+        refused(&db, &Ok(Err(InviteRefusal::Login)), || {
+            make(&anna(&db), &new, now)
+        });
+        new.login = "free".into();
+        refused(&db, &Ok(Err(InviteRefusal::Key)), || {
+            make(&anna(&db), &new, now)
+        });
+    }
+}
+
 /// SCR-070, decision 10: the detail of number 8 is a role, and number 9 has none.
 #[test]
 fn an_entry_of_an_invite_has_one_form() {
@@ -740,6 +792,24 @@ fn a_recovery_adds_one_device_and_revokes_the_others() {
     refused(&db, &Ok(Err(exists)), || {
         Joining::new(&db, BEN).further_device(BENS, UNKNOWN)
     });
+}
+
+/// SCR-101, point 4: 0 to 16 ids.
+#[test]
+fn a_recovery_revokes_at_most_16_ids() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    let ids: Vec<_> = (0x40..0x40 + 17).map(|n| DeviceId([n; 16])).collect();
+    refused(&db, &Ok(Err(JoinRefusal::Shape)), || {
+        annas.recovered_device(NEW, &ids)
+    });
+    // Before the state is looked at.
+    refused(&db, &Ok(Err(JoinRefusal::Shape)), || {
+        Joining::new(&db, id(0x99)).recovered_device(NEW, &ids)
+    });
+    assert_eq!(annas.recovered_device(NEW, &ids[..16]), Ok(Ok(())));
+    assert_eq!(count(&db, "device_index WHERE revoked=1"), 16);
 }
 
 fn install() -> Install {

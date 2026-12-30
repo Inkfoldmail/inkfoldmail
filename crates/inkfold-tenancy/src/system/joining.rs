@@ -2,7 +2,7 @@
 //! card T32c5). Three types, one for each kind of caller: [`InviteScope`] for an administrator, [`Joining`] for a
 //! member or an invited person, and [`Founding`] for `inkfoldmail init`, while no vault runs.
 //!
-//! An invite is over at the second `expires`, as every other time of this kind in the vault.
+//! An invite is over at the second `expires` (SCR-101, point 5: "An invite of 0 seconds is over when it is made").
 
 use std::path::Path;
 
@@ -11,7 +11,8 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::audit::{self, Action};
 use super::{
-    AccountId, AccountState, AdminError, DeviceId, QuotaLimit, Role, SystemDb, SystemError,
+    AccountId, AccountState, AdminError, AdminScope, DeviceId, QuotaLimit, Role, SystemDb,
+    SystemError,
 };
 use super::{account, lock, role, state};
 
@@ -19,6 +20,8 @@ use super::{account, lock, role, state};
 const INVITES: u32 = 64;
 /// The most devices of an account that are not revoked (SCR-071, decision 5).
 const DEVICES: u32 = 16;
+/// The most ids that a recovery revokes (SCR-101, point 4).
+const REVOKED: usize = 16;
 
 /// How long an invite holds, 1 to 86,400 seconds (SCR-101, point 5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -61,13 +64,14 @@ pub enum InviteRefusal {
     /// The caller may not give this role or withdraw this invite, or the invite is used. For [`Founding`]: the install
     /// has accounts.
     Forbidden,
-    /// 64 are unused already.
+    /// 64 are unused already: `overQuota`.
     TooMany,
-    /// The id is taken.
+    /// The id is taken: `invalidProperties` `["accountUuid"]`.
     Account,
-    /// The login is taken, empty, or longer than the 299 bytes that this crate reads.
+    /// The login is taken, empty, or longer than the 299 bytes that this crate reads:
+    /// `invalidProperties` `["login"]`.
     Login,
-    /// Another invite has this key.
+    /// Another invite has this key: `invalidProperties` `["inviteKey"]`.
     Key,
 }
 
@@ -121,7 +125,8 @@ impl<'a> InviteScope<'a> {
     ) -> Result<(), AdminError> {
         let mut writer = lock(&self.db.writer);
         let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
-        let caller = self.administrator(&transaction)?;
+        let caller =
+            AdminScope::new(self.db, self.actor, self.device).administrator(&transaction)?;
         step();
         let mut created = Vec::with_capacity(make.len());
         for invite in make {
@@ -142,25 +147,6 @@ impl<'a> InviteScope<'a> {
         transaction.commit()?;
         step();
         Ok(())
-    }
-
-    /// The caller's role. The same check as that of [`super::AdminScope`], which this card does not own.
-    fn administrator(&self, transaction: &Transaction<'_>) -> Result<Role, AdminError> {
-        // The outer join tells a device without its account, which is damage, from no device.
-        let mut statement = transaction.prepare(
-            "SELECT d.revoked IS NOT 0, a.state, a.role FROM main.device_index AS d \
-             LEFT JOIN main.account AS a ON a.uuid=d.account_uuid \
-             WHERE d.device_id=?1 AND d.account_uuid=?2",
-        )?;
-        let mut rows = statement.query((self.device.0, self.actor.0))?;
-        let Some(row) = rows.next()? else {
-            return Err(AdminError::Forbidden);
-        };
-        let (revoked, state, role) = (row.get(0)?, state(row.get_ref(1)?)?, role(row.get_ref(2)?)?);
-        if revoked || state != AccountState::Active || role == Role::Member {
-            return Err(AdminError::Forbidden);
-        }
-        Ok(role)
     }
 
     fn make(
@@ -390,6 +376,8 @@ fn hash(stored: ValueRef<'_>) -> Result<Option<[u8; 32]>, SystemError> {
 /// Why a device was not added, or an account not activated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum JoinRefusal {
+    /// More than 16 ids to revoke: `notRequest`, as for a body of another shape (SCR-101, point 4).
+    Shape,
     /// The invite is over or was withdrawn.
     NoInvite,
     /// Another body has used the invite.
@@ -563,7 +551,8 @@ impl<'a> Joining<'a> {
         })
     }
 
-    /// The third write of a recovery (SCR-071, decision 6): the new device, and every id in `revoke` revoked. An id
+    /// The third write of a recovery (SCR-071, decision 6): the new device, and every id in `revoke`, at most 16,
+    /// revoked. An id
     /// without a row gets one that is revoked, so that a link that was stopped cannot finish: the caller gives only
     /// ids that its other two databases have for this account. An id of another account is left as it is, without a
     /// word: the first two writes stand already, and the member's other devices must still be revoked.
@@ -586,6 +575,9 @@ impl<'a> Joining<'a> {
         revoke: &[DeviceId],
         step: &mut dyn FnMut(),
     ) -> Result<Result<(), JoinRefusal>, SystemError> {
+        if revoke.len() > REVOKED {
+            return Ok(Err(JoinRefusal::Shape));
+        }
         write(self.db, step, |transaction, step| {
             if let Err(refusal) = self.active(transaction)? {
                 return Ok(Err(refusal));

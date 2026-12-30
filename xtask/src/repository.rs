@@ -9,8 +9,8 @@ use crate::gates::STAR_CRATES;
 use crate::git;
 use crate::rust::{group, tokens};
 
-/// Copied from the table in spec B4, with the row that SCR-089 adds: crate, marked ★, workstream.
-const LIBRARIES: [(&str, bool, &str); 27] = [
+/// Copied from the table in spec B4, with the rows that SCR-089 and SCR-067 add: crate, marked ★, workstream.
+const LIBRARIES: [(&str, bool, &str); 28] = [
     ("inkfold-wire", true, "ws1"),
     ("inkfold-crypto", true, "ws1"),
     ("inkfold-envelope", true, "ws1"),
@@ -18,6 +18,7 @@ const LIBRARIES: [(&str, bool, &str); 27] = [
     ("inkfold-keybundle", true, "ws1"),
     ("inkfold-relay-proto", true, "ws14"),
     ("inkfold-signed", true, "ws1"),
+    ("inkfold-client", true, "ws17"),
     ("inkfold-evp", false, "ws4"),
     ("inkfold-smtp-codec", false, "ws2"),
     ("inkfold-mime-guard", false, "ws3"),
@@ -138,6 +139,55 @@ fn every_crate_is_private_and_takes_the_workspace_lints() {
             package.name
         );
     }
+}
+
+/// The two ends of the link, and what tests the pins: the crate itself and the testkit, which never ships.
+const MAY_HAVE_THE_PINS: [&str; 4] = ["edge-spool", "vault-core", "inkfold-evp", "inkfold-testkit"];
+
+/// The other packages that turn on the feature `tls` of `inkfold-evp`: at the dependency, for tests too, or by a
+/// feature of their own.
+fn wrongly_with_the_pins(packages: &[Package]) -> Vec<&str> {
+    let turns_on = |package: &&Package| {
+        let mut own = package.features.values().flatten();
+        let mut evp = package.dependencies.iter();
+        evp.any(|d| d.name == "inkfold-evp" && d.features.iter().any(|f| f == "tls"))
+            || own.any(|value| value.ends_with("/tls"))
+    };
+    let names = packages.iter().filter(turns_on).map(|p| p.name.as_str());
+    names.filter(|n| !MAY_HAVE_THE_PINS.contains(n)).collect()
+}
+
+/// `check-layers` sees no features, so this holds SCR-083's "only `edge-spool` and `vault-core`".
+#[test]
+fn inv_9_only_the_two_ends_of_the_link_turn_the_pins_on() {
+    let named = |name: &str, kind: &str, on: &str, own: &str| -> Package {
+        let text = format!(
+            r#"{{"name": "{name}", "manifest_path": "", "publish": [], "targets": [],
+                "features": {{"own": [{own}]}}, "dependencies": [
+                {{"name": "inkfold-evp", "source": null, "path": "", "kind": {kind}, "features": [{on}]}}]}}"#
+        );
+        serde_json::from_str(&text).unwrap()
+    };
+    let package = |kind: &str, on: &str, own: &str| named("edge-keyd", kind, on, own);
+    for bad in [
+        package("null", r#""tls""#, ""),
+        package(r#""dev""#, r#""tls""#, ""),
+        package("null", "", r#""inkfold-evp/tls""#),
+        package("null", "", r#""inkfold-evp?/tls""#),
+        package("null", "", r#""renamed/tls""#),
+    ] {
+        assert_eq!(wrongly_with_the_pins(&[bad]), ["edge-keyd"]);
+    }
+    assert_eq!(wrongly_with_the_pins(&[package("null", "", "")]), [""; 0]);
+    for name in MAY_HAVE_THE_PINS {
+        let fine = named(name, r#""dev""#, r#""tls""#, "");
+        assert_eq!(wrongly_with_the_pins(&[fine]), [""; 0]);
+    }
+    let packages = packages();
+    assert_eq!(wrongly_with_the_pins(&packages), [""; 0]);
+    // Off unless somebody asks for it.
+    let evp = packages.iter().find(|p| p.name == "inkfold-evp").unwrap();
+    assert!(evp.features.contains_key("tls") && !evp.features.contains_key("default"));
 }
 
 /// The source files under `crates/`, the fuzz crates included, with the ones not yet in git.

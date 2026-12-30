@@ -1,0 +1,33 @@
+[package]
+name = "inkfold-client"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[dependencies]
+# Never `legacy_compatibility`: it weakens the check of a signature (SCR-045). `zeroize` wipes the key.
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["zeroize"] }
+# The operating system's random source, for the `jti` of a proof.
+getrandom = "0.4.4"
+inkfold-crypto = { path = "../inkfold-crypto" }
+inkfold-wire = { path = "../inkfold-wire" }
+serde = { version = "1.0.230", features = ["derive"] }
+# The version that opaque-ke 4.0.1 needs (SCR-067).
+sha2 = { version = "0.10", default-features = false }
+zeroize = "1.8.2"
+
+# The browser's random source.
+[target.'cfg(all(target_arch = "wasm32", target_os = "unknown"))'.dependencies]
+getrandom = { version = "0.4.4", features = ["wasm_js"] }
+
+[dev-dependencies]
+# These two features only here: a test signs with random nonces, as the key of a platform may.
+ed25519-dalek = { version = "3.0.0", default-features = false, features = ["digest", "hazmat"] }
+inkfold-testkit = { path = "../inkfold-testkit" }
+
+# It brings SQLite in C, so not for wasm32.
+[target.'cfg(not(target_arch = "wasm32"))'.dev-dependencies]
+inkfold-authsvc = { path = "../inkfold-authsvc" }
+
+[lints]
+workspace = true

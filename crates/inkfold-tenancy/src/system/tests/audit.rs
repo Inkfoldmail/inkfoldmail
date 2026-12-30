@@ -311,7 +311,7 @@ fn two_threads_that_append_make_one_chain_without_a_gap() {
 }
 
 /// Damage at the end of the chain after which no entry can follow.
-const NO_END: [&str; 5] = [
+pub const NO_END: [&str; 5] = [
     "UPDATE audit SET hash=x'00'",
     "UPDATE audit SET hash='text'",
     "UPDATE audit SET seq=0",

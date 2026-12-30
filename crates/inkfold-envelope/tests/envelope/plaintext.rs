@@ -822,7 +822,8 @@ fn every_wrong_form_of_a_plaintext_is_malformed() {
     assert!(read(&with(10, &[1, 0, 0, 0])).is_ok());
 
     let above_u32 = num(1 << 32);
-    let above_u64 = [&[0xff; 9][..], &[0x02]].concat();
+    // 2^64: the largest number of 64 bits is `ff` nine times and then `01`.
+    let above_u64 = [&[0x80; 9][..], &[0x02]].concat();
     for (what, bytes) in [
         ("a longer date", with(5, &[1, 0x80, 0])),
         ("a longer score", with(12, &[1, 0x81, 0])),

@@ -323,17 +323,22 @@ fn inv_5_a_payload_longer_than_the_budget_is_not_read() {
 /// The last guard for what the holds cannot see: a second connection, or a change from outside.
 #[test]
 fn an_intent_that_is_not_pending_any_more_cannot_be_ended_again() {
-    for state in ["applied", "failed"] {
+    for (change, state) in [
+        ("state='applied'", "applied"),
+        ("state='failed'", "failed"),
+        // Still pending, and another order by now.
+        ("kind='aliasKill'", "pending"),
+    ] {
         for answer in [Applied::Done, Applied::Refused] {
             let dir = Dir::new();
             let db = dir.with_devices();
             let held = order(&db, ANNA, limit(7), &mut || {});
             lock(&db.writer)
-                .execute("UPDATE intent SET state=?1", [state])
+                .execute(&format!("UPDATE intent SET {change}"), [])
                 .unwrap();
             let before = rows(&db);
             let ended = held.end(8, answer, &mut || {});
-            assert_eq!(ended, Err(SystemError::DamagedRow), "{state}");
+            assert_eq!(ended, Err(SystemError::DamagedRow), "{change}");
             assert_eq!(states(&db), [state]);
             assert_eq!(rows(&db), before);
             assert_eq!(audit::entries(&db), 0);

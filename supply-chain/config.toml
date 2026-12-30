@@ -456,6 +456,10 @@ criteria = "safe-to-deploy"
 version = "1.0.3"
 criteria = "safe-to-deploy"
 
+[[exemptions.errno]]
+version = "0.3.15"
+criteria = "safe-to-deploy"
+
 [[exemptions.fallible-iterator]]
 version = "0.3.0"
 criteria = "safe-to-deploy"
@@ -852,6 +856,10 @@ criteria = "safe-to-deploy"
 version = "0.41.0"
 criteria = "safe-to-deploy"
 
+[[exemptions.linux-raw-sys]]
+version = "0.12.1"
+criteria = "safe-to-deploy"
+
 [[exemptions.litemap]]
 version = "0.8.3"
 criteria = "safe-to-deploy"
@@ -1150,6 +1158,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.rustc_version]]
 version = "0.4.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.rustix]]
+version = "1.1.6"
 criteria = "safe-to-deploy"
 
 [[exemptions.rustls]]

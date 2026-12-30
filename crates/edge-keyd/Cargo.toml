@@ -11,6 +11,9 @@ inkfold-obs = { path = "../inkfold-obs" }
 rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs"] }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "net", "rt", "time"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "=1.1.6", default-features = false, features = ["mm", "process"] }
+
 [dev-dependencies]
 inkfold-authcheck = { path = "../inkfold-authcheck" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

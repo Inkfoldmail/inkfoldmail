@@ -1,0 +1,226 @@
+use super::*;
+
+const NO_LIMIT: Option<u64> = None;
+
+/// Every step as it should be, with the lowest limit that will do.
+fn fine() -> ([bool; 3], [Option<u64>; 2], bool, Option<u64>) {
+    ([true; 3], [Some(0); 2], true, Some(NEEDED))
+}
+
+#[test]
+fn inv_1_each_step_that_is_refused_is_named() {
+    for (number, refused) in [Refused::CoreLimit, Refused::Dumpable, Refused::Lock]
+        .into_iter()
+        .enumerate()
+    {
+        let (mut done, core, not_dumpable, limit) = fine();
+        done[number] = false;
+        assert_eq!(judge(done, core, not_dumpable, limit), Err(refused));
+        let step = format!("step {}", number + 1);
+        assert!(refused.to_string().contains(&step), "{refused}");
+    }
+    // The first one is named.
+    let (_, core, not_dumpable, limit) = fine();
+    assert_eq!(
+        judge([false; 3], core, not_dumpable, limit),
+        Err(Refused::CoreLimit)
+    );
+}
+
+#[test]
+fn inv_1_each_value_that_reads_back_wrong_is_refused() {
+    let (done, core, not_dumpable, limit) = fine();
+    assert_eq!(judge(done, core, not_dumpable, limit), Ok(()));
+    assert_eq!(judge(done, core, not_dumpable, NO_LIMIT), Ok(()));
+    for wrong in [
+        [Some(1), Some(0)],
+        [Some(0), Some(1)],
+        [NO_LIMIT, Some(0)],
+        [Some(0), NO_LIMIT],
+    ] {
+        assert_eq!(
+            judge(done, wrong, not_dumpable, limit),
+            Err(Refused::ReadBack)
+        );
+    }
+    assert_eq!(judge(done, core, false, limit), Err(Refused::ReadBack));
+    assert!(Refused::ReadBack.to_string().contains("step 4"));
+    // One byte too few has the line of step 3, which says what to raise.
+    for low in [0, NEEDED - 1] {
+        assert_eq!(
+            judge(done, core, not_dumpable, Some(low)),
+            Err(Refused::Lock)
+        );
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn inv_1_a_system_that_is_not_linux_is_refused() {
+    assert_eq!(lock(), Err(Refused::System));
+}
+
+/// Of the daemon in a process of its own, because a lock would hold for every other test. Root starts these in the
+/// `musl` job of CI, and they pass on Linux only: root alone can start a process under another UID, and that process has no right to pass a limit.
+mod started {
+    use std::fs;
+    use std::os::unix::fs::MetadataExt;
+    use std::os::unix::process::{CommandExt, ExitStatusExt};
+    use std::process::Command;
+
+    use super::*;
+    use crate::socket::EDGE_KEYD;
+    use crate::socket::tests::{Edge, FROM_OUT, Load, Running, in_shell, until};
+
+    const ABORT: i32 = 6;
+
+    /// Starts `wanted` under the UID of `edge-keyd`, by a shell that sets a limit first.
+    fn start(edge: &Edge, limit: &str, wanted: &Command) -> Running {
+        let mut command = in_shell(&format!("ulimit {limit}"), wanted);
+        command.uid(EDGE_KEYD).gid(EDGE_KEYD);
+        edge.spawn(command)
+    }
+
+    fn needed(less_kib: u64) -> String {
+        format!("-l {}", NEEDED / 1024 - less_kib)
+    }
+
+    /// A line of `/proc/<pid>/status`, in KiB.
+    fn kib(daemon: &Running, name: &str) -> u64 {
+        let status = fs::read_to_string(format!("/proc/{}/status", daemon.child.id())).unwrap();
+        let line = status.lines().find(|line| line.starts_with(name)).unwrap();
+        line.split_whitespace().nth(1).unwrap().parse().unwrap()
+    }
+
+    fn owner(process: &Running) -> u32 {
+        let path = format!("/proc/{}/status", process.child.id());
+        fs::metadata(path).unwrap().uid()
+    }
+
+    fn sleeper() -> Command {
+        let mut command = Command::new("sleep");
+        command.arg("60");
+        command
+    }
+
+    /// Until the shell has become the program: `sh` has no `name`.
+    fn until_it_is(process: &Running, name: &str) {
+        let path = format!("/proc/{}/comm", process.child.id());
+        until(name, || {
+            fs::read_to_string(&path).is_ok_and(|found| found.trim_end() == name)
+        });
+    }
+
+    fn all_hold(load: &mut [Load; 2]) {
+        for caller in load.iter_mut() {
+            caller.has("held");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_1_the_running_daemon_is_locked_and_leaves_no_dump() {
+        let edge = Edge::new();
+        edge.give_away();
+        let mut daemon = start(&edge, &needed(0), &edge.real_and_locked());
+        edge.until_it_listens(&mut daemon);
+
+        let limits = fs::read_to_string(format!("/proc/{}/limits", daemon.child.id())).unwrap();
+        let core = limits
+            .lines()
+            .find_map(|line| line.strip_prefix("Max core file size"))
+            .unwrap();
+        let core: Vec<_> = core.split_whitespace().take(2).collect();
+        assert_eq!(core, ["0", "0"]);
+
+        // The files of a process that is not dumpable belong to root. Another process of this UID has its own.
+        let other = start(&edge, "-c 0", &sleeper());
+        until_it_is(&other, "sleep");
+        assert_eq!((owner(&other), owner(&daemon)), (EDGE_KEYD, 0));
+
+        let before = [kib(&daemon, "VmLck:"), kib(&daemon, "VmSize:")];
+        assert!(before[0] > 0);
+        let mut load = edge.full_load();
+        all_hold(&mut load);
+        // Each request of `edge-out` has a buffer of 64 KiB.
+        let grown = u64::try_from(FROM_OUT).unwrap() * 64;
+        until("the memory of the requests", || {
+            kib(&daemon, "VmSize:") >= before[1] + grown
+        });
+        let after = [kib(&daemon, "VmLck:"), kib(&daemon, "VmSize:")];
+        println!("VmLck and VmSize in KiB: {before:?}, under load {after:?}");
+        assert_eq!(after[0] - before[0], after[1] - before[1]);
+        // Its callers would fail when it ends first.
+        for caller in load {
+            caller.kill();
+        }
+    }
+
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_1_a_daemon_that_is_aborted_leaves_no_core() {
+        let edge = Edge::new();
+        edge.give_away();
+        let abort = |process: &mut Running| {
+            let kill = format!("kill -ABRT {}", process.child.id());
+            let sent = Command::new("sh").args(["-c", &kill]).status().unwrap();
+            assert!(sent.success());
+            assert_eq!(process.end(), None);
+            let status = process.child.wait().unwrap();
+            assert_eq!(status.signal(), Some(ABORT));
+            status.core_dumped()
+        };
+        let mut other = start(&edge, "-c unlimited", &sleeper());
+        until_it_is(&other, "sleep");
+        println!("another program leaves a core: {}", abort(&mut other));
+
+        let mut daemon = start(&edge, "-c unlimited", &edge.real_and_locked());
+        edge.until_it_listens(&mut daemon);
+        assert!(!abort(&mut daemon));
+    }
+
+    /// 64 KiB are too few for `mlockall`. With 1 KiB below the figure it passes, and step 4 refuses.
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_1_a_limit_that_is_too_low_ends_the_start_before_a_socket() {
+        let edge = Edge::new();
+        edge.leave_sockets();
+        edge.give_away();
+        let before = edge.state();
+        for limit in ["-l 64".to_owned(), needed(1)] {
+            let mut daemon = start(&edge, &limit, &edge.real_and_locked());
+            assert_eq!(daemon.end(), Some(1), "{limit}");
+            assert_eq!(daemon.log(), format!("{}\n", Refused::Lock), "{limit}");
+            assert_eq!(edge.state(), before, "{limit}");
+        }
+    }
+
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_1_a_full_load_stays_inside_the_limit() {
+        let edge = Edge::new();
+        edge.give_away();
+        let mut daemon = start(&edge, &needed(0), &edge.real_and_locked());
+        edge.until_it_listens(&mut daemon);
+        let mut locked = 0;
+        let mut load = edge.full_load();
+        for _ in 0..3 {
+            all_hold(&mut load);
+            locked = locked.max(kib(&daemon, "VmLck:"));
+            load.iter_mut().for_each(Load::go_on);
+            for caller in &mut load {
+                caller.has("answered");
+            }
+            locked = locked.max(kib(&daemon, "VmLck:"));
+            load.iter_mut().for_each(Load::go_on);
+        }
+        load.into_iter().for_each(Load::ends_well);
+        assert!(!daemon.has_ended(), "{}", daemon.log());
+        let [peak, resident] = ["VmPeak:", "VmHWM:"].map(|name| kib(&daemon, name));
+        println!(
+            "in KiB: VmPeak {peak}, VmLck {locked}, VmHWM {resident}, allowed {}",
+            NEEDED / 1024
+        );
+        assert!(peak <= NEEDED / 1024);
+    }
+}

@@ -224,6 +224,8 @@ pub struct Daemon<F, A> {
     log: Mutex<LogGate>,
     /// Of its own, so that a flood of refusals does not hide that they are not recorded.
     refusals_log: Mutex<LogGate>,
+    /// One reference here, and one for the task that runs `write_refusals`.
+    writer: Arc<()>,
 }
 
 impl<F: Frames, A: Audit> Daemon<F, A> {
@@ -256,13 +258,16 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
             refusals: Mutex::default(),
             log: Mutex::default(),
             refusals_log: Mutex::default(),
+            writer: Arc::default(),
         })
     }
 
-    /// The role of a new connection, and its place, which is free again when it is dropped. Only the accept loop
-    /// calls this, one connection after the other, so nothing comes between the check and the taking.
-    fn admit(&self, uid: Option<u32>) -> Option<(Role, Arc<()>)> {
-        let Some(role) = uid.and_then(|uid| self.callers.role(uid)) else {
+    /// The place of a new connection on the socket of `served`, which is free again when it is dropped. Only the
+    /// accept loop of that socket calls this, one connection after the other, so nothing comes between the check and
+    /// the taking. A UID with another role has none here, and is counted by its number.
+    fn admit(&self, served: Option<Role>, uid: Option<u32>) -> Option<(Role, Arc<()>)> {
+        let role = uid.and_then(|uid| self.callers.role(uid));
+        let Some(role) = role.filter(|role| served == Some(*role)) else {
             let caller = uid.map_or(Caller::OtherUid, Caller::Uid);
             self.refuse(caller, Outcome::UnknownCaller);
             return None;
@@ -470,10 +475,15 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Accepts connections and serves each in a task of its own. If this is dropped, the open connections go on, and the
-/// counts of refused connections that are not in the audit yet are lost.
-pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daemon<F, A>>) -> ! {
-    // At most one task, which runs `write_refusals`.
+/// Accepts connections on the socket of `served` and serves each in a task of its own. Every other caller is closed
+/// without a byte, and so is everybody if the socket has no role. One role has one socket. If this is dropped, the open
+/// connections go on, and the counts of refused connections that are not in the audit yet can be lost.
+pub async fn serve<F: Frames, A: Audit>(
+    listener: UnixListener,
+    served: Option<Role>,
+    daemon: Arc<Daemon<F, A>>,
+) -> ! {
+    // The task that runs `write_refusals`, if this socket started it: there is one for all sockets of the daemon.
     let mut writer = JoinSet::new();
     // Of its own: the task may have logged a failed entry just before it ended, and this is said only once.
     let mut ended_log = LogGate::default();
@@ -487,7 +497,7 @@ pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daem
         };
         // The UID of the process when it connected (`SO_PEERCRED`). Nothing has been read yet.
         let uid = stream.peer_cred().ok().map(|peer| peer.uid());
-        let Some((role, place)) = daemon.admit(uid) else {
+        let Some((role, place)) = daemon.admit(served, uid) else {
             if writer.try_join_next().is_some()
                 && let Some(left_out) = ended_log.pass(Instant::now())
             {
@@ -496,8 +506,12 @@ pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daem
                     left_out = left_out
                 );
             }
-            if writer.is_empty() {
-                writer.spawn(Arc::clone(&daemon).write_refusals());
+            if Arc::strong_count(&daemon.writer) == 1 {
+                let (place, daemon) = (Arc::clone(&daemon.writer), Arc::clone(&daemon));
+                writer.spawn(async move {
+                    daemon.write_refusals().await;
+                    drop(place);
+                });
             }
             continue;
         };
@@ -511,4 +525,4 @@ pub async fn serve<F: Frames, A: Audit>(listener: UnixListener, daemon: Arc<Daem
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

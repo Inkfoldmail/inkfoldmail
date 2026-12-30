@@ -1,6 +1,6 @@
 # SCR-106: The end of a used invite
 
-- Status: **proposed**, 2026-12-30. Nothing here is in force. **The sentence for INV-11 (change 6) needs the CEO's yes. He was asked on 2026-12-30 and has not answered;** nothing here is accepted or built without it. An independent Fable 5.2 check of head `a555d1a2` said "accept with changes" (pull request 236); its changes are worked in with the CTO's rulings of the same day. The CTO's read of the whole text is still to come. For building with disposable test keys only. Not reviewed by a cryptographer or any other human. `spec/SPEC.md`, the accepted requests and the cards are not edited here
+- Status: **proposed**, 2026-12-30. Nothing here is in force. **The sentence for INV-11 (change 6) needs the CEO's yes. He was asked on 2026-12-30 and has not answered;** nothing here is accepted or built without it. An independent Fable 5.2 check of head `a555d1a2` said "accept with changes" (pull request 236); its changes are worked in with the CTO's rulings of the same day, and the delta check of `c2add0c5` found the revision good. Read whole by the CTO at `c2add0c5` on 2026-12-30; acceptance waits only for the CEO's answer on change 6. For building with disposable test keys only. Not reviewed by a cryptographer or any other human. `spec/SPEC.md`, the accepted requests and the cards are not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Opus 5.6). The decisions are the CTO's working rulings of 2026-12-30
 - Spec sections changed: B1.2, INV-11 (one sentence, change 6). B5.10 says nothing of withdrawing an invite and stays
@@ -121,7 +121,7 @@ An invite is used when a first device joins with it. The account becomes `active
 
 ## What this does not change
 
-`init --new-owner-invite` and `remove_owner`; the removal of unused invites that ran out, which a new invite brings about (what it does with an address is for the first card that writes one); `Account/set` and `Account/offboard`; the order of the set errors of a new invite; `notFound` for an id without an invite; the wire form of `Invite/set`.
+`init --new-owner-invite` and `remove_owner`; the removal of unused invites that ran out, which a new invite brings about (the condition on `address` is in the path of `destroy` only, and what the clean-up does with an address is for the first card that writes one. Both share `remove_unused`, `joining.rs:255`, so the builder must not put the condition where the clean-up would pick it up); `Account/set` and `Account/offboard`; the order of the set errors of a new invite; `notFound` for an id without an invite; the wire form of `Invite/set`.
 
 ## O1: INV-11, open with the CEO
 
@@ -141,7 +141,7 @@ The CTO first held INV-11 as untouched and has ruled with the check that its wor
 | **O3** | Decision 5 leaves the rows to T35b. SCR-070 (`070:57`): "T35b removes them." The card has only accounts that go "`offboarding` → `deleted`", and is "not to be released" (`plan/tasks/T35.md:40-42`). Here the leftovers are a whole login record, a recovery key, a device key and the account's file | T35b's outline gains them, at acceptance. Until then they open nothing (`070:57`: "none can log in") and take room |
 | **O4** | SCR-072 (`072:67`): "**Deleting one** needs a kind of its own, which comes with T35b": an `intent`. This request deletes an account without one | No `intent`. It finishes work across files after a crash; here one transaction writes one file, and what is left elsewhere is left on purpose. `072:67` is read as speaking of an account with a mailbox. `070:146` removes an account without an `intent` already |
 | **O5** | An administrator never may "undo a revocation" (`070:158`). If a device of the account was revoked before, its row goes too | Accepted. An unknown device is refused at a login like a revoked one, its account is gone, and a new enrolment needs a new invite. For certificates the condition under "Tests" holds |
-| **O6** | The table lets both see "used or not" (`070:157`), but no method shows it: `Account/get` has no such member (`073:60-68`), and `destroyed` does not say it | **Owed:** a way to see it, by a request of its own. Until then the client says before every `destroy` that a device which has joined is removed too. **That rule has its home in T51n** (`plan/tasks/T37.md`, section 4), beside its deliverable 5, which makes an invite for somebody else; it has no deliverable for `destroy` yet |
+| **O6** | The table lets both see "used or not" (`070:157`), but no method shows it: `Account/get` has no such member (`073:60-68`), and `destroyed` does not say it | **Owed:** a way to see it, by a request of its own. Until then the client says before every `destroy` that a device which has joined is removed too. **That rule has its home in T51n** (`plan/tasks/T37.md`, section 4), beside its deliverable 5, which makes an invite for somebody else; it has no deliverable for `destroy` yet. T51n carries the call and the rule. The warning as a person sees it is owed to the client card that builds the screen, and to the command of `inkfoldmail-admin` if one withdraws invites |
 
 ## Effects elsewhere
 
@@ -150,10 +150,10 @@ The CTO first held INV-11 as untouched and has ruled with the check that its wor
   - **"Waits":** the CEO's answer on INV-11 too;
   - **ruling 6:** in place of "`address` is not handled here", decision 6: `forbidden` for that id alone;
   - **deliverable 1:** an unused invite of an account with an address is refused too, so not everything else "is as today";
-  - **deliverable 2:** the condition on `address` in the statements, and no condition on the number of device rows;
+  - **deliverable 2:** the condition on `address` in the statements, and no condition on the number of device rows. For an unused invite the condition stands in the path of `destroy` and not in `remove_unused` where the clean-up of expired invites would pick it up: that one keeps today's behaviour;
   - **test 9:** the answer `forbidden`, from the condition and not from the reference, with other ids in the same call that go through; an unused invite too;
   - **new tests:** test 10 above.
-- **T37e** answers `destroyed` or `forbidden` as above. **T20c5:** the test of a certificate without a row. **T51n:** the client's warning, and that inviting again takes a second call.
+- **T37e** answers `destroyed` or `forbidden` as above. **T20c5:** the test of a certificate without a row. **T51n:** the call, the rule of O6, and that inviting again takes a second call. The visible warning: as O6 says.
 - **At acceptance,** which needs the CEO's yes first:
   - the rows in `docs/company/decisions.md`: his answer in his words, and the acceptance;
   - a pointer in the status lines of SCR-070, SCR-073 (INV-11) and SCR-101, and in their paragraphs of `scr/README.md`; the status here;

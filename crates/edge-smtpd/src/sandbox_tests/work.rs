@@ -1,232 +1,709 @@
-//! Tests 3 and 4: the real work, confined.
+//! Tests 3 and 4: the real work, confined. The program is the edge alone. The client, the DNS and the spool are in the
+//! test, which is not confined.
 
-use std::os::unix::process::CommandExt;
+#![expect(clippy::unused_async_trait_impl, reason = "the store answers at once")]
+
+use std::io::{Read, Write};
+use std::marker::PhantomData;
+use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
+use std::os::unix::fs::MetadataExt;
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::process::Child;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use inkfold_evp::{KeydToOut, SessionToKeyd, SignSeal};
+use inkfold_authcheck::{Checker, HickoryResolver, MonotonicClock};
+use inkfold_evp::{EdgeSig, Record, Uuid};
+use tokio::io::{AsyncRead, AsyncReadExt, Repeat, Take, repeat};
 
+use super::attempts::both;
+use super::starts::line_of;
 use super::*;
-use crate::dkim::Domains;
-use crate::dkim::tests::{DOMAIN, example_domain};
-use crate::frames::IpcFrames;
-use crate::key::tests::{P256, signed_bytes};
-use crate::memory;
-use crate::serve::tests::{
-    Client, HASH, Reply, SCHEME, dkim_example, largest_dkim, read_answer, runtime, seal_key,
-    serve_all, settings,
+use crate::admission::Admission;
+use crate::authentication::{
+    Authenticating, Authentication, LIMITS, RETRIES, Store, Stored, TRY_TIME,
 };
-use crate::serve::{Audit, AuditFailed, Daemon, Entry};
-use crate::socket::tests::{FROM_OUT, FROM_SMTPD, Load, in_shell};
-use crate::socket::{EDGE_KEYD, EDGE_OUT, EDGE_SMTPD, EDGE_SPOOL, bind};
+use crate::envelope::Envelope;
+use crate::handover::{Deadlines, HandedOver, Part, Sealed, Spool, hand_over};
+use crate::listener::listen;
+use crate::port;
+use crate::ports::Outcome;
+use crate::session::Settings;
+use crate::session::tests::fakes::{FakeRecipients, NoTls, World};
 
-/// Owner and groups of the directories, then the UIDs of `edge-smtpd` and `edge-out`.
-const IDS: &str = "T28B_IDS";
-/// The daemon locks its memory first.
-const LOCKS: &str = "T28B_LOCKS";
+const DNS_PORT: &str = "T28C_DNS_PORT";
+const SPOOL_UID: &str = "T28C_SPOOL_UID";
+const MINUTE: Duration = Duration::from_mins(1);
 
-struct NoAudit;
+// The program's side.
 
-impl Audit for NoAudit {
-    fn record(&self, _: Entry) -> impl Future<Output = Result<(), AuditFailed>> + Send {
-        std::future::ready(Ok(()))
-    }
-}
-
-/// In the order of SCR-074: the memory, the sandbox, the log, the keys, the sockets. So all that the libraries do only
-/// once is done under the filter.
+/// In the order of SCR-074: the port, the sandbox, the log. Then what cards T12c5b and later do: the port listens, and
+/// each message is checked with the DNS and handed over to the spool.
 pub fn daemon(root: &Path) {
-    if env::var_os(LOCKS).is_some() {
-        memory::lock().unwrap();
-        // `sandbox::confine` reads this. It can, although the process is not dumpable now.
-        fs::read_to_string("/proc/self/status").unwrap();
-    }
-    let abi = confine(root);
-    inkfold_obs::log_to_stderr("edge-keyd").unwrap();
+    let socket = port::bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
+    let dns: u16 = env::var(DNS_PORT).unwrap().parse().unwrap();
+    let store = ToSpool {
+        path: root.join(SPOOL).join("socket"),
+        uid: env::var(SPOOL_UID).unwrap().parse().unwrap(),
+    };
+    let abi = confine(root, dns);
+    inkfold_obs::log_to_stderr("edge-smtpd").unwrap();
     if let Some(abi) = abi {
         abi.log();
     }
-    let ids = env::var(IDS).unwrap();
-    let ids: Vec<u32> = ids.split(' ').map(|id| id.parse().unwrap()).collect();
-    let mut settings = settings(ids[4]);
-    settings.edge_out.uid = ids[5];
-    settings.edge_smtpd.connections = FROM_SMTPD;
-    settings.edge_out.connections = FROM_OUT;
-    // As many domains as a configuration may have (card T13d1).
-    let domains = (0..7).map(|number| match number {
-        0 => example_domain(DOMAIN),
-        _ => example_domain(&format!("d{number}.example")),
+    println!("\nport {}", socket.local_addr().unwrap().port());
+
+    let mut builder = tokio::runtime::Builder::new_current_thread();
+    let runtime = builder.enable_all().build().unwrap();
+    runtime.block_on(async {
+        let listener = socket.listen(128).unwrap();
+        let dns = (Ipv4Addr::LOCALHOST, dns).into();
+        let resolver = HickoryResolver::new(dns, TRY_TIME, RETRIES).unwrap();
+        let checker = Checker::new(resolver, MonotonicClock::new()).unwrap();
+        let checker = &*Box::leak(Box::new(checker));
+        let settings = Settings {
+            name: "edge.example".into(),
+            admission: Admission::new(5),
+        };
+        let ports = || {
+            let name = "edge.example".into();
+            let now = || 1_800_000_000;
+            let messages = Authenticating::new(store.clone(), checker, name, LIMITS, now);
+            let recipients = FakeRecipients(World::default());
+            (recipients, messages, NoTls(PhantomData))
+        };
+        listen(listener, Arc::new(settings), ports).await
     });
-    let domains = Domains::new(domains.collect()).unwrap();
-    let key = P256.load(7);
-    let daemon = Daemon::new(settings, key, seal_key(), domains, IpcFrames, NoAudit).unwrap();
-    let daemon = Arc::new(daemon);
-    let mut places = PLACES;
-    for (place, group) in places.iter_mut().zip(&ids[1..4]) {
-        place.group = *group;
+}
+
+/// Hands each message over as one opaque record of its length.
+#[derive(Clone)]
+struct ToSpool {
+    path: PathBuf,
+    uid: u32,
+}
+
+struct Arriving {
+    store: ToSpool,
+    /// Before card T12c3 there is no key for it.
+    to_postmaster: bool,
+    length: u32,
+}
+
+impl Store for ToSpool {
+    type Message = Arriving;
+
+    async fn begin(&mut self, envelope: Envelope) -> Arriving {
+        Arriving {
+            store: self.clone(),
+            to_postmaster: envelope.recipients == [b"Postmaster"],
+            length: 0,
+        }
     }
-    let Some(sockets) = bind(&run(root), ids[0], &places) else {
-        assert!(inkfold_obs::log_written_within(Duration::from_secs(60)));
-        std::process::exit(1);
-    };
-    runtime().block_on(async {
-        serve_all(sockets, &daemon).join_next().await;
-    });
+}
+
+impl Stored for Arriving {
+    async fn piece(&mut self, bytes: &[u8]) {
+        self.length += u32::try_from(bytes.len()).unwrap();
+    }
+
+    async fn end(self, authentication: Authentication) -> Outcome {
+        if let Authentication::Checked(results) = authentication {
+            let dkim: Vec<_> = results.dkim.iter().map(|one| one.result).collect();
+            let (spf, dmarc) = (results.spf.result, results.dmarc.result);
+            println!("checked: spf {spf:?}, dkim {dkim:?}, dmarc {dmarc:?}");
+        }
+        if self.to_postmaster {
+            return Outcome::NoKey;
+        }
+        let spool = Spool {
+            path: &self.store.path,
+            uid: self.store.uid,
+        };
+        let deadlines = Deadlines {
+            answer: MINUTE,
+            room: MINUTE,
+        };
+        let part = |len: u32| repeat(b'a').take(len.into());
+        let record = Opaque {
+            length: self.length,
+            parts: [part(3), part(4), part(self.length), part(2)],
+        };
+        let handed_over = hand_over(spool, 1, [record], deadlines).await;
+        println!("{} bytes: {handed_over:?}", self.length);
+        match handed_over {
+            HandedOver::Stored => Outcome::Stored,
+            _ => Outcome::NoRoom,
+        }
+    }
+}
+
+struct Opaque {
+    length: u32,
+    parts: [Take<Repeat>; 4],
+}
+
+impl Sealed for Opaque {
+    fn record(&self) -> Record<'_> {
+        Record {
+            delivery_id: [1; 16],
+            account: Uuid([2; 16]),
+            routing: b"routing",
+            seal_epoch: 7,
+            pkesk_len: 3,
+            envelope_len: 4,
+            seipd_len: self.length,
+            previews_len: 2,
+        }
+    }
+
+    fn part(&mut self, part: Part) -> &mut (dyn AsyncRead + Send + Unpin) {
+        &mut self.parts[match part {
+            Part::Pkesk => 0,
+            Part::Envelope => 1,
+            Part::Seipd => 2,
+            Part::Previews => 3,
+        }]
+    }
+
+    async fn edge_sig(self) -> Option<EdgeSig> {
+        Some(EdgeSig {
+            edge_sig: [[0x55; 32]; 2],
+        })
+    }
 }
 
 // The test's side.
 
-/// The role of the test's own UID.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Mine {
-    EdgeSmtpd,
-    EdgeOut,
-}
+/// The DNS on a port of its own. How many questions came over UDP and over TCP.
+type Asked = Arc<[AtomicUsize; 2]>;
 
-fn command(place: &Place, mine: Mine) -> Command {
-    let (uid, gid) = place.ids();
-    let (smtpd, out) = match mine {
-        Mine::EdgeSmtpd => (uid, uid + 1),
-        Mine::EdgeOut => (uid + 1, uid),
+/// The name in a question, and what its TXT record says. Every other name does not exist.
+const ZONE: [(&[u8], &str); 3] = [
+    (
+        b"\x08football\x07example\x03com\0",
+        "v=spf1 ip4:127.0.0.1 -all",
+    ),
+    (
+        b"\x08brisbane\x0a_domainkey\x08football\x07example\x03com\0",
+        "v=DKIM1; k=ed25519; p=11qYAYKxCrfVS/7TyWQHOg7hcvPapiMlrwIaaPcHURo=",
+    ),
+    (
+        b"\x06_dmarc\x08football\x07example\x03com\0",
+        "v=DMARC1; p=reject; psd=n",
+    ),
+];
+
+/// After RFC 1035, section 4. The first name of [`ZONE`] is cut short over UDP, so the resolver asks again over TCP.
+fn answer(query: &[u8], tcp: bool) -> Vec<u8> {
+    let name = query[12..].iter().position(|byte| *byte == 0).unwrap() + 1;
+    // With the type and the class.
+    let question = &query[12..12 + name + 4];
+    let found = ZONE
+        .iter()
+        .position(|(known, _)| *known == &question[..name]);
+    let (flags, answers): ([u8; 2], u8) = match found {
+        None => ([0x81, 0x83], 0),
+        Some(0) if !tcp => ([0x83, 0x80], 0),
+        Some(_) => ([0x81, 0x80], 1),
     };
-    let mut command = place.program("the daemon");
-    let ids = format!("{uid} {gid} {gid} {gid} {smtpd} {out}");
-    command.env(IDS, ids).stdout(Stdio::null());
-    command
+    let mut all = [
+        &query[..2],
+        &flags,
+        &[0, 1, 0, answers, 0, 0, 0, 0],
+        question,
+    ]
+    .concat();
+    if answers == 1 {
+        let text = ZONE[found.unwrap()].1.as_bytes();
+        let length = u8::try_from(text.len()).unwrap();
+        // The name of the question, TXT, the class 1, 60 seconds.
+        all.extend(b"\xc0\x0c\0\x10\0\x01\0\0\0\x3c\0");
+        all.extend([length + 1, length]);
+        all.extend(text);
+    }
+    all
 }
 
-fn until_it_listens(place: &Place, daemon: &mut Running) {
-    until("the mode of the last socket", || {
-        still_runs(daemon);
-        // `bind` makes the third one last.
-        let last = fs::metadata(&place.sockets()[2]);
-        last.is_ok_and(|last| last.mode() & 0o7777 == 0o666)
+/// It ends with the test program.
+fn serve_dns(udp: UdpSocket, tcp: Option<TcpListener>) -> Asked {
+    let asked = Asked::default();
+    let count = Arc::clone(&asked);
+    thread::spawn(move || {
+        let mut query = [0; 512];
+        loop {
+            let (length, peer) = udp.recv_from(&mut query).unwrap();
+            count[0].fetch_add(1, Ordering::Relaxed);
+            udp.send_to(&answer(&query[..length], false), peer).unwrap();
+        }
+    });
+    let count = Arc::clone(&asked);
+    if let Some(tcp) = tcp {
+        thread::spawn(move || {
+            for stream in tcp.incoming() {
+                let mut stream = stream.unwrap();
+                let mut length = [0; 2];
+                while stream.read_exact(&mut length).is_ok() {
+                    let mut query = vec![0; u16::from_be_bytes(length).into()];
+                    stream.read_exact(&mut query).unwrap();
+                    count[1].fetch_add(1, Ordering::Relaxed);
+                    let answer = answer(&query, true);
+                    let length = u16::try_from(answer.len()).unwrap().to_be_bytes();
+                    stream.write_all(&[&length, &*answer].concat()).unwrap();
+                }
+            }
+        });
+    }
+    asked
+}
+
+/// `Commit` and `Stored`, by hand (SCR-051).
+const COMMIT: [u8; 5] = [0, 0, 0, 1, 0x24];
+const STORED: [u8; 5] = [0, 0, 0, 1, 0xa1];
+
+/// A stand-in for `edge-spool` that says `Stored` to every message. It ends with the test program.
+fn serve_spool(place: &Place) {
+    let listener = UnixListener::bind(place.root().join(SPOOL).join("socket")).unwrap();
+    thread::spawn(move || {
+        for stream in listener.incoming() {
+            store(stream.unwrap());
+        }
     });
 }
 
-fn start(place: &Place, mine: Mine) -> Running {
-    // A dead socket would be taken for the new one.
-    for socket in place.sockets() {
-        fs::remove_file(socket).ok();
+fn store(mut stream: UnixStream) {
+    let mut buffer = vec![0; 1 << 16];
+    let mut last = Vec::new();
+    while !last.ends_with(&COMMIT) {
+        let read = stream.read(&mut buffer).unwrap();
+        assert_ne!(read, 0, "no Commit");
+        last.extend(&buffer[..read]);
+        last.drain(..last.len().saturating_sub(COMMIT.len()));
     }
-    let mut daemon = place.0.spawn(command(place, mine));
-    until_it_listens(place, &mut daemon);
-    daemon
+    stream.write_all(&STORED).unwrap();
 }
 
-/// A signature for TLS that is the right one.
-fn signs_tls(client: &mut Client) {
-    let Reply::Signature(signature) = client.ask(SCHEME, &HASH) else {
-        panic!("no signature");
-    };
-    assert!(P256.verifies(7, &signed_bytes(&HASH), &signature));
+/// The confined program, which is killed at the end.
+struct Daemon<'a> {
+    place: &'a Place,
+    child: Child,
+    port: u16,
 }
 
-/// The two DKIM fields, and no refusal, which has 6 bytes.
-fn signs_dkim(client: &mut Client, request: &[u8]) {
-    client.send(request);
-    let answer = read_answer(&mut client.0, KeydToOut::LARGEST_FRAME);
-    assert!(answer.unwrap().unwrap().len() > 1000);
+impl<'a> Daemon<'a> {
+    fn start(place: &'a Place, dns: &str) -> Self {
+        let file = |name| File::create(place.root().join(name)).unwrap();
+        let child = place
+            .program("the daemon")
+            .env(DNS_PORT, dns)
+            .env(
+                SPOOL_UID,
+                fs::metadata(place.root()).unwrap().uid().to_string(),
+            )
+            .stdout(file("said"))
+            .stderr(file("log"))
+            .spawn()
+            .unwrap();
+        let mut daemon = Self {
+            place,
+            child,
+            port: 0,
+        };
+        let end = Instant::now() + MINUTE;
+        while daemon.port == 0 {
+            daemon.still_runs();
+            assert!(Instant::now() < end, "it does not start");
+            thread::sleep(Duration::from_millis(5));
+            let said = daemon.read("said");
+            let mut lines = said.split_inclusive('\n');
+            let port = lines.find_map(|line| line.strip_prefix("port ")?.strip_suffix('\n'));
+            daemon.port = port.map_or(0, |port| port.parse().unwrap());
+        }
+        daemon
+    }
+
+    fn read(&self, name: &str) -> String {
+        fs::read_to_string(self.place.root().join(name)).unwrap()
+    }
+
+    fn still_runs(&mut self) {
+        if let Some(status) = self.child.try_wait().unwrap() {
+            let (said, log) = (self.read("said"), self.read("log"));
+            panic!("it ended: {}\n{said}\n{log}", why(status));
+        }
+    }
+
+    /// A client that has its greeting. The listener may be a moment behind its port.
+    fn greeted(&mut self) -> Client {
+        let end = Instant::now() + MINUTE;
+        loop {
+            self.still_runs();
+            if let Ok(stream) = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)) {
+                stream.set_read_timeout(Some(MINUTE)).unwrap();
+                let mut client = Client(stream);
+                client.expect("220 edge.example\r\n");
+                return client;
+            }
+            assert!(Instant::now() < end, "it does not listen");
+            thread::sleep(Duration::from_millis(5));
+        }
+    }
+
+    /// A whole session. After the last exchange the edge closes.
+    fn talk(&mut self, exchanges: &[(&str, &str)]) {
+        let mut client = self.greeted();
+        for (bytes, reply) in exchanges {
+            client.say(bytes, reply);
+        }
+        client.expect_end();
+        self.still_runs();
+    }
 }
+
+impl Drop for Daemon<'_> {
+    fn drop(&mut self) {
+        self.child.kill().ok();
+        self.child.wait().ok();
+    }
+}
+
+struct Client(TcpStream);
+
+impl Client {
+    fn say(&mut self, bytes: &str, reply: &str) {
+        self.0.write_all(bytes.as_bytes()).unwrap();
+        self.expect(reply);
+    }
+
+    fn expect(&mut self, reply: &str) {
+        let mut got = vec![0; reply.len()];
+        self.0.read_exact(&mut got).unwrap();
+        assert_eq!(String::from_utf8_lossy(&got), reply);
+    }
+
+    fn expect_end(&mut self) {
+        let mut rest = String::new();
+        self.0.read_to_string(&mut rest).unwrap();
+        assert_eq!(rest, "");
+    }
+}
+
+type Exchange = (&'static str, &'static str);
+
+const EHLO: Exchange = (
+    "EHLO client.example\r\n",
+    "250-edge.example\r\n250-PIPELINING\r\n250-SIZE 52428800\r\n250-8BITMIME\r\n\
+     250-SMTPUTF8\r\n250-ENHANCEDSTATUSCODES\r\n250-CHUNKING\r\n250 STARTTLS\r\n",
+);
+const MAIL: Exchange = ("MAIL FROM:<a@example.org>\r\n", "250 2.1.0\r\n");
+const RCPT: Exchange = ("RCPT TO:<b@example.com>\r\n", "250 2.1.5\r\n");
+const DATA: Exchange = ("DATA\r\n", "354 Start mail input\r\n");
+const HI: Exchange = ("Hi\r\n.\r\n", "250 2.6.0\r\n");
+const QUIT: Exchange = ("QUIT\r\n", "221 2.0.0 edge.example\r\n");
+
+/// "The swaks list" of card T12c, as `listener::tests::cases` has it, but for the numbers 6, 12 and 15.
+const CASES: [(u8, &[Exchange]); 16] = [
+    (1, &[EHLO, MAIL, RCPT, DATA, HI, QUIT]),
+    (
+        2,
+        &[
+            ("HELO client.example\r\n", "250 edge.example\r\n"),
+            MAIL,
+            RCPT,
+            DATA,
+            HI,
+            QUIT,
+        ],
+    ),
+    (
+        3,
+        &[
+            EHLO,
+            MAIL,
+            RCPT,
+            ("BDAT 3\r\nHi\r", "250 2.0.0\r\n"),
+            ("BDAT 1 LAST\r\n\n", "250 2.6.0\r\n"),
+            QUIT,
+        ],
+    ),
+    (
+        4,
+        &[
+            EHLO,
+            (
+                "MAIL FROM:<a@example.org>\r\nRCPT TO:<b@example.com>\r\nDATA\r\n",
+                "250 2.1.0\r\n250 2.1.5\r\n354 Start mail input\r\n",
+            ),
+            HI,
+            QUIT,
+        ],
+    ),
+    (
+        5,
+        &[
+            EHLO,
+            ("MAIL FROM:<>\r\n", "250 2.1.0\r\n"),
+            RCPT,
+            DATA,
+            HI,
+            QUIT,
+        ],
+    ),
+    (
+        7,
+        &[
+            EHLO,
+            MAIL,
+            ("RCPT TO:<unknown@example.com>\r\n", "550 5.1.1\r\n"),
+            RCPT,
+            DATA,
+            HI,
+            QUIT,
+        ],
+    ),
+    (
+        8,
+        &[
+            EHLO,
+            MAIL,
+            ("RCPT TO:<nokey@example.com>\r\n", "451 4.7.0\r\n"),
+            QUIT,
+        ],
+    ),
+    (
+        9,
+        &[
+            EHLO,
+            MAIL,
+            ("RCPT TO:<Postmaster>\r\n", "250 2.1.5\r\n"),
+            DATA,
+            (HI.0, "451 4.7.0\r\n"),
+            QUIT,
+        ],
+    ),
+    (
+        10,
+        &[
+            EHLO,
+            ("MAIL FROM:<@r.example:a@example.org>\r\n", "250 2.1.0\r\n"),
+            (
+                "RCPT TO:<@r.example,@s.example:b@example.com>\r\n",
+                "250 2.1.5\r\n",
+            ),
+            DATA,
+            HI,
+            QUIT,
+        ],
+    ),
+    (
+        11,
+        &[
+            EHLO,
+            (
+                "MAIL FROM:<a@example.org> SIZE=52428801\r\n",
+                "552 5.3.4\r\n",
+            ),
+            QUIT,
+        ],
+    ),
+    (
+        13,
+        &[
+            EHLO,
+            ("MAIL FROM:<a@example.org> FOO=1\r\n", "555 5.5.4\r\n"),
+            (
+                "MAIL FROM:<a@example.org> SIZE=1 SIZE=1\r\n",
+                "501 5.5.4\r\n",
+            ),
+            QUIT,
+        ],
+    ),
+    (
+        14,
+        &[
+            EHLO,
+            MAIL,
+            RCPT,
+            DATA,
+            HI,
+            MAIL,
+            RCPT,
+            DATA,
+            HI,
+            MAIL,
+            RCPT,
+            DATA,
+            HI,
+            (MAIL.0, "421 4.3.2 edge.example\r\n"),
+        ],
+    ),
+    (
+        16,
+        &[
+            EHLO,
+            ("VRFY b\r\n", "252 2.5.0\r\n"),
+            ("AUTH PLAIN\r\n", "500 5.5.2\r\n"),
+            QUIT,
+        ],
+    ),
+    (
+        17,
+        &[
+            EHLO,
+            MAIL,
+            RCPT,
+            DATA,
+            ("..dot\r\n.\r\n", "250 2.6.0\r\n"),
+            QUIT,
+        ],
+    ),
+    (
+        18,
+        &[
+            EHLO,
+            MAIL,
+            RCPT,
+            DATA,
+            ("Hi\nyou\r\n.\r\n", "554 5.5.2\r\n"),
+        ],
+    ),
+    (
+        19,
+        &[EHLO, MAIL, RCPT, ("DATA\r\nHi\r\n.\r\n", "554 5.5.1\r\n")],
+    ),
+];
 
 #[test]
-fn a_confined_daemon_signs_for_tls_and_seals() {
+fn a_confined_edge_has_the_sessions_of_the_list() {
     let place = Place::new();
-    let mut daemon = start(&place, Mine::EdgeSmtpd);
-    let [smtpd, out, spool] = place.sockets();
-    let mut client = Client::connect(&smtpd);
-    signs_tls(&mut client);
-    let mut seal = Vec::new();
-    // The epoch of `settings`.
-    let request = SignSeal {
-        seal_epoch: 5,
-        digest: HASH,
-    };
-    SessionToKeyd::SignSeal(request).write(&mut seal).unwrap();
-    client.send(&seal);
-    assert!(matches!(client.reply(), Reply::Seal(_)));
-
-    // Many callers at once, and each kind of refusal: it writes to the log.
-    let mut many: Vec<_> = (0..100).map(|_| Client::connect(&smtpd)).collect();
-    many.iter_mut().for_each(signs_tls);
-    assert!(matches!(client.ask(0, &HASH), Reply::Refused(3)));
-    client.send(&[0xff; 64]);
-    assert_eq!(client.reply(), Reply::Closed);
-    for path in [&out, &spool] {
-        assert_eq!(Client::connect(path).reply(), Reply::Closed);
+    let (udp, tcp, dns) = both();
+    let _asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start(&place, &dns);
+    for (number, exchanges) in CASES {
+        println!("case {number}");
+        edge.talk(exchanges);
     }
-    // Longer than the rest between two rounds of entries for refused connections.
+
+    println!("case 6");
+    let line = |number| format!("RCPT TO:<r{number}@example.com>\r\n");
+    let lines: Vec<_> = (1..=101).map(line).collect();
+    let mut recipients: Vec<_> = lines.iter().map(|line| (&**line, RCPT.1)).collect();
+    recipients[100].1 = "452 4.5.3\r\n";
+    edge.talk(&[&[EHLO, MAIL], &*recipients, &[DATA, HI, QUIT]].concat());
+
+    // Case 15, and each of the five goes on. The place of a session that has just ended may not be free yet.
     thread::sleep(Duration::from_millis(1500));
-    signs_tls(&mut Client::connect(&smtpd));
-    still_runs(&mut daemon);
+    let mut five: Vec<_> = (0..5).map(|_| edge.greeted()).collect();
+    let mut sixth = TcpStream::connect((Ipv4Addr::LOCALHOST, edge.port)).unwrap();
+    let mut said = String::new();
+    sixth.read_to_string(&mut said).unwrap();
+    assert_eq!(said, "421 4.3.2 edge.example\r\n");
+    for client in &mut five {
+        for (bytes, reply) in [EHLO, MAIL, RCPT, DATA, HI, QUIT] {
+            client.say(bytes, reply);
+        }
+    }
+    edge.still_runs();
 
-    // The first line is that of the version.
-    let log = daemon.log();
+    // The first line is that of the version, and it says what limits no port here.
+    let log = edge.read("log");
     let first = log.lines().next().unwrap();
-    assert!(first.contains(&format!("abi=\"{}\"", abi())), "{log}");
-    assert!(first.contains("message=\"landlock "), "{log}");
-    assert!(log.contains("message=\"refused\""), "{log}");
+    let (abi, (_, message)) = (abi(), line_of(abi()));
+    let expected = format!("message={message:?} abi=\"{abi}\"");
+    assert!(first.ends_with(&expected), "{log}");
+    assert!(log.contains("message=\"session ended\""), "{log}");
 }
 
-#[test]
-fn a_confined_daemon_signs_for_dkim() {
-    let place = Place::new();
-    let mut daemon = start(&place, Mine::EdgeOut);
-    let mut client = Client::connect(&place.sockets()[1]);
-    signs_dkim(&mut client, &dkim_example());
-    signs_dkim(&mut client, &largest_dkim());
-    still_runs(&mut daemon);
+/// The signed message of RFC 8463, A.3.
+fn signed() -> String {
+    let text = include_str!("../../../../vectors/third-party/authcheck/rfc8463.txt");
+    let (_, rest) = text.rsplit_once("A.3.  Signed Message").unwrap();
+    let lines: Vec<_> = rest
+        .split_once("Author's Address")
+        .unwrap()
+        .0
+        .lines()
+        .collect();
+    let start = lines.iter().position(|line| line.contains("a=ed25519"));
+    let message = lines[start.unwrap()..].join("\r\n");
+    format!("{}\r\n", message.replace("\r\n   ", "\r\n").trim())
 }
 
+/// The resolver over UDP and, for the answer that was cut short, over TCP.
 #[test]
-fn a_start_after_a_kill_replaces_the_dead_socket_of_each_caller() {
+fn a_confined_edge_checks_a_message_with_the_dns() {
     let place = Place::new();
-    let mut daemon = start(&place, Mine::EdgeSmtpd);
-    still_runs(&mut daemon);
-    drop(daemon);
-    let numbers = || {
-        let found = place.sockets().map(|path| fs::metadata(path).unwrap());
-        found.map(|socket| (socket.ino(), socket.ctime(), socket.ctime_nsec()))
-    };
-    let dead = numbers();
-
-    let mut daemon = place.0.spawn(command(&place, Mine::EdgeSmtpd));
-    let [smtpd, out, spool] = place.sockets();
-    // Whoever connects to a dead socket is refused.
-    until("the new sockets", || {
-        still_runs(&mut daemon);
-        [&smtpd, &out, &spool]
-            .iter()
-            .all(|path| std::os::unix::net::UnixStream::connect(path).is_ok())
-    });
-    let new = numbers();
-    assert!(dead.iter().zip(new).all(|(dead, new)| *dead != new));
-    signs_tls(&mut Client::connect(&smtpd));
-    still_runs(&mut daemon);
+    let (udp, tcp, dns) = both();
+    let asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start(&place, &dns);
+    let message = format!("{}.\r\n", signed());
+    let mail = ("MAIL FROM:<a@football.example.com>\r\n", MAIL.1);
+    edge.talk(&[EHLO, mail, RCPT, DATA, (&message, HI.1), QUIT]);
+    let said = edge.read("said");
+    assert!(
+        said.contains("checked: spf Pass, dkim [Pass, PermError], dmarc Pass\n"),
+        "{said}"
+    );
+    let asked = [0, 1].map(|at| asked[at].load(Ordering::Relaxed));
+    assert_eq!(asked, [4, 1]);
 }
 
-/// It ends with its own code and its last line, and not by the filter.
+/// 50 MiB, the largest that is taken, and one byte more (case 12).
 #[test]
-fn a_start_that_fails_ends_by_itself() {
+fn a_confined_edge_takes_the_largest_message() {
     let place = Place::new();
-    let mut first = start(&place, Mine::EdgeSmtpd);
-    let mut second = place.0.spawn(command(&place, Mine::EdgeSmtpd));
-    let status = second.child.wait().unwrap();
-    assert_eq!(status.code(), Some(1), "{}", why(status));
-    let log = second.log();
-    assert!(log.contains("is held by another process"), "{log}");
-    still_runs(&mut first);
+    let (udp, tcp, dns) = both();
+    let _asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start(&place, &dns);
+    for (length, reply) in [(52_428_800, HI.1), (52_428_801, "552 5.3.4\r\n")] {
+        let message = format!("{}\r\n.\r\n", "a".repeat(length - 2));
+        edge.talk(&[EHLO, MAIL, RCPT, DATA, (&message, reply), QUIT]);
+    }
+    let said = edge.read("said");
+    assert!(said.contains("52428800 bytes: Stored\n"), "{said}");
+}
+
+/// What only a failure reaches: no spool, a dead one, no DNS over TCP, and a client that leaves.
+#[test]
+fn a_confined_edge_outlives_the_failures_of_the_others() {
+    let place = Place::new();
+    let (udp, tcp, dns) = both();
+    drop(tcp);
+    let _asked = serve_dns(udp, None);
+    let mut edge = Daemon::start(&place, &dns);
+    let mail = ("MAIL FROM:<a@football.example.com>\r\n", MAIL.1);
+    let refused = (HI.0, "452 4.3.1\r\n");
+    edge.talk(&[EHLO, mail, RCPT, DATA, refused, QUIT]);
+    // Nobody listens behind it any more.
+    drop(UnixListener::bind(place.root().join(SPOOL).join("socket")).unwrap());
+    edge.talk(&[EHLO, MAIL, RCPT, DATA, refused, QUIT]);
+
+    for how in [Shutdown::Write, Shutdown::Both] {
+        let mut client = edge.greeted();
+        for (bytes, reply) in [EHLO, MAIL, RCPT, DATA] {
+            client.say(bytes, reply);
+        }
+        client.0.write_all(b"Hi\r\n").unwrap();
+        client.0.shutdown(how).unwrap();
+    }
+    // The service manager starts the spool again.
+    fs::remove_file(place.root().join(SPOOL).join("socket")).unwrap();
+    serve_spool(&place);
+    edge.talk(&[EHLO, MAIL, RCPT, DATA, HI, QUIT]);
 }
 
 /// Test 4. The first thread is that of the test program, which was there before `confine`: it is taken in too.
 #[test]
 fn every_thread_is_confined_and_has_no_capability() {
     let place = Place::new();
-    let mut daemon = start(&place, Mine::EdgeSmtpd);
-    signs_tls(&mut Client::connect(&place.sockets()[0]));
+    let mut edge = Daemon::start(&place, "53");
+    let _client = edge.greeted();
 
     let mut confined = 0;
-    for thread in fs::read_dir(format!("/proc/{}/task", daemon.child.id())).unwrap() {
+    for thread in fs::read_dir(format!("/proc/{}/task", edge.child.id())).unwrap() {
         let status = fs::read_to_string(thread.unwrap().path().join("status")).unwrap();
         let field = |name: &str| {
             let line = status.lines().find_map(|line| line.strip_prefix(name));
@@ -239,65 +716,7 @@ fn every_thread_is_confined_and_has_no_capability() {
         }
         confined += 1;
     }
-    // The harness, the daemon and the log.
+    // The harness, the edge and the log.
     assert_eq!(confined, 3);
-    still_runs(&mut daemon);
-}
-
-/// `VmLck` and `VmSize` in KiB, when both have stood still for a moment and `VmSize` is at least `enough`.
-fn at_rest(daemon: &Running, enough: u64) -> [u64; 2] {
-    let look = || {
-        let status = fs::read_to_string(format!("/proc/{}/status", daemon.child.id())).unwrap();
-        ["VmLck:", "VmSize:"].map(|name| {
-            let line = status.lines().find(|line| line.starts_with(name)).unwrap();
-            line.split_whitespace().nth(1).unwrap().parse().unwrap()
-        })
-    };
-    let mut last: [u64; 2] = look();
-    until("a rest", || {
-        thread::sleep(Duration::from_millis(200));
-        let before = std::mem::replace(&mut last, look());
-        before == last && last[1] >= enough
-    });
-    last
-}
-
-/// The full load of card T13b2a, with callers under their real UIDs, against a daemon that has locked its memory and
-/// then confined itself.
-#[test]
-#[ignore = "needs root and Linux"]
-fn inv_1_a_full_load_is_signed_and_new_memory_is_still_locked() {
-    let place = Place::new();
-    place.0.give_away();
-    let mut wanted = place.program("the daemon");
-    let ids = format!("{EDGE_KEYD} {EDGE_SMTPD} {EDGE_OUT} {EDGE_SPOOL} {EDGE_SMTPD} {EDGE_OUT}");
-    wanted.env(IDS, ids).env(LOCKS, "");
-    let limit = format!("ulimit -l {}", memory::NEEDED / 1024);
-    let mut command = in_shell(&limit, &wanted);
-    command.uid(EDGE_KEYD).gid(EDGE_KEYD);
-    let mut daemon = place.0.spawn(command);
-    until_it_listens(&place, &mut daemon);
-
-    let before = at_rest(&daemon, 0);
-    assert!(before[0] > 0);
-    let mut load = place.0.full_load();
-    for round in 0..3 {
-        for caller in &mut load {
-            caller.has("held");
-        }
-        if round == 0 {
-            // Each request of `edge-out` that is held has a buffer of 64 KiB.
-            let held = u64::try_from(FROM_OUT).unwrap() * 64;
-            let after = at_rest(&daemon, before[1] + held);
-            println!("VmLck and VmSize in KiB: {before:?}, under load {after:?}");
-            assert_eq!(after[0] - before[0], after[1] - before[1]);
-        }
-        load.iter_mut().for_each(Load::go_on);
-        for caller in &mut load {
-            caller.has("answered");
-        }
-        load.iter_mut().for_each(Load::go_on);
-    }
-    load.into_iter().for_each(Load::ends_well);
-    still_runs(&mut daemon);
+    edge.still_runs();
 }

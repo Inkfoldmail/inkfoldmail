@@ -1094,8 +1094,11 @@ dependencies = [
  "inkfold-mime-guard",
  "inkfold-obs",
  "inkfold-smtp-codec",
+ "landlock",
+ "libc",
  "proptest",
  "rustix",
+ "seccompiler",
  "tokio",
 ]
 

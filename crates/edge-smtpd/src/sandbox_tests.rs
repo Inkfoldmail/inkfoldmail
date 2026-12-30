@@ -1,4 +1,4 @@
-//! The tests of SCR-075, 1, 3, 4 and 5, for this process. What confines itself cannot go back, so [`the_program`] is
+//! The tests of SCR-075, 1 to 5, for this process, as SCR-102 has them. What confines itself cannot go back, so [`the_program`] is
 //! this test program once more, started by a test for one thing.
 //!
 //! **A call that is not on the list ends that program with `SIGSYS`,** and every test here fails then, unless it is
@@ -6,10 +6,11 @@
 
 use std::fs::{self, File, Permissions};
 use std::io::{self, ErrorKind};
-use std::os::unix::fs::{MetadataExt, PermissionsExt};
+use std::os::unix::fs::PermissionsExt;
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Output, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::{env, thread};
 
 use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetCreatedAttr};
@@ -17,21 +18,29 @@ use seccompiler::SeccompAction;
 
 use crate::sandbox::linux::{self, FLOOR};
 use crate::sandbox::{Abi, Refused, View};
-use crate::socket::PLACES;
-use crate::socket::tests::{Edge, Running, until};
 
 mod attempts;
 mod starts;
 mod work;
 
+const ROUTES: &str = "routes";
+const SPOOL: &str = "spool-smtpd";
+const KEYD: &str = "keyd-smtpd";
+/// The view.
+const ALL: [&str; 3] = [ROUTES, SPOOL, KEYD];
+/// Beside the view.
+const OUTSIDE: &str = "outside";
+/// The current directory of the program, beside the view too.
+const HERE: &str = "here";
+
 /// What the program does.
-const DOES: &str = "T28B_DOES";
+const DOES: &str = "T28C_DOES";
 /// The root of its [`Place`].
-const PLACE: &str = "T28B_PLACE";
+const PLACE: &str = "T28C_PLACE";
 /// It does not confine itself.
-const FREE: &str = "T28B_FREE";
+const FREE: &str = "T28C_FREE";
 /// With this, a call that is not on the list is allowed, and the kernel logs it. Landlock then stands alone.
-const TRACE: &str = "T28B_TRACE";
+const TRACE: &str = "T28C_TRACE";
 
 /// What a test starts. In any other run it does nothing.
 #[test]
@@ -50,7 +59,7 @@ fn the_program() {
 }
 
 /// Confines the program as its environment says.
-fn confine(root: &Path) -> Option<Abi> {
+fn confine(root: &Path, dns_port: u16) -> Option<Abi> {
     if env::var_os(FREE).is_some() {
         return None;
     }
@@ -59,21 +68,23 @@ fn confine(root: &Path) -> Option<Abi> {
     } else {
         SeccompAction::KillProcess
     };
-    let [smtpd, out, spool] = directories(root);
-    let view = View {
-        sockets: [&smtpd, &out, &spool],
-    };
-    Some(linux::confine(&view, unlisted).unwrap())
+    Some(confine_with(root, ALL, dns_port, unlisted).unwrap())
 }
 
-/// As `edge-keyd` does it, but for the count of threads: the harness has a second one. `one_thread.rs` has
-/// none.
-fn confine_as_it_is(sockets: &[PathBuf; 3]) -> Result<Abi, Refused> {
-    let [smtpd, out, spool] = sockets;
+/// As `edge-smtpd` does it, but for the count of threads: the harness has a second one. `one_thread.rs` has none.
+fn confine_with(
+    root: &Path,
+    places: [&str; 3],
+    dns_port: u16,
+    unlisted: SeccompAction,
+) -> Result<Abi, Refused> {
+    let [routes, spool, keyd] = places.map(|place| root.join(place));
     let view = View {
-        sockets: [smtpd, out, spool],
+        read_only: &[&routes],
+        calls: [&spool, &keyd],
+        dns_port,
     };
-    linux::confine(&view, SeccompAction::KillProcess)
+    linux::confine(&view, unlisted)
 }
 
 /// The version of Landlock that the kernel has, without the code under test. It confines the thread that asks.
@@ -87,45 +98,26 @@ fn kernel() -> i32 {
     }
 }
 
-/// The parent of the directories, as [`Edge`] names it.
-fn run(root: &Path) -> PathBuf {
-    root.join("r")
-}
-
-/// The view of the daemon.
-fn directories(root: &Path) -> [PathBuf; 3] {
-    PLACES.map(|place| run(root).join(place.directory))
-}
-
-fn outside(root: &Path) -> PathBuf {
-    root.join("outside")
-}
-
 // The test's side.
 
-/// The three directories, and `outside`, with a file in it.
-struct Place(Edge);
+/// The places of the view, and `outside` and `here`, each with a file `file` in it. In `/tmp`, for INV-1.
+struct Place(PathBuf);
 
 impl Place {
     fn new() -> Self {
-        let edge = Edge::new();
-        fs::create_dir(outside(&edge.root)).unwrap();
-        fs::write(outside(&edge.root).join("file"), "outside").unwrap();
-        Self(edge)
+        static NEXT: AtomicUsize = AtomicUsize::new(0);
+        let number = NEXT.fetch_add(1, Ordering::Relaxed);
+        let place = Self(format!("/tmp/t28c-{}-{number}", std::process::id()).into());
+        fs::create_dir(&place.0).unwrap();
+        for directory in [ROUTES, SPOOL, KEYD, OUTSIDE, HERE] {
+            fs::create_dir(place.0.join(directory)).unwrap();
+            fs::write(place.0.join(directory).join("file"), directory).unwrap();
+        }
+        place
     }
 
     fn root(&self) -> &Path {
-        &self.0.root
-    }
-
-    fn sockets(&self) -> [PathBuf; 3] {
-        directories(self.root()).map(|directory| directory.join("socket"))
-    }
-
-    /// Owner and group of everything here.
-    fn ids(&self) -> (u32, u32) {
-        let made = fs::metadata(self.root()).unwrap();
-        (made.uid(), made.gid())
+        &self.0
     }
 
     /// This test program, as [`the_program`].
@@ -136,14 +128,15 @@ impl Place {
             .args([&*format!("{module}::the_program"), "--exact", "--nocapture"])
             .env(DOES, does)
             .env(PLACE, self.root())
+            .current_dir(self.root().join(HERE))
             .stdin(Stdio::null());
         command
     }
 }
 
-fn still_runs(daemon: &mut Running) {
-    if let Some(status) = daemon.child.try_wait().unwrap() {
-        panic!("it ended: {}\n{}", why(status), daemon.log());
+impl Drop for Place {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).ok();
     }
 }
 

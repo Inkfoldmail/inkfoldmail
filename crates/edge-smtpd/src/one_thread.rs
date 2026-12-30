@@ -1,10 +1,10 @@
 #![forbid(unsafe_code)]
-//! The tests of the sandbox that need a process with one thread (card T28b). The harness of every other test has a
+//! The tests of the sandbox that need a process with one thread (card T28c). The harness of every other test has a
 //! second one, so this has no harness: it starts itself for each case, and that program calls `confine` on its first
-//! thread, as `edge-keyd` does.
+//! thread, as `edge-smtpd` does.
 
 use std::error::Error;
-use std::net::{Ipv4Addr, UdpSocket};
+use std::os::unix::net::UnixDatagram;
 use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Output};
@@ -13,12 +13,12 @@ use std::{env, fs, thread};
 mod sandbox;
 
 /// What the program that this starts does, and where.
-const DOES: &str = "T28B_DOES";
-const PLACE: &str = "T28B_PLACE";
+const DOES: &str = "T28C_DOES";
+const PLACE: &str = "T28C_PLACE";
 
 /// The signal of the filter, on both processors.
 const SIGSYS: i32 = 31;
-const DIRECTORIES: [&str; 3] = ["keyd-smtpd", "keyd-out", "keyd-spool"];
+const DIRECTORIES: [&str; 3] = ["routes", "spool-smtpd", "keyd-smtpd"];
 
 fn main() -> Result<(), Box<dyn Error>> {
     if let Ok(does) = env::var(DOES) {
@@ -35,7 +35,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         return Ok(());
     }
 
-    let place = env::temp_dir().join(format!("t28b-one-{}", std::process::id()));
+    let place = env::temp_dir().join(format!("t28c-one-{}", std::process::id()));
     for directory in DIRECTORIES {
         fs::create_dir_all(place.join(directory))?;
     }
@@ -45,8 +45,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn program(does: &str) -> Result<(), Box<dyn Error>> {
-    if does == "make a udp socket, free" {
-        UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    if does == "make a unix datagram socket, free" {
+        UnixDatagram::unbound()?;
         return Ok(());
     }
     if does == "start a second thread" {
@@ -58,14 +58,16 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
     }
     let place = env::var_os(PLACE).ok_or("no place")?;
     let place = Path::new(&place);
-    let [smtpd, out, spool] = DIRECTORIES.map(|directory| place.join(directory));
+    let [routes, spool, keyd] = DIRECTORIES.map(|directory| place.join(directory));
     let view = sandbox::View {
-        sockets: [&smtpd, &out, &spool],
+        read_only: &[&routes],
+        calls: [&spool, &keyd],
+        dns_port: 53,
     };
     let abi = sandbox::confine(&view).map_err(sandbox::Refused::line)?;
     abi.log();
-    if does == "make a udp socket" {
-        UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    if does == "make a unix datagram socket" {
+        UnixDatagram::unbound()?;
     }
     let _again = (does == "panic in a panic").then_some(PanicsAgain);
     assert!(!does.starts_with("panic"), "the panic that was asked for");
@@ -100,11 +102,11 @@ fn cases(place: &Path) -> Result<(), Box<dyn Error>> {
     assert!(said.contains(sandbox::Refused::SecondThread.line()));
 
     // What the one real entry does to a call that is not on the list. The other tests choose the answer themselves.
-    let free = run("make a udp socket, free", "0")?;
+    let free = run("make a unix datagram socket, free", "0")?;
     assert_eq!(free.status.code(), Some(0), "{free:?}");
-    let ended = run("make a udp socket", "0")?;
+    let ended = run("make a unix datagram socket", "0")?;
     assert_eq!(ended.status.signal(), Some(SIGSYS), "{ended:?}");
-    println!("a udp socket after confine ends with signal {SIGSYS} ... ok");
+    println!("a unix datagram socket after confine ends with signal {SIGSYS} ... ok");
 
     // It ends as it would without the sandbox. It says where, and not the message (INV-7).
     let panic = run("panic", "0")?;

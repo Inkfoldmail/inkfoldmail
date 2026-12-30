@@ -218,6 +218,8 @@ dev-allow edge-smtpd proptest
 allow edge-smtpd inkfold-evp
 # Card T12c5a: the start. rustix for locked memory, no core file (SCR-058), and for giving up `NET_BIND`.
 allow edge-smtpd inkfold-config rustix
+# Card T28c (SCR-075, decision 1): the sandbox.
+allow edge-smtpd landlock seccompiler libc
 # Card T15d1: the running link drives the window of inkfold-evp over a tokio stream.
 # Card T15f: the listener stores through inkfold-spool, which has the file order of card T14d (SCR-056, decision 6).
 allow edge-spool inkfold-evp inkfold-spool inkfold-obs tokio

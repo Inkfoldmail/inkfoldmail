@@ -98,8 +98,8 @@ jobs:
 
   # The static binaries of B1.3: builds `edge-keyd`'s tests for musl, each on its own processor, and runs
   # the TLS handshake in them (card T13a). Then the tests with real UIDs of `edge-keyd` (card T13b2a), of
-  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` (card T28a) and `edge-keyd` (card
-  # T28b) in their sandboxes.
+  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` (card T28a), `edge-keyd` (card
+  # T28b) and `edge-smtpd` (card T28c) in their sandboxes.
   musl:
     strategy:
       fail-fast: false
@@ -110,7 +110,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 60
     env:
       MUSL_TARGET: ${{ matrix.target }}
       TARGET_CC: musl-gcc
@@ -221,6 +221,10 @@ jobs:
           sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
 
+      - name: Measure (temporary, card T28c)
+        shell: bash
+        run: bash crates/edge-smtpd/measure.sh || true
+
       # The program itself. Root writes the files of a host, and `setpriv` gives the UID and the capability. One run for
       # each test, because they share these files.
       - name: Start edge-smtpd on port 25 with real UIDs (card T12c5a)
@@ -237,6 +241,24 @@ jobs:
               "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
             grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
           done
+
+      # The program of the hand-over. Root starts only the program itself, as in the step before.
+      - name: Run edge-smtpd in its sandbox (card T28c)
+        shell: bash
+        run: |
+          uname --kernel-release
+          cargo test --release --locked --package edge-smtpd --test one_thread --test start --target "$MUSL_TARGET" --no-run --message-format=json > built.txt
+          program() {
+            jq --raw-output --arg name "$1" 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == $name) | .executable' built.txt
+          }
+          "$(program one_thread)" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 20 passed; 0 failed; 0 ignored;' sandbox.txt
+          test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
+          sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+            "$(program start)" --ignored --exact --show-output "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
 
       # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.
       - name: Read the deepest configuration (card T27c1)

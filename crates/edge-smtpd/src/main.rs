@@ -3,6 +3,8 @@
 //! are built and nothing starts them yet: the process does the steps of its start (SCR-074) and ends at the Directory,
 //! which it cannot read. Without one it may not listen (B3.2).
 
+use std::net::SocketAddr;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::Duration;
 
@@ -67,6 +69,8 @@ mod ports;
 )]
 mod reply;
 mod sandbox;
+#[cfg(all(test, target_os = "linux"))]
+mod sandbox_tests;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T12c starts the first session")
@@ -75,6 +79,12 @@ mod session;
 
 /// The name of the binary, in the log and in a refusal.
 const NAME: &str = "edge-smtpd";
+
+/// The directory of the Directory (SCR-088, decision 7).
+const ROUTES: &str = "/var/lib/inkfoldmail/routes";
+/// The directories of the sockets of `edge-spool` and `edge-keyd` for this process (SCR-059, S1).
+const SPOOL: &str = "/run/inkfoldmail/spool-smtpd";
+const KEYD: &str = "/run/inkfoldmail/keyd-smtpd";
 
 /// How long the end waits for the last lines of the log.
 const LAST_LINES: Duration = Duration::from_secs(1);
@@ -87,17 +97,27 @@ const MARKER: &str = match TEST_MARKER {
 /// The steps of SCR-074, part 1, in their order. Up to the log there is one thread, and a refusal is one line.
 fn main() -> ExitCode {
     // The name is for the sessions of card T12c5b, which also calls `listen` on the port.
-    let (_host_name, _port) = match start() {
+    let (_host_name, _port, resolver) = match start() {
         Ok(started) => started,
         Err(line) => return refuse(NAME, line),
     };
-    // Step 4, the sandbox, has its place here (card T28c).
+    // Step 4. From here on the process makes no file and reaches only these places (INV-1).
+    let view = sandbox::View {
+        read_only: &[Path::new(ROUTES)],
+        calls: [Path::new(SPOOL), Path::new(KEYD)],
+        dns_port: resolver.port(),
+    };
+    let abi = match sandbox::confine(&view) {
+        Ok(abi) => abi,
+        Err(refused) => return refuse(NAME, refused.line()),
+    };
     if log_to_stderr(NAME).is_err() {
         return refuse(NAME, "the log did not start");
     }
     if TEST_MARKER.is_some() {
         info!(MARKER);
     }
+    abi.log();
     // Card T12c5b reads the Directory in place of this line.
     error!("no Directory, not listening");
     // Nobody is left who could be told that the time was over.
@@ -105,16 +125,17 @@ fn main() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Steps 1 to 3: the locks, the configuration, and the port, bound and not listening. An error is the line to end with.
-fn start() -> Result<(HostName, TcpSocket), &'static str> {
+/// Steps 1 to 3: the locks, the configuration, and the port, bound and not listening. Also gives the address of the local
+/// DNS. An error is the line to end with.
+fn start() -> Result<(HostName, TcpSocket, SocketAddr), &'static str> {
     memory::lock().map_err(memory::Refused::line)?;
-    let (host_name, address) = installed(Program::EdgeSmtpd, |config| {
+    let (host_name, address, resolver) = installed(Program::EdgeSmtpd, |config| {
         let edge = config.edge()?;
-        Ok((edge.host_name.clone(), edge.smtp_listen))
+        Ok((edge.host_name.clone(), edge.smtp_listen, edge.resolver))
     })
     .map_err(Error::line)?;
     let port = port::bind(address)?;
     port::give_up_capabilities()?;
     memory::no_dump_again().map_err(memory::Refused::line)?;
-    Ok((host_name, port))
+    Ok((host_name, port, resolver))
 }

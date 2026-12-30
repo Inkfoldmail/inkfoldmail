@@ -1,6 +1,6 @@
 # SCR-092: The memory that one API request may hold while its JSON is read
 
-- Status: **proposed**. The CTO has ruled on O-1 to O-4 ("Ruled by the CTO"), and `c` is 704 after the measurement. It waits for the check of these changes. No card is released by this file
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-29, after a Fable 5.2 check and its delta check. Not reviewed by a human. No card is released by this file: the CTO releases T18b2 separately
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.6, "Endpoints" (the paragraph on memory that SCR-060 adds)
@@ -321,7 +321,7 @@ and becomes
 
 | Card | Effect |
 |---|---|
-| **T18b2** | Builds this, in `vault-core`: `ceiling.rs` (the size of the share), `serve.rs` (the order, `MOST_OF_ONE`), and the `Budget` of its `Work::read` from the same constant. Its card must own these files, and the tests above. Not released before the acceptance of this request |
+| **T18b2** | Builds this, in `vault-core`: `ceiling.rs` (the size of the share), `serve.rs` (the order, `MOST_OF_ONE`), and the `Budget` of its `Work::read` from the same constant. Its card must own these files, and the tests above. The CTO releases it separately |
 | T20d | Sets the ceiling. Its least value rises to 65,011,712, and 75,497,472 needs the measurement with every program part running |
 | T26c2 | None of its own: `PushSubscription` is a method behind the same door. It waits for T18b2 |
 | T47a | The same for `Quota/get`. It waits for T18b2 |
@@ -332,7 +332,7 @@ and becomes
 
 ## Ruled by the CTO, 2026-12-29
 
-The rulings take effect with the rest, when this request is accepted. The status stays "proposed".
+The rulings are in force with the rest of this request.
 
 | | Point | Ruling |
 |---|---|---|
@@ -342,13 +342,13 @@ The rulings take effect with the rest, when this request is accepted. The status
 | **O-4** | The second request of one account while the first is read or its answer is being sent | **(i)** It waits up to 5 s, then `503`, as today for the answer. `429` at once would contradict the 4 that the Session shows |
 | **The line** | A small request behind a large one that waits | **First come, first served,** as `ceiling.rs` has it. The cost is in decision 2, and tests 9 and 10 hold it |
 
-**Open:** the check of these changes, before acceptance. **Owed later:** T19a's figure for a real handler.
+**Owed later:** T19a's figure for a real handler.
 
-## Draft row for the decisions log
+## The row in the decisions log
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| (on acceptance) | SCR-092 accepted: before its JSON is read, a request to the API holds 704 bytes for each item that a body of its length can have, together with the share of its answer; one such share for each account; `503` `serverUnavailable` when there is no room within 5 s. | CTO, under the CEO's delegation | Measured: values took 87 times the length of the body, and the ceiling counted twice. The most for one item was 654.397 bytes on musl. | A share of its own for the values (two accounts can stop each other); a streaming reader (too large for T18b2). | One account can hold most of the ceiling while its work runs, and a large request at the head of the line holds up small ones. Protected part (the order of refusals). |
+| 2026-12-29 | **SCR-092 accepted: the memory that one API request may hold while its JSON is read.** Before its JSON is read, a request to the API holds 704 bytes for each item that a body of its length can have, together with the share of its answer; one such share for each account; `503` `serverUnavailable` when there is no room within 5 s. | CTO, under the CEO's delegation | Measured: values took 87 times the length of the body, and the ceiling counted twice. The most for one item was 654.397 bytes on musl. | A share of its own for the values (two accounts can stop each other); a streaming reader (too large for T18b2). | One account can hold most of the ceiling while its work runs, and a large request at the head of the line holds up small ones. Protected part (the order of refusals). |
 
 ## Not verified
 

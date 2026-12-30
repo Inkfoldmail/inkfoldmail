@@ -23,7 +23,7 @@ The step-0 review and the CEO's architecture decision of 2026-12-28 change many 
 once. They are grouped by spec section, so that each section has one request and one author, and no two
 requests rewrite the same paragraph.
 
-Only a first part of 007 is written. The other nine are not, so their links lead nowhere for now. They wait for the three
+Only a first part of 005 and of 007 is written. The other eight are not, so their links lead nowhere for now. They wait for the three
 redesigns named in `spec/review/second-review/resolutions.md`: the edge rebuild, how owner-signed
 material reaches the edge and comes into force, and the restricted vault.
 
@@ -32,15 +32,30 @@ material reaches the edge and comes into force, and the restricted vault.
 | [001](001-requirements-and-invariants.md) | B0.6, B1.1, B1.2, B1.3 | FR-3, FR-5, FR-6, FR-7, FR-9, FR-19; INV-1, 3, 4, 10, 11, 12, 14, 16; the memory and size budgets; what `doctor` must prove | Not written |
 | [002](002-threat-model-and-architecture.md) | B0.4, B2, B3 | Adversaries and residual risks restated; the processes, their keys and what each may hold; the routing snapshot in the architecture; TPM-sealed edge keys | Not written |
 | [003](003-smtp-and-receive-path.md) | B5.1 | Recipient rules from grants; `451` and `552` cases; IPv6 units; streaming receive; receiving while the vault is away | Not written |
-| [004](004-sealing-spool-and-evp.md) | B5.2, B5.3 | Where authentication results sit; delivery ids; chunked delivery; one commit per message; new frames (pins, receipts, grants, snapshot, `Submit`); the protected return path | Not written |
-| [005](005-outbound.md) | B5.4 | Device-signed submissions; the edge's checks before the domain signature; limits on the edge; replay and progress that survive a restart | Not written |
+| [004](004-sealing-spool-and-evp.md) | B5.2, B5.3 | Where authentication results sit; delivery ids; chunked delivery; one commit per message; new frames (pins, receipts, grants, snapshot; `Submit` is in 005); the protected return path | Not written |
+| [005](005-outbound.md) | B5.4 | Device-signed submissions; the edge's checks before the domain signature; limits on the edge; replay and progress that survive a restart | Part 1 written (the queue, the hand-over to the edge, an unknown outcome) and accepted by the CTO under the CEO's delegation on 2026-12-29; not reviewed by a cryptographer. The signature of a device and the edge's checks are not in it |
 | [006](006-storage-and-jmap.md) | B5.5, B5.6 | Message origin; shredding; restore and the restricted state; a member's view of their own routes | Not written |
 | [007](007-auth-keys-and-crypto.md) | B5.7, B6 | Login separate from decryption; the recovery secret; labels and length prefixes; key replacement after a theft; the TPM seal; removal of organisation recovery | Part 1 written (the ARK and what it wraps) and accepted by the CTO under the CEO's delegation on 2026-12-28, for building with test keys only; not reviewed by a cryptographer |
 | [008](008-push-and-feature-table.md) | B5.8, B8 | Push without content; the V1 feature table and what is deferred | Not written |
 | [009](009-admin-owner-enrolment-tooling.md) | B5.9 to B5.13 | Administrator powers; the owner key and roster; enrolment, device links and recovery; `init` and `doctor` | Not written |
 | [010](010-facts-plan-and-housekeeping.md) | B0.8, B9, B10, B11, B12, appendices | The corrections of `spec/facts.md`; the clean-room process; the pilot before the audit; the command-line client in M2; the five demonstrations as tests | Not written |
 
-The later requests have no list here; their files are in this folder. [SCR-049](049-keybundle-format.md) (B5.1, B6.2, B6.10: the bytes of a KeyBundle and its signature) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with test keys only, and takes one point of O-15 and the KeyBundle's part of B5.3 out of 004; not reviewed by a cryptographer.
+The later requests have no list here; their files are in this folder. Two of them take points out of 004. Both are accepted by the CTO under the CEO's delegation on 2026-12-29, for building with test keys only, not reviewed by a cryptographer:
+
+| Request | Sections | What | Status |
+|---|---|---|---|
+| [088](088-directory-bytes.md) | B5.1, B5.3, B2.3, B3.1, B6.2 | The bytes of the Directory, the lookup of an address, versions, the file on the edge; no catch-all and no sender filter (O-27) | Accepted, 2026-12-29 |
+| [089](089-edge-seal-bytes.md) | B5.2, B4, B6.2, B5.5, B5.1 | The bytes under the edge seal, who checks it, and the crate `inkfold-signed` (O-13) | Accepted, 2026-12-29 |
+
+Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
+
+[SCR-049](049-keybundle-format.md) (B5.1, B6.2, B6.10: the bytes of a KeyBundle and its signature) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with test keys only, and takes one point of O-15 and the KeyBundle's part of B5.3 out of 004; not reviewed by a cryptographer. [SCR-076](076-relay-protocol.md) (B5.8 and rows of B2: the relay's protocol, taken out of 008) and [SCR-077](077-push-in-the-vault.md) (B5.5, B5.8: what wakes a device) are accepted in the same way on 2026-12-29, for building with test keys only and not reviewed by a cryptographer: the first but for its `fcm` row, the second without its decision 3(a), which is asked of the CEO and not answered. [SCR-066](066-browser-client.md) (B1.1, B5.8: the web page) and [SCR-082](082-web-login-and-public-access.md) (B1.2, B2, B3, B5.7, B5.11, B6.2: login on the web and access from the Internet) are accepted by the CTO under the CEO's delegation on 2026-12-29; what that does not settle stands under the status of SCR-082, and no card is released by it; not reviewed by a cryptographer, and nothing is built. [SCR-067](067-client-library.md) (B4, B0.7: the shared client library `inkfold-client` and the command-line client `inkfoldmail-client`; not reviewed by a cryptographer) and [SCR-068](068-client-build-targets.md) (B4, B10.4: the shared crates are also compiled for the iOS simulator, Android and Windows) are accepted by the CTO under the CEO's delegation on 2026-12-29, after the Fable 5.2 check of head 59a29fc.
+
+[SCR-083](083-link-pins-and-certificate-dates.md) (B4, B5.3, B3.3, B5.12: the home of the link's pins, and an EVP certificate judged by its key alone) and [SCR-084](084-link-client-signature.md) (B2.4, B3, B3.4, B5.3: the client's handshake signature between `edge-spool` and `edge-keyd`) are accepted by the CTO under the CEO's delegation on 2026-12-29; not reviewed by a cryptographer.
+
+[SCR-072](072-system-db-intents-migrations.md) (B5.5, B5.9, B3.2, B1.3: `system.db` version 2, orders between databases, the audit chain, the start) is accepted by the CTO under the CEO's delegation on 2026-12-29: changes 1 to 5, and change 6 for `system.db`. Change 6 for account databases and change 7 are not accepted: asked of the CEO (question A), not answered. Not reviewed by a cryptographer.
+
+[SCR-073](073-admin-methods.md) (B5.10, B5.6, B2.1, INV-11: the administration methods) is accepted by the CTO under the CEO's delegation on 2026-12-29. It replaces the key of the authorisation table in SCR-061, section 15. What rests on question B (revoking another account's devices, stopping its addresses) is not in force: asked of the CEO, not answered.
 
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.

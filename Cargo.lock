@@ -1055,6 +1055,7 @@ version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
  "inkfold-authcheck",
+ "inkfold-config",
  "inkfold-evp",
  "inkfold-obs",
  "inkfold-signed",
@@ -1065,6 +1066,7 @@ dependencies = [
  "rustls",
  "seccompiler",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

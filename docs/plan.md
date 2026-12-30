@@ -215,7 +215,7 @@ card's own branch and arrives here when that card merges.
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | none | none | not released (SCR-073 is accepted) |
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b (the CEO said yes to question B on 2026-12-29) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
-| [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | `243-t37a` | PRNUM | in review; the order of the two parts in `sealed` waits for a ruling ([status](../plan/status/T37a.md)) |
+| [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | `243-t37a` | 193 | in review; the order of the two parts in `sealed` waits for a ruling ([status](../plan/status/T37a.md)) |
 | [T37c](../plan/tasks/T37.md) | the link in memory | none | none | waits for SCR-071 |
 | [T37d](../plan/tasks/T37.md) | callers without a device | none | none | waits for SCR-070; its wiring for T22d4 |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | waits for T37d, T02h, T22d6, T32c5 and T16c4 (pull request 126) |

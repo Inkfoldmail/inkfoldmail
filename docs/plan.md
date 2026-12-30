@@ -72,12 +72,13 @@ card's own branch and arrives here when that card merges.
 | [T12b2](../plan/tasks/T12.md) | the MIME guard as a function over one slice | `76-t12b2-mime` | 48 | merged (48) |
 | [T12b3](../plan/tasks/T12.md) | the classifier as a function over values | `144-t12b3-classifier` | 114 | merged (114) |
 | [T12c1](../plan/tasks/T12.md) | the listener, over a socket that is handed in | `62-t12c1-listener` | 35 | merged (35) |
-| [T12c2](../plan/tasks/T12.md) | `STARTTLS` with the key in `edge-keyd` | none | none | card on `main`, not started |
+| [T12c2a](../plan/tasks/T12.md) | `STARTTLS`: TLS and the signer, the key in `edge-keyd`; the certificate is handed in | none | none | card written, not started; released when its pull request merges |
+| [T12c2b](../plan/tasks/T12.md) | the certificate file of port 25 (outline) | none | none | card written, not released; waits for SCR-111 (proposed) and T12c2a |
 | [T12c3](../plan/tasks/T12.md) | recipients from the Directory; the KeyBundle check | none | none | card on `main`, not started |
 | [T12c3a](../plan/tasks/T12.md) | recipients from the file of the Directory (outline) | none | none | not released; waits for the address parser (T12d) and OP-24 |
 | [T12c4](../plan/tasks/T12.md) | staging, the guard, sealing, one commit, then `250` | `150-t12c4a-handover` | none | being built: its first part, the hand-over to the spool; the rest not started |
 | [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | `309-t12c5a` | 222 | merged (222) |
-| [T12c5b](../plan/tasks/T12.md) | `edge-smtpd` listens; the planned stop; the swaks list (outline) | none | none | waits for T12c2, T12c3, T12c4, T13b2b, T13c and T15g4 |
+| [T12c5b](../plan/tasks/T12.md) | `edge-smtpd` listens; the planned stop; the swaks list (outline) | none | none | waits for T12c2a, T12c2b, T12c3, T12c4, T13b2b, T13c and T15g4 |
 | [T12d](../plan/tasks/T12.md) | the address parser: the path of `RCPT TO` in two halves | `364-t12d-mailbox` | 252 | in review. Owed beside it (the table "Owed elsewhere" in the card): no odd dots in a new address (SCR-003, part a); `501 5.1.3` in row 19 of SCR-029; the comparison with `smtp-proto`, before real mail; a cap on unknown recipients, before port 25 is open to the Internet |
 | [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
@@ -276,7 +277,7 @@ card's own branch and arrives here when that card merges.
 | [T44d1, follow-up](../plan/tasks/T44.md) | `doctor --vault` in place of `--data`, and the new checks of the three folders (SCR-104) | none | none | not released, card to be written |
 | [T44d2](../plan/tasks/T44.md) | clock and WireGuard (outline) | none | none | waits for the CEO (G5): real output of the two tools from a host |
 | [T44d3](../plan/tasks/T44.md) | the EVP round trip and port 25 out (outline) | none | none | waits for T15g3b and T20d2, and for the CEO (G5): a real host |
-| [T44d4](../plan/tasks/T44.md) | `doctor`: the three sets, `--host`, and the start checks (outline) | none | none | T27c2, which it waited for, is merged (214); waits for T12c2; its TPM line for T13d2b |
+| [T44d4](../plan/tasks/T44.md) | `doctor`: the three sets, `--host`, and the start checks (outline) | none | none | T27c2, which it waited for, is merged (214); waits for T12c2a and T12c2b; its TPM line for T13d2b |
 | [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (the CTO, 2026-12-30): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208) |
 | [T44e2](../plan/tasks/T44.md) | `init`, whole (outline) | none | none | T27c, which it waited for, is merged (204, 214); waits for T44e3, T44e1, T13d2a, T13d2b and T45b |
 | [T44e3](../plan/tasks/T44.md) | `init vault`: the empty data directory and its two databases | none | none | card written, not released; first, before T44e1, and it alone makes the databases; the vault's ids are ruled |
@@ -348,7 +349,7 @@ here, so the heading stands for every split.
 - **T11** is split into T11a (the rules, the score and the verdict), T11b (the text part and the precision test) and
   T11c (header counts that are not known).
 - **T12** is split into T12a (the session), T12b (the checks on a message) and T12c (real mail). The card splits T12b
-  into three parts and T12c into five, and T12c5 into T12c5a and T12c5b. T12d, the address parser, was added on
+  into three parts and T12c into five, and T12c5 into T12c5a and T12c5b. T12c2 was cut into T12c2a and T12c2b on 2026-12-30. T12d, the address parser, was added on
   2026-12-30.
 - **T13** is split into T13a to T13f by its card, and T13b into T13b1 and T13b2. T13b2 is split into T13b2a and
   T13b2b, and T13d into T13d1, T13d2a and T13d2b.

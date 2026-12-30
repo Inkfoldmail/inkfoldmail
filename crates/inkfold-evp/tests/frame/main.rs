@@ -32,6 +32,7 @@ const OUT_STORE: u8 = 0x09;
 const WELCOME: u8 = 0x81;
 const ACK: u8 = 0x82;
 const NACK: u8 = 0x83;
+const DIRECTORY: u8 = 0x84;
 const KEY_BUNDLE: u8 = 0x85;
 const SUBMIT: u8 = 0x87;
 const PONG: u8 = 0x88;

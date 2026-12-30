@@ -284,6 +284,27 @@ jobs:
           T28A_SMALL_DISK=/tmp/small-disk /tmp/edge-spool-tests --ignored --exact "$test" | tee disk.txt
           grep --quiet "^test $test \.\.\. ok\$" disk.txt
 
+      # The tests put a vault on this machine, start the program at its real paths under its own UID, and remove the vault
+      # again. A release first, which has no way to its keys, then a test install (never `--release` with the feature).
+      - name: Run vault-core as it starts on a host (card T20d1a)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          start() {
+            local passed=$1 directory=$2; shift 2
+            local build=("$@" --locked --package vault-core --target "$MUSL_TARGET")
+            cargo build "${build[@]}"
+            install --mode 0755 "target/$MUSL_TARGET/$directory/vault-core" /tmp/vault-core
+            binary=$(cargo test "${build[@]}" --test main --no-run --message-format=json \
+              | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+            sudo env T20D_PROGRAM=/tmp/vault-core "$binary" --ignored --test-threads 1 | tee root.txt
+            grep --quiet "^test result: ok\. $passed passed; 0 failed;" root.txt
+          }
+          start 1 release --release
+          if grep --quiet --text --fixed-strings "$marker" /tmp/vault-core; then echo "a test build"; exit 1; fi
+          start 2 test-install --profile test-install --features test-install
+          grep --quiet --text --fixed-strings "$marker" /tmp/vault-core
+
       - name: Run the hand-over of edge-smtpd with real UIDs
         shell: bash
         run: |
@@ -365,6 +386,42 @@ jobs:
           test=files::tests::inv_8_only_files_of_the_real_owners_are_taken
           sudo "$binary" --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # Card T22d3b. First the release build, which has no way to the login secret, then the test install. The marker
+      # has to be in the finished program of the second and not of the first (SCR-074, part 2, rules 4 and 5).
+      - name: Start vault-auth as a release and as a test install (card T22d3b)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          run() {
+            sudo bash -c 'ulimit -c unlimited && exec "$0" "$@"' \
+              env T22D3B_PROGRAM=/tmp/vault-auth "$1" --ignored --exact --show-output \
+              "answers::tests::started::$2" | tee root.txt
+            grep --quiet "^test answers::tests::started::$2 \.\.\. ok\$" root.txt
+          }
+          for profile in release test-install; do
+            build=(--profile "$profile" --locked --package vault-auth --target "$MUSL_TARGET")
+            if [ "$profile" = test-install ]; then build+=(--features test-install); fi
+            cargo build "${build[@]}"
+            install --mode 0755 "target/$MUSL_TARGET/$profile/vault-auth" /tmp/vault-auth
+            binary=$(cargo test "${build[@]}" --no-run --message-format=json \
+              | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+            install --mode 0755 "$binary" /tmp/vault-auth-tests
+            run /tmp/vault-auth-tests a_configuration_that_is_refused_leaves_the_database_unopened
+            if [ "$profile" = release ]; then
+              if grep --quiet --text --fixed-strings "$marker" /tmp/vault-auth; then echo "a test build"; exit 1; fi
+              run /tmp/vault-auth-tests a_release_does_not_read_a_good_secret_and_does_not_open_the_database
+              continue
+            fi
+            grep --quiet --text --fixed-strings "$marker" /tmp/vault-auth
+            for test in a_login_again_after_a_restart_and_none_with_another_secret \
+              a_missing_database_is_refused_and_not_made a_database_that_is_held_for_a_second_is_waited_for \
+              a_database_that_is_held_for_ever_is_refused \
+              a_full_pipe_as_standard_error_does_not_hold_the_end_up a_wrong_key_is_in_no_output \
+              a_folder_that_another_process_holds_is_refused; do
+              run /tmp/vault-auth-tests "test_install::$test"
+            done
+          done
 
       # A test install on the real paths, which this machine has not: it is thrown away. A test build, never `--release`
       # (SCR-074, rule 5). Each start card adds its program to the second build, with `--features inkfold-config/test-install`.

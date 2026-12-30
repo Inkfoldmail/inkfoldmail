@@ -26,7 +26,7 @@ card's own branch and arrives here when that card merges.
 | [T01](../plan/tasks/T01.md) | workspace skeleton, CI and xtask | `03-t01-skeleton` | 2 | merged (2) |
 | [T01b](../plan/tasks/T01b.md) | three pending gates, and the follow-ups from the review of T01 | `06-t01b-gates` | 12 | merged (12) |
 | [T01c](../plan/tasks/T01.md) | the fuzz gate in a job of its own | `108-t01c-fuzz-job` | 78 | merged (78) |
-| [T01g](../plan/tasks/T01.md) | four programs that start nothing say so and fail | none | none | released, not started |
+| [T01g](../plan/tasks/T01.md) | four programs that start nothing say so and fail | `224-t01g` | 179 | open (179) |
 | [T01h](../plan/tasks/T01.md) | the guard on the feature `test-install`: the compile error, the marker, a gate | none | none | released, not started |
 | [T01h2](../plan/tasks/T01.md) | the release build refuses a test build and searches every program for the marker | none | none | waits for T01h; before T13d1, T22d3b, T20d1 and T31a1 |
 | [T01h3](../plan/tasks/T01.md) | the same search in every image (outline) | none | none | waits for T01h2; merges with the first card that builds an image (T45b or T45c) |
@@ -44,7 +44,7 @@ card's own branch and arrives here when that card merges.
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
 | [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there | `181-t03d-signed` | 149 | merged (149) |
-| [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | `210-t03e-edge-seal` | 173 | in review (173) |
+| [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | `210-t03e-edge-seal` | 173 | merged (173) |
 | [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup | none | none | card written, not released; T03d is merged |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
@@ -56,7 +56,7 @@ card's own branch and arrives here when that card merges.
 | [T07](../plan/tasks/T07.md) (the rest) | `FakeFs`, the EVP fakes, the contract suite (T07a2, T07b, T07d) | none | none | card on `main`, not started |
 | [T07c](../plan/tasks/T40.md) | `FakeRelay` | none | none | waits for T40a |
 | [T08](../plan/tasks/T08.md) | SMTP framer and bounded proofs | `04-t08-smtp-codec` | 9 | merged (9) |
-| [T08b](../plan/tasks/T08.md) | the reader of SMTP replies | `196-t08b-reply-reader` | 162 | open (162) |
+| [T08b](../plan/tasks/T08.md) | the reader of SMTP replies | `196-t08b-reply-reader` | 162 | merged (162) |
 | [T09](../plan/tasks/T09.md) | MIME guard | `05-t09-mime-guard` | 7 | merged (7) |
 | [T10](../plan/tasks/T10.md) | sender authentication and the RFC 9989 tree walk | `16-t10-authcheck` | 17 | merged (17) |
 | [T10b](../plan/tasks/T10.md) | header counts | `88-t10b-header-counts` | 58 | merged (58) |
@@ -126,7 +126,7 @@ card's own branch and arrives here when that card merges.
 | [T17b1](../plan/tasks/T17.md) | the bounded reader of the edge's frames | none | none | released, not started |
 | [T17b2](../plan/tasks/T17.md) | one record in work: the check, the body, the places | none | none | card written, not released |
 | [T17a](../plan/tasks/T17.md) | the call into the store, and the answer | `194-t17a-store-call` | 166 | open (166) |
-| [T17b3](../plan/tasks/T17.md) | the loop of one link | `195-t17b3-link-loop` | 171 | open |
+| [T17b3](../plan/tasks/T17.md) | the loop of one link | `195-t17b3-link-loop` | 171 | merged (171) |
 | [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | none | none | waits for T17b3 |
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | none | none | waits for T17a and T17b4 |
 | [T17d](../plan/tasks/T15.md) | `vault-core` issues the Directory (outline; stands in T15's card until T17's is on `main`) | none | none | not released; waits for T03f, T15j, T17, SCR-072 and the ruling on a clock that once stood far ahead |
@@ -163,10 +163,10 @@ card's own branch and arrives here when that card merges.
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b](../plan/tasks/T23.md) | the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
-| [T23c](../plan/tasks/T23.md) | the queue of one message, pure | none | none | card on `main`, not released |
-| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released until SCR-097 (its byte layout, proposed) is accepted; waits for T23c and for pull request 141 (SCR-090) |
-| [T24a](../plan/tasks/T24.md) | DKIM, the client half | none | none | released, not started |
-| [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | waits for T08b |
+| [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
+| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released. Pull request 141 (SCR-090) is merged, SCR-097 (its byte layout) is accepted and merged (165), T23c is merged (151) |
+| [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
+| [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | released by the CTO on acceptance of SCR-098; SCR-097 is merged (165) |
 | [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15h, T15i, T23c and T23d |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (outline) | none | none | waits for the text of RFC 3464, a request for the seal, T12c4 and T13c |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (outline) | none | none | waits for O-23, SCR-003 and SCR-004 |

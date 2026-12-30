@@ -17,6 +17,7 @@ mod insert;
 mod limit;
 mod mailbox;
 mod read;
+mod set;
 #[cfg(test)]
 mod sources;
 mod sweep;
@@ -26,7 +27,9 @@ mod tests;
 pub use create::Created;
 pub use insert::{Delivery, Inserted, Role};
 pub use limit::LimitSet;
+pub use mailbox::{Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
 pub use read::{Change, Changes, ItemType, Message, Usage};
+pub use set::{Edit, SetDone};
 pub use sweep::Sweeping;
 
 /// The one copy of the contract. It makes the tables and the first rows of `state`.
@@ -109,6 +112,10 @@ enum Step {
     StartLog,
     SyncName,
     Tables,
+    /// Inside the savepoint of an entry of a `/set`.
+    Entry,
+    EndEntry,
+    Answer,
 }
 
 /// Hears of each step. An error of it counts as an error of that step.

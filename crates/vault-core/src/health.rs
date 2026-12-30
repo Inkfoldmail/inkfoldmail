@@ -1,0 +1,191 @@
+//! `/healthz` over HTTP/1.1 on a Unix socket (B5.9; card T20d1a). It says how the process is, and holds no name and no
+//! id. The wall is the directory of the socket: no caller is asked who it is (T20, OP-22).
+
+use std::convert::Infallible;
+use std::fs;
+use std::io::ErrorKind;
+use std::os::unix::fs::{FileTypeExt, PermissionsExt};
+use std::os::unix::net::UnixListener as Bound;
+use std::path::Path;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
+use std::time::Duration;
+
+use hyper::body::Incoming;
+use hyper::header::{CONTENT_TYPE, HeaderValue};
+use hyper::server::conn::http1::Builder;
+use hyper::service::service_fn;
+use hyper::{Method, Request, Response, StatusCode};
+use inkfold_obs::warn;
+use tokio::net::{UnixListener, UnixStream};
+use tokio::sync::Semaphore;
+use tokio::time::{sleep, timeout};
+
+use crate::http::io::Io;
+use crate::start::step;
+
+/// At once. The next waits in the kernel's queue (a judgment).
+const CONNECTIONS: usize = 4;
+/// From the connection to the end of the answer (a judgment).
+const REQUEST: Duration = Duration::from_secs(5);
+/// After an `accept` that failed.
+const PAUSE: Duration = Duration::from_secs(1);
+/// The name of the socket in its directory (SCR-059, S1).
+pub const SOCKET: &str = "socket";
+
+/// How the process is. `migrating` comes with card T20d2.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum State {
+    Starting,
+    Serving,
+    Degraded,
+}
+
+pub struct Health(AtomicU8);
+
+impl Health {
+    pub fn new() -> Self {
+        Self(AtomicU8::new(State::Starting as u8))
+    }
+
+    pub fn set(&self, state: State) {
+        self.0.store(state as u8, SeqCst);
+    }
+
+    #[cfg(test)]
+    pub fn state(&self) -> State {
+        let state = self.0.load(SeqCst);
+        let states = [State::Starting, State::Serving, State::Degraded];
+        states
+            .into_iter()
+            .find(|s| *s as u8 == state)
+            .unwrap_or(State::Starting)
+    }
+
+    fn answer(&self) -> (StatusCode, &'static str) {
+        match self.0.load(SeqCst) {
+            state if state == State::Serving as u8 => (StatusCode::OK, r#"{"state":"serving"}"#),
+            state if state == State::Degraded as u8 => (StatusCode::OK, r#"{"state":"degraded"}"#),
+            _ => (StatusCode::SERVICE_UNAVAILABLE, r#"{"state":"starting"}"#),
+        }
+    }
+}
+
+/// SCR-059, S3 and S4, with the lock of the directory held: a socket that lies there is a dead one and is removed,
+/// anything else of that name stays and ends the start.
+pub fn bind(directory: &Path) -> Option<UnixListener> {
+    let path = directory.join(SOCKET);
+    match fs::symlink_metadata(&path) {
+        Ok(found) if found.file_type().is_socket() => fs::remove_file(&path).ok()?,
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        _ => return None,
+    }
+    let listener = Bound::bind(&path).ok()?;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o666)).ok()?;
+    listener.set_nonblocking(true).ok()?;
+    UnixListener::from_std(listener).ok()
+}
+
+/// Answers until the process ends.
+pub async fn serve(listener: UnixListener, health: Arc<Health>) {
+    let places = Arc::new(Semaphore::new(CONNECTIONS));
+    loop {
+        // The semaphore is never closed.
+        let Ok(place) = Arc::clone(&places).acquire_owned().await else {
+            return;
+        };
+        let Ok((stream, _)) = listener.accept().await else {
+            warn!("accept on the health socket failed");
+            sleep(PAUSE).await;
+            continue;
+        };
+        step("health-task");
+        let health = Arc::clone(&health);
+        tokio::spawn(async move {
+            connection(stream, health).await;
+            drop(place);
+        });
+    }
+}
+
+/// One request, and the end.
+async fn connection(stream: UnixStream, health: Arc<Health>) {
+    let service = service_fn(move |request: Request<Incoming>| {
+        std::future::ready(Ok::<_, Infallible>(respond(&health, &request)))
+    });
+    let connection = Builder::new()
+        .keep_alive(false)
+        .serve_connection(Io::new(stream, REQUEST, REQUEST), service);
+    // There is nobody to tell of an error, and it can quote the caller.
+    let _ended = timeout(REQUEST, connection).await;
+}
+
+fn respond(health: &Health, request: &Request<Incoming>) -> Response<String> {
+    let (status, body) = if request.method() == Method::GET && request.uri().path() == "/healthz" {
+        health.answer()
+    } else {
+        (StatusCode::NOT_FOUND, "")
+    };
+    let mut response = Response::new(body.to_owned());
+    *response.status_mut() = status;
+    if !body.is_empty() {
+        let json = HeaderValue::from_static("application/json");
+        response.headers_mut().insert(CONTENT_TYPE, json);
+    }
+    response
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::{Read, Write};
+    use std::os::unix::net::UnixStream as Caller;
+    use std::time::Instant;
+
+    use tokio::runtime::Builder as Runtime;
+
+    use super::*;
+
+    /// Four that send nothing take all places. The fifth waits, and is answered when they are cut.
+    #[test]
+    fn a_health_client_that_sends_nothing_is_cut() {
+        let name = format!("t20d-health-{}", std::process::id());
+        let directory = std::env::temp_dir().join(name);
+        std::fs::create_dir_all(&directory).unwrap();
+        let path = directory.join(SOCKET);
+        let runtime = Runtime::new_current_thread().enable_all().build().unwrap();
+        let listener = runtime.block_on(async { bind(&directory).unwrap() });
+        let health = Arc::new(Health::new());
+        health.set(State::Serving);
+        let callers = std::thread::spawn(move || {
+            // The timeouts first: macOS refuses one on a socket whose other end is gone.
+            let connect = || {
+                let caller = Caller::connect(&path).unwrap();
+                caller.set_read_timeout(Some(3 * REQUEST)).unwrap();
+                caller
+            };
+            let mut silent: Vec<_> = (0..CONNECTIONS).map(|_| connect()).collect();
+            let since = Instant::now();
+            let mut fifth = connect();
+            fifth
+                .write_all(b"GET /healthz HTTP/1.1\r\nHost: v\r\n\r\n")
+                .unwrap();
+            let mut answer = String::new();
+            fifth.read_to_string(&mut answer).unwrap();
+            let waited = since.elapsed();
+            for caller in &mut silent {
+                assert_eq!(caller.read_to_end(&mut Vec::new()).unwrap(), 0);
+            }
+            (answer, waited)
+        });
+        runtime.block_on(async {
+            tokio::spawn(serve(listener, health));
+            while !callers.is_finished() {
+                sleep(Duration::from_millis(20)).await;
+            }
+        });
+        let (answer, waited) = callers.join().unwrap();
+        assert!(answer.starts_with("HTTP/1.1 200 OK"), "{answer}");
+        assert!(waited >= Duration::from_millis(4_500), "{waited:?}");
+        std::fs::remove_dir_all(directory).unwrap();
+    }
+}

@@ -221,6 +221,8 @@ allow vault-core inkfold-store
 dev-allow vault-core proptest
 # Card T19b3, for its tests, granted with the line above: the pool of the account databases.
 dev-allow vault-core inkfold-tenancy
+# Card T20d1a: the start of the process; rustls for the two checks of the link's key (SCR-074, part 2, rule 7).
+allow vault-core inkfold-config inkfold-tenancy rustix rustls
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

@@ -6,7 +6,7 @@ mod answer;
 pub mod api;
 mod body;
 mod ceiling;
-mod io;
+pub(crate) mod io;
 mod path;
 mod serve;
 #[cfg(test)]

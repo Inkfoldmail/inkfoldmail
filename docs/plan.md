@@ -289,7 +289,7 @@ card's own branch and arrives here when that card merges.
 | [T51b](../plan/tasks/T51.md) | the client half of OPAQUE, measured in WebAssembly | none | none | T51a, which it waited for, is merged (150) |
 | [T51c](../plan/tasks/T51.md) | the keeper of the tokens: refresh | none | none | T51a, which it waited for, is merged (150) |
 | [T51d](../plan/tasks/T51.md) | login, logout, a new password, a revoked device | none | none | waits for T51b and T51c |
-| [T51e](../plan/tasks/T51.md) | calls, the tolerant reader, lost answers | none | none | T51a, which it waited for, is merged (150) |
+| [T51e](../plan/tasks/T51.md) | calls, the tolerant reader, lost answers | `391-t51e` | 272 | released by the CTO on 2026-12-30, built in pull request 272 |
 | [T51f](../plan/tasks/T51.md) | mailboxes, the message list, `/changes` | none | none | waits for T51e |
 | [T51g](../plan/tasks/T51.md) | upload and download | none | none | T51a (150) and T20c3 (110), which it waited for, are merged |
 | [T51h](../plan/tasks/T51.md) | reading a message in three stages | none | none | T51a, which the first half waited for, is merged (150); the rest waits for T05d to be built and for O-24; O-13 and O-15 are answered (SCR-004, part a) |

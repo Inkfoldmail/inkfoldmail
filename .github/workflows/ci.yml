@@ -95,8 +95,8 @@ jobs:
         run: cargo xtask ci fuzz-smoke
 
   # The static binaries of B1.3: builds `edge-keyd`'s tests for musl, each on its own processor, and runs
-  # the TLS handshake in them (card T13a). Then the tests with real UIDs of `edge-spool` (card T15g2)
-  # and of `edge-smtpd` (card T12c4a), and `edge-spool` in its sandbox (card T28a).
+  # the TLS handshake in them (card T13a). Then the tests with real UIDs of `edge-keyd` (card T13b2a), of
+  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` in its sandbox (card T28a).
   musl:
     strategy:
       fail-fast: false
@@ -141,6 +141,23 @@ jobs:
           install --mode 0755 "$binary" /tmp/edge-keyd-tests
           sudo /tmp/edge-keyd-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # With the program of the step above (card T13b2a). Root starts the tests, and they start it again under the
+      # UIDs of the edge, with limits that only root can raise.
+      - name: Run the locked memory and the three sockets of edge-keyd with real UIDs
+        shell: bash
+        run: |
+          cat /proc/sys/kernel/core_pattern
+          for test in socket::tests::a_directory_that_really_has_another_owner_or_group_is_refused \
+            socket::tests::each_real_uid_is_served_on_its_own_socket_only \
+            memory::tests::started::inv_1_the_running_daemon_is_locked_and_leaves_no_dump \
+            memory::tests::started::inv_1_a_daemon_that_is_aborted_leaves_no_core \
+            memory::tests::started::inv_1_a_limit_that_is_too_low_ends_the_start_before_a_socket \
+            memory::tests::started::inv_1_a_full_load_stays_inside_the_limit; do
+            sudo bash -c 'ulimit -l unlimited -c unlimited && exec "$0" "$@"' \
+              /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
+            grep --quiet "^test $test \.\.\. ok\$" root.txt
+          done
 
       - name: Run the socket of edge-spool with real UIDs
         shell: bash

@@ -79,7 +79,7 @@ card's own branch and arrives here when that card merges.
 | [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
 | [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d1 (its card is in pull request 127) |
-| [T13b2a](../plan/tasks/T13.md) | `edge-keyd`: locked memory, and three sockets with one role each | none | none | released, not started |
+| [T13b2a](../plan/tasks/T13.md) | `edge-keyd`: locked memory, and three sockets with one role each | `226-t13b2a` | 184 | open (184) |
 | [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | none | none | waits for T13b2a, T13d1 and T27c2 |
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature | none | none | card written, not released; waits for T03e |
@@ -176,7 +176,7 @@ card's own branch and arrives here when that card merges.
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b](../plan/tasks/T23.md) | the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
-| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released. Pull request 141 (SCR-090) is merged, SCR-097 (its byte layout) is accepted and merged (165), T23c is merged (151) |
+| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | in review (188) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | open (189) |
 | [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15h, T15i, T23c and T23d |
@@ -219,7 +219,7 @@ card's own branch and arrives here when that card merges.
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | none | none | not released (SCR-073 is accepted) |
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b (the CEO said yes to question B on 2026-12-29) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
-| [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | none | none | waits for SCR-070 and SCR-071 |
+| [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | `243-t37a` | 193 | in review; the bytes of `sealed` are not in it and wait for a sentence in an SCR ([status](../plan/status/T37a.md)) |
 | [T37c](../plan/tasks/T37.md) | the link in memory | none | none | waits for SCR-071 |
 | [T37d](../plan/tasks/T37.md) | callers without a device | none | none | waits for SCR-070; its wiring for T22d4 |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | waits for T37d, T02h, T22d6, T32c5 and T16c4 (pull request 126) |

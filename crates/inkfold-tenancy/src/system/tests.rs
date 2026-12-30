@@ -119,9 +119,11 @@ fn revoke(db: &SystemDb, id: DeviceId) -> Revoked {
 fn the_migration_is_the_contract() {
     let contract = include_str!("../../../../spec/system.sql");
     let second = contract.find("-- system.db, version 2").unwrap();
+    // Version 3 is in the contract before its migration: card T32c5 writes `003.sql`.
+    let third = contract.find("-- system.db, version 3").unwrap();
     assert_eq!(MIGRATIONS.map(|file| file.version), [1, 2]);
     assert_eq!(MIGRATIONS[0].sql, &contract[..second]);
-    assert_eq!(MIGRATIONS[1].sql, &contract[second..]);
+    assert_eq!(MIGRATIONS[1].sql, &contract[second..third]);
 }
 
 /// As version 1 and as version 2, one row each.

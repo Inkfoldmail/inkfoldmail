@@ -3,10 +3,10 @@
 use core::fmt::Debug;
 
 use inkfold_evp::{
-    Access, AccessQuestion, AuthRefusal, AuthToCore, Budget, CoreToAuth, Device, EdgeToVault,
-    FrameError, KeydToOut, KeydToSession, LoginFinish, LoginStart, OutToKeyd, Pair, PasswordFinish,
-    PasswordStart, RefreshQuestion, SessionToKeyd, SessionToSpool, SpoolToSession, VaultToEdge,
-    Wait,
+    Access, AccessQuestion, AddDevice, AuthRefusal, AuthToCore, Budget, CoreToAuth, Device,
+    EdgeToVault, Enrol, FrameError, KeydToOut, KeydToSession, LoginFinish, LoginStart, OutToKeyd,
+    Pair, PasswordFinish, PasswordStart, Recover, Recovery, RefreshQuestion, RegisterStart,
+    SessionToKeyd, SessionToSpool, SpoolToSession, VaultToEdge, Wait,
 };
 
 use crate::{
@@ -22,7 +22,7 @@ fn answer_error(input: &[u8]) -> Option<FrameError> {
     from_auth(input).err()
 }
 
-/// Each reader has its own largest `len`: 235 and 321.
+/// Each reader has its own largest `len`: 289 and 321.
 #[test]
 fn inv_5_a_length_above_the_largest_of_the_reader_is_refused_at_four_bytes() {
     let check = |error: fn(&[u8]) -> Option<FrameError>, largest, little_endian| {
@@ -34,7 +34,7 @@ fn inv_5_a_length_above_the_largest_of_the_reader_is_refused_at_four_bytes() {
         assert_eq!(error(&header(largest, 0)[..4]), None);
     };
     // The 54 of the `Refresh` and the 91 of the `Pair` in the examples, written little-endian.
-    check(question_error, 235, 0x3600_0000);
+    check(question_error, 289, 0x3600_0000);
     check(answer_error, 321, 0x5b00_0000);
 }
 
@@ -65,11 +65,11 @@ fn inv_5_a_length_outside_the_limits_of_its_type_is_refused_at_five_bytes() {
 #[test]
 fn each_of_the_256_types_is_known_in_one_direction_at_most() {
     for kind in 0..=u8::MAX {
-        // Within the reader's largest, and outside the limits of all 18.
+        // Within the reader's largest, and outside the limits of all 24.
         let input = header(4, kind);
         let expected = match kind {
-            0x31..=0x3a => (FrameError::Length, FrameError::WrongDirection),
-            0xb1..=0xb6 | 0xbe | 0xbf => (FrameError::WrongDirection, FrameError::Length),
+            0x31..=0x3f => (FrameError::Length, FrameError::WrongDirection),
+            0xb1..=0xb7 | 0xbe | 0xbf => (FrameError::WrongDirection, FrameError::Length),
             _ => (FrameError::UnknownType, FrameError::UnknownType),
         };
         assert_eq!(question_error(&input[..4]), None);
@@ -149,6 +149,8 @@ fn a_bool_is_00_or_01() {
     for byte in 2..=u8::MAX {
         bad_answer(0xb1, &[&access(&[0x78; 43], &[0, byte, 0])]);
         bad_answer(0xb1, &[&access(&[0x78; 43], &[0, 0, byte])]);
+        // `first` of `RegisterStart`.
+        bad_question(0x3b, &[&ACCOUNT, &[1; 32], &[byte]]);
     }
 }
 
@@ -210,7 +212,7 @@ fn inv_5_seconds_outside_1_to_900_are_refused() {
 
 #[test]
 fn a_code_that_is_not_in_the_table_is_refused() {
-    for code in (0..=u8::MAX).filter(|code| !matches!(code, 1..=6 | 9)) {
+    for code in (0..=u8::MAX).filter(|code| !matches!(code, 1..=7 | 9)) {
         bad_answer(0xbf, &[&[code]]);
     }
 }
@@ -228,6 +230,7 @@ fn answer_with(bytes: usize, input: &[u8]) -> (Result<bool, FrameError>, usize) 
     (read, budget.remaining())
 }
 
+/// The largest question of SCR-064 and the largest answer.
 #[test]
 fn inv_5_239_and_325_bytes_are_enough_and_one_less_is_refused_before_the_body() {
     let over = Err(FrameError::OverBudget);
@@ -239,8 +242,20 @@ fn inv_5_239_and_325_bytes_are_enough_and_one_less_is_refused_before_the_body() 
     assert_eq!(answer_with(325, &answer), (Ok(true), 0));
     assert_eq!(answer_with(325, &answer[..324]), (Ok(false), 325));
     assert_eq!(answer_with(324, &answer[..5]).0, over);
-    assert_eq!(CoreToAuth::LARGEST_FRAME, 239);
     assert_eq!(AuthToCore::LARGEST_FRAME, 325);
+}
+
+/// The two largest questions of all.
+#[test]
+fn inv_5_293_bytes_are_enough_for_any_question_and_one_less_is_refused_before_the_body() {
+    for kind in [0x3c, 0x3f] {
+        let question = framed(kind, &[&ACCOUNT, &DEVICE, &TOKEN, &[1; 224]]);
+        assert_eq!(question_with(293, &question), (Ok(true), 0));
+        assert_eq!(question_with(293, &question[..292]), (Ok(false), 293));
+        let over = Err(FrameError::OverBudget);
+        assert_eq!(question_with(292, &question[..5]).0, over);
+    }
+    assert_eq!(CoreToAuth::LARGEST_FRAME, 293);
 }
 
 /// Compiles only for a type without the trait: with it, both implementations fit and `_` has no one answer.
@@ -263,10 +278,10 @@ macro_rules! none_has {
 fn inv_7_no_frame_has_a_debug_and_no_secret_can_be_copied() {
     none_has!(Debug, Clone, PartialEq;
         CoreToAuth, AccessQuestion, RefreshQuestion, LoginStart, LoginFinish, PasswordStart, PasswordFinish,
-        AuthToCore, Access, Device, Pair, Wait
+        RegisterStart, Enrol, AddDevice, Recover, AuthToCore, Access, Device, Pair, Recovery, Wait
     );
     none_has!(Debug; AuthRefusal);
 
-    let error = answer_error(&framed(0xbf, &[&[7]])).unwrap();
+    let error = answer_error(&framed(0xbf, &[&[8]])).unwrap();
     assert_eq!(format!("{error:?}"), "Body");
 }

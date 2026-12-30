@@ -128,7 +128,7 @@ fn the_writing_task_ends_with_serve() {
             Arc::new(Daemon::new(settings, P256.load(7), no_domains(), IpcFrames, audit).unwrap());
         let mut serving = JoinSet::new();
         let served = Arc::clone(&daemon);
-        serving.spawn(async move { serve(listener, served).await });
+        serving.spawn(async move { serve(listener, Some(Role::EdgeSmtpd), served).await });
         let _refused = UnixStream::connect(&path).await.unwrap();
         let ended = async {
             while lock(&entries).is_empty() {

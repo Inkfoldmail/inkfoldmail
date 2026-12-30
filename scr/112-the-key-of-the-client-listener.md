@@ -1,4 +1,4 @@
-# SCR-111: The key of `vault-core`'s listener for clients, in a test install
+# SCR-112: The key of `vault-core`'s listener for clients, in a test install
 
 - Status: **proposed**, 2026-12-30. Nothing is built. **Disposable keys only, never real mail. Not reviewed by a human cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-30

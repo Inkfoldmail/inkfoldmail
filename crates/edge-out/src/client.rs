@@ -189,7 +189,7 @@ struct Reply {
 /// client cannot see the difference. `before_dot` gets the places of the accepted recipients, once the whole
 /// message is written. It has no wait.
 ///
-/// If this call is dropped before `before_dot` said [`Step::Go`], nothing was sent. After that, every accepted
+/// If this call is dropped before `before_dot` said [`Step::Go`], no final dot was sent. After that, every accepted
 /// recipient counts as [`Sent::Unanswered`].
 ///
 /// # Errors

@@ -143,11 +143,10 @@ card's own branch and arrives here when that card merges.
 | [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | merged (186) |
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | `278-t18b2b` | 207 | merged (207) |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | none | none | not released; T18b2b is merged (207); waits for the CTO's sentence in an SCR on where the second look at a device stands in the order of the errors of one call (O-8 of its card) |
-| [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | none | none | not released; waits for T18b2c and T16c2 (219). It owes the figure for `into_type` with a real handler (SCR-092) |
-| [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | none | none | not released; waits for T19a1 and T16c2 (219), and before its merge for a change to SCR-060 with a measurement (T18, O-5) |
-| [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | none | none | not released; waits for T19a1 and T16c2 (219) |
-| [T19b2](../plan/tasks/T19.md) | `EmailSubmission/get` and `/set`, the work of T25a written out | none | none | not released; waits for T19a1, and for the CTO to keep one of the two names |
-| [T19b3](../plan/tasks/T19.md) | an upload reaches the real store | none | none | not released; everything it needs is on `main`. The CTO grants two layer lines and answers J-3 and J-13 of the card first |
+| [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | none | none | not released; waits for T18b2c alone. It owes the figure for `into_type` with a real handler (SCR-092) |
+| [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | none | none | not released; waits for T19a1, and before its merge for a change to SCR-060 with a measurement (T18, O-5) |
+| [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | none | none | not released; waits for T19a1 |
+| [T19b3](../plan/tasks/T19.md) | an upload reaches the real store | none | none | not released; everything it needs is on `main`. The CTO grants two layer lines with the release |
 | [T20a](../plan/tasks/T20.md) | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | 38 | merged (38) |
 | [T20b](../plan/tasks/T20.md) | the WebSocket conversation | `185-t20b-websocket-conversation` | 157 | merged (157) |
 | [T20c1](../plan/tasks/T20.md) | the HTTP connection, the paths and the refusals without a body | `114-t20c1-http-refusals` | 85 | merged (85) |
@@ -188,7 +187,7 @@ card's own branch and arrives here when that card merges.
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (outline) | none | none | waits for the text of RFC 3464, a request for the seal, T12c4 and T13c |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (outline) | none | none | waits for O-23, SCR-003 and SCR-004 |
 | [T24f](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b and T24c to T24e |
-| [T25a](../plan/tasks/T25.md) | `EmailSubmission/get` and `/set` | none | none | waits for T16c5 and T19 |
+| [T25a](../plan/tasks/T19.md) | `EmailSubmission/get` and `/set` | none | none | not released; waits for T19a1. T16c5, which it waited for, is merged (213). Its text is in T19's card |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | `186-t25b1-submission-row` | 158 | merged (158) |
 | [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for T16c5 |
 | [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for T25b2 and T17 |
@@ -320,8 +319,8 @@ here, so the heading stands for every split.
   has four, the third in two (T15g3a, T15g3b). T15h and T15i came with SCR-005.
 - **T16** is split into T16a (blob files), T16b1 to T16b5 (the account database for mail from the edge) and T16c (the
   rest of `account.db`).
-- **T19** is split into T19a1, T19a2 (reading) and T19b1 to T19b3 (changing, submissions, uploads) by its card. A row that waits for T19 or T19a
-  waits for T19a1.
+- **T19** is split into T19a1, T19a2 (reading), T19b1 (changing) and T19b3 (uploads) by its card, which also has the text of T25a (submissions).
+  A row that waits for T19 or T19a waits for T19a1.
 - **T20** is split into T20a to T20d, **T23** into T23a to T23d, and **T33** into T33a, T33b and T33c, each by
   its card. T20c is split into T20c1 to T20c5, and T20d into T20d1a, T20d1b, T20d2 and T20d3.
 - **T24** is split into T24a to T24f and **T25** into T25a, T25b1, T25b2, T25c and T25d, each by its card. T08b, T15h, T15i and

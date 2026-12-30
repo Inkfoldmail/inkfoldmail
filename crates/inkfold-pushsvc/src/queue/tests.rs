@@ -162,7 +162,7 @@ fn a_failed_bind_goes_out_again_with_ttl_0() {
 
 #[test]
 fn news_ends_when_no_whole_second_of_24_hours_is_left() {
-    let last = START + DAY - secs(1);
+    let last = START + secs(86_399);
     assert_eq!(one(&mut with_news(), last).ttl, 1);
     nothing_due(&mut with_news(), last + JUST);
     // The first event counts, not the last.
@@ -471,7 +471,7 @@ fn due_gives_the_oldest_first_and_no_more_than_asked() {
     let first = queue.due(START + secs(2), 2).pushes;
     let ids: Vec<_> = first.iter().map(|push| push.device).collect();
     assert_eq!(ids, [device(3), device(1)]);
-    assert!(one(&mut queue, START + secs(2)).device == device(2));
+    assert_eq!(one(&mut queue, START + secs(2)).device, device(2));
 }
 
 #[test]
@@ -534,7 +534,7 @@ fn a_place_is_free_again_after_the_gap_and_after_24_hours() {
         Err(Full)
     );
     assert_eq!(full.news(device(2), handle(2), free), Ok(()));
-    let old = free + DAY - secs(1);
+    let old = free + secs(86_399);
     assert_eq!(full.news(device(3), handle(3), old), Err(Full));
     assert_eq!(full.news(device(3), handle(3), old + JUST), Ok(()));
 }

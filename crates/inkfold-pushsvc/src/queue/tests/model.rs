@@ -122,12 +122,16 @@ impl Model {
         }
     }
 
+    fn age(&self, event: Duration) -> Duration {
+        self.time.checked_sub(event).unwrap()
+    }
+
     fn live_news(&self, news: Option<Duration>) -> Option<Duration> {
-        news.filter(|at| self.time - *at <= DAY - secs(1))
+        news.filter(|at| self.age(*at) <= secs(86_399))
     }
 
     fn live_bind(&self, bind: Option<Duration>) -> Option<Duration> {
-        bind.filter(|at| self.time - *at < DAY)
+        bind.filter(|at| self.age(*at) < DAY)
     }
 
     fn event(&mut self, n: u16, with: u8, is_news: bool) {
@@ -210,10 +214,10 @@ impl Model {
             let (bind, news) = (self.live_bind(known.bind), self.live_news(known.news));
             assert!(known.marked.is_none() && known.under_way.is_none());
             assert!(push.handle == handle(known.handle), "a replaced handle");
-            assert!(known.pushed.is_none_or(|at| self.time - at >= GAP));
+            assert!(known.pushed.is_none_or(|at| self.age(at) >= GAP));
             match news {
                 Some(at) => {
-                    assert_eq!(push.ttl, (DAY - (self.time - at)).as_secs());
+                    assert_eq!(push.ttl, DAY.checked_sub(self.age(at)).unwrap().as_secs());
                     assert!(push.ttl > 0);
                 }
                 None => assert!(push.ttl == 0 && bind.is_some()),

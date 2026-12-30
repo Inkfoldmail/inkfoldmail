@@ -2,13 +2,14 @@
 #![no_std]
 //! The Edge to Vault Protocol (`no_std`, spec B4). So far the rules for when to send (card
 //! T15a), the header and twelve of the frames (cards T15c, T15d3 and T15d4), the order of the frames of a
-//! record (card T15d3), the first frames with the version and the times (card T15d4), and the bounded reader of
-//! the vault's frames (card T15d1); the pins are a later part of card T15. Also the frames between `edge-smtpd`
+//! record (card T15d3), the first frames with the version and the times (card T15d4), and the bounded readers of
+//! the vault's frames (card T15d1) and of the edge's (card T17b1); the pins are a later part of card T15. Also the frames between `edge-smtpd`
 //! and `edge-keyd`, and those between `edge-smtpd` and `edge-spool` with their order (card T15e), which have the
 //! same header. And those between `vault-core` and `vault-auth` (card T22d2).
 
 extern crate alloc;
 
+mod arriving;
 mod auth;
 mod frame;
 mod handover;
@@ -18,6 +19,7 @@ mod record;
 mod sending;
 mod start;
 
+pub use arriving::Arriving;
 pub use auth::{
     Access, AccessQuestion, AuthRefusal, AuthToCore, CoreToAuth, Device, LoginFinish, LoginStart,
     Pair, PasswordFinish, PasswordStart, RefreshQuestion, Wait,

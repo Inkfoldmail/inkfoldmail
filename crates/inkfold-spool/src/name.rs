@@ -26,7 +26,8 @@ impl Name {
     }
 
     /// The 16 bytes of the delivery id and the 16 of the account.
-    pub(crate) fn ids(&self) -> [u8; 32] {
+    #[must_use]
+    pub fn ids(&self) -> [u8; 32] {
         let mut ids = [0; 32];
         let digits = self.0.bytes().filter(|byte| *byte != b'-');
         // The 64 digits come before the ending.

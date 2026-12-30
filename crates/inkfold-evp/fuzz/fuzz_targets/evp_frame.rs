@@ -4,10 +4,12 @@
 //! `edge-spool` and `vault-auth`: as they are, and with a right `len` in front, since random bytes rarely carry
 //! one. A frame that is accepted costs its bytes and has one form: written again it gives them. The two readers of
 //! a first frame on the link take what the link's readers take, and nothing else. The counter over the records
-//! takes frame after frame.
+//! takes frame after frame, and the bounded reader over it gives the same from reads of any size.
+
+use std::time::Duration;
 
 use inkfold_evp::{
-    AuthToCore, Budget, CoreToAuth, EdgeToVault, First, FrameError, Hello, KeydToOut,
+    Arriving, AuthToCore, Budget, CoreToAuth, EdgeToVault, First, FrameError, Hello, KeydToOut,
     KeydToSession, OutToKeyd, Records, SessionToKeyd, SessionToSpool, SpoolToSession, VaultToEdge,
     Welcome,
 };
@@ -109,6 +111,27 @@ fn read_records(mut input: &[u8]) {
     }
 }
 
+/// The reader over reads of `size` bytes against the counter over one buffer, until both need more or refuse.
+fn read_arriving(input: &[u8], size: usize) {
+    let (mut records, mut rest) = (Records::new(), input);
+    let mut arriving = Arriving::new();
+    for mut read in input.chunks(size) {
+        loop {
+            let mut budget = Budget::new(BUDGET);
+            let answer = arriving.next(&mut read, Duration::ZERO, true, &mut budget);
+            if answer == Ok(None) {
+                assert!(read.is_empty());
+                break;
+            }
+            assert!(answer == records.read(rest, &mut Budget::new(BUDGET)));
+            let Ok(Some(counted)) = answer else { return };
+            rest = &rest[counted.taken..];
+        }
+    }
+    // Nothing that one buffer shows was missed.
+    assert!(records.read(rest, &mut Budget::new(BUDGET)) == Ok(None));
+}
+
 fn check_first<T: PartialEq>(
     input: &[u8],
     budget: &Budget,
@@ -163,4 +186,7 @@ fuzz_target!(|input: &[u8]| {
     read(&framed);
     read_first(&framed);
     read_records(&framed);
+    let size = 1 + usize::from(input.last().copied().unwrap_or_default());
+    read_arriving(input, size);
+    read_arriving(&framed, size);
 });

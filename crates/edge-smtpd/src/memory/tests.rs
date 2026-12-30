@@ -60,3 +60,15 @@ fn inv_1_a_system_that_is_not_linux_is_refused() {
     assert_eq!(lock(), Err(Refused::System));
     assert_eq!(no_dump_again(), Err(Refused::System));
 }
+
+/// The function alone. That `main` calls it is held by the lint for code that nobody uses.
+#[cfg(target_os = "linux")]
+#[test]
+fn inv_1_the_repeated_steps_take_a_dump_away_again() {
+    use rustix::process::{DumpableBehavior, dumpable_behavior, set_dumpable_behavior};
+
+    set_dumpable_behavior(DumpableBehavior::Dumpable).unwrap();
+    // The limits are those of the test, so what it says of them is not asked.
+    let _limits = no_dump_again();
+    assert_eq!(dumpable_behavior(), Ok(DumpableBehavior::NotDumpable));
+}

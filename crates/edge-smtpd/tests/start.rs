@@ -35,8 +35,8 @@ mod tests {
     const OWNER_KEY: &str = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c";
 
     /// The signature for port 25 and the one for `HIGH`, of a test install (SCR-074, rule 5) and of a real one.
-    fn signature(port: u16) -> &'static str {
-        match (TEST_MARKER.is_some(), port) {
+    fn signature(test_install: bool, port: u16) -> &'static str {
+        match (test_install, port) {
             (true, 25) => {
                 "4bec75ea02187ba41025965c10e0f0ee0fb89b2ee9d8e92eab6d2d6a63f1ab2b\
              beaf8f5a90d38bd3a37b5fc4a61a3b4860eff77fce11a98cdbf45c6ee97dbf05"
@@ -56,9 +56,12 @@ mod tests {
         }
     }
 
-    fn install_id() -> [u8; 16] {
+    /// Whose ids this build takes.
+    const TEST_INSTALL: bool = TEST_MARKER.is_some();
+
+    fn install_id(test_install: bool) -> [u8; 16] {
         let mut id = [0xa5; 16];
-        if TEST_MARKER.is_some() {
+        if test_install {
             id[..12].fill(0);
         }
         id
@@ -72,13 +75,15 @@ mod tests {
     }
 
     /// The file of version 7.
-    fn config(port: u16) -> Vec<u8> {
-        let id = install_id().map(|byte| format!("{byte:02x}")).concat();
+    fn config(test_install: bool, port: u16) -> Vec<u8> {
+        let id = install_id(test_install)
+            .map(|byte| format!("{byte:02x}"))
+            .concat();
         let toml = format!(
             "version = 7\ninstall_id = \"{id}\"\n[edge]\nhost_name = \"mx.example.org\"\nsmtp_listen = \"127.0.0.1:{port}\"\n\
          resolver = \"127.0.0.1:53\"\npostmaster = \"anna@example.org\"\n"
         );
-        [bytes(signature(port)), toml.into_bytes()].concat()
+        [bytes(signature(test_install, port)), toml.into_bytes()].concat()
     }
 
     /// The mark of a file that nobody has seen here.
@@ -112,9 +117,9 @@ mod tests {
                 fs::set_permissions(directory, fs::Permissions::from_mode(mode)).unwrap();
             }
             chown(&own, Some(EDGE_SMTPD), Some(EDGE_SMTPD)).unwrap();
-            host.write("config", &config(port));
+            host.write("config", &config(TEST_INSTALL, port));
             host.write("owner-key", &bytes(OWNER_KEY));
-            host.write("install-id", &install_id());
+            host.write("install-id", &install_id(TEST_INSTALL));
             host.set_mark(6);
             // Where the UID may run it.
             let program = host.shared.join("program");
@@ -170,6 +175,8 @@ mod tests {
         /// The owner of its files in `/proc`: root, if it is not dumpable.
         owner: u32,
         core_limit: Vec<String>,
+        /// `VmLck`: how much of its memory is locked, in KiB.
+        locked: u64,
     }
 
     impl Process {
@@ -180,6 +187,11 @@ mod tests {
                 let sets = status.lines().filter(|line| line.starts_with("Cap"));
                 capabilities.extend(sets.map(str::to_owned));
             }
+            let status = fs::read_to_string(proc.join("status")).unwrap();
+            let locked = status
+                .lines()
+                .find_map(|line| line.strip_prefix("VmLck:"))
+                .unwrap();
             let limits = fs::read_to_string(proc.join("limits")).unwrap();
             let core = limits
                 .lines()
@@ -189,6 +201,7 @@ mod tests {
                 capabilities,
                 owner: fs::metadata(proc.join("status")).unwrap().uid(),
                 core_limit: core.split_whitespace().take(2).map(str::to_owned).collect(),
+                locked: locked.split_whitespace().next().unwrap().parse().unwrap(),
             }
         }
 
@@ -316,6 +329,7 @@ mod tests {
         }
         assert_eq!(seen.process.owner, 0);
         assert_eq!(seen.process.core_limit, ["0", "0"]);
+        assert!(seen.process.locked > 0, "its memory is not locked");
 
         let messages: Vec<_> = seen
             .said
@@ -342,9 +356,9 @@ mod tests {
     /// Without root, so that every run checks the signatures that are written out here.
     #[test]
     fn the_files_of_these_tests_are_good_ones() {
-        for port in [25, HIGH] {
-            let file = config(port);
-            let verified = load(&file, &bytes(OWNER_KEY), &install_id(), &mark(6)).unwrap();
+        for (form, port) in [(false, 25), (false, HIGH), (true, 25), (true, HIGH)] {
+            let file = config(form, port);
+            let verified = load(&file, &bytes(OWNER_KEY), &install_id(form), &mark(6)).unwrap();
             let edge = verified.edge().unwrap();
             assert_eq!(edge.smtp_listen, SocketAddr::from(([127, 0, 0, 1], port)));
             assert_eq!(edge.host_name.as_str(), "mx.example.org");
@@ -367,6 +381,7 @@ mod tests {
         }
         assert_eq!(seen.owner, EDGE_SMTPD);
         assert_eq!(seen.core_limit, ["unlimited", "unlimited"]);
+        assert_eq!(seen.locked, 0);
 
         comes_to_the_directory(25, true);
     }
@@ -386,11 +401,14 @@ mod tests {
         refuses(25, NEEDED, false, line);
     }
 
+    /// It shows that the program holds no port while it writes its refusal, and that the mark is as it was. A port that was
+    /// bound and closed again before would not be seen. That there is none is held by the code: the address exists only as
+    /// what `installed` gives for a good file.
     #[test]
     #[ignore = "needs root and Linux"]
     fn inv_8_a_configuration_that_is_refused_binds_nothing() {
         let host = Host::new(25);
-        let good = config(25);
+        let good = config(TEST_INSTALL, 25);
         let refuses = |what| {
             let before = host.mark();
             refuses(25, NEEDED, true, what);
@@ -412,16 +430,14 @@ mod tests {
         refuses("the configuration is older than the last one");
         host.set_mark(6);
 
-        // One that this build takes, and one that it never takes (SCR-074, rule 2).
-        let mut other = install_id();
+        let mut other = install_id(TEST_INSTALL);
         other[15] ^= 1;
-        let mut never = install_id();
-        let first = never[0] ^ 0xa5;
-        never[..12].fill(first);
-        for id in [other, never] {
-            host.write("install-id", &id);
-            refuses("the configuration is for another install");
-        }
+        host.write("install-id", &other);
+        refuses("the configuration is for another install");
+        // The file and the host agree, and this build takes no id of that kind (SCR-074, rule 2).
+        host.write("install-id", &install_id(!TEST_INSTALL));
+        host.write("config", &config(!TEST_INSTALL, 25));
+        refuses("the configuration is for another install");
     }
 
     /// 64 KiB are too few for the lock itself. With 1 KiB below the figure it passes, and step 4 refuses: it reads the soft

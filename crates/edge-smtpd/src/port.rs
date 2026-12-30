@@ -30,12 +30,14 @@ pub fn bind(address: SocketAddr) -> Result<TcpSocket, &'static str> {
     })
 }
 
-/// Empties the ambient, effective, permitted and inheritable set, and reads them back. It holds for the calling thread
-/// and those that it starts later, so it is called before there is another one.
+/// Empties the ambient, effective, permitted and inheritable set, and reads them back, the ambient one for
+/// `NET_BIND_SERVICE`: the system can be asked about one capability at a time there. It holds for the calling thread and
+/// those that it starts later, so it is called before there is another one.
 #[cfg(target_os = "linux")]
 pub fn give_up_capabilities() -> Result<(), &'static str> {
     use rustix::thread::{
-        CapabilitySet, CapabilitySets, capabilities, clear_ambient_capability_set, set_capabilities,
+        CapabilitySet, CapabilitySets, capabilities, capability_is_in_ambient_set,
+        clear_ambient_capability_set, set_capabilities,
     };
 
     let none = CapabilitySets {
@@ -45,7 +47,8 @@ pub fn give_up_capabilities() -> Result<(), &'static str> {
     };
     let given_up = clear_ambient_capability_set().is_ok()
         && set_capabilities(None, none).is_ok()
-        && capabilities(None) == Ok(none);
+        && capabilities(None) == Ok(none)
+        && capability_is_in_ambient_set(CapabilitySet::NET_BIND_SERVICE) == Ok(false);
     given_up.then_some(()).ok_or(NOT_GIVEN_UP)
 }
 
@@ -66,6 +69,7 @@ mod tests {
         for any in ["127.0.0.1:0", "[::1]:0"] {
             let socket = bind(any.parse().unwrap()).unwrap();
             let address = socket.local_addr().unwrap();
+            assert!(socket.reuseaddr().unwrap(), "{any}");
             let refused = TcpStream::connect_timeout(&address, Duration::from_secs(1)).unwrap_err();
             if cfg!(target_os = "linux") {
                 assert_eq!(refused.kind(), ErrorKind::ConnectionRefused, "{any}");

@@ -69,6 +69,14 @@ fn signing_gives_the_published_signatures() {
 }
 
 #[test]
+fn the_public_half_is_the_published_one() {
+    for v in vectors() {
+        let key = SigningKey::from_seed(&v.seed);
+        assert_eq!(key.public_half(), v.public, "{}", v.name);
+    }
+}
+
+#[test]
 fn only_bytes_that_start_with_the_label_are_signed_or_checked() {
     let [v, ..] = &vectors()[..] else {
         panic!("no vector");

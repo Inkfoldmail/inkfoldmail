@@ -58,12 +58,22 @@ Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 
 [SCR-073](073-admin-methods.md) (B5.10, B5.6, B2.1, INV-11: the administration methods) is accepted by the CTO under the CEO's delegation on 2026-12-29. It replaces the key of the authorisation table in SCR-061, section 15. What rests on question B (revoking another account's devices, stopping its addresses) is accepted: the CEO's answer of 2026-12-29.
 
-[SCR-098](098-smtp-client-dialogue.md) (B5.4, B4, Appendix A: one SMTP dialogue as a client, what each reply means and what the client never does) is accepted by the CTO under the CEO's delegation on 2026-12-29. Plain text after a refused `STARTTLS` or a failed handshake is the CEO's question, is not part of that and stays open. Not reviewed by a human.
+[SCR-090](090-spool-sync-tmp-for-one-record.md) (B5.3: a message with one record syncs `tmp` too before `250`) is accepted by the CTO under the CEO's delegation on 2026-12-29.
 
 [SCR-091](091-logout-and-proof-cache.md) (B5.7: a logout keeps the spent refresh tokens, and each device has its own `jti` cache) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with disposable test keys only; not reviewed by a cryptographer.
 
+[SCR-092](092-memory-of-one-api-request.md) (B5.6: the memory that one API request may hold while its JSON is read, 704 bytes for each item that its body can have, and row 15a of SCR-060 before row 15) is accepted by the CTO under the CEO's delegation on 2026-12-29. Not reviewed by a human.
+
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.
+
+Three requests on how a daemon starts, accepted by the CTO under the CEO's delegation on 2026-12-29, for building with disposable test keys only, not reviewed by a cryptographer:
+
+| Request | Sections | What | Status |
+|---|---|---|---|
+| [033](033-signed-configuration.md) | B3.1, B3.2, B4, B5.9, B6.2, B6.9 | The signed configuration: its bytes, signature, version mark and working list of fields. Its example comes from [033-signed-configuration.py](033-signed-configuration.py) | Accepted, 2026-12-29 |
+| [074](074-start-order-and-test-keys.md) | B3.2, B4, B10.4 | The order of every start, and how a test build gets disposable keys | Accepted, 2026-12-29 |
+| [075](075-sandbox.md) | B3.1, B4 | The sandbox: its crates, the views, a kernel without Landlock | Accepted, 2026-12-29 |
 
 ## Numbering
 
@@ -105,3 +115,5 @@ Anything the author could not settle, each with a recommendation.
 ```
 
 [SCR-097](097-edge-out-store-bytes.md) (B5.3, B5.4, B7, B2.3, B3.1, B4: the store of `edge-out` on disk, its bytes and the order of its syncs) is accepted by the CTO under the CEO's delegation on 2026-12-29. Its point O2, a delivery id for recipients inside the install, is not part of that and stays open. Not reviewed by a cryptographer.
+
+[SCR-098](098-smtp-client-dialogue.md) (B5.4, B4, Appendix A: one SMTP dialogue as a client, what each reply means and what the client never does) is accepted by the CTO under the CEO's delegation on 2026-12-29. Plain text after a refused `STARTTLS` or a failed handshake is the CEO's question, is not part of that and stays open. Not reviewed by a human.

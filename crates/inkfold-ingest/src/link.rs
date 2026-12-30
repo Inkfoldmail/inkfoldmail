@@ -1,0 +1,542 @@
+//! One link after its `Welcome` (card T17b3; SCR-054, SCR-055, SCR-085): the edge's frames in, the answers and `Pong`
+//! out. **An `Ack` lets the edge delete its only copy of a record.** [`Talk::acknowledge`] is the one place that queues
+//! one.
+
+use std::collections::VecDeque;
+use std::convert::Infallible;
+use std::future::{pending, poll_fn};
+use std::pin::{Pin, pin};
+use std::sync::Arc;
+use std::task::Poll;
+use std::time::Duration;
+
+use inkfold_evp::{
+    Ack, Arriving, AuditHead, Budget, Deliver, EdgeToVault, FrameError, IN_FLIGHT, Key,
+    LARGEST_FRAME, Nack, Uuid, VaultToEdge,
+};
+use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::select;
+use tokio::sync::watch;
+use tokio::time::{Instant, sleep_until};
+
+use crate::{Begun, Outcome, Parts, Take, Why, Work};
+
+/// The read buffer.
+const READ: usize = 4096;
+
+/// How long all four places may be taken before the operator hears of it: the time of the edge's `NO_ANSWER`.
+const NO_PLACE: Duration = Duration::from_secs(3600);
+
+/// Who gets the frames that are no mail. Neither call may block: the link stands still until it returns.
+pub trait Port: Sync {
+    /// The `signed` of a `SubmissionKey`, which nobody has checked.
+    fn submission_key(&self, signed: &[u8]);
+    fn audit_head(&self, head: AuditHead);
+}
+
+/// What the operator may have to hear of. The caller limits the lines that it logs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Notice {
+    /// A record gets a `Nack`.
+    Refused(Why),
+    /// All places of this edge key have been taken for an hour. **The vault's only sign that its disk hangs and that no
+    /// mail from this edge arrives.** Told once, and again only after a place was free.
+    NoPlace,
+}
+
+/// The times of a link. The caller passes them; `inkfold-evp` has the constants.
+#[derive(Clone, Copy)]
+pub struct Times {
+    /// How long the link may be silent, or stuck.
+    pub silent: Duration,
+    /// How long a frame may take, and the next frame of an unfinished record.
+    pub frame: Duration,
+}
+
+/// Why a link ended.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// The edge closed the connection, or it broke.
+    Closed,
+    Refused(FrameError),
+    /// The link is past its `Hello`, so this is a second one.
+    SecondHello,
+    /// The rest of a frame, or the next frame of a record, was not there in time.
+    Stalled,
+    /// No byte arrived for the silent time.
+    Silent,
+    /// Bytes waited to be written for the silent time, and the connection took none.
+    Stuck,
+    /// So that the edge sends again what had no answer (SCR-043, sentence 9).
+    MigrationOver,
+}
+
+/// Serves one link until it ends, and closes it. Dropping the future ends the link too. In both cases a call into the
+/// store goes on if its record is whole, and its answer is never sent on another link.
+///
+/// While `migration` is true nothing is stored and no `Deliver` gets an answer. If its sender is gone, the last value
+/// stays. `notice` must not block.
+pub async fn serve<T: Take>(
+    stream: impl AsyncRead + AsyncWrite + Unpin + Send,
+    work: &Arc<Work>,
+    take: &Arc<T>,
+    port: &impl Port,
+    notice: &(impl Fn(Notice) + Sync),
+    migration: watch::Receiver<bool>,
+    times: Times,
+) -> End {
+    let (input, output) = io::split(stream);
+    let mut talk = Talk {
+        output,
+        work,
+        notice,
+        migration,
+        silent: times.silent,
+        start: Instant::now(),
+        frame: Vec::new(),
+        taken: 0,
+        answered: 0,
+        waiting: None,
+        records: Vec::with_capacity(IN_FLIGHT),
+        answers: VecDeque::with_capacity(IN_FLIGHT),
+        unanswered: 0,
+        pong_owed: false,
+        withheld: false,
+        closing: false,
+        no_place_at: None,
+    };
+    let Err(end) = listen(input, &mut talk, take, port, times).await;
+    if matches!(end, End::Refused(_) | End::SecondHello) {
+        talk.close().await;
+    }
+    end
+}
+
+/// The reading half. It waits for bytes and for the hand-over of a piece, never for an outcome, and `talk` goes on
+/// meanwhile.
+async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice)>(
+    mut input: impl AsyncRead + Unpin,
+    talk: &mut Talk<'_, W, N>,
+    take: &Arc<T>,
+    port: &impl Port,
+    times: Times,
+) -> Result<Infallible, End> {
+    let mut arriving = Arriving::new();
+    let mut buffer = vec![0; READ];
+    // The record that is arriving, unless its pieces are dropped.
+    let mut parts: Option<Parts> = None;
+    // When the last byte arrived.
+    let mut heard = talk.now();
+    // What is late, by its `owed_at`, and when that was first seen. What has already arrived is still read then.
+    let mut late: Option<(Duration, Duration)> = None;
+    loop {
+        if talk.withheld {
+            // Its call, if it runs, reads an error now and not only when the edge goes on.
+            parts = None;
+        }
+        let now = talk.now();
+        let owed_at = arriving
+            .owed_since()
+            .map(|since| since.saturating_add(times.frame));
+        if let Some(owed_at) = owed_at.filter(|at| *at <= now) {
+            // The bytes in front of the owed ones do not end by themselves if the edge sends `Ping` without end.
+            let seen = late.filter(|(owed, _)| *owed == owed_at);
+            let (_, since) = *late.insert(seen.unwrap_or((owed_at, now)));
+            if over(Some(since.saturating_add(times.frame)), now) {
+                return Err(End::Stalled);
+            }
+        }
+        let silent_at = heard.saturating_add(times.silent);
+        let late_at = owed_at.map_or(silent_at, |owed_at| owed_at.min(silent_at));
+        // Never a time in the past: tokio would end the wait before its driver has seen that bytes are there.
+        let start = talk.start;
+        let read = async {
+            select! {
+                biased;
+                read = input.read(&mut buffer) => Some(read),
+                () = until(start, Some(late_at.max(now))) => None,
+            }
+        };
+        // Only the write gets a turn when it is stuck: an edge that sends without end must not put its end off.
+        let stuck = over(talk.stuck_at(), now);
+        let read = select! {
+            biased;
+            looked = talk.run() => {
+                looked?;
+                continue;
+            }
+            read = read, if !stuck => read,
+        };
+        let length = match read {
+            Some(Ok(length @ 1..)) => length,
+            Some(_) => return Err(End::Closed),
+            None if over(owed_at, talk.now()) => return Err(End::Stalled),
+            None => return Err(End::Silent),
+        };
+        heard = talk.now();
+        let mut unread = buffer.get(..length).unwrap_or_default();
+        loop {
+            let may_begin = talk.unanswered < IN_FLIGHT;
+            let mut budget = Budget::new(LARGEST_FRAME);
+            let arrived = arriving.next(&mut unread, talk.now(), may_begin, &mut budget);
+            let Some(arrived) = arrived.map_err(End::Refused)? else {
+                break;
+            };
+            // Before the frame does anything, so that no call begins during a migration.
+            talk.look_at_migration()?;
+            match arrived.frame {
+                EdgeToVault::Hello(_) => return Err(End::SecondHello),
+                EdgeToVault::Ping => talk.pong_owed = true,
+                EdgeToVault::SubmissionKey(key) => port.submission_key(key.signed),
+                EdgeToVault::AuditHead(newest) => port.audit_head(newest),
+                EdgeToVault::Deliver(deliver) => {
+                    parts = talk.begin(take, &deliver, arrived.over_limits);
+                }
+                EdgeToVault::DeliverPiece(piece) => {
+                    if let Some(parts) = &mut parts {
+                        hand_over(parts, piece.bytes, talk).await?;
+                    }
+                }
+                EdgeToVault::DeliverStop => {
+                    parts = None;
+                    talk.stopped();
+                }
+            }
+            if arrived.whole {
+                parts = None;
+                talk.whole();
+            }
+        }
+    }
+}
+
+/// Hands a piece to the thread of its record. It leaves early only for a migration, which keeps nothing.
+async fn hand_over<W: AsyncWrite + Unpin, N: Fn(Notice)>(
+    parts: &mut Parts,
+    piece: &[u8],
+    talk: &mut Talk<'_, W, N>,
+) -> Result<(), End> {
+    let mut handing = pin!(parts.piece(piece));
+    while !talk.withheld {
+        select! {
+            biased;
+            looked = talk.run() => looked?,
+            () = &mut handing => break,
+        }
+    }
+    Ok(())
+}
+
+/// A record of this link without an answer.
+struct Record {
+    /// The ids beside `routing`: the edge knows the record by these.
+    key: Key,
+    /// Kept from turn to turn, or nothing would wake the loop.
+    outcome: Pin<Box<dyn Future<Output = Outcome> + Send>>,
+    /// Its last byte has not arrived. True for one record at most.
+    arriving: bool,
+    /// The outcome is there, and is [`Outcome::Stored`].
+    stored: bool,
+}
+
+/// The writing half, and all that is owed to the edge. No id leaves it but in an answer.
+struct Talk<'a, W, N> {
+    output: W,
+    work: &'a Arc<Work>,
+    notice: &'a N,
+    migration: watch::Receiver<bool>,
+    silent: Duration,
+    /// The zero of the clock.
+    start: Instant,
+    /// The frame that is being written, until its flush returned; else empty.
+    frame: Vec<u8>,
+    /// How many of its bytes the connection has taken.
+    taken: usize,
+    /// How many `Deliver`s it answers: one, or none if it is a `Pong`.
+    answered: usize,
+    /// Since when the connection has taken nothing of `frame`.
+    waiting: Option<Duration>,
+    records: Vec<Record>,
+    /// An `Ack`, or a `Nack` with its reason. With `records` at most `unanswered`.
+    answers: VecDeque<(Key, Option<Why>)>,
+    /// The `Deliver`s for which no byte of an answer was offered to the connection.
+    unanswered: usize,
+    /// Yes or no, and not a count: one `Pong` answers any number of `Ping`s.
+    pong_owed: bool,
+    /// A migration runs.
+    withheld: bool,
+    /// Nothing more is read.
+    closing: bool,
+    /// When to tell the operator that all places are taken: none while one is free, and never once it was told.
+    no_place_at: Option<Duration>,
+}
+
+impl<W: AsyncWrite + Unpin, N: Fn(Notice)> Talk<'_, W, N> {
+    fn now(&self) -> Duration {
+        self.start.elapsed()
+    }
+
+    fn stuck_at(&self) -> Option<Duration> {
+        self.waiting.map(|since| since.saturating_add(self.silent))
+    }
+
+    /// Writes what is owed and takes the outcomes. It may be dropped at any await and called again. It returns when a
+    /// migration has begun, when a write that was stuck has moved, and when nothing is owed on a link that is closing.
+    async fn run(&mut self) -> Result<(), End> {
+        loop {
+            if self.look_at_migration()? || (self.closing && self.owes_nothing()) {
+                return Ok(());
+            }
+            self.next_frame()?;
+            self.count_places();
+            let now = self.now();
+            let stuck_at = self.stuck_at();
+            let stuck = over(stuck_at, now);
+            let rest = self.frame.get(self.taken..).unwrap_or_default();
+            select! {
+                biased;
+                written = write(&mut self.output, rest), if !self.frame.is_empty() => {
+                    match written.map_err(|_| End::Closed)? {
+                        0 => {
+                            self.frame.clear();
+                            self.waiting = None;
+                        }
+                        count => {
+                            self.taken += count;
+                            self.waiting = Some(self.now());
+                        }
+                    }
+                    if stuck {
+                        return Ok(());
+                    }
+                }
+                (index, outcome) = ended(&mut self.records) => self.ended(index, outcome),
+                () = changed(&mut self.migration) => {}
+                // One try more for the write, as for a late read.
+                () = until(self.start, stuck_at.map(|at| at.max(now))) => return Err(End::Stuck),
+                () = until(self.start, self.no_place_at) => {
+                    // A record of an ended link gives its place back without a word to this one.
+                    self.count_places();
+                    if self.no_place_at.is_some() {
+                        self.no_place_at = Some(Duration::MAX);
+                        (self.notice)(Notice::NoPlace);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Answers what came whole, for at most the silent time.
+    async fn close(&mut self) {
+        self.closing = true;
+        self.records.retain(|record| !record.arriving);
+        let late = until(self.start, Some(self.now().saturating_add(self.silent)));
+        let answer = async { while !self.owes_nothing() && self.run().await.is_ok() {} };
+        select! {
+            biased;
+            () = answer => {}
+            () = late => {}
+        }
+    }
+
+    fn owes_nothing(&self) -> bool {
+        self.records.is_empty()
+            && self.answers.is_empty()
+            && self.frame.is_empty()
+            && !self.pong_owed
+    }
+
+    /// Whether a migration began just now. Then nothing is kept of any record, its id included, and no answer goes out
+    /// of which the connection has taken no byte.
+    fn look_at_migration(&mut self) -> Result<bool, End> {
+        let runs = *self.migration.borrow_and_update();
+        if self.withheld == runs {
+            return Ok(false);
+        }
+        if !runs {
+            return Err(End::MigrationOver);
+        }
+        self.withheld = true;
+        self.records.clear();
+        self.answers.clear();
+        if self.answered > 0 && self.taken == 0 && !self.frame.is_empty() {
+            self.frame.clear();
+            self.waiting = None;
+            self.unanswered += self.answered;
+        }
+        Ok(true)
+    }
+
+    fn next_frame(&mut self) -> Result<(), End> {
+        if !self.frame.is_empty() {
+            return Ok(());
+        }
+        let frame = if let Some((key, why)) = self.answers.pop_front() {
+            // Now, and not when the write returns: the edge can have the answer and send the next `Deliver` before.
+            self.answered = 1;
+            self.unanswered = self.unanswered.saturating_sub(self.answered);
+            let (delivery_id, account) = (key.delivery_id, Uuid(key.account));
+            match why {
+                None => VaultToEdge::Ack(Ack {
+                    delivery_id,
+                    account,
+                }),
+                Some(why) => VaultToEdge::Nack(Nack {
+                    delivery_id,
+                    account,
+                    retry_after_s: 0,
+                    code: why.code(),
+                }),
+            }
+        } else if self.pong_owed {
+            self.pong_owed = false;
+            self.answered = 0;
+            VaultToEdge::Pong
+        } else {
+            return Ok(());
+        };
+        // None of the three can be too long.
+        frame.write(&mut self.frame).map_err(End::Refused)?;
+        self.taken = 0;
+        self.waiting = Some(self.now());
+        Ok(())
+    }
+
+    /// A `Deliver`. Gives what takes its pieces; without it they are dropped.
+    fn begin<T: Take>(
+        &mut self,
+        take: &Arc<T>,
+        deliver: &Deliver<'_>,
+        over_limits: bool,
+    ) -> Option<Parts> {
+        self.unanswered += 1;
+        if self.withheld {
+            return None;
+        }
+        // Only here can a place be taken, so none that was free goes unseen.
+        self.count_places();
+        let key = Key {
+            delivery_id: deliver.delivery_id,
+            account: deliver.account.0,
+        };
+        match self.work.begin(take, deliver, over_limits) {
+            Ok(Begun { parts, mut ending }) => {
+                self.records.push(Record {
+                    key,
+                    outcome: Box::pin(async move { ending.outcome().await }),
+                    arriving: true,
+                    stored: false,
+                });
+                parts
+            }
+            Err(why) => {
+                self.refuse(key, why);
+                None
+            }
+        }
+    }
+
+    /// The last byte of the record that was arriving is there. Nothing happens if it had its `Nack`.
+    fn whole(&mut self) {
+        if let Some(index) = self.records.iter().position(|record| record.arriving) {
+            if let Some(record) = self.records.get_mut(index) {
+                record.arriving = false;
+            }
+            self.acknowledge(index);
+        }
+    }
+
+    /// The edge has stopped the record that was arriving, so it takes no `Ack` for it, whatever the store says.
+    fn stopped(&mut self) {
+        if let Some(index) = self.records.iter().position(|record| record.arriving) {
+            let record = self.records.remove(index);
+            self.refuse(record.key, Why::TryAgain);
+        }
+    }
+
+    fn ended(&mut self, index: usize, outcome: Outcome) {
+        let why = match outcome {
+            Outcome::Stored => {
+                if let Some(record) = self.records.get_mut(index) {
+                    record.stored = true;
+                }
+                return self.acknowledge(index);
+            }
+            Outcome::Refused(why) => why,
+            // No migration runs, or the record would not be here.
+            Outcome::NotMigrated => Why::NotReady,
+        };
+        let record = self.records.remove(index);
+        self.refuse(record.key, why);
+    }
+
+    /// Queues the `Ack` if the store has the record **and** the edge has sent all of it.
+    fn acknowledge(&mut self, index: usize) {
+        if let Some(record) = self.records.get(index)
+            && record.stored
+            && !record.arriving
+        {
+            let record = self.records.remove(index);
+            self.answers.push_back((record.key, None));
+        }
+    }
+
+    fn refuse(&mut self, key: Key, why: Why) {
+        self.answers.push_back((key, Some(why)));
+        (self.notice)(Notice::Refused(why));
+    }
+
+    fn count_places(&mut self) {
+        if self.work.taken() < IN_FLIGHT {
+            self.no_place_at = None;
+        } else if self.no_place_at.is_none() {
+            self.no_place_at = Some(self.now().saturating_add(NO_PLACE));
+        }
+    }
+}
+
+/// How many bytes the connection took. Once there are none left it flushes, and gives 0.
+async fn write(output: &mut (impl AsyncWrite + Unpin), rest: &[u8]) -> io::Result<usize> {
+    if rest.is_empty() {
+        output.flush().await?;
+        return Ok(0);
+    }
+    match output.write(rest).await? {
+        0 => Err(io::ErrorKind::WriteZero.into()),
+        count => Ok(count),
+    }
+}
+
+/// The next outcome, and the place of its record in the list. None that has come is asked for again.
+async fn ended(records: &mut [Record]) -> (usize, Outcome) {
+    poll_fn(|context| {
+        for (index, record) in records.iter_mut().enumerate() {
+            if !record.stored
+                && let Poll::Ready(outcome) = record.outcome.as_mut().poll(context)
+            {
+                return Poll::Ready((index, outcome));
+            }
+        }
+        Poll::Pending
+    })
+    .await
+}
+
+/// Waits for ever if nobody can change it any more.
+async fn changed(migration: &mut watch::Receiver<bool>) {
+    if migration.changed().await.is_err() {
+        pending::<()>().await;
+    }
+}
+
+/// The one place that sets a timer. Without a time, or with one beyond the clock, it waits for ever.
+async fn until(start: Instant, at: Option<Duration>) {
+    match at.and_then(|at| start.checked_add(at)) {
+        Some(at) => sleep_until(at).await,
+        None => pending().await,
+    }
+}
+
+fn over(at: Option<Duration>, now: Duration) -> bool {
+    at.is_some_and(|at| at <= now)
+}

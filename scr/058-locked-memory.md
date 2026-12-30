@@ -10,6 +10,8 @@
 
 *Read*: in the source of `rustix` 1.1.7 and `memsec` 0.7.0, or in the Linux and systemd manual pages (man7.org, 2026-12-29). *Recalled*: memory. *Worked out*: a sum or a conclusion. *Judgment*: opinion. Nothing was run.
 
+**Version, ruled by the CTO on 2026-12-29: the workspace uses `rustix` 1.1.6, not 1.1.7.** Wherever this text names 1.1.7, that is the version that was read; the cards take 1.1.6. `mlockall`, `setrlimit`, `getrlimit`, `set_dumpable_behavior` and `dumpable_behavior` are safe functions there too (*read*, 2026-12-29).
+
 ## Summary
 
 B10.1 asks for `mlock` through `memsec`. That function is an `unsafe fn`, and `CLAUDE.md` says never `unsafe`. So the line cannot be built. This request replaces it: the process locks all its memory with one safe call at the start, allows no core file, and does not start if the system refuses. **It blocks only T13b2.** T12c5 needs the same later (OP-31), and T24 needs steps 1, 2 and 4 for `edge-out`, which holds whole messages.

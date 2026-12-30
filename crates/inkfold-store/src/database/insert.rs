@@ -1,12 +1,12 @@
 //! *Insert a delivery*: steps 1 to 3 of the commit protocol (B5.5; SCR-038, decision 5).
 
 use std::io::{self, ErrorKind, Read};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::SystemTime;
 
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 
 use super::limit::update_quota;
-use super::{AccountStore, Step};
+use super::{AccountStore, Step, seconds};
 use crate::blobs::BlobStore;
 use crate::{AccountUuid, BlobId, Budget, StoreError};
 
@@ -173,21 +173,31 @@ impl AccountStore {
             body: &mut *delivery.body,
             left: delivery.body_length,
         };
+        Ok(self.write_blob(a, blob, &mut body, delivery.budget)?)
+    }
+
+    /// Stores a blob that no row names yet. After success all of it is on the disk under its final name.
+    pub(super) fn write_blob(
+        &self,
+        a: AccountUuid,
+        blob: BlobId,
+        body: &mut dyn Read,
+        budget: &mut Budget,
+    ) -> Result<(), StoreError> {
         self.step(Step::WriteBlob, None)?;
-        self.blobs.put_tmp(a, blob, &mut body, delivery.budget)?;
+        self.blobs.put_tmp(a, blob, body, budget)?;
         let named = self.step(Step::NameBlob, None);
         named
             .and_then(|()| self.blobs.commit(a, blob))
-            .map_err(|error| {
+            .inspect_err(|_| {
                 // The temporary file is this call's own: `put_tmp` made it, and fails where one is there. A file
                 // with the final name may be the body of another message: `commit` itself removes one of ours.
                 self.blobs.drop_tmp(a, blob);
-                error.into()
             })
     }
 
     /// Only for a blob that this call named and that no row can name. If it fails, the sweep takes the blob.
-    fn drop_blob(&self, a: AccountUuid, blob: BlobId) {
+    pub(super) fn drop_blob(&self, a: AccountUuid, blob: BlobId) {
         self.step(Step::DropBlob, None)
             .and_then(|()| self.blobs.delete(a, blob))
             .ok();
@@ -310,10 +320,7 @@ fn size_bytes(delivery: &Delivery<'_>) -> i64 {
 
 /// Whole hours since 1970, rounded down. A time before that is hour 0.
 fn hour(now: SystemTime) -> i64 {
-    let seconds = now
-        .duration_since(UNIX_EPOCH)
-        .map_or(0, |since| since.as_secs());
-    i64::try_from(seconds / 3600).unwrap_or(i64::MAX)
+    seconds(now) / 3600
 }
 
 /// A body that fails when it ends before the announced length or goes on after it.

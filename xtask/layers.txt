@@ -105,6 +105,8 @@ names inkfold-tenancy open_database inkfold-authsvc vault-core
 names inkfold-tenancy create_database inkfold-authsvc vault-core
 names inkfold-tenancy migrate inkfold-authsvc vault-core
 names inkfold-tenancy SystemDb vault-core
+# Card T32c3: what administration may do in system.db. To make one takes a SystemDb, which only vault-core has.
+names inkfold-tenancy AdminScope vault-core inkfold-admin-api
 # Card T32b1: only the start of vault-core migrates an account database or asks for its version.
 names inkfold-tenancy migrate_account vault-core
 names inkfold-tenancy account_version vault-core

@@ -211,10 +211,6 @@ impl Held<'_> {
 
 impl SystemDb {
     /// Writes an intent in the caller's transaction and holds it. The caller commits, or drops what this returns.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "orders are given by cards T32c3 and T32c4")
-    )]
     pub(super) fn write_intent(
         &self,
         transaction: &Transaction<'_>,
@@ -318,7 +314,7 @@ impl SystemDb {
 }
 
 /// Columns 1 to 3 are the account, the kind and the payload. None if one of them is damaged.
-fn decode(row: &Row<'_>) -> rusqlite::Result<Option<(AccountId, Order)>> {
+pub(super) fn decode(row: &Row<'_>) -> rusqlite::Result<Option<(AccountId, Order)>> {
     let order = Order::decode(row.get_ref(2)?, row.get_ref(3)?, &mut Budget::new(LONGEST));
     Ok(account(row.get_ref(1)?).ok().zip(order))
 }

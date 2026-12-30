@@ -14,7 +14,7 @@ const START: Head = Head {
 };
 
 /// The longest entry that the layout allows: 44 bytes and a detail of 255.
-const LONGEST: usize = 299;
+pub(super) const LONGEST: usize = 299;
 
 /// What [`SystemDb::check_chain`] found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,7 +27,6 @@ pub enum Chain {
 
 /// What an entry tells of. The numbers 5 and 7 to 9 come with other cards.
 #[derive(Clone, Copy)]
-#[cfg_attr(not(test), expect(dead_code, reason = "administration is card T32c3"))]
 pub(super) enum Action {
     AccountSuspended,
     AccountReactivated,

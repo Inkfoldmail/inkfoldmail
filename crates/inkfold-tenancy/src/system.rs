@@ -1,8 +1,8 @@
 //! `system.db`: whose a device is, what its account may do, and the one write that a reused refresh token
 //! needs (SCR-063, card T32c1); the orders that touch two databases, the audit chain and the submission keys
-//! (SCR-072, card T32c2).
+//! (SCR-072, card T32c2); what administration may do (SCR-073, card T32c3).
 //!
-//! No caller gets a connection, and no function takes SQL, a login name or an account id.
+//! No caller gets a connection, and no function takes SQL or a login name. Only [`AdminScope`] takes an account id.
 
 use std::fmt::{self, Write as _};
 use std::fs;
@@ -18,6 +18,7 @@ use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, Transactio
 use crate::open::{absolute, open_reader, remove};
 use crate::{Error, Migration, migrate};
 
+mod admin;
 mod audit;
 mod budget;
 mod intent;
@@ -25,6 +26,9 @@ mod submission_key;
 #[cfg(test)]
 mod tests;
 
+pub use admin::{
+    Account, AdminError, AdminScope, Change, Domain, DomainState, Entry, Log, Page, Refusal,
+};
 use audit::Action;
 pub use audit::Chain;
 pub use intent::{Applied, Order, QuotaLimit};

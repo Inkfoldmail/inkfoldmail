@@ -15,6 +15,8 @@ mod method;
 mod session;
 
 pub use changes::{Changes, ChangesError, LogRow, LogView, changes_since};
-pub use door::{AllowedCall, Caller, DeviceStanding, Handlers, RequestRefusal, Role, serve};
+pub use door::{
+    AdminCall, AllowedCall, Caller, DeviceStanding, Handlers, RequestRefusal, Role, serve,
+};
 pub use method::Method;
 pub use session::{BaseAddress, Capability, MAX_SIZE_REQUEST, Served, WrittenSession, session};

@@ -1,3 +1,5 @@
+use inkfold_evp::{FrameError, SubmissionKey};
+
 use super::*;
 
 const LENS: [u32; 4] = [3, 4, 200_000, 2];
@@ -31,7 +33,8 @@ fn a_migration_that_begins_in_any_state_of_a_record_withholds_its_answer() {
             Outcome::NotMigrated,
             Outcome::Refused(Why::VaultFull),
         ] {
-            for stops in [false, true] {
+            // The rest of the record, a stop, or nothing at all.
+            for then in [&frames[before..], &[STOP.to_vec()], &[]] {
                 paused(async {
                     let (vault, calls) = hangs();
                     let (mut edge, link) = vault.link();
@@ -44,11 +47,7 @@ fn a_migration_that_begins_in_any_state_of_a_record_withholds_its_answer() {
                     };
                     vault.migration.send_replace(true);
                     if before < frames.len() {
-                        if stops {
-                            edge.say(&STOP).await;
-                        } else {
-                            edge.say(&frames[before..].concat()).await;
-                        }
+                        edge.say(&then.concat()).await;
                     }
                     // Also while the call hangs, whose pieces nobody took.
                     edge.only_pong().await;
@@ -93,6 +92,26 @@ fn during_a_migration_no_record_is_kept_or_answered() {
     }
 }
 
+#[test]
+fn a_migration_that_begins_between_two_frames_of_one_read_lets_no_call_begin() {
+    let key = SubmissionKey { signed: &[1] };
+    let key = bytes(&EdgeToVault::SubmissionKey(key));
+    let small = record(1, [3, 4, 5, 2]);
+    // In front of the `Deliver`, and of the piece with which the call would begin.
+    for at in 0..2 {
+        paused(async {
+            let (vault, calls) = hangs();
+            *vault.port.begins.lock().unwrap() = Some(vault.migration.clone());
+            let (mut edge, link) = vault.link();
+            let mut frames = small.clone();
+            frames.insert(at, key.clone());
+            edge.say(&frames.concat()).await;
+            closes_once(&vault, edge, link).await;
+            assert!(calls.try_recv().is_err(), "a call has begun");
+        });
+    }
+}
+
 /// They have no answer, so they count.
 #[test]
 fn a_fifth_deliver_ends_the_link_during_a_migration_too() {
@@ -106,8 +125,7 @@ fn a_fifth_deliver_ends_the_link_during_a_migration_too() {
         edge.only_pong().await;
         edge.say(&record(5, [0; 4])[0][..5]).await;
         assert_eq!(patiently(edge.hear_or_end()).await, None);
-        let order = inkfold_evp::FrameError::Order;
-        assert_eq!(end(link).await, End::Refused(order));
+        assert_eq!(end(link).await, End::Refused(FrameError::Order));
     });
 }
 

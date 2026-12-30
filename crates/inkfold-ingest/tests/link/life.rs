@@ -1,10 +1,12 @@
 use std::pin::pin;
 
-use tokio::time::{Instant, timeout};
+use tokio::time::{Instant, advance, timeout};
 
 use super::*;
 
 const LENS: [u32; 4] = [3, 4, 5, 2];
+/// Less than a tick of the timer.
+const FLOOD: Duration = Duration::from_micros(700);
 /// No link ends for its times.
 const ENDLESS: Times = Times {
     silent: Duration::MAX,
@@ -74,8 +76,8 @@ fn what_lies_unread_when_the_time_is_over_keeps_the_link() {
 
 #[test]
 fn a_peer_that_takes_nothing_ends_the_link_120_s_after_its_last_byte() {
-    // The second one never stops sending, so each turn finds something to read.
-    for every in [seconds(1), Duration::from_millis(1)] {
+    // The second one sends faster than the timer ticks, so there is always something to read.
+    for every in [seconds(1), FLOOD] {
         paused(async {
             let vault = Vault::new(Arc::new(Shelf::default()));
             let (mut edge, link) = vault.link_over(16, REAL);
@@ -89,12 +91,13 @@ fn a_peer_that_takes_nothing_ends_the_link_120_s_after_its_last_byte() {
                 if sent == 4 {
                     stuck = Instant::now();
                 }
-                sleep(every).await;
+                assert!(stuck.elapsed() < seconds(200), "it never ends");
+                advance(every).await;
             }
             assert_eq!(end(link).await, End::Stuck);
             let took = stuck.elapsed();
             assert!(
-                (seconds(120)..=seconds(120) + 2 * every).contains(&took),
+                (seconds(120)..seconds(120) + 2 * every + FLOOD * 3).contains(&took),
                 "{took:?}"
             );
         });
@@ -139,6 +142,43 @@ fn a_link_that_its_disk_holds_up_reads_on_when_the_disk_is_back() {
     }
 }
 
+/// Reads one piece each time that it is told to, and the rest once nobody is there to tell.
+struct Slow(Mutex<mpsc::Receiver<()>>);
+
+#[cfg(test)]
+impl Take for Slow {
+    fn take(&self, _: &Checked, _: &[u8], _: &[u8], body: &mut dyn Read) -> Outcome {
+        let mut piece = vec![0; PIECE];
+        while self.0.lock().unwrap().recv().is_ok() {
+            body.read_exact(&mut piece).unwrap();
+        }
+        body.read_to_end(&mut Vec::new()).unwrap();
+        Outcome::Stored
+    }
+}
+
+/// Each piece is late when its turn comes, and each lay there already.
+#[test]
+fn a_disk_that_holds_up_every_piece_keeps_the_link() {
+    paused(async {
+        let (go, wait) = mpsc::channel();
+        let vault = Vault::new(Arc::new(Slow(Mutex::new(wait))));
+        let (mut edge, _link) = vault.link();
+        edge.say(&record(1, [3, 4, 600_000, 0]).concat()).await;
+        for _ in 0..8 {
+            sleep(seconds(70)).await;
+            go.send(()).unwrap();
+            // Until the thread has taken it and the link has read on.
+            for _ in 0..200 {
+                std::thread::sleep(Duration::from_micros(100));
+                yield_now().await;
+            }
+        }
+        drop(go);
+        assert_eq!(edge.hear().await, Said::Ack(1));
+    });
+}
+
 #[test]
 fn a_ping_does_not_put_off_the_end_of_a_record_whose_next_piece_is_owed() {
     for frames in [1, 2] {
@@ -166,7 +206,11 @@ fn pings_without_end_do_not_hold_a_record_open() {
         edge.say(&record(1, LENS)[0]).await;
         let begin = Instant::now();
         while edge.stream.write_all(&PING).await.is_ok() {
-            sleep(Duration::from_millis(1)).await;
+            assert!(begin.elapsed() < seconds(200), "it never ends");
+            // Its answers must not fill the pipe.
+            edge.stream.read_buf(&mut edge.unread).await.unwrap();
+            edge.unread.clear();
+            advance(FLOOD).await;
         }
         assert_eq!(end(link).await, End::Stalled);
         let took = begin.elapsed();

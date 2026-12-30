@@ -164,6 +164,12 @@ fn a_record_stopped_after_any_frame_gets_one_nack_and_the_next_one_its_ack() {
         paused(async {
             let vault = Vault::new(Arc::new(Shelf::default()));
             let (mut edge, _link) = vault.link();
+            // Its call ends with the stop, and not with the next record.
+            edge.say(&stopped[..frames].concat()).await;
+            edge.say(&STOP).await;
+            assert_eq!(edge.hear().await, Said::Nack(1, 5));
+            vault.idle().await;
+
             edge.say(&stopped[..frames].concat()).await;
             edge.say(&STOP).await;
             edge.say(&record(2, LENS).concat()).await;
@@ -171,7 +177,7 @@ fn a_record_stopped_after_any_frame_gets_one_nack_and_the_next_one_its_ack() {
             assert_eq!(edge.hear().await, Said::Ack(2));
             edge.only_pong().await;
             assert_eq!(vault.take.stored(), [2]);
-            assert_eq!(vault.notices(), [Notice::Refused(Why::TryAgain)]);
+            assert_eq!(vault.notices(), [Notice::Refused(Why::TryAgain); 2]);
             vault.idle().await;
         });
     }

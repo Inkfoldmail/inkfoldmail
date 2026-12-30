@@ -127,21 +127,20 @@ async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice)>(
     let mut parts: Option<Parts> = None;
     // When the last byte arrived.
     let mut heard = talk.now();
-    // Since when the edge is late, and what has already arrived is still being read.
-    let mut late_since = None;
+    // What is late, by its `owed_at`, and when that was first seen. What has already arrived is still read then.
+    let mut late: Option<(Duration, Duration)> = None;
     loop {
         let now = talk.now();
         let owed_at = arriving
             .owed_since()
             .map(|since| since.saturating_add(times.frame));
-        if over(owed_at, now) {
+        if let Some(owed_at) = owed_at.filter(|at| *at <= now) {
             // The bytes in front of the owed ones do not end by themselves if the edge sends `Ping` without end.
-            let since = *late_since.get_or_insert(now);
+            let seen = late.filter(|(owed, _)| *owed == owed_at);
+            let (_, since) = *late.insert(seen.unwrap_or((owed_at, now)));
             if over(Some(since.saturating_add(times.frame)), now) {
                 return Err(End::Stalled);
             }
-        } else {
-            late_since = None;
         }
         let silent_at = heard.saturating_add(times.silent);
         let late_at = owed_at.map_or(silent_at, |owed_at| owed_at.min(silent_at));

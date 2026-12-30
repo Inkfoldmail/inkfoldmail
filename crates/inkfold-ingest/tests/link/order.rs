@@ -72,8 +72,8 @@ fn a_fifth_deliver_ends_the_link_at_its_fifth_byte() {
     });
 }
 
-/// The edge sees the bytes some turns before the flush of the vault returns.
-struct SlowFlush(DuplexStream, u8);
+/// The flush behind a write returns only after the edge has sent something again. The flag says that one waits.
+struct SlowFlush(DuplexStream, bool);
 
 impl AsyncRead for SlowFlush {
     fn poll_read(
@@ -81,7 +81,9 @@ impl AsyncRead for SlowFlush {
         context: &mut Context<'_>,
         buffer: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.0).poll_read(context, buffer)
+        let read = Pin::new(&mut self.0).poll_read(context, buffer);
+        self.1 &= read.is_pending();
+        read
     }
 }
 
@@ -91,14 +93,13 @@ impl AsyncWrite for SlowFlush {
         context: &mut Context<'_>,
         bytes: &[u8],
     ) -> Poll<io::Result<usize>> {
-        self.1 = 5;
+        self.1 = true;
         Pin::new(&mut self.0).poll_write(context, bytes)
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        if self.1 > 0 {
-            self.1 -= 1;
-            context.waker().wake_by_ref();
+        if self.1 {
+            // The read wakes the link, too.
             return Poll::Pending;
         }
         Pin::new(&mut self.0).poll_flush(context)
@@ -115,7 +116,7 @@ fn the_next_deliver_in_the_instant_of_an_answer_keeps_the_link() {
         let (vault, calls) = hangs();
         let (edge, stream) = duplex(PIPE);
         let mut edge = Edge::new(edge);
-        let link = tokio::spawn(vault.serve(SlowFlush(stream, 0), REAL));
+        let link = tokio::spawn(vault.serve(SlowFlush(stream, false), REAL));
         let mut three = Vec::new();
         for id in 1..=3 {
             edge.say(&record(id, LENS).concat()).await;

@@ -213,12 +213,17 @@ struct Vault<T> {
 struct Counts {
     keys: Mutex<Vec<Vec<u8>>>,
     heads: Mutex<Vec<u64>>,
+    /// Begins a migration in the call for a key: in the middle of what was read at once.
+    begins: Mutex<Option<watch::Sender<bool>>>,
 }
 
 #[cfg(test)]
 impl Port for Counts {
     fn submission_key(&self, signed: &[u8]) {
         self.keys.lock().unwrap().push(signed.to_vec());
+        if let Some(migration) = &*self.begins.lock().unwrap() {
+            migration.send_replace(true);
+        }
     }
 
     fn audit_head(&self, head: AuditHead) {

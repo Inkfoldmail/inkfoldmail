@@ -152,12 +152,12 @@ impl AccountStore {
 }
 
 /// So that several statements see one state of the account. Dropped, it ends too.
-fn begin<'a>(lease: &'a Lease<'_>) -> Result<Transaction<'a>, StoreError> {
+pub(super) fn begin<'a>(lease: &'a Lease<'_>) -> Result<Transaction<'a>, StoreError> {
     let begun = Transaction::new_unchecked(&lease.0, TransactionBehavior::Deferred);
     Ok(begun?)
 }
 
-fn all<T>(
+pub(super) fn all<T>(
     conn: &Connection,
     sql: &str,
     values: impl Params,

@@ -96,7 +96,7 @@ fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
 type Method = fn(&AccountHandle) -> Vec<i64>;
 
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
-const METHODS: [(&str, Method); 5] = [
+const METHODS: [(&str, Method); 7] = [
     ("changes", |handle| {
         let changes = handle
             .changes(ItemType::EncryptedEmail, 0, most(9))
@@ -124,6 +124,21 @@ const METHODS: [(&str, Method); 5] = [
     }),
     ("add_mailbox", |handle| {
         vec![handle.add_mailbox(Role::Junk, b"x").unwrap()]
+    }),
+    ("mailboxes", |handle| {
+        let Mailboxes { state, list } = handle.mailboxes().ok().unwrap();
+        // The name of the inbox is the account's id.
+        let name = list[0].enc_name.iter().map(|byte| i64::from(*byte));
+        let ids = list.iter().map(|mailbox| mailbox.id);
+        [state].into_iter().chain(ids).chain(name).collect()
+    }),
+    ("set_mailboxes", |handle| {
+        let set = MailboxSet {
+            create: &[mailbox::named(b"x")],
+            ..NOTHING
+        };
+        let id = handle.set_mailboxes(&set, |done| done.created[0].ok());
+        vec![id.unwrap().unwrap()]
     }),
 ];
 
@@ -160,6 +175,8 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                     "message" => vec![size],
                     "body" => body(a, 1).into_iter().map(i64::from).collect(),
                     "usage" => vec![size, 1_000],
+                    "mailboxes" => [2, 1, 2].into_iter().chain(a.0.map(i64::from)).collect(),
+                    "set_mailboxes" => vec![3],
                     _ => vec![2],
                 };
                 assert_eq!(method(&handle), expected, "{name}");
@@ -719,7 +736,7 @@ fn an_id_ahead_is_refused() {
 }
 
 /// Everything about the mailboxes of Alice.
-fn mailboxes(data: &Data) -> String {
+pub(super) fn mailboxes(data: &Data) -> String {
     let sql = "SELECT concat_ws(' ',
         (SELECT group_concat(concat_ws('|', id, role, hex(enc_name), parent_id, sort)) FROM mailbox),
         (SELECT group_concat(concat_ws('|', change_id, item_id, op)) FROM changelog WHERE type=1),
@@ -799,5 +816,45 @@ fn a_mailbox_that_fails_is_there_whole_or_not_at_all() {
             assert_eq!(again, expected, "{step:?}");
             assert_eq!(mailboxes(&data), whole);
         }
+    });
+}
+
+#[test]
+fn inv_11_a_mailbox_of_another_account_is_not_there() {
+    on_both(|_, source| {
+        let (data, doors, _) = three(source);
+        // Both have 1. Only Bob has 2 and 3.
+        let bob = doors.own(BOB);
+        assert_eq!(bob.add_mailbox(Role::Junk, b"x"), Ok(2));
+        let create = &[mailbox::named(b"x")];
+        let made = bob.set_mailboxes(&MailboxSet { create, ..NOTHING }, |_| Some(()));
+        assert_eq!(made, Ok(Some(())));
+        let before = everything(&data, BOB);
+        let patch = |parent| MailboxPatch {
+            enc_name: Some(b"y"),
+            parent,
+            sort: None,
+        };
+        let set = MailboxSet {
+            create: &[NewMailbox {
+                parent: Some(3),
+                ..mailbox::named(b"x")
+            }],
+            update: &[(3, patch(Edit::Keep)), (1, patch(Edit::Set(3)))],
+            destroy: &[3],
+            ..NOTHING
+        };
+        let alice = doors.own(ALICE);
+        let done = alice.set_mailboxes(&set, |done| {
+            let [created, updated] = [done.created[0].err(), done.updated[0].err()];
+            let ends = [done.updated[1].err(), done.destroyed[0].err()];
+            Some(([created, updated], ends))
+        });
+        let not_there = Some(MailboxRefused::NotFound);
+        let no_parent = Some(MailboxRefused::NoSuchParent);
+        let expected = ([no_parent, not_there], [no_parent, not_there]);
+        assert_eq!(done, Ok(Some(expected)));
+        assert_eq!(alice.mailboxes().ok().unwrap().list.len(), 1);
+        assert!(before == everything(&data, BOB), "another account changed");
     });
 }

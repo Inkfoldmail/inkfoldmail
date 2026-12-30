@@ -228,6 +228,7 @@ fn a_configuration_that_is_refused_leaves_the_database_unopened() {
         assert!(left == secret, "standard input was read");
         assert_eq!(in_auth(), ["auth.db"]);
         assert!(fs::read(database()).unwrap() == before);
+        assert!(!Path::new(SOCKET).exists(), "a socket was bound");
     }
 }
 
@@ -266,9 +267,10 @@ mod test_install {
         };
         let mut core = Core::connect(Path::new(SOCKET));
         if task == "stranger" {
-            let mut answer = Vec::new();
-            core.0.read_to_end(&mut answer).unwrap();
-            assert!(answer.is_empty(), "bytes for a stranger");
+            // A good question, so that a caller who is let in gets an answer at once. The write may meet the end.
+            let question = login_start(PHONE, &Login::<Cheap>::new(PASSWORD).ke1);
+            core.0.write_all(&bytes(&question)).ok();
+            assert_eq!(core.hear(), Got::Closed, "bytes for a stranger");
             return;
         }
         let now = SystemTime::now()
@@ -306,28 +308,68 @@ mod test_install {
         assert!(output.status.success(), "{task}: {output:?}");
     }
 
-    /// The number of rows of each table, and the records.
-    fn stored() -> Vec<(String, i64)> {
+    /// Every row of every table.
+    fn stored() -> Vec<String> {
         let conn = inkfold_tenancy::open_database(&database()).unwrap();
         let sql = "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name";
         let mut statement = conn.prepare(sql).unwrap();
         let names = statement
             .query_map([], |row| row.get::<_, String>(0))
             .unwrap();
-        let mut stored: Vec<_> = names
-            .map(|name| {
-                let name = name.unwrap();
-                let sql = format!("SELECT count(*) FROM {name}");
-                let count = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
-                (name, count)
-            })
-            .collect();
-        let sql = "SELECT group_concat(hex(record)) FROM credential";
-        let records = conn
-            .query_row(sql, [], |row| row.get::<_, String>(0))
-            .unwrap();
-        stored.push((records, 0));
-        stored
+        let rows = |name: String| {
+            let sql = "SELECT 'quote(' || group_concat(name, ') || quote(') || ')' FROM pragma_table_info(?1)";
+            let columns: String = conn.query_row(sql, [&name], |row| row.get(0)).unwrap();
+            let sql = format!("SELECT group_concat({columns}, ';') FROM {name}");
+            let rows: Option<String> = conn.query_row(&sql, [], |row| row.get(0)).unwrap();
+            format!("{name}: {rows:?}")
+        };
+        names.map(|name| rows(name.unwrap())).collect()
+    }
+
+    /// SCR-058, steps 1 and 2, on the running program: no core file, and not dumpable, so that its `/proc` entry is
+    /// root's and not its user's.
+    fn is_closed_to_a_dump(program: &Program) {
+        let core = |of: &str| {
+            let limits = fs::read_to_string(format!("/proc/{of}/limits")).unwrap();
+            let line = limits
+                .lines()
+                .find(|line| line.starts_with("Max core file size"));
+            let words = line.unwrap().split_whitespace().skip(4).take(2);
+            words.map(str::to_owned).collect::<Vec<_>>()
+        };
+        // Otherwise the program's limit would show nothing. The step of CI sets it.
+        assert_ne!(
+            core("self"),
+            ["0", "0"],
+            "this test has no core limit to lose"
+        );
+        let id = program.child.id().to_string();
+        assert_eq!(core(&id), ["0", "0"]);
+        assert_eq!(fs::metadata(format!("/proc/{id}/status")).unwrap().uid(), 0);
+    }
+
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn a_wrong_key_is_in_no_output() {
+        let host = Host::new();
+        let planted = b"planted-t22d3b!!".repeat(7);
+        let input = [&[0, 0, 0, 112][..], &planted].concat();
+        let (log, _) = host.ends(&input);
+        assert!(log.contains("is no login secret"), "{log}");
+        assert!(!log.contains("planted-t22d3b"), "the input is in the log");
+    }
+
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn a_folder_that_another_process_holds_is_refused() {
+        let host = Host::new();
+        let folder = File::open(AUTH).unwrap();
+        folder.try_lock().unwrap();
+        let before = fs::read(database()).unwrap();
+        let (log, _) = host.ends(&host.secret());
+        assert!(log.contains("is held, or cannot be locked"), "{log}");
+        assert_eq!(in_auth(), ["auth.db"]);
+        assert!(fs::read(database()).unwrap() == before);
     }
 
     #[test]
@@ -337,6 +379,9 @@ mod test_install {
         let secret = host.secret();
         for _ in 0..2 {
             let program = host.serving(&secret);
+            is_closed_to_a_dump(&program);
+            let folder = File::open(AUTH).unwrap();
+            assert!(folder.try_lock().is_err(), "the folder is not locked");
             call(VAULT_CORE, "login");
             call(STRANGER_UID, "stranger");
             drop(program);

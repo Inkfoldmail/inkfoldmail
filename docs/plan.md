@@ -175,7 +175,7 @@ card's own branch and arrives here when that card merges.
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
 | [T22d3](../plan/tasks/T22.md) | the process `vault-auth`, part one | `143-t22d3-vault-auth` | 140 | merged (140) |
-| [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | `394-t22d3b` | none | released by the CTO on 2026-12-30, in review. A test install only: a release refuses until the CEO answers O-33. Its database is `/auth/auth.db` (SCR-104) |
+| [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | `394-t22d3b` | 271 | released by the CTO on 2026-12-30, in review. A test install only: a release refuses until the CEO answers O-33. Its database is `/auth/auth.db` (SCR-104) |
 | T22d4 | a part of the rest of SCR-064, with the three calls without a token | none | none | not started; no card on `main` |
 | [T22d5](../plan/tasks/T22.md) | five frames for enrolment, links and recovery | `255-t22d5` | 198 | merged (198) |
 | [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | `301-t22d6` | 218 | merged (218) |

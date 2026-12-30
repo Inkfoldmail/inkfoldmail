@@ -8,6 +8,7 @@
 use std::fs::File;
 use std::io;
 use std::os::fd::AsFd;
+use std::path::Path;
 use std::process::ExitCode;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
@@ -35,6 +36,9 @@ const LAST_LINES: Duration = Duration::from_secs(1);
 const VAULT_AUTH: u32 = 47_202;
 const VAULT_CORE: u32 = 47_201;
 
+/// The folder of `vault-auth` (SCR-104).
+const FOLDER: &str = "/auth";
+
 /// How often the counters go to the log, if one of them has changed.
 const COUNTED_EVERY: Duration = Duration::from_secs(60);
 
@@ -51,8 +55,6 @@ const COUNTED: [&str; 5] = [
 /// comes back here has gone wrong, so the end is always a failure.
 fn main() -> ExitCode {
     if let Err(line) = start() {
-        // Some lines have the words of `refuse` already.
-        let line = line.strip_prefix("refusing to start: ").unwrap_or(line);
         return refuse(NAME, line);
     }
     if log_to_stderr(NAME).is_err() {
@@ -105,6 +107,11 @@ fn serve() {
         Ok(setup) => setup,
         Err(locked) => return locked.log(),
     };
+    // Held until this function ends, which is the end of the process.
+    let Ok(_held) = lock_folder(Path::new(FOLDER)) else {
+        error!("refusing to start: the folder of the login database is held, or cannot be locked");
+        return;
+    };
     let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH) else {
         error!("refusing to start: the clock of this host is before 1970");
         return;
@@ -119,12 +126,20 @@ fn serve() {
     );
 }
 
+/// The lock of SCR-078, S1, on the folder as SCR-104 moves it: as long as it is held, no restore runs beside this
+/// process.
+fn lock_folder(folder: &Path) -> io::Result<File> {
+    let held = File::open(folder)?;
+    held.try_lock()?;
+    Ok(held)
+}
+
 fn settings() -> service::Settings {
     service::Settings {
         directory: "/run/inkfoldmail/auth-core".into(),
         owner: VAULT_AUTH,
         group: VAULT_CORE,
-        database: "/auth/auth.db".into(),
+        database: Path::new(FOLDER).join("auth.db"),
         rules: Rules {
             access_seconds: 900,
             refresh_seconds: 30 * 86_400,
@@ -132,13 +147,17 @@ fn settings() -> service::Settings {
             max_access: 32,
         },
         open_seconds: 60,
-        // shortcut: no text gives these four. To be measured with the pool of `vault-core` (card T22d4), which has to
-        // be smaller than `connections` and close an idle connection sooner than `idle`.
+        // No text gives the last four, and all are to be measured before real mail. The pool of `vault-core` (card
+        // T22d4) has to be smaller than `connections` and to close an idle connection sooner than `idle`.
         listener: listen::Settings {
             uid: VAULT_CORE,
+            // *judgment*
             connections: 64,
+            // *judgment*
             idle: Duration::from_secs(60),
+            // *judgment*
             frame: Duration::from_secs(5),
+            // *judgment*
             answer: Duration::from_secs(5),
         },
     }
@@ -150,9 +169,7 @@ async fn report(registry: &Registry) {
     let mut last = [0; 5];
     loop {
         sleep(COUNTED_EVERY).await;
-        let now = counted(registry);
-        if now != last {
-            let [damaged, reused, late, waits, full] = now;
+        if let Some([damaged, reused, late, waits, full]) = changed(&mut last, registry) {
             info!(
                 "counters",
                 damaged_records = damaged,
@@ -161,9 +178,14 @@ async fn report(registry: &Registry) {
                 refused_waits = waits,
                 refused_full = full
             );
-            last = now;
         }
     }
+}
+
+/// The counters, if one of them is not what `last` has, which then has them.
+fn changed(last: &mut [u64; 5], registry: &Registry) -> Option<[u64; 5]> {
+    let now = counted(registry);
+    (std::mem::replace(last, now) != now).then_some(now)
 }
 
 /// In the order of [`COUNTED`]. A counter that was never added to has no line, and is 0.
@@ -257,6 +279,36 @@ mod tests {
         let counter = |name| registry.counter(name).unwrap();
         counter(metric!("inkfoldmail_vault_auth_reused_tokens_total", "r")).add([], 3);
         counter(metric!("inkfoldmail_vault_auth_refused_full_total", "f")).add([], 1);
+        // A name that begins like a counted one is another counter.
+        counter(metric!(
+            "inkfoldmail_vault_auth_late_copies_total_of_others",
+            "o"
+        ))
+        .add([], 7);
         assert_eq!(counted(&registry), [0, 3, 0, 0, 1]);
+    }
+
+    #[test]
+    fn the_counters_are_given_only_when_one_has_changed() {
+        let registry = Registry::default();
+        let mut last = [0; 5];
+        assert_eq!(changed(&mut last, &registry), None);
+        let waits = metric!("inkfoldmail_vault_auth_refused_waits_total", "w");
+        let waits = registry.counter(waits).unwrap();
+        waits.add([], 2);
+        assert_eq!(changed(&mut last, &registry), Some([0, 0, 0, 2, 0]));
+        assert_eq!(changed(&mut last, &registry), None);
+    }
+
+    #[test]
+    fn a_folder_is_locked_by_one_holder_at_a_time() {
+        let folder = std::env::temp_dir().join(format!("t22d3b-{}", std::process::id()));
+        std::fs::create_dir(&folder).unwrap();
+        let held = lock_folder(&folder).unwrap();
+        assert!(lock_folder(&folder).is_err());
+        drop(held);
+        assert!(lock_folder(&folder).is_ok());
+        std::fs::remove_dir(&folder).unwrap();
+        assert!(lock_folder(&folder).is_err());
     }
 }

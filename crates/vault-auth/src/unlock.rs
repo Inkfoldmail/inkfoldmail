@@ -83,26 +83,35 @@ pub fn unlock(_input: File) -> Result<ServerSetup, Locked> {
 /// its own that nobody wipes.
 #[cfg(feature = "test-install")]
 pub fn unlock(input: File) -> Result<ServerSetup, Locked> {
-    let bytes = read(input)?;
-    let [setup] = *items(&bytes)? else {
+    let bytes = read(input, BUDGET)?;
+    let [setup] = *items(&bytes, BUDGET)? else {
         return Err(Locked::WrongCount);
     };
     let setup = setup.try_into().map_err(|_| Locked::KeyRefused)?;
     ServerSetup::from_bytes(setup).map_err(|_| Locked::KeyRefused)
 }
 
-/// The budget of the reader (INV-5; SCR-074, part 2, rule 6).
+/// What the reader of the secret may take (INV-5).
 #[cfg(feature = "test-install")]
-const ITEMS: usize = 16;
+#[derive(Clone, Copy)]
+struct Budget {
+    items: usize,
+    item_bytes: usize,
+}
+
+/// SCR-074, part 2, rule 6.
 #[cfg(feature = "test-install")]
-const ITEM_BYTES: usize = 4096;
+const BUDGET: Budget = Budget {
+    items: 16,
+    item_bytes: 4096,
+};
 
 /// All of `input`, or one byte more than the budget has room for. The buffer has its full size from the start, so it
 /// never moves and leaves no copy behind.
 // shortcut: this and `items` are those of `edge-keyd`; a third reader is the time for a shared crate.
 #[cfg(feature = "test-install")]
-fn read(mut input: impl Read) -> Result<Zeroizing<Vec<u8>>, Locked> {
-    let most = ITEMS * (size_of::<u32>() + ITEM_BYTES);
+fn read(mut input: impl Read, budget: Budget) -> Result<Zeroizing<Vec<u8>>, Locked> {
+    let most = budget.items * (size_of::<u32>() + budget.item_bytes);
     let mut bytes = Zeroizing::new(vec![0; most + 1]);
     let mut filled = 0;
     while filled < bytes.len() {
@@ -119,15 +128,15 @@ fn read(mut input: impl Read) -> Result<Zeroizing<Vec<u8>>, Locked> {
 
 /// Each item is 4 bytes of length, big-endian, and then its bytes.
 #[cfg(feature = "test-install")]
-fn items(mut input: &[u8]) -> Result<Vec<&[u8]>, Locked> {
+fn items(mut input: &[u8], budget: Budget) -> Result<Vec<&[u8]>, Locked> {
     let mut items = Vec::new();
     while !input.is_empty() {
-        if items.len() == ITEMS {
+        if items.len() == budget.items {
             return Err(Locked::OverBudget);
         }
         let (length, rest) = input.split_first_chunk().ok_or(Locked::Cut)?;
         let length = usize::try_from(u32::from_be_bytes(*length));
-        let length = length.ok().filter(|length| *length <= ITEM_BYTES);
+        let length = length.ok().filter(|length| *length <= budget.item_bytes);
         let length = length.ok_or(Locked::OverBudget)?;
         let (item, rest) = rest.split_at_checked(length).ok_or(Locked::Cut)?;
         items.push(item);
@@ -193,6 +202,8 @@ mod tests {
         assert_eq!(refused(&item(&[1; 127])), Some(Locked::KeyRefused));
         assert_eq!(refused(&item(&[1; 129])), Some(Locked::KeyRefused));
         assert_eq!(refused(&item(&[0xff; 128])), Some(Locked::KeyRefused));
+        // An item as long as the budget allows is read, and then is no secret.
+        assert_eq!(refused(&item(&[0; 4096])), Some(Locked::KeyRefused));
         assert_eq!(refused(&item(&[0; 4097])), Some(Locked::OverBudget));
         assert_eq!(refused(&item(&[]).repeat(17)), Some(Locked::OverBudget));
     }

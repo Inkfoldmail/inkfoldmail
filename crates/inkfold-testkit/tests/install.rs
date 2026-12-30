@@ -297,23 +297,26 @@ mod tests {
         })
         .unwrap();
 
-        let alone = in_an_install(|install| {
-            let process = install.start(&folder, "edge-gate", &[])?;
-            install.ready("edge-gate", || answers("edge-gate"), LIMIT)?;
-            let killed = Command::new("kill")
-                .args(["-9", &process.to_string()])
-                .status()?;
-            assert!(killed.success());
-            // Its state is Z as soon as it has ended, and nobody has asked for its end yet.
-            let stat = format!("/proc/{process}/stat");
-            let since = Instant::now();
-            while !fs::read_to_string(&stat)?.contains(") Z ") {
-                assert!(since.elapsed() < LIMIT, "it does not end");
-                thread::sleep(Duration::from_millis(1));
-            }
-            Ok(())
-        });
-        assert!(alone.unwrap_err().to_string().contains("ended alone"));
+        // More than once: how far its other threads are is different each time. Every round has to fail.
+        for _ in 0..20 {
+            let alone = in_an_install(|install| {
+                let process = install.start(&folder, "edge-gate", &[])?;
+                install.ready("edge-gate", || answers("edge-gate"), LIMIT)?;
+                let killed = Command::new("kill")
+                    .args(["-9", &process.to_string()])
+                    .status()?;
+                assert!(killed.success());
+                // Its main thread has ended. Others may not have, and nobody has asked for its end yet.
+                let stat = format!("/proc/{process}/stat");
+                let since = Instant::now();
+                while !fs::read_to_string(&stat)?.contains(") Z ") {
+                    assert!(since.elapsed() < LIMIT, "it does not end");
+                    thread::sleep(Duration::from_millis(1));
+                }
+                Ok(())
+            });
+            assert!(alone.unwrap_err().to_string().contains("ended alone"));
+        }
         drop(folder);
         nothing_is_left();
     }

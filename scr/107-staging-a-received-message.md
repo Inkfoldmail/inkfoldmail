@@ -1,6 +1,6 @@
 # SCR-107: Staging a received message on the edge
 
-- Status: **proposed**, changed on 2026-12-30 after an independent check (Fable 5.2, on pull request 244: "accept with changes") and the CTO's rulings on it. The rulings are working readings until this is accepted. **The reading of INV-2 is a working reading, open with the CEO** ("For the CEO"). For disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md`, the contract files and other requests are not edited here
+- Status: **proposed**, changed on 2026-12-30 after an independent check (Fable 5.2, on pull request 244: "accept with changes") and the CTO's rulings on it. The rulings are working readings until this is accepted. **For disposable test keys only; the reading of INV-2 is a working reading, open with the CEO** ("For the CEO"). Cards may be prepared on it as a working reading; nothing is released by this text until the CTO accepts it. **Not reviewed by a cryptographer.** `spec/SPEC.md`, the contract files and other requests are not edited here
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed, if accepted: B1.2 (a clarification of INV-1 and a reading of INV-2), B1.3 (the edge's memory), B2.3 (one row), B3.1 (`edge-spool`), B5.1 (replies to refused content), B5.2 (a step before step 1), B5.3 (one directory). The text is under "Proposed text"
@@ -179,7 +179,7 @@ Five sessions of one network with the largest message each need 262,208,080 byte
 | **The check slot, on top:** message, and the most *measured* for the guard | about 222 MB | about 222 MB |
 | **The check slot, on top:** message, and the most that the guard may *reserve* | about 685 MB | about 685 MB |
 
-*Worked out.* The figure of 170 MB belongs to a message for which 627 MB were reserved (`plan/status/T09.md:61`). A session is not in `DATA` and sealing at once. For sender authentication each of 25 sessions held up to 1.30 MB (`plan/status/T12b1.md:66`), and in an earlier table 2.67 MB for hostile mail (`plan/tasks/T12.md:558`), so 1.5 MB for a session is tight already. **Not counted in any row:** the classifier and the hash in the slot.
+*Worked out.* The figure of 170 MB belongs to a message for which 627 MB were reserved (`plan/status/T09.md:61`). A session is not in `DATA` and sealing at once. For sender authentication each of 25 sessions held up to 1.30 MB (`plan/status/T12b1.md:66`), and in an earlier table 2.67 MB for hostile mail (`plan/tasks/T12.md:558`), so 1.5 MB for a session is tight already. **The classifier and the hash in the slot are in no row yet,** here or below.
 
 **So B1.3 does not hold while a large message is checked.** The proposed text says so and gives the slot a line of its own. Because all memory is locked, a limit that is too low does not slow the process down: it ends it (SCR-058, `:56`), and every session with it. So the limit must be the larger figure (*worked out*, in MB):
 
@@ -188,7 +188,7 @@ Five sessions of one network with the largest message each need 262,208,080 byte
 | All sessions sealing: 96 + sessions × 1.704 + 685.4 | 824 | 1,242 |
 | **All sessions in `DATA` with hostile mail: 96 + sessions × (2.67 + 0.197) + 685.4** | **about 853** | about 1,555 |
 
-**Until a measurement on Linux says that less is enough, the limit on locked memory is not below the second row.** The 2.67 MB were measured with 25 sessions; for 270 the row only multiplies. An edge host with 1 GB is then too small, with the system and the other processes beside it (*judgment*). That is a cost for the operator.
+**The limit on locked memory is computed from the install's own `sessions_max` by the second row: 96 + `sessions_max` × 2.867 + 685.4 MB. It is a floor until T12c5b has measured.** The 2.67 MB were measured with 25 sessions; for 270 the row only multiplies. An edge host with 1 GB is then too small, with the system and the other processes beside it (*judgment*). That is a cost for the operator.
 
 **Measurements owed:** T12c4c measures one check on Linux, and T12c5b the peak of the process (test 11). They are no condition of this text. They are a condition of the first test message on a real host.
 
@@ -226,7 +226,7 @@ This answers OP-8, and OP-24 for the end of a message only.
 | SPF, DKIM, DMARC, ARC, whatever the result | none | | no | ruled for T12b1: recorded and scored |
 | A header block that `inkfold-authcheck` calls unclean | none | | no | P9 of SCR-004: the results stand in the envelope, nothing is cut out of the message. If P9 falls: `554 5.6.0` |
 
-- **The count of dropped bytes** is that of SCR-029, rule 7: one for the session, bound 52,428,800, never started again. A message that is "read whole and refused only at its end counts as dropped, by the bytes handed on; of a message in chunks only its last chunk counts" (`029:197` to `:199`). So every row with a reply counts, the temporary ones too. If staging ends in the middle of a message, the bytes handed on before and those dropped after it count together (*judgment*).
+- **The count of dropped bytes** is that of SCR-029, rule 7: one for the session, bound 52,428,800, never started again. A message that is "read whole and refused only at its end counts as dropped, by the bytes handed on; of a message in chunks only its last chunk counts" (`029:197` to `:199`). So every row with a reply counts, the temporary ones too. If staging ends in the middle of a message: **for `DATA` the whole message counts; for a message in chunks, the chunk in which staging ended and every chunk dropped after it count,** and not the chunks before, which already had their `250` (`029:192`, `:198`).
 - *Worked out:* one refused message seldom passes the bound alone. A second large one in the same session does, and gets `421` in place of its `554` or `550`. The sender then tries again, in a new session with a new count, and gets the permanent reply there.
 - **A refused message is one of the three of the session** (SCR-029, rule 13), whatever the reply.
 - **One reply for all recipients.** A refusal of content refuses the message for everybody, because there is one score today. A reply never says which attachment, which rule or which recipient it was.
@@ -235,7 +235,7 @@ This answers OP-8, and OP-24 for the end of a message only.
 
 ### R9. The log
 
-One line for each message that gets no `250`: the constant name of the reason, and the milliseconds since the end of the data. **A count of the messages refused for a used-up budget,** one number for `S` and one for the part of a network, at most one line a minute and only if it grew (*judgment*). It names no network. When `edge-spool` starts: how many files it removed from `staging`, and how many it left. **Never** an address, a subject, a file name, a size, a network, a hash, an id of the message or a byte of it (INV-7).
+One line for each message that gets no `250`: the constant name of the reason, and the milliseconds since the end of the data. **A count of the messages refused for a used-up budget,** at most one line a minute and only if it grew (*judgment*). `edge-smtpd` writes both of its numbers: one for the part of a network, which it counts itself, and one for `S`, which it counts from `Refused` 1 on staging connections. **The number for `S` also takes in a full disk,** because both come as `Refused` 1 (R2, rule 5). It names no network. When `edge-spool` starts: how many files it removed from `staging`, and how many it left. **Never** an address, a subject, a file name, a size, a network, a hash, an id of the message or a byte of it (INV-7).
 
 ### R10. What is left after a failure
 
@@ -282,7 +282,7 @@ One line for each message that gets no `250`: the constant name of the reason, a
 6. **Time:** a sender that needs minutes for its first 64 KiB, and one that pauses later, keep their staging; at 480 seconds no `Commit` goes out and nothing is stored; no answer 60 seconds after `Commit` gives `451`.
 7. **Crashes:** kill `edge-smtpd` and `edge-spool` in each step of R5: no file with a name but an empty one, no `250` without a record, the sweep at the start.
 8. **`inv_1`:** the canary of B1.2 also over `staging` and the raw volume while messages are staged; and a search for the session key and the salt.
-9. **Replies:** one test for each row of R8, `StructureUnreadable` apart from a broken limit; one refusal for all recipients. A second refused large message gets `421` and a close; the bound itself and one byte more; a refused message uses up one of the three.
+9. **Replies:** one test for each row of R8, `StructureUnreadable` apart from a broken limit; one refusal for all recipients. A second refused large message gets `421` and a close; the bound itself and one byte more; staging that ends in the middle of a message, once by `DATA`, where the whole message counts, and once in the second of three chunks, where the second and the third count and the first does not; a refused message uses up one of the three.
 10. **`inv_6`, `inv_7`:** no key after staging leaves no file and no record; a canary scan of the log for every row of R8.
 11. **Memory, on Linux:** 25 sessions in `DATA`, one of 50 MB in the slot, the rest sealing: the measured peak goes into the pull request. The same with 25 sessions of hostile mail (R6). A limit on locked memory below the need is refused at the start and is not met later.
 

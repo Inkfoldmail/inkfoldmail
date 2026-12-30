@@ -20,7 +20,7 @@ fn argument<T: serde::de::DeserializeOwned>(json: &str) -> Option<T> {
 }
 
 fuzz_target!(|data: &[u8]| {
-    drop(SessionObject::read(data));
+    drop(SessionObject::read(data, "https://vault.example.org"));
 
     let changes: Option<ChangesArgs> = argument(ARGUMENTS);
     let set: Option<EmailSet> = argument(SET);

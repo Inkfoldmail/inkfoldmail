@@ -7,6 +7,7 @@ use std::fmt;
 use inkfold_wire::{AccountId, Budget, FixedBytes, UnsignedInt, read};
 use serde::Deserialize;
 
+use crate::calls::API_PATH;
 use crate::errors::Fault;
 
 #[cfg(test)]
@@ -117,16 +118,22 @@ struct Sending {
 }
 
 impl SessionObject {
+    /// `base` is the base address of the [`Exchange`](crate::Exchange).
+    ///
     /// # Errors
     ///
-    /// [`Fault`]: not a Session, or not exactly one account.
-    pub fn read(body: &[u8]) -> Result<Self, Fault> {
+    /// [`Fault`]: not a Session, not exactly one account, or an `apiUrl` that is not `base` and `/jmap`. Calls go
+    /// there and nowhere else.
+    pub fn read(body: &[u8], base: &str) -> Result<Self, Fault> {
         let mut budget = SESSION;
         let parts: Parts = read(body, &mut budget).map_err(|_| Fault)?;
         let mut accounts = parts.accounts.into_iter();
         let (Some((account_id, account)), None) = (accounts.next(), accounts.next()) else {
             return Err(Fault);
         };
+        if parts.api_url.strip_prefix(base) != Some(API_PATH) {
+            return Err(Fault);
+        }
         Ok(Self {
             account_id,
             username: parts.username,

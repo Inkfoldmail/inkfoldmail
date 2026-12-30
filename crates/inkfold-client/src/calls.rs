@@ -24,19 +24,22 @@ use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
 use crate::errors::{EntryError, Fault, method_error};
-use crate::exchange::{Call, Exchange, Outcome, Refusal};
-use crate::platform::{Clock, DeviceKey, MAX_ANSWER, Method as Verb, StoreFailed, Transport};
+use crate::exchange::{Call, Exchange, Name, Outcome, Refusal};
+use crate::platform::{
+    Clock, DeviceKey, Hold, MAX_ANSWER, Method as Verb, Store, StoreFailed, Transport,
+};
 use crate::proof::NotSent;
 
 #[cfg(test)]
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) mod tests;
 
-const API_PATH: &str = "/jmap";
+pub(crate) const API_PATH: &str = "/jmap";
 
 /// The server's limits (`docs/api/ui-endpoints.md`, 9, point 6).
 const MAX_REQUEST: usize = 1_048_576;
 const MAX_ENTRIES: usize = 256;
+const MAX_CALLS: usize = 16;
 
 /// For one answer. `items` is far above 256 objects or 4,096 ids, and keeps a hostile answer from filling memory.
 const ANSWER: Budget = Budget {
@@ -50,7 +53,7 @@ const SUBMISSION: &str = "urn:ietf:params:jmap:submission";
 const CRYPTO: &str = "urn:x-inkfoldmail:crypto";
 
 /// What to do after a lost answer to a call that writes, by what it writes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum Reread {
     /// `Mailbox/changes`, then send only what is still missing.
     Mailbox,
@@ -68,17 +71,89 @@ pub enum Reread {
     Push,
 }
 
-/// "A write is under way", kept where a restart finds it. Whoever owns the record of the [`Store`](crate::Store)
-/// implements it (cards T51c and T51d).
-pub trait Writes {
-    /// Names one request. Two requests under way have two marks.
-    type Mark: Clone;
+/// Names one write under way, for [`end`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Mark(u64);
 
-    /// Kept safely before this is done.
-    fn begin(&self, types: &[Reread]) -> impl Future<Output = Result<Self::Mark, StoreFailed>>;
+/// The record of the [`Store`]. **Cards T51c and T51d add their members here**: it is one value, replaced whole.
+#[derive(Default, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Record {
+    /// The number of the next mark. A number is never given twice.
+    next: u64,
+    writes: Vec<Pending>,
+}
 
-    /// The request is settled.
-    fn end(&self, mark: &Self::Mark) -> impl Future<Output = Result<(), StoreFailed>>;
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Pending {
+    mark: Mark,
+    reread: Vec<Reread>,
+}
+
+/// Our own record. One that a later version wrote is refused, so that none of it is dropped.
+const RECORD: Budget = Budget {
+    bytes: 1_048_576,
+    items: 65_536,
+    depth: 8,
+};
+
+fn parse(bytes: Option<Zeroizing<Vec<u8>>>) -> Result<Record, StoreFailed> {
+    let Some(bytes) = bytes else {
+        return Ok(Record::default());
+    };
+    let mut budget = RECORD;
+    read(&bytes, &mut budget).map_err(|_| StoreFailed)
+}
+
+/// Reads the record under the hold, changes it and replaces it.
+async fn change<S: Store, T>(
+    store: &S,
+    edit: impl FnOnce(&mut Record) -> T,
+) -> Result<T, StoreFailed> {
+    let mut hold = store.hold().await?;
+    let mut record = parse(store.read().await?)?;
+    let out = edit(&mut record);
+    let bytes = Zeroizing::new(write(&record).map_err(|_| StoreFailed)?);
+    hold.replace(&bytes).await?;
+    Ok(out)
+}
+
+/// The writes that are under way, or were when a request was dropped or the app ended: after a start, read what each
+/// names, then [`end`] it. One of another window that still runs is listed too, and cannot be told from the rest.
+///
+/// # Errors
+///
+/// [`StoreFailed`].
+pub async fn under_way<S: Store>(store: &S) -> Result<Vec<(Mark, Vec<Reread>)>, StoreFailed> {
+    let record = parse(store.read().await?)?;
+    let marks = record.writes.into_iter();
+    Ok(marks
+        .map(|pending| (pending.mark, pending.reread))
+        .collect())
+}
+
+/// The write of `mark` is settled: its changes are read. A mark that is not there is no error.
+///
+/// # Errors
+///
+/// [`StoreFailed`].
+pub async fn end<S: Store>(store: &S, mark: Mark) -> Result<(), StoreFailed> {
+    change(store, |record| {
+        record.writes.retain(|pending| pending.mark != mark);
+    })
+    .await
+}
+
+async fn begin<S: Store>(store: &S, reread: &[Reread]) -> Result<Mark, StoreFailed> {
+    change(store, |record| {
+        let mark = Mark(record.next);
+        record.next += 1;
+        let reread = reread.to_vec();
+        record.writes.push(Pending { mark, reread });
+        mark
+    })
+    .await
 }
 
 mod sealed {
@@ -96,7 +171,7 @@ mod sealed {
     }
 }
 
-/// A call that a [`Request`] takes. Each is one method of the API.
+/// A call that an [`ApiRequest`] takes. Each is one method of the API.
 pub trait ApiMethod: sealed::Form {
     type Answer: DeserializeOwned;
 }
@@ -120,10 +195,10 @@ pub struct MailboxChanges(pub ChangesArgs);
 /// `EncryptedEmail/changes`.
 pub struct EmailChanges(pub ChangesArgs);
 
-/// The answer to a `/set`. A method that has no such member leaves it empty.
+/// The answer to a `/set`. A method that has no such member leaves it empty. A member that a later server adds is
+/// passed over.
 #[derive(Deserialize)]
 #[serde(
-    deny_unknown_fields,
     rename_all = "camelCase",
     bound(deserialize = "Id: Deserialize<'de> + Ord, O: Deserialize<'de>")
 )]
@@ -147,7 +222,7 @@ pub struct SetAnswer<Id, O = ()> {
 
 /// The answer to `Device/revoke`.
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields, rename_all = "camelCase")]
+#[serde(rename_all = "camelCase")]
 pub struct RevokeAnswer {
     pub account_id: AccountId,
     pub revoked: Vec<DeviceId>,
@@ -296,6 +371,8 @@ impl ApiMethod for IfInState<EmailSet> {
 /// Why a call is not in the request. The request is as it was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Unfit {
+    /// The request has 16 calls already.
+    TooManyCalls,
     /// The request would be above 1,048,576 bytes.
     TooLarge,
     /// The call has more than 256 ids or entries.
@@ -306,7 +383,7 @@ pub enum Unfit {
     Unwritable,
 }
 
-/// Where the answer to one call of a [`Request`] is.
+/// Where the answer to one call of an [`ApiRequest`] is.
 pub struct CallRef<A> {
     index: usize,
     answer: PhantomData<fn() -> A>,
@@ -330,6 +407,9 @@ impl ApiRequest {
     ///
     /// [`Unfit`].
     pub fn add<M: ApiMethod>(&mut self, method: M) -> Result<CallRef<M::Answer>, Unfit> {
+        if self.calls.len() == MAX_CALLS {
+            return Err(Unfit::TooManyCalls);
+        }
         if method.entries() > MAX_ENTRIES {
             return Err(Unfit::TooManyEntries);
         }
@@ -435,7 +515,8 @@ impl Answers {
     ///
     /// # Errors
     ///
-    /// [`Fault`]: the arguments are not what the method answers with.
+    /// [`Fault`]: the arguments are not what the method answers with. **For a call that writes this means "not
+    /// known", not "failed"**: read what it writes. Its mark is gone.
     pub fn take<A: DeserializeOwned>(
         &mut self,
         call: &CallRef<A>,
@@ -457,15 +538,15 @@ impl Answers {
 }
 
 /// A request whose effect is not known.
-pub struct Lost<M> {
+pub struct Lost {
     /// Empty if it only read: send it again when you like.
     pub reread: Vec<Reread>,
-    /// Still under way. [`Writes::end`] it once the changes are read.
-    pub mark: Option<M>,
+    /// Still under way. [`end`] it once the changes are read.
+    pub mark: Option<Mark>,
 }
 
 /// What became of a request.
-pub enum Sent<M> {
+pub enum Sent {
     Answered(Answers),
     /// Not done. For a repeat, the first try stays as unknown as it was.
     Refused(Refusal),
@@ -474,10 +555,10 @@ pub enum Sent<M> {
         /// The `Date` of the answer.
         date: Option<u64>,
     },
-    /// No answer, or `500` (R11).
-    NotKnown(Lost<M>),
+    /// No answer, or `500` (R11). For a request that writes, also a refusal without a readable name.
+    NotKnown(Lost),
     /// An answer that cannot be taken for one.
-    Fault(Lost<M>),
+    Fault(Lost),
 }
 
 /// The request did not leave.
@@ -486,28 +567,34 @@ pub enum NotBegun {
     Proof(NotSent),
     /// The mark could not be kept.
     Store(StoreFailed),
+    /// `repeat_of` is of a request that writes something else.
+    NotARepeat,
 }
 
 /// Sends a request once: nothing is repeated but for a new nonce or a wrong clock. A request that writes is marked in
-/// `writes` before it leaves, and the mark is taken out with its answer. A dropped future leaves the mark.
+/// the record of `store` before it leaves, and the mark is taken out with its answer. A dropped future leaves the
+/// mark, which [`under_way`] gives. The caller must not hold the store.
 ///
 /// `repeat_of` is what an earlier [`Sent::NotKnown`] gave for **the same** request.
 ///
 /// # Errors
 ///
 /// [`NotBegun`].
-pub async fn send<T: Transport, K: DeviceKey, C: Clock, W: Writes>(
+pub async fn send<T: Transport, K: DeviceKey, C: Clock, S: Store>(
     exchange: &Exchange<T, K, C>,
-    writes: &W,
+    store: &S,
     token: &str,
     request: &ApiRequest,
-    repeat_of: Option<&Lost<W::Mark>>,
-) -> Result<Sent<W::Mark>, NotBegun> {
+    repeat_of: Option<&Lost>,
+) -> Result<Sent, NotBegun> {
     let types = request.writes();
-    let mark = match repeat_of.and_then(|lost| lost.mark.clone()) {
+    if repeat_of.is_some_and(|lost| lost.reread != types) {
+        return Err(NotBegun::NotARepeat);
+    }
+    let mark = match repeat_of.and_then(|lost| lost.mark) {
         Some(mark) => Some(mark),
         None if types.is_empty() => None,
-        None => Some(writes.begin(&types).await.map_err(NotBegun::Store)?),
+        None => Some(begin(store, &types).await.map_err(NotBegun::Store)?),
     };
     let body = request.body();
     let call = Call {
@@ -519,11 +606,9 @@ pub async fn send<T: Transport, K: DeviceKey, C: Clock, W: Writes>(
     };
     // A refusal of a repeat says nothing about the first try.
     let settled = repeat_of.is_none();
+    let writes = !types.is_empty();
     // What is not known about this request. Its mark stays.
-    let lost = |reread| Lost {
-        reread,
-        mark: mark.clone(),
-    };
+    let lost = |reread| Lost { reread, mark };
     let (sent, done) = match exchange.send(&call).await {
         Ok(Outcome::Answer(answer)) => {
             if let Ok(answers) = request.read_answer(&answer.body) {
@@ -532,14 +617,18 @@ pub async fn send<T: Transport, K: DeviceKey, C: Clock, W: Writes>(
                 (Ok(Sent::Fault(lost(types))), false)
             }
         }
+        // A gateway between us and the vault may have answered after the vault had run it.
+        Ok(Outcome::Refused(refusal)) if writes && refusal.name == Name::None => {
+            (Ok(Sent::NotKnown(lost(types))), false)
+        }
         Ok(Outcome::Refused(refusal)) => (Ok(Sent::Refused(refusal)), settled),
         Ok(Outcome::InvalidToken { date }) => (Ok(Sent::InvalidToken { date }), settled),
         Ok(Outcome::NotKnown) => (Ok(Sent::NotKnown(lost(types))), false),
         Err(not_sent) => (Err(NotBegun::Proof(not_sent)), settled),
     };
-    if done && let Some(mark) = &mark {
+    if done && let Some(mark) = mark {
         // A mark that stays costs one more read of the changes. The answer is not held back for it.
-        writes.end(mark).await.ok();
+        end(store, mark).await.ok();
     }
     sent
 }

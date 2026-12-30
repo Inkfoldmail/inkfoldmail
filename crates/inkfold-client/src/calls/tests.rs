@@ -1,15 +1,17 @@
-use std::cell::{Cell, RefCell};
+use std::cell::Cell;
 use std::collections::BTreeMap;
 use std::future::ready;
+use std::pin::pin;
 
 use inkfold_wire::{Budget, MailboxCreate, MailboxSet, read};
 
 use super::*;
-use crate::memory::MemoryKey;
+use crate::memory::{MemoryKey, MemoryStore};
 use crate::testing::{
-    BASE, DeviceClock, NOW, Next, TOKEN, Vault, challenge, published_key, response, run,
+    BASE, DeviceClock, NOW, Next, OddKey, TOKEN, Vault, challenge, date_of, poll, published_key,
+    response, run,
 };
-use crate::{Name, Request as Sending, Response};
+use crate::{Name, NoSignature, Request as Sending, Response};
 
 const ACCOUNT: &str = "00010203-0405-0607-0809-0a0b0c0d0e0f";
 const STATE: &str = "_fIkOUlFz8r8WM1WTbcDiGmVLKBZys_zOCwEDRbU0FI";
@@ -41,30 +43,31 @@ pub(crate) fn blocks(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// Marks in memory.
-#[derive(Default)]
-struct Marks {
-    open: RefCell<BTreeMap<u32, Vec<Reread>>>,
-    next: Cell<u32>,
-    broken: Cell<bool>,
+/// The marks of a store.
+fn open_marks(store: &MemoryStore) -> Vec<(Mark, Vec<Reread>)> {
+    run(under_way(store)).unwrap()
 }
 
-impl Writes for Marks {
-    type Mark = u32;
+/// A store that cannot be written.
+struct Broken;
 
-    fn begin(&self, types: &[Reread]) -> impl Future<Output = Result<u32, StoreFailed>> {
-        ready(if self.broken.get() {
-            Err(StoreFailed)
-        } else {
-            let mark = self.next.replace(self.next.get() + 1);
-            self.open.borrow_mut().insert(mark, types.to_vec());
-            Ok(mark)
-        })
+impl Store for Broken {
+    type Hold<'a> = BrokenHold;
+
+    fn read(&self) -> impl Future<Output = Result<Option<Zeroizing<Vec<u8>>>, StoreFailed>> {
+        ready(Ok(None))
     }
 
-    fn end(&self, mark: &u32) -> impl Future<Output = Result<(), StoreFailed>> {
-        self.open.borrow_mut().remove(mark);
-        ready(Ok(()))
+    fn hold(&self) -> impl Future<Output = Result<BrokenHold, StoreFailed>> {
+        ready(Ok(BrokenHold))
+    }
+}
+
+struct BrokenHold;
+
+impl Hold for BrokenHold {
+    fn replace(&mut self, _: &[u8]) -> impl Future<Output = Result<(), StoreFailed>> {
+        ready(Err(StoreFailed))
     }
 }
 
@@ -492,11 +495,15 @@ impl Transport for &Strict {
         if answered.status != 200 {
             return Ok(answered);
         }
-        let whole: inkfold_wire::Request = read(&body, &mut budget()).unwrap();
+        let Ok(whole) = read::<inkfold_wire::Request>(&body, &mut budget()) else {
+            return Ok(refused());
+        };
         let mut responses = Vec::new();
         for inkfold_wire::Call(name, arguments, id) in whole.method_calls {
             assert_eq!(name, "Mailbox/set");
-            let set: MailboxSet = arguments.into_type().unwrap();
+            let Ok(set) = arguments.into_type::<MailboxSet>() else {
+                return Ok(refused());
+            };
             let now = self.state.get();
             if set.if_in_state != Given::Value(parsed(&format!("\"s{now}\""))) {
                 responses.push(format!(r#"["error",{{"type":"stateMismatch"}},"{id}"]"#));
@@ -518,6 +525,33 @@ impl Transport for &Strict {
     }
 }
 
+/// As the server answers a body that it does not take.
+fn refused() -> Response {
+    let body = br#"{"type":"urn:ietf:params:jmap:error:notRequest","status":400}"#;
+    response(400, vec![], body)
+}
+
+/// UI 15: the fake refuses what the server would.
+#[test]
+fn the_strict_fake_refuses_an_unknown_member() {
+    let strict = Strict {
+        vault: vault(),
+        state: Cell::new(2),
+        mailboxes: Cell::new(0),
+        lose: Cell::new(false),
+    };
+    let marks = MemoryStore::default();
+    let mut request = ApiRequest::default();
+    request.add(mailbox_set("s2")).unwrap();
+    request.calls[0].arguments = Zeroizing::new(br#"{"colour":1}"#.to_vec());
+    let sent = run(send(&exchange(&strict), &marks, TOKEN, &request, None));
+    let Ok(Sent::Refused(refusal)) = sent else {
+        panic!("refused");
+    };
+    assert_eq!(refusal.status, 400);
+    assert_eq!(strict.mailboxes.get(), 0);
+}
+
 #[test]
 fn after_a_lost_mailbox_set_that_had_run_there_is_one_mailbox() {
     let strict = Strict {
@@ -527,7 +561,7 @@ fn after_a_lost_mailbox_set_that_had_run_there_is_one_mailbox() {
         lose: Cell::new(true),
     };
     let exchange = exchange(&strict);
-    let marks = Marks::default();
+    let marks = MemoryStore::default();
     let mut request = ApiRequest::default();
     let call = request.add(mailbox_set("s2")).unwrap();
 
@@ -537,7 +571,7 @@ fn after_a_lost_mailbox_set_that_had_run_there_is_one_mailbox() {
     assert_eq!(lost.reread, [Reread::Mailbox]);
     // The first went without a nonce (R9). Nothing else is repeated by itself.
     assert_eq!(strict.vault.seen.borrow().len(), 2);
-    assert_eq!(marks.open.borrow().len(), 1);
+    assert_eq!(open_marks(&marks).len(), 1);
 
     let sent = run(send(&exchange, &marks, TOKEN, &request, Some(&lost)));
     let Ok(Sent::Answered(mut answers)) = sent else {
@@ -546,12 +580,7 @@ fn after_a_lost_mailbox_set_that_had_run_there_is_one_mailbox() {
     let got = answers.take(&call).unwrap();
     assert_eq!(got.err(), Some(MethodErrorType::StateMismatch));
     assert_eq!(strict.mailboxes.get(), 1);
-    assert!(marks.open.borrow().is_empty());
-    assert_eq!(
-        marks.next.get(),
-        1,
-        "a repeat has the mark of the first try"
-    );
+    assert_eq!(open_marks(&marks).len(), 0);
 }
 
 #[test]
@@ -601,7 +630,7 @@ fn a_lost_answer_to_each_method_that_writes() {
             } else {
                 Next::Give(response(500, vec![], b""))
             }]);
-            let marks = Marks::default();
+            let marks = MemoryStore::default();
             let mut request = ApiRequest::default();
             add(&mut request);
             let sent = run(send(&exchange(&vault), &marks, TOKEN, &request, None));
@@ -610,7 +639,7 @@ fn a_lost_answer_to_each_method_that_writes() {
             };
             assert_eq!(lost.reread, [reread]);
             assert_eq!(vault.seen.borrow().len(), 1);
-            assert_eq!(*marks.open.borrow(), BTreeMap::from([(0, vec![reread])]));
+            assert_eq!(open_marks(&marks), [(Mark(0), vec![reread])]);
         }
     }
 }
@@ -633,7 +662,7 @@ fn example<T: DeserializeOwned>(name: &str) -> T {
 fn a_call_that_only_reads_leaves_no_mark() {
     let vault = vault();
     vault.plans([Next::NoAnswer]);
-    let marks = Marks::default();
+    let marks = MemoryStore::default();
     let mut request = ApiRequest::default();
     request.add(get_mailboxes()).unwrap();
     let sent = run(send(&exchange(&vault), &marks, TOKEN, &request, None));
@@ -641,7 +670,7 @@ fn a_call_that_only_reads_leaves_no_mark() {
         panic!("no answer");
     };
     assert!(lost.reread.is_empty() && lost.mark.is_none());
-    assert_eq!(marks.next.get(), 0);
+    assert!(open_marks(&marks).is_empty() && run(marks.read()).unwrap().is_none());
     let seen = vault.seen.borrow();
     assert_eq!(seen[0].url, format!("{BASE}/jmap"));
     assert_eq!(seen[0].field("Content-Type"), Some("application/json"));
@@ -655,7 +684,7 @@ fn a_refusal_settles_a_first_try_and_not_a_repeat() {
     let token = || Next::Give(response(401, vec![challenge("invalid_token")], b""));
     let vault = vault();
     let exchange = exchange(&vault);
-    let marks = Marks::default();
+    let marks = MemoryStore::default();
     let mut request = ApiRequest::default();
     request.add(mailbox_set("s2")).unwrap();
     let send = |repeat| run(send(&exchange, &marks, TOKEN, &request, repeat));
@@ -667,11 +696,11 @@ fn a_refusal_settles_a_first_try_and_not_a_repeat() {
     let server_fail = inkfold_wire::ProblemKind::Only(inkfold_wire::ProblemName::ServerFail);
     assert_eq!(refusal.status, 418);
     assert_eq!(refusal.name, Name::Problem(server_fail));
-    assert!(marks.open.borrow().is_empty());
+    assert_eq!(open_marks(&marks).len(), 0);
 
     vault.plans([token()]);
     assert!(matches!(send(None), Ok(Sent::InvalidToken { .. })));
-    assert!(marks.open.borrow().is_empty());
+    assert_eq!(open_marks(&marks).len(), 0);
 
     vault.plans([Next::NoAnswer]);
     let Ok(Sent::NotKnown(lost)) = send(None) else {
@@ -680,21 +709,20 @@ fn a_refusal_settles_a_first_try_and_not_a_repeat() {
     for next in [refuse(), token()] {
         vault.plans([next]);
         assert!(send(Some(&lost)).is_ok());
-        assert_eq!(marks.open.borrow().len(), 1);
+        assert_eq!(open_marks(&marks).len(), 1);
     }
     // R13: a refused proof does not show that the first try did nothing.
     let before = vault.seen.borrow().len();
     vault.plans([proof()]);
     assert!(matches!(send(Some(&lost)), Ok(Sent::NotKnown(_))));
     assert_eq!(vault.seen.borrow().len(), before + 1);
-    assert_eq!(marks.open.borrow().len(), 1);
+    assert_eq!(open_marks(&marks).len(), 1);
 }
 
 #[test]
 fn nothing_leaves_without_its_mark() {
     let vault = vault();
-    let marks = Marks::default();
-    marks.broken.set(true);
+    let marks = Broken;
     let mut request = ApiRequest::default();
     request.add(mailbox_set("s2")).unwrap();
     let sent = run(send(&exchange(&vault), &marks, TOKEN, &request, None));
@@ -714,7 +742,7 @@ fn an_answer_of_16_777_216_bytes_is_read_and_one_more_is_not_known() {
     for (length, answered) in [(MAX_ANSWER, true), (MAX_ANSWER + 1, false)] {
         let vault = vault();
         vault.plans([Next::Give(response(200, vec![], &body(length)))]);
-        let marks = Marks::default();
+        let marks = MemoryStore::default();
         let sent = run(send(&exchange(&vault), &marks, TOKEN, &request, None)).unwrap();
         assert_eq!(matches!(sent, Sent::Answered(_)), answered);
         assert_eq!(matches!(sent, Sent::NotKnown(_)), !answered);
@@ -725,12 +753,12 @@ fn an_answer_of_16_777_216_bytes_is_read_and_one_more_is_not_known() {
 fn an_answer_that_cannot_be_read_keeps_the_mark() {
     let vault = vault();
     vault.plans([Next::Give(response(200, vec![], b"{}"))]);
-    let marks = Marks::default();
+    let marks = MemoryStore::default();
     let mut request = ApiRequest::default();
     request.add(mailbox_set("s2")).unwrap();
     let sent = run(send(&exchange(&vault), &marks, TOKEN, &request, None));
     assert!(matches!(sent, Ok(Sent::Fault(_))));
-    assert_eq!(marks.open.borrow().len(), 1);
+    assert_eq!(open_marks(&marks).len(), 1);
 }
 
 #[test]
@@ -745,4 +773,195 @@ fn inv_7_no_text_of_an_answer_is_in_an_error() {
     assert!(!format!("{text:?}").contains("leak"));
     let text: EntryError = parsed(r#"{"type":"leak"}"#);
     assert!(!format!("{text:?}").contains("leak"));
+}
+
+/// Must not make a fault of a write that ran.
+#[test]
+fn a_member_that_a_later_server_adds_to_a_set_answer_is_passed_over() {
+    let mut request = ApiRequest::default();
+    let set = request.add(mailbox_set("s2")).unwrap();
+    let revoke = request
+        .add(example::<DeviceRevoke>("Device/revoke"))
+        .unwrap();
+    let body = answer(
+        r#"["Mailbox/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","oldState":"s2","newState":"s3","created":{},"later":1},"c0"],
+        ["Device/revoke",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","revoked":[],"notRevoked":{},"later":[]},"c1"]"#,
+    );
+    let mut answers = request.read_answer(&body).unwrap();
+    assert!(answers.take(&set).unwrap().is_ok());
+    assert!(answers.take(&revoke).unwrap().is_ok());
+}
+
+#[test]
+fn a_request_has_at_most_16_calls() {
+    let mut request = ApiRequest::default();
+    for _ in 0..16 {
+        request.add(get_mailboxes()).unwrap();
+    }
+    assert_eq!(
+        request.add(get_mailboxes()).err(),
+        Some(Unfit::TooManyCalls)
+    );
+}
+
+#[test]
+fn a_dropped_future_leaves_a_mark_that_is_found_and_ended() {
+    let vault = vault();
+    vault.plans([Next::Hang]);
+    let store = MemoryStore::default();
+    let exchange = exchange(&vault);
+    let mut request = ApiRequest::default();
+    request.add(mailbox_set("s2")).unwrap();
+    {
+        let mut future = pin!(send(&exchange, &store, TOKEN, &request, None));
+        assert!(poll(future.as_mut()).is_pending());
+    }
+    // Sent, then given up. A new start finds it in the store.
+    assert_eq!(vault.seen.borrow().len(), 1);
+    let marks = open_marks(&store);
+    assert_eq!(marks, [(Mark(0), vec![Reread::Mailbox])]);
+    run(end(&store, marks[0].0)).unwrap();
+    assert_eq!(open_marks(&store).len(), 0);
+}
+
+#[test]
+fn two_writes_have_two_marks_and_a_number_is_not_given_twice() {
+    let store = MemoryStore::default();
+    let first = run(begin(&store, &[Reread::Key])).unwrap();
+    let second = run(begin(&store, &[Reread::Key])).unwrap();
+    run(end(&store, first)).unwrap();
+    let third = run(begin(&store, &[Reread::Alias])).unwrap();
+    let left: Vec<_> = open_marks(&store)
+        .into_iter()
+        .map(|(mark, _)| mark)
+        .collect();
+    assert_eq!(left, [second, third]);
+    assert!(third != first && third != second);
+}
+
+#[test]
+fn a_record_that_cannot_be_read_is_not_overwritten() {
+    let store = MemoryStore::default();
+    run(async { store.hold().await.unwrap().replace(b"{\"later\":1}").await }).unwrap();
+    assert_eq!(run(begin(&store, &[Reread::Key])), Err(StoreFailed));
+    assert_eq!(
+        run(store.read()).unwrap().unwrap().as_slice(),
+        b"{\"later\":1}"
+    );
+}
+
+/// 502 and 504 may come from something in between, after the vault had run the call.
+#[test]
+fn a_refusal_without_a_name_does_not_settle_a_write() {
+    for status in [502, 504] {
+        let vault = vault();
+        vault.plans([
+            Next::Give(response(status, vec![], b"")),
+            Next::Give(response(status, vec![], b"")),
+        ]);
+        let exchange = exchange(&vault);
+        let store = MemoryStore::default();
+        let mut writing = ApiRequest::default();
+        writing.add(mailbox_set("s2")).unwrap();
+        let sent = run(send(&exchange, &store, TOKEN, &writing, None));
+        assert!(matches!(sent, Ok(Sent::NotKnown(_))));
+        assert_eq!(open_marks(&store).len(), 1);
+        let mut reading = ApiRequest::default();
+        reading.add(get_mailboxes()).unwrap();
+        let sent = run(send(&exchange, &store, TOKEN, &reading, None));
+        assert!(matches!(sent, Ok(Sent::Refused(_))));
+    }
+}
+
+#[test]
+fn a_request_that_is_not_the_one_that_was_lost_is_not_a_repeat() {
+    let vault = vault();
+    let store = MemoryStore::default();
+    let mut request = ApiRequest::default();
+    request.add(mailbox_set("s2")).unwrap();
+    let other = Lost {
+        reread: vec![Reread::Key],
+        mark: Some(Mark(0)),
+    };
+    let sent = run(send(
+        &exchange(&vault),
+        &store,
+        TOKEN,
+        &request,
+        Some(&other),
+    ));
+    assert_eq!(sent.err(), Some(NotBegun::NotARepeat));
+    assert!(vault.seen.borrow().is_empty());
+}
+
+/// A request that no proof can be made for.
+#[test]
+fn a_request_that_did_not_leave_ends_a_first_mark_and_keeps_that_of_a_repeat() {
+    let vault = vault();
+    let clock = DeviceClock::at(NOW);
+    let key = OddKey(Err(NoSignature));
+    let exchange = Exchange::new(BASE.into(), &vault, key, clock);
+    let store = MemoryStore::default();
+    let mut request = ApiRequest::default();
+    request.add(mailbox_set("s2")).unwrap();
+
+    let sent = run(send(&exchange, &store, TOKEN, &request, None));
+    assert!(matches!(sent, Err(NotBegun::Proof(_))));
+    assert_eq!(open_marks(&store).len(), 0);
+
+    let mark = run(begin(&store, &[Reread::Mailbox])).unwrap();
+    let lost = Lost {
+        reread: vec![Reread::Mailbox],
+        mark: Some(mark),
+    };
+    let sent = run(send(&exchange, &store, TOKEN, &request, Some(&lost)));
+    assert!(matches!(sent, Err(NotBegun::Proof(_))));
+    assert_eq!(open_marks(&store).len(), 1);
+}
+
+#[test]
+fn a_repeat_that_cannot_be_read_keeps_the_first_mark() {
+    let vault = vault();
+    vault.plans([Next::NoAnswer, Next::Give(response(200, vec![], b"{}"))]);
+    let exchange = exchange(&vault);
+    let store = MemoryStore::default();
+    let mut request = ApiRequest::default();
+    request.add(mailbox_set("s2")).unwrap();
+    let Ok(Sent::NotKnown(lost)) = run(send(&exchange, &store, TOKEN, &request, None)) else {
+        panic!("no answer");
+    };
+    let sent = run(send(&exchange, &store, TOKEN, &request, Some(&lost)));
+    let Ok(Sent::Fault(again)) = sent else {
+        panic!("a fault");
+    };
+    assert_eq!(again.mark, lost.mark);
+    assert_eq!(open_marks(&store).len(), 1);
+}
+
+/// A repeat of a request that only reads signs again after a refused proof: nothing can have been done twice.
+#[test]
+fn a_repeat_of_a_read_still_corrects_its_clock() {
+    let vault = vault();
+    let date = ("Date".to_owned(), date_of(NOW + 3600));
+    vault.plans([Next::Give(response(
+        401,
+        vec![challenge("invalid_dpop_proof"), date],
+        b"",
+    ))]);
+    let store = MemoryStore::default();
+    let mut request = ApiRequest::default();
+    request.add(get_mailboxes()).unwrap();
+    let lost = Lost {
+        reread: vec![],
+        mark: None,
+    };
+    run(send(
+        &exchange(&vault),
+        &store,
+        TOKEN,
+        &request,
+        Some(&lost),
+    ))
+    .unwrap();
+    assert!(vault.seen.borrow().len() > 1);
 }

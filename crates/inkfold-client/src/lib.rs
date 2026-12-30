@@ -22,7 +22,7 @@ mod testing;
 
 pub use calls::{
     Answers, ApiMethod, ApiRequest, CallRef, EmailChanges, Fetch, IfInState, Lost, MailboxChanges,
-    NotBegun, Reread, RevokeAnswer, Sent, SetAnswer, Unfit, Writes, send,
+    Mark, NotBegun, Reread, RevokeAnswer, Sent, SetAnswer, Unfit, end, send, under_way,
 };
 pub use errors::{EntryError, Fault};
 pub use exchange::{Answer, Call, Exchange, Name, Outcome, Refusal};

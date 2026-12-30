@@ -1,6 +1,6 @@
 # SCR-038: The account database for mail from the edge
 
-- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after three checks and one delta read by agents that did not write it (the last two by Opus 5.6, which the CEO allowed that day until Fable 5.2 is available). Decision 6 rests on the CEO's own answers of 2026-12-29. Shredding is not part of it
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after three checks and one delta read by agents that did not write it (the last two by Opus 5.6, which the CEO allowed that day until Fable 5.2 is available). Decision 6 rests on the CEO's own answers of 2026-12-29. Shredding is not part of it. **Read with [SCR-105](105-amendments-from-the-store-and-member-cards.md), 2026-12-30,** which amends decisions 1 and 5; its item A, on decision 6, is a working reading and open with the CEO
 - Date: 2026-12-28
 - Author: agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.5 (values, units, one line of SQL, "Commit protocol", cross-database rule 3, "`/changes`"), B5.3 ("Semantics", two sentences), B1.2 (the words of INV-11), B2.3 (how long two data stay), B10.1 (the account-data rule), B11.7 and B11.9 (the same rule, repeated), B4 (the words for `inkfold-ingest`). The new file `spec/account.sql`. The project rules file `CLAUDE.md`, one sentence

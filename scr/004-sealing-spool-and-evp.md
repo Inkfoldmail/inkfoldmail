@@ -1,6 +1,6 @@
 # SCR-004: sealing, spool and EVP. Part a: the plaintext of the envelope. Part b: an account's keys at the edge
 
-**Part a stands first and is accepted. [Part b](#part-b-an-accounts-keys-at-the-edge) is proposed and has a header of its own.** The header here is part a's.
+**Part a stands first. [Part b](#part-b-an-accounts-keys-at-the-edge) has a header of its own. Both are accepted.** The header here is part a's.
 
 - Status of part a: **accepted by the CTO under the CEO's delegation**, 2026-12-30, for building with disposable test keys only, after an independent check and a delta check (Fable 5.2, on pull request 240) and the CTO's read of the whole. **Not reviewed by a cryptographer:** the review of B6.9 stays owed before real mail. No real mail is stored before O6 is ruled. `spec/SPEC.md` is not edited here
 - Date: 2026-12-30
@@ -357,8 +357,8 @@ O-14 (re-wrapping): nothing re-wraps an envelope before it is ruled (SCR-089, de
 
 # Part b: an account's keys at the edge
 
-- Status: **proposed, 2026-12-30.** For test installs and disposable test keys only. **Not reviewed by a cryptographer**
-- Author: drafter for the CTO (Opus 5.6), on the CTO's rulings of 2026-12-30, which are working readings until he accepts this part. Changed the same day after a Fable 5.2 check ("accept after changes", on pull request 253) and his rulings on it
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, for test installs and disposable test keys only, after an independent check and a delta check (Fable 5.2, on pull request 253) and the CTO's read of the whole. **Not reviewed by a cryptographer.** K-O2 stays open and is the CEO's; WB-09 blocks use with real mail
+- Author: drafter for the CTO (Opus 5.6), on the CTO's rulings of 2026-12-30. Changed the same day after a Fable 5.2 check ("accept after changes", on pull request 253) and his rulings on it
 - Spec sections changed: B3.1 (two rows), B5.1 "KeyBundle" (rules), B5.9 (one field)
 - Protected parts touched: B0.9, "the spool write order and EVP semantics (B5.3)": when the vault sends a `KeyBundle`, and that nothing answers it. No frame changes. How a pin arrives is B5.1 and E-1, which B0.9 does not list; it decides whom the edge trusts, so it is treated as protected. The bytes and the checks of SCR-049 stay
 - Invariants: INV-2, 5, 6, 7, 11 and 16 are applied. None is changed
@@ -624,7 +624,7 @@ When a client signs again is not set here; ADR-002 proposes after a third.
 
 ## Cards of part b
 
-Numbers are the CTO's to give. None is released by this text while it is proposed.
+Numbers are the CTO's to give. Each card is released by the CTO when it is written out.
 
 | Card | What |
 |---|---|
@@ -701,11 +701,11 @@ Part c: an alert and a receipt to the vault, a changed or reset AIK, a restored 
 - The memory of both programs with 250 waiting bundles at their largest.
 - That real certificates fit in 16,384 bytes: owed by SCR-049, decision 6.
 
-## Row for `docs/company/decisions.md`, if part b is accepted
+## Row for `docs/company/decisions.md`, part b
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| | SCR-004, part b, accepted, for test installs and disposable test keys only: the edge takes each account's AIK from `pins` in the signed configuration; the vault sends a KeyBundle only while that member has a live session, at the member's `Key/set` and at the first request with a token after each start of the link. **INV-11, the CTO's reading, told to the CEO:** no new exception; every send happens inside or beside a live session of that member and reads only that member's own stored bundle through `MessageStore::account(auth)`; `edge-spool` checks and stores it, one file for each account, which is also the mark; `edge-smtpd` checks again; a client signs for 83 days and more than 90 days ahead is refused; a damaged file is refused until the operator acts; the configuration's item limit goes from 512 to 2,048. | CTO, under the CEO's delegation | Without a pin and a bundle every message gets `451`. | All bundles after each `Welcome` (a new exception to INV-11); the AIK from the vault. | Each new member needs a signature and a restart. Without a usable bundle mail is answered `451` and goes back to its sender after some days, and nothing tells the member. Enrolment in test installs is the CEO's question (K-O2). The alert stays at the edge. 90 days rests on a proposed ADR. Not reviewed by a cryptographer. |
+| 2026-12-30 | SCR-004, part b, accepted, for test installs and disposable test keys only: the edge takes each account's AIK from `pins` in the signed configuration; the vault sends a KeyBundle only while that member has a live session, at the member's `Key/set` and at the first request with a token after each start of the link. **INV-11, the CTO's reading, told to the CEO:** no new exception; every send happens inside or beside a live session of that member and reads only that member's own stored bundle through `MessageStore::account(auth)`; `edge-spool` checks and stores it, one file for each account, which is also the mark; `edge-smtpd` checks again; a client signs for 83 days and more than 90 days ahead is refused; a damaged file is refused until the operator acts; the configuration's item limit goes from 512 to 2,048. | CTO, under the CEO's delegation | Without a pin and a bundle every message gets `451`. | All bundles after each `Welcome` (a new exception to INV-11); the AIK from the vault. | Each new member needs a signature and a restart. Without a usable bundle mail is answered `451` and goes back to its sender after some days, and nothing tells the member. Enrolment in test installs is the CEO's question (K-O2). The alert stays at the edge. 90 days rests on a proposed ADR. Not reviewed by a cryptographer. |
 
 ---
 
@@ -751,7 +751,7 @@ Part c: an alert and a receipt to the vault, a changed or reset AIK, a restored 
 
 | Part | What | Why in this place | What it needs first |
 |---|---|---|---|
-| **b** | **The keys of an account at the edge**, with pins from the signed configuration | Without a pin every message gets `451` (INV-16) | Written above, proposed |
+| **b** | **The keys of an account at the edge**, with pins from the signed configuration | Without a pin every message gets `451` (INV-16) | Written above, accepted |
 | **c** | **The way back, and pins that change.** A frame for the alert and a receipt to the vault; whether the edge's authority is known; a rotation and a reset of the AIK; a vault restored from an older backup (SCR-078, "Open: owed before real mail"); pins without a restart | Needed before real mail. Part b works without it in a test install | Part b. For pins that owners grant without a restart: WA-10 and WB-09, the CEO's |
 | **d** | **Opening a submission.** The bytes of the sealed submission (O-23), the public half of the submission key and its signature, the device's signature, the frames `0x14` and `0x94`, the checks 1 to 6, the device list at the edge, the mark of O7 | The send path. T24e | A way to open 50 MB in parts within B1.3 (SCR-005, "What this needs from other requests", 1), which is a cryptographer's choice; the right to an address (SCR-003); part b, because the device list is signed by the AIK |
 | **e** | **Ends and changes.** Records refused for ever, the life of an id, the 14 days, the return path, stops and suspensions, the snapshot or an answer to the Directory, `dir_key`, the domains for `edge-out` | Needed before real mail, not for the first message | The three redesigns named in `scr/README.md` |

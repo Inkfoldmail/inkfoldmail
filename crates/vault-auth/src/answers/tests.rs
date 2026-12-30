@@ -420,6 +420,7 @@ fn got(bytes: &[u8]) -> Got {
         AuthToCore::PasswordAnswer(response) => {
             Got::PasswordAnswer(Box::new(response.as_flattened().try_into().unwrap()))
         }
+        AuthToCore::Recovery(_) => panic!("no question is answered with it before T22d6"),
         AuthToCore::Wait(wait) => Got::Wait(wait.seconds),
         AuthToCore::Refused(code) => Got::Refused(code.into()),
     }

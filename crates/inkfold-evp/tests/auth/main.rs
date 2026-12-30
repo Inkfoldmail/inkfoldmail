@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
-//! The bytes of the frames between `vault-core` and `vault-auth` (SCR-064, decision 3), seen through the public
-//! interface only. Expected bytes, limits and answers are written out by hand from the text of the request.
+//! The bytes of the frames between `vault-core` and `vault-auth` (SCR-064, decision 3, and SCR-070, decision
+//! 11), seen through the public interface only. Expected bytes, limits and answers are written out by hand from the text of the request.
 
 mod bytes;
 mod fits;
@@ -28,8 +28,8 @@ const NOW: u64 = 1_798_502_400;
 const NOW_BYTES: &[u8] = &[0x80, 0xf0, 0xcb, 0xd9, 0x06];
 const LAST_BYTES: &[u8] = &[0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01];
 
-/// Each type with the smallest and the largest `len` of the table in SCR-064.
-const QUESTIONS: [(u8, usize, usize); 10] = [
+/// Each type with the smallest and the largest `len` of the tables in SCR-064 and SCR-070.
+const QUESTIONS: [(u8, usize, usize); 15] = [
     (0x31, 34, 43),
     (0x32, 17, 17),
     (0x33, 50, 59),
@@ -40,14 +40,20 @@ const QUESTIONS: [(u8, usize, usize); 10] = [
     (0x38, 82, 91),
     (0x39, 66, 75),
     (0x3a, 226, 235),
+    (0x3b, 50, 50),
+    (0x3c, 289, 289),
+    (0x3d, 65, 65),
+    (0x3e, 33, 33),
+    (0x3f, 289, 289),
 ];
-const ANSWERS: [(u8, usize, usize); 8] = [
+const ANSWERS: [(u8, usize, usize); 9] = [
     (0xb1, 80, 89),
     (0xb2, 49, 49),
     (0xb3, 1, 1),
     (0xb4, 90, 91),
     (0xb5, 321, 321),
     (0xb6, 65, 65),
+    (0xb7, 65, 65),
     (0xbe, 2, 3),
     (0xbf, 2, 2),
 ];
@@ -68,9 +74,9 @@ fn framed(kind: u8, body: &[&[u8]]) -> Vec<u8> {
 
 type Answer<T> = Result<Option<(T, usize)>, FrameError>;
 
-/// With the budgets that SCR-064 names: 239 bytes for a question, 325 for an answer.
+/// With the budgets of the requests: 293 bytes for a question (SCR-070), 325 for an answer (SCR-064).
 fn from_core(input: &[u8]) -> Answer<CoreToAuth> {
-    CoreToAuth::read(input, &mut Budget::new(239))
+    CoreToAuth::read(input, &mut Budget::new(293))
 }
 
 fn from_auth(input: &[u8]) -> Answer<AuthToCore<'_>> {

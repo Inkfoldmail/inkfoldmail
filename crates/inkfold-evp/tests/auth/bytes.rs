@@ -1,8 +1,9 @@
-//! What each frame looks like: the examples of SCR-064, and each frame at the ends of its `len`, both ways.
+//! What each frame looks like: the examples of SCR-064, the tables there and in SCR-070, and each frame at the ends of its `len`, both ways.
 
 use inkfold_evp::{
-    Access, AccessQuestion, AuthRefusal, AuthToCore, CoreToAuth, Device, FrameError, LoginFinish,
-    LoginStart, Pair, PasswordFinish, PasswordStart, RefreshQuestion, Uuid, Wait,
+    Access, AccessQuestion, AddDevice, AuthRefusal, AuthToCore, CoreToAuth, Device, Enrol,
+    FrameError, LoginFinish, LoginStart, Pair, PasswordFinish, PasswordStart, Recover, Recovery,
+    RefreshQuestion, RegisterStart, Uuid, Wait,
 };
 use zeroize::Zeroizing;
 
@@ -135,6 +136,92 @@ fn a_new_password_carries_the_token_and_its_message() {
     }
 }
 
+/// The parts of the messages below differ, so that their order shows. An upload has six.
+const UPLOAD: [[u8; 32]; 6] = [[1; 32], [2; 32], [3; 32], [4; 32], [5; 32], [6; 32]];
+
+#[test]
+fn register_start_says_whether_it_is_an_enrolment() {
+    for (first, byte) in [(false, 0), (true, 1)] {
+        question(
+            &CoreToAuth::RegisterStart(RegisterStart {
+                account: Uuid(ACCOUNT),
+                request: [1; 32],
+                first,
+            }),
+            [0, 0, 0, 50, 0x3b],
+            &[&ACCOUNT, &[1; 32], &[byte]],
+        );
+    }
+}
+
+#[test]
+fn enrol_is_the_ids_the_key_the_upload_and_the_recovery_key() {
+    question(
+        &CoreToAuth::Enrol(Enrol {
+            account: Uuid(ACCOUNT),
+            device: Uuid(DEVICE),
+            pubkey: TOKEN,
+            upload: Zeroizing::new(UPLOAD),
+            recovery: [7; 32],
+        }),
+        [0, 0, 1, 0x21, 0x3c],
+        &[&ACCOUNT, &DEVICE, &TOKEN, &UPLOAD.concat(), &[7; 32]],
+    );
+}
+
+#[test]
+fn add_device_is_the_ids_and_the_key() {
+    question(
+        &CoreToAuth::AddDevice(AddDevice {
+            account: Uuid(ACCOUNT),
+            device: Uuid(DEVICE),
+            pubkey: TOKEN,
+        }),
+        [0, 0, 0, 65, 0x3d],
+        &[&ACCOUNT, &DEVICE, &TOKEN],
+    );
+}
+
+#[test]
+fn find_recovery_is_a_key_alone() {
+    question(
+        &CoreToAuth::FindRecovery(TOKEN),
+        [0, 0, 0, 33, 0x3e],
+        &[&TOKEN],
+    );
+}
+
+#[test]
+fn recover_ends_with_the_hash_of_the_body() {
+    question(
+        &CoreToAuth::Recover(Recover {
+            account: Uuid(ACCOUNT),
+            device: Uuid(DEVICE),
+            pubkey: TOKEN,
+            upload: Zeroizing::new(UPLOAD),
+            body: [7; 32],
+        }),
+        [0, 0, 1, 0x21, 0x3f],
+        &[&ACCOUNT, &DEVICE, &TOKEN, &UPLOAD.concat(), &[7; 32]],
+    );
+}
+
+/// 48 zero bytes are "none yet" (SCR-070). They pass as they are.
+#[test]
+fn a_recovery_is_its_account_its_device_and_the_hash_of_its_body() {
+    for (device, body) in [(DEVICE, TOKEN), ([0; 16], [0; 32])] {
+        answer(
+            &AuthToCore::Recovery(Recovery {
+                account: Uuid(ACCOUNT),
+                device: Uuid(device),
+                body,
+            }),
+            [0, 0, 0, 65, 0xb7],
+            &[&ACCOUNT, &device, &body],
+        );
+    }
+}
+
 #[test]
 fn access_says_whose_the_token_is_and_what_it_may_do() {
     let access = |expires, from_login, first_use| {
@@ -230,6 +317,7 @@ fn a_refusal_is_its_code() {
         (AuthRefusal::Malformed, 4),
         (AuthRefusal::LoginFailed, 5),
         (AuthRefusal::NotFromLogin, 6),
+        (AuthRefusal::AlreadyStored, 7),
         (AuthRefusal::Failed, 9),
     ] {
         answer(&AuthToCore::Refused(code), [0, 0, 0, 2, 0xbf], &[&[byte]]);
@@ -273,13 +361,15 @@ fn a_frame_is_written_behind_what_the_buffer_holds() {
 fn a_buffer_with_room_for_the_largest_frame_does_not_grow() {
     let mut out = Vec::with_capacity(CoreToAuth::LARGEST_FRAME);
     let before = (out.as_ptr(), out.capacity());
-    let largest = CoreToAuth::PasswordFinish(PasswordFinish {
-        now: u64::MAX,
-        token: Zeroizing::new(TOKEN),
+    let largest = CoreToAuth::Enrol(Enrol {
+        account: Uuid(ACCOUNT),
+        device: Uuid(DEVICE),
+        pubkey: TOKEN,
         upload: Zeroizing::new([[1; 32]; 6]),
+        recovery: [2; 32],
     });
     largest.write(&mut out).unwrap();
     assert_eq!((out.as_ptr(), out.capacity()), before);
-    assert_eq!(out.len(), 239);
+    assert_eq!(out.len(), 293);
     assert!(from_core(&out).is_ok_and(|frame| frame.is_some()));
 }

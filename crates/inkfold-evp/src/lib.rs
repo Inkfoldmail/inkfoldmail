@@ -26,8 +26,9 @@ mod start;
 
 pub use arriving::Arriving;
 pub use auth::{
-    Access, AccessQuestion, AuthRefusal, AuthToCore, CoreToAuth, Device, LoginFinish, LoginStart,
-    Pair, PasswordFinish, PasswordStart, RefreshQuestion, Wait,
+    Access, AccessQuestion, AddDevice, AuthRefusal, AuthToCore, CoreToAuth, Device, Enrol,
+    LoginFinish, LoginStart, Pair, PasswordFinish, PasswordStart, Recover, Recovery,
+    RefreshQuestion, RegisterStart, Wait,
 };
 pub use frame::{
     Ack, AuditHead, Budget, Deliver, DeliverPiece, EdgeToVault, FrameError, Hello, KeyBundle,

@@ -133,8 +133,8 @@ card's own branch and arrives here when that card merges.
 | [T20c3](../plan/tasks/T20.md) | upload and download over HTTP | `140-t20c3-transfers` | 110 | open (110) |
 | [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP | none | none | waits for T20c3, T20b and `tokio-tungstenite` at G3; its piece for the web page also for SCR-066 and SCR-082 |
 | [T20c5](../plan/tasks/T20.md) | TLS and where it listens (outline) | none | none | waits for T27c and T38 |
-| [T20d1](../plan/tasks/T20.md) | `vault-core` starts: databases, reserve file, health; serves no account | none | none | not released; waits for T01h2 and T27c2 |
-| [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | none | none | not released; waits for T20d1, T15b1, T17a, T17b4 and T32b2 |
+| [T20d1](../plan/tasks/T20.md) | `vault-core` starts: databases, reserve file, health; serves no account | none | none | not released; waits for T01h2, T27c2 and T15b1, and its sweep for a call that lists the accounts (no card yet) |
+| [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | none | none | not released; waits for T20d1, T15b1, T17a, T17b3, T17b4 and T32b2 |
 | [T20d3](../plan/tasks/T20.md) | the clients in `vault-core` (outline) | none | none | not released; waits for T20d1, T20c5, T22d4, T18b2 and T32b2 |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | [T22a](../plan/tasks/T22.md) | the check of a DPoP proof, and the replay cache | `72-t22a-dpop` | 42 | merged (42) |

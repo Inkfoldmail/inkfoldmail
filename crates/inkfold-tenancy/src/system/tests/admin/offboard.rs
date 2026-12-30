@@ -198,7 +198,7 @@ fn offboarding_ends_every_way_in_and_leaves_the_mailbox_and_a_waiting_limit() {
     assert_eq!(log(&db), [told(ANNA, "offboardingStarted", BEN, &[])]);
     let page = scope.log(None, 1, None).unwrap();
     assert_eq!(page.list[0].action, "offboardingStarted");
-    assert!(contents(&mail) == before);
+    assert!(contents(&mail) == before, "a mailbox file changed");
 
     // No way back.
     let state = Some(AccountState::Active);

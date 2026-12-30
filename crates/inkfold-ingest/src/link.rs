@@ -186,6 +186,10 @@ async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice)>(
             talk.look_at_migration()?;
             match arrived.frame {
                 EdgeToVault::Hello(_) => return Err(End::SecondHello),
+                // The sender in `vault-core` (card T25c) takes them. Until then the link refuses them, as an unknown type.
+                EdgeToVault::OutStore(_) | EdgeToVault::OutStatus(_) => {
+                    return Err(End::Refused(FrameError::UnknownType));
+                }
                 EdgeToVault::Ping => talk.pong_owed = true,
                 EdgeToVault::SubmissionKey(key) => port.submission_key(key.signed),
                 EdgeToVault::AuditHead(newest) => port.audit_head(newest),

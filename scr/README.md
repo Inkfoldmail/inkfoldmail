@@ -115,3 +115,5 @@ Anything the author could not settle, each with a recommendation.
 ```
 
 [SCR-097](097-edge-out-store-bytes.md) (B5.3, B5.4, B7, B2.3, B3.1, B4: the store of `edge-out` on disk, its bytes and the order of its syncs) is accepted by the CTO under the CEO's delegation on 2026-12-29. Its point O2, a delivery id for recipients inside the install, is not part of that and stays open. Not reviewed by a cryptographer.
+
+[SCR-098](098-smtp-client-dialogue.md) (B5.4, B4, Appendix A: one SMTP dialogue as a client, what each reply means and what the client never does) is accepted by the CTO under the CEO's delegation on 2026-12-29. Plain text after a refused `STARTTLS` or a failed handshake is the CEO's question, is not part of that and stays open. Not reviewed by a human.

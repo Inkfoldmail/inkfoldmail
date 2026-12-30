@@ -154,7 +154,7 @@ fn inv_5_a_first_frame_is_refused_in_order() {
         (&[2, 0, 0, 0], Length),
         (&[0, 0, 0, 1, 0x01], Length),
         (&[0, 0, 0, 5, 0x01], Length),
-        (&[0, 0, 0, 2, 0x03], UnknownType),
+        (&[0, 0, 0, 2, 0x0a], UnknownType),
         (&[0, 0, 0, 2, 0x00], UnknownType),
         (&[0, 0, 0, 2, 0x81, 1], WrongDirection),
         (&[0, 0, 0, 1, 0x06], WrongFirst),

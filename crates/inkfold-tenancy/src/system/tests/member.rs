@@ -92,10 +92,12 @@ fn stop(
     web: &[DeviceId],
 ) -> Result<Vec<Revocation>, AdminError> {
     let mut found = None;
-    scope.revoke(ids, in_account_db, web, |outcomes| {
-        found = Some(outcomes.to_vec());
-        true
-    })?;
+    scope
+        .revoke(ids, in_account_db, web, |outcomes| {
+            found = Some(outcomes.to_vec());
+            true
+        })?
+        .unwrap();
     Ok(found.unwrap())
 }
 
@@ -355,6 +357,37 @@ fn what_belongs_to_the_web_does_not_count_and_can_be_revoked() {
     assert_eq!(stop(&anna(&db), &[ANNAS], &[], &[]), Ok(vec![Revoked]));
 }
 
+/// No app is left, and the web device calls. It goes all the same; the same device as an app would stay.
+#[test]
+fn a_web_device_is_revoked_also_with_no_app_left() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    revoke(&db, ANNAS);
+    let scope = MemberScope::new(&db, ANNA, ANNAS_OTHER);
+    let app = unchanged(&dir, || stop(&scope, &[ANNAS_OTHER], &[], &[]));
+    assert_eq!(app, Ok(vec![Revocation::LastDevice]));
+    let web = stop(&scope, &[ANNAS_OTHER], &[], &[ANNAS_OTHER]);
+    assert_eq!(web, Ok(vec![Revocation::Revoked]));
+    assert!(revoked(&db, ANNAS_OTHER));
+}
+
+#[test]
+fn a_call_revokes_at_most_256_ids() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let mut ids = vec![UNKNOWN; 255];
+    ids.push(ANNAS_OTHER);
+    let mut more = ids.clone();
+    more.push(ANNAS_OTHER);
+    let refused = unchanged(&dir, || {
+        anna(&db).revoke(&more, &[], &[], |_| unreachable!("no answer is written"))
+    });
+    assert_eq!(refused, Ok(Err(JoinRefusal::Shape)));
+    let mut expected = vec![Revocation::NotFound; 255];
+    expected.push(Revocation::Revoked);
+    assert_eq!(stop(&anna(&db), &ids, &[], &[]), Ok(expected));
+}
+
 /// Without this, a member's last working device could go because of a row that is no device.
 #[test]
 fn a_damaged_id_is_no_device_that_is_left() {
@@ -573,7 +606,17 @@ fn act(dir: &Path, call: &str, step: &mut dyn FnMut()) -> SystemDb {
     if call == "revoke" {
         let ids = [ANNAS_OTHER, NEW];
         scope
-            .revoke_in_steps(&ids, &[NEW], &[], |_| true, step)
+            .revoke_in_steps(
+                &ids,
+                &[NEW],
+                &[],
+                |outcomes| {
+                    assert_eq!(outcomes, [Revocation::Revoked; 2]);
+                    true
+                },
+                step,
+            )
+            .unwrap()
             .unwrap();
         return db;
     }
@@ -639,6 +682,12 @@ fn a_crash_at_any_step_leaves_a_whole_call_or_none() {
                 } else {
                     assert!(all(&db) == before, "{at}");
                 }
+                drop(db);
+                // Made again, it ends as an unbroken one, whether it was there or not.
+                let again = all(&act(&dir.0, call, &mut || {}));
+                let whole = Dir::new();
+                drop(people(&whole));
+                assert!(again == all(&act(&whole.0, call, &mut || {})), "{at}");
                 continue;
             }
             // The third step comes after the commit of the order.

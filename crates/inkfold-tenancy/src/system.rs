@@ -1,10 +1,10 @@
 //! `system.db`: whose a device is, what its account may do, and the one write that a reused refresh token
 //! needs (SCR-063, card T32c1); the orders that touch two databases, the audit chain and the submission keys
 //! (SCR-072, card T32c2); what administration may do (SCR-073, card T32c3); the install, invites and new devices
-//! (SCR-070, card T32c5).
+//! (SCR-070, card T32c5); a member's own aliases and devices (SCR-072, card T32c4).
 //!
-//! No caller gets a connection, and no function takes SQL. Only [`AdminScope`], [`InviteScope`], [`Joining`] and
-//! [`Founding`] take an account id, and only a [`NewInvite`] has a login.
+//! No caller gets a connection, and no function takes SQL. Only [`AdminScope`], [`MemberScope`], [`InviteScope`],
+//! [`Joining`] and [`Founding`] take an account id, and only a [`NewInvite`] has a login.
 
 use std::fmt::{self, Write as _};
 use std::fs;
@@ -316,7 +316,7 @@ impl SystemDb {
     /// refresh token. There is no caller at that moment: a refresh carries no access token, and the check of
     /// the request gives *reused* in place of one. No code that has a caller, a JMAP method included, may
     /// name [`ReusedDevice`] (SCR-063, Change 2). A member who revokes a device of their own comes another
-    /// way, which is not built yet (card T32, OP-14).
+    /// way: [`MemberScope::revoke`].
     ///
     /// # Errors
     ///

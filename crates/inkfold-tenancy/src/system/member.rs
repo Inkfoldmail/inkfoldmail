@@ -7,7 +7,12 @@ use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::intent::Held;
 use super::lock;
-use super::{AccountId, AdminError, AdminScope, Applied, DeviceId, Order, SystemDb, SystemError};
+use super::{
+    AccountId, AdminError, AdminScope, Applied, DeviceId, JoinRefusal, Order, SystemDb, SystemError,
+};
+
+/// The most ids that one call revokes (the CTO's ruling on the review). Each reads the account's devices again.
+const REVOKED: usize = 256;
 
 /// `system.db` for one call of a member. `vault-core` makes it for the account and the device of the checked token, and
 /// gives it to the handler, which can reach nothing else of the database.
@@ -164,6 +169,8 @@ impl<'a> MemberScope<'a> {
     /// `web` are the ids of the web device and the remembered browsers, if there are any. None of them can approve a
     /// device, so none counts as one that is left (SCR-071, decision 7). They themselves can always be revoked.
     ///
+    /// More than 256 `ids` are refused as [`JoinRefusal::Shape`] before anything is read, and `answer` is not called.
+    ///
     /// `answer` gets what became of each, in the order given, before the commit. If it gives `false`, nothing is
     /// changed. It must not call a function that writes `system.db`, which this call has locked. The caller holds the
     /// lock for the account (SCR-071, decision 5).
@@ -178,7 +185,7 @@ impl<'a> MemberScope<'a> {
         in_account_db: &[DeviceId],
         web: &[DeviceId],
         answer: impl FnOnce(&[Revocation]) -> bool,
-    ) -> Result<(), AdminError> {
+    ) -> Result<Result<(), JoinRefusal>, AdminError> {
         self.revoke_in_steps(ids, in_account_db, web, answer, &mut || {})
     }
 
@@ -190,7 +197,10 @@ impl<'a> MemberScope<'a> {
         web: &[DeviceId],
         answer: impl FnOnce(&[Revocation]) -> bool,
         step: &mut dyn FnMut(),
-    ) -> Result<(), AdminError> {
+    ) -> Result<Result<(), JoinRefusal>, AdminError> {
+        if ids.len() > REVOKED {
+            return Ok(Err(JoinRefusal::Shape));
+        }
         let mut writer = lock(&self.db.writer);
         let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
         self.caller(&transaction)?;
@@ -206,7 +216,7 @@ impl<'a> MemberScope<'a> {
         step();
         transaction.commit()?;
         step();
-        Ok(())
+        Ok(Ok(()))
     }
 
     fn revoke_one(

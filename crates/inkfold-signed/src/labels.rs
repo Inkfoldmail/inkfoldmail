@@ -1,8 +1,8 @@
 //! The only registry of labels (spec B6.2). A label is its ASCII bytes, with no terminator and no
 //! length prefix. The card that first needs another label adds it here and to the test.
 //!
-//! Each label has one role: the start of associated data or signed bytes, an HKDF `info`, an HPKE `info`, or a hash
-//! context. As an `info` or a context it is the whole input (SCR-007, Change 6). The comment of each says which. The
+//! Each label has one role: the start of associated data, signed bytes or hashed bytes, an HKDF `info`, an HPKE `info`,
+//! or a hash context. As an `info` or a context it is the whole input (SCR-007, Change 6). The comment of each says which. The
 //! first role has the type [`Label`], and the others are plain text, so that [`crate::fields`] does not take them.
 
 /// A label that stands before fields (spec B6.12, [`crate::fields`]). A card that defines such an object adds its label
@@ -64,6 +64,33 @@ pub const KEYBUNDLE: Label = Label("inkfoldmail/v1/sig/keybundle");
 /// The start of the signed bytes of an edge seal (SCR-089, decision 2). Only [`crate::seal`] signs or checks with it, so
 /// no other crate can sign a text of its own as a seal.
 pub(crate) const EDGE_SEAL_SIG: Label = Label("inkfoldmail/v1/sig/edge-seal");
+
+/// HKDF `info` of the seed of an invite's key (SCR-070, decision 1).
+pub const INVITE_SIG: &str = "inkfoldmail/v1/invite/sig";
+
+/// The start of the signed bytes of an enrolment binding (SCR-070, decision 6).
+pub const ENROLMENT_BINDING: Label = Label("inkfoldmail/v1/sig/enrolment-binding");
+
+/// The start of the signed bytes of an install descriptor (SCR-070, decision 2).
+pub const INSTALL_DESCRIPTOR: Label = Label("inkfoldmail/v1/sig/install-descriptor");
+
+/// HKDF `info` of the seed of a device link's key (SCR-071, decision 1).
+pub const LINK_SIG: &str = "inkfoldmail/v1/link/sig";
+
+/// HPKE `info` of the ARK that a trusted device seals to a new one (SCR-071, decision 4).
+pub const LINK_HANDOVER: &str = "inkfoldmail/v1/link/handover";
+
+/// The start of the hashed bytes of a link's commitment (SCR-071, decision 2).
+pub const LINK_COMMIT: Label = Label("inkfoldmail/v1/link/commit");
+
+/// The start of the hashed bytes behind a link's six digits (SCR-071, decision 3).
+pub const LINK_CODE: Label = Label("inkfoldmail/v1/link/code");
+
+/// The start of the signed bytes of a new device's hand-over (SCR-071, decision 3).
+pub const LINK_HANDOVER_SIG: Label = Label("inkfoldmail/v1/sig/link-handover");
+
+/// The start of the signed bytes of the approval of a link (SCR-071, decision 4).
+pub const LINK_APPROVAL: Label = Label("inkfoldmail/v1/sig/link-approval");
 
 #[cfg(test)]
 mod tests;

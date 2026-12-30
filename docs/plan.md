@@ -187,7 +187,7 @@ card's own branch and arrives here when that card merges.
 | [T25a](../plan/tasks/T25.md) | `EmailSubmission/get` and `/set` | none | none | waits for T16c5 and T19 |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | `186-t25b1-submission-row` | 158 | merged (158) |
 | [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | waits for T16c5 |
-| [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for T25b2 and T17 |
+| [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for T25b2, T17, T32c6 and the card that writes `outbound_store` (open in T32c6) |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms | none | none | needed before real mail; not drafted |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | `184-t26a-push-queue` | 154 | merged (154) |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |

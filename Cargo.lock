@@ -1044,6 +1044,8 @@ dependencies = [
 name = "edge-gate"
 version = "0.0.0"
 dependencies = [
+ "inkfold-config",
+ "inkfold-obs",
  "proptest",
  "rustix",
  "tokio",
@@ -2118,7 +2120,12 @@ dependencies = [
 name = "inkfold-testkit"
 version = "0.0.0"
 dependencies = [
+ "ed25519-dalek",
+ "inkfold-authsvc",
+ "inkfold-config",
+ "inkfold-tenancy",
  "proptest",
+ "sha2 0.11.3",
 ]
 
 [[package]]

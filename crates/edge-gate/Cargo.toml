@@ -5,11 +5,13 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+inkfold-config = { path = "../inkfold-config" }
+inkfold-obs = { path = "../inkfold-obs" }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "net", "rt", "time"] }
 
-# Only for the clock of the limits, which macOS does not have.
+# `time` for the clock of the limits, `thread` to give up the capability. macOS has neither.
 [target.'cfg(target_os = "linux")'.dependencies]
-rustix = { version = "=1.1.6", default-features = false, features = ["time"] }
+rustix = { version = "=1.1.6", default-features = false, features = ["thread", "time"] }
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

@@ -1,8 +1,11 @@
 //! The life of the process between "the configuration is verified" and "the process ends" (card T15g1): it opens the
-//! spool once, serves it, and says how the process has to end. It never tries again: that is the supervisor's.
+//! spool once, serves it, hands what is stored to the vault meanwhile (card T15g3a), and says how the process has to
+//! end. It never tries again: that is the supervisor's.
 
 use std::collections::BTreeMap;
 use std::convert::Infallible;
+use std::future::pending;
+use std::hash::{BuildHasher, Hasher, RandomState};
 use std::io;
 use std::os::unix::net::UnixListener as Socket;
 use std::path::PathBuf;
@@ -10,19 +13,40 @@ use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
+use inkfold_evp::{FRAME, FrameError, HANDSHAKE, PING_EVERY, SILENT};
 use inkfold_obs::{error, info, warn};
 use inkfold_spool::{Error, Spool, VspHeader};
 use tokio::net::UnixListener;
 use tokio::runtime::Builder;
-use tokio::select;
 use tokio::time::sleep;
+use tokio::{select, spawn};
 
+use crate::attempts::{self, Connect, keep_up};
+use crate::link::{self, Link, Times};
+use crate::port::{self, OFFERED, SpoolPort};
 use crate::receive::{self, Ended, listen};
 use crate::stop::{Stop, end_process, exit};
 use crate::store::{Files, Store};
 
-/// How often [`run`] looks for a call that hangs.
-const LOOK: Duration = Duration::from_secs(10);
+/// The times that [`run`] uses. They are constants and no settings (SCR-055, section 5).
+const PACE: Pace = Pace {
+    look: Duration::from_secs(10),
+    handshake: HANDSHAKE,
+    link: Times {
+        frame: FRAME,
+        ping_every: PING_EVERY,
+        silent: SILENT,
+    },
+};
+
+#[derive(Clone, Copy)]
+struct Pace {
+    /// How often to look for a call that hangs.
+    look: Duration,
+    /// For [`keep_up`].
+    handshake: Duration,
+    link: Times,
+}
 
 /// Everything that the caller chooses. There is no default for any of it.
 pub struct Settings {
@@ -48,12 +72,16 @@ pub enum End {
 /// Opens the spool, serves it until it stops or `quit` ends, and logs why if it does not start. Blocks. `socket` is
 /// called once the lock of the spool is held, so it may remove a file that a crash left. Only the first call in a
 /// process opens the spool, and the lock is held until the process ends.
+///
+/// From the moment the listener stands, `connect` is asked for connections to the vault. **What the vault has
+/// acknowledged is deleted.** A record that is on its way at the end goes again at the next start.
 pub fn run(
     settings: Settings,
     socket: impl FnOnce() -> io::Result<Socket>,
+    connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
-    run_with(settings, Files, LOOK, socket, quit)
+    run_with(settings, Files, PACE, socket, connect, quit)
 }
 
 /// Ends the process. The caller does not return from `main` instead.
@@ -64,29 +92,116 @@ pub fn finish(end: End) -> ! {
     }
 }
 
-/// [`run`] with the store and the time between two looks, which the tests choose.
+/// [`run`] with the store and the times, which the tests choose.
 fn run_with<S: Store>(
     settings: Settings,
     store: impl FnOnce(&'static Spool) -> S,
-    look: Duration,
+    pace: Pace,
     socket: impl FnOnce() -> io::Result<Socket>,
+    connect: impl Connect + Send + 'static,
     quit: impl Future<Output = ()>,
 ) -> End {
     let Some(spool) = open(&settings) else {
         return End::NotStarted;
     };
+    let stop = Stop::new();
     let calls = Arc::<Calls>::default();
-    let store = Arc::new(Timed {
+    let port = SpoolPort::new(spool, stop.clone(), Arc::clone(&calls), log_port);
+    let port = Arc::new(port);
+    let listed = Arc::clone(&port);
+    let work = async move { listed.work().await };
+    let stored = Arc::clone(&port);
+    let store = Timed {
         store: store(spool),
-        calls: Arc::clone(&calls),
-    });
-    match serve(settings, store, &calls, look, socket, quit) {
+        calls,
+        committed: move || stored.stored(),
+    };
+    let mut link = Link::new(OFFERED, seed(), pace.link);
+    let link =
+        async move { keep_up(&mut link, &connect, &*port, pace.handshake, &log_attempts).await };
+    end(serve(
+        settings,
+        store,
+        pace.look,
+        &stop,
+        (link, work),
+        socket,
+        quit,
+    ))
+}
+
+fn end(served: io::Result<Ended>) -> End {
+    match served {
         Ok(Ended::Stopped) => End::Stopped,
         Ok(Ended::Quit) => End::Quit,
         Err(error) => {
             error!("the listener does not start", os_error = os_error(&error));
             End::NotStarted
         }
+    }
+}
+
+/// Differs from one start of the process to the next (SCR-043, "The caller on the edge", 1). It is no secret.
+fn seed() -> u64 {
+    RandomState::new().build_hasher().finish()
+}
+
+/// For the operator. Must not block or panic, as [`log_port`].
+fn log_attempts(notice: attempts::Notice) {
+    match notice {
+        attempts::Notice::OtherVersion { ours, vault } => error!(
+            "the vault speaks another version of the link",
+            ours = ours,
+            vault = vault
+        ),
+        attempts::Notice::Ended(ended) => {
+            if let Some(reason) = reason(ended.why) {
+                warn!(
+                    "the link has ended",
+                    reason = reason,
+                    not_in_flight = ended.not_in_flight
+                );
+            }
+        }
+        attempts::Notice::NoAnswer => {
+            warn!("four records have waited an hour for their answer");
+        }
+        attempts::Notice::MayBeBad(records) => warn!(
+            "records may be bad, or too long for the link",
+            records = records
+        ),
+    }
+}
+
+/// None for a stop of the spool: [`Stop::raise`] has written the one report.
+fn reason(why: link::End) -> Option<&'static str> {
+    Some(match why {
+        link::End::Closed => "Closed",
+        link::End::Refused(FrameError::Length) => "Length",
+        link::End::Refused(FrameError::UnknownType) => "UnknownType",
+        link::End::Refused(FrameError::WrongDirection) => "WrongDirection",
+        link::End::Refused(FrameError::WrongFirst) => "WrongFirst",
+        link::End::Refused(FrameError::Order) => "Order",
+        link::End::Refused(FrameError::Body) => "Body",
+        link::End::Refused(FrameError::OverBudget) => "OverBudget",
+        link::End::Stalled => "Stalled",
+        link::End::Unfinished => "Unfinished",
+        link::End::EarlyAnswer => "EarlyAnswer",
+        link::End::SpoolStopped => return None,
+        link::End::SecondWelcome => "SecondWelcome",
+        link::End::Silent => "Silent",
+        link::End::Stuck => "Stuck",
+    })
+}
+
+fn log_port(notice: port::Notice) {
+    match notice {
+        port::Notice::Damaged => error!("a stored record is damaged"),
+        port::Notice::Missing => error!("the file of a stored record is gone"),
+        port::Notice::Unsendable => error!("a stored record cannot be sent"),
+        port::Notice::NotRead => error!("the disk does not give a record"),
+        port::Notice::NotListed => error!("the spool cannot be listed"),
+        port::Notice::NotDeleted => error!("a delivered record cannot be deleted"),
     }
 }
 
@@ -148,30 +263,46 @@ fn os_error(error: &io::Error) -> i32 {
     error.raw_os_error().unwrap_or(0)
 }
 
-fn serve<S: Store>(
+/// `link` is [`keep_up`] and [`SpoolPort::work`]. They start once the listener stands.
+fn serve<S: Store, F: Fn() + Send + Sync + 'static>(
     settings: Settings,
-    store: Arc<S>,
-    calls: &Calls,
+    store: Timed<S, F>,
     look: Duration,
+    stop: &Stop,
+    link: (
+        impl Future<Output: Send> + Send + 'static,
+        impl Future<Output: Send> + Send + 'static,
+    ),
     socket: impl FnOnce() -> io::Result<Socket>,
     quit: impl Future<Output = ()>,
 ) -> io::Result<Ended> {
     let socket = socket()?;
     // Tokio asserts it in a debug build. In a release build a blocking socket would hold up everything.
     socket.set_nonblocking(true)?;
-    // One thread: it only moves frames, since every message has its own.
+    // One thread: it only moves frames, since every message has its own, and so has every call of the link.
     let runtime = Builder::new_current_thread().enable_all().build()?;
+    let calls = Arc::clone(&store.calls);
     let ended = runtime.block_on(async {
         let listener = UnixListener::from_std(socket)?;
         select! {
-            ended = listen(listener, store, settings.listener, Stop::new(), quit) => Ok(ended),
-            // It never ends, so `listen` always runs to its own end.
-            never = watch(calls, settings.slow_call, look) => match never {},
+            ended = listen(listener, Arc::new(store), settings.listener, stop.clone(), quit) => Ok(ended),
+            // These never end, so `listen` always runs to its own end.
+            never = watch(&calls, settings.slow_call, look) => match never {},
+            never = stop_after(link.0, stop) => match never {},
+            never = stop_after(link.1, stop) => match never {},
         }
     });
     // Not dropped: that would wait for calls that may hang on the disk.
     runtime.shutdown_background();
     ended
+}
+
+/// Runs a part of the link. However it ends, that is a stop: the spool has stopped, or the part has a fault.
+async fn stop_after(part: impl Future<Output: Send> + Send + 'static, stop: &Stop) -> Infallible {
+    // A task, so that a panic ends here and does not unwind through the runtime.
+    spawn(part).await.ok();
+    stop.raise();
+    pending().await
 }
 
 /// Reports once that calls hang, and once that none does any more.
@@ -235,12 +366,14 @@ impl Calls {
 }
 
 /// A store whose calls are timed. An undo is no call of [`Store`], so one that hangs is not seen.
-struct Timed<S> {
+struct Timed<S, F> {
     store: S,
     calls: Arc<Calls>,
+    /// Called after each commit, also after one that failed.
+    committed: F,
 }
 
-impl<S: Store> Store for Timed<S> {
+impl<S: Store, F: Fn() + Send + Sync + 'static> Store for Timed<S, F> {
     type Message = S::Message;
     type Writer = S::Writer;
 
@@ -261,7 +394,9 @@ impl<S: Store> Store for Timed<S> {
     }
 
     fn commit(&self, message: Self::Message) -> Result<(), Error> {
-        self.calls.time(|| self.store.commit(message))
+        let ended = self.calls.time(|| self.store.commit(message));
+        (self.committed)();
+        ended
     }
 
     fn has_stopped(&self) -> bool {
@@ -270,4 +405,4 @@ impl<S: Store> Store for Timed<S> {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

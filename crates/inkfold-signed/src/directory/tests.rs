@@ -543,6 +543,11 @@ fn each_bound_of_the_decision() {
     let other = directory(T + 301, T + 1, [7; 16]);
     let refused = decide(other, None, &INSTALL, at(T)).err();
     assert_eq!(refused, Some(Refusal::OtherInstall));
+    // One that differs in the last byte alone.
+    let mut near = INSTALL;
+    near[15] ^= 1;
+    let refused = decide(directory(T, T + 1, near), None, &INSTALL, at(T)).err();
+    assert_eq!(refused, Some(Refusal::OtherInstall));
     let ahead = directory(T + 1_000, T + 2_000, INSTALL);
     let refused = decided((T + 301, T + 1), Some(&ahead), at(T));
     assert_eq!(refused, Some(Refusal::FromTheFuture));
@@ -660,6 +665,23 @@ fn table_of_addresses() -> Vec<(Vec<u8>, &'static str, Option<String>)> {
     for byte in [0, 0x7f, 0x80] {
         table.push((vec![b'a', byte], "example.com", None));
     }
+    // Every byte, alone and behind a `+`. The allowed ones are written out from SCR-088, decision 2.
+    let allowed =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789.!#$%&'*+-/=?^_`{|}~";
+    for byte in 0..=u8::MAX {
+        let good = allowed.contains(char::from(byte));
+        let alone = char::from(byte).to_ascii_lowercase();
+        table.push((
+            vec![byte],
+            "example.com",
+            (good && byte != b'+').then(|| format!("{alone}@example.com")),
+        ));
+        table.push((
+            [&b"alice+"[..], &[byte]].concat(),
+            "example.com",
+            good.then(|| "alice@example.com".into()),
+        ));
+    }
     table
 }
 
@@ -702,6 +724,31 @@ fn the_table_of_addresses() {
         let made = row_key(&DIR_KEY, &DOMAINS, &local, domain);
         let plus = local.contains(&b'+');
         assert_eq!(made, expected.filter(|_| !plus), "{name}");
+    }
+}
+
+/// The rows and `dir_key` lie behind the names, so their place moves with the length of the names.
+#[test]
+fn the_lookup_finds_the_rows_behind_names_of_any_length() {
+    for (count, length) in [(1, 2), (1, 252), (20, 2), (20, 252)] {
+        let names = many_names(count, length);
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        let account = |number: usize| [u8::try_from(number).unwrap() + 1; 16];
+        let row = |(number, name): (usize, &&str)| Row {
+            hmac_addr: row_key(&DIR_KEY, &names, b"a", name.as_bytes()).unwrap(),
+            account: account(number),
+        };
+        let rows: Vec<_> = names.iter().enumerate().map(row).collect();
+        let read = read_all(&written(&names, &rows).unwrap()).ok().unwrap();
+        let Ok(Decision::Take(current)) = decide(read, None, &INSTALL, now(0)) else {
+            panic!("not taken")
+        };
+        for (number, name) in names.iter().enumerate() {
+            let find = |local| current.find(local, name.as_bytes(), now(0));
+            let what = format!("name {number} of {count} with {length} bytes");
+            assert!(find(b"a") == Answer::Account(account(number)), "{what}");
+            assert!(find(b"b") == Answer::Unknown, "{what}");
+        }
     }
 }
 

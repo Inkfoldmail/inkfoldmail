@@ -408,7 +408,9 @@ impl Current {
         let Some(address) = normal_form(names, local, domain) else {
             return Answer::Unknown;
         };
-        let hmac_addr = hmac_addr(&container[dir_key.clone()], &address);
+        let mut key = Zeroizing::new([0; 32]);
+        key.copy_from_slice(&container[dir_key.clone()]);
+        let hmac_addr = hmac_addr(&key, &address);
         let (rows, _) = container[entries.clone()].as_chunks::<ROW>();
         // An `hmac_addr` is no secret (SCR-088, decision 1).
         match rows.binary_search_by(|row| row[..32].cmp(&hmac_addr)) {
@@ -464,8 +466,8 @@ fn normal_form<'a>(
     Some(address)
 }
 
-/// HMAC-SHA256 under `dir_key`, which has 32 bytes, over the label and `LP(address)`.
-fn hmac_addr(dir_key: &[u8], address: &[u8]) -> [u8; 32] {
+/// HMAC-SHA256 under `dir_key` over the label and `LP(address)`.
+fn hmac_addr(dir_key: &[u8; 32], address: &[u8]) -> [u8; 32] {
     // RFC 2104 fills a short key up with zeros to the block of the hash. A key of that width is taken by a function that
     // cannot fail, so there is no error that somebody could take for an unknown address.
     let mut block = Zeroizing::new([0; 64]);

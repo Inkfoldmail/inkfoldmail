@@ -146,7 +146,7 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 >
 > If an account file cannot be read and something is to be migrated, or if a copy fails its check, the start stops, and the error names the account by its id. No other output of the start names one: an unreadable file that stops nothing is only counted.
 
-*Amendment of 2026-12-30 to step 5 (ruled by the CTO, 2026-12-30): at closing, the folder is renamed to the time of its closing, with the same suffix if that name is taken, in one rename followed by a sync of `/data/snapshots`.*
+*Amendment of 2026-12-30 to steps 3 and 5 (ruled by the CTO, 2026-12-30): at closing, the folder is renamed to the time of its closing, with the same suffix if that name is taken, in one rename followed by a sync of `/data/snapshots`.*
 
 - **That one id is the CTO's reading of question A, not the CEO's words.** The question as he answered it (change 7) speaks neither of "numbers only" nor of an id. The reading: numbers only, and besides them the id of the account in the error that stops the start, because a person has to find that file.
 - **B3.2, step 3, becomes:** "Vault: `vault-core` checks, copies and migrates `system.db` and the account databases, and shows it in `/healthz`; `vault-auth` does so for `auth.db` → `vault-auth` → `vault-core` listens. No account is served until it has been migrated."

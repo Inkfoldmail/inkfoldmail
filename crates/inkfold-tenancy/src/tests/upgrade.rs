@@ -3,6 +3,9 @@
 
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::Path;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use super::account::{FILES, TABLES, at_version_1};
 use super::crash::{abort_at, child, stopped};
@@ -105,7 +108,21 @@ impl Data {
     }
 
     fn start(&self, now: i64) -> Result<Upgraded, UpgradeError> {
-        self.run(now, &mut |_| {})
+        self.start_with(now, &FILES)
+    }
+
+    /// On its own thread, so that a start that never ends, as in a search for a free name, fails the test.
+    fn start_with(&self, now: i64, files: &[&'static str]) -> Result<Upgraded, UpgradeError> {
+        let (data, files) = (self.path(), list(files));
+        let (send, answer) = mpsc::channel();
+        thread::spawn(move || {
+            let paths = |AccountId(id): &AccountId| path_in(&data, id[0]);
+            let report = upgrade_all(&data, &paths, &files, now, &mut |_, _| {});
+            send.send(report).ok();
+        });
+        answer
+            .recv_timeout(Duration::from_secs(60))
+            .expect("the start did not end, or panicked")
     }
 
     fn sets(&self) -> Vec<String> {
@@ -145,6 +162,37 @@ impl Data {
         all.extend((1..=3).map(|n| content(&open_database(&self.database(n)).unwrap())));
         all
     }
+}
+
+/// A folder with this mode until the value goes, also on a panic: a folder left locked cannot be deleted.
+struct Mode<'a>(&'a Path);
+
+impl<'a> Mode<'a> {
+    fn new(folder: &'a Path, mode: u32) -> Self {
+        fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+        Self(folder)
+    }
+}
+
+impl Drop for Mode<'_> {
+    fn drop(&mut self) {
+        fs::set_permissions(self.0, fs::Permissions::from_mode(0o700)).ok();
+    }
+}
+
+/// Whether a folder's mode stops this user. It does not stop root, and a test that needs it then says so and
+/// ends.
+fn modes_hold(dir: &Dir) -> bool {
+    let folder = dir.file("probe");
+    fs::create_dir(&folder).unwrap();
+    let locked = Mode::new(&folder, 0o500);
+    let held = fs::write(folder.join("file"), "").is_err();
+    drop(locked);
+    fs::remove_dir_all(&folder).unwrap();
+    if !held {
+        eprintln!("skipped: a folder's mode does not stop this user (root)");
+    }
+    held
 }
 
 /// The one set of `name` holds every database, whole and of the old version.
@@ -670,11 +718,13 @@ fn a_rename_that_fails_stops_the_start_and_the_next_one_goes_on() {
     let data = Data::three();
     data.start(NOW).unwrap();
     data.folder_of_set("20200101T000000Z.open");
+    if !modes_hold(&data.dir) {
+        return;
+    }
     let snapshots = data.path().join("snapshots");
-    let mode = |mode| fs::set_permissions(&snapshots, fs::Permissions::from_mode(mode)).unwrap();
-    mode(0o500);
+    let locked = Mode::new(&snapshots, 0o500);
     let error = data.start(NOW).unwrap_err();
-    mode(0o700);
+    drop(locked);
     assert!(matches!(error, UpgradeError::Rename(_)), "{error}");
     assert!(
         error
@@ -916,10 +966,12 @@ fn a_failure_that_is_not_a_missing_file_is_not_taken_for_one() {
     // A `snapshots` that is a folder and cannot be listed is not one with no sets.
     let snapshots = data.path().join("snapshots");
     fs::create_dir(&snapshots).unwrap();
-    let mode = |mode| fs::set_permissions(&snapshots, fs::Permissions::from_mode(mode)).unwrap();
-    mode(0o000);
+    if !modes_hold(&data.dir) {
+        return;
+    }
+    let locked = Mode::new(&snapshots, 0o000);
     let listed = remove_old_sets(&data.path(), NOW);
-    mode(0o700);
+    drop(locked);
     assert_eq!(listed, Err(Error::Io(std::io::ErrorKind::PermissionDenied)));
 }
 
@@ -975,16 +1027,17 @@ fn a_copy_is_checked_through_a_connection_that_cannot_write() {
 fn a_set_that_was_never_closed_has_no_age_and_gets_one_at_its_closing() {
     let data = Data::three();
     let before = set_name(NOW - 36 * DAY);
+    if !modes_hold(&data.dir) {
+        return;
+    }
     let snapshots = data.path().join("snapshots");
-    let mode = |mode| fs::set_permissions(&snapshots, fs::Permissions::from_mode(mode)).unwrap();
-    let mut locked = false;
+    let mut locked = None;
     let error = data.run(NOW - 36 * DAY, &mut |step| {
-        if matches!(step, Step::Migrating) && !locked {
-            locked = true;
-            mode(0o500);
+        if matches!(step, Step::Migrating) && locked.is_none() {
+            locked = Some(Mode::new(&snapshots, 0o500));
         }
     });
-    mode(0o700);
+    drop(locked);
     assert!(matches!(error, Err(UpgradeError::Rename(_))), "{error:?}");
     assert_eq!(remove_old_sets(&data.path(), NOW), Ok(0));
     assert_eq!(data.sets(), [format!("{before}.open")]);
@@ -1019,4 +1072,42 @@ fn sets_closed_in_a_second_whose_name_is_taken_get_suffixes_and_overwrite_nothin
         .collect();
     inside.sort();
     assert_eq!(inside, ["20200101T000000Z.open", "20200102T000000Z.open"]);
+}
+
+/// Each upgrade has one migration more than the one before, and all have the same second.
+#[test]
+fn three_upgrades_in_one_second_keep_three_whole_sets_under_distinct_names() {
+    let data = Data::three();
+    let more = [
+        FILES[0],
+        FILES[1],
+        FILES[2],
+        FILES[3],
+        "CREATE TABLE later(x)",
+        "CREATE TABLE latest(x)",
+    ];
+    let names = [SET.to_owned(), format!("{SET}-1"), format!("{SET}-2")];
+    assert_eq!(data.start(NOW), Ok(migrated(4, 0)));
+    assert_eq!(data.start_with(NOW, &more[..5]), Ok(migrated(3, 0)));
+    assert_eq!(data.sets(), names[..2]);
+    assert_eq!(data.start_with(NOW, &more), Ok(migrated(3, 0)));
+    assert_eq!(data.sets(), names);
+
+    assert_old_set(&data, SET);
+    for (name, version) in [(&names[1], 4), (&names[2], 5)] {
+        let set = data.set(name);
+        let system = open_database(&set.join("system.db")).unwrap();
+        assert_intact(&system);
+        assert_eq!(count(&system, "account"), 3, "{name}");
+        for number in 1..=3 {
+            let copy = open_database(&path_in(&set, number)).unwrap();
+            assert_intact(&copy);
+            assert_eq!(
+                account_version(&copy),
+                Ok(version),
+                "{name}, account {number}"
+            );
+            assert_eq!(count(&copy, "b"), 2);
+        }
+    }
 }

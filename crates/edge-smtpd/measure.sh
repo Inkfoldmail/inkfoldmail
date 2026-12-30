@@ -14,15 +14,15 @@ flags() { # program, whether to run as root, further arguments
   local run=(strace -f -qq -s 0 -e trace=sendto,sendmsg,sendmmsg,seccomp,clone,clone3 -o strace.txt)
   if [ "$2" = root ]; then sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' "${run[@]}" "$1" "${@:3}" >test.txt 2>&1
   else "${run[@]}" "$1" "${@:3}" >test.txt 2>&1; fi
-  grep '^test result' test.txt
+  grep '^test result' test.txt || tail -20 test.txt
+  grep -q '^test result: FAILED' test.txt && grep -A5 panicked test.txt | head -20
   sudo awk '
     $0 ~ /seccomp\(SECCOMP_SET_MODE_FILTER.*= 0/ { confined[$1] = 1; next }
     $0 ~ /clone3?(\(| resumed)/ { if (confined[$1] && $NF ~ /^[0-9]+$/) confined[$NF] = 1; next }
     $2 ~ /^send(to|msg|mmsg)\(/ {
       call = $2; sub(/\(.*/, "", call)
-      # The flags of `sendto` stand before the address and its length.
-      line = $0; sub(/ *(<unfinished.*|\) *= .*)$/, "", line); n = split(line, part, ", ")
-      value = call == "sendto" ? part[n - 2] : part[n]
+      value = $0
+      if (call == "sendto") { sub(/.*sendto\([0-9]+, [^,]*, [0-9]+, /, "", value); sub(/[,) ].*/, "", value) }
       seen[(confined[$1] ? "after the filter" : "without a filter") " " call " flags " value]++
     }
     END { for (s in seen) print "SENT " seen[s], s }' strace.txt
@@ -32,6 +32,7 @@ for package in edge-keyd edge-smtpd; do
   for libc in musl gnu; do
     if [ $libc = musl ]; then binary=$(build $package --release --target "$MUSL_TARGET"); else binary=$(build $package); fi
     [ -z "$binary" ] && { grep -m5 -A9 '^error' build.err; continue; }
+    install --mode 0755 "$binary" /tmp/$package-$libc && binary=/tmp/$package-$libc
     for test in $("$binary" sandbox_tests::work:: --list | sed -n 's/: test$//p'); do
       echo "=== $package $libc $test"
       case $test in

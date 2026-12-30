@@ -2,13 +2,26 @@ use inkfold_ingest::{LinksNotice, Notice, Why};
 
 use crate::tools::*;
 
+/// More than a link reads in one turn.
+const FLOOD: usize = 1 << 22;
+
+/// The edge does nothing, and the last open connection is closed.
+async fn closes_after_120_s(vault: &Vault, begin: Instant) {
+    while vault.open() == 1 {
+        assert!(begin.elapsed() < seconds(200), "it never ends");
+        sleep(Duration::from_millis(1)).await;
+    }
+    let took = begin.elapsed();
+    assert!((seconds(120)..seconds(121)).contains(&took), "{took:?}");
+}
+
 #[test]
 fn a_newer_link_ends_the_older_one_before_its_welcome() {
     paused(async {
         let mut vault = Vault::new(1, REAL);
         vault.disk.hang();
         let mut old = vault.link(0).await;
-        old.say(&record(1).concat()).await;
+        old.say(&record(1)).await;
         vault.disk.hanging(1).await;
         let mut new = vault.link(0).await;
 
@@ -20,7 +33,7 @@ fn a_newer_link_ends_the_older_one_before_its_welcome() {
         assert!(!vault.did(0).contains(&Did::Shut));
 
         // The copy waits for the commit of the first, and the old link hears nothing of it.
-        new.say(&record(1).concat()).await;
+        new.say(&record(1)).await;
         new.only_pong().await;
         vault.disk.go_on();
         assert_eq!(new.hear().await, Said::Ack(1));
@@ -71,14 +84,9 @@ fn a_late_hello_leaves_a_link_that_still_writes_its_welcome() {
 fn a_peer_that_does_not_take_its_welcome_is_stuck_after_120_s() {
     paused(async {
         let mut vault = Vault::new(1, REAL);
-        let begin = Instant::now();
         let mut edge = vault.connect_over(1, Some(0), Duration::ZERO);
         edge.say(&HELLO).await;
-        while vault.open() == 1 {
-            sleep(Duration::from_millis(1)).await;
-        }
-        let took = begin.elapsed();
-        assert!((seconds(120)..seconds(121)).contains(&took), "{took:?}");
+        closes_after_120_s(&vault, Instant::now()).await;
     });
 }
 
@@ -120,7 +128,7 @@ fn a_link_that_ends_by_itself_is_shut_down() {
         let mut vault = Vault::new(1, REAL);
         vault.disk.hang();
         let mut edge = vault.link(0).await;
-        edge.say(&record(1).concat()).await;
+        edge.say(&record(1)).await;
         vault.disk.hanging(1).await;
         // A second `Hello`.
         edge.say(&HELLO).await;
@@ -132,6 +140,37 @@ fn a_link_that_ends_by_itself_is_shut_down() {
     });
 }
 
+/// The time for it is that of a write that is stuck. A link that is stuck already does not get it again.
+#[test]
+fn a_shutdown_that_hangs_ends_after_120_s_and_holds_up_no_newer_link() {
+    paused(async {
+        let mut vault = Vault::new(1, REAL);
+        vault.shutdown_hangs = true;
+        let mut ended = vault.link(0).await;
+        ended.say(&HELLO).await;
+        until(|| vault.did(0).contains(&Did::Shut)).await;
+        assert_eq!(vault.open(), 1);
+        let mut new = vault.link(0).await;
+        new.only_pong().await;
+        assert_eq!(vault.open(), 1);
+        // The older one had ended by itself.
+        assert_eq!(vault.notices(), []);
+
+        let begin = Instant::now();
+        new.say(&HELLO).await;
+        closes_after_120_s(&vault, begin).await;
+
+        let mut stuck = vault.connect_over(6, Some(0), Duration::ZERO);
+        stuck.greet().await;
+        let begin = Instant::now();
+        for _ in 0..3 {
+            stuck.say(&PING).await;
+        }
+        closes_after_120_s(&vault, begin).await;
+        assert!(!vault.did(2).contains(&Did::Shut));
+    });
+}
+
 #[test]
 fn two_edges_have_four_places_each_and_neither_ends_the_others_link() {
     paused(async {
@@ -140,14 +179,14 @@ fn two_edges_have_four_places_each_and_neither_ends_the_others_link() {
         let mut one = vault.link(0).await;
         let mut two = vault.link(1).await;
         for id in 1..=4 {
-            one.say(&record(id).concat()).await;
-            two.say(&record(10 + id).concat()).await;
+            one.say(&record(id)).await;
+            two.say(&record(10 + id)).await;
         }
         vault.disk.hanging(8).await;
         one.only_pong().await;
         // The places of the first edge are full on its next link too, and the second has not lost its own.
         let mut one = vault.link(0).await;
-        one.say(&record(5).concat()).await;
+        one.say(&record(5)).await;
         assert_eq!(one.hear().await, Said::Nack(5, 5));
         two.only_pong().await;
         vault.disk.go_on();
@@ -172,26 +211,24 @@ fn an_edge_that_sends_without_end_does_not_silence_another() {
     for flooding in [0, 1] {
         paused(async {
             let mut vault = Vault::new(3, REAL);
-            let (mut one, mut two) = (vault.link(0).await, vault.link(1).await);
-            let (flood, other) = if flooding == 0 {
-                (one, &mut two)
-            } else {
-                (two, &mut one)
-            };
-            let _flood = tokio::spawn(async move {
-                let (mut heard, mut say) = tokio::io::split(flood.stream);
-                let pings = PING.repeat(1000);
-                let mut buffer = vec![0; PIPE];
-                loop {
-                    tokio::select! {
-                        written = tokio::io::AsyncWriteExt::write(&mut say, &pings) => {
-                            written.unwrap();
-                        }
-                        read = heard.read(&mut buffer) => assert!(read.unwrap() > 0),
-                    }
-                }
+            let mut links = Vec::new();
+            for edge in [0, 1] {
+                let mut link = vault.connect_over(FLOOD, Some(edge), Duration::ZERO);
+                link.greet().await;
+                links.push(link);
+            }
+            let flood = links.remove(flooding);
+            let mut other = links.remove(0);
+            let (mut heard, mut say) = tokio::io::split(flood.stream);
+            tokio::spawn(async move {
+                let pings = PING.repeat(FLOOD / 5);
+                while say.write_all(&pings).await.is_ok() {}
             });
-            for _ in 0..100 {
+            tokio::spawn(async move {
+                let mut pongs = vec![0; FLOOD];
+                while heard.read(&mut pongs).await.is_ok_and(|read| read > 0) {}
+            });
+            for _ in 0..20 {
                 other.only_pong().await;
             }
             // A new link comes up too.
@@ -206,7 +243,7 @@ fn everything_is_closed_when_the_caller_drops_it() {
         let mut vault = Vault::new(1, REAL);
         vault.disk.hang();
         let mut link = vault.link(0).await;
-        link.say(&record(1).concat()).await;
+        link.say(&record(1)).await;
         vault.disk.hanging(1).await;
         let mut start = vault.connect(0);
         sleep(seconds(1)).await;

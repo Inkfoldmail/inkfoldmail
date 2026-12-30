@@ -14,8 +14,7 @@ fn an_accepted_hello_gets_its_welcome_and_the_next_frame_is_the_links() {
     paused(async {
         let mut vault = Vault::new(1, REAL);
         let mut edge = vault.connect(0);
-        let [deliver, piece] = record(1);
-        edge.say(&[&HELLO[..], &deliver, &piece].concat()).await;
+        edge.say(&[&HELLO[..], &record(1)].concat()).await;
         edge.welcome().await;
         assert_eq!(edge.hear().await, Said::Ack(1));
         assert_eq!(vault.notices(), []);
@@ -161,6 +160,7 @@ fn a_peer_that_does_not_take_the_refusal_of_its_version_is_closed_at_30_s() {
         let mut edge = vault.connect_over(1, Some(0), Duration::ZERO);
         edge.say(&[0, 0, 0, 2, 1, 9]).await;
         while vault.open() == 1 {
+            assert!(begin.elapsed() < seconds(200), "it never ends");
             sleep(Duration::from_millis(1)).await;
         }
         assert_at(begin, seconds(30));

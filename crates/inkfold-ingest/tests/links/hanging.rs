@@ -15,7 +15,7 @@ async fn four_hang(vault: &mut Vault) -> Edge {
     vault.disk.hang();
     let mut link = vault.link(0).await;
     for id in 1..=4 {
-        link.say(&record(id).concat()).await;
+        link.say(&record(id)).await;
     }
     vault.disk.hanging(4).await;
     link.only_pong().await;
@@ -32,18 +32,17 @@ fn a_flapping_link_while_commits_hang_never_has_more_than_four_calls() {
         for round in 0..50 {
             let mut link = vault.link(0).await;
             for id in [1, 2] {
-                link.say(&record(id).concat()).await;
+                link.say(&record(id)).await;
             }
             vault.disk.running(2).await;
-            let [deliver, piece] = record(3000 + round);
-            link.say(&[&deliver, &piece[..10_000]].concat()).await;
+            link.say(&cut(3000 + round)).await;
             vault.disk.running(3).await;
         }
         let mut link = vault.link(0).await;
         for id in [3, 4] {
             // Until the place of the last one that was cut is free.
             loop {
-                link.say(&record(id).concat()).await;
+                link.say(&record(id)).await;
                 link.say(&PING).await;
                 match link.hear().await {
                     Said::Pong => break,
@@ -57,12 +56,11 @@ fn a_flapping_link_while_commits_hang_never_has_more_than_four_calls() {
         for round in 0..949 {
             link = vault.link(0).await;
             let new = 100 + round;
-            link.say(&record(1 + round % 4).concat()).await;
-            link.say(&record(new).concat()).await;
+            link.say(&record(1 + round % 4)).await;
+            link.say(&record(new)).await;
             assert_eq!(link.hear().await, Said::Nack(new, 5));
-            link.say(&record(1 + (round + 1) % 4).concat()).await;
-            let [deliver, piece] = record(2000 + round);
-            link.say(&[&deliver, &piece[..10_000]].concat()).await;
+            link.say(&record(1 + (round + 1) % 4)).await;
+            link.say(&cut(2000 + round)).await;
             assert_eq!(link.hear().await, Said::Nack(2000 + round, 5));
             // The ended links are gone.
             assert_eq!(vault.open(), 1);
@@ -72,7 +70,7 @@ fn a_flapping_link_while_commits_hang_never_has_more_than_four_calls() {
 
         let mut link = vault.link(0).await;
         for id in 1..=4 {
-            link.say(&record(id).concat()).await;
+            link.say(&record(id)).await;
         }
         link.only_pong().await;
         vault.disk.go_on();
@@ -82,7 +80,7 @@ fn a_flapping_link_while_commits_hang_never_has_more_than_four_calls() {
         }
         acks.sort_unstable();
         assert_eq!(acks, [1, 2, 3, 4].map(Said::Ack));
-        link.say(&record(100).concat()).await;
+        link.say(&record(100)).await;
         assert_eq!(link.hear().await, Said::Ack(100));
         assert_eq!(vault.disk.stored(), [1, 2, 3, 4, 100]);
         assert_eq!(vault.disk.most(), 4);
@@ -98,12 +96,11 @@ fn a_flapping_link_during_a_migration_keeps_nothing_and_after_it_all_are_stored(
         for round in 0..1000 {
             let mut link = vault.link(0).await;
             for id in [1, 2, 100 + round] {
-                link.say(&record(id).concat()).await;
+                link.say(&record(id)).await;
             }
             // The `Pong` would come behind an answer.
             link.only_pong().await;
-            let [deliver, piece] = record(3);
-            link.say(&[&deliver, &piece[..10_000]].concat()).await;
+            link.say(&cut(3)).await;
             last = Some(link);
             assert_eq!(vault.open(), 1);
         }
@@ -113,7 +110,7 @@ fn a_flapping_link_during_a_migration_keeps_nothing_and_after_it_all_are_stored(
         patiently(last.unwrap().nothing_more()).await;
         let mut link = vault.link(0).await;
         for id in 1..=4 {
-            link.say(&record(id).concat()).await;
+            link.say(&record(id)).await;
             assert_eq!(link.hear().await, Said::Ack(id));
         }
         assert_eq!(vault.disk.stored(), [1, 2, 3, 4]);
@@ -148,7 +145,7 @@ fn the_hour_of_a_disk_that_hangs_survives_a_replaced_link() {
         vault.disk.hanging(3).await;
         // The place comes back just after the call has returned; until then the record is refused.
         loop {
-            link.say(&record(5).concat()).await;
+            link.say(&record(5)).await;
             link.say(&PING).await;
             match link.hear().await {
                 Said::Pong => break,

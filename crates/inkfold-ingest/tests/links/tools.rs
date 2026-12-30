@@ -9,7 +9,7 @@ use inkfold_evp::{
     PING_EVERY, SILENT, Uuid, VaultToEdge,
 };
 use inkfold_ingest::{Checked, Links, LinksNotice, Listen, Outcome, Port, Take, Times, Why};
-use tokio::io::{self, AsyncWriteExt, DuplexStream, ReadBuf, duplex};
+use tokio::io::{self, DuplexStream, ReadBuf, duplex};
 use tokio::runtime::Builder;
 use tokio::select;
 use tokio::sync::{mpsc, watch};
@@ -17,7 +17,7 @@ use tokio::task::{JoinHandle, yield_now};
 
 pub use inkfold_ingest::Terms;
 pub use std::time::Duration;
-pub use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite};
+pub use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 pub use tokio::time::{Instant, sleep};
 
 pub const REAL: Terms = Terms {
@@ -87,8 +87,18 @@ fn ids(id: u32) -> ([u8; 16], [u8; 16]) {
     (ids[0], ids[1])
 }
 
-/// A good record of 20,014 bytes: its `Deliver`, then its piece.
-pub fn record(id: u32) -> [Vec<u8>; 2] {
+/// A good record, whole.
+pub fn record(id: u32) -> Vec<u8> {
+    frames(id, 20_000, 20_014)
+}
+
+/// A record that is cut behind its first piece, so its call into the store has begun.
+pub fn cut(id: u32) -> Vec<u8> {
+    frames(id, 70_000, 65_536)
+}
+
+/// A `Deliver`, and one piece.
+fn frames(id: u32, seipd: u32, piece: usize) -> Vec<u8> {
     let (delivery_id, account) = ids(id);
     let mut routing = vec![1];
     routing.extend(account);
@@ -99,17 +109,15 @@ pub fn record(id: u32) -> [Vec<u8>; 2] {
         account: Uuid(account),
         routing: &routing,
         seal_epoch: 1,
-        lens: [3, 4, 20_000, 7],
+        lens: [3, 4, seipd, 7],
         edge_sig: [[0x55; 32]; 2],
     });
-    let piece = EdgeToVault::DeliverPiece(DeliverPiece {
-        bytes: &vec![7; 20_014],
-    });
-    [deliver, piece].map(|frame| {
-        let mut bytes = Vec::new();
-        frame.write(&mut bytes).unwrap();
-        bytes
-    })
+    let piece = vec![7; piece];
+    let piece = EdgeToVault::DeliverPiece(DeliverPiece { bytes: &piece });
+    let mut bytes = Vec::new();
+    deliver.write(&mut bytes).unwrap();
+    piece.write(&mut bytes).unwrap();
+    bytes
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -212,6 +220,8 @@ pub struct Watched {
     stream: DuplexStream,
     number: usize,
     log: Log,
+    /// Its shutdown never returns.
+    hangs: bool,
 }
 
 impl Watched {
@@ -256,6 +266,9 @@ impl AsyncWrite for Watched {
 
     fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
         self.did(Did::Shut);
+        if self.hangs {
+            return Poll::Pending;
+        }
         Pin::new(&mut self.stream).poll_shutdown(context)
     }
 }
@@ -380,6 +393,8 @@ pub struct Vault {
     socket: mpsc::UnboundedSender<Raw>,
     connections: usize,
     log: Log,
+    /// The shutdown of the next connections never returns.
+    pub shutdown_hangs: bool,
     pub disk: Arc<Disk>,
     pub migration: watch::Sender<bool>,
     notices: Arc<Mutex<Vec<LinksNotice>>>,
@@ -417,6 +432,7 @@ impl Vault {
             socket,
             connections: 0,
             log: Arc::default(),
+            shutdown_hangs: false,
             disk,
             migration,
             notices,
@@ -431,6 +447,7 @@ impl Vault {
             stream: vault,
             number: self.connections,
             log: Arc::clone(&self.log),
+            hangs: self.shutdown_hangs,
         };
         self.connections += 1;
         let raw = Raw {

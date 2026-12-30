@@ -16,6 +16,8 @@ use crate::{AccountUuid, StoreError};
 mod create;
 mod email;
 mod insert;
+mod keys;
+mod label;
 mod limit;
 mod mailbox;
 mod read;
@@ -31,6 +33,8 @@ mod upload;
 pub use create::Created;
 pub use email::{Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, Listed, Thread};
 pub use insert::{Delivery, Inserted, Role};
+pub use keys::{Device, FirstKeys, Joined, Keys, KeysNow, KeysPatch, NewDevice};
+pub use label::AliasLabel;
 pub use limit::LimitSet;
 pub use mailbox::{Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
 pub use read::{Change, Changes, ItemType, Message, Usage};
@@ -126,6 +130,9 @@ enum Step {
     Answer,
     Upload,
     Submission,
+    Keys,
+    Device,
+    Label,
 }
 
 /// Hears of each step. An error of it counts as an error of that step.

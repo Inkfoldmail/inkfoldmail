@@ -5,25 +5,13 @@
 
 use std::process::ExitCode;
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "a later part of card T15 opens the link")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod attempts;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "a later part of card T15 opens the link")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod link;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "a later part of card T15 opens the link")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod port;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the card of the service starts the listener")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod receive;
 mod sandbox;
 // Here and not in `sandbox`, which `one_thread.rs` has too.
@@ -34,15 +22,9 @@ mod sandbox_tests;
 mod service;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod socket;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the card of the service starts the listener")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod stop;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the card of the service starts the listener")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod store;
 
 fn main() -> ExitCode {

@@ -4,6 +4,7 @@ use std::future::pending;
 use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream, duplex};
 
 use super::*;
+use crate::settings::VaultNames;
 use crate::testing::{hello_for, paused, settings};
 
 const VAULT: &str = "mail-api.example.org";
@@ -16,6 +17,14 @@ fn sockets(test: impl Future<Output = ()>) {
         .build();
     let test = async { timeout(Duration::from_secs(60), test).await };
     runtime.unwrap().block_on(test).unwrap();
+}
+
+/// As `main` does it.
+async fn run(settings: Settings) -> io::Error {
+    match crate::bind(settings.listen) {
+        Ok(socket) => super::run(socket, settings).await,
+        Err(error) => error,
+    }
 }
 
 /// A running gate, and the two places behind it.
@@ -101,6 +110,36 @@ fn inv_13_each_name_reaches_its_place_and_the_rest_reaches_none() {
         for name in [OTHER, "mail-api.example.com", "mail_api.example.org"] {
             let _client = world.client(&hello_for(name)).await;
             takes(&world.public, &hello_for(name)).await;
+        }
+    });
+}
+
+#[test]
+fn inv_13_each_vault_name_reaches_its_own_address_and_never_the_other() {
+    sockets(async {
+        let web = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let web_at = web.local_addr().unwrap();
+        for with_api in [true, false] {
+            let world = World::new(|settings| {
+                let vault = settings.vault_names.address(VAULT.as_bytes()).unwrap();
+                let mut api = vec![(VAULT.to_owned(), vault)];
+                api.retain(|_| with_api);
+                let web = Some((OTHER.to_owned(), web_at));
+                settings.vault_names = VaultNames::new(api, web).ok().unwrap();
+            })
+            .await;
+            // One after the other, so a connection at the wrong place would be the next one there.
+            let _client = world.client(&hello_for(OTHER)).await;
+            takes(&web, &hello_for(OTHER)).await;
+            let _client = world.client(&hello_for(VAULT)).await;
+            let place = if with_api {
+                &world.vault
+            } else {
+                &world.public
+            };
+            takes(place, &hello_for(VAULT)).await;
+            let _client = world.client(&hello_for("webmail2.example.org")).await;
+            takes(&world.public, &hello_for("webmail2.example.org")).await;
         }
     });
 }
@@ -247,6 +286,12 @@ fn run_binds_the_address_of_the_settings() {
         settings.listen = taken.local_addr().unwrap();
         assert_eq!(run(settings).await.kind(), ErrorKind::AddrInUse);
     });
+}
+
+#[test]
+fn the_port_may_be_bound_again_at_once() {
+    let socket = crate::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    assert!(socket.reuseaddr().unwrap());
 }
 
 #[test]

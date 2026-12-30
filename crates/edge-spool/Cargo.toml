@@ -8,6 +8,7 @@ publish.workspace = true
 inkfold-evp = { path = "../inkfold-evp" }
 inkfold-obs = { path = "../inkfold-obs" }
 inkfold-spool = { path = "../inkfold-spool" }
+rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs"] }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
 # Card T28a (SCR-075, decision 1): the sandbox.

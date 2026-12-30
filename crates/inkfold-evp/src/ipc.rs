@@ -1,5 +1,5 @@
 //! The frames between a session of `edge-smtpd` and `edge-keyd` (SCR-051, Parts 1 and 2), and those between
-//! `edge-out` and `edge-keyd` (SCR-057): the header and the rules of an EVP frame, with other types and limits.
+//! `edge-out` and `edge-keyd` (SCR-057) and between `edge-spool` and `edge-keyd` (SCR-084): the header and the rules of an EVP frame, with other types and limits.
 //! Whether an answer belongs to the open request is the caller's to check.
 
 use alloc::vec::Vec;
@@ -11,9 +11,11 @@ use crate::frame::{Budget, FrameError, HEADER, Table, decode, encode, split};
 const SIGN_TLS: u8 = 0x11;
 const SIGN_SEAL: u8 = 0x12;
 const SIGN_DKIM: u8 = 0x13;
+const SIGN_LINK: u8 = 0x15;
 const TLS_SIGNATURE: u8 = 0x91;
 const SEAL_SIGNATURE: u8 = 0x92;
 const DKIM_SIGNATURES: u8 = 0x93;
+const LINK_SIGNATURE: u8 = 0x95;
 const REFUSED: u8 = 0x9f;
 
 const TO_KEYD: Table = Table {
@@ -35,6 +37,17 @@ const OUT_TO_KEYD: Table = Table {
 const KEYD_TO_OUT: Table = Table {
     limits: out_limits,
     largest: 1_883,
+    half: 0x80,
+};
+
+const SPOOL_TO_KEYD: Table = Table {
+    limits: spool_limits,
+    largest: 50,
+    half: 0,
+};
+const KEYD_TO_SPOOL: Table = Table {
+    limits: spool_limits,
+    largest: 65,
     half: 0x80,
 };
 
@@ -62,7 +75,17 @@ fn out_limits(kind: u8) -> Option<(usize, usize)> {
     }
 }
 
-/// The largest `transcript_hash`. `len` alone lets 50 bytes pass beside a short `scheme`.
+/// The same on a connection of `edge-spool` (SCR-084, decision 3). The requests of the others are unknown here.
+fn spool_limits(kind: u8) -> Option<(usize, usize)> {
+    match kind {
+        SIGN_LINK => Some((34, 50)),
+        LINK_SIGNATURE => Some((65, 65)),
+        REFUSED => limits(kind),
+        _ => None,
+    }
+}
+
+/// The largest `transcript_hash` of a [`SignTls`]. `len` alone lets 50 bytes pass beside a short `scheme`.
 const LARGEST_HASH: usize = 48;
 
 fn transcript_hash<'de, D: Deserializer<'de>>(input: D) -> Result<&'de [u8], D::Error> {
@@ -138,6 +161,19 @@ pub struct DkimSignatures<'a> {
     pub fields: &'a [u8],
 }
 
+/// Asks for the client's signature in the TLS 1.3 handshake of the link to the vault. `len` holds the hash to 32 to
+/// 48 bytes. One of 33 to 47 passes here: `edge-keyd` answers it with [`Refusal::WrongValue`].
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SignLink<'a> {
+    pub transcript_hash: &'a [u8],
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LinkSignature {
+    /// The 64 bytes in two halves, as in [`SealSignature`].
+    pub signature: [[u8; 32]; 2],
+}
+
 /// The `code` of a refusal: one byte.
 #[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(into = "u8", try_from = "u8")]
@@ -195,6 +231,19 @@ pub enum OutToKeyd<'a> {
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum KeydToOut<'a> {
     DkimSignatures(DkimSignatures<'a>),
+    Refused(Refusal),
+}
+
+/// The requests of `edge-spool`. It has one.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum SpoolToKeyd<'a> {
+    SignLink(SignLink<'a>),
+}
+
+/// The answers of `edge-keyd` to `edge-spool`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum KeydToSpool {
+    LinkSignature(LinkSignature),
     Refused(Refusal),
 }
 
@@ -353,6 +402,76 @@ impl<'a> KeydToOut<'a> {
         match self {
             Self::DkimSignatures(frame) => encode(&KEYD_TO_OUT, DKIM_SIGNATURES, frame, out),
             Self::Refused(code) => encode(&KEYD_TO_OUT, REFUSED, code, out),
+        }
+    }
+}
+
+impl<'a> SpoolToKeyd<'a> {
+    /// The bytes of the largest request, header included: the [`Budget`] for each one.
+    pub const LARGEST_FRAME: usize = 4 + SPOOL_TO_KEYD.largest;
+
+    /// Reads the first frame of `input`, which is all that has arrived, and says how many bytes it took.
+    /// `None` means that more bytes are needed; then `budget` is as before.
+    ///
+    /// # Errors
+    ///
+    /// Any [`FrameError`], as soon as the bytes that show it are there.
+    pub fn read(input: &'a [u8], budget: &mut Budget) -> Result<Option<(Self, usize)>, FrameError> {
+        let Some((kind, body)) = split(input, &SPOOL_TO_KEYD, None, budget)? else {
+            return Ok(None);
+        };
+        let frame = match kind {
+            SIGN_LINK => Self::SignLink(decode(body)?),
+            // `split` has refused the others.
+            _ => return Err(FrameError::WrongDirection),
+        };
+        Ok(Some((frame, HEADER + body.len())))
+    }
+
+    /// Appends the frame to `out`.
+    ///
+    /// # Errors
+    ///
+    /// [`FrameError::Length`] if `transcript_hash` is below 32 or above 48 bytes. Nothing is appended then.
+    pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
+        match self {
+            Self::SignLink(frame) => encode(&SPOOL_TO_KEYD, SIGN_LINK, frame, out),
+        }
+    }
+}
+
+impl KeydToSpool {
+    /// The bytes of the largest answer, header included: the [`Budget`] for each one.
+    pub const LARGEST_FRAME: usize = 4 + KEYD_TO_SPOOL.largest;
+
+    /// Reads the first frame of `input`, which is all that has arrived, and says how many bytes it took.
+    /// `None` means that more bytes are needed; then `budget` is as before.
+    ///
+    /// # Errors
+    ///
+    /// Any [`FrameError`], as soon as the bytes that show it are there.
+    pub fn read(input: &[u8], budget: &mut Budget) -> Result<Option<(Self, usize)>, FrameError> {
+        let Some((kind, body)) = split(input, &KEYD_TO_SPOOL, None, budget)? else {
+            return Ok(None);
+        };
+        let frame = match kind {
+            LINK_SIGNATURE => Self::LinkSignature(decode(body)?),
+            REFUSED => Self::Refused(decode(body)?),
+            // `split` has refused the others.
+            _ => return Err(FrameError::WrongDirection),
+        };
+        Ok(Some((frame, HEADER + body.len())))
+    }
+
+    /// Appends the frame to `out`.
+    ///
+    /// # Errors
+    ///
+    /// None: both frames have one size.
+    pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
+        match self {
+            Self::LinkSignature(frame) => encode(&KEYD_TO_SPOOL, LINK_SIGNATURE, frame, out),
+            Self::Refused(code) => encode(&KEYD_TO_SPOOL, REFUSED, code, out),
         }
     }
 }

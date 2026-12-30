@@ -184,7 +184,10 @@ card's own branch and arrives here when that card merges.
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
 | [T22f](../plan/tasks/T22.md) | `auth.db`: the first record with its device, a further device, a recovery | `269-t22f` | 208 | merged (208) |
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
-| [T23b](../plan/tasks/T23.md) | the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
+| [T23b1](../plan/tasks/T23.md) | the MTA-STS reader: TXT record, policy file, MX match | none | none | card written, not released; waits for the CTO's read |
+| [T23b2](../plan/tasks/T23.md) | the TLSA reader and DANE checks | none | none | card written, not released; waits for pull request 257, SCR-109, G3 and T23b3 |
+| [T23b3](../plan/tasks/T23.md) | the lookups and the choice of host | none | none | card written, not released; waits for SCR-109 and T23b1 |
+| [T23b4](../plan/tasks/T23.md) | the policy fetch and cache, the TLS client and the sockets of `edge-out` | none | none | card written, not released; waits for SCR-109, T23b1 and T23b3 |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
@@ -192,7 +195,7 @@ card's own branch and arrives here when that card merges.
 | [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15i |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (outline) | none | none | waits for the text of RFC 3464, a request for the seal, T12c4 and T13c |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (outline) | none | none | waits for O-23, SCR-003 and SCR-004 |
-| [T24f](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b and T24c to T24e |
+| [T24f](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b1, T23b3, T23b4 and T24c to T24e |
 | [T25a](../plan/tasks/T19.md) | `EmailSubmission/get` and `/set` | none | none | not released; waits for T19a1. T16c5, which it waited for, is merged (213). Its text is in T19's card |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | `186-t25b1-submission-row` | 158 | merged (158) |
 | [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | not released; T16c5, which it waited for, is merged (213) |
@@ -355,7 +358,7 @@ here, so the heading stands for every split.
   rest of `account.db`).
 - **T19** is split into T19a1, T19a2 (reading), T19b1 (changing) and T19b3 (uploads) by its card, which also has the text of T25a (submissions).
   A row that waits for T19 or T19a waits for T19a1.
-- **T20** is split into T20a to T20d, **T23** into T23a to T23d, and **T33** into T33a, T33b and T33c, each by
+- **T20** is split into T20a to T20d, **T23** into T23a to T23d (T23b since into T23b1 to T23b4), and **T33** into T33a, T33b and T33c, each by
   its card. T20c is split into T20c1 to T20c5, and T20d into T20d1a, T20d1b, T20d2 and T20d3.
 - **T24** is split into T24a to T24f and **T25** into T25a, T25b1, T25b2, T25c and T25d, each by its card. T08b, T15h, T15i and
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.

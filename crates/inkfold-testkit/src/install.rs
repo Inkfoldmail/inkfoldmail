@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
@@ -77,6 +77,9 @@ const AGAIN: Duration = Duration::from_millis(10);
 
 /// How long a program may take to read its keys, and to be gone after it was killed.
 const AT_MOST: Duration = Duration::from_secs(10);
+
+/// SIGKILL, the only signal that the harness ends a program with.
+const KILLED: i32 = 9;
 
 /// The private keys of an install that its configuration has the public halves of. **They are disposable:** made anew in
 /// each run, in no file, and gone with the test. So they are outside the rule that a secret is wiped (the CTO,
@@ -205,7 +208,7 @@ pub fn contains(bytes: &[u8], part: &[u8]) -> bool {
 /// when a program has ended that nobody waited for, when a planted text is in a log, or when something is not removed.
 pub fn in_an_install(test: impl FnOnce(&mut Install) -> io::Result<()>) -> io::Result<()> {
     let mut install = Install::new()?;
-    let result = test(&mut install).and_then(|()| install.all_still_run());
+    let result = test(&mut install).and_then(|()| install.all_still_run(stat_of));
     install.take_down(result)
 }
 
@@ -422,10 +425,28 @@ impl Install {
         child.ok_or_else(|| io::Error::other(format!("{name} does not run")))
     }
 
-    fn all_still_run(&mut self) -> io::Result<()> {
+    /// `stat` is [`stat_of`], or lines of a test.
+    fn all_still_run(
+        &mut self,
+        stat: impl Fn(u32) -> io::Result<Option<String>>,
+    ) -> io::Result<()> {
         for (name, child) in &mut self.running {
             if let Some(status) = child.try_wait()? {
                 return Err(io::Error::other(format!("{name} ended alone: {status}")));
+            }
+            // The main thread may have ended while the program's end is not yet reported here.
+            let ended = match stat(child.id()) {
+                Ok(None) => false,
+                Ok(Some(line)) => main_thread_ended(&line).ok_or_else(|| {
+                    io::Error::other(format!("{name}: no state in its stat file"))
+                })?,
+                // The directory of a process is there until its end is collected. Without it the program is gone.
+                Err(error) if error.kind() == ErrorKind::NotFound => true,
+                Err(error) => return Err(error),
+            };
+            if ended {
+                let why = format!("{name} ended alone: its main thread has ended");
+                return Err(io::Error::other(why));
             }
         }
         Ok(())
@@ -434,7 +455,13 @@ impl Install {
     /// The first failure is the answer, and every step is done whatever failed before it.
     fn take_down(&mut self, mut result: io::Result<()>) -> io::Result<()> {
         for (name, child) in &mut mem::take(&mut self.running) {
-            result = result.and(end(name, child).map(drop));
+            result = result.and(end(name, child).and_then(|status| {
+                if status.signal() == Some(KILLED) {
+                    return Ok(());
+                }
+                // It ended before the harness ended it.
+                Err(io::Error::other(format!("{name} ended alone: {status}")))
+            }));
         }
         if result.is_ok() {
             result = self.searched();
@@ -573,6 +600,23 @@ fn again(name: &str, since: Instant, limit: Duration) -> io::Result<()> {
     }
     thread::sleep(AGAIN);
     Ok(())
+}
+
+/// The `stat` file of a process. `None` where there is no such file for any process: not on Linux.
+fn stat_of(process: u32) -> io::Result<Option<String>> {
+    if !cfg!(target_os = "linux") {
+        return Ok(None);
+    }
+    let stat = fs::read(format!("/proc/{process}/stat"))?;
+    Ok(Some(String::from_utf8_lossy(&stat).into_owned()))
+}
+
+/// By the `stat` file of a program: state Z or X. The state follows the name, which stands in `()` and may have any text.
+/// `None` when there is no state.
+fn main_thread_ended(stat: &str) -> Option<bool> {
+    let (_, after) = stat.rsplit_once(')')?;
+    let state = after.split_whitespace().next()?;
+    Some(matches!(state, "Z" | "X"))
 }
 
 /// By its process id, and no process that it started itself. One that has ended already gives how it did.
@@ -826,10 +870,86 @@ mod tests {
         give("edge-gate", stdin, vec![0; 1 << 20], AT_MOST).unwrap();
         let ended = install.ready("edge-gate", || true, AT_MOST).unwrap_err();
         assert!(ended.to_string().contains("ended and was not ready"));
-        let alone = install.all_still_run().unwrap_err();
+        let alone = install.all_still_run(stat_of).unwrap_err();
         assert!(alone.to_string().contains("ended alone"));
         drop(install);
         fs::remove_dir(own).unwrap();
+    }
+
+    #[test]
+    fn the_state_of_the_main_thread_is_read_after_the_name() {
+        for (stat, ended) in [
+            ("7 (edge-gate) Z 1 7", Some(true)),
+            ("7 (edge-gate) X 1 7", Some(true)),
+            ("7 (a) S (b) Z 1", Some(true)),
+            ("7 (edge-gate) S 1 7", Some(false)),
+            ("7 (a) Z (b) R 1", Some(false)),
+            ("7 (Z) S 1 Z", Some(false)),
+            ("", None),
+            ("7 (edge-gate)", None),
+        ] {
+            assert_eq!(main_thread_ended(stat), ended, "{stat}");
+        }
+    }
+
+    /// The program runs all the time, so only the `stat` file can tell.
+    #[test]
+    fn a_program_whose_main_thread_has_ended_or_cannot_be_read_is_a_failure() {
+        let (mut install, own) = by_hand("state");
+        let process = runs(&mut install, "edge-gate", &["sleep", "60"]);
+        let mut look = |stat: io::Result<Option<&str>>| {
+            let stat = stat.map(|line| line.map(String::from));
+            let stat = std::cell::Cell::new(Some(stat));
+            install.all_still_run(|asked| {
+                assert_eq!(asked, process);
+                stat.take().unwrap()
+            })
+        };
+        look(Ok(Some("7 (edge-gate) S 1 7"))).unwrap();
+        look(Ok(None)).unwrap();
+        for ended in [
+            Ok(Some("7 (edge-gate) Z 1 7")),
+            Err(ErrorKind::NotFound.into()),
+        ] {
+            let why = look(ended).unwrap_err().to_string();
+            assert_eq!(why, "edge-gate ended alone: its main thread has ended");
+        }
+        let unread = look(Err(ErrorKind::PermissionDenied.into())).unwrap_err();
+        assert_eq!(unread.kind(), ErrorKind::PermissionDenied);
+        let empty = look(Ok(Some(""))).unwrap_err().to_string();
+        assert_eq!(empty, "edge-gate: no state in its stat file");
+        install.all_still_run(stat_of).unwrap();
+        drop(install);
+        fs::remove_dir(own).unwrap();
+    }
+
+    #[test]
+    fn the_stat_file_is_read_on_linux_and_only_there() {
+        let own = stat_of(process::id()).unwrap();
+        assert_eq!(own.is_some(), cfg!(target_os = "linux"));
+        if let Some(stat) = own {
+            assert_eq!(main_thread_ended(&stat), Some(false));
+            // No process has this number.
+            let gone = stat_of(u32::MAX).unwrap_err();
+            assert_eq!(gone.kind(), ErrorKind::NotFound);
+        }
+    }
+
+    /// It ends after the last look and before the harness ends it: only its status can tell.
+    #[test]
+    fn a_program_that_ended_before_it_was_killed_fails_the_way_down() {
+        for (command, how) in [
+            ("exit 3", "exit status: 3"),
+            ("exit 0", "exit status: 0"),
+            ("kill -15 $$", "signal: 15 (SIGTERM)"),
+        ] {
+            let (mut install, own) = by_hand("before");
+            runs(&mut install, "edge-gate", &["sh", "-c", command]);
+            install.child("edge-gate").unwrap().wait().unwrap();
+            let alone = install.take_down(Ok(())).unwrap_err().to_string();
+            assert_eq!(alone, format!("edge-gate ended alone: {how}"));
+            fs::remove_dir(own).unwrap();
+        }
     }
 
     #[test]

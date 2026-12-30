@@ -106,10 +106,10 @@ fn revoke(db: &SystemDb, id: DeviceId) -> Revoked {
 
 #[test]
 fn the_migration_is_the_contract() {
-    assert_eq!(
-        MIGRATIONS[0].sql,
-        include_str!("../../../../spec/system.sql")
-    );
+    // Version 2 stands in the contract below this line; its migration comes with card T32c2.
+    let contract = include_str!("../../../../spec/system.sql");
+    let second = contract.find("-- system.db, version 2").unwrap();
+    assert_eq!(MIGRATIONS[0].sql, &contract[..second]);
 }
 
 #[test]

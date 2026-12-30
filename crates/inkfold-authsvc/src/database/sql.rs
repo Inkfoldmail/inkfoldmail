@@ -22,7 +22,7 @@ pub const ADD_RECOVERY_KEY: &str = "INSERT INTO main.recovery_key(pubkey, accoun
 pub const FIND_RECOVERY: &str =
     "SELECT account_uuid, device_id, body_sha256 FROM main.recovery_key WHERE pubkey=?1";
 pub const RECOVERY_OF_ACCOUNT: &str =
-    "SELECT pubkey, device_id, body_sha256 FROM main.recovery_key WHERE account_uuid=?1";
+    "SELECT account_uuid, device_id, body_sha256 FROM main.recovery_key WHERE account_uuid=?1";
 pub const RECOVERED: &str =
     "UPDATE main.recovery_key SET device_id=?2, body_sha256=?3 WHERE account_uuid=?1";
 

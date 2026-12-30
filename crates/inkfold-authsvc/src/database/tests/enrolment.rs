@@ -154,7 +154,8 @@ fn a_recovery_sets_the_password_adds_the_device_and_ends_the_tokens_of_that_acco
     assert!(db.find_device(NEW_PHONE).unwrap().unwrap() == key(ACCOUNT, [9; 32]));
     // The old devices stay known, so that each can be told that it is revoked.
     assert!(db.find_device(PHONE).unwrap().is_some());
-    assert!(db.find_recovery(&WORDS).unwrap().unwrap().account == ACCOUNT);
+    let found = db.find_recovery(&WORDS).unwrap().unwrap();
+    assert_eq!(found.account, ACCOUNT);
     assert_eq!(latest_of(&db, &WORDS), Some((NEW_PHONE, BODY)));
     assert_eq!(latest_of(&db, &OTHER_WORDS), None);
     assert!(db.login(old_login, NOW).unwrap().is_none());
@@ -291,5 +292,5 @@ fn only_the_rows_of_unknown_accounts_are_deleted() {
     assert_eq!(answer, Ok(Recovered::UnknownAccount));
 
     db.forget_accounts_except(&[]).unwrap();
-    assert!(content(&db.conn).is_empty());
+    assert_eq!(content(&db.conn), Vec::<String>::new());
 }

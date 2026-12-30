@@ -1,7 +1,12 @@
 //! The first record of an account with its device, a further device, and a recovery (`scr/070-invites-and-enrolment.md`,
 //! decision 7, and `scr/071-device-link-and-recovery.md`). `vault-core` has checked before who asks.
 
-use super::*;
+use inkfold_wire::{AccountId, DeviceId};
+use rusqlite::{Connection, OptionalExtension, ToSql, params};
+use subtle::ConstantTimeEq;
+
+use super::{AuthDb, DeviceKey, Error, Write, device_key, record, sql};
+use crate::login::Record;
 
 /// The answer to an enrolment.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -59,8 +64,8 @@ impl AuthDb {
         if let Some(stored) = record(&write.transaction, account)? {
             let same_record: bool = stored.ct_eq(new.as_bytes().as_slice()).into();
             let same_device = device_key(&write.transaction, device)?.as_ref() == Some(key);
-            let same_recovery = of_account(&write.transaction, account)?
-                .is_some_and(|(pubkey, _)| pubkey == *recovery);
+            let same_recovery = find(&write.transaction, sql::FIND_RECOVERY, recovery)?
+                .is_some_and(|found| found.account == account);
             return Ok(if same_record && same_device && same_recovery {
                 Enrolled::Done
             } else {
@@ -103,13 +108,7 @@ impl AuthDb {
     /// # Errors
     /// A failure of the database.
     pub fn find_recovery(&self, pubkey: &[u8; 32]) -> Result<Option<Recovery>, Error> {
-        let found = self.conn.query_row(sql::FIND_RECOVERY, [pubkey], |row| {
-            Ok(Recovery {
-                account: AccountId(row.get(0)?),
-                latest: latest(row)?,
-            })
-        });
-        Ok(found.optional()?)
+        find(&self.conn, sql::FIND_RECOVERY, pubkey)
     }
 
     /// Replaces the record of an account, adds a device and ends every token of the account, *spent* ones too.
@@ -128,14 +127,14 @@ impl AuthDb {
     ) -> Result<Recovered, Error> {
         let account = key.account;
         let write = self.begin()?;
-        let Some((_, latest)) = of_account(&write.transaction, account)? else {
+        let Some(found) = find(&write.transaction, sql::RECOVERY_OF_ACCOUNT, &account.0)? else {
             return Ok(Recovered::UnknownAccount);
         };
         let this = LatestRecovery {
             device,
             body_sha256: *body_sha256,
         };
-        if latest == Some(this) {
+        if found.latest == Some(this) {
             // No rule of the table ties the two.
             let added = device_key(&write.transaction, device)?;
             return match added.filter(|added| added.account == account) {
@@ -181,27 +180,23 @@ impl Write<'_> {
     }
 }
 
-/// The recovery key of an account, and its latest recovery.
-fn of_account(
-    conn: &Connection,
-    account: AccountId,
-) -> Result<Option<([u8; 32], Option<LatestRecovery>)>, Error> {
-    let found = conn.query_row(sql::RECOVERY_OF_ACCOUNT, [account.0], |row| {
-        Ok((row.get(0)?, latest(row)?))
+/// The one row that `sql` finds by `key`.
+fn find(conn: &Connection, sql: &str, key: &dyn ToSql) -> Result<Option<Recovery>, Error> {
+    let found = conn.query_row(sql, [key], |row| {
+        // The table lets both be `NULL` or neither.
+        let device: Option<_> = row.get(1)?;
+        let body: Option<_> = row.get(2)?;
+        Ok(Recovery {
+            account: AccountId(row.get(0)?),
+            latest: device
+                .zip(body)
+                .map(|(device, body_sha256)| LatestRecovery {
+                    device: DeviceId(device),
+                    body_sha256,
+                }),
+        })
     });
     Ok(found.optional()?)
-}
-
-/// From the columns 1 and 2. The table lets both be `NULL` or neither.
-fn latest(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<LatestRecovery>> {
-    let device: Option<_> = row.get(1)?;
-    let body: Option<_> = row.get(2)?;
-    Ok(device
-        .zip(body)
-        .map(|(device, body_sha256)| LatestRecovery {
-            device: DeviceId(device),
-            body_sha256,
-        }))
 }
 
 fn accounts(conn: &Connection) -> Result<Vec<AccountId>, Error> {

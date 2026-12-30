@@ -145,7 +145,7 @@ fn a_crash_at_any_step_leaves_a_whole_event_or_none() {
                 }
                 ("enrol", true) => {
                     let found = db.find_recovery(&OTHER_WORDS).unwrap().unwrap();
-                    assert!(found.account == NEW_ACCOUNT);
+                    assert_eq!(found.account, NEW_ACCOUNT);
                     assert!(db.record(NEW_ACCOUNT).unwrap().is_some());
                     assert!(db.find_device(NEW_PHONE).unwrap().is_some());
                 }

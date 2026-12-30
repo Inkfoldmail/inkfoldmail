@@ -1,20 +1,20 @@
 //! The table of endpoints (SCR-060, decision 1).
 
-use super::fakes::{Call, World};
+use super::fakes::{BLOB, Call, World};
+use super::transfers::DOWNLOAD;
 use super::*;
+use crate::fakes::MINE;
 
-const DOWNLOAD: &str = "/jmap/download/mine/b/application%2Foctet-stream/blob";
-
-/// The method, the target, and the route as the fake work writes it.
+/// The method, the target, and the route.
 const TABLE: [(&str, &str, &str); 8] = [
     ("GET", "/.well-known/jmap", "Session"),
     ("POST", "/jmap", "Api"),
-    ("POST", "/jmap/upload/mine", r#"Upload { account: "mine" }"#),
     (
-        "GET",
-        DOWNLOAD,
-        r#"Download { account: "mine", blob: "b" }"#,
+        "POST",
+        "/jmap/upload/a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1",
+        "Upload",
     ),
+    ("GET", DOWNLOAD, "Download"),
     ("GET", "/jmap/ws", "WebSocket"),
     ("POST", "/auth/logout", "Logout"),
     ("POST", "/auth/password/start", "PasswordStart"),
@@ -48,10 +48,13 @@ fn each_path_of_the_table_has_one_method_and_its_route() {
                 matches!(&calls[2], Call::FirstStep(_, _, m, u) if m == method && *u == url),
                 "{calls:?}"
             );
-            assert!(
-                matches!(calls.last(), Some(Call::Work(here, _, _)) if here == route),
-                "{calls:?}"
-            );
+            let ran = |call: &Call| match call {
+                Call::Work(here, _, _) => here == route,
+                Call::Put(MINE) => route == "Upload",
+                Call::Open(MINE, BLOB) => route == "Download",
+                _ => false,
+            };
+            assert_eq!(calls.iter().filter(|call| ran(call)).count(), 1);
             let other = if method == "GET" { "POST" } else { "GET" };
             for wrong in [other, "HEAD", "OPTIONS", "PUT", "DELETE", "get", "CONNECT"] {
                 let mut answer = Reply::ours("405 Method Not Allowed", &[("allow", method)], "");
@@ -84,7 +87,7 @@ fn any_other_target_is_unknown() {
         "/jmap/upload/",
         "/jmap/upload//",
         "/jmap/upload//mine",
-        "/jmap/upload/mine/b",
+        "/jmap/upload/a/b",
         "/jmap/uploads/mine",
         "/jmap/download/mine/b/application%2foctet-stream/blob",
         "/jmap/download/mine/b/application/octet-stream/blob",

@@ -528,7 +528,7 @@ impl Signer for MislabelledSigner {
     }
 }
 
-/// `BadSignature` is the answer of our own line: for these the library has another error.
+/// `BadSignature` is the answer of our own line.
 #[test]
 fn inv_9_a_good_signature_under_the_name_of_another_scheme_is_refused_by_each_side() {
     let shown = |seed, scheme| {
@@ -561,10 +561,10 @@ fn each_verifier_offers_ed25519_and_refuses_a_good_signature_in_tls_1_2() {
     let ed25519 = || vec![SignatureScheme::from(0x0807)];
     assert_eq!(offers, [ed25519(), ed25519()]);
     let certificate = CertificateDer::from(certificate(&spki(&*key(VAULT)), TODAY));
-    let signer = key(VAULT)
+    let own_key = key(VAULT)
         .choose_scheme(&[SignatureScheme::ED25519])
         .unwrap();
-    let signed = sized(&[8, 7], &signer.sign(b"message").unwrap());
+    let signed = sized(&[8, 7], &own_key.sign(b"message").unwrap());
     let signed = DigitallySignedStruct::read(&mut Reader::init(&signed)).unwrap();
     // The signature is good: TLS 1.3 takes it.
     let good = ServerCertVerifier::verify_tls13_signature;

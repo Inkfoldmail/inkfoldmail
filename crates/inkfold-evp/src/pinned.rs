@@ -92,7 +92,7 @@ pub fn edge_side(vault: Pin, own: Arc<CertifiedKey>) -> Result<ClientConfig, Pin
         .dangerous()
         .with_custom_certificate_verifier(pinned)
         .with_client_cert_resolver(own);
-    // A resumed session shows no certificate and calls no verifier (SCR-055, section 3, condition 2).
+    // Every link shows both certificates and checks them (SCR-055, section 3, condition 2).
     config.resumption = Resumption::disabled();
     config.enable_sni = false;
     Ok(config)
@@ -113,7 +113,7 @@ pub fn vault_side(edges: Vec<Pin>, own: Arc<CertifiedKey>) -> Result<ServerConfi
         .map_err(|_| PinRefused::Library)?
         .with_client_cert_verifier(pinned)
         .with_cert_resolver(own);
-    // No resumption, as in `edge_side`: a vault that kept sessions would take one without calling the verifier.
+    // No resumption, as in `edge_side`.
     config.send_tls13_tickets = 0;
     config.session_storage = Arc::new(NoServerSessionStorage {});
     Ok(config)
@@ -180,8 +180,7 @@ impl Pinned {
         signed: &DigitallySignedStruct,
     ) -> Result<HandshakeSignatureValid, Error> {
         let Pin(key) = self.check(certificate)?;
-        // Only the scheme that this side offers. The library would refuse another one too, but only because it
-        // compares the algorithm with the key.
+        // Only the scheme that this side offers.
         if signed.scheme != SignatureScheme::ED25519 {
             return Err(CertificateError::BadSignature.into());
         }

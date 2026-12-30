@@ -24,7 +24,7 @@ mod test_install;
 /// Set for the program that a test starts: how many domains its configuration has.
 const DOMAINS: &str = "T13D1_DOMAINS";
 /// The seed of the link's key. It is text, so that it is found if any output has it.
-const LINK_SEED: &[u8; 32] = b"T13d1-planted-marker-of-link-key";
+pub const LINK_SEED: &[u8; 32] = b"T13d1-planted-marker-of-link-key";
 /// The seed of the second certificate's key, which the edge does not have yet.
 const NEXT_LINK_SEED: [u8; 32] = [0x4e; 32];
 const PORT_25_SEED: u8 = 7;
@@ -38,15 +38,29 @@ const CERTIFICATE_START: &[u8] = b"\x30\x81\xc9\x30\x7d\xa0\x03\x02\x01\x02\x02\
     \x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00";
 const CERTIFICATE_END: &[u8] = b"\x30\x05\x06\x03\x2b\x65\x70\x03\x41\x00";
 
-fn certificate(seed: &[u8; 32]) -> Vec<u8> {
+pub fn certificate(seed: &[u8; 32]) -> Vec<u8> {
     let public = SigningKey::from_seed(seed).public_half();
     [CERTIFICATE_START, &public, CERTIFICATE_END, &[0; 64]].concat()
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes
         .iter()
         .fold(String::new(), |text, byte| text + &format!("{byte:02x}"))
+}
+
+/// Whose signature a configuration has.
+pub fn owner() -> SigningKey {
+    SigningKey::from_seed(&[3; 32])
+}
+
+/// The file of a configuration.
+pub fn signed(toml: &str) -> Vec<u8> {
+    let mut message = Vec::new();
+    let fields = [Value::Bytes(toml.as_bytes())];
+    fields::write(labels::CONFIG, &fields, &mut message);
+    let signature = ed25519::sign(labels::CONFIG, &owner(), &message).unwrap();
+    [&signature, toml.as_bytes()].concat()
 }
 
 /// What a signed configuration gives. Nothing else can make a [`Dkim`]. `more` has the tables beside `link` and `dkim`.
@@ -67,15 +81,9 @@ fn verified(domains: usize, more: &str) -> Verified {
         hex(&certificate(&NEXT_LINK_SEED)),
         dkim.concat(),
     );
-    let owner = SigningKey::from_seed(&[3; 32]);
-    let mut message = Vec::new();
-    let fields = [Value::Bytes(toml.as_bytes())];
-    fields::write(labels::CONFIG, &fields, &mut message);
-    let signature = ed25519::sign(labels::CONFIG, &owner, &message).unwrap();
-    let file = [&signature, toml.as_bytes()].concat();
     // The mark of version 1, so version 2 is newer.
     let mark = [&1_u64.to_be_bytes()[..], &[0; 32]].concat();
-    load(&file, &owner.public_half(), &install_id, &mark)
+    load(&signed(&toml), &owner().public_half(), &install_id, &mark)
         .ok()
         .unwrap()
 }
@@ -86,13 +94,13 @@ fn entries(verified: &Verified) -> Vec<Dkim> {
 }
 
 /// The keys of an install with so many domains, each in its place.
-fn keys(domains: u8) -> Vec<Vec<u8>> {
+pub fn keys(domains: u8) -> Vec<Vec<u8>> {
     let start = [P256.pkcs8(PORT_25_SEED), ED25519.pkcs8_of(LINK_SEED)];
     let pairs = (0..domains).flat_map(|number| [ED25519.pkcs8(100 + number), rsa_key()]);
     start.into_iter().chain(pairs).collect()
 }
 
-fn input(items: &[Vec<u8>]) -> Vec<u8> {
+pub fn input(items: &[Vec<u8>]) -> Vec<u8> {
     let item =
         |item: &Vec<u8>| [&u32::try_from(item.len()).unwrap().to_be_bytes(), &**item].concat();
     items.iter().flat_map(item).collect()

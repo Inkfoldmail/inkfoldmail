@@ -7,6 +7,7 @@ mod deletion;
 mod error;
 mod gates;
 mod git;
+mod guard;
 mod layers;
 mod owners;
 mod release;
@@ -31,6 +32,7 @@ usage: cargo xtask <command>
   spec-trace                 every id in spec/requirements.md has a test, or is on the pending list
   codeowners-paths           what this branch changed, against CODEOWNERS
   test-deletion              what this branch changed loses no test
+  test-install-guard         the feature test-install cannot get into a release build
   contract-hash [--update]   contract files against contracts.lock
   release --target <target> --out <folder>
                              every program, static, checked, with SHA256SUMS";

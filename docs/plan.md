@@ -114,7 +114,7 @@ card's own branch and arrives here when that card merges.
 | [T15g2](../plan/tasks/T15.md) | its socket | `138-t15g2-spool-socket` | 107 | merged (107) |
 | [T15g3a](../plan/tasks/T15.md) | the link in the service: beside the listener, the seed, the notices | `323-t15g3a` | 231 | merged (231) |
 | [T15g3b](../plan/tasks/T15.md) | the connector: TCP, the send buffer, TLS, its calls in the sandbox | none | none | card written, not released; T15g3a is merged (231); waits for T15b3, whose card is written, and for the ruling on `tokio-rustls` at its release |
-| [T15g4](../plan/tasks/T15.md) | its `main` (outline) | none | none | waits for T15g3b; T27c2 is merged (214) |
+| [T15g4](../plan/tasks/T15.md) | its `main`: the start, the sandbox, the log, the service | none | none | card written, not released: waits for T15g3b (built and merged) and for the CTO's points; T27c2 is merged (214) |
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | merged (174) |
 | [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15g3a and T15g3b |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory (outline) | none | none | not released; waits for the CTO's release |

@@ -118,17 +118,50 @@ fn attempt(what: &str, place: &Place) -> Attempt {
             let _is_one = io::stdin().is_terminal();
             Ok(())
         }),
-        other => attempt_on_modes_and_threads(other, stored, outside),
+        other => attempt_on_modes_and_threads(other, place, stored, outside),
     }
 }
 
-fn attempt_on_modes_and_threads(what: &str, stored: PathBuf, outside: PathBuf) -> Attempt {
+/// A new file with this mode. It then has the special bits that were asked for.
+fn make(directory: PathBuf, mode: u32) -> Attempt {
+    did(move || {
+        let path = directory.join("made");
+        let mut options = OpenOptions::new();
+        options
+            .write(true)
+            .create_new(true)
+            .mode(mode)
+            .open(&path)?;
+        assert_eq!(fs::metadata(path)?.mode() & 0o7000, mode & 0o7000);
+        Ok(())
+    })
+}
+
+fn attempt_on_modes_and_threads(
+    what: &str,
+    place: &Place,
+    stored: PathBuf,
+    outside: PathBuf,
+) -> Attempt {
+    let (tmp, routes) = (place.spool().join("tmp"), place.routes());
     let mode = |mode| did(move || fs::set_permissions(stored, Permissions::from_mode(mode)));
     match what {
         "set the mode of a file" => mode(0o666),
         "set the set-user-id bit" => mode(0o4666),
         "set the set-group-id bit" => mode(0o2666),
         "set the sticky bit" => mode(0o1666),
+        "make a file with a plain mode in the spool" => make(tmp, 0o666),
+        "make a file with a plain mode in the routes" => make(routes, 0o666),
+        "make a set-user-id file in the spool" => make(tmp, 0o4666),
+        "make a set-user-id file in the routes" => make(routes, 0o4666),
+        "make a set-group-id file in the spool" => make(tmp, 0o2666),
+        "make a set-group-id file in the routes" => make(routes, 0o2666),
+        "make a sticky file in the spool" => make(tmp, 0o1666),
+        "make a sticky file in the routes" => make(routes, 0o1666),
+        "list the spool" => {
+            let directory = place.spool();
+            did(|| fs::read_dir(directory))
+        }
         "read outside on an earlier thread" => earlier(|| fs::read(outside)),
         "make a udp socket on an earlier thread" => {
             earlier(|| UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)))
@@ -331,6 +364,35 @@ fn a_call_that_is_not_on_the_list_ends_the_process() {
         "command a device",
     ] {
         assert_eq!(outcome(what, &[]), "ended", "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+}
+
+/// The mode at the making of a file is held as that of `chmod` is.
+#[test]
+fn no_file_is_made_with_a_special_bit() {
+    for what in [
+        "make a set-user-id file in the spool",
+        "make a set-user-id file in the routes",
+        "make a set-group-id file in the spool",
+        "make a set-group-id file in the routes",
+        "make a sticky file in the spool",
+        "make a sticky file in the routes",
+    ] {
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+        println!("the file has the bit without the sandbox: {what}");
+        assert_eq!(outcome(what, &[]), "ended", "{what}");
+    }
+}
+
+#[test]
+fn a_plain_file_is_made_and_a_directory_is_opened() {
+    for what in [
+        "make a file with a plain mode in the spool",
+        "make a file with a plain mode in the routes",
+        "list the spool",
+    ] {
+        assert_eq!(outcome(what, &[]), "done", "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
     }
 }

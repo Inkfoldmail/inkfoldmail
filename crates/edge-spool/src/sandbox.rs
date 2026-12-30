@@ -5,6 +5,8 @@
     expect(dead_code, reason = "card T15g4 calls it; off Linux it only refuses")
 )]
 
+use std::io::{Write, stderr};
+use std::panic::PanicHookInfo;
 use std::path::Path;
 
 use inkfold_obs::{info, warn};
@@ -84,11 +86,14 @@ impl Refused {
 
 /// Confines the process for ever. With more than one thread it refuses, because Landlock takes in the others only from
 /// ABI 8 on. After a refusal the process has to end: it can be confined in part.
+///
+/// It also changes the panic hook, for the time until the log starts and brings its own.
 #[cfg(target_os = "linux")]
 pub fn confine(view: &View<'_>) -> Result<Abi, Refused> {
     if !linux::one_thread(std::fs::read_to_string("/proc/self/status")) {
         return Err(Refused::SecondThread);
     }
+    std::panic::set_hook(Box::new(write_panic));
     linux::confine(view, linux::SPOOL, seccompiler::SeccompAction::KillProcess)
 }
 
@@ -97,7 +102,17 @@ pub fn confine(_view: &View<'_>) -> Result<Abi, Refused> {
     Err(Refused::NoLandlock)
 }
 
-#[cfg(target_os = "linux")]
+/// The place and the message, and never a backtrace, whatever `RUST_BACKTRACE` says: the filter ends a process that
+/// makes one. No mail has been read yet, so the message can have none in it (INV-7).
+fn write_panic(panic: &PanicHookInfo<'_>) {
+    // A panic in here would abort, so an error is dropped.
+    writeln!(stderr(), "{panic}").ok();
+}
+
+// `linux::confine` goes past the count of threads, so `main` must not reach it. The tests beside this module do.
+#[cfg(all(target_os = "linux", not(test)))]
+mod linux;
+#[cfg(all(target_os = "linux", test))]
 pub mod linux;
 
 #[cfg(all(test, not(target_os = "linux")))]

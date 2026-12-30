@@ -75,6 +75,49 @@ fn the_highest_version_of_the_pin_is_not_compared() {
 }
 
 #[test]
+fn a_bundle_that_expires_at_zero_still_gives_its_version() {
+    let bytes = Said {
+        expires: Duration::ZERO,
+        ..said()
+    }
+    .write();
+    assert_eq!(held(&pinned(), &bytes), Ok(7));
+}
+
+/// The pins that differ from [`pinned`] in one byte, of the account and of the install, with the refusal of each.
+fn one_byte_off() -> impl Iterator<Item = (usize, Pinned, Refusal)> {
+    (0..16).flat_map(|at| {
+        let mut account = pinned();
+        account.account[at] ^= 1;
+        let mut install = pinned();
+        install.install[at] ^= 1;
+        [
+            (at, account, Refusal::WrongAccount),
+            (at, install, Refusal::WrongInstall),
+        ]
+    })
+}
+
+#[test]
+fn every_byte_of_the_account_and_install_counts_for_check() {
+    for (at, pinned, refusal) in one_byte_off() {
+        assert_eq!(
+            checked(&pinned, &example(), BEFORE_EXPIRY),
+            Some(refusal),
+            "byte {at}"
+        );
+    }
+}
+
+#[test]
+fn every_byte_of_the_account_and_install_counts_for_held_version() {
+    for (at, pinned, refusal) in one_byte_off() {
+        let held = held_version(&Reader, &pinned, &example(), &mut BUDGET.clone());
+        assert_eq!(held, Err(refusal), "byte {at}");
+    }
+}
+
+#[test]
 fn inv_16_nothing_the_pinned_aik_did_not_sign_is_a_mark() {
     let other_aik = inkfold_keybundle::write(&said().contents(), &test_2()).unwrap();
     assert_eq!(held(&pinned(), &other_aik), Err(Refusal::NotSigned));
@@ -83,6 +126,31 @@ fn inv_16_nothing_the_pinned_aik_did_not_sign_is_a_mark() {
         ..pinned()
     };
     assert_eq!(held(&other_pin, &example()), Err(Refusal::NotSigned));
+    for at in 0..other_aik.len() {
+        let mut changed = other_aik.clone();
+        changed[at] ^= 1;
+        assert_eq!(
+            held(&pinned(), &changed),
+            Err(if at < 28 {
+                Refusal::Malformed
+            } else {
+                Refusal::NotSigned
+            }),
+            "byte {at}"
+        );
+    }
+    for length in 0..other_aik.len() {
+        let cut = &other_aik[..length];
+        assert_eq!(
+            held(&pinned(), cut),
+            Err(if length < 92 {
+                Refusal::Malformed
+            } else {
+                Refusal::NotSigned
+            }),
+            "cut at {length}"
+        );
+    }
 
     let good = inkfold_keybundle::write(&said().contents(), &test_1()).unwrap();
     assert_eq!(held(&pinned(), &good), Ok(7));

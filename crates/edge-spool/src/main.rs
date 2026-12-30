@@ -20,6 +20,11 @@ mod sandbox;
 mod sandbox_tests;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod service;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "card T15g3b makes the connector with it")
+)]
+mod signer;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod socket;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]

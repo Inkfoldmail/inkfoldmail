@@ -11,11 +11,19 @@ use crate::{Budget, FrameError, Hello, Welcome};
 /// The version that this code speaks, on both sides. 0 is never a version.
 pub const PROTO: u16 = 1;
 
-// The four times are starting values (SCR-055, decision 5) and no settings: a wrong pair would break the link.
+// The times are starting values (SCR-055, decision 5; SCR-084, decision 6) and no settings: a wrong pair would break the
+// link.
 // Whoever needs one gets it as an argument.
 
 /// The start of a link, up to the last byte of `Hello` or `Welcome`.
 pub const HANDSHAKE: Duration = Duration::from_secs(30);
+/// `S` of SCR-084, decision 6: the limit of `edge-spool` for the whole exchange with `edge-keyd`, from before the first
+/// byte of the request to the last byte of the answer. It is above the daemon's three times together.
+pub const SIGN_LINK_WAIT: Duration = Duration::from_secs(5);
+/// `R` there: `edge-keyd` reads a request, from its first byte to its last. For all its callers.
+pub const KEYD_READ: Duration = Duration::from_secs(1);
+/// `W` there: `edge-keyd` writes an answer, from the start to the end. For all its callers.
+pub const KEYD_WRITE: Duration = Duration::from_secs(1);
 /// How often the edge sends a `Ping`.
 pub const PING_EVERY: Duration = Duration::from_secs(30);
 /// How long a link may be silent, or stuck.

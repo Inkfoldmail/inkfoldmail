@@ -4,8 +4,8 @@
 //! T15a), the header and eighteen of the frames (cards T15c, T15d3, T15d4 and T15h), the order of the frames of a
 //! record (card T15d3), the first frames with the version and the times (card T15d4), and the bounded readers of
 //! the vault's frames (card T15d1) and of the edge's (card T17b1). Also the frames between `edge-smtpd`
-//! and `edge-keyd`, and those between `edge-smtpd` and `edge-spool` with their order (card T15e), which have the
-//! same header. And those between `vault-core` and `vault-auth` (card T22d2).
+//! and `edge-keyd`, those between `edge-smtpd` and `edge-spool` with their order (card T15e), and those between
+//! `edge-spool` and `edge-keyd` for the link's signature (card T15b3), which have the same header. And those between `vault-core` and `vault-auth` (card T22d2).
 //!
 //! With the feature `tls`, which needs `std`: the pins of both sides of the link (card T15b1).
 
@@ -41,12 +41,15 @@ pub use handover::{
 };
 pub use incoming::Incoming;
 pub use ipc::{
-    DkimSignatures, KeydToOut, KeydToSession, OutToKeyd, Refusal, SealSignature, SessionToKeyd,
-    SignDkim, SignSeal, SignTls, TlsSignature,
+    DkimSignatures, KeydToOut, KeydToSession, KeydToSpool, LinkSignature, OutToKeyd, Refusal,
+    SealSignature, SessionToKeyd, SignDkim, SignLink, SignSeal, SignTls, SpoolToKeyd, TlsSignature,
 };
 pub use out::{LARGEST_SUBMISSION, OutCode, OutDone, OutStatus, OutStore, Submit, SubmitPiece};
 #[cfg(feature = "tls")]
 pub use pinned::{Pin, PinRefused, edge_side, vault_side};
 pub use record::{Counted, Records};
 pub use sending::{Answer, Backoff, IN_FLIGHT, Key, Offer, Window};
-pub use start::{FRAME, First, HANDSHAKE, PING_EVERY, PROTO, SILENT, welcome_for};
+pub use start::{
+    FRAME, First, HANDSHAKE, KEYD_READ, KEYD_WRITE, PING_EVERY, PROTO, SIGN_LINK_WAIT, SILENT,
+    welcome_for,
+};

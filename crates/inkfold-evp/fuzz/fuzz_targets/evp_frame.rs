@@ -10,8 +10,8 @@ use std::time::Duration;
 
 use inkfold_evp::{
     Arriving, AuthToCore, Budget, CoreToAuth, EdgeToVault, First, FrameError, Hello, KeydToOut,
-    KeydToSession, OutToKeyd, Records, SessionToKeyd, SessionToSpool, SpoolToSession, VaultToEdge,
-    Welcome,
+    KeydToSession, KeydToSpool, OutToKeyd, Records, SessionToKeyd, SessionToSpool, SpoolToKeyd,
+    SpoolToSession, VaultToEdge, Welcome,
 };
 use libfuzzer_sys::fuzz_target;
 
@@ -35,6 +35,12 @@ fn read(input: &[u8]) {
     check(input, &budget, answer, |frame, out| frame.write(out));
     let mut budget = Budget::new(BUDGET);
     let answer = KeydToOut::read(input, &mut budget);
+    check(input, &budget, answer, |frame, out| frame.write(out));
+    let mut budget = Budget::new(BUDGET);
+    let answer = SpoolToKeyd::read(input, &mut budget);
+    check(input, &budget, answer, |frame, out| frame.write(out));
+    let mut budget = Budget::new(BUDGET);
+    let answer = KeydToSpool::read(input, &mut budget);
     check(input, &budget, answer, |frame, out| frame.write(out));
     let mut budget = Budget::new(BUDGET);
     let answer = SessionToSpool::read(input, &mut budget);

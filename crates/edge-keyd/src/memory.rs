@@ -56,23 +56,14 @@ pub fn lock() -> Result<(), Refused> {
         setrlimit(Resource::Core, none).is_ok(),
         set_dumpable_behavior(DumpableBehavior::NotDumpable).is_ok(),
         // `ONFAULT`: a page is locked when it is first used, so a stack that nobody uses takes no memory.
-        mlockall(match std::env::var("KEYD_FAULT").as_deref() {
-            Ok("no-current") => MlockAllFlags::FUTURE | MlockAllFlags::ONFAULT,
-            Ok("no-onfault") => MlockAllFlags::CURRENT | MlockAllFlags::FUTURE,
-            _ => MlockAllFlags::CURRENT | MlockAllFlags::FUTURE | MlockAllFlags::ONFAULT,
-        })
-        .is_ok(),
+        mlockall(MlockAllFlags::CURRENT | MlockAllFlags::FUTURE | MlockAllFlags::ONFAULT).is_ok(),
     ];
     let core = getrlimit(Resource::Core);
     judge(
         done,
         [core.current, core.maximum],
         dumpable_behavior() == Ok(DumpableBehavior::NotDumpable),
-        if std::env::var("KEYD_FAULT").as_deref() == Ok("hard-limit") {
-            getrlimit(Resource::Memlock).maximum
-        } else {
-            getrlimit(Resource::Memlock).current
-        },
+        getrlimit(Resource::Memlock).current,
     )
 }
 

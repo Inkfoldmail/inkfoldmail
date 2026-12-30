@@ -147,14 +147,6 @@ jobs:
       - name: Run the locked memory and the three sockets of edge-keyd with real UIDs
         shell: bash
         run: |
-          for fault in no-current no-onfault hard-limit; do
-            for test in inv_1_the_running_daemon_is_locked_and_leaves_no_dump \
-              inv_1_a_limit_that_is_too_low_ends_the_start_before_a_socket inv_1_a_full_load_stays_inside_the_limit; do
-              echo "FAULT $fault"
-              sudo bash -c 'ulimit -l unlimited -c unlimited && export KEYD_FAULT="$0" && exec "$@"' "$fault" \
-                /tmp/edge-keyd-tests --ignored --exact --show-output "memory::tests::started::$test" || true
-            done
-          done
           cat /proc/sys/kernel/core_pattern
           for test in socket::tests::a_directory_that_really_has_another_owner_or_group_is_refused \
             socket::tests::each_real_uid_is_served_on_its_own_socket_only \

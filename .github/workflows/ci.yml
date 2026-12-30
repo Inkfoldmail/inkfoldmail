@@ -1,14 +1,107 @@
 name: ci
 
-# Temporary (card T28c2): a measurement only. The real file comes back in a later commit of this branch.
 on:
   pull_request:
+  push:
+    branches: [main]
 
 permissions:
   contents: read
 
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
 jobs:
-  measure:
+  gates:
+    # A standard Linux runner: the free tier covers it. The iOS build needs no Mac, because a library
+    # is compiled but not linked.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      # The key of the cache holds this text, so a new version here builds the tools again.
+      TOOLS: cargo-nextest@0.9.152 cargo-deny@0.22.3 cargo-vet@0.10.5 cargo-mutants@27.1.0
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # codeowners-paths and test-deletion compare the change with its base branch, which GitHub names
+          # in GITHUB_BASE_REF.
+          fetch-depth: 0
+
+      # Reads rust-toolchain.toml: the version, the components and the two extra targets.
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Cache the tools
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-nextest
+            ~/.cargo/bin/cargo-deny
+            ~/.cargo/bin/cargo-vet
+            ~/.cargo/bin/cargo-mutants
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: tools-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ env.TOOLS }}
+
+      # Does nothing for a tool that the cache already brought in this version.
+      - name: Install the tools
+        run: cargo install --locked $TOOLS
+
+      - name: Run the gates
+        env:
+          # What a push is compared with. Some events of a pull request have a `before` too: not that one.
+          XTASK_PUSH_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
+        run: cargo xtask ci --without fuzz-smoke reproducible-builds
+
+      # The gates build with every feature, and `tls` needs `std`: without this step nobody would notice that the
+      # crate is no longer `no_std` (SCR-083, card T15b1).
+      - name: Build inkfold-evp without its feature tls
+        run: cargo build --locked --package inkfold-evp --no-default-features
+
+      - run: cargo test --locked --doc --package inkfold-config --package inkfold-authsvc # nextest runs no compile-fail example (card T27c1)
+
+  # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
+  # A pull request needs both jobs.
+  fuzz-smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      TOOLS: cargo-fuzz@0.13.2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      # The fuzz-smoke gate reads the same file.
+      - name: Install the nightly toolchain
+        run: rustup toolchain install "$(cat xtask/fuzz-toolchain)" --profile minimal
+
+      - name: Cache the tool
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/bin/cargo-fuzz
+            ~/.cargo/.crates.toml
+            ~/.cargo/.crates2.json
+          key: tools-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml') }}-${{ env.TOOLS }}
+
+      - name: Install the tool
+        run: cargo install --locked $TOOLS
+
+      - name: Run the gate
+        run: cargo xtask ci fuzz-smoke
+
+  # The static binaries of B1.3: builds `edge-keyd`'s tests for musl, each on its own processor, and runs
+  # the TLS handshake in them (card T13a). Then the tests with real UIDs of `edge-keyd` (card T13b2a), of
+  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` (card T28a), `edge-keyd` (card
+  # T28b) and `edge-smtpd` (card T28c) in their sandboxes. And the finished `edge-keyd`, as a release and as a test
+  # install (card T13b2b).
+  musl:
     strategy:
       fail-fast: false
       matrix:
@@ -18,7 +111,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 30
+    timeout-minutes: 15
     env:
       MUSL_TARGET: ${{ matrix.target }}
       TARGET_CC: musl-gcc
@@ -26,9 +119,410 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: |
+
+      - name: Install the pinned toolchain, the target and a C compiler for musl
+        run: |
           rustup toolchain install
           rustup target add "$MUSL_TARGET"
           sudo apt-get update
-          sudo apt-get install --yes --no-install-recommends musl-tools strace
-      - run: bash crates/edge-smtpd/measure.sh
+          sudo apt-get install --yes --no-install-recommends musl-tools
+
+      - name: Build statically, run a TLS handshake and the test with real UIDs
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-keyd --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "edge-keyd") | .executable')
+          readelf --file-header --program-headers "$binary" | tee headers.txt
+          if grep --quiet INTERP headers.txt; then echo "not static"; exit 1; fi
+          "$binary" handshake | tee run.txt
+          grep --quiet --extended-regexp 'ok\. [1-9][0-9]* passed' run.txt
+          grep --quiet 'handshake_with_the_key_in_the_daemon \.\.\. ok$' run.txt
+          strip "$binary"
+          stat --format '%s bytes, stripped, tests included' "$binary"
+
+          # Root starts the test, and three UIDs without a home folder run the same program again.
+          test=serve::tests::uids::each_real_uid_gets_what_its_role_may_have
+          install --mode 0755 "$binary" /tmp/edge-keyd-tests
+          sudo /tmp/edge-keyd-tests --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # With the program of the step above (card T13b2a). Root starts the tests, and they start it again under the
+      # UIDs of the edge, with limits that only root can raise.
+      - name: Run the locked memory and the three sockets of edge-keyd with real UIDs
+        shell: bash
+        run: |
+          cat /proc/sys/kernel/core_pattern
+          for test in socket::tests::a_directory_that_really_has_another_owner_or_group_is_refused \
+            socket::tests::each_real_uid_is_served_on_its_own_socket_only \
+            memory::tests::started::inv_1_the_running_daemon_is_locked_and_leaves_no_dump \
+            memory::tests::started::inv_1_a_daemon_that_is_aborted_leaves_no_core \
+            memory::tests::started::inv_1_a_limit_that_is_too_low_ends_the_start_before_a_socket \
+            memory::tests::started::inv_1_a_full_load_stays_inside_the_limit; do
+            sudo bash -c 'ulimit -l unlimited -c unlimited && exec "$0" "$@"' \
+              /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
+            grep --quiet "^test $test \.\.\. ok\$" root.txt
+          done
+
+      # With the program of the first step. Root starts only the full load, whose callers have the UIDs of the edge.
+      - name: Run edge-keyd in its sandbox (card T28b)
+        shell: bash
+        run: |
+          uname --kernel-release
+          binary=$(cargo test --release --locked --package edge-keyd --test one_thread --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "one_thread") | .executable')
+          "$binary" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          /tmp/edge-keyd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 21 passed; 0 failed; 1 ignored;' sandbox.txt
+          test=sandbox_tests::work::inv_1_a_full_load_is_signed_and_new_memory_is_still_locked
+          sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+            /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # With the program of the first step: valid keys on standard input are not read, and the program has no marker of a
+      # test install (SCR-074, part 2, rule 5).
+      - name: Refuse the keys of a test install in a release build of edge-keyd (card T13d1)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          /tmp/edge-keyd-tests unlock:: | tee locked.txt
+          grep --quiet '^test unlock::tests::inv_2_without_the_feature_valid_keys_are_not_read \.\.\. ok$' locked.txt
+          if grep --quiet --text --fixed-strings "$marker" /tmp/edge-keyd-tests; then echo "a test build"; exit 1; fi
+
+      # Never `--release`: the feature does not build there.
+      - name: Take the keys of a test install in edge-keyd (card T13d1)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          binary=$(cargo test --profile test-install --features test-install --locked --package edge-keyd --bin edge-keyd --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          "$binary" unlock:: | tee unlocked.txt
+          grep --quiet '^test result: ok\. 10 passed; 0 failed; 0 ignored;' unlocked.txt
+          grep --quiet --text --fixed-strings "$marker" "$binary"
+
+      # The finished program, and with the program of the first step its tests and callers. Root writes the files of a host.
+      # One run for each test, because they share these files.
+      - name: Start edge-keyd as a release, which refuses (card T13b2b)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          cargo build --release --locked --package edge-keyd --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/release/edge-keyd" /tmp/edge-keyd
+          stat --format '%s bytes' /tmp/edge-keyd
+          if grep --quiet --text --fixed-strings "$marker" /tmp/edge-keyd; then echo "a test build"; exit 1; fi
+          for test in inv_2_a_release_reads_no_key_and_does_not_start \
+            inv_8_a_configuration_that_is_refused_touches_no_directory \
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration \
+            a_missing_directory_ends_the_start_at_the_sandbox \
+            core_file::inv_1_a_locked_process_that_the_filter_ends_leaves_no_core; do
+            sudo env T13B2B_PROGRAM=/tmp/edge-keyd bash -c 'ulimit -l unlimited -c unlimited && exec "$0" "$@"' \
+              /tmp/edge-keyd-tests --ignored --exact --show-output "start_tests::$test" | tee root.txt
+            grep --quiet "^test start_tests::$test \.\.\. ok\$" root.txt
+          done
+          # Of the last test: without the lock there is a core. Where nothing leaves one, the test proves nothing.
+          grep --quiet --line-regexp --fixed-strings 'locks its memory: no: signal: 31 (SIGSYS) (core dumped)' root.txt
+
+      # The marker has to be in the finished program (SCR-074, part 2, rule 4). Never `--release`: the feature does not
+      # build there.
+      - name: Start edge-keyd as a test install and use it (card T13b2b)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          build=(--profile test-install --features test-install --locked --package edge-keyd --bin edge-keyd --target "$MUSL_TARGET")
+          cargo build "${build[@]}"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-keyd" /tmp/edge-keyd-test-install
+          grep --quiet --text --fixed-strings "$marker" /tmp/edge-keyd-test-install
+          binary=$(cargo test "${build[@]}" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          install --mode 0755 "$binary" /tmp/edge-keyd-test-install-tests
+          for test in test_install::inv_2_a_test_install_signs_for_each_role_and_starts_again_after_a_kill \
+            test_install::inv_1_the_program_is_locked_and_confined_and_a_full_load_stays_inside_the_limit \
+            test_install::a_standard_input_that_is_not_closed_holds_the_start_up \
+            test_install::a_configuration_with_seal_keys_does_not_start \
+            inv_8_a_configuration_that_is_refused_touches_no_directory \
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration \
+            test_install::inv_1_the_program_leaves_no_core; do
+            sudo env T13B2B_PROGRAM=/tmp/edge-keyd-test-install bash -c 'ulimit -l unlimited -c unlimited && exec "$0" "$@"' \
+              /tmp/edge-keyd-test-install-tests --ignored --exact --show-output "start_tests::$test" | tee root.txt
+            grep --quiet "^test start_tests::$test \.\.\. ok\$" root.txt
+          done
+          # Of the last test, as above.
+          for signal in ABRT SYS; do
+            grep --quiet --line-regexp --fixed-strings "$signal: another program leaves a core: true" root.txt
+          done
+
+      - name: Run the socket of edge-spool with real UIDs
+        shell: bash
+        run: |
+          cargo test --release --locked --package edge-spool --target "$MUSL_TARGET" --no-run --message-format=json > built.txt
+          program() {
+            jq --raw-output --arg name "$1" 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == $name) | .executable' built.txt
+          }
+          binary=$(program edge-spool)
+          install --mode 0755 "$(program one_thread)" /tmp/edge-spool-one-thread
+          # Root starts the tests, and UIDs without a home folder run the same program again.
+          install --mode 0755 "$binary" /tmp/edge-spool-tests
+          for test in only_the_real_uid_of_edge_smtpd_is_served \
+            a_directory_that_really_has_another_owner_or_group_is_refused; do
+            sudo /tmp/edge-spool-tests --ignored --exact "socket::tests::$test" | tee root.txt
+            grep --quiet "^test socket::tests::$test \.\.\. ok\$" root.txt
+          done
+
+      # The program of the step before. No root: the sandbox needs none, and only the small disk is made by it.
+      - name: Run edge-spool in its sandbox (card T28a)
+        shell: bash
+        run: |
+          uname --kernel-release
+          /tmp/edge-spool-one-thread | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          /tmp/edge-spool-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 22 passed; 0 failed; 1 ignored;' sandbox.txt
+          mkdir /tmp/small-disk
+          sudo mount -t tmpfs -o "size=2m,uid=$(id --user),gid=$(id --group)" tmpfs /tmp/small-disk
+          test=sandbox_tests::work::a_full_disk_refuses_mail_and_the_service_goes_on
+          T28A_SMALL_DISK=/tmp/small-disk /tmp/edge-spool-tests --ignored --exact "$test" | tee disk.txt
+          grep --quiet "^test $test \.\.\. ok\$" disk.txt
+
+      # The tests put a vault on this machine, start the program at its real paths under its own UID, and remove the vault
+      # again. A release first, which has no way to its keys, then a test install (never `--release` with the feature).
+      - name: Run vault-core as it starts on a host (card T20d1a)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          start() {
+            local passed=$1 directory=$2; shift 2
+            local build=("$@" --locked --package vault-core --target "$MUSL_TARGET")
+            cargo build "${build[@]}"
+            install --mode 0755 "target/$MUSL_TARGET/$directory/vault-core" /tmp/vault-core
+            binary=$(cargo test "${build[@]}" --test main --no-run --message-format=json \
+              | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+            sudo env T20D_PROGRAM=/tmp/vault-core "$binary" --ignored --test-threads 1 | tee root.txt
+            grep --quiet "^test result: ok\. $passed passed; 0 failed;" root.txt
+          }
+          start 1 release --release
+          if grep --quiet --text --fixed-strings "$marker" /tmp/vault-core; then echo "a test build"; exit 1; fi
+          start 2 test-install --profile test-install --features test-install
+          grep --quiet --text --fixed-strings "$marker" /tmp/vault-core
+
+      - name: Run the hand-over of edge-smtpd with real UIDs
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-smtpd --bin edge-smtpd --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          # Root starts the test, and UIDs without a home folder run the same program again.
+          test=handover::tests::uids::only_the_real_uid_of_edge_spool_is_trusted
+          install --mode 0755 "$binary" /tmp/edge-smtpd-tests
+          sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # The tests put an install on this machine, start the program under its own UID, and remove the install again.
+      - name: Run edge-gate as it starts on a host (card T39b)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-gate --test started --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          for test in inv_8_a_refused_configuration_binds_nothing_and_leaves_the_mark \
+            without_the_right_to_bind_a_low_port_it_does_not_start \
+            inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability; do
+            sudo timeout 120 "$binary" --ignored --exact --show-output "$test" | tee root.txt
+            grep --quiet "^test $test \.\.\. ok\$" root.txt
+          done
+
+      # The program itself. Root writes the files of a host, and `setpriv` gives the UID and the capability. One run for
+      # each test, because they share these files.
+      - name: Start edge-smtpd on port 25 with real UIDs (card T12c5a)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-smtpd --test start --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          for test in inv_1_port_25_is_held_without_listening_and_the_capability_is_gone \
+            a_high_port_needs_no_capability_and_runs_the_same_code \
+            port_25_without_the_capability_is_a_refusal \
+            inv_8_a_configuration_that_is_refused_binds_nothing \
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration; do
+            sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+              "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
+            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+          done
+
+      # The program of the hand-over. Root starts only the program itself, as in the step before.
+      - name: Run edge-smtpd in its sandbox (card T28c)
+        shell: bash
+        run: |
+          uname --kernel-release
+          cargo test --release --locked --package edge-smtpd --test one_thread --test start --target "$MUSL_TARGET" --no-run --message-format=json > built.txt
+          program() {
+            jq --raw-output --arg name "$1" 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == $name) | .executable' built.txt
+          }
+          "$(program one_thread)" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 21 passed; 0 failed; 0 ignored;' sandbox.txt
+          test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
+          sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+            "$(program start)" --ignored --exact --show-output "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.
+      - name: Read the deepest configuration (card T27c1)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package inkfold-config --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          test=reader::tests::inv_5_the_deepest_file_of_the_budget_is_read_on_a_small_stack
+          "$binary" --exact "$test" | tee stack.txt
+          grep --quiet "^test $test \.\.\. ok\$" stack.txt
+          for kib in 8 16 24 32 48 64 128 256 512; do
+            if T27C1_STACK_KIB=$kib "$binary" --exact "$test" > /dev/null 2>&1; then echo "enough: $kib KiB"; break; fi
+          done
+
+      # The program of the step before.
+      - name: Read the configuration with real owners (card T27c2)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package inkfold-config --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          test=files::tests::inv_8_only_files_of_the_real_owners_are_taken
+          sudo "$binary" --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # Card T22d3b. First the release build, which has no way to the login secret, then the test install. The marker
+      # has to be in the finished program of the second and not of the first (SCR-074, part 2, rules 4 and 5).
+      - name: Start vault-auth as a release and as a test install (card T22d3b)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          run() {
+            sudo bash -c 'ulimit -c unlimited && exec "$0" "$@"' \
+              env T22D3B_PROGRAM=/tmp/vault-auth "$1" --ignored --exact --show-output \
+              "answers::tests::started::$2" | tee root.txt
+            grep --quiet "^test answers::tests::started::$2 \.\.\. ok\$" root.txt
+          }
+          for profile in release test-install; do
+            build=(--profile "$profile" --locked --package vault-auth --target "$MUSL_TARGET")
+            if [ "$profile" = test-install ]; then build+=(--features test-install); fi
+            cargo build "${build[@]}"
+            install --mode 0755 "target/$MUSL_TARGET/$profile/vault-auth" /tmp/vault-auth
+            binary=$(cargo test "${build[@]}" --no-run --message-format=json \
+              | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+            install --mode 0755 "$binary" /tmp/vault-auth-tests
+            run /tmp/vault-auth-tests a_configuration_that_is_refused_leaves_the_database_unopened
+            if [ "$profile" = release ]; then
+              if grep --quiet --text --fixed-strings "$marker" /tmp/vault-auth; then echo "a test build"; exit 1; fi
+              run /tmp/vault-auth-tests a_release_does_not_read_a_good_secret_and_does_not_open_the_database
+              continue
+            fi
+            grep --quiet --text --fixed-strings "$marker" /tmp/vault-auth
+            for test in a_login_again_after_a_restart_and_none_with_another_secret \
+              a_missing_database_is_refused_and_not_made a_database_that_is_held_for_a_second_is_waited_for \
+              a_database_that_is_held_for_ever_is_refused \
+              a_full_pipe_as_standard_error_does_not_hold_the_end_up a_wrong_key_is_in_no_output \
+              a_folder_that_another_process_holds_is_refused; do
+              run /tmp/vault-auth-tests "test_install::$test"
+            done
+          done
+
+      # A test install on the real paths, which this machine has not: it is thrown away. A test build, never `--release`
+      # (SCR-074, rule 5). Each start card adds its program to the second build, with `--features inkfold-config/test-install`.
+      - name: Make a test install and start programs in it (card T31a1)
+        shell: bash
+        run: |
+          binary=$(cargo test --profile test-install --locked --package inkfold-testkit --features inkfold-config/test-install \
+            --test install --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          cargo build --profile test-install --locked --package edge-public --target "$MUSL_TARGET"
+          # Outside the home folder, so that every user of the install can run them.
+          install --mode 0755 "$binary" /tmp/inkfold-testkit-install
+          install --directory --mode 0755 /tmp/t31a1-programs
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-public" /tmp/t31a1-programs/
+          for test in without_the_variable_or_on_a_used_machine_nothing_is_touched \
+            inv_8_each_program_takes_the_right_files_and_refuses_the_five_others \
+            each_folder_has_the_owner_the_group_and_the_mode_of_the_texts \
+            programs_start_in_order_and_answer_and_nothing_is_left \
+            a_program_that_is_not_ready_or_ends_alone_is_a_failure \
+            a_test_that_panics_ends_its_programs_and_shows_their_logs \
+            inv_7_a_planted_text_in_a_log_fails_the_test \
+            the_databases_are_made_and_opened_by_their_owners \
+            a_built_program_runs_from_the_folder_of_the_step; do
+            sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+              env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t31a1-programs \
+              /tmp/inkfold-testkit-install --ignored --exact --show-output "tests::$test" | tee root.txt
+            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+          done
+
+  # Every program for release, built twice: by two machines, in two folders (card T45a). The programs stay on
+  # the machine that built them. Only after a merge (CTO, 2026-12-29): five more jobs for each pull request would
+  # double the queue. So a fault in the release build shows on `main`, not before.
+  release:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        builder: [a, b]
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - builder: a
+            folder: source
+          - builder: b
+            folder: another/place/for/the-source
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      TARGET_CC: musl-gcc
+    # Each machine sets one of these.
+    outputs:
+      x86_64-a: ${{ steps.build.outputs.x86_64-a }}
+      x86_64-b: ${{ steps.build.outputs.x86_64-b }}
+      aarch64-a: ${{ steps.build.outputs.aarch64-a }}
+      aarch64-b: ${{ steps.build.outputs.aarch64-b }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: ${{ matrix.folder }}
+
+      - name: Install the pinned toolchain, the target and a C compiler for musl
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+
+      - name: Build and check every program
+        id: build
+        shell: bash
+        env:
+          NAME: ${{ matrix.arch }}-${{ matrix.builder }}
+        run: |
+          cargo xtask release --target "$TARGET" --out "$RUNNER_TEMP/release"
+          (cd "$RUNNER_TEMP/release" && sha256sum --check --strict SHA256SUMS)
+          { echo "$NAME<<END"; cat "$RUNNER_TEMP/release/SHA256SUMS"; echo END; } >> "$GITHUB_OUTPUT"
+
+  reproducible-builds:
+    if: github.event_name == 'push'
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Compare the sums of the two builders
+        env:
+          XTASK_SUMS_X86_64_UNKNOWN_LINUX_MUSL_A: ${{ needs.release.outputs.x86_64-a }}
+          XTASK_SUMS_X86_64_UNKNOWN_LINUX_MUSL_B: ${{ needs.release.outputs.x86_64-b }}
+          XTASK_SUMS_AARCH64_UNKNOWN_LINUX_MUSL_A: ${{ needs.release.outputs.aarch64-a }}
+          XTASK_SUMS_AARCH64_UNKNOWN_LINUX_MUSL_B: ${{ needs.release.outputs.aarch64-b }}
+        run: cargo xtask ci reproducible-builds

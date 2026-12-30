@@ -1,0 +1,24 @@
+[package]
+name = "edge-gate-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own: fuzzing needs a nightly toolchain, and the root workspace does not.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4.13"
+
+[[bin]]
+name = "sni_peek"
+path = "fuzz_targets/sni_peek.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "forbid"

@@ -9,14 +9,64 @@ use crate::{Budget, FrameError, VaultToEdge};
 /// `len` and the type byte: all that [`VaultToEdge::read`] needs to refuse a frame before its body.
 const HEADER: usize = 5;
 
+/// The bytes of one unfinished frame, and nothing of the next. Both readers of the link fill it. No `Debug`, as the
+/// frames.
+#[derive(Default)]
+pub(crate) struct Unfinished {
+    pub(crate) held: Vec<u8>,
+    /// When the first byte of `held` was taken; `None` once the frame was given.
+    pub(crate) began: Option<Duration>,
+}
+
+impl Unfinished {
+    /// Takes from the front of `input` what the frame still needs. The frame before it is freed first. `refuse` sees
+    /// what is held once the header is there, and before more is taken; not if the header is the whole frame.
+    pub(crate) fn take(
+        &mut self,
+        input: &mut &[u8],
+        now: Duration,
+        refuse: impl FnOnce(&[u8]) -> Result<(), FrameError>,
+    ) -> Result<(), FrameError> {
+        if self.began.is_none() {
+            self.held = Vec::new();
+        }
+        self.fill(HEADER, input, now);
+        if let Some((&[a, b, c, d], [_kind, ..])) = self.held.split_first_chunk() {
+            let len = usize::try_from(u32::from_be_bytes([a, b, c, d]));
+            let whole = len.map_err(|_| FrameError::Length)?.saturating_add(4);
+            if whole > HEADER {
+                refuse(&self.held)?;
+                self.fill(whole, input, now);
+            }
+        }
+        Ok(())
+    }
+
+    /// Moves bytes from the front of `input` until `size` are held or `input` is used up. The room at most doubles,
+    /// and never passes `size`.
+    fn fill(&mut self, size: usize, input: &mut &[u8], now: Duration) {
+        let missing = size.saturating_sub(self.held.len());
+        let (taken, rest) = input.split_at(missing.min(input.len()));
+        if !taken.is_empty() {
+            let needed = self.held.len() + taken.len();
+            let room = self.held.capacity();
+            if needed > room {
+                let room = needed.max(size.min(room.saturating_mul(2)));
+                self.held.reserve_exact(room - self.held.len());
+            }
+            self.held.extend_from_slice(taken);
+            self.began.get_or_insert(now);
+        }
+        *input = rest;
+    }
+}
+
 /// The bytes of one unfinished frame, and nothing of the next. No `Debug`, as the frames.
 ///
 /// After an error it must not be used again: where the next frame starts is unknown. Close the connection.
 #[derive(Default)]
 pub struct Incoming {
-    held: Vec<u8>,
-    /// When the first byte of `held` was taken; `None` once the frame was given.
-    began: Option<Duration>,
+    unfinished: Unfinished,
 }
 
 impl Incoming {
@@ -38,22 +88,14 @@ impl Incoming {
         now: Duration,
         budget: &mut Budget,
     ) -> Result<Option<VaultToEdge<'_>>, FrameError> {
-        if self.began.is_none() {
-            self.held = Vec::new();
-        }
-        self.fill(HEADER, input, now);
-        if let Some((&[a, b, c, d], [_kind, ..])) = self.held.split_first_chunk() {
-            let len = usize::try_from(u32::from_be_bytes([a, b, c, d]));
-            let whole = len.map_err(|_| FrameError::Length)?.saturating_add(4);
-            if whole > HEADER {
-                // It cannot be whole yet, so this costs nothing. It refuses a bad header.
-                VaultToEdge::read(&self.held, budget)?;
-                self.fill(whole, input, now);
-            }
-        }
-        let frame = VaultToEdge::read(&self.held, budget)?.map(|(frame, _)| frame);
+        self.unfinished.take(input, now, |held| {
+            // It cannot be whole yet, so this costs nothing. It refuses a bad header.
+            VaultToEdge::read(held, budget)?;
+            Ok(())
+        })?;
+        let frame = VaultToEdge::read(&self.unfinished.held, budget)?.map(|(frame, _)| frame);
         if frame.is_some() {
-            self.began = None;
+            self.unfinished.began = None;
         }
         Ok(frame)
     }
@@ -61,18 +103,7 @@ impl Incoming {
     /// When the first byte of the unfinished frame was taken. `None` between two frames.
     #[must_use]
     pub fn began(&self) -> Option<Duration> {
-        self.began
-    }
-
-    /// Moves bytes from the front of `input` until `size` are held or `input` is used up.
-    fn fill(&mut self, size: usize, input: &mut &[u8], now: Duration) {
-        let missing = size.saturating_sub(self.held.len());
-        let (taken, rest) = input.split_at(missing.min(input.len()));
-        if !taken.is_empty() {
-            self.held.extend_from_slice(taken);
-            self.began.get_or_insert(now);
-        }
-        *input = rest;
+        self.unfinished.began
     }
 }
 
@@ -95,13 +126,35 @@ mod tests {
         let mut incoming = Incoming::new();
         // The largest `KeyBundle`: `len` is 0x0010_0000.
         assert!(!next(&mut incoming, &[0, 0x10, 0, 0, 0x85]));
-        assert!(incoming.held.capacity() <= 64);
+        assert!(incoming.unfinished.held.capacity() <= 64);
 
         // The length of `signed`, 1,048,572, and then its bytes.
         assert!(!next(&mut incoming, &[0xfc, 0xff, 0x3f]));
         assert!(next(&mut incoming, &vec![7; 1_048_572]));
-        assert_eq!(incoming.held.len(), 1_048_580);
+        assert_eq!(incoming.unfinished.held.len(), 1_048_580);
         assert!(!next(&mut incoming, &[]));
-        assert_eq!(incoming.held.capacity(), 0);
+        assert_eq!(incoming.unfinished.held.capacity(), 0);
+    }
+    /// A `Vec` that grows as it likes ends at 2,097,152 bytes when the reads are small.
+    #[test]
+    fn inv_5_the_buffer_never_has_more_room_than_its_frame() {
+        let signed = vec![7; 1_048_572];
+        let mut stream = Vec::new();
+        let frame = VaultToEdge::KeyBundle(crate::KeyBundle { signed: &signed });
+        assert_eq!(frame.write(&mut stream), Ok(()));
+        for size in [1, 7, 4_096, stream.len()] {
+            let mut incoming = Incoming::new();
+            let mut frames = 0;
+            for read in stream.chunks(size) {
+                frames += usize::from(next(&mut incoming, read));
+                let held = &incoming.unfinished.held;
+                assert!(held.capacity() <= 1_048_580, "reads of {size}");
+                // It follows the bytes that came, not the number of reads.
+                assert!(held.capacity() < 2 * held.len(), "reads of {size}");
+            }
+            assert_eq!(frames, 1);
+            assert!(!next(&mut incoming, &[]));
+            assert_eq!(incoming.unfinished.held.capacity(), 0);
+        }
     }
 }

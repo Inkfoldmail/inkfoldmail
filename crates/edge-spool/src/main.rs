@@ -17,6 +17,11 @@ mod attempts;
 mod link;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "a later part of card T15 opens the link")
+)]
+mod port;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "the card of the service starts the listener")
 )]
 mod receive;

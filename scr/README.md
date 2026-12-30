@@ -121,3 +121,5 @@ Anything the author could not settle, each with a recommendation.
 [SCR-099](099-landlock-floor-for-renames.md) (B3.1; corrects SCR-075, decision 7: `edge-spool`, `edge-out` and `vault-core` rename files across directories, so they need Landlock ABI 2, Linux 5.19, or do not start) is accepted by the CTO under the CEO's delegation on 2026-12-30, for building with disposable test keys only. How `doctor` learns the ABI stays open, for a ruling with T44. Not reviewed by a human.
 
 [SCR-100](100-t18b2a-renamed-test.md) (no spec text: the test that card T18b2a renames, for the gate `test-deletion`) is accepted by the CTO under the CEO's delegation on 2026-12-30.
+
+[SCR-101](101-enrolment-wire-forms.md) (an addendum to SCR-070 and SCR-071: the wire forms of enrolment, links and recovery that they leave open, with an example of each body; it withdraws one sentence of SCR-070 on public mode) is accepted by the CTO under the CEO's delegation on 2026-12-30, for building with disposable test keys only. Not reviewed by a cryptographer or any other human.

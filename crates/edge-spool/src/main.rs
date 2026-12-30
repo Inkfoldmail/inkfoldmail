@@ -26,6 +26,10 @@ mod port;
 )]
 mod receive;
 mod sandbox;
+// Here and not in `sandbox`, which `one_thread.rs` has too.
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod sandbox_tests;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod service;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]

@@ -1,6 +1,6 @@
 # SCR-071: Linking a further device, recovery with the words, and a device that was blocked
 
-- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer.
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer. **Read with [SCR-101](101-enrolment-wire-forms.md), 2026-12-30,** which adds the wire forms
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.7 ("Recovery", and a new "Another device"), B6.2 (six labels), B6.10 (two signed objects, one sealed), B3.4; SCR-060, decision 6; SCR-061, section 10 (`Device/revoke`); SCR-064 (two frames, named in SCR-070)

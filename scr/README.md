@@ -65,6 +65,14 @@ Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.
 
+Three requests on how a daemon starts, accepted by the CTO under the CEO's delegation on 2026-12-29, for building with disposable test keys only, not reviewed by a cryptographer:
+
+| Request | Sections | What | Status |
+|---|---|---|---|
+| [033](033-signed-configuration.md) | B3.1, B3.2, B4, B5.9, B6.2, B6.9 | The signed configuration: its bytes, signature, version mark and working list of fields. Its example comes from [033-signed-configuration.py](033-signed-configuration.py) | Accepted, 2026-12-29 |
+| [074](074-start-order-and-test-keys.md) | B3.2, B4, B10.4 | The order of every start, and how a test build gets disposable keys | Accepted, 2026-12-29 |
+| [075](075-sandbox.md) | B3.1, B4 | The sandbox: its crates, the views, a kernel without Landlock | Accepted, 2026-12-29 |
+
 ## Numbering
 
 Three digits, in order of filing: `scr/NNN-short-name.md`. Numbers are never reused.

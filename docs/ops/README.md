@@ -73,6 +73,9 @@ After that, an upgrade is: backup, new version, start, `doctor`; the vault first
 |---|---|---|
 | The logins are out of the mail program's reach | SCR-102, O3; SCR-104 | T22d3b, T28d, T28e1, T30a, T30b, T44e3, T45c |
 | The firewall holds `edge-smtpd` to the resolver | SCR-102, O4 | T45b |
+| Receiving works at all: KeyBundles at the edge, the address parser, the replies, staging, the clock that once stood far ahead | SCR-003, "Is part a enough to receive?" | SCR-004 part b; T12d; SCR-107; T17d |
+| Sending works at all | SCR-003 | SCR-003 part b; T24 |
+| Domains and addresses are accepted for more than test installs | SCR-003, status | the CTO |
 | The rules for outgoing mail, and for mail after a restore | SCR-005 | T24e, T25d |
 | A restored vault can go on receiving for members who changed devices or keys | SCR-078, "Open" | a request of its own |
 | `doctor` treats unlimited ports as a failure | SCR-102, O5; SCR-086 | T44d4 |
@@ -106,6 +109,8 @@ Every gap that the three pages mark, and those that belong to no page.
 | The number of the operator's group | the CTO (T45c) | vault 2 |
 | The base image and its digest | the CTO at G3 | vault 4 |
 | A new image by hand while there is no signed update | a request on INV-15 and FR-18 (T45c) | vault 4 |
+| The vault's certificate for the apps, and port 443 without rights | a request (T20, OP-14; O-31) | vault 5 |
+| Who makes the key that signs the list of addresses | a request (SCR-003, O8) | – |
 | The members' private network | the owner (H6), then the CTO | vault 5 |
 | How to prove that the NAS's `fsync` tells the truth | the CTO; no card | vault 7 |
 | The vault's keys at rest, and what unlocks the login secret | O-31, O-33 | vault 4 |

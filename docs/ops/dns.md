@@ -15,7 +15,7 @@ The registrar's panel may want the name without the domain (`mx1`, `_dmarc`) or 
 | # | Name | Type | Value | Who produces the value |
 |---|---|---|---|---|
 | 1 | `mx1.example.org` | A | `192.0.2.10` | the edge's provider gives the address |
-| 2 | `mx1.example.org` | AAAA | `2001:db8::10` | the provider. **No IPv6 on the edge: no AAAA, and no `ip6:` in rows 5 and 8** |
+| 2 | `mx1.example.org` | AAAA | `2001:db8::10` | the provider. **No IPv6 on the edge: no AAAA, and no `ip6:` in rows 5 and 8** (SCR-079, change 4, says it for the web name; for these rows *worked out*: `doctor` fails an MX host that has an AAAA when no IPv6 address is given, T44a) |
 | 3 | `mx1.example.org` | TXT | `v=spf1 a -all` | fixed; printed by `init` |
 | 4 | reverse name of each address | PTR | `mx1.example.org` | the owner, in the **provider's** panel, not in the zone |
 | 5 | `example.org` | TXT | `v=spf1 ip4:192.0.2.10 ip6:2001:db8::10 -all` | `init`, from the addresses |
@@ -25,7 +25,7 @@ The registrar's panel may want the name without the domain (`mx1`, `_dmarc`) or 
 | 9 | `_dmarc.example.net` | TXT | `v=DMARC1; p=none` | fixed; printed by `init` |
 | 10 | `example.net` | MX | `10 mx1.example.org.` | the same one host for every domain |
 
-Source: SCR-086, decision 4, for every value.
+Source: SCR-086, decision 4, for every value; it shows only the form with IPv6.
 
 **A domain that receives mail somewhere else today: leave its MX (row 7 or 10) and its SPF (row 5 or 8) alone and read section 4 first.**
 
@@ -95,6 +95,7 @@ inkfoldmail doctor --host edge --domain example.org --edge-ipv4 192.0.2.10 --edg
 2. `doctor` ends with 0 on both hosts, on the edge once for each domain. One of its checks is that the MX already names the edge (SCR-086, decisions 1 and 3).
 3. An owner sets the domain active (SCR-003, part a). **There is no way back** in part a.
 4. Then two tests by a person (SCR-003, O1, which puts them after step 3): port 25 of the edge answers `220` from a network that is neither the edge's nor blocked for port 25; and one test mail goes to a mailbox outside the install and one comes back. The first one's `Authentication-Results` says `pass` for `spf`, `dkim` and `dmarc` (SCR-086, decision 3).
+   Both need cards that are not built: receiving needs the account's KeyBundle at the edge (SCR-004, part b), sending is SCR-003's part b.
 5. The time to live goes up to 3,600.
 
 **Later, by the owner's hand:** `p=quarantine` after a month without trouble, not `p=reject` (SCR-086, decision 4). DKIM keys change every 6 months, with old and new names side by side (B10.5).

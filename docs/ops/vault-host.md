@@ -90,6 +90,7 @@ Out: 443, to the certificate authority and the push relay (B3.1).
 
 The proxy usually holds port 443 of the NAS. So the vault publishes its ports on the address of the tunnel or of the private network, never on "all addresses" (*worked out* from T45c). If the proxy listens on all addresses, port 443 on the private network's address is taken as well: look before choosing.
 
+- **NOT SPECIFIED:** the certificate and key that the vault shows to the apps on the private network, who makes them and where they rest; and how `vault-core`, which has no rights, gets port 443 there. The card recommends that the container maps 443 to a high port. Owed by: a request (T20, OP-14; O-31).
 - **The access mode is the owner's choice** (H6, open). *Recommended* (*judgment*): the private network, because in public mode nobody can enrol, link a device or recover for now (SCR-101, point 10).
 - **NOT SPECIFIED:** which private network the members' devices use, and how it is set up. Owed by: the owner (H6), then the CTO.
 
@@ -125,7 +126,7 @@ The vault tells the edge "I have it" only after the disk has said so; then the e
 | # | Measure | Expect | Source |
 |---|---|---|---|
 | 1 | Kernel and Landlock, **from inside a container** | at least Linux 5.19, Landlock on | SCR-099 |
-| 2 | Subfolder mounts; a lock taken through one mount and seen through the other; rename and hard link between `data`, `auth` and `backup`; a read-only mount of the whole | all work | SCR-104; card T45f |
+| 2 | Subfolder mounts; a lock taken through one mount and seen through the other; rename and hard link between `data`, `auth` and `backup`; a read-only mount of the whole | all work | SCR-104; T45f (its card is still to be written) |
 | 3 | The file system under `<vault>`, by name, and that all three parts are on one | one local file system | SCR-104 |
 | 4 | Owner numbers: a file made as 47201 in a container is 47201 on the host and in the other container | the same | SCR-064, open point 1 |
 | 5 | SQLite with a write-ahead log and `synchronous=FULL`, two processes, on that volume | opens, stays in that mode, recovers after a kill | B5.5 |
@@ -137,7 +138,7 @@ The vault tells the edge "I have it" only after the disk has said so; then the e
 
 **About row 6.** The project's own texts tried no power cut and no real disk (SCR-042, SCR-090, SCR-097). *General practice*, not from an accepted text:
 
-- A rate is a first sign. Spinning disks without a protected cache reach roughly a hundred `fsync` a second. Thousands mean a solid-state cache, a protected write cache, or a disk that does not tell the truth.
+- A rate is a first sign. A spinning disk that syncs far faster than it turns has a protected write cache, a solid-state cache, or does not tell the truth (*recalled*).
 - Look for settings that turn synchronous writing off (for example "write cache", "sync disabled") on the volume and in the array.
-- The only proof is a power cut: a program on the NAS writes numbered records, syncs each, and tells **another machine** each number after its sync; the power is cut; every number that the other machine knows must be there. Repeat it at least ten times. **Do it before other data depends on it or with a backup of the whole NAS: a power cut can harm the other services.** An uninterruptible power supply lowers the risk and proves nothing.
+- The only proof is a power cut: a program on the NAS writes numbered records, syncs each, and tells **another machine** each number after its sync; the power is cut; every number that the other machine knows must be there. One good round proves little. **Do it before other data depends on it or with a backup of the whole NAS: a power cut can harm the other services.** An uninterruptible power supply lowers the risk and proves nothing.
 - **NOT SPECIFIED:** the test itself, its number of rounds and who judges it. Owed by: the CTO (no card).

@@ -14,7 +14,9 @@
 //!   or the error of `follow`;
 //! - pieces longer than `BYTES` in one step;
 //! - which bytes are in a `Message` event, so also that the stuffed dot is taken out;
-//! - of the reader of replies, everything but the step of one byte: what a complete line means.
+//! - of the reader of replies, everything but the step of one byte: what a complete line means;
+//! - of the parser of addresses, everything but the split into two halves, and that only for short paths: its
+//!   two proofs are no induction.
 //!
 //! `History` stands for the bytes received. It is worked out from them alone, never from the framer.
 
@@ -22,6 +24,7 @@ use super::{
     Budget, COMMAND_LINE, Codec, Command, Error, Event, Excess, Lines, Message, Position, State,
     Step,
 };
+use crate::mailbox::{quoted, unquoted};
 use crate::reply::{LineBuffer, TEXT};
 use crate::{Envelope, ReplyError};
 
@@ -349,6 +352,41 @@ fn reply_byte() {
         return assert!(line.length == length);
     }
     assert!(line.length == length + 1 && line.length <= TEXT && line.text[length] == byte);
+}
+
+/// A quoted local part, with any bytes behind the first quote and a `room` that may be too short: no index
+/// leaves either, and every byte of the local part was written now and is one that may stand there.
+#[kani::proof]
+#[kani::unwind(18)]
+fn quoted_local_part() {
+    const STALE: u8 = 0xee;
+    let bytes: [u8; 16] = kani::any();
+    let rest = any_input(&bytes);
+    let mut room = [STALE; 12];
+    let size: usize = kani::any();
+    kani::assume(size <= room.len());
+
+    if let Some(mailbox) = quoted(rest, &mut room[..size]) {
+        let (local, domain) = (mailbox.local.len(), mailbox.domain.len());
+        assert!(local <= size && local + 2 + domain <= rest.len());
+        let at: usize = kani::any();
+        kani::assume(at < local);
+        assert!(matches!(mailbox.local[at], b' '..=b'~'));
+    }
+}
+
+/// An unquoted local part, with any path: no index leaves it, and the halves are all of it but the `@`.
+#[kani::proof]
+#[kani::unwind(23)]
+fn unquoted_local_part() {
+    let bytes: [u8; 4] = kani::any();
+    let path = any_input(&bytes);
+
+    if let Some(mailbox) = unquoted(path) {
+        let local = mailbox.local.len();
+        assert!(local > 0 && path[local] == b'@');
+        assert!(local + 1 + mailbox.domain.len() == path.len());
+    }
 }
 
 /// Where the inductions start.

@@ -8,6 +8,7 @@ mod library;
 mod limits;
 mod order;
 mod paths;
+mod transfers;
 
 use std::net::{Ipv4Addr, SocketAddr};
 use std::sync::Arc;
@@ -18,7 +19,8 @@ use tokio::net::{TcpListener, TcpStream};
 use tokio::time::timeout;
 
 use super::serve::{Limits, Settings, listen};
-use fakes::World;
+use crate::ports::Store;
+use fakes::{ME, World};
 
 const PROBLEM: (&str, &str) = ("content-type", "application/problem+json");
 
@@ -41,15 +43,21 @@ impl Vault {
     }
 
     async fn with(world: World, limits: Limits) -> Self {
+        let world = Arc::new(world);
+        Self::on(Arc::clone(&world), world, limits).await
+    }
+
+    /// On another store than that of the world.
+    async fn on(world: Arc<World>, store: impl Store, limits: Limits) -> Self {
         let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
         let address = bound.local_addr().unwrap();
-        let world = Arc::new(world);
         let settings = Settings::new("https://vault.example.org".into(), limits).unwrap();
         tokio::spawn(listen(
             bound,
             settings,
             Arc::clone(&world),
             Arc::clone(&world),
+            store,
         ));
         Self { address, world }
     }
@@ -66,7 +74,10 @@ impl Vault {
     async fn ask_bytes(&self, bytes: &[u8]) -> Reply {
         let mut client = self.connect().await;
         client.send(bytes).await;
-        client.reply().await
+        let reply = client.reply().await;
+        // Otherwise the port of each stays taken for 30 s, and a few runs in a row use up all that a Mac has.
+        client.0.set_zero_linger().unwrap();
+        reply
     }
 
     /// Waits until a new connection gets its answer.
@@ -91,6 +102,16 @@ struct Client(TcpStream);
 impl Client {
     async fn send(&mut self, bytes: impl AsRef<[u8]>) {
         self.0.write_all(bytes.as_ref()).await.unwrap();
+    }
+
+    /// So many bytes, of which it holds a few at a time.
+    async fn send_many(&mut self, mut bytes: usize) {
+        let piece = vec![b'a'; 0x1_0000];
+        while bytes > 0 {
+            let now = bytes.min(piece.len());
+            self.send(&piece[..now]).await;
+            bytes -= now;
+        }
     }
 
     /// The next answer, and not a byte behind it.
@@ -239,5 +260,6 @@ fn api() -> Request {
 }
 
 fn upload() -> Request {
-    Request::new("POST", "/jmap/upload/mine").with("Content-Type", "application/octet-stream")
+    Request::new("POST", &format!("/jmap/upload/{ME}"))
+        .with("Content-Type", "application/octet-stream")
 }

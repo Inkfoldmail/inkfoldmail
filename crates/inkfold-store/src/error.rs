@@ -20,12 +20,25 @@ pub enum StoreError {
     Disk(io::ErrorKind),
     /// The data directory is not an absolute path.
     RelativePath,
+    /// This process has a store for the data directory already.
+    SecondStore,
+    /// The account is not the one of the signed-in user. Said before anything looks whether it exists.
+    NotYourAccount,
+    NoSuchMessage,
+    /// The state of the client is ahead of the account or older than what it keeps.
+    CannotCalculateChanges,
+    /// The name of a mailbox is empty or too long.
+    NameLength,
+    /// The account has a mailbox with this role.
+    MailboxExists,
     /// No connection, or no lock on the database, in time.
     Busy,
     /// The source of connections could not open the database.
     NoConnection,
-    /// This setting of a connection is not as the store needs it: the five of B5.5, the busy timeout, and
-    /// `ignore_check_constraints`, which must be off.
+    /// The source gave a connection to another file than the account's.
+    WrongDatabase,
+    /// This setting of a connection is not as the store needs it: the five of B5.5, the busy timeout,
+    /// `ignore_check_constraints`, which must be off, and `read_only`, which a reader must be.
     Setting(&'static str),
     /// A connection holds a temporary table, index, trigger or view.
     TemporaryObjects,
@@ -77,8 +90,15 @@ impl fmt::Display for StoreError {
             Self::Reader(kind) => write!(f, "reading the input failed: {kind}"),
             Self::Disk(kind) => write!(f, "disk failure: {kind}"),
             Self::RelativePath => f.write_str("the data directory must be an absolute path"),
+            Self::SecondStore => f.write_str("the data directory has a store already"),
+            Self::NotYourAccount => f.write_str("not the account of this user"),
+            Self::NoSuchMessage => f.write_str("no such message"),
+            Self::CannotCalculateChanges => f.write_str("cannot calculate the changes"),
+            Self::NameLength => f.write_str("the name is empty or too long"),
+            Self::MailboxExists => f.write_str("there is a mailbox with this role"),
             Self::Busy => f.write_str("the account is busy"),
             Self::NoConnection => f.write_str("the account database could not be opened"),
+            Self::WrongDatabase => f.write_str("the connection leads to another database"),
             Self::Setting(name) => write!(f, "setting not in force: {name}"),
             Self::TemporaryObjects => f.write_str("the connection holds temporary objects"),
             Self::NotMigrated => f.write_str("the account database is not migrated"),

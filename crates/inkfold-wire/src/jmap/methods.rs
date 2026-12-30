@@ -7,15 +7,15 @@ use super::Given;
 use crate::{AccountId, Between, State};
 
 /// The arguments of a `/get`. `L` is `Vec<Id>`, or `Option<Vec<Id>>` for a type that allows `null`. `P` is a
-/// name of a property.
+/// name of a property. `A` is [`Install`](crate::Install) in the administration, and never an `Option`.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(
     deny_unknown_fields,
     rename_all = "camelCase",
-    bound(deserialize = "L: Deserialize<'de>, P: Deserialize<'de>")
+    bound(deserialize = "L: Deserialize<'de>, P: Deserialize<'de>, A: Deserialize<'de>")
 )]
-pub struct Get<L, P> {
-    pub account_id: AccountId,
+pub struct Get<L, P, A = AccountId> {
+    pub account_id: A,
     /// Never left out. The attribute keeps a missing list from being read as `null` when `L` is an `Option`.
     #[serde(deserialize_with = "L::deserialize")]
     pub ids: L,
@@ -23,11 +23,11 @@ pub struct Get<L, P> {
     pub properties: Given<Vec<P>>,
 }
 
-/// The answer to the `/get` of a type without a state.
+/// The answer to the `/get` of a type without a state. `A` as in [`Get`].
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
-pub struct GetAnswer<O, Id> {
-    pub account_id: AccountId,
+pub struct GetAnswer<O, Id, A = AccountId> {
+    pub account_id: A,
     pub list: Vec<O>,
     pub not_found: Vec<Id>,
 }

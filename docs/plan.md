@@ -75,7 +75,7 @@ card's own branch and arrives here when that card merges.
 | [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d |
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature (outline) | none | none | not released; waits for T03e |
-| [T13d](../plan/tasks/T13.md) | the key file, and making the keys on the edge (outline) | none | none | card on `main`, not started |
+| [T13d](../plan/tasks/T13.md) | the key file, and making the keys on the edge | none | none | card written, not released; making the keys waits for the CTO; the file waits for an SCR (O-25) and the CEO (H15, H39) |
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
 | [T13f](../plan/tasks/T13.md) | the client's signature for the link, in `edge-keyd` (SCR-084, accepted) | none | none | no card yet |
 | [T14a](../plan/tasks/T14.md) | write order, recovery at a start and byte limit | `34-t14a-spool` | 25 | merged (25) |

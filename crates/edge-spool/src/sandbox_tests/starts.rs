@@ -241,7 +241,7 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         .iter()
         .filter(|(call, _)| *call == libc::SYS_setsockopt);
     let ways = options.next().unwrap().1;
-    assert!(!ways.is_empty());
+    assert_ne!(ways.len(), 0);
     for way in ways {
         assert!(matches!(way, [(1, -1, _), (2, -1, _)]), "{way:?}");
     }

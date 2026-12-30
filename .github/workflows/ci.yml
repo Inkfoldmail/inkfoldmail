@@ -49,6 +49,16 @@ jobs:
       - name: Install the tools
         run: cargo install --locked $TOOLS
 
+      # TEMPORARY (card T15g3b): the trace of the connector's calls with glibc. It goes with a later commit.
+      - name: Trace the connector
+        shell: bash
+        run: |
+          sudo sysctl kernel.printk_ratelimit=0
+          sudo dmesg --clear
+          T28A_TRACE=1 cargo test --locked --package edge-spool --bin edge-spool the_real_link_delivers -- --nocapture 2>&1 | tail -5
+          echo '--- calls that are not on the list'
+          sudo dmesg | grep 'type=1326' | grep -o 'arch=[0-9a-f]* syscall=[0-9]*' | sort | uniq -c || true
+
       - name: Run the gates
         env:
           # What a push is compared with. Some events of a pull request have a `before` too: not that one.
@@ -283,8 +293,8 @@ jobs:
           echo '--- calls that are not on the list'
           sudo dmesg | grep 'type=1326' | grep -o 'comm=.* arch=[0-9a-f]* syscall=[0-9]*' | sed 's/pid=[0-9]*//' | sort | uniq -c || true
           echo '--- the free program'
-          T28A_FREE=1 strace -f -o strace.txt -e trace=execve,socket,setsockopt,writev,shutdown /tmp/edge-spool-tests --exact "$test"
-          cat strace.txt
+          T28A_FREE=1 strace -f -o strace.txt -e trace=execve,%%stat /tmp/edge-spool-tests --exact "$test"
+          grep --text --extended-regexp 'execve|^[0-9]+ +stat\(' strace.txt | cut --characters=1-160 || true
 
       # The program of the step before. No root: the sandbox needs none, and only the small disk is made by it.
       - name: Run edge-spool in its sandbox (card T28a)

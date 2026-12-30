@@ -266,6 +266,9 @@ pub const CALLS: &[(c_long, &[Way])] = &[
         &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
         &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, libc::IPPROTO_TCP)],
     ]),
+    // The TLS provider: what lies at a path, as `lstat` asks too.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_stat, ANY),
     // `std` looks at a file with it if the C library is glibc.
     #[cfg(target_env = "gnu")]
     (libc::SYS_statx, ANY),
@@ -275,6 +278,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     #[cfg(target_arch = "aarch64")]
     (libc::SYS_unlinkat, ANY),
     (libc::SYS_write, ANY),
+    // `vault`: TLS gathers its records into one write to the vault.
+    (libc::SYS_writev, ANY),
 ];
 
 type Rules = BTreeMap<c_long, Vec<SeccompRule>>;

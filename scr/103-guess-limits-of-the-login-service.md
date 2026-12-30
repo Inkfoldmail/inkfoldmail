@@ -1,12 +1,12 @@
 # SCR-103: The guess limits of the login service, when `vault-core` is taken over
 
-- Status: **proposed**, 2026-12-30. Nothing here is in force until the CTO accepts the text. He decided O1 to O4 and the storage on 2026-12-30, after an independent Fable 5.2 check of `24b75825` ("accept with changes", pull request 224), whose changes are worked in. Not reviewed by a cryptographer. `spec/SPEC.md` and the accepted requests are not edited here
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, after reading the text whole and after an independent Fable 5.2 check and its delta check (pull request 224). Not reviewed by a cryptographer. `spec/SPEC.md` and the other accepted requests are not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.7 ("Rate limiting", as SCR-062 words it), B2.4 (`vault-auth`, one sentence more), B3.4 (of SCR-051; one sentence, as SCR-064 words it)
 - Accepted requests changed: SCR-070 (decision 11, test 10), SCR-064 (decisions 1 and 3), SCR-062 (change 5), SCR-060 (decision 5, one sentence), SCR-071 (decision 1, one sentence). **Changed later, by its own card: SCR-082, 1.5** (`082:110` and `082:111`), when its frames are made; the rule of section 3 is in force for them from now on
 - Protected parts touched: none in B0.9 by the recommendation: a count of starts is no part of the cryptographic design in B6.1 to B6.8, and no parameter of OPAQUE changes. Options E and F would touch it. **It touches a ruling of 2026-12-29:** the wait is counted for each device and not for each account (SCR-062, change 5; SCR-060, decision 5). The ruling stays; a second limit comes on top, and section 3 says when it brings back a part of what the ruling avoided. No invariant changes
-- Human review needed: the CTO's. The CEO's: none, because no money, no account and no approval to carry real mail is touched. The cryptographer's review of B6.9 stays owed before real mail
+- Human review needed: the CTO's. The CEO's: none, because no money, no account and no approval to carry real mail is touched. The review of B6.9 is done by Fable 5.2 (CEO, 2026-12-30); no human cryptographer has reviewed this. His words, as the CTO gave them for this text: "I dont want paid cryptographer's review. Fable should do it thoroughly." The check on pull request 224 is a check of this request and not that review
 - Sources: the Fable 5.2 review on pull request 218 (head `d4015f81`); card T22d6 at `b05b48b2`; `crates/inkfold-authsvc/src/login.rs`, `opaque.rs` and `database/enrolment.rs`, and `spec/auth.sql`, on `main` at `b0ea2104`; B2.1, B2.4, B5.7; SCR-007, 045, 060, 061, 062, 064, 070, 071, 082; RFC 9807 in `vectors/third-party/opaque/rfc9807.txt`
 - Line numbers: `main` at `b0ea2104`. `070:182` is line 182 of `scr/070-invites-and-enrolment.md`, and so on
 
@@ -127,7 +127,7 @@ The smallest change of all. *Honest members:* a second recovery soon after the f
 
 - `/recovery/device` carries a proof signed by the key `recovery/sig` (`071:96`), whose public half is `recovery_key.pubkey` in `auth.db`. The proof covers the method, the address, a nonce, a `jti`, a time and `bh`, the SHA-256 of the body (SCR-045). So the signature covers the hash of the body, and the hash covers `deviceId`, `devicePublicKey` and `registrationUpload`.
 - **The frame `Recover` carries that hash and not the proof** (`070:178`). Today `vault-auth` can check nothing.
-- **With the proof in the frame it still could not see that `device`, `pubkey` and `upload` are those of the body.** One real recovery would give `vault-core` a signature under which it sends an upload of its own. `vault-auth` needs the whole body (up to 32,768 bytes, `071:113`; a request has at most 293 today), or a second signature by the same key over these three fields alone. The second is a new signed object: a label in B6.2, a change in the client, and the cryptographer.
+- **With the proof in the frame it still could not see that `device`, `pubkey` and `upload` are those of the body.** One real recovery would give `vault-core` a signature under which it sends an upload of its own. `vault-auth` needs the whole body (up to 32,768 bytes, `071:113`; a request has at most 293 today), or a second signature by the same key over these three fields alone. The second is a new signed object: a label in B6.2, a change in the client, and the review of B6.9 by Fable 5.2 (CEO, 2026-12-30).
 - The nonce and the `jti` cache live in `vault-core`, so `vault-auth` could not see that a proof is fresh. That does little harm: the latest recovery again changes nothing, and an older one is refused because its device row is still there.
 
 **`Enrol`.** Signed by the invite's key, which `system.db` holds and `vault-core` writes. `vault-auth` has nothing to check it against.
@@ -144,7 +144,7 @@ The smallest change of all. *Honest members:* a second recovery soon after the f
 `vault-auth` would give the password function a fresh id at each `RegisterStart` and `PasswordStart`, instead of the account id, and store it with the record. A start for a *new* record would then say nothing about the old password, nor could one be made ahead of a record (*worked out, not run*).
 
 - It closes (a) and (c) at the root, and not (b): there the old record is still in place.
-- It changes `spec/auth.sql`, the user id of SCR-062 and three frames, because the finish has to name the start that it belongs to. It is a choice of OPAQUE parameters, so it is the cryptographer's (B6.9).
+- It changes `spec/auth.sql`, the user id of SCR-062 and three frames, because the finish has to name the start that it belongs to. It is a choice of OPAQUE parameters, so it belongs to the review of B6.9, which is done by Fable 5.2 (CEO, 2026-12-30).
 - *Honest members:* a start that is lost at a restart is made again. *Somebody else* gains nothing.
 
 ### G. Accept the cost
@@ -161,11 +161,13 @@ The smallest change of all. *Honest members:* a second recovery soon after the f
 
 The wait for each device keeps its steps and its set-back; new is only that its count is forgotten after a long rest (below). `RegisterStart` loses its own wait, which path (a) empties of meaning and which the budget replaces.
 
-**The maps in memory are bounded.** The check asked for a bound; how it is done here is the author's proposal and not yet decided. An entry of the budget goes when that budget is full again. An entry of the wait for a device goes 9,900 s after the last start of that device, and what else is kept for that device goes with it. Each map also has a ceiling; at the ceiling a device or an account without an entry gets `Wait`, and no entry is thrown out early.
+**The maps in memory are bounded.** *Decided by the CTO, 2026-12-30.* An entry of the budget goes when that budget is full again. An entry of the wait for a device goes 9,900 s after the last start of that device, and what else is kept for that device goes with it. Each map also has a ceiling; at the ceiling a device or an account without an entry gets `Wait`, and no entry is thrown out early.
 
 - *Why not as soon as the wait is over:* the entry holds the count of the starts. Without it every wait would be 1 s, and the wait would never double.
-- *Why 9,900 s:* it is the time in which an empty budget fills, 22 × 450 s. A thief gains nothing by resting that long to lose his count: however many starts he makes before the rest, he has fewer than one for each 900 s, which he gets without resting (*computed*).
-- *The ceiling* is for T22d7 to set. For the devices it is at least 4,000, which is 250 accounts, the size that this product is tested to, with 16 devices each; for the budgets at least 314, which is 250 accounts and 64 unused invites (`070:160`) (*computed*).
+- *Why 9,900 s:* it is the time in which an empty budget fills, 22 × 450 s. A thief gains nothing by resting that long to lose his count: however many starts he makes before the rest, he has fewer than one for each 900 s, which he gets without resting (*computed*). **The 9,900 s must not be lowered without doing this sum again:** a rest shorter than 8,877 s would pay (the check's figure).
+- *The ceilings.* The least are 4,000 for the devices, which is 250 accounts with 16 devices each, and 314 for the budgets, which is 250 accounts and 64 unused invites (`070:160`) (*computed*). These are the tested size exactly, so the ceilings are set well above them: T22d7 states the bytes of an entry and chooses from that.
+- *The `Wait` at a ceiling* carries the time until the next entry goes, at most 900 s. These refusals are counted apart from a member's wait, as a number only (INV-7), so that an operator can tell a full map from a member who waits.
+- **The cost, plainly:** a taken-over `vault-core` can hold both maps full. Then no new login is answered for anybody, but for a device and an account that have an entry already, for as long as it goes on. Tokens and refreshes continue. It can refuse every login anyway.
 
 **Why this one**
 
@@ -203,13 +205,13 @@ The wait for each device keeps its steps and its set-back; new is only that its 
 **What is not restored, honestly**
 
 - **Each start of `vault-auth` fills every budget** (*decided by the CTO*, a stated cost). Whoever can make the process start again and again has 22 guesses for each account each time. What that hangs on is not settled here, and **is a condition before real mail:** what the supervisor is and how often it starts the process again; which limit of memory the process has; and O-33, what unlocks the login secret after a start, which is the CEO's. If the answer to O-33 needs a person, nobody can force starts in a loop. If it is automatic, every forced end gives 22 guesses for each account.
-- **One way to force an end was found by the check: memory.** On the branch of T22d6 nothing takes an entry out of the map of waits for each device, and `AddDevice` takes any account and any device id. A taken-over `vault-core` can add entries without end, and where the process has a limit of memory, the kernel ends it. T22d7 bounds every map. **How fast memory fills: not measured.**
+- **One way to force an end was found by the check: memory.** In the code of T22d6 nothing takes an entry out of the map of waits for each device, and `AddDevice` takes any account and any device id. A taken-over `vault-core` can add entries without end, and where the process has a limit of memory, the kernel ends it. T22d7 bounds every map. **How fast memory fills: not measured.**
 - By reading, the check found no other way: a panic in a call is answered with code 9, a broken frame closes one connection, another UID can send no signal, and a full disk is code 9. The frame reader was not fuzzed for this.
 - The limit is 192 a day and not 96, and 384 with the second budget of O2. For a member with one device that is double the wait of his device; it is what SCR-070 accepted.
 - `vault-core` can use up the budget, or fill a map up to its ceiling, and so keep every member from logging in. It can refuse service anyway.
 - Nothing here holds against whoever can read `auth.db` and the login secret, root on the vault's host first of all.
 
-**What would change it.** The cryptographer, who may want F. A decision for form B of SCR-082, where a password opens mail: then 192 a day is too many, and E and F come before it. A pilot in which honest members meet the `Wait`. A pilot in which the lock-out by three stolen devices happens: then the numbers of the other end.
+**What would change it.** The review of B6.9 by Fable 5.2 (CEO, 2026-12-30), which may ask for F. A decision for form B of SCR-082, where a password opens mail: then 192 a day is too many, and E and F come before it. A pilot in which honest members meet the `Wait`. A pilot in which the lock-out by three stolen devices happens: then the numbers of the other end.
 
 ## 4. The changes
 
@@ -228,7 +230,7 @@ The wait for each device keeps its steps and its set-back; new is only that its 
 
 Test 6 (`070:221`) stays: "no wait has moved" now means the budget.
 
-- **Why:** path (a), and one rule for all three questions.
+- **Why:** path (a), and one rule for whatever evaluates the function.
 - **Invariants and tests:** none changes; T22d7, tests 1, 2, 4, 5 and 7.
 
 ### Change 3: SCR-064, decision 1 (`064:22`)
@@ -278,9 +280,9 @@ Test 6 (`070:221`) stays: "no wait has moved" now means the budget.
 
 | Card | What changes |
 |---|---|
-| **T22d7**, new, S, 🔴 | The follow-up of T22d6, in `crates/inkfold-authsvc/src/login.rs` and `opaque.rs`, and `crates/vault-auth/src/guesses.rs` and `answers.rs`: the budget; the bound of every map; the wait of `RegisterStart` and its set-back go. **It counts at one place, the only one through which the two functions of `opaque.rs` that evaluate can be reached.** The comments on `Logins` and `Refusal::Wait` ("The device must wait") change with it. **Condition (*decided by the CTO*): merged before T37e merges, and before any `vault-auth` runs with a real member's password** |
+| [**T22d7**](../plan/tasks/T22.md), new, S, 🔴 | The follow-up of T22d6, in `crates/inkfold-authsvc/src/login.rs` and `opaque.rs`, and `crates/vault-auth/src/guesses.rs` and `answers.rs`: the budget; the bound of every map; the wait of `RegisterStart` and its set-back go. **It counts at one place, the only one in product code that calls the two functions of `opaque.rs` that evaluate.** The comments on `Logins` and `Refusal::Wait` ("The device must wait") change with it. **Condition (*decided by the CTO*): merged before T37e merges, and before any `vault-auth` runs with a real member's password** |
 | T22d4 | Nothing, and it does not wait for T22d7 (*decided by the CTO*) |
-| T22d6 | It merges as it is. **T22d7 supersedes one deliverable and its test in the card** (`plan/tasks/T22.md:822`): "A wait of its own for `RegisterStart`, for each account: the steps of B5.7, set back by `Enrol` and `Recover`, and no login ever waits for it". In "What stays open" of `plan/status/T22d6.md` (on its branch) the first point, the two ways to a guess, and the third, the entries for any 16 bytes, close with T22d7. The second, an `Enrol` between the look at the record and the password function, stays |
+| T22d6 | Merged (218). **T22d7 supersedes one deliverable and its test in the card** (`plan/tasks/T22.md:822`): "A wait of its own for `RegisterStart`, for each account: the steps of B5.7, set back by `Enrol` and `Recover`, and no login ever waits for it". In "What stays open" of `plan/status/T22d6.md` the first point, the two ways to a guess, and the third, the entries for any 16 bytes, close with T22d7. The second, an `Enrol` between the look at the record and the password function, stays |
 | T22d3 | Merged. Its code for a start during a finish stays; the budget needs none, because nothing sets it back |
 | T37d | Nothing: it asks none of these questions |
 | T37e | Nothing in its code: `Wait` is an answer that it handles already. It merges after T22d7, and test 10 of SCR-070 is the new one. T37f and T37g follow it |
@@ -295,7 +297,7 @@ Test 6 (`070:221`) stays: "no wait has moved" now means the budget.
 5. Whatever is refused before the function is evaluated takes nothing: a start inside a wait, a malformed one, `Refused` 7, and the `Refused` 9 for a recovery of an account without a record. If both limits refuse, the longer time is answered.
 6. One device that tries as fast as its wait allows for seven days: another device of the account that logs in once an hour is always answered.
 7. A start with `first` for an account without a record counts, and the account has that much less after its enrolment.
-8. **Every map in the memory of `vault-auth`,** with invented account ids and with invented devices: an entry of the budget is gone when that budget is full, one of a device 9,900 s after its last start and not 1 s earlier, and nothing else of that device is left. At the ceiling a new id gets `Wait`, one with an entry is served as before, and no count is lost.
+8. **Every map in the memory of `vault-auth`,** with invented account ids and with invented devices: an entry of the budget is gone when that budget is full, one of a device 9,900 s after its last start and not 1 s earlier, and nothing else of that device is left. At the ceiling a new id gets `Wait` with the time until the next entry goes, at most 900 s; that refusal is counted apart from a member's wait, as a number only; an id with an entry is served as before, and no count is lost.
 9. The tests of the wait for each device stay as they are. The tests of T22d6 about the account's own wait (its steps, its set-back, a start while the record is stored) describe what goes; they have to say what holds then. The one about the set-back is `an_enrolment_and_a_recovery_set_the_wait_back_and_a_repeat_or_a_refusal_does_not`. **If one is renamed, the gate `test-deletion` wants its name in an SCR:** the builder names it there first.
 10. **A test that fails when a new caller evaluates the password function without the count.**
 11. A new start of the process: every budget has 22.
@@ -315,11 +317,10 @@ Not reviewed by a cryptographer.
 |---|---|---|
 | O1 | The numbers | 22, and one back each 450 s |
 | O2 | Web logins (SCR-082). Whoever knows a login name can start one, so one shared budget would let a stranger take from the apps, against "A stranger can never make an installed app wait" (`082:110`) | A budget of their own, decided in the card of those frames. The general rule is in force for them from now on. With a second budget of the same size a taken-over `vault-core` has 426 on the first day and 384 on each later one |
-| O3 | A signature that `vault-auth` checks (option E) | A request of its own, owed before form B of SCR-082, and put before the cryptographer together with F. Not a condition for T37e |
+| O3 | A signature that `vault-auth` checks (option E) | A request of its own, owed before form B of SCR-082, and put before the review of B6.9 together with F; that review is done by Fable 5.2 (CEO, 2026-12-30). Not a condition for T37e |
 | O4 | What waits for T22d7 | T37e does not merge before it, and no `vault-auth` runs with a real member's password before it. T22d4 is not gated |
+| The maps | How they are bounded | A device's entry goes 9,900 s after its last start, a budget's when it is full. Each map has a ceiling, well above the least; T22d7 chooses it from the bytes of an entry. No entry is thrown out early |
 | Storage | Memory or `auth.db` | Memory. A budget begins at 22 at each start of the process. The bound, 22 at each start and one each 450 s, is a stated cost; who can restart `vault-auth` is a condition before real mail |
-
-**Not decided yet:** how the maps are bounded (section 3: 9,900 s, and a ceiling whose number T22d7 sets).
 
 ## Not checked
 
@@ -327,7 +328,8 @@ Not reviewed by a cryptographer.
 - That path (c) can be faster than one guess a second was worked out and not run.
 - How fast memory can be filled was not measured, and no text sets a limit of memory for the process.
 - Path (c) and the guess ahead of a record were run once each in a debug build, on macOS, and the tests were removed. The rates of (a) and (b) are the reviewer's and were not run again. No rate in a release build is known.
-- The budget itself was not built. Its figures come from a script that models it.
+- The budget itself was not built. Its figures come from a script that models it, and the check computed them again.
 - Options E and F were worked out from the texts and not tried.
 - Whether something that `vault-core` sends can end the process `vault-auth` was read by the check and not tested.
+- The size of an entry in memory was not worked out.
 - **Not reviewed by a cryptographer.**

@@ -8,6 +8,7 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpSocket;
+use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 
@@ -202,7 +203,8 @@ impl Vault {
     }
 
     /// Waits until so many requests have passed row 14. On the one thread of a test's runtime such a request has then
-    /// also come as far as it can go: it has its share and its reader, or it waits.
+    /// also come as far as it can go: it has its share and its reader, or it waits. The reader's thread may not have
+    /// begun.
     async fn until_checked(&self, count: usize) {
         self.world.until(count, is_second_step).await;
     }
@@ -711,15 +713,21 @@ fn a_connection_that_breaks_gives_the_share_back_when_its_reader_or_its_answer_e
     on_loopback(async {
         let gate = Gate::default();
         let here = gate.clone();
+        let begun = Arc::new(Notify::new());
+        let begins = Arc::clone(&begun);
         let world = World {
-            reading: Box::new(move |_| here.pass()),
+            reading: Box::new(move |_| {
+                begins.notify_one();
+                here.pass();
+            }),
             ..long_answers(2 * EIGHT)
         };
         let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
         eprintln!("way to end: the client leaves while its body is read");
         // The reader goes on and keeps everything.
         let client = vault.send(&filled("a", LARGEST)).await;
-        vault.until_checked(1).await;
+        // A reader that still waits for its thread when the client leaves never begins, and gives everything back.
+        begun.notified().await;
         drop(client);
         sleep(Duration::from_millis(100)).await;
         let closes = unavailable().with("connection", "close");

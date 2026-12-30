@@ -21,7 +21,7 @@ mod dkim;
 mod frames;
 mod handshake;
 mod limits;
-mod log;
+pub mod log;
 mod order;
 mod properties;
 mod refused;

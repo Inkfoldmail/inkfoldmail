@@ -4,6 +4,8 @@
 //! thread, as `edge-keyd` does.
 
 use std::error::Error;
+use std::net::{Ipv4Addr, UdpSocket};
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Output};
 use std::{env, fs, thread};
@@ -14,6 +16,8 @@ mod sandbox;
 const DOES: &str = "T28B_DOES";
 const PLACE: &str = "T28B_PLACE";
 
+/// The signal of the filter, on both processors.
+const SIGSYS: i32 = 31;
 const DIRECTORIES: [&str; 3] = ["keyd-smtpd", "keyd-out", "keyd-spool"];
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -41,6 +45,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 
 fn program(does: &str) -> Result<(), Box<dyn Error>> {
+    if does == "make a udp socket, free" {
+        UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+        return Ok(());
+    }
     if does == "start a second thread" {
         thread::spawn(|| {
             loop {
@@ -56,6 +64,9 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
     };
     let abi = sandbox::confine(&view).map_err(sandbox::Refused::line)?;
     abi.log();
+    if does == "make a udp socket" {
+        UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
+    }
     let _again = (does == "panic in a panic").then_some(PanicsAgain);
     assert!(!does.starts_with("panic"), "the panic that was asked for");
     Ok(())
@@ -87,6 +98,13 @@ fn cases(place: &Path) -> Result<(), Box<dyn Error>> {
     let said = String::from_utf8(two.stderr)?;
     println!("two threads: {said}");
     assert!(said.contains(sandbox::Refused::SecondThread.line()));
+
+    // What the one real entry does to a call that is not on the list. The other tests choose the answer themselves.
+    let free = run("make a udp socket, free", "0")?;
+    assert_eq!(free.status.code(), Some(0), "{free:?}");
+    let ended = run("make a udp socket", "0")?;
+    assert_eq!(ended.status.signal(), Some(SIGSYS), "{ended:?}");
+    println!("a udp socket after confine ends with signal {SIGSYS} ... ok");
 
     // It ends as it would without the sandbox. It says where, and not the message (INV-7).
     let panic = run("panic", "0")?;

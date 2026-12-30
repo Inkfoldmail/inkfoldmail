@@ -127,7 +127,7 @@ pub const UNKNOWN: &[c_long] = &[
 
 /// The calls that the process makes once it is confined, by name, and who needs each. Any other ends it.
 ///
-/// Worked out from the sources of the crates, of `std` and of aws-lc, and run under the filter by the tests.
+/// Worked out from the sources of the crates and of `std`, and run under the filter by the tests.
 /// `memory::lock` comes before the filter, so its calls are not here (SCR-058).
 ///
 /// `target_env = "gnu"` marks what glibc asks for in the development builds. The program that ships is musl.
@@ -176,7 +176,7 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_fstat, ANY),
     // Every lock and channel.
     (libc::SYS_futex, ANY),
-    // aws-lc: the random part of a signature. The seed of a hash map.
+    // A signature. The seed of a hash map.
     (libc::SYS_getrandom, ANY),
     // `serve`: the UID of the caller.
     (libc::SYS_getsockopt, ANY),
@@ -199,7 +199,7 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // `lstat` and `stat`, which this processor has not. On x86-64 it is glibc that asks with it.
     #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_newfstatat, ANY),
-    // `socket`: the directories. aws-lc tries files of `/proc` and `/sys`, which Landlock refuses, and does without them.
+    // `socket`: the directories.
     // This process makes no file, so it opens for reading only (as SCR-102, decision 1).
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_open, &[&[(1, MORE_THAN_READS, 0)]]),
@@ -232,7 +232,7 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_sigaltstack, ANY),
     // `socket`: Unix streams, and no socket of a network on any kernel.
     (libc::SYS_socket, &[&[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)]]),
-    // aws-lc looks for the device `sysgenid` before the first random bytes.
+    // A dependency. The tests of the work end without it.
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_stat, ANY),
     // `std` looks at a file with it if the C library is glibc.

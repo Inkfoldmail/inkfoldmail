@@ -1,6 +1,7 @@
 //! Test 5, and every other reason not to start.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::time::Duration;
 
 use landlock::LandlockStatus;
 use seccompiler::{BpfProgram, SeccompFilter, TargetArch, apply_filter};
@@ -50,6 +51,38 @@ fn a_kernel_that_refuses_a_call_of_the_sandbox_is_no_start() {
         let output = command.env(WALL, call.to_string()).output().unwrap();
         assert_eq!(result(&output), line);
         assert!(!place.sockets().iter().any(|socket| socket.exists()));
+    }
+}
+
+/// The program's side.
+pub fn log_each_version() {
+    inkfold_obs::log_to_stderr("edge-keyd").unwrap();
+    for abi in 1..=10 {
+        Abi(abi).log();
+    }
+    assert!(inkfold_obs::log_written_within(Duration::from_secs(60)));
+}
+
+/// The filter closes every row that an older Landlock leaves open, so no line warns.
+#[test]
+fn each_version_of_landlock_has_its_line() {
+    let place = Place::new();
+    let output = place.program("the lines of the versions").output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let log = String::from_utf8(output.stderr).unwrap();
+    let lines: Vec<_> = log
+        .lines()
+        .filter(|line| line.contains("landlock"))
+        .collect();
+    assert_eq!(lines.len(), 10, "{log}");
+    let covered =
+        "landlock lacks rights of a later version, and the filter of system calls covers them";
+    let whole = "landlock enforces the whole view";
+    for (abi, line) in (1..).zip(lines) {
+        let message = if abi < 9 { covered } else { whole };
+        let expected = format!("message={message:?} abi=\"{abi}\"");
+        assert!(line.ends_with(&expected), "{line}");
+        assert!(!line.contains("WARN"), "{line}");
     }
 }
 

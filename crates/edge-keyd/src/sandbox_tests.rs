@@ -43,6 +43,7 @@ fn the_program() {
     match &*does {
         "the version" => println!("\nresult: {}", kernel()),
         "the daemon" => work::daemon(&root),
+        "the lines of the versions" => starts::log_each_version(),
         "a start behind a wall" => starts::behind_a_wall(&root),
         attempt => attempts::try_it(attempt, &root),
     }

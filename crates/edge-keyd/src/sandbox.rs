@@ -9,7 +9,7 @@ use std::io::{Write, stderr};
 use std::panic::PanicHookInfo;
 use std::path::Path;
 
-use inkfold_obs::{info, warn};
+use inkfold_obs::info;
 
 /// What the process may reach, and there is nothing else. Every path has to exist, or [`confine`] refuses.
 #[derive(Clone, Copy)]
@@ -23,28 +23,17 @@ pub struct View<'a> {
 pub struct Abi(pub i32);
 
 impl Abi {
-    /// Logs the version and what Landlock does not enforce below a later one (SCR-075, decision 7). For the first
-    /// lines of the log, which starts after [`confine`].
+    /// Logs the version, for the first lines of the log, which starts after [`confine`]. A later version enforces more
+    /// (SCR-075, decision 7), but every right that is missing below it is closed to this process by the filter: it has
+    /// no call that cuts a file, connects, or sends a signal, no network socket and no command to a device. So there is
+    /// nothing to warn of.
     pub fn log(self) {
         let abi = self.0;
         match abi {
-            ..=2 => warn!(
-                "landlock does not enforce: truncation, tcp ports, device commands, abstract sockets, signals, unix sockets by path",
+            ..=8 => info!(
+                "landlock lacks rights of a later version, and the filter of system calls covers them",
                 abi = abi
             ),
-            3 => warn!(
-                "landlock does not enforce: tcp ports, device commands, abstract sockets, signals, unix sockets by path",
-                abi = abi
-            ),
-            4 => warn!(
-                "landlock does not enforce: device commands, abstract sockets, signals, unix sockets by path",
-                abi = abi
-            ),
-            5 => warn!(
-                "landlock does not enforce: abstract sockets, signals, unix sockets by path",
-                abi = abi
-            ),
-            6..=8 => warn!("landlock does not enforce: unix sockets by path", abi = abi),
             9.. => info!("landlock enforces the whole view", abi = abi),
         }
     }

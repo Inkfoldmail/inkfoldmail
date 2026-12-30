@@ -40,7 +40,7 @@ card's own branch and arrives here when that card merges.
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
 | [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there (outline) | none | none | not released; waits for the CTO's release |
-| [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check (outline) | none | none | not released; waits for T03d |
+| [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | none | none | card written, not released; T03d is merged |
 | [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup (outline) | none | none | not released; waits for T03d |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
@@ -74,7 +74,7 @@ card's own branch and arrives here when that card merges.
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
 | [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d |
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
-| [T13c1](../plan/tasks/T13.md) | the edge seal signature (outline) | none | none | not released; waits for T03e |
+| [T13c1](../plan/tasks/T13.md) | the edge seal signature | none | none | card written, not released; waits for T03e |
 | [T13d](../plan/tasks/T13.md) | the key file, and making the keys on the edge (outline) | none | none | card on `main`, not started |
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
 | [T13f](../plan/tasks/T13.md) | the client's signature for the link, in `edge-keyd` (SCR-084, accepted) | none | none | no card yet |
@@ -116,7 +116,7 @@ card's own branch and arrives here when that card merges.
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | [T17b1](../plan/tasks/T17.md) | the bounded reader of the edge's frames | none | none | released, not started |
 | [T17b2](../plan/tasks/T17.md) | one record in work: the check, the body, the places | none | none | card written, not released |
-| [T17a](../plan/tasks/T17.md) | the call into the store, and the answer | none | none | waits for T16b5 and T17b2 |
+| [T17a](../plan/tasks/T17.md) | the call into the store, and the answer | `194-t17a-store-call` | 166 | open (166) |
 | [T17b3](../plan/tasks/T17.md) | the loop of one link | `195-t17b3-link-loop` | 171 | open |
 | [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | none | none | waits for T17b3 |
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | none | none | waits for T17a and T17b4 |
@@ -141,6 +141,7 @@ card's own branch and arrives here when that card merges.
 | [T22b3](../plan/tasks/T22.md) | the rules of the tokens | `118-t22b3-token-rules` | 91 | merged (91) |
 | [T22b4](../plan/tasks/T22.md) | the gate: the one order in which a request is let in | `133-t22b4-gate` | 104 | merged (104) |
 | [T22b5](../plan/tasks/T22.md) | `auth.db` | `130-t22b5-auth-db` | 105 | merged (105) |
+| [T22b6](../plan/tasks/T22.md) | a logout keeps the spent tokens, and a `jti` cache for each device (outline) | none | none | SCR-091 is accepted; the card is an outline, not released |
 | [T22c](../plan/tasks/T22.md) | the device list (outline) | none | none | card on `main`, not started |
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
@@ -262,7 +263,7 @@ here, so the heading stands for every split.
   its card. T20c is split into T20c1 to T20c5.
 - **T24** is split into T24a to T24f and **T25** into T25a, T25b1, T25b2, T25c and T25d, each by its card. T08b, T15h, T15i and
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
-- **T22** is split into T22a to T22e, T22b into T22b1 to T22b5 and T22d into T22d1 to T22d4. The card on `main` still
+- **T22** is split into T22a to T22e, T22b into T22b1 to T22b6 and T22d into T22d1 to T22d4. The card on `main` still
   has T22b and T22d as one row each.
 - **T26** is split into T26a, T26b, T26c1 and T26c2 by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit

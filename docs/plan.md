@@ -39,7 +39,7 @@ card's own branch and arrives here when that card merges.
 | [T03a](../plan/tasks/T03.md) | the label registry | `55-t03a-labels` | 27 | merged (27) |
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
-| [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there (outline) | none | none | not released; waits for the CTO's release |
+| [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there | `181-t03d-signed` | 149 | merged (149) |
 | [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | `210-t03e-edge-seal` | 173 | in review (173) |
 | [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup | none | none | card written, not released; T03d is merged |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |

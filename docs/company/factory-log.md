@@ -264,7 +264,7 @@ checks posted as comments on the pull request.
 | 250 | docs(plan): two cards for staging on the edge (SCR-107) | 2 |
 | 246 | fix(testkit): T31a1 a program that ended alone is always noticed | 1 |
 
-- **Reviews.** 143 on 75 of the 76, the CTO's own notes and reads not counted; 103 of them begin with the words "Fable 5.2".
+- **Reviews.** 143 on 75 of the 76, the CTO's own notes and reads not counted; 103 of them begin with the words "Fable 5.2", marks such as `##` and `**` left out.
   **Pull request 230 has none posted,** only a CTO note: it brought rows of `decisions.md` and `docs/plan.md`.
 - **Not in this log.** The 55 pull requests merged between the last entry of 2026-12-29 (20:58 UTC) and the start of this day (05:00 UTC).
 - **Spend.** No paid API was used. The reviews are Claude usage, which is outside the money cap (`CLAUDE.md`, "Money"). Tokens and
@@ -275,7 +275,7 @@ checks posted as comments on the pull request.
   1. Pull request 230 merged without a Fable 5.2 review posted on it, against the rule in `CLAUDE.md`.
   2. SCR-106 merged as proposed while SCR-003, part a, was in review. With an address made for every invited account, its decision 6
      would have let no invite be withdrawn (the CTO's note on pull request 236). Pull request 251 amended it.
-  3. The step that makes a test install (T31a1) failed once in the CI of pull request 241, which had not caused it. The fix is pull
-     request 246, merged on the same day.
+  3. The step that makes a test install (T31a1) failed in the CI of pull request 241 (the arm build) and again on `main` after
+     that merge (x86-64); 241 had not caused it. Other runs of the day were not searched. The fix is pull request 246, merged on the same day.
   4. T15b3's card names `cargo mutants`, and it ran nowhere (the CTO's note on pull request 249). Faults planted by the reviewer stood
      in for it.

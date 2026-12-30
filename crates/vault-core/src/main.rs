@@ -43,6 +43,8 @@ mod sandbox;
     expect(dead_code, reason = "card T20d starts what calls it")
 )]
 mod upload;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls it"))]
+mod upload_store;
 
 fn main() -> ExitCode {
     eprintln!("vault-core: refusing to start: this version cannot read a signed configuration");

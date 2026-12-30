@@ -3,6 +3,7 @@
 //! by hand from the text of the request, never made by the crate or by postcard.
 
 mod bytes;
+mod out;
 mod properties;
 mod refused;
 
@@ -21,16 +22,22 @@ const ACCOUNT: Uuid = Uuid(A);
 
 const HELLO: u8 = 0x01;
 const DELIVER: u8 = 0x02;
+const OUT_STATUS: u8 = 0x03;
 const SUBMISSION_KEY: u8 = 0x04;
 const AUDIT_HEAD: u8 = 0x05;
 const PING: u8 = 0x06;
 const DELIVER_PIECE: u8 = 0x07;
 const DELIVER_STOP: u8 = 0x08;
+const OUT_STORE: u8 = 0x09;
 const WELCOME: u8 = 0x81;
 const ACK: u8 = 0x82;
 const NACK: u8 = 0x83;
 const KEY_BUNDLE: u8 = 0x85;
+const SUBMIT: u8 = 0x87;
 const PONG: u8 = 0x88;
+const SUBMIT_PIECE: u8 = 0x89;
+const SUBMIT_STOP: u8 = 0x8a;
+const OUT_DONE: u8 = 0x8b;
 
 /// The four bytes of `len` and the type byte.
 fn header(len: usize, kind: u8) -> Vec<u8> {

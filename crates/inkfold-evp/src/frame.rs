@@ -22,6 +22,7 @@ const OUT_STORE: u8 = 0x09;
 pub(crate) const WELCOME: u8 = 0x81;
 const ACK: u8 = 0x82;
 const NACK: u8 = 0x83;
+const DIRECTORY: u8 = 0x84;
 const KEY_BUNDLE: u8 = 0x85;
 const SUBMIT: u8 = 0x87;
 const PONG: u8 = 0x88;
@@ -42,6 +43,9 @@ const LARGEST_LEN: usize = 1_048_576;
 /// The bytes of the largest frame here, header included: a [`Budget`] of this covers any one frame.
 pub const LARGEST_FRAME: usize = 4 + LARGEST_LEN;
 
+/// The most bytes of the `signed` of a [`Directory`] (SCR-088, decision 6).
+pub const LARGEST_DIRECTORY: usize = 398_640;
+
 /// The smallest and the largest `len` of a type, or `None` for a number that is not built: a
 /// reserved one counts as unknown (SCR-036, decision 3).
 fn limits(kind: u8) -> Option<(usize, usize)> {
@@ -52,6 +56,8 @@ fn limits(kind: u8) -> Option<(usize, usize)> {
         PING | PONG | DELIVER_STOP | SUBMIT_STOP => Some((1, 1)),
         ACK | OUT_DONE => Some((33, 33)),
         NACK => Some((35, 41)),
+        // The type byte, at most 3 for the count, and `signed`.
+        DIRECTORY => Some((2, 1 + 3 + LARGEST_DIRECTORY)),
         AUDIT_HEAD => Some((34, 43)),
         OUT_STORE => Some((18, 27)),
         OUT_STATUS => Some((35, 44)),
@@ -204,6 +210,13 @@ pub struct KeyBundle<'a> {
     pub signed: &'a [u8],
 }
 
+/// The routes of the install, relayed unchanged. Nothing here looks into `signed`, and an empty one passes.
+/// **`dir_key` is in it** (SCR-088, decision 1): it goes into no log, and a buffer that holds it is wiped.
+#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Directory<'a> {
+    pub signed: &'a [u8],
+}
+
 /// The frames that the edge sends.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum EdgeToVault<'a> {
@@ -226,6 +239,7 @@ pub enum VaultToEdge<'a> {
     Welcome(Welcome),
     Ack(Ack),
     Nack(Nack),
+    Directory(Directory<'a>),
     KeyBundle(KeyBundle<'a>),
     Pong,
     Submit(Submit),
@@ -312,6 +326,7 @@ impl<'a> VaultToEdge<'a> {
             WELCOME => Self::Welcome(decode(body)?),
             ACK => Self::Ack(decode(body)?),
             NACK => Self::Nack(decode(body)?),
+            DIRECTORY => Self::Directory(decode(body)?),
             KEY_BUNDLE => Self::KeyBundle(decode(body)?),
             PONG => Self::Pong,
             SUBMIT => Self::Submit(decode(body)?),
@@ -336,6 +351,7 @@ impl<'a> VaultToEdge<'a> {
             Self::Welcome(frame) => encode(&TO_EDGE, WELCOME, frame, out),
             Self::Ack(frame) => encode(&TO_EDGE, ACK, frame, out),
             Self::Nack(frame) => encode(&TO_EDGE, NACK, frame, out),
+            Self::Directory(frame) => encode(&TO_EDGE, DIRECTORY, frame, out),
             Self::KeyBundle(frame) => encode(&TO_EDGE, KEY_BUNDLE, frame, out),
             Self::Pong => encode(&TO_EDGE, PONG, &(), out),
             Self::Submit(frame) => encode(&TO_EDGE, SUBMIT, frame, out),

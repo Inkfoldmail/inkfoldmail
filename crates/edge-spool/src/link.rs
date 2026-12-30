@@ -373,8 +373,10 @@ impl Link {
             }
             VaultToEdge::Pong => return Ok(()),
             VaultToEdge::Welcome(_) => return Err(End::SecondWelcome),
-            // Their way to `edge-out` is card T15i. Until then the link takes none, as before it knew them.
-            VaultToEdge::Submit(_)
+            // Their way to `edge-out` is card T15i, and the check and the store of a Directory are card T15k. Until
+            // then the link takes none, as before it knew them.
+            VaultToEdge::Directory(_)
+            | VaultToEdge::Submit(_)
             | VaultToEdge::SubmitPiece(_)
             | VaultToEdge::SubmitStop
             | VaultToEdge::OutDone(_) => return Err(End::Refused(FrameError::UnknownType)),

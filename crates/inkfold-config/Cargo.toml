@@ -7,6 +7,21 @@ publish.workspace = true
 [features]
 # For a test install only, never for a release (SCR-074).
 test-install = []
+# For the fuzz target `config_toml` only, never for a program: it opens the reader behind the signature.
+fuzzing = []
+
+[dependencies]
+inkfold-signed = { path = "../inkfold-signed" }
+serde = { version = "1.0.230", default-features = false, features = ["derive"] }
+sha2 = { version = "0.11.3", default-features = false }
+# Never `unbounded`, and never `unsafe` of `toml_parser`: `deny.toml` holds both (SCR-033, decision 1).
+toml = { version = "=1.2.3", default-features = false, features = ["parse", "serde"] }
+# Pinned to the version that cargo resolves under `toml`, so that both read a file with the same parser.
+toml_parser = { version = "=1.1.7", default-features = false, features = ["alloc"] }
+
+[dev-dependencies]
+ed25519-dalek = { version = "3.0.0", default-features = false }
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

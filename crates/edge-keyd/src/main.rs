@@ -30,6 +30,8 @@ mod sandbox_tests;
 mod serve;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod socket;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
+mod unlock;
 
 fn main() -> ExitCode {
     eprintln!("edge-keyd: refusing to start: this version cannot read a signed configuration");

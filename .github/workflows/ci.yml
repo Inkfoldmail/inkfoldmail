@@ -60,7 +60,7 @@ jobs:
       - name: Build inkfold-evp without its feature tls
         run: cargo build --locked --package inkfold-evp --no-default-features
 
-      - run: cargo test --locked --doc --package inkfold-config # nextest runs no compile-fail example (card T27c1)
+      - run: cargo test --locked --doc --package inkfold-config --package inkfold-authsvc # nextest runs no compile-fail example (card T27c1)
 
   # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
   # A pull request needs both jobs.
@@ -178,6 +178,27 @@ jobs:
             /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
 
+      # With the program of the first step: valid keys on standard input are not read, and the program has no marker of a
+      # test install (SCR-074, part 2, rule 5).
+      - name: Refuse the keys of a test install in a release build of edge-keyd (card T13d1)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          /tmp/edge-keyd-tests unlock:: | tee locked.txt
+          grep --quiet '^test unlock::tests::inv_2_without_the_feature_valid_keys_are_not_read \.\.\. ok$' locked.txt
+          if grep --quiet --text --fixed-strings "$marker" /tmp/edge-keyd-tests; then echo "a test build"; exit 1; fi
+
+      # Never `--release`: the feature does not build there.
+      - name: Take the keys of a test install in edge-keyd (card T13d1)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          binary=$(cargo test --profile test-install --features test-install --locked --package edge-keyd --bin edge-keyd --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          "$binary" unlock:: | tee unlocked.txt
+          grep --quiet '^test result: ok\. 10 passed; 0 failed; 0 ignored;' unlocked.txt
+          grep --quiet --text --fixed-strings "$marker" "$binary"
+
       - name: Run the socket of edge-spool with real UIDs
         shell: bash
         run: |
@@ -220,6 +241,23 @@ jobs:
           install --mode 0755 "$binary" /tmp/edge-smtpd-tests
           sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # The program itself. Root writes the files of a host, and `setpriv` gives the UID and the capability. One run for
+      # each test, because they share these files.
+      - name: Start edge-smtpd on port 25 with real UIDs (card T12c5a)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-smtpd --test start --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          for test in inv_1_port_25_is_held_without_listening_and_the_capability_is_gone \
+            a_high_port_needs_no_capability_and_runs_the_same_code \
+            port_25_without_the_capability_is_a_refusal \
+            inv_8_a_configuration_that_is_refused_binds_nothing \
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration; do
+            sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+              "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
+            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+          done
 
       # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.
       - name: Read the deepest configuration (card T27c1)

@@ -7,8 +7,8 @@
 - Accepted requests changed: SCR-074 (part 2, rule 6, and its worked list), SCR-033 (the working list of fields, and the sentence on certificates outside the file), SCR-088 (the position of the Directory's key on standard input)
 - Contract files: none
 - Protected parts touched: the cryptographic design (B0.9) is taken as touched: this request names the key, its type and the TLS of one listener. INV-13 is kept: `edge-gate` still only splices. INV-3 is read as SCR-088, decision 5, reads it: a server key of the vault's own opens no member's mail. No invariant changes, and none is read in a new way
-- Human review needed: the CTO. The CEO: nothing
-- Sources: OP-36 of card T20 (on the branch `378-cards-vault-intake` at `e43f742e`, not on `main`); SCR-033, 055, 058, 059, 060, 074, 079, 082, 084, 088 (on `main`); cards T20, T28 (E-4), T31, T45, T51; `spec/SPEC.md` B1.2, B3, B3.1, B5.11, Appendix A; `spec/crypto.md`, K-43 and O-31; `crates/edge-keyd/src/unlock.rs` and `key.rs`, `crates/inkfold-config/src/fields.rs`, `crates/inkfold-evp/src/pinned.rs`, `crates/inkfold-testkit/src/install.rs` and `certificate.rs`
+- Human review needed: the CTO. The CEO: nothing new. It rests on two readings that are marked as not the CEO's word: that a test-only build with throwaway keys is no plain-key fallback (SCR-074, header), and the reading of INV-3 in SCR-088, decision 5
+- Sources: OP-36 of card T20 (on the branch `378-cards-vault-intake` at `e43f742e`, not on `main`); SCR-033, 045, 055, 058, 059, 060, 070, 074, 079, 082, 083, 084, 088, 101 (on `main`); ADR-020 (proposed); cards T20, T28 (E-4), T31, T45, T51; `spec/SPEC.md` B1.2, B3, B3.1, B5.11, Appendix A; `spec/crypto.md`, K-43 and O-31; `crates/edge-keyd/src/unlock.rs` and `key.rs`, `crates/inkfold-config/src/fields.rs`, `crates/inkfold-evp/src/pinned.rs`, `crates/inkfold-testkit/src/install.rs` and `certificate.rs`
 
 *Read* is in a file of this repository. *Worked out* is a step of logic. *Judgment* is an opinion. *Recalled* was not looked up. Nothing was run.
 
@@ -25,11 +25,11 @@ The form is that of SCR-074, part 2, rule 6: each item is 4 bytes of length, big
 | Item | What | Encoding | Size |
 |---|---|---|---|
 | 1 | the link's key, Ed25519 | PKCS#8, DER | 48 bytes as the harness writes it (*read*, `pkcs8`) |
-| 2 | **the key for clients,** ECDSA P-256 (decision 4) | PKCS#8, DER | whatever the generator writes, at most 4,096 |
+| 2 | **the key for clients,** ECDSA P-256 (decision 4) | PKCS#8 (RFC 5958), DER, the curve named in the key's algorithm field (*recalled*) | not fixed; at most 4,096 |
 
 - **Exactly two,** in this order, in both access modes. Fewer or more is a wrong count.
 - **The key that signs the Directory** (SCR-088), when T17d adds it, is the **third** item. SCR-088, decision 5, calls it "a second item"; that changes here.
-- *Why before the Directory's:* this one is built first, and no program reads either yet.
+- *Why before the Directory's:* this one is likely built first (*judgment*), and no program reads either yet.
 
 ## Decision 2: the field `client.certificate`
 
@@ -59,7 +59,7 @@ Each refusal is one constant line, a failure code, and no port opened (SCR-074: 
 | 6 | **new:** the key for clients is not that of `client.certificate`, or the library cannot read the certificate. An answer "unknown" is a refusal too | "refusing to start: the key for clients is not that of the configured certificate" |
 | 6 | **new:** the certificate for clients is past its end (`notAfter` before the vault's clock). See "For the CTO", 2 | "refusing to start: the certificate for clients has expired" |
 
-**The key.** The bytes are read into the one `Zeroizing` buffer. The copy for the TLS library is made at its final size and given to it, as `edge-keyd` does; `edge-keyd`'s code says that the library wipes it (*read*, `key.rs`; not checked in the library). The loaded key lives in the library's memory and has no `Debug` of ours. It is **never written to a disk and never logged.** Step 1 of SCR-074 has set no core file and not dumpable.
+**The key.** The bytes are read into the one `Zeroizing` buffer. The copy for the TLS library is made at its final size and given to it, as `edge-keyd` does; `edge-keyd`'s code says that the library wipes it (*read*, `key.rs`; not checked in the library). The loaded key lives in the library's memory and has no `Debug` of ours. **The program writes it to no file and no log.** Step 1 of SCR-074 gives `vault-core` no core file and no dump, and does not lock its memory, so the host's swap is not covered.
 
 **A release** (no `test-install`) reads nothing and ends with "this version has no way to unlock its keys" (SCR-074, rule 1).
 
@@ -137,22 +137,26 @@ This is not decided here ("For the CTO", 3).
 
 | Card | What |
 |---|---|
-| **T27c4** (new, not written; T27c3 is taken in pull request 264) | the field `client.certificate` |
+| the next part of T27c (not written; T27c3 is in pull request 264) | the field `client.certificate` |
 | **T20c5** (outline) | the TLS listener, the second item and its checks. Its wait for T38 then holds for the public part only. It needs a full card |
 | T20d1a | step 6 says "one item"; it becomes two, or T20c5 adds the second. Whoever merges first says which |
-| **T31a2** | the harness makes the key and its certificate, writes `access = "tailnet"` and `listen = "127.0.0.1:8443"` (today `"public"` and `8444`), gives the second item, and plants its search |
+| **T31a2** | the harness makes the key and its certificate, gives the second item and plants its search. Today it writes `access = "public"`, `client.listen = "127.0.0.1:8444"` and `public.gate_listen = "127.0.0.1:8443"`. For the listener to open, the card needs tailnet mode and a port that is not the gate's, and says what that changes in the runs of `edge-gate` and `edge-public` |
 | T28e3 | the filter lets `vault-core` bind, listen and accept on `client.listen` |
 | T51j | a test dials a loopback address while the base address stays `https://mail-api.example.org`: its file or its test needs the address to connect to |
 | T45c | the mapping of decision 5, if (a) |
 
+**SCR-111** (proposed, on the branch `383-card-t12c2`, not on `main`) adds sentences on the certificate file of **port 25** to the same passage of SCR-033. It leaves that certificate outside the signed file and says nothing of the vault's, so the two do not reword each other (*read*).
+
 ## For the CTO
 
-1. **The key type.** *a)* ECDSA P-256. B5.11 and SCR-079 use it, and the system TLS of native apps and browsers takes it (*recalled*; not checked). Cost: the harness needs a P-256 key generator. *b)* Ed25519, as the link has it: the harness has all of it today; whether the system TLS of each app platform takes such a server key is doubtful (*recalled*). **Recommendation: a**, medium. O-31 still sets the real type of K-43.
+1. **The key type.** *a)* ECDSA P-256. B5.11 and SCR-079 use it, and the system TLS of native apps and browsers takes it (*recalled*; not checked). Cost: the harness needs a P-256 key generator. *b)* Ed25519, as the link has it: the harness has all of it today; whether the system TLS of each app platform takes such a server key is not checked. **Recommendation: a**, medium. O-31 still sets the real type of K-43.
 2. **An expired certificate.** The task of this request says refuse to start, and the text above does. *But* the link does not look at dates (SCR-083), no client of ours does (T51j), and the CTO's ruling says "as the link's". Refusing needs a reader of the dates in `vault-core`, which `rustls` does not give (*recalled*): a small DER walk of our own, with a `Budget` and a fuzz target, or a new crate. *a)* Do not look at dates: drop the last row of decision 3. *b)* Keep it. **Recommendation: a**, medium.
 3. **The port.** Decision 5. **Recommendation: a**, medium.
 4. **Public mode before T38.** *a)* No client listener, one line, the rest runs. *b)* Refuse to start. **Recommendation: a**: a test install in public mode still runs the link and the gate's side of its tests.
 5. **The bytes of `spki`.** SCR-070 says "the SHA-256 of the vault's public key". *a)* Over the DER `SubjectPublicKeyInfo`, which the word means. *b)* Over the raw key bytes. **Recommendation: a**, high.
-6. **Dependencies, at G3; none is granted here.** T20c5 would ask `rustls` 0.23.49 (in `Cargo.lock`) and `tokio-rustls` 0.26.6 (not in it) for `vault-core`, with their lines in `xtask/layers.txt`. With 1 (a), `inkfold-testkit` would also ask for a key generator: `aws-lc-rs`, which is in the lock file (*judgment*: no new package).
+6. **Session resumption and early data** (decision 4). *a)* Neither. *b)* Tickets, for a shorter handshake on a phone. **Recommendation: a**, medium: a measured need can change it.
+7. **ALPN and SNI.** *a)* The vault sets no ALPN list and looks at no SNI. *b)* It offers `http/1.1` alone and closes a wrong name. **Recommendation: a**, medium: one listener, one protocol, and the client pins the key.
+8. **Dependencies, at G3; none is granted here.** T20c5 would ask `rustls` 0.23.49 (in `Cargo.lock`) and `tokio-rustls` 0.26.6 (not in it) for `vault-core`, with their lines in `xtask/layers.txt`. With 1 (a), `inkfold-testkit` would also ask for a key generator: `aws-lc-rs`, which is in the lock file (*judgment*: no new package).
 
 ## What this does not decide
 
@@ -160,4 +164,4 @@ Where the key lies in a release, and who makes it (O-31); the public mode's devi
 
 ## Not checked
 
-Nothing was run. SCR-058, 059, 060 and 082 were read in the parts that concern the start, the sockets, the base address and the listeners, not whole. Whether `rustls` loads a P-256 key of each PKCS#8 form, gives the `SubjectPublicKeyInfo` of a loaded key, and accepts a certificate with a filler signature of another algorithm is not checked: T20c5 and T31a2 show it, and stop if it cannot. How a client on the private network reaches a port that is published on the WireGuard address was not looked at.
+Nothing was run. SCR-045, 058, 059, 060, 070, 082, 083 and 101 and ADR-020 were read in parts or through searches, not whole; of SCR-079 and 084 some long lines were read cut. Whether `rustls` loads a P-256 key of each PKCS#8 form, gives the `SubjectPublicKeyInfo` of a loaded key, and accepts a certificate with a filler signature of another algorithm is not checked: T20c5 and T31a2 show it, and stop if it cannot. How a client on the private network reaches a port that is published on the WireGuard address was not looked at.

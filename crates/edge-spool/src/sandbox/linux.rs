@@ -266,7 +266,7 @@ pub const CALLS: &[(c_long, &[Way])] = &[
         &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
         &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, libc::IPPROTO_TCP)],
     ]),
-    // The TLS provider: what lies at a path, as `lstat` asks too.
+    // Needed by the build for this target.
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_stat, ANY),
     // `std` looks at a file with it if the C library is glibc.

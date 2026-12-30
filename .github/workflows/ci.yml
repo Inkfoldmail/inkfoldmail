@@ -270,6 +270,10 @@ jobs:
           test=vault::tests::the_daemon_with_a_real_other_uid_gets_no_byte
           sudo /tmp/edge-spool-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+          # Shows one number: the bytes that a write gets rid of to a vault that reads nothing (card T15g3b).
+          test=vault::tests::a_write_to_a_vault_that_reads_nothing_stops
+          /tmp/edge-spool-tests --exact --show-output "$test" | tee bound.txt
+          grep --quiet "^test $test \.\.\. ok\$" bound.txt
 
       # The program of the step before. No root: the sandbox needs none, and only the small disk is made by it.
       - name: Run edge-spool in its sandbox (card T28a)

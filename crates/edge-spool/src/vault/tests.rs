@@ -15,6 +15,7 @@ use std::path::{Path, PathBuf};
 use std::pin::pin;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::TryRecvError;
 use std::sync::{Arc, Mutex, OnceLock, mpsc};
 use std::task::Poll;
 use std::thread;
@@ -51,6 +52,10 @@ use crate::socket::EDGE_KEYD;
 use crate::stop::Stop;
 use crate::{receive, socket};
 
+/// Deliverable 5 of card T15g3b: the stream is TLS over the socket and nothing else. A buffered writer of any size
+/// around it does not compile here; a small one cannot be seen by behaviour.
+const _: fn(<Vault as Connect>::Stream) -> TlsStream<TcpStream> = |stream| stream;
+
 /// The seeds of the keys. `OTHER` is pinned by nobody.
 pub const EDGE: u8 = 1;
 pub const VAULT: u8 = 2;
@@ -65,6 +70,7 @@ const PKCS8_P256: &[u8] =
     b"\x30\x41\x02\x01\x00\x30\x13\x06\x07\x2a\x86\x48\xce\x3d\x02\x01\x06\x08\x2a\x86\x48\xce\x3d\
       \x03\x01\x07\x04\x27\x30\x25\x02\x01\x01\x04\x20";
 const HELLO: [u8; 6] = [0, 0, 0, 2, 1, 1];
+const WELCOME: [u8; 6] = [0, 0, 0, 2, 0x81, 1];
 /// A `SignLink` with the 48 bytes of SHA-384, which the suite that `rustls` takes has.
 const REQUEST: usize = 54;
 
@@ -153,6 +159,15 @@ impl Drop for Dir {
 pub enum Answers {
     Signs,
     Refuses(Refusal),
+    /// The first connection is refused, every other one signed.
+    #[cfg_attr(
+        not(target_os = "linux"),
+        expect(
+            dead_code,
+            reason = "only the sandbox tests, which are Linux's, use it"
+        )
+    )]
+    SignsAfterOneRefusal,
     Closes,
     Silent,
 }
@@ -162,6 +177,8 @@ enum Event {
     Asked(Instant),
     /// The edge has closed: all that it sent.
     Gone(Vec<u8>),
+    /// The edge did not close within the stand-in's own time limit.
+    Kept,
 }
 
 /// The stand-in for `edge-keyd`.
@@ -178,7 +195,14 @@ impl Keyd {
         let count = Arc::clone(&connections);
         thread::spawn(move || {
             for stream in listener.incoming() {
-                count.fetch_add(1, Ordering::SeqCst);
+                let earlier = count.fetch_add(1, Ordering::SeqCst);
+                let answers = match answers {
+                    Answers::SignsAfterOneRefusal if earlier == 0 => {
+                        Answers::Refuses(Refusal::Failed)
+                    }
+                    Answers::SignsAfterOneRefusal => Answers::Signs,
+                    other => other,
+                };
                 let send = send.clone();
                 thread::spawn(move || serve_one(stream.unwrap(), answers, &send));
             }
@@ -191,9 +215,16 @@ impl Keyd {
 
     /// The next connection that ended.
     pub fn gone(&self) -> Vec<u8> {
+        self.gone_within(GUARD)
+    }
+
+    fn gone_within(&self, limit: Duration) -> Vec<u8> {
         loop {
-            if let Event::Gone(bytes) = self.events.recv_timeout(GUARD).unwrap() {
-                return bytes;
+            let event = self.events.recv_timeout(limit);
+            match event.expect("the edge did not close the daemon's connection") {
+                Event::Gone(bytes) => return bytes,
+                Event::Kept => panic!("the edge kept the daemon's connection open"),
+                Event::Asked(_) => {}
             }
         }
     }
@@ -226,7 +257,7 @@ fn serve_one(mut stream: BlockingUnix, answers: Answers, send: &mpsc::Sender<Eve
         }
         match stream.read(&mut part) {
             Ok(count @ 1..) => got.extend(&part[..count]),
-            _ => return drop(send.send(Event::Gone(got))),
+            last => return drop(send.send(over(got, &last))),
         }
     };
     send.send(Event::Asked(Instant::now())).ok();
@@ -247,16 +278,31 @@ fn serve_one(mut stream: BlockingUnix, answers: Answers, send: &mpsc::Sender<Eve
             None
         }
         Answers::Silent => None,
+        Answers::SignsAfterOneRefusal => {
+            unreachable!("`Keyd::start` has turned it into one of the two")
+        }
     };
     if let Some(answer) = answer {
         let mut bytes = Vec::new();
         answer.write(&mut bytes).unwrap();
         stream.write_all(&bytes).unwrap();
     }
-    while let Ok(count @ 1..) = stream.read(&mut part) {
+    let mut last = stream.read(&mut part);
+    while let Ok(count @ 1..) = last {
         got.extend(&part[..count]);
+        last = stream.read(&mut part);
     }
-    send.send(Event::Gone(got)).ok();
+    send.send(over(got, &last)).ok();
+}
+
+/// What the end of the reading was: the edge's close, or the stand-in's own time limit.
+fn over(got: Vec<u8>, last: &std_io::Result<usize>) -> Event {
+    match last {
+        Err(error) if matches!(error.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {
+            Event::Kept
+        }
+        _ => Event::Gone(got),
+    }
 }
 
 // The vault.
@@ -467,6 +513,7 @@ async fn welcomed(stream: &mut TlsStream<TcpStream>) {
         .await
         .unwrap()
         .unwrap();
+    assert_eq!(welcome, WELCOME);
 }
 
 // The tests.
@@ -537,24 +584,24 @@ fn inv_9_a_vault_that_does_not_pin_this_edge_is_no_link() {
     let port = FakePort::default();
     let mut link = Link::new(OFFERED, 7, service_times());
     let third = async {
-        while attempts.try_recv().is_err() {
-            sleep(MS).await;
-        }
-        let first = Instant::now();
         let mut at = Vec::new();
-        while at.len() < 2 {
+        while at.len() < 3 {
             match attempts.try_recv() {
                 Ok(next) => at.push(next),
-                Err(_) => sleep(MS).await,
+                Err(TryRecvError::Empty) => sleep(MS).await,
+                Err(TryRecvError::Disconnected) => panic!("the vault of the test has stopped"),
             }
         }
-        (at[0] - first, at[1] - at[0])
+        (at[1] - at[0], at[2] - at[1])
     };
     let (one, two) = runtime().block_on(async {
-        select! {
-            _ = keep_up(&mut link, &connector, &port, HANDSHAKE, &|notice| panic!("{notice:?}")) => panic!(),
-            gaps = third => gaps,
-        }
+        let gaps = async {
+            select! {
+                _ = keep_up(&mut link, &connector, &port, HANDSHAKE, &|notice| panic!("{notice:?}")) => panic!(),
+                gaps = third => gaps,
+            }
+        };
+        timeout(GUARD, gaps).await.expect("no third attempt")
     });
     // 5 s, then 10 s: it is a failed attempt, and not a link that was up.
     assert!(two > one + Duration::from_secs(3), "{one:?} {two:?}");
@@ -1055,6 +1102,54 @@ async fn the_send_buffer_has_its_limit() {
     assert!(sent < 1 << 20, "{sent}");
 }
 
+/// Deliverable 5: nothing between the frame writer and the socket buffers without bound. A vault that reads nothing
+/// stops a write, on the real connector's stream, after a bounded number of bytes.
+#[tokio::test]
+async fn a_write_to_a_vault_that_reads_nothing_stops() {
+    /// Measured: 742,762 on a development machine that is not Linux; on Linux CI prints it. A writer of 16 MiB
+    /// in between takes 16,777,216, a send buffer of 4 MiB over 4 MiB.
+    const BOUND: usize = 2 << 20;
+    let dir = Dir::new();
+    let _keyd = Keyd::start(&dir.daemon(), Answers::Signs);
+    let (listener, port) = listen();
+    let (quit, told) = mpsc::channel::<()>();
+    let vault = thread::spawn(move || {
+        let mut tls = handshake(accept(&listener), good_vault()).unwrap();
+        greet(&mut tls);
+        // It holds the stream and reads nothing more.
+        told.recv().ok();
+    });
+    let connector = connector(port, dir.daemon(), dir.uid());
+    let mut stream = attempt(&connector).await.unwrap();
+    welcomed(&mut stream).await;
+    let mut sent = 0;
+    // Only the wait ends it: an error or a write of nothing fails.
+    while let Ok(count) = timeout(Duration::from_secs(1), stream.write(&[0; 4096])).await {
+        let count = count.unwrap();
+        assert_ne!(count, 0);
+        sent += count;
+        assert!(sent < BOUND, "{sent} bytes and no end");
+    }
+    println!("{sent}");
+    drop(quit);
+    vault.join().unwrap();
+}
+
+/// SCR-055, section 5, and L-8: the socket is asked for 262,144. Linux reports twice what it takes, and takes no more
+/// than the host's limit; elsewhere the number is read back as asked. A constant of 4 MiB fails both assertions.
+#[test]
+fn the_send_buffer_is_asked_for_with_262_144() {
+    assert_eq!(SEND_BUFFER, 262_144);
+    let socket = tcp_socket((Ipv4Addr::LOCALHOST, 1).into()).unwrap();
+    let expected = if cfg!(target_os = "linux") {
+        let limit = fs::read_to_string("/proc/sys/net/core/wmem_max").unwrap();
+        2 * 262_144.min(limit.trim().parse().unwrap())
+    } else {
+        262_144
+    };
+    assert_eq!(socket.send_buffer_size().unwrap(), expected);
+}
+
 #[tokio::test]
 async fn inv_7_no_error_or_debug_holds_an_address_a_path_or_a_key() {
     let dir = Dir::new();
@@ -1238,7 +1333,8 @@ async fn an_attempt_that_was_dropped_leaves_nothing_for_the_next() {
             .await
             .is_err()
     );
-    assert_eq!(keyd.gone(), Vec::<u8>::new());
+    // Far below the stand-in's own limit: a `Handed` that is not dropped keeps the connection.
+    assert_eq!(keyd.gone_within(Duration::from_secs(5)), Vec::<u8>::new());
     let mut stream = attempt(&connector).await.unwrap();
     welcomed(&mut stream).await;
     assert_eq!(keyd.gone().len(), REQUEST);

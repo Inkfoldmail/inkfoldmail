@@ -369,9 +369,11 @@ fn the_real_link_delivers_and_deletes_in_the_sandbox() {
     }
     service.kill();
 
-    let keyd = Keyd::start(&place.keyd().join("socket"), Answers::Signs);
+    // The first attempt gets no signature, so the error paths run under the filter too.
+    let keyd = Keyd::start(&place.keyd().join("socket"), Answers::SignsAfterOneRefusal);
     let (listener, port) = listen();
     let vault = thread::spawn(move || {
+        assert!(handshake(accept(&listener), good_vault()).is_err());
         let mut tls = handshake(accept(&listener), good_vault()).unwrap();
         greet(&mut tls);
         let taken = take(&mut tls, 3, Duration::ZERO);
@@ -390,7 +392,7 @@ fn the_real_link_delivers_and_deletes_in_the_sandbox() {
     let mut taken: Vec<_> = taken.iter().map(|(_, parts)| parts.len()).collect();
     taken.sort_unstable();
     assert_eq!(taken, [1, 12, 5 * LARGEST_PIECE]);
-    assert_eq!(keyd.connections(), 1);
+    assert_eq!(keyd.connections(), 2);
 }
 
 /// The `musl` job makes a small file system for it.

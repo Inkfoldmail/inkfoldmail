@@ -25,6 +25,8 @@ dev-allow inkfold-crypto proptest
 dev-allow inkfold-crypto serde_json
 # SCR-089, decision 5: labels, the field codec and signatures, in a crate that a vault program may link (card T03d).
 allow inkfold-signed ed25519-dalek zeroize blake3 hmac sha2
+# Card T03f: two signed parts, each with `dir_key`, are compared in constant time.
+allow inkfold-signed subtle
 allow inkfold-crypto inkfold-signed
 # Card T03d, for its tests.
 dev-allow inkfold-signed proptest

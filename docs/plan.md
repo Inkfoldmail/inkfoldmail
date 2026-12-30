@@ -373,7 +373,7 @@ here, so the heading stands for every split.
   standard error that holds up nobody) is merged (pull request 112).
 - **T28** is split into T28a to T28f, one for each process, T28a into T28a and T28a2, and T28e into T28e1 to T28e3; and **T31** begins with T31a1 to T31a3, each by its card. **T39**
   has a second part, T39b, for its `main`.
-- **T32** is split into T32a, T32b1, T32b2, T32c1 to T32c4, T32c6, T32c7 and T32d to T32f by its card. **T34** is split into T34a to T34c, **T35** into T35a and
+- **T32** is split into T32a, T32b1, T32b2, T32c1 to T32c4, T32c6, T32c7 and T32d by its card. **T34** is split into T34a to T34c, **T35** into T35a and
   T35b, and **T47** into T47a to T47c.
 - **T37** is split into T37a and T37c to T37g by its card. Parts of it are in the cards of T22 (T22c1, T22d5, T22d6, T22f), T16 (T16c4) and T44
   (T44e1). T02h, T32c5 and T51n to T51q stand in T37's card and have not moved to the cards of T02, T32 and T51, which are on `main`. There is no T37b.

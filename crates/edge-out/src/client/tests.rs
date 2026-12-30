@@ -94,16 +94,24 @@ impl Run {
     }
 }
 
-/// Longer than all waits together: a call that never ends fails here.
-const FOREVER: Duration = Duration::from_hours(1);
+/// The call under test. One that never ends fails, because an hour is longer than all waits together.
+async fn call<S: Stream, T: Stream>(
+    transaction: &Transaction<'_>,
+    limits: &Limits,
+    stream: S,
+    handshake: impl AsyncFnOnce(S) -> Option<T>,
+    before_dot: impl AsyncFnOnce(Vec<usize>) -> Step,
+) -> Result<Vec<Sent>, Unfit> {
+    let call = transact(transaction, limits, stream, handshake, before_dot);
+    timeout(Duration::from_hours(1), call).await.unwrap()
+}
 
 async fn run(transaction: &Transaction<'_>, limits: &Limits, wire: Wire) -> Run {
     let stream = Fake::new(wire);
     let wire = stream.wire();
     let start = Instant::now();
     let handshake = async |stream: Fake| Some(stream.into_tls());
-    let call = transact(transaction, limits, stream, handshake, async |_| GO);
-    let results = timeout(FOREVER, call).await.unwrap();
+    let results = call(transaction, limits, stream, handshake, async |_| GO).await;
     Run {
         results,
         wire,
@@ -418,8 +426,7 @@ async fn with_step(
     let handshake = async |_| None::<Fake>;
     let before_dot = async |places| step(places, Arc::clone(&wire)).await;
     let (transaction, limits) = (transaction(), limits());
-    let call = transact(&transaction, &limits, stream, handshake, before_dot);
-    let results = timeout(FOREVER, call).await.unwrap();
+    let results = call(&transaction, &limits, stream, handshake, before_dot).await;
     Run {
         results,
         wire,
@@ -501,7 +508,7 @@ async fn the_look_finds_what_arrived_also_after_much_work() {
             GO
         };
         let handshake = async |_| None::<DuplexStream>;
-        let client = transact(&transaction, &limits, client, handshake, step);
+        let client = call(&transaction, &limits, client, handshake, step);
         let (results, ()) = tokio::join!(client, talk);
         assert_eq!(results.unwrap(), [later(Stage::Body)], "{lines}");
         let mut rest = Vec::new();
@@ -547,7 +554,7 @@ async fn after_starttls_nothing_but_quit_goes_out_in_plain_text() {
                 drop(stream);
                 None::<Fake>
             };
-            let results = transact(&transaction, &limits(), stream, handshake, async |_| GO).await;
+            let results = call(&transaction, &limits(), stream, handshake, async |_| GO).await;
             assert_eq!(results.unwrap(), [Sent::NoTls(NoTls::Handshake)]);
             assert_eq!(wire.lock().unwrap().sent[0], asked.as_bytes());
             let waited = if ends { 0 } else { 14 };
@@ -567,7 +574,7 @@ async fn bytes_in_front_of_the_handshake_prevent_it() {
     wire.offers[0] = vec!["STARTTLS"];
     let stream = Fake::new(wire);
     let handshake = async |_| -> Option<Fake> { panic!("called") };
-    let results = transact(&one(), &limits(), stream, handshake, async |_| GO).await;
+    let results = call(&one(), &limits(), stream, handshake, async |_| GO).await;
     assert_eq!(results.unwrap(), [later(Stage::StartTls)]);
 }
 
@@ -1047,7 +1054,7 @@ async fn one_command_at_a_time() {
             wire.lock().unwrap().sent.clone()
         };
         let (transaction, limits) = (one(), limits());
-        let client = transact(&transaction, &limits, stream, handshake, async |_| GO);
+        let client = call(&transaction, &limits, stream, handshake, async |_| GO);
         let (results, seen) = tokio::join!(client, watch);
         assert_eq!(results.unwrap(), [Sent::Delivered(code(250))]);
         assert_eq!(seen, sent.map(String::into_bytes), "{name}");
@@ -1061,9 +1068,8 @@ async fn the_call_can_run_as_a_task_and_closing_does_not_wait() {
         // A shutdown of this stream never ends.
         let stream = Fake::new(Wire::default());
         let handshake = async |stream: Fake| Some(stream.into_tls());
-        let results = transact(&transaction(), &limits(), stream, handshake, async |_| GO).await;
+        let results = call(&transaction(), &limits(), stream, handshake, async |_| GO).await;
         results.unwrap()
     });
-    let results = timeout(FOREVER, task).await.unwrap();
-    assert_eq!(results.unwrap(), [Sent::Delivered(code(250)); 2]);
+    assert_eq!(task.await.unwrap(), [Sent::Delivered(code(250)); 2]);
 }

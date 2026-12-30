@@ -54,7 +54,7 @@ fn an_older_file_with_a_log_is_refused_and_the_log_stays() {
 fn any_refused_file_keeps_its_bytes_and_those_of_its_log() {
     for (sql, expected) in [
         (
-            "INSERT INTO migration VALUES('system',4,5)",
+            "INSERT INTO migration VALUES('system',5,5)",
             Error::DatabaseNewer,
         ),
         ("DELETE FROM migration WHERE version=1", Error::MigrationLog),
@@ -103,9 +103,10 @@ fn migrating_an_older_file_keeps_every_row_and_running_it_again_changes_nothing(
     let conn = crate::open_database(&dir.file()).unwrap();
     migrate_system(&conn, 6).unwrap();
     let log = dump(&conn, "migration");
-    assert_eq!(log.len(), 3);
+    assert_eq!(log.len(), 4);
     assert_eq!(log[1][1..], [Value::Integer(2), Value::Integer(6)]);
     assert_eq!(log[2][1..], [Value::Integer(3), Value::Integer(6)]);
+    assert_eq!(log[3][1..], [Value::Integer(4), Value::Integer(6)]);
     for table in ["domain", "address", "intent", "audit", "submission_key"] {
         assert!(dump(&conn, table).is_empty(), "{table}");
     }

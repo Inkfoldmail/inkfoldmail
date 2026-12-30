@@ -24,7 +24,6 @@ pub struct Package {
     pub publish: Option<Vec<String>>,
     pub targets: Vec<Target>,
     /// The package's own features, each with what it turns on.
-    #[cfg(test)]
     pub features: BTreeMap<String, Vec<String>>,
 }
 
@@ -40,7 +39,6 @@ pub struct Dependency {
     /// `None` for a normal dependency, else `dev` or `build`.
     pub kind: Option<String>,
     /// The features that the manifest turns on in it.
-    #[cfg(test)]
     pub features: Vec<String>,
 }
 

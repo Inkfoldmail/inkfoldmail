@@ -175,9 +175,9 @@ The handshake runs in the connection's own task and has a deadline (card T20, "T
 
 ## What this does not decide
 
-Before ADR-020 is accepted, the fixed key's public half goes on its list of test keys under `vectors/`.
-
 Where the key lies in a release, and who makes it (O-31); the public mode's device certificates (T38); the web certificate (SCR-079); the real login of a client (T22d4). Nothing here is for real mail.
+
+Before ADR-020 is accepted, the fixed key's public half goes on its list of test keys under `vectors/`.
 
 ## Not checked
 

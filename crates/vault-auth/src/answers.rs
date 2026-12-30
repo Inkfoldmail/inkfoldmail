@@ -209,6 +209,12 @@ impl Answers {
             CoreToAuth::LoginFinish(question) => self.login_finish(question).await,
             CoreToAuth::PasswordStart(question) => self.password_start(question).await,
             CoreToAuth::PasswordFinish(question) => self.password_finish(question).await,
+            // T22d6 answers these. Until then nothing runs and nothing is written.
+            CoreToAuth::RegisterStart(_)
+            | CoreToAuth::Enrol(_)
+            | CoreToAuth::AddDevice(_)
+            | CoreToAuth::FindRecovery(_)
+            | CoreToAuth::Recover(_) => Err(AuthRefusal::Failed.into()),
         }
     }
 

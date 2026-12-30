@@ -158,11 +158,11 @@ fn a_broken_frame_closes_the_connection_without_an_answer() {
     let broken: [&[u8]; 8] = [
         &[0, 0, 0, 0],
         // One above the largest.
-        &[0, 0, 0, 236],
+        &[0, 0, 1, 0x22],
         &[0xff; 4],
         // A type of nobody, a reserved one, one of the other direction, and a length that is not that of the type.
         &[0, 0, 0, 17, 0x01],
-        &[0, 0, 0, 17, 0x3b],
+        &[0, 0, 0, 17, 0x40],
         &[0, 0, 0, 17, 0xb3],
         &[0, 0, 0, 18, 0x32],
         &[0, 0, 0, 1, 0x32],
@@ -253,4 +253,61 @@ fn at_the_end_a_question_that_was_read_is_answered_and_idle_connections_are_clos
     assert_eq!(busy.hear(), Got::Done);
     assert_eq!(busy.hear(), Got::Closed);
     vault.ended();
+}
+
+/// Until T22d6 answers them. The database has not changed and no wait has moved.
+#[test]
+fn a_question_for_enrolment_a_link_or_recovery_fails_and_writes_nothing() {
+    use inkfold_evp::{AddDevice, Enrol, Recover, RegisterStart};
+    let (account, device, pubkey) = (Uuid([0xa3; 16]), Uuid(NOBODY.0), KEY);
+    let upload = || Zeroizing::new([[1; 32]; 6]);
+    let start = |first| {
+        CoreToAuth::RegisterStart(RegisterStart {
+            account: Uuid(ACCOUNT.0),
+            request: [1; 32],
+            first,
+        })
+    };
+    let questions = [
+        start(true),
+        start(false),
+        CoreToAuth::Enrol(Enrol {
+            account,
+            device,
+            pubkey,
+            upload: upload(),
+            recovery: [2; 32],
+        }),
+        CoreToAuth::AddDevice(AddDevice {
+            account: Uuid(ACCOUNT.0),
+            device,
+            pubkey,
+        }),
+        CoreToAuth::FindRecovery([2; 32]),
+        CoreToAuth::Recover(Recover {
+            account: Uuid(ACCOUNT.0),
+            device,
+            pubkey,
+            upload: upload(),
+            body: [3; 32],
+        }),
+    ];
+    let place = Place::new();
+    let vault = place.serve();
+    let watcher = inkfold_tenancy::open_database(&place.database()).unwrap();
+    // It moves when another connection commits.
+    let version = || -> i64 {
+        let sql = "PRAGMA data_version";
+        watcher.query_row(sql, [], |row| row.get(0)).unwrap()
+    };
+    let before = version();
+    let mut core = vault.connect();
+    for question in questions.iter().chain(&questions) {
+        assert_eq!(core.ask(question), FAILED);
+    }
+    assert_eq!(version(), before);
+    assert_eq!(vault.counted("refused_waits"), 0);
+    // The password still opens the account at once, and that is a write which the watcher sees.
+    core.log_in(PHONE, NOW);
+    assert_ne!(version(), before);
 }

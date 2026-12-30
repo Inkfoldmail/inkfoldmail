@@ -1,5 +1,5 @@
-//! The frames between `vault-core`, which asks, and `vault-auth`, which answers (SCR-064, decision 3): the header
-//! and the rules of an EVP frame, with other types and limits.
+//! The frames between `vault-core`, which asks, and `vault-auth`, which answers (SCR-064, decision 3, and SCR-070,
+//! decision 11): the header and the rules of an EVP frame, with other types and limits.
 
 use alloc::vec::Vec;
 
@@ -18,18 +18,24 @@ const LOGIN_START: u8 = 0x37;
 const LOGIN_FINISH: u8 = 0x38;
 const PASSWORD_START: u8 = 0x39;
 const PASSWORD_FINISH: u8 = 0x3a;
+const REGISTER_START: u8 = 0x3b;
+const ENROL: u8 = 0x3c;
+const ADD_DEVICE: u8 = 0x3d;
+const FIND_RECOVERY: u8 = 0x3e;
+const RECOVER: u8 = 0x3f;
 const ACCESS: u8 = 0xb1;
 const DEVICE: u8 = 0xb2;
 const DONE: u8 = 0xb3;
 const PAIR: u8 = 0xb4;
 const LOGIN_ANSWER: u8 = 0xb5;
 const PASSWORD_ANSWER: u8 = 0xb6;
+const RECOVERY: u8 = 0xb7;
 const WAIT: u8 = 0xbe;
 const REFUSED: u8 = 0xbf;
 
 const TO_AUTH: Table = Table {
     limits,
-    largest: 235,
+    largest: 289,
     half: 0,
 };
 const TO_CORE: Table = Table {
@@ -38,7 +44,7 @@ const TO_CORE: Table = Table {
     half: 0x80,
 };
 
-/// The smallest and the largest `len` of a type (SCR-064, decision 3), or `None` for any other number, the
+/// The smallest and the largest `len` of a type (SCR-064, decision 3; SCR-070, decision 11), or `None` for any other number, the
 /// reserved ones included.
 fn limits(kind: u8) -> Option<(usize, usize)> {
     match kind {
@@ -49,12 +55,15 @@ fn limits(kind: u8) -> Option<(usize, usize)> {
         LOGIN_FINISH => Some((82, 91)),
         PASSWORD_START => Some((66, 75)),
         PASSWORD_FINISH => Some((226, 235)),
+        REGISTER_START => Some((50, 50)),
+        ENROL | RECOVER => Some((289, 289)),
+        FIND_RECOVERY => Some((33, 33)),
         ACCESS => Some((80, 89)),
         DEVICE => Some((49, 49)),
         DONE => Some((1, 1)),
         PAIR => Some((90, 91)),
         LOGIN_ANSWER => Some((321, 321)),
-        PASSWORD_ANSWER => Some((65, 65)),
+        ADD_DEVICE | PASSWORD_ANSWER | RECOVERY => Some((65, 65)),
         WAIT => Some((2, 3)),
         REFUSED => Some((2, 2)),
         _ => None,
@@ -162,6 +171,46 @@ pub struct PasswordFinish {
     pub upload: Zeroizing<[[u8; 32]; 6]>,
 }
 
+/// A start of the password function for a new record.
+#[derive(Serialize, Deserialize)]
+pub struct RegisterStart {
+    pub account: Uuid,
+    pub request: [u8; 32],
+    /// An enrolment, not a recovery.
+    pub first: bool,
+}
+
+/// The first record of an account, with its device and its recovery key.
+#[derive(Serialize, Deserialize)]
+pub struct Enrol {
+    pub account: Uuid,
+    pub device: Uuid,
+    pub pubkey: [u8; 32],
+    #[serde(with = "secret")]
+    pub upload: Zeroizing<[[u8; 32]; 6]>,
+    /// The public key of the recovery.
+    pub recovery: [u8; 32],
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct AddDevice {
+    pub account: Uuid,
+    pub device: Uuid,
+    pub pubkey: [u8; 32],
+}
+
+/// A new record in place of the old one, and a new device.
+#[derive(Serialize, Deserialize)]
+pub struct Recover {
+    pub account: Uuid,
+    pub device: Uuid,
+    pub pubkey: [u8; 32],
+    #[serde(with = "secret")]
+    pub upload: Zeroizing<[[u8; 32]; 6]>,
+    /// The SHA-256 of the body that asked for it.
+    pub body: [u8; 32],
+}
+
 /// Whose access token it is, and what it may do.
 #[derive(Serialize, Deserialize)]
 pub struct Access<'a> {
@@ -194,7 +243,17 @@ pub struct Pair<'a> {
     pub expires_in: u16,
 }
 
-/// The backoff of this device still runs.
+/// Whose recovery key it is, and the latest recovery. `device` and `body` are all zero if there was none: nothing
+/// here looks into them.
+#[derive(Serialize, Deserialize)]
+pub struct Recovery {
+    pub account: Uuid,
+    pub device: Uuid,
+    /// The SHA-256 of the body that asked for it.
+    pub body: [u8; 32],
+}
+
+/// The backoff still runs: of this device, or of this account for a [`RegisterStart`].
 #[derive(Serialize, Deserialize)]
 pub struct Wait {
     /// From 1 to 900.
@@ -216,6 +275,8 @@ pub enum AuthRefusal {
     Malformed = 4,
     LoginFailed = 5,
     NotFromLogin = 6,
+    /// Something else is stored there.
+    AlreadyStored = 7,
     /// A failure of `vault-auth` itself, which any question can meet.
     Failed = 9,
 }
@@ -237,6 +298,7 @@ impl TryFrom<u8> for AuthRefusal {
             4 => Ok(Self::Malformed),
             5 => Ok(Self::LoginFailed),
             6 => Ok(Self::NotFromLogin),
+            7 => Ok(Self::AlreadyStored),
             9 => Ok(Self::Failed),
             _ => Err("unknown code"),
         }
@@ -255,6 +317,12 @@ pub enum CoreToAuth {
     LoginFinish(LoginFinish),
     PasswordStart(PasswordStart),
     PasswordFinish(PasswordFinish),
+    RegisterStart(RegisterStart),
+    Enrol(Enrol),
+    AddDevice(AddDevice),
+    /// The public key of a recovery.
+    FindRecovery([u8; 32]),
+    Recover(Recover),
 }
 
 /// The answers of `vault-auth`. Nothing in one says whose it is: [`Self::fits`] finds only an answer of a wrong
@@ -271,6 +339,7 @@ pub enum AuthToCore<'a> {
     /// `ke2`.
     LoginAnswer([[u8; 32]; 10]),
     PasswordAnswer([[u8; 32]; 2]),
+    Recovery(Recovery),
     Wait(Wait),
     Refused(AuthRefusal),
 }
@@ -300,6 +369,11 @@ impl CoreToAuth {
             LOGIN_FINISH => Self::LoginFinish(decode(body)?),
             PASSWORD_START => Self::PasswordStart(decode(body)?),
             PASSWORD_FINISH => Self::PasswordFinish(decode(body)?),
+            REGISTER_START => Self::RegisterStart(decode(body)?),
+            ENROL => Self::Enrol(decode(body)?),
+            ADD_DEVICE => Self::AddDevice(decode(body)?),
+            FIND_RECOVERY => Self::FindRecovery(decode(body)?),
+            RECOVER => Self::Recover(decode(body)?),
             // `split` has refused the others.
             _ => return Err(FrameError::WrongDirection),
         };
@@ -324,6 +398,11 @@ impl CoreToAuth {
             Self::LoginFinish(frame) => encode(&TO_AUTH, LOGIN_FINISH, frame, out),
             Self::PasswordStart(frame) => encode(&TO_AUTH, PASSWORD_START, frame, out),
             Self::PasswordFinish(frame) => encode(&TO_AUTH, PASSWORD_FINISH, frame, out),
+            Self::RegisterStart(frame) => encode(&TO_AUTH, REGISTER_START, frame, out),
+            Self::Enrol(frame) => encode(&TO_AUTH, ENROL, frame, out),
+            Self::AddDevice(frame) => encode(&TO_AUTH, ADD_DEVICE, frame, out),
+            Self::FindRecovery(pubkey) => encode(&TO_AUTH, FIND_RECOVERY, pubkey, out),
+            Self::Recover(frame) => encode(&TO_AUTH, RECOVER, frame, out),
         }
     }
 }
@@ -349,6 +428,7 @@ impl<'a> AuthToCore<'a> {
             PAIR => Self::Pair(decode(body)?),
             LOGIN_ANSWER => Self::LoginAnswer(decode(body)?),
             PASSWORD_ANSWER => Self::PasswordAnswer(decode(body)?),
+            RECOVERY => Self::Recovery(decode(body)?),
             WAIT => Self::Wait(decode(body)?),
             REFUSED => Self::Refused(decode(body)?),
             // `split` has refused the others.
@@ -371,16 +451,19 @@ impl<'a> AuthToCore<'a> {
             Self::Pair(frame) => encode(&TO_CORE, PAIR, frame, out),
             Self::LoginAnswer(frame) => encode(&TO_CORE, LOGIN_ANSWER, frame, out),
             Self::PasswordAnswer(frame) => encode(&TO_CORE, PASSWORD_ANSWER, frame, out),
+            Self::Recovery(frame) => encode(&TO_CORE, RECOVERY, frame, out),
             Self::Wait(frame) => encode(&TO_CORE, WAIT, frame, out),
             Self::Refused(code) => encode(&TO_CORE, REFUSED, code, out),
         }
     }
 
-    /// Whether SCR-064 lists this answer, by its type and its code, for `question`. If not, it is a broken frame,
-    /// and the caller closes the connection.
+    /// Whether SCR-064 or SCR-070 lists this answer, by its type and its code, for `question`. If not, it is a
+    /// broken frame, and the caller closes the connection.
     #[must_use]
     pub fn fits(&self, question: &CoreToAuth) -> bool {
-        use AuthRefusal::{Failed, LoginFailed, Malformed, NotFromLogin, NotKnown, Reused, Spent};
+        use AuthRefusal::{
+            AlreadyStored, Failed, LoginFailed, Malformed, NotFromLogin, NotKnown, Reused, Spent,
+        };
         use CoreToAuth as Q;
 
         match self {
@@ -388,27 +471,48 @@ impl<'a> AuthToCore<'a> {
             Self::Device(_) => matches!(question, Q::FindDevice(_)),
             Self::Done => matches!(
                 question,
-                Q::FindRefresh(_) | Q::Use(_) | Q::LogOut(_) | Q::PasswordFinish(_)
+                Q::FindRefresh(_)
+                    | Q::Use(_)
+                    | Q::LogOut(_)
+                    | Q::PasswordFinish(_)
+                    | Q::Enrol(_)
+                    | Q::AddDevice(_)
+                    | Q::Recover(_)
             ),
             Self::Pair(_) => matches!(question, Q::Refresh(_) | Q::LoginFinish(_)),
             Self::LoginAnswer(_) => matches!(question, Q::LoginStart(_)),
-            Self::PasswordAnswer(_) => matches!(question, Q::PasswordStart(_)),
+            Self::PasswordAnswer(_) => {
+                matches!(question, Q::PasswordStart(_) | Q::RegisterStart(_))
+            }
+            Self::Recovery(_) => matches!(question, Q::FindRecovery(_)),
             Self::Wait(_) => matches!(
                 question,
-                Q::Refresh(_) | Q::LoginStart(_) | Q::PasswordStart(_)
+                Q::Refresh(_) | Q::LoginStart(_) | Q::PasswordStart(_) | Q::RegisterStart(_)
             ),
-            Self::Refused(NotKnown) => !matches!(question, Q::LoginFinish(_)),
+            Self::Refused(NotKnown) => !matches!(
+                question,
+                Q::LoginFinish(_) | Q::RegisterStart(_) | Q::Enrol(_) | Q::AddDevice(_)
+            ),
             Self::Refused(Spent | Reused) => {
                 matches!(question, Q::FindRefresh(_) | Q::Refresh(_))
             }
             Self::Refused(Malformed) => matches!(
                 question,
-                Q::LoginStart(_) | Q::PasswordStart(_) | Q::PasswordFinish(_)
+                Q::LoginStart(_)
+                    | Q::PasswordStart(_)
+                    | Q::PasswordFinish(_)
+                    | Q::RegisterStart(_)
+                    | Q::Enrol(_)
+                    | Q::Recover(_)
             ),
             Self::Refused(LoginFailed) => matches!(question, Q::LoginFinish(_)),
             Self::Refused(NotFromLogin) => {
                 matches!(question, Q::PasswordStart(_) | Q::PasswordFinish(_))
             }
+            Self::Refused(AlreadyStored) => matches!(
+                question,
+                Q::RegisterStart(_) | Q::Enrol(_) | Q::AddDevice(_) | Q::Recover(_)
+            ),
             Self::Refused(Failed) => true,
         }
     }

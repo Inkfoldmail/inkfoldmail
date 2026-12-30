@@ -1097,7 +1097,7 @@ fn check_version_4(conn: &Connection, before: &Tables) -> Vec<Vec<Value>> {
         .iter()
         .position(|(name, ..)| name == "outbound_store")
         .unwrap();
-    assert!(after.remove(added).2.is_empty());
+    assert_eq!(after.remove(added).2.len(), 0);
     assert!(after == *before, "a row or a table changed");
     table(conn, "migration")
 }
@@ -1230,7 +1230,7 @@ fn the_table_of_the_edges_store_refuses_what_it_should() {
         let refused = error.sqlite_error().map(|error| error.extended_code.get());
         assert_eq!(refused, Some(code), "{sql}");
     }
-    assert!(table(&conn, "outbound_store").is_empty());
+    assert_eq!(table(&conn, "outbound_store").len(), 0);
 
     // Taken, though the vault must never do it: a second row, which gets a number when it names none, and a
     // text of 16 characters, since the table is not STRICT. So its writer changes the one row in place and

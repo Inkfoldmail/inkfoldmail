@@ -72,7 +72,7 @@ impl<'m> Question<'m> {
             }
             let (name, value) = name_and_value(field).ok_or(Unfit::Field)?;
             let is_it = |known: &&str| known.as_bytes().eq_ignore_ascii_case(name);
-            let Some(at) = NAMES.iter().position(|known| is_it(known)) else {
+            let Some(at) = NAMES.iter().position(is_it) else {
                 continue;
             };
             if value.contains(&0) {

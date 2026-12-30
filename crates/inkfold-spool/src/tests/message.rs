@@ -511,6 +511,18 @@ fn fr_3_the_fake_catches_a_success_before_the_last_sync() {
     assert_eq!(losses(), 0);
 }
 
+/// SCR-090, for a message with several records. `crash.rs` has the same for one, and shows that the fake sees a loss.
+#[test]
+fn fr_3_a_start_that_frees_what_it_removes_keeps_every_accepted_message() {
+    let (fs, spool) = empty_spool(PLENTY);
+    add(&spool, TWO).unwrap();
+    for left in fs.all_crashes() {
+        let fs = FakeFs::with_one_link(&left);
+        open(&fs, PLENTY).unwrap();
+        assert_eq!(live(&fs), stored(TWO));
+    }
+}
+
 #[test]
 fn fr_3_nobody_takes_a_record_before_the_last_sync_of_its_message() {
     for step in [SYNC_READY, LAST_SYNC] {

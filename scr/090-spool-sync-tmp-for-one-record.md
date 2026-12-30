@@ -8,8 +8,8 @@
 - Human review needed: none beyond the CTO, who accepts it under the CEO's delegation (`CLAUDE.md`, the SCR rule), after the Fable 5.2 check. No cryptography is touched
 - Sources: finding 1 of the Fable 5.2 re-read of the edge's mail queue at `783eb9e`, 2026-12-29 ("the finding" below), which calls it a suspicion; SCR-042; SCR-050; card T14, line 140 and OP-16; `crates/inkfold-spool` at `783eb9e`
 
-*Observed* marks what was read in the code or a text. *Worked out* marks a step of logic. *Measured* marks a run. *Recalled* marks
-memory. *Judgment* marks an opinion.
+*Observed* marks what was read in the code or a text. *Worked out* marks a step of logic. *Measured* marks a run. *Judgment*
+marks an opinion.
 
 ## Summary
 
@@ -24,10 +24,9 @@ an accepted record. This request adds a sync of `tmp` before the `250`, as a mes
 - *Observed:* SCR-042 lets a file be under both names after a power cut. That the start may then remove one rests on its sentence "Two names
   that survive are two links to one file".
 - *Worked out:* where the file counts one link instead, removing `tmp/N` frees the file that `ready/N` names. A message answered with `250` is lost.
-- *Recalled*, by the finding: ext4 and XFS with a journal make a rename one transaction and are not exposed. ext2, ext4 without a journal, FAT and
-  some network mounts may be.
+- After a loss of power a change to a name may be missing unless its directory was synced: POSIX leaves it so. The spool may not rest on more than that.
 - *Observed:* the file systems allowed for the spool are named nowhere. Card T14, OP-16, recommends naming them in the operator guide.
-- **Not shown on a real disk.** No Linux file system was tried and no power was cut. The loss is shown only in the crate's fake file system,
+- **Not shown on a real disk.** No file system of a server was tried and no power was cut. The loss is shown only in the crate's fake file system,
   with the worse rule written by hand.
 
 ## Options
@@ -51,33 +50,41 @@ pair. The removal after each store is not timed.
 | before | 1033 | 18.37 ms | 12.39 ms | 29.10 ms | 2147.97 ms |
 | after | 1033 | 23.54 ms | 17.95 ms | 39.74 ms | 635.45 ms |
 
-**Limits:** macOS on APFS, where the standard library's sync asks the drive to empty its cache; a load average of 38 to 47 and an almost full disk, so the
-numbers are noisy. The looks and the locks of the spool are left out. The new sync is made under the lock that the sync of `ready` holds already, so
-stores at the same time wait for it too; that was not measured. It says nothing about the disk of a Linux VPS.
+**Limits:** a development machine and not the system that the edge runs on, with a load average of 38 to 47 and an almost full disk, so the
+numbers are noisy. The program is not in the repository. The looks and the locks of the spool are left out. The new sync is made under the lock that the sync of `ready` holds already, so
+stores at the same time wait for it too; that was not measured. It says nothing about the disk of a rented server.
 
 ## Changes
 
 ### Change 1: B5.3, Write order, for one record
 - **Now** (SCR-042, change 2): "The directory that is synced is `ready`." And (SCR-050, "Proposed text"): "For one record the order above is
   the whole order."
-- **Proposed**, in place of both:
+- **Proposed**, in two places:
+  - In the text of SCR-042, change 2, in place of the sentence quoted from it:
 
-> For one record: after the `fsync` of `ready`, `fsync` `tmp`, and only then reply `250`. If that sync fails there is no `250` and the
-> spool stops; the record can then be delivered. The syncs of one record are 4.
+> "The directory" that is synced means two, for a message with one record: `ready`, and then `tmp`. For one record: after the `fsync` of
+> `ready`, `fsync` `tmp`, and only then reply `250`. If that sync fails there is no `250` and the spool stops; the record can then be
+> delivered. The syncs of one record are 4.
+
+  - In the text of SCR-050 the sentence quoted from it stays as it is. "The order above" is then the one with both syncs.
 
 - **A failed sync of `tmp` gives no `250`.** The record is in `ready` by then, so the next opening can deliver it, and the sender's retry makes a second copy.
   SCR-042, change 4, accepts that. No record is taken before this sync has returned: the lock is held until then.
-- **Why `ready` first:** the other order also ends safe, since the `250` waits for both. This one is that of a message with several records.
+- **Why `ready` first:** the other order is safe for accepted mail too, since the `250` waits for both. The CTO accepted this one on 2026-12-29 (*judgment*), for symmetry
+  with a message of several records. Its price: until the second sync returns both names can be there, which is the case that can leave the empty name of change 2.
+  With `tmp` first neither name could be there instead, and nothing would stay behind.
 - **Invariants and tests:** FR-3; "Tests" below.
 
 ### Change 2: B5.3, the crash model
 - **Now** (SCR-042, change 3): "Two names that survive are two links to one file."
 - **Proposed**, after it:
 
-> The spool must also survive a file system on which two surviving names are one file with one link, so that removing one name frees it.
+> On some file systems two surviving names can be one file with one link, so that removing one name frees it. A start loses no message there
+> that was answered with `250`.
 
-- **What "survive" covers:** no *accepted* record is lost. A power cut before the `250` can still leave both names, and the start then leaves
-  a name in `ready` without its bytes. Its sender got no `250`. The check before sending refuses such a file as damaged and keeps it.
+- **What it covers:** accepted messages only. The tests pin it for a store of one record and of two. A power cut before the `250` can still leave both names, and the start then leaves
+  a name in `ready` without its bytes. Its sender got no `250`. The check before sending refuses such a file as damaged and keeps it,
+  so the name stays. **Owed:** a later card of the spool removes such names, by a sweep at the start (the CTO's ruling of 2026-12-29). It has no owner yet.
 - **What it does not cover** (*worked out*): a file system that gives the freed blocks or the freed file to another record while the old name still points at it.
   Repairing that is the work of the file-system check before the mount. Option 2 is the answer to it.
 
@@ -87,17 +94,19 @@ stores at the same time wait for it too; that was not measured. It says nothing 
 
 > The syncs of one record are 4: its file, `ready` after the rename, `tmp` after that, `ready` after the removal.
 
-- SCR-050 repeats the number twice: in "Effects elsewhere" ("Stays true for a message with one record") and where it says that "the 3 syncs do not change".
-  Both now read 4. Its count for N records, 2N + 4, does not change.
+- The other places with the old number are under "Effects elsewhere".
 
 ## Tests
 
 - **New:** `fr_3_a_start_that_frees_what_it_removes_keeps_every_accepted_record`. The fake file system gets the worse rule as an option that only this
-  test asks for, so every other test keeps the rule of SCR-042. The test first shows that the fake loses the record when both names are there. Without the
+  test and the next ask for, so every other test keeps the rule of SCR-042. The test first shows that the fake loses the record when both names are there. Without the
   new sync it fails.
-- **New:** `fr_3_a_failed_sync_of_tmp_after_the_rename_is_no_success_and_stops_the_spool`.
+- **New:** `fr_3_a_start_that_frees_what_it_removes_keeps_every_accepted_message`, the same for a message with two records. The merged code passes it: it pins
+  the last sync of `tmp` that is there already.
+- **New:** `fr_3_a_failed_sync_of_tmp_after_the_rename_is_no_success_and_stops_the_spool`. It also fails if the two syncs are exchanged.
 - **Two merged tests change their expected values**, because they pin the old order:
-  - `a_record_costs_three_syncs_and_a_failed_delivery_none`: a store makes 3 syncs, not 2. With the removal that is 4; the test keeps its name.
+  - `a_record_costs_three_syncs_and_a_failed_delivery_none` in `crates/inkfold-spool/src/tests/rules.rs`: a store makes 3 syncs, not 2. With the removal that is 4, so
+    it is renamed to `a_record_costs_four_syncs_and_a_failed_delivery_none`. No test is lost.
   - `one_record_is_stored_as_before_without_a_list`: 9 operations and 3 syncs, not 8 and 2. The order it writes by hand gets the same last step, and it cuts
     the power at that step too.
 
@@ -110,7 +119,23 @@ SCR-050 has the spool sync `tmp` outside a start already.
 
 ## Effects elsewhere
 
-- Card T14, line 140, is to be edited when this is accepted. It is not edited here.
+To be edited when this is accepted, and not edited here:
+
+- Card T14, line 109 (the order of a store: `tmp` is synced after `ready`), line 140 (change 3), line 520 ("the number of syncs for a record (3)") and line 660
+  (the tests on the number of syncs "pass with no other change": two of them change here).
+- SCR-050, for a record stored alone:
+
+| Line | It says | With this request |
+|---|---|---|
+| 142 | "Syncs up to `250`, N records": 2N for option A, N + 1 for A2 | 3N for A, by its own order; the columns of the message's own orders hold for N of 2 or more |
+| 153 | D costs "two syncs more than A for two recipients, and fewer than A from five" | With A at 3N: the same 6 for two, fewer from three. D is favoured more, so the choice stands |
+| 382 | "the 3 syncs do not change" | 4 |
+| 392 | "Stays true for a message with one record" | 4. Its count for N records, 2N + 4, does not change |
+| 480 | "the operations and the 2 syncs are those of today" | One operation more, and 3 syncs |
+| 536 | "storing each record alone takes 4", for two records, and one sync under the lock | 6, and two under the lock |
+
+And beside these:
+
 - The operator guide and `doctor`: a later card names the allowed file systems and checks for a journal. No card exists.
 
 ## Open questions

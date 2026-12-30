@@ -189,6 +189,10 @@ fn fr_3_a_failed_sync_of_tmp_after_the_rename_is_no_success_and_stops_the_spool(
         fs.fail(fs.operations() + SYNC_TMP, fault);
         assert!(matches!(writer.commit(), Err(Error::Io(_))));
         assert!(matches!(spool.used_bytes(), Err(Error::Stopped)));
+        // The sync of `ready` came first: no power cut takes the record away.
+        let place = (Dir::Ready, name("a").as_str().to_owned());
+        let left = fs.all_crashes();
+        assert!(left.iter().all(|disk| disk.contains_key(&place)));
         drop(spool);
         let (spool, _) = open(&fs, PLENTY).unwrap();
         assert_eq!(listed(&spool), [name("a")].into());

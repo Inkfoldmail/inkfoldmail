@@ -287,7 +287,7 @@ fn two_takers_of_one_record_at_once_get_it_once() {
 }
 
 #[test]
-fn a_record_costs_three_syncs_and_a_failed_delivery_none() {
+fn a_record_costs_four_syncs_and_a_failed_delivery_none() {
     let (fs, spool) = empty_spool(PLENTY);
     let syncs = |act: &dyn Fn()| {
         let before = fs.syncs();

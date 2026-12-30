@@ -74,16 +74,16 @@ card's own branch and arrives here when that card merges.
 | [T12c3](../plan/tasks/T12.md) | recipients from the Directory; the KeyBundle check | none | none | card on `main`, not started |
 | [T12c3a](../plan/tasks/T12.md) | recipients from the file of the Directory (outline) | none | none | not released; waits for the address parser |
 | [T12c4](../plan/tasks/T12.md) | staging, the guard, sealing, one commit, then `250` | `150-t12c4a-handover` | none | being built: its first part, the hand-over to the spool; the rest not started |
-| [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | none | none | released by the CTO on 2026-12-30, building |
+| [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | `309-t12c5a` | 222 | built, in review |
 | [T12c5b](../plan/tasks/T12.md) | `edge-smtpd` listens; the planned stop; the swaks list (outline) | none | none | waits for T12c5a, T12c2, T12c3, T12c4, T13b2b, T13c and T15g4 |
 | [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
 | [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d1 (its card is in pull request 127) |
 | [T13b2a](../plan/tasks/T13.md) | `edge-keyd`: locked memory, and three sockets with one role each | `226-t13b2a` | 184 | merged (184) |
-| [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | none | none | waits for T13d1 |
+| [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | none | none | waits for T13d1, which brings the line `allow edge-keyd inkfold-config` |
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature | `277-t13c1` | 206 | merged (206) |
-| [T13d1](../plan/tasks/T13.md) | the keys of a test install, on standard input | none | none | T27c2, which it waited for, is merged (214) |
+| [T13d1](../plan/tasks/T13.md) | the keys of a test install, on standard input | `322-t13d1` | 229 | in review; a configuration with `edge.seal_keys` cannot start yet |
 | [T13d2a](../plan/tasks/T13.md) | `edge-keyd` makes the DKIM keys, and the link's key with its certificate | none | none | card written, not released; T15b1, which its test in `inkfold-evp` waited for, is merged (129) |
 | [T13d2b](../plan/tasks/T13.md) | the sealed key file of `edge-keyd` | none | none | not released; waits for the request on the key file (owed, with the cryptographer) and the CEO (H15, H39) |
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
@@ -126,7 +126,7 @@ card's own branch and arrives here when that card merges.
 | [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | `268-t16c5` | 213 | in review. Its contract lines are on `main` (203, 209). The migration `004.sql` for `outbound_store` is not in its pull request and needs a card of its own, owed by the CTO |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | [T16c1](../plan/tasks/T16.md) | mailboxes, and how a `/set` runs in the store | `286-t16c1` | 210 | merged (210) |
-| [T16c2](../plan/tasks/T16.md) | reading, listing and changing mail | `302-t16c2` | 219 | in review |
+| [T16c2](../plan/tasks/T16.md) | reading, listing and changing mail | `302-t16c2` | 219 | in review ([status](../plan/status/T16c2.md)) |
 | [T16c3](../plan/tasks/T16.md) | destroying mail | none | none | held: the ruling on shredding |
 | [T16c4](../plan/tasks/T16.md) | keys, devices and alias labels | none | none | Not released: the CTO releases it by itself. T16c1, which it waited for, is merged (210); SCR-081, SCR-070 and SCR-071 are accepted |
 | [T17b1](../plan/tasks/T17.md) | the bounded reader of the edge's frames | `153-t17b1-reader` | 142 | merged (142) |
@@ -229,7 +229,7 @@ card's own branch and arrives here when that card merges.
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
 | [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | `243-t37a` | 193 | merged (193); the bytes of `sealed` are not in it and wait for a sentence in an SCR ([status](../plan/status/T37a.md)) |
 | [T37c](../plan/tasks/T37.md) | the link in memory | `279-t37c` | 205 | merged (205) |
-| [T37d](../plan/tasks/T37.md) | callers without a device | none | none | waits for SCR-070; its wiring for T22d4 |
+| [T37d](../plan/tasks/T37.md) | callers without a device | `304-t37d` | 221 | in review, pull request 221: the library part; its wiring waits for T22d4 and T20c5 ([status](../plan/status/T37d.md)) |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | waits for T37d, T22d6 and T16c4 |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |

@@ -216,6 +216,8 @@ allow edge-smtpd inkfold-smtp-codec inkfold-obs inkfold-mime-guard inkfold-authc
 dev-allow edge-smtpd proptest
 # Card T12c4a: the frames of SCR-051, Part 3.
 allow edge-smtpd inkfold-evp
+# Card T12c5a: the start. rustix for locked memory, no core file (SCR-058), and for giving up `NET_BIND`.
+allow edge-smtpd inkfold-config rustix
 # Card T15d1: the running link drives the window of inkfold-evp over a tokio stream.
 # Card T15f: the listener stores through inkfold-spool, which has the file order of card T14d (SCR-056, decision 6).
 allow edge-spool inkfold-evp inkfold-spool inkfold-obs tokio
@@ -238,6 +240,8 @@ allow edge-keyd rustix
 allow edge-keyd landlock seccompiler libc
 # Card T13c1: the edge seal (SCR-089, decision 5).
 allow edge-keyd inkfold-signed
+# Card T13d1: the keys of a test install (SCR-074, part 2); the buffer that they are read into is wiped.
+allow edge-keyd inkfold-config zeroize
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
 # Not in B4: card T24a

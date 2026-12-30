@@ -10,9 +10,10 @@ use std::time::{Duration, SystemTime};
 
 use inkfold_store::{
     AccountStore, AccountUuid, AuthContext, BlobId, Budget, CreateAccount, Created, Databases,
-    Delivery, InsertDelivery, Inserted, ItemType, Lease, LeaseError, LimitSet, MessageStore,
-    NewSubmission, Role, SetQuotaLimit, StoreError, SubmissionRefused, SubmissionSet, SweepAccount,
-    Sweeping, database_path,
+    Delivery, Edit, Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, InsertDelivery,
+    Inserted, ItemType, Lease, LeaseError, LimitSet, Listed, MessageStore, NewSubmission, Role,
+    SetQuotaLimit, StoreError, SubmissionRefused, SubmissionSet, SweepAccount, Sweeping, Thread,
+    database_path,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -100,6 +101,42 @@ fn a_delivery_reaches_its_reader_through_the_doors() {
     assert_eq!(body, "body");
     let usage = handle.usage().ok().unwrap();
     assert_eq!((usage.used, usage.limit), (24, 24));
+
+    // Listed, marked and read again.
+    let patch = EmailPatch {
+        keywords: [("$seen", true)].into(),
+        mailboxes: [].into(),
+        thread_hint: Edit::Set([7; 32]),
+    };
+    let set = EmailSet {
+        if_in_state: Some(changes.last_change),
+        update: &[(id, patch)],
+        destroy: &[id + 1],
+    };
+    let done = handle.set_emails(&set, |done| Some((done.updated[0], done.destroyed[0])));
+    let not_found: Result<(), EmailRefused> = Err(EmailRefused::NotFound);
+    assert_eq!(done, Ok(Some((Ok(()), not_found))));
+    let seen = Filter {
+        has_keyword: Some("$seen"),
+        ..Filter::default()
+    };
+    let listed: Listed = handle.query(&seen, false, 0, 256, true).ok().unwrap();
+    assert_eq!((&listed.ids[..], listed.total), (&[id][..], Some(1)));
+    let threads: Vec<Thread> = handle
+        .threads(&[[7; 32]].into(), NonZeroUsize::MIN)
+        .ok()
+        .unwrap();
+    assert_eq!(threads[0].emails, [id]);
+    let found: Emails = handle.emails(&[id].into(), true, false, 0).ok().unwrap();
+    let email: &Email = &found.list[0];
+    assert_eq!(
+        (email.pkesk.as_deref(), &email.envelope),
+        (Some(&b"pkesk"[..]), &None)
+    );
+    assert_eq!(
+        (email.blob_id, &email.keywords[..]),
+        (BlobId([7; 16]), &["$seen".to_owned()][..])
+    );
     fs::remove_dir_all(data).unwrap();
 }
 

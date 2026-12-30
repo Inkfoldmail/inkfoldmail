@@ -15,7 +15,7 @@ pub enum Error {
     Path,
     /// There is no such database: no file, or one too short to be a database.
     NoDatabase,
-    /// [`crate::create`] found a file at the path.
+    /// [`crate::create_database`] found a file at the path.
     DatabaseExists,
     /// The database does not accept this setting, or a migration changed it.
     Setting(Setting),

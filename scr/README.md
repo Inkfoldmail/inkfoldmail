@@ -103,3 +103,5 @@ Other SCRs, decision records, task cards and artefacts that must agree with this
 ## Open questions
 Anything the author could not settle, each with a recommendation.
 ```
+
+[SCR-097](097-edge-out-store-bytes.md) (B5.3, B5.4, B7, B2.3, B3.1, B4: the store of `edge-out` on disk, its bytes and the order of its syncs) is accepted by the CTO under the CEO's delegation on 2026-12-29. Its point O2, a delivery id for recipients inside the install, is not part of that and stays open. Not reviewed by a cryptographer.

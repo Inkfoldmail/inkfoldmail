@@ -15,7 +15,7 @@ fn the_bundled_sqlite_is_linked() {
 fn a_new_database_has_the_five_settings_and_keeps_them_when_it_opens_again() {
     let dir = Dir::new();
     let path = dir.file("a.db");
-    let conn = create(&path).unwrap();
+    let conn = create_database(&path).unwrap();
     assert_five(&conn);
     drop(conn);
     let writer = open_database(&path).unwrap();
@@ -39,7 +39,7 @@ pub(super) fn assert_five(conn: &Connection) {
 #[test]
 fn a_setting_that_is_not_in_force_is_named() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     for (sql, setting) in [
         ("PRAGMA synchronous=NORMAL", Setting::Synchronous),
         ("PRAGMA foreign_keys=OFF", Setting::ForeignKeys),
@@ -93,7 +93,7 @@ fn a_directory_that_cannot_be_synced_is_an_error_and_leaves_no_file() {
     let mode = |mode| fs::set_permissions(&locked, fs::Permissions::from_mode(mode)).unwrap();
     mode(0o300);
     let results = [
-        create(&locked.join("b.db")).map(drop),
+        create_database(&locked.join("b.db")).map(drop),
         crate::copy(&source, &locked.join("c.db")),
     ];
     mode(0o700);
@@ -151,7 +151,7 @@ fn a_file_that_is_no_database_is_refused_and_not_changed() {
 fn a_database_that_exists_is_not_created_again() {
     let dir = Dir::new();
     let path = dir.database("a.db");
-    assert_eq!(create(&path).unwrap_err(), Error::DatabaseExists);
+    assert_eq!(create_database(&path).unwrap_err(), Error::DatabaseExists);
     assert_eq!(tables(&open_database(&path).unwrap()), ["t"]);
 }
 
@@ -159,7 +159,7 @@ fn a_database_that_exists_is_not_created_again() {
 fn a_new_database_needs_its_directory() {
     let dir = Dir::new();
     assert_eq!(
-        create(&dir.file("none/a.db")).unwrap_err(),
+        create_database(&dir.file("none/a.db")).unwrap_err(),
         Error::Io(std::io::ErrorKind::NotFound)
     );
 }
@@ -174,7 +174,7 @@ fn a_path_that_sqlite_would_read_in_another_way_is_refused() {
         "file:a.db?mode=memory",
     ] {
         assert_eq!(open_database(path.as_ref()).unwrap_err(), Error::Path);
-        assert_eq!(create(path.as_ref()).unwrap_err(), Error::Path);
+        assert_eq!(create_database(path.as_ref()).unwrap_err(), Error::Path);
     }
 }
 
@@ -191,7 +191,7 @@ fn only_the_owner_can_read_a_new_database_its_log_and_a_copy_whatever_the_umask(
         fs::write(&plain, "").unwrap();
         assert_eq!(mode_of(&plain), 0o666, "the umask is not loose");
 
-        let conn = create(&dir.join("a.db")).unwrap();
+        let conn = create_database(&dir.join("a.db")).unwrap();
         conn.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES(1)")
             .unwrap();
         crate::copy(&conn, &dir.join("copy.db")).unwrap();

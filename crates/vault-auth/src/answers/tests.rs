@@ -124,19 +124,19 @@ impl Place {
     }
 
     fn sql(&self, sql: &str) {
-        let conn = inkfold_tenancy::open(&self.database()).unwrap();
+        let conn = inkfold_tenancy::open_database(&self.database()).unwrap();
         conn.execute_batch(sql).unwrap();
     }
 
     fn count(&self, table: &str) -> i64 {
-        let conn = inkfold_tenancy::open(&self.database()).unwrap();
+        let conn = inkfold_tenancy::open_database(&self.database()).unwrap();
         let sql = format!("SELECT count(*) FROM {table}");
         conn.query_row(&sql, [], |row| row.get(0)).unwrap()
     }
 
     /// No call of `inkfold-authsvc` stores a first record yet (T37).
     fn store_record(&self, account: AccountId, record: &[u8]) {
-        let conn = inkfold_tenancy::open(&self.database()).unwrap();
+        let conn = inkfold_tenancy::open_database(&self.database()).unwrap();
         let sql = "INSERT OR REPLACE INTO credential(account_uuid, record) VALUES(?1, ?2)";
         conn.execute(sql, (account.0, record)).unwrap();
     }

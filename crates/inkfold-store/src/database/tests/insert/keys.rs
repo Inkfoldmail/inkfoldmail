@@ -91,11 +91,11 @@ fn labels(store: &AccountStore) -> Vec<([u8; 32], Vec<u8>)> {
 }
 
 fn assert_closed_columns_stand(keys: &Keys) {
-    assert!(keys.wrapped_arks == *FIRST.wrapped_arks);
-    assert!(keys.wrapped_mek == *FIRST.wrapped_mek);
-    assert!(keys.wrapped_thread_hmac == *FIRST.wrapped_thread_hmac);
-    assert!(keys.wrapped_aik == *FIRST.wrapped_aik);
-    assert!(keys.enrolment_binding == *FIRST.enrolment_binding);
+    assert_eq!(keys.wrapped_arks, *FIRST.wrapped_arks);
+    assert_eq!(keys.wrapped_mek, *FIRST.wrapped_mek);
+    assert_eq!(keys.wrapped_thread_hmac, *FIRST.wrapped_thread_hmac);
+    assert_eq!(keys.wrapped_aik, *FIRST.wrapped_aik);
+    assert_eq!(keys.enrolment_binding, *FIRST.enrolment_binding);
 }
 
 #[test]
@@ -277,7 +277,7 @@ fn a_further_device_comes_with_its_list() {
         assert_eq!(stored(data), before);
         assert_eq!(add(&SECOND, b"two", 6, LIST), Ok(Done));
         assert_eq!(ids(), [(1, 5), (2, 6)]);
-        assert!(keys(&store).signed_device_list == b"two");
+        assert_eq!(keys(&store).signed_device_list, b"two");
         assert_closed_columns_stand(&keys(&store));
 
         // The same again passes without the check, and `created` stays.
@@ -299,7 +299,7 @@ fn a_further_device_comes_with_its_list() {
 
         // A known device with a new list, and a new device in the stored list.
         assert_eq!(add(&SECOND, b"three", 9, b"two"), Ok(Done));
-        assert!(keys(&store).signed_device_list == b"three");
+        assert_eq!(keys(&store).signed_device_list, b"three");
         let third = NewDevice {
             id: [0; 16],
             ..SECOND
@@ -319,7 +319,7 @@ fn a_patch_sets_what_it_names_and_leaves_the_rest() {
         let rest = untouched(data);
         let assert_keys = |bundle: Option<&[u8]>, list: &[u8], openpgp: &[u8]| {
             let found = keys(&store);
-            assert!(found.key_bundle.as_deref() == bundle);
+            assert_eq!(found.key_bundle.as_deref(), bundle);
             assert!(found.signed_device_list == list && found.wrapped_openpgp == openpgp);
             assert_closed_columns_stand(&found);
         };
@@ -367,7 +367,7 @@ fn the_check_of_a_patch_sees_what_is_stored_and_can_refuse() {
         let before = stored(data);
         let refused = store.set_keys(ALICE, &patch, |now| {
             assert!(now.keys.key_bundle.is_none() && now.keys.signed_device_list == LIST);
-            assert!(now.keys.wrapped_openpgp == OPENPGP);
+            assert_eq!(now.keys.wrapped_openpgp, OPENPGP);
             assert_closed_columns_stand(&now.keys);
             None::<()>
         });
@@ -472,7 +472,7 @@ fn every_length_is_checked_before_anything() {
             let text = Some(&long[..length]);
             assert_eq!(store.rename_device(ALICE, [1; 16], text), Ok(()));
             label(&store, &[([1; 32], text)]);
-            assert!(labels(&store)[0].1 == long[..length]);
+            assert_eq!(labels(&store)[0].1, long[..length]);
         }
     });
 }
@@ -531,12 +531,12 @@ fn a_label_is_set_replaced_and_taken_away() {
         let rest = untouched(data);
         let (one, two) = ([1; 32], [2; 32]);
         label(&store, &[(two, Some(b"b")), (one, Some(b"a"))]);
-        assert!(labels(&store) == [(one, b"a".to_vec()), (two, b"b".to_vec())]);
+        assert_eq!(labels(&store), [(one, b"a".to_vec()), (two, b"b".to_vec())]);
         label(&store, &[(one, Some(b"c"))]);
-        assert!(labels(&store) == [(one, b"c".to_vec()), (two, b"b".to_vec())]);
+        assert_eq!(labels(&store), [(one, b"c".to_vec()), (two, b"b".to_vec())]);
         // One that is not there can be taken away too.
         label(&store, &[(one, None), ([3; 32], None)]);
-        assert!(labels(&store) == [(two, b"b".to_vec())]);
+        assert_eq!(labels(&store), [(two, b"b".to_vec())]);
         let rows = "SELECT count(*) FROM alias_meta";
         assert_eq!(text(&data.connection(), rows), "1");
         assert_eq!(untouched(data), rest);
@@ -820,7 +820,7 @@ fn of_two_patches_for_the_same_keys_exactly_one_is_written() {
                 (one.join().unwrap(), two)
             });
             assert!(one.is_some() != two.is_some(), "round {round}");
-            assert!(keys(&store).key_bundle == one.or(two), "round {round}");
+            assert_eq!(keys(&store).key_bundle, one.or(two), "round {round}");
         }
     });
 }
@@ -851,7 +851,7 @@ fn of_a_patch_of_the_list_and_a_further_device_exactly_one_is_written() {
             });
             let (joined, who) = if is_set { (ListChanged, 1) } else { (Done, 2) };
             assert_eq!(added, Ok(joined), "round {round}");
-            assert!(keys(&store).signed_device_list == new(who));
+            assert_eq!(keys(&store).signed_device_list, new(who));
             let devices = store.devices(ALICE).ok().unwrap();
             let is_there = devices.iter().any(|d| d.id == device.id);
             assert_eq!(is_there, !is_set, "round {round}");

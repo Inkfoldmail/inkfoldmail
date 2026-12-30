@@ -242,7 +242,7 @@ const METHODS: [(&str, Method); 23] = [
     }),
     ("devices", |handle| {
         let found = handle.devices().ok().unwrap();
-        assert!(found[1].name_enc == Some(own_list(handle)));
+        assert_eq!(found[1].name_enc, Some(own_list(handle)));
         found.iter().map(|device| device.id[0].into()).collect()
     }),
     ("set_alias_labels", |handle| {
@@ -298,15 +298,13 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                     "usage" => vec![size, 1_000],
                     "mailboxes" => [2, 1, 2].into_iter().chain(a.0.map(i64::from)).collect(),
                     "query" => vec![1, 1, 1],
-                    "set_emails" => vec![1, 2],
-                    "threads" => vec![1],
+                    "set_emails" | "devices" => vec![1, 2],
+                    "threads" | "alias_labels" => vec![1],
                     "add_upload" => vec![2, size + 2],
                     "set_submissions" => vec![size + 2],
                     "set_mailboxes" | "submissions" | "open_submissions" => vec![3],
                     "enrol" | "add_device" | "keys" | "set_keys" | "rename_device"
                     | "set_alias_labels" => vec![],
-                    "devices" => vec![1, 2],
-                    "alias_labels" => vec![1],
                     _ => vec![2],
                 };
                 assert_eq!(method(&handle), expected, "{name}");

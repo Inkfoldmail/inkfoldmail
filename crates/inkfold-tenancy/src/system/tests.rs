@@ -123,8 +123,9 @@ fn the_migration_is_the_contract() {
     assert_eq!(MIGRATIONS[1].sql, &contract[second..]);
 }
 
+/// As version 1 and as version 2, one row each.
 #[test]
-fn a_new_database_is_logged_as_version_2_and_opening_it_again_changes_nothing() {
+fn a_new_database_is_logged_as_version_1_and_opening_it_again_changes_nothing() {
     let dir = Dir::new();
     let db = dir.with_devices();
     let before = rows(&db);

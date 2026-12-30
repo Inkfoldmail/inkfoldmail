@@ -7,8 +7,10 @@ use crate::reader::{expected, run};
 
 /// Rule 5 of the card and the dot. 242 bytes are the longest local part that can have a row.
 const LOCAL: &str = "[A-Za-z0-9!#$%&'*+/=?^_`{|}~.-]{1,242}";
-/// Every domain that SCR-088 allows up to four labels, in any case, and those with `xn--` too.
-const DOMAIN: &str = "[A-Za-z0-9-]{1,63}(\\.[A-Za-z0-9-]{1,62}){0,3}";
+/// What SCR-088 allows as a domain, in any case, and names with `xn--` too: up to 253 bytes, and no limit for a
+/// label.
+const DOMAIN: &str =
+    "[A-Za-z0-9-]{1,253}|[A-Za-z0-9-]{1,63}(\\.[A-Za-z0-9-]{1,62}){0,3}|[a-z](\\.[a-z]){0,126}";
 
 /// `"local"@domain`, with a backslash before each byte that `escape` picks.
 fn quoted(local: &[u8], domain: &[u8], escape: impl Fn(u8) -> bool) -> Vec<u8> {

@@ -180,6 +180,16 @@ fn a_path_of_a_whole_line() {
     assert_eq!(budget.remaining(), 9_999);
 }
 
+/// SCR-088 has no limit for a label, and 253 bytes for a domain.
+#[test]
+fn a_long_label_and_many_labels_pass() {
+    let local = [b'a'; 242];
+    let many = [&b"a."[..]; 126].concat();
+    for domain in [&[b'a'; 64][..], &[b'a'; 253], &[&many[..], b"a"].concat()] {
+        takes(&[&local, &b"@"[..], domain].concat(), &local, domain);
+    }
+}
+
 #[test]
 fn the_budget_is_charged_once_for_the_whole_path() {
     let over = Some(MailboxError::OverBudget);

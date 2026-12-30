@@ -2,7 +2,6 @@
 
 use std::fmt::Debug;
 use std::marker::PhantomData;
-use std::num::NonZeroU32;
 
 use inkfold_wire::{
     AccountGet, AccountGetAnswer, AccountId, AccountObject, AccountPatch, AccountProperty,
@@ -20,7 +19,9 @@ use serde::de::DeserializeOwned;
 
 use crate::object_limits::assert_names;
 use crate::part_2_members::May::{BeLeftOut, BeNull, Both, Neither};
-use crate::part_2_members::{Member, assert_members, assert_no_more, assert_wrong};
+use crate::part_2_members::{
+    Member, assert_members, assert_members_but, assert_no_more, assert_wrong,
+};
 use crate::support::{assert_error_hides, assert_refused, assert_same_text, read_as};
 
 const INSTALL: Member = ("accountId", Neither, r#""install""#);
@@ -72,8 +73,9 @@ fn install_is_that_text_and_no_other() {
 
 #[test]
 fn a_domain_id_has_one_text() {
-    assert_same_text::<DomainId>(r#""1""#);
-    assert_same_text::<DomainId>(r#""4294967295""#);
+    for text in [r#""0""#, r#""1""#, r#""9007199254740991""#] {
+        assert_same_text::<DomainId>(text);
+    }
     assert_eq!(
         DomainId::from_text(
             "10",
@@ -83,16 +85,20 @@ fn a_domain_id_has_one_text() {
                 depth: 0
             }
         ),
-        Ok(DomainId(NonZeroU32::new(10).unwrap()))
+        Ok(DomainId(UnsignedInt::try_from(10).unwrap()))
     );
     assert_refused::<DomainId>(&[
-        r#""0""#,
         r#""01""#,
         r#""+1""#,
         r#""-1""#,
+        r#""-0""#,
         r#""1 ""#,
+        r#"" 1""#,
+        r#""1.0""#,
+        r#""1e0""#,
+        r#""[1]""#,
         r#""""#,
-        r#""4294967296""#,
+        r#""9007199254740992""#,
         "1",
         "null",
     ]);
@@ -137,7 +143,8 @@ fn an_account() {
         ("quotaPending", Both, "0"),
         ("updated", BeLeftOut, "1798000000"),
     ];
-    assert_members::<AccountObject>(&account);
+    // SCR-073 gives a login no limit, nor the name of a domain.
+    assert_members_but::<AccountObject>(&account, &["login"]);
     // SCR-073: "There is no member for the storage used, for device ids, for aliases or for the last login."
     let others = ["used", "devices", "aliases", "lastLogin", "quota_bytes"];
     assert_get::<AccountGet, AccountGetAnswer>(IDS, &account, &others);
@@ -147,9 +154,12 @@ fn an_account() {
 fn a_query_of_accounts() {
     assert_members::<AccountQuery>(&[
         INSTALL,
-        ("position", Neither, "0"),
+        ("position", BeLeftOut, "0"),
         ("limit", BeLeftOut, "256"),
     ]);
+    // Whoever answers takes a missing position for 0.
+    let short = read_as::<AccountQuery>(r#"{"accountId":"install"}"#).unwrap();
+    assert_eq!((short.position, short.limit), (None, None));
     let query = |limit| format!(r#"{{"accountId":"install","position":0,"limit":{limit}}}"#);
     assert_same_text::<AccountQuery>(&query(1));
     assert_refused::<AccountQuery>(&[&query(0), &query(257)]);
@@ -273,7 +283,7 @@ fn a_domain() {
         ("name", BeLeftOut, r#""example.org""#),
         ("state", BeLeftOut, r#""pending""#),
     ];
-    assert_members::<DomainObject>(&domain);
+    assert_members_but::<DomainObject>(&domain, &["name"]);
     let others = ["dkimSelectors", "dkim_selectors", "addresses"];
     assert_get::<DomainGet, DomainGetAnswer>(r#"["1","20"]"#, &domain, &others);
 }
@@ -356,7 +366,7 @@ fn account() -> impl Strategy<Value = AccountId> {
 }
 
 fn domain() -> impl Strategy<Value = DomainId> {
-    any::<NonZeroU32>().prop_map(DomainId)
+    number().prop_map(DomainId)
 }
 
 fn number() -> impl Strategy<Value = UnsignedInt> {
@@ -423,7 +433,7 @@ proptest! {
 
     #[test]
     fn a_query_and_a_set_of_accounts_and_their_answers_come_back(
-        (position, total) in (number(), number()),
+        (start, position, total) in (option::of(number()), number(), number()),
         limit in option::of(1..=256_i64),
         ids in vec(account(), 0..4),
         update in btree_map(account(), patch(), 0..4),
@@ -431,7 +441,7 @@ proptest! {
         not_updated in btree_map(account(), Just(SetError::Only(SetErrorName::Forbidden)), 0..4),
     ) {
         let limit = limit.map(|limit| limit.try_into().unwrap());
-        assert_same(&AccountQuery { account_id: Install, position, limit })?;
+        assert_same(&AccountQuery { account_id: Install, position: start, limit })?;
         assert_same(&AccountQueryAnswer { account_id: Install, position, ids, total })?;
         assert_same(&AccountSet { account_id: Install, update })?;
         assert_same(&AccountSetAnswer { account_id: Install, updated, not_updated })?;

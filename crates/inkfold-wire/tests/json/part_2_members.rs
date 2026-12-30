@@ -60,8 +60,16 @@ pub fn assert_wrong<T: Serialize + DeserializeOwned>(text: &str) {
     assert_eq!(outcome::<T>(text), Err(Error::WrongShape), "{text}");
 }
 
-/// The members stand in the order in which they are written.
+/// The members stand in the order in which they are written. A certificate has bytes of any length.
 pub fn assert_members<T: Serialize + DeserializeOwned>(members: &[Member]) {
+    assert_members_but::<T>(members, &["cert"]);
+}
+
+/// As [`assert_members`], but the members in `may_be_empty`, and no others, are not tried with `""`.
+pub fn assert_members_but<T: Serialize + DeserializeOwned>(
+    members: &[Member],
+    may_be_empty: &[&str],
+) {
     let full = object(members.iter().map(|(name, _, value)| (*name, *value)));
     assert_same::<T>(&full);
     let needed = members
@@ -90,8 +98,7 @@ pub fn assert_members<T: Serialize + DeserializeOwned>(members: &[Member]) {
             assert_wrong::<T>(&with(Some("null")));
         }
         for wrong in [r#""""#, "-1", "0.5", "[[]]", "[null]", r#"{"":0}"#] {
-            // A certificate has bytes of any length, and SCR-073 gives a login and a domain name no limit.
-            if wrong != r#""""# || !matches!(*name, "cert" | "login" | "name") {
+            if wrong != r#""""# || !may_be_empty.contains(name) {
                 assert_wrong::<T>(&with(Some(wrong)));
             }
         }

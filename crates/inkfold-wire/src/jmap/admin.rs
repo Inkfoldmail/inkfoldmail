@@ -4,13 +4,12 @@
 //! What holds a login or the name of a domain has no `Debug`, so that none comes into a log (INV-7).
 
 use std::collections::BTreeMap;
-use std::num::NonZeroU32;
 
 use serde::{Deserialize, Serialize};
 
 use super::{Get, GetAnswer, Given, SetError, Updated, closed_list, never_null};
 use crate::text::{TextForm, text_form};
-use crate::{AccountId, Between, Error, UnsignedInt};
+use crate::{AccountId, Between, Budget, Error, UnsignedInt, read};
 
 /// The `accountId` of every administration call and of its answer: `install`.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
@@ -28,20 +27,25 @@ impl TextForm for Install {
     }
 }
 
-/// A domain: its number from 1 to 2^32 − 1 in decimal digits, as a text.
+/// A domain: its number in decimal digits, as a text.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
-pub struct DomainId(pub NonZeroU32);
+pub struct DomainId(pub UnsignedInt);
 
 text_form!(DomainId);
 
 impl TextForm for DomainId {
     fn text(&self) -> String {
-        self.0.to_string()
+        self.0.get().to_string()
     }
 
     fn parse(text: &str) -> Option<Self> {
-        let id = Self(text.parse().ok()?);
-        // The reader of `std` takes `+1` and `01` too.
+        let mut budget = Budget {
+            bytes: text.len(),
+            items: 0,
+            depth: 0,
+        };
+        let id = Self(read(text.as_bytes(), &mut budget).ok()?);
+        // JSON allows white space around a number.
         (id.text() == text).then_some(id)
     }
 }
@@ -140,7 +144,13 @@ pub struct AccountObject {
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct AccountQuery {
     pub account_id: Install,
-    pub position: UnsignedInt,
+    /// Left out, it is 0.
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub position: Option<UnsignedInt>,
     #[serde(
         default,
         deserialize_with = "never_null",

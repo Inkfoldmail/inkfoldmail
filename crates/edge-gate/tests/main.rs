@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::process::Command;
 
-/// It cannot verify a configuration yet, so it does not start (INV-8).
+/// Without a signed configuration it does not start (INV-8). No machine that runs this test has one.
 #[test]
 fn the_program_says_why_and_fails() {
     let output = Command::new(env!("CARGO_BIN_EXE_edge-gate"))
@@ -12,25 +12,69 @@ fn the_program_says_why_and_fails() {
         .unwrap();
     assert!(!output.status.success());
     assert_eq!(output.stdout, b"");
-    let said = "edge-gate: refusing to start: this version cannot read a signed configuration\n";
+    let said = "edge-gate: refusing to start: a file of the configuration is missing or is not as it must be\n";
     assert_eq!(String::from_utf8_lossy(&output.stderr), said);
 }
 
-/// Every crate in the Linux binary. None is a TLS library. `check-layers` sees the direct dependencies only, so a
+/// Every crate in the Linux binary, and those that only build it. None is a TLS library. `check-layers` sees the direct dependencies only, so a
 /// new crate below them fails here until a person has added it.
 #[test]
 fn inv_13_the_gate_links_no_tls_library() {
+    // Most came with `inkfold-config`, which checks a signature and reads TOML; `tracing` with `inkfold-obs` (card T39b).
     let known = [
+        "arrayvec",
         "bitflags",
+        "blake3",
+        "block-buffer",
         "bytes",
+        "cc",
+        "cfg-if",
+        "cmov",
+        "constant_time_eq",
+        "cpufeatures",
+        "crypto-common",
+        "ctutils",
+        "curve25519-dalek",
+        "digest",
+        "ed25519",
+        "ed25519-dalek",
         "edge-gate",
+        "find-msvc-tools",
+        "hmac",
+        "hybrid-array",
+        "inkfold-config",
+        "inkfold-obs",
+        "inkfold-signed",
         "libc",
         "linux-raw-sys",
         "mio",
         "pin-project-lite",
+        "proc-macro2",
+        "quote",
+        "rustc_version",
         "rustix",
+        "rustversion",
+        "semver",
+        "serde",
+        "serde_core",
+        "serde_derive",
+        "serde_spanned",
+        "sha2",
+        "shlex",
+        "signature",
         "socket2",
+        "subtle",
+        "syn",
         "tokio",
+        "toml",
+        "toml_datetime",
+        "toml_parser",
+        "tracing",
+        "tracing-core",
+        "typenum",
+        "unicode-ident",
+        "winnow",
+        "zeroize",
     ];
     for target in ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"] {
         let output = Command::new(env!("CARGO"))
@@ -56,6 +100,10 @@ fn inv_13_the_gate_links_no_tls_library() {
             .lines()
             .filter_map(|line| line.split(' ').next())
             .collect();
-        assert_eq!(linked, BTreeSet::from(known), "{target}");
+        let mut known = BTreeSet::from(known);
+        if target.starts_with("x86_64") {
+            known.insert("curve25519-dalek-derive");
+        }
+        assert_eq!(linked, known, "{target}");
     }
 }

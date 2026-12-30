@@ -47,7 +47,7 @@
    | `vault-core` | read-write `/data` without `/data/auth`; connect to `auth-core`; public certificate roots only when a card needs them |
    | `vault-auth` | read-write `/data/auth`; its socket |
 
-   *Whichever vault process serves the web page* (open; SCR-082) needs read-only access to the one directory with the page's files, no write to it, and nothing else new. If the files are built into the program it needs nothing.
+   *The web page* is served by `vault-core` from files that are compiled into it (SCR-082, accepted), so its view needs nothing more.
 5. **System calls: a list of what is allowed; everything else ends the process** (`KillProcess`; *ruled*). A quiet "not permitted" in the middle of a write looks like a disk that fails; an end is what the spool and SQLite are built for. No exception: the programs are static musl. If a card measures that a call must fail softly (`clone3` is the known case with glibc, *recalled*), it says so with its trace. *What would change it:* a card that measures a call that only some kernels make.
 6. **`edge-smtpd`** in addition: `openat` only without `O_CREAT` and `O_TMPFILE`; `openat2`, `open`, `creat`, `mknod`, `mknodat`, `io_uring_setup`, `memfd_create`, `execve`, `execveat`, `ptrace` refused; `mmap` and `mprotect` without `PROT_EXEC`. INV-1 and B3.1 ask for these; `mknodat` makes a file without `O_CREAT`, and `io_uring` opens files past a filter (*recalled*). `open`, `creat` and `mknod` do not exist on aarch64 (*recalled*), so the list is written per processor.
 7. **No Landlock, no start, on the vault too** (*ruled*). Every process requires ABI 1 (Linux 5.13) for the view and seccomp for the list, and refuses with a constant line without them. Rights of later ABIs are used where the kernel has them. There is no switch.
@@ -90,7 +90,7 @@ The table of B3.1 takes decision 4's views. **In the row of `edge-gate`,** "link
 
 ## What this does not decide
 
-The lists of system calls (measured per card, by `strace` on both processors); systemd and Compose settings (T45); the page's process (SCR-082).
+The lists of system calls (measured per card, by `strace` on both processors); systemd and Compose settings (T45).
 
 **Open, and the CEO's:** which machine carries the vault (H7). If its kernel has no Landlock, it cannot run the vault under decision 7.
 

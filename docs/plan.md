@@ -43,9 +43,9 @@ card's own branch and arrives here when that card merges.
 | [T03a](../plan/tasks/T03.md) | the label registry | `55-t03a-labels` | 27 | merged (27) |
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
-| [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there (outline) | none | none | not released; waits for the CTO's release |
-| [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check (outline) | none | none | not released; waits for T03d |
-| [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup (outline) | none | none | not released; waits for T03d |
+| [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there | `181-t03d-signed` | 149 | merged (149) |
+| [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check (outline) | none | none | not released; T03d is merged |
+| [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup (outline) | none | none | not released; T03d is merged |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
 | [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | merged (54) |
@@ -118,7 +118,7 @@ card's own branch and arrives here when that card merges.
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
 | [T16b3](../plan/tasks/T16.md) | create, sweep, set the limit | `127-t16b3-create-sweep-limit` | 103 | merged (103) |
 | [T16b4](../plan/tasks/T16.md) | the name check in `check-layers` | `93-t16b4-names` | 66 | merged (66) |
-| [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | `141-t16b5-doors` | 115 | open (115) |
+| [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | `141-t16b5-doors` | 115 | merged (115) |
 | [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | none | none | waits for T16b5 |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | [T17b1](../plan/tasks/T17.md) | the bounded reader of the edge's frames | none | none | released, not started |
@@ -137,10 +137,10 @@ card's own branch and arrives here when that card merges.
 | [T20b](../plan/tasks/T20.md) | the WebSocket conversation | none | none | released, not started |
 | [T20c1](../plan/tasks/T20.md) | the HTTP connection, the paths and the refusals without a body | `114-t20c1-http-refusals` | 85 | merged (85) |
 | [T20c2](../plan/tasks/T20.md) | a body in memory, and the second step of the proof | `124-t20c2-bodies` | 99 | merged (99) |
-| [T20c3](../plan/tasks/T20.md) | upload and download over HTTP | `140-t20c3-transfers` | 110 | open (110) |
+| [T20c3](../plan/tasks/T20.md) | upload and download over HTTP | `140-t20c3-transfers` | 110 | merged (110) |
 | [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP | none | none | waits for T20c3, T20b and `tokio-tungstenite` at G3; its piece for the web page also for SCR-066 and SCR-082 |
 | [T20c5](../plan/tasks/T20.md) | TLS and where it listens (outline) | none | none | waits for T27c and T38 |
-| [T20d1](../plan/tasks/T20.md) | `vault-core` starts: databases, reserve file, health; serves no account | none | none | waits for T01h2, T27c2 and T16b5 (115) |
+| [T20d1](../plan/tasks/T20.md) | `vault-core` starts: databases, reserve file, health; serves no account | none | none | waits for T01h2 and T27c2 |
 | [T20d2](../plan/tasks/T20.md) | the link in `vault-core` (outline) | none | none | waits for T20d1, T15b1, T17 and T32b2 |
 | [T20d3](../plan/tasks/T20.md) | the clients in `vault-core` (outline) | none | none | waits for T20d1, T20c3, T20c5, T22d4, T18b2 and T32b2 |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
@@ -153,7 +153,7 @@ card's own branch and arrives here when that card merges.
 | [T22c](../plan/tasks/T22.md) | the device list (outline) | none | none | card on `main`, not started |
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
-| T22d3 | the process `vault-auth` | `143-t22d3-vault-auth` | none | being built; its card is on that branch |
+| [T22d3](../plan/tasks/T22.md) | the process `vault-auth`, part one | `143-t22d3-vault-auth` | 140 | merged (140) |
 | [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | none | none | waits for T01h2 and T27c2; a release also for the CEO (O-33) |
 | T22d4 | a part of the rest of SCR-064, with the three calls without a token | none | none | not started; no card on `main` |
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
@@ -178,7 +178,7 @@ card's own branch and arrives here when that card merges.
 | [T26c2](../plan/tasks/T26.md) | push: the vault around it (outline) | none | none | waits for T26a, T26b, T26c1, T17, T18b2 and T20d |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
-| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; waits for T01h and T03d |
+| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; waits for T01h |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | none | none | waits for T27c1 and T01h |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | none | none | not released; waits for nothing else |
@@ -202,7 +202,7 @@ card's own branch and arrives here when that card merges.
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | none | none | not released (SCR-073 is accepted) |
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b and the CEO's answer to question B (asked, not answered) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
-| [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | none | being built |
+| [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | 131 | merged (131) |
 | [T39b](../plan/tasks/T39.md) | `edge-gate` starts | none | none | waits for T27c2 |
 | [T40a](../plan/tasks/T40.md) | the relay's types, signed bytes and puzzle | none | none | not released: it comes after sending and receiving mail; its puzzle waits for H11 (the CEO) |
 | [T40b](../plan/tasks/T40.md) | the relay's rules and its table | none | none | waits for T40a |
@@ -262,7 +262,7 @@ here, so the heading stands for every split.
   array in place of an object is refused) is a card of its own that rests on SCR-048.
 - **T03** is split into T03a (the label registry), T03b (length prefixes and field encodings) and T03c (derivations
   and wraps). T03d to T03f (the crate `inkfold-signed`), T12c3a, T13c1, T15j, T15k and T17d come from SCR-088 and
-  SCR-089, both accepted. None is released.
+  SCR-089, both accepted. T03d is merged (149); none of the others is released.
 - **T05** is split into T05a (the container), T05b (the routing record), T05c (padding) and T05d (the envelope's
   plaintext).
 - **T07** is split into T07a1 (a clock and a DNS fake), T07a2, T07b, T07c and T07d by its card.

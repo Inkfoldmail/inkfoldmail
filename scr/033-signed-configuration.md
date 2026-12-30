@@ -6,7 +6,7 @@
 - Spec sections changed: B3.1, B3.2, B4 (the row of `inkfold-config`, layering rule 2), B5.9 "Configuration", B6.2 (one label; the sentence on the registry is SCR-089's), B6.9
 - Protected parts touched: the cryptographic design (B0.9), by the label and the signed bytes. INV-8's words do not change; decisions 8 and 9 read them, and decision 8 reads them narrowly
 - Human review needed: the cryptographer of B6.9, before real mail, for decisions 2, 3, 4 and 6. **Not reviewed by a cryptographer.** The points under "Open, and the CEO's" stay his
-- Sources: the first version, one check of it and the G3 check of `toml`, all 2026-12-28; SCR-007 Changes 1 and 2, SCR-049, SCR-058, SCR-059 (accepted); ADR-014, ADR-015 (proposed); cards T12, T13, T15g, T20, T39. Cited and not on `main` on that day: T15b1 (branch `154-t15b1-pins`); SCR-072 (`161-admin-docs`); SCR-079 (`152-operate-docs`); SCR-082 (`146-web-page-client`); SCR-084 (`149-link-requests`); SCR-088 and SCR-089 (accepted, `169-directory-seal`, pull request 133)
+- Sources: the first version, one check of it and the G3 check of `toml`, all 2026-12-28; SCR-007 Changes 1 and 2, SCR-049, SCR-058, SCR-059 (accepted); ADR-014, ADR-015 (proposed); cards T12, T13, T15g, T20, T39. Cited and not on `main` when this was written (072, 082, 084, 088 and 089 are there since): T15b1 (branch `154-t15b1-pins`); SCR-072 (`161-admin-docs`); SCR-079 (`152-operate-docs`); SCR-082 (`146-web-page-client`); SCR-084 (`149-link-requests`); SCR-088 and SCR-089 (accepted, `169-directory-seal`, pull request 133)
 
 ## Why it was parked, and what unparks it
 
@@ -136,7 +136,7 @@ Computed on 2026-12-29 by [`033-signed-configuration.py`](033-signed-configurati
 |---|---|---|---|
 | `version`, `install_id` | above | all | INV-8 |
 | `accounts` | 1 to 250 | `edge-smtpd`, `vault-core` | sessions `min(300, 20 + N)` (B5.1) |
-| `access` | `"tailnet"` or `"public"` | `edge-gate`, `edge-public`, `vault-core` | M-9; which one an install uses: H6, "Open: the CEO decides". In `tailnet` the gate refuses to run; the proposed SCR-082 lets it run when `client.web_name` is set |
+| `access` | `"tailnet"` or `"public"` | `edge-gate`, `edge-public`, `vault-core` | M-9; which one an install uses: H6, "Open: the CEO decides". In `tailnet` the gate runs only when `client.web_name` is set, and then for that name alone (SCR-082, accepted) |
 | `edge.host_name` | lower-case host name | `edge-smtpd`, `edge-out` | T12, OP-11 |
 | `edge.smtp_listen` | address and port | `edge-smtpd` | T12, OP-35: no flag, no environment variable |
 | `edge.resolver` | address and port | `edge-smtpd`, `edge-out` | the local DNS of B3.1 |
@@ -156,7 +156,7 @@ Computed on 2026-12-29 by [`033-signed-configuration.py`](033-signed-configurati
 Points in it:
 
 - **Certificates in place of pins** (*ruled*, 2026-12-29). A pin is the certificate's public key (T15b1, `Pin::of`, on branch `154-t15b1-pins`), so a separate pin field could only disagree with it. The limit of 2 is *judgment*: the old edge and the new one during a rebuild.
-- **The web app's address. Open: SCR-082.** That request (proposed, branch `146-web-page-client`) gives the page a name of its own, `web_name`, and a port of its own on the vault; the draft SCR-079 (branch `152-operate-docs`) has one name for page and API. The list has the fields of SCR-082, absent by default. Until SCR-082 is accepted, T39 refuses any name but `mail-api.<domain>`, so the gate does not start with a `web_name`. The gate's list of at most 4 names is made from `api_name` and `web_name`.
+- **The web page's address** (SCR-082, accepted on 2026-12-29). The page has a name of its own, `web_name`, and a port of its own on the vault, `web_listen`. Both are absent by default, and then there is no page. *Ruled by the CTO, 2026-12-29 (judgment):* the gate starts with a `web_name`; T39 refuses any name but `mail-api.<domain>`, and T39b removes that refusal for this one name. The gate sends `api_name` to `client.listen` and `web_name` to `client.web_listen`.
 - **Two certificates are left out:** those of port 25 and of the vault's HTTPS, which a public authority renews. T12c2 has "certificate from the configuration": an owner would then have to sign at every renewal. *Ruled, 2026-12-29:* outside the signed file, in a file of its own beside the service's data. It is public, and without its key a swapped one only fails the handshake.
 - **Never fields:** UIDs, GIDs, paths and deadlines are constants; "off" switches for the link, the pins, TLS or the sandbox do not exist (A16, "unsafe configuration is unrepresentable").
 
@@ -206,7 +206,7 @@ Thresholds, the roster, an expiry (R-17), the first setup of a real install, and
 - **`spec/crypto.md`**, B6.2 and O-37, quote the old sentence on the registry; they follow SCR-089.
 - **T12c2** (`plan/tasks/T12.md:710`): "with the certificate from the configuration" changes: that certificate lies outside the signed file.
 - **T39**: rule 2 of B4 and its line in `xtask/layers.txt`. **T15b1**: the pin is worked out from a configured certificate. **`doctor`** gains the comparison of the marks. **The volumes of T45** must hold `/var/lib/inkfoldmail` across a restart, and no backup set contains it. **SCR-055** says "at least one edge"; the list allows 1 or 2.
-- **SCR-074** (order of a start), **SCR-075** (sandbox crates in rule 2), and the drafts **SCR-079** and **SCR-082** (names).
+- **SCR-074** (order of a start), **SCR-075** (sandbox crates in rule 2), the draft **SCR-079** and **SCR-082**, accepted (names).
 
 ## Not checked
 

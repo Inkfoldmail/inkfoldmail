@@ -8,7 +8,7 @@ use super::sweep::everything;
 use super::*;
 use crate::{
     AccountHandle, AuthContext, CreateAccount, InsertDelivery, MessageStore, SetQuotaLimit,
-    SweepAccount,
+    SubmissionRefused, SubmissionSet, SweepAccount,
 };
 
 /// An administrator's own account. To the store it is one like the others.
@@ -96,7 +96,7 @@ fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
 type Method = fn(&AccountHandle) -> Vec<i64>;
 
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
-const METHODS: [(&str, Method); 11] = [
+const METHODS: [(&str, Method); 15] = [
     ("changes", |handle| {
         let changes = handle
             .changes(ItemType::EncryptedEmail, 0, most(9))
@@ -170,6 +170,35 @@ const METHODS: [(&str, Method); 11] = [
         let mut found = handle.threads(&[[7; 32]].into(), most(9)).ok().unwrap();
         found.remove(0).emails
     }),
+    // The next three have the same ids in every account.
+    ("add_upload", |handle| {
+        let mut budget = Budget::new(9);
+        let blob = BlobId([3; 16]);
+        let added = handle.add_upload(blob, &mut &b"up"[..], &mut budget, i64::MAX);
+        vec![added.unwrap(), handle.usage().ok().unwrap().used]
+    }),
+    ("set_submissions", |handle| {
+        let new = super::submission::new(3);
+        let set = SubmissionSet {
+            create: &[new],
+            cancel: &[[8; 16]],
+            now: SystemTime::now(),
+        };
+        let done = handle.set_submissions(&set, |done| {
+            assert_eq!(done.canceled, [Err(SubmissionRefused::NotFound)]);
+            Some(done.created[0])
+        });
+        assert_eq!(done, Ok(Some(Ok("queued"))));
+        vec![handle.usage().ok().unwrap().used]
+    }),
+    ("submissions", |handle| {
+        let found = handle.submissions(&[[3; 16], [8; 16]]).ok().unwrap();
+        found.iter().map(|row| row.id[0].into()).collect()
+    }),
+    ("open_submissions", |handle| {
+        let found = handle.open_submissions(most(9)).ok().unwrap();
+        found.iter().map(|row| row.id[0].into()).collect()
+    }),
 ];
 
 /// Counts the connections that are asked for.
@@ -206,10 +235,12 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                     "body" => body(a, 1).into_iter().map(i64::from).collect(),
                     "usage" => vec![size, 1_000],
                     "mailboxes" => [2, 1, 2].into_iter().chain(a.0.map(i64::from)).collect(),
-                    "set_mailboxes" => vec![3],
                     "query" => vec![1, 1, 1],
                     "set_emails" => vec![1, 2],
                     "threads" => vec![1],
+                    "add_upload" => vec![2, size + 2],
+                    "set_submissions" => vec![size + 2],
+                    "set_mailboxes" | "submissions" | "open_submissions" => vec![3],
                     _ => vec![2],
                 };
                 assert_eq!(method(&handle), expected, "{name}");
@@ -439,6 +470,17 @@ fn name_of_sweep(result: Sweeping) -> &'static str {
             assert_eq!(counts, [1, 0]);
             "Done"
         }
+        Sweeping::Damaged {
+            deleted,
+            strange,
+            lost,
+            wrong_charge,
+        } => {
+            // Three counts and a yes or no, of Alice's account only.
+            let counts: [u64; 3] = [deleted, strange, lost];
+            assert_eq!((counts, wrong_charge), ([1, 0, 0], true));
+            "Damaged"
+        }
         Sweeping::NotMigrated => "NotMigrated",
         Sweeping::NoSuchAccount => "NoSuchAccount",
         Sweeping::Busy => "Busy",
@@ -508,6 +550,7 @@ fn cases() -> Vec<Case> {
         (CREATE, NewAndFail(Step::MakeFile, full), "NoSpace"),
         (NEGATIVE_CREATE, NoFiles, "Failed"),
         (SWEEP, Nothing, "Done"),
+        (SWEEP, Sql("UPDATE quota SET used_bytes=0"), "Damaged"),
         (SWEEP, old, "NotMigrated"),
         (SWEEP, NoDirectory, "NoSuchAccount"),
         (SWEEP, Fail(Step::Checkpoint, StoreError::Busy), "Busy"),
@@ -536,7 +579,7 @@ fn inv_11_each_call_for_a_leaves_b_byte_for_byte() {
         cases.map(|case| case.result).collect::<BTreeSet<_>>().len()
     };
     let numbers = ["insert", "create", "sweep", "set"].map(results);
-    assert_eq!(numbers, [13, 5, 5, 7]);
+    assert_eq!(numbers, [13, 5, 6, 7]);
 
     on_both(|_, source| {
         for Case {

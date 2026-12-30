@@ -149,10 +149,6 @@ fn check(data: &Data) -> usize {
             "SELECT count(*) FROM email WHERE id NOT IN (SELECT email_id FROM email_mailbox)",
             "0",
         ),
-        (
-            "SELECT used_bytes=(SELECT coalesce(sum(size_bytes),0) FROM email) FROM quota",
-            "1",
-        ),
         // Every entry has a change of its own, without a gap up to the state.
         (
             "SELECT count(*) FROM state s WHERE last_change IS NOT (SELECT count(DISTINCT change_id) FROM changelog c
@@ -163,6 +159,8 @@ fn check(data: &Data) -> usize {
     ] {
         assert_eq!(text(&conn, sql), expected, "{sql}");
     }
+    let used = text(&conn, "SELECT used_bytes FROM quota");
+    assert_eq!(used, text(&conn, CHARGED));
     let messages = text(&conn, "SELECT count(*) FROM email").parse().unwrap();
     assert_eq!(data.files(), (data.files().0, 0));
     assert_eq!(data.files().0.len(), messages);

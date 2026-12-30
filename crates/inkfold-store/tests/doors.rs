@@ -11,8 +11,9 @@ use std::time::{Duration, SystemTime};
 use inkfold_store::{
     AccountStore, AccountUuid, AuthContext, BlobId, Budget, CreateAccount, Created, Databases,
     Delivery, Edit, Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, InsertDelivery,
-    Inserted, ItemType, Lease, LeaseError, LimitSet, Listed, MessageStore, Role, SetQuotaLimit,
-    StoreError, SweepAccount, Sweeping, Thread, database_path,
+    Inserted, ItemType, Lease, LeaseError, LimitSet, Listed, MessageStore, NewSubmission, Role,
+    SetQuotaLimit, StoreError, SubmissionRefused, SubmissionSet, SweepAccount, Sweeping, Thread,
+    database_path,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -136,5 +137,73 @@ fn a_delivery_reaches_its_reader_through_the_doors() {
         (email.blob_id, &email.keywords[..]),
         (BlobId([7; 16]), &["$seen".to_owned()][..])
     );
+    fs::remove_dir_all(data).unwrap();
+}
+
+#[test]
+fn an_upload_is_sent_and_cancelled_through_the_doors() {
+    let data = std::env::temp_dir().join(format!("inkfold-doors-sent-{}", std::process::id()));
+    let alice = AccountUuid([1; 16]);
+    fs::create_dir_all(database_path(&data, alice).parent().unwrap()).unwrap();
+    let store = AccountStore::new(&data, Files(data.clone())).unwrap();
+    let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
+    assert_eq!(create.create(alice, 100), Created::Made);
+    let auth = AuthContext::made_by_vault_core(alice);
+    let handle = store.account(alice, &auth).ok().unwrap();
+    let used = || handle.usage().ok().unwrap().used;
+
+    // Three uploads: one is sent and cancelled, one is sent, and one expires.
+    let now = SystemTime::now();
+    let second = now.duration_since(SystemTime::UNIX_EPOCH).unwrap();
+    let expires = i64::try_from(second.as_secs()).unwrap() + 3_600;
+    for n in 1..=3 {
+        let mut budget = Budget::new(10);
+        let added = handle.add_upload(BlobId([n; 16]), &mut &b"sealed"[..], &mut budget, expires);
+        assert_eq!(added, Ok(6));
+    }
+    assert_eq!(used(), 18);
+    let new = |n| NewSubmission {
+        id: [n; 16],
+        blob: BlobId([n; 16]),
+        key_id: [0; 32],
+        key_is_valid: true,
+        recipients: 1,
+        hold_until: None,
+    };
+    let set = |create: &[NewSubmission], cancel: &[[u8; 16]]| {
+        let set = SubmissionSet {
+            create,
+            cancel,
+            now,
+        };
+        let done = handle.set_submissions(&set, |done| {
+            Some((done.created.clone(), done.canceled.clone()))
+        });
+        done.unwrap().unwrap()
+    };
+    let queued = (vec![Ok("queued"); 2], vec![]);
+    assert_eq!(set(&[new(1), new(2)], &[]), queued);
+    let again = (vec![Err(SubmissionRefused::Exists)], vec![]);
+    assert_eq!(set(&[new(1)], &[]), again);
+    assert_eq!(used(), 18);
+    for _ in 0..2 {
+        assert_eq!(set(&[], &[[1; 16]]), (vec![], vec![Ok(())]));
+        assert_eq!(used(), 12);
+    }
+
+    let sweep = SweepAccount::made_by_vault_core(Arc::clone(&store));
+    let later = now + Duration::from_hours(2);
+    for deleted in [1, 0] {
+        let done = Sweeping::Done {
+            deleted,
+            strange: 0,
+        };
+        assert_eq!(sweep.sweep(alice, later), done);
+        assert_eq!(used(), 6);
+    }
+    let open = handle.open_submissions(NonZeroUsize::MAX).ok().unwrap();
+    assert_eq!((open.len(), open[0].id), (1, [2; 16]));
+    let first = &handle.submissions(&[[1; 16]]).ok().unwrap()[0];
+    assert_eq!(first.state, "canceled");
     fs::remove_dir_all(data).unwrap();
 }

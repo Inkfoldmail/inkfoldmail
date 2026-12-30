@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -21,9 +22,11 @@ mod read;
 mod set;
 #[cfg(test)]
 mod sources;
+mod submission;
 mod sweep;
 #[cfg(test)]
 mod tests;
+mod upload;
 
 pub use create::Created;
 pub use email::{Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, Listed, Thread};
@@ -32,6 +35,9 @@ pub use limit::LimitSet;
 pub use mailbox::{Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
 pub use read::{Change, Changes, ItemType, Message, Usage};
 pub use set::{Edit, SetDone};
+pub use submission::{
+    NewSubmission, Submission, SubmissionRefused, SubmissionSet, SubmissionSetDone,
+};
 pub use sweep::Sweeping;
 
 /// The one copy of the contract. It makes the tables and the first rows of `state`.
@@ -118,6 +124,8 @@ enum Step {
     Entry,
     EndEntry,
     Answer,
+    Upload,
+    Submission,
 }
 
 /// Hears of each step. An error of it counts as an error of that step.
@@ -392,6 +400,14 @@ fn version(conn: &Connection) -> Result<i64, StoreError> {
 
 fn number(conn: &Connection, pragma: &str) -> Result<i64, StoreError> {
     Ok(conn.pragma_query_value(None, pragma, |row| row.get(0))?)
+}
+
+/// Whole seconds since 1970-01-01 00:00 UTC, rounded down. A time before that is second 0.
+fn seconds(time: SystemTime) -> i64 {
+    let seconds = time
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    i64::try_from(seconds).unwrap_or(i64::MAX)
 }
 
 /// Whether the schema `main` or `temp` has a table, an index, a trigger or a view.

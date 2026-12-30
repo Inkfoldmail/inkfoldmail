@@ -7,6 +7,8 @@ use rusqlite::ffi;
 pub enum StoreError {
     /// The blob is larger than the caller's [`Budget`](crate::Budget).
     OverBudget,
+    /// The account may not hold that much.
+    OverQuota,
     /// The disk is full, or the disk quota of the process is.
     NoSpace,
     /// The account has no directory, or no database: no file, or one too short to be a database.
@@ -95,6 +97,7 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OverBudget => f.write_str("blob over the budget"),
+            Self::OverQuota => f.write_str("over the quota"),
             Self::NoSpace => f.write_str("no space left"),
             Self::NoSuchAccount => f.write_str("no such account"),
             Self::NoSuchBlob => f.write_str("no such blob"),

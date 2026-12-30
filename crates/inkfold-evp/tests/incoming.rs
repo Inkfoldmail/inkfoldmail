@@ -100,17 +100,19 @@ fn inv_5_a_refused_header_leaves_what_is_behind_it() {
         ([0x21, 0, 0, 0, 0x82], LARGEST_FRAME, FrameError::Length),
         (header(33, 0x82), 36, FrameError::OverBudget),
     ];
-    for kind in [0, 0x80, 0x84, 0x86, 0x87, 0x03, 0xff] {
+    for kind in [0, 0x80, 0x84, 0x86, 0x8c, 0x0a, 0xff] {
         cases.push((header(33, kind), LARGEST_FRAME, FrameError::UnknownType));
     }
     for (len, kind) in [
         (33, 0x01),
         (103, 0x02),
+        (35, 0x03),
         (2, 0x04),
         (34, 0x05),
         (1, 0x06),
         (3, 0x07),
         (1, 0x08),
+        (18, 0x09),
     ] {
         cases.push((header(len, kind), LARGEST_FRAME, FrameError::WrongDirection));
     }
@@ -121,7 +123,11 @@ fn inv_5_a_refused_header_leaves_what_is_behind_it() {
         (0x82, 33, 33),
         (0x83, 35, 41),
         (0x85, 2, 1_048_576),
+        (0x87, 66, 69),
         (0x88, 1, 1),
+        (0x89, 3, 65_540),
+        (0x8a, 1, 1),
+        (0x8b, 33, 33),
     ] {
         for len in [smallest - 1, largest + 1] {
             cases.push((header(len, kind), LARGEST_FRAME, FrameError::Length));

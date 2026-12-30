@@ -114,7 +114,7 @@ card's own branch and arrives here when that card merges.
 | [T15g3b](../plan/tasks/T15.md) | the connector: TCP, the send buffer, TLS, its calls in the sandbox | none | none | card written, not released; waits for T15g3a, T15b3 and `tokio-rustls` at G3 |
 | [T15g4](../plan/tasks/T15.md) | its `main` (outline) | none | none | waits for T15g3b and T27c2 |
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | open |
-| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15g3b |
+| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15g3a and T15g3b |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory (outline) | none | none | not released; waits for the CTO's release |
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory (outline) | none | none | not released; waits for T03f, T15j and T15g4 |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |

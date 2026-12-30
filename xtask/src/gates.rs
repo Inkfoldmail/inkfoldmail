@@ -15,6 +15,7 @@ use crate::error::{Error, Result};
 use crate::git;
 use crate::layers::{self, Layers};
 use crate::owners::{self, Owners};
+use crate::release;
 use crate::trace;
 
 /// The crates marked ★ in B4, which clients share.
@@ -57,7 +58,7 @@ const FUZZ_TARGETS: [(&str, &str); 20] = [
 ];
 
 /// The crates that B10.3 holds to `MUTATION_SCORE`. The other ones it names join with their first logic.
-const MUTATED_CRATES: [&str; 2] = ["inkfold-smtp-codec", "inkfold-jmap"];
+const MUTATED_CRATES: [&str; 3] = ["inkfold-smtp-codec", "inkfold-jmap", "inkfold-admin-api"];
 
 /// The percentage of mutants that the tests must notice.
 const MUTATION_SCORE: usize = 85;
@@ -153,7 +154,10 @@ pub const GATES: [(&str, Gate); 19] = [
     ("codeowners-paths", Gate::Check(codeowners_paths)),
     ("test-deletion", Gate::Check(test_deletion)),
     ("sbom", Gate::Pending("T45")),
-    ("reproducible-builds", Gate::Pending("T45")),
+    (
+        "reproducible-builds",
+        Gate::Check(release::reproducible_builds),
+    ),
 ];
 
 /// The one reason for which each of these gates may skip in `ci`.
@@ -274,13 +278,17 @@ fn advisories_command(mode: Mode, present: bool) -> Option<&'static [&'static st
 
 /// Whether cargo-deny has downloaded a database before, to its default place.
 fn advisory_database_present() -> bool {
-    let home = std::env::var_os("CARGO_HOME")
-        .map(PathBuf::from)
-        .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")));
-    let entries = home.and_then(|home| std::fs::read_dir(home.join("advisory-dbs")).ok());
+    let entries = cargo_home().and_then(|home| std::fs::read_dir(home.join("advisory-dbs")).ok());
     entries.is_some_and(|mut entries| {
         entries.any(|entry| entry.is_ok_and(|entry| entry.path().is_dir()))
     })
+}
+
+pub fn cargo_home() -> Option<PathBuf> {
+    std::env::var_os("CARGO_HOME")
+        .filter(|home| !home.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| std::env::home_dir().map(|home| home.join(".cargo")))
 }
 
 /// The crates of `FUZZ_TARGETS`, each once.
@@ -468,7 +476,7 @@ fn target_installed(root: &Path, target: &str) -> bool {
 }
 
 /// A check that could not reach a verdict has failed.
-fn verdict(result: Result<Outcome>) -> Outcome {
+pub fn verdict(result: Result<Outcome>) -> Outcome {
     result.unwrap_or_else(|error| match error {
         // `run` turns this into a failure in `ci`.
         Error::NoBase(why) => Outcome::Skip(why),
@@ -476,7 +484,7 @@ fn verdict(result: Result<Outcome>) -> Outcome {
     })
 }
 
-fn findings(found: &[String], passed: String) -> Outcome {
+pub fn findings(found: &[String], passed: String) -> Outcome {
     if found.is_empty() {
         Outcome::Pass(passed)
     } else {

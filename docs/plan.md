@@ -84,14 +84,18 @@ card's own branch and arrives here when that card merges.
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
 | [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | T13d1 (229) and T28b (216), which it waited for, are merged |
 | [T13b2a](../plan/tasks/T13.md) | `edge-keyd`: locked memory, and three sockets with one role each | `226-t13b2a` | 184 | merged (184) |
-| [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | `341-t13b2b` | 239 | in review; it starts in a test install only |
-| [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
+| [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | `341-t13b2b` | 239 | merged (239); it starts in a test install only |
+| [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key | none | none | split into T13c1, T13c2, T13c3 and T13g; nothing is left in it |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature | `277-t13c1` | 206 | merged (206) |
-| [T13d1](../plan/tasks/T13.md) | the keys of a test install, on standard input | `322-t13d1` | 229 | merged (229); a configuration with `edge.seal_keys` cannot start yet |
+| [T13c2](../plan/tasks/T13.md) | the seal key's way in, in a test install | none | none | card written, not released; its sentences for SCR-074 are ruled and not in that request yet |
+| [T13c3](../plan/tasks/T13.md) | `edge-smtpd` asks `edge-keyd` for a seal | none | none | card written; released by the CTO when its pull request merges |
+| [T13d1](../plan/tasks/T13.md) | the keys of a test install, on standard input | `322-t13d1` | 229 | merged (229); a configuration with `edge.seal_keys` cannot start before T13c2 |
 | [T13d2a](../plan/tasks/T13.md) | `edge-keyd` makes the DKIM keys, and the link's key with its certificate | none | none | card written, not released; T15b1, which its test in `inkfold-evp` waited for, is merged (129) |
 | [T13d2b](../plan/tasks/T13.md) | the sealed key file of `edge-keyd` | none | none | not released; waits for the request on the key file (owed, with the cryptographer) and the CEO (H15, H39) |
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
 | [T13f](../plan/tasks/T13.md) | the client's signature for the link, in `edge-keyd` (SCR-084, accepted) | none | none | card written; released by the CTO when its pull request merges. Waits for nothing |
+| [T13f](../plan/tasks/T13.md) | the client's signature for the link, in `edge-keyd` (SCR-084, accepted) | none | none | no card yet; notes for it are in T15b3's card |
+| [T13g](../plan/tasks/T13.md) | the submission key | none | none | what is certain is written, not released: waits for the request on opening a submission (O-23) |
 | [T14a](../plan/tasks/T14.md) | write order, recovery at a start and byte limit | `34-t14a-spool` | 25 | merged (25) |
 | [T14b](../plan/tasks/T14.md) | the format of a spool file | `70-t14b-spool-format` | 41 | merged (41) |
 | [T14c1](../plan/tasks/T14.md) | one commit for all recipients of a message | `86-t14c1-message-commit` | 67 | merged (67) |
@@ -119,8 +123,8 @@ card's own branch and arrives here when that card merges.
 | [T15g4](../plan/tasks/T15.md) | its `main` (outline) | none | none | waits for T15g3b; T27c2 is merged (214) |
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | merged (174) |
 | [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15g3a and T15g3b |
-| [T15j](../plan/tasks/T15.md) | the frame of the Directory (outline) | none | none | not released; waits for the CTO's release |
-| [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory (outline) | none | none | not released; waits for T15j and T15g4 |
+| [T15j](../plan/tasks/T15.md) | the frame of the Directory | none | none | card written; released by the CTO when its pull request merges |
+| [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory | none | none | card written, not released: waits for T15j, T15g3b and who brings the registry of metrics; T15g4 only for a real start |
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107, proposed) | none | none | card written, not released: waits for SCR-107's acceptance |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107, proposed) | none | none | card written, not released: waits for T15l1 and SCR-107's acceptance |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
@@ -141,7 +145,7 @@ card's own branch and arrives here when that card merges.
 | [T17b3](../plan/tasks/T17.md) | the loop of one link | `195-t17b3-link-loop` | 171 | merged (171) |
 | [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | `236-t17b4` | 187 | merged (187) |
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | none | none | not released; T17a (166) and T17b4 (187), which it waited for, are merged |
-| [T17d](../plan/tasks/T15.md) | `vault-core` issues the Directory (outline; stands in T15's card until T17's is on `main`) | none | none | not released; waits for T15j, T17, SCR-072 and the ruling on a clock that once stood far ahead |
+| [T17d](../plan/tasks/T15.md) | `vault-core` issues the Directory (outline, in T15's card) | none | none | not released; waits for T15j, `Routes` (SCR-003, part a), a way to send on T17b3's loop, a sentence in SCR-074 on its signing key, and the column `signer` in version 5 of `system.db` (the clock that once stood far ahead is ruled) |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |
 | [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
@@ -341,7 +345,7 @@ here, so the heading stands for every split.
   array in place of an object is refused) is a card of its own that rests on SCR-048.
 - **T03** is split into T03a (the label registry), T03b (length prefixes and field encodings) and T03c (derivations
   and wraps). T03d to T03f (the crate `inkfold-signed`), T12c3a, T13c1, T15j, T15k and T17d come from SCR-088 and
-  SCR-089, both accepted. T03d (149), T03e (173), T03f (185) and T13c1 (206) are merged; none of the others is released.
+  SCR-089, both accepted. T03d (149), T03e (173), T03f (185) and T13c1 (206) are merged; T15j is released when its card's pull request merges, and none of the others is released.
 - **T05** is split into T05a (the container), T05b (the routing record), T05c (padding) and T05d (the envelope's
   plaintext).
 - **T07** is split into T07a1 (a clock and a DNS fake), T07a2, T07b, T07c and T07d by its card.
@@ -351,8 +355,8 @@ here, so the heading stands for every split.
 - **T12** is split into T12a (the session), T12b (the checks on a message) and T12c (real mail). The card splits T12b
   into three parts and T12c into five, and T12c5 into T12c5a and T12c5b. T12c2 was cut into T12c2a and T12c2b on 2026-12-30. T12d, the address parser, was added on
   2026-12-30.
-- **T13** is split into T13a to T13f by its card, and T13b into T13b1 and T13b2. T13b2 is split into T13b2a and
-  T13b2b, and T13d into T13d1, T13d2a and T13d2b.
+- **T13** is split into T13a to T13g by its card, and T13b into T13b1 and T13b2. T13b2 is split into T13b2a and
+  T13b2b, T13c into T13c1 to T13c3 and T13g, and T13d into T13d1, T13d2a and T13d2b.
 - **T14** is split into T14a (the store), T14b (the format of a spool file), T14c1 (one commit for a message), T14c2
   (shares) and T14d (the order inside a spool file, SCR-056).
 - **T15** is split into T15a to T15g by its card. T15b has three parts, T15d has four parts, two of them in halves, T15e has two and T15g

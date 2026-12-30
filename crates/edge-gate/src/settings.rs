@@ -47,7 +47,7 @@ impl Settings {
 
     /// In tailnet mode `client.api_name` goes where any other name goes (SCR-082, 1.1).
     pub fn from_config(config: &Verified) -> Result<Self, Refusal> {
-        let (client, public) = (config.client()?, config.public()?);
+        let client = config.client()?;
         let web = match &client.web {
             Some((name, _)) if *name == config.edge()?.host_name => return Err(Refusal::WebName),
             Some((name, to)) => Some((name.as_str().to_owned(), *to)),
@@ -60,6 +60,7 @@ impl Settings {
         };
         // `inkfold-config` has checked `api_name` by the same rule.
         let names = VaultNames::new(api, web).map_err(|_| Refusal::WebName)?;
+        let public = config.public()?;
         Ok(Self::new(public.gate_listen, names, public.pages_listen))
     }
 }

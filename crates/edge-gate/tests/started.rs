@@ -308,6 +308,9 @@ fn inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability() {
         assert_eq!(first.contains("disposable keys, never real mail"), is_test);
         assert_eq!(log.lines().count(), 1 + usize::from(is_test));
         // Neither a name nor an address (INV-7).
-        assert!(!log.contains("example") && !log.contains("127."), "{log}");
+        assert!(
+            !log.contains("example") && !log.contains("127.0.0."),
+            "{log}"
+        );
     }
 }

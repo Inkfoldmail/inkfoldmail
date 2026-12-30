@@ -11,7 +11,3 @@ postmaster = "postmaster@example.org"
 [client]
 listen = "127.0.0.3:8443"
 api_name = "mail-api.example.org"
-
-[public]
-gate_listen = "127.0.0.1:443"
-pages_listen = "127.0.0.2:8080"

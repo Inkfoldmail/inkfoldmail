@@ -96,7 +96,8 @@ fn give_up_capabilities() -> io::Result<()> {
         permitted: CapabilitySet::empty(),
         inheritable: CapabilitySet::empty(),
     };
-    Ok(set_capabilities(None, none)?)
+    // `rustix` converts its error only with its feature `std`.
+    set_capabilities(None, none).map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
 }
 
 /// Where the engineers build there are none. The gate runs on Linux only.

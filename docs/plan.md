@@ -41,7 +41,7 @@ card's own branch and arrives here when that card merges.
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
 | [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there (outline) | none | none | not released; waits for the CTO's release |
 | [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | none | none | card written, not released; T03d is merged |
-| [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup (outline) | none | none | not released; waits for T03d |
+| [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup | none | none | card written, not released; T03d is merged |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
 | [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | merged (54) |

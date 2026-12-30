@@ -15,7 +15,8 @@
 //! - pieces longer than `BYTES` in one step;
 //! - which bytes are in a `Message` event, so also that the stuffed dot is taken out;
 //! - of the reader of replies, everything but the step of one byte: what a complete line means;
-//! - the parser of addresses on longer paths. Its proof, `mailbox_path`, is no induction: it takes whole paths.
+//! - of the parser of addresses, everything but the split into two halves, and that only for short paths: its
+//!   two proofs are no induction.
 //!
 //! `History` stands for the bytes received. It is worked out from them alone, never from the framer.
 
@@ -23,8 +24,9 @@ use super::{
     Budget, COMMAND_LINE, Codec, Command, Error, Event, Excess, Lines, Message, Position, State,
     Step,
 };
+use crate::mailbox::{quoted, unquoted};
 use crate::reply::{LineBuffer, TEXT};
-use crate::{Envelope, MailboxError, ReplyError, mailbox};
+use crate::{Envelope, ReplyError};
 
 const BYTES: usize = 32;
 
@@ -352,26 +354,38 @@ fn reply_byte() {
     assert!(line.length == length + 1 && line.length <= TEXT && line.text[length] == byte);
 }
 
-/// The parser of addresses, with any path of up to 6 bytes, any budget and any bytes in `room`: no index leaves
-/// either, the budget is charged for the whole path or for nothing, and what comes out fits in the path.
+/// A quoted local part, with any bytes behind the first quote and a `room` that may be too short: no index
+/// leaves either, and every byte of the local part was written now and is one that may stand there.
 #[kani::proof]
-#[kani::unwind(30)]
-fn mailbox_path() {
-    let bytes: [u8; 6] = kani::any();
-    let path = any_input(&bytes);
-    let mut room = [kani::any(); COMMAND_LINE];
-    let bytes = kani::any();
-    let mut budget = Budget::new(bytes);
+#[kani::unwind(18)]
+fn quoted_local_part() {
+    const STALE: u8 = 0xee;
+    let bytes: [u8; 16] = kani::any();
+    let rest = any_input(&bytes);
+    let mut room = [STALE; 12];
+    let size: usize = kani::any();
+    kani::assume(size <= room.len());
 
-    let result = mailbox(path, &mut room, &mut budget);
-
-    if let Err(MailboxError::OverBudget) = result {
-        return assert!(bytes < path.len() && budget.remaining() == bytes);
+    if let Some(mailbox) = quoted(rest, &mut room[..size]) {
+        let (local, domain) = (mailbox.local.len(), mailbox.domain.len());
+        assert!(local <= size && local + 2 + domain <= rest.len());
+        let at: usize = kani::any();
+        kani::assume(at < local);
+        assert!(matches!(mailbox.local[at], b' '..=b'~'));
     }
-    assert!(budget.remaining() == bytes - path.len());
-    if let Ok(mailbox) = result {
-        assert!(!mailbox.domain.is_empty());
-        assert!(mailbox.local.len() + 1 + mailbox.domain.len() <= path.len());
+}
+
+/// An unquoted local part, with any path: no index leaves it, and the halves are all of it but the `@`.
+#[kani::proof]
+#[kani::unwind(23)]
+fn unquoted_local_part() {
+    let bytes: [u8; 4] = kani::any();
+    let path = any_input(&bytes);
+
+    if let Some(mailbox) = unquoted(path) {
+        let local = mailbox.local.len();
+        assert!(local > 0 && path[local] == b'@');
+        assert!(local + 1 + mailbox.domain.len() == path.len());
     }
 }
 

@@ -202,7 +202,7 @@ and what `room` holds afterwards, which is a part of an address.
 | What | Command |
 |---|---|
 | Corpus, limits, properties | `cargo nextest run -p inkfold-smtp-codec` |
-| Proofs, by induction over inputs of up to 32 bytes (one, of the buffer content, 16) | `cargo kani -p inkfold-smtp-codec` |
+| Proofs, by induction over inputs of up to 32 bytes (one, of the buffer content, 16); the two of the address parser take short paths whole | `cargo kani -p inkfold-smtp-codec` |
 | Mutation testing | `cargo mutants -p inkfold-smtp-codec` |
 | Fuzzing, from the smuggling corpus in `fuzz/seeds`, in this directory | `cargo +$(cat ../../xtask/fuzz-toolchain) fuzz run smtp_command fuzz/corpus/smtp_command fuzz/seeds -- -dict=fuzz/words.dict`, after `mkdir -p fuzz/corpus/smtp_command` |
 
@@ -210,6 +210,6 @@ The proofs cover one step of `Codec::step`, `accept`, `refuse`, `reset_message` 
 command, each from every state that agrees with some bytes received. They do not cover the command parser
 (`src/command.rs`), the loop in `next`, or which bytes a message piece holds: the tests and the fuzz targets
 do. Of the reader of replies they cover the step of one byte (`LineBuffer::take`), from every state; what a
-complete line means is left to the tests and to the fuzz target `smtp_reply`. The proof of the parser of
-addresses, `mailbox_path`, takes whole paths of up to 6 bytes; longer ones are left to the tests and to the
-fuzz target `mailbox_addr`.
+complete line means is left to the tests and to the fuzz target `smtp_reply`. Of the parser of
+addresses two proofs cover the split into two halves, for up to 16 bytes behind a first quote and for an
+unquoted path of up to 4; the rest is left to the tests and to the fuzz target `mailbox_addr`.

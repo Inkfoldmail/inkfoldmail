@@ -50,7 +50,7 @@ pub fn mailbox<'a>(
 
 /// Letters, digits and the punctuation of `atext`, and dots anywhere: what `normal_form` of
 /// `inkfold-signed` takes. A stricter set here would refuse mail for an address that exists.
-fn unquoted(path: &[u8]) -> Option<Mailbox<'_>> {
+pub(crate) fn unquoted(path: &[u8]) -> Option<Mailbox<'_>> {
     let at = path.iter().position(|byte| *byte == b'@')?;
     let (local, domain) = (path.get(..at)?, path.get(at + 1..)?);
     let good = !local.is_empty() && only(local, b"!#$%&'*+-/=?^_`{|}~.");
@@ -58,7 +58,7 @@ fn unquoted(path: &[u8]) -> Option<Mailbox<'_>> {
 }
 
 /// `rest` is what stands after the first quote.
-fn quoted<'a>(mut rest: &'a [u8], room: &'a mut [u8]) -> Option<Mailbox<'a>> {
+pub(crate) fn quoted<'a>(mut rest: &'a [u8], room: &'a mut [u8]) -> Option<Mailbox<'a>> {
     let mut length = 0;
     loop {
         let (byte, behind) = match rest {

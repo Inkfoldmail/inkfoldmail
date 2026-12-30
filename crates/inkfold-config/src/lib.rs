@@ -1,12 +1,19 @@
 #![forbid(unsafe_code)]
 //! Signed configuration (spec B4, SCR-033): [`load`] checks a file and gives what it says, and touches no file, clock,
-//! network or log. The files themselves are card T27c2's. Also the guard on the feature `test-install` (SCR-074).
+//! network or log. [`installed`] is what a program calls: it reads the files of the host, and it raises the program's
+//! mark before it gives a setting out. Also the guard on the feature `test-install` (SCR-074).
 //!
 //! Not reviewed by a cryptographer. For disposable test keys only.
 
+mod fields;
+mod files;
 mod load;
 mod reader;
+#[cfg(test)]
+mod testing;
 
+pub use fields::{Access, Client, Dkim, Edge, HostName, Link, Public, Vault};
+pub use files::{Program, installed};
 #[cfg(feature = "fuzzing")]
 pub use load::parse_unsigned;
 pub use load::{Error, Verified, load};

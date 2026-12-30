@@ -145,7 +145,11 @@ allow inkfold-pushsvc hyper p256
 # Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.
 allow inkfold-pushsvc zeroize subtle
 dev-allow inkfold-pushsvc proptest
-allow inkfold-config ed25519-dalek
+# SCR-033: the label and the check of the signature are those of inkfold-signed; the pass before the reader is ours
+# (card T27c1).
+allow inkfold-config inkfold-signed toml toml_parser serde sha2
+# Card T27c1, for its tests: they sign, and nothing else here does.
+dev-allow inkfold-config ed25519-dalek proptest
 allow inkfold-audit sha2
 allow inkfold-obs tracing
 # SCR-037, group K: doctor asks DNS through the resolver of card T10, which needs a Tokio runtime.

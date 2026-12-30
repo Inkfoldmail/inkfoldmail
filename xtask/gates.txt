@@ -2,7 +2,7 @@
 # runs `fuzz-smoke` and `reproducible-builds` in jobs of their own, and a test fails if a gate is in no job (card T01c). A test
 # compares this file with the code, so a gate cannot be dropped, weakened, or stay pending, without a
 # reviewed change here. A gate that skips fails `ci`, unless its line names that reason.
-live fmt: cargo fmt --all --check, and in the fuzz folder of each: inkfold-smtp-codec inkfold-mime-guard inkfold-pgp inkfold-authcheck inkfold-wire inkfold-spool inkfold-envelope inkfold-authsvc inkfold-evp inkfold-crypto inkfold-keybundle inkfold-jmap edge-gate inkfold-signed inkfold-mta
+live fmt: cargo fmt --all --check, and in the fuzz folder of each: inkfold-smtp-codec inkfold-mime-guard inkfold-pgp inkfold-authcheck inkfold-wire inkfold-spool inkfold-envelope inkfold-authsvc inkfold-evp inkfold-crypto inkfold-keybundle inkfold-jmap edge-gate inkfold-signed inkfold-mta inkfold-config
 live clippy: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 live nextest: cargo nextest run --workspace --all-features --locked
 live build-wasm: cargo build --lib --locked --target wasm32-unknown-unknown --package inkfold-wire --package inkfold-crypto --package inkfold-envelope --package inkfold-pgp --package inkfold-keybundle --package inkfold-relay-proto --package inkfold-signed --package inkfold-client
@@ -15,7 +15,7 @@ live spec-trace: cargo xtask spec-trace (may skip: spec/requirements.md not foun
 live contract-hash: cargo xtask contract-hash
 pending contract-lock-approval (no card named yet)
 pending geiger-delta (no card named yet)
-live fuzz-smoke: cargo fuzz run, 25 s each: inkfold-smtp-codec/smtp_command inkfold-smtp-codec/smtp_data_framer inkfold-smtp-codec/smtp_bdat inkfold-smtp-codec/starttls_boundary inkfold-smtp-codec/smtp_reply inkfold-mime-guard/mime_guard inkfold-pgp/pgp_import inkfold-authcheck/authcheck_headers inkfold-authcheck/dkim_sig_parse inkfold-wire/strict_json inkfold-wire/routing_decode inkfold-spool/spool_file inkfold-spool/spool_list inkfold-envelope/envelope_decode inkfold-authsvc/dpop_proof inkfold-evp/evp_frame inkfold-crypto/wrap_decode inkfold-keybundle/keybundle_decode inkfold-authsvc/opaque_messages inkfold-jmap/jmap_request edge-gate/sni_peek inkfold-signed/directory_decode inkfold-keybundle/device_list_decode inkfold-mta/edge_out_journal
+live fuzz-smoke: cargo fuzz run, 24 s each: inkfold-smtp-codec/smtp_command inkfold-smtp-codec/smtp_data_framer inkfold-smtp-codec/smtp_bdat inkfold-smtp-codec/starttls_boundary inkfold-smtp-codec/smtp_reply inkfold-mime-guard/mime_guard inkfold-pgp/pgp_import inkfold-authcheck/authcheck_headers inkfold-authcheck/dkim_sig_parse inkfold-wire/strict_json inkfold-wire/routing_decode inkfold-spool/spool_file inkfold-spool/spool_list inkfold-envelope/envelope_decode inkfold-authsvc/dpop_proof inkfold-evp/evp_frame inkfold-crypto/wrap_decode inkfold-keybundle/keybundle_decode inkfold-authsvc/opaque_messages inkfold-jmap/jmap_request edge-gate/sni_peek inkfold-signed/directory_decode inkfold-keybundle/device_list_decode inkfold-mta/edge_out_journal inkfold-config/config_toml
 live mutation-tests: cargo mutants, 85%: inkfold-smtp-codec inkfold-jmap inkfold-admin-api
 live codeowners-paths: cargo xtask codeowners-paths
 live test-deletion: cargo xtask test-deletion

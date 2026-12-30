@@ -1,7 +1,7 @@
 use super::*;
 
 /// Every constant of the registry beside its string, written out a second time.
-const REGISTRY: [(&str, &str); 27] = [
+const REGISTRY: [(&str, &str); 28] = [
     (ENVELOPE, "inkfoldmail/v1/envelope"),
     (SUBMISSION, "inkfoldmail/v1/submission"),
     (EDGE_SEAL, "inkfoldmail/v1/edge-seal"),
@@ -20,6 +20,7 @@ const REGISTRY: [(&str, &str); 27] = [
     (EDGE_SEAL_SIG.0, "inkfoldmail/v1/sig/edge-seal"),
     (DIRECTORY.0, "inkfoldmail/v1/sig/directory"),
     (DIR_HMAC.0, "inkfoldmail/v1/dir-hmac"),
+    (CONFIG.0, "inkfoldmail/v1/sig/config"),
     (INVITE_SIG, "inkfoldmail/v1/invite/sig"),
     (ENROLMENT_BINDING.0, "inkfoldmail/v1/sig/enrolment-binding"),
     (
@@ -124,5 +125,17 @@ fn the_one_label_outside_the_registry_is_not_in_it() {
 fn inv_3_no_withdrawn_label_and_no_device_label_is_in_the_registry() {
     for (label, _) in REGISTRY {
         assert!(!NOT_IN_THE_CODE.contains(&label), "{label}");
+    }
+}
+
+/// Whoever signs something else with the owner's key must not have signed a configuration with it (SCR-033, decision 3).
+#[test]
+fn inv_8_no_other_label_is_that_of_the_configuration_or_starts_it_or_starts_with_it() {
+    let config = "inkfoldmail/v1/sig/config";
+    let others: Vec<_> = REGISTRY.iter().filter(|(l, _)| *l != config).collect();
+    assert_eq!(others.len(), REGISTRY.len() - 1);
+    for (label, _) in others {
+        assert!(!label.starts_with(config), "{label}");
+        assert!(!config.starts_with(label), "{label}");
     }
 }

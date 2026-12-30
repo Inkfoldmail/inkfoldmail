@@ -1,6 +1,6 @@
 # SCR-074: The order of a start, and how disposable keys reach a daemon in a test install
 
-- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here. **Corrected by [SCR-102](102-sandbox-corrections.md), 2026-12-30:** the text on B4's features (one addition: `vault-core` has its rule on `/data` only with `test-install`)
 - Date: 2026-12-29
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B3.2 item 1 (one sentence); B4, "features"; B10.4 (one gate, and two checks in the release build)

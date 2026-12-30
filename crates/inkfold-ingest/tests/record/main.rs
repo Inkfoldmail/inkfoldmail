@@ -150,7 +150,9 @@ fn begin_as(
 #[cfg(test)]
 #[track_caller]
 fn first(begun: Result<Begun, Why>) -> (Parts, Ending) {
-    let begun = begun.ok().expect("a place");
+    let Ok(begun) = begun else {
+        panic!("no place");
+    };
     (begun.parts.expect("no copy"), begun.ending)
 }
 
@@ -158,7 +160,9 @@ fn first(begun: Result<Begun, Why>) -> (Parts, Ending) {
 #[cfg(test)]
 #[track_caller]
 fn copy(begun: Result<Begun, Why>) -> Ending {
-    let begun = begun.ok().expect("no refusal");
+    let Ok(begun) = begun else {
+        panic!("refused");
+    };
     assert!(begun.parts.is_none(), "a copy takes no place");
     begun.ending
 }

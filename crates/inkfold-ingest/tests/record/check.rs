@@ -54,7 +54,7 @@ fn a_routing_that_cannot_be_read_is_a_bad_record() {
         ("empty", Vec::new()),
         ("cut short", RECORD_1[..38].to_vec()),
         ("left over", [&RECORD_1[..], &[0]].concat()),
-        ("the largest", [&RECORD_1[..], &[0; 65_379]].concat()),
+        ("the largest", [&RECORD_1[..], &vec![0; 65_379]].concat()),
         ("version", changed(0, 2)),
         ("mailbox", changed(17, 2)),
         ("bucket", changed(22, 8)),

@@ -3,7 +3,8 @@
 //!
 //! The header and the order of the reader's checks are those of SCR-046. **Not reviewed by a
 //! cryptographer.** The plaintext and the routing bytes are bytes to `seal` and `open`: [`Plaintext`] has the
-//! fields of the plaintext, those of the routing record are in `inkfold-wire`, and padding comes with T05c. The interface is provisional until the contracts are frozen.
+//! fields of the plaintext, those of the routing record are in `inkfold-wire`, and padding comes with T05c. The
+//! interface is provisional until the contracts are frozen.
 
 mod error;
 mod plaintext;

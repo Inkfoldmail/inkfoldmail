@@ -304,7 +304,7 @@ fn assert_malformed(bytes: &[u8], what: &str) {
     assert_eq!(read(bytes).err(), Some(PlaintextError::Malformed), "{what}");
 }
 
-/// The bytes with `raw` in the place of one text, for each of the 19 texts.
+/// The bytes with `raw` in the place of one text, for each of the 18 texts.
 fn text_places(raw: &[u8]) -> Vec<(&'static str, Vec<u8>)> {
     let around = |before: &[u8], after: &[u8]| [before, raw, after].concat();
     let mut places = Vec::new();
@@ -855,12 +855,21 @@ fn every_wrong_form_of_a_plaintext_is_malformed() {
     for (what, bytes, _) in list_places(|_| vec![0x80, 0]) {
         assert_malformed(&bytes, what);
     }
-    for length in [1, 2, 4, 7, 9, 16] {
-        let net = vec![0; length];
-        assert_malformed(&with(15, &[count(length), net.clone()].concat()), "ip_net");
+}
+
+#[test]
+fn ip_net_has_0_3_or_8_bytes_and_no_other_length() {
+    for length in 0..=16 {
+        let net = vec![1; length];
+        let bytes = with(15, &[count(length), net.clone()].concat());
         let value = plaintext(|p| p.ip_net = &net);
-        assert_eq!(write(&value), Err(PlaintextError::Malformed), "{length}");
-        assert!(value.clone().fit() == value, "it is not repaired");
+        assert_eq!(value.clone().fit(), value, "it is not repaired");
+        if [0, 3, 8].contains(&length) {
+            assert_both_ways(&value, &bytes);
+        } else {
+            assert_malformed(&bytes, &format!("ip_net of {length} bytes"));
+            assert_eq!(write(&value), Err(PlaintextError::Malformed), "{length}");
+        }
     }
 }
 

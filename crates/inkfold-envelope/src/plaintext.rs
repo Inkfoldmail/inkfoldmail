@@ -1,6 +1,6 @@
 //! The plaintext of the envelope (SCR-004, part a): its 17 fields, their limits and their one form as bytes.
 //!
-//! The bytes are postcard, by the rule of SCR-036, decision 5. The order of the fields below is the order of
+//! The bytes are postcard, by the rule of SCR-036, decision 5. The order of the fields in `Wire` is the order of
 //! their bytes, and there is no version inside: any change to a field, a limit, a number or the order takes a
 //! new `ver` of the container. **Not reviewed by a cryptographer.** All text is borrowed.
 
@@ -45,16 +45,13 @@ const SNIPPET: usize = 200;
 ///
 /// The text is the sender's and hostile. A reader never takes an empty value for "there is none" while its bit
 /// of [`Cut`] is set.
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct Plaintext<'a> {
     /// At most 4.
-    #[serde(borrow, deserialize_with = "list::<_, _, FROM>")]
     pub from: Vec<Address<'a>>,
     /// At most 32.
-    #[serde(borrow, deserialize_with = "list::<_, _, TO>")]
     pub to: Vec<Address<'a>>,
     /// At most 32.
-    #[serde(borrow, deserialize_with = "list::<_, _, CC>")]
     pub cc: Vec<Address<'a>>,
     /// At most 1,000 bytes.
     pub subject: &'a str,
@@ -63,25 +60,20 @@ pub struct Plaintext<'a> {
     /// At most 512 bytes, without `<` and `>`.
     pub message_id: &'a str,
     /// At most 4, each as `message_id`.
-    #[serde(borrow, deserialize_with = "list::<_, _, IN_REPLY_TO>")]
     pub in_reply_to: Vec<&'a str>,
     /// At most 16, each as `message_id`.
-    #[serde(borrow, deserialize_with = "list::<_, _, REFERENCES>")]
     pub references: Vec<&'a str>,
     /// At most 200 characters. Empty never means that the message has no text.
     pub snippet: &'a str,
     /// At most 32.
-    #[serde(borrow, deserialize_with = "list::<_, _, ATTACHMENTS>")]
     pub attachments: Vec<Attachment<'a>>,
     /// `None`: nothing was checked. It counts only under a valid seal of the edge.
-    #[serde(borrow)]
     pub auth_summary: Option<AuthResults<'a>>,
     /// `None`: nothing was scored.
     pub spam_score: Option<u32>,
     /// At most 320 bytes. Empty is `<>`, a bounce, unless [`Cut::MAIL_FROM`] is set.
     pub mail_from: &'a str,
     /// At most 16 of 320 bytes: this account's own addresses and no other.
-    #[serde(borrow, deserialize_with = "list::<_, _, RCPT_TO>")]
     pub rcpt_to: Vec<&'a str>,
     /// 0, 3 or 8 bytes, as [`ip_net`] makes them. Empty: no foreign host sent the message.
     pub ip_net: &'a [u8],
@@ -92,7 +84,7 @@ pub struct Plaintext<'a> {
 }
 
 /// A sender or a recipient, as the header names them.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Address<'a> {
     /// At most 128 bytes.
     pub name: &'a str,
@@ -101,10 +93,9 @@ pub struct Address<'a> {
 }
 
 /// A part of the message that is no plain text to read.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Attachment<'a> {
     /// At most 255 bytes. Empty: there is none. `None`: the edge cannot tell whether there is one.
-    #[serde(borrow)]
     pub name: Option<&'a str>,
     /// At most 127 bytes.
     pub mime: &'a str,
@@ -113,14 +104,13 @@ pub struct Attachment<'a> {
 }
 
 /// The results of the sender checks (SCR-004, P6).
-#[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct AuthResults<'a> {
     /// 0 to 7.
     pub spf: CheckResult,
     /// At most 253 bytes: the domain that SPF was about.
     pub spf_domain: &'a str,
     /// At most 8. [`Plaintext::fit`] puts those that pass first.
-    #[serde(borrow, deserialize_with = "list::<_, _, DKIM>")]
     pub dkim: Vec<Signature<'a>>,
     /// 0, 2, 3 or 7.
     pub arc: CheckResult,
@@ -135,7 +125,7 @@ pub struct AuthResults<'a> {
 }
 
 /// One DKIM signature.
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Signature<'a> {
     /// 1, 2, 3, 5, 6 or 7.
     pub result: CheckResult,
@@ -145,7 +135,7 @@ pub struct Signature<'a> {
 
 /// A number of the one list of results. Each field takes only its own numbers of it. No `enum`, because the
 /// bytes are these numbers and not the position of a variant.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct CheckResult(pub u8);
 
 impl CheckResult {
@@ -163,7 +153,7 @@ impl CheckResult {
 }
 
 /// The DMARC policy in effect.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Policy(pub u8);
 
 impl Policy {
@@ -174,7 +164,7 @@ impl Policy {
 }
 
 /// One bit for each field of which something was cut, emptied, left out or not read. Every value is valid.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Cut(pub u8);
 
 impl Cut {
@@ -194,7 +184,7 @@ impl Cut {
 }
 
 /// The marks of [`AuthResults`]. Bits 6 and 7 are always 0.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Marks(pub u8);
 
 impl Marks {
@@ -302,11 +292,18 @@ impl<'a> Plaintext<'a> {
     ///
     /// [`PlaintextError::Malformed`] for a value that [`Self::read`] would refuse.
     pub fn size(&self) -> Result<usize, PlaintextError> {
+        self.wire().map(|(_, size)| size)
+    }
+
+    /// The checked values as they are written, and the length of their bytes.
+    fn wire(&self) -> Result<(Wire<'a>, usize), PlaintextError> {
         if !(self.counts_are_valid() && self.values_are_valid()) {
             return Err(PlaintextError::Malformed);
         }
-        postcard::serialize_with_flavor(self, Size::default())
-            .map_err(|_| PlaintextError::Malformed)
+        let wire = Wire::from(self);
+        let size = postcard::serialize_with_flavor(&wire, Size::default())
+            .map_err(|_| PlaintextError::Malformed)?;
+        Ok((wire, size))
     }
 
     /// Puts the bytes at the start of `out` and says how many they are. The caller owns `out` and wipes it; one
@@ -316,9 +313,9 @@ impl<'a> Plaintext<'a> {
     ///
     /// Those of [`Self::size`], and [`PlaintextError::NoRoom`]. Nothing is written then.
     pub fn write(&self, out: &mut [u8]) -> Result<usize, PlaintextError> {
-        let size = self.size()?;
+        let (wire, size) = self.wire()?;
         let out = out.get_mut(..size).ok_or(PlaintextError::NoRoom)?;
-        postcard::to_slice(self, out).map_err(|_| PlaintextError::Malformed)?;
+        postcard::to_slice(&wire, out).map_err(|_| PlaintextError::Malformed)?;
         Ok(size)
     }
 
@@ -338,9 +335,10 @@ impl<'a> Plaintext<'a> {
             .bytes
             .checked_sub(input.len())
             .ok_or(PlaintextError::OverBudget)?;
-        let plaintext: Self = postcard::from_bytes(input).map_err(|_| PlaintextError::Malformed)?;
+        let wire: Wire = postcard::from_bytes(input).map_err(|_| PlaintextError::Malformed)?;
         // Encoding again finds a longer form of a number and bytes left over (SCR-036, decision 7).
-        let one_form = postcard::serialize_with_flavor(&plaintext, SameAs(input)).is_ok();
+        let one_form = postcard::serialize_with_flavor(&wire, SameAs(input)).is_ok();
+        let plaintext = Self::from(wire);
         if one_form && plaintext.values_are_valid() {
             Ok(plaintext)
         } else {
@@ -481,6 +479,149 @@ fn fit_addresses(addresses: &mut Vec<Address<'_>>, limit: usize) -> bool {
         changed |= empty(&mut address.addr, ADDRESS);
     }
     changed
+}
+
+/// The one place with the order of the bytes. The public types have no `serde`, so that another crate cannot read
+/// or write a plaintext past [`Plaintext::read`] and [`Plaintext::write`]. It copies references and no text.
+#[derive(Serialize, Deserialize)]
+struct Wire<'a> {
+    #[serde(borrow, deserialize_with = "list::<_, _, FROM>")]
+    from: Vec<WireAddress<'a>>,
+    #[serde(borrow, deserialize_with = "list::<_, _, TO>")]
+    to: Vec<WireAddress<'a>>,
+    #[serde(borrow, deserialize_with = "list::<_, _, CC>")]
+    cc: Vec<WireAddress<'a>>,
+    subject: &'a str,
+    date: Option<u64>,
+    message_id: &'a str,
+    #[serde(borrow, deserialize_with = "list::<_, _, IN_REPLY_TO>")]
+    in_reply_to: Vec<&'a str>,
+    #[serde(borrow, deserialize_with = "list::<_, _, REFERENCES>")]
+    references: Vec<&'a str>,
+    snippet: &'a str,
+    #[serde(borrow, deserialize_with = "list::<_, _, ATTACHMENTS>")]
+    attachments: Vec<WireAttachment<'a>>,
+    #[serde(borrow)]
+    auth_summary: Option<WireResults<'a>>,
+    spam_score: Option<u32>,
+    mail_from: &'a str,
+    #[serde(borrow, deserialize_with = "list::<_, _, RCPT_TO>")]
+    rcpt_to: Vec<&'a str>,
+    ip_net: &'a [u8],
+    content_sha256: [u8; 32],
+    cut: u8,
+}
+
+/// `name`, `addr`.
+type WireAddress<'a> = (&'a str, &'a str);
+/// `name`, `mime`, `size`.
+type WireAttachment<'a> = (Option<&'a str>, &'a str, u32);
+/// `result`, `domain`.
+type WireSignature<'a> = (u8, &'a str);
+
+#[derive(Serialize, Deserialize)]
+struct WireResults<'a> {
+    spf: u8,
+    spf_domain: &'a str,
+    #[serde(borrow, deserialize_with = "list::<_, _, DKIM>")]
+    dkim: Vec<WireSignature<'a>>,
+    arc: u8,
+    dmarc: u8,
+    from_domain: &'a str,
+    marks: u8,
+    policy: u8,
+}
+
+impl<'a> From<&Plaintext<'a>> for Wire<'a> {
+    fn from(plaintext: &Plaintext<'a>) -> Self {
+        let addresses = |list: &[Address<'a>]| list.iter().map(|a| (a.name, a.addr)).collect();
+        let attachments = plaintext.attachments.iter();
+        Self {
+            from: addresses(&plaintext.from),
+            to: addresses(&plaintext.to),
+            cc: addresses(&plaintext.cc),
+            subject: plaintext.subject,
+            date: plaintext.date,
+            message_id: plaintext.message_id,
+            in_reply_to: plaintext.in_reply_to.clone(),
+            references: plaintext.references.clone(),
+            snippet: plaintext.snippet,
+            attachments: attachments.map(|a| (a.name, a.mime, a.size)).collect(),
+            auth_summary: plaintext.auth_summary.as_ref().map(WireResults::from),
+            spam_score: plaintext.spam_score,
+            mail_from: plaintext.mail_from,
+            rcpt_to: plaintext.rcpt_to.clone(),
+            ip_net: plaintext.ip_net,
+            content_sha256: plaintext.content_sha256,
+            cut: plaintext.cut.0,
+        }
+    }
+}
+
+impl<'a> From<&AuthResults<'a>> for WireResults<'a> {
+    fn from(results: &AuthResults<'a>) -> Self {
+        let dkim = results.dkim.iter();
+        Self {
+            spf: results.spf.0,
+            spf_domain: results.spf_domain,
+            dkim: dkim.map(|one| (one.result.0, one.domain)).collect(),
+            arc: results.arc.0,
+            dmarc: results.dmarc.0,
+            from_domain: results.from_domain,
+            marks: results.marks.0,
+            policy: results.policy.0,
+        }
+    }
+}
+
+impl<'a> From<Wire<'a>> for Plaintext<'a> {
+    fn from(wire: Wire<'a>) -> Self {
+        let addresses = |list: Vec<WireAddress<'a>>| {
+            let list = list.into_iter();
+            list.map(|(name, addr)| Address { name, addr }).collect()
+        };
+        let attachments = wire.attachments.into_iter();
+        Self {
+            from: addresses(wire.from),
+            to: addresses(wire.to),
+            cc: addresses(wire.cc),
+            subject: wire.subject,
+            date: wire.date,
+            message_id: wire.message_id,
+            in_reply_to: wire.in_reply_to,
+            references: wire.references,
+            snippet: wire.snippet,
+            attachments: attachments
+                .map(|(name, mime, size)| Attachment { name, mime, size })
+                .collect(),
+            auth_summary: wire.auth_summary.map(AuthResults::from),
+            spam_score: wire.spam_score,
+            mail_from: wire.mail_from,
+            rcpt_to: wire.rcpt_to,
+            ip_net: wire.ip_net,
+            content_sha256: wire.content_sha256,
+            cut: Cut(wire.cut),
+        }
+    }
+}
+
+impl<'a> From<WireResults<'a>> for AuthResults<'a> {
+    fn from(wire: WireResults<'a>) -> Self {
+        let signature = |(result, domain)| Signature {
+            result: CheckResult(result),
+            domain,
+        };
+        Self {
+            spf: CheckResult(wire.spf),
+            spf_domain: wire.spf_domain,
+            dkim: wire.dkim.into_iter().map(signature).collect(),
+            arc: CheckResult(wire.arc),
+            dmarc: CheckResult(wire.dmarc),
+            from_domain: wire.from_domain,
+            marks: Marks(wire.marks),
+            policy: Policy(wire.policy),
+        }
+    }
 }
 
 /// Takes the bytes of a second encoding and compares them with those that are left of the input. It keeps none.

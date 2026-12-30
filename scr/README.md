@@ -123,3 +123,7 @@ Anything the author could not settle, each with a recommendation.
 [SCR-100](100-t18b2a-renamed-test.md) (no spec text: the test that card T18b2a renames, for the gate `test-deletion`) is accepted by the CTO under the CEO's delegation on 2026-12-30.
 
 [SCR-101](101-enrolment-wire-forms.md) (an addendum to SCR-070 and SCR-071: the wire forms of enrolment, links and recovery that they leave open, with an example of each body; it withdraws one sentence of SCR-070 on public mode) is accepted by the CTO under the CEO's delegation on 2026-12-30, for building with disposable test keys only. Not reviewed by a cryptographer or any other human.
+
+[SCR-070](070-invites-and-enrolment.md) (B1.2, B5.5, B5.7, B5.10, B6.2, B6.10: invites, the first owner, and the call that makes an account) is accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer. Read with [SCR-101](101-enrolment-wire-forms.md), 2026-12-30, which adds the wire forms and withdraws one sentence of decision 8.
+
+[SCR-102](102-sandbox-corrections.md) (B3.1; corrects SCR-075: `edge-smtpd` opens files for reading with `open` too, a row for UDP ports, `/data/auth` held by owner and mode alone in test installs, the directory of the health socket, and the calls that only the test over the list holds) is **proposed**, 2026-12-30. It changes nothing until it is accepted; T28c and T28e1 wait for it.

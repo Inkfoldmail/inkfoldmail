@@ -356,7 +356,7 @@ No Rust was built or run. The SQL ran in the system's `sqlite3` tool and in Pyth
 - Accepted requests changed: SCR-005 (sections 2, 4, 5 and 7), SCR-088 (decision 7), SCR-033 (who reads two fields), SCR-075 (decision 4, two views)
 - Protected parts touched (B0.9): the EVP semantics (B5.3), in the order of two frames; no byte of a frame changes. INV-2 is read more widely (question 2 for the CEO). No invariant's words change
 - Human review needed: the CTO; the CEO for the two questions at the end. No cryptography is chosen: the keyed hash and the signature are SCR-088's
-- Sources: `spec/SPEC.md` B1.2, B5.1, B5.4; SCR-005, 033, 057, 059, 060, 061, 075, 088, 096, 097 (accepted); part a (accepted); the CEO's directive of 2026-12-28; `plan/tasks/T24.md`, `T15.md`, `T47.md`; `crates/inkfold-signed/src/directory.rs`, `crates/edge-out/src/dkim.rs`, `crates/inkfold-mta/src/queue.rs`; RFC 5322. **Proposed only, and named so where used:** ADR-013, ADR-018. **In open pull requests, not on `main`:** SCR-004, part b (253); the card T32c8 (254)
+- Sources: `spec/SPEC.md` B1.2, B5.1, B5.4; SCR-005, 033, 057, 059, 060, 061, 075, 088, 096, 097 (accepted); part a (accepted); the CEO's directive of 2026-12-28; `plan/tasks/T24.md`, `T15.md`, `T47.md`; `crates/inkfold-signed/src/directory.rs`, `crates/edge-out/src/dkim.rs`, `crates/inkfold-mta/src/queue.rs`; RFC 5322. **Proposed only, and named so where used:** ADR-013, ADR-018. SCR-004, part b (accepted, merged while this was written). **In an open pull request, not on `main`:** the card T32c8 (254)
 - Line numbers: `main` at `6af24ba3`, written as in part a. `dir` is `docs/company/directives/2026-12-28-architecture-decision.md`, `a18` is `adr/018-permission-to-send.md`
 
 ## Summary of part b
@@ -595,7 +595,7 @@ Each names the fault that it must notice.
 | SCR-075, decision 4 | `edge-spool`: read-write `routes-out`. `edge-out`: read it |
 | ADR-018 (proposed) | Point 3, checks 3 and 4: narrower (one address, no `Sender`). Point 4 (`may_send`, `send_holder`): B7, and grants before real mail |
 | T24a's reader | T24e lets it give the local part of `From` as well |
-| SCR-004, the part that opens a submission (part c on `main`; part d in pull request 253) | Checks 1, 2, 5 and 6 and the bytes of the message. The device list and an account's keys lie in a folder that `edge-out` cannot read either, so the same question comes there |
+| SCR-004, the part that opens a submission (its part d) | Checks 1, 2, 5 and 6 and the bytes of the message. The device list and an account's keys lie in a folder that `edge-out` cannot read either, so the same question comes there |
 
 ## Cards of part b
 
@@ -638,7 +638,7 @@ Who the sender is (the device's signature, the pins, stopped devices, suspension
 
 ## Not checked
 
-No code was built or run, and no message was sent. That `find` answers as B1 says was *read* in the code. The time to read the largest Directory at each check, and how long a `Submit` waits behind one, were not measured. That `Failed(None)` for every due recipient leads to `Undelivered` and one bounce was *read* in SCR-097 and in the names of `queue.rs`, not run. That some mail programs show `Resent-From` or `Sender` as the author is *recalled*. Whether large receivers treat a `+tag` that differs between envelope and `From` in any special way is not known. The pull requests 253 and 254 were read as they stood on 2026-12-30 and can change.
+No code was built or run, and no message was sent. That `find` answers as B1 says was *read* in the code. The time to read the largest Directory at each check, and how long a `Submit` waits behind one, were not measured. That `Failed(None)` for every due recipient leads to `Undelivered` and one bounce was *read* in SCR-097 and in the names of `queue.rs`, not run. That some mail programs show `Resent-From` or `Sender` as the author is *recalled*. Whether large receivers treat a `+tag` that differs between envelope and `From` in any special way is not known. Pull request 254 was read as it stood on 2026-12-30 and can change.
 
 ## Row for `docs/company/decisions.md`, part b, if accepted
 

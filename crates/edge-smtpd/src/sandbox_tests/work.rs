@@ -736,8 +736,15 @@ fn a_confined_edge_starts_tls() {
     plain.say("STARTTLS\r\n", "220 Ready to start TLS\r\n");
     let name = "edge.test".try_into().unwrap();
     let config = Arc::new(client_config(None, None));
-    let tls = rustls::ClientConnection::new(config, name).unwrap();
-    let mut secure = Client(rustls::StreamOwned::new(tls, plain.0));
+    let mut tls = rustls::ClientConnection::new(config, name).unwrap();
+    let mut stream = plain.0;
+    if let Err(error) = tls.complete_io(&mut stream) {
+        // A call that the filter ends it for shows here, with its number.
+        thread::sleep(Duration::from_millis(500));
+        edge.still_runs();
+        panic!("no handshake: {error}\n{}", edge.read("log"));
+    }
+    let mut secure = Client(rustls::StreamOwned::new(tls, stream));
     let offered = EHLO.1.replace("250 STARTTLS", "250 REQUIRETLS");
     secure.say(EHLO.0, &offered);
     for (bytes, reply) in [MAIL, RCPT, DATA, HI, QUIT] {

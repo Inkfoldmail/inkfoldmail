@@ -178,6 +178,27 @@ jobs:
             /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
 
+      # With the program of the first step: valid keys on standard input are not read, and the program has no marker of a
+      # test install (SCR-074, part 2, rule 5).
+      - name: Refuse the keys of a test install in a release build of edge-keyd (card T13d1)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          /tmp/edge-keyd-tests unlock:: | tee locked.txt
+          grep --quiet '^test unlock::tests::inv_2_without_the_feature_valid_keys_are_not_read \.\.\. ok$' locked.txt
+          if grep --quiet --text --fixed-strings "$marker" /tmp/edge-keyd-tests; then echo "a test build"; exit 1; fi
+
+      # Never `--release`: the feature does not build there.
+      - name: Take the keys of a test install in edge-keyd (card T13d1)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          binary=$(cargo test --profile test-install --features test-install --locked --package edge-keyd --bin edge-keyd --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          "$binary" unlock:: | tee unlocked.txt
+          grep --quiet '^test result: ok\. 10 passed; 0 failed; 0 ignored;' unlocked.txt
+          grep --quiet --text --fixed-strings "$marker" "$binary"
+
       - name: Run the socket of edge-spool with real UIDs
         shell: bash
         run: |

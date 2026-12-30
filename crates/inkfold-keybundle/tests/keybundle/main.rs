@@ -9,6 +9,8 @@ mod budget;
 #[cfg(test)]
 mod check;
 #[cfg(test)]
+mod device_list;
+#[cfg(test)]
 mod example;
 #[cfg(test)]
 mod layout;

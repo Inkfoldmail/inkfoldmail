@@ -10,6 +10,7 @@
 use core::fmt;
 use core::time::Duration;
 
+pub mod device_list;
 mod format;
 #[cfg(test)]
 mod tests;

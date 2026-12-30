@@ -6,6 +6,8 @@ publish.workspace = true
 
 [dependencies]
 inkfold-crypto = { path = "../inkfold-crypto" }
+# The hash of a device list (SCR-069, decision 4).
+sha2 = { version = "0.11.3", default-features = false }
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

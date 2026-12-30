@@ -23,6 +23,15 @@ allow inkfold-crypto hpke-rs-crypto getrandom
 dev-allow inkfold-crypto proptest
 # Card T03c, for its tests: they read vectors/ark.json.
 dev-allow inkfold-crypto serde_json
+# SCR-089, decision 5: labels, the field codec and signatures, in a crate that a vault program may link (card T03d).
+allow inkfold-signed ed25519-dalek zeroize blake3 hmac sha2
+allow inkfold-crypto inkfold-signed
+# Card T03d, for its tests.
+dev-allow inkfold-signed proptest
+# These write and read fields without a label. Only the key wraps may.
+names inkfold-signed prefixed_len inkfold-crypto
+names inkfold-signed write_prefixed inkfold-crypto
+names inkfold-signed exactly inkfold-crypto
 allow inkfold-envelope inkfold-crypto inkfold-wire
 # Card T05a, for its tests.
 dev-allow inkfold-envelope proptest

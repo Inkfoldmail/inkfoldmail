@@ -468,11 +468,11 @@ name = "inkfold-crypto"
 version = "0.0.0"
 dependencies = [
  "chacha20poly1305",
- "ed25519-dalek",
  "getrandom",
  "hkdf",
  "hpke-rs",
  "hpke-rs-crypto",
+ "inkfold-signed",
  "sha2",
  "zeroize",
 ]
@@ -491,6 +491,14 @@ dependencies = [
  "inkfold-crypto",
  "inkfold-keybundle",
  "libfuzzer-sys",
+]
+
+[[package]]
+name = "inkfold-signed"
+version = "0.0.0"
+dependencies = [
+ "ed25519-dalek",
+ "zeroize",
 ]
 
 [[package]]

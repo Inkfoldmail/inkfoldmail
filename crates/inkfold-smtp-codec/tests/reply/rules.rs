@@ -174,6 +174,8 @@ fn a_reply_keeps_to_its_lines() {
         &["250+ a", "250+ b", "error: OverBudget, 0 unread"],
     );
     check_within(PLENTY, 0, reply, &["error: OverBudget, 14 unread"]);
+    // The budget comes before the code.
+    check_within(PLENTY, 0, b"999 a\r\n", &["error: OverBudget, 0 unread"]);
 }
 
 #[test]
@@ -261,6 +263,7 @@ fn the_next_reader_goes_on_where_the_last_one_stopped() {
     let mut input = &b"250 a\r\n550-b\r\n550 c\r\n354 d\r\n"[..];
     let mut codes = Vec::new();
     while !input.is_empty() {
+        let before = input.len();
         let mut reader = ReplyReader::new(Budget::new(14), Budget::new(2));
         while let Some(line) = reader.next(&mut input).unwrap() {
             codes.push(line.code);
@@ -268,6 +271,7 @@ fn the_next_reader_goes_on_where_the_last_one_stopped() {
                 break;
             }
         }
+        assert!(input.len() < before, "a reader that takes nothing");
     }
     assert_eq!(codes, [250, 550, 550, 354]);
 }

@@ -4,11 +4,13 @@
 //!
 //! The keys are those of the published HPKE test vectors, and the seeds hold an envelope to each. Nothing
 //! the fuzzer writes may open to anything but the plaintext of those two.
+//!
+//! Then the same bytes as a plaintext, straight into its reader, because nothing gets there through HPKE.
 
 use std::sync::OnceLock;
 
 use inkfold_crypto::hpke::Suite;
-use inkfold_envelope::{Budget, Error, RoutingBytes, open};
+use inkfold_envelope::{Budget, Error, Plaintext, PlaintextError, RoutingBytes, open};
 use libfuzzer_sys::fuzz_target;
 
 const RFC_9180: &str = include_str!("../../../../vectors/third-party/hpke/rfc9180-A2-1.txt");
@@ -46,6 +48,29 @@ fn keys() -> &'static [(Suite, Vec<u8>, [u8; 7], usize); 2] {
     })
 }
 
+fn read_as_a_plaintext(input: &[u8]) {
+    let mut left = BUDGET;
+    let result = Plaintext::read(input, &mut left);
+
+    let covered = input.len() <= BUDGET.bytes;
+    let over_budget = matches!(result, Err(PlaintextError::OverBudget));
+    assert_eq!(over_budget, !covered);
+    let spent = if covered { input.len() } else { 0 };
+    assert_eq!(BUDGET.bytes - left.bytes, spent);
+
+    let Ok(plaintext) = result else { return };
+    assert_eq!(written(&plaintext), input);
+    let fitted = plaintext.fit();
+    let bytes = written(&fitted);
+    assert_eq!(Plaintext::read(&bytes, &mut { BUDGET }), Ok(fitted));
+}
+
+fn written(plaintext: &Plaintext) -> Vec<u8> {
+    let mut out = vec![0; plaintext.size().unwrap()];
+    assert_eq!(plaintext.write(&mut out), Ok(out.len()));
+    out
+}
+
 fuzz_target!(|input: &[u8]| {
     for (suite, key, header, enc_len) in keys() {
         let mut left = BUDGET;
@@ -65,4 +90,5 @@ fuzz_target!(|input: &[u8]| {
             assert_eq!(*plaintext, *b"plaintext");
         }
     }
+    read_as_a_plaintext(input);
 });

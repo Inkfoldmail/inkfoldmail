@@ -35,6 +35,8 @@ names inkfold-signed prefixed_len inkfold-crypto
 names inkfold-signed write_prefixed inkfold-crypto
 names inkfold-signed exactly inkfold-crypto
 allow inkfold-envelope inkfold-crypto inkfold-wire
+# SCR-037, group C: the plaintext of the envelope is postcard, which works on serde's types (card T05d).
+allow inkfold-envelope postcard serde
 # Card T05a, for its tests.
 dev-allow inkfold-envelope proptest
 allow inkfold-pgp pgp
@@ -200,6 +202,8 @@ allow vault-auth inkfold-authsvc inkfold-evp inkfold-tenancy inkfold-obs tokio
 # Card T22d3, ruled by the CTO on 2026-12-29: inkfold-wire for the types of the ids alone, since this process reads no
 # JSON; zeroize, because the owner of a buffer wipes it (SCR-064, decision 4).
 allow vault-auth inkfold-wire zeroize
+# Card T22d3b: the real start, and no core file and no dump (SCR-058, steps 1 and 2).
+allow vault-auth inkfold-config rustix
 # Card T22d3, for its tests. opaque-ke and sha2 are the client's side of a login (ruled as above).
 dev-allow vault-auth opaque-ke sha2
 # Card T20c1: the HTTP connection of the vault. hyper without axum is the CTO's decision at gate G3.

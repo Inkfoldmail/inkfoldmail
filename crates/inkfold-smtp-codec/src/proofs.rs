@@ -15,8 +15,9 @@
 //! - pieces longer than `BYTES` in one step;
 //! - which bytes are in a `Message` event, so also that the stuffed dot is taken out;
 //! - of the reader of replies, everything but the step of one byte: what a complete line means;
-//! - of the parser of addresses, everything but the split into two halves, and that only for short paths: its
-//!   two proofs are no induction.
+//! - of the parser of addresses, which bytes the two halves hold, and everything but the split into them. Its
+//!   two proofs are no induction and take short paths. They cover bounds and lengths, and for the quoted form
+//!   that every byte of the local part is printable and was written by this call.
 //!
 //! `History` stands for the bytes received. It is worked out from them alone, never from the framer.
 

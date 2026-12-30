@@ -125,7 +125,7 @@ card's own branch and arrives here when that card merges.
 | [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | none | none | waits for T16b5 |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
 | [T16c1](../plan/tasks/T16.md) | mailboxes, and how a `/set` runs in the store | none | none | released for the moment T16b5 is on `main` |
-| [T16c2](../plan/tasks/T16.md) | reading, listing and changing mail | none | none | released; waits for T16c1 |
+| [T16c2](../plan/tasks/T16.md) | reading, listing and changing mail | `302-t16c2` | @PR@ | in review ([status](../plan/status/T16c2.md)) |
 | [T16c3](../plan/tasks/T16.md) | destroying mail | none | none | held: the ruling on shredding |
 | [T16c4](../plan/tasks/T16.md) | keys, devices and alias labels | none | none | Not released: the CTO releases it by itself. Waits for T16c1; SCR-081, SCR-070 and SCR-071 are accepted |
 | [T17b1](../plan/tasks/T17.md) | the bounded reader of the edge's frames | none | none | released, not started |

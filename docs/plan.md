@@ -135,7 +135,10 @@ card's own branch and arrives here when that card merges.
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |
 | [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
 | [T18b1](../plan/tasks/T18.md) | the Session object | `139-t18b1-session` | 109 | merged (109) |
-| [T18b](../plan/tasks/T18.md) (the rest) | T18b2: the API call over HTTP, error names on the wire, the real store (outline) | none | none | card on `main`, not started |
+| [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | none | none | released, not started |
+| [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | none | none | not released; waits for T18b2a |
+| [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | none | none | not released; waits for T18b2b, and for the CTO's sentence in an SCR on where the second look at a device stands in the order of the errors of one call (O-8 of its card) |
+| T19a | first part of T19 (`Mailbox`, `EncryptedEmail`, `Thread`): the first real handlers | none | none | no card yet. What lands on it: the first handlers in the shape that T18b2c fixes, widened if a method needs more than the account (T18, O-1); a change to SCR-060 with a measurement before `EncryptedEmail/get` is released (T18, O-5); the memory of `into_type` with a real handler (owed by SCR-092); the 4,096 of `/changes` and the adapter to the log (T18a3); the ruling on INV-4 for its own methods that change state (`plan/status/T18a2.md`, point 8; the look itself is T18b2c's) |
 | [T20a](../plan/tasks/T20.md) | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | 38 | merged (38) |
 | [T20b](../plan/tasks/T20.md) | the WebSocket conversation | none | none | released, not started |
 | [T20c1](../plan/tasks/T20.md) | the HTTP connection, the paths and the refusals without a body | `114-t20c1-http-refusals` | 85 | merged (85) |
@@ -324,7 +327,8 @@ here, so the heading stands for every split.
 - **T51** (the client library and the command-line client) is not in the spec's list, which ends at T50. The CTO numbered it on
   2026-12-29. Its card splits it into T51a to T51m. T51n to T51q (enrol, link, recover, confirm a web login) are written in the card of T37,
   which has their rows. Its crate and binary are in SCR-067 (accepted).
-- **T18b** is split into T18b1 (the Session object) and T18b2 (the API call) by its card.
+- **T18b** is split into T18b1 (the Session object) and T18b2 (the API call) by its card, and T18b2 into T18b2a (memory), T18b2b (HTTP) and
+  T18b2c (the store). A row that waits for T18b2 waits for all three.
 - **T18** is split into T18a1, T18a2, T18a3 (the `/changes` calculation, which T18's card on `main` still lists under
   T18a2 too) and T18b.
 - **T17** is split into T17b1, T17b2, T17a, T17b3, T17b4 and T17c by its card, in the order in which they are built.

@@ -358,6 +358,7 @@ O-14 (re-wrapping): nothing re-wraps an envelope before it is ruled (SCR-089, de
 # Part b: an account's keys at the edge
 
 - Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, for test installs and disposable test keys only, after an independent check and a delta check (Fable 5.2, on pull request 253) and the CTO's read of the whole. **Not reviewed by a cryptographer.** K-O2 stays open and is the CEO's; WB-09 blocks use with real mail
+- **Amended on 2026-12-30, accepted by the CTO under the CEO's delegation:** K2: the slip is bounded by one frame's write limit, 5 seconds (*judgment*). A yes of `still_allowed` is good for one frame, is asked for right before the frame is handed to the writer, and is never used again; when the limit passes, the frame is dropped and the connection closed (card T17e1). Not reviewed by a human cryptographer
 - Author: drafter for the CTO (Opus 5.6), on the CTO's rulings of 2026-12-30. Changed the same day after a Fable 5.2 check ("accept after changes", on pull request 253) and his rulings on it
 - Spec sections changed: B3.1 (two rows), B5.1 "KeyBundle" (rules), B5.9 (one field)
 - Protected parts touched: B0.9, "the spool write order and EVP semantics (B5.3)": when the vault sends a `KeyBundle`, and that nothing answers it. No frame changes. How a pin arrives is B5.1 and E-1, which B0.9 does not list; it decides whom the edge trusts, so it is treated as protected. The bytes and the checks of SCR-049 stay

@@ -6,7 +6,7 @@ use inkfold_evp::{
 
 use crate::{A, ACCOUNT, D, H, from_edge, from_vault};
 
-fn edge_frame(frame: &EdgeToVault, header: [u8; 5], body: &[&[u8]]) {
+pub fn edge_frame(frame: &EdgeToVault, header: [u8; 5], body: &[&[u8]]) {
     let bytes = [&header, &*body.concat()].concat();
     let mut written = Vec::new();
     assert_eq!(frame.write(&mut written), Ok(()));
@@ -14,7 +14,7 @@ fn edge_frame(frame: &EdgeToVault, header: [u8; 5], body: &[&[u8]]) {
     assert!(from_edge(&bytes) == Ok(Some((*frame, bytes.len()))));
 }
 
-fn vault_frame(frame: &VaultToEdge, header: [u8; 5], body: &[&[u8]]) {
+pub fn vault_frame(frame: &VaultToEdge, header: [u8; 5], body: &[&[u8]]) {
     let bytes = [&header, &*body.concat()].concat();
     let mut written = Vec::new();
     assert_eq!(frame.write(&mut written), Ok(()));

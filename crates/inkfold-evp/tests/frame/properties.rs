@@ -2,13 +2,14 @@
 
 use inkfold_evp::{
     Ack, AuditHead, Deliver, DeliverPiece, EdgeToVault, FrameError, Hello, KeyBundle, Nack,
-    SubmissionKey, Uuid, VaultToEdge, Welcome,
+    OutCode, OutDone, OutStatus, OutStore, SubmissionKey, Submit, SubmitPiece, Uuid, VaultToEdge,
+    Welcome,
 };
 use proptest::array::{uniform5, uniform16, uniform32};
 use proptest::collection::vec;
 use proptest::prelude::*;
 
-use crate::{Answer, DELIVER, framed, from_edge, from_vault, header};
+use crate::{Answer, DELIVER, OUT_STATUS, framed, from_edge, from_vault, header};
 
 /// The answer to a stream that arrives in pieces, which end at `cuts`: the first that is not "more bytes are
 /// needed". The caller asks again with all that has arrived.
@@ -47,11 +48,13 @@ fn vault_round_trip(frame: VaultToEdge) {
     assert!(from_vault(&bytes) == Ok(Some((frame, bytes.len()))));
 }
 
-/// Any bytes, any bytes behind a header that often fits them, and a `Deliver` with small numbers.
+/// Any bytes, any bytes behind a header that often fits them, a `Deliver` with small numbers, and an
+/// `OutStatus` with any code.
 fn input() -> impl Strategy<Value = Vec<u8>> {
     let kinds = prop_oneof![
         prop::sample::select(vec![
-            0x01, 0x02, 0x04, 0x05, 0x06, 0x07, 0x08, 0x81, 0x82, 0x83, 0x85, 0x88,
+            0x01, 0x02, 0x03, 0x04, 0x05, 0x06, 0x07, 0x08, 0x09, 0x81, 0x82, 0x83, 0x85, 0x87,
+            0x88, 0x89, 0x8a, 0x8b,
         ]),
         any::<u8>(),
     ];
@@ -70,7 +73,9 @@ fn input() -> impl Strategy<Value = Vec<u8>> {
                 &[&ids, &[count], &routing, &numbers, &vec![0x55; sig]],
             )
         });
-    prop_oneof![vec(any::<u8>(), 0..120), with_header, delivers]
+    let statuses = (vec(any::<u8>(), 32), 0..40_u8, vec(0..0x90_u8, 1..3))
+        .prop_map(|(ids, code, value)| framed(OUT_STATUS, &[&ids, &[code], &value]));
+    prop_oneof![vec(any::<u8>(), 0..120), with_header, delivers, statuses]
 }
 
 proptest! {
@@ -105,6 +110,18 @@ proptest! {
         vault_round_trip(VaultToEdge::Ack(Ack { delivery_id, account }));
         vault_round_trip(VaultToEdge::Nack(Nack { delivery_id, account, retry_after_s, code }));
         vault_round_trip(VaultToEdge::KeyBundle(KeyBundle { signed }));
+        let submission_id = delivery_id;
+        edge_round_trip(EdgeToVault::OutStore(OutStore { store: delivery_id, accepted: seq }));
+        for code in [OutCode::Later(seq), OutCode::NotYet(seq), OutCode::Accepted(seq)] {
+            edge_round_trip(EdgeToVault::OutStatus(OutStatus { submission_id, account, code }));
+        }
+        let size = 1 + retry_after_s % 75_497_472;
+        vault_round_trip(VaultToEdge::Submit(Submit { submission_id, account, key_id: hash, size }));
+        if !signed.is_empty() {
+            vault_round_trip(VaultToEdge::SubmitPiece(SubmitPiece { bytes: signed }));
+        }
+        vault_round_trip(VaultToEdge::SubmitStop);
+        vault_round_trip(VaultToEdge::OutDone(OutDone { submission_id, account }));
     }
 
     /// And what is accepted has one form: written again it gives the bytes that were taken.

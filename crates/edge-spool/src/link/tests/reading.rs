@@ -6,7 +6,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use inkfold_evp::{FrameError, KeyBundle, VaultToEdge};
+use inkfold_evp::{FrameError, KeyBundle, OutDone, Submit, SubmitPiece, Uuid, VaultToEdge};
 use tokio::io::{self, AsyncRead, DuplexStream, ReadBuf, join};
 use tokio::time::{Instant, advance, sleep};
 
@@ -159,6 +159,34 @@ fn inv_5_a_refused_frame_ends_the_link_and_what_is_behind_it_stays_unread() {
             assert_eq!(vault.ended().await.1, quietly(End::Refused(error)));
             let taken = taken.load(Ordering::Relaxed);
             assert!((frame.len()..=4096).contains(&taken), "{taken}");
+        });
+    }
+}
+
+/// Until card T15i passes them on. Unlike an unknown number they are refused when they are whole.
+#[test]
+fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
+    let (submission_id, account) = ([1; 16], Uuid([2; 16]));
+    let piece = vec![4; 65_536];
+    for frame in [
+        VaultToEdge::Submit(Submit {
+            submission_id,
+            account,
+            key_id: [3; 32],
+            size: 1,
+        }),
+        VaultToEdge::SubmitPiece(SubmitPiece { bytes: &piece }),
+        VaultToEdge::SubmitStop,
+        VaultToEdge::OutDone(OutDone {
+            submission_id,
+            account,
+        }),
+    ] {
+        paused(async {
+            let mut vault = start([], 1 << 17);
+            vault.say(&bytes(frame)).await;
+            let refused = End::Refused(FrameError::UnknownType);
+            assert_eq!(vault.ended().await.1, quietly(refused));
         });
     }
 }

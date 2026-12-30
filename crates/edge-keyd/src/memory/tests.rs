@@ -92,6 +92,19 @@ mod started {
         line.split_whitespace().nth(1).unwrap().parse().unwrap()
     }
 
+    /// `VmLck` and `VmSize` when both have stood still for a moment: the daemon reads and allocates on its own, and a
+    /// value that grows between two looks would be compared with an older one.
+    fn at_rest(daemon: &Running, enough: u64) -> [u64; 2] {
+        let look = || [kib(daemon, "VmLck:"), kib(daemon, "VmSize:")];
+        let mut last = look();
+        until("a rest", || {
+            std::thread::sleep(std::time::Duration::from_millis(200));
+            let before = std::mem::replace(&mut last, look());
+            before == last && last[1] >= enough
+        });
+        last
+    }
+
     fn owner(process: &Running) -> u32 {
         let path = format!("/proc/{}/status", process.child.id());
         fs::metadata(path).unwrap().uid()
@@ -138,16 +151,13 @@ mod started {
         until_it_is(&other, "sleep");
         assert_eq!((owner(&other), owner(&daemon)), (EDGE_KEYD, 0));
 
-        let before = [kib(&daemon, "VmLck:"), kib(&daemon, "VmSize:")];
+        let before = at_rest(&daemon, 0);
         assert!(before[0] > 0);
         let mut load = edge.full_load();
         all_hold(&mut load);
         // Each request of `edge-out` has a buffer of 64 KiB.
         let grown = u64::try_from(FROM_OUT).unwrap() * 64;
-        until("the memory of the requests", || {
-            kib(&daemon, "VmSize:") >= before[1] + grown
-        });
-        let after = [kib(&daemon, "VmLck:"), kib(&daemon, "VmSize:")];
+        let after = at_rest(&daemon, before[1] + grown);
         println!("VmLck and VmSize in KiB: {before:?}, under load {after:?}");
         assert_eq!(after[0] - before[0], after[1] - before[1]);
         // Its callers would fail when it ends first.

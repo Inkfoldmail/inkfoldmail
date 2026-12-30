@@ -56,7 +56,7 @@ impl Vault {
         vault.mode("auth", 0o700);
         drop(SystemDb::create(&vault.path("system.db"), 5).unwrap());
         for file in ["auth/auth.db".into(), account_db(ANNA), account_db(BEN)] {
-            drop(inkfold_tenancy::create(&vault.path(&file)).unwrap());
+            drop(inkfold_tenancy::create_database(&vault.path(&file)).unwrap());
         }
         vault
     }
@@ -191,7 +191,7 @@ fn a_login_database_of_100_bytes_is_not_opened() {
 fn a_system_database_whose_creation_was_killed_may_be_removed() {
     const CHILD: &str = "DOCTOR_CREATE";
     if let Ok(path) = std::env::var(CHILD) {
-        let _open = inkfold_tenancy::create(Path::new(&path)).unwrap();
+        let _open = inkfold_tenancy::create_database(Path::new(&path)).unwrap();
         std::process::abort();
     }
     let vault = Vault::healthy();
@@ -217,7 +217,7 @@ fn a_system_database_whose_creation_was_killed_may_be_removed() {
 fn a_system_database_that_opens_and_is_wrong() {
     let sql = |sql: &str| {
         let vault = Vault::healthy();
-        inkfold_tenancy::open(&vault.path("system.db"))
+        inkfold_tenancy::open_database(&vault.path("system.db"))
             .unwrap()
             .execute_batch(sql)
             .unwrap();

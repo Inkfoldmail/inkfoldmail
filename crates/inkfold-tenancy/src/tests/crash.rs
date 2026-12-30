@@ -53,7 +53,7 @@ fn a_crash_at_any_step_leaves_one_version_and_the_next_run_goes_on() {
         return;
     }
     let whole = Dir::new();
-    let whole = create(&whole.file("a.db")).unwrap();
+    let whole = create_database(&whole.file("a.db")).unwrap();
     crate::migrate(&whole, "system", 5, &list(&FILES)).unwrap();
 
     // Before a file's transaction, after its SQL, after its row, after its commit.
@@ -61,7 +61,7 @@ fn a_crash_at_any_step_leaves_one_version_and_the_next_run_goes_on() {
     for (step, version) in left.into_iter().enumerate() {
         let dir = Dir::new();
         let path = dir.file("a.db");
-        drop(create(&path).unwrap());
+        drop(create_database(&path).unwrap());
         let test = "tests::crash::a_crash_at_any_step_leaves_one_version_and_the_next_run_goes_on";
         assert!(stopped(test, step, &dir), "step {step}");
 
@@ -84,7 +84,7 @@ fn a_crash_at_any_step_leaves_one_version_and_the_next_run_goes_on() {
 
         if step + 1 == left.len() {
             let dir = Dir::new();
-            drop(create(&dir.file("a.db")).unwrap());
+            drop(create_database(&dir.file("a.db")).unwrap());
             assert!(!stopped(test, step + 1, &dir), "a step is not covered");
         }
     }
@@ -102,7 +102,7 @@ fn a_crash_at_any_step_of_a_copy_leaves_the_source_as_it_was() {
     for step in 0..=steps {
         let dir = Dir::new();
         let (path, target) = (dir.file("a.db"), dir.file("copy.db"));
-        let conn = create(&path).unwrap();
+        let conn = create_database(&path).unwrap();
         crate::migrate(&conn, "system", 5, &list(&FILES)).unwrap();
         let before = content(&conn);
         drop(conn);
@@ -135,7 +135,7 @@ fn a_crash_at_any_step_of_a_copy_leaves_the_source_as_it_was() {
 #[test]
 fn the_hooks_see_every_step() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     let steps = Cell::new(0);
     let mut hook = || steps.set(steps.get() + 1);
     migrate_in_steps(&conn, "system", 5, &list(&FILES), &mut hook).unwrap();

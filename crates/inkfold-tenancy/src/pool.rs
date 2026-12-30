@@ -11,7 +11,7 @@ use std::time::Duration;
 use rusqlite::Connection;
 
 use crate::Error;
-use crate::open::{in_force, open, open_reader};
+use crate::open::{in_force, open_database, open_reader};
 
 /// The most accounts that are open at once (B5.5).
 const ACCOUNTS: usize = 128;
@@ -124,7 +124,7 @@ impl<K: Clone + Eq + Hash> AccountDbPool<K> {
     ///
     /// # Errors
     ///
-    /// [`Error::Busy`] after `wait`, or why the database could not be opened, as in [`crate::open`].
+    /// [`Error::Busy`] after `wait`, or why the database could not be opened, as in [`crate::open_database`].
     pub fn writer(&self, key: &K, wait: Duration) -> Result<Lease<'_, K>, Error> {
         self.lease(key, Kind::Writer, wait)
     }
@@ -352,7 +352,7 @@ impl Account {
 
 fn connect(path: &Path, kind: Kind) -> Result<Connection, Error> {
     match kind {
-        Kind::Writer => open(path),
+        Kind::Writer => open_database(path),
         Kind::Reader => open_reader(path),
     }
 }

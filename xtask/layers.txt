@@ -73,6 +73,11 @@ allow inkfold-tenancy rusqlite
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
+# Card T32d: only the owner of a database file opens it. inkfold-authsvc owns auth.db (SCR-062).
+names inkfold-tenancy open_database inkfold-authsvc vault-core
+names inkfold-tenancy create_database inkfold-authsvc vault-core
+names inkfold-tenancy migrate inkfold-authsvc vault-core
+names inkfold-tenancy SystemDb vault-core
 # B4 has axum here too. SCR-060 takes it out: vault-core owns every path (card T18b1).
 allow inkfold-jmap inkfold-store inkfold-tenancy
 # SCR-037, part 1: the strict JSON of a request (card T18a2).

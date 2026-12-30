@@ -1271,7 +1271,8 @@ mod tests {
                 ),
                 source(
                     "inkfold-tenancy",
-                    "pub struct AccountDbPool {} pub struct ReusedDevice {}",
+                    "pub struct AccountDbPool {} pub struct ReusedDevice {} pub struct SystemDb {}
+                    pub fn open_database() {} pub fn create_database() {} pub fn migrate() {}",
                 ),
                 source(package, text),
             ])
@@ -1289,6 +1290,17 @@ mod tests {
             assert_eq!(found(allowed, &text), [""; 0], "{word}");
             let expected = format!("{refused}: {refused} may not name {word}");
             assert_eq!(found(refused, &text), [expected]);
+        }
+        // Card T32d: only the owner of a file opens it.
+        for word in ["open_database", "create_database", "migrate", "SystemDb"] {
+            let text = format!("use inkfold_tenancy::{word} as c;");
+            for refused in ["inkfold-jmap", "inkfold-admin-api"] {
+                let expected = format!("{refused}: {refused} may not name {word}");
+                assert_eq!(found(refused, &text), [expected]);
+            }
+            assert_eq!(found("vault-core", &text), [""; 0], "{word}");
+            let owner = found("inkfold-authsvc", &text);
+            assert_eq!(owner.is_empty(), word != "SystemDb", "{word}");
         }
         for name in [
             "InsertDelivery",

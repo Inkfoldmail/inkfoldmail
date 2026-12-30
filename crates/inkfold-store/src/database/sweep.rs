@@ -78,6 +78,9 @@ impl AccountStore {
     }
 
     /// How many blobs are named and lost, and whether the charge is wrong.
+    ///
+    /// Every sweep holds the id of every named blob in memory and opens every named file. Only the quota of the
+    /// account bounds their number.
     fn inspect(&self, a: AccountUuid) -> Result<(u64, bool), StoreError> {
         let lease = self.reader(a)?;
         let sql = "SELECT used_bytes <> (SELECT coalesce(sum(size_bytes), 0) FROM email)

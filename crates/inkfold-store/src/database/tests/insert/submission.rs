@@ -328,6 +328,7 @@ fn an_upload_after_a_failed_commit_settles_first() {
     });
 }
 
+/// It stays only while the account cannot be settled. Otherwise the store settles, asks for the row, and deletes it.
 #[test]
 fn a_failed_rollback_keeps_the_file_of_an_upload() {
     on_both(|data, source| {
@@ -831,6 +832,44 @@ fn a_cancel_whose_commit_fails_keeps_the_file() {
 }
 
 #[test]
+fn a_cancel_that_the_answer_stops_asks_for_no_file() {
+    on_both(|data, source| {
+        let mut store = data.on(source);
+        assert_eq!(upload(&store, 1, b"body"), Ok(4));
+        assert_eq!(create(&store, new(1)), Ok("queued"));
+        let seen = fail_at(&mut store, &[], BROKEN);
+        let cancel = SubmissionSet {
+            create: &[],
+            cancel: &[[1; 16]],
+            now: at(NOW),
+        };
+        let stopped = store.set_submissions(ALICE, &cancel, |_| None::<()>);
+        assert_eq!(stopped, Ok(None));
+        assert!(!take(&seen).contains(&Step::Ask));
+        assert_eq!(data.files().0.len(), 1);
+    });
+}
+
+/// No call gives a blob a second row. If one ever does, the file is not this cancel's to delete.
+#[test]
+fn a_cancel_keeps_a_file_that_another_row_names() {
+    on_both(|data, source| {
+        let mut store = data.on(source);
+        assert_eq!(upload(&store, 1, b"body"), Ok(4));
+        assert_eq!(create(&store, new(1)), Ok("queued"));
+        let other = Mutex::new(data.connection());
+        meanwhile(&mut store, Step::Committed, move || {
+            let named = "INSERT INTO upload SELECT id, 4, 4000086400 FROM submission;
+                         UPDATE quota SET used_bytes=used_bytes+4";
+            other.lock().unwrap().execute_batch(named).unwrap();
+        });
+        assert_eq!(cancel(&store, 1), "[Ok(())]");
+        assert_eq!(rows(data), "01:4:86400 / 01:canceled:0:-");
+        data.check(true);
+    });
+}
+
+#[test]
 fn an_expired_upload_loses_its_row_its_charge_and_its_file() {
     on_both(|data, source| {
         let store = data.on(source);
@@ -848,6 +887,44 @@ fn an_expired_upload_loses_its_row_its_charge_and_its_file() {
         assert_eq!(rows(data), "03:5:1 /");
         data.check(true);
         assert_eq!(store.sweep(ALICE, at(NOW)), done(0));
+    });
+}
+
+#[test]
+fn an_upload_that_expires_right_now_is_taken_away() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        assert_eq!(upload(&store, 1, b"body"), Ok(4));
+        assert_eq!(store.sweep(ALICE, at(NOW + DAY - 1)), done(0));
+        assert_eq!(store.sweep(ALICE, at(NOW + DAY)), done(1));
+        assert_eq!((rows(data), used(data)), ("/".into(), "0".into()));
+    });
+}
+
+/// The charge of the expired upload cannot be given back, and the rest of the sweep goes on.
+#[test]
+fn a_charge_that_is_too_low_stops_no_sweep() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        assert_eq!(upload(&store, 1, b"body"), Ok(4));
+        data.sql("UPDATE quota SET used_bytes=3");
+        for _ in 0..2 {
+            let leftover = blob_file(data, 5, b"left");
+            let damaged = Sweeping::Damaged {
+                deleted: 1,
+                strange: 0,
+                lost: 0,
+                wrong_charge: true,
+            };
+            assert_eq!(store.sweep(ALICE, at(NOW + DAY)), damaged);
+            assert!(!leftover.exists());
+            assert_eq!(rows(data), "01:4:86400 /");
+            assert_eq!((used(data).as_str(), data.files().0.len()), ("3", 1));
+        }
+        // Once the charge is right again, the upload goes.
+        data.sql("UPDATE quota SET used_bytes=4");
+        assert_eq!(store.sweep(ALICE, at(NOW + DAY)), done(1));
+        assert_eq!((rows(data), used(data)), ("/".into(), "0".into()));
     });
 }
 

@@ -179,8 +179,8 @@ impl AccountHandle {
     /// `expires` is in whole seconds since 1970; from then on a sweep takes the upload away.
     ///
     /// # Errors
-    /// [`StoreError::OverBudget`], [`StoreError::OverQuota`], [`StoreError::NoSpace`], [`StoreError::Reader`] and
-    /// [`StoreError::BlobExists`]: nothing is stored. After [`StoreError::CommitFailed`] the upload may be there.
+    /// [`StoreError::OverBudget`], [`StoreError::OverQuota`], [`StoreError::NoSpace`], [`StoreError::Reader`],
+    /// [`StoreError::BlobExists`], and [`StoreError::NoSuchBlob`] if a sweep took the file first: nothing is stored. After [`StoreError::CommitFailed`] the upload may be there.
     pub fn add_upload(
         &self,
         blob: BlobId,
@@ -302,7 +302,10 @@ impl SweepAccount {
         Self { store }
     }
 
-    /// Deletes only files that are at least 1 hour old at `now`.
+    /// Deletes only files that are at least 1 hour old at `now`, and takes away the uploads that have expired at
+    /// `now`, with their charge.
+    ///
+    /// `now` must be the real clock: a later one takes uploads that are not sent yet too early.
     #[must_use]
     pub fn sweep(&self, a: AccountUuid, now: SystemTime) -> Sweeping {
         self.store.sweep(a, now)

@@ -1,8 +1,9 @@
 //! What a member uploads: the file, its row and its charge (SCR-061, section 6).
 
+use std::cell::Cell;
 use std::io::Read;
 
-use rusqlite::{Connection, Transaction, params};
+use rusqlite::{Connection, Transaction, ffi, params};
 
 use super::limit::{give_back, update_quota};
 use super::read::ItemType;
@@ -57,16 +58,23 @@ impl AccountStore {
     }
 
     /// Takes the uploads away that have expired at `now`, with their charge. Their files are then leftovers.
+    /// If the account is charged for less than they hold, they all stay, and the sweep tells of the wrong charge.
     pub(super) fn drop_expired(&self, a: AccountUuid, now: i64) -> Result<(), StoreError> {
+        let charged = Cell::new(true);
         let rows = |conn: &mut Transaction<'_>, _: &mut SetDone<()>| {
             self.step(Step::Upload, Some(conn))?;
             let sql = "SELECT coalesce(sum(size), 0) FROM upload WHERE expires <= ?1";
             let size = conn.query_row(sql, [now], |row| row.get(0))?;
             conn.execute("DELETE FROM upload WHERE expires <= ?1", [now])?;
             self.step(Step::Charge, Some(conn))?;
-            give_back(conn, size)
+            match give_back(conn, size) {
+                Err(StoreError::Database(ffi::SQLITE_CONSTRAINT_CHECK)) => charged.set(false),
+                given => given?,
+            }
+            Ok(())
         };
-        self.set(a, NO_TYPE, None, rows, |_| Some(()))?;
+        // `None` rolls back.
+        self.set(a, NO_TYPE, None, rows, |_| charged.get().then_some(()))?;
         Ok(())
     }
 }

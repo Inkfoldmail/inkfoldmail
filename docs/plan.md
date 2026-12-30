@@ -223,7 +223,7 @@ card's own branch and arrives here when that card merges.
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | merged (204) |
 | [T27c4](../plan/tasks/T27c.md) | the field `client.certificate` | none | none | written, not released; waits for SCR-112 |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | `293-t27c2` | 214 | merged (214) |
-| [T27c3](../plan/tasks/T27c.md) | the pins in the configuration, and 2,048 items for 512 (SCR-004, part b) | `418-t27c3` | none | built, in review |
+| [T27c3](../plan/tasks/T27c.md) | the pins in the configuration, and 2,048 items for 512 (SCR-004, part b) | `418-t27c3` | 295 | built, in review (295) |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | merged (183) |
 | [T28a2](../plan/tasks/T28.md) | the sandbox of `edge-spool`: no special bit at the making of a file, a panic without a backtrace, one entry | `264-t28a2` | 200 | merged (200) |

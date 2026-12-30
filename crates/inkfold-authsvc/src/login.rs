@@ -303,7 +303,7 @@ impl Logins {
         request: &[u8; REGISTRATION_REQUEST_LEN],
         now: u64,
     ) -> Result<[u8; REGISTRATION_RESPONSE_LEN], Refusal> {
-        self.registration_start(setup, account, Some(device), request, now)
+        self.register(setup, account, Some(device), request, now)
     }
 
     /// Answers the first half of an enrolment or a recovery, for an account without a record too. No device asks, so
@@ -318,10 +318,10 @@ impl Logins {
         request: &[u8; REGISTRATION_REQUEST_LEN],
         now: u64,
     ) -> Result<[u8; REGISTRATION_RESPONSE_LEN], Refusal> {
-        self.registration_start(setup, account, None, request, now)
+        self.register(setup, account, None, request, now)
     }
 
-    fn registration_start(
+    fn register(
         &mut self,
         setup: &ServerSetup,
         account: AccountId,
@@ -334,8 +334,15 @@ impl Logins {
         })
     }
 
-    /// Drops the open login and the count of a device that is gone, and gives its account no try back. **Only for a device that is revoked or
-    /// removed**, once no start of it can come any more: for any other it would skip the wait.
+    /// Whether anything is kept for this device. If not, the caller can drop what it keeps for it too.
+    #[must_use]
+    pub fn remembers(&self, device: DeviceId) -> bool {
+        self.devices.contains_key(&device)
+    }
+
+    /// Drops the open login and the count of a device that is gone. The budget of its account gets nothing back.
+    /// **Only for a device that is revoked or removed**, once no start of it can come any more: for any other it would
+    /// skip the wait.
     pub fn forget(&mut self, device: DeviceId) {
         self.devices.remove(&device);
     }
@@ -373,7 +380,7 @@ impl Logins {
         }
         if let Some(full_at) = self.budgets.get(&account) {
             // The start would make it full one try later.
-            let missing = full_at.saturating_sub(now) + TRY_SECONDS;
+            let missing = full_at.saturating_sub(now).saturating_add(TRY_SECONDS);
             let empty = missing.saturating_sub(TRIES * TRY_SECONDS);
             wait = wait.max(empty.min(TRY_SECONDS));
         } else if self.budgets.len() >= MOST_BUDGETS {

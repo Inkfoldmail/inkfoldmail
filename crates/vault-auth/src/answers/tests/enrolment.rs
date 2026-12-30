@@ -1,6 +1,8 @@
 //! Task card T22d6: the first record of an account, a further device and a recovery, over the socket (SCR-070,
 //! decision 11, and SCR-071, decision 6).
 
+mod budget;
+
 use std::path::Path;
 use std::process::Command;
 
@@ -88,6 +90,16 @@ impl Core {
             panic!("no response: {answer:?}")
         };
         change.upload(&response)
+    }
+
+    /// Exactly this many starts are left to the account. It has none afterwards.
+    #[track_caller]
+    fn has_left(&mut self, account: AccountId, first: bool, tries: usize) {
+        for _ in 0..tries {
+            let answer = self.register_guess(account, first);
+            assert!(matches!(answer, Got::PasswordAnswer(_)), "{answer:?}");
+        }
+        assert_eq!(self.register_guess(account, first), Got::Wait(450));
     }
 
     /// The newcomer has [`FIRST`], [`PASSWORD`] and [`WORDS`] after it.
@@ -270,30 +282,30 @@ fn a_recovery_without_a_recovery_key_or_with_a_bad_upload_changes_nothing() {
     assert_eq!(place.rows(), before);
 }
 
-/// SCR-070, test 10. The steps are those of B5.7, as [`super::guessing`] has them for a device.
+/// SCR-070, test 10, as SCR-103 words it.
 #[test]
-fn the_start_of_a_record_waits_for_its_account_and_no_login_does() {
+fn the_start_of_a_record_takes_from_the_budget_of_its_account_and_so_does_a_login() {
     let place = Place::new();
     let vault = place.serve();
     let mut core = vault.connect();
-    for wait in [1, 2, 4, 8, 16, 32, 64, 128, 256, 512, 900, 900] {
-        let answer = core.register_guess(ACCOUNT, false);
-        assert!(matches!(answer, Got::PasswordAnswer(_)));
-        assert_eq!(core.register_guess(ACCOUNT, false), Got::Wait(wait));
-        // A login of a device of this account is as free as ever.
-        core.log_in(PHONE, NOW);
-        // And that login has not set the wait back.
-        vault.wait(u64::from(wait) - 1);
-        assert_eq!(core.register_guess(ACCOUNT, false), Got::Wait(1));
-        vault.wait(1);
-    }
-    assert_eq!(vault.counted("refused_waits"), 24);
-    core.register_guess(ACCOUNT, false);
+    core.has_left(ACCOUNT, false, 22);
+    // No login has taken anything, and yet it waits.
+    assert_eq!(core.guess(PHONE), Got::Wait(450));
+    assert_eq!(vault.counted("refused_waits"), 2);
+    assert!(matches!(core.guess(STRANGER), Got::LoginAnswer(_)));
     for (account, first) in [(OTHER_ACCOUNT, false), (NEWCOMER, true)] {
         let answer = core.register_guess(account, first);
         assert!(matches!(answer, Got::PasswordAnswer(_)));
     }
-    // The other way round: the guesses of a device do not count for its account.
+    for _ in 0..12 {
+        vault.wait(449);
+        assert_eq!(core.register_guess(ACCOUNT, false), Got::Wait(1));
+        vault.wait(1);
+        core.has_left(ACCOUNT, false, 1);
+    }
+    assert_eq!(vault.counted("refused_waits"), 26);
+    assert_eq!(vault.counted("refused_full"), 0);
+    // The other way round: the guess of a device counts for its account, which does not wait for that device.
     let place = Place::new();
     let vault = place.serve();
     let mut core = vault.connect();
@@ -301,6 +313,7 @@ fn the_start_of_a_record_waits_for_its_account_and_no_login_does() {
     let answer = core.register_guess(ACCOUNT, false);
     assert!(matches!(answer, Got::PasswordAnswer(_)));
     assert_eq!(core.guess(PHONE), Got::Wait(1));
+    core.has_left(ACCOUNT, false, 20);
 }
 
 #[test]
@@ -312,7 +325,9 @@ fn an_account_and_a_device_with_the_same_bytes_share_no_wait() {
     assert_eq!(core.ask(&add_device(ACCOUNT, twin, KEY)), Got::Done);
     core.register_guess(ACCOUNT, false);
     core.log_in(twin, NOW);
-    assert_eq!(core.register_guess(ACCOUNT, false), Got::Wait(1));
+    assert!(matches!(core.guess(twin), Got::LoginAnswer(_)));
+    assert_eq!(core.guess(twin), Got::Wait(1));
+    core.has_left(ACCOUNT, false, 19);
 }
 
 /// The malformed request shows that the password function was not reached: it is code 4 there.
@@ -329,56 +344,52 @@ fn a_start_that_does_not_fit_the_account_is_refused_before_the_wait_and_the_pass
         }
         // Nor does a malformed one of the right kind count.
         assert_eq!(core.ask(&start(account, !first, [1; 32])), MALFORMED);
-        // No wait has moved.
-        let answer = core.register_guess(account, !first);
-        assert!(matches!(answer, Got::PasswordAnswer(_)));
-        // It is asked before the wait, and has not made it longer.
+        // No try is gone.
+        core.has_left(account, !first, 22);
+        // It is asked before the budget, and has not made the wait longer.
         assert_eq!(core.register_guess(account, first), refused);
-        assert_eq!(core.register_guess(account, !first), Got::Wait(1));
+        assert_eq!(core.register_guess(account, !first), Got::Wait(450));
     }
 }
 
 #[test]
-fn an_enrolment_and_a_recovery_set_the_wait_back_and_a_repeat_or_a_refusal_does_not() {
+fn an_enrolment_a_recovery_a_repeat_and_a_refusal_give_no_try_back() {
     let place = Place::new();
     let vault = place.serve();
     let mut core = vault.connect();
+    // Three starts of the newcomer and one of another account.
     core.register_guess(NEWCOMER, true);
-    vault.wait(1);
     let first = core.enrol_newcomer();
-    // The number of the start is gone with its wait, or the map would only grow.
-    let guesses = &vault.answers.guesses;
-    let last = guesses.blocking_lock().last_register_start(NEWCOMER);
-    assert_eq!(last, None);
-    let enrolled = enrol(NEWCOMER, FIRST, KEY, &first, WORDS);
-
-    // It answers at once, and the enrolment again does not set this start back.
     let upload = core.begin_record(NEWCOMER, false, NEW_PASSWORD);
-    assert_eq!(core.ask(&enrolled), Got::Done);
-    let refused = recover(NEWCOMER, FIRST, &upload, BODY);
-    assert_eq!(core.ask(&refused), ALREADY_STORED);
-    assert_eq!(core.ask(&add_device(NEWCOMER, THIRD, KEY)), Got::Done);
-    assert_eq!(core.register_guess(NEWCOMER, false), Got::Wait(1));
-
-    // Nor is that of another account.
     core.register_guess(ACCOUNT, false);
+
+    let enrolled = enrol(NEWCOMER, FIRST, KEY, &first, WORDS);
     let recovered = recover(NEWCOMER, SECOND, &upload, BODY);
+    for (question, answer) in [
+        (&enrolled, Got::Done),
+        (&recover(NEWCOMER, FIRST, &upload, BODY), ALREADY_STORED),
+        (&add_device(NEWCOMER, THIRD, KEY), Got::Done),
+        (&recovered, Got::Done),
+        (&recovered, Got::Done),
+    ] {
+        assert_eq!(core.ask(question), answer);
+    }
+    core.has_left(NEWCOMER, false, 19);
+    core.has_left(ACCOUNT, false, 21);
+    // Nor to an empty budget.
     assert_eq!(core.ask(&recovered), Got::Done);
-    assert_eq!(core.register_guess(ACCOUNT, false), Got::Wait(1));
-    let answer = core.register_guess(NEWCOMER, false);
-    assert!(matches!(answer, Got::PasswordAnswer(_)));
-    assert_eq!(core.ask(&recovered), Got::Done);
-    assert_eq!(core.register_guess(NEWCOMER, false), Got::Wait(1));
+    let again = recover(NEWCOMER, DeviceId([0xe4; 16]), &upload, OTHER_BODY);
+    assert_eq!(core.ask(&again), Got::Done);
+    assert_eq!(core.register_guess(NEWCOMER, false), Got::Wait(450));
 }
 
-/// The gap that [`crate::guesses`] describes, for a record. The slow disk holds up neither question that reads.
+/// The slow disk holds up neither question that reads.
 #[test]
 fn a_start_while_the_record_is_stored_is_not_forgotten() {
     let place = Place::new();
     let vault = place.serve();
     let (mut one, mut two) = (vault.connect(), vault.connect());
     let upload = one.begin_record(NEWCOMER, true, PASSWORD);
-    vault.wait(1);
     let disk = vault.slow_disk();
     one.send(&enrol(NEWCOMER, FIRST, KEY, &upload, WORDS));
     vault.until_waiting(1);
@@ -387,7 +398,7 @@ fn a_start_while_the_record_is_stored_is_not_forgotten() {
     assert_eq!(two.ask(&CoreToAuth::FindRecovery(WORDS)), NOT_KNOWN);
     drop(disk);
     assert_eq!(one.hear(), Got::Done);
-    assert_eq!(two.register_guess(NEWCOMER, false), Got::Wait(2));
+    two.has_left(NEWCOMER, false, 20);
 }
 
 /// Nothing reachable from the socket deletes an account.

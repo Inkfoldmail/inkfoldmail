@@ -117,6 +117,142 @@ fn a_directory_that_is_missing_is_no_start() {
     fs::read(outside(place.root()).join("file")).unwrap();
 }
 
+/// A call: its name, its number, whether its arguments are looked at, and whether only the build with glibc has it.
+type Row = (&'static str, libc::c_long, bool, bool);
+const ANY: bool = false;
+const HELD: bool = true;
+const BOTH: bool = false;
+const GNU: bool = true;
+
+/// Every call that is allowed, on each processor. The numbers are those of the kernel's headers on the runners of CI
+/// (`plan/status/T28c2.md`). Whoever changes `CALLS` changes this in the same commit, with the trace that asks for it.
+#[cfg(target_arch = "x86_64")]
+#[rustfmt::skip]
+const TABLE: &[Row] = &[
+    ("accept4", 288, ANY, BOTH),
+    ("bind", 49, ANY, BOTH),
+    ("brk", 12, ANY, BOTH),
+    ("chmod", 90, HELD, BOTH),
+    ("clock_gettime", 228, ANY, BOTH),
+    ("clone", 56, HELD, BOTH),
+    ("close", 3, ANY, BOTH),
+    ("epoll_create1", 291, ANY, BOTH),
+    ("epoll_ctl", 233, ANY, BOTH),
+    ("epoll_pwait", 281, ANY, BOTH),
+    ("epoll_wait", 232, ANY, GNU),
+    ("eventfd2", 290, ANY, BOTH),
+    ("exit", 60, ANY, BOTH),
+    ("exit_group", 231, ANY, BOTH),
+    ("fcntl", 72, HELD, BOTH),
+    ("flock", 73, ANY, BOTH),
+    ("fstat", 5, ANY, BOTH),
+    ("futex", 202, ANY, BOTH),
+    ("getrandom", 318, ANY, BOTH),
+    ("getsockopt", 55, ANY, BOTH),
+    ("gettid", 186, ANY, BOTH),
+    ("ioctl", 16, HELD, BOTH),
+    ("listen", 50, ANY, BOTH),
+    ("lstat", 6, ANY, BOTH),
+    ("madvise", 28, ANY, BOTH),
+    ("mmap", 9, HELD, BOTH),
+    ("mprotect", 10, HELD, BOTH),
+    ("mremap", 25, ANY, BOTH),
+    ("munmap", 11, ANY, BOTH),
+    ("newfstatat", 262, ANY, GNU),
+    ("open", 2, HELD, BOTH),
+    ("openat", 257, HELD, GNU),
+    ("prctl", 157, HELD, BOTH),
+    ("read", 0, ANY, BOTH),
+    ("recvfrom", 45, ANY, BOTH),
+    ("restart_syscall", 219, ANY, BOTH),
+    ("rseq", 334, ANY, GNU),
+    ("rt_sigprocmask", 14, ANY, BOTH),
+    ("sched_getaffinity", 204, ANY, GNU),
+    ("sched_yield", 24, ANY, BOTH),
+    ("sendto", 44, HELD, BOTH),
+    ("set_robust_list", 273, ANY, GNU),
+    ("sigaltstack", 131, ANY, BOTH),
+    ("socket", 41, HELD, BOTH),
+    ("stat", 4, ANY, BOTH),
+    ("statx", 332, ANY, GNU),
+    ("unlink", 87, ANY, BOTH),
+    ("write", 1, ANY, BOTH),
+];
+
+#[cfg(target_arch = "aarch64")]
+#[rustfmt::skip]
+const TABLE: &[Row] = &[
+    ("accept4", 242, ANY, BOTH),
+    ("bind", 200, ANY, BOTH),
+    ("brk", 214, ANY, BOTH),
+    ("clock_gettime", 113, ANY, BOTH),
+    ("clone", 220, HELD, BOTH),
+    ("close", 57, ANY, BOTH),
+    ("epoll_create1", 20, ANY, BOTH),
+    ("epoll_ctl", 21, ANY, BOTH),
+    ("epoll_pwait", 22, ANY, BOTH),
+    ("eventfd2", 19, ANY, BOTH),
+    ("exit", 93, ANY, BOTH),
+    ("exit_group", 94, ANY, BOTH),
+    ("fchmodat", 53, HELD, BOTH),
+    ("fcntl", 25, HELD, BOTH),
+    ("flock", 32, ANY, BOTH),
+    ("fstat", 80, ANY, BOTH),
+    ("futex", 98, ANY, BOTH),
+    ("getrandom", 278, ANY, BOTH),
+    ("getsockopt", 209, ANY, BOTH),
+    ("gettid", 178, ANY, BOTH),
+    ("ioctl", 29, HELD, BOTH),
+    ("listen", 201, ANY, BOTH),
+    ("madvise", 233, ANY, BOTH),
+    ("mmap", 222, HELD, BOTH),
+    ("mprotect", 226, HELD, BOTH),
+    ("mremap", 216, ANY, BOTH),
+    ("munmap", 215, ANY, BOTH),
+    ("newfstatat", 79, ANY, BOTH),
+    ("openat", 56, HELD, BOTH),
+    ("prctl", 167, HELD, BOTH),
+    ("read", 63, ANY, BOTH),
+    ("recvfrom", 207, ANY, BOTH),
+    ("restart_syscall", 128, ANY, BOTH),
+    ("rseq", 293, ANY, GNU),
+    ("rt_sigprocmask", 135, ANY, BOTH),
+    ("sched_getaffinity", 123, ANY, GNU),
+    ("sched_yield", 124, ANY, BOTH),
+    ("sendto", 206, HELD, BOTH),
+    ("set_robust_list", 99, ANY, GNU),
+    ("sigaltstack", 132, ANY, BOTH),
+    ("socket", 198, HELD, BOTH),
+    ("statx", 291, ANY, GNU),
+    ("unlinkat", 35, ANY, BOTH),
+    ("write", 64, ANY, BOTH),
+];
+
+/// Card T28c2, test 1. A call more, a call less, a condition on arguments that is taken off and a `cfg` that is taken off
+/// each fail.
+#[test]
+fn the_list_is_this_one_and_no_other() {
+    let here: Vec<_> = TABLE
+        .iter()
+        .filter(|row| cfg!(target_env = "gnu") || !row.3)
+        .collect();
+    let listed: BTreeSet<_> = linux::CALLS
+        .iter()
+        .map(|(call, ways)| (*call, !ways.is_empty()))
+        .collect();
+    let expected: BTreeSet<_> = here.iter().map(|row| (row.1, row.2)).collect();
+    let missing: Vec<_> = here
+        .iter()
+        .filter(|row| !listed.contains(&(row.1, row.2)))
+        .collect();
+    let too_many: Vec<_> = listed.difference(&expected).collect();
+    assert!(
+        missing.is_empty() && too_many.is_empty(),
+        "missing: {missing:?}\ntoo many (number, held by its arguments): {too_many:?}"
+    );
+    assert_eq!(linux::CALLS.len(), here.len(), "one twice");
+}
+
 #[test]
 fn the_list_has_no_call_twice_and_no_way_out() {
     #[cfg(target_arch = "x86_64")]

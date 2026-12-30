@@ -168,7 +168,7 @@ card's own branch and arrives here when that card merges.
 | [T20c3](../plan/tasks/T20.md) | upload and download over HTTP | `140-t20c3-transfers` | 110 | merged (110) |
 | [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP | none | none | waits for `tokio-tungstenite` at G3; its piece for the web page also for SCR-066 and SCR-082 |
 | [T20c5](../plan/tasks/T20.md) | TLS in front of the API | none | none | written, not released; waits for SCR-112, T27c4, `tokio-rustls` for `vault-core` and T20d1a. It does not wait for T38 |
-| [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | none | none | being built; the number of the operator's group is ruled (T20, OP-33) |
+| [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | `392-t20d1a` | 278 | merged (278); the operator's group is 47205 (T20, OP-33) |
 | [T20d1b](../plan/tasks/T20.md) | the sweep and the reserve file in `vault-core` | none | none | not released; waits for T20d1a, T32e and SCR-110, the source of random bytes (T20, OP-34) |
 | [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | none | none | not released; waits for T20d1b, T32b2, T32f and SCR-110 (T20, OP-34) |
 | [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | none | none | written, not released; waits for T20d1b, T20d2, T32b2, T20d3a, T22d4a to T22d4d, T18b2c, T20c5, SCR-110 and SCR-112 |

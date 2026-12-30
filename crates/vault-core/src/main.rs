@@ -1,16 +1,29 @@
 #![forbid(unsafe_code)]
-//! The `vault-core` binary (spec B4). The order and the limits of an upload, a download (card T20a), the HTTP
-//! connection with its refusals (card T20c1), its bodies in memory (card T20c2) and its uploads and downloads
+//! The `vault-core` binary (spec B4). It opens the vault's data safely, says how it is on a health socket, and keeps
+//! running (card T20d1a). **It serves no account yet.** The order and the limits of an upload, a download (card T20a),
+//! the HTTP connection with its refusals (card T20c1), its bodies in memory (card T20c2) and its uploads and downloads
 //! (card T20c3), what is said on the WebSocket (card T20b), and the row of a submission (card T25b1) are built, and
-//! nothing calls them yet: the process refuses to run until it can verify a signed configuration (INV-8).
+//! nothing calls them yet. Only a test install passes step 6: a release has no way to its keys, and refuses (SCR-074).
+//!
+//! Not reviewed by a cryptographer. For disposable test keys only.
 
+use std::fs::File;
+use std::io;
+use std::os::fd::AsFd;
 use std::process::ExitCode;
+use std::time::Duration;
+
+use inkfold_config::{Error, Program, installed};
+use inkfold_obs::{log_written_within, refuse};
+
+use start::{NAME, Setup};
 
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T20c4 has the socket that calls it")
 )]
 mod conversation;
+mod databases;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T20d starts what calls it")
@@ -18,6 +31,7 @@ mod conversation;
 mod download;
 #[cfg(test)]
 mod fakes;
+mod health;
 #[cfg_attr(
     not(test),
     expect(
@@ -38,6 +52,9 @@ mod places;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T16c has the real store"))]
 mod ports;
 mod sandbox;
+mod start;
+mod unlock;
+mod upkeep;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T20d starts what calls it")
@@ -46,7 +63,89 @@ mod upload;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 calls it"))]
 mod upload_store;
 
+/// The times of the process. All are judgments (T20, OP-30).
+const IDLE_EVERY: Duration = Duration::from_secs(60);
+const LOOK: Duration = Duration::from_secs(10);
+const BUSY_PAUSE: Duration = Duration::from_secs(1);
+/// The group of the operator, which alone with root may connect to the health socket (ruled by the CTO, 2026-12-30).
+const OPERATOR_GROUP: u32 = 47_205;
+/// How long the end waits for the last lines of the log.
+const LAST_LINES: Duration = Duration::from_secs(1);
+
+/// The steps of SCR-074, part 1, in their order. Whatever comes back here has gone wrong, so the end is always a failure;
+/// a signal ends the process as a crash does (T20, OP-21).
 fn main() -> ExitCode {
-    eprintln!("vault-core: refusing to start: this version cannot read a signed configuration");
-    ExitCode::FAILURE
+    if let Err(line) = protect() {
+        return refuse(NAME, line);
+    }
+    let link = match installed(Program::VaultCore, |config| Ok(config.link()?.clone())) {
+        Ok(link) => link,
+        Err(error) => return refuse(NAME, Error::line(error)),
+    };
+    // Never `Stdin` itself, which reads into a buffer that nobody wipes.
+    let Ok(keys) = io::stdin().as_fd().try_clone_to_owned() else {
+        return refuse(
+            NAME,
+            "the system gives no second descriptor of standard input",
+        );
+    };
+    let setup = Setup {
+        data: "/data".into(),
+        health: "/run/inkfoldmail/vault-health".into(),
+        operator_group: OPERATOR_GROUP,
+        link,
+        clock: since_boot,
+        idle_every: IDLE_EVERY,
+        look: LOOK,
+        busy_pause: BUSY_PAUSE,
+    };
+    let code = start::run(&setup, File::from(keys));
+    // Nobody is left who could be told that the time was over.
+    let _in_time = log_written_within(LAST_LINES);
+    code
+}
+
+/// Step 1: no core file, and not dumpable, which both are read back (SCR-058, steps 1 and 2).
+#[cfg(target_os = "linux")]
+fn protect() -> Result<(), &'static str> {
+    use rustix::process::{
+        DumpableBehavior, Resource, Rlimit, dumpable_behavior, getrlimit, set_dumpable_behavior,
+        setrlimit,
+    };
+    let none = Rlimit {
+        current: Some(0),
+        maximum: Some(0),
+    };
+    let core = setrlimit(Resource::Core, none);
+    let read = getrlimit(Resource::Core);
+    if core.is_err() || (read.current, read.maximum) != (Some(0), Some(0)) {
+        return Err("step 1: core files cannot be turned off");
+    }
+    let dumpable = set_dumpable_behavior(DumpableBehavior::NotDumpable);
+    if dumpable.is_err() || dumpable_behavior().ok() != Some(DumpableBehavior::NotDumpable) {
+        return Err("step 1: this process cannot be made not dumpable");
+    }
+    Ok(())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn protect() -> Result<(), &'static str> {
+    Err("only Linux can protect the memory of this process")
+}
+
+/// `CLOCK_BOOTTIME`, which goes on while the host sleeps (B5.9).
+#[cfg(target_os = "linux")]
+fn since_boot() -> Duration {
+    now(rustix::time::ClockId::Boottime)
+}
+
+/// Another system has no such clock, and no vault runs on it.
+#[cfg(not(target_os = "linux"))]
+fn since_boot() -> Duration {
+    now(rustix::time::ClockId::Monotonic)
+}
+
+fn now(clock: rustix::time::ClockId) -> Duration {
+    // A clock that began at the boot is not negative.
+    Duration::try_from(rustix::time::clock_gettime(clock)).unwrap_or_default()
 }

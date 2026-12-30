@@ -609,6 +609,58 @@ fn inv_8_a_pin_has_one_text() {
 }
 
 #[test]
+fn inv_8_a_twin_that_is_not_the_neighbour_is_refused() {
+    let [ann, bob, cat, dan] = ["0a", "0b", "0c", "0d"].map(|digit| digit.repeat(16));
+    let [one, two, three, four] = [1, 2, 3, 4].map(public);
+    let (ann, bob, cat, dan) = (&*ann, &*bob, &*cat, &*dan);
+    let (one, two, three, four) = (&*one, &*two, &*three, &*four);
+    let taken = |entries: &[(&str, &str)]| judged(&(whole() + &pins(entries)));
+    assert_eq!(
+        taken(&[(ann, one), (bob, two), (cat, three), (dan, four)]),
+        Ok(())
+    );
+    // The first and the last, then the first and one in the middle: an account, then a key.
+    for entries in [
+        [(ann, one), (bob, two), (ann, three)].as_slice(),
+        &[(ann, one), (bob, two), (cat, one)],
+        &[(ann, one), (bob, two), (ann, three), (dan, four)],
+        &[(ann, one), (bob, two), (cat, one), (dan, four)],
+    ] {
+        assert_eq!(taken(entries), Err(Error::Value), "{entries:?}");
+    }
+}
+
+#[test]
+fn inv_8_a_space_before_or_after_a_text_of_a_pin_is_refused() {
+    let (account, key) = ("0a".repeat(16), public(2));
+    for (account, key) in [
+        (format!(" {account}"), key.clone()),
+        (format!("{account} "), key.clone()),
+        (account.clone(), format!(" {key}")),
+        (account.clone(), format!("{key} ")),
+    ] {
+        let toml = whole() + &pins(&[(&account, &key)]);
+        assert_eq!(judged(&toml), Err(Error::Value), "{account:?} {key:?}");
+    }
+}
+
+#[test]
+fn inv_8_an_empty_entry_a_key_twice_and_a_table_in_pins_are_the_wrong_shape() {
+    let (account, key) = ("0a".repeat(16), public(2));
+    let good = whole() + &pins(&[(&account, &key)]);
+    for toml in [
+        whole() + "[[pins]]\n",
+        good.clone() + "[[pins]]\n",
+        good.clone() + &format!("aik = \"{key}\"\n"),
+        good.clone() + &format!("account = \"{account}\"\n"),
+        good.clone() + "[pins.more]\n",
+        whole() + "[pins.more]\n",
+    ] {
+        assert_eq!(judged(&toml), Err(Error::Shape), "{toml}");
+    }
+}
+
+#[test]
 fn the_pins_come_out_in_the_order_of_the_file() {
     // Neither the accounts nor the keys are sorted, up or down.
     let mut keys = [public(1), public(2), public(3)];

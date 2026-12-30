@@ -2,7 +2,7 @@
 # A change here needs an accepted SCR (scr/README.md).
 22b250d65c40b8a6202540aa60fc4cdf4f1580eba032d2a4879b6ca2dabc2cac  spec/account.sql
 413d44a9647ede9cefe44a3e3413b768e3f4b55d5c030a7fc30bb9cb9cb89085  spec/auth.sql
-482091ddf63470d6e2292b7b08f0bea1da2487c603f51d0ec9ee7f8d961dc516  spec/system.sql
+313451010f4bc75427ee7e5ab54c588b2f7f1a64635b86c1c1c1c0854b57464f  spec/system.sql
 6a68e1137e8d1a801304671e8b52d7982b7b5855c76155f703484a10355c0e44  vectors/ark.json
 f8c793cc7fbdbc83bee873c8a5134fcc493b3f964a54848a5fefb9b789e5675b  vectors/ark.py
 71e9f109b3b4aa046acdb6cb8dde44fc10924a10f562ec228b8f44d2053b99f4  vectors/public-seeds.txt

@@ -452,6 +452,14 @@ criteria = "safe-to-deploy"
 version = "0.8.44"
 criteria = "safe-to-deploy"
 
+[[exemptions.enumflags2]]
+version = "0.7.12"
+criteria = "safe-to-deploy"
+
+[[exemptions.enumflags2_derive]]
+version = "0.7.12"
+criteria = "safe-to-deploy"
+
 [[exemptions.equivalent]]
 version = "1.0.3"
 criteria = "safe-to-deploy"
@@ -758,6 +766,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.kem]]
 version = "0.3.0"
+criteria = "safe-to-deploy"
+
+[[exemptions.landlock]]
+version = "0.4.8"
 criteria = "safe-to-deploy"
 
 [[exemptions.libc]]
@@ -1190,6 +1202,10 @@ criteria = "safe-to-deploy"
 
 [[exemptions.sec1]]
 version = "0.8.1"
+criteria = "safe-to-deploy"
+
+[[exemptions.seccompiler]]
+version = "0.5.0"
 criteria = "safe-to-deploy"
 
 [[exemptions.semver]]

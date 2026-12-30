@@ -25,6 +25,8 @@ dev-allow inkfold-crypto proptest
 dev-allow inkfold-crypto serde_json
 # SCR-089, decision 5: labels, the field codec and signatures, in a crate that a vault program may link (card T03d).
 allow inkfold-signed ed25519-dalek zeroize blake3 hmac sha2
+# Card T03f: two signed parts, each with `dir_key`, are compared in constant time.
+allow inkfold-signed subtle
 allow inkfold-crypto inkfold-signed
 # Card T03d, for its tests.
 dev-allow inkfold-signed proptest
@@ -195,6 +197,8 @@ allow edge-smtpd inkfold-evp
 # Card T15d1: the running link drives the window of inkfold-evp over a tokio stream.
 # Card T15f: the listener stores through inkfold-spool, which has the file order of card T14d (SCR-056, decision 6).
 allow edge-spool inkfold-evp inkfold-spool inkfold-obs tokio
+# Card T28a (SCR-075, decision 1): the sandbox.
+allow edge-spool landlock seccompiler libc
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.
@@ -211,3 +215,5 @@ dev-allow edge-keyd inkfold-authcheck
 # Not in B4: card T24a
 allow edge-out inkfold-evp sha2
 dev-allow edge-out inkfold-authcheck proptest
+# Card T24b (SCR-098, decision 1): the dialogue with another mail server.
+allow edge-out inkfold-smtp-codec tokio

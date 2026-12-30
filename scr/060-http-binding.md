@@ -5,7 +5,6 @@
   **Corrected again on the same day, accepted by the CTO in the same way,** with card T18a2 (pull request 98): the name of a type in test 2 of T18b, and the place of the two refusals of the device in decision 3; and, found while SCR-065 was written, when a client may repeat a refresh (decision 5, "The client's half").
   **Corrected once more on the same day, accepted by the CTO in the same way,** after the check of pull request 101: the full list of when a refresh may be repeated, and the repeat of the kept token (decision 5); the names in the table "The request", a deferred method with a `#` argument (pull request 98) and `Transfer-Encoding` (row 11, pull request 99) in decision 3.
   **And after the review of pull request 99, accepted by the CTO in the same way:** the connection that is closed without an answer in row 16 (decision 3)
-- **One amendment is proposed, not accepted** (2026-12-30, card T18b2c): decision 3, "The API: errors of one call", the second look at the device. It changes nothing until the CTO accepts it. It touches the error model (B0.9), so acceptance takes the CTO's read of the whole amendment and a Fable 5.2 check
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B4 (the row of `inkfold-jmap`) and Appendix B (the row HTTP); B5.6 ("Capabilities", "Errors", "Endpoints": added text; one phrase corrected); B5.7 ("OPAQUE", "Devices and tokens": added text);
@@ -249,12 +248,6 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 | the server cannot write its own answer | `Json(Unwritable)` | `500` `serverFail` |
 
 **The API: errors of one call.** The order is: the size of the answers so far; `door::Refusal` in its own order (method, row, role, account); the number of objects; a deferred method; the arguments; the state; the handler. The status is `200`, and the entry is `["error",{"type":"…"},"<call id>"]` with no other member. The other calls run (RFC 8620, 3.6.2).
-
-> **Proposed on 2026-12-30, not accepted.** A sentence after the order above, which SCR-061, 1.7, is then to be read with:
->
-> "Before the arguments of a call that changes state are read, the vault looks the device up again. If it is no longer registered for this account, or is revoked, the call is `forbidden`. If it cannot be looked up, it is `serverFail`."
->
-> So the order is: the size of the answers so far; `door::Refusal`; the number of objects; a deferred method; **the second look**; the arguments; the state; the handler. A call that changes state is one of a `/set`, `EncryptedEmail/import`, `Device/revoke` and `Device/renewCert` (card T18b2c). *Why here:* the door's own `forbidden` stands before the arguments too, and a revoked device learns nothing about its arguments. *The alternative,* after the arguments, is nearer to the change by one reading of them. *Judgment*, medium confidence.
 
 | Case | In code (`door::Refusal`) | `type` |
 |---|---|---|

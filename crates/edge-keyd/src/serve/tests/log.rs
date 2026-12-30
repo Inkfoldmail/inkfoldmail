@@ -247,6 +247,44 @@ fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
     }
 }
 
+/// The line comes again as long as the entry hangs, once a second at most, and the entry is sent once.
+#[test]
+fn inv_5_an_audit_that_hangs_leaves_a_line_that_comes_again() {
+    const LINE: &str = "message=\"refused connections not recorded\" connections=\"991\" reason=\"AuditFailed\" left_out=\"0\"\n";
+    capture();
+    let mut settings = settings(71);
+    // Far below a second, so the pace of the lines is not that of the deadline.
+    settings.audit_deadline = Duration::from_millis(20);
+    let audit = FakeAudit {
+        hangs_on: Some(Outcome::UnknownCaller),
+        ..FakeAudit::default()
+    };
+    let entries = Arc::clone(&audit.entries);
+    let (key, domains) = (P256.load(7), no_domains());
+    let daemon = Daemon::new(settings, key, seal_key(), domains, IpcFrames, audit);
+    let daemon = Arc::new(daemon.unwrap());
+    for _ in 0..991 {
+        assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(1)).is_none());
+    }
+    let begun = Instant::now();
+    runtime().block_on(async {
+        let mut writer = JoinSet::new();
+        writer.spawn(Arc::clone(&daemon).write_refusals());
+        let logged = async {
+            while output().matches(LINE).count() < 3 {
+                sleep(Duration::from_millis(10)).await;
+            }
+        };
+        timeout(LONG, logged)
+            .await
+            .expect("one line, and then silence");
+    });
+    // The rest before the first round, and one between each two lines.
+    assert!(begun.elapsed() >= Duration::from_secs(3));
+    assert_eq!(total(&entries), 991);
+    assert_eq!(lock(&entries).len(), 1);
+}
+
 /// The audit fails for the first count, which is logged, and panics on the second right after.
 #[test]
 fn the_end_of_the_writing_task_is_logged_behind_another_line() {

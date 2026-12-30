@@ -26,10 +26,6 @@ use crate::dkim::Domains;
 use crate::key::TlsKey;
 
 /// Every private key of a start but the seal key, which has no way in yet: SCR-074 has no item for it.
-#[cfg_attr(
-    not(feature = "test-install"),
-    expect(dead_code, reason = "nothing can make one")
-)]
 pub struct Keys {
     pub port_25: TlsKey,
     /// Ed25519, and the key of the first certificate in `link.edge_certificates`.
@@ -228,4 +224,4 @@ fn items(mut input: &[u8], budget: Budget) -> Result<Vec<&[u8]>, Locked> {
 }
 
 #[cfg(test)]
-mod tests;
+pub mod tests;

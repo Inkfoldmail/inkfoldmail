@@ -1,6 +1,6 @@
 //! The rules around [`opaque`] (`scr/060-http-binding.md`, decision 5): which logins are open,
-//! how a missing or damaged record is hidden from the client, how a password is changed, and how long a device
-//! must wait before it may guess again.
+//! how a missing or damaged record is hidden from the client, how a password is changed, how long a device
+//! must wait before it may guess again, and how many guesses an account has (`scr/103-guess-limits-of-the-login-service.md`).
 //!
 //! A login gives a fact, [`LoggedIn`], and no token. The caller, in one transaction, reads the stored record
 //! again, calls [`LoggedIn::confirm`] with it, and makes and stores the tokens. Then it gives the
@@ -30,10 +30,26 @@ mod tests;
 /// Spec B5.7: "capped at 15 minutes and never permanent".
 const LONGEST_WAIT: u64 = 900;
 
+/// The budget of an account (SCR-103, section 3).
+const TRIES: u64 = 22;
+/// One try comes back every 450 s.
+const TRY_SECONDS: u64 = 450;
+
+/// What is kept for a device goes this long after its last start. **Not to be lowered without the sum of SCR-103,
+/// section 3:** a thief whose device rests loses his count, and a rest shorter than 8,877 s would pay.
+const REST: u64 = 9_900;
+
+/// The ceilings of the two maps. The least are 4,000 and 314 (SCR-103); `plan/status/T22d7.md` has the bytes.
+const MOST_DEVICES: usize = 16_384;
+const MOST_BUDGETS: usize = 4_096;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refusal {
-    /// The device must wait this many seconds, 1 to 900.
+    /// The device must wait, or the budget of the account is empty. The longer time of the two, 1 to 900 seconds.
     Wait(u64),
+    /// Neither of them, but a map is at its ceiling and has no entry for this device or account. The seconds until
+    /// the next entry goes, 1 to 900. For the client it is a wait like any other.
+    Full(u64),
     /// The client's message is malformed. Nothing was evaluated, so it does not count as a start.
     Malformed,
     /// No open login, one that is too old, or a wrong KE3. The caller cannot tell them apart either.
@@ -132,17 +148,19 @@ struct Device {
 
 impl Device {
     /// The rest of the wait: none after no start, then 1, 2, 4 … 512, 900, 900 s from the last one.
-    fn check_wait(&self, now: u64) -> Result<(), Refusal> {
+    fn wait(&self, now: u64) -> u64 {
         let Some(doublings) = self.starts.checked_sub(1) else {
-            return Ok(());
+            return 0;
         };
         let wait = 1_u64
             .checked_shl(doublings)
             .map_or(LONGEST_WAIT, |wait| wait.min(LONGEST_WAIT));
-        match wait.saturating_sub(now.saturating_sub(self.last_start)) {
-            0 => Ok(()),
-            left => Err(Refusal::Wait(left)),
-        }
+        wait.saturating_sub(now.saturating_sub(self.last_start))
+    }
+
+    /// The seconds until this entry goes.
+    fn left(&self, now: u64) -> u64 {
+        REST.saturating_sub(now.saturating_sub(self.last_start))
     }
 
     fn count(&mut self, now: u64) {
@@ -151,13 +169,24 @@ impl Device {
     }
 }
 
-/// The open logins and the waits. A wait belongs to a device and not to its account, so that a thief with one
-/// device cannot make the member's other devices wait (the CTO's ruling of 2026-12-29). One entry for each
-/// device that has started, until [`Self::forget`]. In memory only, so a restart ends every open login and
-/// every wait. No `Debug`, on purpose.
+/// The open logins, the waits and the budgets. No `Debug`, on purpose.
+///
+/// **A wait belongs to a device** and not to its account, so that a thief with one device who does not know the
+/// password cannot make the member's other devices wait (the CTO's ruling of 2026-12-29). A login that succeeds
+/// sets it back.
+///
+/// **A budget belongs to an account**, with a record or without: 22 starts of any kind and any device, and one more
+/// each 450 s. Nothing but time gives one back, because whoever has taken over `vault-core` can cause everything
+/// else (SCR-103). A thief with three devices, or with one and the password, can keep it empty.
+///
+/// One entry for each device with a start in the last 9,900 s, and one for each account whose budget is not full.
+/// At a ceiling a device or an account without an entry is refused, and no entry goes early. In memory only, so a
+/// restart ends every open login and every wait, and fills every budget.
 pub struct Logins {
     open_seconds: u64,
     devices: BTreeMap<DeviceId, Device>,
+    /// When the budget is full again. Each try that is missing is 450 s of the time until then.
+    budgets: BTreeMap<AccountId, u64>,
 }
 
 impl Logins {
@@ -167,6 +196,7 @@ impl Logins {
         Self {
             open_seconds,
             devices: BTreeMap::new(),
+            budgets: BTreeMap::new(),
         }
     }
 
@@ -177,7 +207,7 @@ impl Logins {
     /// an answer like any other, and its login fails like one with a wrong password.
     ///
     /// # Errors
-    /// `Wait`, `Malformed` or `Internal`. None of them counts as a start or touches an open login.
+    /// `Wait`, `Full`, `Malformed` or `Internal`. None of them counts as a start or touches an open login.
     pub fn login_start(
         &mut self,
         setup: &ServerSetup,
@@ -187,25 +217,23 @@ impl Logins {
         ke1: &[u8; KE1_LEN],
         now: u64,
     ) -> Result<Started, Refusal> {
-        self.before_start(device, now)?;
-        let user = &account.0;
-        let stored = record.map(<&[u8; RECORD_LEN]>::try_from);
-        let answered = match stored {
-            None => setup.login_start(user, None, ke1),
-            Some(Ok(stored)) => setup.login_start(user, Some(stored), ke1),
-            Some(Err(_)) => Err(opaque::Error::InvalidStoredData),
-        };
-        let damaged_record = matches!(answered, Err(opaque::Error::InvalidStoredData));
-        let (state, ke2) = if damaged_record {
-            setup.login_start(user, None, ke1)
-        } else {
-            answered
-        }
-        .map_err(start_refusal)?;
+        let ((state, ke2), damaged_record) = self.evaluate(account, Some(device), now, |user| {
+            let answered = match record.map(<&[u8; RECORD_LEN]>::try_from) {
+                None => setup.login_start(user, None, ke1),
+                Some(Ok(stored)) => setup.login_start(user, Some(stored), ke1),
+                Some(Err(_)) => Err(opaque::Error::InvalidStoredData),
+            };
+            // A damaged record is refused before anything is evaluated, so this is one evaluation too.
+            let damaged = matches!(answered, Err(opaque::Error::InvalidStoredData));
+            let answered = if damaged {
+                setup.login_start(user, None, ke1)
+            } else {
+                answered
+            };
+            Ok((answered?, damaged))
+        })?;
 
-        let entry = self.devices.entry(device).or_default();
-        entry.count(now);
-        entry.open = Some(Box::new(Open {
+        self.devices.entry(device).or_default().open = Some(Box::new(Open {
             account,
             since: now,
             record_sha256: record
@@ -232,7 +260,7 @@ impl Logins {
         ke3: &[u8; KE3_LEN],
         now: u64,
     ) -> Result<LoggedIn, Refusal> {
-        self.end_old_logins(now);
+        self.forget_old(now);
         let open = self
             .devices
             .get_mut(&device)
@@ -250,7 +278,8 @@ impl Logins {
         })
     }
 
-    /// The tokens of this login are on disk: the next start of its device is free.
+    /// The tokens of this login are on disk: the next start of its device does not wait for the last one. The
+    /// budget of the account gets nothing back.
     // By value, so that one login sets the count back once.
     #[allow(clippy::needless_pass_by_value)]
     pub fn tokens_stored(&mut self, login: Confirmed) {
@@ -265,7 +294,7 @@ impl Logins {
     /// login. `account` and `device` are those of the token.
     ///
     /// # Errors
-    /// `Wait`, `Malformed` or `Internal`. None of them counts as a start.
+    /// `Wait`, `Full`, `Malformed` or `Internal`. None of them counts as a start.
     pub fn password_start(
         &mut self,
         setup: &ServerSetup,
@@ -274,34 +303,111 @@ impl Logins {
         request: &[u8; REGISTRATION_REQUEST_LEN],
         now: u64,
     ) -> Result<[u8; REGISTRATION_RESPONSE_LEN], Refusal> {
-        self.before_start(device, now)?;
-        let response = setup
-            .registration_start(&account.0, request)
-            .map_err(start_refusal)?;
-        self.devices.entry(device).or_default().count(now);
-        Ok(response)
+        self.register(setup, account, Some(device), request, now)
     }
 
-    /// Drops the open login and the count of a device that is gone. **Only for a device that is revoked or
-    /// removed**, once no start of it can come any more: for any other it would skip the wait.
+    /// Answers the first half of an enrolment or a recovery, for an account without a record too. No device asks, so
+    /// the budget of the account is its one limit.
+    ///
+    /// # Errors
+    /// As [`Self::password_start`].
+    pub fn register_start(
+        &mut self,
+        setup: &ServerSetup,
+        account: AccountId,
+        request: &[u8; REGISTRATION_REQUEST_LEN],
+        now: u64,
+    ) -> Result<[u8; REGISTRATION_RESPONSE_LEN], Refusal> {
+        self.register(setup, account, None, request, now)
+    }
+
+    fn register(
+        &mut self,
+        setup: &ServerSetup,
+        account: AccountId,
+        device: Option<DeviceId>,
+        request: &[u8; REGISTRATION_REQUEST_LEN],
+        now: u64,
+    ) -> Result<[u8; REGISTRATION_RESPONSE_LEN], Refusal> {
+        self.evaluate(account, device, now, |user| {
+            setup.registration_start(user, request)
+        })
+    }
+
+    /// Whether anything is kept for this device. If not, the caller can drop what it keeps for it too.
+    #[must_use]
+    pub fn remembers(&self, device: DeviceId) -> bool {
+        self.devices.contains_key(&device)
+    }
+
+    /// Drops the open login and the count of a device that is gone. The budget of its account gets nothing back.
+    /// **Only for a device that is revoked or removed**, once no start of it can come any more: for any other it would
+    /// skip the wait.
     pub fn forget(&mut self, device: DeviceId) {
         self.devices.remove(&device);
     }
 
-    fn before_start(&mut self, device: DeviceId, now: u64) -> Result<(), Refusal> {
-        self.end_old_logins(now);
-        self.devices
-            .get(&device)
-            .map_or(Ok(()), |entry| entry.check_wait(now))
+    /// **Every evaluation of the password function goes through here**, and this is the one place that counts them:
+    /// `evaluate` calls [`opaque`] with the user id that it is given. An answer takes one try from the budget of the
+    /// account, and counts for the device if one asks.
+    fn evaluate<T>(
+        &mut self,
+        account: AccountId,
+        device: Option<DeviceId>,
+        now: u64,
+        evaluate: impl FnOnce(&[u8]) -> Result<T, opaque::Error>,
+    ) -> Result<T, Refusal> {
+        self.forget_old(now);
+        self.check(account, device, now)?;
+        let answer = evaluate(&account.0).map_err(start_refusal)?;
+        let full_at = self.budgets.entry(account).or_insert(now);
+        *full_at = full_at.saturating_add(TRY_SECONDS);
+        if let Some(device) = device {
+            self.devices.entry(device).or_default().count(now);
+        }
+        Ok(answer)
     }
 
-    fn end_old_logins(&mut self, now: u64) {
-        for entry in self.devices.values_mut() {
+    /// Whether a start may be answered. Counts nothing.
+    fn check(&self, account: AccountId, device: Option<DeviceId>, now: u64) -> Result<(), Refusal> {
+        let (mut wait, mut full) = (0, 0);
+        if let Some(device) = device {
+            if let Some(entry) = self.devices.get(&device) {
+                wait = entry.wait(now);
+            } else if self.devices.len() >= MOST_DEVICES {
+                full = next(self.devices.values().map(|entry| entry.left(now)));
+            }
+        }
+        if let Some(full_at) = self.budgets.get(&account) {
+            // The start would make it full one try later.
+            let missing = full_at.saturating_sub(now).saturating_add(TRY_SECONDS);
+            let empty = missing.saturating_sub(TRIES * TRY_SECONDS);
+            wait = wait.max(empty.min(TRY_SECONDS));
+        } else if self.budgets.len() >= MOST_BUDGETS {
+            full = full.max(next(self.budgets.values().map(|at| at.saturating_sub(now))));
+        }
+        match (wait, full) {
+            (0, 0) => Ok(()),
+            (0, full) => Err(Refusal::Full(full)),
+            (wait, full) => Err(Refusal::Wait(wait.max(full))),
+        }
+    }
+
+    /// Ends the logins that are open for too long, and drops every entry whose time is over.
+    fn forget_old(&mut self, now: u64) {
+        self.budgets.retain(|_, full_at| *full_at > now);
+        self.devices.retain(|_, entry| {
             entry
                 .open
                 .take_if(|open| now.saturating_sub(open.since) > self.open_seconds);
-        }
+            entry.left(now) > 0
+        });
     }
+}
+
+/// The seconds until the first of these entries goes, for an answer.
+fn next(left: impl Iterator<Item = u64>) -> u64 {
+    left.min().unwrap_or(0).min(LONGEST_WAIT)
 }
 
 fn start_refusal(error: opaque::Error) -> Refusal {

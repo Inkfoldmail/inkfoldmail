@@ -351,20 +351,24 @@ impl<F: Frames, A: Audit> Daemon<F, A> {
             count,
         };
         let mut recording = pin!(self.audit.record(entry));
-        let in_time = timeout(self.settings.audit_deadline, &mut recording).await;
-        if !matches!(in_time, Ok(Ok(())))
-            && let Some(left_out) = lock(&self.refusals_log).pass(Instant::now())
-        {
-            warn!(
-                "refused connections not recorded",
-                connections = count,
-                reason = Outcome::AuditFailed,
-                left_out = left_out
-            );
-        }
-        match in_time {
-            Ok(recorded) => recorded,
-            Err(_) => recording.await,
+        let mut wait = self.settings.audit_deadline;
+        loop {
+            let in_time = timeout(wait, &mut recording).await;
+            if !matches!(in_time, Ok(Ok(())))
+                && let Some(left_out) = lock(&self.refusals_log).pass(Instant::now())
+            {
+                warn!(
+                    "refused connections not recorded",
+                    connections = count,
+                    reason = Outcome::AuditFailed,
+                    left_out = left_out
+                );
+            }
+            if let Ok(recorded) = in_time {
+                return recorded;
+            }
+            // The line comes again as long as the entry hangs, but not faster than the log takes it.
+            wait = wait.max(ROUND);
         }
     }
 

@@ -4094,6 +4094,8 @@ dependencies = [
  "hyper",
  "inkfold-jmap",
  "inkfold-obs",
+ "inkfold-store",
+ "inkfold-tenancy",
  "inkfold-wire",
  "proptest",
  "sha2 0.11.3",

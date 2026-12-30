@@ -201,6 +201,11 @@ fn shake(kind: Kind, signer: Remote) -> Result<NamedGroup, Error> {
     Ok(client.negotiated_key_exchange_group().unwrap().name())
 }
 
+/// Whether a handshake works with the daemon behind `path`, whose key is [`P256`] made from 7.
+pub fn shakes(path: &Path) -> bool {
+    shake(P256, Remote::new(P256, path)) == Ok(NamedGroup::X25519MLKEM768)
+}
+
 fn daemon(kind: Kind, seed: u8) -> Running {
     start_with(IpcFrames, kind.load(seed), FakeAudit::default(), |_| {})
 }

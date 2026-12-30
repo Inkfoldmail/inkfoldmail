@@ -44,6 +44,8 @@ pub struct Counters {
     reused: Counter<0>,
     late_copies: Counter<0>,
     waits: Counter<0>,
+    /// Apart from `waits`, so that an operator can tell a full map from a member who waits (SCR-103).
+    full: Counter<0>,
 }
 
 impl Counters {
@@ -65,6 +67,10 @@ impl Counters {
                 "inkfoldmail_vault_auth_refused_waits_total",
                 "Questions refused because the device or the account must wait."
             ))?,
+            full: registry.counter(metric!(
+                "inkfoldmail_vault_auth_refused_full_total",
+                "Starts refused because too many devices or accounts are remembered."
+            ))?,
         })
     }
 }
@@ -74,6 +80,8 @@ enum No {
     Refused(AuthRefusal),
     /// Seconds.
     Wait(u64),
+    /// Seconds. The same answer, counted apart.
+    Full(u64),
     Fault(Fault),
 }
 
@@ -128,6 +136,7 @@ impl From<login::Refusal> for No {
     fn from(refusal: login::Refusal) -> Self {
         match refusal {
             login::Refusal::Wait(seconds) => Self::Wait(seconds),
+            login::Refusal::Full(seconds) => Self::Full(seconds),
             login::Refusal::Malformed => Self::Refused(AuthRefusal::Malformed),
             login::Refusal::LoginFailed => Self::Refused(AuthRefusal::LoginFailed),
             login::Refusal::Internal => Self::Fault(Fault::Opaque),
@@ -172,8 +181,11 @@ impl Answers {
             Err(No::Refused(code)) => frame(&AuthToCore::Refused(code)),
             Err(No::Wait(seconds)) => {
                 self.counters.waits.add([], 1);
-                whole_seconds(seconds)
-                    .and_then(|seconds| frame(&AuthToCore::Wait(Wait { seconds })))
+                wait_frame(seconds)
+            }
+            Err(No::Full(seconds)) => {
+                self.counters.full.add([], 1);
+                wait_frame(seconds)
             }
             other => other,
         };
@@ -348,7 +360,7 @@ impl Answers {
     }
 
     /// An enrolment is for an account without a record, a recovery for one with a record. Any other start is refused
-    /// before the wait and before the password function, and moves neither.
+    /// before the budget of the account and before the password function, and moves neither.
     async fn register_start(&self, question: RegisterStart) -> Result<Frame, No> {
         let account = AccountId(question.account.0);
         let record = on(&self.reader, move |db| db.record(account)).await??;
@@ -373,7 +385,7 @@ impl Answers {
             recovery,
         } = question;
         let (device, key) = device_key(account, device, pubkey);
-        self.register(device, key, upload, move |db, key, record| {
+        self.register(key, upload, move |db, key, record| {
             match db.enrol(device, key, record, &recovery)? {
                 Enrolled::Done => Ok(()),
                 Enrolled::AlreadyStored => Err(AuthRefusal::AlreadyStored.into()),
@@ -391,7 +403,7 @@ impl Answers {
             body,
         } = question;
         let (device, key) = device_key(account, device, pubkey);
-        self.register(device, key, upload, move |db, key, record| {
+        self.register(key, upload, move |db, key, record| {
             match db.recover(device, key, record, &body)? {
                 Recovered::Done => Ok(()),
                 Recovered::UnknownAccount => Err(AuthRefusal::NotKnown.into()),
@@ -401,33 +413,18 @@ impl Answers {
         .await
     }
 
-    /// Stores a record with its new device by `store`, and sets the wait of [`Self::register_start`] back.
+    /// Stores a record with its new device by `store`. It gives the account no try back (SCR-103).
     async fn register(
         &self,
-        device: DeviceId,
         key: DeviceKey,
         upload: Zeroizing<[[u8; 32]; 6]>,
         store: impl FnOnce(&mut AuthDb, &DeviceKey, &Record) -> Result<(), No> + Send + 'static,
     ) -> Result<Frame, No> {
-        let account = key.account;
-        let last = on(&self.guesses, move |guesses| {
-            guesses.last_register_start(account)
-        })
-        .await?;
-        let stored = on(&self.writer, move |db| {
+        on(&self.writer, move |db| {
             let record = password_finish(joined(&*upload)?)?;
-            let repeated = db.find_device(device)?.is_some();
-            store(db, &key, &record)?;
-            Ok::<_, No>(!repeated)
-        });
-        // A repeat stores nothing. If it set the wait back, whoever has an old question could guess without a wait.
-        if stored.await?? {
-            let set_back = on(&self.guesses, move |guesses| {
-                guesses.registered(account, last);
-            });
-            // The record is on disk, so the answer is `Done` whatever happens here.
-            set_back.await.ok();
-        }
+            store(db, &key, &record)
+        })
+        .await??;
         frame(&AuthToCore::Done)
     }
 
@@ -532,6 +529,11 @@ fn pair_frame(pair: &Pair) -> Result<Frame, No> {
         refresh: text(&pair.refresh_token)?,
         expires_in: whole_seconds(pair.expires_in)?,
     }))
+}
+
+fn wait_frame(seconds: u64) -> Result<Frame, No> {
+    let seconds = whole_seconds(seconds)?;
+    frame(&AuthToCore::Wait(Wait { seconds }))
 }
 
 fn device_key(account: Uuid, device: Uuid, pubkey: [u8; 32]) -> (DeviceId, DeviceKey) {

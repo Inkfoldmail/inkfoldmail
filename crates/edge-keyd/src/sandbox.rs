@@ -1,8 +1,8 @@
 //! The sandbox of `edge-keyd` (card T28b; SCR-075): Landlock limits what it reaches, seccomp what it asks of the
 //! kernel. A copy of that of `edge-spool`, as SCR-075, decision 3, has it; `plan/status/T28b.md` says what differs.
 #![cfg_attr(
-    not(all(test, target_os = "linux")),
-    expect(dead_code, reason = "card T13b2b calls it; off Linux it only refuses")
+    not(target_os = "linux"),
+    expect(dead_code, reason = "off Linux it only refuses")
 )]
 
 use std::io::{Write, stderr};

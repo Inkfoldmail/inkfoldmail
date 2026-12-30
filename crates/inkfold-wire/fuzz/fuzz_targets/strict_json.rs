@@ -11,15 +11,16 @@ use std::collections::BTreeMap;
 
 use inkfold_wire::{
     AccountId, AliasGet, AliasGetAnswer, AliasSet, AliasSetAnswer, AnyId, Arguments, BlobId,
-    Budget, Bytes, BytesBetween, Changes, ChangesArgs, ClientMessage, CreationId, DeviceGet, DeviceGetAnswer,
-    DeviceId, DeviceRenewCert, DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer, DeviceSet,
-    DeviceSetAnswer, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
-    EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer, GetAnswerWithState,
-    Given, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet, KeySetAnswer,
-    MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet, MailboxSetAnswer, MethodError, Problem,
-    PushGet, PushGetAnswer, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer, Request, Session,
-    SetError, Singleton, State, StateChange, SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet,
-    SubmissionSetAnswer, ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null, read, write,
+    Budget, Bytes, BytesBetween, Changes, ChangesArgs, ClientMessage, CreationId, DeviceGet,
+    DeviceGetAnswer, DeviceId, DeviceRenewCert, DeviceRenewCertAnswer, DeviceRevoke,
+    DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, EmailGet, EmailGetAnswer, EmailId, EmailPatch,
+    EmailQuery, EmailQueryAnswer, EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get,
+    GetAnswer, GetAnswerWithState, Given, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer,
+    KeyLookupQuery, KeySet, KeySetAnswer, MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet,
+    MailboxSetAnswer, MethodError, Problem, PushGet, PushGetAnswer, PushSet, PushSetAnswer,
+    QuotaGet, QuotaGetAnswer, Request, Session, SetError, Singleton, State, StateChange,
+    SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet, SubmissionSetAnswer,
+    ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null, read, write,
 };
 use libfuzzer_sys::fuzz_target;
 use serde::de::DeserializeOwned;

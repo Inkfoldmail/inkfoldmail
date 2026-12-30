@@ -89,6 +89,7 @@ pub fn daemon(root: &Path) {
 
 /// The role of the test's own UID.
 #[derive(Clone, Copy, PartialEq, Eq)]
+#[expect(clippy::enum_variant_names, reason = "the names of the roles")]
 enum Mine {
     EdgeSmtpd,
     EdgeOut,

@@ -14,7 +14,8 @@
 //!   or the error of `follow`;
 //! - pieces longer than `BYTES` in one step;
 //! - which bytes are in a `Message` event, so also that the stuffed dot is taken out;
-//! - of the reader of replies, everything but the step of one byte: what a complete line means.
+//! - of the reader of replies, everything but the step of one byte: what a complete line means;
+//! - the parser of addresses on longer paths. Its proof, `mailbox_path`, is no induction: it takes whole paths.
 //!
 //! `History` stands for the bytes received. It is worked out from them alone, never from the framer.
 
@@ -23,7 +24,7 @@ use super::{
     Step,
 };
 use crate::reply::{LineBuffer, TEXT};
-use crate::{Envelope, ReplyError};
+use crate::{Envelope, MailboxError, ReplyError, mailbox};
 
 const BYTES: usize = 32;
 
@@ -349,6 +350,29 @@ fn reply_byte() {
         return assert!(line.length == length);
     }
     assert!(line.length == length + 1 && line.length <= TEXT && line.text[length] == byte);
+}
+
+/// The parser of addresses, with any path of up to 6 bytes, any budget and any bytes in `room`: no index leaves
+/// either, the budget is charged for the whole path or for nothing, and what comes out fits in the path.
+#[kani::proof]
+#[kani::unwind(30)]
+fn mailbox_path() {
+    let bytes: [u8; 6] = kani::any();
+    let path = any_input(&bytes);
+    let mut room = [kani::any(); COMMAND_LINE];
+    let bytes = kani::any();
+    let mut budget = Budget::new(bytes);
+
+    let result = mailbox(path, &mut room, &mut budget);
+
+    if let Err(MailboxError::OverBudget) = result {
+        return assert!(bytes < path.len() && budget.remaining() == bytes);
+    }
+    assert!(budget.remaining() == bytes - path.len());
+    if let Ok(mailbox) = result {
+        assert!(!mailbox.domain.is_empty());
+        assert!(mailbox.local.len() + 1 + mailbox.domain.len() <= path.len());
+    }
 }
 
 /// Where the inductions start.

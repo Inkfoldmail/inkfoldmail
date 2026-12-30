@@ -1,5 +1,6 @@
 //! A store and a key that live in memory and are gone with it.
 
+use std::future::ready;
 use std::pin::Pin;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::task::{Context, Poll, Waker};
@@ -9,7 +10,8 @@ use zeroize::{ZeroizeOnDrop, Zeroizing};
 
 use crate::platform::{DeviceKey, Hold, NoSignature, Store, StoreFailed};
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
 mod tests;
 
 /// A [`Store`] that forgets. Share it by reference: a second one is another store, and a device whose tokens are in
@@ -33,8 +35,8 @@ impl MemoryStore {
 impl Store for MemoryStore {
     type Hold<'a> = MemoryHold<'a>;
 
-    async fn read(&self) -> Result<Option<Zeroizing<Vec<u8>>>, StoreFailed> {
-        Ok(self.state().record.clone())
+    fn read(&self) -> impl Future<Output = Result<Option<Zeroizing<Vec<u8>>>, StoreFailed>> {
+        ready(Ok(self.state().record.clone()))
     }
 
     async fn hold(&self) -> Result<MemoryHold<'_>, StoreFailed> {
@@ -65,9 +67,9 @@ impl<'a> Future for Waiting<'a> {
 pub struct MemoryHold<'a>(&'a MemoryStore);
 
 impl Hold for MemoryHold<'_> {
-    async fn replace(&mut self, record: &[u8]) -> Result<(), StoreFailed> {
+    fn replace(&mut self, record: &[u8]) -> impl Future<Output = Result<(), StoreFailed>> {
         self.0.state().record = Some(Zeroizing::new(record.to_vec()));
-        Ok(())
+        ready(Ok(()))
     }
 }
 
@@ -105,7 +107,7 @@ impl DeviceKey for MemoryKey {
         self.0.verifying_key().to_bytes()
     }
 
-    async fn sign(&self, message: &[u8]) -> Result<Vec<u8>, NoSignature> {
-        Ok(self.0.sign(message).to_bytes().to_vec())
+    fn sign(&self, message: &[u8]) -> impl Future<Output = Result<Vec<u8>, NoSignature>> {
+        ready(Ok(self.0.sign(message).to_bytes().to_vec()))
     }
 }

@@ -8,7 +8,8 @@ use zeroize::{Zeroize, Zeroizing};
 
 use crate::platform::{DeviceKey, Method};
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
 mod tests;
 
 /// Why this request did not leave.

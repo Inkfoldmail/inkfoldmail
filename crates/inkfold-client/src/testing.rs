@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::future::ready;
 use std::pin::pin;
 use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
@@ -67,9 +68,10 @@ impl Clock for DeviceClock {
         self.fake.now().as_secs()
     }
 
-    async fn wait(&self, time: Duration) {
+    fn wait(&self, time: Duration) -> impl Future<Output = ()> {
         self.waits.borrow_mut().push(time.as_secs());
         self.fake.advance(time);
+        ready(())
     }
 }
 
@@ -81,8 +83,8 @@ impl DeviceKey for OddKey {
         published_key().public()
     }
 
-    async fn sign(&self, _: &[u8]) -> Result<Vec<u8>, NoSignature> {
-        self.0.clone()
+    fn sign(&self, _: &[u8]) -> impl Future<Output = Result<Vec<u8>, NoSignature>> {
+        ready(self.0.clone())
     }
 }
 

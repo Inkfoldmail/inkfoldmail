@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::future::ready;
 use std::pin::pin;
 
 use ed25519_dalek::hazmat::{ExpandedSecretKey, raw_sign};
@@ -108,13 +109,12 @@ impl DeviceKey for RandomKey {
         self.0.public()
     }
 
-    async fn sign(&self, message: &[u8]) -> Result<Vec<u8>, NoSignature> {
+    fn sign(&self, message: &[u8]) -> impl Future<Output = Result<Vec<u8>, NoSignature>> {
         let mut key = ExpandedSecretKey::from(&self.1);
         getrandom::fill(&mut key.hash_prefix).unwrap();
         let public = SigningKey::from_bytes(&self.1).verifying_key();
-        Ok(raw_sign::<Sha512>(&key, message, &public)
-            .to_bytes()
-            .to_vec())
+        let signature = raw_sign::<Sha512>(&key, message, &public);
+        ready(Ok(signature.to_bytes().to_vec()))
     }
 }
 
@@ -316,8 +316,8 @@ fn www_authenticate_is_read_by_its_exact_forms() {
         assert_eq!(refusal(401, odd, b"").name, Name::None);
     }
     // It counts in a `401` only.
-    let nonce = [(FIELD, r#"DPoP error="use_dpop_nonce", algs="EdDSA""#)];
-    assert_eq!(refusal(400, &nonce, b"").status, 400);
+    let new_nonce = [(FIELD, r#"DPoP error="use_dpop_nonce", algs="EdDSA""#)];
+    assert_eq!(refusal(400, &new_nonce, b"").status, 400);
 }
 
 #[test]

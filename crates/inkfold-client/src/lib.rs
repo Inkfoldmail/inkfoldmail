@@ -12,7 +12,8 @@ mod exchange;
 mod memory;
 mod platform;
 mod proof;
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
 mod testing;
 
 pub use exchange::{Answer, Call, Exchange, Name, Outcome, Refusal};

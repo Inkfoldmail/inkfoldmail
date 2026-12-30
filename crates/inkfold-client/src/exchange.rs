@@ -15,7 +15,8 @@ use crate::platform::{
 };
 use crate::proof::{self, Claims, NotSent};
 
-#[cfg(all(test, not(target_arch = "wasm32")))]
+#[cfg(test)]
+#[cfg(not(target_arch = "wasm32"))]
 mod tests;
 
 /// For the body of a refusal. An unknown member of any form is passed over, so there is room for a few.
@@ -153,7 +154,6 @@ impl<T: Transport, K: DeviceKey, C: Clock> Exchange<T, K, C> {
             };
             let date = field(&response, "date").and_then(date::seconds);
             let name = match response.status {
-                500 => return Ok(Outcome::NotKnown),
                 200 | 204 if response.body.len() <= MAX_ANSWER => {
                     return Ok(Outcome::Answer(Answer {
                         status: response.status,
@@ -189,7 +189,7 @@ impl<T: Transport, K: DeviceKey, C: Clock> Exchange<T, K, C> {
                     Challenge::NoCredentials => Name::NoCredentials,
                     Challenge::Unknown => Name::None,
                 },
-                200 | 204 => return Ok(Outcome::NotKnown),
+                200 | 204 | 500 => return Ok(Outcome::NotKnown),
                 _ if response.body.len() > REFUSAL.bytes => return Ok(Outcome::NotKnown),
                 _ => problem(&response.body),
             };

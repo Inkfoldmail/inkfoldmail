@@ -1,14 +1,14 @@
 # SCR-066: A client in a browser
 
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after the Fable 5.2 check of head 42523b8; not reviewed by a cryptographer; nothing built.** The CTO read the whole text. It holds only together with [SCR-082](082-web-login-and-public-access.md), because the page needs changed words of INV-3 and INV-12. `spec/SPEC.md` is not edited here
-- **What this acceptance does not settle** is the list of five points under the status of SCR-082, which holds here too: whether the password alone is enough at the first login (asked of the CEO, not answered; form A is the working design); the cards for web words; the card for the remembered browser; that both requests hold only as far as SCR-069, 070, 071 and 079 are accepted; and no real mail on the page before the cryptographer's review
+- **What this acceptance does not settle** is the list of five points under the status of SCR-082, which holds here too: whether the password alone is enough at the first login (settled since: no, form A is the design, by the CEO's answer of 2026-12-29 in `docs/company/decisions.md`); the cards for web words; the card for the remembered browser; that both requests hold only as far as SCR-069, 070, 071 and 079 are accepted; and no real mail on the page before the cryptographer's review
 - Amended twice on 2026-12-29, before the acceptance, after the CEO's answers, which the CTO reads as a page and not an extension, and as a browser that stays signed in
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO. The first version was checked by a second agent; a second one checked the first amendment (at `8f7815b`: "accept after changes"). Later checks: SCR-082, "Author"
 - Spec sections changed: B1.1 (FR-7), B5.8 ("Web Push", "Fallbacks"). B5.11 and the invariants are SCR-082's
 - Protected parts touched (B0.9): none here. SCR-082 touches the cryptographic design
 - Invariants: a page that the vault serves **conflicts with INV-3 and INV-12 as they are written**. SCR-082, 4.3, proposes the new words. INV-13 is kept
-- Human review needed: the CTO under the CEO's delegation; the open question of SCR-082 is the CEO's
+- Human review needed: the CTO under the CEO's delegation; the question of SCR-082 on the first login was the CEO's and is answered (2026-12-29)
 - Sources: the CEO's words of 2026-12-29; CTO decision H40 (`adr/000-decisions.md:464`); findings RC-19 (`spec/review/second-review/recovery.md`), R-32 and AF-25; ADR-009, 017 and 020 (**proposed**); SCR-045, 060, 061, 062 and 064; the merged HTTP code
 
 *Observed*: read in the named text. The web standards (whatwg.org, w3.org, RFC 6455 and 9449) and MDN were read on 2026-12-29. *Run*: by the check of the first version, on one computer over plain `http`, in Chrome for Testing 160 ("Chromium 160") or in a WebKit 27.2 test build, which is **not Safari**. *Worked out*: a step of logic. *Judgment*: an opinion. *Recalled*: from memory.
@@ -246,7 +246,7 @@ SCR-082 has the whole list. The acceptance of 2026-12-29 releases no card. From 
 
 For the CTO, ruled on 2026-12-29 as the text recommends: a to h; `vault-core` or a process of its own (b); in the session that forgets, a login after each reload and for each tab (d); the remembered browser (SCR-082, 1.10).
 
-For the CEO: the open question of SCR-082, whether the first login on a browser takes the password alone or a confirmation too. Until it is answered ADR-017 stands, so the confirmation is the working design. Whether V1 has the browser client, and whether the pilot waits for it, **was not said**; the second sentence of H40 stands, so the pilot uses the command-line client. Accounts at stores and signing services for the native apps, with their cost.
+For the CEO, answered on 2026-12-29 (`docs/company/decisions.md`): the first login on a browser takes the password and a confirmation from a trusted device, and the first real install does not wait for the page. Whether V1 has the browser client **was not said**; the second sentence of H40 stands, so the pilot uses the command-line client. Still for the CEO: accounts at stores and signing services for the native apps, with their cost.
 
 ## Not checked
 

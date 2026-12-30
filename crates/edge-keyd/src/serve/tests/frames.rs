@@ -30,11 +30,21 @@ fn the_example_of_a_tls_signature() {
 #[test]
 fn the_example_of_a_seal_request() {
     let request = bytes(&[0, 0, 0, 0x25, 0x12, 0x84, 0x86, 0x88, 0x08], 32);
-    for (epoch, code) in [(16_909_060, 4), (16_909_061, 3)] {
-        let running = start(|settings| settings.seal_epoch = epoch);
+    for (epoch, right) in [(16_909_060, true), (16_909_061, false)] {
+        let keys = seal_keys(&[(epoch, SEAL_SEED)]);
+        let running = start(|settings| settings.seal_keys = keys.clone());
         let mut client = running.connect();
         client.send(&request);
-        assert_eq!(answer(&mut client, 6), [0, 0, 0, 2, 0x9f, code]);
+        if right {
+            assert_eq!(answer(&mut client, 5), [0, 0, 0, 0x41, 0x92]);
+            let signature = answer(&mut client, 64).try_into().unwrap();
+            assert_eq!(
+                seal::check(&keys, &INSTALL, epoch, &HASH, &signature),
+                Ok(())
+            );
+        } else {
+            assert_eq!(answer(&mut client, 6), [0, 0, 0, 2, 0x9f, 3]);
+        }
         // The connection stays.
         assert!(client.signs());
     }

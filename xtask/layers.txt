@@ -232,6 +232,8 @@ allow edge-keyd inkfold-evp
 allow edge-keyd aws-lc-rs
 # Card T13b2a: locked memory, no core file (SCR-058).
 allow edge-keyd rustix
+# Card T13c1: the edge seal (SCR-089, decision 5).
+allow edge-keyd inkfold-signed
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
 # Not in B4: card T24a

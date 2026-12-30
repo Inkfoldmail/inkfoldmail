@@ -124,8 +124,17 @@ fn the_writing_task_ends_with_serve() {
         let listener = UnixListener::bind(&path).unwrap();
         // No process here has these UIDs.
         let settings = settings(u32::MAX - 2);
-        let daemon =
-            Arc::new(Daemon::new(settings, P256.load(7), no_domains(), IpcFrames, audit).unwrap());
+        let daemon = Arc::new(
+            Daemon::new(
+                settings,
+                P256.load(7),
+                seal_key(),
+                no_domains(),
+                IpcFrames,
+                audit,
+            )
+            .unwrap(),
+        );
         let mut serving = JoinSet::new();
         let served = Arc::clone(&daemon);
         serving.spawn(async move { serve(listener, Some(Role::EdgeSmtpd), served).await });

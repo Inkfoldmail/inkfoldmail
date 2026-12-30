@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! The `edge-keyd` binary (spec B4, B5.4): the one process of the edge that holds private keys (INV-2). It gives out
-//! signatures, never a key. Its core (cards T13a, T13b1 and T13e) is built and nothing starts it yet: the process
+//! signatures, never a key. Its core (cards T13a, T13b1, T13c1 and T13e) is built and nothing starts it yet: the process
 //! refuses to run until it can verify a signed configuration (INV-8, card T13b2).
 
 use std::process::ExitCode;

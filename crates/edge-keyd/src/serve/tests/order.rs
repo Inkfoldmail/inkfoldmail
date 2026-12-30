@@ -16,14 +16,14 @@ fn entry(caller: Caller, operation: Option<Operation>, outcome: Outcome) -> Entr
     }
 }
 
-fn failing_audit() -> FakeAudit {
+pub fn failing_audit() -> FakeAudit {
     FakeAudit {
         fails: true,
         ..FakeAudit::default()
     }
 }
 
-fn hanging_on(outcome: Outcome) -> FakeAudit {
+pub fn hanging_on(outcome: Outcome) -> FakeAudit {
     FakeAudit {
         hangs_on: Some(outcome),
         ..FakeAudit::default()
@@ -83,7 +83,15 @@ fn a_wrong_uid_reads_the_end_and_nothing_else() {
 fn a_peer_without_a_uid_is_refused() {
     let audit = FakeAudit::default();
     let entries = Arc::clone(&audit.entries);
-    let daemon = Daemon::new(settings(71), P256.load(7), no_domains(), IpcFrames, audit).unwrap();
+    let daemon = Daemon::new(
+        settings(71),
+        P256.load(7),
+        seal_key(),
+        no_domains(),
+        IpcFrames,
+        audit,
+    )
+    .unwrap();
     assert!(daemon.admit(Some(Role::EdgeSmtpd), None).is_none());
     write_until(daemon, || !lock(&entries).is_empty());
     let refused = entry(Caller::OtherUid, None, Outcome::UnknownCaller);
@@ -106,7 +114,15 @@ fn write_until(daemon: Daemon<IpcFrames, FakeAudit>, done: impl Fn() -> bool) {
 
 fn refusal(settings: Settings) -> Option<SettingsRefused> {
     let audit = FakeAudit::default();
-    Daemon::new(settings, P256.load(7), no_domains(), IpcFrames, audit).err()
+    Daemon::new(
+        settings,
+        P256.load(7),
+        seal_key(),
+        no_domains(),
+        IpcFrames,
+        audit,
+    )
+    .err()
 }
 
 #[test]
@@ -310,16 +326,20 @@ fn inv_5_an_audit_that_hangs_on_refusals_does_not_stop_the_next_caller() {
 
 #[test]
 fn a_right_seal_request_fails_and_a_wrong_epoch_is_a_wrong_value() {
-    let (running, used) = counting(FakeAudit::default(), |_| {});
+    // A daemon without a seal key.
+    let (running, used) = counting(FakeAudit::default(), without_a_seal_key);
     let mut client = running.connect();
     assert_eq!(client.ask_seal(EPOCH), FAILED);
+    let expected = [entry(SMTPD, SEAL, Outcome::NoSealKey)];
+    assert_eq!(running.entries(), expected);
+    assert_eq!(used(), 0);
+    assert!(client.signs());
+    // A daemon with one: only it has an epoch.
+    let (running, used) = counting(FakeAudit::default(), |_| {});
+    let mut client = running.connect();
     assert_eq!(client.ask_seal(EPOCH + 1), WRONG_VALUE);
     assert_eq!(client.ask_seal(EPOCH - 1), WRONG_VALUE);
-    let expected = [
-        entry(SMTPD, SEAL, Outcome::NoSealKey),
-        entry(SMTPD, SEAL, Outcome::WrongValue),
-        entry(SMTPD, SEAL, Outcome::WrongValue),
-    ];
+    let expected = [entry(SMTPD, SEAL, Outcome::WrongValue); 2];
     assert_eq!(running.entries(), expected);
     assert_eq!(used(), 0);
     assert!(client.signs());
@@ -336,13 +356,19 @@ fn the_order_of_refusals_holds_for_a_seal_too() {
     assert_eq!(client.ask_seal(EPOCH + 1), NOT_ALLOWED);
     assert_eq!(client.reply(), Reply::Closed);
     assert_eq!(running.entries(), [entry(OUT, SEAL, Outcome::NotAllowed)]);
-    // Rows 4 and 5, and rows 4 and 6.
+    // Rows 4 and 5, with a seal key. The right epoch is over the limit too.
     let (running, _) = counting(FakeAudit::default(), |settings| {
         settings.sign_seal_requests = 0;
     });
     let mut client = running.connect();
     assert_eq!(client.ask_seal(EPOCH + 1), OVER_LIMIT);
     assert_eq!(client.ask_seal(EPOCH), OVER_LIMIT);
+    // Rows 4 and 6, without a seal key.
+    let (running, _) = counting(FakeAudit::default(), |settings| {
+        without_a_seal_key(settings);
+        settings.sign_seal_requests = 0;
+    });
+    assert_eq!(running.connect().ask_seal(EPOCH), OVER_LIMIT);
 }
 
 #[test]
@@ -351,8 +377,5 @@ fn an_audit_that_fails_goes_before_a_wrong_epoch() {
     let mut client = running.connect();
     assert_eq!(client.ask_seal(EPOCH + 1), FAILED);
     assert_eq!(client.ask_seal(EPOCH), FAILED);
-    assert_eq!(
-        running.outcomes(),
-        [Outcome::WrongValue, Outcome::NoSealKey]
-    );
+    assert_eq!(running.outcomes(), [Outcome::WrongValue, Outcome::Signed]);
 }

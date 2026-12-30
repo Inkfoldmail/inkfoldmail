@@ -121,6 +121,8 @@ dev-allow vault-auth opaque-ke sha2
 # Card T20c1: the HTTP connection of the vault. hyper without axum is the CTO's decision at gate G3.
 # Card T20c2: sha2, for the hash of a body that the proof has signed.
 allow vault-core hyper inkfold-obs sha2 tokio
+# Card T20c3: the text forms of an account id and a blob id.
+allow vault-core inkfold-wire
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

@@ -2049,6 +2049,7 @@ version = "0.0.0"
 name = "inkfold-signed"
 version = "0.0.0"
 dependencies = [
+ "blake3",
  "ed25519-dalek",
  "proptest",
  "zeroize",

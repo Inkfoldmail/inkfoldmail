@@ -44,7 +44,7 @@ card's own branch and arrives here when that card merges.
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
 | [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there | `181-t03d-signed` | 149 | merged (149) |
-| [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | none | none | card written, not released; T03d is merged |
+| [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | `210-t03e-edge-seal` | 173 | in review (173) |
 | [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup | none | none | card written, not released; T03d is merged |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
@@ -111,7 +111,7 @@ card's own branch and arrives here when that card merges.
 | [T15g2](../plan/tasks/T15.md) | its socket | `138-t15g2-spool-socket` | 107 | merged (107) |
 | [T15g3](../plan/tasks/T15.md) | its link (outline) | none | none | waits for T15b and T15d2b |
 | [T15g4](../plan/tasks/T15.md) | its `main` (outline) | none | none | waits for T15g3 and T27c |
-| [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | none | none | card on `main`, not released |
+| [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | open |
 | [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15h and T15g3 |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory (outline) | none | none | not released; waits for the CTO's release |
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory (outline) | none | none | not released; waits for T03f, T15j and T15g4 |

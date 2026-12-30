@@ -3,27 +3,34 @@
 use inkfold_evp::{Budget, EdgeToVault, FrameError, Hello, Nack, Uuid, VaultToEdge, Welcome};
 
 use crate::{
-    A, ACK, AUDIT_HEAD, D, DELIVER, DELIVER_PIECE, DELIVER_STOP, H, HELLO, KEY_BUNDLE, NACK, PING,
-    PONG, SUBMISSION_KEY, WELCOME, framed, from_edge, from_vault, header, plenty,
+    A, ACK, AUDIT_HEAD, D, DELIVER, DELIVER_PIECE, DELIVER_STOP, H, HELLO, KEY_BUNDLE, NACK,
+    OUT_DONE, OUT_STATUS, OUT_STORE, PING, PONG, SUBMISSION_KEY, SUBMIT, SUBMIT_PIECE, SUBMIT_STOP,
+    WELCOME, framed, from_edge, from_vault, header, plenty,
 };
 
-/// Each type with the smallest and the largest `len` of SCR-036, decision 8, of SCR-054, decision 2, and of SCR-055,
-/// decision 2.
-const EDGE: [(u8, usize, usize); 7] = [
+/// Each type with the smallest and the largest `len` of SCR-036, decision 8, of SCR-054, decision 2, of SCR-055,
+/// decision 2, and of SCR-005, section 3.
+const EDGE: [(u8, usize, usize); 9] = [
     (HELLO, 2, 4),
     (DELIVER, 103, 65_543),
+    (OUT_STATUS, 35, 44),
     (SUBMISSION_KEY, 2, 1_048_576),
     (AUDIT_HEAD, 34, 43),
     (PING, 1, 1),
     (DELIVER_PIECE, 3, 65_540),
     (DELIVER_STOP, 1, 1),
+    (OUT_STORE, 18, 27),
 ];
-const VAULT: [(u8, usize, usize); 5] = [
+const VAULT: [(u8, usize, usize); 9] = [
     (WELCOME, 2, 4),
     (ACK, 33, 33),
     (NACK, 35, 41),
     (KEY_BUNDLE, 2, 1_048_576),
+    (SUBMIT, 66, 69),
     (PONG, 1, 1),
+    (SUBMIT_PIECE, 3, 65_540),
+    (SUBMIT_STOP, 1, 1),
+    (OUT_DONE, 33, 33),
 ];
 
 fn edge_error(input: &[u8]) -> Option<FrameError> {
@@ -124,7 +131,7 @@ fn a_type_is_refused_before_its_length() {
         Some(FrameError::WrongDirection)
     );
     assert_eq!(
-        edge_error(&header(1_048_576, 0x03)),
+        edge_error(&header(1_048_576, 0x0a)),
         Some(FrameError::UnknownType)
     );
 }
@@ -249,7 +256,7 @@ fn inv_5_a_frame_above_the_budget_is_refused_before_its_body_is_there() {
 #[test]
 fn inv_5_a_refused_frame_costs_what_was_read_of_it() {
     assert_eq!(with_budget(100, &[0; 9]), (Err(FrameError::Length), 96));
-    let unknown = framed(0x09, &[&[0; 9]]);
+    let unknown = framed(0x0a, &[&[0; 9]]);
     assert_eq!(
         with_budget(100, &unknown),
         (Err(FrameError::UnknownType), 95)

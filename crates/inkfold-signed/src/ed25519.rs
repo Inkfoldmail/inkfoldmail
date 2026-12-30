@@ -33,6 +33,12 @@ impl SigningKey {
         Self(ed25519_dalek::SigningKey::from_bytes(seed))
     }
 
+    /// The public half. Nothing gives out the private one.
+    #[must_use]
+    pub fn public_half(&self) -> [u8; 32] {
+        self.0.verifying_key().to_bytes()
+    }
+
     fn sign_bytes(&self, message: &[u8]) -> [u8; SIGNATURE_LEN] {
         self.0.sign(message).to_bytes()
     }

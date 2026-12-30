@@ -894,9 +894,9 @@ fn value() -> impl Strategy<Value = String> {
     ]
 }
 
-/// B10.2 over a real `system.db`: any arguments to any method give an answer or an error name, the answer is
-/// strict JSON, and an owner stays. The fuzz target `admin_set_args` does the same with arbitrary bytes; this
-/// runs with every test run and carries the database from call to call.
+/// B10.2 over a real `system.db`: any arguments to any method give an answer or an error name, and the answer is
+/// strict JSON. The database is carried from call to call. The check for an owner at the end is weak (its calls
+/// almost never suspend or demote both owners): the `inv_11_` matrix holds that rule.
 #[test]
 fn any_arguments_give_strict_json_and_an_owner_stays() {
     let vault = everybody();

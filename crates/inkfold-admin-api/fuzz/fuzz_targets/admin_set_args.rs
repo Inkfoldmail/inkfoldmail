@@ -2,7 +2,7 @@
 #![no_main]
 //! B10.2: any arguments to an administration method are judged and read without a panic, and what refuses them
 //! is strict JSON. There is no `system.db` here: the crate may not name what makes one (`xtask/layers.txt`), so
-//! `handle` does not run. The proptest in the crate runs it, and holds that an active owner stays.
+//! `handle` does not run. The proptest in the crate runs it; that an active owner stays is held by the `inv_11_` matrix.
 //!
 //! The first byte of an input chooses the role of the caller, the second the method; the rest is the arguments.
 

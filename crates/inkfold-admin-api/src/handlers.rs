@@ -42,9 +42,11 @@ pub trait Limits {
 ///
 /// # Errors
 ///
-/// `invalidArguments`, `requestTooLarge`, `forbidden`, `unknownMethod` or `serverFail`. After `serverFail` or
-/// `forbidden` of an `Account/set` with a limit, an order can stand all the same and is in the log: the caller
-/// learns of it from `Account/get` or `AuditLog/query`.
+/// `invalidArguments`, `requestTooLarge`, `forbidden`, `unknownMethod` or `serverFail`. If a later part of an
+/// `Account/set` fails after limits were ordered, the call is `forbidden` or `serverFail` and the orders stand
+/// (ruled by the CTO, 2026-12-30, corrected the same day). One that took effect is in the log; one that waits shows
+/// as `quotaPending` and is logged when it takes effect. Whoever may still read the accounts sees it through
+/// `Account/get` or `AuditLog/query`; after `forbidden` that is usually not the caller, but another owner.
 #[expect(clippy::needless_pass_by_value, reason = "one judged call runs once")]
 pub fn handle(
     allowed: Allowed,

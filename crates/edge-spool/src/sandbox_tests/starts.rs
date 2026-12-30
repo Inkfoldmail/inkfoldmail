@@ -196,8 +196,14 @@ fn these_calls_are_allowed_with_these_arguments_only() {
     let mode = (libc::SYS_chmod, vec![vec![(1, 0o7000, 0)]]);
     #[cfg(target_arch = "aarch64")]
     let mode = (libc::SYS_fchmodat, vec![vec![(2, 0o7000, 0)]]);
+    // O_CREAT, and O_TMPFILE without O_DIRECTORY: the same number on both processors.
+    let opens = |flags, mode| vec![vec![(flags, 0x40_0040, 0)], vec![(mode, 0o7000, 0)]];
     let expected = BTreeMap::from([
         mode,
+        #[cfg(target_arch = "x86_64")]
+        (libc::SYS_open, opens(1, 2)),
+        #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
+        (libc::SYS_openat, opens(2, 3)),
         // CLONE_THREAD
         (libc::SYS_clone, vec![vec![(0, 0x1_0000, 0x1_0000)]]),
         (

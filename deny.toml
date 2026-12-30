@@ -68,6 +68,15 @@ skip = [
     { crate = "nom@7.1.3", reason = "pulled in only under cfg(valgrind_ct_test), by libcrux-secrets through crabgrind and bindgen; pgp 0.23.1 uses 8" },
 ]
 
+# SCR-033, decision 1: without its limits `toml` has none on depth, and the reader of the configuration has no `unsafe`.
+[[bans.features]]
+crate = "toml"
+deny = ["unbounded"]
+
+[[bans.features]]
+crate = "toml_parser"
+deny = ["unsafe"]
+
 [licenses]
 # Only what the current dependencies need. A new licence comes with the crate that needs it.
 allow = ["Apache-2.0", "BSD-3-Clause", "MIT", "Unicode-3.0"]

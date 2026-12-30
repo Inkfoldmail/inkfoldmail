@@ -16,6 +16,7 @@ use super::*;
 mod admin;
 mod audit;
 mod intents;
+mod joining;
 mod submission_keys;
 mod version;
 
@@ -119,14 +120,16 @@ fn revoke(db: &SystemDb, id: DeviceId) -> Revoked {
 fn the_migration_is_the_contract() {
     let contract = include_str!("../../../../spec/system.sql");
     let second = contract.find("-- system.db, version 2").unwrap();
-    // Version 3 is in the contract before its migration: card T32c5 writes `003.sql`.
     let third = contract.find("-- system.db, version 3").unwrap();
-    assert_eq!(MIGRATIONS.map(|file| file.version), [1, 2]);
+    // Version 4 is in the contract before its card (T16c5's follow-up) builds the migration.
+    let fourth = contract.find("-- system.db, version 4").unwrap();
+    assert_eq!(MIGRATIONS.map(|file| file.version), [1, 2, 3]);
     assert_eq!(MIGRATIONS[0].sql, &contract[..second]);
     assert_eq!(MIGRATIONS[1].sql, &contract[second..third]);
+    assert_eq!(MIGRATIONS[2].sql, &contract[third..fourth]);
 }
 
-/// As version 1 and as version 2, one row each.
+/// As version 1, as version 2 and as version 3, one row each.
 #[test]
 fn a_new_database_is_logged_as_version_1_and_opening_it_again_changes_nothing() {
     let dir = Dir::new();
@@ -143,7 +146,7 @@ fn a_new_database_is_logged_as_version_1_and_opening_it_again_changes_nothing() 
                 |row| row.get(0),
             )
             .unwrap();
-        assert_eq!(log, "system1:5,system2:5");
+        assert_eq!(log, "system1:5,system2:5,system3:5");
     }
 }
 
@@ -183,11 +186,11 @@ fn a_file_that_is_no_system_database_is_refused_and_gets_no_tables() {
 fn a_file_of_another_version_is_refused_and_not_changed() {
     for (sql, error) in [
         (
-            "INSERT INTO migration VALUES('system',3,5)",
+            "INSERT INTO migration VALUES('system',4,5)",
             Error::DatabaseNewer,
         ),
         (
-            "UPDATE migration SET version=3 WHERE version=2",
+            "UPDATE migration SET version=4 WHERE version=2",
             Error::MigrationLog,
         ),
         ("DELETE FROM migration WHERE version=1", Error::MigrationLog),
@@ -789,7 +792,7 @@ fn a_look_at_a_closed_database_gives_its_version_and_damage() {
     let db = dir.with_devices();
     drop(db);
     let healthy = Look {
-        version: 2,
+        version: 3,
         damaged_ids: 0,
     };
     assert_eq!(look_and_compare(&dir), Ok(healthy));
@@ -850,7 +853,7 @@ fn a_look_beside_a_running_or_killed_writer_reads_the_log_and_changes_nothing() 
     child.kill().unwrap();
     child.wait().unwrap();
     let damaged = Look {
-        version: 2,
+        version: 3,
         damaged_ids: 1,
     };
     assert_eq!(running, Some(Ok(damaged)));
@@ -905,7 +908,7 @@ fn a_look_while_the_vault_commits_answers_at_the_first_try() {
         assert!(log_length(&dir) > before, "the files changed");
     });
     let healthy = Look {
-        version: 2,
+        version: 3,
         damaged_ids: 0,
     };
     assert_eq!((found, tries), (Ok(healthy), 1));
@@ -943,7 +946,7 @@ fn a_look_at_what_is_no_whole_system_database_says_why() {
             SystemError::OtherDatabase,
         ),
         (
-            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 2), ('system', 3)",
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 2), ('system', 3), ('system', 4)",
             Error::DatabaseNewer.into(),
         ),
         (
@@ -993,7 +996,7 @@ fn a_database_whose_creation_was_killed_holds_nothing_until_the_commit() {
         return;
     }
     // For each version: before the transaction, after its SQL, after its row in the log, after the commit.
-    for step in 0..8 {
+    for step in 0..12 {
         let dir = Dir::new();
         let child = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -1013,7 +1016,8 @@ fn a_database_whose_creation_was_killed_holds_nothing_until_the_commit() {
         let expected = match step {
             0..3 => Err(Error::NoDatabase.into()),
             3..7 => made(1),
-            _ => made(2),
+            7..11 => made(2),
+            _ => made(3),
         };
         assert_eq!(look_and_compare(&dir), expected, "step {step}");
     }

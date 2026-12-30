@@ -11,3 +11,5 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 -- system.db, version 3 (SCR-070, decision 4). `install` is B5.5, word for word; `invite` is SCR-070's.
 CREATE TABLE install(id BLOB PRIMARY KEY, name TEXT NOT NULL, identity_pub BLOB NOT NULL, access_mode TEXT NOT NULL CHECK(access_mode IN('tailnet','public')), created INTEGER NOT NULL);
 CREATE TABLE invite(account_uuid BLOB PRIMARY KEY CHECK(length(account_uuid)=16) REFERENCES account, pubkey BLOB UNIQUE NOT NULL CHECK(length(pubkey)=32), created_by BLOB REFERENCES account, expires INTEGER NOT NULL, used_at INTEGER, used_sha256 BLOB CHECK(length(used_sha256)=32), CHECK((used_at IS NULL)=(used_sha256 IS NULL))) WITHOUT ROWID, STRICT;
+-- system.db, version 4 (SCR-096, change 2). B5.5 as SCR-005 leaves it, and `went_back`, which SCR-096 adds.
+CREATE TABLE outbound_store(seq INTEGER PRIMARY KEY, store BLOB NOT NULL CHECK(length(store)=16), accepted INTEGER NOT NULL CHECK(accepted>=0), went_back INTEGER NOT NULL CHECK(went_back IN(0,1)));

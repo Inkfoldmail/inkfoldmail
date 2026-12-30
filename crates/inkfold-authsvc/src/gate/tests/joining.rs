@@ -265,6 +265,31 @@ fn inv_4_these_keys_open_no_call_of_a_device() {
     }
 }
 
+/// `holds` finds one way for a type that does not become a [`Caller`], and two for one that does, which does not
+/// compile. The examples at [`Joiner`] say the same, but nextest does not run them.
+trait NoCaller<Way> {
+    fn holds() {}
+}
+impl<T> NoCaller<()> for T {}
+impl<T: Into<Caller>> NoCaller<u8> for T {}
+
+/// The same for a copy.
+trait NoCopy<Way> {
+    fn holds() {}
+}
+impl<T> NoCopy<()> for T {}
+impl<T: Clone> NoCopy<u8> for T {}
+
+#[test]
+fn inv_4_no_result_becomes_a_caller_or_is_used_twice() {
+    <Joiner<Invite> as NoCaller<_>>::holds();
+    <Joiner<Link> as NoCaller<_>>::holds();
+    <Joiner<Recovery> as NoCaller<_>>::holds();
+    <Joiner<Invite> as NoCopy<_>>::holds();
+    <Joiner<Link> as NoCopy<_>>::holds();
+    <Joiner<Recovery> as NoCopy<_>>::holds();
+}
+
 #[test]
 fn inv_4_the_three_results_and_the_caller_are_four_types() {
     let types = [

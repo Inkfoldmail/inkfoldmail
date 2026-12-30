@@ -13,6 +13,11 @@ use rusqlite::types::Value;
 
 use super::*;
 
+mod audit;
+mod intents;
+mod submission_keys;
+mod version;
+
 const ANNA: AccountId = AccountId([0xa1; 16]);
 const BEN: AccountId = AccountId([0xb2; 16]);
 const ANNAS: DeviceId = DeviceId([1; 16]);
@@ -41,7 +46,12 @@ impl Dir {
 
     /// Anna with two devices and Ben with one, none of them revoked.
     fn with_devices(&self) -> SystemDb {
-        let db = SystemDb::create(&self.file(), 5).unwrap();
+        self.with_devices_in(&MIGRATIONS)
+    }
+
+    /// The same in the version that this list ends at.
+    fn with_devices_in(&self, list: &[Migration<'_>]) -> SystemDb {
+        let db = SystemDb::create_with(&self.file(), 5, list).unwrap();
         let conn = lock(&db.writer);
         for (AccountId(id), login, role) in [(ANNA, "anna", "owner"), (BEN, "ben", "member")] {
             conn.execute(
@@ -101,30 +111,35 @@ fn revoked(db: &SystemDb, id: DeviceId) -> bool {
 }
 
 fn revoke(db: &SystemDb, id: DeviceId) -> Revoked {
-    db.revoke(ReusedDevice::new(id)).unwrap()
+    db.revoke(ReusedDevice::new(id), 7).unwrap()
 }
 
 #[test]
 fn the_migration_is_the_contract() {
-    assert_eq!(
-        MIGRATIONS[0].sql,
-        include_str!("../../../../spec/system.sql")
-    );
+    let contract = include_str!("../../../../spec/system.sql");
+    let second = contract.find("-- system.db, version 2").unwrap();
+    assert_eq!(MIGRATIONS.map(|file| file.version), [1, 2]);
+    assert_eq!(MIGRATIONS[0].sql, &contract[..second]);
+    assert_eq!(MIGRATIONS[1].sql, &contract[second..]);
 }
 
 #[test]
-fn a_new_database_is_logged_as_version_1_and_opening_it_again_changes_nothing() {
+fn a_new_database_is_logged_as_version_2_and_opening_it_again_changes_nothing() {
     let dir = Dir::new();
     let db = dir.with_devices();
     let before = rows(&db);
     drop(db);
     for _ in 0..2 {
-        let db = SystemDb::open(&dir.file(), 6).unwrap();
+        let db = SystemDb::open(&dir.file()).unwrap();
         assert_eq!(rows(&db), before);
-        let log: (String, i64, i64) = lock(&db.reader)
-            .query_row("SELECT * FROM migration", [], |row| row.try_into())
+        let log: String = lock(&db.reader)
+            .query_row(
+                "SELECT group_concat(db||version||':'||applied) FROM migration",
+                [],
+                |row| row.get(0),
+            )
             .unwrap();
-        assert_eq!(log, ("system".into(), 1, 5));
+        assert_eq!(log, "system1:5,system2:5");
     }
 }
 
@@ -132,7 +147,7 @@ fn a_new_database_is_logged_as_version_1_and_opening_it_again_changes_nothing() 
 fn a_missing_file_is_an_error_and_stays_missing() {
     let dir = Dir::new();
     let missing = Some(SystemError::Database(Error::NoDatabase));
-    assert_eq!(SystemDb::open(&dir.file(), 5).err(), missing);
+    assert_eq!(SystemDb::open(&dir.file()).err(), missing);
     assert_eq!(fs::read_dir(&dir.0).unwrap().count(), 0);
 }
 
@@ -154,7 +169,7 @@ fn a_file_that_is_no_system_database_is_refused_and_gets_no_tables() {
                 .unwrap()
         };
         let before = schema(&conn);
-        let refused = SystemDb::open(&dir.file(), 5).err();
+        let refused = SystemDb::open(&dir.file()).err();
         assert_eq!(refused, Some(SystemError::Database(Error::NoDatabase)));
         assert_eq!(schema(&conn), before, "{sql}");
     }
@@ -164,16 +179,20 @@ fn a_file_that_is_no_system_database_is_refused_and_gets_no_tables() {
 fn a_file_of_another_version_is_refused_and_not_changed() {
     for (sql, error) in [
         (
-            "INSERT INTO migration VALUES('system',2,5)",
+            "INSERT INTO migration VALUES('system',3,5)",
             Error::DatabaseNewer,
         ),
-        ("UPDATE migration SET version=2", Error::MigrationLog),
+        (
+            "UPDATE migration SET version=3 WHERE version=2",
+            Error::MigrationLog,
+        ),
+        ("DELETE FROM migration WHERE version=1", Error::MigrationLog),
     ] {
         let dir = Dir::new();
         let db = dir.with_devices();
         damage(&db, sql);
         let before = rows(&db);
-        let refused = SystemDb::open(&dir.file(), 5).err();
+        let refused = SystemDb::open(&dir.file()).err();
         assert_eq!(refused, Some(SystemError::Database(error)));
         assert_eq!(rows(&db), before);
     }
@@ -384,8 +403,12 @@ fn an_id_that_is_no_blob_of_16_bytes_is_counted_and_never_a_device() {
         let db = dir.with_devices();
         damage(&db, sql);
         drop(db);
-        let db = SystemDb::open(&dir.file(), 5).unwrap();
-        assert_eq!(db.damaged_ids(), Ok(count), "{sql}");
+        let db = SystemDb::open(&dir.file()).unwrap();
+        let damaged = Damaged {
+            ids: count,
+            intents: 0,
+        };
+        assert_eq!(db.damaged(), Ok(damaged), "{sql}");
         for (id, expected) in [(ANNAS, annas), (BENS, bens)] {
             let found = db.device(id).map(|device| device.is_some());
             assert_eq!(found, expected, "{sql}");
@@ -404,7 +427,7 @@ fn a_database_that_cannot_be_written_does_not_open() {
     drop(dir.with_devices());
     fs::set_permissions(dir.file(), fs::Permissions::from_mode(0o444)).unwrap();
     let may_write = fs::OpenOptions::new().write(true).open(dir.file()).is_ok();
-    match SystemDb::open(&dir.file(), 5) {
+    match SystemDb::open(&dir.file()) {
         Ok(db) => {
             assert!(may_write, "opened, and cannot revoke");
             assert_eq!(revoke(&db, ANNAS), Revoked::Now);
@@ -423,11 +446,11 @@ fn a_database_whose_wal_cannot_be_written_does_not_open() {
     let set_mode = |mode| fs::set_permissions(dir.file(), fs::Permissions::from_mode(mode));
     set_mode(0o444).unwrap();
     let may_write = fs::OpenOptions::new().write(true).open(dir.file()).is_ok();
-    assert_eq!(SystemDb::open(&dir.file(), 5).is_ok(), may_write);
+    assert_eq!(SystemDb::open(&dir.file()).is_ok(), may_write);
     set_mode(0o644).unwrap();
     // Twice: a restart does not help.
     for expected in [Revoked::Now, Revoked::Already] {
-        match SystemDb::open(&dir.file(), 5) {
+        match SystemDb::open(&dir.file()) {
             Ok(db) => {
                 assert!(may_write, "opened, and cannot revoke");
                 assert_eq!(revoke(&db, ANNAS), expected);
@@ -449,7 +472,7 @@ fn what_stands_in_the_log_is_settled_by_open_also_beside_an_idle_connection() {
     assert_eq!(revoke(&first, ANNAS), Revoked::Now);
     assert!(log_length(&dir) > 0);
 
-    let second = SystemDb::open(&dir.file(), 5).unwrap();
+    let second = SystemDb::open(&dir.file()).unwrap();
     assert_eq!(log_length(&dir), 0);
     assert_eq!(revoke(&second, ANNAS), Revoked::Already);
     // The first goes on as before, and each sees what the other writes.
@@ -470,10 +493,10 @@ fn a_log_that_cannot_be_settled_is_an_error_of_open() {
         .unwrap();
     let code = ffi::SQLITE_BUSY;
     let busy = Some(SystemError::Database(Error::Sqlite { code }));
-    assert_eq!(SystemDb::open(&dir.file(), 5).err(), busy);
+    assert_eq!(SystemDb::open(&dir.file()).err(), busy);
 
     reader.execute_batch("COMMIT").unwrap();
-    let again = SystemDb::open(&dir.file(), 5).unwrap();
+    let again = SystemDb::open(&dir.file()).unwrap();
     assert_eq!(revoke(&again, ANNAS), Revoked::Already);
 }
 
@@ -482,7 +505,7 @@ fn a_log_that_cannot_be_settled_is_an_error_of_open() {
 fn a_database_syncs_each_commit() {
     let dir = Dir::new();
     let made = SystemDb::create(&dir.file(), 5).unwrap();
-    let opened = SystemDb::open(&dir.file(), 5).unwrap();
+    let opened = SystemDb::open(&dir.file()).unwrap();
     for db in [&made, &opened] {
         let value: i64 = lock(&db.writer)
             .pragma_query_value(None, "synchronous", |row| row.get(0))
@@ -498,7 +521,7 @@ fn a_lookup_does_not_wait_for_a_revoke() {
     let db = dir.with_devices();
     let mut seen = Vec::new();
     std::thread::scope(|scope| {
-        db.revoke_in_steps(ReusedDevice::new(ANNAS), &mut || {
+        db.revoke_in_steps(ReusedDevice::new(ANNAS), 7, &mut || {
             let (answer, answered) = std::sync::mpsc::channel();
             let db = &db;
             scope.spawn(move || answer.send(revoked(db, ANNAS)));
@@ -507,7 +530,7 @@ fn a_lookup_does_not_wait_for_a_revoke() {
         })
         .unwrap();
     });
-    assert_eq!(seen, [Ok(false), Ok(false), Ok(true)]);
+    assert_eq!(seen, [Ok(false), Ok(false), Ok(false), Ok(true)]);
 }
 
 #[test]
@@ -528,7 +551,7 @@ fn revoking_changes_one_flag_once_and_is_seen_at_once() {
     let dir = Dir::new();
     let db = dir.with_devices();
     // Another connection to the same file, which has read it before.
-    let other = SystemDb::open(&dir.file(), 5).unwrap();
+    let other = SystemDb::open(&dir.file()).unwrap();
     assert!(!revoked(&db, ANNAS) && !revoked(&other, ANNAS));
     let mut expected = rows(&db);
 
@@ -551,7 +574,7 @@ fn revoking_changes_one_flag_once_and_is_seen_at_once() {
 fn of_two_revokes_at_once_one_is_the_first() {
     let dir = Dir::new();
     let db = dir.with_devices();
-    let other = SystemDb::open(&dir.file(), 5).unwrap();
+    let other = SystemDb::open(&dir.file()).unwrap();
     // Over one value, where the lock of the writer orders them, and over two, where `SQLite` does.
     for second in [&db, &other] {
         for _ in 0..50 {
@@ -583,7 +606,7 @@ fn a_revoke_that_cannot_write_is_an_error_and_works_later() {
     lock(&db.writer).busy_timeout(Duration::ZERO).unwrap();
     let other = crate::open_database(&dir.file()).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
-    let busy = db.revoke(ReusedDevice::new(ANNAS));
+    let busy = db.revoke(ReusedDevice::new(ANNAS), 7);
     let code = ffi::SQLITE_BUSY;
     assert_eq!(busy, Err(SystemError::Database(Error::Sqlite { code })));
     // A reader does not wait for the writer.
@@ -605,7 +628,7 @@ fn a_revoke_whose_commit_fails_is_an_error_and_works_later() {
         .unwrap();
     let before = rows(&db);
     let code = ffi::SQLITE_CONSTRAINT_FOREIGNKEY;
-    let failed = db.revoke(ReusedDevice::new(ANNAS));
+    let failed = db.revoke(ReusedDevice::new(ANNAS), 7);
     assert_eq!(failed, Err(SystemError::Database(Error::Sqlite { code })));
     assert_eq!(rows(&db), before);
     lock(&db.writer)
@@ -625,8 +648,8 @@ fn a_crash_before_the_commit_revokes_nothing_and_one_after_it_does() {
     if let Ok(value) = std::env::var(CHILD) {
         let (step, dir) = value.split_once(':').unwrap();
         let mut left: usize = step.parse().unwrap();
-        let db = SystemDb::open(&PathBuf::from(dir).join("system.db"), 5).unwrap();
-        db.revoke_in_steps(ReusedDevice::new(ANNAS), &mut || {
+        let db = SystemDb::open(&PathBuf::from(dir).join("system.db")).unwrap();
+        db.revoke_in_steps(ReusedDevice::new(ANNAS), 7, &mut || {
             if left == 0 {
                 std::process::abort();
             }
@@ -635,8 +658,8 @@ fn a_crash_before_the_commit_revokes_nothing_and_one_after_it_does() {
         .unwrap();
         return;
     }
-    // In the transaction, after the change, after the commit; the last child comes to its end.
-    for (step, is_revoked) in [false, false, true, true].into_iter().enumerate() {
+    // In the transaction, after the change, after the entry, after the commit; the last child comes to its end.
+    for (step, is_revoked) in [false, false, false, true, true].into_iter().enumerate() {
         let dir = Dir::new();
         let db = dir.with_devices();
         let mut expected = rows(&db);
@@ -650,7 +673,7 @@ fn a_crash_before_the_commit_revokes_nothing_and_one_after_it_does() {
             .env(CHILD, format!("{step}:{}", dir.0.to_str().unwrap()))
             .output()
             .unwrap();
-        if step == 3 {
+        if step == 4 {
             assert!(child.status.success(), "{child:?}");
             assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
         } else {
@@ -658,14 +681,16 @@ fn a_crash_before_the_commit_revokes_nothing_and_one_after_it_does() {
         }
 
         // The change of a process that died after its commit stands only in the log until then.
-        assert_eq!(log_length(&dir) > 0, step == 2, "step {step}");
-        let db = SystemDb::open(&dir.file(), 5).unwrap();
+        assert_eq!(log_length(&dir) > 0, step == 3, "step {step}");
+        let db = SystemDb::open(&dir.file()).unwrap();
         assert_eq!(log_length(&dir), 0, "step {step}");
         expected[2][3] = Value::Integer(is_revoked.into());
         assert_eq!(rows(&db), expected, "step {step}");
         assert_eq!(revoked(&db, ANNAS), is_revoked, "step {step}");
+        assert_eq!(audit::entries(&db), i64::from(is_revoked), "step {step}");
         let again = [Revoked::Now, Revoked::Already][usize::from(is_revoked)];
         assert_eq!(revoke(&db, ANNAS), again, "step {step}");
+        assert_eq!(audit::entries(&db), 1, "step {step}");
     }
 }
 
@@ -676,7 +701,7 @@ fn inv_7_an_error_shows_no_path_and_no_value() {
     let db = dir.with_devices();
     damage(&db, "UPDATE account SET state='canary-4711'");
     for error in [
-        SystemDb::open(&marked, 5).err().unwrap(),
+        SystemDb::open(&marked).err().unwrap(),
         db.device(ANNAS).err().unwrap(),
     ] {
         let shown = format!("{error} {error:?}");
@@ -714,7 +739,7 @@ fn the_cost_of_the_calls() {
     }
     drop(db);
     let start = std::time::Instant::now();
-    let db = SystemDb::open(&dir.file(), 5).unwrap();
+    let db = SystemDb::open(&dir.file()).unwrap();
     println!("open: {:?}", start.elapsed());
     let start = std::time::Instant::now();
     for n in 4..1004 {
@@ -760,7 +785,7 @@ fn a_look_at_a_closed_database_gives_its_version_and_damage() {
     let db = dir.with_devices();
     drop(db);
     let healthy = Look {
-        version: 1,
+        version: 2,
         damaged_ids: 0,
     };
     assert_eq!(look_and_compare(&dir), Ok(healthy));
@@ -770,7 +795,7 @@ fn a_look_at_a_closed_database_gives_its_version_and_damage() {
         assert_eq!(look_and_compare(&dir), Ok(healthy), "{name}");
         fs::remove_file(dir.0.join(name)).unwrap();
     }
-    let db = SystemDb::open(&dir.file(), 5).unwrap();
+    let db = SystemDb::open(&dir.file()).unwrap();
     damage(&db, DAMAGE);
     drop(db);
     let damaged = Look {
@@ -795,7 +820,7 @@ fn a_look_beside_a_running_or_killed_writer_reads_the_log_and_changes_nothing() 
     const WRITER: &str = "SYSTEM_LOOK_WRITER";
     if let Ok(path) = std::env::var(WRITER) {
         let dir = PathBuf::from(path);
-        let db = SystemDb::open(&dir.join("system.db"), 5).unwrap();
+        let db = SystemDb::open(&dir.join("system.db")).unwrap();
         damage(&db, DAMAGE);
         println!("ready");
         // Until the parent kills it.
@@ -821,7 +846,7 @@ fn a_look_beside_a_running_or_killed_writer_reads_the_log_and_changes_nothing() 
     child.kill().unwrap();
     child.wait().unwrap();
     let damaged = Look {
-        version: 1,
+        version: 2,
         damaged_ids: 1,
     };
     assert_eq!(running, Some(Ok(damaged)));
@@ -845,7 +870,7 @@ fn a_look_while_the_vault_starts_looks_again() {
     let mut started = None;
     let found = look_in_steps(&dir.file(), &mut || {
         started.get_or_insert_with(|| {
-            let db = SystemDb::open(&dir.file(), 5).unwrap();
+            let db = SystemDb::open(&dir.file()).unwrap();
             damage(&db, DAMAGE);
             db
         });
@@ -876,7 +901,7 @@ fn a_look_while_the_vault_commits_answers_at_the_first_try() {
         assert!(log_length(&dir) > before, "the files changed");
     });
     let healthy = Look {
-        version: 1,
+        version: 2,
         damaged_ids: 0,
     };
     assert_eq!((found, tries), (Ok(healthy), 1));
@@ -914,7 +939,7 @@ fn a_look_at_what_is_no_whole_system_database_says_why() {
             SystemError::OtherDatabase,
         ),
         (
-            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 2)",
+            "CREATE TABLE migration(db, version); INSERT INTO migration VALUES('system', 1), ('system', 2), ('system', 3)",
             Error::DatabaseNewer.into(),
         ),
         (
@@ -963,8 +988,8 @@ fn a_database_whose_creation_was_killed_holds_nothing_until_the_commit() {
         .unwrap();
         return;
     }
-    // Before the transaction, after its SQL, after its row in the log, after the commit.
-    for step in 0..4 {
+    // For each version: before the transaction, after its SQL, after its row in the log, after the commit.
+    for step in 0..8 {
         let dir = Dir::new();
         let child = Command::new(std::env::current_exe().unwrap())
             .args([
@@ -975,13 +1000,16 @@ fn a_database_whose_creation_was_killed_holds_nothing_until_the_commit() {
             .output()
             .unwrap();
         assert_eq!(child.status.signal(), Some(6), "{child:?}");
-        let expected = if step == 3 {
+        let made = |version| {
             Ok(Look {
-                version: 1,
+                version,
                 damaged_ids: 0,
             })
-        } else {
-            Err(Error::NoDatabase.into())
+        };
+        let expected = match step {
+            0..3 => Err(Error::NoDatabase.into()),
+            3..7 => made(1),
+            _ => made(2),
         };
         assert_eq!(look_and_compare(&dir), expected, "step {step}");
     }

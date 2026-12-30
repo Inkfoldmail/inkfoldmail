@@ -165,7 +165,10 @@ pub(crate) fn commit_one(mut entry: Unstored<'_>) -> Result<(), Error> {
         }
         return Err(refuse(spool, entry.fail(error)));
     }
-    spool.sync_dir(Dir::Ready)
+    spool.sync_dir(Dir::Ready)?;
+    // Until this returns a power cut can bring the name in `tmp` back, and the next start would remove it. Where
+    // two names are a file with one link, that frees the stored record (SCR-090).
+    spool.sync_dir(Dir::Tmp)
 }
 
 /// Undoes a store whose list may be there and whose first `renamed` records are in `ready`. Returns what the

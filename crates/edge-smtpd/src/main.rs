@@ -16,6 +16,11 @@ mod admission;
 mod authentication;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "card T12c4 calls the classifier in a session")
+)]
+mod classifier;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod envelope;

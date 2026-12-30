@@ -5,11 +5,14 @@
 //! Three steps: `parse` makes `Options` of the arguments, `gather` asks DNS for the `Facts`, and `judge`
 //! makes one `Line` for each check. Only `gather` asks anything. A fact that is missing is a value, so that
 //! a check that was not made cannot look like one that passed.
+//!
+//! `inkfoldmail doctor --data <dir>` looks at the vault's files instead (card T44d1, module `vault_files`).
 
 mod facts;
 mod options;
 mod report;
 mod sandbox;
+mod vault_files;
 
 #[cfg(test)]
 mod tests;
@@ -35,6 +38,10 @@ fn main() -> ExitCode {
                 })
             });
             settle(result, &mut errors)
+        }
+        Ok(Command::Vault(data)) => {
+            let result = vault_files::doctor(&data, &mut std::io::stdout().lock());
+            settle(result.map_err(Into::into), &mut errors)
         }
         Ok(Command::Init) => settle(
             Err("inkfoldmail: init is not built yet".into()),

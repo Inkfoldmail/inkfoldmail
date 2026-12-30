@@ -6,6 +6,7 @@ use std::collections::BTreeSet;
 use std::fs::{self, File, Permissions};
 use std::io::{ErrorKind, Read, Write};
 use std::net::Shutdown;
+use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -199,6 +200,11 @@ impl Place {
     fn start(&self, program: &str) -> Program<'_> {
         let log = format!("log-{}", self.started.fetch_add(1, SeqCst));
         let log = self.root.join(log);
+        let file = File::create(&log).unwrap();
+        self.start_into(program, log, file)
+    }
+
+    fn start_into(&self, program: &str, log: PathBuf, stderr: File) -> Program<'_> {
         let (_, module) = module_path!().split_once("::").unwrap();
         let child = Command::new(std::env::current_exe().unwrap())
             .args([&*format!("{module}::the_program"), "--exact", "--nocapture"])
@@ -207,7 +213,7 @@ impl Place {
             .stdin(Stdio::null())
             .stdout(Stdio::null())
             // No pipe: another child could inherit it.
-            .stderr(File::create(&log).unwrap())
+            .stderr(stderr)
             .spawn()
             .unwrap();
         Program {
@@ -330,14 +336,50 @@ impl Drop for Program<'_> {
     }
 }
 
-/// Sends, says that nothing more comes, and gives all that is heard until the end.
-fn hand_over(mut stream: UnixStream, message: &[u8]) -> Vec<u8> {
+/// A pipe that takes not one byte more. The first end gives what is in it and does not wait.
+fn full_pipe() -> (File, File) {
+    let (out, into) = io::pipe().unwrap();
+    // Only a socket has the call that turns the waiting off and on, and it works on every descriptor.
+    let [out, into] = [OwnedFd::from(out), OwnedFd::from(into)]
+        .map(|end| (UnixStream::from(end.try_clone().unwrap()), File::from(end)));
+    out.0.set_nonblocking(true).unwrap();
+    into.0.set_nonblocking(true).unwrap();
+    // Byte by byte: a longer write is refused while there is still some room.
+    while (&into.1).write(b".").is_ok() {}
+    into.0.set_nonblocking(false).unwrap();
+    (out.1, into.1)
+}
+
+/// The program never got a byte into the pipe, so it ended with all of its lines still waiting.
+fn is_still_full(mut pipe: File) {
+    let mut held = Vec::new();
+    // It ends with `WouldBlock`, because this side has an end to write into.
+    pipe.read_to_end(&mut held).ok();
+    assert!(!held.is_empty() && held.iter().all(|byte| *byte == b'.'));
+}
+
+/// Sends, says that nothing more comes, and gives all that is heard until the end, which has to come.
+fn hand_over(stream: UnixStream, message: &[u8]) -> Vec<u8> {
+    let (heard, ended) = try_hand_over(stream, message, GUARD);
+    assert!(ended, "no end of the connection, heard {heard:?}");
+    heard
+}
+
+/// Also says whether the end came. If nothing at all comes for `limit`, it did not.
+fn try_hand_over(mut stream: UnixStream, message: &[u8], limit: Duration) -> (Vec<u8>, bool) {
+    let limited = stream.set_read_timeout(Some(limit));
+    if limited.is_err() {
+        // The other side can be gone already. Then the end is there, and the read must not have to wait for it.
+        stream.set_nonblocking(true).unwrap();
+    }
     // The program can be gone in the middle of it.
     stream.write_all(message).ok();
     stream.shutdown(Shutdown::Write).ok();
     let mut heard = Vec::new();
-    stream.read_to_end(&mut heard).ok();
-    heard
+    let read = stream.read_to_end(&mut heard);
+    let ended = !read.is_err_and(|error| error.kind() == ErrorKind::WouldBlock);
+    assert!(ended || limited.is_ok(), "no end, and {limited:?}");
+    (heard, ended)
 }
 
 fn delivery(number: u16) -> [u8; 16] {
@@ -418,6 +460,9 @@ fn inv_7_a_second_start_is_refused_while_the_first_one_serves() {
 
 /// Kills the program while sessions hand over messages. What was answered is there after the next start. A killed process
 /// loses nothing that it has written, so this shows nothing about a power cut.
+///
+/// On some platforms a connection made while the listener is closing may get no end. So one that was made after the kill
+/// may stay without it, and one that was open before must end within [`GUARD`].
 #[test]
 fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
     const ROUNDS: u32 = 20;
@@ -428,12 +473,20 @@ fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
         let mut program = place.start("run");
         drop(program.connect());
         let before = stored.lock().unwrap().len();
+        let killing = AtomicBool::new(false);
         thread::scope(|scope| {
             for _ in 0..4 {
                 scope.spawn(|| {
                     while let Ok(stream) = UnixStream::connect(place.root.join("s")) {
+                        let late = killing.load(SeqCst);
                         let number = numbers.fetch_add(1, SeqCst);
-                        if hand_over(stream, &message(number)) == STORED {
+                        let limit = if late { SLOW } else { GUARD };
+                        let (heard, ended) = try_hand_over(stream, &message(number), limit);
+                        assert!(
+                            ended || late,
+                            "no end of a connection that was open before the kill"
+                        );
+                        if heard == STORED {
                             stored.lock().unwrap().insert(number);
                         }
                     }
@@ -445,6 +498,7 @@ fn a_start_after_a_kill_works_and_has_every_message_that_was_answered() {
                 thread::sleep(MS);
             }
             thread::sleep(3 * MS * round);
+            killing.store(true, SeqCst);
             program.kill();
         });
         // Not inside the scope: a panic there would wait for the sessions, and they end only with the program.
@@ -586,6 +640,30 @@ fn inv_7_a_stopped_spool_always_ends_the_process_with_its_line_in_the_log() {
             });
         }
     });
+}
+
+#[test]
+fn a_stopped_spool_ends_the_process_while_its_log_is_stuck() {
+    let place = Place::new();
+    let (pipe, full) = full_pipe();
+    let mut program = place.start_into("run", PathBuf::new(), full);
+    program.stop_the_spool();
+    assert_eq!(program.end(), Some(1));
+    is_still_full(pipe);
+    place.works();
+}
+
+#[test]
+fn a_planned_stop_ends_the_process_while_its_log_is_stuck() {
+    let place = Place::new();
+    let (pipe, full) = full_pipe();
+    let mut program = place.start_into("run", PathBuf::new(), full);
+    assert_eq!(program.hand_over(&message(1)), STORED);
+    assert_eq!(program.quit(), Some(0));
+    is_still_full(pipe);
+    assert_eq!(place.files("ready").len(), 1);
+    place.remove("quit");
+    place.works();
 }
 
 #[test]

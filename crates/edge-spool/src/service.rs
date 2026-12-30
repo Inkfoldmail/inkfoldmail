@@ -18,7 +18,7 @@ use tokio::select;
 use tokio::time::sleep;
 
 use crate::receive::{self, Ended, listen};
-use crate::stop::{Stop, end_process};
+use crate::stop::{Stop, end_process, exit};
 use crate::store::{Files, Store};
 
 /// How often [`run`] looks for a call that hangs.
@@ -60,7 +60,7 @@ pub fn run(
 pub fn finish(end: End) -> ! {
     match end {
         End::NotStarted | End::Stopped => end_process(),
-        End::Quit => std::process::exit(0),
+        End::Quit => exit(0),
     }
 }
 
@@ -197,7 +197,7 @@ async fn watch(calls: &Calls, slow_call: Duration, look: Duration) -> Infallible
 
 /// When each call into the spool that still runs began. The key is a running number.
 #[derive(Default)]
-struct Calls(Mutex<BTreeMap<u64, Instant>>);
+pub struct Calls(Mutex<BTreeMap<u64, Instant>>);
 
 impl Calls {
     /// Nothing panics while it is locked, and a count is better than none.
@@ -205,7 +205,7 @@ impl Calls {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn time<T>(&self, call: impl FnOnce() -> T) -> T {
+    pub fn time<T>(&self, call: impl FnOnce() -> T) -> T {
         /// Ends the call also if it panics.
         struct Running<'a>(&'a Calls, u64);
 
@@ -224,7 +224,7 @@ impl Calls {
     }
 
     /// The number of the calls that have taken longer, and the time of the oldest.
-    fn longer_than(&self, limit: Duration) -> (usize, Duration) {
+    pub fn longer_than(&self, limit: Duration) -> (usize, Duration) {
         let running = self.running();
         let times = running.values().map(Instant::elapsed);
         let long = times.filter(|time| *time > limit);

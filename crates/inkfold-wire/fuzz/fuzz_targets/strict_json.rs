@@ -4,21 +4,21 @@
 //! common forms, errors and objects of SCR-061. What is read must come back the same after it is written, and
 //! no error may leave more budget than there was. As the arguments of a call, the bytes must give what they
 //! give alone. As a bare text, what one of the string types takes must be the text that it writes. The bytes
-//! are read as a whole request too, and its arguments into the types of SCR-061, and as the two objects of
-//! SCR-060.
+//! are read as a whole request too, and its arguments into the types of SCR-061, as the two objects of
+//! SCR-060, and as the messages of the WebSocket.
 
 use std::collections::BTreeMap;
 
 use inkfold_wire::{
     AccountId, AliasGet, AliasGetAnswer, AliasSet, AliasSetAnswer, AnyId, Arguments, BlobId,
-    Budget, Bytes, BytesBetween, Changes, ChangesArgs, CreationId, DeviceGet, DeviceGetAnswer,
+    Budget, Bytes, BytesBetween, Changes, ChangesArgs, ClientMessage, CreationId, DeviceGet, DeviceGetAnswer,
     DeviceId, DeviceRenewCert, DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer, DeviceSet,
     DeviceSetAnswer, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
     EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer, GetAnswerWithState,
     Given, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet, KeySetAnswer,
     MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet, MailboxSetAnswer, MethodError, Problem,
     PushGet, PushGetAnswer, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer, Request, Session,
-    SetError, Singleton, State, SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet,
+    SetError, Singleton, State, StateChange, SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet,
     SubmissionSetAnswer, ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null, read, write,
 };
 use libfuzzer_sys::fuzz_target;
@@ -198,6 +198,8 @@ fuzz_target!(|input: &[u8]| {
     check::<Texts>(input);
     check::<Problem>(input);
     check::<Session>(input);
+    check::<ClientMessage>(input);
+    check::<StateChange>(input);
     for_each_form!(check_both_ways(input));
     if let Ok(request) = read::<Request>(input, &mut BUDGET.clone()) {
         // The first few: each is read anew for each type.

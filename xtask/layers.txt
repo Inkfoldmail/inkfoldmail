@@ -123,6 +123,8 @@ dev-allow vault-auth opaque-ke sha2
 allow vault-core hyper inkfold-obs sha2 tokio
 # Card T20c3: the text forms of an account id and a blob id.
 allow vault-core inkfold-wire
+# Card T20b, for its tests.
+dev-allow vault-core proptest
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

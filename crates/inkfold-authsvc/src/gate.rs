@@ -22,6 +22,7 @@ use crate::opaque::{
 use crate::proofs::{AccountProofs, NoRandomness, Nonce, Proofs, Settings};
 use crate::tokens::{InvalidToken, Judgment, Origin, Pair, Refreshed, TokenHash};
 
+pub mod joining;
 #[cfg(test)]
 mod tests;
 

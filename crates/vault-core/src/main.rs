@@ -1,13 +1,13 @@
 #![forbid(unsafe_code)]
 //! The `vault-core` binary (spec B4). The order and the limits of an upload, a download (card T20a), and the HTTP
-//! connection with its refusals (card T20c1) and its bodies in memory (card T20c2) are built, and nothing calls
-//! them yet: the process refuses to run until it can verify a signed configuration (INV-8).
+//! connection with its refusals (card T20c1), its bodies in memory (card T20c2) and its uploads and downloads (card T20c3) are
+//! built, and nothing calls them yet: the process refuses to run until it can verify a signed configuration (INV-8).
 
 use std::process::ExitCode;
 
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "card T20c serves the first download")
+    expect(dead_code, reason = "card T20d starts what calls it")
 )]
 mod download;
 #[cfg(test)]
@@ -25,15 +25,12 @@ mod http;
     expect(dead_code, reason = "uploads and the API take their places here")
 )]
 mod places;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "card T20c puts the real door and store behind it")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T16c has the real store"))]
 mod ports;
 mod sandbox;
 #[cfg_attr(
     not(test),
-    expect(dead_code, reason = "card T20c serves the first upload")
+    expect(dead_code, reason = "card T20d starts what calls it")
 )]
 mod upload;
 

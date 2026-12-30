@@ -3,10 +3,10 @@
 - Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer.
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
-- Spec sections changed: B1.2 (INV-4, one sentence), B5.5 (`system.db` version 3, `auth.db` version 1; the SQL of `account.db` is SCR-081's), B5.7 ("Invites and enrolment"), B5.10 ("Invites"), B6.2 (three labels), B6.10 (two objects); SCR-060, decision 6, and what a login answers for an account that is not active; **SCR-061, section 9** (four members more in `Key/get`, one of them in `Key/set`; `wrappedArks` closed there); SCR-064 (five frames, two limits, one code); SCR-072, **proposed** (two actions of the audit log)
+- Spec sections changed: B1.2 (INV-4, one sentence), B5.5 (`system.db` version 3, `auth.db` version 1; the SQL of `account.db` is SCR-081's), B5.7 ("Invites and enrolment"), B5.10 ("Invites"), B6.2 (three labels), B6.10 (two objects); SCR-060, decision 6, and what a login answers for an account that is not active; **SCR-061, section 9** (four members more in `Key/get`, one of them in `Key/set`; `wrappedArks` closed there); SCR-064 (five frames, two limits, one code); SCR-072, accepted in part (two actions of the audit log)
 - Protected parts touched: **INV-4** (new words; SCR-082 adds a sentence of its own to the same invariant); B0.9, B6.1 to B6.8 (labels, one derivation). INV-3, INV-11 and INV-12 are applied and not changed. **The rule of `CLAUDE.md` "no account-scoped code writes `system.db`" gets an exception by the CEO's answer of 2026-12-29 to question C of SCR-072** (decision 7)
 - Human review needed: the CTO's, done (see the status). **INV-4: the exact words are below; the CTO has accepted them under the delegation, and the CEO is told, not asked. Not reviewed by a cryptographer** (B6.9 names "the trust-on-first-use step at enrolment"). For disposable test keys only
-- Sources: B2, B5.5, B5.7, B5.10, B5.11; the CEO's directive of 2026-12-28 (R-06, R-36); SCR-007 part 1; SCR-045, 060 to 064; SCR-069; the CTO's rulings on the login cards and on the web app; SCR-082 (accepted by the CTO on 2026-12-29, pull request 117); SCR-072 and 073 (**proposed**, pull request 124); `spec/crypto.md`, O-07 and O-28; findings R-35 and AF-18; ADR-001, 009, 013, 014, 016 and 017 (all **proposed**)
+- Sources: B2, B5.5, B5.7, B5.10, B5.11; the CEO's directive of 2026-12-28 (R-06, R-36); SCR-007 part 1; SCR-045, 060 to 064; SCR-069; the CTO's rulings on the login cards and on the web app; SCR-082 (accepted by the CTO on 2026-12-29, pull request 117); SCR-072 and 073 (both accepted **in part** by the CTO on 2026-12-29; their status lines say what is not in force); `spec/crypto.md`, O-07 and O-28; findings R-35 and AF-18; ADR-001, 009, 013, 014, 016 and 017 (all **proposed**)
 
 *Quoted* is from the source named. *Run*: by `scr/069-device-list-bytes.py`, which has the examples of SCR-069 to 071. *Worked out*, *judgment*, *recalled* are what they say.
 
@@ -245,7 +245,7 @@ The edge's half (the grant, the pin, the receipt: SCR-004, ADR-001 and ADR-013);
 3. `wrappedArks`, `wrappedMek`, `wrappedThreadHmac` and `wrappedAik` are closed in `Key/set` for V1; `wrappedOpenpgp` needs a token from a login (with SCR-081). This request amends SCR-061.
 4. The table `recovery_key` and the four wrapped keys: yes. `auth.db` and `account.db` stay at version 1. `signed_device_list` is `NOT NULL` (SCR-081, change 1).
 5. One lock for each account in `vault-core` (SCR-071, decision 5). It binds T47.
-6. The app's side goes into `inkfold-client` (SCR-067, **proposed**), as cards of T51. No new crate.
+6. The app's side goes into `inkfold-client` (SCR-067, accepted), as cards of T51. No new crate.
 7. **An account begins in an installed app or in the command-line client.** Told to the CEO.
 8. `vault-core` may make an `AuthContext` from a verified invite (decision 5; ruled with SCR-081).
 9. **No real account before the recovery calls (T37g) are on `main`.**
@@ -259,7 +259,7 @@ Not ruled one by one, and written here as recommended: the key from the header a
 
 ## The CEO's answer (2026-12-29)
 
-Question C of SCR-072. The CTO asked: "may a member's own actions (stop an alias, block a device, set up a first device, approve another, recover) write to the server's shared database? I recommend yes." The CEO's answer, whole, to this and to a question on the web page: "stay signed in like gmail, and yes to the shared database" (the row for `docs/company/decisions.md` is in pull request 124).
+Question C of SCR-072. The CTO asked: "may a member's own actions (stop an alias, block a device, set up a first device, approve another, recover) write to the server's shared database? I recommend yes." The CEO's answer, whole, to this and to a question on the web page: "stay signed in like gmail, and yes to the shared database" (its row is in `docs/company/decisions.md`).
 
 *The CTO's reading, not the CEO's words:* the writes go through narrow, named functions that only `vault-core` makes, and only for the member's own account; and "set up a first device" covers the writes of an invited person: the first device, `aik_pub`, the used invite and `activate`. The rule in `CLAUDE.md` changes by a pull request of its own.
 

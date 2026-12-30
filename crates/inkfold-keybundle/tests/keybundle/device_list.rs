@@ -426,14 +426,16 @@ fn an_id_in_both_lists_is_refused() {
 
 #[test]
 fn a_kind_that_is_not_listed_is_refused() {
-    let list = version_1();
+    // Beside an app, or the list would be refused for having none.
+    let app = lp(&item(&version_1().devices[0]));
+    let second = device(0x30, 0xA2, 7, Kind::App);
     for (kind, expected) in [
         (0, Some(ReadError::Malformed)),
         (1, None),
         (4, Some(ReadError::Malformed)),
         (0xFF, Some(ReadError::Malformed)),
     ] {
-        let bytes = with_field(2, lp(&raw_item(&list.devices[0], &[kind])));
+        let bytes = with_field(2, [&app[..], &lp(&raw_item(&second, &[kind]))].concat());
         assert_eq!(refusal(&bytes), expected, "kind {kind}");
     }
 }

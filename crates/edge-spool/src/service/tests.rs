@@ -15,8 +15,8 @@ use std::sync::atomic::{AtomicU16, AtomicUsize};
 use std::thread;
 
 use inkfold_evp::{
-    Ack, Budget, Deliver, DeliverPiece, EdgeSig, EdgeToVault, LARGEST_FRAME, LARGEST_PIECE,
-    LARGEST_RECORD, PROTO, Piece, Record, SessionToSpool, Uuid, VaultToEdge, Welcome,
+    Ack, Budget, Deliver, DeliverPiece, EdgeSig, EdgeToVault, LARGEST_FRAME, LARGEST_PIECE, PROTO,
+    Piece, Record, SessionToSpool, Uuid, VaultToEdge, Welcome,
 };
 use inkfold_spool::Name;
 use tokio::net::TcpStream;
@@ -105,7 +105,7 @@ fn the_program() {
             run(self::settings(&root), socket, vault, std::future::ready(()))
         }
         "slow" => {
-            settings.slow_call = MS;
+            settings.slow_call = Duration::ZERO;
             let pace = Pace { look: MS, ..PACE };
             run_with(settings, Files, pace, socket, vault, quit)
         }
@@ -1181,12 +1181,11 @@ fn a_blocking_step_that_hangs_does_not_hold_up_the_end() {
 }
 
 /// The port and `watch` have the same `Calls`. The second start stores nothing, so the calls that take too long are
-/// those of the link: they read the largest record there is, and 1 ms is too long.
+/// those of the link. Every call is too long there, and a look each millisecond meets one that reads 16 MiB.
 #[test]
 fn the_calls_of_the_link_are_watched() {
     let place = Place::new();
-    let len = u32::try_from(LARGEST_RECORD).unwrap();
-    let (message, frames) = patterned(1, [0, 0, len, 0]);
+    let (message, frames) = patterned(1, [0, 0, 1 << 24, 0]);
     let mut program = place.start("run");
     assert_eq!(program.hand_over(&message), STORED);
     assert_eq!(program.quit(), Some(0));

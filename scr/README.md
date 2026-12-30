@@ -57,6 +57,8 @@ Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 
 [SCR-073](073-admin-methods.md) (B5.10, B5.6, B2.1, INV-11: the administration methods) is accepted by the CTO under the CEO's delegation on 2026-12-29. It replaces the key of the authorisation table in SCR-061, section 15. What rests on question B (revoking another account's devices, stopping its addresses) is not in force: asked of the CEO, not answered.
 
+[SCR-090](090-spool-sync-tmp-for-one-record.md) (B5.3: a message with one record syncs `tmp` too before `250`) is accepted by the CTO under the CEO's delegation on 2026-12-29.
+
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.
 

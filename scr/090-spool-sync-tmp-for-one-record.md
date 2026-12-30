@@ -1,6 +1,6 @@
 # SCR-090: A message with one record syncs `tmp` too before `250`
 
-- Status: proposed. The code in the same pull request is built on it as a working reading (the CTO's ruling of 2026-12-29). Both are accepted and merged only after a Fable 5.2 check of the request and the code together. `spec/SPEC.md` is not edited here
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check of the request and the code together. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.3, "Write order", in the texts that SCR-042 (change 2 and change 3) and SCR-050 gave it
@@ -14,7 +14,7 @@ marks an opinion.
 ## Summary
 
 After the rename of a single record only `ready` is synced, so a power cut can bring its name in `tmp` back beside the one in
-`ready`. The next start removes the name in `tmp`. On a file system that then has two names on a file with one link, that frees
+`ready`. The next start removes the name in `tmp`. Where the two names are one file with one link, that frees
 an accepted record. This request adds a sync of `tmp` before the `250`, as a message with several records has already.
 
 ## The finding
@@ -79,8 +79,8 @@ stores at the same time wait for it too; that was not measured. It says nothing 
 - **Now** (SCR-042, change 3): "Two names that survive are two links to one file."
 - **Proposed**, after it:
 
-> On some file systems two surviving names can be one file with one link, so that removing one name frees it. A start loses no message there
-> that was answered with `250`.
+> Where two surviving names are one file with one link, so that removing one name frees it, a start loses no message that was answered
+> with `250`.
 
 - **What it covers:** accepted messages only. The tests pin it for a store of one record and of two. A power cut before the `250` can still leave both names, and the start then leaves
   a name in `ready` without its bytes. Its sender got no `250`. The check before sending refuses such a file as damaged and keeps it,
@@ -119,7 +119,7 @@ SCR-050 has the spool sync `tmp` outside a start already.
 
 ## Effects elsewhere
 
-To be edited when this is accepted, and not edited here:
+To be edited by a documents pull request, and not edited here:
 
 - Card T14, line 109 (the order of a store: `tmp` is synced after `ready`), line 140 (change 3), line 520 ("the number of syncs for a record (3)") and line 660
   (the tests on the number of syncs "pass with no other change": two of them change here).
@@ -144,8 +144,6 @@ None for this change. Whether a file system without a journal is refused or only
 
 ## Row for the decisions log
 
-To be added when it is accepted:
-
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| 2026-12-29 | **SCR-090 accepted: a message with one record syncs `tmp` too before `250`** | CTO, under the CEO's delegation | On a file system that keeps both names of a rename on a file with one link, a start could free an accepted record | Only naming the allowed file systems | Not shown on a real disk; about 5 ms for each message on the machine that measured it |
+| 2026-12-29 | **SCR-090 accepted: a message with one record syncs `tmp` too before `250`** | CTO, under the CEO's delegation | Where both names of a rename survive on one file with one link, a start could free an accepted record | Only naming the allowed file systems | Not shown on a real disk; about 5 ms for each message on the machine that measured it |

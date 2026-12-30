@@ -43,8 +43,8 @@ What the sources say: `login TEXT UNIQUE NOT NULL` (`SPEC:595`), so one login ex
 |---|---|---|
 | **(a) The full address (recommended, high)** | `anna@example.org` and `anna@example.net` are two logins. One text for the member to know. The Session (SCR-060) tells the app its own address. No new column and no new member in `Invite/set` | Below |
 | (b) A free name, and the address beside it | The address can change and the login stay. The login is not public | Two people called Anna in two domains collide. `Invite/set` needs a second text, and nothing tells the app its own address |
-| (d) The login is the HMAC of the address | The file and the list of accounts hold no text of an address | `dir_key` lies in the same file, so "list every address" only becomes "confirm a guessed one". `Account/get` and the Session, whose `name` and `username` "are `account.login`" (`060:142`), would show a number. A new `dir_key` would change every login; today that is unsolved for the rows of `address` alone (`088:180`) |
 | (c) The local part, unique for each domain | Short | `UNIQUE` on `login` has to go, a column is added, and a login must name the domain anyway |
+| (d) The login is the HMAC of the address | The file and the list of accounts hold no text of an address | `dir_key` lies in the same file, so "list every address" only becomes "confirm a guessed one". `Account/get` and the Session, whose `name` and `username` "are `account.login`" (`060:142`), would show a number. A new `dir_key` would change every login; today that is unsolved for the rows of `address` alone (`088:180`) |
 
 **What it costs:**
 
@@ -236,7 +236,7 @@ DELETE FROM account WHERE uuid=?1 AND state='invited'
   AND NOT EXISTS(SELECT 1 FROM address AS d WHERE d.account_uuid=?1);
 ```
 
-**The guard on the address row is the whole guard:** without `invited` or `used_at` in the first statement, an active member's address would be deleted, and only the count of the later rows would bring it back. **For an unused invite** the statement on `address` comes first in `remove_unused` and has the three conditions that the one on `invite` has there: `used_at` is empty, the account is `invited`, and no device has joined (*run* for the clean-up).
+**The guard on the address row is the whole guard:** without `invited` or `used_at` in the first statement, an active member's address would be deleted, and only the count of the later rows would bring it back. **For an unused invite** the statement on `address` comes first in `remove_unused` and has the three conditions that the one on `invite` has there: `used_at` is empty, the account is `invited`, and no device has joined (*run* for the clean-up). When `destroy` calls it, the statement on `account` also has the last condition above, and the same three counts are asked for, so that an account with an alias is `forbidden` for its id alone. In the clean-up nothing more is needed, because no `invited` account has any other address; part c keeps that.
 
 **Card T32c7** (pull request 228, read at `0771d336`) changes with it, there and not here:
 

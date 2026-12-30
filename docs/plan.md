@@ -207,6 +207,12 @@ card's own branch and arrives here when that card merges.
 | [T28e2](../plan/tasks/T28.md) | the same for the link and the migration (outline) | none | none | waits for T28e1 and T20d2 |
 | [T28e3](../plan/tasks/T28.md) | the same for the clients (outline) | none | none | waits for T28e1 and T20d3 |
 | [T28f](../plan/tasks/T28.md) | the sandbox of `edge-gate` | none | none | not released; waits for T39b |
+| [T30a](../plan/tasks/T30.md) | make a backup set, and check one | none | none | card written, not released; waits for the amendment of SCR-033's list of commands without `load()`, owed by the CTO |
+| [T30b](../plan/tasks/T30.md) | restore and rollback | none | none | card written, not released; waits for T30a and the same amendment |
+| [T30c](../plan/tasks/T30.md) | closing `system.db` and `auth.db` after a restore | none | none | card written, not released |
+| [T30d](../plan/tasks/T30.md) | the edge remembers how far the vault had come (outline) | none | none | waits for SCR-087 (not written), T27d, T15g3a and T20d2 |
+| [T30e](../plan/tasks/T30.md) | the restore drill, `fsck`, `support-bundle` (outline) | none | none | waits for T20d3 and SCR-001 |
+| [T30f](../plan/tasks/T30.md) | the admin socket of `vault-core` (outline) | none | none | waits for SCR-093 (reserved, not written) |
 | [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1 | none | none | waits for the first start card |
 | [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | none | none | waits for T15g4, T13b2b, T17 and T20d2 |
 | [T31a3](../plan/tasks/T31.md) | stage 3: a message from SMTP to the stored mail | none | none | waits for T31a2 and T12c5b (the Directory and the seal: SCR-088 and SCR-089, accepted) |
@@ -244,13 +250,28 @@ card's own branch and arrives here when that card merges.
 | [T40f](../plan/tasks/T40.md) | the relay's Windows adapter (outline) | none | none | waits for the CEO |
 | [T40g](../plan/tasks/T40.md) | the relay's process (outline) | none | none | waits for T40c, T28 and G5 |
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |
-| [T44c](../plan/tasks/T44.md) | the DNS records whose right value only the edge knows (outline) | none | none | card on `main`, not started |
-| [T44d](../plan/tasks/T44.md) | the facts of running hosts (outline) | none | none | card on `main`, not started |
-| [T44e](../plan/tasks/T44.md) | `init` (outline) | none | none | card on `main`, not started |
-| [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | waits for SCR-070 |
+| [T44c1](../plan/tasks/T44.md) | the web address and the CAA records in DNS | none | none | card written, not released |
+| [T44c2](../plan/tasks/T44.md) | the web certificate and port 443 (outline) | none | none | waits for T48a2 |
+| [T44c3](../plan/tasks/T44.md) | the DKIM records against the edge's keys (outline) | none | none | T13e, which it waited for, is merged (89); waits for T13d2a, which makes the keys |
+| [T44c4](../plan/tasks/T44.md) | MTA-STS, TLS-RPT and TLSA (outline) | none | none | waits for T48b; after the first install |
+| [T44d1](../plan/tasks/T44.md) | `doctor` on the vault's files | `156-t44d1-doctor-vault` | 132 | merged (132); the lines on space and backups are a follow-up part |
+| [T44d2](../plan/tasks/T44.md) | clock and WireGuard (outline) | none | none | waits for the CEO (G5): real output of the two tools from a host |
+| [T44d3](../plan/tasks/T44.md) | the EVP round trip and port 25 out (outline) | none | none | waits for T15g3b and T20d2, and for the CEO (G5): a real host |
+| [T44d4](../plan/tasks/T44.md) | `doctor`: the three sets, `--host`, and the start checks (outline) | none | none | T27c2, which it waited for, is merged (214); waits for T12c2; its TPM line for T13d2b |
+| [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (the CTO, 2026-12-30): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208) |
+| [T44e2](../plan/tasks/T44.md) | `init`, whole (outline) | none | none | T27c, which it waited for, is merged (204, 214); waits for T44e3, T44e1, T13d2a, T13d2b and T45b |
+| [T44e3](../plan/tasks/T44.md) | `init vault`: the empty data directory and its two databases | none | none | card written, not released; first, before T44e1, and it alone makes the databases; the vault's ids are ruled |
+| [T45a](../plan/tasks/T45.md) | the release build, checked | `155-t45a-release-build` | 120 | merged (120) |
+| [T45b](../plan/tasks/T45.md) | the edge under systemd | none | none | card written, not released |
+| [T45c](../plan/tasks/T45.md) | the vault's image and its Compose file | none | none | held for a request on INV-15 and FR-18 (owed, no number); then T44e3 and T30a. Its `vault-core` starts only once `/data/auth` is out of `/data` (SCR-102; SCR-104, pull request 226, proposed) |
+| [T45d](../plan/tasks/T45.md) | the real start of both hosts, joined (outline) | none | none | waits for T13b2b, T15g4, T12c5b, T39b, T20d2, T20d3, T22d3b and the move of `/data/auth` (SCR-104, pull request 226, proposed); on real hosts also for the CEO (G5) |
+| [T45e](../plan/tasks/T45.md) | update metadata and client (outline) | none | none | after the first install |
 | [T47a](../plan/tasks/T47.md) | `Quota/get` | none | none | waits for T19a and T18b2 |
 | [T47b](../plan/tasks/T47.md) | `Key` and `Device` | none | none | waits for T47a and T16c4 |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b and T16c4 |
+| [T48a1](../plan/tasks/T48.md) | the web certificate: decisions and files, without a network | none | none | waits for G3 |
+| [T48a2](../plan/tasks/T48.md) | the order at a certificate authority (outline) | none | none | waits for T48a1, T20c5, T39b and T30f; the account at an authority is the CEO's (G5) |
+| [T48b, T48c, T29a](../plan/tasks/T48.md) | ACME for `edge-public`, WKD, the MTA-STS policy file (outline) | none | none | after the first install |
 | [T51a](../plan/tasks/T51.md) | the crate `inkfold-client`, its traits and the signed request | `176-t51a-client-request` | 150 | merged (150) |
 | [T51b](../plan/tasks/T51.md) | the client half of OPAQUE, measured in WebAssembly | none | none | T51a, which it waited for, is merged (150) |
 | [T51c](../plan/tasks/T51.md) | the keeper of the tokens: refresh | none | none | T51a, which it waited for, is merged (150) |
@@ -334,8 +355,12 @@ here, so the heading stands for every split.
 - **T37** is split into T37a and T37c to T37g by its card. Parts of it are in the cards of T22 (T22c1, T22d5, T22d6, T22f), T16 (T16c4) and T44
   (T44e1). T02h, T32c5 and T51n to T51q stand in T37's card and have not moved to the cards of T02, T32 and T51, which are on `main`. There is no T37b.
   SCR-069 to SCR-071 are accepted (2026-12-29), and that releases no card: a row that waits for one of them waits until it is on `main` and the CTO releases the card.
-- **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c, T44d and T44e (`init`); there is
-  no T44b.
+- **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c1 to T44c4, T44d1 to T44d4, and T44e1 to
+  T44e3 (`init`); there is no T44b. T44e3 (`init vault`) was called T44e1 in pull request 125 until 2026-12-30; that id is on `main`
+  for the install and its first owner.
+- **T30** is split into T30a to T30f by its card. **T45** is split into T45a to T45e, and has the images and `deploy/`,
+  for which B11.6 has no card (the CTO, 2026-12-29). **T48** is split into T48a1, T48a2, T48b and T48c, and its file has
+  T29 too.
 - **T51** (the client library and the command-line client) is not in the spec's list, which ends at T50. The CTO numbered it on
   2026-12-29. Its card splits it into T51a to T51m. T51n to T51q (enrol, link, recover, confirm a web login) are written in the card of T37,
   which has their rows. Its crate and binary are in SCR-067 (accepted).
@@ -364,6 +389,10 @@ here, so the heading stands for every split.
 
 - SCR-082 (login on the web) and SCR-066 as amended are on `146-web-page-client`, not on `main`. The page's own login waits for them; SCR-082 names it
   as a card beside T51d. Section 5 of `plan/tasks/T51.md` says what T51 leaves to them.
+- SCR-078 (backup and restore), SCR-079 (the web address) and SCR-086 (the sets of `doctor`, the first DNS records) are
+  accepted (2026-12-29), in the pull request that brings T30, T45 and T48; the changes of 2026-12-30 in SCR-078 and SCR-086 are
+  proposed until the CTO has read them. SCR-087 (the edge's memory of the vault) and
+  SCR-093 (the admin socket) are not written.
 - SCR-033 (the signed configuration), SCR-074 (the order of a start) and SCR-075 (the sandbox) are accepted (2026-12-29), for disposable
   test keys only and not reviewed by a cryptographer.
 - SCR-005, Part 1 (outgoing mail) is accepted. The CEO answered its two questions on 2026-12-29. No real mail before T24e (the checks on who may send), T25d (a restored vault does not send) and the cryptographer's review (B6.9).

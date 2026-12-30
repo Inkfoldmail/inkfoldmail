@@ -6,7 +6,7 @@
 - Spec sections changed: B5.7 ("Devices and tokens", one bullet), B6.2 (one label), B6.10 (one block), B5.1 (what `device_list_hash` holds)
 - Protected parts touched: B0.9, "the cryptographic design in B6.1–B6.8": B6.2 gains a label. No invariant changes
 - Human review needed: the CTO's, done (see the status). **Not reviewed by a cryptographer** (B6.9). For disposable test keys only, like SCR-007 part 1, on which it rests
-- Sources: B5.7, B6.10; SCR-007 part 1, Changes 1, 2, 6 and 11; SCR-049; SCR-061, section 9; T22, OP-10; O-37, O-38 and O-40 of `spec/crypto.md`; SCR-082 (accepted by the CTO on 2026-12-29, pull request 117, not on `main` when this was written) for the web page and the remembered browser; ADR-003 (**proposed**; the decisions row on SCR-007 says that its points 1 and 2 were accepted with it)
+- Sources: B5.7, B6.10; SCR-007 part 1, Changes 1, 2, 6 and 11; SCR-049; SCR-061, section 9; T22, OP-10; O-37, O-38 and O-40 of `spec/crypto.md`; SCR-082 (accepted by the CTO on 2026-12-29) for the web page and the remembered browser; ADR-003 (**proposed**; the decisions row on SCR-007 says that its points 1 and 2 were accepted with it)
 
 *Quoted* is from the source named. *Run*: by `scr/069-device-list-bytes.py`, which has the examples of SCR-069 to 071, not by our code. *Worked out*, *judgment* and *recalled* are what they say.
 

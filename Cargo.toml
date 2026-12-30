@@ -8,6 +8,12 @@ version = "0.0.0"
 edition = "2024"
 publish = false
 
+# B1.3: the released programs carry no symbols (card T45a).
+[profile.release]
+strip = true
+# Arithmetic on lengths that a peer supplies must stop, not wrap.
+overflow-checks = true
+
 # Keep the lint tables last: xtask/tests/cli.rs copies everything from here down into a fixture crate
 # to prove that each lint still fires.
 [workspace.lints.rust]

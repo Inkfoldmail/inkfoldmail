@@ -4,6 +4,9 @@ Turns the bytes of a client on port 25 into commands and message data (spec B5.1
 hand-written parser of the project, because SMTP smuggling lives here. `core` only: no allocation, no
 I/O, no clock, no dependencies.
 
+All sections but the next to last speak of the server side. "The replies of another server" is about the
+client side.
+
 ## How a session uses it
 
 ```text
@@ -103,6 +106,58 @@ ended properly, so the session can reply `501` or `500` and go on.
 The types that hold client bytes do not implement `Debug`, so an address cannot be logged by accident
 (INV-7).
 
+## The replies of another server
+
+`ReplyReader` reads one reply of another mail server (RFC 5321 section 4.2), when we are the client. It
+shares nothing with `Codec` but `Budget`.
+
+```text
+reader = ReplyReader::new(Budget::new(bytes), Budget::new(lines))      one for each reply
+for each read from the socket:
+    input = the bytes read
+    while reader.next(&mut input) gives a line:
+        look at line.code, line.enhanced and line.text
+        if not line.more: the reply is complete
+```
+
+What it promises:
+
+1. **Every line of a reply has the same code**, from 200 to 599, and then a space, a hyphen or its end. A
+   code alone is a good line. The second and third digit are not judged.
+2. **Only CRLF ends a line**, and a line has at most 512 bytes with it.
+3. **Nothing grows (INV-5).** It holds one line. A reply that needs more bytes or more lines than its two
+   budgets is an error, and each byte costs a fixed amount of work.
+4. **How the bytes were cut changes nothing**, errors and the bytes left in `input` included.
+5. **Nothing behind the last line is taken.** It stays in `input`, and calling `next` with it is
+   `BytesBehind`.
+6. **No panic, and no text of a reply in an error** (INV-7). `ReplyLine` does not implement `Debug`.
+
+Every error is final: close the connection.
+
+| Error | Meaning |
+|---|---|
+| `BareLf`, `BareCr` | A line ending other than CRLF |
+| `LineTooLong` | More than 512 bytes |
+| `OverBudget` | More bytes or more lines than the budgets |
+| `BadCode` | A line without a code from 200 to 599, or with something else than a space or hyphen behind it |
+| `MixedCodes` | A line with another code than the first |
+| `BytesBehind` | Bytes behind the last line |
+
+The cost of being strict: a server that sends a bare LF or a longer line gets no mail from us.
+
+What it leaves to the client:
+
+- Sockets, timeouts, the end of the connection inside a reply, the size of the budgets, and what to do
+  after a reply.
+- **Before the TLS handshake:** after the `220` to `STARTTLS`, call `next` once more with everything unread,
+  or see that nothing is. The reader knows nothing of bytes that arrived in a later read.
+- **After several commands sent at once** the bytes behind a reply are the next reply. Stop at
+  `more: false` and give them to a new reader.
+- **The replies to `EHLO`.** The first line names the server. Each later one is an extension, in capital or
+  small letters. `enhanced` means nothing there, nor in a greeting (RFC 2034 section 3).
+- The text may hold any byte but CR and LF, a NUL or an escape sequence included. Do not log or show it as
+  it is.
+
 ## How it is checked
 
 | What | Command |
@@ -115,4 +170,5 @@ The types that hold client bytes do not implement `Debug`, so an address cannot 
 The proofs cover one step of `Codec::step`, `accept`, `refuse`, `reset_message` and what `next` does with a
 command, each from every state that agrees with some bytes received. They do not cover the command parser
 (`src/command.rs`), the loop in `next`, or which bytes a message piece holds: the tests and the fuzz targets
-do.
+do. Of the reader of replies they cover the step of one byte (`LineBuffer::take`), from every state; what a
+complete line means is left to the tests and to the fuzz target `smtp_reply`.

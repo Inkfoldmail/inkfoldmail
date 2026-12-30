@@ -1065,6 +1065,12 @@ dependencies = [
 [[package]]
 name = "edge-out"
 version = "0.0.0"
+dependencies = [
+ "inkfold-authcheck",
+ "inkfold-evp",
+ "proptest",
+ "sha2 0.11.3",
+]
 
 [[package]]
 name = "edge-public"
@@ -1838,6 +1844,9 @@ dependencies = [
 [[package]]
 name = "inkfold-admin-api"
 version = "0.0.0"
+dependencies = [
+ "inkfold-tenancy",
+]
 
 [[package]]
 name = "inkfold-audit"
@@ -1880,6 +1889,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "inkfold-client"
+version = "0.0.0"
+dependencies = [
+ "ed25519-dalek",
+ "getrandom 0.4.4",
+ "inkfold-authsvc",
+ "inkfold-crypto",
+ "inkfold-testkit",
+ "inkfold-wire",
+ "serde",
+ "sha2 0.10.9",
+ "zeroize",
+]
+
+[[package]]
 name = "inkfold-config"
 version = "0.0.0"
 
@@ -1915,8 +1939,10 @@ dependencies = [
 name = "inkfold-evp"
 version = "0.0.0"
 dependencies = [
+ "inkfold-testkit",
  "postcard",
  "proptest",
+ "rustls",
  "serde",
  "zeroize",
 ]
@@ -1924,6 +1950,14 @@ dependencies = [
 [[package]]
 name = "inkfold-ingest"
 version = "0.0.0"
+dependencies = [
+ "inkfold-evp",
+ "inkfold-store",
+ "inkfold-tenancy",
+ "inkfold-wire",
+ "proptest",
+ "tokio",
+]
 
 [[package]]
 name = "inkfold-jmap"
@@ -1974,6 +2008,11 @@ dependencies = [
 [[package]]
 name = "inkfold-pushsvc"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "inkfold-relay"
@@ -3932,6 +3971,7 @@ dependencies = [
  "hyper",
  "inkfold-obs",
  "inkfold-wire",
+ "proptest",
  "sha2 0.11.3",
  "tokio",
 ]

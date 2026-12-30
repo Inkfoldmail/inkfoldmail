@@ -131,7 +131,7 @@ The rule stands (the CTO's ruling): "Reuse revokes the device" (`spec/SPEC.md:72
 | Another app or the command-line client is there | Link, two minutes |
 | It was the only device, the words are there | Recovery, on the same phone |
 | It was the only device and the words are lost | **None.** The phone still holds what it has stored, and may export it. "Losing both can mean permanent loss" is in the CEO's decision (`docs/company/decisions.md:39`) |
-| An administrator revoked the only device. SCR-073 is accepted in part, and this rests on its question B: may an administrator revoke another member's devices? The CEO said yes on 2026-12-29 (the row is in pull request 153, not on `main` when this was written). **That it reaches a member's only device is the CTO's reading, told to the CEO and not answered** | Recovery with the words |
+| An administrator revoked the only device. SCR-073 is accepted, and this rests on its question B: may an administrator revoke another member's devices? The CEO said yes on 2026-12-29 (its row is in `docs/company/decisions.md`). **That it reaches a member's only device is the CTO's reading, told to the CEO and not answered** | Recovery with the words |
 | The edge's authority has been unknown for too long (36 h in ADR-016, **proposed**) | Waits until the edge is back |
 
 So a member's only device is not locked out for ever once recovery is built, provided the words exist. **Before the recovery cards are on `main`, no real account.** That is the ruling already, and it is a release condition here.

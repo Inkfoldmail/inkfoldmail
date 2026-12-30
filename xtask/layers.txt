@@ -136,6 +136,10 @@ allow inkfold-jmap sha2
 # Card T18a3, for its tests.
 dev-allow inkfold-jmap proptest
 allow inkfold-admin-api inkfold-tenancy
+# SCR-037, part 1: the objects and errors of the administration methods (card T34b).
+allow inkfold-admin-api inkfold-wire
+# Card T34b, for its tests.
+dev-allow inkfold-admin-api proptest
 allow inkfold-authsvc opaque-ke webauthn-rs
 # Not in B4: task card T21 allows these for OPAQUE (the hash's name, system randomness, wiping).
 allow inkfold-authsvc rand_core sha2 zeroize
@@ -225,6 +229,8 @@ allow vault-core inkfold-store
 dev-allow vault-core proptest
 # Card T19b3, for its tests, granted with the line above: the pool of the account databases.
 dev-allow vault-core inkfold-tenancy
+# Card T20d1a: the start of the process; rustls for the two checks of the link's key (SCR-074, part 2, rule 7).
+allow vault-core inkfold-config inkfold-tenancy rustix rustls
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

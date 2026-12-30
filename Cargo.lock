@@ -1886,6 +1886,8 @@ name = "inkfold-admin-api"
 version = "0.0.0"
 dependencies = [
  "inkfold-tenancy",
+ "inkfold-wire",
+ "proptest",
 ]
 
 [[package]]
@@ -4099,12 +4101,15 @@ name = "vault-core"
 version = "0.0.0"
 dependencies = [
  "hyper",
+ "inkfold-config",
  "inkfold-jmap",
  "inkfold-obs",
  "inkfold-store",
  "inkfold-tenancy",
  "inkfold-wire",
  "proptest",
+ "rustix",
+ "rustls",
  "sha2 0.11.3",
  "tokio",
  "zeroize",

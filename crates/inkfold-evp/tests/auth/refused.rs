@@ -230,19 +230,32 @@ fn answer_with(bytes: usize, input: &[u8]) -> (Result<bool, FrameError>, usize) 
     (read, budget.remaining())
 }
 
+/// The largest question of SCR-064 and the largest answer.
 #[test]
-fn inv_5_293_and_325_bytes_are_enough_and_one_less_is_refused_before_the_body() {
+fn inv_5_239_and_325_bytes_are_enough_and_one_less_is_refused_before_the_body() {
     let over = Err(FrameError::OverBudget);
-    let question = framed(0x3f, &[&ACCOUNT, &DEVICE, &TOKEN, &[1; 224]]);
-    assert_eq!(question_with(293, &question), (Ok(true), 0));
-    assert_eq!(question_with(293, &question[..292]), (Ok(false), 293));
-    assert_eq!(question_with(292, &question[..5]).0, over);
+    let question = framed(0x3a, &[LAST_BYTES, &TOKEN, &[1; 192]]);
+    assert_eq!(question_with(239, &question), (Ok(true), 0));
+    assert_eq!(question_with(239, &question[..238]), (Ok(false), 239));
+    assert_eq!(question_with(238, &question[..5]).0, over);
     let answer = framed(0xb5, &[&[1; 320]]);
     assert_eq!(answer_with(325, &answer), (Ok(true), 0));
     assert_eq!(answer_with(325, &answer[..324]), (Ok(false), 325));
     assert_eq!(answer_with(324, &answer[..5]).0, over);
-    assert_eq!(CoreToAuth::LARGEST_FRAME, 293);
     assert_eq!(AuthToCore::LARGEST_FRAME, 325);
+}
+
+/// The two largest questions of all.
+#[test]
+fn inv_5_293_bytes_are_enough_for_any_question_and_one_less_is_refused_before_the_body() {
+    for kind in [0x3c, 0x3f] {
+        let question = framed(kind, &[&ACCOUNT, &DEVICE, &TOKEN, &[1; 224]]);
+        assert_eq!(question_with(293, &question), (Ok(true), 0));
+        assert_eq!(question_with(293, &question[..292]), (Ok(false), 293));
+        let over = Err(FrameError::OverBudget);
+        assert_eq!(question_with(292, &question[..5]).0, over);
+    }
+    assert_eq!(CoreToAuth::LARGEST_FRAME, 293);
 }
 
 /// Compiles only for a type without the trait: with it, both implementations fit and `_` has no one answer.

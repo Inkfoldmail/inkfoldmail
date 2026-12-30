@@ -44,8 +44,8 @@ const TO_CORE: Table = Table {
     half: 0x80,
 };
 
-/// The smallest and the largest `len` of a type (SCR-064, decision 3; SCR-070, decision 11), or `None` for any other number, the
-/// reserved ones included.
+/// The smallest and the largest `len` of a type (SCR-064, decision 3; SCR-070, decision 11), or `None` for any
+/// other number, the reserved ones included.
 fn limits(kind: u8) -> Option<(usize, usize)> {
     match kind {
         FIND_ACCESS | USE | LOG_OUT => Some((34, 43)),

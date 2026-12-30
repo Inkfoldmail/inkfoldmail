@@ -340,6 +340,34 @@ jobs:
           sudo "$binary" --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
 
+      # A test install on the real paths, which this machine has not: it is thrown away. A test build, never `--release`
+      # (SCR-074, rule 5). Each start card adds its program to the second build, with `--features inkfold-config/test-install`.
+      - name: Make a test install and start programs in it (card T31a1)
+        shell: bash
+        run: |
+          binary=$(cargo test --profile test-install --locked --package inkfold-testkit --features inkfold-config/test-install \
+            --test install --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          cargo build --profile test-install --locked --package edge-public --target "$MUSL_TARGET"
+          # Outside the home folder, so that every user of the install can run them.
+          install --mode 0755 "$binary" /tmp/inkfold-testkit-install
+          install --directory --mode 0755 /tmp/t31a1-programs
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-public" /tmp/t31a1-programs/
+          for test in without_the_variable_or_on_a_used_machine_nothing_is_touched \
+            inv_8_each_program_takes_the_right_files_and_refuses_the_five_others \
+            each_folder_has_the_owner_the_group_and_the_mode_of_the_texts \
+            programs_start_in_order_and_answer_and_nothing_is_left \
+            a_program_that_is_not_ready_or_ends_alone_is_a_failure \
+            a_test_that_panics_ends_its_programs_and_shows_their_logs \
+            inv_7_a_planted_text_in_a_log_fails_the_test \
+            the_databases_are_made_and_opened_by_their_owners \
+            a_built_program_runs_from_the_folder_of_the_step; do
+            sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+              env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t31a1-programs \
+              /tmp/inkfold-testkit-install --ignored --exact --show-output "tests::$test" | tee root.txt
+            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+          done
+
   # Every program for release, built twice: by two machines, in two folders (card T45a). The programs stay on
   # the machine that built them. Only after a merge (CTO, 2026-12-29): five more jobs for each pull request would
   # double the queue. So a fault in the release build shows on `main`, not before.

@@ -7,8 +7,8 @@ use super::super::super::read::{Change, Usage};
 use super::sweep::everything;
 use super::*;
 use crate::{
-    AccountHandle, AuthContext, CreateAccount, InsertDelivery, MessageStore, SetQuotaLimit,
-    SubmissionRefused, SubmissionSet, SweepAccount,
+    AccountHandle, AuthContext, CreateAccount, FirstKeys, InsertDelivery, Joined, KeysPatch,
+    MessageStore, NewDevice, SetQuotaLimit, SubmissionRefused, SubmissionSet, SweepAccount,
 };
 
 /// An administrator's own account. To the store it is one like the others.
@@ -96,7 +96,7 @@ fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
 type Method = fn(&AccountHandle) -> Vec<i64>;
 
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
-const METHODS: [(&str, Method); 15] = [
+const METHODS: [(&str, Method); 23] = [
     ("changes", |handle| {
         let changes = handle
             .changes(ItemType::EncryptedEmail, 0, most(9))
@@ -199,7 +199,69 @@ const METHODS: [(&str, Method); 15] = [
         let found = handle.open_submissions(most(9)).ok().unwrap();
         found.iter().map(|row| row.id[0].into()).collect()
     }),
+    // The next eight have the same ids in every account, and in each a list of its own length.
+    ("enrol", |handle| {
+        let list = own_list(handle);
+        let first = FirstKeys {
+            signed_device_list: &list,
+            ..keys::FIRST
+        };
+        assert_eq!(handle.enrol(&first, SystemTime::now()), Ok(Joined::Done));
+        vec![]
+    }),
+    ("add_device", |handle| {
+        let list = own_list(handle);
+        let check = |_: &[u8]| -> bool { panic!("the list is the stored one") };
+        let joined = handle.add_device(&keys::SECOND, &list, SystemTime::now(), check);
+        assert_eq!(joined, Ok(Joined::Done));
+        vec![]
+    }),
+    ("keys", |handle| {
+        let list = handle.keys().ok().unwrap().signed_device_list;
+        assert!(list == own_list(handle));
+        vec![]
+    }),
+    ("set_keys", |handle| {
+        let patch = KeysPatch {
+            key_bundle: Some(b"bundle"),
+            ..KeysPatch::default()
+        };
+        let list = own_list(handle);
+        let done = handle.set_keys(&patch, |now| {
+            (now.keys.signed_device_list == list).then_some(now.has_inbox_and_junk)
+        });
+        assert_eq!(done, Ok(Some(true)));
+        vec![]
+    }),
+    ("rename_device", |handle| {
+        assert_eq!(
+            handle.rename_device([2; 16], Some(&own_list(handle))),
+            Ok(())
+        );
+        vec![]
+    }),
+    ("devices", |handle| {
+        let found = handle.devices().ok().unwrap();
+        assert_eq!(found[1].name_enc, Some(own_list(handle)));
+        found.iter().map(|device| device.id[0].into()).collect()
+    }),
+    ("set_alias_labels", |handle| {
+        let list = own_list(handle);
+        let labels = [([1; 32], Some(&list[..])), ([9; 32], None)].into();
+        assert_eq!(handle.set_alias_labels(&labels, || Some(())), Ok(Some(())));
+        vec![]
+    }),
+    ("alias_labels", |handle| {
+        let found = handle.alias_labels().ok().unwrap();
+        assert!(found[0].enc_label == own_list(handle));
+        found.iter().map(|label| label.id[0].into()).collect()
+    }),
 ];
+
+/// The account's id, which is the name of its inbox.
+fn own_list(handle: &AccountHandle) -> Vec<u8> {
+    handle.mailboxes().ok().unwrap().list.remove(0).enc_name
+}
 
 /// Counts the connections that are asked for.
 struct Counted(OneAtATime, Arc<AtomicUsize>);
@@ -236,11 +298,13 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                     "usage" => vec![size, 1_000],
                     "mailboxes" => [2, 1, 2].into_iter().chain(a.0.map(i64::from)).collect(),
                     "query" => vec![1, 1, 1],
-                    "set_emails" => vec![1, 2],
-                    "threads" => vec![1],
+                    "set_emails" | "devices" => vec![1, 2],
+                    "threads" | "alias_labels" => vec![1],
                     "add_upload" => vec![2, size + 2],
                     "set_submissions" => vec![size + 2],
                     "set_mailboxes" | "submissions" | "open_submissions" => vec![3],
+                    "enrol" | "add_device" | "keys" | "set_keys" | "rename_device"
+                    | "set_alias_labels" => vec![],
                     _ => vec![2],
                 };
                 assert_eq!(method(&handle), expected, "{name}");
@@ -980,6 +1044,44 @@ fn inv_11_mail_of_another_account_is_not_there() {
         let bad = Err(EmailRefused::BadMailboxes);
         assert_eq!(set(&alice), (vec![not_found, bad], vec![not_found]));
         assert_eq!(read(&alice), (1, Some(0), 0, 0));
+        assert!(before == everything(&data, BOB), "another account changed");
+    });
+}
+
+#[test]
+fn inv_11_keys_devices_and_labels_of_another_account_are_not_there() {
+    on_both(|_, source| {
+        let (data, doors, _) = three(source);
+        let (alice, bob) = (doors.own(ALICE), doors.own(BOB));
+        let now = SystemTime::now();
+        assert_eq!(bob.enrol(&keys::FIRST, now), Ok(Joined::Done));
+        let labels = [([1; 32], Some(&b"bobs"[..]))].into();
+        assert_eq!(bob.set_alias_labels(&labels, || Some(())), Ok(Some(())));
+        let before = everything(&data, BOB);
+
+        let none = StoreError::NotEnrolled;
+        assert_eq!(alice.keys().err(), Some(none));
+        let patch = KeysPatch::default();
+        assert_eq!(alice.set_keys(&patch, |_| Some(())), Err(none));
+        let NewDevice { id, .. } = keys::FIRST.device;
+        let list = keys::FIRST.signed_device_list;
+        let added = alice.add_device(&keys::FIRST.device, list, now, |_| true);
+        assert_eq!(added, Err(none));
+        assert_eq!(alice.devices().ok().unwrap().len(), 0);
+        let gone = Err(StoreError::NoSuchDevice);
+        assert_eq!(alice.rename_device(id, Some(b"x")), gone);
+        assert_eq!(alice.alias_labels().ok().unwrap().len(), 0);
+        let labels = [([1; 32], None)].into();
+        assert_eq!(alice.set_alias_labels(&labels, || Some(())), Ok(Some(())));
+        // The same device id with another key is another account's business.
+        let first = FirstKeys {
+            device: NewDevice {
+                id,
+                pubkey: [9; 32],
+            },
+            ..keys::FIRST
+        };
+        assert_eq!(alice.enrol(&first, now), Ok(Joined::Done));
         assert!(before == everything(&data, BOB), "another account changed");
     });
 }

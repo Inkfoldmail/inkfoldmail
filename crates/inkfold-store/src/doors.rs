@@ -29,8 +29,8 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::database::{
-    AccountStore, Changes, Created, Delivery, Inserted, ItemType, LimitSet, Message, Role,
-    Sweeping, Usage,
+    AccountStore, Changes, Created, Delivery, Inserted, ItemType, LimitSet, MailboxRefused,
+    MailboxSet, Mailboxes, Message, Role, SetDone, Sweeping, Usage,
 };
 use crate::{AccountUuid, StoreError};
 
@@ -139,6 +139,33 @@ impl AccountHandle {
     /// [`StoreError::NameLength`] and [`StoreError::MailboxExists`]. After any other error the mailbox may be there all the same.
     pub fn add_mailbox(&self, role: Role, enc_name: &[u8]) -> Result<i64, StoreError> {
         self.store.add_mailbox(self.account, role, enc_name)
+    }
+
+    /// All mailboxes, and the state that they belong to.
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn mailboxes(&self) -> Result<Mailboxes, StoreError> {
+        self.store.mailboxes(self.account)
+    }
+
+    /// Creates, then updates, then destroys mailboxes, all in one transaction. A refused entry changes nothing
+    /// and does not stop the others.
+    ///
+    /// `answer` sees what was done before it is committed. With `None` from it nothing is done, and the call
+    /// gives `Ok(None)`. It runs while the account is locked, so it must not call the store: that would wait
+    /// for itself.
+    ///
+    /// # Errors
+    /// [`StoreError::NameLength`] for any name that has not 1 to 1,024 bytes, and [`StoreError::StateMismatch`].
+    /// After [`StoreError::CommitFailed`] everything may be done or nothing: read the state again. After any
+    /// other error nothing is done.
+    pub fn set_mailboxes<T>(
+        &self,
+        set: &MailboxSet<'_>,
+        answer: impl FnOnce(&SetDone<MailboxRefused>) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        self.store.set_mailboxes(self.account, set, answer)
     }
 }
 

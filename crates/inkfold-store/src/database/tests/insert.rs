@@ -14,7 +14,9 @@ use super::super::Step;
 use super::super::create::Created;
 use super::super::insert::{Delivery, Inserted, Role};
 use super::super::limit::LimitSet;
+use super::super::mailbox::{MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
 use super::super::read::ItemType;
+use super::super::set::{Edit, SetDone};
 use super::super::sweep::Sweeping;
 use super::*;
 use crate::blobs::model::{ModelDisk, Trouble};
@@ -28,6 +30,8 @@ mod create;
 #[path = "insert/doors.rs"]
 mod doors;
 mod limit;
+#[path = "insert/mailbox.rs"]
+mod mailbox;
 mod sweep;
 
 const HOUR: Duration = Duration::from_hours(1);
@@ -212,6 +216,15 @@ fn done(deleted: u64) -> Sweeping {
 fn most(max: usize) -> NonZeroUsize {
     NonZeroUsize::new(max).unwrap()
 }
+
+/// A `/set` of mailboxes without an entry.
+const NOTHING: MailboxSet<'_> = MailboxSet {
+    if_in_state: None,
+    create: &[],
+    update: &[],
+    destroy: &[],
+    most: 256,
+};
 
 /// Another id for each call, in every process.
 #[expect(
@@ -558,6 +571,17 @@ fn the_lowest_mailbox_id_wins() {
         assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
         let conn = data.connection();
         assert_eq!(text(&conn, "SELECT mailbox_id FROM email_mailbox"), "5");
+    });
+}
+
+#[test]
+fn the_file_refuses_a_second_inbox() {
+    on_both(|data, source| {
+        let sql = "INSERT INTO mailbox(id,role,enc_name) VALUES(5,'inbox',x'01')";
+        assert!(data.connection().execute_batch(sql).is_err());
+        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
+        let conn = data.connection();
+        assert_eq!(text(&conn, "SELECT mailbox_id FROM email_mailbox"), "1");
     });
 }
 
@@ -932,7 +956,7 @@ type Call = fn(&AccountStore) -> String;
 
 /// Every call there is, but for the insert. For each its answer while the checkpoint is busy, its answer when
 /// it goes through, and how many steps it makes after the checkpoint.
-fn calls() -> [(Call, &'static str, &'static str, usize); 11] {
+fn calls() -> [(Call, &'static str, &'static str, usize); 13] {
     [
         (
             |store| format!("{:?}", store.writer(ALICE).err()),
@@ -1010,6 +1034,25 @@ fn calls() -> [(Call, &'static str, &'static str, usize); 11] {
             "Err(Busy)",
             "Err(MailboxExists)",
             3,
+        ),
+        (
+            |store| format!("{:?}", store.mailboxes(ALICE).map(|found| found.list.len())),
+            "Err(Busy)",
+            "Ok(2)",
+            1,
+        ),
+        (
+            |store| {
+                let set = MailboxSet {
+                    destroy: &[9],
+                    ..NOTHING
+                };
+                let done = store.set_mailboxes(ALICE, &set, |done| Some(done.destroyed.clone()));
+                format!("{done:?}")
+            },
+            "Err(Busy)",
+            "Ok(Some([Err(NotFound)]))",
+            7,
         ),
     ]
 }

@@ -241,6 +241,11 @@ fn every_error_has_a_text_of_its_own() {
             StoreError::CannotCalculateChanges,
             "cannot calculate the changes",
         ),
+        (StoreError::StateMismatch, "the account is in another state"),
+        (
+            StoreError::CommitFailed,
+            "not known whether the changes were stored",
+        ),
         (StoreError::NameLength, "the name is empty or too long"),
         (
             StoreError::MailboxExists,

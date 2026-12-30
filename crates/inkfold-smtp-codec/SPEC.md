@@ -1,11 +1,11 @@
 # inkfold-smtp-codec
 
-Turns the bytes of a client on port 25 into commands and message data (spec B5.1). It is the only
-hand-written parser of the project, because SMTP smuggling lives here. `core` only: no allocation, no
+Turns the bytes of a client on port 25 into commands and message data, and the address of a recipient into
+its two halves (spec B5.1). The framer is written by hand because SMTP smuggling lives here. `core` only: no allocation, no
 I/O, no clock, no dependencies.
 
-All sections but the next to last speak of the server side. "The replies of another server" is about the
-client side.
+The sections up to "What it leaves to the session" are about the framer, `Codec`. "The replies of another
+server" is about the client side, and "The address of a recipient" about the parser `mailbox`.
 
 ## How a session uses it
 
@@ -99,7 +99,8 @@ ended properly, so the session can reply `501` or `500` and go on.
 - **`reset_message`** when it drops a chunked message for any reason but `RSET`, such as an accepted second
   `EHLO`. The framer does not do that by itself, because the session may refuse the `EHLO`. If it is
   forgotten, the next message has a smaller budget.
-- Reading the paths. They may hold any byte but CR and LF, a NUL included.
+- Reading the paths. They may hold any byte but CR and LF, a NUL included. For the path of a `RCPT TO` there
+  is `mailbox`, below.
 - The limits on header lines and headers (B5.1), and a NUL in a message: they are content here. Whether the
   session refuses a NUL is open (`scr/020-nul-in-message-content.md`).
 
@@ -158,12 +159,50 @@ What it leaves to the client:
 - The text may hold any byte but CR and LF, a NUL or an escape sequence included. Do not log or show it as
   it is.
 
+## The address of a recipient
+
+`mailbox` takes the path of a `RCPT TO` apart into the local part and the domain, as the lookup in the
+Directory asks for them. It shares nothing with `Codec` but `Budget` and `COMMAND_LINE`.
+
+```text
+room = [0; COMMAND_LINE]
+mailbox(path, room, Budget::new(COMMAND_LINE)) gives local and domain, or an error
+```
+
+The checks run in this order, and the first that fails gives the error:
+
+| Error | Meaning |
+|---|---|
+| `OverBudget` | More than 512 bytes, or more than the budget, which then stays as it was. Every other result has charged the whole path, once |
+| `NotAscii` | A byte of `0x80` or above, in UTF-8 or not |
+| `Syntax` | Not `Local-part "@" ( Domain / address-literal )` with nothing before or behind it |
+
+| Part | What is taken |
+|---|---|
+| Local part, unquoted | One or more letters, digits, dots and ``!#$%&'*+-/=?^_`{\|}~`` |
+| Local part, quoted | Between two quotes, also nothing: printable ASCII and spaces, with a backslash before `"` and `\` and, if the client likes, before any other. Quotes and backslashes are taken out |
+| Domain | Labels of letters, digits and hyphens with one dot between them |
+| Address literal | `[`, one or more letters, digits, dots, colons and hyphens, `]`. Not read: `[999.1]` passes |
+
+What it promises:
+
+1. **It is never stricter than whoever makes a row in the Directory** (SCR-088). So it is laxer than RFC 5321
+   where that is: a dot may stand anywhere in the local part, and a hyphen anywhere in a label. The lookup
+   decides which addresses exist.
+2. **It is stricter than RFC 5321 in one place:** a general address literal with other characters is refused.
+3. **Nothing is cut off or lowered.** The part from a `+` on and capital letters are the lookup's.
+4. **It has no limit of its own for a half,** only the 512 bytes for the path.
+5. **No panic, and no byte of the path in an error** (INV-7). `Mailbox` does not implement `Debug`.
+
+What it leaves to the session: a source route and `Postmaster` alone, which are `Syntax` here; the replies;
+and what `room` holds afterwards, which is a part of an address.
+
 ## How it is checked
 
 | What | Command |
 |---|---|
 | Corpus, limits, properties | `cargo nextest run -p inkfold-smtp-codec` |
-| Proofs, by induction over inputs of up to 32 bytes (one, of the buffer content, 16) | `cargo kani -p inkfold-smtp-codec` |
+| Proofs, by induction over inputs of up to 32 bytes (one, of the buffer content, 16); the two of the address parser take short paths whole | `cargo kani -p inkfold-smtp-codec` |
 | Mutation testing | `cargo mutants -p inkfold-smtp-codec` |
 | Fuzzing, from the smuggling corpus in `fuzz/seeds`, in this directory | `cargo +$(cat ../../xtask/fuzz-toolchain) fuzz run smtp_command fuzz/corpus/smtp_command fuzz/seeds -- -dict=fuzz/words.dict`, after `mkdir -p fuzz/corpus/smtp_command` |
 
@@ -171,4 +210,6 @@ The proofs cover one step of `Codec::step`, `accept`, `refuse`, `reset_message` 
 command, each from every state that agrees with some bytes received. They do not cover the command parser
 (`src/command.rs`), the loop in `next`, or which bytes a message piece holds: the tests and the fuzz targets
 do. Of the reader of replies they cover the step of one byte (`LineBuffer::take`), from every state; what a
-complete line means is left to the tests and to the fuzz target `smtp_reply`.
+complete line means is left to the tests and to the fuzz target `smtp_reply`. Of the parser of
+addresses two proofs cover the split into two halves, for up to 16 bytes behind a first quote and for an
+unquoted path of up to 4; the rest is left to the tests and to the fuzz target `mailbox_addr`.

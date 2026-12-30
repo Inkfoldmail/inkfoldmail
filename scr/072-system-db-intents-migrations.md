@@ -189,3 +189,5 @@ How a route is made and reaches the edge (SCR-003, 004); the key and label of `h
 ## Not checked
 
 No Rust was run. The Fable 5.2 delta check modelled the sequence on real SQLite files, with the suffix and the check of the copies: 98 crash points, all ending as the unbroken run. Not modelled: the refusal in `SystemDb::open`, a rename that fails in step 3, a torn page, and a full disk inside a migration. How long the version check takes for 250 files is not measured. A rename that survives a loss of power is *recalled* for ext4.
+
+- **Test renamed by card T32f** (the ruling on OP-27 of card T20, and F-1 of T32f, 2026-12-30): in `crates/inkfold-tenancy/src/tests/pool.rs`, `a_connection_with_a_temporary_table_is_used_again` becomes `a_connection_with_a_temporary_table_is_closed` and expects the opposite. No other test is renamed, moved, deleted or skipped.

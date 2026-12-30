@@ -377,7 +377,8 @@ fn checkpoint_and_close(idle: Idle) -> bool {
 /// The bound on open files counts what the pool opens. A caller must not `ATTACH` another database. The next
 /// lease does not get it, but nothing stops this one from writing to another account through it.
 ///
-/// A lease trusts its holder, and the next lease can get what this one left, such as a temporary trigger. So the
+/// A connection that comes back with a temporary object, or with `ignore_check_constraints` on, is closed. The
+/// pool does not look at everything: the next lease can get what this one left, such as another pragma. So the
 /// layer above has a duty: no SQL from outside reaches a lease, and no code that holds a lease creates temporary
 /// objects or sets pragmas.
 pub struct Lease<'a, K: Eq + Hash> {
@@ -420,7 +421,8 @@ fn ready_for_next(conn: Connection) -> Option<Connection> {
     (rolled_back && in_force(&conn).is_ok() && as_opened(&conn) == Ok(true)).then_some(conn)
 }
 
-/// Whether no other database is attached, the writer may still write, and the connection gives up its locks.
+/// Whether no other database is attached, the writer may still write, the connection gives up its locks, and it
+/// holds nothing that the store refuses: a temporary object, or `ignore_check_constraints`.
 fn as_opened(conn: &Connection) -> rusqlite::Result<bool> {
     let mut attached = false;
     conn.pragma_query(None, "database_list", |row| {
@@ -432,5 +434,12 @@ fn as_opened(conn: &Connection) -> rusqlite::Result<bool> {
     // With the name: without it, SQLite tells the default for databases attached later.
     let locking: String =
         conn.pragma_query_value(Some("main"), "locking_mode", |row| row.get(0))?;
-    Ok(!attached && !query_only && locking == "normal")
+    let ignores_checks: bool =
+        conn.pragma_query_value(None, "ignore_check_constraints", |row| row.get(0))?;
+    let nothing_temporary: bool = conn.query_row(
+        "SELECT NOT EXISTS(SELECT 1 FROM sqlite_temp_schema)",
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(!attached && !query_only && locking == "normal" && !ignores_checks && nothing_temporary)
 }

@@ -322,6 +322,8 @@ pub struct Mine {
 #[derive(Default)]
 pub struct Holding {
     pub bytes: Option<Vec<u8>>,
+    /// `ask` does not return.
+    pub ask_hangs: bool,
     pub lives: Vec<Life>,
     /// The number of the object that was asked, and of the one whose bytes were written.
     pub asked: Vec<usize>,
@@ -383,7 +385,13 @@ impl OwnLink for Object {
     fn ask(&self) -> impl Future<Output = Option<Vec<u8>>> + Send {
         let mut state = self.mine.state.lock().unwrap();
         state.asked.push(self.number);
-        std::future::ready(state.bytes.clone())
+        let answer = (!state.ask_hangs).then(|| state.bytes.clone());
+        async {
+            match answer {
+                Some(answer) => answer,
+                None => std::future::pending().await,
+            }
+        }
     }
 
     fn written(&self) {

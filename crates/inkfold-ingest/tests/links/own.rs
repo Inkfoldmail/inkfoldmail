@@ -34,6 +34,21 @@ fn a_newer_link_drops_the_old_object_before_it_starts_its_own() {
     });
     paused(async {
         let mut vault = Vault::new(1, REAL);
+        vault.mine.state.lock().unwrap().ask_hangs = true;
+        vault.mine.has(&BUNDLE);
+        let _old = vault.link(0).await;
+        until(|| vault.mine.state.lock().unwrap().asked == [0]).await;
+        vault.mine.state.lock().unwrap().ask_hangs = false;
+        let mut new = vault.link(0).await;
+        let lives = [Life::Started(0), Life::Dropped(0), Life::Started(1)];
+        assert_eq!(vault.mine.lives(), lives);
+        let mut read = vec![0; frame().len()];
+        patiently(new.stream.read_exact(&mut read)).await.unwrap();
+        assert_eq!(read, frame());
+        assert_eq!(vault.mine.state.lock().unwrap().asked, [0, 1]);
+    });
+    paused(async {
+        let mut vault = Vault::new(1, REAL);
         let mut old = narrow(&mut vault).await;
         vault.mine.has(&BUNDLE);
         sleep(Duration::from_millis(1)).await;

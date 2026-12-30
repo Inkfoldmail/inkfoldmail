@@ -59,7 +59,7 @@ SCR-004, O11, leaves staging to "a request of its own" (*read*, `scr/004-sealing
 
 ## Rules
 
-`DATA` below means the whole content of one message, with `BDAT` from its first chunk to the last. The replies of R8 come where SCR-029 has them, at the end of the message.
+`DATA` below means the whole content of one message, with `BDAT` from its first chunk to the last. The replies of R8 come where SCR-029 has them, at the end of the message, but for a chunk in which staging ended (R4).
 
 ### R1. The cipher
 

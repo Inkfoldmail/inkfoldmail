@@ -1095,3 +1095,58 @@ fn a_crash_at_any_step_leaves_a_whole_call_or_none() {
         }
     }
 }
+
+/// Not a check: prints what the calls cost with 250 accounts, 5,000 ended orders and 5,000 entries.
+/// `cargo test -p inkfold-tenancy --release -- --ignored --nocapture the_cost_of_administration`
+#[test]
+#[ignore = "a measurement"]
+fn the_cost_of_administration() {
+    fn time<T>(what: &str, call: impl FnOnce() -> T) -> T {
+        let start = std::time::Instant::now();
+        let found = call();
+        println!("{what}: {:?}", start.elapsed());
+        found
+    }
+    let dir = Dir::new();
+    let db = people(&dir);
+    for n in 0..245_u128 {
+        lock(&db.writer)
+            .execute(
+                "INSERT INTO account VALUES(?1, ?2, 'member', 'active', 1, 1, NULL, 1)",
+                (n.to_be_bytes(), n.to_string()),
+            )
+            .unwrap();
+    }
+    let scope = AdminScope::new(&db, ANNA, ANNAS);
+    time("5000 limits", || {
+        for n in 0..5000 {
+            let account = AccountId((n % 245_u128).to_be_bytes());
+            let bytes = limit(i64::try_from(n).unwrap() + 2);
+            let done = scope.order_limit(account, bytes, 8, |_, _| Applied::Done);
+            assert_eq!(done, Ok(Ok(Applied::Done)));
+        }
+    });
+    let ids = time("page of 250", || scope.page(0, 256)).unwrap().ids;
+    let found = time("250 accounts", || scope.accounts(&ids)).unwrap();
+    assert_eq!(found.len(), 250);
+    time("domains", || scope.domains()).unwrap();
+    let log = time("log of 256", || scope.log(None, 256, None)).unwrap();
+    assert_eq!(log.list.len(), 256);
+    let log = time("log about one account", || {
+        scope.log(None, 256, Some(ids[0]))
+    })
+    .unwrap();
+    assert_eq!(log.list.len(), 21);
+    let suspend = ids.iter().map(|id| Change {
+        account: *id,
+        role: None,
+        state: Some(AccountState::Suspended),
+    });
+    let changes: Vec<_> = suspend.collect();
+    time("250 suspensions in one call", || {
+        scope.set_accounts(&changes, 8, |_| true)
+    })
+    .unwrap();
+    drop(db);
+    println!("file: {} bytes", fs::metadata(dir.file()).unwrap().len());
+}

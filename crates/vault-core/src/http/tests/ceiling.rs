@@ -768,6 +768,8 @@ fn who_comes_first_is_served_first() {
             vault.until_checked(2).await;
             if room_comes {
                 sleep(SHORT).await;
+                // The large one holds its body and no part of its share: the first answer's 16,777,216, 262,144 and 6.
+                vault.until_free(47_972_346).await;
                 // It would fit, and nobody has read it.
                 assert_eq!(from_the_share_on(&vault.world.calls()), [""; 0]);
                 first.reply().await;

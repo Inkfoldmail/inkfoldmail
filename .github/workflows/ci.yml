@@ -283,6 +283,27 @@ jobs:
           T28A_SMALL_DISK=/tmp/small-disk /tmp/edge-spool-tests --ignored --exact "$test" | tee disk.txt
           grep --quiet "^test $test \.\.\. ok\$" disk.txt
 
+      # The tests put a vault on this machine, start the program at its real paths under its own UID, and remove the vault
+      # again. A release first, which has no way to its keys, then a test install (never `--release` with the feature).
+      - name: Run vault-core as it starts on a host (card T20d1a)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          start() {
+            local passed=$1 directory=$2; shift 2
+            local build=("$@" --locked --package vault-core --target "$MUSL_TARGET")
+            cargo build "${build[@]}"
+            install --mode 0755 "target/$MUSL_TARGET/$directory/vault-core" /tmp/vault-core
+            binary=$(cargo test "${build[@]}" --test main --no-run --message-format=json \
+              | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+            sudo env T20D_PROGRAM=/tmp/vault-core "$binary" --ignored --test-threads 1 | tee root.txt
+            grep --quiet "^test result: ok\. $passed passed; 0 failed;" root.txt
+          }
+          start 1 release --release
+          if grep --quiet --text --fixed-strings "$marker" /tmp/vault-core; then echo "a test build"; exit 1; fi
+          start 2 test-install --profile test-install --features test-install
+          grep --quiet --text --fixed-strings "$marker" /tmp/vault-core
+
       - name: Run the hand-over of edge-smtpd with real UIDs
         shell: bash
         run: |

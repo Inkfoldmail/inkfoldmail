@@ -30,9 +30,14 @@ fn files_with(text: &str) -> Vec<String> {
 /// A card that needs another place changes the list in its own pull request, where the CTO reads it.
 #[test]
 fn inv_11_one_file_opens_accounts() {
-    for name in ["AuthContext", "made_by_vault_core", "MessageStore"] {
+    for name in ["AuthContext", "MessageStore"] {
         assert_eq!(files_with(name), ["upload_store.rs"], "{name}");
     }
+    // `start.rs` makes the sweep's type once, at the start, and no type with which an account is opened (card T20d1a).
+    assert_eq!(
+        files_with("made_by_vault_core"),
+        ["start.rs", "upload_store.rs"]
+    );
 }
 
 /// `UploadStore` takes a bare account id, so whoever can call it can write into any account.

@@ -128,7 +128,7 @@ card's own branch and arrives here when that card merges.
 | [T17b2](../plan/tasks/T17.md) | one record in work: the check, the body, the places | none | none | card written, not released |
 | [T17a](../plan/tasks/T17.md) | the call into the store, and the answer | `194-t17a-store-call` | 166 | open (166) |
 | [T17b3](../plan/tasks/T17.md) | the loop of one link | `195-t17b3-link-loop` | 171 | merged (171) |
-| [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | none | none | waits for T17b3 |
+| [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | `236-t17b4` | 187 | open (187) |
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | none | none | waits for T17a and T17b4 |
 | [T17d](../plan/tasks/T15.md) | `vault-core` issues the Directory (outline; stands in T15's card until T17's is on `main`) | none | none | not released; waits for T03f, T15j, T17, SCR-072 and the ruling on a clock that once stood far ahead |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |

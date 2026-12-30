@@ -7,10 +7,11 @@ publish.workspace = true
 [dependencies]
 inkfold-authcheck = { path = "../inkfold-authcheck" }
 inkfold-classify = { path = "../inkfold-classify" }
+inkfold-evp = { path = "../inkfold-evp" }
 inkfold-mime-guard = { path = "../inkfold-mime-guard" }
 inkfold-obs = { path = "../inkfold-obs" }
 inkfold-smtp-codec = { path = "../inkfold-smtp-codec" }
-tokio = { version = "1.55.1", default-features = false, features = ["io-util", "net", "rt", "time"] }
+tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "time"] }
 
 [dev-dependencies]
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }

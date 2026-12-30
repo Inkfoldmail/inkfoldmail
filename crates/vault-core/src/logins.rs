@@ -25,7 +25,7 @@ use inkfold_wire::{AccountId, DeviceId};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::UnixStream;
 use tokio::sync::Semaphore;
-use tokio::time::timeout;
+use tokio::time::{Instant as Deadline, timeout, timeout_at};
 use zeroize::Zeroizing;
 
 #[cfg(test)]
@@ -54,7 +54,7 @@ pub struct Pool {
     pub before: NonZeroUsize,
     /// Connections for the others.
     pub proven: NonZeroUsize,
-    /// For a free connection, and for the connect.
+    /// For a free connection and the connect together.
     pub wait: Duration,
     /// For the write and the whole answer. A write in `vault-auth` can wait 5 s for the disk.
     pub answer: Duration,
@@ -151,8 +151,8 @@ impl Connections {
     }
 }
 
-/// What is there to read now: `Ok(0)` for the end, `AGAIN` for nothing. It asks the kernel: `try_read` of tokio answers
-/// from what its reactor has seen, which can be older than the bytes. A byte that it takes is lost, so a connection
+/// What is there to read now: `Ok(0)` for the end, `AGAIN` for nothing. It asks the kernel itself, also when the runtime
+/// has not yet seen what has arrived (test `two_answers_to_one_question`). A byte that it takes is lost, so a connection
 /// that has one is closed.
 fn look(stream: &UnixStream) -> rustix::io::Result<usize> {
     rustix::io::read(stream, &mut [0_u8; 1])
@@ -235,7 +235,8 @@ impl Logins {
             None => &self.before,
         };
         // Both are held until the answer is in, and freed after the connection is back or gone.
-        let places = timeout(self.pool.wait, async {
+        let deadline = Deadline::now() + self.pool.wait;
+        let places = timeout_at(deadline, async {
             let of_account = match account {
                 Some(account) => Some(self.places_of(account).acquire_owned().await.ok()?),
                 None => None,
@@ -248,7 +249,7 @@ impl Logins {
         };
         let mut stream = match connections.take(self.pool.idle) {
             Some(stream) => stream,
-            None => self.connect().await?,
+            None => self.connect(deadline).await?,
         };
         let mut bytes = Zeroizing::new([0; A::LARGEST_FRAME]);
         let length = timeout(self.pool.answer, exchange(&mut stream, &out, &mut bytes))
@@ -270,8 +271,8 @@ impl Logins {
     }
 
     /// A new connection whose peer is `vault-auth`. Nothing is written yet.
-    async fn connect(&self) -> Result<UnixStream, Failure> {
-        let connected = timeout(self.pool.wait, UnixStream::connect(&self.socket)).await;
+    async fn connect(&self, deadline: Deadline) -> Result<UnixStream, Failure> {
+        let connected = timeout_at(deadline, UnixStream::connect(&self.socket)).await;
         let Ok(Ok(stream)) = connected else {
             self.counters.away.add([], 1);
             return Err(Failure::Away);

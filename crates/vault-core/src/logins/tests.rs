@@ -342,8 +342,24 @@ fn each_call_sends_its_question_and_takes_only_its_answers() {
                 Reply::Bytes(answer.clone())
             });
             let (logins, _registry) = logins(&fake, LONG);
-            let heard = run(ask(&logins, call, NOW));
-            assert_eq!(heard, expected(call, name), "{call:?} hears {name}");
+            let expected = expected(call, name);
+            run(async {
+                for _ in 0..2 {
+                    let heard = ask(&logins, call, NOW).await;
+                    assert_eq!(heard, expected, "{call:?} hears {name}");
+                }
+            });
+            // An answer that does not fit closes its connection. Code 9 fits every question.
+            let connections = if expected == "OurFault" && name != "9" {
+                2
+            } else {
+                1
+            };
+            assert_eq!(
+                fake.seen.connections.load(SeqCst),
+                connections,
+                "{call:?} {name}"
+            );
         }
     }
 }
@@ -419,7 +435,9 @@ fn two_answers_to_one_question() {
                 counted(&registry, "broken", 1);
             } else {
                 assert_eq!(first, Ok(ALICE.0[0]));
-                sleep(4 * pause).await;
+                // The thread is blocked, as that of a busy server: the runtime has seen nothing of the second answer
+                // when the next question looks.
+                std::thread::sleep(10 * pause);
             }
             assert_eq!(whose(&logins, BOB.0[0]).await, Ok(BOB.0[0]));
             assert_eq!(fake.seen.connections.load(SeqCst), 2);
@@ -497,7 +515,11 @@ fn a_question_without_a_good_answer_is_our_fault() {
     for (counter, script) in cases {
         let fake = Fake::new(move |_| script());
         let pool = Pool {
-            answer: Duration::from_millis(500),
+            answer: if counter == "deadline" {
+                Duration::from_millis(500)
+            } else {
+                LONG.answer
+            },
             ..LONG
         };
         let (logins, registry) = logins(&fake, pool);

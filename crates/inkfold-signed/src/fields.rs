@@ -3,7 +3,7 @@
 //! an unsigned 64-bit big-endian integer, then `x`.
 //!
 //! Not reviewed by a cryptographer. This `LP` is the one of B6.1 and B6.12 only. The envelope's associated data and
-//! the input of the edge seal (B5.2 steps 3 and 7) keep their own form, and nothing here may build them.
+//! the input of the hash of the edge seal (B5.2 steps 3 and 7) keep their own form, and nothing here may build them.
 //!
 //! There is no boolean: the accepted text does not say which byte is true. An object with one cannot be written yet.
 //!

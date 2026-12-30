@@ -1,0 +1,348 @@
+# SCR-107: Staging a received message on the edge
+
+- Status: **proposed**, changed on 2026-12-30 after an independent check (Fable 5.2, on pull request 244: "accept with changes") and the CTO's rulings on it. The rulings are working readings until this is accepted. **For disposable test keys only; the reading of INV-2 is a working reading, open with the CEO** ("For the CEO"). Cards may be prepared on it as a working reading; nothing is released by this text until the CTO accepts it. **Not reviewed by a cryptographer.** `spec/SPEC.md`, the contract files and other requests are not edited here
+- Date: 2026-12-30
+- Author: drafter for the CTO (Opus 5.6)
+- Spec sections changed, if accepted: B1.2 (a clarification of INV-1 and a reading of INV-2), B1.3 (the edge's memory), B2.3 (one row), B3.1 (`edge-spool`), B5.1 (replies to refused content), B5.2 (a step before step 1), B5.3 (one directory). The text is under "Proposed text"
+- Protected parts touched: **INV-1** (a clarification, no change of words), **INV-2** (a working reading, open with the CEO) and, in B0.9, the sealing path of B5.2 (a step in front of it; the sealing format stays)
+- Accepted requests touched: SCR-029 (new replies), SCR-051 Part 3 (three frames), SCR-059 (a second kind of connection on the same socket), SCR-075 and 102 (one system call for `edge-spool`). Their files are not edited
+- Human review needed: the cipher is a new use of a named format, so it joins the review of B6.9, owed before real mail
+- Sources, accepted: SCR-014, 029, 042, 044, 050, 051 (Part 3), 054, 056, 058, 059, 075, 102; `spec/SPEC.md`; the CEO's directive of 2026-12-28 (`docs/company/directives/2026-12-28-architecture-decision.md`, below "the directive")
+- Sources, no authority: ADR-019 and ADR-008 (proposed); `spec/crypto.md`, O-26 and K-60 (a draft); SCR-004 part a (proposed; pull request 240 at `20664603`); SCR-003 part a (proposed; pull request 241 at `01d9034e`); card T12, OP-7, 8, 23 to 25 and 28
+- Line numbers: `main` at `726cfa01`. `029:85` is line 85 of `scr/029-smtp-session-replies.md`
+
+*Read*: in the file named. *Worked out*: a sum or a step of logic. *Measured by others*: with its place. *Computed*: by a throwaway script in Python, which shares no code with ours. *Recalled*: from memory, no pinned text. *Judgment*: an opinion or a value that no text gives. Nothing of ours was run or measured for this request.
+
+## Summary
+
+The content guard needs a whole message in one slice (*read*, `docs/plan.md:380` to `:384`). Sealing needs the message a second time, once for each account, because everything in the envelope must be known before the body is written (*read*, SCR-056, `:15`, `:18`, `:50` to `:56`). INV-1 forbids readable mail on the edge's disk. No accepted text says where the message is in between.
+
+**Proposed:**
+
+1. While `DATA` runs, `edge-smtpd` encrypts the message piece by piece under a random key made for this message, and `edge-spool` writes only ciphertext, into a file that has no name any more. The key never leaves the locked memory of `edge-smtpd`.
+2. After the end of the data, **one message at a time** comes back into memory, whole, for the guard. The others wait, with a deadline.
+3. Sealing reads the staged file again for each account, in pieces.
+4. If anything of ours fails, the sender gets `451` and keeps the message. If the content is refused, the sender gets a permanent `5xx`.
+
+**The price, plainly:** while one large message is checked, the process goes above the memory that B1.3 allows (R6). No option avoids this while the guard takes one slice.
+
+SCR-004, O11, leaves staging to "a request of its own" (*read*, pull request 240, marked there as the CTO's ruling and a working reading). The brief for this draft adds that the stop-gap is not used. That stop-gap was to "hold one message at a time in memory under one budget (T12, OP-7, option A)", in place of staging (*read*, the same request at `0a4744d1`, `:263`). **Rule 2 above is not that:** the message is staged, and it is whole in memory only for its check, not while a sender is still sending. It does share the cost above B1.3 (O2).
+
+## What is settled
+
+| Fact | Where (*read*) |
+|---|---|
+| "Stream into private encrypted staging. Bound memory, storage, work per message and per-account consumption." | the directive, `:27` |
+| Plaintext message bytes never reach a filesystem or swap on the edge | INV-1, `spec/SPEC.md:194` |
+| `edge-smtpd` may not create files; `edge-spool` owns `/var/spool/inkfoldmail` | B3.1, `spec/SPEC.md:307`, `:309`; SCR-075, 102 |
+| "RSS ≤ 96 MB + 1.5 MB × sessions", and "the peak per message is about one message plus 1 MB" | B1.3, `spec/SPEC.md:214` |
+| One check reserves 99 MB or more for a message from 500 KB up, 411 MB for an ordinary one of 50 MB, 633 MB at worst; 170 MB is the most *measured* on top of a message of 50 MB | `plan/tasks/T12.md:1129` to `:1135` |
+| The whole memory of `edge-smtpd` is locked, never swapped, never dumped. Freed memory is not wiped | SCR-058, `:31`, `:69`, `:86` |
+| A message is at most 52,428,800 bytes, for at most 100 recipients | B5.1, `spec/SPEC.md:392`, `:393`; SCR-029 |
+| `452 4.3.1` is said at the end of the message only | SCR-029, `:85`, row 34 |
+
+## Options
+
+| | Option | Cost | |
+|---|---|---|---|
+| A | **Memory only**, one budget for all sessions | 25 sessions with 50 MB each are 1.3 GB (*worked out*). With a smaller budget, a few slow senders fill it and all other mail gets `452`. Against the directive's "encrypted staging" | no |
+| **B** | **Staged file, encrypted under a key that lives only in session memory; one message at a time back into memory for the guard** | Above B1.3 for large messages; other messages wait; each message is written once and read 1 + *accounts* times; a new use of a cipher | **recommended**, medium confidence |
+| B2 | As B, but a message of at most 65,536 bytes is never staged | Saves a file for most mail. Two paths to build and test, and two crash stories | later, once measured (O10) |
+| C | A guard that reads pieces; nothing whole in memory | A MIME parser written by hand: T09 forbids it and B9 advises against it (`plan/tasks/T12.md`, OP-7) | no |
+| D | The guard only up to a size | Refusing larger messages breaks "50 MB per message"; passing them unchecked breaks the limits of B5.1 | no |
+| E | `edge-smtpd` writes the file itself, or through a handle that `edge-spool` passes to it | One copy less. The process that parses hostile input can then write to the disk, against B3.1 and SCR-075 | no |
+| F | Seal for each account while the bytes arrive | No key of our own. The guard still needs the whole message; the envelope comes before the body (SCR-056); refused mail is sealed up to 100 times for nothing | no |
+
+*What would change the recommendation:* a measurement that the guard needs far less, or a guard that can read pieces without a parser written by hand.
+
+## Rules
+
+`DATA` below means the whole content of one message, with `BDAT` from its first chunk to the last. The replies of R8 come where SCR-029 has them, at the end of the message.
+
+### R1. The cipher
+
+*Not reviewed by a cryptographer.*
+
+**It is the body encryption of SEIPDv2, with no packet around it and no recipient, with AES-256-OCB in chunks of 65,536 bytes: the format that B5.2, step 2, and B6.4 already name for message bodies** (`spec/SPEC.md:447`, `:940`). It is option (b) of O-26, "an existing chunked format for staging". The spec names RFC 9580 as mandatory (`spec/SPEC.md:1412`).
+
+- For each message, `edge-smtpd` draws 32 random bytes as the session key and 32 random bytes as the salt, from the operating system's source. Both exist only in memory. They are never written or logged.
+- The plaintext is the received message, dot-unstuffed and otherwise unchanged, whatever SCR-004 decides about `M`. **It is not wrapped in an OpenPGP literal packet.** Nobody but this process reads it.
+- There is no recipient, so there is no PKESK. What goes to `edge-spool` is only the encrypted chunks, each with its tag, and the final tag. The packet header, the version and algorithm bytes and the salt are not sent: the reader has them.
+- **One key and salt encrypt one message once.** There is no second pass and no second staging connection for the same message. Every failure wipes both, and nothing is tried again with them. Otherwise a retry would use a nonce twice under one key.
+- **They serve staging only.** They are never the session key or the salt of a sealed record, and they never leave the process, not to `edge-keyd` either.
+- **Counts come only from the session's own memory:** the number of chunks, the length of each, and the total. If `edge-spool` gives fewer bytes or more, that is a failure of ours: `451 4.3.0`.
+- A message of *n* bytes becomes `n + 16 × ceil(n / 65,536) + 16` bytes (*worked out*): 52,441,616 for the largest message, and 16 for an empty one.
+- **Reordering and cutting.** Each chunk's nonce holds the chunk's number, and the final tag covers the total length. So chunks that are swapped, repeated, left out or cut off are refused. **Reading ends well only when the final tag is verified and the length is the one that was written.**
+- **Sealing may use a chunk before the final tag of that read (R5, step 9).** A chunk whose own tag fails stops the read before any byte of it is sealed. A chunk that opens is the one that was staged at that place, because `edge-spool` never has the key and the chunk's number is in its nonce. What is left to `edge-spool` is to cut or to withhold. The session finds that against its own count and the final tag, and a cut record gets no `EdgeSig` and no `Commit`. The guard is stricter: it sees nothing before the final tag (step 6).
+
+**The exact bytes.** *Recalled* from RFC 9580, which is not among the pinned texts (O9).
+
+| | |
+|---|---|
+| `info`, 5 bytes | `d2 02 09 02 0a`: packet type 18, version 2, AES-256, OCB, chunks of 2^(10+6) bytes |
+| Key and IV | HKDF-SHA256 with the session key as input, the salt as salt and `info` as info gives 39 bytes: 32 of message key, 7 of IV |
+| Chunk *i*, from 0 | AES-256-OCB, nonce = IV and *i* as 8 bytes big-endian, associated data = `info`, tag of 16 bytes behind the chunk |
+| Final tag | the same over nothing, with *i* = the number of chunks, and associated data = `info` and the length of the plaintext as 8 bytes big-endian |
+
+*Computed*, session key `00 01 … 1f`, salt `20 21 … 3f`:
+
+| Message | Staged bytes |
+|---|---|
+| empty | `79c34e4fb6f9e042e2ca6ab30e86b362` |
+| `a` | `c38ec52eb2cb74615065b8159c1a124f65af2ae218d0c1efe0ce8c854390512a76` |
+| 65,537 times `a` | 65,585 bytes, SHA-256 `68c5beff9ee458f53db8211f0b5e2628a696043592c7623cd7fdf25e99d16bf3` |
+
+SCR-004, O11, says that a cipher over pieces "needs a rule against reordering and cutting that the spec does not name". Of a bare AEAD that is right. This text's answer is that a format the spec names brings the rule with it. **Three things in the use are new:** a bare key with no recipient; a plaintext that is not an OpenPGP packet; and the header and salt kept out of the stored bytes. All three are outside the cipher: where the key comes from, what the plaintext means, and where the header and salt are kept. **If the pinned text of RFC 9580 differs from R1 in any byte, the `inkfold-pgp` card stops, and T12c4b stays blocked** (O1, O9).
+
+| Rejected | Why |
+|---|---|
+| XChaCha20-Poly1305 for each chunk (O-26, option (a)) | The spec names the cipher and no rule for chunks. We would have to invent one |
+| One AEAD over the whole message | It cannot be verified before all of it is in memory, once for each account |
+| No encryption, file without a name | Plaintext on a filesystem: INV-1 |
+
+`inkfold-pgp` is the only crate that may touch OpenPGP. It has no function for this today: it needs a writer that takes pieces and a reader that gives pieces. `inkfold-pgp` already opens a body under a session key and a salt (`crates/inkfold-pgp/src/message.rs:183`). Whether it can offer the writer and reader of R1 is shown by the first card (Cards).
+
+### R2. Who does what, and the frames
+
+`edge-smtpd` opens **one staging connection for each message**, to the socket of SCR-059 that takes records. **It connects when the first 65,536 bytes of ciphertext are ready, and for a smaller message at the end of the data, never at `DATA`:** a slow sender may need longer for them than rule 8 allows a silent connection. The first frame decides the kind: `Stage` makes it a staging connection, `Record` a connection of SCR-051. Frames of the two kinds on one connection are an error, and `edge-spool` closes it. The hand-over uses a connection of its own, as SCR-051 has it. **It opens at step 9 of R5, after the slot is free and when the first `Record` is ready.** Opened sooner, it would be closed during the wait: `edge-spool` gives the first `Record` 30 seconds (`plan/tasks/T15.md:1889`, `:1996`).
+
+| Type | Frame | Fields | `len` | From |
+|---|---|---|---|---|
+| `0x25` | `Stage` | `bytes`: 1 to 65,536 | 3 to 65,540 | session |
+| `0x26` | `ReadBack` | none | 1 | session |
+| `0xa2` | `Staged` | `bytes`: 1 to 65,536 | 3 to 65,540 | `edge-spool` |
+| `0xaf` | `Refused` | as in SCR-051: code 1, no room; code 3, failed | 2 | `edge-spool` |
+
+1. The rules of SCR-051 on headers, encoding and the order of checks hold for these frames. The largest `len` of a session's reader is 65,540 on a staging connection and stays 2 on the other kind.
+2. **Frames are slices of the ciphertext, not chunks.** A chunk with its tag has 65,552 bytes, so a chunk's end and a frame's end do not fall together. Each `Stage` has 65,536 bytes but the last, which has the rest. `edge-spool` cannot know which one is the last, so it takes a shorter one, and then takes no further `Stage`.
+3. `ReadBack` gives the whole file from its start, as `Staged` frames of 65,536 bytes and a rest. The session knows the length and counts. The next `ReadBack` comes only after the last byte of the one before. **At most 101 of them:** one for the guard and one for each of 100 accounts.
+4. **Out of order, each of these:** `Stage` after a shorter `Stage`; `Stage` after a `ReadBack`; a `Stage` that would bring the file above 52,441,616 bytes; `ReadBack` before any `Stage` (an empty message has 16 bytes, so the file is never empty); the 102nd `ReadBack`; a frame of the other kind. **`edge-spool` closes without an answer and the file is gone,** as SCR-051, section 11, line 3, has it for records. The session sees the close and answers `451 4.3.0`: it is a defect of ours.
+5. `Refused` 1 is for the budget `S` and a full disk. `Refused` 3 is for a file that cannot be made, unnamed, written or read. `Refused` may come at any time in place of the next frame, and `edge-spool` closes after it. The session looks for it while it sends.
+6. **The file lives as long as the connection.** There is no frame that deletes: closing is deleting.
+7. Between two whole frames there is no deadline in `edge-spool`: a slow sender is allowed (SCR-029, rule 16), and the session closes when its own limits pass. A frame that has begun, in either direction, has 30 seconds from its first byte to its last. The value is borrowed from T15 (`plan/tasks/T15.md:1996`); the meaning is new, because there it is the wait for the next whole frame (`:1889`).
+8. **Each kind has its own limit of connections, `2 × min(300, 20 + N)`,** so that staging never takes the place of a hand-over. For records that is the value of T15, OP-4; twice, because a connection that is closing still counts. The kind is known at the first frame, so `edge-spool` accepts the sum of both, and a connection without a first frame is closed after 30 seconds.
+
+### R3. On the disk
+
+1. `edge-spool` creates the file in `/var/spool/inkfoldmail/staging`, mode 0600, under a random name and only if the name is free. **It removes the name at once and keeps the open file.** Only then does it write.
+2. If the name cannot be removed, nothing is written, and the session gets code 3.
+3. The file is never synced. Losing it is allowed, because no `250` was given.
+4. The directory is on the filesystem of the spool. The deployment makes it, as it makes `tmp` and `ready`. If it is missing, `edge-spool` does not start.
+5. At every start, after it holds the lock of the spool, `edge-spool` deletes each regular file in `staging`. Anything else there stays, and is counted in one log line.
+6. No file moves from `staging` to `tmp` or `ready`, and no staged byte becomes part of a record.
+7. `edge-spool` needs one system call more, to go back to the start of a file (`lseek`). Its list has none today (*read*: neither `lseek` nor `pread64` stands in `crates/edge-spool/src/sandbox/linux.rs`).
+
+### R4. Budgets
+
+| Budget | Value | Who counts |
+|---|---|---|
+| All staged files | `S` = the larger of `spool_bytes / 8` and 209,766,464 bytes (four of the largest messages) | `edge-spool`: checked before each write, given back at the close |
+| One sender network (IPv4 /24, IPv6 /64) | `S / 4` | `edge-smtpd`, the same way |
+| One message | 52,428,800 bytes, as today | the session |
+
+With the default spool of 8,000,000,000 bytes, `S` is 1,000,000,000 and one network may hold 250,000,000. The eighth and the quarter are ADR-019's starting values (*read*, `:208`, `:209`); the floor is *judgment*: without it a small spool could not take one largest message from one network. `S` is on top of `spool_bytes`: the volume must hold both.
+
+Five sessions of one network with the largest message each need 262,208,080 bytes (*worked out*), so with the default the last of them gets `452`.
+
+**If a budget is used up or the disk is full**, the session closes the staging connection, wipes the key, reads and drops the rest of the message, and answers `452 4.3.1` at its end. The dropped bytes count towards SCR-029, rule 7. A full disk ends only this message.
+
+**What the budgets do not stop:** four or more sender networks that fill their quarters and then send slowly hold all of `S` for as long as SCR-029 lets them. It takes 20 sessions, whatever the size of the install. **Until then all incoming mail gets `452 4.3.1`, small messages too,** because every message is staged. It is tried again later: mail is late and not lost. On an install of 5 accounts this adds little, because five networks can already fill all 25 sessions (`029:280`). On one of 250 accounts, 20 of 270 sessions are enough. A part of `S` kept for messages of one chunk was considered and is not in the first version; it belongs with O10. R9 has a count, so that an operator sees it.
+
+### R5. The order of steps
+
+| # | Step | If it fails |
+|---|---|---|
+| 1 | `DATA`: draw key and salt | read and drop to the end, `451 4.3.0` |
+| 2 | Each piece goes to sender authentication and into the cipher; each full chunk goes out as ciphertext, the first one over a new staging connection. The session holds at most one chunk in plaintext and one in ciphertext | budget or disk: `452 4.3.1`. Otherwise `451 4.3.0` |
+| 3 | End of the data: last chunk and final tag. **The clock of R7 starts** | `451 4.3.0` |
+| 4 | Sender authentication ends, within the limits of T12b1 | no reply of its own (`plan/tasks/T12.md:500` to `:545`) |
+| 5 | Wait for the **check slot**. There is one in the process, given in the order of asking | R7 |
+| 6 | `ReadBack` into one buffer of the known length. **Length and final tag are verified before anything looks at the bytes** | `451 4.3.0`, slot free |
+| 7 | In the slot: `content_sha256`, the guard, the header fields for the envelope (the card of SCR-004, O8), the classifier | the replies of R8 |
+| 8 | Wipe the buffer, then free the slot. **What leaves the slot is only the verdict, the hash and the bounded fields of the envelope** | |
+| 9 | Open the hand-over connection. For each account in turn: `ReadBack`, open the chunks, seal them to that member's key (B5.2) and send them as the record's pieces. A chunk whose tag fails ends the read before any byte of it is sealed (R1). **`EdgeSig` goes out only after the final tag of this read was verified** | close both connections, `451 4.3.0`; no key: `451 4.7.0` |
+| 10 | After the last account: wipe key and salt, close the staging connection | |
+| 11 | `Commit`, but only within the time of R7; wait for `Stored`; `250` | `451 4.3.0` |
+
+- The slot is held for steps 6 to 8 only, never while sealing.
+- The guard runs with the limits of SCR-014, and its budget is the one for the message's own length (`Budget::for_limits`). It is never made smaller because memory is short: that would refuse good mail.
+- "Wipe" means that our buffers for plaintext, session key and salt are `Zeroizing`. **Copies outside our own buffers are not claimed to be wiped.** They stay in locked memory (SCR-058, `:69`).
+- Every way out of steps 1 to 10, `QUIT`, a lost client and a panic included, closes the connection and drops the key.
+
+### R6. Memory
+
+| | 25 sessions (5 accounts) | 270 sessions (250 accounts) |
+|---|---|---|
+| B1.3 | 133,500,000 | 501,000,000 |
+| Buffers for staging, during `DATA` (196,632 each) | 4,915,800 | 53,090,640 |
+| All sessions sealing at once (1,704,000 each: 1,507,352 of SCR-051 and 196,648 here) | 42,600,000 | 460,080,000 |
+| **The check slot, on top:** message, and the most *measured* for the guard | about 222 MB | about 222 MB |
+| **The check slot, on top:** message, and the most that the guard may *reserve* | about 685 MB | about 685 MB |
+
+*Worked out.* The figure of 170 MB belongs to a message for which 627 MB were reserved (`plan/status/T09.md:61`). A session is not in `DATA` and sealing at once. For sender authentication each of 25 sessions held up to 1.30 MB (`plan/status/T12b1.md:66`), and in an earlier table 2.67 MB for hostile mail (`plan/tasks/T12.md:558`), so 1.5 MB for a session is tight already. **The classifier and the hash in the slot are in no row yet,** here or below.
+
+**So B1.3 does not hold while a large message is checked.** The proposed text says so and gives the slot a line of its own. Because all memory is locked, a limit that is too low does not slow the process down: it ends it (SCR-058, `:56`), and every session with it. So the limit must be the larger figure (*worked out*, in MB):
+
+| | 25 sessions | 270 sessions |
+|---|---|---|
+| All sessions sealing: 96 + sessions × 1.704 + 685.4 | 824 | 1,242 |
+| **All sessions in `DATA` with hostile mail: 96 + sessions × (2.67 + 0.197) + 685.4** | **about 853** | about 1,555 |
+
+**The limit on locked memory is computed from the install's own `sessions_max` by the second row: 96 + `sessions_max` × 2.867 + 685.4 MB. It is a floor until T12c5b has measured.** The 2.67 MB were measured with 25 sessions; for 270 the row only multiplies. An edge host with 1 GB is then too small, with the system and the other processes beside it (*judgment*). That is a cost for the operator.
+
+**Measurements owed:** T12c4c measures one check on Linux, and T12c5b the peak of the process (test 11). They are no condition of this text. They are a condition of the first test message on a real host.
+
+### R7. Deadlines
+
+All *judgment*, starting values.
+
+- **To the check slot: 120 seconds, counted from the end of the data.** What is left of sender authentication after the data (step 4) is inside them. A session that has no slot by then answers `451 4.3.0`.
+- **From the end of the data to `Commit`: 480 seconds.** After that the session sends no `Commit`: it drops everything and answers `451 4.3.0`. The message is then certainly not stored.
+- **From `Commit` to `Stored`: 60 seconds.** If they pass, the message may be stored. The answer is `451 4.3.0` too, and the sender's second copy is accepted, as SCR-042 has it. A `250` that does not reach the sender gives two copies as well (`scr/042-spool-write-order-conditions.md:183`).
+- Together 540 seconds. RFC 5321, 4.5.3.2.6, has the client wait 10 minutes for this reply (*read*, `vectors/third-party/smtp/rfc5321.txt:3656`).
+
+*Worked out:* a session that gets the slot in the last moment has 360 seconds left for the check and the sealing. `edge-spool` allows a hand-over 300 seconds (`plan/tasks/T15.md:1996`), so one that uses them all leaves 60 for the check. If that is too little, the mail is late and not lost.
+
+**What was timed** (*measured by others*, `plan/status/T09.md:103` to `:117`): the guard alone took from 1 ms to 1.00 s for messages of 40 to 52 MB, and the slowest accepted one 0.87 to 1.00 s. That was a development machine under load, not Linux. Not timed: reading back and opening 50 MB, the hash and the classifier.
+
+One sender network can have five messages in the queue for the slot. A flood of large messages from several networks makes others wait, and after 120 seconds they get `451` and try again. That delays mail and loses none.
+
+### R8. Replies
+
+This answers OP-8, and OP-24 for the end of a message only.
+
+| Case | Reply | Session | Counts as dropped | |
+|---|---|---|---|---|
+| A limit of the guard is broken: every refusal that `mime.rs` sorts as the message's fault, but the next row | `554 5.6.0` | goes on | yes | X.6.0 is for content that makes a message undeliverable |
+| The guard finds no structure it can read (`StructureUnreadable`) | `554 5.6.0` | goes on | yes | counted apart in the log, because the fault may be ours (O7) |
+| An attachment with a name on the list of B5.1 | `550 5.7.1` | goes on | yes | O6: **the CPO confirms before this row is accepted.** For all recipients. A name that the guard cannot determine is not refused; it is only marked |
+| Score of 15 or more | `550 5.7.1` | goes on | yes | B5.1: "Reject stays global at 15" |
+| The guard's budget is spent, or an error it cannot name | `451 4.3.0` | goes on | yes | ours |
+| Staging lost, tag or length wrong, no random bytes, a time of R7 over | `451 4.3.0` | goes on | yes | ours |
+| Hand-over: not stored, may be stored, `edge-spool` gone or stopping | `451 4.3.0` | goes on | yes | ours |
+| Staging budget or disk full; the spool has no room | `452 4.3.1` | goes on | yes | row 34 of SCR-029 |
+| No valid key for an account | `451 4.7.0` | goes on | yes | row 21 of SCR-029, INV-6, INV-16 |
+| **The count of dropped bytes passes its bound with this message** | **`421 4.3.0 <name>`, in place of any reply above** | **closes** | | row 35 of SCR-029 |
+| SPF, DKIM, DMARC, ARC, whatever the result | none | | no | ruled for T12b1: recorded and scored |
+| A header block that `inkfold-authcheck` calls unclean | none | | no | P9 of SCR-004: the results stand in the envelope, nothing is cut out of the message. If P9 falls: `554 5.6.0` |
+
+- **The count of dropped bytes** is that of SCR-029, rule 7: one for the session, bound 52,428,800, never started again. A message that is "read whole and refused only at its end counts as dropped, by the bytes handed on; of a message in chunks only its last chunk counts" (`029:197` to `:199`). So every row with a reply counts, the temporary ones too. If staging ends in the middle of a message: **for `DATA` the whole message counts; for a message in chunks, the chunk in which staging ended and every chunk dropped after it count,** and not the chunks before, which already had their `250` (`029:192`, `:198`).
+- *Worked out:* one refused message seldom passes the bound alone. A second large one in the same session does, and gets `421` in place of its `554` or `550`. The sender then tries again, in a new session with a new count, and gets the permanent reply there.
+- **A refused message is one of the three of the session** (SCR-029, rule 13), whatever the reply.
+- **One reply for all recipients.** A refusal of content refuses the message for everybody, because there is one score today. A reply never says which attachment, which rule or which recipient it was.
+- If several cases hold, the first in the order of R5 decides. In the slot: the guard, then the attachment, then the score.
+- RFC 5321, 4.3.2, lists 450, 451, 452, 550, 552 and 554 after the data (*read*, `vectors/third-party/smtp/rfc5321.txt:3113` to `:3117`). RFC 5248 has 451 with X.3.0 and 550 with X.7.1 (*read*, `vectors/third-party/smtp/rfc5248.txt:301` to `:305`, `:343` to `:345`). It gives no basic code for X.6.0 (*read*, `:326`); 554 is *judgment*.
+
+### R9. The log
+
+One line for each message that gets no `250`: the constant name of the reason, and the milliseconds since the end of the data. **A count of the messages refused for a used-up budget,** at most one line a minute and only if it grew (*judgment*). `edge-smtpd` writes both of its numbers: one for the part of a network, which it counts itself, and one for `S`, which it counts from `Refused` 1 on staging connections. **The number for `S` also takes in a full disk,** because both come as `Refused` 1 (R2, rule 5). It names no network. When `edge-spool` starts: how many files it removed from `staging`, and how many it left. **Never** an address, a subject, a file name, a size, a network, a hash, an id of the message or a byte of it (INV-7).
+
+### R10. What is left after a failure
+
+| What happens | On the disk | In memory | The sender |
+|---|---|---|---|
+| Client goes away, or sends `RSET` between two chunks of `BDAT` | nothing | key and buffers wiped | no `250`: tries again |
+| `edge-smtpd` dies | nothing: the connection closes, the file has no name | gone with the process, not dumped | connection lost: tries again |
+| `edge-spool` dies | nothing: the system frees a file that has no name when its last user ends | the session wipes the key | `451` |
+| Crash between creating the file and removing its name | one empty file, removed at the next start | | |
+| Power cut | perhaps ciphertext, in a file with or without a name; its key is gone | gone | tries again |
+| Disk full | nothing of this message | wiped | `452` |
+
+**What this does not protect.** Whoever controls a running `edge-smtpd` reads the messages that are in it (B2.3, "A3 through live memory"). Deleted ciphertext may stay in free blocks of the disk; without the key it is unreadable, by the strength of the cipher. `edge-spool` sees the length of each message to the byte and when it came. For accepted mail it learns much of that from the record too. A taken-over `edge-spool` can damage, withhold or delay a message, which gives `451`; it cannot change, swap or replay content. A taken-over `edge-smtpd` can have up to `S` of bytes of its choice written to files without a name, which go at the close: `edge-spool` counts `S` itself, but the part of a network does not hold then, because the session counts it.
+
+## Invariants
+
+| | |
+|---|---|
+| INV-1 | Kept as written: ciphertext is not "plaintext message bytes" (`spec/SPEC.md:194`). The added sentence is a clarification by the CTO (O3). No plaintext is written; swap and dumps are off (SCR-058) |
+| INV-2 | Needs a reading: the staging key is a key of the edge outside `edge-keyd`. **It is a working reading, open with the CEO** (O3) |
+| INV-5 | Bounds: bytes (R4), frames (R2), time (R7), the guard's budget (SCR-014) |
+| INV-6, INV-16 | No key or no valid KeyBundle: `451 4.7.0`, and the staged file goes. Staging never becomes a store for mail that waits for a key |
+| INV-7 | R9 |
+
+## Proposed text
+
+*For whoever edits the spec after acceptance.*
+
+- **B1.2, below the table:** "INV-1: ciphertext whose key exists only in locked memory is not plaintext at rest." A clarification. **Only after the CEO's yes:** "INV-2: a key that is made for one message and held only in locked memory is not one of the edge's own keys." (The words of ADR-019, `:373`, `:374`, the second one adapted.)
+- **B1.3, the edge:** after the first sentence: "On top of it, one received message at a time is held whole for the content check, with the memory of that check." In the last sentence, "about one message plus 1 MB" becomes "about 1.7 MB while sealing".
+- **B2.3, the row "Inbound headers, body and envelope":** "`edge-smtpd` RAM; between `DATA` and the reply also encrypted in `edge-spool`'s staging, under a key in `edge-smtpd` RAM", "seconds; at most the time for `DATA` and 8 minutes".
+- **B3.1, `edge-spool`:** plus `lseek`.
+- **B5.1:** the replies of R8, with what the session does and what counts as dropped.
+- **B5.2, before step 1:** "0. **Staging.** While the message arrives it is encrypted with the body encryption of SEIPDv2, with no packet around it and no recipient (AES-256-OCB, chunks of 64 KiB), under a random session key and salt that exist only in the locked memory of `edge-smtpd`, and `edge-spool` holds the ciphertext in a file without a name. After the end of the data it is read back whole, for one message at a time, for the content check, and then once for each account, for steps 2 to 7."
+- **B5.3:** beside `{tmp,ready}`: "`staging` holds files that have no name while they are used; whatever has a name there at a start is deleted."
+
+## Tests
+
+1. **Vectors for R1:** 0, 1, 65,535, 65,536, 65,537 and 52,428,800 bytes with a fixed key and salt, made by a second implementation, the examples of R1 among them. **A stock reader opens the staged bytes once the header and the salt stand in front again.** A stock reader is an implementation of RFC 9580 that shares no code with `inkfold-pgp` or what it is built on, takes the session key as given, and gives out the bytes of the opened body. One that reads only whole messages will refuse a plaintext that is not a sequence of packets (*recalled*); for it, the test stages the bytes of a literal packet. Pieces cut at any place give the same bytes.
+2. **Tampering in `edge-spool`:** one bit changed in each chunk and in the final tag; two chunks swapped; one repeated; one left out; cut at each chunk's end; bytes added; the file of another message; a byte more and a byte fewer than the session counted. For the first read: the guard is never called. For a later read: no byte of a chunk with a wrong tag is sealed, and there is no `EdgeSig` and no `Commit`. Always `451`. After each failure no second staging connection opens for that message, and the next message has another key and salt.
+3. **Frames:** each `len` limit, one below and one above; each case of R2, rule 4: a close, no answer, the file gone. A message whose ciphertext is one byte below, at and above 65,536 bytes, and an empty one. No hand-over connection is open during the wait for the slot.
+4. **Budgets:** exactly at and one byte above `S` and `S / 4`; given back after each way out; a small spool gets the floor; a full disk ends one message and the next small one is stored; with `S` full a small message gets `452`, and the count of R9 grows.
+5. **The slot:** two messages at once, never two buffers; the second gets it after a refusal, an error and a panic of the first; the wait ends 120 seconds after the end of the data, also when authentication took a part of them; the order is that of asking.
+6. **Time:** a sender that needs minutes for its first 64 KiB, and one that pauses later, keep their staging; at 480 seconds no `Commit` goes out and nothing is stored; no answer 60 seconds after `Commit` gives `451`.
+7. **Crashes:** kill `edge-smtpd` and `edge-spool` in each step of R5: no file with a name but an empty one, no `250` without a record, the sweep at the start.
+8. **`inv_1`:** the canary of B1.2 also over `staging` and the raw volume while messages are staged; and a search for the session key and the salt.
+9. **Replies:** one test for each row of R8, `StructureUnreadable` apart from a broken limit; one refusal for all recipients. A second refused large message gets `421` and a close; the bound itself and one byte more; staging that ends in the middle of a message, once by `DATA`, where the whole message counts, and once in the second of three chunks, where the second and the third count and the first does not; a refused message uses up one of the three.
+10. **`inv_6`, `inv_7`:** no key after staging leaves no file and no record; a canary scan of the log for every row of R8.
+11. **Memory, on Linux:** 25 sessions in `DATA`, one of 50 MB in the slot, the rest sealing: the measured peak goes into the pull request. The same with 25 sessions of hostile mail (R6). A limit on locked memory below the need is refused at the start and is not met later.
+
+## Cards
+
+| Card | What this does |
+|---|---|
+| **New, `inkfold-pgp`** 🔴 (S) | The writer and the reader of R1, with test 1. First: it shows whether `inkfold-pgp` can offer R1. **It pins RFC 9580 in `vectors/third-party/` and checks R1 against it line by line before it merges. If the pinned text differs from R1 in any byte, the card stops** |
+| **New, `inkfold-evp` and `edge-spool`** 🔴 (M) | The frames of R2, the directory, sweep, budget and system call of R3 and R4; tests 3, 4 and 7, its half |
+| **T12c4b** 🔴 | The session's half: key, `Stage`, `ReadBack`, the budget for a network, tests 2 and 7. Needs the two above and the line `allow edge-smtpd inkfold-pgp` in `xtask/layers.txt` |
+| **T12c4c** 🟡 | Slot, guard, classifier, the refusals of R8. Measures one check on Linux: memory and time. If P9 of SCR-004 is accepted, its deliverable 20 (result headers) falls away |
+| T12c4d | Reads from staging (step 9). Still blocked by what SCR-004 lists |
+| **T12c4e** 🔴 | Deadlines, replies, memory. `ports::Message::end` gives only *stored*, *no key* and *no room* today (*read*, `crates/edge-smtpd/src/ports.rs:53` to `:59`): it gains *refused content*, *refused by policy* and *failed* |
+| T12c5b | Measures the peak of R6 on Linux (test 11) and sets the limit on locked memory |
+| T44, T45 | Make `staging`; a volume that holds the sum of `spool_bytes` and `S`; refuse a host whose memory is too small |
+| T31a | Test 8 |
+
+Answered, if accepted: T12, OP-7, OP-8 and the part of OP-24 on the end of a message; the staging point of OP-28 and of O-26; the verbs of OP-25 that are for staging ("drop" is the close). **Overlap:** SCR-003 part a counts OP-7, OP-8 and OP-24 as its part f. If this is accepted, part f keeps only the rest of OP-24.
+
+## Open points, with the CTO's rulings
+
+*Ruled by the CTO after the check: working readings until this is accepted.*
+
+| | Question | Ruling |
+|---|---|---|
+| **O1** | Is R1 the named construction? Three things are new: no recipient, a plaintext that is not a packet, header and salt kept apart | Accepted, for test keys only, with the check's conditions: the rule on sealing before the final tag, the three rules on the key (both in R1), and O9. Not reviewed by a cryptographer; it stays on the list for B6.9 |
+| **O2** | One message whole in memory, above B1.3, and against ADR-019's "never holds a whole message in memory" (proposed) | Yes, one slot. It is not the stop-gap that was ruled out (Summary), but it has the same peak. The limit follows the larger figure of R6. The measurements of R6 are a condition of the first test message on a real host, not of this text |
+| **O3** | Who may rule the reading of INV-1 and INV-2? | INV-1: a clarification by the CTO. INV-2: **a working reading, open with the CEO.** ADR-019 marks it as put to him (`:343`, `:374`), and no answer is recorded. Test keys only until he has answered |
+| **O4** | The numbers of R4: an eighth, a quarter, the floor | Accepted as starting values. No traffic was measured. Slow senders from four networks can hold it all, and then small messages are refused too (R4) |
+| **O5** | The times of R7 | 120, 480 and 60 seconds accepted as starting values. The 120 start at the end of the data. The guard's own time is known from T09, the rest of a check is not (R7) |
+| **O6** | Blocked attachment: refuse, or mark and deliver? The spec has the list and no action | Refuse, for all recipients. **The CPO confirms before this row is accepted** |
+| **O7** | `StructureUnreadable`: permanent or temporary? | Permanent. A `451` would make the sender try for days with the same result. **Before real mail the guard is run over ordinary mail, to show that this refusal does not occur** |
+| **O8** | Results only in the envelope (P9 of SCR-004) is not accepted yet | R1 does not depend on it. Only the row on the unclean header block and deliverable 20 of T12c4c do |
+| **O9** | RFC 9580 is not pinned in `vectors/third-party/`; R1 is from memory | A condition of O1: it is pinned, and R1 is checked against it line by line, before the `inkfold-pgp` card merges. If it differs in any byte, that card stops |
+| **O10** | Keep messages of at most one chunk in memory (B2)? | Not in the first version |
+| **O11** | One score and one refusal for all recipients, while thresholds are per account | Kept: B5.1 has the reject global |
+
+## For the CEO
+
+**One question. It is open; nothing here says that he agreed.**
+
+> "While a message arrives, the edge keeps it encrypted on its disk under a key that exists only in the memory of the mail-receiving program, for the minutes until it is checked and passed on. Our rule INV-2 says the edge's own keys live only in the key program. May a key that is made for one message, never written anywhere, and wiped after it, live in the receiving program? Recommended: yes. Without it, incoming mail cannot be both checked and kept off the disk in readable form."
+
+**Three things to tell him:**
+
+1. While a large message is checked, the edge needs far more memory than the spec allows: by today's cautious figures about 0.85 GB for a small install. A VPS with 1 GB will not do; plan for 2 GB until a measurement on Linux says less. If that costs more, it is a spending decision.
+2. Mail with a forbidden attachment (.exe, .js, .iso and so on) or a very high spam score is refused outright for all its recipients, and the sender gets an error. The CPO should confirm this.
+3. The cipher is a known one used in a new place. It has not been reviewed by a cryptographer; that review stays owed before real mail.
+
+## Not checked
+
+- Nothing was built or run. That `inkfold-pgp` can offer R1 is not shown; the first card shows it.
+- The memory of the guard is quoted from T12. No figure of R6 was measured, and none on Linux.
+- RFC 9580 is recalled. The examples of R1 come from one script, written from memory; no second implementation has opened them. The check's own script gives the same bytes, but was written from R1's table, so it does not show that they match RFC 9580.
+- ADR-008, ADR-016, T14 and T15 were read in part.
+- How much of sender authentication runs after the end of the data (R7). T12 has 25 seconds at `MAIL` (`plan/tasks/T12.md:513`).
+- Of SCR-004 and SCR-003 the heads named above were used; both can still change.
+
+## Row for `docs/company/decisions.md`, if accepted
+
+| Date | Decision | Who | Why | Rejected alternative | Dissent |
+|---|---|---|---|---|---|
+| | SCR-107 accepted, for building with disposable test keys only. **The reading of INV-2 is a working reading, open with the CEO.** A received message is staged by `edge-spool`, encrypted with the body encryption of SEIPDv2, under a key that only `edge-smtpd` holds in memory, and comes back whole for the content check one at a time, and is then sealed from staging. Refused content gets `554 5.6.0` or `550 5.7.1`, a failure of ours `451`. | CTO, under the CEO's delegation | The guard needs a whole message and INV-1 forbids readable mail on the disk. | Memory only; a guard in pieces; a size limit. | Above B1.3 while a large message is checked: about 853 MB for 25 sessions until it is measured. The CPO confirms the refusal of blocked attachments. The numbers are judgment. Not reviewed by a cryptographer. |

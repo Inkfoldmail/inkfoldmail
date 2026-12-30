@@ -98,8 +98,9 @@ jobs:
 
   # The static binaries of B1.3: builds `edge-keyd`'s tests for musl, each on its own processor, and runs
   # the TLS handshake in them (card T13a). Then the tests with real UIDs of `edge-keyd` (card T13b2a), of
-  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` (card T28a) and `edge-keyd` (card
-  # T28b) in their sandboxes.
+  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` (card T28a), `edge-keyd` (card
+  # T28b) and `edge-smtpd` (card T28c) in their sandboxes. And the finished `edge-keyd`, as a release and as a test
+  # install (card T13b2b).
   musl:
     strategy:
       fail-fast: false
@@ -199,6 +200,57 @@ jobs:
           grep --quiet '^test result: ok\. 10 passed; 0 failed; 0 ignored;' unlocked.txt
           grep --quiet --text --fixed-strings "$marker" "$binary"
 
+      # The finished program, and with the program of the first step its tests and callers. Root writes the files of a host.
+      # One run for each test, because they share these files.
+      - name: Start edge-keyd as a release, which refuses (card T13b2b)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          cargo build --release --locked --package edge-keyd --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/release/edge-keyd" /tmp/edge-keyd
+          stat --format '%s bytes' /tmp/edge-keyd
+          if grep --quiet --text --fixed-strings "$marker" /tmp/edge-keyd; then echo "a test build"; exit 1; fi
+          for test in inv_2_a_release_reads_no_key_and_does_not_start \
+            inv_8_a_configuration_that_is_refused_touches_no_directory \
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration \
+            a_missing_directory_ends_the_start_at_the_sandbox \
+            core_file::inv_1_a_locked_process_that_the_filter_ends_leaves_no_core; do
+            sudo env T13B2B_PROGRAM=/tmp/edge-keyd bash -c 'ulimit -l unlimited -c unlimited && exec "$0" "$@"' \
+              /tmp/edge-keyd-tests --ignored --exact --show-output "start_tests::$test" | tee root.txt
+            grep --quiet "^test start_tests::$test \.\.\. ok\$" root.txt
+          done
+          # Of the last test: without the lock there is a core. Where nothing leaves one, the test proves nothing.
+          grep --quiet --line-regexp --fixed-strings 'locks its memory: no: signal: 31 (SIGSYS) (core dumped)' root.txt
+
+      # The marker has to be in the finished program (SCR-074, part 2, rule 4). Never `--release`: the feature does not
+      # build there.
+      - name: Start edge-keyd as a test install and use it (card T13b2b)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          build=(--profile test-install --features test-install --locked --package edge-keyd --bin edge-keyd --target "$MUSL_TARGET")
+          cargo build "${build[@]}"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-keyd" /tmp/edge-keyd-test-install
+          grep --quiet --text --fixed-strings "$marker" /tmp/edge-keyd-test-install
+          binary=$(cargo test "${build[@]}" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          install --mode 0755 "$binary" /tmp/edge-keyd-test-install-tests
+          for test in test_install::inv_2_a_test_install_signs_for_each_role_and_starts_again_after_a_kill \
+            test_install::inv_1_the_program_is_locked_and_confined_and_a_full_load_stays_inside_the_limit \
+            test_install::a_standard_input_that_is_not_closed_holds_the_start_up \
+            test_install::a_configuration_with_seal_keys_does_not_start \
+            inv_8_a_configuration_that_is_refused_touches_no_directory \
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration \
+            test_install::inv_1_the_program_leaves_no_core; do
+            sudo env T13B2B_PROGRAM=/tmp/edge-keyd-test-install bash -c 'ulimit -l unlimited -c unlimited && exec "$0" "$@"' \
+              /tmp/edge-keyd-test-install-tests --ignored --exact --show-output "start_tests::$test" | tee root.txt
+            grep --quiet "^test start_tests::$test \.\.\. ok\$" root.txt
+          done
+          # Of the last test, as above.
+          for signal in ABRT SYS; do
+            grep --quiet --line-regexp --fixed-strings "$signal: another program leaves a core: true" root.txt
+          done
+
       - name: Run the socket of edge-spool with real UIDs
         shell: bash
         run: |
@@ -271,6 +323,24 @@ jobs:
               "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
             grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
           done
+
+      # The program of the hand-over. Root starts only the program itself, as in the step before.
+      - name: Run edge-smtpd in its sandbox (card T28c)
+        shell: bash
+        run: |
+          uname --kernel-release
+          cargo test --release --locked --package edge-smtpd --test one_thread --test start --target "$MUSL_TARGET" --no-run --message-format=json > built.txt
+          program() {
+            jq --raw-output --arg name "$1" 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == $name) | .executable' built.txt
+          }
+          "$(program one_thread)" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 20 passed; 0 failed; 0 ignored;' sandbox.txt
+          test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
+          sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+            "$(program start)" --ignored --exact --show-output "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
 
       # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.
       - name: Read the deepest configuration (card T27c1)

@@ -21,8 +21,8 @@ use crate::dkim::tests::example_domain;
 use crate::frames::IpcFrames;
 use crate::key::tests::P256;
 use crate::serve::tests::{
-    Client, HASH, Reply, SCHEME, dkim_example, frame, largest_dkim, read_answer, runtime, seal_key,
-    serve_all, settings,
+    Client, HASH, NOT_ALLOWED, Reply, SCHEME, dkim_example, frame, largest_dkim, read_answer,
+    runtime, seal_key, serve_all, settings, shakes,
 };
 use crate::serve::{Audit, AuditFailed, Daemon, Entry};
 
@@ -138,6 +138,13 @@ fn call(run: &Path, directory: &str, finds: &str) {
             assert!(answer.unwrap().unwrap().len() > 1000);
         }
         "a signature" => assert!(Client::connect(&path).signs()),
+        "a handshake" => assert!(shakes(&path)),
+        // The right frames of another role.
+        "a refusal" => {
+            let mut client = ask(&frame(SCHEME, &HASH));
+            assert_eq!(client.reply(), NOT_ALLOWED);
+            assert_eq!(client.reply(), Reply::Closed);
+        }
         "nothing" => {
             assert_eq!(Client::connect(&path).reply(), Reply::Closed);
             assert_eq!(ask(&frame(SCHEME, &HASH)).reply(), Reply::Closed);
@@ -205,6 +212,32 @@ pub fn in_shell(before: &str, wanted: &Command) -> Command {
         .stdin(Stdio::null())
         .stdout(Stdio::null());
     command
+}
+
+/// A caller with these ids of the daemon whose directories lie in `run`.
+pub fn caller(run: &Path, (uid, gid): (u32, u32), directory: &str, finds: &str) -> Command {
+    let mut command = program(run);
+    command
+        .env(CALLS, directory)
+        .env(FINDS, finds)
+        .uid(uid)
+        .gid(gid)
+        .stderr(Stdio::piped());
+    command
+}
+
+/// A process of each role that takes all its places.
+pub fn full_load(run: &Path) -> [Load; 2] {
+    [(EDGE_SMTPD, "keyd-smtpd"), (EDGE_OUT, "keyd-out")].map(|(id, directory)| {
+        let mut command = caller(run, (id, id), directory, "a full load");
+        command.stdin(Stdio::piped()).stdout(Stdio::piped());
+        let mut child = command.stderr(Stdio::inherit()).spawn().unwrap();
+        Load {
+            input: child.stdin.take().unwrap(),
+            output: BufReader::new(child.stdout.take().unwrap()),
+            child,
+        }
+    })
 }
 
 // The test's side.
@@ -348,29 +381,13 @@ impl Edge {
         });
     }
 
-    fn caller(&self, (uid, gid): (u32, u32), directory: &str, finds: &str) -> Command {
-        let mut command = program(&self.run());
-        command
-            .env(CALLS, directory)
-            .env(FINDS, finds)
-            .uid(uid)
-            .gid(gid)
-            .stderr(Stdio::piped());
-        command
+    fn caller(&self, ids: (u32, u32), directory: &str, finds: &str) -> Command {
+        caller(&self.run(), ids, directory, finds)
     }
 
     /// A process of each role that takes all its places.
     pub fn full_load(&self) -> [Load; 2] {
-        [(EDGE_SMTPD, "keyd-smtpd"), (EDGE_OUT, "keyd-out")].map(|(id, directory)| {
-            let mut command = self.caller((id, id), directory, "a full load");
-            command.stdin(Stdio::piped()).stdout(Stdio::piped());
-            let mut child = command.stderr(Stdio::inherit()).spawn().unwrap();
-            Load {
-                input: child.stdin.take().unwrap(),
-                output: BufReader::new(child.stdout.take().unwrap()),
-                child,
-            }
-        })
+        full_load(&self.run())
     }
 }
 
@@ -460,15 +477,15 @@ fn make_directory(path: &Path) {
 }
 
 /// The system may drop a bit without an error, and then a test would test nothing.
-fn set_mode(path: &Path, mode: u32) {
+pub fn set_mode(path: &Path, mode: u32) {
     fs::set_permissions(path, Permissions::from_mode(mode)).unwrap();
     assert_eq!(fs::metadata(path).unwrap().mode() & 0o7777, mode);
 }
 
 /// Which file it is, its mode with its type, owner and group. None if there is no file.
-type State = (u64, u32, u32, u32);
+pub type State = (u64, u32, u32, u32);
 
-fn state(path: &Path) -> Option<State> {
+pub fn state(path: &Path) -> Option<State> {
     let found = fs::symlink_metadata(path).ok()?;
     Some((found.ino(), found.mode(), found.uid(), found.gid()))
 }

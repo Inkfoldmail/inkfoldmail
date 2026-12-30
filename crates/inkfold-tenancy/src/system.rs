@@ -44,7 +44,7 @@ pub use member::{Alias, AliasId, Kill, KillOrder, MemberScope, OwnDevice, Revoca
 
 /// `migration.db` of this file (SCR-063, Change 1).
 const DB: &str = "system";
-const MIGRATIONS: [Migration<'static>; 3] = [
+const MIGRATIONS: [Migration<'static>; 4] = [
     Migration {
         version: 1,
         sql: include_str!("system/001.sql"),
@@ -56,6 +56,10 @@ const MIGRATIONS: [Migration<'static>; 3] = [
     Migration {
         version: 3,
         sql: include_str!("system/003.sql"),
+    },
+    Migration {
+        version: 4,
+        sql: include_str!("system/004.sql"),
     },
 ];
 

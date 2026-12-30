@@ -35,6 +35,8 @@ fn two_connections_that_refresh_with_one_token_at_once_leave_one_live_pair() {
     let vault = place.serve();
     let mut core = vault.connect();
     for round in 0..50 {
+        // The try that the last login took is back.
+        vault.wait(450);
         let first = core.log_in(PHONE, NOW + round);
         let pairs = thread::scope(|scope| {
             let threads = [(); 2].map(|()| {

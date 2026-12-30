@@ -19,9 +19,10 @@ pub enum Refused {
     System,
 }
 
-impl fmt::Display for Refused {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+impl Refused {
+    /// Constant, as `inkfold_obs::refuse` takes it.
+    pub const fn line(self) -> &'static str {
+        match self {
             Self::CoreLimit => "refusing to start: step 1, no core file (RLIMIT_CORE), was refused",
             Self::Dumpable => "refusing to start: step 2, no dump (PR_SET_DUMPABLE), was refused",
             Self::Lock => {
@@ -33,7 +34,13 @@ impl fmt::Display for Refused {
             }
             #[cfg(not(target_os = "linux"))]
             Self::System => "refusing to start: only Linux can lock the memory of this process",
-        })
+        }
+    }
+}
+
+impl fmt::Display for Refused {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.line())
     }
 }
 

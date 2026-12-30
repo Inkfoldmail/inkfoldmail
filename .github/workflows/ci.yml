@@ -174,7 +174,7 @@ jobs:
           "$binary" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-keyd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 21 passed; 0 failed; 1 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 23 passed; 0 failed; 1 ignored;' sandbox.txt
           test=sandbox_tests::work::inv_1_a_full_load_is_signed_and_new_memory_is_still_locked
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt

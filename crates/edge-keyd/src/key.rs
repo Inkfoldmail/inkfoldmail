@@ -92,7 +92,7 @@ pub struct LinkKey {
 }
 
 impl LinkKey {
-    /// Takes the only copy of the key's bytes. The library wipes them, also when it refuses the key.
+    /// Takes the key's bytes by value and moves them into the provider.
     pub fn load(pkcs8: Vec<u8>) -> Result<Self, KeyRefused> {
         let key = default_provider()
             .key_provider

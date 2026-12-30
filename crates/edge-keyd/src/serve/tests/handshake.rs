@@ -19,6 +19,7 @@ use rustls::{
 
 use super::link::link_frame;
 use super::*;
+use crate::key::LinkKey;
 use crate::key::tests::{ED25519, KINDS, Kind, client_bytes, signed_bytes};
 
 /// The caller's side. It strips the 98 fixed bytes and sends the hash.
@@ -449,6 +450,25 @@ fn handshake_of_the_link_with_the_key_in_the_daemon() {
     }
     assert_eq!(*lock(&signer.hashes), [32, 48]);
     assert_eq!(running.outcomes(), [Outcome::Signed; 2]);
+    // The server expects another key: it refuses the client's before it looks at a signature.
     let other = shake_link(TLS13_AES_128_GCM_SHA256, signer, ED25519.spki(8));
-    assert!(other.is_err());
+    assert_eq!(other, Err(CertificateError::UnknownIssuer.into()));
+    // The daemon holds another key than the client shows: the signature does not verify.
+    let running = start_linked(
+        SystemTime::now,
+        IpcFrames,
+        P256.load(7),
+        LinkKey::load(ED25519.pkcs8(8)).unwrap(),
+        no_domains(),
+        FakeAudit::default(),
+        |settings| std::mem::swap(&mut settings.edge_smtpd.uid, &mut settings.edge_spool.uid),
+    );
+    let signer = LinkRemote {
+        path: running.path.clone(),
+        hashes: Arc::default(),
+    };
+    let pinned = ED25519.spki(LINK_SEED);
+    let other = shake_link(TLS13_AES_128_GCM_SHA256, signer, pinned);
+    assert_eq!(other, Err(CertificateError::BadSignature.into()));
+    assert_eq!(running.outcomes(), [Outcome::Signed]);
 }

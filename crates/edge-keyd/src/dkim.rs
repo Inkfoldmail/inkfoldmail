@@ -88,15 +88,23 @@ impl Domain {
         let rsa_signer = rsa_signer(rsa.1);
         let (signer, public) = ed25519_signer.ok_or(DomainRefused::Ed25519Key)?;
         let rsa = (rsa.0, rsa_signer.ok_or(DomainRefused::RsaKey)?);
-        let mut domain = Self::with(name, (ed25519.0, signer), rsa)?;
-        domain.ed25519.public = public;
-        Ok(domain)
+        Self::checked(name, (ed25519.0, signer, public), rsa)
     }
 
-    /// Signs through these signers, which the caller has checked.
+    /// Signs through these signers, which the caller has checked. For tests only: a domain made here has no public
+    /// half, so the start check would not see that its key is the link's.
+    #[cfg(test)]
     pub fn with(
         name: String,
         ed25519: (String, Box<dyn Signer>),
+        rsa: (String, Box<dyn Signer>),
+    ) -> Result<Self, DomainRefused> {
+        Self::checked(name, (ed25519.0, ed25519.1, Vec::new()), rsa)
+    }
+
+    fn checked(
+        name: String,
+        ed25519: (String, Box<dyn Signer>, Vec<u8>),
         rsa: (String, Box<dyn Signer>),
     ) -> Result<Self, DomainRefused> {
         if name.len() > 253 || !name.contains('.') || !name.split('.').all(is_label) {
@@ -108,15 +116,15 @@ impl Domain {
         if ed25519.0 == rsa.0 {
             return Err(DomainRefused::SameSelector);
         }
-        let key = |(selector, signer)| Key {
+        let key = |selector, signer, public| Key {
             selector,
             signer,
-            public: Vec::new(),
+            public,
         };
         Ok(Self {
             name,
-            ed25519: key(ed25519),
-            rsa: key(rsa),
+            ed25519: key(ed25519.0, ed25519.1, ed25519.2),
+            rsa: key(rsa.0, rsa.1, Vec::new()),
         })
     }
 

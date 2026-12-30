@@ -6,7 +6,8 @@ use inkfold_signed::ed25519::SigningKey;
 use super::dkim::{self, DkimReply};
 use super::log::{assert_bytes_not_in, capture, output};
 use super::*;
-use crate::dkim::tests::{DOMAIN, example_domain};
+use crate::dkim::Domain;
+use crate::dkim::tests::{DOMAIN, example_domain, rsa_key};
 use crate::key::LinkKey;
 use crate::key::tests::{ED25519, client_bytes};
 
@@ -356,6 +357,14 @@ fn a_link_key_that_serves_something_else_does_not_start() {
     let current = [(EPOCH, SEAL_SEED)];
     let as_last = [(EPOCH, [LINK_SEED; 32])];
     let as_older = [(1, [LINK_SEED; 32]), (EPOCH, SEAL_SEED)];
+    // Not the first entry of its list.
+    let as_middle = [(1, [6; 32]), (3, [LINK_SEED; 32]), (EPOCH, SEAL_SEED)];
+    // Only the second domain has the link's key.
+    let second = || {
+        let ed25519 = ("one".into(), ED25519.pkcs8(100));
+        let other = Domain::load("d0.example".into(), ed25519, ("two".into(), rsa_key()));
+        Domains::new(vec![other.unwrap(), example_domain(DOMAIN)]).unwrap()
+    };
     let dkim = || Domains::new(vec![example_domain(DOMAIN)]).unwrap();
     let shared = Some(SettingsRefused::LinkKeyShared);
     let cases = [
@@ -375,8 +384,16 @@ fn a_link_key_that_serves_something_else_does_not_start() {
             no_domains(),
         ),
         refused(P256.load(7), link_key(), &as_older, SEAL_SEED, no_domains()),
+        refused(P256.load(7), example_key(), &current, SEAL_SEED, second()),
+        refused(
+            P256.load(7),
+            link_key(),
+            &as_middle,
+            SEAL_SEED,
+            no_domains(),
+        ),
     ];
-    assert_eq!(cases, [shared; 4]);
+    assert_eq!(cases, [shared; 6]);
     let other = refused(ED25519.load(7), link_key(), &current, SEAL_SEED, dkim());
     assert_eq!(other, None);
     assert_eq!(

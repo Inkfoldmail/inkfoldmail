@@ -7,3 +7,4 @@ CREATE TABLE refresh_token(sha256 BLOB NOT NULL CHECK(length(sha256)=32), device
 CREATE UNIQUE INDEX refresh_live ON refresh_token(device_id,state) WHERE state<>'spent';
 CREATE TABLE access_token(sha256 BLOB PRIMARY KEY CHECK(length(sha256)=32), device_id BLOB NOT NULL REFERENCES device_key ON DELETE CASCADE, refresh_sha256 BLOB NOT NULL CHECK(length(refresh_sha256)=32), jkt TEXT NOT NULL CHECK(length(jkt)=43), origin TEXT NOT NULL CHECK(origin IN('login','refresh')), expires INTEGER NOT NULL) WITHOUT ROWID, STRICT;
 CREATE INDEX access_device ON access_token(device_id);
+CREATE TABLE recovery_key(pubkey BLOB PRIMARY KEY CHECK(length(pubkey)=32), account_uuid BLOB UNIQUE NOT NULL REFERENCES credential ON DELETE CASCADE, device_id BLOB CHECK(length(device_id)=16), body_sha256 BLOB CHECK(length(body_sha256)=32), CHECK((device_id IS NULL)=(body_sha256 IS NULL))) WITHOUT ROWID, STRICT;

@@ -212,7 +212,7 @@ For a body: `inkfold_wire::read` as it stands. The errors of a body come where S
 
 > | The body | A call without a token | A call with a token |
 > |---|---|---|
-> | too many bytes, items or levels | `400` `notRequest` (`060:373-374`) | `400` `limit`, `"limit":"maxSizeRequest"`, as rows 12 and 13 of SCR-060 answer any request with a token |
+> | too many bytes, items or levels | `400` `notRequest` (`060:373-374`) | `400` `limit`, `"limit":"maxSizeRequest"`, as rows 12 and 13 of SCR-060 answer too many bytes in any request with a token, and `060:244` items and levels |
 > | no JSON, or a member twice | `400` `notJSON` | `400` `notJSON` |
 > | another shape | `400` `notRequest` | `400` `notRequest` |
 > | its header fields | `060:373` | row 11 of SCR-060: `400` `notRequest`, for another `Content-Type` too |

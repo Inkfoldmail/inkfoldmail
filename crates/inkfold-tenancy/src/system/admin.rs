@@ -27,13 +27,15 @@ pub struct AdminScope<'a> {
 }
 
 /// Why a whole call failed. Nothing of it was done, with one exception: see [`AdminScope::order_limit`]. No
-/// variant carries a login, an id or a stored value (INV-7).
+/// variant carries a login, the id of an account or of a device, or a stored value but the number of an entry (INV-7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum AdminError {
     /// The caller may not make this call, or not any more.
     Forbidden,
     /// The caller's function could not write the answer.
     NoAnswer,
+    /// The entry of the log with this `seq` is damaged. The entries below it can be read: `before` is this number.
+    DamagedEntry(i64),
     System(SystemError),
 }
 
@@ -42,6 +44,7 @@ impl fmt::Display for AdminError {
         match self {
             Self::Forbidden => f.write_str("the caller may not do this"),
             Self::NoAnswer => f.write_str("the answer could not be written"),
+            Self::DamagedEntry(seq) => write!(f, "entry {seq} of the audit log is damaged"),
             Self::System(error) => error.fmt(f),
         }
     }
@@ -220,7 +223,7 @@ impl<'a> AdminScope<'a> {
         while let Some(row) = rows.next()? {
             found.push(Domain {
                 id: row.get(0)?,
-                name: row.get(1)?,
+                name: text(row.get_ref(1)?)?,
                 state: match row.get_ref(2)? {
                     ValueRef::Text(b"pending") => DomainState::Pending,
                     ValueRef::Text(b"active") => DomainState::Active,
@@ -240,7 +243,8 @@ impl<'a> AdminScope<'a> {
     ///
     /// # Errors
     ///
-    /// As [`Self::accounts`]. A row whose columns are not those of its entry is damaged.
+    /// [`AdminError::Forbidden`]; [`AdminError::DamagedEntry`] if the page would hold, by its columns or by its entry, a
+    /// row in which the two differ or whose entry has no valid form; or a failure of `SQLite`.
     pub fn log(
         &self,
         before: Option<i64>,
@@ -262,11 +266,16 @@ impl<'a> AdminScope<'a> {
             return Ok(log);
         }
         let limit = limit.clamp(1, MOST);
+        // What the page holds by the columns, or by the number and the target in the entry (SCR-072, change 5): a row
+        // in which the two differ is damage, and must not be left out unseen.
         // shortcut: about one account it reads the log until the page is full; an index needs an SCR.
         let mut statement = reader.prepare(
             "SELECT seq, actor, action, target, entry FROM main.audit \
-             WHERE (?1 IS NULL OR seq<?1) AND (?2 IS NULL OR target=?2) \
-             AND (action<>'reuseRevoked' OR target=?3) ORDER BY seq DESC LIMIT ?4",
+             WHERE (?1 IS NULL OR seq<?1) \
+             AND ((?2 IS NULL OR target=?2) AND (action<>'reuseRevoked' OR target=?3) \
+               OR (?2 IS NULL OR substr(entry,28,16)=?2) \
+                  AND (substr(entry,10,1)<>x'06' OR substr(entry,28,16)=?3)) \
+             ORDER BY seq DESC LIMIT ?4",
         )?;
         let about = about.map(|AccountId(id)| id);
         // One more than asked for, to know whether there are more.
@@ -276,7 +285,9 @@ impl<'a> AdminScope<'a> {
                 log.has_more = true;
                 break;
             }
-            log.list.push(entry(row)?.ok_or(SystemError::DamagedRow)?);
+            let seq = row.get(0)?;
+            log.list
+                .push(entry(row)?.ok_or(AdminError::DamagedEntry(seq))?);
         }
         Ok(log)
     }
@@ -336,7 +347,8 @@ impl<'a> AdminScope<'a> {
     /// `apply` is not called. [`Applied::Refused`]: the store said so, and nothing is changed.
     ///
     /// The limit that is in force, with no other one ordered, is no change: it is [`Applied::Done`], and nothing is
-    /// written. An owner may change the limit of the own account.
+    /// written. The newest limit that waits already is not ordered again either: it is [`Applied::Later`], nothing is
+    /// written, and `apply` is not called. An owner may change the limit of the own account.
     ///
     /// # Errors
     ///
@@ -375,8 +387,11 @@ impl<'a> AdminScope<'a> {
             if !open(account.state) {
                 return Ok(Err(Refusal::Limit));
             }
-            if account.quota == limit && !pending_limits(&transaction)?.contains_key(&target.0) {
-                return Ok(Ok(Applied::Done));
+            // What waits already, or is in force with nothing waiting, is ordered no second time.
+            match pending_limits(&transaction)?.get(&target.0) {
+                Some(waiting) if *waiting == limit => return Ok(Ok(Applied::Later)),
+                None if account.quota == limit => return Ok(Ok(Applied::Done)),
+                _ => {}
             }
             // If the chain takes no entry, `system.db` could not follow the store. So it is tried first.
             transaction.execute_batch(SAVE)?;
@@ -514,13 +529,32 @@ fn find(conn: &Connection, id: AccountId) -> Result<Option<Account>, SystemError
     };
     Ok(Some(Account {
         id,
-        login: row.get(0)?,
+        login: text(row.get_ref(0)?)?,
         role: role(row.get_ref(1)?)?,
         state: state(row.get_ref(2)?)?,
-        quota: QuotaLimit::new(row.get(3)?).ok_or(SystemError::DamagedRow)?,
+        quota: QuotaLimit::new(integer(row.get_ref(3)?)?).ok_or(SystemError::DamagedRow)?,
         quota_pending: None,
-        updated: row.get(4)?,
+        updated: integer(row.get_ref(4)?)?,
     }))
+}
+
+/// A login or the name of a domain, of at most as many bytes as an entry of the log.
+fn text(value: ValueRef<'_>) -> Result<String, SystemError> {
+    let ValueRef::Text(bytes) = value else {
+        return Err(SystemError::DamagedRow);
+    };
+    Budget::new(audit::LONGEST)
+        .charge(bytes.len())
+        .and_then(|()| str::from_utf8(bytes).ok())
+        .map(str::to_owned)
+        .ok_or(SystemError::DamagedRow)
+}
+
+fn integer(value: ValueRef<'_>) -> Result<i64, SystemError> {
+    match value {
+        ValueRef::Integer(number) => Ok(number),
+        _ => Err(SystemError::DamagedRow),
+    }
 }
 
 /// The newest pending limit of each account that has one. A damaged order is none; [`SystemDb::damaged`] counts it.

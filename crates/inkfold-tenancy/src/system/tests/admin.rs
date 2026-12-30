@@ -581,6 +581,37 @@ fn what_changes_nothing_is_not_told_and_writes_nothing() {
     assert_eq!(states(&db), ["applied", "applied"]);
 }
 
+/// The limit that waits already is ordered no second time; another one is, also if the first was asked for before.
+#[test]
+fn a_limit_that_waits_is_not_ordered_again() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let scope = AdminScope::new(&db, ANNA, ANNAS);
+    let order = |bytes| scope.order_limit(BEN, limit(bytes), 8, |_, _| Applied::Later);
+    assert_eq!(order(7), Ok(Ok(Applied::Later)));
+    let before = bytes(&dir);
+    for _ in 0..2 {
+        let again = scope.order_limit(BEN, limit(7), 9, |_, _| unreachable!());
+        assert_eq!(again, Ok(Ok(Applied::Later)));
+    }
+    unchanged(&dir, &before);
+    // The same limit for another account is an order of its own.
+    let other = scope.order_limit(CARA, limit(7), 8, |_, _| Applied::Later);
+    assert_eq!(other, Ok(Ok(Applied::Later)));
+    assert_eq!(states(&db), ["pending", "pending"]);
+    db.run_intents(9, |_, _| Applied::Done).unwrap();
+    assert_eq!(states(&db), ["applied", "applied"]);
+    let entry = |target| told(ANNA, "quotaChanged", target, &7_i64.to_be_bytes());
+    assert_eq!(log(&db), [entry(BEN), entry(CARA)]);
+
+    // Of 9 and then 5, only the newest is the one that waits.
+    for bytes in [9, 5, 9] {
+        assert_eq!(order(bytes), Ok(Ok(Applied::Later)));
+    }
+    db.run_intents(9, |_, _| Applied::Done).unwrap();
+    assert_eq!((stored(&db, BEN).2, states(&db).len()), (9, 5));
+}
+
 /// SCR-073, change 3: *not found*, *forbidden*, the state, the role.
 #[test]
 fn the_first_refusal_in_the_order_of_the_request_is_given() {
@@ -778,6 +809,8 @@ fn inv_7_a_damaged_row_is_not_acted_on_and_no_error_shows_it() {
         (BEN, "quota_bytes", "-1"),
         (BEN, "quota_bytes", "9007199254740992"),
         (BEN, "login", "CAST('canary' AS BLOB)"),
+        (BEN, "login", "CAST(x'63616e617279ff' AS TEXT)"),
+        (BEN, "login", "printf('canary%294d', 1)"),
         (BEN, "updated", "'canary'"),
     ] {
         let dir = Dir::new();
@@ -801,13 +834,18 @@ fn inv_7_a_damaged_row_is_not_acted_on_and_no_error_shows_it() {
                 .err(),
         ] {
             let error = error.unwrap();
-            assert!(matches!(error, AdminError::System(_)), "{column}={value}");
+            let damaged = AdminError::System(SystemError::DamagedRow);
+            assert_eq!(error, damaged, "{column}={value}");
             let shown = format!("{error} {error:?}");
             assert!(!shown.contains("canary"), "{shown}");
         }
         unchanged(&dir, &before);
     }
-    for error in [AdminError::Forbidden, AdminError::NoAnswer] {
+    for error in [
+        AdminError::Forbidden,
+        AdminError::NoAnswer,
+        AdminError::DamagedEntry(3),
+    ] {
         assert_ne!(error.to_string(), "");
     }
     // A device whose account is not there is damage too, and nobody's.
@@ -817,6 +855,33 @@ fn inv_7_a_damaged_row_is_not_acted_on_and_no_error_shows_it() {
     let scope = AdminScope::new(&db, ANNA, ANNAS);
     let damaged = Some(AdminError::System(SystemError::DamagedRow));
     assert_eq!(scope.domains().err(), damaged);
+}
+
+/// The longest text that is read is 299 bytes.
+#[test]
+fn inv_5_a_name_that_is_too_long_or_no_text_is_damage() {
+    let damaged = Some(AdminError::System(SystemError::DamagedRow));
+    for (value, good) in [
+        ("printf('%299d', 1)", true),
+        ("printf('%300d', 1)", false),
+        ("printf('%5000000d', 1)", false),
+        ("CAST('b.example' AS BLOB)", false),
+        ("CAST(x'62ff' AS TEXT)", false),
+    ] {
+        let dir = Dir::new();
+        let db = people(&dir);
+        damage(
+            &db,
+            &format!(
+                "INSERT INTO domain VALUES(1,{value},'active',''); \
+                 UPDATE account SET login={value} WHERE login='ben'"
+            ),
+        );
+        let scope = AdminScope::new(&db, ANNA, ANNAS);
+        let expected = if good { None } else { damaged };
+        assert_eq!(scope.domains().err(), expected, "{value}");
+        assert_eq!(scope.accounts(&[BEN]).err(), expected, "{value}");
+    }
 }
 
 /// Six entries: 1 to 4 about Ben, Cara, Ben and Ben, 5 a reuse of Ben's device, 6 one of Anna's.
@@ -946,31 +1011,97 @@ fn the_log_comes_in_pages_with_what_each_entry_tells() {
     assert_eq!((log.list.len(), log.has_more), (256, false));
 }
 
+/// The log of [`with_log`], damaged.
+fn with_damaged_log(dir: &Dir, sql: &str) -> SystemDb {
+    let db = with_log(dir);
+    damage(&db, sql);
+    db
+}
+
 #[test]
 fn a_row_of_the_log_that_is_not_its_entry_is_damage() {
-    let dir = Dir::new();
-    let db = with_log(&dir);
-    drop(db);
-    let whole = fs::read(dir.file()).unwrap();
-    for sql in [
-        "UPDATE audit SET action='accountReactivated' WHERE seq=1",
-        "UPDATE audit SET actor=NULL WHERE seq=1",
-        "UPDATE audit SET entry=x'01' WHERE seq=1",
-        "UPDATE audit SET entry='text' WHERE seq=1",
-        "UPDATE audit SET target=x'b2' WHERE seq=1",
+    for (sql, seq) in [
+        (
+            "UPDATE audit SET action='accountReactivated' WHERE seq=1",
+            1,
+        ),
+        ("UPDATE audit SET actor=NULL WHERE seq=1", 1),
+        ("UPDATE audit SET entry=x'01' WHERE seq=1", 1),
+        ("UPDATE audit SET entry='text' WHERE seq=1", 1),
+        ("UPDATE audit SET target=x'b2' WHERE seq=1", 1),
         // A reuse of Ben's that is passed off as something else.
-        "UPDATE audit SET action='accountSuspended' WHERE seq=5",
+        ("UPDATE audit SET action='accountSuspended' WHERE seq=5", 5),
         // A limit above 2^53 - 1.
-        "UPDATE audit SET entry=CAST(substr(entry,1,44)||x'7fffffffffffffff' AS BLOB) WHERE seq=4",
+        (
+            "UPDATE audit SET entry=CAST(substr(entry,1,44)||x'7fffffffffffffff' AS BLOB) WHERE seq=4",
+            4,
+        ),
     ] {
         let dir = Dir::new();
-        fs::write(dir.file(), &whole).unwrap();
-        let db = SystemDb::open(&dir.file()).unwrap();
-        damage(&db, sql);
+        let db = with_damaged_log(&dir, sql);
         let failed = AdminScope::new(&db, ANNA, ANNAS).log(None, 256, None);
-        let damaged = AdminError::System(SystemError::DamagedRow);
-        assert_eq!(failed.err(), Some(damaged), "{sql}");
+        assert_eq!(failed.err(), Some(AdminError::DamagedEntry(seq)), "{sql}");
     }
+}
+
+/// Whoever would see the row by its columns or by its entry is told, and nobody else. A row left out would look like
+/// the reuse of another account.
+#[test]
+fn a_row_with_a_changed_column_is_not_left_out() {
+    // The owner's log, the owner's about Ben, about Cara and about herself, Ben's own, and Dora's.
+    for (sql, seq, told) in [
+        // Entry 1 is Ben's suspension.
+        (
+            "UPDATE audit SET action='reuseRevoked' WHERE seq=1",
+            1,
+            [true, true, false, false, true, true],
+        ),
+        (
+            "UPDATE audit SET target=(SELECT uuid FROM account WHERE login='canary-cara') WHERE seq=1",
+            1,
+            [true, true, true, false, true, true],
+        ),
+        // Entry 5 is a reuse of Ben's: moved to Anna, it is in her log by the column and in his by the entry.
+        (
+            "UPDATE audit SET target=(SELECT uuid FROM account WHERE login='anna') WHERE seq=5",
+            5,
+            [true, false, false, true, true, false],
+        ),
+    ] {
+        let dir = Dir::new();
+        let db = with_damaged_log(&dir, sql);
+        for (at, (actor, device, about)) in [
+            (ANNA, ANNAS, None),
+            (ANNA, ANNAS, Some(BEN)),
+            (ANNA, ANNAS, Some(CARA)),
+            (ANNA, ANNAS, Some(ANNA)),
+            (BEN, BENS, None),
+            (DORA, DORAS, None),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let failed = AdminScope::new(&db, actor, device).log(None, 256, about);
+            let expected = told[at].then_some(AdminError::DamagedEntry(seq));
+            assert_eq!(failed.err(), expected, "{sql}, log {at}");
+        }
+    }
+}
+
+/// The error tells the number of the damaged entry, and a page below it can be read.
+#[test]
+fn the_log_goes_on_below_a_damaged_entry() {
+    let dir = Dir::new();
+    let db = with_damaged_log(&dir, "UPDATE audit SET actor=NULL WHERE seq=3");
+    let scope = AdminScope::new(&db, ANNA, ANNAS);
+    let above = scope.log(None, 2, None).unwrap();
+    assert_eq!((&*numbers(&above), above.has_more), (&[6, 4][..], true));
+    let Some(AdminError::DamagedEntry(seq)) = scope.log(Some(4), 2, None).err() else {
+        panic!("a damaged entry");
+    };
+    assert_eq!(seq, 3);
+    let below = scope.log(Some(seq), 2, None).unwrap();
+    assert_eq!((&*numbers(&below), below.has_more), (&[2, 1][..], false));
 }
 
 /// Which call a child makes and at which step it stops, as `<step>:<call>:<directory>`.

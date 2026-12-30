@@ -53,13 +53,24 @@ enum Do {
     Reveal,
     ToApprove,
     Approve,
+    /// Approves the other bytes than `Approve`.
+    ApproveOther,
     Collect,
     End,
 }
 use Do::*;
 
-const ALL: [Do; 9] = [
-    Create, Hand, HandOther, Pending, Reveal, ToApprove, Approve, Collect, End,
+const ALL: [Do; 10] = [
+    Create,
+    Hand,
+    HandOther,
+    Pending,
+    Reveal,
+    ToApprove,
+    Approve,
+    ApproveOther,
+    Collect,
+    End,
 ];
 
 /// What came back.
@@ -111,7 +122,8 @@ fn act(links: &Links, who: Owner, key: &LinkKey, what: Do, number: u8, now: Inst
             Err(refusal) => refused(refusal),
             Ok(bytes) => given(&bytes),
         },
-        Approve => done(links.approve(who, key, &approval(number), now)),
+        Approve => done(links.approve(who, key, &handover(1), &approval(number), now)),
+        ApproveOther => done(links.approve(who, key, &handover(2), &approval(number), now)),
         Collect => match links.collect(key, now) {
             Err(refusal) => refused(refusal),
             Ok(LinkCollected::Waiting { r: None }) => Waiting,
@@ -136,19 +148,19 @@ const H: Said = Said::Handover(1);
 const S: Said = Said::Sealed(7);
 
 /// A state, how to come to it, and what each of `ALL` answers in it.
-type Row = (&'static str, &'static [Do], [Said; 9]);
+type Row = (&'static str, &'static [Do], [Said; 10]);
 
 #[rustfmt::skip]
 const TABLE: [Row; 7] = [
-    //                                                          Create Hand  Other Pending     Reveal ToAppr Approve Collect  End
-    ("no link", &[],                                            [Done, Used, Used, Used,       Used,  Used,  Used,   Used,    Done]),
-    ("made", &[Create],                                         [Used, Done, Done, NoHandover, Used,  Used,  Used,   Waiting, Done]),
-    ("handed over", &[Create, Hand],                            [Used, Done, Used, H,          Used,  Used,  Used,   Waiting, Done]),
-    ("seen", &[Create, Hand, Pending],                          [Used, Done, Used, H,          Done,  Used,  Used,   Waiting, Done]),
-    ("revealed", &[Create, Hand, Pending, Reveal],              [Used, Done, Used, H,          Used,  Used,  Used,   Said::R, Done]),
-    ("told", &[Create, Hand, Pending, Reveal, Collect],         [Used, Done, Used, H,          Used,  H,     Done,   Said::R, Done]),
+    //                                                          Create Hand  Other Pending     Reveal ToAppr Approve Other Collect  End
+    ("no link", &[],                                            [Done, Used, Used, Used,       Used,  Used,  Used,   Used, Used,    Done]),
+    ("made", &[Create],                                         [Used, Done, Done, NoHandover, Used,  Used,  Used,   Used, Waiting, Done]),
+    ("handed over", &[Create, Hand],                            [Used, Done, Used, H,          Used,  Used,  Used,   Used, Waiting, Done]),
+    ("seen", &[Create, Hand, Pending],                          [Used, Done, Used, H,          Done,  Used,  Used,   Used, Waiting, Done]),
+    ("revealed", &[Create, Hand, Pending, Reveal],              [Used, Done, Used, H,          Used,  Used,  Used,   Used, Said::R, Done]),
+    ("told", &[Create, Hand, Pending, Reveal, Collect],         [Used, Done, Used, H,          Used,  H,     Done,   Used, Said::R, Done]),
     ("approved", &[Create, Hand, Pending, Reveal, Collect, Approve],
-                                                                [Used, Done, Used, Used,       Used,  Used,  Used,   S,       Done]),
+                                                                [Used, Done, Used, Used,       Used,  Used,  Used,   Used, S,       Done]),
 ];
 
 /// The steps that lead from one state of the table to another. Every other step stays where it is.
@@ -179,7 +191,7 @@ fn after(steps: &[Do], now: Instant) -> Links {
 
 /// What each of `ALL` answers after `steps` and `then`, each on links of its own. No two states have the same answers,
 /// so they name the state.
-fn row(steps: &[Do], then: impl Fn(&Links), start: Instant, now: Instant) -> [Said; 9] {
+fn row(steps: &[Do], then: impl Fn(&Links), start: Instant, now: Instant) -> [Said; 10] {
     ALL.map(|step| {
         let links = after(steps, start);
         then(&links);
@@ -225,7 +237,15 @@ fn for_everybody_but_its_owner_a_link_is_not_there_and_does_not_change() {
     let now = Instant::now();
     for (name, steps, answers) in &TABLE[1..] {
         for stranger in STRANGERS {
-            for step in [Create, Pending, Reveal, ToApprove, Approve, End] {
+            for step in [
+                Create,
+                Pending,
+                Reveal,
+                ToApprove,
+                Approve,
+                ApproveOther,
+                End,
+            ] {
                 let links = after(steps, now);
                 let expected = if step == End { Done } else { Used };
                 let said = act(&links, stranger, &key(1), step, 9, now);
@@ -298,6 +318,22 @@ fn the_approved_answer_can_be_fetched_twice() {
     for _ in 0..2 {
         assert_eq!(act(&links, T, &key(1), Collect, 0, now), S);
     }
+}
+
+#[test]
+fn an_approval_does_not_reach_a_second_link_with_the_same_key_and_another_hand_over() {
+    let now = Instant::now();
+    let links = after(TABLE[5].1, now);
+    let step = |what| act(&links, T, &key(1), what, 7, now);
+    assert_eq!(step(ToApprove), H);
+    // While the approval is being written, the owner ends the link and makes it again.
+    for again in [End, Create, HandOther, Pending, Reveal, Collect] {
+        assert_ne!(step(again), Used, "{again:?}");
+    }
+    assert_eq!(step(Approve), Used);
+    assert_eq!(step(Collect), Said::R);
+    assert_eq!(step(ApproveOther), Done);
+    assert_eq!(step(Collect), S);
 }
 
 #[test]
@@ -387,7 +423,7 @@ type Move = (u16, usize, Do, u64);
 fn moves() -> impl Strategy<Value = Vec<Move>> {
     let who = prop_oneof![9 => Just(0_usize), 1 => 1_usize..3];
     // `End` and a long wait are rare, or few links live until they are approved.
-    let what = prop_oneof![99 => proptest::sample::select(&ALL[..8]), 1 => Just(End)];
+    let what = prop_oneof![99 => proptest::sample::select(&ALL[..9]), 1 => Just(End)];
     let wait = prop_oneof![180 => Just(0_u64), 19 => 1_u64..60, 1 => 890_u64..910];
     vec((0_u16..2, who, what, wait), 0..200)
 }
@@ -397,10 +433,12 @@ fn moves() -> impl Strategy<Value = Vec<Move>> {
 struct Past {
     owner: usize,
     steps: Vec<Do>,
+    /// `Hand` or `HandOther`.
+    handed: Option<Do>,
     approval: Option<u8>,
 }
 
-/// Holds that an approval is taken once, from the owner of this very link, and only after the hand-over, its showing,
+/// Holds that an approval is taken once, from the owner of this very link, for the hand-over that it has, and only after the hand-over, its showing,
 /// the reveal and the fetching of `r` in this order; and that `sealed` is what that approval brought. Gives how often
 /// `sealed` came.
 fn run(moves: &[Move]) -> usize {
@@ -420,11 +458,16 @@ fn run(moves: &[Move]) -> usize {
                     ..Past::default()
                 };
             }
-            (Hand | HandOther, Done) => past.steps.push(Hand),
+            (Hand | HandOther, Done) => {
+                past.steps.push(Hand);
+                past.handed = Some(*what);
+            }
             (Pending, Said::Handover(_)) | (Reveal, Done) | (Collect, Said::R) => {
                 past.steps.push(*what);
             }
-            (Approve, Done) => {
+            (Approve | ApproveOther, Done) => {
+                let of = if *what == Approve { Hand } else { HandOther };
+                assert_eq!(past.handed, Some(of));
                 let mut steps = past.steps.iter();
                 let in_order = [Hand, Pending, Reveal, Collect]
                     .iter()

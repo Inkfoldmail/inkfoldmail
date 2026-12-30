@@ -72,7 +72,7 @@ enum Step {
 /// Boxed, because a move would leave a copy that nobody wipes.
 type Held<const N: usize> = Box<Zeroizing<[u8; N]>>;
 
-/// Every `now` is a reading of the one monotonic clock of the process.
+/// Every `now` comes from one clock, which never goes back and does not stand still while the host sleeps.
 #[derive(Default)]
 pub struct Links(Mutex<BTreeMap<LinkKey, Link>>);
 
@@ -195,21 +195,25 @@ impl Links {
         Ok(handover.clone())
     }
 
-    /// Step 7, after the three writes.
+    /// Step 7, after the three writes. `handover` is what [`to_approve`](Self::to_approve) gave before them.
     ///
     /// # Errors
-    /// [`Refusal::Used`], also if the link ended since [`to_approve`](Self::to_approve). The device is then stored and
-    /// its answer lost, and a new link with the same id and key finishes it (SCR-071, decision 5).
+    /// [`Refusal::Used`], also if the link ended since then, and if its owner has made it again with another
+    /// hand-over. The device is then stored and its answer lost, and a new link with the same id and key finishes it
+    /// (SCR-071, decision 5).
     pub fn approve(
         &self,
         owner: Owner,
         key: &LinkKey,
+        handover: &Handover,
         made: &LinkApproved,
         now: Instant,
     ) -> Result<(), Refusal> {
         let mut links = self.alive(now);
         let link = own(&mut links, owner, key)?;
-        approvable(link)?;
+        if approvable(link)? != handover {
+            return Err(Refusal::Used);
+        }
         link.step = Step::Approved {
             sealed: hold(&made.sealed),
             approval: Box::new(made.approval.clone()),

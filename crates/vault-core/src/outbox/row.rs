@@ -318,8 +318,8 @@ pub fn hear(row: Option<Row>, status: Status, now: u64, store: &Store) -> Heard 
             heard.reply = Some(Reply::OutDone);
         }
         Status::Send { in_time } if counts && in_time => {
-            // An unknown row has no blob.
-            heard.reply = Some(if row.blob {
+            let pieces = row.state == State::Sending && row.blob;
+            heard.reply = Some(if pieces {
                 Reply::Pieces
             } else {
                 Reply::SubmitStop

@@ -188,6 +188,16 @@ fn a_row_that_is_unknown_by_its_age_only_hears_every_status_and_sends_no_pieces(
     );
 }
 
+/// The table refuses such rows, and the rule does not rest on the table.
+#[test]
+fn no_row_but_a_sending_one_sends_its_bytes() {
+    for row in [ASKS, DELIVERED, UNDELIVERED, REFUSED, EXPIRED] {
+        let row = Row { blob: true, ..row };
+        let heard = hear(Some(row), IN_TIME, NOW, &STORE);
+        assert_eq!(heard, reply(row, Reply::SubmitStop));
+    }
+}
+
 /// What a row hears that is unresolved for another reason than its age: the two results, and `Lost` is confirmed.
 fn only_results(store: Option<u64>) -> [Heard; 10] {
     let of = |row: Row| Row { store, ..row };

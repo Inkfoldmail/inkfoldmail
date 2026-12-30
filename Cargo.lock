@@ -4030,6 +4030,7 @@ dependencies = [
  "proptest",
  "sha2 0.11.3",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

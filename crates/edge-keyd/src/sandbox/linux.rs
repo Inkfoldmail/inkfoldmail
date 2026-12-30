@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::io;
 
 use landlock::{
-    ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, LandlockStatus, NetPort,
+    ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, LandlockStatus,
     PathBeneath, PathFd, RestrictSelfAttr, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError,
     RulesetStatus, Scope, make_bitflags,
 };
@@ -16,18 +16,12 @@ use seccompiler::{
 
 use super::{Abi, Refused, View};
 
-/// Below this the process does not start. Each process names its own: it is 1, and 2 for one that moves files between
-/// directories, as the spool does from `tmp` to `ready`. Landlock 1 refuses every such move.
-pub const FLOOR: ABI = ABI::V2;
+/// Below this the process does not start. It moves no file between directories, so the first version is enough
+/// (SCR-099).
+pub const FLOOR: ABI = ABI::V1;
 /// The newest version that the crate knows.
 const NEWEST: ABI = ABI::V10;
 
-/// The rights in the root of the spool. `Refer` is the move, and no other path has it.
-pub const SPOOL: BitFlags<AccessFs> =
-    make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile | Refer});
-/// The same without the move: the file there is replaced by one beside it.
-const ROUTES: BitFlags<AccessFs> =
-    make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile});
 /// The lock on the directory, a dead socket that goes, and the new one.
 const SOCKET: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ReadDir | RemoveFile | MakeSock});
 
@@ -40,14 +34,10 @@ pub fn one_thread(status: io::Result<String>) -> bool {
     })
 }
 
-/// `spool` is the rights in the root of the spool, and `unlisted` what a call that is not in [`CALLS`] meets. Only a
-/// test chooses them. Only a test comes here with a second thread too: its harness has one.
-pub fn confine(
-    view: &View<'_>,
-    spool: BitFlags<AccessFs>,
-    unlisted: SeccompAction,
-) -> Result<Abi, Refused> {
-    let abi = restrict(view, spool)?;
+/// `unlisted` is what a call that is not in [`CALLS`] meets. Only a test chooses it. Only a test comes here with a
+/// second thread too: its harness has one.
+pub fn confine(view: &View<'_>, unlisted: SeccompAction) -> Result<Abi, Refused> {
+    let abi = restrict(view)?;
     // Of two filters the stricter answer counts. The second lets these calls pass, so the first decides them.
     for call in UNKNOWN {
         let answer = SeccompAction::Errno(libc::ENOSYS.cast_unsigned());
@@ -59,23 +49,18 @@ pub fn confine(
     Ok(abi)
 }
 
-fn restrict(view: &View<'_>, spool_rights: BitFlags<AccessFs>) -> Result<Abi, Refused> {
+fn restrict(view: &View<'_>) -> Result<Abi, Refused> {
     let ruleset = handled().map_err(|_| Refused::NoLandlock)?;
     let open = |path| PathFd::new(path).map_err(|_| Refused::PathMissing);
-    let (spool, routes, socket) = (open(view.spool)?, open(view.routes)?, open(view.socket)?);
-    let keyd = view.keyd.map(open).transpose()?;
+    let [smtpd, out, spool] = view.sockets;
+    let sockets = [open(smtpd)?, open(out)?, open(spool)?];
 
-    let hard = CompatLevel::HardRequirement;
-    let status = ruleset.create().and_then(|rules| {
-        let rules = rules
-            .add_rule(PathBeneath::new(spool, spool_rights).set_compatibility(hard))?
-            .add_rule(PathBeneath::new(routes, ROUTES).set_compatibility(hard))?
-            .add_rule(PathBeneath::new(socket, SOCKET).set_compatibility(hard))?
-            .add_rule(NetPort::new(view.vault_port, AccessNet::ConnectTcp))?;
-        let rules = match keyd {
-            Some(keyd) => rules.add_rule(PathBeneath::new(keyd, AccessFs::ResolveUnix))?,
-            None => rules,
-        };
+    // No rule names a port, so every TCP port is refused where the kernel can (ABI 4).
+    let status = ruleset.create().and_then(|mut rules| {
+        for socket in sockets {
+            let rule = PathBeneath::new(socket, SOCKET);
+            rules = rules.add_rule(rule.set_compatibility(CompatLevel::HardRequirement))?;
+        }
         // A second wall for a second thread, where the kernel has it (ABI 8).
         rules
             .set_compatibility(CompatLevel::BestEffort)
@@ -90,8 +75,8 @@ fn restrict(view: &View<'_>, spool_rights: BitFlags<AccessFs>) -> Result<Abi, Re
     version(&status.landlock).ok_or(Refused::NoLandlock)
 }
 
-/// Everything that a kernel can refuse is refused, but for the rules. The rights of [`FLOOR`], the move between
-/// directories among them, are a hard requirement: an error means a kernel below it.
+/// Everything that a kernel can refuse is refused, but for the rules. The rights of [`FLOOR`] are a hard requirement: an
+/// error means a kernel below it.
 fn handled() -> Result<Ruleset, RulesetError> {
     Ruleset::default()
         .set_compatibility(CompatLevel::HardRequirement)
@@ -125,9 +110,13 @@ const KIND: c_int = 0xf;
 const FIONBIO: c_int = 0x5421;
 /// The bits of a mode that lend a file's user or group to who runs it, and the sticky one.
 const SPECIAL: c_int = 0o7000;
-/// The flags with which an opening makes a file, and only then has a mode. `O_TMPFILE` has `O_DIRECTORY` in it, which
-/// every opening of a directory has.
-const MAKES: c_int = libc::O_CREAT | (libc::O_TMPFILE & !libc::O_DIRECTORY);
+/// None of these is set in an opening that only reads: the two bits of the access mode, and the flags that make a file or
+/// cut it. `O_TMPFILE` has `O_DIRECTORY` in it, which every opening of a directory has.
+const MORE_THAN_READS: c_int = libc::O_WRONLY
+    | libc::O_RDWR
+    | libc::O_CREAT
+    | libc::O_TRUNC
+    | (libc::O_TMPFILE & !libc::O_DIRECTORY);
 
 /// The calls that are answered as by a kernel that has not got them. glibc then starts a thread with `clone`, whose
 /// flags the filter can read (SCR-075, decision 5).
@@ -138,13 +127,13 @@ pub const UNKNOWN: &[c_long] = &[
 
 /// The calls that the process makes once it is confined, by name, and who needs each. Any other ends it.
 ///
-/// Worked out from the sources of the crates, of `std` and of musl, and run under the filter by the tests.
-/// Not verified on aarch64: the tests pass there in CI, and no trace was made on a real host.
+/// Worked out from the sources of the crates, of `std` and of aws-lc, and run under the filter by the tests.
+/// `memory::lock` comes before the filter, so its calls are not here (SCR-058).
 ///
 /// `target_env = "gnu"` marks what glibc asks for in the development builds. The program that ships is musl.
 #[rustfmt::skip]
 pub const CALLS: &[(c_long, &[Way])] = &[
-    // `receive`: a new session.
+    // `serve`: a new caller.
     (libc::SYS_accept4, ANY),
     // `socket`.
     (libc::SYS_bind, ANY),
@@ -155,11 +144,9 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_chmod, &[&[(1, SPECIAL, 0)]]),
     // The clocks, where the kernel cannot answer without a call.
     (libc::SYS_clock_gettime, ANY),
-    // `receive`, `port`, the log: a thread, and never a process.
+    // The log: a thread, and never a process.
     (libc::SYS_clone, &[&[(0, libc::CLONE_THREAD, libc::CLONE_THREAD)]]),
     (libc::SYS_close, ANY),
-    // `attempts`: the vault, and `edge-keyd`.
-    (libc::SYS_connect, ANY),
     // tokio's driver.
     (libc::SYS_epoll_create1, ANY),
     (libc::SYS_epoll_ctl, ANY),
@@ -184,26 +171,22 @@ pub const CALLS: &[(c_long, &[Way])] = &[
         #[cfg(debug_assertions)]
         &[(1, WHOLE, libc::F_GETFL)],
     ]),
-    // `inkfold-spool` and `socket`: the locks.
+    // `socket`: the locks on the directories.
     (libc::SYS_flock, ANY),
     (libc::SYS_fstat, ANY),
-    // `inkfold-spool`: before the answer `Stored`.
-    (libc::SYS_fsync, ANY),
     // Every lock and channel.
     (libc::SYS_futex, ANY),
-    // `inkfold-spool`: the lists of `tmp` and `ready`.
-    (libc::SYS_getdents64, ANY),
-    // The seed of a hash map.
+    // aws-lc: the random part of a signature. The seed of a hash map.
     (libc::SYS_getrandom, ANY),
-    // `receive`: the UID of the caller. `attempts`: whether the connection came up.
+    // `serve`: the UID of the caller.
     (libc::SYS_getsockopt, ANY),
     // The start of a thread.
     (libc::SYS_gettid, ANY),
-    // `service`: the listener does not block.
+    // `socket`: the listener does not block.
     (libc::SYS_ioctl, &[&[(1, WHOLE, FIONBIO)]]),
     // `socket`.
     (libc::SYS_listen, ANY),
-    // `inkfold-spool` and `socket`: what lies at a path.
+    // `socket`: what lies at a path.
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_lstat, ANY),
     // The allocator, and the stack of a thread.
@@ -213,25 +196,23 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // `lstat`, which this processor has not.
-    #[cfg(target_arch = "aarch64")]
+    // aws-lc waits with it if the kernel gives no random bytes.
+    (libc::SYS_nanosleep, ANY),
+    // `lstat` and `stat`, which this processor has not. On x86-64 it is glibc that asks with it.
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_newfstatat, ANY),
-    // `inkfold-spool` and `socket`. It makes no file, or one without a special bit, as with `chmod`.
+    // `socket`: the directories. aws-lc tries files of `/proc` and `/sys`, which Landlock refuses, and does without them.
+    // This process makes no file, so it opens for reading only (as SCR-102, decision 1).
     #[cfg(target_arch = "x86_64")]
-    (libc::SYS_open, &[&[(1, MAKES, 0)], &[(2, SPECIAL, 0)]]),
+    (libc::SYS_open, &[&[(1, MORE_THAN_READS, 0)]]),
     // On x86-64 it is glibc that opens with it.
     #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
-    (libc::SYS_openat, &[&[(2, MAKES, 0)], &[(3, SPECIAL, 0)]]),
+    (libc::SYS_openat, &[&[(2, MORE_THAN_READS, 0)]]),
     // The name of a thread.
     (libc::SYS_prctl, &[&[(0, WHOLE, libc::PR_SET_NAME)]]),
     (libc::SYS_read, ANY),
     // Every socket.
     (libc::SYS_recvfrom, ANY),
-    // `inkfold-spool`: from `tmp` to `ready`.
-    #[cfg(target_arch = "x86_64")]
-    (libc::SYS_rename, ANY),
-    #[cfg(target_arch = "aarch64")]
-    (libc::SYS_renameat, ANY),
     // The kernel makes it itself when a wait goes on after the process was halted.
     (libc::SYS_restart_syscall, ANY),
     // glibc registers each thread with the scheduler.
@@ -244,24 +225,22 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_sched_getaffinity, ANY),
     // A channel of `std` that is waited for.
     (libc::SYS_sched_yield, ANY),
-    // `attempts`: what goes to the vault.
+    // `serve`: the answer.
     (libc::SYS_sendto, ANY),
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
     (libc::SYS_set_robust_list, ANY),
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
-    // `socket` and `attempts`: streams only, and of the protocol that each family has by itself. Landlock's rule on
-    // ports does not hold for another, such as MPTCP.
-    (libc::SYS_socket, &[
-        &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
-        &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
-        &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
-    ]),
+    // `socket`: Unix streams, and no socket of a network on any kernel.
+    (libc::SYS_socket, &[&[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)]]),
+    // aws-lc looks for the device `sysgenid` before the first random bytes.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_stat, ANY),
     // `std` looks at a file with it if the C library is glibc.
     #[cfg(target_env = "gnu")]
     (libc::SYS_statx, ANY),
-    // `inkfold-spool` and `socket`.
+    // `socket`: a dead socket.
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_unlink, ANY),
     #[cfg(target_arch = "aarch64")]

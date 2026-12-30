@@ -22,6 +22,10 @@ mod memory;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod refusals;
 mod sandbox;
+// Here and not in `sandbox`, which `one_thread.rs` has too.
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod sandbox_tests;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod serve;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]

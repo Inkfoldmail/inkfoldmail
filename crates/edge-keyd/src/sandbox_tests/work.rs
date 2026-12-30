@@ -1,230 +1,232 @@
 //! Tests 3 and 4: the real work, confined.
 
-use std::io::{Read, Write};
-use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
-use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Barrier, OnceLock};
+use std::os::unix::process::CommandExt;
+use std::sync::Arc;
+use std::time::Duration;
 
-use inkfold_evp::{
-    Ack, Budget, Deliver, EdgeSig, EdgeToVault, HANDSHAKE, LARGEST_FRAME, LARGEST_PIECE,
-    LARGEST_RECORD, PROTO, Piece, Record, SessionToSpool, Uuid, VaultToEdge, Welcome,
-};
-use inkfold_spool::Spool;
-use tokio::select;
+use inkfold_evp::{KeydToOut, SessionToKeyd, SignSeal};
 
 use super::*;
-use crate::attempts::{Connect, keep_up};
-use crate::link::Link;
-use crate::link::tests::fakes::REAL;
-use crate::port::{OFFERED, SpoolPort};
-use crate::service::{self, Calls};
-use crate::stop::Stop;
-use crate::{receive, socket};
+use crate::dkim::Domains;
+use crate::dkim::tests::{DOMAIN, example_domain};
+use crate::frames::IpcFrames;
+use crate::key::tests::{P256, signed_bytes};
+use crate::memory;
+use crate::serve::tests::{
+    Client, HASH, Reply, SCHEME, dkim_example, largest_dkim, read_answer, runtime, seal_key,
+    serve_all, settings,
+};
+use crate::serve::{Audit, AuditFailed, Daemon, Entry};
+use crate::socket::tests::{FROM_OUT, FROM_SMTPD, Load, in_shell};
+use crate::socket::{EDGE_KEYD, EDGE_OUT, EDGE_SMTPD, EDGE_SPOOL, bind};
 
-// The programs.
+/// Owner and groups of the directories, then the UIDs of `edge-smtpd` and `edge-out`.
+const IDS: &str = "T28B_IDS";
+/// The daemon locks its memory first.
+const LOCKS: &str = "T28B_LOCKS";
 
-pub fn service(place: &Place) {
-    let (uid, gid) = place.ids();
-    let abi = confine(place);
-    inkfold_obs::log_to_stderr("edge-spool").unwrap();
+struct NoAudit;
+
+impl Audit for NoAudit {
+    fn record(&self, _: Entry) -> impl Future<Output = Result<(), AuditFailed>> + Send {
+        std::future::ready(Ok(()))
+    }
+}
+
+/// In the order of SCR-074: the memory, the sandbox, the log, the keys, the sockets. So all that the libraries do only
+/// once is done under the filter.
+pub fn daemon(root: &Path) {
+    if env::var_os(LOCKS).is_some() {
+        memory::lock().unwrap();
+        // `sandbox::confine` reads this. It can, although the process is not dumpable now.
+        fs::read_to_string("/proc/self/status").unwrap();
+    }
+    let abi = confine(root);
+    inkfold_obs::log_to_stderr("edge-keyd").unwrap();
     if let Some(abi) = abi {
         abi.log();
     }
-    let settings = service::Settings {
-        root: place.spool(),
-        limit_bytes: 1 << 30,
-        listener: receive::Settings {
-            uid,
-            connections: 600,
-            frame: GUARD,
-            message: GUARD,
-            answer: GUARD,
-            close: GUARD,
-        },
-        slow_call: GUARD,
+    let ids = env::var(IDS).unwrap();
+    let ids: Vec<u32> = ids.split(' ').map(|id| id.parse().unwrap()).collect();
+    let mut settings = settings(ids[4]);
+    settings.edge_out.uid = ids[5];
+    settings.edge_smtpd.connections = FROM_SMTPD;
+    settings.edge_out.connections = FROM_OUT;
+    // As many domains as a configuration may have (card T13d1).
+    let domains = (0..7).map(|number| match number {
+        0 => example_domain(DOMAIN),
+        _ => example_domain(&format!("d{number}.example")),
+    });
+    let domains = Domains::new(domains.collect()).unwrap();
+    let key = P256.load(7);
+    let daemon = Daemon::new(settings, key, seal_key(), domains, IpcFrames, NoAudit).unwrap();
+    let daemon = Arc::new(daemon);
+    let mut places = PLACES;
+    for (place, group) in places.iter_mut().zip(&ids[1..4]) {
+        place.group = *group;
+    }
+    let Some(sockets) = bind(&run(root), ids[0], &places) else {
+        assert!(inkfold_obs::log_written_within(Duration::from_secs(60)));
+        std::process::exit(1);
     };
-    let directory = place.socket();
-    let socket = || socket::bind(&directory, uid, gid);
-    service::finish(service::run(settings, socket, std::future::pending()));
-}
-
-struct Tcp;
-
-impl Connect for Tcp {
-    type Stream = tokio::net::TcpStream;
-
-    async fn connect(&self) -> io::Result<Self::Stream> {
-        tokio::net::TcpStream::connect((Ipv4Addr::LOCALHOST, port())).await
-    }
-}
-
-/// The link over plain TCP. The real connection, with TLS, is another card's.
-pub fn link(place: &Place) {
-    static SPOOL: OnceLock<Spool> = OnceLock::new();
-    confine(place);
-    inkfold_obs::log_to_stderr("edge-spool").unwrap();
-    let (spool, _) = Spool::open(&place.spool(), 1 << 30).unwrap();
-    let spool = SPOOL.get_or_init(|| spool);
-    let port = SpoolPort::new(spool, Stop::new(), Arc::<Calls>::default(), |_| {});
-    let mut link = Link::new(OFFERED, 7, REAL);
-    let mut runtime = tokio::runtime::Builder::new_current_thread();
-    let runtime = runtime.enable_all().build().unwrap();
-    runtime.block_on(async {
-        select! {
-            _ = port.work() => {}
-            _ = keep_up(&mut link, &Tcp, &port, HANDSHAKE, &|_| {}) => {}
-        }
+    runtime().block_on(async {
+        serve_all(sockets, &daemon).join_next().await;
     });
-    panic!("the spool has stopped");
 }
 
-// The session's side.
+// The test's side.
 
-const STORED: [u8; 5] = [0, 0, 0, 1, 0xa1];
-
-/// The frames of one message with one record of `size` bytes. No two have one id.
-fn message(size: usize) -> Vec<u8> {
-    static NEXT: AtomicUsize = AtomicUsize::new(1);
-    let mut delivery_id = [0; 16];
-    delivery_id[..8].copy_from_slice(&NEXT.fetch_add(1, SeqCst).to_be_bytes());
-    let mut frames = Vec::new();
-    let mut write = |frame: SessionToSpool<'_>| frame.write(&mut frames).unwrap();
-    write(SessionToSpool::Record(Record {
-        delivery_id,
-        account: Uuid([0xa0; 16]),
-        routing: &[1, 2, 3],
-        seal_epoch: 1,
-        pkesk_len: 0,
-        envelope_len: 0,
-        seipd_len: size.try_into().unwrap(),
-        previews_len: 0,
-    }));
-    for bytes in vec![0x11; size].chunks(LARGEST_PIECE) {
-        write(SessionToSpool::Piece(Piece { bytes }));
-    }
-    write(SessionToSpool::EdgeSig(EdgeSig {
-        edge_sig: [[0x55; 32]; 2],
-    }));
-    write(SessionToSpool::Commit);
-    frames
+/// The role of the test's own UID.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Mine {
+    EdgeSmtpd,
+    EdgeOut,
 }
 
-/// Sends it whole and gives the answer.
-fn hand_over(place: &Place, message: &[u8]) -> Vec<u8> {
-    let mut stream = UnixStream::connect(place.socket().join("socket")).unwrap();
-    stream.set_read_timeout(Some(GUARD)).unwrap();
-    // One that is refused can find the stream closed already.
-    stream.write_all(message).ok();
-    stream.shutdown(Shutdown::Write).ok();
-    let mut heard = Vec::new();
-    stream.read_to_end(&mut heard).ok();
-    heard
+fn command(place: &Place, mine: Mine) -> Command {
+    let (uid, gid) = place.ids();
+    let (smtpd, out) = match mine {
+        Mine::EdgeSmtpd => (uid, uid + 1),
+        Mine::EdgeOut => (uid + 1, uid),
+    };
+    let mut command = place.program("the daemon");
+    let ids = format!("{uid} {gid} {gid} {gid} {smtpd} {out}");
+    command.env(IDS, ids).stdout(Stdio::null());
+    command
 }
 
-fn start(place: &Place) -> Daemon {
-    let mut service = place.start(&mut place.program("the service"));
-    until("the listener", || {
-        service.still_runs();
-        UnixStream::connect(place.socket().join("socket")).is_ok()
+fn until_it_listens(place: &Place, daemon: &mut Running) {
+    until("the mode of the last socket", || {
+        still_runs(daemon);
+        // `bind` makes the third one last.
+        let last = fs::metadata(&place.sockets()[2]);
+        last.is_ok_and(|last| last.mode() & 0o7777 == 0o666)
     });
-    service
 }
 
-fn stores(service: &mut Daemon, place: &Place, size: usize) {
-    let answer = hand_over(place, &message(size));
-    service.still_runs();
-    assert_eq!(answer, STORED, "{}", service.log());
+fn start(place: &Place, mine: Mine) -> Running {
+    // A dead socket would be taken for the new one.
+    for socket in place.sockets() {
+        fs::remove_file(socket).ok();
+    }
+    let mut daemon = place.0.spawn(command(place, mine));
+    until_it_listens(place, &mut daemon);
+    daemon
 }
 
-// The tests.
+/// A signature for TLS that is the right one.
+fn signs_tls(client: &mut Client) {
+    let Reply::Signature(signature) = client.ask(SCHEME, &HASH) else {
+        panic!("no signature");
+    };
+    assert!(P256.verifies(7, &signed_bytes(&HASH), &signature));
+}
+
+/// The two DKIM fields, and no refusal, which has 6 bytes.
+fn signs_dkim(client: &mut Client, request: &[u8]) {
+    client.send(request);
+    let answer = read_answer(&mut client.0, KeydToOut::LARGEST_FRAME);
+    assert!(answer.unwrap().unwrap().len() > 1000);
+}
 
 #[test]
-fn the_service_works_as_it_does_unconfined() {
-    const SESSIONS: usize = 100;
+fn a_confined_daemon_signs_for_tls_and_seals() {
     let place = Place::new();
-    let mut service = start(&place);
-    stores(&mut service, &place, 12);
+    let mut daemon = start(&place, Mine::EdgeSmtpd);
+    let [smtpd, out, spool] = place.sockets();
+    let mut client = Client::connect(&smtpd);
+    signs_tls(&mut client);
+    let mut seal = Vec::new();
+    // The epoch of `settings`.
+    let request = SignSeal {
+        seal_epoch: 5,
+        digest: HASH,
+    };
+    SessionToKeyd::SignSeal(request).write(&mut seal).unwrap();
+    client.send(&seal);
+    assert!(matches!(client.reply(), Reply::Seal(_)));
 
-    // The largest record there is, and many sessions at once.
-    stores(&mut service, &place, LARGEST_RECORD.try_into().unwrap());
-    let together = Barrier::new(SESSIONS);
-    thread::scope(|scope| {
-        for _ in 0..SESSIONS {
-            scope.spawn(|| {
-                let message = message(3 * LARGEST_PIECE);
-                together.wait();
-                assert_eq!(hand_over(&place, &message), STORED);
-            });
-        }
-    });
-    service.still_runs();
-    assert_eq!(place.count("ready"), 2 + SESSIONS);
-
-    // A name that is there already, a frame that is none, and a session that goes away: each is undone.
-    let twice = message(12);
-    assert_eq!(hand_over(&place, &twice), STORED);
-    for bad in [&*twice, &[0, 0, 0, 1, 0xff], &message(12)[..70]] {
-        assert_ne!(hand_over(&place, bad), STORED);
+    // Many callers at once, and each kind of refusal: it writes to the log.
+    let mut many: Vec<_> = (0..100).map(|_| Client::connect(&smtpd)).collect();
+    many.iter_mut().for_each(signs_tls);
+    assert!(matches!(client.ask(0, &HASH), Reply::Refused(3)));
+    client.send(&[0xff; 64]);
+    assert_eq!(client.reply(), Reply::Closed);
+    for path in [&out, &spool] {
+        assert_eq!(Client::connect(path).reply(), Reply::Closed);
     }
-    until("the undo", || place.count("tmp") == 0);
-    stores(&mut service, &place, 12);
-    assert_eq!(place.count("ready"), 4 + SESSIONS);
+    // Longer than the rest between two rounds of entries for refused connections.
+    thread::sleep(Duration::from_millis(1500));
+    signs_tls(&mut Client::connect(&smtpd));
+    still_runs(&mut daemon);
 
     // The first line is that of the version.
-    let log = service.log();
+    let log = daemon.log();
     let first = log.lines().next().unwrap();
     assert!(first.contains(&format!("abi=\"{}\"", abi())), "{log}");
     assert!(first.contains("message=\"landlock "), "{log}");
+    assert!(log.contains("message=\"refused\""), "{log}");
 }
 
 #[test]
-fn a_start_after_a_kill_in_the_middle_of_a_record_cleans_up_and_works() {
+fn a_confined_daemon_signs_for_dkim() {
     let place = Place::new();
-    let mut service = start(&place);
-    stores(&mut service, &place, 12);
-    let cut = message(LARGEST_PIECE);
-    let mut stream = UnixStream::connect(place.socket().join("socket")).unwrap();
-    stream.write_all(&cut[..cut.len() - 1]).unwrap();
-    until("the record in tmp", || place.count("tmp") > 0);
-    service.kill();
-    assert!(place.count("tmp") > 0);
-
-    let mut service = start(&place);
-    assert_eq!(place.count("tmp"), 0);
-    assert_eq!(place.count("ready"), 1);
-    stores(&mut service, &place, 12);
+    let mut daemon = start(&place, Mine::EdgeOut);
+    let mut client = Client::connect(&place.sockets()[1]);
+    signs_dkim(&mut client, &dkim_example());
+    signs_dkim(&mut client, &largest_dkim());
+    still_runs(&mut daemon);
 }
 
-/// It ends with its own code and its last lines, and not by the filter.
+#[test]
+fn a_start_after_a_kill_replaces_the_dead_socket_of_each_caller() {
+    let place = Place::new();
+    let mut daemon = start(&place, Mine::EdgeSmtpd);
+    still_runs(&mut daemon);
+    drop(daemon);
+    let numbers = || {
+        let found = place.sockets().map(|path| fs::metadata(path).unwrap());
+        found.map(|socket| (socket.ino(), socket.ctime(), socket.ctime_nsec()))
+    };
+    let dead = numbers();
+
+    let mut daemon = place.0.spawn(command(&place, Mine::EdgeSmtpd));
+    let [smtpd, out, spool] = place.sockets();
+    // Whoever connects to a dead socket is refused.
+    until("the new sockets", || {
+        still_runs(&mut daemon);
+        [&smtpd, &out, &spool]
+            .iter()
+            .all(|path| std::os::unix::net::UnixStream::connect(path).is_ok())
+    });
+    let new = numbers();
+    assert!(dead.iter().zip(new).all(|(dead, new)| *dead != new));
+    signs_tls(&mut Client::connect(&smtpd));
+    still_runs(&mut daemon);
+}
+
+/// It ends with its own code and its last line, and not by the filter.
 #[test]
 fn a_start_that_fails_ends_by_itself() {
     let place = Place::new();
-    let mut first = start(&place);
-    let mut second = place.start(&mut place.program("the service"));
+    let mut first = start(&place, Mine::EdgeSmtpd);
+    let mut second = place.0.spawn(command(&place, Mine::EdgeSmtpd));
     let status = second.child.wait().unwrap();
     assert_eq!(status.code(), Some(1), "{}", why(status));
     let log = second.log();
-    assert!(
-        log.contains("the spool is held by another process"),
-        "{log}"
-    );
-    first.still_runs();
+    assert!(log.contains("is held by another process"), "{log}");
+    still_runs(&mut first);
 }
 
 /// Test 4. The first thread is that of the test program, which was there before `confine`: it is taken in too.
 #[test]
 fn every_thread_is_confined_and_has_no_capability() {
     let place = Place::new();
-    let mut service = start(&place);
-    // A message that is not over has a thread.
-    let cut = message(LARGEST_PIECE);
-    let mut stream = UnixStream::connect(place.socket().join("socket")).unwrap();
-    stream.write_all(&cut[..cut.len() - 1]).unwrap();
-    until("the thread of the message", || place.count("tmp") > 0);
+    let mut daemon = start(&place, Mine::EdgeSmtpd);
+    signs_tls(&mut Client::connect(&place.sockets()[0]));
 
-    let first = service.child.id();
     let mut confined = 0;
-    for thread in fs::read_dir(format!("/proc/{first}/task")).unwrap() {
+    for thread in fs::read_dir(format!("/proc/{}/task", daemon.child.id())).unwrap() {
         let status = fs::read_to_string(thread.unwrap().path().join("status")).unwrap();
         let field = |name: &str| {
             let line = status.lines().find_map(|line| line.strip_prefix(name));
@@ -237,112 +239,65 @@ fn every_thread_is_confined_and_has_no_capability() {
         }
         confined += 1;
     }
-    // The harness, the service, the log and the message.
-    assert_eq!(confined, 4);
-    service.still_runs();
+    // The harness, the daemon and the log.
+    assert_eq!(confined, 3);
+    still_runs(&mut daemon);
 }
 
-/// The vault of [`the_link_delivers_and_deletes`]: it takes what comes, and answers each record.
-fn vault(mut edge: TcpStream, records: usize) {
-    let mut say = edge.try_clone().unwrap();
-    let mut say = |frame: VaultToEdge<'_>| {
-        let mut bytes = Vec::new();
-        frame.write(&mut bytes).unwrap();
-        say.write_all(&bytes).unwrap();
+/// `VmLck` and `VmSize` in KiB, when both have stood still for a moment and `VmSize` is at least `enough`.
+fn at_rest(daemon: &Running, enough: u64) -> [u64; 2] {
+    let look = || {
+        let status = fs::read_to_string(format!("/proc/{}/status", daemon.child.id())).unwrap();
+        ["VmLck:", "VmSize:"].map(|name| {
+            let line = status.lines().find(|line| line.starts_with(name)).unwrap();
+            line.split_whitespace().nth(1).unwrap().parse().unwrap()
+        })
     };
-    let (mut arrived, mut taken) = (Vec::new(), 0);
-    let mut open: Option<(Ack, u64)> = None;
-    while taken < records {
-        let mut some = vec![0; LARGEST_PIECE];
-        let read = edge.read(&mut some).unwrap();
-        assert_ne!(read, 0, "the edge has closed the link");
-        arrived.extend(&some[..read]);
-        let mut used = 0;
-        while let Some((frame, size)) =
-            EdgeToVault::read(&arrived[used..], &mut Budget::new(LARGEST_FRAME)).unwrap()
-        {
-            match frame {
-                EdgeToVault::Hello(_) => say(VaultToEdge::Welcome(Welcome { proto: PROTO })),
-                EdgeToVault::Ping => say(VaultToEdge::Pong),
-                EdgeToVault::Deliver(Deliver {
-                    delivery_id,
-                    account,
-                    lens,
-                    ..
-                }) => {
-                    let ack = Ack {
-                        delivery_id,
-                        account,
-                    };
-                    open = Some((ack, lens.into_iter().map(u64::from).sum()));
-                }
-                EdgeToVault::DeliverPiece(piece) => {
-                    open.as_mut().unwrap().1 -= piece.bytes.len() as u64;
-                }
-                _ => panic!("another frame"),
-            }
-            if let Some((ack, _)) = open.take_if(|(_, left)| *left == 0) {
-                say(VaultToEdge::Ack(ack));
-                taken += 1;
-            }
-            used += size;
-        }
-        arrived.drain(..used);
-    }
+    let mut last: [u64; 2] = look();
+    until("a rest", || {
+        thread::sleep(Duration::from_millis(200));
+        let before = std::mem::replace(&mut last, look());
+        before == last && last[1] >= enough
+    });
+    last
 }
 
+/// The full load of card T13b2a, with callers under their real UIDs, against a daemon that has locked its memory and
+/// then confined itself.
 #[test]
-fn the_link_delivers_and_deletes() {
+#[ignore = "needs root and Linux"]
+fn inv_1_a_full_load_is_signed_and_new_memory_is_still_locked() {
     let place = Place::new();
-    let mut service = start(&place);
-    for size in [12, 5 * LARGEST_PIECE, 1] {
-        stores(&mut service, &place, size);
-    }
-    service.kill();
+    place.0.give_away();
+    let mut wanted = place.program("the daemon");
+    let ids = format!("{EDGE_KEYD} {EDGE_SMTPD} {EDGE_OUT} {EDGE_SPOOL} {EDGE_SMTPD} {EDGE_OUT}");
+    wanted.env(IDS, ids).env(LOCKS, "");
+    let limit = format!("ulimit -l {}", memory::NEEDED / 1024);
+    let mut command = in_shell(&limit, &wanted);
+    command.uid(EDGE_KEYD).gid(EDGE_KEYD);
+    let mut daemon = place.0.spawn(command);
+    until_it_listens(&place, &mut daemon);
 
-    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let port = listener.local_addr().unwrap().port();
-    listener.set_nonblocking(true).unwrap();
-    let mut link = place.start(place.program("the link").env(PORT, port.to_string()));
-    let mut edge = None;
-    until("the link", || {
-        link.still_runs();
-        edge = listener.accept().ok();
-        edge.is_some()
-    });
-    let (edge, _) = edge.unwrap();
-    edge.set_nonblocking(false).unwrap();
-    edge.set_read_timeout(Some(GUARD)).unwrap();
-    vault(edge, 3);
-    until("the end of the files", || {
-        link.still_runs();
-        place.count("ready") == 0
-    });
-    link.kill();
-}
-
-/// The `musl` job makes a small file system for it.
-#[test]
-#[ignore = "needs a small file system of its own"]
-fn a_full_disk_refuses_mail_and_the_service_goes_on() {
-    let place = Place::within(Path::new(&env::var_os("T28A_SMALL_DISK").unwrap()));
-    let mut service = start(&place);
-    stores(&mut service, &place, 12);
-    let ballast = place.outside().join("ballast");
-    let mut file = File::create(&ballast).unwrap();
-    let full = loop {
-        if let Err(error) = file.write_all(&[0; 1024]) {
-            break error;
+    let before = at_rest(&daemon, 0);
+    assert!(before[0] > 0);
+    let mut load = place.0.full_load();
+    for round in 0..3 {
+        for caller in &mut load {
+            caller.has("held");
         }
-    };
-    assert_eq!(full.kind(), ErrorKind::StorageFull);
-    for size in [12, 3 * LARGEST_PIECE] {
-        let answer = hand_over(&place, &message(size));
-        service.still_runs();
-        assert_eq!(answer[..5], [0, 0, 0, 2, 0xaf], "{}", service.log());
+        if round == 0 {
+            // Each request of `edge-out` that is held has a buffer of 64 KiB.
+            let held = u64::try_from(FROM_OUT).unwrap() * 64;
+            let after = at_rest(&daemon, before[1] + held);
+            println!("VmLck and VmSize in KiB: {before:?}, under load {after:?}");
+            assert_eq!(after[0] - before[0], after[1] - before[1]);
+        }
+        load.iter_mut().for_each(Load::go_on);
+        for caller in &mut load {
+            caller.has("answered");
+        }
+        load.iter_mut().for_each(Load::go_on);
     }
-    until("the undo", || place.count("tmp") == 0);
-    drop(file);
-    fs::remove_file(ballast).unwrap();
-    stores(&mut service, &place, 12);
+    load.into_iter().for_each(Load::ends_well);
+    still_runs(&mut daemon);
 }

@@ -9,46 +9,29 @@ use std::io::{self, ErrorKind};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::process::ExitStatusExt;
 use std::path::{Path, PathBuf};
-use std::process::{Child, Command, ExitStatus, Output, Stdio};
-use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
-use std::time::{Duration, Instant};
+use std::process::{Command, ExitStatus, Output, Stdio};
 use std::{env, thread};
 
 use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetCreatedAttr};
 use seccompiler::SeccompAction;
 
-use crate::sandbox::linux::{self, FLOOR, SPOOL};
+use crate::sandbox::linux::{self, FLOOR};
 use crate::sandbox::{Abi, Refused, View};
+use crate::socket::PLACES;
+use crate::socket::tests::{Edge, Running, until};
 
 mod attempts;
 mod starts;
 mod work;
 
-/// Longer than anything here takes. No test waits for it to pass.
-const GUARD: Duration = Duration::from_secs(120);
-
 /// What the program does.
-const DOES: &str = "T28A_DOES";
+const DOES: &str = "T28B_DOES";
 /// The root of its [`Place`].
-const PLACE: &str = "T28A_PLACE";
-/// The port of the vault.
-const PORT: &str = "T28A_PORT";
+const PLACE: &str = "T28B_PLACE";
 /// It does not confine itself.
-const FREE: &str = "T28A_FREE";
-/// Its view has the directory of `edge-keyd`.
-const KEYD: &str = "T28A_KEYD";
-/// Its view has not the right to move files between directories.
-const STAY: &str = "T28A_STAY";
-/// With this, a call that is not on the list is allowed, and the kernel logs it. For whoever changes the list.
-const TRACE: &str = "T28A_TRACE";
-
-fn until(what: &str, mut met: impl FnMut() -> bool) {
-    let began = Instant::now();
-    while !met() {
-        assert!(began.elapsed() < GUARD, "{what} does not come");
-        thread::sleep(Duration::from_millis(1));
-    }
-}
+const FREE: &str = "T28B_FREE";
+/// With this, a call that is not on the list is allowed, and the kernel logs it. Landlock then stands alone.
+const TRACE: &str = "T28B_TRACE";
 
 /// What a test starts. In any other run it does nothing.
 #[test]
@@ -56,51 +39,40 @@ fn the_program() {
     let Ok(does) = env::var(DOES) else {
         return;
     };
-    let place = Place(env::var_os(PLACE).unwrap().into());
+    let root = PathBuf::from(env::var_os(PLACE).unwrap());
     match &*does {
         "the version" => println!("\nresult: {}", kernel()),
-        "the service" => work::service(&place),
-        "the link" => work::link(&place),
-        "a start behind a wall" => starts::behind_a_wall(&place),
-        attempt => attempts::try_it(attempt, &place),
+        "the daemon" => work::daemon(&root),
+        "a start behind a wall" => starts::behind_a_wall(&root),
+        attempt => attempts::try_it(attempt, &root),
     }
-    // The directory is the test's.
-    std::mem::forget(place);
 }
 
 /// Confines the program as its environment says.
-fn confine(place: &Place) -> Option<Abi> {
+fn confine(root: &Path) -> Option<Abi> {
     if env::var_os(FREE).is_some() {
         return None;
-    }
-    let keyd = place.keyd();
-    let view = View {
-        spool: &place.spool(),
-        routes: &place.routes(),
-        socket: &place.socket(),
-        keyd: env::var_os(KEYD).is_some().then_some(&*keyd),
-        vault_port: port(),
-    };
-    let mut spool = SPOOL;
-    if env::var_os(STAY).is_some() {
-        spool.remove(AccessFs::Refer);
     }
     let unlisted = if env::var_os(TRACE).is_some() {
         SeccompAction::Log
     } else {
         SeccompAction::KillProcess
     };
-    Some(linux::confine(&view, spool, unlisted).unwrap())
+    let [smtpd, out, spool] = directories(root);
+    let view = View {
+        sockets: [&smtpd, &out, &spool],
+    };
+    Some(linux::confine(&view, unlisted).unwrap())
 }
 
-/// As `edge-spool` does it, but for the count of threads: the harness has a second one. `one_thread.rs` has
+/// As `edge-keyd` does it, but for the count of threads: the harness has a second one. `one_thread.rs` has
 /// none.
-fn confine_as_it_is(view: &View<'_>) -> Result<Abi, Refused> {
-    linux::confine(view, SPOOL, SeccompAction::KillProcess)
-}
-
-fn port() -> u16 {
-    env::var(PORT).map_or(1, |port| port.parse().unwrap())
+fn confine_as_it_is(sockets: &[PathBuf; 3]) -> Result<Abi, Refused> {
+    let [smtpd, out, spool] = sockets;
+    let view = View {
+        sockets: [smtpd, out, spool],
+    };
+    linux::confine(&view, SeccompAction::KillProcess)
 }
 
 /// The version of Landlock that the kernel has, without the code under test. It confines the thread that asks.
@@ -114,75 +86,44 @@ fn kernel() -> i32 {
     }
 }
 
+/// The parent of the directories, as [`Edge`] names it.
+fn run(root: &Path) -> PathBuf {
+    root.join("r")
+}
+
+/// The view of the daemon.
+fn directories(root: &Path) -> [PathBuf; 3] {
+    PLACES.map(|place| run(root).join(place.directory))
+}
+
+fn outside(root: &Path) -> PathBuf {
+    root.join("outside")
+}
+
 // The test's side.
 
-/// `spool`, `routes`, the directory `d` of its socket, `keyd`, that of `edge-keyd`, and `outside`, with a file in it.
-struct Place(PathBuf);
+/// The three directories, and `outside`, with a file in it.
+struct Place(Edge);
 
 impl Place {
     fn new() -> Self {
-        Self::within(&env::temp_dir())
+        let edge = Edge::new();
+        fs::create_dir(outside(&edge.root)).unwrap();
+        fs::write(outside(&edge.root).join("file"), "outside").unwrap();
+        Self(edge)
     }
 
-    fn within(parent: &Path) -> Self {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let root = loop {
-            let number = NEXT.fetch_add(1, SeqCst);
-            let root = parent.join(format!("t28a-{}-{number}", std::process::id()));
-            match fs::create_dir(&root) {
-                // A process with the same id was killed and left it.
-                Err(error) if error.kind() == ErrorKind::AlreadyExists => {}
-                made => {
-                    made.unwrap();
-                    break root;
-                }
-            }
-        };
-        for directory in [
-            "spool",
-            "spool/tmp",
-            "spool/ready",
-            "routes",
-            "d",
-            "keyd",
-            "outside",
-        ] {
-            fs::create_dir(root.join(directory)).unwrap();
-        }
-        for directory in ["routes", "d"] {
-            fs::set_permissions(root.join(directory), Permissions::from_mode(0o710)).unwrap();
-        }
-        fs::write(root.join("outside/file"), "outside").unwrap();
-        Self(root)
+    fn root(&self) -> &Path {
+        &self.0.root
     }
 
-    fn spool(&self) -> PathBuf {
-        self.0.join("spool")
-    }
-
-    fn routes(&self) -> PathBuf {
-        self.0.join("routes")
-    }
-
-    fn socket(&self) -> PathBuf {
-        self.0.join("d")
-    }
-
-    fn keyd(&self) -> PathBuf {
-        self.0.join("keyd")
-    }
-
-    fn outside(&self) -> PathBuf {
-        self.0.join("outside")
-    }
-
-    fn count(&self, directory: &str) -> usize {
-        fs::read_dir(self.spool().join(directory)).unwrap().count()
+    fn sockets(&self) -> [PathBuf; 3] {
+        directories(self.root()).map(|directory| directory.join("socket"))
     }
 
     /// Owner and group of everything here.
     fn ids(&self) -> (u32, u32) {
-        let made = fs::metadata(&self.0).unwrap();
+        let made = fs::metadata(self.root()).unwrap();
         (made.uid(), made.gid())
     }
 
@@ -193,54 +134,15 @@ impl Place {
         command
             .args([&*format!("{module}::the_program"), "--exact", "--nocapture"])
             .env(DOES, does)
-            .env(PLACE, &self.0)
+            .env(PLACE, self.root())
             .stdin(Stdio::null());
         command
     }
-
-    /// Starts it, with its log in a file.
-    fn start(&self, command: &mut Command) -> Daemon {
-        static NEXT: AtomicUsize = AtomicUsize::new(0);
-        let log = self.0.join(format!("log-{}", NEXT.fetch_add(1, SeqCst)));
-        let command = command.stdout(Stdio::null());
-        let child = command.stderr(File::create(&log).unwrap()).spawn().unwrap();
-        Daemon { child, log }
-    }
 }
 
-impl Drop for Place {
-    fn drop(&mut self) {
-        fs::remove_dir_all(&self.0).ok();
-    }
-}
-
-struct Daemon {
-    child: Child,
-    log: PathBuf,
-}
-
-impl Daemon {
-    fn log(&self) -> String {
-        fs::read_to_string(&self.log).unwrap()
-    }
-
-    fn still_runs(&mut self) {
-        if let Some(status) = self.child.try_wait().unwrap() {
-            panic!("it ended: {}\n{}", why(status), self.log());
-        }
-    }
-
-    fn kill(&mut self) {
-        self.still_runs();
-        self.child.kill().unwrap();
-        self.child.wait().unwrap();
-    }
-}
-
-impl Drop for Daemon {
-    fn drop(&mut self) {
-        self.child.kill().ok();
-        self.child.wait().ok();
+fn still_runs(daemon: &mut Running) {
+    if let Some(status) = daemon.child.try_wait().unwrap() {
+        panic!("it ended: {}\n{}", why(status), daemon.log());
     }
 }
 

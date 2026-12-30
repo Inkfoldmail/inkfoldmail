@@ -1,9 +1,8 @@
-//! The sandbox of `edge-spool` (card T28a; SCR-075): Landlock limits what it reaches, seccomp what it asks of the
-//! kernel. The pattern for the other processes: `plan/status/T28a.md` and
-//! `plan/status/T28a2.md` say what each of them changes.
+//! The sandbox of `edge-keyd` (card T28b; SCR-075): Landlock limits what it reaches, seccomp what it asks of the
+//! kernel. A copy of that of `edge-spool`, as SCR-075, decision 3, has it; `plan/status/T28b.md` says what differs.
 #![cfg_attr(
     not(all(test, target_os = "linux")),
-    expect(dead_code, reason = "card T15g4 calls it; off Linux it only refuses")
+    expect(dead_code, reason = "card T13b2b calls it; off Linux it only refuses")
 )]
 
 use std::io::{Write, stderr};
@@ -12,20 +11,11 @@ use std::path::Path;
 
 use inkfold_obs::{info, warn};
 
-/// What the process may reach. Every path has to exist, or [`confine`] refuses.
+/// What the process may reach, and there is nothing else. Every path has to exist, or [`confine`] refuses.
 #[derive(Clone, Copy)]
 pub struct View<'a> {
-    /// The root of the spool, with `tmp` and `ready` in it.
-    pub spool: &'a Path,
-    /// The directory of the Directory, `/var/lib/inkfoldmail/routes` (SCR-088).
-    pub routes: &'a Path,
-    /// The directory of its own socket.
-    pub socket: &'a Path,
-    /// The directory of the socket of `edge-keyd`, and not that socket: a rule holds for one file, and a restart of
-    /// `edge-keyd` makes another. `None` adds no rule.
-    pub keyd: Option<&'a Path>,
-    /// The TCP port of the vault.
-    pub vault_port: u16,
+    /// The directories of its own sockets: `keyd-smtpd`, `keyd-out` and `keyd-spool`.
+    pub sockets: [&'a Path; 3],
 }
 
 /// The version of Landlock that the kernel has.
@@ -77,7 +67,7 @@ impl Refused {
             Self::SecondThread => {
                 "refusing to start: /proc does not show a process with one thread"
             }
-            Self::NoLandlock => "refusing to start: this needs Landlock ABI 2 (Linux 5.19)",
+            Self::NoLandlock => "refusing to start: this needs Landlock ABI 1 (Linux 5.13)",
             Self::NotInForce => "refusing to start: Landlock is not in force",
             Self::PathMissing => "refusing to start: a path of the sandbox is missing",
             Self::NoFilter => "refusing to start: the kernel refuses the filter of system calls",
@@ -95,7 +85,7 @@ pub fn confine(view: &View<'_>) -> Result<Abi, Refused> {
         return Err(Refused::SecondThread);
     }
     std::panic::set_hook(Box::new(write_panic));
-    linux::confine(view, linux::SPOOL, seccompiler::SeccompAction::KillProcess)
+    linux::confine(view, seccompiler::SeccompAction::KillProcess)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -122,12 +112,6 @@ pub mod linux;
 #[test]
 fn without_linux_nothing_starts() {
     let here = Path::new("/");
-    let view = View {
-        spool: here,
-        routes: here,
-        socket: here,
-        keyd: None,
-        vault_port: 1,
-    };
+    let view = View { sockets: [here; 3] };
     assert_eq!(confine(&view), Err(Refused::NoLandlock));
 }

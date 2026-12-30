@@ -2,7 +2,7 @@ use super::*;
 use crate::{Error, copy};
 
 fn source(dir: &Dir) -> Connection {
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     crate::migrate(&conn, "system", 5, &list(&FILES)).unwrap();
     conn
 }

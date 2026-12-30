@@ -247,7 +247,7 @@ fn the_mode_of_the_socket_does_not_depend_on_the_umask() {
 #[test]
 fn a_database_that_is_busy_for_a_while_does_not_end_the_start() {
     let place = Place::deployed();
-    let other = inkfold_tenancy::open(&place.database()).unwrap();
+    let other = inkfold_tenancy::open_database(&place.database()).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let mut daemon = place.start();
     thread::sleep(Duration::from_millis(5_500));

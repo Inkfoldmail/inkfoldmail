@@ -150,9 +150,9 @@ impl SystemDb {
     /// [`Error::NoDatabase`]; [`SystemError::ReadOnly`]; [`Error::DatabaseNewer`]; [`Error::Sqlite`] with the
     /// code for "busy" (5) if another connection keeps the log in use for 5 seconds, or at once if another
     /// checkpoint runs at that moment, as when two processes open the database together; or another failure of
-    /// [`crate::open`] or [`migrate`].
+    /// [`crate::open_database`] or [`migrate`].
     pub fn open(path: &Path, now: i64) -> Result<Self, SystemError> {
-        let writer = crate::open(path)?;
+        let writer = crate::open_database(path)?;
         // SQLite falls back to reading if it may not write, and reports nothing.
         if writer.is_readonly("main")? {
             return Err(SystemError::ReadOnly);
@@ -171,13 +171,13 @@ impl SystemDb {
     ///
     /// # Errors
     ///
-    /// [`Error::DatabaseExists`], or another failure of [`crate::create`] or [`migrate`].
+    /// [`Error::DatabaseExists`], or another failure of [`crate::create_database`] or [`migrate`].
     pub fn create(path: &Path, now: i64) -> Result<Self, SystemError> {
         Self::create_with(path, now, &MIGRATIONS)
     }
 
     fn create_with(path: &Path, now: i64, list: &[Migration<'_>]) -> Result<Self, SystemError> {
-        let writer = crate::create(path)?;
+        let writer = crate::create_database(path)?;
         // A failure closes the writer before the file goes, and with it the WAL.
         let made = match migrate(&writer, DB, now, list) {
             Ok(()) => Self::with_reader(writer, path),

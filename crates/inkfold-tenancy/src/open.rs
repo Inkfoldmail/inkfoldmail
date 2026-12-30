@@ -19,7 +19,7 @@ const HEADER: u64 = 100;
 /// # Errors
 ///
 /// [`Error::Path`], [`Error::NoDatabase`], [`Error::Setting`], or a failure of `SQLite` or the file system.
-pub fn open(path: &Path) -> Result<Connection, Error> {
+pub fn open_database(path: &Path) -> Result<Connection, Error> {
     connect(path, OpenFlags::SQLITE_OPEN_READ_WRITE)
 }
 
@@ -29,13 +29,13 @@ pub(crate) fn open_reader(path: &Path) -> Result<Connection, Error> {
 }
 
 /// Creates a database that must not exist, and opens it for reading and writing. If that fails, the file
-/// is removed again. A crash in this call can leave an empty file, which [`open`] refuses as missing.
+/// is removed again. A crash in this call can leave an empty file, which [`open_database`] refuses as missing.
 ///
 /// # Errors
 ///
 /// [`Error::Path`], [`Error::DatabaseExists`], [`Error::Setting`], or a failure of `SQLite` or the file
 /// system.
-pub fn create(path: &Path) -> Result<Connection, Error> {
+pub fn create_database(path: &Path) -> Result<Connection, Error> {
     absolute(path)?;
     // Not SQLite's own flag to create: that one opens a file that exists.
     let file = create_new(path, Error::DatabaseExists)?;

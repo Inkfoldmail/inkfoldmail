@@ -154,10 +154,12 @@ fn each_wrong_reading_of_scr_089_gives_another_digest() {
 #[test]
 fn one_bit_changed_anywhere_is_refused() {
     let bad = Err(Refusal::BadSignature);
+    let whole = Parts::example().digest();
     for number in 0..4 {
         for bit in 0..Parts::example().part(number).len() * 8 {
             let mut parts = Parts::example();
             parts.part(number)[bit / 8] ^= 1 << (bit % 8);
+            assert_ne!(parts.digest(), whole, "part {number}, {bit}");
             assert_eq!(check_digest(&parts.digest()), bad, "part {number}, {bit}");
         }
     }
@@ -202,6 +204,7 @@ fn a_byte_moved_to_the_next_part_is_refused() {
         let mut parts = Parts::example();
         let moved = parts.part(number).pop().unwrap();
         parts.part(number + 1).insert(0, moved);
+        assert_ne!(parts.digest(), Parts::example().digest(), "border {number}");
         assert_eq!(
             check_digest(&parts.digest()),
             Err(Refusal::BadSignature),

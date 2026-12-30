@@ -196,8 +196,6 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // aws-lc waits with it if the kernel gives no random bytes.
-    (libc::SYS_nanosleep, ANY),
     // `lstat` and `stat`, which this processor has not. On x86-64 it is glibc that asks with it.
     #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_newfstatat, ANY),

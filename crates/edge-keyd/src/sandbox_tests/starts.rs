@@ -66,6 +66,8 @@ fn landlock_1_is_enough_and_none_is_not() {
     assert_eq!(kernel(ABI::Unsupported), None);
     assert_eq!(kernel(ABI::V1), Some(Abi(1)));
     assert_eq!(kernel(ABI::V9), Some(Abi(9)));
+    // The newest that the crate knows (SCR-099, test 1).
+    assert_eq!(kernel(ABI::V10), Some(Abi(10)));
     assert_eq!(linux::version(&LandlockStatus::NotEnabled), None);
     assert_eq!(linux::version(&LandlockStatus::NotImplemented), None);
 }

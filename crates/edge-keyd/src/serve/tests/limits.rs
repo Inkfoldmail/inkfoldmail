@@ -36,14 +36,14 @@ fn inv_5_a_full_role_does_not_stop_the_other() {
         FakeAudit::default(),
     )
     .unwrap();
-    let smtpd = daemon.admit(Some(71));
+    let smtpd = daemon.admit(Some(Role::EdgeSmtpd), Some(71));
     assert!(smtpd.is_some());
-    assert!(daemon.admit(Some(71)).is_none());
-    let (role, _place) = daemon.admit(Some(72)).unwrap();
+    assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(71)).is_none());
+    let (role, _place) = daemon.admit(Some(Role::EdgeOut), Some(72)).unwrap();
     assert_eq!(role, Role::EdgeOut);
-    assert!(daemon.admit(Some(72)).is_none());
+    assert!(daemon.admit(Some(Role::EdgeOut), Some(72)).is_none());
     drop(smtpd);
-    assert!(daemon.admit(Some(71)).is_some());
+    assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(71)).is_some());
 }
 
 #[test]

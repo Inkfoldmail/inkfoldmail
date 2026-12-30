@@ -28,7 +28,10 @@ const PROBLEM: (&str, &str) = ("content-type", "application/problem+json");
 fn on_loopback<T>(work: impl Future<Output = T>) -> T {
     let mut builder = tokio::runtime::Builder::new_current_thread();
     let runtime = builder.enable_all().build().unwrap();
-    runtime.block_on(async { timeout(Duration::from_mins(1), work).await.unwrap() })
+    runtime.block_on(async {
+        let done = timeout(Duration::from_mins(1), work).await;
+        done.expect("the test took longer than a minute")
+    })
 }
 
 /// A vault that listens, with fakes behind its traits.
@@ -118,7 +121,8 @@ impl Client {
     async fn reply(&mut self) -> Reply {
         let mut head = Vec::new();
         while !head.ends_with(b"\r\n\r\n") {
-            head.push(self.0.read_u8().await.unwrap());
+            let byte = self.0.read_u8().await;
+            head.push(byte.expect("the connection ended before a whole answer"));
         }
         let head = String::from_utf8(head).unwrap();
         let mut lines = head.trim_end().split("\r\n");

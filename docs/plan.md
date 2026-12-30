@@ -79,7 +79,7 @@ card's own branch and arrives here when that card merges.
 | [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
 | [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d1 (its card is in pull request 127) |
-| [T13b2a](../plan/tasks/T13.md) | `edge-keyd`: locked memory, and three sockets with one role each | none | none | released, not started |
+| [T13b2a](../plan/tasks/T13.md) | `edge-keyd`: locked memory, and three sockets with one role each | `226-t13b2a` | 184 | open (184) |
 | [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | none | none | waits for T13b2a, T13d1 and T27c2 |
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature | none | none | card written, not released; waits for T03e |
@@ -124,18 +124,22 @@ card's own branch and arrives here when that card merges.
 | [T16b5](../plan/tasks/T16.md) | `AuthContext`, `MessageStore::account` and the four calls | `141-t16b5-doors` | 115 | merged (115) |
 | [T16c5](../plan/tasks/T16.md) | the tables of uploads and submissions | none | none | waits for T16b5 |
 | [T16c](../plan/tasks/T16.md) | everything else in `account.db` (outline) | none | none | card on `main`, not started |
+| [T16c1](../plan/tasks/T16.md) | mailboxes, and how a `/set` runs in the store | none | none | released for the moment T16b5 is on `main` |
+| [T16c2](../plan/tasks/T16.md) | reading, listing and changing mail | none | none | released; waits for T16c1 |
+| [T16c3](../plan/tasks/T16.md) | destroying mail | none | none | held: the ruling on shredding |
+| [T16c4](../plan/tasks/T16.md) | keys, devices and alias labels | none | none | Not released: the CTO releases it by itself. Waits for T16c1; SCR-081, SCR-070 and SCR-071 are accepted |
 | [T17b1](../plan/tasks/T17.md) | the bounded reader of the edge's frames | none | none | released, not started |
 | [T17b2](../plan/tasks/T17.md) | one record in work: the check, the body, the places | none | none | card written, not released |
 | [T17a](../plan/tasks/T17.md) | the call into the store, and the answer | `194-t17a-store-call` | 166 | open (166) |
 | [T17b3](../plan/tasks/T17.md) | the loop of one link | `195-t17b3-link-loop` | 171 | merged (171) |
-| [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | none | none | waits for T17b3 |
+| [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | `236-t17b4` | 187 | open (187) |
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | none | none | waits for T17a and T17b4 |
 | [T17d](../plan/tasks/T15.md) | `vault-core` issues the Directory (outline; stands in T15's card until T17's is on `main`) | none | none | not released; waits for T03f, T15j, T17, SCR-072 and the ruling on a clock that once stood far ahead |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |
 | [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
 | [T18b1](../plan/tasks/T18.md) | the Session object | `139-t18b1-session` | 109 | merged (109) |
-| [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | none | none | released, not started |
+| [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | open |
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | none | none | not released; waits for T18b2a |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | none | none | not released; waits for T18b2b, and for the CTO's sentence in an SCR on where the second look at a device stands in the order of the errors of one call (O-8 of its card) |
 | T19a | first part of T19 (`Mailbox`, `EncryptedEmail`, `Thread`): the first real handlers | none | none | no card yet. What lands on it: the first handlers in the shape that T18b2c fixes, widened if a method needs more than the account (T18, O-1); a change to SCR-060 with a measurement before `EncryptedEmail/get` is released (T18, O-5); the memory of `into_type` with a real handler (owed by SCR-092); the 4,096 of `/changes` and the adapter to the log (T18a3); the ruling on INV-4 for its own methods that change state (`plan/status/T18a2.md`, point 8; the look itself is T18b2c's) |
@@ -159,7 +163,7 @@ card's own branch and arrives here when that card merges.
 | [T22b5](../plan/tasks/T22.md) | `auth.db` | `130-t22b5-auth-db` | 105 | merged (105) |
 | [T22b6](../plan/tasks/T22.md) | a logout keeps the spent tokens, and a `jti` cache for each device (outline) | none | none | SCR-091 is accepted; the card is an outline, not released |
 | [T22c](../plan/tasks/T22.md) | the device list (outline) | none | none | card on `main`, not started |
-| [T22c1](../plan/tasks/T22.md) | the bytes of the device list | none | none | waits for SCR-069 |
+| [T22c1](../plan/tasks/T22.md) | the bytes of the device list | `242-t22c1` | 190 | in review ([status](../plan/status/T22c1.md)) |
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
 | [T22d3](../plan/tasks/T22.md) | the process `vault-auth`, part one | `143-t22d3-vault-auth` | 140 | merged (140) |
@@ -203,7 +207,7 @@ card's own branch and arrives here when that card merges.
 | [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | none | none | waits for T32b1, T32c2 and pull request 155 (the account-data rule in `CLAUDE.md`) |
 | [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db`, `142-system-db-open` | 93, 111 | merged (93), and the log settled at the opening (111) |
 | [T32c2](../plan/tasks/T32.md) | version 2 of `system.db`, intents, the audit chain | `213-t32c2-system-db-v2` | 178 | in review ([status](../plan/status/T32c2.md)) |
-| [T32c3](../plan/tasks/T32.md) | the administrator's functions on `system.db` | none | none | waits for T32c2 |
+| [T32c3](../plan/tasks/T32.md) | the administrator's functions on `system.db` | `241-t32c3` | 192 | in review ([status](../plan/status/T32c3.md)) |
 | [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | none | none | waits for T32c2 and for pull request 137 (`CLAUDE.md`) |
 | [T32c5](../plan/tasks/T37.md) | install, invites and new devices in `system.db` | none | none | waits for SCR-070 and T32c2 |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | none | none | released; waits for T16b5 and the first part of T22d3 |

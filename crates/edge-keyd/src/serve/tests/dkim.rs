@@ -70,6 +70,12 @@ pub fn example() -> Vec<u8> {
     dkim_frame(DOMAIN, FIELDS.as_bytes())
 }
 
+/// As large as a request with a right value can be, but for the length of its domain.
+pub fn largest() -> Vec<u8> {
+    let value = "x".repeat(65_536 - "from:\r\n".len());
+    dkim_frame(DOMAIN, format!("from:{value}\r\n").as_bytes())
+}
+
 fn example_keys() -> Domains {
     Domains::new(vec![example_domain(DOMAIN)]).unwrap()
 }

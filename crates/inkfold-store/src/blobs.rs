@@ -49,11 +49,11 @@ pub(crate) trait BlobStore: Send + Sync {
     /// by then, `commit` tries to remove it. If not, the temporary file stays, for the caller to remove.
     fn commit(&self, a: AccountUuid, b: BlobId) -> Result<(), StoreError>;
 
-    /// Opens a committed blob.
+    /// Opens a committed blob, and gives its length.
     ///
     /// # Errors
     /// [`StoreError::NoSuchBlob`] also while the blob is only a temporary file.
-    fn get(&self, a: AccountUuid, b: BlobId) -> Result<Box<dyn Read>, StoreError>;
+    fn get(&self, a: AccountUuid, b: BlobId) -> Result<(u64, Box<dyn Read + Send>), StoreError>;
 
     /// Removes a committed blob for good. One that is not there is a success, so that the call can be
     /// repeated.
@@ -347,7 +347,7 @@ impl BlobStore for FsBlobStore {
         Ok(())
     }
 
-    fn get(&self, a: AccountUuid, b: BlobId) -> Result<Box<dyn Read>, StoreError> {
+    fn get(&self, a: AccountUuid, b: BlobId) -> Result<(u64, Box<dyn Read + Send>), StoreError> {
         let account = AccountPaths::new(&self.data, a);
         self.has_dir(&account.blobs)?;
         self.or_missing(&account, self.disk.open(&account.blob(b).file))

@@ -166,7 +166,7 @@ impl<'a> Run<'a> {
             let found = match self.store().get(ACCOUNT, id(blob)) {
                 Ok(mut reader) => {
                     let mut data = Vec::new();
-                    reader.read_to_end(&mut data).unwrap();
+                    reader.1.read_to_end(&mut data).unwrap();
                     if data != self.contents[blob] {
                         return Err(format!("blob {blob}, {status:?}, is damaged"));
                     }

@@ -242,7 +242,7 @@ impl AccountHandle {
     /// `Ok(None)`. It runs while the account is locked, so it must not call the store: that would wait for itself.
     ///
     /// # Errors
-    /// [`StoreError::TooLarge`] for too many entries or keys, [`StoreError::KeywordLength`], and
+    /// [`StoreError::TooLarge`] for too many entries, [`StoreError::TooManyKeys`], [`StoreError::KeywordLength`], and
     /// [`StoreError::StateMismatch`]. After [`StoreError::CommitFailed`] everything may be done or nothing: read the
     /// state again. After any other error nothing is done.
     pub fn set_emails<T>(

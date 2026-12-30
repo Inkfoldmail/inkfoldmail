@@ -244,8 +244,9 @@ fn the_length_of_an_answer_is_counted_as_it_is_written() {
     on_both(|data, source| {
         let store = data.on(source);
         put(data, 1, 3, "1", "zeroblob(i)");
-        // 1, 2 and 3 bytes are 2, 3 and 4 characters.
-        for (pkesk, envelope, length) in [(true, false, 9), (false, true, 9), (true, true, 18)] {
+        data.sql("UPDATE email SET envelope=zeroblob(id+3)");
+        // 1 to 6 bytes are 2, 3, 4, 6, 7 and 8 characters.
+        for (pkesk, envelope, length) in [(true, false, 9), (false, true, 21), (true, true, 30)] {
             let read = |most| {
                 let found = store.emails(ALICE, &ids(1..=3), pkesk, envelope, most);
                 found.map(|found| found.list.len())
@@ -542,6 +543,14 @@ fn the_lists_use_the_index_alone() {
         } else {
             lists.push(filter.total());
         }
+        // The index gives the ids in order by itself. Only the statement promises it.
+        let order = "ORDER BY e.received_hour DESC, e.id DESC";
+        assert!(lists[0].contains(order), "{}", lists[0]);
+        assert!(
+            lists[1].contains(&order.replace("DESC", "ASC")),
+            "{}",
+            lists[1]
+        );
         for sql in lists {
             let plan = plan(&sql, &filter);
             assert!(!plan.iter().any(|line| line.contains("B-TREE")), "{plan:?}");
@@ -651,7 +660,24 @@ fn check_log(data: &Data) -> Vec<(i64, i64, i64)> {
     rows.unwrap().map(Result::unwrap).collect()
 }
 
-/// Without the hook of the tests: each refused entry wrote a keyword, a hint or a link before it was refused.
+/// Only damage can leave a message without a mailbox. An update does not go past that, but it can repair it.
+#[test]
+fn a_message_in_no_mailbox_takes_only_an_update_that_gives_it_one() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        deliver(&store, 1);
+        data.sql("DELETE FROM email_mailbox");
+        let seen = || marked("$seen", true);
+        assert_eq!(update(&store, 1, seen()), Err(BadMailboxes));
+        assert_eq!(emails(&store, &ids([1])).list[0].keywords, [""; 0]);
+        assert_eq!(update(&store, 1, moved(&[(1, true)])), Ok(()));
+        assert_eq!(update(&store, 1, seen()), Ok(()));
+        assert_eq!(check_log(data), [(2, 1, 2), (3, 1, 2)]);
+    });
+}
+
+/// Without the hook of the tests: each refused entry changed keywords and links before it was
+/// refused. A hint is written after the last check, so none of them wrote one.
 #[test]
 fn a_refused_update_takes_back_all_that_it_wrote() {
     on_both(|data, source| {
@@ -895,9 +921,20 @@ fn a_call_has_at_most_256_of_each() {
             let entries = expected.map(|()| usize::from(count));
             let destroy: Vec<_> = (100..99 + several).collect();
             assert_eq!(call(&[(1, moved(&[]))], &destroy, state), entries);
-            let one = expected.map(|()| 1);
-            assert_eq!(call(&[(1, named(count.into()))], &[], state), one);
-            assert_eq!(call(&[(1, linked(several))], &[], state), one);
+            // In the first patch, and in the second.
+            let two = expected.map(|()| 2).map_err(|_| StoreError::TooManyKeys);
+            let few = || (1, moved(&[]));
+            for keywords in [true, false] {
+                let many = || {
+                    if keywords {
+                        named(count.into())
+                    } else {
+                        linked(several)
+                    }
+                };
+                assert_eq!(call(&[(1, many()), few()], &[], state), two);
+                assert_eq!(call(&[few(), (1, many())], &[], state), two);
+            }
             assert_eq!(take(&seen).is_empty(), expected.is_err());
         }
         assert_eq!(marks(data), before);

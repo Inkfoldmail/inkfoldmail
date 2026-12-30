@@ -13,8 +13,8 @@ use crate::{AccountUuid, BlobId, StoreError};
 
 /// The most ids, hints or entries of one call (SCR-061, 1.3 and 1.5), and the most keys of each kind in one patch.
 const MOST: usize = 256;
-/// The most bytes of a keyword. No text of ours has a number. This is the one of RFC 8621, 4.1.1, from memory: the
-/// five that SCR-061 allows are far shorter.
+/// The most bytes of a keyword: the store's own number. Working reading, for the CTO; an SCR sentence is owed. The five
+/// that SCR-061 allows are far shorter.
 const LONGEST_KEYWORD: usize = 255;
 /// A row without `pkesk` is no message to a client (SCR-061, section 3). [`AccountStore::query`] does not look:
 /// it goes by the links.
@@ -82,7 +82,8 @@ pub struct Thread {
 /// Keys that are not named stay as they are. `true` sets a key and `false` takes it away. Taking away what is not
 /// there is no error.
 pub struct EmailPatch<'a> {
-    /// At most 256, each of 1 to 255 bytes. The store does not check which are allowed.
+    /// At most 256, each of 1 to 255 bytes. The 255 is the store's own number: a working reading, for the CTO; an SCR
+    /// sentence is owed. The store does not check which are allowed.
     pub keywords: BTreeMap<&'a str, bool>,
     /// At most 256, by id.
     pub mailboxes: BTreeMap<i64, bool>,
@@ -191,10 +192,11 @@ impl AccountStore {
             "SELECT id FROM email WHERE thread_hint = ?1 AND {SERVED}
              ORDER BY received_hour DESC, id DESC LIMIT ?2"
         );
+        let mut statement = transaction.prepare(&sql)?;
         let mut threads = Vec::new();
         for hint in hints {
             self.step(Step::Ask, Some(&transaction))?;
-            let mut emails = all(&transaction, &sql, params![hint, most], |row| row.get(0))?;
+            let mut emails = rows(&mut statement, params![hint, most], |row| row.get(0))?;
             emails.reverse();
             if !emails.is_empty() {
                 threads.push(Thread {
@@ -203,6 +205,7 @@ impl AccountStore {
                 });
             }
         }
+        drop(statement);
         transaction.finish()?;
         Ok(threads)
     }
@@ -216,8 +219,9 @@ impl AccountStore {
     ) -> Result<Option<T>, StoreError> {
         check_count(set.update.len().saturating_add(set.destroy.len()))?;
         for (_, patch) in set.update {
-            check_count(patch.keywords.len())?;
-            check_count(patch.mailboxes.len())?;
+            if patch.keywords.len().max(patch.mailboxes.len()) > MOST {
+                return Err(StoreError::TooManyKeys);
+            }
         }
         let mut keywords = set
             .update

@@ -160,11 +160,11 @@ card's own branch and arrives here when that card merges.
 | [T20c3](../plan/tasks/T20.md) | upload and download over HTTP | `140-t20c3-transfers` | 110 | merged (110) |
 | [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP | none | none | waits for `tokio-tungstenite` at G3; its piece for the web page also for SCR-066 and SCR-082 |
 | [T20c5](../plan/tasks/T20.md) | TLS and where it listens (outline) | none | none | waits for T38; T27c, which it waited for, is merged (204, 214) |
-| [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | none | none | not released; waits for the number of the operator's group (T20, OP-33) |
-| [T20d1b](../plan/tasks/T20.md) | the sweep and the reserve file in `vault-core` | none | none | not released; waits for T20d1a, T32e and the source of random bytes (T20, OP-34) |
-| [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | none | none | not released; waits for T20d1b, T32b2, T32f and the source of random bytes (T20, OP-34) |
-| [T20d3](../plan/tasks/T20.md) | the clients in `vault-core` (outline) | none | none | not released; waits for T20d1b, T20d3a, T20c5, T22d4a to T22d4d, T18b2c, T32b2 and the points OP-34 to OP-36 of T20 |
-| [T20d3a](../plan/tasks/T20.md) | the real store behind an upload and a download, and the login name | none | none | written, not released; waits for T16c6, T32e and the layer line of `inkfold-tenancy` |
+| [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | none | none | being built; the number of the operator's group is ruled (T20, OP-33) |
+| [T20d1b](../plan/tasks/T20.md) | the sweep and the reserve file in `vault-core` | none | none | not released; waits for T20d1a, T32e and SCR-110, the source of random bytes (T20, OP-34) |
+| [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | none | none | not released; waits for T20d1b, T32b2, T32f and SCR-110 (T20, OP-34) |
+| [T20d3](../plan/tasks/T20.md) | the clients in `vault-core` (outline) | none | none | not released; waits for T20d1b, T20d3a, T20c5, T22d4a to T22d4d, T18b2c, T32b2, SCR-110 and the request for the clients' key (T20, OP-36) |
+| [T20d3a](../plan/tasks/T20.md) | the real store behind an upload and a download, and the login name | none | none | written, not released; waits for T16c6, T32e and T20d1a or T22d4a, which brings the layer line of `inkfold-tenancy` |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | [T22a](../plan/tasks/T22.md) | the check of a DPoP proof, and the replay cache | `72-t22a-dpop` | 42 | merged (42) |
 | [T22b1](../plan/tasks/T22.md) | a proof without a token | `113-t22b1-proof-without-token` | 86 | merged (86) |
@@ -179,10 +179,10 @@ card's own branch and arrives here when that card merges.
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
 | [T22d3](../plan/tasks/T22.md) | the process `vault-auth`, part one | `143-t22d3-vault-auth` | 140 | merged (140) |
 | [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | none | none | waits for a release, also by the CEO (O-33). Its database is `/auth/auth.db` (SCR-104) |
-| [T22d4a](../plan/tasks/T22.md) | the client of `vault-auth` in `vault-core` | none | none | written, not released; waits for the CTO on D4-1, D4-4 and D4-5 of T22 |
-| [T22d4b](../plan/tasks/T22.md) | a device out of two stores, and the revocation after a reuse | none | none | written, not released; waits for T22d4a and D4-3 of T22 |
-| [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | none | none | written, not released; waits for T22d4b and D4-2, D4-4, D4-6 and D4-7 of T22 |
-| [T22d4d](../plan/tasks/T22.md) | login and refresh over HTTP | none | none | written, not released; waits for T22d4c and D4-2, D4-4 and D4-8 of T22 |
+| [T22d4a](../plan/tasks/T22.md) | the client of `vault-auth` in `vault-core` | none | none | written, not released; waits for the CTO's release alone |
+| [T22d4b](../plan/tasks/T22.md) | a device out of two stores, and the revocation after a reuse | none | none | written, not released; waits for T22d4a |
+| [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | none | none | written, not released; waits for T22d4b |
+| [T22d4d](../plan/tasks/T22.md) | login and refresh over HTTP | none | none | written, not released; waits for T22d4c |
 | [T22d5](../plan/tasks/T22.md) | five frames for enrolment, links and recovery | `255-t22d5` | 198 | merged (198) |
 | [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | `301-t22d6` | 218 | merged (218) |
 | [T22d7](../plan/tasks/T22.md) | a budget of password tries for each account (SCR-103) | none | none | released; waits for nothing; before T37e |
@@ -244,7 +244,7 @@ card's own branch and arrives here when that card merges.
 | [T32c8](../plan/tasks/T32.md) | version 5 of `system.db`, domains, and the address of every account (SCR-003, part a) | none | none | card written, not released; built before T32c7; waits for the contract lines of version 5, for one layer line (the CTO, G3) and for T02i |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
 | [T32e](../plan/tasks/T32.md) | the ids of all accounts, and one login, out of `system.db` | none | none | written; released by the CTO when this pull request merges |
-| [T32f](../plan/tasks/T32.md) | the pool closes a connection that the store would refuse | none | none | written, not released; waits for the CTO's word on one merged test (T32, F-1) |
+| [T32f](../plan/tasks/T32.md) | the pool closes a connection that the store would refuse | none | none | written, not released; waits for the CTO's release alone |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd` | none | none | card on `main`, not started |

@@ -1987,6 +1987,10 @@ dependencies = [
 [[package]]
 name = "inkfold-mta"
 version = "0.0.0"
+dependencies = [
+ "blake3",
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-obs"

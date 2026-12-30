@@ -2,8 +2,8 @@
 
 use landlock::{
     ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, LandlockStatus, NetPort,
-    PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreated, RulesetCreatedAttr, RulesetError,
-    RulesetStatus, Scope, make_bitflags,
+    PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError, RulesetStatus,
+    Scope, make_bitflags,
 };
 use libc::{c_int, c_long};
 use seccompiler::{
@@ -18,47 +18,47 @@ use super::{Abi, Refused, View};
 pub const FLOOR: ABI = ABI::V2;
 
 /// The rights in the root of the spool. `Refer` is the move, and no other path has it.
-pub const SPOOL: BitFlags<AccessFs> =
+const SPOOL: BitFlags<AccessFs> =
     make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile | Refer});
+/// The same without the move: the file there is replaced by one beside it.
+const ROUTES: BitFlags<AccessFs> =
+    make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile});
 /// The lock on the directory, a dead socket that goes, and the new one.
 const SOCKET: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ReadDir | RemoveFile | MakeSock});
 
 /// `unlisted` is what a call that is not in [`CALLS`] meets. Only a test chooses it.
 pub fn confine(view: &View<'_>, unlisted: SeccompAction) -> Result<Abi, Refused> {
-    enforce(rules(view)?, unlisted)
+    let abi = restrict(view)?;
+    let filter = filter(unlisted).ok_or(Refused::NoFilter)?;
+    apply_filter(&filter).map_err(|_| Refused::NoFilter)?;
+    Ok(abi)
 }
 
-/// The view as rules, not in force yet. A test adds one of its own.
-pub fn rules(view: &View<'_>) -> Result<RulesetCreated, Refused> {
+fn restrict(view: &View<'_>) -> Result<Abi, Refused> {
     let ruleset = handled().map_err(|_| Refused::NoLandlock)?;
     let open = |path| PathFd::new(path).map_err(|_| Refused::PathMissing);
-    let (spool, socket) = (open(view.spool)?, open(view.socket)?);
+    let (spool, routes, socket) = (open(view.spool)?, open(view.routes)?, open(view.socket)?);
     let keyd = view.keyd.map(open).transpose()?;
 
     let hard = CompatLevel::HardRequirement;
-    let rules = ruleset.create().and_then(|rules| {
+    let status = ruleset.create().and_then(|rules| {
         let rules = rules
             .add_rule(PathBeneath::new(spool, SPOOL).set_compatibility(hard))?
+            .add_rule(PathBeneath::new(routes, ROUTES).set_compatibility(hard))?
             .add_rule(PathBeneath::new(socket, SOCKET).set_compatibility(hard))?
             .add_rule(NetPort::new(view.vault_port, AccessNet::ConnectTcp))?;
-        match keyd {
-            Some(keyd) => rules.add_rule(PathBeneath::new(keyd, AccessFs::ResolveUnix)),
-            None => Ok(rules),
-        }
+        let rules = match keyd {
+            Some(keyd) => rules.add_rule(PathBeneath::new(keyd, AccessFs::ResolveUnix))?,
+            None => rules,
+        };
+        rules.restrict_self()
     });
-    rules.map_err(|_| Refused::NotInForce)
-}
-
-pub fn enforce(rules: RulesetCreated, unlisted: SeccompAction) -> Result<Abi, Refused> {
-    let status = rules.restrict_self().map_err(|_| Refused::NotInForce)?;
+    let status = status.map_err(|_| Refused::NotInForce)?;
     if status.ruleset == RulesetStatus::NotEnforced || !status.no_new_privs {
         return Err(Refused::NotInForce);
     }
     // The second check of the floor. The first is the hard requirement in `handled`.
-    let abi = version(&status.landlock).ok_or(Refused::NoLandlock)?;
-    let filter = filter(unlisted).ok_or(Refused::NoFilter)?;
-    apply_filter(&filter).map_err(|_| Refused::NoFilter)?;
-    Ok(abi)
+    version(&status.landlock).ok_or(Refused::NoLandlock)
 }
 
 /// Everything that a kernel can refuse is refused, but for the rules. The rights of [`FLOOR`], the move between

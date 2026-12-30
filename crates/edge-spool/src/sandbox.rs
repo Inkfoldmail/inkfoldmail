@@ -14,6 +14,8 @@ use inkfold_obs::{info, warn};
 pub struct View<'a> {
     /// The root of the spool, with `tmp` and `ready` in it.
     pub spool: &'a Path,
+    /// The directory of the Directory, `/var/lib/inkfoldmail/routes` (SCR-088).
+    pub routes: &'a Path,
     /// The directory of its own socket.
     pub socket: &'a Path,
     /// The directory of the socket of `edge-keyd`, and not that socket: a rule holds for one file, and a restart of
@@ -101,6 +103,7 @@ fn without_linux_nothing_starts() {
     let here = Path::new("/");
     let view = View {
         spool: here,
+        routes: here,
         socket: here,
         keyd: None,
         vault_port: 1,

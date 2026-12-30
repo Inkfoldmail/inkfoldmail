@@ -23,6 +23,7 @@ pub fn behind_a_wall(place: &Place) {
     apply_filter(&filter).unwrap();
     let view = View {
         spool: &place.spool(),
+        routes: &place.routes(),
         socket: &place.socket(),
         keyd: None,
         vault_port: 1,
@@ -84,16 +85,19 @@ fn landlock_1_is_not_enough() {
 #[test]
 fn a_path_that_is_missing_is_no_start() {
     let place = Place::new();
-    let (spool, socket, keyd) = (place.spool(), place.socket(), place.keyd());
+    let (spool, routes) = (place.spool(), place.routes());
+    let (socket, keyd) = (place.socket(), place.keyd());
     let missing = place.0.join("missing");
-    for (spool, socket, keyd) in [
-        (&missing, &socket, None),
-        (&spool, &missing, None),
-        (&spool, &socket, Some(&*missing)),
-        (&missing, &socket, Some(&*keyd)),
+    for (spool, routes, socket, keyd) in [
+        (&missing, &routes, &socket, None),
+        (&spool, &missing, &socket, None),
+        (&spool, &routes, &missing, None),
+        (&spool, &routes, &socket, Some(&*missing)),
+        (&missing, &routes, &socket, Some(&*keyd)),
     ] {
         let view = View {
             spool,
+            routes,
             socket,
             keyd,
             vault_port: 1,

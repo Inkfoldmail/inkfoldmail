@@ -27,6 +27,7 @@ fn attempt(what: &str, place: &Place) -> Attempt {
     fs::write(&stored, "stored").unwrap();
     let ready = in_spool("ready/stored");
     let in_socket = place.socket().join("file");
+    let in_routes = place.routes().join("file");
     let to = |port: u16| did(move || TcpStream::connect((Ipv4Addr::LOCALHOST, port)));
 
     match what {
@@ -40,6 +41,10 @@ fn attempt(what: &str, place: &Place) -> Attempt {
             file.write_all(b"new")?;
             file.sync_all()
         }),
+        "replace the routes" => {
+            let directory = place.routes();
+            did(move || replace_the_routes(&directory))
+        }
         "connect to the vault" => to(port()),
         "connect to keyd" => {
             let path = place.keyd().join("socket");
@@ -60,6 +65,11 @@ fn attempt(what: &str, place: &Place) -> Attempt {
         }
         "move a record out" => did(|| fs::rename(stored, new)),
         "move a file in" => did(|| fs::rename(outside, ready)),
+        "move a record to the routes" => did(|| fs::rename(stored, in_routes)),
+        "move a file from the routes in" => {
+            fs::write(&in_routes, "").unwrap();
+            did(|| fs::rename(in_routes, ready))
+        }
         "move a record to the socket" => did(|| fs::rename(stored, in_socket)),
         "move a file from the socket in" => {
             fs::write(&in_socket, "").unwrap();
@@ -99,7 +109,7 @@ fn attempt(what: &str, place: &Place) -> Attempt {
         "cut a record" => did(|| OpenOptions::new().write(true).open(stored)?.set_len(1)),
         "make a directory in the spool" => did(|| fs::create_dir(ready)),
         "link a file into the spool" => did(|| fs::hard_link(outside, ready)),
-        "link a record out" => did(|| fs::hard_link(stored, new)),
+        "link a record to the routes" => did(|| fs::hard_link(stored, in_routes)),
         "make a symbolic link" => did(|| symlink("nothing", ready)),
         "command a device" => did(|| {
             // It answers by `ioctl`.
@@ -108,6 +118,21 @@ fn attempt(what: &str, place: &Place) -> Attempt {
         }),
         other => panic!("{other}"),
     }
+}
+
+/// Twice, as SCR-088, decision 7, has it: a new file, its mode, the move over the old one, and the directory.
+fn replace_the_routes(directory: &Path) -> io::Result<()> {
+    let (next, now) = (directory.join("next"), directory.join("directory"));
+    for bytes in ["one", "two"] {
+        let mut file = File::create_new(&next)?;
+        file.write_all(bytes.as_bytes())?;
+        file.sync_all()?;
+        fs::set_permissions(&next, Permissions::from_mode(0o644))?;
+        fs::rename(&next, &now)?;
+        File::open(directory)?.sync_all()?;
+        assert_eq!(fs::read_to_string(&now)?, bytes);
+    }
+    Ok(())
 }
 
 fn in_spool_new(ready: &Path) -> PathBuf {
@@ -160,7 +185,12 @@ const EXDEV: &str = "18";
 
 #[test]
 fn what_the_work_needs_is_done() {
-    for what in ["publish a record", "write a record", "connect to the vault"] {
+    for what in [
+        "publish a record",
+        "write a record",
+        "replace the routes",
+        "connect to the vault",
+    ] {
         assert_eq!(outcome(what, &[]), "done", "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
     }
@@ -188,22 +218,17 @@ fn a_path_outside_the_view_is_refused() {
 /// systems, so each is done here without the sandbox too.
 #[test]
 fn no_file_moves_out_of_the_spool_or_into_it() {
-    // Every other right of the move is there, so only this one is missing.
-    for what in ["make a file outside", "remove a file outside"] {
-        assert_eq!(outcome(what, &[WRITABLE]), "done", "{what}");
-    }
-    for what in ["move a record out", "move a file in"] {
-        assert_eq!(outcome(what, &[WRITABLE]), EXDEV, "{what}");
-        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
-    }
-    // In the view as it is, the right to make a file there or to remove it is missing too.
-    for what in [
-        "move a record out",
-        "move a file in",
-        "move a record to the socket",
-        "move a file from the socket in",
+    for (what, refused) in [
+        // Every other right of the move is there, so only this one is missing.
+        ("move a record to the routes", EXDEV),
+        ("move a file from the routes in", EXDEV),
+        ("move a file from the socket in", EXDEV),
+        // The right to make a file there or to remove it is missing too.
+        ("move a record to the socket", EACCES),
+        ("move a record out", EACCES),
+        ("move a file in", EACCES),
     ] {
-        assert_eq!(outcome(what, &[]), EACCES, "{what}");
+        assert_eq!(outcome(what, &[]), refused, "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
     }
 }
@@ -211,9 +236,8 @@ fn no_file_moves_out_of_the_spool_or_into_it() {
 /// The wall is the filter: the process ends, where Landlock would answer with an error.
 #[test]
 fn a_hard_link_is_held_by_the_filter() {
-    for what in ["link a file into the spool", "link a record out"] {
+    for what in ["link a file into the spool", "link a record to the routes"] {
         assert_eq!(outcome(what, &[]), "ended", "{what}");
-        assert_eq!(outcome(what, &[WRITABLE]), "ended", "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
     }
 }

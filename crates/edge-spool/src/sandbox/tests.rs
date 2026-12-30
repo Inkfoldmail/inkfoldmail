@@ -14,9 +14,7 @@ use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::{Duration, Instant};
 use std::{env, thread};
 
-use landlock::{
-    ABI, Access, AccessFs, PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr,
-};
+use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetCreatedAttr};
 use seccompiler::SeccompAction;
 
 use super::linux::{self, FLOOR};
@@ -39,8 +37,6 @@ const PORT: &str = "T28A_PORT";
 const FREE: &str = "T28A_FREE";
 /// Its view has the directory of `edge-keyd`.
 const KEYD: &str = "T28A_KEYD";
-/// It may write in `outside` as in the spool, but for the right to move files between directories.
-const WRITABLE: &str = "T28A_WRITABLE";
 /// With this, a call that is not on the list is allowed, and the kernel logs it. For whoever changes the list.
 const TRACE: &str = "T28A_TRACE";
 
@@ -78,16 +74,11 @@ fn confine(place: &Place) -> Option<Abi> {
     let keyd = place.keyd();
     let view = View {
         spool: &place.spool(),
+        routes: &place.routes(),
         socket: &place.socket(),
         keyd: env::var_os(KEYD).is_some().then_some(&*keyd),
         vault_port: port(),
     };
-    if env::var_os(WRITABLE).is_some() {
-        let outside = PathFd::new(place.outside()).unwrap();
-        let rule = PathBeneath::new(outside, linux::SPOOL & !AccessFs::Refer);
-        let rules = linux::rules(&view).unwrap().add_rule(rule).unwrap();
-        return Some(linux::enforce(rules, SeccompAction::KillProcess).unwrap());
-    }
     Some(if env::var_os(TRACE).is_some() {
         linux::confine(&view, SeccompAction::Log).unwrap()
     } else {
@@ -112,7 +103,7 @@ fn kernel() -> i32 {
 
 // The test's side.
 
-/// `spool`, the directory `d` of its socket, `keyd`, that of `edge-keyd`, and `outside`, with a file in it.
+/// `spool`, `routes`, the directory `d` of its socket, `keyd`, that of `edge-keyd`, and `outside`, with a file in it.
 struct Place(PathBuf);
 
 impl Place {
@@ -134,16 +125,30 @@ impl Place {
                 }
             }
         };
-        for directory in ["spool", "spool/tmp", "spool/ready", "d", "keyd", "outside"] {
+        for directory in [
+            "spool",
+            "spool/tmp",
+            "spool/ready",
+            "routes",
+            "d",
+            "keyd",
+            "outside",
+        ] {
             fs::create_dir(root.join(directory)).unwrap();
         }
-        fs::set_permissions(root.join("d"), Permissions::from_mode(0o710)).unwrap();
+        for directory in ["routes", "d"] {
+            fs::set_permissions(root.join(directory), Permissions::from_mode(0o710)).unwrap();
+        }
         fs::write(root.join("outside/file"), "outside").unwrap();
         Self(root)
     }
 
     fn spool(&self) -> PathBuf {
         self.0.join("spool")
+    }
+
+    fn routes(&self) -> PathBuf {
+        self.0.join("routes")
     }
 
     fn socket(&self) -> PathBuf {

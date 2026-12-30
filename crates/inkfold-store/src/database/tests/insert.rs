@@ -578,7 +578,9 @@ fn the_lowest_mailbox_id_wins() {
 fn the_file_refuses_a_second_inbox() {
     on_both(|data, source| {
         let sql = "INSERT INTO mailbox(id,role,enc_name) VALUES(5,'inbox',x'01')";
-        assert!(data.connection().execute_batch(sql).is_err());
+        let refused = data.connection().execute_batch(sql);
+        let unique = StoreError::Database(2067); // SQLITE_CONSTRAINT_UNIQUE
+        assert_eq!(refused.map_err(StoreError::from), Err(unique));
         assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
         let conn = data.connection();
         assert_eq!(text(&conn, "SELECT mailbox_id FROM email_mailbox"), "1");

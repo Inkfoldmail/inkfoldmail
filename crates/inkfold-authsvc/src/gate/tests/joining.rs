@@ -11,7 +11,7 @@ use super::fixture::*;
 use super::*;
 use crate::dpop::key_to_look_up;
 use crate::gate::joining::{
-    FirstStep, Found, Head, Invite, Joiner, Joining, Keys, Kind, Link, Place, Recovery,
+    FirstStep, Found, Head, Invite, Joiner, JoiningGate, Keys, Kind, Link, Place, Recovery,
 };
 
 const BASE: &str = "https://vault.example.org";
@@ -83,7 +83,7 @@ impl Keys for Arc<Stored> {
 struct Door {
     vault: Vault,
     stored: Arc<Stored>,
-    joining: Arc<Joining<Arc<Stored>>>,
+    joining: Arc<JoiningGate<Arc<Stored>>>,
     start: Instant,
 }
 
@@ -104,7 +104,7 @@ impl Door {
         });
         Self {
             vault: Vault::new(),
-            joining: Arc::new(Joining::new(Arc::clone(&stored))),
+            joining: Arc::new(JoiningGate::new(Arc::clone(&stored))),
             stored,
             start: Instant::now(),
         }
@@ -545,7 +545,7 @@ impl Keys for Slow {
 }
 
 /// One wrong try of [`HOME`].
-fn slow_try(joining: &Joining<Slow>, start: Instant) -> Option<No> {
+fn slow_try(joining: &JoiningGate<Slow>, start: Instant) -> Option<No> {
     let vault = Vault::new();
     let stranger = Proof {
         named: key("stranger"),
@@ -570,7 +570,7 @@ fn slow_try(joining: &Joining<Slow>, start: Instant) -> Option<No> {
 fn requests_at_the_same_time_get_no_more_than_30_tries() {
     let start = Instant::now();
     let next: Arc<Mutex<Option<Change>>> = Arc::default();
-    let joining = Arc::new(Joining::new(Slow(Arc::clone(&next))));
+    let joining = Arc::new(JoiningGate::new(Slow(Arc::clone(&next))));
     for _ in 0..29 {
         assert_eq!(slow_try(&joining, start), BAD);
     }

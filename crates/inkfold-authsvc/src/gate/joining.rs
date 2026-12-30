@@ -1,8 +1,8 @@
 //! Callers without a device: a request signed with the key of an invite, of a device link or of a recovery identity
 //! (`scr/070-invites-and-enrolment.md`, decision 5; INV-4).
 //!
-//! As for a request with a token there are two steps: [`Joining::first_step`] before a byte of the body is read,
-//! [`Joining::second_step`] after its last one. Only the second gives a [`Joiner`]. It has the kind of its key in its
+//! As for a request with a token there are two steps: [`JoiningGate::first_step`] before a byte of the body is read,
+//! [`JoiningGate::second_step`] after its last one. Only the second gives a [`Joiner`]. It has the kind of its key in its
 //! type, so a function that asks for one kind takes no other, and none is a [`Caller`](super::Caller).
 //!
 //! No log line, and no clock: the times are arguments. **Not reviewed by a cryptographer** (spec B6.9).
@@ -124,7 +124,7 @@ impl<K> FirstStep<K> {
 }
 
 /// The holder of a stored key of this kind has signed this request, body included. **It says nothing of the state** of
-/// the invite, the link or the account. Only [`Joining::second_step`] makes one.
+/// the invite, the link or the account. Only [`JoiningGate::second_step`] makes one.
 ///
 /// It is what the calls of its kind ask for:
 ///
@@ -191,12 +191,12 @@ impl<K> Joiner<K> {
 
 /// One for the process, because it counts the wrong tries. The nonces and the used `jti`s are those of the [`Gate`]: an
 /// account has one set, whoever signs.
-pub struct Joining<S> {
+pub struct JoiningGate<S> {
     keys: S,
     tries: WrongTries,
 }
 
-impl<S: Keys> Joining<S> {
+impl<S: Keys> JoiningGate<S> {
     #[must_use]
     pub fn new(keys: S) -> Self {
         Self {

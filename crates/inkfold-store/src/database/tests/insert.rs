@@ -549,8 +549,10 @@ fn no_mailbox() {
 #[test]
 fn the_lowest_mailbox_id_wins() {
     on_both(|data, source| {
+        // The contract's `mailbox_role` refuses a second inbox: without it, the order of the look-up is on its own.
         data.sql(
-            "UPDATE mailbox SET id=9 WHERE role='inbox';
+            "DROP INDEX mailbox_role;
+             UPDATE mailbox SET id=9 WHERE role='inbox';
              INSERT INTO mailbox(id,role,enc_name) VALUES(5,'inbox',x''),(7,'inbox',x'')",
         );
         assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);

@@ -5,6 +5,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::ops::Deref;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use rusqlite::{Connection, Transaction, TransactionBehavior};
 
@@ -19,14 +20,19 @@ mod mailbox;
 mod read;
 #[cfg(test)]
 mod sources;
+mod submission;
 mod sweep;
 #[cfg(test)]
 mod tests;
+mod upload;
 
 pub use create::Created;
 pub use insert::{Delivery, Inserted, Role};
 pub use limit::LimitSet;
 pub use read::{Change, Changes, ItemType, Message, Usage};
+pub use submission::{
+    NewSubmission, Submission, SubmissionRefused, SubmissionSet, SubmissionSetDone,
+};
 pub use sweep::Sweeping;
 
 /// The one copy of the contract. It makes the tables and the first rows of `state`.
@@ -109,10 +115,19 @@ enum Step {
     StartLog,
     SyncName,
     Tables,
+    Upload,
+    Submission,
 }
 
 /// Hears of each step. An error of it counts as an error of that step.
 type Hook = Box<dyn Fn(Step, Option<&Connection>) -> Result<(), StoreError> + Send + Sync>;
+
+/// Why a write transaction left nothing, as far as is known.
+struct Unwritten {
+    why: StoreError,
+    /// No row of it can be there, now or after a crash.
+    undone: bool,
+}
 
 /// The data directories that have a store in this process.
 static OPEN: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -233,6 +248,43 @@ impl AccountStore {
             .and_then(|()| Ok(transaction.commit()?))
             .and_then(|()| self.step(Step::Committed, Some(writer)))
             .inspect_err(|_| self.unsettle(a))
+    }
+
+    /// Does `work` in one write transaction, which it can end without a change by giving `None`.
+    ///
+    /// # Errors
+    /// The first failure. [`StoreError::CommitFailed`] for a `COMMIT`, whatever its reason.
+    fn write<T>(
+        &self,
+        a: AccountUuid,
+        work: impl FnOnce(&Connection) -> Result<Option<T>, StoreError>,
+    ) -> Result<Option<T>, Unwritten> {
+        let not_begun = |why| Unwritten { why, undone: true };
+        let lease = self.writer(a).map_err(not_begun)?;
+        self.step(Step::Begin, Some(&lease.0)).map_err(not_begun)?;
+        let transaction = Transaction::new_unchecked(&lease.0, TransactionBehavior::Immediate)
+            .map_err(|error| not_begun(error.into()))?;
+        let done = self
+            .step(Step::Begun, Some(&transaction))
+            .and_then(|()| work(&transaction));
+        match done {
+            Ok(Some(done)) => match self.commit(a, &lease.0, transaction) {
+                Ok(()) => Ok(Some(done)),
+                Err(_) => Err(Unwritten {
+                    why: StoreError::CommitFailed,
+                    undone: false,
+                }),
+            },
+            Ok(None) => {
+                // If it fails, the account is not settled, and the answer stays.
+                self.roll_back(a, transaction).ok();
+                Ok(None)
+            }
+            Err(why) => Err(Unwritten {
+                why,
+                undone: self.roll_back(a, transaction).is_ok(),
+            }),
+        }
     }
 
     /// Brings every row that can be seen onto the disk, unless that is known already. `writer` is the only
@@ -383,6 +435,14 @@ fn version(conn: &Connection) -> Result<i64, StoreError> {
 
 fn number(conn: &Connection, pragma: &str) -> Result<i64, StoreError> {
     Ok(conn.pragma_query_value(None, pragma, |row| row.get(0))?)
+}
+
+/// Whole seconds since 1970-01-01 00:00 UTC, rounded down. A time before that is second 0.
+fn seconds(time: SystemTime) -> i64 {
+    let seconds = time
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_secs());
+    i64::try_from(seconds).unwrap_or(i64::MAX)
 }
 
 /// Whether the schema `main` or `temp` has a table, an index, a trigger or a view.

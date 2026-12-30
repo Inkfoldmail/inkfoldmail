@@ -7,6 +7,8 @@ use rusqlite::ffi;
 pub enum StoreError {
     /// The blob is larger than the caller's [`Budget`](crate::Budget).
     OverBudget,
+    /// The account may not hold that much.
+    OverQuota,
     /// The disk is full, or the disk quota of the process is.
     NoSpace,
     /// The account has no directory, or no database: no file, or one too short to be a database.
@@ -48,6 +50,8 @@ pub enum StoreError {
     DatabaseNewer,
     /// The tables were to be made in a database that is not empty.
     DatabaseInUse,
+    /// It is not known whether the commit took effect.
+    CommitFailed,
     /// Any other failure of the database, with the extended result code of `SQLite`, or 1 if it has none.
     Database(i32),
 }
@@ -83,6 +87,7 @@ impl fmt::Display for StoreError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::OverBudget => f.write_str("blob over the budget"),
+            Self::OverQuota => f.write_str("over the quota"),
             Self::NoSpace => f.write_str("no space left"),
             Self::NoSuchAccount => f.write_str("no such account"),
             Self::NoSuchBlob => f.write_str("no such blob"),
@@ -104,6 +109,7 @@ impl fmt::Display for StoreError {
             Self::NotMigrated => f.write_str("the account database is not migrated"),
             Self::DatabaseNewer => f.write_str("the account database is newer than this program"),
             Self::DatabaseInUse => f.write_str("the database is not empty"),
+            Self::CommitFailed => f.write_str("it is not known whether the commit took effect"),
             Self::Database(code) => write!(f, "database failure with SQLite code {code}"),
         }
     }

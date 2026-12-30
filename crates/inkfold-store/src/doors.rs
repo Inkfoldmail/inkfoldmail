@@ -30,9 +30,9 @@ use std::time::SystemTime;
 
 use crate::database::{
     AccountStore, Changes, Created, Delivery, Inserted, ItemType, LimitSet, Message, Role,
-    Sweeping, Usage,
+    Submission, SubmissionSet, SubmissionSetDone, Sweeping, Usage,
 };
-use crate::{AccountUuid, StoreError};
+use crate::{AccountUuid, BlobId, Budget, StoreError};
 
 /// Who is signed in: one account, and no role.
 ///
@@ -140,6 +140,55 @@ impl AccountHandle {
     pub fn add_mailbox(&self, role: Role, enc_name: &[u8]) -> Result<i64, StoreError> {
         self.store.add_mailbox(self.account, role, enc_name)
     }
+
+    /// Stores the whole of `body` as an upload, charges it and returns its size. `blob` is 16 new random bytes.
+    /// `expires` is in whole seconds since 1970; from then on a sweep takes the upload away.
+    ///
+    /// # Errors
+    /// [`StoreError::OverBudget`], [`StoreError::OverQuota`], [`StoreError::NoSpace`], [`StoreError::Reader`] and
+    /// [`StoreError::BlobExists`]: nothing is stored. After [`StoreError::CommitFailed`] the upload may be there.
+    pub fn add_upload(
+        &self,
+        blob: BlobId,
+        body: &mut dyn Read,
+        budget: &mut Budget,
+        expires: i64,
+    ) -> Result<i64, StoreError> {
+        self.store
+            .add_upload(self.account, blob, body, budget, expires)
+    }
+
+    /// Creates and cancels submissions in one transaction. An entry that is refused changes nothing, and the
+    /// others are done.
+    ///
+    /// `answer` gets what was done before it is committed. If it gives `None`, nothing is changed and the result is
+    /// `None`. It runs while the account is locked for writing, so it must not call the store.
+    ///
+    /// # Errors
+    /// Nothing is changed, but for [`StoreError::CommitFailed`]: then it is not known.
+    pub fn set_submissions<T>(
+        &self,
+        set: &SubmissionSet<'_>,
+        answer: impl FnOnce(&SubmissionSetDone) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        self.store.set_submissions(self.account, set, answer)
+    }
+
+    /// The submissions with these ids, in this order. One that is not there is left out.
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn submissions(&self, ids: &[[u8; 16]]) -> Result<Vec<Submission>, StoreError> {
+        self.store.submissions(self.account, ids)
+    }
+
+    /// Of the submissions that are not final, the `most` that changed last, by id.
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn open_submissions(&self, most: NonZeroUsize) -> Result<Vec<Submission>, StoreError> {
+        self.store.open_submissions(self.account, most)
+    }
 }
 
 /// *Insert a delivery* from the edge.
@@ -201,7 +250,8 @@ impl CreateAccount {
     }
 }
 
-/// *Sweep*: deletes what deliveries that did not end have left.
+/// *Sweep*: deletes what deliveries and uploads that did not end have left, takes away the uploads that have
+/// expired, and checks the charge and the files of the account.
 ///
 /// ```compile_fail,E0451
 /// use std::sync::Arc;
@@ -218,7 +268,7 @@ impl SweepAccount {
         Self { store }
     }
 
-    /// Deletes only what is at least 1 hour old at `now`.
+    /// Deletes only files that are at least 1 hour old at `now`.
     #[must_use]
     pub fn sweep(&self, a: AccountUuid, now: SystemTime) -> Sweeping {
         self.store.sweep(a, now)

@@ -28,6 +28,7 @@ mod create;
 #[path = "insert/doors.rs"]
 mod doors;
 mod limit;
+mod submission;
 mod sweep;
 
 const HOUR: Duration = Duration::from_hours(1);
@@ -160,7 +161,9 @@ impl Data {
         }
         assert_eq!(
             one("SELECT used_bytes FROM quota"),
-            one("SELECT coalesce(sum(size_bytes),0) FROM email")
+            one("(SELECT coalesce(sum(size_bytes),0) FROM email)
+                 + (SELECT coalesce(sum(size),0) FROM upload)
+                 + (SELECT coalesce(sum(size_bytes),0) FROM submission)")
         );
         let mut statement = conn
             .prepare("SELECT lower(hex(blob_id)), size_bytes FROM email ORDER BY 1")
@@ -179,7 +182,10 @@ impl Data {
             assert_eq!(i64::try_from(length).unwrap(), *size);
         }
         if all_blobs {
-            assert_eq!(blobs.len(), named.len(), "a blob without a message");
+            let sent =
+                one("(SELECT count(*) FROM upload) + (SELECT count(blob_id) FROM submission)");
+            let sent: usize = sent.parse().unwrap();
+            assert_eq!(blobs.len(), named.len() + sent, "a blob without a row");
         }
         named.len()
     }
@@ -1028,7 +1034,7 @@ fn after_a_failed_commit_every_call_settles_first() {
             assert_eq!(data.files().0.len(), 2, "the blob stays");
             (data, store, seen)
         };
-        for (call, busy, answer, steps) in calls() {
+        for (call, busy, answer, steps) in calls().into_iter().chain(submission::calls()) {
             let (data, store, seen) = prepare();
             let blocker = data.blocker();
             for _ in 0..2 {

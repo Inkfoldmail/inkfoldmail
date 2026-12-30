@@ -53,7 +53,12 @@ jobs:
         env:
           # What a push is compared with. Some events of a pull request have a `before` too: not that one.
           XTASK_PUSH_BASE: ${{ github.event_name == 'push' && github.event.before || '' }}
-        run: cargo xtask ci --without fuzz-smoke
+        run: cargo xtask ci --without fuzz-smoke reproducible-builds
+
+      # The gates build with every feature, and `tls` needs `std`: without this step nobody would notice that the
+      # crate is no longer `no_std` (SCR-083, card T15b1).
+      - name: Build inkfold-evp without its feature tls
+        run: cargo build --locked --package inkfold-evp --no-default-features
 
   # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
   # A pull request needs both jobs.
@@ -160,3 +165,80 @@ jobs:
           install --mode 0755 "$binary" /tmp/edge-smtpd-tests
           sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+  # Every program for release, built twice: by two machines, in two folders (card T45a). The programs stay on
+  # the machine that built them. Only after a merge (CTO, 2026-12-29): five more jobs for each pull request would
+  # double the queue. So a fault in the release build shows on `main`, not before.
+  release:
+    if: github.event_name == 'push'
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x86_64, aarch64]
+        builder: [a, b]
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+          - builder: a
+            folder: source
+          - builder: b
+            folder: another/place/for/the-source
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: ${{ matrix.folder }}
+    env:
+      TARGET: ${{ matrix.arch }}-unknown-linux-musl
+      TARGET_CC: musl-gcc
+    # Each machine sets one of these.
+    outputs:
+      x86_64-a: ${{ steps.build.outputs.x86_64-a }}
+      x86_64-b: ${{ steps.build.outputs.x86_64-b }}
+      aarch64-a: ${{ steps.build.outputs.aarch64-a }}
+      aarch64-b: ${{ steps.build.outputs.aarch64-b }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          path: ${{ matrix.folder }}
+
+      - name: Install the pinned toolchain, the target and a C compiler for musl
+        run: |
+          rustup toolchain install
+          rustup target add "$TARGET"
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+
+      - name: Build and check every program
+        id: build
+        shell: bash
+        env:
+          NAME: ${{ matrix.arch }}-${{ matrix.builder }}
+        run: |
+          cargo xtask release --target "$TARGET" --out "$RUNNER_TEMP/release"
+          (cd "$RUNNER_TEMP/release" && sha256sum --check --strict SHA256SUMS)
+          { echo "$NAME<<END"; cat "$RUNNER_TEMP/release/SHA256SUMS"; echo END; } >> "$GITHUB_OUTPUT"
+
+  reproducible-builds:
+    if: github.event_name == 'push'
+    needs: release
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+
+      - name: Compare the sums of the two builders
+        env:
+          XTASK_SUMS_X86_64_UNKNOWN_LINUX_MUSL_A: ${{ needs.release.outputs.x86_64-a }}
+          XTASK_SUMS_X86_64_UNKNOWN_LINUX_MUSL_B: ${{ needs.release.outputs.x86_64-b }}
+          XTASK_SUMS_AARCH64_UNKNOWN_LINUX_MUSL_A: ${{ needs.release.outputs.aarch64-a }}
+          XTASK_SUMS_AARCH64_UNKNOWN_LINUX_MUSL_B: ${{ needs.release.outputs.aarch64-b }}
+        run: cargo xtask ci reproducible-builds

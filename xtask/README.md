@@ -6,14 +6,16 @@ The checks of spec B10.4, run with `cargo xtask <command>`. Exit code 0 is succe
 | Command | What it does |
 |---|---|
 | `ci-local` | Runs every gate and prints one line for each. A tool that is not installed skips its gate |
-| `ci` | The same, but a gate that skips fails, unless `gates.txt` names that skip and its reason, and the advisory database is downloaded. The CI workflow runs this in two jobs |
-| `ci <gate>`, `ci --without <gate>` | `ci` for that gate only, and for all the others |
+| `ci` | The same, but a gate that skips fails, unless `gates.txt` names that skip and its reason, and the advisory database is downloaded. The CI workflow runs this in three jobs |
+| `ci <gate>`, `ci --without <gate>...` | `ci` for that gate only, and for all but the named ones |
 | `check-layers` | Compares every declared dependency with `layers.txt`, and who names the types that open an account |
 | `spec-trace` | Fails when an id in `spec/requirements.md` has no test that names it and is not on the pending list |
 | `codeowners-paths` | Prints the owners of what the branch changed. Fails on a path with no owner, and on a task card's change to a file of the human |
 | `test-deletion` | Fails when the branch loses a test and no SCR in the same change names the path |
 | `contract-hash` | Compares the contract files that git tracks with `contracts.lock` |
 | `contract-hash --update` | Rewrites `contracts.lock`. That needs an accepted SCR (B11.4) |
+| `reproducible-builds` | Compares the `SHA256SUMS` of two builders, which only CI has |
+| `release --target <target> --out <folder>` | Builds every program, checks it and writes `SHA256SUMS`: see "The release build" |
 
 The tools: `cargo install --locked cargo-nextest cargo-deny cargo-vet cargo-fuzz cargo-mutants`, in the
 versions that `.github/workflows/ci.yml` names, and a nightly toolchain for cargo-fuzz. `git` is needed
@@ -25,13 +27,19 @@ left on the machine, and without one it reports the gate as skipped.
 
 ## Gates
 
-CI runs `fuzz-smoke` in the job of that name and every other gate in the job `gates` (card T01c). A merge needs
-`gates`, `fuzz-smoke` and both `musl` jobs finished and `success` on the newest head. Missing, skipped or
+CI runs `fuzz-smoke` (card T01c) and `reproducible-builds` (card T45a) in the jobs of those names and every other
+gate in the job `gates`. A merge needs `gates`, `fuzz-smoke` and both `musl` jobs
+finished and `success` on the newest head. Missing, skipped or
 cancelled is not green, and GitHub enforces none of it. A test reads the `run: cargo xtask ci …` lines of `ci.yml` and fails unless each gate
-is in exactly one of them. It also refuses `if:` and `continue-on-error:` in that file. It does not see what
+is in exactly one of them. It also refuses `if:` and `continue-on-error:` in that file, but for the one line below. It does not see what
 starts the workflow (`on:`, `paths:`), another spelling (`"if": false`, `if : false`), `needs:`, a `shell:` or
 `defaults:` that swallows the exit code, or a block that only prints the line. It also cannot guard the line that
-runs itself: whoever reviews a change to `ci.yml` reads both `run: cargo xtask ci` lines and looks for these.
+runs itself: whoever reviews a change to `ci.yml` reads every `run: cargo xtask ci` line and looks for these.
+
+The four `release` jobs and `reproducible-builds` run on a push to `main` only: `if: github.event_name == 'push'`,
+which the test allows on these two and nowhere else. On a pull request they show as skipped. So a change that
+breaks the release build, or makes two builders differ, shows on `main` after its merge: **whoever merges looks at
+the run on `main`**. A newer push takes the place of one that still waits, and then only the newer one is built.
 
 All fuzz crates build in `target/fuzz`, so they share the dependencies that their lock files have in common.
 The name of a fuzz target is therefore unique in the repository.
@@ -45,6 +53,26 @@ accepts. A test compares it with the code, so a card that changes a gate changes
 adds `spec/requirements.md` also removes the skip of `spec-trace`, here and in `MAY_SKIP`.
 
 In GitHub Actions the summary is also written to the page of the run (`GITHUB_STEP_SUMMARY`).
+
+## The release build
+
+`cargo xtask release --target <target> --out <folder>` builds the programs of B4 for
+`x86_64-unknown-linux-musl` or `aarch64-unknown-linux-musl`. It needs that target in the toolchain and a C
+compiler for musl, named in `TARGET_CC`; `ci.yml` has both lines. Programs for aarch64 are built on an aarch64 machine
+only: `static-pie-cc` calls the machine's own `cc`. A checkout or a Cargo home folder with a space in its path is
+refused. What an earlier run left in the folder under these 12 names is removed first. It publishes, signs and uploads nothing.
+
+A program is refused, and no file is written, if it
+- names an interpreter (`INTERP`), so it is not static;
+- is not position-independent (type `DYN`), or is for another processor;
+- has 25,000,000 bytes or more (B1.3);
+- holds the path of the checkout or of Cargo's home folder.
+
+It reads the ELF header and the program headers only. It does not look for a stack that may be executed, or
+for writable tables of addresses.
+
+`reproducible-builds` compares what two machines built in two different folders. Both are runners of one kind with
+one image, so it does not show that another compiler for C, or another system, gives the same bytes.
 
 ## The base of a change
 
@@ -182,8 +210,8 @@ It reads text and does not compile it. It cannot see:
   `AuthContext` and `AccountDbPool`, nor in `vault-core` and `inkfold-ingest`;
 - a build that sets `test` itself: a build script that prints `cargo:rustc-cfg=test`, or `rustflags`. Then the code of
   `#[cfg(test)]` items ships. *Measured* on 2026-12-29: Cargo builds that without a word;
-- three functions. It does not see `open`, `create` and `copy` of `inkfold-tenancy`. They reach a database
-  file without the pool. Who may call them is in card T16;
+- one function. It does not see `copy` of `inkfold-tenancy`, which writes a copy of a database to a new file. It
+  needs a connection. Who may call it is in card T16;
 - a target of a fuzz crate whose `path` leaves the `fuzz/` folder: `cargo metadata` does not list fuzz crates;
 - a file that git does not track, unless a `mod` line of product code names it, and a crate that is neither in
   the workspace nor below one that is;

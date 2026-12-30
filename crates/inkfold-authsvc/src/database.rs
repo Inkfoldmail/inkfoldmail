@@ -171,7 +171,7 @@ impl AuthDb {
 
     fn create_with(path: &Path, now: u64, list: &[Migration<'_>]) -> Result<(), Error> {
         let now = time(now)?;
-        let conn = inkfold_tenancy::create(path)?;
+        let conn = inkfold_tenancy::create_database(path)?;
         let made = migrate(&conn, DB, now, list);
         // Closed before the file goes, and with it the WAL.
         drop(conn);
@@ -190,7 +190,7 @@ impl AuthDb {
     /// failure.
     pub fn open(path: &Path, rules: Rules, now: u64) -> Result<Self, Error> {
         let now = time(now)?;
-        let conn = inkfold_tenancy::open(path)?;
+        let conn = inkfold_tenancy::open_database(path)?;
         // SQLite falls back to reading if it may not write, and reports nothing.
         if conn.is_readonly("main")? {
             return Err(Error::ReadOnly);

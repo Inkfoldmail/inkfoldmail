@@ -37,7 +37,8 @@ fn escaped(text: &str) -> String {
 }
 
 /// `fuzz/seeds` holds the corpus for the fuzz targets: a byte that says how to cut, and then the bytes. To
-/// `smtp_bdat` the `H` is the length of a chunk that takes all the rest.
+/// `smtp_bdat` the `H` is the length of a chunk that takes all the rest. The replies are for `smtp_reply`,
+/// which reads the first three bytes as numbers.
 #[test]
 fn the_fuzz_targets_start_from_this_corpus() {
     let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/fuzz/seeds");
@@ -51,13 +52,31 @@ fn the_fuzz_targets_start_from_this_corpus() {
             )
         })
         .collect();
-    let mut expected = CORPUS.map(|(name, sequence, ..)| {
+    let corpus = CORPUS.map(|(name, sequence, ..)| {
         let file = name.to_lowercase().replace(' ', "-");
         (
             file.into(),
             format!("\x03Hi{sequence}{HIDDEN}").into_bytes(),
         )
     });
+    let long_line = [&b"\x7f~\xff250 "[..], &[b'x'; 506], b"\r\n"].concat();
+    let replies: [(&str, &[u8]); 6] = [
+        ("reply-bare-code", b"\x01~~250\r\n"),
+        ("reply-behind", b"\x09~~220 go ahead\r\n250 injected\r\n"),
+        (
+            "reply-ehlo",
+            b"\x07~~250-mx.example.org\r\n250-SIZE 1000\r\n250-8BITMIME\r\n250-STARTTLS\r\n\
+            250-SMTPUTF8\r\n250 REQUIRETLS\r\n",
+        ),
+        (
+            "reply-enhanced",
+            b"\x05~~550-5.1.1 nobody\r\n550 5.1.1 here\r\n",
+        ),
+        ("reply-long-line", &long_line),
+        ("reply-mixed", b"\x04~~250-a\r\n550 b\r\n"),
+    ];
+    let replies = replies.map(|(name, bytes)| (name.into(), bytes.to_vec()));
+    let mut expected: Vec<_> = corpus.into_iter().chain(replies).collect();
     found.sort();
     expected.sort();
     assert_eq!(found, expected);

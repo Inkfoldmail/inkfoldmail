@@ -7,15 +7,17 @@ mod deletion;
 mod error;
 mod gates;
 mod git;
+mod guard;
 mod layers;
 mod owners;
+mod release;
 #[cfg(test)]
 mod repository;
 mod rust;
 mod sha256;
 mod trace;
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use gates::{Gate, Mode, Outcome};
@@ -25,12 +27,15 @@ usage: cargo xtask <command>
   ci-local                   run every gate; a missing tool skips its gate
   ci                         run every gate; a missing tool fails its gate
   ci <gate>                  only this one
-  ci --without <gate>        all but this one
+  ci --without <gate>...     all but these
   check-layers               dependencies and guarded names against xtask/layers.txt
   spec-trace                 every id in spec/requirements.md has a test, or is on the pending list
   codeowners-paths           what this branch changed, against CODEOWNERS
   test-deletion              what this branch changed loses no test
-  contract-hash [--update]   contract files against contracts.lock";
+  test-install-guard         the feature test-install cannot get into a release build
+  contract-hash [--update]   contract files against contracts.lock
+  release --target <target> --out <folder>
+                             every program, static, checked, with SHA256SUMS";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -48,6 +53,8 @@ fn main() -> ExitCode {
     }
     let outcome = if args == ["contract-hash", "--update"] {
         gates::contract_update(&root)
+    } else if let ["release", "--target", target, "--out", out] = args[..] {
+        release::release(&root, target, Path::new(out))
     } else if let [name] = args[..]
         && let Some(check) = gates::check(name)
     {
@@ -62,15 +69,20 @@ fn main() -> ExitCode {
 
 /// The gates that `args` ask for, and how strictly to run them. `None` for a gate that does not exist.
 fn selected(args: &[&str]) -> Option<(Mode, Vec<(&'static str, Gate)>)> {
-    let (name, only) = match args {
+    let (names, only) = match args {
         [_] => return mode(args).map(|mode| (mode, gates::GATES.to_vec())),
-        ["ci", "--without", name] => (name, false),
-        ["ci", name] => (name, true),
+        ["ci", "--without", names @ ..] if !names.is_empty() => (names, false),
+        ["ci", _] => (&args[1..], true),
         _ => return None,
     };
     let mut gates = gates::GATES.to_vec();
-    gates.iter().find(|(gate, _)| gate == name)?;
-    gates.retain(|(gate, _)| (gate == name) == only);
+    if !names
+        .iter()
+        .all(|name| gates.iter().any(|(gate, _)| gate == name))
+    {
+        return None;
+    }
+    gates.retain(|(gate, _)| names.contains(gate) == only);
     Some((Mode::Ci, gates))
 }
 
@@ -110,12 +122,15 @@ mod tests {
         assert_eq!(names(&["ci", "vet"]), Some(vec!["vet"]));
         let rest = names(&["ci", "--without", "vet"]).unwrap();
         assert!(rest.len() == gates::GATES.len() - 1 && !rest.contains(&"vet"));
+        let rest = names(&["ci", "--without", "vet", "fmt"]).unwrap();
+        assert!(rest.len() == gates::GATES.len() - 2 && !rest.contains(&"fmt"));
         for all in ["ci", "ci-local"] {
             assert_eq!(names(&[all]).unwrap().len(), gates::GATES.len());
         }
         for wrong in [
             &["ci", "no-such-gate"][..],
             &["ci", "--without", "no-such-gate"],
+            &["ci", "--without", "vet", "no-such-gate"],
             &["ci", "--without"],
             &["ci-local", "vet"],
         ] {
@@ -142,6 +157,17 @@ mod tests {
         let mut all = gates::GATES.map(|(name, _)| name);
         all.sort_unstable();
         assert_eq!(run[..], all[..]);
+        // Ruled by the CTO on 2026-12-29: these two jobs run after the merge only. No other job may have an `if:`.
+        let on_push = "if: github.event_name == 'push'";
+        let all: Vec<&str> = workflow.lines().collect();
+        let jobs: Vec<&str> = all
+            .windows(2)
+            .filter(|pair| pair[1] == format!("    {on_push}"))
+            .map(|pair| pair[0])
+            .collect();
+        assert_eq!(jobs, ["  release:", "  reproducible-builds:"]);
+        let lines = lines.filter(|line| *line != on_push);
+        assert_eq!(lines.clone().count(), all.len() - jobs.len());
         // Either would let a job pass without its gates.
         for key in ["if:", "continue-on-error:"] {
             let mut keys = lines.clone().map(|line| line.trim_start_matches("- "));

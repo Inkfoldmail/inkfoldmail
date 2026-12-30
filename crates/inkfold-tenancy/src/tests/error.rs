@@ -13,7 +13,7 @@ fn inv_7_an_error_shows_no_path_key_sql_or_value() {
     let home = dir.file(MARKER);
     fs::create_dir(&home).unwrap();
     let path = home.join("a.db");
-    let conn = create(&path).unwrap();
+    let conn = create_database(&path).unwrap();
     let not_one = home.join("text.db");
     fs::write(&not_one, MARKER.repeat(500)).unwrap();
 
@@ -22,8 +22,8 @@ fn inv_7_an_error_shows_no_path_key_sql_or_value() {
         open_database(&home).unwrap_err(),
         open_database(&not_one).unwrap_err(),
         open_database(MARKER.as_ref()).unwrap_err(),
-        create(&path).unwrap_err(),
-        create(&home.join("none/a.db")).unwrap_err(),
+        create_database(&path).unwrap_err(),
+        create_database(&home.join("none/a.db")).unwrap_err(),
         copy(&conn, &path).unwrap_err(),
         copy(&conn, &home.join("none/a.db")).unwrap_err(),
     ];
@@ -62,7 +62,7 @@ fn a_full_disk_is_told_apart() {
         assert_eq!(Error::from(io::Error::from(kind)), Error::NoSpace);
     }
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     conn.execute_batch("PRAGMA max_page_count=2; CREATE TABLE t(x)")
         .unwrap();
     let full = conn.execute_batch("INSERT INTO t VALUES(zeroblob(100000))");

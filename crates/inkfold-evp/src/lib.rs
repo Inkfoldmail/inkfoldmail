@@ -1,11 +1,13 @@
 #![forbid(unsafe_code)]
-#![no_std]
+#![cfg_attr(not(feature = "tls"), no_std)]
 //! The Edge to Vault Protocol (`no_std`, spec B4). So far the rules for when to send (card
-//! T15a), the header and twelve of the frames (cards T15c, T15d3 and T15d4), the order of the frames of a
+//! T15a), the header and eighteen of the frames (cards T15c, T15d3, T15d4 and T15h), the order of the frames of a
 //! record (card T15d3), the first frames with the version and the times (card T15d4), and the bounded readers of
-//! the vault's frames (card T15d1) and of the edge's (card T17b1); the pins are a later part of card T15. Also the frames between `edge-smtpd`
+//! the vault's frames (card T15d1) and of the edge's (card T17b1). Also the frames between `edge-smtpd`
 //! and `edge-keyd`, and those between `edge-smtpd` and `edge-spool` with their order (card T15e), which have the
 //! same header. And those between `vault-core` and `vault-auth` (card T22d2).
+//!
+//! With the feature `tls`, which needs `std`: the pins of both sides of the link (card T15b1).
 
 extern crate alloc;
 
@@ -15,6 +17,9 @@ mod frame;
 mod handover;
 mod incoming;
 mod ipc;
+mod out;
+#[cfg(feature = "tls")]
+mod pinned;
 mod record;
 mod sending;
 mod start;
@@ -38,6 +43,9 @@ pub use ipc::{
     DkimSignatures, KeydToOut, KeydToSession, OutToKeyd, Refusal, SealSignature, SessionToKeyd,
     SignDkim, SignSeal, SignTls, TlsSignature,
 };
+pub use out::{LARGEST_SUBMISSION, OutCode, OutDone, OutStatus, OutStore, Submit, SubmitPiece};
+#[cfg(feature = "tls")]
+pub use pinned::{Pin, PinRefused, edge_side, vault_side};
 pub use record::{Counted, Records};
 pub use sending::{Answer, Backoff, IN_FLIGHT, Key, Offer, Window};
 pub use start::{FRAME, First, HANDSHAKE, PING_EVERY, PROTO, SILENT, welcome_for};

@@ -1,27 +1,27 @@
 # SCR-073: The administration methods
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check.** **Not in force: the second sentence of change 5, and every row, shape and effect of `Device/revoke` with `"install"` and of `Account/offboard`. They rest on question B: asked of the CEO, not answered. No card builds them before the answer.** Change 7 is SCR-082's
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check.** **What rests on question B is accepted: the CEO's answer of 2026-12-29** (the row "An administrator may revoke another member's devices and stop their addresses" in `docs/company/decisions.md`): the second sentence of change 5, and every row, shape and effect of `Device/revoke` with `"install"` and of `Account/offboard`. **It does not allow an administrator to add a device, set a password, recover an account or read a member's mail, keys, device names or labels.** No card is released by it. Change 7 is SCR-082's
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.10 (which methods V1 has, their shapes, who may act on whom, the example), B5.6 (the authorisation table for administration), B2.1 row A9 and INV-11 (words)
 - Protected parts touched: "JSON strictness and the error model (B5.6)": no new error name, one new member object. **INV-11: change 5**
-- Human review needed: the CEO for question B (change 5). No cryptography
+- Human review needed: the CEO for question B (change 5): answered yes on 2026-12-29. No cryptography
 - Replaces: SCR-061, section 15 (`scr/061-jmap-methods.md:607`), and the row on AF-33 (`:682`): the key of the authorisation table (change 2)
-- Sources: B0.2, B2.1, B5.6, B5.10; SCR-038 decision 2, 053, 060, 061, 072 (accepted; 072 not whole, see its status); T18 OP-11; AF-33; the decisions rows of 2026-12-28 on organisation recovery and on suspension; the CEO's answers of 2026-12-29 on the web app. ADR-013, 017, 018, 019 are **Proposed**
+- Sources: B0.2, B2.1, B5.6, B5.10; SCR-038 decision 2, 053, 060, 061, 072 (accepted); T18 OP-11; AF-33; the decisions rows of 2026-12-28 on organisation recovery and on suspension; the CEO's answers of 2026-12-29 on the web app. ADR-013, 017, 018, 019 are **Proposed**
 
 It takes over the part of SCR-009 (not written) that T34 and T35 need. *Observed*, *worked out*, *judgment*, *recalled* as in SCR-061.
 
 ## Summary
 
-B5.10 names the administration methods and shows one call. SCR-061, section 15, left their shapes to a later request. This is it, with the smallest set that runs an organisation: see the accounts, suspend, change a role or a limit, read the log; and, only with the CEO's yes on question B, revoke a device and begin an offboarding.
+B5.10 names the administration methods and shows one call. SCR-061, section 15, left their shapes to a later request. This is it, with the smallest set that runs an organisation: see the accounts, suspend, change a role or a limit, read the log; and, by the CEO's yes on question B, revoke a device and begin an offboarding.
 
 ## Change 1: which methods V1 has
 
 | Method of B5.10 | V1 | Why |
 |---|---|---|
 | `Account/get`, `/query`, `/set` | yes | |
-| `Device/revoke` with `"install"` | only with the yes on B; `forbidden` until then, as today | |
-| `Account/offboard` | the start only, and only with the yes on B; `unknownMethod` until then | The deletion waits: T35b |
+| `Device/revoke` with `"install"` | yes, by the CEO's yes on B; `forbidden` until T35a is built, as today | |
+| `Account/offboard` | the start only, by the CEO's yes on B; `unknownMethod` until T35a is built | The deletion waits: T35b |
 | `AuditLog/query` | yes | |
 | `Domain/get` | yes | |
 | `Domain/set`, `Address/get`, `Address/set` | `unknownMethod` until SCR-003 | How a route is made is not accepted, and the vault holds only an HMAC of an address: an administrator would see a list of numbers |
@@ -36,7 +36,7 @@ B5.10 names the administration methods and shows one call. SCR-061, section 15, 
 - `Mailbox/get` with `"install"` stays `forbidden`. `Account/get` with an account id is `unknownMethod`: without `"install"` no such name exists. A name that is in neither list is `unknownMethod`. `Device/revoke` with `"install"` and without the admin capability in `using` is `forbidden`, as today.
 - **Who sees the capability.** The Session shows it to every caller once the server has the methods (`Served`, T18b1), since a member may use four of them: `Account/get`, `Account/query`, `AuditLog/query` and `Domain/get`. It stays out of `accountCapabilities` (SCR-060).
 - The order of refusals is that of SCR-061, 1.7: method, row, role, account, number of objects. The door counts `ids` of `Device/revoke` and `Account/offboard`.
-- **The table** is `&[(AdminMethod, Role, Reach)]`, one row for each method **and** role: 15 rows for the five methods that do not rest on B, and 6 more with a yes. A missing row is refused, and CI fails on it.
+- **The table** is `&[(AdminMethod, Role, Reach)]`, one row for each method **and** role: 15 rows for the five methods that do not rest on B, and 6 more with T35a. A missing row is refused, and CI fails on it.
 
 | Method | owner | admin | member |
 |---|---|---|---|
@@ -48,7 +48,7 @@ B5.10 names the administration methods and shows one call. SCR-061, section 15, 
 | `Domain/get` | all | all | all |
 
   One exception to "all but self": an owner may change the `quotaBytes` of the own account.
-- **Three things are narrower than B5.10** (*judgment*, high confidence). (1) An administrator acts on members only, not on an owner or another administrator. B5.10 only bars "granting owner or admin"; without this rule an administrator could suspend every owner. (2) Nobody changes the own role or state. A member who calls `Device/revoke` with `"install"` is `forbidden` and uses the own `accountId`. (3) With a yes on B: an offboarding kills every address at its start, where B5.10, step 2, lets the administrator choose for each (change 4).
+- **Three things are narrower than B5.10** (*judgment*, high confidence). (1) An administrator acts on members only, not on an owner or another administrator. B5.10 only bars "granting owner or admin"; without this rule an administrator could suspend every owner. (2) Nobody changes the own role or state. A member who calls `Device/revoke` with `"install"` is `forbidden` and uses the own `accountId`. (3) An offboarding kills every address at its start, where B5.10, step 2, lets the administrator choose for each (change 4).
 - **There is always an owner.** The caller's role and state, and the standing of the calling device, are read again **inside the write transaction**. Two owners who demote each other at the same moment: the second is no owner any more and is `forbidden`. Two owners who revoke each other's only device: the second call comes from a revoked device and is `forbidden`, so one owner can still log in. So no count of owners is needed (*worked out*).
 
 ## Change 3: the shapes
@@ -112,22 +112,24 @@ There is **no member for the storage used**, for device ids, for aliases or for 
 - **There is no way back from `offboarding`** (B5.10 has no such arrow), and the devices would stay revoked. The client says so before it sends the call, and offers "suspend" as the form that can be undone.
 - **Killing all addresses at once** is narrower than B5.10, step 2 ("kill it, reassign it to a successor …, or set an auto-reply"). The other two choices need a route, which SCR-003 brings. The row of a killed address stays, so SCR-003 can still let it go to a successor; whether it may is decided there. The rule stands: new mail only, and no key of one account ever goes to another.
 
-## Change 5: INV-11 and B5.10 contradict each other (question B: asked of the CEO, not answered)
+## Change 5: INV-11 and B5.10 contradict each other (question B, accepted: the CEO's answer of 2026-12-29)
 
 - *Observed:* INV-11 (`spec/SPEC.md:204`): "No member or admin can read, enumerate or modify another account's mail, keys, devices or metadata". B5.10 (`:788-794`) gives an administrator the accounts, `Account/set` "(suspend, quota, role)", `Device/revoke` "(others)" and `Account/offboard`.
 - **What each part rests on:**
 
-| Part | Rests on | Built before an answer to B? |
+| Part | Rests on | Rests on question B? |
 |---|---|---|
-| suspend, and end a suspension | the CEO, 2026-12-28: "An administrator may suspend an account"; B5.10 | yes |
-| the limit | B5.10 as it stands; SCR-038, decision 2 (accepted). The CEO's yes of 2026-12-29 is for the store call that sets it | yes |
-| the role | B5.10 as it stands (ruled by the CTO, 2026-12-29: not on B) | yes |
-| the list of accounts with login, role, state and limit | B5.10 as it stands, `Account/get\|query`; *reading*: as for the role | yes |
-| revoke another account's devices; stop its addresses | **question B** | **no** |
+| suspend, and end a suspension | the CEO, 2026-12-28: "An administrator may suspend an account"; B5.10 | no |
+| the limit | B5.10 as it stands; SCR-038, decision 2 (accepted). The CEO's yes of 2026-12-29 is for the store call that sets it | no |
+| the role | B5.10 as it stands (ruled by the CTO, 2026-12-29: not on B) | no |
+| the list of accounts with login, role, state and limit | B5.10 as it stands, `Account/get\|query`; *reading*: as for the role | no |
+| revoke another account's devices; stop its addresses | the CEO's answer of 2026-12-29 | **yes**; T35a |
 
 - **Proposed,** added to INV-11 with this request: "An administrator may list the accounts with their login, role, state and limit, suspend an account, and set its role and limit (B5.10). No administration method returns anything of its mail, keys, device names or labels."
-- **Proposed, only if the CEO says yes to B,** as a sentence of its own: "An administrator may also revoke the devices of another account and stop its addresses."
-- On a no, suspension remains, and `Device/revoke` with `"install"` and `Account/offboard` leave B5.10.
+- **Accepted with the CEO's yes to B,** as a sentence of its own: "An administrator may also revoke the devices of another account and stop its addresses."
+- **Question B, decided by the CEO on 2026-12-29.** The CTO asked: "May an administrator revoke another member's devices and stop their addresses? I recommend yes." The CEO's answer, whole, to this and two other questions: "yes to all three questions".
+  - *The CTO's reading, not the CEO's words:* the two things named and nothing more. **Not allowed by it:** adding a device, a password, recovery, reading.
+  - *Not said in the question. The CTO's reading, told to the CEO on 2026-12-29, not answered:* addresses are stopped through `Account/offboard`, which has no way back in V1 (change 4); an administrator may take a member's last device (change 3); an owner may act on administrators and on other owners (change 2).
 
 ## Change 6: what is promised about an owner
 

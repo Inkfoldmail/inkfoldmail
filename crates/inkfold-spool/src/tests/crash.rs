@@ -173,6 +173,28 @@ fn fr_3_the_fake_catches_a_success_before_the_sync_of_ready() {
     assert_eq!(losses(), 0);
 }
 
+/// SCR-090: on a file system that leaves both names of a rename on a file with one link.
+#[test]
+fn fr_3_a_start_that_frees_what_it_removes_keeps_every_accepted_record() {
+    let whole: &[u8] = b"one";
+    let (tmp, ready) = ((Dir::Tmp, "a.vsp", whole), (Dir::Ready, "a.vsp", whole));
+    let after_start = |fs: FakeFs| {
+        open(&fs, PLENTY).unwrap();
+        live(&fs)
+    };
+    // The fake has to show the loss, or the rest proves nothing.
+    let both = disk(&[tmp, ready]);
+    assert_eq!(after_start(FakeFs::new(&both)), disk(&[ready]));
+    let freed = disk(&[(Dir::Ready, "a.vsp", b"")]);
+    assert_eq!(after_start(FakeFs::with_one_link(&both)), freed);
+
+    let (fs, spool) = empty_spool(PLENTY);
+    store(&spool, "a", whole).unwrap();
+    for left in fs.all_crashes() {
+        assert_eq!(after_start(FakeFs::with_one_link(&left)), disk(&[ready]));
+    }
+}
+
 fn calls() -> impl Strategy<Value = (Name, Call)> {
     let call = prop_oneof![
         Just(Call::Create),

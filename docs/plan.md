@@ -164,13 +164,13 @@ card's own branch and arrives here when that card merges.
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms | none | none | needed before real mail; not drafted |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | none | none | not released: it comes after sending and receiving mail |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
-| [T26c1](../plan/tasks/T26.md) | push: the handles in the store (outline) | none | none | waits for T16b5, T16c and its full card text (the CEO said yes to SCR-077, decision 3(a), on 2026-12-29) |
+| [T26c1](../plan/tasks/T26.md) | push: the handles in the store (outline) | none | none | waits for T16b5, T16c, its full card text and pull request 155 (the account-data rule in `CLAUDE.md`) |
 | [T26c2](../plan/tasks/T26.md) | push: the vault around it (outline) | none | none | waits for T26a, T26b, T26c1, T17, T18b2 and T20d |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | none | none | released, not started |
-| [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | none | none | waits for T32b1 and T32c2 (the CEO said yes to question A on 2026-12-29) |
+| [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | none | none | waits for T32b1, T32c2 and pull request 155 (the account-data rule in `CLAUDE.md`) |
 | [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db`, `142-system-db-open` | 93, 111 | merged (93), and the log settled at the opening (111) |
 | [T32c2](../plan/tasks/T32.md) | version 2 of `system.db`, intents, the audit chain | none | none | may be built after T32d, not started (SCR-072 is accepted for it) |
 | [T32c3](../plan/tasks/T32.md) | the administrator's functions on `system.db` | none | none | waits for T32c2 |

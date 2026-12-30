@@ -1,6 +1,6 @@
 # SCR-077: What wakes a device, and where the vault keeps a push handle
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. Not reviewed by a cryptographer.** **Decision 3(a) is accepted: the CEO's answer of 2026-12-29** (the row "The server may read a member's push handle and hand it to the relay" in `docs/company/decisions.md`). **Its cost stands:** the handle is stored unencrypted in the account's file and its backups. The acceptance releases no card; T26c1 still waits for T16b5, T16c and its full card text. `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. For building with disposable test keys only. Not reviewed by a cryptographer.** **Decision 3(a) is accepted: the CEO's answer of 2026-12-29** (the row "The server may read a member's push handle and hand it to the relay" in `docs/company/decisions.md`). **Its cost stands:** the handle is stored unencrypted in the account's file and its backups. The acceptance releases no card; T26c1 still waits for T16b5, T16c, its full card text and pull request 155 (the account-data rule in `CLAUDE.md`). `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.5 (`device`, `push_outbox`, commit step 2), B5.8 ("Vault behaviour", "Fallbacks"), B11.6 (T26). **B2.3 stays as it is**, and decision 4 departs from it for a time. Also SCR-038, decision 6 (accepted), by the CEO's yes; and `spec/crypto.md`, K-25, K-47 and O-10
@@ -48,11 +48,11 @@ A push task has no caller. INV-11 opens an account only through `MessageStore::a
 
 **What that answers:** the vault may store the handle. By decision 5 each write is made in the caller's own right, so storing needs no exception to INV-11.
 
-**What it did not answer:** may *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? He was not told of that part then. **So he was asked again on 2026-12-29:** "When new mail arrives while a member is logged out, may the server itself read that member's stored phone-wake handle and hand it to the push relay, so the phone gets a "new mail" notification? I recommend yes. The handle is stored unencrypted in the account's file and its backups." **His answer, whole, to this and two other questions:** "yes to all three questions". *The CTO's reading, not the CEO's words:* this accepts (a): one more thing that a call without a user does, on the push handles only. (c) is not needed and gets no text.
+**What it did not answer:** may *insert a delivery*, which has no user, read the push handles of that account and hand them to the push task? He was not told of that part then. **So he was asked again on 2026-12-29:** "When new mail arrives while a member is logged out, may the server itself read that member's stored phone-wake handle and hand it to the push relay, so the phone gets a "new mail" notification? I recommend yes. The handle is stored unencrypted in the account's file and its backups." **His answer, whole, to this and two other questions:** "yes to all three questions". *The CTO's reading, not the CEO's words:* this accepts (a): one more thing that a call without a user does, on the push handles only. The handles come back with the ids of their devices, and whether or not the member is logged in; the question had neither. A later question of that day named the device ids, and the CEO said yes to it too (`docs/company/decisions.md`). (c) is not needed and gets no text.
 
 **Told to the CEO in the question:** the handle is stored unencrypted in the account's file and its backups. That lasts until O-31 is answered (decision 4).
 
-**What (a) changes in SCR-038, decision 6 (accepted).** These sentences of it no longer hold and are amended by his yes:
+**What (a) changes in SCR-038, decision 6 (accepted).** These sentences of it are amended there:
 
 | SCR-038 now | Becomes |
 |---|---|

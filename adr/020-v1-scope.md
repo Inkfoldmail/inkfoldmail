@@ -69,15 +69,15 @@ names what is deferred.
 8. **The platforms of the UI.** The CEO, on 2026-12-29: "UI is for a browser and a native app for mac/windows/ios/android". The CTO
    reads this as ending the first half of H40 (no web client). The second half, that the pilot uses the command-line client,
    stands until somebody decides otherwise. **What was not said:** whether V1 has the browser client, and whether the pilot
-   waits for it or for a native app.
+   waits for a native app. The first real install does not wait for the web page (the CEO, 2026-12-29).
    The CEO, the same day, on whether the browser app may be an extension or must be a page: "no user needs to login using web app everytime the way we do for gmail or other email providers"; and: "UI will be on same server, however, the apps can be installed on other devices as well so not sure how that will work".
    Later that day, asked "the web page: stay signed in on the same browser like Gmail, or log in each time it's opened?": "stay signed in like gmail".
    *The CTO's reading, not the CEO's words:* the browser app is a page and not an extension, and the install serves it itself. A
    browser on which a member has logged in stays signed in, with a session that forgets as the choice for a shared computer. The
    page works from any computer, so from the public Internet.
    *Proposed and not in force (SCR-066 and SCR-082):* the vault serves the page on a name of its own, off by default for the
-   install and for each member; Web Push comes later. *Open:* whether the password alone opens mail there. Until the CEO
-   answers, the decision of 2026-12-28 stands: it does not. SCR-066, point i, lists what is missing for each native platform.
+   install and for each member; Web Push comes later. The password alone does not open mail there: the CEO chose the password
+   and a confirmation on 2026-12-29. SCR-066, point i, lists what is missing for each native platform.
 
 ## Alternatives
 

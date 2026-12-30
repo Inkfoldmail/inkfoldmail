@@ -7,7 +7,7 @@
   3. **The card for the remembered browser** is not released before SCR-069 has answered (a) to (c) of 1.10.
   4. **This request holds only as far as SCR-069, 070, 071 and 079 are accepted.**
   5. **No real mail on the page before the cryptographer's review** (B6.9).
-- **One question was the CEO's: is the password alone enough, or is a confirmation asked for too? Answered on 2026-12-29: "password plus confirmation from a trusted device".** So form A is the design, and the web words (2.3) count under the directive of 2026-12-28 by his answer of the same day. Form B is described as the alternative and is not built. Where the text below says "working design" of form A, this is the later word
+- **One question was the CEO's: is the password alone enough, or is a confirmation asked for too? Answered on 2026-12-29: "password plus confirmation from a trusted device".** So form A is the design, and by another answer of 2026-12-29 the web words (2.3) count as the "independently held recovery secret" of the directive of 2026-12-28. *The CTO's reading of the CEO's first and third answers together:* for a member who has no such device, the twelve web words on paper take the place of that confirmation. Form B is described as the alternative and is not built. Where the text below says "working design" of form A, this is the later word
 - **Amended on 2026-12-29** after the CEO's answer "stay signed in like gmail": a browser is remembered (1.10), and the session that forgets is the choice for a shared computer. And after the check of pull request 117, whose form for the remembered browser the CTO took as the working design
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO. A second agent checked it at `8f7815b`: "accept after changes". A second check, at `8006971`: "accept after three small changes". A third, at `8290422`: "accept", with one ruling and one small rule to add. **Those two were worked in and then confirmed** by the Fable 5.2 check of head `42523b8` ("nothing must change"): which events revoke every browser (1.7, 1.10), and that the app refuses a key that is listed under another id (1.10)
@@ -25,7 +25,7 @@
 SCR-066 has the page. This request has what the page needs from the server: a name on the Internet, a listener that asks for no client certificate, a login by name and password, a browser that stays signed in, a session that forgets, limits against guessing, and honest invariants.
 
 - **The page never gets the account key.** It gets the *web keys*: what is needed to read and to send, and nothing that can add a device or replace a key.
-- **Form A, the working design:** the password opens a request. A device with the app hands over the web keys, after the member has scanned a picture on the page with it. For a member without such a device at hand there are twelve *web words* on paper; the directive allows them, by the CEO's answer of 2026-12-29 (2.3).
+- **Form A, the working design:** the password opens a request. A device with the app hands over the web keys, after the member has scanned a picture on the page with it. For a member without such a device at hand there are twelve *web words* on paper; they count as the directive's recovery secret by the CEO's answer of 2026-12-29, and that they take the place of the device here is the CTO's reading (2.3).
 - **After that the browser is remembered** (1.10): no login across reloads, tabs and restarts, as long as it is used once in 30 days. It is a device in the signed list, confirmed, shown and revoked like any other, and it holds no account key. On a shared computer the member chooses the session that forgets.
 - **Form B, the alternative:** the password alone opens the web keys, which lie on the vault wrapped under it.
 - **How the web keys reach the page stands behind one interface** (1.9), so B can be added later without a change to the rest.
@@ -362,7 +362,7 @@ The directive of 2026-12-28 asks for "an existing trusted device or the memberâ€
 | Option | Verdict |
 |---|---|
 | (1) The 24 words at each web login | Allowed by that decision, and **rejected here** for the reason above |
-| **(2) Web words: a second secret on paper, which opens the web keys and nothing else** | **Recommended.** *The directive says "recovery secret", and web words recover nothing. They count all the same: the CEO's answer of 2026-12-29* |
+| **(2) Web words: a second secret on paper, which opens the web keys and nothing else** | **Recommended.** *The directive says "recovery secret", and web words recover nothing. They count all the same: the CEO's answer of 2026-12-29.* *The CTO's reading of the CEO's first and third answers together:* for a member who has no such device, the twelve web words on paper take the place of that confirmation |
 | (3) A passkey or security key, with its PRF output as the secret (B6.1 names it) | The best later addition: it is tied to the page's address, so a false page gets nothing. Passkeys are out of V1 (H18), so it needs its own request |
 | (4) Form B for such members | See part 3 |
 
@@ -569,12 +569,12 @@ Nothing here is needed for the pilot, which uses the command-line client (ADR-02
 ## Questions
 
 **The CEO:**
-1. **Password alone (B), or password and a confirmation (A), at the first login on a browser?** **Answered on 2026-12-29: A,** "password plus confirmation from a trusted device". That the browser stays signed in afterwards is answered too.
+1. **Password alone (B), or password and a confirmation (A), at the first login on a browser?** **Answered on 2026-12-29:** "password plus confirmation from a trusted device". *The CTO's reading:* that is A. That the browser stays signed in afterwards is answered too.
 2. Do web words on paper count as the "independently held recovery secret" of the directive? **Answered on 2026-12-29: yes.** Not in the question that he answered, so still open: is it acceptable that a member with only a browser borrows a device with the app once, to begin, and again for a recovery and for the yearly change of keys?
 3. The web name, its DNS records and the account at a certificate authority (G5).
 4. Whether the first real install waits for the page. **Answered on 2026-12-29: no.** Whether V1 has the page was not said.
 
-**The CTO, ruled on 2026-12-29 as the text recommends,** except what point 3 under the status leaves open (point 2 has the CEO's answer): the web keys in place of the account key (1.8); web words, and whether they satisfy the directive (2.3); the remembered browser: its own sending key, `kind` 3 and the 256 revoked ids of SCR-069 (1.10, (a) to (c)), no end but 30 days without a visit (1.10); one browser made ahead for the web words (2.3); a login after each reload and for each tab in the session that forgets (1.7); the picture in place of six digits (2.1); that a page may list and end sessions (1.6); a second name and port (1.2); the CAA record as a condition (1.3); the PROXY header (1.4); that a stranger can keep a web login shut (1.5); the times of 1.7.
+**The CTO, ruled on 2026-12-29 as the text recommends,** except what point 3 under the status leaves open (point 2 has the CEO's answer): the web keys in place of the account key (1.8); web words (2.3; that they satisfy the directive is the CEO's answer of 2026-12-29); the remembered browser: its own sending key, `kind` 3 and the 256 revoked ids of SCR-069 (1.10, (a) to (c)), no end but 30 days without a visit (1.10); one browser made ahead for the web words (2.3); a login after each reload and for each tab in the session that forgets (1.7); the picture in place of six digits (2.1); that a page may list and end sessions (1.6); a second name and port (1.2); the CAA record as a condition (1.3); the PROXY header (1.4); that a stranger can keep a web login shut (1.5); the times of 1.7.
 
 **The cryptographer (B6.9), before real mail:** the web keys and their seal; the hash in the login picture; the wraps; **the keys at rest in a remembered browser (1.10)**; the key made ahead for the web words (2.3); that OPAQUE's messages do not bind the session key, which only the vault ties to the attempt.
 

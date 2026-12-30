@@ -169,7 +169,7 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 - **Now:** the CEO's exception covers "four calls of `inkfold-store` that take no user", and the pool (`docs/company/decisions.md`, 2026-12-29). SCR-038: "A fifth call without a user needs a new answer."
 - **Proposed,** in B10.1 after that exception: "Before it serves anybody, `vault-core` may open every account database to read its version, copy it and migrate it. These calls return numbers and never a row. One exception: the error that stops the start names, by its id, the account whose file cannot be read or whose copy fails its check." The exception is the CTO's reading of question A (change 6).
 - **Question A, decided by the CEO on 2026-12-29.** The CTO asked: "May the vault open every mailbox database before it starts serving? I recommend yes." The CEO's answer, whole, to this and two other questions: "yes to all three questions". *The CTO's reading, not the CEO's words:* the start may open, check, copy and migrate every account database with no user behind it. **It reads no mail for anyone.**
-- **What rests on A** is T32b2 and its wiring. T32b1 and the change of `SystemDb::open` do not rest on it: they open no account.
+- **What rests on A** is T32b2 and its wiring. It waits for pull request 155 (the account-data rule in `CLAUDE.md`). T32b1 and the change of `SystemDb::open` do not rest on it: they open no account.
 - *What A covers:* every start, and not only an upgrade, since step 2 opens each file to read its version. *What it does not cover:* another program. So `doctor` opens no account file for this, and the error of the start names the account instead.
 
 ## Tests that the build cards must carry

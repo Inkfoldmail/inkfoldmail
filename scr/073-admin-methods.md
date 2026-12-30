@@ -117,19 +117,19 @@ There is **no member for the storage used**, for device ids, for aliases or for 
 - *Observed:* INV-11 (`spec/SPEC.md:204`): "No member or admin can read, enumerate or modify another account's mail, keys, devices or metadata". B5.10 (`:788-794`) gives an administrator the accounts, `Account/set` "(suspend, quota, role)", `Device/revoke` "(others)" and `Account/offboard`.
 - **What each part rests on:**
 
-| Part | Rests on | Built before an answer to B? |
+| Part | Rests on | Rests on question B? |
 |---|---|---|
-| suspend, and end a suspension | the CEO, 2026-12-28: "An administrator may suspend an account"; B5.10 | yes |
-| the limit | B5.10 as it stands; SCR-038, decision 2 (accepted). The CEO's yes of 2026-12-29 is for the store call that sets it | yes |
-| the role | B5.10 as it stands (ruled by the CTO, 2026-12-29: not on B) | yes |
-| the list of accounts with login, role, state and limit | B5.10 as it stands, `Account/get\|query`; *reading*: as for the role | yes |
-| revoke another account's devices; stop its addresses | **question B**: the CEO's answer of 2026-12-29, yes | **no** |
+| suspend, and end a suspension | the CEO, 2026-12-28: "An administrator may suspend an account"; B5.10 | no |
+| the limit | B5.10 as it stands; SCR-038, decision 2 (accepted). The CEO's yes of 2026-12-29 is for the store call that sets it | no |
+| the role | B5.10 as it stands (ruled by the CTO, 2026-12-29: not on B) | no |
+| the list of accounts with login, role, state and limit | B5.10 as it stands, `Account/get\|query`; *reading*: as for the role | no |
+| revoke another account's devices; stop its addresses | the CEO's answer of 2026-12-29 | **yes**; T35a |
 
 - **Proposed,** added to INV-11 with this request: "An administrator may list the accounts with their login, role, state and limit, suspend an account, and set its role and limit (B5.10). No administration method returns anything of its mail, keys, device names or labels."
 - **Accepted with the CEO's yes to B,** as a sentence of its own: "An administrator may also revoke the devices of another account and stop its addresses."
 - **Question B, decided by the CEO on 2026-12-29.** The CTO asked: "May an administrator revoke another member's devices and stop their addresses? I recommend yes." The CEO's answer, whole, to this and two other questions: "yes to all three questions".
   - *The CTO's reading, not the CEO's words:* the two things named and nothing more. **Not allowed by it:** adding a device, a password, recovery, reading.
-  - *Not said in the question:* that addresses are stopped by `Account/offboard`, which has no way back (change 4).
+  - *Not said in the question. The CTO's reading, told to the CEO on 2026-12-29, not answered:* addresses are stopped through `Account/offboard`, which has no way back in V1 (change 4); an administrator may take a member's last device (change 3); an owner may act on administrators and on other owners (change 2).
 
 ## Change 6: what is promised about an owner
 

@@ -1,7 +1,7 @@
 use super::*;
 
 /// Every constant of the registry beside its string, written out a second time.
-const REGISTRY: [(&str, &str); 24] = [
+const REGISTRY: [(&str, &str); 26] = [
     (ENVELOPE, "inkfoldmail/v1/envelope"),
     (SUBMISSION, "inkfoldmail/v1/submission"),
     (EDGE_SEAL, "inkfoldmail/v1/edge-seal"),
@@ -17,6 +17,8 @@ const REGISTRY: [(&str, &str); 24] = [
     (ARK_KEY_AIK, "inkfoldmail/v1/ark-key/aik"),
     (KEYBUNDLE.0, "inkfoldmail/v1/sig/keybundle"),
     (EDGE_SEAL_SIG.0, "inkfoldmail/v1/sig/edge-seal"),
+    (DIRECTORY.0, "inkfoldmail/v1/sig/directory"),
+    (DIR_HMAC.0, "inkfoldmail/v1/dir-hmac"),
     (INVITE_SIG, "inkfoldmail/v1/invite/sig"),
     (ENROLMENT_BINDING.0, "inkfoldmail/v1/sig/enrolment-binding"),
     (

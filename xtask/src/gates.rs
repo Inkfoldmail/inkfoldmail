@@ -13,6 +13,7 @@ use crate::contract;
 use crate::deletion;
 use crate::error::{Error, Result};
 use crate::git;
+use crate::guard;
 use crate::layers::{self, Layers};
 use crate::owners::{self, Owners};
 use crate::release;
@@ -35,7 +36,7 @@ const FUZZ_TOOLCHAIN: &str = include_str!("../fuzz-toolchain").trim_ascii();
 
 /// The fuzz targets of the smoke test (B10.2), by crate. Each crate has them in `fuzz/`, with a
 /// dictionary in `fuzz/words.dict` and the inputs to start from in `fuzz/seeds`.
-const FUZZ_TARGETS: [(&str, &str); 21] = [
+const FUZZ_TARGETS: [(&str, &str); 22] = [
     ("inkfold-smtp-codec", "smtp_command"),
     ("inkfold-smtp-codec", "smtp_data_framer"),
     ("inkfold-smtp-codec", "smtp_bdat"),
@@ -57,6 +58,7 @@ const FUZZ_TARGETS: [(&str, &str); 21] = [
     ("inkfold-authsvc", "opaque_messages"),
     ("inkfold-jmap", "jmap_request"),
     ("edge-gate", "sni_peek"),
+    ("inkfold-signed", "directory_decode"),
 ];
 
 /// The crates that B10.3 holds to `MUTATION_SCORE`. The other ones it names join with their first logic.
@@ -112,7 +114,7 @@ pub enum Gate {
     Pending(&'static str),
 }
 
-pub const GATES: [(&str, Gate); 19] = [
+pub const GATES: [(&str, Gate); 20] = [
     ("fmt", Gate::Format),
     (
         "clippy",
@@ -155,6 +157,7 @@ pub const GATES: [(&str, Gate); 19] = [
     ("mutation-tests", Gate::Mutants),
     ("codeowners-paths", Gate::Check(codeowners_paths)),
     ("test-deletion", Gate::Check(test_deletion)),
+    ("test-install-guard", Gate::Check(guard::test_install_guard)),
     ("sbom", Gate::Pending("T45")),
     (
         "reproducible-builds",
@@ -445,7 +448,7 @@ fn missing(mode: Mode, what: &str) -> Outcome {
     }
 }
 
-fn cargo_gate(root: &Path, args: &[&str]) -> Outcome {
+pub fn cargo_gate(root: &Path, args: &[&str]) -> Outcome {
     command_gate(root, "cargo", args)
 }
 
@@ -458,7 +461,7 @@ fn command_gate(root: &Path, program: &str, args: &[&str]) -> Outcome {
     }
 }
 
-fn succeeds_quietly(root: &Path, program: &str, args: &[&str]) -> bool {
+pub fn succeeds_quietly(root: &Path, program: &str, args: &[&str]) -> bool {
     let mut command = Command::new(program);
     command
         .args(args)

@@ -1,9 +1,10 @@
 //! The only registry of labels (spec B6.2). A label is its ASCII bytes, with no terminator and no
 //! length prefix. The card that first needs another label adds it here and to the test.
 //!
-//! Each label has one role: the start of associated data or signed bytes, an HKDF `info`, an HPKE `info`, or a hash
-//! context. As an `info` or a context it is the whole input (SCR-007, Change 6). The comment of each says which. The
-//! first role has the type [`Label`], and the others are plain text, so that [`crate::fields`] does not take them.
+//! Each label has one role: the start of associated data, of signed bytes or of the input of an HMAC, an HKDF `info`,
+//! an HPKE `info`, or a hash context. As an `info` or a context it is the whole input (SCR-007, Change 6). The comment
+//! of each says which. The first role has the type [`Label`], and the others are plain text, so that [`crate::fields`]
+//! does not take them.
 
 /// A label that stands before fields (spec B6.12, [`crate::fields`]). A card that defines such an object adds its label
 /// here with this type.
@@ -64,6 +65,13 @@ pub const KEYBUNDLE: Label = Label("inkfoldmail/v1/sig/keybundle");
 /// The start of the signed bytes of an edge seal (SCR-089, decision 2). Only [`crate::seal`] signs or checks with it, so
 /// no other crate can sign a text of its own as a seal.
 pub(crate) const EDGE_SEAL_SIG: Label = Label("inkfoldmail/v1/sig/edge-seal");
+
+/// The start of the signed bytes of a Directory (SCR-088, decision 1). It is public for the fuzz target. A program signs
+/// a Directory with [`crate::directory::write`], and with nothing else.
+pub const DIRECTORY: Label = Label("inkfoldmail/v1/sig/directory");
+
+/// The start of the input of the HMAC over an address (SCR-088, decision 2). Only [`crate::directory`] uses it.
+pub(crate) const DIR_HMAC: Label = Label("inkfoldmail/v1/dir-hmac");
 
 #[cfg(test)]
 mod tests;

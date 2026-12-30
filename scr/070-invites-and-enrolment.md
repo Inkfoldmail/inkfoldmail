@@ -1,6 +1,6 @@
 # SCR-070: Invites, the first owner, and the call that makes an account
 
-- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer.
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer. **Read with [SCR-101](101-enrolment-wire-forms.md), 2026-12-30,** which adds the wire forms and withdraws one sentence of decision 8
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B1.2 (INV-4, one sentence), B5.5 (`system.db` version 3, `auth.db` version 1; the SQL of `account.db` is SCR-081's), B5.7 ("Invites and enrolment"), B5.10 ("Invites"), B6.2 (three labels), B6.10 (two objects); SCR-060, decision 6, and what a login answers for an account that is not active; **SCR-061, section 9** (four members more in `Key/get`, one of them in `Key/set`; `wrappedArks` closed there); SCR-064 (five frames, two limits, one code); SCR-072, accepted (two actions of the audit log)

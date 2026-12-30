@@ -3,6 +3,8 @@
 
 use std::process::ExitCode;
 
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f sends with it"))]
+mod client;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f signs with it"))]
 mod dkim;
 mod sandbox;

@@ -314,7 +314,7 @@ impl<S: Keys> JoiningGate<S> {
 }
 
 /// Whether the signature was good when the proof was refused. No wildcard: a new refusal must be given its side here.
-fn signed(error: dpop::Error) -> bool {
+pub(super) fn signed(error: dpop::Error) -> bool {
     use dpop::Refusal as Proof;
     match error {
         dpop::Error::UnusableStoredKey => false,

@@ -14,6 +14,7 @@ use super::*;
 use crate::dpop::key_to_look_up;
 use crate::gate::joining::{
     FirstStep, Found, Head, Invite, Joiner, JoiningGate, Keys, Kind, Link, Place, Recovery,
+    signed as is_signed,
 };
 
 const BASE: &str = "https://vault.example.org";
@@ -551,7 +552,7 @@ fn what_a_stored_key_has_signed_is_no_wrong_try_however_it_is_refused() {
         ("ClaimsJson", |proof| proof.jti = "\"".to_owned(), bad),
         (
             "ClaimsShape",
-            |proof| proof.ath = Some("token".to_owned()),
+            |proof| (proof.ath, proof.nonce) = (Some("token".to_owned()), None),
             bad,
         ),
         ("Url", |proof| proof.path = "/link/device", bad),
@@ -617,6 +618,43 @@ fn what_a_stored_key_has_signed_is_no_wrong_try_however_it_is_refused() {
         );
     }
     assert_eq!(door.wrong(HOME, door.start), BAD);
+}
+
+// `TokenHash` and `Body` cannot come about at the first step, so this is asked directly.
+#[test]
+fn every_line_of_the_check_is_on_its_side_of_the_signature() {
+    use dpop::Refusal as Line;
+    let before = [
+        Line::RevokedDevice,
+        Line::UnknownDevice,
+        Line::CompactForm,
+        Line::HeaderJson,
+        Line::HeaderShape,
+        Line::Type,
+        Line::Algorithm,
+        Line::KeyForm,
+        Line::OtherKey,
+        Line::TokenKey,
+        Line::Signature,
+    ];
+    let after = [
+        Line::TooLarge,
+        Line::ClaimsJson,
+        Line::ClaimsShape,
+        Line::Method,
+        Line::Url,
+        Line::TokenHash,
+        Line::TooOld,
+        Line::TooFarAhead,
+        Line::Jti,
+        Line::FreshNonce,
+        Line::Replay,
+        Line::CacheFull,
+        Line::Body,
+    ];
+    assert!(!is_signed(dpop::Error::UnusableStoredKey));
+    assert!(before.iter().all(|&line| !is_signed(line.into())));
+    assert!(after.iter().all(|&line| is_signed(line.into())));
 }
 
 #[test]

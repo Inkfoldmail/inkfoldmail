@@ -211,8 +211,7 @@ fn a_start_that_fails_ends_by_itself() {
     first.still_runs();
 }
 
-/// Test 4. The first thread is that of the test program, which was there before `confine`: the real one has one thread
-/// then (SCR-074, step 4).
+/// Test 4. The first thread is that of the test program, which was there before `confine`: it is taken in too.
 #[test]
 fn every_thread_is_confined_and_has_no_capability() {
     let place = Place::new();
@@ -231,9 +230,6 @@ fn every_thread_is_confined_and_has_no_capability() {
             let line = status.lines().find_map(|line| line.strip_prefix(name));
             line.unwrap().trim_start_matches(':').trim().to_owned()
         };
-        if field("Pid") == first.to_string() && field("Seccomp") == "0" {
-            continue;
-        }
         assert_eq!(field("Seccomp"), "2");
         assert_eq!(field("NoNewPrivs"), "1");
         for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
@@ -241,8 +237,8 @@ fn every_thread_is_confined_and_has_no_capability() {
         }
         confined += 1;
     }
-    // The service, the log and the message.
-    assert_eq!(confined, 3);
+    // The harness, the service, the log and the message.
+    assert_eq!(confined, 4);
     service.still_runs();
 }
 

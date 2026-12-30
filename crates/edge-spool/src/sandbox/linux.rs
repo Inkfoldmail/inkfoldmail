@@ -1,14 +1,17 @@
 //! The view and the list of calls.
 
+use std::collections::BTreeMap;
+use std::io;
+
 use landlock::{
     ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, LandlockStatus, NetPort,
-    PathBeneath, PathFd, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError, RulesetStatus,
-    Scope, make_bitflags,
+    PathBeneath, PathFd, RestrictSelfAttr, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError,
+    RulesetStatus, Scope, make_bitflags,
 };
 use libc::{c_int, c_long};
 use seccompiler::{
     BpfProgram, SeccompAction, SeccompCmpArgLen, SeccompCmpOp, SeccompCondition, SeccompFilter,
-    SeccompRule, TargetArch, apply_filter,
+    SeccompRule, TargetArch, apply_filter_all_threads,
 };
 
 use super::{Abi, Refused, View};
@@ -16,9 +19,11 @@ use super::{Abi, Refused, View};
 /// Below this the process does not start. Each process names its own: it is 1, and 2 for one that moves files between
 /// directories, as the spool does from `tmp` to `ready`. Landlock 1 refuses every such move.
 pub const FLOOR: ABI = ABI::V2;
+/// The newest version that the crate knows.
+const NEWEST: ABI = ABI::V10;
 
 /// The rights in the root of the spool. `Refer` is the move, and no other path has it.
-const SPOOL: BitFlags<AccessFs> =
+pub const SPOOL: BitFlags<AccessFs> =
     make_bitflags!(AccessFs::{ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile | Refer});
 /// The same without the move: the file there is replaced by one beside it.
 const ROUTES: BitFlags<AccessFs> =
@@ -26,15 +31,35 @@ const ROUTES: BitFlags<AccessFs> =
 /// The lock on the directory, a dead socket that goes, and the new one.
 const SOCKET: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ReadDir | RemoveFile | MakeSock});
 
-/// `unlisted` is what a call that is not in [`CALLS`] meets. Only a test chooses it.
-pub fn confine(view: &View<'_>, unlisted: SeccompAction) -> Result<Abi, Refused> {
-    let abi = restrict(view)?;
-    let filter = filter(unlisted).ok_or(Refused::NoFilter)?;
-    apply_filter(&filter).map_err(|_| Refused::NoFilter)?;
+/// Whether this `/proc/self/status` shows one thread. One that cannot be read does not.
+pub fn one_thread(status: io::Result<String>) -> bool {
+    status.is_ok_and(|status| {
+        let mut lines = status.lines();
+        let threads = lines.find_map(|line| line.strip_prefix("Threads:"));
+        threads.is_some_and(|threads| threads.trim() == "1")
+    })
+}
+
+/// `spool` is the rights in the root of the spool, and `unlisted` what a call that is not in [`CALLS`] meets. Only a
+/// test chooses them. Only a test comes here with a second thread too: its harness has one.
+pub fn confine(
+    view: &View<'_>,
+    spool: BitFlags<AccessFs>,
+    unlisted: SeccompAction,
+) -> Result<Abi, Refused> {
+    let abi = restrict(view, spool)?;
+    // Of two filters the stricter answer counts. The second lets these calls pass, so the first decides them.
+    for call in UNKNOWN {
+        let answer = SeccompAction::Errno(libc::ENOSYS.cast_unsigned());
+        let only = Rules::from([(*call, Vec::new())]);
+        apply(only, SeccompAction::Allow, answer).ok_or(Refused::NoFilter)?;
+    }
+    let calls = calls().ok_or(Refused::NoFilter)?;
+    apply(calls, unlisted, SeccompAction::Allow).ok_or(Refused::NoFilter)?;
     Ok(abi)
 }
 
-fn restrict(view: &View<'_>) -> Result<Abi, Refused> {
+fn restrict(view: &View<'_>, spool_rights: BitFlags<AccessFs>) -> Result<Abi, Refused> {
     let ruleset = handled().map_err(|_| Refused::NoLandlock)?;
     let open = |path| PathFd::new(path).map_err(|_| Refused::PathMissing);
     let (spool, routes, socket) = (open(view.spool)?, open(view.routes)?, open(view.socket)?);
@@ -43,7 +68,7 @@ fn restrict(view: &View<'_>) -> Result<Abi, Refused> {
     let hard = CompatLevel::HardRequirement;
     let status = ruleset.create().and_then(|rules| {
         let rules = rules
-            .add_rule(PathBeneath::new(spool, SPOOL).set_compatibility(hard))?
+            .add_rule(PathBeneath::new(spool, spool_rights).set_compatibility(hard))?
             .add_rule(PathBeneath::new(routes, ROUTES).set_compatibility(hard))?
             .add_rule(PathBeneath::new(socket, SOCKET).set_compatibility(hard))?
             .add_rule(NetPort::new(view.vault_port, AccessNet::ConnectTcp))?;
@@ -51,7 +76,11 @@ fn restrict(view: &View<'_>) -> Result<Abi, Refused> {
             Some(keyd) => rules.add_rule(PathBeneath::new(keyd, AccessFs::ResolveUnix))?,
             None => rules,
         };
-        rules.restrict_self()
+        // A second wall for a second thread, where the kernel has it (ABI 8).
+        rules
+            .set_compatibility(CompatLevel::BestEffort)
+            .all_threads(true)?
+            .restrict_self()
     });
     let status = status.map_err(|_| Refused::NotInForce)?;
     if status.ruleset == RulesetStatus::NotEnforced || !status.no_new_privs {
@@ -69,9 +98,9 @@ fn handled() -> Result<Ruleset, RulesetError> {
         .handle_access(AccessFs::from_all(FLOOR))?
         // From here on as much as the kernel has. `Abi::log` tells what it has not.
         .set_compatibility(CompatLevel::BestEffort)
-        .handle_access(AccessFs::from_all(ABI::V9))?
-        .handle_access(AccessNet::from_all(ABI::V4))?
-        .scope(Scope::from_all(ABI::V6))
+        .handle_access(AccessFs::from_all(NEWEST))?
+        .handle_access(AccessNet::from_all(NEWEST))?
+        .scope(Scope::from_all(NEWEST))
 }
 
 /// The version, if it is not below [`FLOOR`].
@@ -94,6 +123,15 @@ const WHOLE: c_int = -1;
 const KIND: c_int = 0xf;
 /// `libc` gives it another type for each C library.
 const FIONBIO: c_int = 0x5421;
+/// The bits of a mode that lend a file's user or group to who runs it, and the sticky one.
+const SPECIAL: c_int = 0o7000;
+
+/// The calls that are answered as by a kernel that has not got them. glibc then starts a thread with `clone`, whose
+/// flags the filter can read (SCR-075, decision 5).
+pub const UNKNOWN: &[c_long] = &[
+    #[cfg(target_env = "gnu")]
+    libc::SYS_clone3,
+];
 
 /// The calls that the process makes once it is confined, by name, and who needs each. Any other ends it.
 ///
@@ -109,16 +147,13 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_bind, ANY),
     // The allocator.
     (libc::SYS_brk, ANY),
-    // `socket`: the mode of the socket.
+    // `socket::bind`: `0666` for the new socket. Landlock does not look at modes.
     #[cfg(target_arch = "x86_64")]
-    (libc::SYS_chmod, ANY),
+    (libc::SYS_chmod, &[&[(1, SPECIAL, 0)]]),
     // The clocks, where the kernel cannot answer without a call.
     (libc::SYS_clock_gettime, ANY),
     // `receive`, `port`, the log: a thread, and never a process.
     (libc::SYS_clone, &[&[(0, libc::CLONE_THREAD, libc::CLONE_THREAD)]]),
-    // glibc starts a thread with it. A filter cannot read its flags, so in these builds a process could be started.
-    #[cfg(target_env = "gnu")]
-    (libc::SYS_clone3, ANY),
     (libc::SYS_close, ANY),
     // `attempts`: the vault, and `edge-keyd`.
     (libc::SYS_connect, ANY),
@@ -133,9 +168,9 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // The end of a thread, and of the process.
     (libc::SYS_exit, ANY),
     (libc::SYS_exit_group, ANY),
-    // `socket`: the mode of the socket.
+    // `socket::bind`: `chmod`, which this processor has not.
     #[cfg(target_arch = "aarch64")]
-    (libc::SYS_fchmodat, ANY),
+    (libc::SYS_fchmodat, &[&[(2, SPECIAL, 0)]]),
     // tokio's driver, which copies its descriptor, and musl's `open`.
     (libc::SYS_fcntl, &[
         &[(1, WHOLE, libc::F_DUPFD_CLOEXEC)],
@@ -170,8 +205,9 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_lstat, ANY),
     // The allocator, and the stack of a thread.
     (libc::SYS_madvise, ANY),
-    (libc::SYS_mmap, ANY),
-    (libc::SYS_mprotect, ANY),
+    // Never memory that can be run.
+    (libc::SYS_mmap, &[&[(2, libc::PROT_EXEC, 0)]]),
+    (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
     // `lstat`, which this processor has not.
@@ -230,18 +266,24 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_write, ANY),
 ];
 
-/// `None` for a processor that `seccompiler` does not know, or a table that is wrong.
-fn filter(unlisted: SeccompAction) -> Option<BpfProgram> {
-    let rules = CALLS
-        .iter()
-        .map(|(call, ways)| {
-            let ways: Option<Vec<_>> = ways.iter().map(|way| rule(way)).collect();
-            Some((*call, ways?))
-        })
-        .collect::<Option<_>>()?;
+type Rules = BTreeMap<c_long, Vec<SeccompRule>>;
+
+/// [`CALLS`], and [`UNKNOWN`], which the filter before has answered. `None` if the table is wrong.
+fn calls() -> Option<Rules> {
+    let rules = CALLS.iter().map(|(call, ways)| {
+        let ways: Option<Vec<_>> = ways.iter().map(|way| rule(way)).collect();
+        Some((*call, ways?))
+    });
+    let unknown = UNKNOWN.iter().map(|call| Some((*call, Vec::new())));
+    rules.chain(unknown).collect()
+}
+
+/// For every thread there is. `None` if the kernel refuses, or for a processor that `seccompiler` does not know.
+fn apply(rules: Rules, others: SeccompAction, these: SeccompAction) -> Option<()> {
     let processor = TargetArch::try_from(std::env::consts::ARCH).ok()?;
-    let filter = SeccompFilter::new(rules, unlisted, SeccompAction::Allow, processor).ok()?;
-    filter.try_into().ok()
+    let filter = SeccompFilter::new(rules, others, these, processor).ok()?;
+    let filter: BpfProgram = filter.try_into().ok()?;
+    apply_filter_all_threads(&filter).ok()
 }
 
 fn rule(way: Way) -> Option<SeccompRule> {

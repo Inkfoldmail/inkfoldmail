@@ -16,6 +16,12 @@ landlock = { version = "0.4.8", default-features = false }
 libc = { version = "0.2.192", default-features = false }
 seccompiler = { version = "0.5.0", default-features = false }
 
+# Card T28a: the tests of the sandbox that need a process with one thread. The harness of the others has two.
+[[test]]
+name = "one_thread"
+path = "src/one_thread.rs"
+harness = false
+
 [dev-dependencies]
 tokio = { version = "1.55.1", default-features = false, features = ["rt-multi-thread", "test-util"] }
 

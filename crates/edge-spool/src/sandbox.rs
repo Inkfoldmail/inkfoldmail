@@ -27,7 +27,7 @@ pub struct View<'a> {
 
 /// The version of Landlock that the kernel has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Abi(i32);
+pub struct Abi(pub i32);
 
 impl Abi {
     /// Logs the version and what Landlock does not enforce below a later one (SCR-075, decision 7). For the first
@@ -60,6 +60,7 @@ impl Abi {
 /// Why the process must not start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
+    SecondThread,
     NoLandlock,
     NotInForce,
     PathMissing,
@@ -70,6 +71,9 @@ impl Refused {
     /// The one line for the operator. The log has not started yet, so the caller writes it (SCR-074, step 4).
     pub const fn line(self) -> &'static str {
         match self {
+            Self::SecondThread => {
+                "refusing to start: /proc does not show a process with one thread"
+            }
             Self::NoLandlock => "refusing to start: this needs Landlock ABI 2 (Linux 5.19)",
             Self::NotInForce => "refusing to start: Landlock is not in force",
             Self::PathMissing => "refusing to start: a path of the sandbox is missing",
@@ -78,11 +82,14 @@ impl Refused {
     }
 }
 
-/// Confines the calling thread and every thread that it starts later, for ever. So it is called while there is no
-/// other. After a refusal the process has to end: it can be confined in part.
+/// Confines the process for ever. With more than one thread it refuses, because Landlock takes in the others only from
+/// ABI 8 on. After a refusal the process has to end: it can be confined in part.
 #[cfg(target_os = "linux")]
 pub fn confine(view: &View<'_>) -> Result<Abi, Refused> {
-    linux::confine(view, seccompiler::SeccompAction::KillProcess)
+    if !linux::one_thread(std::fs::read_to_string("/proc/self/status")) {
+        return Err(Refused::SecondThread);
+    }
+    linux::confine(view, linux::SPOOL, seccompiler::SeccompAction::KillProcess)
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -91,11 +98,7 @@ pub fn confine(_view: &View<'_>) -> Result<Abi, Refused> {
 }
 
 #[cfg(target_os = "linux")]
-mod linux;
-
-#[cfg(test)]
-#[cfg(target_os = "linux")]
-mod tests;
+pub mod linux;
 
 #[cfg(all(test, not(target_os = "linux")))]
 #[test]

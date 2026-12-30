@@ -17,8 +17,8 @@ use std::{env, thread};
 use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetCreatedAttr};
 use seccompiler::SeccompAction;
 
-use super::linux::{self, FLOOR};
-use super::{Abi, Refused, View};
+use crate::sandbox::linux::{self, FLOOR, SPOOL};
+use crate::sandbox::{Abi, Refused, View};
 
 mod attempts;
 mod starts;
@@ -37,6 +37,8 @@ const PORT: &str = "T28A_PORT";
 const FREE: &str = "T28A_FREE";
 /// Its view has the directory of `edge-keyd`.
 const KEYD: &str = "T28A_KEYD";
+/// Its view has not the right to move files between directories.
+const STAY: &str = "T28A_STAY";
 /// With this, a call that is not on the list is allowed, and the kernel logs it. For whoever changes the list.
 const TRACE: &str = "T28A_TRACE";
 
@@ -79,11 +81,22 @@ fn confine(place: &Place) -> Option<Abi> {
         keyd: env::var_os(KEYD).is_some().then_some(&*keyd),
         vault_port: port(),
     };
-    Some(if env::var_os(TRACE).is_some() {
-        linux::confine(&view, SeccompAction::Log).unwrap()
+    let mut spool = SPOOL;
+    if env::var_os(STAY).is_some() {
+        spool.remove(AccessFs::Refer);
+    }
+    let unlisted = if env::var_os(TRACE).is_some() {
+        SeccompAction::Log
     } else {
-        super::confine(&view).unwrap()
-    })
+        SeccompAction::KillProcess
+    };
+    Some(linux::confine(&view, spool, unlisted).unwrap())
+}
+
+/// As `edge-spool` does it, but for the count of threads: the harness has a second one. `one_thread.rs` has
+/// none.
+fn confine_as_it_is(view: &View<'_>) -> Result<Abi, Refused> {
+    linux::confine(view, SPOOL, SeccompAction::KillProcess)
 }
 
 fn port() -> u16 {

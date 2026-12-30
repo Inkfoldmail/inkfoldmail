@@ -6,6 +6,7 @@ use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
 use std::os::linux::net::SocketAddrExt;
 use std::os::unix::fs::{OpenOptionsExt, symlink};
 use std::os::unix::net::{SocketAddr, UnixDatagram, UnixListener, UnixStream};
+use std::sync::mpsc;
 
 use super::*;
 
@@ -110,14 +111,43 @@ fn attempt(what: &str, place: &Place) -> Attempt {
         "make a directory in the spool" => did(|| fs::create_dir(ready)),
         "link a file into the spool" => did(|| fs::hard_link(outside, ready)),
         "link a record to the routes" => did(|| fs::hard_link(stored, in_routes)),
+        "link a record inside the spool" => did(|| fs::hard_link(stored, ready)),
         "make a symbolic link" => did(|| symlink("nothing", ready)),
         "command a device" => did(|| {
             // It answers by `ioctl`.
             let _is_one = io::stdin().is_terminal();
             Ok(())
         }),
+        other => attempt_on_modes_and_threads(other, stored, outside),
+    }
+}
+
+fn attempt_on_modes_and_threads(what: &str, stored: PathBuf, outside: PathBuf) -> Attempt {
+    let mode = |mode| did(move || fs::set_permissions(stored, Permissions::from_mode(mode)));
+    match what {
+        "set the mode of a file" => mode(0o666),
+        "set the set-user-id bit" => mode(0o4666),
+        "set the set-group-id bit" => mode(0o2666),
+        "set the sticky bit" => mode(0o1666),
+        "read outside on an earlier thread" => earlier(|| fs::read(outside)),
+        "make a udp socket on an earlier thread" => {
+            earlier(|| UdpSocket::bind((Ipv4Addr::LOCALHOST, 0)))
+        }
         other => panic!("{other}"),
     }
+}
+
+/// The attempt is made on a thread that runs before the program confines itself.
+fn earlier<T: 'static>(call: impl FnOnce() -> io::Result<T> + Send + 'static) -> Attempt {
+    let (go, wait) = mpsc::channel();
+    let thread = thread::spawn(move || {
+        wait.recv().unwrap();
+        call().map(drop)
+    });
+    Box::new(move || {
+        go.send(()).unwrap();
+        thread.join().unwrap()
+    })
 }
 
 /// Twice, as SCR-088, decision 7, has it: a new file, its mode, the move over the old one, and the directory.
@@ -190,6 +220,7 @@ fn what_the_work_needs_is_done() {
         "write a record",
         "replace the routes",
         "connect to the vault",
+        "set the mode of a file",
     ] {
         assert_eq!(outcome(what, &[]), "done", "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
@@ -214,7 +245,16 @@ fn a_path_outside_the_view_is_refused() {
     }
 }
 
-/// The right to move is on the spool alone (SCR-099, proposed). `EXDEV` is also the answer to a move between file
+/// The red case of SCR-099, test 2: without the right to move, no record gets from `tmp` to `ready`.
+#[test]
+fn a_record_is_not_published_without_the_right_to_move() {
+    assert_eq!(outcome("publish a record", &[STAY]), EXDEV);
+    assert_eq!(outcome("publish a record", &[STAY, FREE]), "done");
+    // Nothing else is missing.
+    assert_eq!(outcome("write a record", &[STAY]), "done");
+}
+
+/// The right to move is on the spool alone (SCR-099). `EXDEV` is also the answer to a move between file
 /// systems, so each is done here without the sandbox too.
 #[test]
 fn no_file_moves_out_of_the_spool_or_into_it() {
@@ -236,8 +276,14 @@ fn no_file_moves_out_of_the_spool_or_into_it() {
 /// The wall is the filter: the process ends, where Landlock would answer with an error.
 #[test]
 fn a_hard_link_is_held_by_the_filter() {
-    for what in ["link a file into the spool", "link a record to the routes"] {
+    for what in [
+        "link a file into the spool",
+        "link a record to the routes",
+        // Here the view has every right that a link needs (SCR-099, test 3).
+        "link a record inside the spool",
+    ] {
         assert_eq!(outcome(what, &[]), "ended", "{what}");
+        println!("the filter held: {what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
     }
 }
@@ -250,6 +296,7 @@ fn what_a_later_landlock_refuses() {
         ("empty a record", 3, EACCES),
         ("connect to another port", 4, EACCES),
         ("connect to an abstract socket", 6, EPERM),
+        ("read outside on an earlier thread", 8, EACCES),
         ("connect to a foreign socket", 9, EACCES),
         // No rule for it in this view.
         ("connect to keyd", 9, EACCES),
@@ -272,6 +319,10 @@ fn a_call_that_is_not_on_the_list_ends_the_process() {
         "run a program",
         "signal another process",
         "make a udp socket",
+        "make a udp socket on an earlier thread",
+        "set the set-user-id bit",
+        "set the set-group-id bit",
+        "set the sticky bit",
         "make a unix datagram socket",
         "listen on tcp",
         "cut a record",

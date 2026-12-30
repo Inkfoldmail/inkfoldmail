@@ -6,21 +6,21 @@
 - Spec sections changed: B3.1 (one cell); B4 (one cell); B5.3 (when `Accepted` and `Lost` are said, in the text of SCR-005); B5.4 ("Delivery", as SCR-005 leaves it); B7 (one sentence); B2.3 (the row that SCR-005 adds)
 - Accepted requests changed: SCR-005, section 1 (what `Lost` covers, and the "three times"), section 3 (code 8), section 4 ("Taking a message"), section 5 (the line before the final dot, and recipients inside the install), section 9 (two limits), rows E1 and E3 of its table, its test 15, and its changes 1, 5 and 6. Each is quoted under "Changes"
 - Protected parts touched (B0.9): "the spool write order and EVP semantics (B5.3)", because this request changes when `Accepted` and `Lost` are said; and "protocol compatibility rules (B7)", as SCR-044 touched them for the spool file. No frame, no invariant and nothing in `edge-spool` changes
-- Human review needed: the CTO. The Fable 5.2 check of head `75cb891` is on pull request 165; the rulings of 2026-12-29 are worked in, and the CTO accepts after a delta check. The CEO is told of O2 before it is ruled. The checksums are a hash without a key, to find damage only: **not reviewed by a cryptographer** (B6.9, owed before real mail)
+- Human review needed: the CTO. The Fable 5.2 check of head `75cb891` is on pull request 165; its delta check of head `39ef81e` too; the rulings of 2026-12-29 on both are worked in, and the CTO accepts. The CEO is told of O2 before it is ruled. The checksums are a hash without a key, to find damage only: **not reviewed by a cryptographer** (B6.9, owed before real mail)
 - Sources: `spec/SPEC.md` B0.9, B1.2, B2.3, B3.1, B4, B5.3, B5.4, B7; SCR-005 (accepted), sections 1, 4, 5, 8, 9; SCR-037, SCR-042, SCR-044, SCR-050 (accepted); card T23. **Not on `main`, and named so where used:** SCR-090 (accepted, branch `167-spool-sync-tmp` at `c8657e1`, pull request 141); card T23c as built (`queue.rs` and `plan/status/T23c.md`, pull request 151 at `e00a487`). Line numbers are those of `main` at `431bd9d`
 
 *Worked out* is a sum or a step of logic. *Judgment* has no source. *Not known* means that no text read here says it. *By script* means a short script outside the repository. It has a BLAKE3 of its own, which was first checked against the last 32 bytes of the spool's fuzz seed `list-of-2`.
 
 ## Summary
 
-SCR-005 says what `edge-out` keeps across a restart, and in which order it becomes safe. It gives no bytes, and card T23d is held for them. This request fixes four files: the **store file** (the store's name), the **parcel** (the sealed message, unchanged), the **journal** (a head and lines of one length, one line for each fact) and the **mark** (the time at which damage was found). It says which sync comes before which answer and what a start does with each file. The CTO ruled nine of the ten points that were open (O1, O3 to O10); the rulings are at the end. O2, a delivery id for recipients inside the install, is taken out and stays open: version 1 stores none.
+SCR-005 says what `edge-out` keeps across a restart, and in which order it becomes safe. It gives no bytes, and card T23d is held for them. This request fixes four files: the **store file** (the store's name), the **parcel** (the sealed message, unchanged), the **journal** (a head and lines of one length, one line for each fact) and the **mark** (the time at which damage was found). It says which sync comes before which answer and what a start does with each file. The CTO ruled O1 and O3 to O17; the rulings are at the end. O2, a delivery id for recipients inside the install, is taken out and stays open: version 1 stores none.
 
 ## What must be stored, and why
 
 | What | Asked for by | Where it is |
 |---|---|---|
 | The store's 16 random bytes | SCR-005, section 8: "a file with 16 random bytes, made with the store" | Store file |
-| The highest number | SCR-005, section 8 (`OutStore.accepted`) | The names of the journals. Nowhere else. **A journal counts only after step 8 of section 3 has returned,** or, at a start, after step 7 of section 4 |
+| The highest number | SCR-005, section 8 (`OutStore.accepted`) | The names of the journals **and the marks**: it is the highest of both. Nowhere else. **A journal or a mark counts only after step 8 of section 3 has returned,** or, at a start, after step 7 of section 4 |
 | Number, account, submission id | SCR-005, section 1, also in the *name*: "The id survives damage inside the file" | Name and head |
 | Key id, size, number of recipients | SCR-005, section 1 | Head |
 | When it was accepted | `Queue`: "Every time is an age: the time since the message was accepted"; the daily count of section 9 | Head |
@@ -176,7 +176,7 @@ In this order. **Until step 4 nothing is changed.**
 
 1. Lock the directory. **If `tmp/store` is there: the error "the store was not finished",** whatever else is there. Then read `store`. **Missing: the error "no store". Damaged, or another `ver`: an error of its own.** None of these makes a new store (SCR-005, section 8) or changes a file. The way out of the first is the call that makes a store (section 3).
 2. `tmp` and `ready` are there and on one file system; else an error.
-3. List `ready` and `tmp`. **The store does not open** if one of them cannot be listed, or both together have more entries than the caller's bound (section 6). Nor does it open if `ready` has an entry of another form or that is no regular file, two different ids with one number, or one id with two numbers (SCR-005, section 1). Nor if a mark, **or a journal that has no mark,** has the right magic and another `ver` (O6), or the disk reports an error when it is read (O5). These five bytes are looked at here, before anything is changed. **A journal with a mark is not looked at.**
+3. List `ready` and `tmp`. **The store does not open** if one of them cannot be listed, or both together have more entries than the caller's bound (section 6). Nor does it open if `ready` has an entry of another form or that is no regular file, two different ids with one number, or one id with two numbers (SCR-005, section 1). Nor if a mark, **or a journal that has no mark,** has the right magic and another `ver` (O6), or the disk reports an error when it is read (O5). These five bytes are looked at here, before anything is changed. **Two journals are not looked at: one that has a mark, and one whose name is also in `tmp`,** since step 4 takes it back unread. It was never accepted.
 4. In `tmp`, for each regular file with the name of a submission (section 1):
    - **a parcel or a journal: if `ready` has the same name, delete it there first and sync `ready`;** then delete it in `tmp`;
    - **a mark: delete it in `tmp` only.** A mark in `ready` is never taken back.
@@ -188,8 +188,8 @@ In this order. **Until step 4 nothing is changed.**
 5. Each mark is read, and a damaged one is replaced (below). Each journal without a mark is read, by the table below. A damaged one gets a mark.
 6. For each parcel, look at the exact names of its journal and its mark. *The look, and not the list:* a list that missed a name would delete an accepted message.
    - Its submission is ended or marked: the parcel is deleted. If it is ended, its journal is synced first (section 3).
-   - Neither a journal nor a mark, and its number is above that of every journal: it is deleted. It was never accepted.
-   - Neither, and its number is not above every journal's: its journal is gone. **It gets a mark, so the answer is `Lost`** (O10), and then it is deleted.
+   - Neither a journal nor a mark, and its number is above that of every journal and every mark: it is deleted. It was never accepted.
+   - Neither, and its number is not above all of these: its journal is gone. **It gets a mark, so the answer is `Lost`** (O10), and then it is deleted.
 7. Count bytes and entries. Sync the root, `tmp` and `ready`, always. **Before that has returned, nothing is answered, no number is given out and no body is taken.** The root is in it because a power cut while the store was made can leave the name `store` without a sync that holds it.
 
 **An error in steps 4 to 7 keeps the store closed:** a deletion, a cut, a mark or a sync that fails, or a disk error while a journal or a mark is read. By then `tmp` can be cleaned, and nothing that was accepted is changed. The next start does the same again.
@@ -201,7 +201,7 @@ A start does not read the parcels, which can be 2 GiB. A parcel is checked when 
 | Found | Result |
 |---|---|
 | An error of the disk | says nothing about the file: the store does not open, and the operator is told which file (O5) |
-| Shorter than 162 bytes, or longer than 3,394,618 (13,208 lines, section 6) | damaged |
+| Shorter than 162 bytes, or longer than 4,210,850 (16,384 lines, section 6) | damaged |
 | A wrong magic | damaged |
 | Another `ver` | unknown version: found in step 3 already, so the store does not open and no file is changed, and the operator is told which file (O6) |
 | A wrong `H0`, or a field that the head's table refuses | damaged |
@@ -211,7 +211,7 @@ A start does not read the parcels, which can be 2 GiB. A parcel is checked when 
 
 *The order:* after a line 7, 8 or 9 only one line 10 may come, and it comes nowhere else. **The next line after a line 11 is a line 1** with a result for each recipient that it names; it can have results for others, whom the server refused before the dot. A caller that finds the parcel damaged while a line 11 is open writes this line 1 first, and then line 9.
 
-**The `Budget`.** One for each file, made by the store from the length of the file, and never more than the largest that the file may have: 53, 45 or 3,394,618 bytes. That is how the start of `inkfold-spool` makes the one for a list (`settle` in `lib.rs`). A journal is charged 162 bytes before its head is read, and 257 before each line. One line is held at a time. A budget that is used up is an error of its own, says nothing about the file, and keeps the store closed. *Worked out:* it cannot come from a file whose length was judged first. A parcel is bounded by the `size` in its head.
+**The `Budget`.** One for each file, made by the store from the length of the file, and never more than the largest that the file may have: 53, 45 or 4,210,850 bytes. That is how the start of `inkfold-spool` makes the one for a list (`settle` in `lib.rs`). A journal is charged 162 bytes before its head is read, and 257 before each line. One line is held at a time. A budget that is used up is an error of its own, says nothing about the file, and keeps the store closed. *Worked out:* it cannot come from a file whose length was judged first. A parcel is bounded by the `size` in its head.
 
 **Cutting a torn line loses nothing that anybody was told:** every answer and every next step waits for the sync of its line. If the cut is broken off, the next start cuts again.
 
@@ -222,8 +222,9 @@ A start does not read the parcels, which can be 2 GiB. A parcel is checked when 
 **The operator's mark for one journal.** With O5 and O6, one file keeps the store closed. The way out short of a new store:
 
 - With the store closed, the operator names one submission, as the alert gives it. The call takes the lock and refuses if `tmp/store` is there or `store` cannot be read. It deletes a mark of this name in `tmp`, if one is there, and gives the submission a mark by steps 5 to 8, with the present time. If there is a mark in `ready` already (one with another `ver`, or one that the disk cannot read), it is replaced as a damaged one is. No other file is changed.
-- It refuses a submission of which `ready` has no journal and no mark, and a journal without a mark that reads without a fault, so that a wrong name costs nothing.
-- From then on the journal is not looked at in step 3 and not read, and the answer for its id is `Lost`. *What it loses:* every result in that journal. The member sees "unknown" for the whole message, also if it was delivered. If the journal was still under both names, `Lost` is said of a message that was never accepted.
+- It refuses a submission of which `ready` has no journal and no mark, and a journal without a mark that reads without a fault, so that a wrong name costs nothing. It also refuses a journal whose name is in `tmp` too: that one does not keep the store closed, and the next start takes it back.
+- From then on the journal is not looked at in step 3 and not read, and the answer for its id is `Lost`. *What it loses:* every result in that journal. The member sees "unknown" for the whole message, also if it was delivered. A journal that is in `ready` only counts as accepted here, as at every start, also if a power cut came before step 8 had returned.
+- **The mark can outlive its journal, and its number is not used again,** because marks count for the highest number.
 - The command around this call is T24f's. The other causes of step 3 (a name of another form, two ids with one number, one id with two numbers) cannot be given to an id. For them SCR-005, section 1, stays: the store stops.
 
 ### 5. The end of a file
@@ -231,8 +232,8 @@ A start does not read the parcels, which can be 2 GiB. A parcel is checked when 
 | File | Until |
 |---|---|
 | Parcel | its submission has a line 7, 8 or 9, or a mark, also if the journal has only the mark |
-| Journal | **all** of: line 10; the key's end; two days since "accepted at"; its number is not the highest; its parcel is removed and that removal is synced (else a parcel that comes back would be read as O10) |
-| Damaged journal and its mark | **all** of: `OutDone` heard since the last start; 21 days (1,814,400 s) since the time in the mark; its number is not the highest |
+| Journal | **all** of: line 10; the key's end; two days since "accepted at"; its number is not the highest of the journals and marks; its parcel is removed and that removal is synced (else a parcel that comes back would be read as O10) |
+| Damaged journal and its mark | **all** of: `OutDone` heard since the last start; 21 days (1,814,400 s) since the time in the mark; its number is not the highest, reckoned in the same way |
 
 These are the times of SCR-005, section 1. A key ends 21 days after its issue, so a message sealed to a key a few days old has a journal for less than 21 days after it was accepted. One that waits for `OutDone` stays longer.
 
@@ -242,7 +243,7 @@ A removed file is not an erased one: whether its bytes can still be found on the
 
 ### 6. Limits
 
-**The reader's bound is fixed here and is no value of the caller: 13,208 lines, so 3,394,618 bytes.** A longer journal is damaged. *Worked out:* 100 recipients in 100 domains with 65 attempts each (card T23, the walk) are 13,000 lines 1 and 11. Two notices need 4 lines, 100 bounces 200, the end and line 10 two more: 13,206. The two that are left are for a clock that was set back. A program with a lower bound would mark a longer journal, for good. So a higher bound needs a new `ver`, as a new kind of line does.
+**The reader's bound is fixed here and is no value of the caller: 16,384 lines, so 162 + 257 × 16,384 = 4,210,850 bytes** (O11). A longer journal is damaged. *Worked out:* 100 recipients in 100 domains with 65 attempts each (card T23, the walk) are 13,000 lines 1 and 11. Two notices need 4 lines, 100 bounces 200, the end and line 10 two more: 13,206. The 3,178 that are left are for a clock that is set back, which nothing else bounds, and so that a later release need not raise the number. A program with a lower bound would mark a longer journal, for good. So a higher bound needs a new `ver`, as a new kind of line does.
 
 **The last three places are kept** for a line 1, an end and line 10. When only they are left, `append` takes nothing else, and the caller ends the message: with `Lost`, unless `step` already knows the end.
 
@@ -252,7 +253,7 @@ The caller gives these limits:
 |---|---|
 | The bytes of all parcels, the bytes of one account's, the journals of one account without a line 10 (all in SCR-005, section 9) | a new submission is refused with `Later` |
 | The bytes of all journals | the same |
-| A number of lines of one journal, not above 13,208 | appends stop as at the fixed bound, with the same three places kept. It never makes a journal damaged |
+| A number of lines of one journal, not above 16,384 | appends stop as at the fixed bound, with the same three places kept. It never makes a journal damaged |
 | The entries of `ready` and `tmp` together | the same as for bytes. Each submission is reckoned with three entries, so the store does not reach the bound by its own work. A start that finds more does not open and changes nothing; with a higher value it opens |
 
 Parcels are counted by the `size` of the `Submit` before the first piece is written. At a limit for bytes or entries the store refuses a new submission and nothing else. **A line for a submission that was accepted is never refused for a limit of bytes.**
@@ -327,7 +328,7 @@ A store file with the name `e0…ef`: `56 4f 53 31 01`, `e0…ef`, then `2d966cc
 - **Now** (the same line): "**The journal in `ready` is the moment of acceptance.**"
 - **Proposed:** "**The journal in `ready`, and no longer in `tmp`, is the moment of acceptance.** A start that finds a file under both names deletes it in `ready`, syncs `ready`, and then deletes it in `tmp`."
 - **Now** (the same line): "At a start a parcel without a journal is deleted, and so is all of `tmp`."
-- **Proposed:** "At a start every file in `tmp` that has the name of a submission is deleted. Anything else in `tmp` is left, counted and reported, and an unfinished store file keeps the store closed. A parcel without a journal or a mark is deleted if its number is above that of every journal. Else its journal is gone: it gets a mark, and the answer is `Lost`."
+- **Proposed:** "At a start every file in `tmp` that has the name of a submission is deleted. Anything else in `tmp` is left, counted and reported, and an unfinished store file keeps the store closed. A parcel without a journal or a mark is deleted if its number is above that of every journal and every mark. Else its journal is gone: it gets a mark, and the answer is `Lost`."
 - **Why:** sections 3 and 4 above; O8; O10.
 
 ### Change 2: B5.4, "Delivery", added behind the text of SCR-005, change 1
@@ -335,14 +336,14 @@ A store file with the name `e0…ef`: `56 4f 53 31 01`, `e0…ef`, then `2d966cc
 > - The store of `edge-out` is `/var/spool/inkfoldmail-out/{store,tmp,ready}`. `store` = `"VOS1" | ver 0x01 | name | blake3`. In `ready` each submission has `<number>-<submission_id>-<account>` with `.vop` for the sealed message, unchanged, and `.voj` for the journal; `.vol` marks a journal that was found damaged. The number has 16 lower-case hexadecimal digits, the two ids have the form of the spool's names.
 > - The journal is a head of 162 bytes, `"VOJ1" | ver 0x01 | number u64 | submission_id | account | key_id | size u32 | accepted u64 | key_ends u64 | recipients u8 | blake3(sealed message) | blake3(the 130 bytes before)`, and lines of 257 bytes, `kind u8 | age u64 | delivery_id | 100 × u16 | blake3(the hash before | these 225 bytes)`. Integers are big-endian. One fact is one line. Kinds, results and refusals are those of SCR-097.
 > - `Accepted` waits for: the sealed message synced in `tmp`, renamed, `ready` synced, `tmp` synced, and then the same four for the journal. Every line is synced before anything that follows from it. A line that names the recipients of a transaction is synced before its final dot; if a start finds it without a result, they count as "no answer".
-> - A line that is not whole at the end of a journal is cut off at a start. Any other damage gives `Lost` and a mark with its time, `"VOL1" | ver 0x01 | found u64 | blake3`. So does a journal of more than 13,208 lines, and a parcel whose journal is gone.
+> - A line that is not whole at the end of a journal is cut off at a start. Any other damage gives `Lost` and a mark with its time, `"VOL1" | ver 0x01 | found u64 | blake3`. So does a journal of more than 16,384 lines, and a parcel whose journal is gone.
 > - If the disk reports an error while a journal is read at a start, or a journal has an unknown version, the store does not open. An operator's command can give that one journal a mark; the answer is then `Lost`.
 > - An unfinished store does not open. A start syncs `/var/spool/inkfoldmail-out`, `tmp` and `ready` before anything is answered.
 
 ### Change 3: B7, one sentence
 
 - **Now** (`spec/SPEC.md:992`): "Envelope and routing decoders reject unknown versions."
-- **Proposed**, after it and after what SCR-044 adds: "So does the reader of `edge-out`'s store: with an unknown version there, `edge-out` does not run and changes no file."
+- **Proposed**, after it and after what SCR-044 adds: "So does the reader of `edge-out`'s store: with an unknown version there, `edge-out` does not run and changes no file. A journal that is still in `tmp` too was never accepted; it is taken back unread."
 - **Named with it:** SCR-005, test 15 (change 9 below).
 
 ### Change 4: B2.3, the row of SCR-005, change 6
@@ -351,6 +352,7 @@ A store file with the name `e0…ef`: `56 4f 53 31 01`, `e0…ef`, then `2d966cc
 - **Proposed:** "the result and reply code for each place in the list, the delivery ids of notices, the time of each attempt, the hash of the sealed message (whether it shows two equal messages is not known before O-23 is settled), the time at which damage was found; and the store's name".
 - **B3.1, the row of `edge-out`** (SCR-005, change 5): "(ciphertext, and journals without addresses)" becomes "(ciphertext, journals without addresses, their marks and the store's name)".
 - **SCR-005, section 1** (`scr/005-outbound.md:59`), **now:** "its size, three times, its number". **Proposed:** "its size, three times (accepted, the key's end, and in a mark the time at which damage was found), the age of each attempt, its number".
+- **The same cell, now:** "The journal with the highest number always stays". **Proposed:** "The journal or the mark with the highest number always stays". The mark can outlive its journal, and its number must not be given out again.
 - **Why:** O9 (a); section 7. The ages of the attempts are times on the disk too.
 
 ### Change 5: SCR-005, section 5, the line before the final dot (O1)
@@ -365,8 +367,8 @@ A store file with the name `e0…ef`: `56 4f 53 31 01`, `e0…ef`, then `2d966cc
 ### Change 6: SCR-005, section 5, recipients inside the install (what version 1 does without, O2)
 
 - **Now** (`scr/005-outbound.md:187`): "The same rule holds for the notices after 1 and 3 days and for recipients in the install itself."
-- **Proposed:** "The same rule holds for the notices after 1 and 3 days. For recipients in the install itself it waits for open point O2 of SCR-097: until that is ruled, the journal has no delivery id for them, and a stop at the wrong moment can bring them the message a second time."
-- **Why:** version 1 stores no such id. **The price is a second copy inside the install after a stop:** the copy is made again under another id, and the vault cannot see that the two are one.
+- **Proposed:** "The same rule holds for the notices after 1 and 3 days. For recipients in the install itself it waits for open point O2 of SCR-097: until that is ruled, the journal has no delivery id for them, and each stop at the wrong moment can bring them the message once more."
+- **Why:** version 1 stores no such id. **The price is one more copy inside the install at each stop at that moment, not one in all:** a stop leaves no trace, the copy is made again under another id, and the vault cannot see that they are one.
 
 ### Change 7: SCR-005, what `Lost` covers, and two limits (O4, O10)
 
@@ -374,7 +376,7 @@ A store file with the name `e0…ef`: `56 4f 53 31 01`, `e0…ef`, then `2d966cc
 - **Proposed:** "Final. The edge took it and can no longer say what happened (damaged parcel or journal, a journal that is gone or full, or one that the operator gave up)"
 - **Section 9, two new rows** behind `:271`:
 
-> | Lines of one journal | 13,208 | SCR-097, section 6. The last three are kept for a result, the end and `OutDone`; a message that reaches them ends as `Lost` |
+> | Lines of one journal | 16,384 | SCR-097, section 6. The last three are kept for a result, the end and `OutDone`; a message that reaches them ends as `Lost` |
 > | Bytes of all journals, and entries of the store's directories | owed by the CTO | At the limit `Later` for a new submission |
 
 ### Change 8: SCR-005, section 1, a journal that cannot be read (O5)
@@ -403,11 +405,11 @@ A store file with the name `e0…ef`: `56 4f 53 31 01`, `e0…ef`, then `2d966cc
 6. SCR-005, tests 5, 6, 13 and 15 (as change 9 has it), as far as they are about files.
 7. INV-5: the budget to the byte. INV-7: a marker in each id shows in no error and no `Debug` text.
 8. **Making the store:** a power cut and an error at each step, then a start and a second call, under both rules of test 4. With `tmp/store` there the store does not open and no file changes. A start syncs the root: without that sync a test loses `store` after an `Accepted`.
-9. **The operator's mark:** a journal that the disk cannot read, one with another fifth byte, and the same two for a mark: closed; after the call open, `Lost` for this id only, every other file unchanged. The call refuses a journal that reads well.
+9. **The operator's mark:** a journal that the disk cannot read, one with another fifth byte, and the same two for a mark: closed; after the call open, `Lost` for this id only, every other file unchanged. The call refuses a journal that reads well. **And this order:** a power cut leaves the journal of number N under both names, and its fifth byte is another one. The operator's call refuses it; the start takes it back and opens; the next message takes N, and the start after that opens. Then the same with a mark of N in `ready` already (put there by the test): the start takes the journal back, the mark of N stays alone, `highest` is N, the next message takes N + 1, and the start after that opens. In neither case do two ids have one number.
 10. **A line whose sync failed,** the store opened again, a final code asked for, then a power cut: the code was not said before the journal's own sync.
 11. **A mark** of every length from 0 to 46, a mark replaced with a power cut at each step, a mark under both names: `Lost` at every start, and the journal is never read again.
-12. **The bound:** 13,208 lines are read and 13,209 are damaged. At the last three places only a line 1, an end and line 10 are taken. A lower value of the caller stops appends and marks nothing.
-13. **O10:** a parcel without a journal below another journal's number gets a mark, and one above every number is deleted. `highest` does not show a number before its step 8.
+12. **The bound:** 16,384 lines are read and 16,385 are damaged. At the last three places only a line 1, an end and line 10 are taken. A lower value of the caller stops appends and marks nothing.
+13. **O10:** a parcel without a journal below another journal's number gets a mark, and one above every number is deleted. A mark without a journal counts as a number here. `highest` does not show a number before its step 8.
 14. An error at each deletion and each sync of a start: the store stays closed.
 
 ## What this does not change
@@ -425,7 +427,7 @@ The sealed bytes and who opens them (O-23). The text of a bounce. The operator's
 - **T23c** (pull request 151): nothing. A fact for recipients inside the install comes with the ruling on O2, and T23d does not wait for it. Ages in whole seconds are the caller's, not a change of `queue.rs`.
 - **T24b** (not released): a call-back just before the final dot, which can stop the transaction. The write of line 11 may start while the body goes, as long as the dot waits for its sync.
 - **T24c** (not released): asks this store for lines 1, 3, 4 and 9 of SCR-005, section 4, and gives it the limits. `Accepted` waits for step 8. After a stop it opens the store again, or exits. **It still owes the wait after a start** (`plan/status/T23c.md:53`, pull request 151): a stop before line 11 leaves no trace, so without that wait such an attempt is made again at every start.
-- **T24d, T24f:** the caller settles an open line 11 after a start. T24f has the command around the operator's mark, and its runbook says what to do with a store that does not open. T24d, for mail inside the install, waits for O2.
+- **T24d, T24f:** the caller settles an open line 11 after a start. T24f has the command around the operator's mark, and its runbook says what to do with a store that does not open. T24d, for mail inside the install, waits for O2, and cannot yet record the success of such a copy (see there).
 - **T25:** no change. The vault sees the codes of SCR-005 and no byte of this.
 - **T42:** counts the day from the heads (time, account, recipients). A journal whose head is damaged is missing from the count.
 - **The operator's disk:** the 2 GiB of parcels (SCR-005, section 9) and the journals. *Worked out:* 84,000 journals of up to 15 lines are 344 MB, as SCR-005 has it. Section 6 bounds longer ones. The guide has to name this directory beside the spool, and which file systems are allowed is owed for both (T14, OP-16; SCR-090).
@@ -434,20 +436,28 @@ The sealed bytes and who opens them (O-23). The text of a bounce. The operator's
 
 ## Ruled by the CTO, 2026-12-29
 
-After the Fable 5.2 check of head `75cb891`. Its six must-change and nine should-change points are all accepted and worked in. Of the ten points that were open, nine are ruled. *Recommendations and confidence in the table are those of the draft; the last column is the ruling.*
+After the Fable 5.2 check of head `75cb891`. Its six must-change and nine should-change points are all accepted and worked in. The delta check of head `39ef81e` left one point owed (a mark counts for the highest number), which is worked in as well. All points but O2 are ruled. The last column is the ruling.
 
 | # | Question | Options | Ruling |
 |---|---|---|---|
 | **O1** | **Is there a line 11, synced just before the final dot?** T23c's handoff leaves "a wait after a start, or a fact when an attempt begins". Without it a stop between the dot and the sync leaves no trace: the message goes out again at every start without a wait, and if a later attempt is refused, the member sees "failed" for a message that may have arrived, against the CEO's decision of 2026-12-29 | **(a)** Line 11. After a start the caller records `Attempted` with "no answer" for the recipients of an open line 11, at the present age: the schedule then makes it wait, and `went_unanswered` is true. No change to `queue.rs`. It also shows a full disk *before* the message is sent. Cost: one more sync for each transaction, while the server waits. (b) The same line at the start of the transaction: it covers a stop at any step, but calls recipients "may have it" who cannot. (c) No line; a wait after each start | **(a).** Change 5. It does not end the crash loop: a stop before line 11 still leaves no trace, and the wait after a start stays owed by T24c |
 | **O2** | **A delivery id for recipients inside the install** | See "Still open" | **Not ruled; taken out of this request.** Version 1 stores none, kind 12 is reserved and refused, and change 6 has the price |
 | **O3** | A **whole last line with a wrong hash**: torn or damaged? | **(a)** Damaged, so `Lost`. In SCR-042's model a power cut leaves a prefix, so such a line was synced once and may record a success. On a disk that breaks the model, a message in work at the power cut becomes "unknown". (b) Torn, so cut. A synced success that was damaged later is forgotten, and that recipient gets a second copy, against row S3 | **(a).** Such lines are counted and the operator is told. To be looked at again when the allowed file systems are named (T14, OP-16) |
-| **O4** | **The longest journal, and the bytes of all journals.** SCR-005 bounds neither, and `ClockSetBack` has no bound at all | *Worked out:* 100 recipients in 100 domains with 65 attempts each (card T23, the walk) need 13,000 lines for the attempts, and up to 208 others were reckoned with: 13,208 lines, 3,394,618 bytes. **(a)** A bound on lines, not below 13,208. The last three places are kept for a line 1, an end and line 10; a message that reaches them ends as `Lost`. The caller also gives a limit on the bytes of all journals, at which new submissions get `Later`. (b) No bound: a member with many dead domains can fill the disk. (c) Shorter lines | **(a), with the bound of the reader fixed in this request** and not a value of the caller (section 6). Change 7 |
+| **O4** | **The longest journal, and the bytes of all journals.** SCR-005 bounds neither, and `ClockSetBack` has no bound at all | *Worked out:* 100 recipients in 100 domains with 65 attempts each (card T23, the walk) need 13,000 lines for the attempts and 206 others: 13,206 lines (section 6). **(a)** A bound on lines, not below that. The last three places are kept for a line 1, an end and line 10; a message that reaches them ends as `Lost`. The caller also gives a limit on the bytes of all journals, at which new submissions get `Later`. (b) No bound: a member with many dead domains can fill the disk. (c) Shorter lines | **(a), with the bound of the reader fixed in this request** and not a value of the caller (section 6). Change 7 |
 | **O5** | **The disk reports an error while a journal is read at a start** | **(a)** The store does not open, and the operator is told which file. SCR-044: such an error "says nothing about the file". (b) The journal counts as damaged: mail goes on, but `Lost` is for good, and an error that passes would make many messages "unknown". SCR-005's "cannot be read" can be taken so | **(a), with the operator's mark for one journal** as the way out (section 4). Change 8. Its cost: one bad sector stops outgoing mail until somebody acts |
 | **O6** | **An unknown `ver` in a journal** | **(a)** The store does not open. After an update that is taken back, (b) would make every newer journal `Lost` for good. (b) Damaged, as SCR-005, test 15, can be read: "a damaged head: `Lost`". With (a), damage to exactly this byte stops the store | **(a), with the same way out.** Changes 3 and 9 |
 | **O7** | **The fake file system.** The card asks for "the fake files that T14a uses". They are private test code of `inkfold-spool`, B4 allows `inkfold-mta` no first-party crate, and they know no append and no cut | **(a)** `inkfold-mta` gets a copy of the file seam and of the fake, with these two operations. (b) A crate of its own for both users: a new row in B4. (c) `inkfold-spool` opens its seam: two owners for a finished crate | **(a).** The copy is taken after pull request 141, and tests in the copy pin the rows of the model, so that the two fakes cannot drift apart. Each daemon has its own copy of the socket code already (card T15g, ruling 8) |
 | **O8** | **What a start deletes in `tmp`.** SCR-005 says "all of `tmp`"; SCR-042 lets the spool delete only what it made | **(a)** As SCR-042 (change 1 here). (b) The letter of SCR-005 | **(a).** Change 1 |
 | **O9** | **"Three times"** (SCR-005, section 1) are not named there | **(a)** Accepted, the key's end, and the time of damage: the rules need these three and no other. The third is in the mark. (b) Also the time of the end: it would go into the age of lines 7 to 9, which is 0 now | **(a).** The ages of the attempts are times on the disk as well, and change 4 says so |
-| **O10** | **A parcel without a journal, whose number is not above every journal's.** A crash cannot leave that, since bodies come one at a time and a failed one gives its number back. So its journal is gone | (a) Delete it, as SCR-005 says for every parcel without a journal. **(b)** Give it a mark: the name still has the id, and the edge says `Lost` instead of taking the message a second time | **(b).** Section 4, step 6; changes 1 and 7 |
+| **O10** | **A parcel without a journal, whose number is not above every journal's and mark's.** A crash cannot leave that, since bodies come one at a time and a failed one gives its number back. So its journal is gone | (a) Delete it, as SCR-005 says for every parcel without a journal. **(b)** Give it a mark: the name still has the id, and the edge says `Lost` instead of taking the message a second time | **(b).** Section 4, step 6; changes 1 and 7 |
+| **O11** | The value of the reader's bound | (a) 13,208 lines, the lowest that the check allowed. **(b)** A round figure well above the 13,206 counted | **(b): 16,384 lines,** so that a later raise does not cost a new `ver` |
+| **O12** | The caller's values: bytes of all journals, and entries | None is named here | **Confirmed: owed before T24c** |
+| **O13** | The name of the store file in `tmp` | **(a)** `store`, the same in both places as for every other file. (b) A name of its own | **(a)** |
+| **O14** | How a damaged mark is replaced, and a mark with another `ver` | **(a)** By a rename onto the old one; another `ver` closes the store, and the operator's mark replaces it. (b) Another `ver` in a mark counts as `Lost` too: an older program then overrides a newer mark | **(a)** |
+| **O15** | One `Budget` for each file or one for the start | **(a)** One for each file, made by the store. (b) One from the caller for the whole start: if it is too small, the store stays closed | **(a)** |
+| **O16** | Where the checks on the whole body stand | **(a)** Between steps 1 and 2, on the file in `tmp`. (b) Between steps 4 and 5: a refusal then has to delete in `ready` | **(a)** |
+| **O17** | Whether the operator's mark refuses a journal that reads well | **(a)** Yes. (b) No: a wrong name then costs a message its results | **(a)** |
+| | **When a journal may go** (section 5) | Only after the removal of its parcel is synced, because of O10 (b) | **Confirmed** |
 
 **What would change a ruling.** O1: a server that does not bear the wait of one sync before the dot, or a measured cost; (b) if a stop before the dot turns out to be common. O3: a disk in the pilot that leaves whole lines with wrong bytes after a power cut. O4: a pilot in which messages reach the bound. O5: such an error that stays, seen in the pilot. O6: a rule that an edge is never taken back to an older program. O7: a third user of the seam, then (b). O8 and O9: an accepted text that says otherwise. O10: a way in which a crash can leave such a parcel.
 
@@ -461,29 +471,21 @@ It changes what a thief of the edge's disk learns, so the CEO is told first. SCR
 |---|---|---|
 | (a) One id in the journal for all such recipients of a message, with their places | For the life of the journal (to the key's end or longer): that this message of account A, of this size and second, had recipients inside the install, at which places, and their delivery id. While the copies wait in the inbound spool, the names there say exactly which accounts got it: A wrote to B. After the copies are gone the id joins nothing that is on this disk | An exact link for the time the copy waits. The row of B2.3 says it |
 | (b) An id worked out from the submission id under a key | The same places if the line still names them, and no join through the id unless the thief also has the key | Where that key would live is not designed, and it is new cryptography |
-| **(c) No id. What version 1 does until this is ruled** | No id to join. What is left is the coincidence of times and sizes: a journal of A, and a moment later a file for B. In an install of two accounts that is nearly the same knowledge | **A second copy inside the install after a stop** |
+| **(c) No id. What version 1 does until this is ruled** | No id to join. What is left is the coincidence of times and sizes: a journal of A, and a moment later a file for B. In an install of two accounts that is nearly the same knowledge | **One more copy inside the install at each stop at that moment** |
 
-The check recommends (a), said plainly in B2.3 (*judgment*, medium), because (c) hides little in a small install. The request that settles it defines kind 12 and the fact of T23c. **Also open there:** how the success of such a recipient is recorded. A result "delivered" always has a reply code (section 2), and no text read here says which one a copy handed to the spool has.
+The check recommends (a), said plainly in B2.3 (*judgment*, medium), because (c) hides little in a small install. The request that settles it defines kind 12 and the fact of T23c. T23d does not wait for it.
 
-### Where the check asks for a rule and does not give one
+**Three notes of the delta check,** for that request or for T24d:
 
-The text above has an answer, so that it is whole. Each is *judgment* and is for the CTO to confirm at the delta check.
-
-| # | Question | In the text | The other way |
-|---|---|---|---|
-| O11 | The value of the reader's bound: "the CTO's value, not below 13,208" | 13,208, the lowest that the check allows and the only number with a derivation | A higher one, chosen now: later it needs a new `ver` |
-| O12 | The caller's values: bytes of all journals, and entries | None is named. Owed before T24c | |
-| O13 | The name of the store file in `tmp` | `store`, the same in both places as for every other file | A name of its own |
-| O14 | How a damaged mark is replaced, and a mark with another `ver` | By a rename onto the old one. Another `ver` closes the store, and the operator's mark replaces it | Another `ver` in a mark counts as `Lost` too: the store opens, but an older program then overrides a newer mark |
-| O15 | One `Budget` for each file or one for the start | One for each file, made by the store | One from the caller for the whole start: if it is too small, the store stays closed |
-| O16 | Where the checks on the whole body stand | Between steps 1 and 2, on the file in `tmp` | Between steps 4 and 5: a refusal then has to delete in `ready` |
-| O17 | Whether the operator's mark refuses a journal that reads well | Yes | No: a wrong name then costs a message its results |
+- **The price of (c) is one more copy at each stop at that moment, not one in all.** Without an id, and without a line before the copy is made, a stop leaves no trace.
+- **T24d cannot yet record the success of such a copy.** A result "delivered" always has a reply code (section 2), and no text gives the code for a copy that was handed to the spool.
+- **That code can tell.** If it differs from the code of a real server, the journal shows which places are inside the install, which section 7 calls not stored in version 1.
 
 ## Row for the decisions log
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| (date) | **SCR-097 accepted: the store of `edge-out` on disk.** A store file, a parcel (the sealed bytes, unchanged), a journal (a head of 162 bytes, and lines of 257 bytes, one for each fact, each with a running BLAKE3 without a key) and a mark with the time at which damage was found. `tmp` is synced after each rename, so `Accepted` costs 6 syncs, and a start takes back what is still in `tmp`. A torn last line is cut off; other damage is `Lost`. O1 (a): a line is synced before the final dot. O3 (a), O4 (a) with the reader's bound fixed at 13,208 lines, O5 (a) and O6 (a) with an operator's mark for one journal, O7 (a), O8 (a), O9 (a), O10 (b). O2 is open: no delivery id is stored for recipients inside the install, so a stop can bring them a second copy | CTO, under the CEO's delegation | SCR-005 gives no bytes, and card T23d waits for them | The spool's file; one log; SQLite; short lines | Not reviewed by a cryptographer. No disk was tried and no power was cut |
+| (date) | **SCR-097 accepted: the store of `edge-out` on disk.** A store file, a parcel (the sealed bytes, unchanged), a journal (a head of 162 bytes, and lines of 257 bytes, one for each fact, each with a running BLAKE3 without a key) and a mark with the time at which damage was found. `tmp` is synced after each rename, so `Accepted` costs 6 syncs, and a start takes back what is still in `tmp`. A torn last line is cut off; other damage is `Lost`. O1 (a): a line is synced before the final dot. O3 (a), O4 (a) with the reader's bound fixed at 16,384 lines, O5 (a) and O6 (a) with an operator's mark for one journal, O7 (a), O8 (a), O9 (a), O10 (b). O2 is open: no delivery id is stored for recipients inside the install, so each stop at that moment can bring them one more copy. O11: 16,384. O12 to O17 as in the table | CTO, under the CEO's delegation | SCR-005 gives no bytes, and card T23d waits for them | The spool's file; one log; SQLite; short lines | Not reviewed by a cryptographer. No disk was tried and no power was cut |
 
 ## Not checked
 

@@ -250,8 +250,7 @@ fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
 /// The line comes again as long as the entry hangs, once a second at most, and the entry is sent once.
 #[test]
 fn inv_5_an_audit_that_hangs_leaves_a_line_that_comes_again() {
-    const LINE: &str =
-        "message=\"refused connections not recorded\" connections=\"991\" reason=\"AuditFailed\"";
+    const LINE: &str = "message=\"refused connections not recorded\" connections=\"991\" reason=\"AuditFailed\" left_out=\"0\"\n";
     capture();
     let mut settings = settings(71);
     // Far below a second, so the pace of the lines is not that of the deadline.

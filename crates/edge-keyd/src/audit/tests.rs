@@ -46,12 +46,24 @@ fn inv_5_each_kind_has_one_count_however_many_come() {
         entry(SMTPD, TLS, Outcome::Signed, 1),
         entry(SMTPD, None, Outcome::Broken, 1),
         entry(Caller::Uid(9), None, Outcome::UnknownCaller, u64::MAX),
-        entry(Caller::Uid(8), None, Outcome::UnknownCaller, 3),
+        entry(Caller::Uid(8), None, Outcome::UnknownCaller, 7),
         entry(Caller::OtherUid, None, Outcome::UnknownCaller, 2),
     ];
     for other in others {
-        record(&audit, other);
+        // An entry for refused connections stands for many: the seven come as four and three.
+        let first = if other.count == 7 { 4 } else { other.count };
+        record(
+            &audit,
+            Entry {
+                count: first,
+                ..other
+            },
+        );
     }
+    record(
+        &audit,
+        entry(Caller::Uid(8), None, Outcome::UnknownCaller, 3),
+    );
     // A count stops at its largest value.
     record(
         &audit,

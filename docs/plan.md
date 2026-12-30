@@ -40,7 +40,7 @@ card's own branch and arrives here when that card merges.
 | [T02e](../plan/tasks/T02e.md) | an array in place of an object is refused | `74-t02e-objects` | 45 | merged (45) |
 | [T02f](../plan/tasks/T02.md) | the rest of the error registry | none | none | card on `main`, not started |
 | [T02g](../plan/tasks/T02.md) | the administration objects | none | none | may be built, not started (SCR-073 is accepted) |
-| [T02h](../plan/tasks/T37.md) | the texts and bodies of enrolment, links and recovery | none | none | waits for SCR-070 and SCR-071 |
+| [T02h](../plan/tasks/T37.md) | the texts and bodies of enrolment, links and recovery | `244-t02h` | none | in review ([status](../plan/status/T02h.md)) |
 | [T03a](../plan/tasks/T03.md) | the label registry | `55-t03a-labels` | 27 | merged (27) |
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |

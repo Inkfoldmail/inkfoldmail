@@ -375,6 +375,8 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         // PROT_EXEC
         (libc::SYS_mmap, vec![vec![(2, 4, 0)]]),
         (libc::SYS_mprotect, vec![vec![(2, 4, 0)]]),
+        // MSG_NOSIGNAL
+        (libc::SYS_sendto, vec![vec![(3, -1, 0x4000)]]),
         // PR_SET_NAME
         (libc::SYS_prctl, vec![vec![(0, -1, 15)]]),
         // AF_UNIX, SOCK_STREAM and no protocol

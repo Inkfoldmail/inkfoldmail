@@ -6,6 +6,8 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use ed25519_dalek::SigningKey;
+use proptest::collection::vec;
+use proptest::prelude::*;
 
 use super::fixture::*;
 use super::*;
@@ -132,6 +134,7 @@ impl Door {
     ) -> Result<Answer<FirstStep<K>>, Refused> {
         let head = Head {
             proof: proof.map(str::as_bytes),
+            method: "POST",
             base: BASE,
             path,
             address: address.parse().unwrap(),
@@ -341,7 +344,54 @@ fn inv_4_an_unknown_key_and_a_wrong_signature_are_answered_as_an_unknown_device(
         assert_eq!(refusal(door.first::<Invite>(&again)), BAD);
     }
     let waits = Some((Refusal::Wait(900), false));
-    assert_eq!(door.honest(HOME, door.start), waits);
+    assert_eq!(door.wrong(HOME, door.start), waits);
+    let refused = door
+        .first::<Invite>(&door.proof(&key("damaged"), path))
+        .err();
+    let refused = refused.unwrap();
+    assert!(refused.damaged_key && refused.why == Refusal::Wait(900));
+}
+
+#[test]
+fn inv_4_a_request_with_another_method_than_its_proof_is_refused_and_is_no_wrong_try() {
+    for method in ["GET", "PUT", "post"] {
+        let door = Door::new();
+        for _ in 0..30 {
+            let text = door.proof(&key("invite"), "/enrol/account").text();
+            let head = Head {
+                proof: Some(text.as_bytes()),
+                method,
+                base: BASE,
+                path: "/enrol/account",
+                address: HOME.parse().unwrap(),
+            };
+            let step =
+                door.joining
+                    .first_step::<Invite, _, _>(&door.vault.gate, &head, NOW, door.start);
+            assert_eq!(refusal(run(step)), BAD, "{method}");
+        }
+        assert_eq!(door.wrong(HOME, door.start), BAD);
+    }
+}
+
+#[test]
+fn the_second_step_is_judged_with_the_time_of_the_account_when_the_clock_goes_back() {
+    for (end, refused) in [
+        (NOW + 51, None),
+        (NOW + 50, Some((Refusal::BadProof, true))),
+    ] {
+        let door = Door::new();
+        door.change(|rows| rows[0].end = end);
+        let step = good(door.first::<Invite>(&door.proof(&key("invite"), "/enrol/account")));
+        let account = door.vault.gate.proofs.account(ALICE);
+        assert_eq!(account.time(NOW + 50), NOW + 50);
+        door.asked();
+        match no(door.second(step, NOW)) {
+            Ok(joiner) => assert_eq!((joiner.time(), None), (NOW + 50, refused)),
+            Err(no) => assert_eq!(Some(no), refused),
+        }
+        assert_eq!(door.asked(), [(Place::Invites, NOW + 50)]);
+    }
 }
 
 #[test]
@@ -458,53 +508,120 @@ fn a_store_that_fails_lets_nobody_in_and_counts_nothing() {
 }
 
 #[test]
-fn the_31st_wrong_try_of_an_address_in_an_hour_waits_and_asks_nothing() {
+fn the_31st_wrong_try_of_an_address_in_an_hour_waits_and_a_good_request_passes() {
     let door = Door::new();
     for second in 0..30 {
         assert_eq!(door.wrong(HOME, door.after(second)), BAD);
     }
-    door.asked();
     let waits = |seconds| Some((Refusal::Wait(seconds), false));
     assert_eq!(door.wrong(HOME, door.after(30)), waits(900));
-    // The good key too, so the wait tells nothing of the key.
-    assert_eq!(door.honest(HOME, door.after(30)), waits(900));
+    // What cannot be right asks no store.
+    door.asked();
+    let nothing = door.head::<Link>(None, "/link/collect", HOME, NOW, door.after(30));
+    assert_eq!(refusal(nothing), waits(900));
     assert_eq!(door.asked(), []);
-    assert_eq!(door.honest("192.0.2.2", door.after(30)), None);
+    // The good key is never refused for the count.
+    let proof = door.proof(&key("link"), "/link/collect");
+    let step = door.head::<Link>(Some(&proof.text()), proof.path, HOME, NOW, door.after(30));
+    let _joiner = good(door.second(good(step).value, NOW));
+    assert_eq!(door.wrong("192.0.2.2", door.after(30)), BAD);
 
     // The oldest ends after an hour, and with it one place.
-    assert_eq!(door.honest(HOME, door.after(2700)), waits(900));
-    assert_eq!(door.honest(HOME, door.after(2701)), waits(899));
-    let sooner = door.start + Duration::from_millis(3_598_500);
-    assert_eq!(door.honest(HOME, sooner), waits(2));
-    let almost = door.start + Duration::from_millis(3_599_999);
-    assert_eq!(door.honest(HOME, almost), waits(1));
-    assert_eq!(door.honest(HOME, door.after(3600)), None);
+    assert_eq!(door.wrong(HOME, door.after(2700)), waits(900));
+    assert_eq!(door.wrong(HOME, door.after(2701)), waits(899));
+    let at = |micros| door.start + Duration::from_micros(micros);
+    assert_eq!(door.wrong(HOME, at(3_598_500_000)), waits(2));
+    assert_eq!(door.wrong(HOME, at(3_599_999_000)), waits(1));
+    // Less than a millisecond is left, and never a wait of 0.
+    assert_eq!(door.wrong(HOME, at(3_599_999_500)), waits(1));
     assert_eq!(door.wrong(HOME, door.after(3600)), BAD);
     assert_eq!(door.wrong(HOME, door.after(3600)), waits(1));
 }
 
 #[test]
-fn what_is_signed_with_a_stored_key_is_no_wrong_try_and_everything_else_is() {
+fn what_a_stored_key_has_signed_is_no_wrong_try_however_it_is_refused() {
     type Spoil = fn(&mut Proof);
-    type Text = fn(String) -> Option<String>;
-    let signed: [(Spoil, Option<Refusal>); 4] = [
-        (|_| {}, None),
-        (|proof| proof.nonce = None, Some(Refusal::FreshNonce)),
-        (|proof| proof.iat = 0, Some(Refusal::BadProof)),
-        (|proof| proof.path = "/link/device", Some(Refusal::BadProof)),
+    let fresh = Some(Refusal::FreshNonce);
+    let bad = Some(Refusal::BadProof);
+    // The line of SCR-045 that each is refused for. `TokenHash` cannot come about without a token, and `Body` belongs to the
+    // second step; `Replay` and `CacheFull` need more than one request.
+    let signed: [(&str, Spoil, Option<Refusal>); 10] = [
+        ("good", |_| {}, None),
+        ("TooLarge", |proof| proof.jti = "j".repeat(2000), bad),
+        ("ClaimsJson", |proof| proof.jti = "\"".to_owned(), bad),
+        (
+            "ClaimsShape",
+            |proof| proof.ath = Some("token".to_owned()),
+            bad,
+        ),
+        ("Url", |proof| proof.path = "/link/device", bad),
+        ("TooOld", |proof| proof.iat = NOW - 61, bad),
+        ("TooFarAhead", |proof| proof.iat = NOW + 61, bad),
+        ("Jti", |proof| proof.jti = "j".repeat(65), bad),
+        ("FreshNonce", |proof| proof.nonce = None, fresh),
+        (
+            "another nonce",
+            |proof| proof.nonce = Some("n".to_owned()),
+            fresh,
+        ),
     ];
-    for (spoil, why) in signed {
+    for (name, spoil, why) in signed {
         let door = Door::new();
-        for _ in 0..31 {
+        for _ in 0..30 {
             let mut proof = door.proof(&key("link"), "/link/collect");
             spoil(&mut proof);
             let text = proof.text();
             let step = door.head::<Link>(Some(&text), "/link/collect", HOME, NOW, door.start);
-            assert_eq!(refusal(step).map(|no| no.0), why);
+            assert_eq!(refusal(step).map(|no| no.0), why, "{name}");
         }
-        assert_eq!(door.honest(HOME, door.start), None);
+        assert_eq!(door.wrong(HOME, door.start), BAD, "{name}");
     }
 
+    // Replay.
+    let door = Door::new();
+    let proof = door.proof(&key("link"), "/link/collect");
+    let _step = good(door.first::<Link>(&proof));
+    for _ in 0..30 {
+        assert_eq!(refusal(door.first::<Link>(&proof)), BAD);
+    }
+    assert_eq!(door.wrong(HOME, door.start), BAD);
+
+    // CacheFull.
+    let mut door = Door::new();
+    let settings = Settings {
+        max_entries: 1,
+        limits: dpop::Limits::new(60, 60, 64).unwrap(),
+        nonce_seconds: 300,
+    };
+    door.vault.gate = Gate::new(door.vault.store.clone(), door.vault.store.clone(), settings);
+    assert_eq!(door.honest(HOME, door.start), None);
+    for _ in 0..30 {
+        assert_eq!(
+            door.honest(HOME, door.start),
+            Some((Refusal::FreshNonce, true))
+        );
+    }
+    assert_eq!(door.wrong(HOME, door.start), BAD);
+
+    // Body.
+    let door = Door::new();
+    for _ in 0..30 {
+        let proof = Proof {
+            body: b"{ }".to_vec(),
+            ..door.proof(&key("link"), "/link/collect")
+        };
+        let step = good(door.first::<Link>(&proof));
+        assert_eq!(
+            refusal(door.second(step, NOW)),
+            Some((Refusal::BadProof, true))
+        );
+    }
+    assert_eq!(door.wrong(HOME, door.start), BAD);
+}
+
+#[test]
+fn what_no_stored_key_has_signed_is_a_wrong_try() {
+    type Text = fn(String) -> Option<String>;
     let good_text = |door: &Door| door.proof(&key("link"), "/link/collect").text();
     let unsigned: [(&str, Text, usize); 5] = [
         ("no proof", |_| None, 0),
@@ -526,7 +643,7 @@ fn what_is_signed_with_a_stored_key_is_no_wrong_try_and_everything_else_is() {
         }
         assert_eq!(door.asked().len(), asked, "{name}");
         let waits = Some((Refusal::Wait(900), false));
-        assert_eq!(door.honest(HOME, door.start), waits, "{name}");
+        assert_eq!(door.wrong(HOME, door.start), waits, "{name}");
     }
 }
 
@@ -550,8 +667,12 @@ fn an_address_is_an_ipv4_address_or_an_ipv6_network() {
         for _ in 0..30 {
             assert_eq!(door.wrong(one, door.start), BAD);
         }
-        let waits = shared.then_some((Refusal::Wait(900), false));
-        assert_eq!(door.honest(other, door.start), waits, "{one} {other}");
+        let heard = if shared {
+            Some((Refusal::Wait(900), false))
+        } else {
+            BAD
+        };
+        assert_eq!(door.wrong(other, door.start), heard, "{one} {other}");
     }
 }
 
@@ -579,6 +700,7 @@ fn slow_try(joining: &JoiningGate<Slow>, start: Instant) -> Option<No> {
     let text = stranger.text();
     let head = Head {
         proof: Some(text.as_bytes()),
+        method: "POST",
         base: BASE,
         path: "/link/collect",
         address: HOME.parse().unwrap(),
@@ -645,5 +767,49 @@ fn the_key_of_the_header_is_read_within_a_budget() {
     assert_eq!(read(&text, Budget { bytes: 1, ..exact }), None);
     for bad in ["", "..", "e30.e30.AA", &text[1..]] {
         assert_eq!(read(bad, WITHOUT_TOKEN), None, "{bad}");
+    }
+}
+
+proptest! {
+    #[test]
+    fn inv_5_any_bytes_give_a_key_within_the_budget_or_none(
+        bytes in vec(any::<u8>(), 0..600),
+        edits in vec((any::<prop::sample::Index>(), any::<u8>()), 0..3),
+        header in vec(any::<u8>(), 0..99),
+        (most, items, depth) in (0..1500_usize, 0..14_usize, 0..4_usize),
+    ) {
+        let vault = Vault::new();
+        let good = vault.proof(None, "/link/device", NOW).text();
+        let mut edited = good.clone().into_bytes();
+        for (at, byte) in edits {
+            let at = at.index(edited.len());
+            edited[at] = byte;
+        }
+        // Any bytes as the header, in the form that the reader decodes.
+        let rest = good.split_once('.').unwrap().1;
+        let header = String::from_utf8(inkfold_wire::write(&inkfold_wire::Bytes(header)).unwrap());
+        let framed = format!("{}.{rest}", header.unwrap().trim_matches('"')).into_bytes();
+        let own = public(&key_of(PHONE));
+        for proof in [bytes, edited, framed] {
+            let given = Budget { bytes: most, items, depth };
+            let mut left = given;
+            let named = key_to_look_up(&proof, &mut left);
+            prop_assert!(left.bytes <= given.bytes && left.items <= given.items);
+            prop_assert!(named.is_none() || left.bytes + proof.len() < given.bytes);
+
+            // Whatever gets past the header of the check has named the stored key here.
+            let request = dpop::RequestWithoutToken { method: "POST", url: BASE };
+            let proofs = vault.gate.proofs.account(ALICE);
+            let stored = Standing::Registered(own);
+            let checked = proofs
+                .check_without_token(&proof, &mut { WITHOUT_TOKEN }, stored, &request, NOW);
+            // The url is another one, so a good proof gets that far.
+            let refused = checked.err();
+            if matches!(refused, Some(dpop::Error::Refused(
+                dpop::Refusal::Signature | dpop::Refusal::ClaimsJson | dpop::Refusal::Url
+            ))) {
+                prop_assert_eq!(key_to_look_up(&proof, &mut { WITHOUT_TOKEN }), Some(own));
+            }
+        }
     }
 }

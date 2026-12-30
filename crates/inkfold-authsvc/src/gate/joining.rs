@@ -81,6 +81,10 @@ pub struct Found {
 }
 
 /// The keys of invites (`system.db`), open links (memory) and recovery identities (`auth.db`).
+///
+/// **Do the same work for every key, also for one that is not there.** A failure or extra work that only a stored key
+/// can cause tells a stranger that the key is stored. If a store fails it is a [`Failure`], never `None`: that would count
+/// as a wrong try of an honest member.
 pub trait Keys: Sync {
     /// Looks in this place only. `None` for a key that is not there, has run out at `now`, was withdrawn or is over;
     /// which one is not told. **A used invite that has not run out is found:** its caller answers for the state.
@@ -92,11 +96,13 @@ pub trait Keys: Sync {
     ) -> impl Future<Output = Result<Option<Found>, Failure>> + Send;
 }
 
-/// The head of a request. All these calls are `POST`.
+/// The head of a request.
 #[derive(Clone, Copy)]
 pub struct Head<'a> {
     /// `None` unless the request has exactly one field `DPoP`.
     pub proof: Option<&'a [u8]>,
+    /// As received. The proof must be for it. Which one a path has is the router's to say.
+    pub method: &'a str,
     /// The configured address of the listener, never from `Host`.
     pub base: &'a str,
     /// The path as received.
@@ -209,9 +215,9 @@ impl<S: Keys> JoiningGate<S> {
     /// for the count of wrong tries.
     ///
     /// # Errors
-    /// `Wait` for an address with too many wrong tries, before anything is asked. `BadProof`, the same for a key that is
-    /// not there and for a wrong signature. `FreshNonce`, or a failure. `OurFault` also for a path that is not one of
-    /// this kind.
+    /// `BadProof`, the same for a key that is not there and for a wrong signature, and in its place `Wait` for an address
+    /// with too many wrong tries. **What a stored key has signed is never refused for the count.** `FreshNonce`, or a
+    /// failure. `OurFault` also for a path that is not one of this kind.
     pub async fn first_step<K: Kind, T, D>(
         &self,
         gate: &Gate<T, D>,
@@ -225,9 +231,6 @@ impl<S: Keys> JoiningGate<S> {
         if !K::PATHS.contains(&head.path) {
             return Err(Refusal::OurFault.into());
         }
-        if let Some(seconds) = self.tries.wait(head.address, at) {
-            return Err(Refusal::Wait(seconds).into());
-        }
         let wrong = || Refused::from(self.tries.wrong(head.address, at));
         let proof = head.proof.ok_or_else(wrong)?;
         let named = key_to_look_up(proof, &mut { WITHOUT_TOKEN }).ok_or_else(wrong)?;
@@ -237,7 +240,7 @@ impl<S: Keys> JoiningGate<S> {
 
         let proofs = gate.proofs.account(account);
         let request = RequestWithoutToken {
-            method: "POST",
+            method: head.method,
             url: &format!("{}{}", head.base, head.path),
         };
         let (checked, time) = proofs
@@ -318,8 +321,6 @@ fn signed(error: dpop::Error) -> bool {
         dpop::Error::Refused(refusal) => match refusal {
             Proof::RevokedDevice
             | Proof::UnknownDevice
-            // Also when the claims are what is too large: the refusal does not tell.
-            | Proof::TooLarge
             | Proof::CompactForm
             | Proof::HeaderJson
             | Proof::HeaderShape
@@ -329,7 +330,9 @@ fn signed(error: dpop::Error) -> bool {
             | Proof::OtherKey
             | Proof::TokenKey
             | Proof::Signature => false,
-            Proof::ClaimsJson
+            // Of the claims: `key_to_look_up` has read the header with the same budget.
+            Proof::TooLarge
+            | Proof::ClaimsJson
             | Proof::ClaimsShape
             | Proof::Method
             | Proof::Url
@@ -351,17 +354,11 @@ fn signed(error: dpop::Error) -> bool {
 struct WrongTries(Mutex<BTreeMap<IpAddr, Vec<Instant>>>);
 
 impl WrongTries {
-    /// The seconds that this address must wait, if it has used up its tries.
-    fn wait(&self, address: IpAddr, at: Instant) -> Option<u64> {
-        seconds_left(self.alive(at).get(&source(address))?, at)
-    }
-
-    /// Counts one, and says what it is answered with. Many requests at once may all have passed
-    /// [`wait`](Self::wait), so it is asked again under the lock.
+    /// Counts one, and says what it is answered with.
     fn wrong(&self, address: IpAddr, at: Instant) -> Refusal {
         let mut counted = self.alive(at);
         let source = source(address);
-        // An address that cannot be counted does not learn that it was wrong. The good requests of others pass.
+        // `Wait` says that the try was wrong, as good ones pass. It does not say whether the key is stored.
         if counted.len() >= ADDRESSES && !counted.contains_key(&source) {
             return Refusal::Wait(LONGEST_WAIT);
         }

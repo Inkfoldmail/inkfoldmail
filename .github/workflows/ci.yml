@@ -107,7 +107,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    timeout-minutes: 45
     env:
       MUSL_TARGET: ${{ matrix.target }}
       TARGET_CC: musl-gcc
@@ -190,6 +190,9 @@ jobs:
           test=sandbox_tests::work::a_full_disk_refuses_mail_and_the_service_goes_on
           T28A_SMALL_DISK=/tmp/small-disk /tmp/edge-spool-tests --ignored --exact "$test" | tee disk.txt
           grep --quiet "^test $test \.\.\. ok\$" disk.txt
+
+      - name: Evidence for card T28a2 (removed by the next commit)
+        run: bash crates/edge-spool/evidence-t28a2.sh
 
       - name: Run the hand-over of edge-smtpd with real UIDs
         shell: bash

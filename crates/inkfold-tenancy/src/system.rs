@@ -3,9 +3,8 @@
 //! (SCR-072, card T32c2); what administration may do (SCR-073, card T32c3); the install, invites and new devices
 //! (SCR-070, card T32c5).
 //!
-//! No caller gets a connection, and no function takes SQL or a login name. Only [`AdminScope`],
-//! [`InviteScope`], [`Joining`] and [`Founding`] take an account id, and only the last two of them and the invites a
-//! login, to store it.
+//! No caller gets a connection, and no function takes SQL. Only [`AdminScope`], [`InviteScope`], [`Joining`] and
+//! [`Founding`] take an account id, and only a [`NewInvite`] has a login.
 
 use std::fmt::{self, Write as _};
 use std::fs;

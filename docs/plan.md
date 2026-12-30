@@ -209,7 +209,7 @@ card's own branch and arrives here when that card merges.
 | [T32c2](../plan/tasks/T32.md) | version 2 of `system.db`, intents, the audit chain | `213-t32c2-system-db-v2` | 178 | in review ([status](../plan/status/T32c2.md)) |
 | [T32c3](../plan/tasks/T32.md) | the administrator's functions on `system.db` | `241-t32c3` | 192 | in review ([status](../plan/status/T32c3.md)) |
 | [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | none | none | waits for T32c2 and for pull request 137 (`CLAUDE.md`) |
-| [T32c5](../plan/tasks/T37.md) | install, invites and new devices in `system.db` | none | none | waits for SCR-070 and T32c2 |
+| [T32c5](../plan/tasks/T37.md) | install, invites and new devices in `system.db` | `256-t32c5` | PRNUM | in review ([status](../plan/status/T32c5.md)) |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | none | none | released; waits for T16b5 and the first part of T22d3 |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |

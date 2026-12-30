@@ -346,6 +346,26 @@ fn the_first_refusal_in_the_order_of_the_request_is_given() {
     assert_eq!(make(&cara, &new, NOW), Ok(Ok(OVER)));
 }
 
+/// SCR-070, decision 10: the detail of number 8 is a role, and number 9 has none.
+#[test]
+fn inv_5_an_entry_of_an_invite_has_one_form() {
+    use super::super::audit::name;
+    for (number, detail, expected) in [
+        (8, &[1][..], Some("inviteMade")),
+        (8, &[3], Some("inviteMade")),
+        (8, &[0], None),
+        (8, &[4], None),
+        (8, &[], None),
+        (8, &[1, 1], None),
+        (9, &[], Some("inviteWithdrawn")),
+        (9, &[1], None),
+        (5, &[], None),
+        (7, &[], None),
+    ] {
+        assert_eq!(name(number, detail), expected, "{number} {detail:?}");
+    }
+}
+
 #[test]
 fn the_same_invite_again_is_refused() {
     let dir = Dir::new();

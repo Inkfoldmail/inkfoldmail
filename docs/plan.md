@@ -72,10 +72,11 @@ card's own branch and arrives here when that card merges.
 | [T12c5](../plan/tasks/T12.md) | `main`: the signed configuration, locked memory, the start and the end of the process | none | none | card on `main`, not started |
 | [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
-| [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d |
+| [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d1 (its card is in pull request 127) |
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature (outline) | none | none | not released; waits for T03e |
-| [T13d](../plan/tasks/T13.md) | the key file, and making the keys on the edge | none | none | card written, not released; making the keys waits for the CTO; the file waits for an SCR (O-25) and the CEO (H15, H39) |
+| [T13d2a](../plan/tasks/T13.md) | `edge-keyd` makes the DKIM keys, and the link's key with its certificate | none | none | card written, not released; its test in `inkfold-evp` waits for T15b1 |
+| [T13d2b](../plan/tasks/T13.md) | the sealed key file of `edge-keyd` | none | none | not released; waits for the request on the key file (owed, with the cryptographer) and the CEO (H15, H39) |
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
 | [T13f](../plan/tasks/T13.md) | the client's signature for the link, in `edge-keyd` (SCR-084, accepted) | none | none | no card yet |
 | [T14a](../plan/tasks/T14.md) | write order, recovery at a start and byte limit | `34-t14a-spool` | 25 | merged (25) |

@@ -59,7 +59,7 @@ fn inv_11_only_a_blob_of_an_own_message_opens() {
             );
             added.unwrap();
         }
-        set(&store, &[new(4)], &[]).unwrap();
+        assert_eq!(set(&store, &[new(4)], &[]).unwrap().0, [Ok("queued")]);
 
         let shared = BlobId([1; 16]);
         assert_eq!(open(&store, ALICE, shared), Ok(b"of alice".to_vec()));

@@ -423,3 +423,4 @@ here, so the heading stands for every split.
 - SCR-033 (the signed configuration), SCR-074 (the order of a start) and SCR-075 (the sandbox) are accepted (2026-12-29), for disposable
   test keys only and not reviewed by a cryptographer.
 - SCR-005, Part 1 (outgoing mail) is accepted. The CEO answered its two questions on 2026-12-29. No real mail before T24e (the checks on who may send), T25d (a restored vault does not send) and the cryptographer's review (B6.9).
+- SCR-110 (the source of the random bytes of `vault-core`: blob names and the reserve file, never keys; OP-28 of T20) is accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a human cryptographer. In effect when pull request 268 merges.

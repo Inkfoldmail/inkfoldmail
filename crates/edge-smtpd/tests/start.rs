@@ -96,12 +96,16 @@ mod tests {
         /// Fails where an install is.
         fn new(port: u16) -> Self {
             fs::create_dir(ETC).unwrap();
+            // Before there is a `Host`, whose end removes both: this one may be somebody's.
+            if let Err(error) = fs::create_dir(VAR) {
+                fs::remove_dir(ETC).unwrap();
+                panic!("{VAR}: {error}");
+            }
             let own = Path::new(VAR).join("edge-smtpd");
             let host = Self {
                 shared: Path::new(ETC),
                 mark: own.join("config-mark"),
             };
-            fs::create_dir(VAR).unwrap();
             fs::create_dir(&own).unwrap();
             for (directory, mode) in [(host.shared, 0o755), (Path::new(VAR), 0o755), (&own, 0o700)]
             {

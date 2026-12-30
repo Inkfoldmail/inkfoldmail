@@ -23,7 +23,7 @@ name. Today they would keep both at another provider, which can then read who th
 ## Evidence
 
 - **Who has the problem:** the CEO, who asked for it on 2026-12-30: "I want full fledged UI and supporting functionalities in the backend"
-  (*observed*). The prototype shows both parts (*observed*). No other user has been asked.
+  (*observed*, in chat). The prototype shows both parts (*observed*). No other user has been asked.
 - **How they solve it today, and what it costs them:** not known. The CPO asks the first household.
 - **What they complain about:** not known.
 - **Does it move the goal?** The goal is one real install sending and receiving real mail by 2027-06-28 (`CLAUDE.md`). **Calendar and
@@ -70,7 +70,7 @@ CalDAV and CardDAV, which such apps use, are not "later": the spec says they "MU
 ## 2. The hard constraint
 
 **The server keeps boxes it cannot open.** Titles, times, names, addresses, stars and repeat rules are locked on the device before they
-leave it. INV-3 keeps every key off the server, and B0.2 forbids "server-side search or decryption".
+leave it. INV-3 keeps the member's keys off the server (the request for the new key must say that INV-3 covers it too), and B0.2 forbids "server-side search or decryption".
 
 One limit, the same as for mail: the web page's own code comes from the server. Whoever runs the server could send a page that takes a member's key
 (ADR-020, point 4). An installed app that somebody else built does not have this weakness towards the operator.
@@ -81,12 +81,12 @@ One limit, the same as for mail: the web page's own code comes from the server. 
 |---|---|---|
 | A number for each item, and how many there are | To store, fetch and delete | Roughly how large the address book and calendar are together |
 | The size, rounded up to a few steps (proposed) | Quota, limits | Very little. Without rounding: which item is a contact and which a long event |
-| A counter that rises with each change, and a line for each change, deletions included | To tell the other devices what is new | How often the member edits, and that something was deleted. The log has no times, but a server that watches, or two backups compared, gives them |
+| A counter that rises with each change, and a line for each change, deletions included | To tell the other devices what is new | How often the member edits, which item changes often, and that something was deleted. The log has no times, but a server that watches, or two backups compared, gives them |
 | Which device wrote | INV-4 binds each call to a device | Which device is used, and when. Mail shows this already |
 | The order of events around it | It handles both | A save just after reading a letter, then an outgoing letter, looks like an accepted invitation |
 
 It does **not** see whether an item is a contact or an event (proposed: that word goes inside the box), when an event is, how long it
-lasts, whether it repeats, or with whom.
+lasts, whether it repeats, or with whom. It can guess sometimes: a thousand new items within a minute look like an imported address book.
 
 ### What must therefore happen on the device
 
@@ -112,6 +112,7 @@ the nearest ones. The web page has no part that runs while it is closed, and pus
 So a member who uses only the web page gets reminders **only while the page is open**, and the screen must say so.
 
 A new **invitation** arrives as ordinary mail, so once push is built it wakes the phone as any new letter in the Inbox does. The notice says "New message" and no more.
+While the app is closed, an invitation, a new time or a cancellation changes no event and no alarm. That needs the member to open the app and tap.
 
 ## 3. Options for the server side
 
@@ -121,7 +122,7 @@ One new table in the member's own database: a number and the locked bytes. One t
 `changes` and `set` in the shape of `Mailbox` (SCR-061, section 2). Contact, event or anything later is written inside the box.
 
 - **Serves:** every member with two devices, or who does not want to lose the address book with the phone.
-- **Riskiest assumption:** that a device can hold and search everything itself. *Worked out:* 1,000 contacts at 1 KiB each are about 1 MB.
+- **Riskiest assumption:** that a device can hold and search everything itself. If a contact takes 1 KiB (an assumption), 1,000 of them are about 1 MB.
 - **Smallest version that tests it:** contacts only, on two devices, with import and export.
 - **Effort:** section 5.
 - **In two weeks we'll know it works if:** (two weeks of use, not a build time) one member uses it on two devices, no contact is lost or
@@ -131,13 +132,29 @@ One new table in the member's own database: a number and the locked bytes. One t
 |---|---|
 | The server learns | The table in section 2, and nothing else |
 | Crates, in outline | `inkfold-store`: table, `/set`, reading, recount of the quota. `inkfold-wire`: type, id form, `StateChange`. `inkfold-jmap` and `vault-core`: three methods and their rows in the authorisation table. `inkfold-crypto`: locking one item. `inkfold-client`: sync, merge, what is inside the box, invitations |
-| Reuses | The way a `/set` runs, merged with T16c1 (`plan/tasks/T16.md`, "How a `/set` runs"): one transaction, all or a named refusal. The change log. Deletions are its lines of kind 3, so no other marker is needed |
+| Reuses | The way a `/set` runs, merged with T16c1 (`plan/tasks/T16.md`, "How a `/set` runs"): one transaction, and each entry is done or refused by name. The change log. Deletions are its lines of kind 3, so no other marker is needed |
 | Two devices at once | Proposed: the existing `ifInState` becomes **required** for this type. The second writer is refused, fetches the changes and tries again by itself. If both changed the **same** item, the app keeps the one the server already has and shows its own as a "conflict copy"; it never drops one in silence. Cost: unrelated edits collide too, which one person rarely causes (*judgment*). It also makes a repeat after a lost answer safe: the second try is refused instead of adding a double |
-| Changing the key after a theft | The box starts with the number of its key. The app locks every item again under the new key, at most 256 in a call, and can stop and resume. The thief keeps what was already copied. **Not designed today, for mail either** (O-12 in `spec/crypto.md`) |
+| Changing the key after a theft | Proposed: the box starts with the number of its key. The app locks every item again under the new key, at most 256 in a call, and can stop and resume. The thief keeps what was already copied. **Not designed today, for mail either** (O-12 in `spec/crypto.md`) |
 | Backup and restore | It lies in the account's database, so the backup already covers it. After a restore, devices that hold newer items can put them back, but deleted items may reappear. The rules for a restored server are open (SCR-006 is not written) |
 | A dishonest server | It cannot read or forge an item, but it can hold one back or show an old one. Only a device that has seen the newer version can notice. The locked account keys have the same limit ("No rollback protection", `spec/crypto.md`, 4.1) |
 | Quota | The stored size counts, in the same transaction as the save. Proposed: also a limit on size and number; the figures belong in the change request |
 | Invariants | INV-3: only locked bytes. INV-4: device proof on each call. INV-5: limits before reading. INV-7: nothing of it in a log. INV-11: only `MessageStore::account(auth)`, **no new exception**. INV-12: not touched |
+
+**The points that the prototype's `SERVER-NOTES.md` asks to define** (all proposed):
+
+| Point | Where it is answered |
+|---|---|
+| Event ids | A random id inside the box, made by the device. The server's own number is only for storage |
+| Time zones | Inside the box: the local time and the name of the zone, so that 9:00 stays 9:00 when the clocks change |
+| Versioning | On the server: no version for each item, only the counter for the whole type (CTO question 4). Inside the box: a number for the format, and one that rises with each edit, so that a device can notice an old copy |
+| Single-event exceptions | One item holds the repeat rule and its exceptions. "Only this one" and "the whole series" change the same item |
+| Checking an RSVP | Section 4, rules 1 to 5 |
+| Conflict copies | "Two devices at once", above |
+| Tombstones (the trace that says "this was deleted") | The deletion lines of the change log. Nothing is removed from the log today (SCR-038, decision 4), so a device that was away for long still hears of them |
+| Changing keys | "Changing the key after a theft", above |
+
+*A variant:* a table with a readable collection number and a version for each item. It lets a slow device fetch contacts first and avoids needless
+refusals. It tells the server how many contacts and how many events there are, and adds two columns and a rule. Not proposed at first (CTO questions 2 and 4).
 
 **What stands in the way,** each a change request:
 
@@ -145,7 +162,7 @@ One new table in the member's own database: a number and the locked bytes. One t
   The answer should serve both. This is cryptography, so "not reviewed by a cryptographer" applies until B6.9 is met.
   The key that seals incoming mail headers does not fit: whoever knows its public half can make something that opens (SCR-061, 3.1). The key must be a secret one.
 - **The list of types is closed at two.** The change log (SCR-038, decision 1) and the notice to open apps (SCR-053) know mailboxes and mail only.
-  The `/changes` design is protected (B0.9). Adding a type is an addition in the sense of B7: a client is told only of the types it asks for.
+  The `/changes` design is protected (B0.9), and readers refuse any other type today (SCR-053).
 - **The table** changes `spec/account.sql` and its line in `contracts.lock`, and once a real install exists it needs a migration.
 
 ### B. Real calendar and contact tables, some fields readable
@@ -189,7 +206,7 @@ destroy mail (SCR-061, "waits for the ruling on shredding"). The detour used for
 ### D. On the device only, as the prototype says today
 
 - **Serves:** a member with one device who wants to try it.
-- **Riskiest assumption:** that nobody loses the phone. For the first install the CEO has accepted that a lost phone may mean a new account.
+- **Riskiest assumption:** that nobody loses the phone. For the first install the CEO has accepted that a lost phone may mean a new account (2026-12-30; the row is in pull request 230, not on `main`).
 - **Smallest version that tests it:** contacts on one device, with CSV export.
 - **Effort:** no server work. The screens and the format inside the box are the same as in A, so little is thrown away.
 - **In two weeks we'll know it works if:** the member still uses it, and asks for it on the second device.
@@ -202,7 +219,7 @@ An invitation is a letter with a small calendar file in it, in the common iCalen
 
 | Case | Who can read it |
 |---|---|
-| **To somebody outside** | Title, time, guest and place are readable by our edge for a moment, then by the guest and **by the guest's mail provider**, like any mail. The app must say so beside the tick box |
+| **To somebody outside** | Title, time and guest are readable by our edge for a moment, then by the guest and **by the guest's mail provider**, like any mail. The app must say so beside the tick box |
 | **To another member of the same install** | It takes the same road, through the edge, because no action may touch two members' databases at once (B5.5, cross-database rule 1). It is readable in the edge's memory for a moment and locked at rest. A road that skips the edge is described in ADR-011 (Proposed) and not planned for version 1 |
 | **The answer (Yes, Maybe, No)** | An ordinary letter to the organiser, with the same readers. It tells them that the address is in use |
 
@@ -265,9 +282,10 @@ invitations. Write the key request early, so that it covers these items too. *Ju
 2. One hidden kind, as proposed, or a readable collection number? Readable allows "contacts first" on a slow line, and tells the server the two counts.
 3. How is a box tied to its place, given that the server chooses the item's number after the device has locked it? Proposed: a random id inside the box; the readers go by that.
 4. `ifInState` for the whole type, as proposed, or a check for each item, as `ifUnchanged` does for keys?
-5. Steps for rounding sizes, the largest item, and the largest number of items.
-6. What do devices do with newer items after a restore (SCR-006)?
-7. Is a calendar the same thing as a mail label, as in the prototype? Proposed: no, its name lies inside the item, so that deleting a label never touches an event.
+5. Does a third type break an older app? *Worked out:* no, if the server names only the types an app asked for. But SCR-061, 1.3, says that a new value in a closed list needs its own request.
+6. Steps for rounding sizes, the largest item, and the largest number of items.
+7. What do devices do with newer items after a restore (SCR-006)?
+8. Is a calendar the same thing as a mail label, as in the prototype? Proposed: no, its name lies inside the item, so that deleting a label never touches an event.
 
 **For the CPO:** does the first version need places, notes and more than one guest? They cost the server nothing.
 

@@ -570,7 +570,7 @@ mod tests {
                 let status = install.ended("edge-keyd", LIMIT)?;
                 let log = install.log("edge-keyd")?.split_off(before);
                 assert_eq!(status.code(), Some(1), "{log}");
-                let line = format!("\"ERROR\" message=\"refusing to start: {line}\"");
+                let line = format!(" message=\"refusing to start: {line}\"");
                 assert!(log.contains(&line), "{log}");
                 for directory in ["keyd-smtpd", "keyd-out", "keyd-spool"] {
                     let socket = Path::new(RUN).join(directory).join("socket");

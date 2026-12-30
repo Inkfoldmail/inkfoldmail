@@ -121,6 +121,7 @@ card's own branch and arrives here when that card merges.
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory (outline) | none | none | not released; waits for T15j and T15g4 |
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107, proposed) | none | none | card written, not released: waits for SCR-107's acceptance |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107, proposed) | none | none | card written, not released: waits for T15l1 and SCR-107's acceptance |
+| [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b (pull request 253)) | none | none | card written, not released: waits for T27c3, T33d, T15g4, SCR-004, part b (pull request 253), and the CTO's word on its points 1 and 2 |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
 | [T16b2](../plan/tasks/T16.md) | insert a delivery | `109-t16b2-insert` | 84 | merged (84) |
@@ -140,6 +141,8 @@ card's own branch and arrives here when that card merges.
 | [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | `236-t17b4` | 187 | merged (187) |
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | none | none | not released; T17a (166) and T17b4 (187), which it waited for, are merged |
 | [T17d](../plan/tasks/T15.md) | `vault-core` issues the Directory (outline; stands in T15's card until T17's is on `main`) | none | none | not released; waits for T15j, T17, SCR-072 and the ruling on a clock that once stood far ahead |
+| [T17e1](../plan/tasks/T17.md) | the way for the vault's own frames in the loop of a link (SCR-004, part b (pull request 253)) | none | none | card written; released by the CTO when the pull request of its card merges and pull request 253 is on `main` |
+| [T17e2](../plan/tasks/T17.md) | `vault-core` sends a KeyBundle while its member has a live session (SCR-004, part b (pull request 253)) | none | none | card written, not released: waits for T17e1, T47b, T18b2c, T20d2, T20d3, T22d4, SCR-004, part b (pull request 253), and the CTO's word on its point 1 |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |
 | [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
@@ -205,6 +208,7 @@ card's own branch and arrives here when that card merges.
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | merged (204) |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | `293-t27c2` | 214 | merged (214) |
+| [T27c3](../plan/tasks/T27c.md) | the pins in the configuration, and 2,048 items for 512 (SCR-004, part b (pull request 253)) | none | none | card written, not released: waits for SCR-004, part b (pull request 253) and the CTO's word on the name of one merged test |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | merged (183) |
 | [T28a2](../plan/tasks/T28.md) | the sandbox of `edge-spool`: no special bit at the making of a file, a panic without a backtrace, one entry | `264-t28a2` | 200 | merged (200) |
@@ -238,7 +242,8 @@ card's own branch and arrives here when that card merges.
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
-| [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd` | none | none | card on `main`, not started |
+| [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd`, at `RCPT` and before sealing (SCR-004, part b (pull request 253)) | none | none | card written, not released: waits for T27c3, T33d, T12c3a, SCR-004, part b (pull request 253), and the CTO's word on its points 1 and 2 |
+| [T33d](../plan/tasks/T33.md) | what a held KeyBundle still says: its expiry, and its version when it has expired (SCR-004, part b (pull request 253)) | none | none | card written; released by the CTO when the pull request of its card merges and pull request 253 is on `main` |
 | [T34a](../plan/tasks/T34.md) | the authorisation table of administration | `178-t34a-admin-table` | 145 | merged (145) |
 | [T34b](../plan/tasks/T34.md) | the handlers of administration | none | none | T34a (145), T02g (146) and T32c3 (192), which it waited for, are merged |
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | `179-t34c-install-door` | 144 | merged (144) |
@@ -302,6 +307,7 @@ card's own branch and arrives here when that card merges.
 | [T51o](../plan/tasks/T37.md) | the app's side of a device link | none | none | waits for SCR-071, T51d and T51n |
 | [T51p](../plan/tasks/T37.md) | the app's side of a recovery | none | none | waits for SCR-071 and T51n |
 | [T51q](../plan/tasks/T37.md) | the app confirms a web login | none | none | waits for SCR-069 |
+| [T51r](../plan/tasks/T51.md) | the command-line client shows the member's account id and AIK (SCR-004, part b (pull request 253), K-O1) | none | none | card written, not released: waits for T51j, T51n, O-08 or the CTO's word on its point 1, and SCR-004, part b (pull request 253). No program can show them today |
 
 | No card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -348,12 +354,12 @@ here, so the heading stands for every split.
 - **T14** is split into T14a (the store), T14b (the format of a spool file), T14c1 (one commit for a message), T14c2
   (shares) and T14d (the order inside a spool file, SCR-056).
 - **T15** is split into T15a to T15g by its card. T15b has three parts, T15d has four parts, two of them in halves, T15e has two and T15g
-  has four, the third in two (T15g3a, T15g3b). T15h and T15i came with SCR-005.
+  has four, the third in two (T15g3a, T15g3b). T15h and T15i came with SCR-005, and T15m with SCR-004, part b.
 - **T16** is split into T16a (blob files), T16b1 to T16b5 (the account database for mail from the edge) and T16c (the
   rest of `account.db`).
 - **T19** is split into T19a1, T19a2 (reading), T19b1 (changing) and T19b3 (uploads) by its card, which also has the text of T25a (submissions).
   A row that waits for T19 or T19a waits for T19a1.
-- **T20** is split into T20a to T20d, **T23** into T23a to T23d, and **T33** into T33a, T33b and T33c, each by
+- **T20** is split into T20a to T20d, **T23** into T23a to T23d, and **T33** into T33a to T33d, each by
   its card. T20c is split into T20c1 to T20c5, and T20d into T20d1a, T20d1b, T20d2 and T20d3.
 - **T24** is split into T24a to T24f and **T25** into T25a, T25b1, T25b2, T25c and T25d, each by its card. T08b, T15h, T15i and
   T16c5 are the parts of T08, T15 and T16 for outgoing mail. T26 (push) has none.
@@ -362,7 +368,7 @@ here, so the heading stands for every split.
 - **T26** is split into T26a, T26b, T26c1 and T26c2 by its card, and **T40** into T40a to T40g by its own, which also holds T07c.
 - **T27** is split. T27a (logs and metrics) is merged (pull request 4). T27b (the audit
   hash chain) is merged (pull request 49). T27c (the signed configuration) is
-  split into T27c1 and T27c2 by its card. T27d (the audit record) is named in T27b's card and has no card yet. T27e (a log on
+  split into T27c1 to T27c3 by its card. T27d (the audit record) is named in T27b's card and has no card yet. T27e (a log on
   standard error that holds up nobody) is merged (pull request 112).
 - **T28** is split into T28a to T28f, one for each process, T28a into T28a and T28a2, and T28e into T28e1 to T28e3; and **T31** begins with T31a1 to T31a3, each by its card. **T39**
   has a second part, T39b, for its `main`.
@@ -379,12 +385,13 @@ here, so the heading stands for every split.
   T29 too.
 - **T51** (the client library and the command-line client) is not in the spec's list, which ends at T50. The CTO numbered it on
   2026-12-29. Its card splits it into T51a to T51m. T51n to T51q (enrol, link, recover, confirm a web login) are written in the card of T37,
-  which has their rows. Its crate and binary are in SCR-067 (accepted).
+  which has their rows. T51r (SCR-004, part b) is in its own card. Its crate and binary are in SCR-067 (accepted).
 - **T18b** is split into T18b1 (the Session object) and T18b2 (the API call) by its card, and T18b2 into T18b2a (memory), T18b2b (HTTP) and
   T18b2c (the store). A row that waits for T18b2 waits for all three.
 - **T18** is split into T18a1, T18a2, T18a3 (the `/changes` calculation, which T18's card on `main` still lists under
   T18a2 too) and T18b.
-- **T17** is split into T17b1, T17b2, T17a, T17b3, T17b4 and T17c by its card, in the order in which they are built.
+- **T17** is split into T17b1, T17b2, T17a, T17b3, T17b4 and T17c by its card, in the order in which they are built. T17e1 and T17e2
+  came with SCR-004, part b.
 - **T04** does not carry the Wycheproof vectors, which the spec has in its acceptance. The CTO first
   checks that they exist.
 - **T09** gives the guard the whole message as one byte slice. ADR-019 says that the edge never

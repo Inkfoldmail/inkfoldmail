@@ -387,6 +387,7 @@ jobs:
           # Outside the home folder, so that every user of the install can run them.
           install --mode 0755 "$binary" /tmp/inkfold-testkit-install
           install --mode 0755 "target/$MUSL_TARGET/test-install/edge-public" /tmp/t31a1-programs/
+          echo 'Private keys printed below are disposable: made in this run for the INV-7 test of card T31a1b.'
           for test in without_the_variable_or_on_a_used_machine_nothing_is_touched \
             inv_8_each_program_takes_the_right_files_and_refuses_the_five_others \
             each_folder_has_the_owner_the_group_and_the_mode_of_the_texts \

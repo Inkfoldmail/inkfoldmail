@@ -194,7 +194,7 @@ mod tests {
     #[test]
     #[ignore = "root, on a machine that is thrown away"]
     fn each_folder_has_the_owner_the_group_and_the_mode_of_the_texts() {
-        in_an_install(|_| {
+        in_an_install(|install| {
             for (path, owner, group, mode) in [
                 ("/etc/inkfoldmail", 0, 0, 0o755),
                 ("/var/lib/inkfoldmail", 0, 0, 0o755),
@@ -217,6 +217,22 @@ mod tests {
                 let seen = (found.uid(), found.gid(), found.mode() & 0o7777);
                 assert_eq!(seen, (owner, group, mode), "{path}");
             }
+
+            // A link where a mark lies, in a folder that is the program's: it is replaced, and not written through.
+            let target = Path::new("/etc/inkfoldmail/target");
+            fs::write(target, "kept")?;
+            fs::set_permissions(target, fs::Permissions::from_mode(0o644))?;
+            let path = mark_of("edge-keyd");
+            fs::remove_file(&path)?;
+            std::os::unix::fs::symlink(target, &path)?;
+            install.set_mark("edge-keyd", b"new")?;
+            assert_eq!(fs::read(target)?, b"kept");
+            let left = fs::metadata(target)?;
+            assert_eq!((left.uid(), left.mode() & 0o7777), (0, 0o644));
+            let found = fs::symlink_metadata(&path)?;
+            assert!(found.is_file());
+            assert_eq!((found.uid(), found.mode() & 0o7777), (47_104, 0o600));
+            assert_eq!(fs::read(&path)?, b"new");
             Ok(())
         })
         .unwrap();
@@ -546,7 +562,11 @@ mod tests {
         in_an_install(|install| {
             let keys = keyd_keys(install)?;
             let mut other_link = keys.input.clone();
-            other_link[1] = pkcs8(&DisposableKeys::random()?.edge_link);
+            let other = DisposableKeys::random()?.edge_link;
+            // It is refused, and may be in no log either.
+            install.plant("another key of the link", other.as_bytes())?;
+            install.plant("another key of the link", hex(other.as_bytes()).as_bytes())?;
+            other_link[1] = pkcs8(&other);
             let three = keys.input[..3].to_vec();
             for (input, line) in [
                 (

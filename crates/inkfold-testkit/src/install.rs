@@ -282,19 +282,8 @@ impl Install {
     /// When there is no such program, or the mark cannot be written.
     pub fn set_mark(&self, name: &str, mark: &[u8]) -> io::Result<()> {
         let user = user_of(name)?;
-        let path = mark_of(name);
-        // The folder is the program's: a new file, so that a link there is never followed.
-        match fs::remove_file(&path) {
-            Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
-            _ => {}
-        }
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(&path)?;
-        file.write_all(mark)?;
-        fchown(&file, Some(user), Some(user))?;
-        file.set_permissions(Permissions::from_mode(0o600))
+        // The folder is the program's.
+        new_file(&mark_of(name), mark, user, user)
     }
 
     /// From now on no log may have `bytes` in it. `what` is said when one has.
@@ -464,11 +453,20 @@ impl Install {
     }
 
     /// The first failure is the answer, and every step is done whatever failed before it.
-    fn take_down(&mut self, mut result: io::Result<()>) -> io::Result<()> {
+    fn take_down(&mut self, result: io::Result<()>) -> io::Result<()> {
+        self.take_down_by(result, |_, child| child.kill())
+    }
+
+    /// `kill` is [`Child::kill`], or one of a test that looks at the order.
+    fn take_down_by(
+        &mut self,
+        mut result: io::Result<()>,
+        mut kill: impl FnMut(&str, &mut Child) -> io::Result<()>,
+    ) -> io::Result<()> {
         let mut ended = callers_first(mem::take(&mut self.running));
         // First every program is killed, so that none sees its peer gone while it runs. Then every end is collected.
-        for (_, child) in &mut ended {
-            result = result.and(child.kill());
+        for (name, child) in &mut ended {
+            result = result.and(kill(name, child));
         }
         for (name, child) in &mut ended {
             result = result.and(collected(name, child).and_then(|status| {
@@ -594,6 +592,19 @@ fn write(name: &str, bytes: impl AsRef<[u8]>) -> io::Result<()> {
     belongs(&path, 0, 0, 0o644)
 }
 
+/// A new file of mode 0600 in the place of whatever is at `path`, so that a link there is never followed.
+fn new_file(path: &Path, bytes: &[u8], owner: u32, group: u32) -> io::Result<()> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != ErrorKind::NotFound => return Err(error),
+        _ => {}
+    }
+    // Nothing that is there is opened, and owner and mode go through the open file, never by the path.
+    let mut file = OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(bytes)?;
+    fchown(&file, Some(owner), Some(group))?;
+    file.set_permissions(Permissions::from_mode(0o600))
+}
+
 /// Where the mark of the program lies.
 #[must_use]
 pub fn mark_of(name: &str) -> PathBuf {
@@ -635,12 +646,15 @@ fn main_thread_ended(stat: &str) -> Option<bool> {
     Some(matches!(state, "Z" | "X"))
 }
 
-/// In the reverse of the order of a start (B3.2): whoever calls goes before whoever answers.
+/// In the reverse of the order of a start (B3.2): whoever calls goes before whoever answers. What has no place in that
+/// order comes last, so that it is ended too.
 fn callers_first(mut running: BTreeMap<&'static str, Child>) -> Vec<(&'static str, Child)> {
     let names = PROGRAMS.iter().rev();
-    names
+    let mut all: Vec<_> = names
         .filter_map(|(name, _)| running.remove_entry(name))
-        .collect()
+        .collect();
+    all.extend(running);
+    all
 }
 
 /// By its process id, and no process that it started itself. One that has ended already gives how it did.
@@ -780,6 +794,27 @@ mod tests {
         assert!(!new.exists());
         assert_eq!(fs::read(old.join("mail")).unwrap(), b"kept");
         assert!(link.is_symlink());
+        fs::remove_dir_all(own).unwrap();
+    }
+
+    /// The path of a mark is in a folder that is the program's.
+    #[test]
+    fn a_new_file_takes_the_place_of_a_link_and_leaves_its_target_alone() {
+        let own = own_folder("link");
+        let me = fs::metadata(&own).unwrap();
+        let [target, path] = ["target", "mark"].map(|name| own.join(name));
+        fs::write(&target, "kept").unwrap();
+        fs::set_permissions(&target, Permissions::from_mode(0o644)).unwrap();
+        std::os::unix::fs::symlink(&target, &path).unwrap();
+
+        new_file(&path, b"new", me.uid(), me.gid()).unwrap();
+
+        assert_eq!(fs::read(&target).unwrap(), b"kept");
+        assert_eq!(fs::metadata(&target).unwrap().mode() & 0o7777, 0o644);
+        let found = fs::symlink_metadata(&path).unwrap();
+        assert!(found.is_file());
+        assert_eq!(found.mode() & 0o7777, 0o600);
+        assert_eq!(fs::read(&path).unwrap(), b"new");
         fs::remove_dir_all(own).unwrap();
     }
 
@@ -982,7 +1017,8 @@ mod tests {
     }
 
     /// The second program ends with 0 when the first is gone, as a daemon whose peer goes does. The names are such that
-    /// the order of the alphabet would end the one that answers first.
+    /// the order of the alphabet would end the one that answers first. It notices one by one only through the pause
+    /// between two looks for an end, in which the caller ends; the test of the order below does not depend on that.
     #[test]
     fn a_program_that_ends_when_its_peer_is_gone_does_not_fail_the_way_down() {
         for _ in 0..20 {
@@ -1006,8 +1042,14 @@ mod tests {
 
     #[test]
     fn whoever_calls_is_killed_before_whoever_answers() {
-        let running = ["edge-keyd", "vault-core", "edge-smtpd", "edge-spool"]
-            .map(|name| (name, Command::new("true").spawn().unwrap()));
+        let running = [
+            "a-stranger",
+            "edge-keyd",
+            "vault-core",
+            "edge-smtpd",
+            "edge-spool",
+        ]
+        .map(|name| (name, Command::new("true").spawn().unwrap()));
         let order: Vec<_> = callers_first(running.into())
             .into_iter()
             .map(|(name, mut child)| {
@@ -1017,8 +1059,36 @@ mod tests {
             .collect();
         assert_eq!(
             order,
-            ["vault-core", "edge-smtpd", "edge-spool", "edge-keyd"]
+            [
+                "vault-core",
+                "edge-smtpd",
+                "edge-spool",
+                "edge-keyd",
+                "a-stranger"
+            ]
         );
+    }
+
+    /// The order of the way down itself, without a wait: a process that has ended is there until its end is collected.
+    #[test]
+    fn the_way_down_kills_callers_first_and_all_before_it_collects_any_end() {
+        let (mut install, own) = by_hand("order");
+        for name in ["edge-keyd", "edge-smtpd", "vault-core"] {
+            runs(&mut install, name, &["sleep", "60"]);
+        }
+        let mut killed = Vec::new();
+        install
+            .take_down_by(Ok(()), |name, child| {
+                for (before, process) in &killed {
+                    assert!(is_there(*process), "{before} was collected before {name}");
+                }
+                killed.push((name.to_owned(), child.id()));
+                child.kill()
+            })
+            .unwrap();
+        let order: Vec<_> = killed.iter().map(|(name, _)| name.as_str()).collect();
+        assert_eq!(order, ["vault-core", "edge-smtpd", "edge-keyd"]);
+        fs::remove_dir(own).unwrap();
     }
 
     #[test]

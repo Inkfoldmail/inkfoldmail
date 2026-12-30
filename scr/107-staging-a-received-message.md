@@ -78,7 +78,7 @@ SCR-004, O11, leaves staging to "a request of its own" (*read*, `scr/004-sealing
 - **Reordering and cutting.** Each chunk's nonce holds the chunk's number, and the final tag covers the total length. So chunks that are swapped, repeated, left out or cut off are refused. **Reading ends well only when the final tag is verified and the length is the one that was written.**
 - **Sealing may use a chunk before the final tag of that read (R5, step 9).** A chunk whose own tag fails stops the read before any byte of it is sealed. A chunk that opens is the one that was staged at that place, because `edge-spool` never has the key and the chunk's number is in its nonce. What is left to `edge-spool` is to cut or to withhold. The session finds that against its own count and the final tag, and a cut record gets no `EdgeSig` and no `Commit`. The guard is stricter: it sees nothing before the final tag (step 6).
 
-**The exact bytes.** *Recalled* from RFC 9580, which is not among the pinned texts (O9).
+**The exact bytes.** *Recalled* from RFC 9580 when written; the text is pinned since, and the check of R1 against it is owed (O9).
 
 | | |
 |---|---|
@@ -342,7 +342,7 @@ Answered: T12, OP-7, OP-8 and the part of OP-24 on the end of a message; the sta
 | **O6** | Blocked attachment: refuse, or mark and deliver? The spec has the list and no action | Refuse, for all recipients. **The CPO's confirmation is still owed;** the CTO's acceptance does not stand for it |
 | **O7** | `StructureUnreadable`: permanent or temporary? | Permanent. A `451` would make the sender try for days with the same result. **Before real mail the guard is run over ordinary mail, to show that this refusal does not occur** |
 | **O8** | Results only in the envelope (P9 of SCR-004) | Closed: P9 is accepted with SCR-004, part a. The row of R8 on the unclean header block stands, and deliverable 20 of T12c4c falls away |
-| **O9** | RFC 9580 is not pinned in `vectors/third-party/`; R1 is from memory | A condition of O1: it is pinned, and R1 is checked against it line by line, before the `inkfold-pgp` card merges. If it differs in any byte, that card stops |
+| **O9** | R1 was written from memory. RFC 9580 is now pinned: `vectors/third-party/pgp/rfc9580.txt` (pull request 257) | A condition of O1: R1 is checked against it line by line before the `inkfold-pgp` card merges. If it differs in any byte, that card stops |
 | **O10** | Keep messages of at most one chunk in memory (B2)? | Not in the first version |
 | **O11** | One score and one refusal for all recipients, while thresholds are per account | Kept: B5.1 has the reject global |
 
@@ -373,7 +373,7 @@ Answered: T12, OP-7, OP-8 and the part of OP-24 on the end of a message; the sta
 
 - Nothing was built or run. That `inkfold-pgp` can offer R1 is not shown; the first card shows it.
 - The memory of the guard is quoted from T12. No figure of R6 was measured, and none on Linux.
-- RFC 9580 is not pinned on `main` (O9). The independent check of the whole reproduced the RFC's own worked example (A.10) with its script and then got the five rows of R1; A.10 does not exercise AES-256, more than one chunk or chunks of 65,536 bytes. No stock reader has opened the staged bytes.
+- RFC 9580 is pinned on `main`, `vectors/third-party/pgp/rfc9580.txt` (pull request 257); R1 has not been checked against that file line by line (O9). The independent check of the whole reproduced the RFC's own worked example (A.10) with its script and then got the five rows of R1; A.10 does not exercise AES-256, more than one chunk or chunks of 65,536 bytes. No stock reader has opened the staged bytes.
 - ADR-008, ADR-016, T14 and T15 were read in part.
 - How much of sender authentication runs after the end of the data (R7). T12 has 25 seconds at `MAIL` (`plan/tasks/T12.md:514`).
 - SCR-004 and SCR-003 (part a) are accepted on `main`.

@@ -1,6 +1,6 @@
 # SCR-062: The tokens, and the tables of `auth.db`
 
-- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-29; checked by an Opus 5.6 agent under the CEO's interim rule, whose findings are in the text as the CTO ruled on them. The Fable 5.2 read is owed. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the review of card T22b3: `expires` of a spent token (change 1, and test 6b). The SQL does not change
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-29; checked by an Opus 5.6 agent under the CEO's interim rule, whose findings are in the text as the CTO ruled on them. The Fable 5.2 read is owed. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the review of card T22b3: `expires` of a spent token (change 1, and test 6b). The SQL does not change. **Changed by [SCR-104](104-the-login-records-leave-data.md), 2026-12-30:** the place of `auth.db` (`/auth/auth.db`)
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.5 (a new block of SQL), B5.7 ("OPAQUE", "Devices and tokens", "Rate limiting"), B2.4 (one sentence). The new file `spec/auth.sql`

@@ -157,7 +157,7 @@ fn a_member_missing_twice_unknown_or_in_another_place_is_refused() {
                 name.to_owned(),
             ] {
                 // A host may have one letter more.
-                if name != "h" || !other.ends_with("A") || !other.starts_with("h=") {
+                if name != "h" || !other.ends_with('A') || !other.starts_with("h=") {
                     let mut changed = members.clone();
                     changed[at] = &other;
                     assert_refused(&with(&changed));

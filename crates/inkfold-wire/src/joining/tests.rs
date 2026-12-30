@@ -294,10 +294,12 @@ const HASHES: [(&str, Is); 7] = [
     ("enrolmentBinding", Bytes(32)),
 ];
 
+/// All of them zero.
+const ALL_HASHES: &str = r#"{"wrappedArks":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","wrappedOpenpgp":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","wrappedMek":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","wrappedThreadHmac":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","wrappedAik":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","signedDeviceList":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","enrolmentBinding":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#;
+
 #[test]
 fn the_answer_with_the_wraps() {
     assert_members::<RecoveryHashes>(&HASHES);
-    const H: &str = r#"{"wrappedArks":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","wrappedOpenpgp":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","wrappedMek":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","wrappedThreadHmac":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","wrappedAik":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","signedDeviceList":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","enrolmentBinding":"AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA"}"#;
     assert_members::<RecoveryWrapAnswer>(&[
         ("wrappedArks", Bytes(213)),
         ("wrappedOpenpgp", Between(97, 65_632)),
@@ -306,7 +308,7 @@ fn the_answer_with_the_wraps() {
         ("wrappedAik", Bytes(124)),
         ("signedDeviceList", LIST),
         ("enrolmentBinding", Bytes(244)),
-        ("hashes", Json(H, &["{}", "null", "[]"])),
+        ("hashes", Json(ALL_HASHES, &["{}", "null", "[]"])),
     ]);
 }
 
@@ -488,5 +490,5 @@ fn inv_7_no_type_of_joining_has_a_debug_text() {
     assert_silent!(RecoveryWrapAnswer RecoveryHashes RecoveryDevice);
     assert_silent!(InviteCreate InviteCreated InviteSet InviteSetAnswer);
     // The search itself works.
-    assert!(Shown::<AccountId>::DEBUG);
+    assert_eq!([Shown::<AccountId>::DEBUG], [true]);
 }

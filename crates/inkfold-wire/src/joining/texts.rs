@@ -94,7 +94,7 @@ impl InviteText {
                 spki: bytes(members, "spki=")?,
                 identity_key: bytes(members, "iid=")?,
                 install_id: bytes(members, "inst=")?,
-                account_id: AccountId(bytes(members, "acc=")?.0),
+                account_id: AccountId(bytes::<FixedBytes<16>>(members, "acc=")?.0),
                 roster_fingerprint: bytes(members, "ck=")?,
             })
         })
@@ -139,7 +139,7 @@ impl LinkText {
                 port: port(members)?,
                 spki: bytes(members, "spki=")?,
                 install_id: bytes(members, "inst=")?,
-                account_id: AccountId(bytes(members, "acc=")?.0),
+                account_id: AccountId(bytes::<FixedBytes<16>>(members, "acc=")?.0),
                 aik: bytes(members, "aik=")?,
                 commitment: bytes(members, "c=")?,
             })
@@ -215,8 +215,8 @@ fn port(members: &mut Members<'_>) -> Option<NonZeroU16> {
     (port.to_string() == text && member(members, "mode=")? == "tailnet").then_some(port)
 }
 
-fn bytes<const N: usize>(members: &mut Members<'_>, name: &str) -> Option<FixedBytes<N>> {
-    FixedBytes::parse(member(members, name)?)
+fn bytes<T: TextForm>(members: &mut Members<'_>, name: &str) -> Option<T> {
+    T::parse(member(members, name)?)
 }
 
 /// The members that both texts begin with, up to the value of `spki`.

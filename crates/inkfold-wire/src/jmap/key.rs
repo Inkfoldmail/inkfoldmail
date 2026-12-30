@@ -34,7 +34,7 @@ pub type SignedDeviceList = BytesBetween<1, 16_384>;
 /// One recovery `WrappedArk` (SCR-007, part 1).
 pub type WrappedArks = FixedBytes<213>;
 
-/// The wrapped OpenPGP key (SCR-070, decision 4). The lengths of all four are those of SCR-007, Change 10.
+/// The wrapped `OpenPGP` key (SCR-070, decision 4). The lengths of all four are those of SCR-007, Change 10.
 pub type WrappedOpenpgp = BytesBetween<97, 65_632>;
 
 /// The wrapped MEK.

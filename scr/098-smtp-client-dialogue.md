@@ -1,21 +1,21 @@
 # SCR-098: One SMTP dialogue as a client: what each reply means and what the client never does
 
-- Status: **proposed.** It waits for a Fable 5.2 check. Nothing may be built on it before the CTO accepts it
+- Status: **proposed, with the CTO's rulings on its open points written in.** It waits for a Fable 5.2 check. Nothing may be built on it before the CTO accepts it
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO. The decisions marked *ruled* are the CTO's working rulings, given with the order for this request
-- Spec sections changed: B5.4 gains one paragraph ("The text that the spec gains"). No sentence of the spec is replaced
+- Spec sections changed: B5.4 gains one paragraph, and one sentence of it is replaced for version 1: "`REQUIRETLS` is honoured." ("What is replaced")
 - Accepted requests changed: none
-- Protected parts touched (B0.9): none is changed. "The outbound TLS decision table (B5.4)" is carried out here: the client gets "required" or "if offered" from it and adds no row
+- Protected parts touched (B0.9): none is changed. "The outbound TLS decision table (B5.4)" is carried out here: the client gets "required" or "if offered" from it and adds no row. The sentence on `REQUIRETLS` stands behind that table and is no row of it
 - Invariants: INV-5 and INV-7 are served. None is changed
 - Human review needed: none beyond the CTO. **One question is left to the CEO:** plain text after a failed TLS handshake (card T23, open point 4). Nothing here is cryptographic
-- Sources: card T24b; card T23, open points 4, 5 and 13; `plan/status/T08b.md`, `T23a.md`, `T23c.md`, `T24a.md`; SCR-005; `crates/inkfold-mta/src/{queue,tls}.rs`; `crates/inkfold-smtp-codec/src/reply.rs`; RFC 1870, 2034, 3207, 3463, 5321, 6152 and 6531 in `vectors/third-party/smtp/`. **Not merged, and named so where used:** SCR-097, in pull request 165
-- Line numbers: `main` at `7042b1a`. `rfc5321:3576` is line 3576 of `vectors/third-party/smtp/rfc5321.txt`, and so on
+- Sources: card T24b; card T23, open points 4, 5 and 13; `plan/status/T08b.md`, `T23a.md`, `T23c.md`, `T24a.md`; SCR-005; `crates/inkfold-mta/src/{queue,tls}.rs`; `crates/inkfold-smtp-codec/src/reply.rs`; RFC 1870, 2034, 3207, 3463, 5321, 6152 and 6531 in `vectors/third-party/smtp/`. SCR-097; RFC 8689
+- Line numbers: `main` at `7042b1a`, and SCR-097 at `bc97fd1`. `rfc5321:3576` is line 3576 of `vectors/third-party/smtp/rfc5321.txt`, and so on
 
-*Ruled*: a working ruling of the CTO. *Observed*: read in the named file. *Worked out*: a step of logic. *Judgment*: an opinion. *Recalled*: from memory. **O-n** is a point that is open for the CTO; the text shows the recommendation.
+*Ruled*: a working ruling of the CTO. *Observed*: read in the named file. *Worked out*: a step of logic. *Judgment*: an opinion. *Recalled*: from memory. **O-n** is a point that the first text left open; "Ruled by the CTO" has the answers.
 
 ## Summary
 
-Card T24b says which commands `edge-out` sends to another mail server. It does not say what each reply means for a recipient, when the client must stop, or what it may never do. This request says it: one result for each recipient, which fits the queue of T23c; no plain text on a connection after `STARTTLS` was sent; no change to a message's text; no `HELO`; every wait given by the caller.
+Card T24b says which commands `edge-out` sends to another mail server. It does not say what each reply means for a recipient, when the client must stop, or what it may never do. This request says it: one result for each recipient, which fits the queue of T23c; no plain text on a connection after `STARTTLS` was sent; no change to a message but the doubled dots; no `HELO`; every wait given by the caller but one.
 
 The rule behind it: **before the final dot, a doubt means "not sent, try again". From the final dot on, a doubt means "it may have arrived", and never "failed".**
 
@@ -23,16 +23,16 @@ The rule behind it: **before the final dot, a doubt means "not sent, try again".
 
 | # | The ruling | The source | What this text does |
 |---|---|---|---|
-| S1 | 552 to `RCPT` is always "for now" | `rfc5321:3576` says so only for "too many recipients". For a message whose size was declared, `rfc1870:296`: "If a 552 code is returned, the client may not requeue the message for later delivery to the same recipient." Decision 4 declares the size, so both sentences apply | Follows the ruling; the cost and another way are in O-1 |
-| S2 | `SMTPUTF8` is sent when the server offers it | `rfc6531:430`: a client that knows that neither envelope nor message needs it "SHOULD NOT supply the SMTPUTF8 parameter". For 8-bit, `rfc6152:124`: the parameter is for a client "when it wishes to transmit a content body consisting of a MIME message containing arbitrary lines of octet-aligned material" | **Departs from the letter of the ruling:** both are sent when offered *and* needed. O-2 |
-| S3 | The caller, T24c, decides "with T23c's table" | T23c has no table. Its handoff says that the table is *owed by T24c* (`plan/status/T23c.md:46`). And T24c sends nothing ("Not in it. … sending"): the attempts are T24f's | "The caller" is T24f here, and the table is T24c's. O-3 |
-| S4 | The values of the waits are the caller's and open | SCR-005 is accepted and has one of them: "The wait for that answer is 10 minutes" (`scr/005-outbound.md:179`) | The wait is an argument, and its value is not open. The card's "by default" goes |
-| S5 | A list of points that has no step before the final dot | SCR-097 (accepted by the CTO, pull request 165, not merged) needs one: "a call-back just before the final dot, which can stop the transaction" | Added as decision 9 |
-| S6 | `REQUIRETLS` stays out | `spec/SPEC.md:555`: "`REQUIRETLS` is honoured." | Stays out. That sentence of the spec is **not met** by version 1 until T23's open point 5 is answered |
-| S7 | A malformed reply closes the connection | `rfc5321:2212`: "The sender MUST NOT intentionally close the transmission channel until it sends a QUIT command" | Follows the ruling and `reply.rs:18` ("the connection is out of step and must be closed"). A departure from a MUST, written down in decision 2 |
+| S1 | 552 to `RCPT` is always "for now" | `rfc5321:3576` says so only for "too many recipients". For a message whose size was declared, `rfc1870:296`: "If a 552 code is returned, the client may not requeue the message for later delivery to the same recipient." Decision 4 declares the size, so both sentences apply | Follows the ruling (O-1). **A known departure from RFC 1870, 6.4.** *Cost:* a recipient whose server means "too large" is tried again until the queue's end, up to 5 days and 65 attempts (card T23, ruling 5), and only then does the member get the bounce |
+| S2 | `SMTPUTF8` is sent when the server offers it | `rfc6531:430`: a client that knows that neither envelope nor message needs it "SHOULD NOT supply the SMTPUTF8 parameter". For 8-bit, `rfc6152:124`: the parameter is for a client "when it wishes to transmit a content body consisting of a MIME message containing arbitrary lines of octet-aligned material" | **Departs from the letter of the ruling:** both are sent when offered *and* needed. Confirmed (O-2) |
+| S3 | The caller, T24c, decides "with T23c's table" | T23c has no table. Its handoff says that the table is *owed by T24c* (`plan/status/T23c.md:46`). And T24c sends nothing ("Not in it. … sending"): the attempts are T24f's | "The caller" is T24f, and it owns the table too (O-3) |
+| S4 | The values of the waits are the caller's and open | SCR-005 is accepted and has one of them: "The wait for that answer is 10 minutes" (`scr/005-outbound.md:179`) | That one is fixed in the client and is no argument. The others are the caller's |
+| S5 | A list of points that has no step before the final dot | SCR-097, accepted, needs one (`scr/097-edge-out-store-bytes.md:428`): "a call-back just before the final dot, which can stop the transaction" | Added as decision 9. Confirmed |
+| S6 | `REQUIRETLS` stays out | `spec/SPEC.md:555`: "`REQUIRETLS` is honoured." | **A stated departure: version 1 does not honour `REQUIRETLS`.** "What is replaced" has the sentence and what a sender loses |
+| S7 | A malformed reply closes the connection | `rfc5321:2212`: "The sender MUST NOT intentionally close the transmission channel until it sends a QUIT command" | Follows the ruling and `reply.rs:18` ("the connection is out of step and must be closed"). **A departure from a MUST.** *Cost:* the server sees a connection that ends without a word, and may write that down as an error |
 | S8 | After `STARTTLS` never plain text on that connection | `rfc3207:119` leaves it to the client after a 454; `:158` says that a client which cannot start the handshake "SHOULD abort the connection" | No conflict: stricter than the first, as the second |
-| S9 | `<` and `>` in a path are refused | `rfc5321:2332`: both are allowed inside a quoted local part | Follows the ruling. An address such as `"a>b"@example.org` cannot be written to |
-| S10 | Card ownership without `Cargo.lock` | Two dependencies more change the entry `edge-out` in `Cargo.lock` | Added to decision 1 |
+| S9 | `<` and `>` in a path are refused | `rfc5321:2332`: both are allowed inside a quoted local part | Follows the ruling. **A departure.** *Cost:* an address with `<` or `>` in a quoted local part, such as `"a>b"@example.org`, cannot be mailed in version 1 |
+| S10 | Card ownership without `Cargo.lock` | Two dependencies more change the entry `edge-out` in `Cargo.lock` | Added to decision 1. Confirmed; no new package |
 
 ## Decisions
 
@@ -60,9 +60,9 @@ The rule behind it: **before the final dot, a doubt means "not sent, try again".
 | *No TLS*, with why | Decision 3 | The caller decides |
 | *Lacks* 8BITMIME or SMTPUTF8 | Decision 4 | The caller decides: the next MX, else `Failed(None)` |
 
-A code is 200 to 599 (`reply.rs`), so it fits the queue's `u16` and the 100 to 999 of SCR-097. The results for *Refused* and *Later* also carry the enhanced code, if there is one; the queue has no place for it (O-7).
+A code is 200 to 599 (`reply.rs`), so it fits the queue's `u16` and the 100 to 999 of SCR-097. The results also carry the enhanced code, if there is one (O-7). The queue has no place for it. It is never logged unless it is `Redacted`.
 
-The queue columns for `RCPT` and the final dot are the drafter's proposal; the table is owed by a later card (O-3, O-12).
+The table from result to `Outcome` is T24f's (O-3). What is fixed here for it: the last column above, with a 5yz after the final dot as "failed for good" (O-12).
 
 **Stage by stage.** "Fault" is: the wait ended, the connection closed or failed, a malformed reply (any `ReplyError`, but `BytesBehind` only as decision 8 says), or a well-formed reply of a class that the stage does not have.
 
@@ -70,7 +70,7 @@ The queue columns for `RCPT` and the final dot are the drafter's proposal; the t
 |---|---|---|---|---|
 | Greeting | 2yz | *Later* | *Refused* | *Later*, close |
 | `EHLO`, both | 2yz | *Later* | *Refused* | *Later*, close |
-| `STARTTLS` | 2yz, and nothing behind it | *No TLS*, code | *No TLS*, code (O-4) | *Later*, close |
+| `STARTTLS` | 2yz, and nothing behind it | *No TLS*, code | *No TLS*, code: the same result (O-4) | *Later*, close |
 | Handshake | The caller's function gives a stream | | | *No TLS*, handshake |
 | `MAIL` | 2yz | *Later* | *Refused* | *Later*, close |
 | `RCPT`, each | 2yz | *Later* for this one; the next `RCPT` | *Refused* for this one, but 552: *Later* | *Later*, close |
@@ -84,9 +84,9 @@ The queue columns for `RCPT` and the final dot are the drafter's proposal; the t
 - A lost connection before the dot is "for now" as in `rfc5321:1675`: "treat the mail transaction as if a 451 response had been received".
 - The reply to the final dot is for the whole message: "either the message is accepted by the server for delivery […] or it is not accepted" (RFC 5321, 4.1.1.4).
 - **"From the final dot on" begins when the first byte of the last line `.` CRLF is given to the stream** (O-5). A write that fails half way may have arrived.
-- **A 3yz after the final dot is *Unanswered*** (O-5). The ruling on a wrong class says "for now", and the one on the final dot names only "missing or malformed". Only a 4yz or 5yz says that the server has not taken the message.
+- **A 3yz after the final dot is *Unanswered*** (O-5, confirmed). The ruling on a wrong class says "for now", and the one on the final dot names only "missing or malformed". Only a 4yz or 5yz says that the server has not taken the message.
 - **`QUIT` changes no result.** The results are fixed before it is sent. Its reply is waited for, for its time, and is not judged.
-- **After a fault the client closes without `QUIT`** (S7). After a well-formed refusal it sends `QUIT` (*judgment*; the rulings do not name it).
+- **After a fault the client closes without `QUIT`** (S7). After a well-formed refusal it sends `QUIT` (*judgment*).
 
 | Option for a 5yz before `RCPT` | Judged |
 |---|---|
@@ -94,7 +94,7 @@ The queue columns for `RCPT` and the final dot are the drafter's proposal; the t
 | The client says "failed for good" | One badly set host among three would bounce all mail to that domain |
 | The client says "for now" | A refusal that is final is told to the member after five days |
 
-*Cost:* until T24c's table is written, nobody can say what a member sees for a 5yz at `MAIL`. *Would change it:* a server in the pilot that answers `DATA` with a class that this table calls a fault.
+*Cost:* until T24f's table is written, nobody can say what a member sees for a 5yz at `MAIL`. *Would change it:* a server in the pilot that answers `DATA` with a class that this table calls a fault.
 
 **The member's side.** `docs/company/decisions.md:118`, the CEO's answer: "yes, clear "unknown" status with a "send again" button and a warning that it may arrive twice". *Unanswered* is what makes `went_unanswered` true in the queue.
 
@@ -102,7 +102,7 @@ The queue columns for `RCPT` and the final dot are the drafter's proposal; the t
 
 - The caller asks for one of two: **TLS required**, or **TLS if offered**. They come from `tls_requirement`: only `Opportunistic` is "if offered" (`tls.rs:38`; `plan/status/T23a.md:30-31`). The other four are "required".
 - *Required* and not offered: *No TLS*, not offered; `QUIT`; no address has been sent. *If offered* and not offered: the dialogue goes on in plain text.
-- **Offered: the client sends `STARTTLS`, and from then on it never sends anything but `QUIT` in plain text on that connection.** A 454 and a failed handshake are results of their own, so the caller can tell them from every other fault.
+- **Offered: the client sends `STARTTLS`, and from then on it never sends anything but `QUIT` in plain text on that connection.** A 4yz or 5yz to `STARTTLS` and a failed handshake are results of their own, so the caller can tell them from every other fault.
 - **Bytes behind the reply to `STARTTLS` end the dialogue,** as T08b says. The spec says "MUST discard any bytes received before the TLS handshake completes" (`spec/SPEC.md:555`). Closing is stricter: such bytes are never used.
 - The handshake, its certificate check and the versions are a function of the caller. It gives back a stream only if the requirement of that host is met.
 - After a failed handshake the connection is closed without `QUIT`: the function had the stream.
@@ -131,7 +131,9 @@ The queue columns for `RCPT` and the final dot are the drafter's proposal; the t
 - The size is "the number of octets, including CR-LF pairs, but not the SMTP DATA command's terminating dot or doubled quoting dots" (`rfc1870:148`). The two signature fields in front of the message count.
 - **The number that the server names is not read.** A message that is too large gets its 552 at `MAIL`, before a byte of it is sent, and the caller sees stage and code. So the client needs no reader for a number. *Cost:* one command more. O-13.
 - **The client never converts a body, a header or an address.** RFC 6152 allows a conversion to 7 bits. It would break the DKIM signature, which is made before (`plan/status/T24a.md`: "Every change of line ends or transfer encoding comes before `read`").
-- **Two exceptions, neither a conversion:** a dot at the start of a line is doubled (`rfc5321:3423`, 4.5.2). And a message that does not end in CRLF gets one before the final dot (O-8): RFC 5321, 4.1.1.4, says "MUST either reject the message as invalid or add <CRLF>", and the body hash is made as if it were there (`plan/status/T24a.md:74`).
+- **The only byte it adds to a message is the doubled dot** at the start of a line (`rfc5321:3423`, 4.5.2).
+- **A message that does not end in CRLF, or holds a bare CR or LF, is refused before anything is sent** (O-8). RFC 5321, 4.1.1.4, allows this: "MUST either reject the message as invalid or add <CRLF>". A bare LF is how one message is smuggled inside another. The same pass over the message looks for 8-bit bytes.
+- **The signer does not promise the last CRLF.** The ruling supposed that T24a always ends in one. *Observed, not run:* T24a refuses a bare CR or LF (`crates/edge-out/src/dkim.rs:31`), but it accepts a body without a last CRLF, hashes it "as if it had one" (`plan/status/T24a.md:74`; `BodyHash::finish`), and `signed` gives "the message as it was read". So such a message can be signed and is then refused here. *Cost:* it never leaves. "Left to answer" says where it should be stopped
 
 | Option for a message that the server cannot take | Judged |
 |---|---|
@@ -152,7 +154,7 @@ The queue columns for `RCPT` and the final dot are the drafter's proposal; the t
 
 *Cost:* a server that knows only `HELO` gets no mail from this install. How many there are is *not known*. *Would change it:* one that a member needs.
 
-### 6. Every wait is an argument with a name (*ruled*, with S4)
+### 6. Every wait has a name, and all but one are arguments (*ruled*, with S4)
 
 | Name | What it covers | RFC 5321's "minimum per-command timeout values SHOULD be" |
 |---|---|---|
@@ -164,14 +166,14 @@ The queue columns for `RCPT` and the final dot are the drafter's proposal; the t
 | rcpt | Each one | 5 minutes (`:3633`) |
 | data | To the 354 | 2 minutes (`:3647`) |
 | block | The writing of one block of the message | 3 minutes (`:3651`) |
-| final dot | To the end of the reply | 10 minutes (`:3656`). **Fixed by SCR-005, `:179`** |
+| final dot | To the end of the reply | 10 minutes (`:3656`). **Fixed: the client has these 10 minutes as a constant, from SCR-005, `:179`** |
 | quit | To the end of the reply, or to the close | no figure |
 
 - A wait runs from the first byte of the command to the last byte of the whole reply, so a server that sends one byte at a time gains nothing (*judgment*; `rfc5321:3615`: "a timer is set for each SMTP command and for each buffer of the data transfer").
-- The client has **no default** and no number of its own. The other values stay T23's open point 13, and so do the two budgets of a reply (bytes, lines) and the length of a block: they are arguments too.
-- *Worked out:* the time for all blocks grows with the message. 52,428,800 bytes in blocks of 65,536 (an example, not a proposal) are 800 blocks, and 800 × 3 minutes are 40 hours for a server that is as slow as it may be. O-9.
+- For the other nine the client has **no default** and no number. Their values stay T23's open point 13, and so do the two budgets of a reply (bytes, lines) and the length of a block: they are arguments too.
+- *Worked out:* the time for all blocks grows with the message. 52,428,800 bytes in blocks of 65,536 (an example, not a proposal) are 800 blocks, and 800 × 3 minutes are 40 hours for a server that is as slow as it may be. The client has no bound for the whole (O-9); the caller may drop the call.
 
-*Option not taken:* constants from the RFC. Four of ten have no figure. *Would change it:* nothing known.
+*Options not taken:* the final dot as an argument too (a caller could then go below an accepted figure); constants from the RFC for all (four of ten have no figure). *Would change it:* nothing known.
 
 ### 7. What the client never does (*ruled*; O-10)
 
@@ -179,19 +181,19 @@ The queue columns for `RCPT` and the final dot are the drafter's proposal; the t
 - One connection, one transaction. No `RSET`, no second message, no `BDAT`.
 - `REQUIRETLS` is not read and not sent (S6).
 - The name for `EHLO` is an argument. `MAIL FROM:<>` is allowed, for bounces.
-- **Refused before a byte is sent:** CR, LF, `<` or `>` in the given sender or a recipient. Without it, an address could carry a command of its own.
-- The refusal names the place of the recipient, or the sender, or the name, and never the text (INV-7). It is an error of the call, and nobody gets a result, because nothing was tried. The first one found is told, in this order: the `EHLO` name, the sender, the recipients by their places, the message (O-8, O-10). The caller settles that recipient itself and calls again without it (O-14).
+- **Refused before a byte is sent:** CR, LF, `<`, `>` or any other control byte in the given sender or a recipient; and an `EHLO` name with anything but printable ASCII without a space (O-10). Without it, an address could carry a command of its own.
+- The refusal names the place of the recipient, or the sender, or the name, and never the text (INV-7). It is an error of the call, and nobody gets a result, because nothing was tried. The first one found is told, in this order: the `EHLO` name, the sender, the recipients by their places, the message (O-8, O-10). For a recipient, the caller records `Failed(None)` (O-14) and calls again without it.
 - No address, reply text or server name in a log or an error, and no `Debug` on what holds one.
 
 ### 8. Two points from the review of T08b (*ruled*; O-6)
 
 - **After a reply that ended, the client calls `next` once more with what is left.** Bytes there end the dialogue (`BytesBehind`). This is right only because there is no pipelining (`plan/status/T08b.md:24`).
-- **What the complete reply said still counts** (O-6). The reader gives the last line first and the error with the next call (`reply.rs:91-93`). So a 250 to the final dot with bytes behind it is *Delivered*, and a 550 to `RCPT` stays *Refused*. A good server can do this: a 421 may come "asynchronously from command receipt" (`rfc5321:1654`), behind a 250. Read as "no answer", that would send the message again at each attempt.
+- **What the complete reply said still counts** (O-6, confirmed). The reader gives the last line first and the error with the next call (`reply.rs:91-93`). So a 250 to the final dot with bytes behind it is *Delivered*, and a 550 to `RCPT` stays *Refused*. A good server can do this: a 421 may come "asynchronously from command receipt" (`rfc5321:1654`), behind a 250. Read as "no answer", that would send the message again at each attempt.
 - `enhanced` is ignored on a greeting and on replies to `EHLO`: "other than the initial greeting and any response to HELO or EHLO" (RFC 2034, section 3).
 
-*Its limit:* bytes that arrive in a later read are not seen by that call. They would be taken as the reply to the next command. O-11 is about the one place where this can lose a message.
+*Its limit:* bytes that arrive in a later read are not seen by that call. They would be taken as the reply to the next command. **One place is guarded:** bytes that wait to be read just before the final dot end the dialogue as *Later*, without the dot (O-11). Else a server that answered `DATA` twice would have a stray 250 waiting, and the client would say *Delivered* of a message that the server may refuse. *Cost:* a server that refuses in the middle of the body is tried again, where its code could have been read.
 
-### 9. The caller's step before the final dot (S5; not in the rulings)
+### 9. The caller's step before the final dot (S5, confirmed)
 
 - When the whole message is written, and before the first byte of the last line, the client calls a function of the caller with **the places of the accepted recipients**, and waits for it.
 - It says "go" or "stop". The caller syncs its line 11 there (SCR-097, O1 (a)).
@@ -242,7 +244,7 @@ What other mail servers do is *recalled*, not checked.
 |---|---|
 | The recipient's operator | No mail to a server that knows only `HELO`, that ends lines with a bare LF, or whose reply lines are over 512 bytes (T08b). No mail to a server that offers `STARTTLS` and fails at it, until the CEO answers. One connection for each message, one command at a time. After a broken reply the connection closes without `QUIT` |
 | The recipient | A second copy, if a server takes the message and its answer is lost (SCR-005, R7) |
-| The member | A bounce for 8-bit mail to a server without `8BITMIME`, where others convert. An address with `<` or `>` in quotes cannot be used. For a 552 to `RCPT` that means "too large", the bounce comes after up to five days (O-1). A message with `REQUIRETLS` cannot be sent |
+| The member | A bounce for 8-bit mail to a server without `8BITMIME`, where others convert. An address with `<` or `>` in quotes cannot be used. For a 552 to `RCPT` that means "too large", the bounce comes after up to five days (O-1). Nobody can ask for `REQUIRETLS`. A message without a last CRLF is not sent |
 | This install's operator | A result can be told from another by its stage and code. No text of a server is kept, so "what did they answer" has a number and no words |
 
 ## What is replaced in card T24b
@@ -252,15 +254,23 @@ What other mail servers do is *recalled*, not checked.
 | "**Owns.** `crates/edge-out/src/client.rs` and tests." | Decision 1 |
 | "`STARTTLS` when asked for" | "`STARTTLS` whenever it is offered", decision 3 |
 | "For each recipient: delivered, failed for good, failed for now, no answer after the final dot; with the reply code." | The six results of decision 2 |
-| "the wait after the final dot is 10 minutes by default" | Decision 6: an argument, no default; the caller gives SCR-005's 10 minutes |
+| "the wait after the final dot is 10 minutes by default" | Decision 6: 10 minutes, fixed |
 
 "Bytes in front of the TLS handshake are refused" and "TLS is a function of the caller" stay.
+
+## What is replaced in the spec, for version 1
+
+- **Now** (B5.4, `spec/SPEC.md:555`): "`REQUIRETLS` is honoured."
+- **Proposed:** "Version 1 does not honour `REQUIRETLS`: `edge-out` does not send it, and nothing carries a sender's wish for it."
+
+**What a sender loses.** `REQUIRETLS` asks every server on the way to pass the message on only over TLS with a server whose name is proved, and only to servers that promise the same (RFC 8689, 2 and 4.2). In version 1 a member cannot ask for that. Each message goes by the TLS table: where neither MTA-STS nor DANE applies, that can be TLS with a server that nobody checked, or plain text if the server offers no `STARTTLS`. And the next server gets no word that it must not pass the message on without TLS.
+It comes back with card T23, open point 5, which needs a field in the submission.
 
 ## The text that the spec gains
 
 For B5.4, behind the sentence that ends in "(STARTTLS injection).":
 
-> As an SMTP client, `edge-out` gives one result for each recipient. Any fault before the final dot means "not sent, try again"; any fault from the final dot on means that the message may have arrived, and never "failed". A 5yz before `RCPT` is judged by the caller, who may try the next MX host. Once `STARTTLS` was sent, nothing but `QUIT` goes out in plain text on that connection. A message that needs `8BITMIME` or `SMTPUTF8` fails at a host without it: `edge-out` never converts a message. Version 1 sends no `HELO`, no pipelined commands and no `REQUIRETLS`.
+> As an SMTP client, `edge-out` gives one result for each recipient. Any fault before the final dot means "not sent, try again"; any fault from the final dot on means that the message may have arrived, and never "failed". A 5yz before `RCPT` is judged by the caller, who may try the next MX host. Once `STARTTLS` was sent, nothing but `QUIT` goes out in plain text on that connection. A message that needs `8BITMIME` or `SMTPUTF8` fails at a host without it: `edge-out` never converts a message. Version 1 sends no `HELO` and no pipelined commands.
 
 `spec/SPEC.md` is not edited: the CEO owns it.
 
@@ -272,14 +282,14 @@ All over an in-memory stream with a fake server and a paused clock.
 2. A mix: one recipient refused, one for later, one accepted, and then each ending. The first two keep their results.
 3. 552 to `RCPT`: *Later*. 552 to `MAIL` and after the final dot: *Refused*.
 4. No recipient accepted: no `DATA`.
-5. **The final dot:** nothing, a close, half a reply, a bare LF, a 3yz: *Unanswered*. A stream that fails at the first and at each later byte of the last line: *Unanswered*; one that fails at the last byte before it: *Later*.
+5. **The final dot:** nothing, a close, half a reply, a bare LF, a 3yz: *Unanswered*. Bytes that wait before the dot: *Later*, and no dot. A stream that fails at the first and at each later byte of the last line: *Unanswered*; one that fails at the last byte before it: *Later*.
 6. **TLS:** required and not offered; 454; 5yz; the function fails; its time ends. In none of them does an address reach the stream, and after `STARTTLS` nothing but `QUIT` goes out in plain text. "If offered" and not offered goes on.
 7. Bytes behind the reply to `STARTTLS`: the caller's function is not called.
 8. The second `EHLO` counts: `8BITMIME` only in the first list gives *Lacks*; a `STARTTLS` in the second is ignored.
 9. The parameters: each extension offered or not, needed or not, with the exact bytes of `MAIL`. Names in small letters. A name in the first line of the reply is not an extension. `SIZE` counts the message without doubled dots.
 10. **The dot:** a line that begins with a dot, a line of one dot, a dot as the first byte of the message, and one at each border between two pieces and between two blocks. Property: what the fake server undoes is the message, byte for byte, for any cut.
 11. Each wait by its name: a reply just before its end is taken, one just after is a fault. A server that sends one byte at a time does not get more time. No reply comes to `QUIT`: the results are the same.
-12. Refused before a byte is sent: CR, LF, `<`, `>` in the sender and in each recipient. `MAIL FROM:<>` goes out.
+12. Refused before a byte is sent: CR, LF, `<`, `>` in the sender and in each recipient. Also another control byte there, a space, a CR and a byte above `0x7F` in the `EHLO` name, a message without a last CRLF, and one with a bare CR or a bare LF. Two at once: the first in the order of decision 7 is told. `MAIL FROM:<>` goes out.
 13. **Bytes behind a reply** (`BytesBehind`) at each stage: the dialogue ends, and no further command is sent. With a 250 to the final dot: *Delivered*. With a 550 to `RCPT`: *Refused* for this one.
 14. **A greeting and an `EHLO` reply that look as if they had an enhanced code:** it does not appear in the result.
 15. **The step before the dot:** it is called once, with the right places, after the last byte of the message and before the first of the last line. *Stop*: the last line is never sent.
@@ -288,44 +298,49 @@ All over an in-memory stream with a fake server and a paused clock.
 ## Effects elsewhere
 
 - **T24b:** amended in this pull request, not released.
-- **T24c** owes the table from result to `Outcome` (`plan/status/T23c.md:46`), and its card does not say so (O-3). **T24f** is the caller: it gives the waits, the TLS function and the step before the dot, and chooses the next MX.
+- **T24f** owns the table from result to `Outcome`; its outline says so now. T23c's handoff still names T24c (`plan/status/T23c.md:46`); that file is a record and is not edited.
+- **T24f** is also the caller: it gives the nine waits, the TLS function and the step before the dot, and chooses the next MX.
 - **T24a** changes nothing: the client takes the two pieces that `signed` gives.
 - **T24d:** a bounce can name stage, code and enhanced code only if the client's result is still at hand. After a restart the journal has the code alone.
-- **T23**, open point 4: still open, and now with a cost that is felt (decision 3). Open points 5 and 13 stay open.
-- **SCR-097:** if pull request 165 does not merge as it is, decision 9 has to be read again.
+- **T23**, open point 4: still open, and now with a cost that is felt (decision 3). Open point 5 stays open, and 13 but for the final dot.
 
 ## What this does not decide
 
 Which MX host is next; what a member sees for each 5yz before `RCPT`; the values of the waits and budgets; the TLS client, its versions and its checks (T23b); lines over 1,000 octets, which the server judges; the text of a bounce; TLS reports.
 
-## Open for the CTO
+## Ruled by the CTO
 
-| # | Question | Options | Recommendation (*judgment*) |
+On the draft of this request. The three places where the draft left the letter of a ruling are **confirmed**: O-2, the 3yz in O-5, and O-6.
+
+| # | Question | Ruling | Not taken |
 |---|---|---|---|
-| O-1 | 552 to `RCPT` (S1) | (a) always for now, as ruled. (b) For good if the enhanced code is 5.2.3 or 5.3.4 (`rfc3463:382`, `:434`: message too large), else for now | (a), medium. It never bounces wrongly. (b) is a few lines, and right only for servers that send such a code |
-| O-2 | When are `SMTPUTF8` and `BODY=8BITMIME` sent (S2)? | (a) When offered and needed. (b) Whenever offered, the letter of the ruling: then no one has to know what a message needs, but a server passes plain mail on as mail that needs the extension, and may refuse it further on (*worked out*) | (a), high |
-| O-2b | Who says that a message needs `SMTPUTF8`? RFC 6531, 3.2, counts headers "at any level within its MIME structure" | (a) The caller, from the opened body (T24e), and the client adds: any byte above `0x7F` in an address. (b) The client looks at the first header too, and misses the inner ones | (a), medium. For `8BITMIME` the client looks itself: any byte above `0x7F` |
-| O-3 | Where does the table from result to `Outcome` live? | (a) T24c, as T23c's handoff says; its card gets a line. (b) T24f, which is the only user | (b), medium: T24c sends nothing |
-| O-4 | A 5yz to `STARTTLS`. The rulings name a 454 only | (a) *No TLS* with its code, as the 454. (b) *Refused* | (a), high |
-| O-5 | When "sent" begins, and a 3yz after the dot | (a) At the first byte of the last line; a 3yz is *Unanswered*. (b) When the write has returned; a 3yz is "for now" | (a), high. (b) can say "failed" of a message that arrived |
-| O-6 | A complete reply with bytes behind it, above all a 250 to the final dot | (a) The reply counts, and the dialogue ends. (b) It is malformed: *Unanswered*, the letter of the rulings read together | (a), high. (b) sends a second copy at each attempt to a server that did nothing wrong |
-| O-7 | Does a result carry the enhanced code? The ruling to ignore it at two stages suggests that it counts at the others | (a) Yes, for T24d's bounce. (b) No, code only | (a), medium. With (b), test 14 has nothing to test |
-| O-8 | A message without a last CRLF, and one with a bare CR or LF | (a) Add the last CRLF; refuse a bare CR or LF before a byte is sent, in the same pass that looks for 8-bit bytes. (b) Refuse both. (c) Trust T24a, which refuses the second (`crates/edge-out/src/dkim.rs:31`) | (a), high for the first, medium for the second: a bare LF is how one message is smuggled inside another, and this is the last place before the wire |
-| O-9 | A bound on the whole transaction | (a) None in the client; the caller may drop the call. (b) An eleventh argument | (a), medium. RFC 5321, 4.5.3.2, wants waits "per command" and not one for all |
-| O-10 | What else is refused before a byte is sent | (a) All control bytes in a path (the grammar has none, `rfc5321:2332`), and in the `EHLO` name everything but printable ASCII without a space (`rfc6531:548` wants ASCII there). (b) Only the four of the ruling, in paths only | (a), high: no legal address is lost, and the `EHLO` name has the same hole |
-| O-11 | Bytes that wait to be read just before the final dot | (a) They end the dialogue: *Later*, no dot. (b) Not looked at. Then a server that answered `DATA` twice has a stray 250 waiting, and the client says *Delivered* of a message that the server may refuse | (a), medium. *Cost:* a server that refuses in the middle of the body is tried again, where its code could have been read |
+| O-1 | 552 to `RCPT` | Always "for now". S1 stays visible as a departure from RFC 1870, 6.4 | "For good" if the enhanced code is 5.2.3 or 5.3.4 (`rfc3463:382`, `:434`: message too large) |
+| O-2 | When `SMTPUTF8` and `BODY=8BITMIME` are sent | When offered and needed | Whenever offered: a server then passes plain mail on as mail that needs the extension (*worked out*) |
+| O-2b | Who says that a message needs `SMTPUTF8`? RFC 6531, 3.2, counts headers "at any level within its MIME structure" | The caller, from the opened body (T24e); the client adds any byte above `0x7F` in an address. For `8BITMIME` the client looks itself | The client reads the first header, and misses the inner ones |
+| O-3 | Where the table from result to `Outcome` lives | T24f | T24c, as T23c's handoff says: it sends nothing |
+| O-4 | A 5yz to `STARTTLS` | The same distinct result as a 454, with its code | *Refused* |
+| O-5 | When "sent" begins, and a 3yz after the dot | At the first byte of the last line; a 3yz is *Unanswered* | When the write has returned: that can say "failed" of a message that arrived |
+| O-6 | A complete reply with bytes behind it | The reply counts, and the dialogue ends | *Unanswered* for a 250: a second copy at each attempt |
+| O-7 | The enhanced code in a result | Carried. Never logged unredacted | The three digits only |
+| O-8 | A message without a last CRLF, or with a bare CR or LF | **Refused before anything is sent.** The client changes no byte but by dot-stuffing. *Changed from the draft* | Add the last CRLF, as the draft had it |
+| O-9 | A bound on the whole transaction | None in the client | An eleventh wait |
+| O-10 | What else is refused before a byte is sent | All control bytes in a path (the grammar has none, `rfc5321:2332`), and an `EHLO` name that is not printable ASCII without a space (`rfc6531:548`) | Only CR, LF, `<` and `>`, in paths only |
+| O-11 | Bytes that wait just before the final dot | *Later*, no dot | Not looked at |
+| O-12 | A 5yz after the final dot. RFC 5321, 4.2.5: "SHOULD not again attempt delivery to the same server" | "Failed for good" | The caller decides, since another server is left open |
+| O-13 | The number behind `SIZE` | Not read; the server refuses at `MAIL` | A check of our own (`rfc1870`, section 7) |
+| O-14 | An address that was refused before a byte was sent | `Failed(None)` | `Deferred(None)` |
 
-| O-12 | A 5yz after the final dot. RFC 5321, 4.2.5, says "SHOULD not again attempt delivery to the same server", which leaves another one open | (a) "Failed for good" for the accepted recipients, as the card had it. (b) The caller decides, as before `RCPT` | (a), medium: the server has judged this message. The result has its stage, so (b) needs no change of the client |
-| O-13 | The number behind `SIZE` | (a) Not read; the server refuses at `MAIL`. (b) The client refuses a message above it (`rfc1870`, section 7, calls that the minimum) | (a), high: the same result without a reader |
-| O-14 | What does the caller record for an address that was refused before a byte was sent? | (a) `Failed(None)`: it will never be sendable. (b) `Deferred(None)` | (a), medium. It belongs in the table of O-3. Better still, T24e refuses such a submission before it is accepted |
+The rulings on S4 to S7, S9 and S10 are in the table at the top.
 
-O-2, O-4 to O-6, O-8 and O-10 to O-13 are in the card as recommended. If the CTO rules otherwise, the card changes with them.
+## Left to answer
 
-**For the CEO, through the CTO:** plain text after a 454 or a failed handshake, when TLS is only "if offered" (decision 3).
+1. **For the CTO: who stops a message without a last CRLF early?** O-8 rests on the signer, and the signer does not check it (decision 4). Left so, the member's message is accepted, signed, and then fails in `edge-out` at each recipient. Recommendation (*judgment*, high): T24e refuses such a body before it is accepted, beside its other checks, and T24a's rule for the client's author gets one sentence: the last line ends in CRLF. *Another way:* `Question::read` refuses it, which changes a merged card.
+2. **For the CTO: what is recorded when the message or the sender is refused before a byte is sent?** O-14 speaks of an address. Recommendation (*judgment*, high): `Failed(None)` for every recipient, for the same reason. A bad `EHLO` name is a fault of the install and not of the message: nothing is recorded, and the operator is told.
+3. **For the CEO, through the CTO:** plain text after a refused `STARTTLS` or a failed handshake, when TLS is only "if offered" (decision 3).
 
 ## Draft row for the decisions log
 
-> | (date) | **SCR-098 accepted: one SMTP dialogue as a client.** One result for each recipient. A fault before the final dot is "for now", one from the final dot on is "no answer" and never "failed". A 5yz to the greeting, `EHLO`, `MAIL` or `DATA` goes to the caller with stage and code. A 552 to `RCPT` is "for now". After `STARTTLS` nothing but `QUIT` in plain text on that connection. No conversion of a message, no `HELO`, no pipelining, no `REQUIRETLS` in version 1. Every wait is the caller's. A step of the caller before the final dot, for SCR-097. O-1 to O-14: (as ruled). | CTO, under the CEO's delegation | Card T24b did not say what a reply means, and its builder stopped | `HELO` as a fallback; conversion to 7 bits; constants for the waits | The `HELO` fallback is a SHOULD of RFC 5321 that is not followed. `REQUIRETLS` "is honoured" (B5.4) is not met. Plain text after a failed handshake is open and the CEO's |
+> | (date) | **SCR-098 accepted: one SMTP dialogue as a client.** One result for each recipient. A fault before the final dot is "for now", one from the final dot on is "no answer" and never "failed". A 5yz to the greeting, `EHLO`, `MAIL` or `DATA` goes to the caller with stage and code. A 552 to `RCPT` is "for now". After `STARTTLS` nothing but `QUIT` in plain text on that connection. No conversion of a message, no `HELO`, no pipelining, no `REQUIRETLS` in version 1. Every wait is the caller's but the final dot's, which is 10 minutes. A message without a last CRLF, or with a bare CR or LF, is refused before anything is sent. A step of the caller before the final dot, for SCR-097. O-1 to O-14 as in the table of the request. | CTO, under the CEO's delegation | Card T24b did not say what a reply means, and its builder stopped | `HELO` as a fallback; conversion to 7 bits; constants for the waits | The `HELO` fallback is a SHOULD of RFC 5321 that is not followed. Version 1 does not honour `REQUIRETLS`, against B5.4. 552 to `RCPT` departs from RFC 1870, 6.4, and closing without `QUIT` after a fault from RFC 5321, 4.1.1.10. An address with `<` or `>` in quotes cannot be mailed. Plain text after a failed handshake is open and the CEO's |
 
 ## Not verified
 
@@ -333,5 +348,5 @@ O-2, O-4 to O-6, O-8 and O-10 to O-13 are in the card as recommended. If the CTO
 - The behaviour of other mail servers in "What is seen from outside" is *recalled*.
 - The RFC texts are the copies in the repository. Whether a later RFC or an erratum changes a quoted sentence was not checked.
 - The queue and the reader were read, not run. That tokio's in-memory stream can fail at a chosen byte (test 5) was not tried; the fake may need a stream of its own.
-- SCR-097 was read on its branch, not on `main`.
+- That T24a accepts and signs a body without a last CRLF was read in its code and its handoff, and not run.
 - Not reviewed by a human.

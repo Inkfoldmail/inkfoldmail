@@ -1,0 +1,284 @@
+# Idea: Calendar and contacts that the server cannot read
+
+Date: 2026-12-30 · drafted by an agent of the CTO at the CEO's direction of 2026-12-30, for the CPO's brainstorm
+
+Nothing here is decided. It releases no card and changes no specification. "Proposed" marks a suggestion.
+
+**In short.** The app shows a calendar and an address book. The server keeps them as locked boxes, as it does with mail. We recommend one
+simple store for locked boxes, built after the first real mail works, contacts first. Reminders are set on the phone itself, because a
+server that rings at the right minute must know when your appointments are.
+
+| Mark | Meaning |
+|---|---|
+| *observed* | Read in the place that is named. "Prototype" is `app-prototypes/` in the public repository `Inkfoldmail/website`, commit `f6dc9db` |
+| *worked out* | A sum or a step of logic from something observed |
+| *judgment* | An opinion |
+| *recalled* | From general knowledge. No text in this repository was checked |
+
+## The problem
+
+A member who moves their mail here leaves two things behind: the calendar that invitations land in, and the address book that completes a
+name. Today they would keep both at another provider, which can then read who they know and where they are.
+
+## Evidence
+
+- **Who has the problem:** the CEO, who asked for it on 2026-12-30: "I want full fledged UI and supporting functionalities in the backend"
+  (*observed*). The prototype shows both parts (*observed*). No other user has been asked.
+- **How they solve it today, and what it costs them:** not known. The CPO asks the first household.
+- **What they complain about:** not known.
+- **Does it move the goal?** The goal is one real install sending and receiving real mail by 2027-06-28 (`CLAUDE.md`). **Calendar and
+  contacts do not move it.** They compete for the same builders. ADR-020 (Proposed), point 7: "optional features are cut before the date moves".
+
+## 1. What the user gets
+
+The prototype's catalogue (`build.py`) has 133 screens: 11 under Calendar and 7 under Contacts (*observed*).
+
+| Screen in the catalogue | What the member can do |
+|---|---|
+| Calendar | See a week with hours, events side by side when they overlap. Click an hour to add an event. Go to today, or back and forth. Search by title, calendar or person. On a phone: a list for the day |
+| Month view | See a month; choose a day |
+| Free day | A picture and "A free day" when nothing is planned |
+| New event, Event | Set title, date, start, length (15 to 120 minutes, from a list), one other person, and which calendar. Save or delete |
+| Meeting | On a letter that suggests a time: "Add to calendar", with the form filled in. Later the letter says "On your calendar" |
+| Recurrence | Repeat daily, weekly or monthly, 2 to 36 times; tick "send invitation to guest" |
+| Edit series | Delete one occurrence or the whole series |
+| Invitation, RSVP | A letter with an invitation shows a card with Yes, Maybe and No. Yes and Maybe put it on the calendar |
+| Ori · Calendar | "Plan my day" and "Find free time", from the member's own events |
+| Contacts, Favorites | The list, with search, a star for favourites, and a count |
+| Person | Name, address, phone, role, recent letters, upcoming events; buttons Email and Schedule |
+| New contact, Edit contact | Name and address (both required), phone, role. Delete, with undo |
+| Import & export | Paste rows or choose a CSV file under 1 MB, at most 1,000 rows. A known address is skipped. Export everything as CSV |
+| Ori · Contacts | "Catch me up": the last letters and events with this person |
+
+Neighbours: the address field of a new letter completes from the contacts, and Settings links to Contacts.
+
+**Where the prototype is simpler than a real calendar** (*observed* in `workspace.js` and `client.js`):
+
+- A repeat is up to 36 separate copies, so it always ends. One occurrence can be edited; the whole series can only be deleted.
+- **Yes, Maybe and No tell nobody.** They change the member's own calendar and send no answer.
+- There are no reminders, time zones, all-day events, places or notes, and at most one guest.
+- "My calendars" are the labels of the mail.
+- Its own Protocols screen says "Calendar & contacts · This device · Local". The prototype never promised that a server keeps them.
+
+**Proposed first version:** all 18 screens, plus five things a real calendar needs:
+time zones, all-day events, one reminder for each event, a repeat stored as a rule with exceptions, and an answer to the organiser.
+
+**Left for later** (*judgment*): a calendar shared by the household; seeing when another member is free; several guests; places and notes if
+they cost more than a field; importing a calendar file; calendars from other providers; sync with the phone's own calendar app.
+CalDAV and CardDAV, which such apps use, are not "later": the spec says they "MUST NOT be implemented" (B0.2).
+
+## 2. The hard constraint
+
+**The server keeps boxes it cannot open.** Titles, times, names, addresses, stars and repeat rules are locked on the device before they
+leave it. INV-3 keeps every key off the server, and B0.2 forbids "server-side search or decryption".
+
+### What the server still sees (for the recommended option)
+
+| It sees | Why it must | What that tells a curious person with the server |
+|---|---|---|
+| A number for each item, and how many there are | To store, fetch and delete | Roughly how large the address book and calendar are together |
+| The size, rounded up to a few steps (proposed) | Quota, limits | Very little. Without rounding: which item is a contact and which a long event |
+| A counter that rises with each change, and a line for each change, deletions included | To tell the other devices what is new | How often the member edits, and that something was deleted. The log has no times, but a server that watches, or two backups compared, gives them |
+| Which device wrote | INV-4 binds each call to a device | Which device is used, and when. Mail shows this already |
+| The order of events around it | It handles both | A save just after reading a letter, then an outgoing letter, looks like an accepted invitation |
+
+It does **not** see whether an item is a contact or an event (proposed: that word goes inside the box), when an event is, how long it
+lasts, whether it repeats, or with whom.
+
+### What must therefore happen on the device
+
+| Job | On the device | Consequence |
+|---|---|---|
+| Search, name completion | Yes | Each device holds the whole address book and calendar, unlocked only while the app is |
+| Free time | Yes, for the member's own events | **Nobody can see another member's free time.** INV-11 allows no access to another account's data. It would need a sharing design |
+| Working out repeats | Yes | With a hard limit on how many are worked out. The spec already lists such a flaw in another product: "CalDAV expansion … unbounded output", answer "caps on every list" (B9) |
+| Reading an invitation from a letter | Yes | A stranger wrote it, so the reader has strict limits (INV-5) |
+| Merging the edits of two devices | Yes | The server can only say "somebody changed something first" |
+
+### Reminders when the app is closed: the honest answer
+
+| Way | Works with a closed app? | What it reveals |
+|---|---|---|
+| **A. The app hands the phone or computer its next alarms (recommended)** | **Native apps: yes,** for every event that this device has already fetched. **Web page: no.** An event added on the laptop rings on the phone only after the phone's app has synced | Nothing to our server or the push relay |
+| B. As A, and the server also wakes the other devices when an item changes | Better, not sure: a phone may delay or drop a silent wake (*recalled*) | The relay sees a time for each edit. SCR-077 (accepted) says that only new Inbox mail wakes a device, so it must change |
+| C. The server rings at the right time | Yes, on native apps | **The server learns the time of every event with a reminder.** It would also act for a member who is logged out: a further exception to INV-11, which only the CEO can allow |
+| D. Nothing | – | Nothing. A calendar without reminders is hardly one |
+
+Two limits of A. A phone system may accept only a limited number of waiting alarms (*recalled*, so to be checked), and the app then hands over
+the nearest ones. The web page has no part that runs while it is closed, and push for browsers is put off to a later version (SCR-066, point h).
+So a member who uses only the web page gets reminders **only while the page is open**, and the screen must say so.
+
+A new **invitation** arrives as ordinary mail, so once push is built it wakes the phone as any letter does. The notice says "New message" and no more.
+
+## Options
+
+## 3. The server side
+
+### A. One store of locked items (recommended)
+
+One new table in the member's own database: a number and the locked bytes. One type for the interface, called `Item` here, with `get`,
+`changes` and `set` in the shape of `Mailbox` (SCR-061, section 2). Contact, event or anything later is written inside the box.
+
+- **Serves:** every member with two devices, or who does not want to lose the address book with the phone.
+- **Riskiest assumption:** that a device can hold and search everything itself. *Worked out:* 1,000 contacts at 1 KiB each are about 1 MB.
+- **Smallest version that tests it:** contacts only, on two devices, with import and export.
+- **Effort:** section 5.
+- **In two weeks we'll know it works if:** (two weeks of use, not a build time) one member uses it on two devices, no contact is lost or
+  doubled, and a search of the server's disk for a planted name finds nothing.
+
+| Question | Answer |
+|---|---|
+| The server learns | The table in section 2, and nothing else |
+| Crates, in outline | `inkfold-store`: table, `/set`, reading, recount of the quota. `inkfold-wire`: type, id form, `StateChange`. `inkfold-jmap` and `vault-core`: three methods and their rows in the authorisation table. `inkfold-crypto`: locking one item. `inkfold-client`: sync, merge, what is inside the box, invitations |
+| Reuses | The way a `/set` runs, merged with T16c1 (`plan/tasks/T16.md`, "How a `/set` runs"): one transaction, all or a named refusal. The change log. Deletions are its lines of kind 3, so no other marker is needed |
+| Two devices at once | Proposed: the existing `ifInState` becomes **required** for this type. The second writer is refused, fetches the changes and tries again by itself. If both changed the **same** item, the app keeps the newer one and shows the other as a "conflict copy"; it never drops one in silence. Cost: unrelated edits collide too, which one person rarely causes (*judgment*). It also makes a repeat after a lost answer safe: the second try is refused instead of adding a double |
+| Changing the key after a theft | The box starts with the number of its key. The app locks every item again under the new key, at most 256 in a call, and can stop and resume. The thief keeps what was already copied. **Not designed today, for mail either** (O-12 in `spec/crypto.md`) |
+| Backup and restore | It lies in the account's database, so the backup already covers it. After a restore, devices that hold newer items can put them back, but deleted items may reappear. The rules for a restored server are open (SCR-006 is not written) |
+| A dishonest server | It cannot read or forge an item, but it can hold one back or show an old one. Only a device that has seen the newer version can notice. Mail wraps have the same limit ("No rollback protection", `spec/crypto.md`, 4.1) |
+| Quota | The stored size counts, in the same transaction as the save. Proposed: also a limit on size and number; the figures belong in the change request |
+| Invariants | INV-3: only locked bytes. INV-4: device proof on each call. INV-5: limits before reading. INV-7: nothing of it in a log. INV-11: only `MessageStore::account(auth)`, **no new exception**. INV-12: not touched |
+
+**What stands in the way,** each a change request:
+
+- **There is no key for it yet.** O-10 is open: no key, method or label is given for the small encrypted fields, mailbox names included.
+  The answer should serve both. This is cryptography, so "not reviewed by a cryptographer" applies until B6.9 is met.
+  The key that seals incoming mail headers does not fit: whoever knows its public half can make something that opens (SCR-061, 3.1). The key must be a secret one.
+- **The list of types is closed at two.** The change log (SCR-038, decision 1) and the notice to open apps (SCR-053) know mailboxes and mail only.
+  The `/changes` design is protected (B0.9). Adding a type is an addition in the sense of B7: a client is told only of the types it asks for.
+- **The table** changes `spec/account.sql` and its line in `contracts.lock`, and once a real install exists it needs a migration.
+
+### B. Real calendar and contact tables, some fields readable
+
+The server gets columns such as start, end and "repeats", so it can send only one month, or ring a reminder.
+
+- **Serves:** members with very large calendars; reminders on a closed app.
+- **Riskiest assumption:** that members accept a server which knows when they are busy.
+- **Smallest version that tests it:** option A plus one readable column, "wake at this hour".
+- **Effort:** larger than A: two types, two sets of rules, and a new migration for each new field.
+- **In two weeks we'll know it works if:** reminders ring on a phone whose app was never opened that day.
+
+| Question | Answer |
+|---|---|
+| The server learns | When the member is busy, for how long, how regularly, and how many contacts there are |
+| Conflicts, key change, backup, quota | As A. The readable columns stay readable in every backup |
+| Invariants | None forbids a readable start time by its words. But it widens the list of what the server may read (B2.3), and `SERVER-NOTES.md` asks to avoid "server-side plaintext indexing". Ringing without a logged-in member needs a new exception to INV-11 |
+
+Not recommended: it gives away the most private part of a calendar for a speed that a household does not need (*judgment*).
+
+### C. Nothing new: events and contacts as special letters to oneself
+
+- **Serves:** nobody better than A. It would save server work.
+- **Riskiest assumption:** that mail can be edited. It cannot: each change is a new letter and a deletion of the old one.
+- **Smallest version that tests it:** none today, for the reasons below.
+- **Effort:** little on the server, much in every app, which must hide these letters and sort out doubles.
+- **In two weeks we'll know it works if:** it cannot be tried now.
+
+**Blocked today, twice.** The server does not store mail that a device has locked itself (SCR-038, decision 11; SCR-061, 3.5), and it refuses to
+destroy mail (SCR-061, "waits for the ruling on shredding"). The detour used for sent mail, a copy sent to oneself, goes through the edge,
+**which would then hold every contact and event in readable form for a moment**.
+
+| Question | Answer |
+|---|---|
+| The server learns | An hour and a rough size for each edit, and which letters are special if they have a folder of their own |
+| Conflicts | Two devices make two letters. Nothing refuses the second |
+| Key change | As for mail: not designed (O-12) |
+| Backup, quota | As mail. Mail bodies are padded to at least 4 KiB (B5.2), for each edit until the old one can be destroyed |
+| Invariants | INV-10 and INV-11 hold. The detour widens what the edge sees in passing |
+
+### D. On the device only, as the prototype says today
+
+- **Serves:** a member with one device who wants to try it.
+- **Riskiest assumption:** that nobody loses the phone. For the first install the CEO has accepted that a lost phone may mean a new account.
+- **Smallest version that tests it:** contacts on one device, with CSV export.
+- **Effort:** no server work. The screens and the format inside the box are the same as in A, so little is thrown away.
+- **In two weeks we'll know it works if:** the member still uses it, and asks for it on the second device.
+
+The server learns nothing. There is no sync, no conflict, no quota and **no backup**. All invariants hold.
+
+## 4. Invitations between people
+
+An invitation is a letter with a small calendar file in it, in the common iCalendar format (*recalled*: RFC 5545, 5546 and 6047; none is in this repository).
+
+| Case | Who can read it |
+|---|---|
+| **To somebody outside** | Title, time, guest and place are readable by our edge for a moment, then by the guest and **by the guest's mail provider**, like any mail. The app must say so beside the tick box |
+| **To another member of the same install** | It takes the same road, through the edge, because no action may touch two members' databases at once (B5.5, cross-database rule 1). It is readable in the edge's memory for a moment and locked at rest. A road that skips the edge is described in ADR-011 (Proposed) and not planned for version 1 |
+| **The answer (Yes, Maybe, No)** | An ordinary letter to the organiser, with the same readers. It tells them that the address is in use |
+
+Only what the guest needs goes into the letter: never the member's own notes, reminder, calendar name or other events.
+
+**Rules for safety** (proposed):
+
+1. The card, "Add to calendar" and "save as contact" appear only after the letter has passed its check. SCR-061, 3.1: "Nothing is done with an unchecked field: … no contact".
+2. **Nothing enters the calendar without a tap.** Otherwise any spammer can write in it.
+3. No answer is sent without a tap. An automatic answer confirms the address to a stranger.
+4. An answer, a new time or a cancellation changes an event only if it names an event the member has **and** comes from a person on it. The app
+   shows what would change and asks. A sender's name can be forged. How a sealed letter carries the result of the sender check is still open (O-16 in `spec/crypto.md`), so until then the app says "not confirmed".
+5. An invitation with a repeat rule we do not support is shown as text, with "cannot be added", and never as a wrong date.
+
+## 5. What it costs
+
+*Estimate* (*judgment*, low confidence; no dates):
+
+| Part | Rough size |
+|---|---|
+| Change requests | 4: the store and its methods; the key and the locked bytes; what is inside an item, with merge, repeats and time zones; the subset of invitations. The product scope (B0.1, B1.1) also needs its line, with the first of them |
+| Server cards | 4 to 6 |
+| Cards for locking and the shared client library, on all platforms at once | 6 to 9, the invitation reader with its fuzz test included |
+| Screens | 18 catalogue entries, about 8 real screens and dialogs, for the web page and then for each native app |
+
+If a ready-made reader for calendar files or a time-zone table is wanted, that is a new dependency: a change request, and gate G3.
+
+**Does it wait for the mail path?** Building should wait; designing need not.
+
+- *Technical:* it needs the first real handlers (T19, which has no released card), sign-in and enrolment, and the open key question. Mail needs all of these too.
+  Invitations also need sending (T25) and reading a letter in the client.
+- *Priority:* contacts could be built before mail travels end to end, as they do not touch the edge. But each builder on it is not on the goal (*judgment*, high confidence).
+- *Worth settling early:* the key question (O-10), because mailbox names need it before the first real mailbox (SCR-061, section 2).
+- *Meanwhile:* the screens can be built in the client repository against sample data, clearly marked as such.
+
+## Recommendation
+
+**Option A, built after the first real mail works end to end, in three steps:** contacts, then calendar with reminders on the device, then
+invitations. Write the key request early, so that it covers these items too. *Judgment*: confidence high on A over B and C, medium on the order.
+
+**What would change the call:**
+
+- The first household says it cannot switch without a calendar: then contacts and calendar move forward, and the date is discussed openly.
+- A test shows that a phone or the web page cannot hold a realistic calendar: then a coarse, readable time window (option B in small) is discussed with the CEO.
+- The CEO wants to show the screens sooner: then D, for one device, with a plain warning that a lost device loses it all.
+- The CEO wants a shared family calendar in the first version: then sharing keys between members is designed first, and A alone is not enough.
+
+## 6. Questions
+
+**For the CEO:**
+
+1. **May calendar and contacts wait until the first real mail works?** *Recommendation: yes.* We design them now and build them right after. They do not bring the first real mail closer.
+2. **Do you want a calendar that the whole household shares?** The prototype has none; each member sees only their own. *Recommendation: not in the first version, but tell us now if it matters,* because it is a larger design.
+3. **Is it acceptable that reminders ring from the app on the phone or computer, and that the web page reminds only while it is open?** *Recommendation: yes.* The other way tells the server when your appointments are.
+4. **When you tap Yes, Maybe or No, should the organiser get an answer by mail?** In the prototype nobody is told. *Recommendation: yes, with a "don't send an answer" choice.* The organiser's mail provider can read it.
+
+**For the CTO:**
+
+1. The key (O-10): one secret key for items and names, or two? Wrapped under the account key like the others (this changes `keyset` and enrolment), or derived from it?
+2. One hidden kind, as proposed, or a readable collection number? Readable allows "contacts first" on a slow line, and tells the server the two counts.
+3. How is a box tied to its place, given that the server chooses the item's number after the device has locked it? Proposed: a random id inside the box; the readers go by that.
+4. `ifInState` for the whole type, as proposed, or a check for each item, as `ifUnchanged` does for keys?
+5. Steps for rounding sizes, the largest item, and the largest number of items.
+6. What do devices do with newer items after a restore (SCR-006)?
+7. Is a calendar the same thing as a mail label, as in the prototype? Proposed: no, its name lies inside the item, so that deleting a label never touches an event.
+
+**For the CPO:** does the first version need places, notes and more than one guest? They cost the server nothing.
+
+## Not checked
+
+- No code was written or run, and the prototype was read and not opened in a browser. No sizes or speeds were measured.
+- No user was asked, and no other product was looked at.
+- The iCalendar standards, the limits on waiting alarms and the behaviour of silent wakes on each platform are *recalled*.
+- Whether the way a `/set` runs takes a third type without changes was read in the card and not tried in the code.
+- Which laws apply to keeping other people's contact details was not looked at.
+- The cryptography is only outlined. **Not reviewed by a cryptographer.**
+
+## CEO's pick
+
+Open.

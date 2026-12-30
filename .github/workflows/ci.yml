@@ -60,6 +60,8 @@ jobs:
       - name: Build inkfold-evp without its feature tls
         run: cargo build --locked --package inkfold-evp --no-default-features
 
+      - run: cargo test --locked --doc --package inkfold-config # nextest runs no compile-fail example (card T27c1)
+
   # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
   # A pull request needs both jobs.
   fuzz-smoke:
@@ -184,7 +186,7 @@ jobs:
           /tmp/edge-spool-one-thread | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-spool-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 20 passed; 0 failed; 1 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 22 passed; 0 failed; 1 ignored;' sandbox.txt
           mkdir /tmp/small-disk
           sudo mount -t tmpfs -o "size=2m,uid=$(id --user),gid=$(id --group)" tmpfs /tmp/small-disk
           test=sandbox_tests::work::a_full_disk_refuses_mail_and_the_service_goes_on
@@ -201,6 +203,19 @@ jobs:
           install --mode 0755 "$binary" /tmp/edge-smtpd-tests
           sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+
+      # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.
+      - name: Read the deepest configuration (card T27c1)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package inkfold-config --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          test=reader::tests::inv_5_the_deepest_file_of_the_budget_is_read_on_a_small_stack
+          "$binary" --exact "$test" | tee stack.txt
+          grep --quiet "^test $test \.\.\. ok\$" stack.txt
+          for kib in 8 16 24 32 48 64 128 256 512; do
+            if T27C1_STACK_KIB=$kib "$binary" --exact "$test" > /dev/null 2>&1; then echo "enough: $kib KiB"; break; fi
+          done
 
   # Every program for release, built twice: by two machines, in two folders (card T45a). The programs stay on
   # the machine that built them. Only after a merge (CTO, 2026-12-29): five more jobs for each pull request would

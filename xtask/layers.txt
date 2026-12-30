@@ -111,6 +111,11 @@ names inkfold-tenancy migrate inkfold-authsvc vault-core
 names inkfold-tenancy SystemDb vault-core
 # Card T32c3: what administration may do in system.db. To make one takes a SystemDb, which only vault-core has.
 names inkfold-tenancy AdminScope vault-core inkfold-admin-api
+# Card T32c5; SCR-070, decision 10: invites, and what a member's own call may write in system.db.
+names inkfold-tenancy InviteScope vault-core
+names inkfold-tenancy Joining vault-core
+# Card T32c5; SCR-070, decision 9: `init` makes the install and its first owner, with the vault stopped.
+names inkfold-tenancy Founding inkfoldmail
 # Card T32b1: only the start of vault-core migrates an account database or asks for its version.
 names inkfold-tenancy migrate_account vault-core
 names inkfold-tenancy account_version vault-core
@@ -145,7 +150,11 @@ allow inkfold-pushsvc hyper p256
 # Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.
 allow inkfold-pushsvc zeroize subtle
 dev-allow inkfold-pushsvc proptest
-allow inkfold-config ed25519-dalek
+# SCR-033: the label and the check of the signature are those of inkfold-signed; the pass before the reader is ours
+# (card T27c1).
+allow inkfold-config inkfold-signed toml toml_parser serde sha2
+# Card T27c1, for its tests: they sign, and nothing else here does.
+dev-allow inkfold-config ed25519-dalek proptest
 allow inkfold-audit sha2
 allow inkfold-obs tracing
 # SCR-037, group K: doctor asks DNS through the resolver of card T10, which needs a Tokio runtime.

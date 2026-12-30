@@ -101,6 +101,15 @@ pub fn verify(
     }
 }
 
+/// Whether `public` is a key that can be used: a point, and not one of small order. [`verify`] refuses every other one too,
+/// and does not say that it was the key. This is for a caller that has to say so (SCR-033, row 6).
+///
+/// Not reviewed by a cryptographer.
+#[must_use]
+pub fn usable(public: &[u8; 32]) -> bool {
+    VerifyingKey::from_bytes(public).is_ok_and(|key| !key.is_weak())
+}
+
 fn labelled(label: Label, message: &[u8]) -> Result<(), Refusal> {
     if message.starts_with(label.as_bytes()) {
         Ok(())

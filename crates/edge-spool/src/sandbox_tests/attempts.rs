@@ -128,8 +128,8 @@ fn make(directory: PathBuf, mode: u32) -> Attempt {
         let mut options = OpenOptions::new();
         let options = options.write(true).create_new(true).mode(mode);
         // `fs::metadata` would make a call that is not on the list for x86-64, and end the process by itself.
-        let made = options.open(directory.join("made"))?.metadata()?;
-        assert_eq!(made.mode() & 0o7000, mode & 0o7000);
+        let file = options.open(directory.join("made"))?;
+        assert_eq!(file.metadata()?.mode() & 0o7000, mode & 0o7000);
         Ok(())
     })
 }

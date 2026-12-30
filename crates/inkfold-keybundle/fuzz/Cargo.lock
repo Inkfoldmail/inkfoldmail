@@ -510,6 +510,7 @@ name = "inkfold-keybundle"
 version = "0.0.0"
 dependencies = [
  "inkfold-crypto",
+ "sha2",
 ]
 
 [[package]]

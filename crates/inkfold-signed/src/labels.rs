@@ -61,6 +61,9 @@ pub const ARK_KEY_AIK: &str = "inkfoldmail/v1/ark-key/aik";
 /// The start of the signed bytes of a `KeyBundle` (spec B6.10, SCR-049).
 pub const KEYBUNDLE: Label = Label("inkfoldmail/v1/sig/keybundle");
 
+/// The start of the signed bytes of a device list (spec B6.10, SCR-069).
+pub const DEVICE_LIST: Label = Label("inkfoldmail/v1/sig/device-list");
+
 /// The start of the signed bytes of an edge seal (SCR-089, decision 2). Only [`crate::seal`] signs or checks with it, so
 /// no other crate can sign a text of its own as a seal.
 pub(crate) const EDGE_SEAL_SIG: Label = Label("inkfoldmail/v1/sig/edge-seal");

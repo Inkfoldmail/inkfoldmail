@@ -125,6 +125,9 @@ const KIND: c_int = 0xf;
 const FIONBIO: c_int = 0x5421;
 /// The bits of a mode that lend a file's user or group to who runs it, and the sticky one.
 const SPECIAL: c_int = 0o7000;
+/// The flags with which an opening makes a file, and only then has a mode. `O_TMPFILE` has `O_DIRECTORY` in it, which
+/// every opening of a directory has.
+const MAKES: c_int = libc::O_CREAT | (libc::O_TMPFILE & !libc::O_DIRECTORY);
 
 /// The calls that are answered as by a kernel that has not got them. glibc then starts a thread with `clone`, whose
 /// flags the filter can read (SCR-075, decision 5).
@@ -213,12 +216,12 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // `lstat`, which this processor has not.
     #[cfg(target_arch = "aarch64")]
     (libc::SYS_newfstatat, ANY),
-    // `inkfold-spool` and `socket`.
+    // `inkfold-spool` and `socket`. It makes no file, or one without a special bit, as with `chmod`.
     #[cfg(target_arch = "x86_64")]
-    (libc::SYS_open, ANY),
+    (libc::SYS_open, &[&[(1, MAKES, 0)], &[(2, SPECIAL, 0)]]),
     // On x86-64 it is glibc that opens with it.
     #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
-    (libc::SYS_openat, ANY),
+    (libc::SYS_openat, &[&[(2, MAKES, 0)], &[(3, SPECIAL, 0)]]),
     // The name of a thread.
     (libc::SYS_prctl, &[&[(0, WHOLE, libc::PR_SET_NAME)]]),
     (libc::SYS_read, ANY),

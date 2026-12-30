@@ -57,8 +57,17 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
     };
     let abi = sandbox::confine(&view).map_err(sandbox::Refused::line)?;
     abi.log();
-    assert_ne!(does, "panic", "the panic that was asked for");
+    let _again = (does == "panic in a panic").then_some(PanicsAgain);
+    assert!(!does.starts_with("panic"), "the panic that was asked for");
     Ok(())
+}
+
+struct PanicsAgain;
+
+impl Drop for PanicsAgain {
+    fn drop(&mut self) {
+        assert!(!thread::panicking(), "the second panic");
+    }
 }
 
 fn cases(place: &Path) -> Result<(), Box<dyn Error>> {
@@ -72,24 +81,34 @@ fn cases(place: &Path) -> Result<(), Box<dyn Error>> {
     assert_eq!(one.status.code(), Some(0), "{one:?}");
     println!("one thread: it starts");
 
+    // This program is built with `cfg(test)`, so it could name `linux::confine`, which does not count: this case fails
+    // then.
     let two = run("start a second thread", "0")?;
     assert_eq!(two.status.code(), Some(1), "{two:?}");
     let said = String::from_utf8(two.stderr)?;
     println!("two threads: {said}");
     assert!(said.contains(sandbox::Refused::SecondThread.line()));
 
-    // It ends as it would without the sandbox, and with its message.
+    // It ends as it would without the sandbox. It says where, and not the message (INV-7).
     let panic = run("panic", "0")?;
     let said = String::from_utf8_lossy(&panic.stderr);
     println!("a panic: {}: {said}", panic.status);
     assert_eq!(panic.status.code(), Some(101));
-    assert!(said.contains("the panic that was asked for"));
+    assert!(said.contains("src/one_thread.rs:"), "no place: {said}");
+    assert!(!said.contains("the panic that was asked for"));
 
-    // A backtrace reads files. How it ends is printed and not held: production does not ask for one.
+    // A backtrace would make calls that are not on the list, so `confine` has a hook that makes none.
     let panic = run("panic", "1")?;
     let said = String::from_utf8_lossy(&panic.stderr);
     println!("a panic with a backtrace: {}: {said}", panic.status);
-    assert!(said.contains("the panic that was asked for"));
+    assert!(said.contains("src/one_thread.rs:"), "no place: {said}");
+    assert!(!said.contains("the panic that was asked for"));
+    assert_eq!(panic.status.code(), Some(101));
+
+    // It aborts, and the calls of an abort are not on the list. Printed and not held.
+    let panic = run("panic in a panic", "0")?;
+    let said = String::from_utf8_lossy(&panic.stderr);
+    println!("a panic in a panic: {}: {said}", panic.status);
 
     println!("test one_thread ... ok");
     Ok(())

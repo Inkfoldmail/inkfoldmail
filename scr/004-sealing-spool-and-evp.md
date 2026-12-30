@@ -3,11 +3,11 @@
 - Status: **proposed.** Not accepted, and nothing may be built on it. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
-- Spec sections changed: B5.2, step 3 (one sentence replaced, one paragraph added). B5.3: checked, no change needed here
+- Spec sections changed: B5.2, step 3 (one sentence replaced). B5.3: checked, no change needed here
 - Protected parts touched: B0.9, "the sealing format (B5.2)". The container, the seal, its `info` and its associated data stay as they are
 - Invariants: INV-5 and INV-7 are applied. None is changed
 - Human review needed: a stored format inside a seal, so the review of B6.9 stays owed before real mail
-- Sources, accepted: SCR-007, 014, 036, 038, 042, 043, 044, 046, 047, 049, 050, 054, 055, 056, 061, 070, 085, 088, 089, and 005 (part 1); `spec/SPEC.md` B0.9, B5.1 to B5.3, B6.6; the CEO's directive of 2026-12-28 (`docs/company/directives/2026-12-28-architecture-decision.md`)
+- Sources, accepted: SCR-007, 014, 036, 038, 042, 043, 044, 046, 047, 049, 050, 054, 055, 056, 061, 069, 070, 078, 085, 088, 089, and 005 (part 1); `spec/SPEC.md` B0.9, B5.1 to B5.3, B6.6; the CEO's directive of 2026-12-28 (`docs/company/directives/2026-12-28-architecture-decision.md`)
 - Sources, no authority: `spec/crypto.md` O-13 to O-27 (a draft); ADR-001, 011, 016 and 019 (proposed); findings AF-09, AF-32, R-24, R-26 and R-39; cards T05, T12, T14, T15, T24, T31, T33, T37 and T51
 - Line numbers: `main` at `c508ff28`
 
@@ -27,7 +27,7 @@ Card T15d waits for "the frames that wait for SCR-004, and the turmoil tests (ou
 
 | Frame | Settled by | Left |
 |---|---|---|
-| `Directory` | SCR-088; built by T15j | nothing |
+| `Directory` | SCR-088; to be built by T15j, which is not released | nothing |
 | `Submit`, `OutStatus` | SCR-005, part 1; built by T15h | nothing |
 | `Feedback` | the directive: "Defer external password-protected mail, push previews, remote image fetching and content-based feedback to the edge." Its number `0x86` stays reserved (SCR-036, decision 3) | nothing in version 1 |
 | `Deliver`, `Hello`, `Welcome`, `Ping`, the codes of `Nack` | SCR-054, 055 and 085 | nothing |
@@ -139,7 +139,7 @@ The one list of results: 0 none, 1 neutral, 2 pass, 3 fail, 4 softfail, 5 temper
 - These are the results that `inkfold-authcheck` gives (*read*, `src/results.rs`). **7 and 8 stay numbers of their own.** RFC 8601 has no word for them, so a header line calls them `temperror`, `permerror` or `fail` and blames the sender for a limit of ours. A client never shows 7 as a pass.
 - More than 8 signatures: the rest is left out without a mark. A domain longer than 253 bytes is written as empty.
 - *Alternative:* the text of an `Authentication-Results` field. It needs a parser in each client and loses 7 and 8. *Judgment*, high confidence.
-- "Local submission by account X" (ADR-011, proposed) is no value yet: O7.
+- The mark of a local submission (ADR-011, proposed) is no value yet: O7.
 
 ### P7. What `content_sha256` covers
 
@@ -231,7 +231,7 @@ It does **not** refuse a control character, an address that is none or a strange
 
 ## Open, for the CTO
 
-*First the points where sources disagree or a choice is not named by the spec. Each has a recommendation; none is decided here.*
+*First the points where sources disagree or a choice is not named by the spec. Each has a recommendation; none is decided here. Where nothing else is said, a contrary finding of the CTO's check or of the cryptographer would change it.*
 
 **O1. Where the authentication results sit (O-16). Two sources disagree.**
 - B5.2, step 1: "`M = Authentication-Results header ‖ received message` (dot-unstuffed)." (`spec/SPEC.md:446`) And B5.1: "Results go into an `Authentication-Results` header inside the sealed plaintext. Clients trust that header only under a valid edge seal signature" (`spec/SPEC.md:431`). B5.2, step 3, has `auth_summary` in the envelope as well, so the spec has them twice.
@@ -256,7 +256,7 @@ It does **not** refuse a control character, an address that is none or a strange
 
 *Then three things that this request found on the way, and that are not its own:*
 
-**O9. SCR-052 has no file.** SCR-051, 054 and 056 name it among their accepted sources, SCR-056 as travelling with T05c (`scr/056-spool-file-order.md:9`). It is in no branch, no tag and no open or merged pull request that was searched, `scr/README.md` and the decisions log have no row for it, and card T05 still calls the padding open (OP-10). **T05c cannot be built, and without it nothing can be sealed.** *Options:* (a) the CTO finds the file and commits it; (b) it is written again, at SCR-052, with the numbers that SCR-056 quotes from it. *Recommendation:* (a), and (b) if it is lost. Its content is not guessed here.
+**O9. SCR-052 has no file on `main`.** SCR-051, 054 and 056 name it among their accepted sources, SCR-056 as travelling with T05c (`scr/056-spool-file-order.md:9`). The text of pull request 65 says of it and three others that they "are accepted and come to `main` with their own" pull requests. The other three have come. SCR-052 was not found: no file `scr/052-*` in the history of any branch or tag fetched here, in any working copy on this machine, or in an open pull request. The decisions log does not name it, and card T05 still calls the padding open (OP-10). **So an engineer cannot build T05c from `main`, and without T05c nothing can be sealed.** *Options:* (a) the CTO finds the file and commits it; (b) it is written again as SCR-052, with the numbers that SCR-056 quotes from it. *Recommendation:* (a), and (b) if it is lost. High confidence; a file found anywhere changes it. Its content is not guessed here.
 
 **O10. Which expiry stops sealing (O-18, SCR-019, a draft).** *Options:* (a) the KeyBundle's `expires` alone; (b) an expiry inside the certificate too. *Recommendation:* **(a) for test installs**: SCR-049 checks it already, `inkfold-pgp` shows no other, and a client of ours sets none in the certificate. *Cost:* a certificate that has one is sealed to after it. Medium confidence; it touches INV-6, so the cryptographer reads it. SCR-019 is the place to rule it.
 
@@ -304,7 +304,7 @@ O-14 (re-wrapping): nothing re-wraps an envelope before it is ruled (SCR-089, de
 | 14 | How a delivery id is made (`plan/tasks/T05.md:337`; `scr/038-account-database-for-mail-from-the-edge.md:449`) | T12c4d | in part: SCR-042, change 4 | **O2** | R |
 | 15 | Who takes `KeyBundle` at the edge, where bundles, pins and versions lie, the alert to the vault (`plan/tasks/T31.md:75`; T33, OP-9 to OP-11) | T33c, T12c3, T31a3 | no | **part b** | R |
 | 16 | How a pin arrives: grant, binding, receipt (`scr/070-invites-and-enrolment.md:126`, `:239`; the idea document of the admin console, pull request 234; X-52) | T37e to T37g for real use | the binding's bytes only: SCR-070, decision 6 | **part b** | R for a real member; a test places the pin itself |
-| 17 | "Is the edge's authority known?" (`plan/tasks/T37.md:41`, `:109`) | T37 | no | **part b** | R, as row 16 |
+| 17 | Whether the edge's authority is known (`plan/tasks/T37.md:41`, `:109`) | T37 | no | **part b** | R, as row 16 |
 | 18 | `Submit`, `OutStatus`, the id of a repeat, X-56 (`plan/tasks/T15.md:1571`) | T15d, T24 | SCR-005, part 1; frames built (T15h) | nothing | S |
 | 19 | Opening a submission, its checks, the frames `0x14` and `0x94` (`plan/tasks/T24.md:16`; `docs/plan.md:185`; `scr/005-outbound.md:306`) | T24e | no. SCR-005 names the conditions | **part c**, with SCR-003 for the right to an address | S |
 | 20 | How the edge gets the device list (`scr/069-device-list-bytes.md:134`) | T24e | its bytes only: SCR-069 | **part c** | S |
@@ -324,6 +324,6 @@ O-14 (re-wrapping): nothing re-wraps an envelope before it is ruled (SCR-089, de
 
 | Part | What | Why in this place | What it needs first |
 |---|---|---|---|
-| **b** | **The keys of an account at the edge.** First half: `edge-spool` takes `KeyBundle` (`0x85`), checks it under a pin, keeps the bundle, the pin and the highest version in a folder like that of the Directory; `edge-smtpd` reads and checks again; one frame for the alert. Second half: how the pin arrives | Without a pin every message gets `451` (INV-16). It is receive path and not an extra | A ruling between: (1) the pin in a file that root places on the edge, for test installs (T33, OP-10, recommends a file in tests; a test install is one step further, *judgment*); (2) ADR-001's frame `AikPin` with a grant and the binding, which waits for the CEO on parts of that record (WA-10, WB-09); (3) the pins in the owner-signed configuration, which needs no new signature and makes the owner sign for each new member. *Recommendation:* the first half with (1) now; the choice between (2) and (3) for the first real member. Also what "authority known" rests on without ADR-016's snapshot |
+| **b** | **The keys of an account at the edge.** First half: `edge-spool` takes `KeyBundle` (`0x85`), checks it under a pin, keeps the bundle, the pin and the highest version in a folder like that of the Directory; `edge-smtpd` reads and checks again; one frame for the alert. Second half: how the pin arrives | Without a pin every message gets `451` (INV-16). It is receive path and not an extra | A ruling between: (1) the pin in a file that root places on the edge, for test installs (T33, OP-10, recommends a file in tests; a test install is one step further, *judgment*); (2) ADR-001's frame `AikPin` with a grant and the binding, which waits for the CEO on parts of that record (WA-10, WB-09); (3) the pins in the owner-signed configuration, which needs no new signature and makes the owner sign for each new member. *Recommendation:* the first half with (1) now; the choice between (2) and (3) for the first real member. Also what "authority known" rests on without ADR-016's snapshot, and how the edge and a vault restored from an older backup come together again (SCR-078, "Open: owed before real mail") |
 | **c** | **Opening a submission.** The bytes of the sealed submission (O-23), the public half of the submission key and its signature, the device's signature, the frames `0x14` and `0x94`, the checks 1 to 6, the device list at the edge, the mark of O7 | The send path. T24e | A way to open 50 MB in parts within B1.3 (SCR-005, "What this needs from other requests", 1), which is a cryptographer's choice; the right to an address (SCR-003); part b, because the device list is signed by the AIK |
 | **d** | **Ends and changes.** Records refused for ever, the life of an id, the 14 days, the return path, stops and suspensions, the snapshot or an answer to the Directory, `dir_key`, the domains for `edge-out` | Needed before real mail, not for the first message | The three redesigns named in `scr/README.md` |

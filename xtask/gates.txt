@@ -5,8 +5,8 @@
 live fmt: cargo fmt --all --check, and in the fuzz folder of each: inkfold-smtp-codec inkfold-mime-guard inkfold-pgp inkfold-authcheck inkfold-wire inkfold-spool inkfold-envelope inkfold-authsvc inkfold-evp inkfold-crypto inkfold-keybundle inkfold-jmap edge-gate
 live clippy: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
 live nextest: cargo nextest run --workspace --all-features --locked
-live build-wasm: cargo build --lib --locked --target wasm32-unknown-unknown --package inkfold-wire --package inkfold-crypto --package inkfold-envelope --package inkfold-pgp --package inkfold-keybundle --package inkfold-relay-proto --package inkfold-signed
-live build-ios: cargo build --lib --locked --target aarch64-apple-ios --package inkfold-wire --package inkfold-crypto --package inkfold-envelope --package inkfold-pgp --package inkfold-keybundle --package inkfold-relay-proto --package inkfold-signed
+live build-wasm: cargo build --lib --locked --target wasm32-unknown-unknown --package inkfold-wire --package inkfold-crypto --package inkfold-envelope --package inkfold-pgp --package inkfold-keybundle --package inkfold-relay-proto --package inkfold-signed --package inkfold-client
+live build-ios: cargo build --lib --locked --target aarch64-apple-ios --package inkfold-wire --package inkfold-crypto --package inkfold-envelope --package inkfold-pgp --package inkfold-keybundle --package inkfold-relay-proto --package inkfold-signed --package inkfold-client
 live deny: cargo deny --locked check bans licenses sources
 live advisories: cargo deny --locked check advisories
 live vet: cargo vet --locked

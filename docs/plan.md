@@ -234,7 +234,7 @@ card's own branch and arrives here when that card merges.
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written; last |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | 131 | merged (131) |
-| [T39b](../plan/tasks/T39.md) | `edge-gate` starts | `310-t39b` | none | in review ([status](../plan/status/T39b.md)) |
+| [T39b](../plan/tasks/T39.md) | `edge-gate` starts | `310-t39b` | 223 | in review ([status](../plan/status/T39b.md)) |
 | [T40a](../plan/tasks/T40.md) | the relay's types, signed bytes and puzzle | none | none | not released: it comes after sending and receiving mail; its puzzle waits for H11 (the CEO) |
 | [T40b](../plan/tasks/T40.md) | the relay's rules and its table | none | none | waits for T40a |
 | [T40c](../plan/tasks/T40.md) | the relay's HTTP server | none | none | waits for T40b |

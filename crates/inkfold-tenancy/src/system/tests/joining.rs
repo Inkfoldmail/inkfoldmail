@@ -348,7 +348,7 @@ fn the_first_refusal_in_the_order_of_the_request_is_given() {
 
 /// SCR-070, decision 10: the detail of number 8 is a role, and number 9 has none.
 #[test]
-fn inv_5_an_entry_of_an_invite_has_one_form() {
+fn an_entry_of_an_invite_has_one_form() {
     use super::super::audit::name;
     for (number, detail, expected) in [
         (8, &[1][..], Some("inviteMade")),
@@ -899,6 +899,24 @@ fn an_install_that_lives_keeps_its_first_owner() {
             init.remove_owner(NOW)
         });
     }
+}
+
+/// No call makes this: an invite of an owner who was never active. The other account is not taken for the owner.
+#[test]
+fn only_the_first_owner_is_removed() {
+    let dir = Dir::new();
+    let init = Founding::create(&dir.file(), 5).unwrap();
+    let made = init.invite_owner(&invite(0x10, Role::Owner), NOW);
+    assert_eq!(made, Ok(Ok(OVER)));
+    run(
+        &init.0,
+        "INSERT INTO account VALUES(zeroblob(16),'other','owner','invited',1,1,NULL,1); \
+         INSERT INTO invite SELECT zeroblob(16),zeroblob(32),account_uuid,1,NULL,NULL FROM invite",
+    );
+    let before = all(&init.0);
+    // The reference of the other invite stops it.
+    assert!(init.remove_owner(NOW).is_err());
+    assert!(all(&init.0) == before, "a row changed");
 }
 
 /// Which call a child makes and at which step it stops, as `<step>:<call>:<directory>`.

@@ -6,6 +6,7 @@
 
 use std::path::Path;
 
+use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
 
 use super::audit::{self, Action};
@@ -277,9 +278,10 @@ fn remove_unused(
              AND NOT EXISTS(SELECT 1 FROM main.device_index AS d WHERE d.account_uuid=invite.account_uuid) \
              RETURNING account_uuid"
         ))?
-        .query_map([parameter], |row| row.get(0))?
-        .collect::<Result<Vec<Vec<u8>>, _>>()?;
+        .query_map([parameter], |row| Ok(account(row.get_ref(0)?)))?
+        .collect::<Result<Vec<_>, _>>()?;
     for id in &gone {
+        let AccountId(id) = (*id)?;
         transaction.execute("DELETE FROM main.account WHERE uuid=?1", [id])?;
     }
     Ok(gone.len())
@@ -368,15 +370,21 @@ impl SystemDb {
         };
         Ok(Some(Invite {
             account: account(row.get_ref(0)?)?,
-            used_by: hash(row.get(1)?)?,
+            used_by: hash(row.get_ref(1)?)?,
         }))
     }
 }
 
-fn hash(stored: Option<Vec<u8>>) -> Result<Option<[u8; 32]>, SystemError> {
-    stored
-        .map(|bytes| bytes.try_into().map_err(|_| SystemError::DamagedRow))
-        .transpose()
+/// None if the invite is not used.
+fn hash(stored: ValueRef<'_>) -> Result<Option<[u8; 32]>, SystemError> {
+    match stored {
+        ValueRef::Null => Ok(None),
+        ValueRef::Blob(bytes) => match bytes.try_into() {
+            Ok(hash) => Ok(Some(hash)),
+            Err(_) => Err(SystemError::DamagedRow),
+        },
+        _ => Err(SystemError::DamagedRow),
+    }
 }
 
 /// Why a device was not added, or an account not activated.
@@ -446,18 +454,18 @@ impl<'a> Joining<'a> {
                 .query_row(
                     "SELECT used_sha256 FROM main.invite WHERE account_uuid=?1 AND expires>?2",
                     (id, now),
-                    |row| row.get(0),
+                    |row| Ok(hash(row.get_ref(0)?)),
                 )
                 .optional()?;
             let Some(used_by) = found else {
                 return Ok(Err(JoinRefusal::NoInvite));
             };
-            match hash(used_by)? {
+            match used_by? {
                 Some(used_by) if used_by == *body => return Ok(Ok(())),
                 Some(_) => return Ok(Err(JoinRefusal::InviteUsed)),
                 None => {}
             }
-            if standing(transaction, device)?.is_some() {
+            if self.standing(transaction, device)?.is_some() {
                 return Ok(Err(JoinRefusal::DeviceExists));
             }
             self.add(transaction, device)?;
@@ -544,12 +552,12 @@ impl<'a> Joining<'a> {
             if let Err(refusal) = self.active(transaction)? {
                 return Ok(Err(refusal));
             }
-            if standing(transaction, by)? != Some((self.account, false)) {
+            if self.standing(transaction, by)? != Some((true, false)) {
                 return Ok(Err(JoinRefusal::Forbidden));
             }
-            match standing(transaction, device)? {
+            match self.standing(transaction, device)? {
                 None => self.add_if_room(transaction, device, step),
-                Some((account, false)) if account == self.account => Ok(Ok(())),
+                Some((true, false)) => Ok(Ok(())),
                 Some(_) => Ok(Err(JoinRefusal::DeviceExists)),
             }
         })
@@ -585,7 +593,7 @@ impl<'a> Joining<'a> {
             if revoke.contains(&device) {
                 return Ok(Err(JoinRefusal::DeviceExists));
             }
-            let known = standing(transaction, device)?;
+            let known = self.standing(transaction, device)?;
             let mut revoked = 0;
             for DeviceId(id) in revoke {
                 revoked += transaction.execute(
@@ -598,7 +606,7 @@ impl<'a> Joining<'a> {
             match known {
                 None => self.add_if_room(transaction, device, step),
                 // The same call again finds every id revoked: both were one transaction.
-                Some((account, false)) if account == self.account && revoked == 0 => Ok(Ok(())),
+                Some((true, false)) if revoked == 0 => Ok(Ok(())),
                 Some(_) => Ok(Err(JoinRefusal::DeviceExists)),
             }
         })
@@ -624,6 +632,21 @@ impl<'a> Joining<'a> {
             Some(AccountState::Suspended) => Err(JoinRefusal::Suspended),
             _ => Err(JoinRefusal::Forbidden),
         })
+    }
+
+    /// Whether the device is this account's, and whether it is revoked. None if there is no such device.
+    fn standing(
+        &self,
+        transaction: &Transaction<'_>,
+        DeviceId(device): DeviceId,
+    ) -> Result<Option<(bool, bool)>, SystemError> {
+        Ok(transaction
+            .query_row(
+                "SELECT account_uuid IS ?2, revoked IS NOT 0 FROM main.device_index WHERE device_id=?1",
+                [device, self.account.0],
+                |row| row.try_into(),
+            )
+            .optional()?)
     }
 
     fn add_if_room(
@@ -656,23 +679,6 @@ impl<'a> Joining<'a> {
         )?;
         Ok(())
     }
-}
-
-/// Whose the device is and whether it is revoked.
-fn standing(
-    conn: &Connection,
-    DeviceId(device): DeviceId,
-) -> Result<Option<(AccountId, bool)>, SystemError> {
-    conn.query_row(
-        "SELECT account_uuid, revoked IS NOT 0 FROM main.device_index WHERE device_id=?1",
-        [device],
-        |row| {
-            let revoked = row.get(1)?;
-            Ok(account(row.get_ref(0)?).map(|account| (account, revoked)))
-        },
-    )
-    .optional()?
-    .transpose()
 }
 
 /// One transaction with the write lock. What is refused or fails leaves nothing of it.
@@ -870,11 +876,10 @@ impl Founding {
             )? {
                 return Ok(Err(InviteRefusal::Forbidden));
             }
+            // Only the first owner's invite has nobody who made it.
             let owner = transaction
                 .query_row(
-                    "SELECT i.account_uuid, i.used_at IS NOT NULL FROM main.invite AS i \
-                     JOIN main.account AS a ON a.uuid=i.account_uuid \
-                     WHERE i.created_by IS NULL AND a.role='owner'",
+                    "SELECT account_uuid, used_at IS NOT NULL FROM main.invite WHERE created_by IS NULL",
                     [],
                     |row| Ok((account(row.get_ref(0)?), row.get(1)?)),
                 )
@@ -887,7 +892,7 @@ impl Founding {
             for sql in [
                 "DELETE FROM main.device_index WHERE account_uuid=?1",
                 "DELETE FROM main.invite WHERE account_uuid=?1",
-                "DELETE FROM main.account WHERE uuid=?1 AND state='invited'",
+                "DELETE FROM main.account WHERE uuid=?1",
             ] {
                 transaction.execute(sql, [owner.0])?;
                 step();

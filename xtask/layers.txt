@@ -94,6 +94,8 @@ names inkfold-store SetQuotaLimit vault-core
 names inkfold-store AuthContext vault-core inkfold-jmap
 sealed inkfold-store InsertDelivery CreateAccount SweepAccount SetQuotaLimit
 allow inkfold-tenancy rusqlite
+# SCR-037, part 1: the hash chain of the table audit (card T32c2).
+allow inkfold-tenancy inkfold-audit
 # SCR-062, "Effects elsewhere": the pool of the account databases is for vault-core alone.
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.

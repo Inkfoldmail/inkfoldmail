@@ -48,5 +48,12 @@ test = false
 doc = false
 bench = false
 
+[[bin]]
+name = "mailbox_addr"
+path = "fuzz_targets/mailbox_addr.rs"
+test = false
+doc = false
+bench = false
+
 # A workspace of its own, so that the root workspace has neither this crate nor its dependencies.
 [workspace]

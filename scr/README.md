@@ -118,4 +118,4 @@ Anything the author could not settle, each with a recommendation.
 
 [SCR-098](098-smtp-client-dialogue.md) (B5.4, B4, Appendix A: one SMTP dialogue as a client, what each reply means and what the client never does) is accepted by the CTO under the CEO's delegation on 2026-12-29. Plain text after a refused `STARTTLS` or a failed handshake is the CEO's question, is not part of that and stays open. Not reviewed by a human.
 
-[SCR-101](101-enrolment-wire-forms.md) (an addendum to SCR-070 and SCR-071: the wire forms of enrolment, links and recovery that they leave open, with an example of each body) is proposed. Its eleven open points wait for the CTO. Not reviewed by a human.
+[SCR-101](101-enrolment-wire-forms.md) (an addendum to SCR-070 and SCR-071: the wire forms of enrolment, links and recovery that they leave open, with an example of each body; it withdraws one sentence of SCR-070 on public mode) is proposed. The CTO's rulings of 2026-12-30 are in it; seven later points are open. Not reviewed by a human.

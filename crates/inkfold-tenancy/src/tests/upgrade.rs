@@ -180,19 +180,18 @@ impl Drop for Mode<'_> {
     }
 }
 
-/// Whether a folder's mode stops this user. It does not stop root, and a test that needs it then says so and
-/// ends.
-fn modes_hold(dir: &Dir) -> bool {
+/// Fails for a user whom a folder's mode does not stop, which is root: the test that calls it cannot run so.
+fn assert_modes_hold(dir: &Dir) {
     let folder = dir.file("probe");
     fs::create_dir(&folder).unwrap();
     let locked = Mode::new(&folder, 0o500);
     let held = fs::write(folder.join("file"), "").is_err();
     drop(locked);
     fs::remove_dir_all(&folder).unwrap();
-    if !held {
-        eprintln!("skipped: a folder's mode does not stop this user (root)");
-    }
-    held
+    assert!(
+        held,
+        "this test needs an ordinary user: a folder's mode does not stop root"
+    );
 }
 
 /// The one set of `name` holds every database, whole and of the old version.
@@ -718,9 +717,7 @@ fn a_rename_that_fails_stops_the_start_and_the_next_one_goes_on() {
     let data = Data::three();
     data.start(NOW).unwrap();
     data.folder_of_set("20200101T000000Z.open");
-    if !modes_hold(&data.dir) {
-        return;
-    }
+    assert_modes_hold(&data.dir);
     let snapshots = data.path().join("snapshots");
     let locked = Mode::new(&snapshots, 0o500);
     let error = data.start(NOW).unwrap_err();
@@ -966,9 +963,7 @@ fn a_failure_that_is_not_a_missing_file_is_not_taken_for_one() {
     // A `snapshots` that is a folder and cannot be listed is not one with no sets.
     let snapshots = data.path().join("snapshots");
     fs::create_dir(&snapshots).unwrap();
-    if !modes_hold(&data.dir) {
-        return;
-    }
+    assert_modes_hold(&data.dir);
     let locked = Mode::new(&snapshots, 0o000);
     let listed = remove_old_sets(&data.path(), NOW);
     drop(locked);
@@ -1027,9 +1022,7 @@ fn a_copy_is_checked_through_a_connection_that_cannot_write() {
 fn a_set_that_was_never_closed_has_no_age_and_gets_one_at_its_closing() {
     let data = Data::three();
     let before = set_name(NOW - 36 * DAY);
-    if !modes_hold(&data.dir) {
-        return;
-    }
+    assert_modes_hold(&data.dir);
     let snapshots = data.path().join("snapshots");
     let mut locked = None;
     let error = data.run(NOW - 36 * DAY, &mut |step| {

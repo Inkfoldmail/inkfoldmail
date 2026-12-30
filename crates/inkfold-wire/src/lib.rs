@@ -2,8 +2,8 @@
 //! Strict JSON, the error names and the text forms of the JMAP API (spec B4, B5.6), and the [`RoutingRecord`]
 //! of B5.2; the envelope of a request and a response, and what the JMAP methods have in common (SCR-060,
 //! SCR-061), with the objects of `Mailbox`, `EncryptedEmail`, `Thread`, `EmailSubmission`, `Key`, `Quota`,
-//! `Device`, `PushSubscription`, `Alias` and `KeyLookup`. Those of the administration come with a later task
-//! card.
+//! `Device`, `PushSubscription`, `Alias` and `KeyLookup`. Those of the administration (SCR-073) are
+//! `Account…`, `Audit…` and `Domain…`.
 //!
 //! An object in an answer is called `…Object`, because the [`Mailbox`] of this crate is that of the routing
 //! record. A type cannot say which members were asked for: whoever answers a `/get` gives exactly those.
@@ -61,8 +61,8 @@
 //! `{"inbox":null}` for `"inbox"`. The macro `closed_list` in `src/jmap.rs` makes such an enum.
 //!
 //! **Nothing of the input in a `Debug` text (INV-7).** The `P` of [`Get`] is a closed list, never a `String`. A
-//! type with a free text, such as an address, has no derived `Debug`. One with a push handle, a wrapped key or
-//! the address of a key lookup has none at all.
+//! type with a free text, such as an address, has no derived `Debug`. One with a push handle, a wrapped key, a login,
+//! the name of a domain or the address of a key lookup has none at all.
 //!
 //! **An answer is written from its type and never from a stored value**, whose members come back in the order of
 //! the alphabet. So [`Arguments`] has no writer.
@@ -92,6 +92,8 @@
 //! | id of an object that exists once | [`Singleton`] | `"singleton"` |
 //! | id asked for, of such an object | [`AnyId`] | as a creation id |
 //! | the value in a map that is a set | [`True`] | `true` |
+//! | the `accountId` of an administration call | [`Install`] | `"install"` |
+//! | domain id | [`DomainId`] | `"1"` |
 //! | integer | [`Int`] | a number from −(2^53 − 1) to 2^53 − 1 |
 //! | integer that is never negative | [`UnsignedInt`] | a number from 0 to 2^53 − 1 |
 //! | integer with limits | [`Between`] | a number |
@@ -127,22 +129,26 @@ pub use ids::{
 };
 pub use integers::{Between, Int, UnsignedInt};
 pub use jmap::{
+    AccountGet, AccountGetAnswer, AccountObject, AccountPatch, AccountProperty, AccountQuery,
+    AccountQueryAnswer, AccountRole, AccountSet, AccountSetAnswer, AccountState, AccountStateOrder,
     AliasGet, AliasGetAnswer, AliasId, AliasObject, AliasPatch, AliasProperty, AliasSet,
-    AliasSetAnswer, AliasState, Cancel, Changes, ChangesArgs, DeviceGet, DeviceGetAnswer,
-    DeviceObject, DevicePatch, DeviceProperty, DeviceRenewCert, DeviceRenewCertAnswer,
-    DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, EmailFilter, EmailGet,
-    EmailGetAnswer, EmailObject, EmailPatch, EmailProperty, EmailQuery, EmailQueryAnswer, EmailSet,
-    EmailSetAnswer, EmailSort, EmailSortProperty, EncLabel, EncName, False, Get, GetAnswer,
-    GetAnswerWithState, Given, KeyBundle, KeyGet, KeyGetAnswer, KeyHashes, KeyLookupAnswer,
-    KeyLookupQuery, KeyObject, KeyPatch, KeyProperty, KeySet, KeySetAnswer, Keyword, Kill,
-    LookupAddress, MailboxCreate, MailboxGet, MailboxGetAnswer, MailboxObject, MailboxPatch,
-    MailboxProperty, MailboxRole, MailboxSet, MailboxSetAnswer, MailboxSort, MethodError,
-    MethodErrorType, PushCreate, PushGet, PushGetAnswer, PushObject, PushProperty, PushSet,
-    PushSetAnswer, QuotaGet, QuotaGetAnswer, QuotaObject, QuotaProperty, RecipientCount, SetError,
-    SetErrorName, SignedDeviceList, SubmissionCreate, SubmissionFailure, SubmissionGet,
-    SubmissionGetAnswer, SubmissionObject, SubmissionPatch, SubmissionProperty, SubmissionSet,
-    SubmissionSetAnswer, SubmissionState, ThreadGet, ThreadGetAnswer, ThreadId, ThreadObject,
-    ThreadProperty, True, Updated, WrappedArks, never_null,
+    AliasSetAnswer, AliasState, AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer,
+    Cancel, Changes, ChangesArgs, DeviceGet, DeviceGetAnswer, DeviceObject, DevicePatch,
+    DeviceProperty, DeviceRenewCert, DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer,
+    DeviceSet, DeviceSetAnswer, DomainGet, DomainGetAnswer, DomainId, DomainObject, DomainProperty,
+    DomainState, EmailFilter, EmailGet, EmailGetAnswer, EmailObject, EmailPatch, EmailProperty,
+    EmailQuery, EmailQueryAnswer, EmailSet, EmailSetAnswer, EmailSort, EmailSortProperty, EncLabel,
+    EncName, False, Get, GetAnswer, GetAnswerWithState, Given, Install, KeyBundle, KeyGet,
+    KeyGetAnswer, KeyHashes, KeyLookupAnswer, KeyLookupQuery, KeyObject, KeyPatch, KeyProperty,
+    KeySet, KeySetAnswer, Keyword, Kill, LookupAddress, MailboxCreate, MailboxGet,
+    MailboxGetAnswer, MailboxObject, MailboxPatch, MailboxProperty, MailboxRole, MailboxSet,
+    MailboxSetAnswer, MailboxSort, MethodError, MethodErrorType, PushCreate, PushGet,
+    PushGetAnswer, PushObject, PushProperty, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer,
+    QuotaObject, QuotaProperty, RecipientCount, SetError, SetErrorName, SignedDeviceList,
+    SubmissionCreate, SubmissionFailure, SubmissionGet, SubmissionGetAnswer, SubmissionObject,
+    SubmissionPatch, SubmissionProperty, SubmissionSet, SubmissionSetAnswer, SubmissionState,
+    ThreadGet, ThreadGetAnswer, ThreadId, ThreadObject, ThreadProperty, True, Updated, WrappedArks,
+    never_null,
 };
 pub use json::{Budget, Error, read, write};
 pub use problem::{LimitName, Problem, ProblemKind, ProblemName};

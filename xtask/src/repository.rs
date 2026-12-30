@@ -9,14 +9,15 @@ use crate::gates::STAR_CRATES;
 use crate::git;
 use crate::rust::{group, tokens};
 
-/// Copied from the table in spec B4: crate, marked ★, workstream.
-const LIBRARIES: [(&str, bool, &str); 26] = [
+/// Copied from the table in spec B4, with the row that SCR-089 adds: crate, marked ★, workstream.
+const LIBRARIES: [(&str, bool, &str); 27] = [
     ("inkfold-wire", true, "ws1"),
     ("inkfold-crypto", true, "ws1"),
     ("inkfold-envelope", true, "ws1"),
     ("inkfold-pgp", true, "ws1"),
     ("inkfold-keybundle", true, "ws1"),
     ("inkfold-relay-proto", true, "ws14"),
+    ("inkfold-signed", true, "ws1"),
     ("inkfold-evp", false, "ws4"),
     ("inkfold-smtp-codec", false, "ws2"),
     ("inkfold-mime-guard", false, "ws3"),

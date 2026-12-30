@@ -23,6 +23,15 @@ allow inkfold-crypto hpke-rs-crypto getrandom
 dev-allow inkfold-crypto proptest
 # Card T03c, for its tests: they read vectors/ark.json.
 dev-allow inkfold-crypto serde_json
+# SCR-089, decision 5: labels, the field codec and signatures, in a crate that a vault program may link (card T03d).
+allow inkfold-signed ed25519-dalek zeroize blake3 hmac sha2
+allow inkfold-crypto inkfold-signed
+# Card T03d, for its tests.
+dev-allow inkfold-signed proptest
+# These write and read fields without a label. Only the key wraps may.
+names inkfold-signed prefixed_len inkfold-crypto
+names inkfold-signed write_prefixed inkfold-crypto
+names inkfold-signed exactly inkfold-crypto
 allow inkfold-envelope inkfold-crypto inkfold-wire
 # Card T05a, for its tests.
 dev-allow inkfold-envelope proptest
@@ -59,9 +68,24 @@ allow inkfold-spool blake3
 # Card T14a, for its tests.
 dev-allow inkfold-spool proptest
 allow inkfold-ingest inkfold-store inkfold-evp
+# SCR-037, part 1: the reader of the routing record (card T17b2).
+allow inkfold-ingest inkfold-wire
+# Card T17, ruling Q1: the server side of EVP.
+allow inkfold-ingest tokio
+# Card T17b2, for its tests.
+dev-allow inkfold-ingest proptest
 allow inkfold-store rusqlite
 # Card T16a, for its tests.
 dev-allow inkfold-store proptest
+# Card T16b5; SCR-038, decision 6: the four calls that take no user. Only vault-core makes their types, and
+# inkfold-ingest may use the one that inserts. AuthContext, who is signed in, is ruling R2 of card T16.
+names inkfold-store made_by_vault_core vault-core
+names inkfold-store InsertDelivery vault-core inkfold-ingest
+names inkfold-store CreateAccount vault-core
+names inkfold-store SweepAccount vault-core
+names inkfold-store SetQuotaLimit vault-core
+names inkfold-store AuthContext vault-core inkfold-jmap
+sealed inkfold-store InsertDelivery CreateAccount SweepAccount SetQuotaLimit
 allow inkfold-tenancy rusqlite
 # SCR-062, "Effects elsewhere": the pool of the account databases is for vault-core alone.
 names inkfold-tenancy AccountDbPool vault-core
@@ -151,3 +175,6 @@ allow edge-keyd inkfold-evp
 allow edge-keyd aws-lc-rs
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
+# Not in B4: card T24a
+allow edge-out inkfold-evp sha2
+dev-allow edge-out inkfold-authcheck proptest

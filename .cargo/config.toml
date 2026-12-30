@@ -4,3 +4,7 @@ xtask = "run --quiet --locked --package xtask --"
 [env]
 # Never link an AWS-LC that happens to be on the machine (card T13a).
 AWS_LC_SYS_USE_SYSTEM = { value = "0", force = true }
+
+# A static program that runs at any address: see the file (card T45a).
+[target.aarch64-unknown-linux-musl]
+linker = "xtask/static-pie-cc"

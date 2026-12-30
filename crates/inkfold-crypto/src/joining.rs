@@ -41,7 +41,7 @@ pub const JOIN_SECRET_LEN: usize = 16;
 /// Why nothing came back. None carries data (INV-7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
-    /// A value that no object may hold was to be signed or sealed.
+    /// The caller's own input is one that no object may hold.
     Refused,
     /// The [`Budget`] does not cover the bytes or the fields. Nothing was taken out of it.
     OverBudget,
@@ -122,6 +122,18 @@ fn sign(label: Label, object: &[Value<'_>], key: &SigningKey) -> Result<Vec<u8>,
     Ok(bytes)
 }
 
+/// Takes `object` and `fields` out of the budget, or nothing: the first step of every reader (SCR-049, decision 7).
+fn charge(object: &[u8], fields: usize, budget: &mut Budget) -> Result<(), Error> {
+    let (Some(bytes), Some(fields)) = (
+        budget.bytes.checked_sub(object.len()),
+        budget.fields.checked_sub(fields),
+    ) else {
+        return Err(Error::OverBudget);
+    };
+    *budget = Budget { bytes, fields };
+    Ok(())
+}
+
 /// The signed part of `object` and its `N` fields, none of which holds another. The order is that of SCR-049,
 /// decision 7: the budget, the label, the signature, the fields.
 fn read<'a, const N: usize>(
@@ -130,13 +142,16 @@ fn read<'a, const N: usize>(
     public: &[u8; 32],
     budget: &mut Budget,
 ) -> Result<(&'a [u8], [Field<'a>; N]), Error> {
-    let (Some(bytes), Some(fields)) = (
-        budget.bytes.checked_sub(object.len()),
-        budget.fields.checked_sub(N),
-    ) else {
-        return Err(Error::OverBudget);
-    };
-    *budget = Budget { bytes, fields };
+    charge(object, N, budget)?;
+    read_charged(label, object, public)
+}
+
+/// [`read`] without its first step.
+fn read_charged<'a, const N: usize>(
+    label: Label,
+    object: &'a [u8],
+    public: &[u8; 32],
+) -> Result<(&'a [u8], [Field<'a>; N]), Error> {
     let (signed_part, signature) = object
         .split_last_chunk::<SIGNATURE_LEN>()
         .ok_or(Error::Malformed)?;

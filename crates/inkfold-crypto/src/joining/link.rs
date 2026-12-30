@@ -2,6 +2,7 @@
 
 use core::fmt;
 
+use sha2::{Digest, Sha256};
 use zeroize::Zeroizing;
 
 use super::{Error, malformed, read, sha256, sign};
@@ -163,19 +164,22 @@ pub fn link_code(c: &[u8; 32], handover: &HandoverId, r: &[u8; 32]) -> Result<Se
         return Err(Error::Commitment);
     }
     let object = [Value::Bytes(&handover.digest), Value::Bytes(r)];
-    Ok(six_digits(&sha256(&hashed_bytes(LINK_CODE, &object))))
+    // Written in place and wiped, like the digits that come from it.
+    let mut digest = Zeroizing::new([0; 32]);
+    Sha256::new_with_prefix(hashed_bytes(LINK_CODE, &object)).finalize_into((&mut *digest).into());
+    Ok(six_digits(&digest))
 }
 
 /// The first 8 bytes of `digest` as a big-endian number, modulo 1,000,000: always six ASCII digits.
 #[must_use]
 pub fn six_digits(digest: &[u8; 32]) -> Secret {
-    let number = digest
-        .iter()
-        .take(8)
-        .fold(0, |number: u64, byte| number << 8 | u64::from(*byte));
+    let mut number = Zeroizing::new(0_u64);
+    for byte in digest.iter().take(8) {
+        *number = *number * 256 + u64::from(*byte);
+    }
     let mut digits = Zeroizing::new(Vec::with_capacity(6));
     for place in [100_000, 10_000, 1_000, 100, 10, 1] {
-        digits.extend(u8::try_from(number / place % 10).map(|digit| b'0' + digit));
+        digits.extend(u8::try_from(*number / place % 10).map(|digit| b'0' + digit));
     }
     Secret(digits)
 }
@@ -356,14 +360,18 @@ pub fn sign_approval(approval: &Approval<'_>, aik: &SigningKey) -> Result<Vec<u8
 ///
 /// # Errors
 ///
-/// [`Error::OverBudget`], [`Error::Malformed`] or [`Error::NotSigned`]; [`Error::NotOwn`] if one of the five values is not
-/// N's own.
+/// [`Error::Refused`] if `own.sealed` has another length than [`SEALED_LEN`], before anything is charged or hashed. Then
+/// [`Error::OverBudget`], [`Error::Malformed`] or [`Error::NotSigned`]; [`Error::NotOwn`] if one of the five values is
+/// not N's own.
 pub fn check_approval(
     object: &[u8],
     aik_pub: &[u8; 32],
     own: &Approval<'_>,
     budget: &mut Budget,
 ) -> Result<(), Error> {
+    if own.sealed.len() != SEALED_LEN {
+        return Err(Error::Refused);
+    }
     let (_, signed): (_, [_; 5]) = read(LINK_APPROVAL, object, aik_pub, budget)?;
     let [handover, list, sealed] = own.digests();
     let Member {

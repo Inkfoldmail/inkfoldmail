@@ -1,6 +1,7 @@
 //! The values under "Example" are copied from SCR-070 and SCR-071, where a script gave them, and never made by this
-//! code. The requests give no whole signature of the binding (its two ends only), none of the hand-over, and nothing that
-//! X-Wing made: those have no second source here.
+//! code. The requests give the two ends of the binding's signature and none of the hand-over's: both whole signatures are
+//! from the review of this card, whose own script (Python, `cryptography`) made them. Nothing that X-Wing makes has a
+//! second source here.
 
 use proptest::prelude::*;
 
@@ -154,8 +155,10 @@ fn kat_the_enrolment_binding() {
     assert_eq!(object.len(), 244);
     let digest = "eb6078a27f5922ab0eee91f5fc710f3c89f527da4df56f9a4a19d3e620496371";
     assert_eq!(sha256(&object[..180]), hex32(digest));
-    assert_eq!(object[180..188], unhex("2e8647f42fd8effc"));
-    assert_eq!(object[239..], unhex("985a4c3603"));
+    // The first 8 and the last 5 bytes stand in SCR-070 too.
+    let signature = "2e8647f42fd8effc18a9d1f9d876709938b7aeb8ac96c592f9639b0a1dd0d0ff\
+        d87eeb9222ee202fd6d8d5a07e00e4504a65d597a5b2d3c81367bf985a4c3603";
+    assert_eq!(object[180..], unhex(signature));
     let read = read_binding(&object, &invite().public_half(), &mut covers(&object, 5));
     assert!(read.unwrap() == BINDING);
 }
@@ -181,6 +184,9 @@ fn kat_the_hand_over_its_associated_data_and_the_six_digits() {
     let (object, id) = sign_handover(&handover(), &link()).unwrap();
     assert_eq!(object.len(), 1432);
     assert_eq!(sha256(&object[..1368]), hex32(HANDOVER_DIGEST));
+    let signature = "fc9f2e8a7882c5a78c2ccf52fba8257a7e690c75af4ded8b80bc60585a637183\
+        6908ea819507a4314d7a917d4b01cdd39a261e89753e1c5841c98ecc61a5a803";
+    assert_eq!(object[1368..], unhex(signature));
     assert_eq!(id.digest, hex32(HANDOVER_DIGEST));
     assert_eq!(associated_data(&id), unhex(ASSOCIATED_DATA));
     assert_eq!(commitment(&R), hex32(COMMITMENT));
@@ -523,6 +529,43 @@ fn descriptor_a_name_has_1_to_64_bytes_and_no_control_character() {
 }
 
 #[test]
+fn a_base_address_has_a_host_that_an_invite_may_have() {
+    let longest = "a".repeat(253);
+    let too_long = "a".repeat(254);
+    let both = |host: &str| {
+        let base = format!("https://{host}");
+        let descriptor = Descriptor {
+            base: &base,
+            ..DESCRIPTOR
+        };
+        let written = sign_descriptor(&descriptor, &identity()).err();
+        let read = read_unchecked(b"n", base.as_bytes(), b"tailnet").err();
+        (base_address(host, 443).err(), written, read)
+    };
+    let in_two_parts = format!("{}.{}", "a".repeat(126), "b".repeat(126));
+    for host in [
+        &longest,
+        &in_two_parts,
+        "a",
+        "xn--a.example",
+        "1.a",
+        "10.0.0.1a",
+    ] {
+        assert_eq!(both(host), (None, None, None), "{host:?}");
+    }
+    let refused = (
+        Some(Error::Refused),
+        Some(Error::Refused),
+        Some(Error::Malformed),
+    );
+    for host in [
+        &too_long, "", ".", ".a", "a.", "a..b", "10.0.0.1", "a.1", "123", "a_b",
+    ] {
+        assert_eq!(both(host), refused, "{host:?}");
+    }
+}
+
+#[test]
 fn a_base_address_has_one_spelling() {
     let address = |host, port| base_address(host, port).unwrap();
     assert_eq!(address("vault.example.org", 443), DESCRIPTOR.base);
@@ -583,35 +626,28 @@ fn descriptor_the_mode_is_one_of_two_names() {
     }
 }
 
+/// SCR-049, decision 7: the budget, then the label and the cap, then the signature. None of these is signed, so an object
+/// that gets as far as its signature is `NotSigned`.
 #[test]
-fn inv_5_a_descriptor_has_at_most_1024_bytes_and_a_longer_one_is_not_charged() {
-    let host = "a".repeat(1024 - 249 + "vault.example.org".len());
-    let base = base_address(&host, 443).unwrap();
-    let descriptor = Descriptor {
-        base: &base,
-        ..DESCRIPTOR
-    };
-    let largest = sign_descriptor(&descriptor, &key()).unwrap();
-    assert_eq!(largest.len(), 1024);
+fn inv_5_a_descriptor_is_charged_first_and_then_has_at_most_1024_bytes() {
     let public = key().public_half();
-    let read = read_descriptor(&largest, &public, &mut covers(&largest, 6));
-    assert!(read.unwrap() == descriptor);
-
-    let base = format!("{base}a");
-    let descriptor = Descriptor {
-        base: &base,
-        ..DESCRIPTOR
+    let of_length = |len| {
+        let mut object = INSTALL_DESCRIPTOR.as_bytes().to_vec();
+        object.resize(len, 0);
+        object
     };
-    let written = sign_descriptor(&descriptor, &key());
-    assert_eq!(written, Err(Error::Refused));
-    let [mut case, ..] = cases();
-    case.fields[2] = base.into_bytes();
-    let object = case.object();
-    assert_eq!(object.len(), 1025);
-    let mut budget = covers(&object, 6);
-    let read = read_descriptor(&object, &public, &mut budget);
-    assert_eq!(read.err(), Some(Error::Malformed));
-    assert_eq!(budget, covers(&object, 6));
+    for (len, expected) in [(1024, Error::NotSigned), (1025, Error::Malformed)] {
+        let object = of_length(len);
+        let mut left = covers(&object, 6);
+        let read = read_descriptor(&object, &public, &mut left);
+        assert_eq!(read.err(), Some(expected), "{len}");
+        assert_eq!((left.bytes, left.fields), (0, 0), "{len}");
+    }
+    let mut small = covers(&[0; 1024], 6);
+    let object = of_length(1025);
+    let read = read_descriptor(&object, &public, &mut small);
+    assert_eq!(read.err(), Some(Error::OverBudget));
+    assert_eq!(small, covers(&[0; 1024], 6));
 }
 
 // The link.
@@ -879,7 +915,7 @@ fn an_approval_of_anything_else_is_not_ones_own() {
 }
 
 #[test]
-fn an_approval_is_signed_for_1268_sealed_bytes_only() {
+fn an_approval_is_signed_and_checked_for_1268_sealed_bytes_only() {
     let (_, id) = sign_handover(&handover(), &link()).unwrap();
     for len in [0, 1267, 1269] {
         let approval = Approval {
@@ -889,6 +925,10 @@ fn an_approval_is_signed_for_1268_sealed_bytes_only() {
         };
         let signed = sign_approval(&approval, &aik());
         assert_eq!(signed, Err(Error::Refused), "{len}");
+        let mut budget = covers(&[0; 264], 5);
+        let checked = check_approval(&[0; 264], &aik().public_half(), &approval, &mut budget);
+        assert_eq!(checked, Err(Error::Refused), "{len}");
+        assert_eq!(budget, covers(&[0; 264], 5));
     }
 }
 
@@ -949,7 +989,7 @@ proptest! {
     fn every_descriptor_comes_back(
         install_id: [u8; 16],
         name in "[ -~äß木]{1,21}",
-        host in "[a-z0-9.-]{1,60}",
+        host in "([a-z0-9-]{1,20}\\.){0,3}[a-z-][a-z0-9-]{0,20}",
         port in 1u16..,
         tailnet: bool,
         roster_fingerprint: [u8; 32],

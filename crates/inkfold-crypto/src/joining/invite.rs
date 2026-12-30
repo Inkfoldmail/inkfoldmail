@@ -1,14 +1,15 @@
 //! The install descriptor and the enrolment binding (SCR-070, decisions 2 and 6).
 
-use super::{Error, malformed, read, sign};
+use super::{Error, charge, malformed, read, read_charged, sign};
 use crate::ed25519::SigningKey;
 use crate::fields::{Budget, Value};
 use crate::labels::{ENROLMENT_BINDING, INSTALL_DESCRIPTOR};
 
-/// The longest descriptor that is written or read, its signature included.
+/// The longest descriptor that is read, its signature included. The limits of its fields keep a written one far below.
 pub const MAX_DESCRIPTOR_LEN: usize = 1024;
 
 const MAX_NAME_LEN: usize = 64;
+const MAX_HOST_LEN: usize = 253;
 const SCHEME: &str = "https://";
 const DEFAULT_PORT: u16 = 443;
 
@@ -49,11 +50,11 @@ pub struct Descriptor<'a> {
 ///
 /// # Errors
 ///
-/// [`Error::Refused`] for port 0, and for a host that is empty or has another character than a small ASCII letter, a
-/// digit, `.` and `-`. Nothing is turned into small letters.
+/// [`Error::Refused`] for port 0, and for a host that the text of an invite may not have (SCR-101, point 3). It has 1 to
+/// 253 characters, small ASCII letters, digits, `.` and `-`; no part of it is empty, and the last is not all digits. So
+/// it is a name and no address. Nothing is turned into small letters.
 pub fn base_address(host: &str, port: u16) -> Result<String, Error> {
-    let of_a_host = |byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-');
-    if host.is_empty() || !host.bytes().all(of_a_host) || port == 0 {
+    if !is_host(host) || port == 0 {
         return Err(Error::Refused);
     }
     Ok(if port == DEFAULT_PORT {
@@ -61,6 +62,16 @@ pub fn base_address(host: &str, port: u16) -> Result<String, Error> {
     } else {
         format!("{SCHEME}{host}:{port}")
     })
+}
+
+fn is_host(text: &str) -> bool {
+    let of_a_part = |byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-');
+    let is_number = |part: &str| part.bytes().all(|byte| byte.is_ascii_digit());
+    text.len() <= MAX_HOST_LEN
+        && text
+            .split('.')
+            .all(|part| !part.is_empty() && part.bytes().all(of_a_part))
+        && !text.rsplit('.').next().is_some_and(is_number)
 }
 
 /// Whether the text is what [`base_address`] writes for the host and the port in it.
@@ -83,7 +94,7 @@ fn is_name(text: &str) -> bool {
 ///
 /// # Errors
 ///
-/// [`Error::Refused`] for a name, a base address or a length that [`read_descriptor`] would refuse. Then
+/// [`Error::Refused`] for a name or a base address that [`read_descriptor`] would refuse. Then
 /// [`Error::Failed`], which cannot happen.
 pub fn sign_descriptor(
     descriptor: &Descriptor<'_>,
@@ -109,11 +120,7 @@ pub fn sign_descriptor(
         Value::Bytes(roster_fingerprint),
         Value::U64(*created),
     ];
-    let bytes = sign(INSTALL_DESCRIPTOR, &object, identity)?;
-    if bytes.len() > MAX_DESCRIPTOR_LEN {
-        return Err(Error::Refused);
-    }
-    Ok(bytes)
+    sign(INSTALL_DESCRIPTOR, &object, identity)
 }
 
 /// Reads a descriptor that `identity_pub`, the `iid` of the invite, has signed. `budget` pays for its bytes and 6 fields.
@@ -123,18 +130,19 @@ pub fn sign_descriptor(
 ///
 /// # Errors
 ///
-/// [`Error::Malformed`] for more than [`MAX_DESCRIPTOR_LEN`] bytes, which are not charged. Then [`Error::OverBudget`],
-/// [`Error::Malformed`] or [`Error::NotSigned`].
+/// [`Error::OverBudget`]; then [`Error::Malformed`], also for more than [`MAX_DESCRIPTOR_LEN`] bytes, whoever signed
+/// them; then [`Error::NotSigned`].
 pub fn read_descriptor<'a>(
     object: &'a [u8],
     identity_pub: &[u8; 32],
     budget: &mut Budget,
 ) -> Result<Descriptor<'a>, Error> {
-    if object.len() > MAX_DESCRIPTOR_LEN {
+    charge(object, 6, budget)?;
+    if !object.starts_with(INSTALL_DESCRIPTOR.as_bytes()) || object.len() > MAX_DESCRIPTOR_LEN {
         return Err(Error::Malformed);
     }
     let (_, [install_id, name, base, mode, roster_fingerprint, created]) =
-        read(INSTALL_DESCRIPTOR, object, identity_pub, budget)?;
+        read_charged(INSTALL_DESCRIPTOR, object, identity_pub)?;
     let name = name.text().map_err(malformed)?;
     let base = base.text().map_err(malformed)?;
     let mode = [Mode::Tailnet, Mode::Public]

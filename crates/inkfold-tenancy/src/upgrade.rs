@@ -289,7 +289,7 @@ pub(crate) fn upgrade_in_steps(
         unreadable: count(unreadable.len() + nameless),
     };
     if all == 0 {
-        close(&snapshots, step)?;
+        close(&snapshots, now, step)?;
         return Ok(report);
     }
     if let Some(id) = unreadable.first() {
@@ -313,7 +313,7 @@ pub(crate) fn upgrade_in_steps(
         done += 1;
         progress(done, all);
     }
-    close(&snapshots, step)?;
+    close(&snapshots, now, step)?;
     Ok(report)
 }
 
@@ -447,12 +447,12 @@ fn verdict(checked: Result<bool, Error>, id: Option<AccountId>) -> Result<(), Up
     }
 }
 
-/// Takes the ending from every set that is still open.
-fn close(snapshots: &Path, step: &mut Hook<'_>) -> Result<(), UpgradeError> {
+/// Renames every set that is still open to the time of its closing, from which its 35 days count. A name that
+/// is taken gets a suffix.
+fn close(snapshots: &Path, now: i64, step: &mut Hook<'_>) -> Result<(), UpgradeError> {
     for name in folders(snapshots, OPEN)? {
-        let open = snapshots.join(&name);
-        let closed = snapshots.join(name.trim_end_matches(OPEN));
-        rename(&open, &closed, snapshots, step)?;
+        let closed = snapshots.join(free_name(snapshots, now)?);
+        rename(&snapshots.join(name), &closed, snapshots, step)?;
     }
     Ok(())
 }

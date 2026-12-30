@@ -660,7 +660,7 @@ fn a_set_that_is_open_is_not_made_again_and_is_closed_by_the_start() {
         }
         data.folder_of_set("20200101T000000Z.open");
         data.start(NOW).unwrap();
-        assert_eq!(data.sets(), ["20200101T000000Z"], "{behind}");
+        assert_eq!(data.sets(), [SET], "{behind}");
         assert_eq!(data.version_of(1), 4);
     }
 }
@@ -670,8 +670,11 @@ fn a_rename_that_fails_stops_the_start_and_the_next_one_goes_on() {
     let data = Data::three();
     data.start(NOW).unwrap();
     data.folder_of_set("20200101T000000Z.open");
-    data.folder_of_set("20200101T000000Z");
+    let snapshots = data.path().join("snapshots");
+    let mode = |mode| fs::set_permissions(&snapshots, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
     let error = data.start(NOW).unwrap_err();
+    mode(0o700);
     assert!(matches!(error, UpgradeError::Rename(_)), "{error}");
     assert!(
         error
@@ -679,9 +682,8 @@ fn a_rename_that_fails_stops_the_start_and_the_next_one_goes_on() {
             .starts_with("a set of copies cannot be renamed: ")
     );
     assert!(data.set("20200101T000000Z.open").exists());
-    fs::remove_dir_all(data.set("20200101T000000Z")).unwrap();
     data.start(NOW).unwrap();
-    assert_eq!(data.sets(), ["20200101T000000Z", SET]);
+    assert_eq!(data.sets(), [SET.to_owned(), format!("{SET}-1")]);
 }
 
 #[test]
@@ -966,4 +968,55 @@ fn a_copy_is_checked_through_a_connection_that_cannot_write() {
         Ok(1)
     };
     assert_eq!(check(&copy, cannot_write, 1), Ok(true));
+}
+
+/// A start that stops just before the closing rename, 36 days ago.
+#[test]
+fn a_set_that_was_never_closed_has_no_age_and_gets_one_at_its_closing() {
+    let data = Data::three();
+    let before = set_name(NOW - 36 * DAY);
+    let snapshots = data.path().join("snapshots");
+    let mode = |mode| fs::set_permissions(&snapshots, fs::Permissions::from_mode(mode)).unwrap();
+    let mut locked = false;
+    let error = data.run(NOW - 36 * DAY, &mut |step| {
+        if matches!(step, Step::Migrating) && !locked {
+            locked = true;
+            mode(0o500);
+        }
+    });
+    mode(0o700);
+    assert!(matches!(error, Err(UpgradeError::Rename(_))), "{error:?}");
+    assert_eq!(remove_old_sets(&data.path(), NOW), Ok(0));
+    assert_eq!(data.sets(), [format!("{before}.open")]);
+
+    assert_eq!(data.start(NOW), Ok(migrated(0, 0)));
+    for now in [NOW, NOW + 35 * DAY - 1] {
+        assert_eq!(remove_old_sets(&data.path(), now), Ok(0));
+        assert_old_set(&data, SET);
+    }
+    assert_eq!(remove_old_sets(&data.path(), NOW + 35 * DAY), Ok(0));
+    assert_eq!(data.sets(), [""; 0]);
+}
+
+/// The folder that has the name already is empty: a rename onto it would replace it without a word.
+#[test]
+fn sets_closed_in_a_second_whose_name_is_taken_get_suffixes_and_overwrite_nothing() {
+    let data = Data::three();
+    data.start(NOW - DAY).unwrap();
+    fs::remove_dir_all(data.path().join("snapshots")).unwrap();
+    fs::create_dir_all(data.set(SET)).unwrap();
+    for name in ["20200101T000000Z.open", "20200102T000000Z.open"] {
+        fs::create_dir_all(data.set(name).join(name)).unwrap();
+    }
+    data.start(NOW).unwrap();
+    let new = [format!("{SET}-1"), format!("{SET}-2")];
+    assert_eq!(data.sets(), [SET, new[0].as_str(), new[1].as_str()]);
+    assert_eq!(fs::read_dir(data.set(SET)).unwrap().count(), 0);
+    let mut inside: Vec<_> = new
+        .iter()
+        .flat_map(|name| fs::read_dir(data.set(name)).unwrap())
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    inside.sort();
+    assert_eq!(inside, ["20200101T000000Z.open", "20200102T000000Z.open"]);
 }

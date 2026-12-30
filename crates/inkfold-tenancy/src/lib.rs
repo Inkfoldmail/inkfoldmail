@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
 //! `SQLite` databases for the vault (spec B5.5): open one with the settings of the spec, pool the
-//! account databases, migrate one, copy one; and in [`system`] the first tables of the system database.
+//! account databases, migrate one, copy one, read the version of an account's; and in [`system`] the first tables of the system database.
 //! Its other tables and intents come with the rest of card T32c.
 //!
 //! Every call blocks. Nothing here logs or starts a thread, and only [`system`] knows a table of the
@@ -18,6 +18,6 @@ mod tests;
 
 pub use copy::copy;
 pub use error::{Error, Setting};
-pub use migrate::{Migration, migrate};
+pub use migrate::{Migration, account_version, migrate, migrate_account};
 pub use open::{create, open};
 pub use pool::{AccountDbPool, IdleClosed, Lease};

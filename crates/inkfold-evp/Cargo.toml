@@ -4,12 +4,18 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# The pins of the link (card T15b1). Only edge-spool and vault-core may turn it on (SCR-083); a test in xtask holds it.
+tls = ["dep:rustls"]
+
 [dependencies]
 postcard = { version = "1.2.0", default-features = false, features = ["alloc"] }
+rustls = { version = "0.23.49", default-features = false, features = ["std", "aws_lc_rs"], optional = true }
 serde = { version = "1.0.230", default-features = false, features = ["derive"] }
 zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
+inkfold-testkit = { path = "../inkfold-testkit" }
 proptest = { version = "1", default-features = false, features = ["std"] }
 
 [lints]

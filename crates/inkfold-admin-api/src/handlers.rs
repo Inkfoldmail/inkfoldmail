@@ -336,9 +336,18 @@ fn account_offboard(
         offboarded: Vec::new(),
         not_offboarded: BTreeMap::new(),
     };
+    let ids = unique(request.ids);
+    // Each account is a commit of its own, so the longest answer, every one refused, is written before the first.
+    let refused = set_error(Refusal::State);
+    let longest = wire::AccountOffboardAnswer {
+        account_id: Install,
+        offboarded: Vec::new(),
+        not_offboarded: ids.iter().map(|id| (*id, refused.clone())).collect(),
+    };
+    Answer::of(&longest).map_err(unwritable)?;
     let mut written = None;
     // The wire type has at least one id.
-    for id in unique(request.ids) {
+    for id in ids {
         scope
             .offboard(tenancy::AccountId(id.0), now, |outcome| {
                 match outcome {

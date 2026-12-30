@@ -56,12 +56,6 @@ fn the_examples_come_back_byte_for_byte() {
     assert_example::<AccountOffboardAnswer>(
         r#"["Account/offboard",{"accountId":"install","offboarded":["10111213-1415-1617-1819-1a1b1c1d1e1f"],"notOffboarded":{}},"a2"]"#,
     );
-    assert_example::<AdminDeviceRevoke>(
-        r#"["Device/revoke",{"accountId":"install","ids":["dddab0c5fe1ec70989d926c1d6e988d2"]},"c2"]"#,
-    );
-    assert_example::<AdminDeviceRevokeAnswer>(
-        r#"["Device/revoke",{"accountId":"install","revoked":["dddab0c5fe1ec70989d926c1d6e988d2"],"notRevoked":{}},"c2"]"#,
-    );
     assert_example::<AuditLogQuery>(
         r#"["AuditLog/query",{"accountId":"install","before":null,"limit":1},"a3"]"#,
     );
@@ -188,6 +182,17 @@ fn a_query_of_accounts() {
         ("ids", Neither, IDS),
         ("total", Neither, "4"),
     ]);
+}
+
+/// The member's examples of SCR-061, section 10, with `install`. SCR-073 has none of its own for these.
+#[test]
+fn a_revocation_by_an_administrator_comes_back_byte_for_byte() {
+    assert_example::<AdminDeviceRevoke>(
+        r#"["Device/revoke",{"accountId":"install","ids":["dddab0c5fe1ec70989d926c1d6e988d2"]},"c2"]"#,
+    );
+    assert_example::<AdminDeviceRevokeAnswer>(
+        r#"["Device/revoke",{"accountId":"install","revoked":["dddab0c5fe1ec70989d926c1d6e988d2"],"notRevoked":{}},"c2"]"#,
+    );
 }
 
 /// 1 to 16 ids, `install` and nothing else.

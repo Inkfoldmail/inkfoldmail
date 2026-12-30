@@ -144,7 +144,7 @@ fn inv_4_a_member_and_an_outsider_revoke_and_offboard_nothing() {
     let before = bytes(&dir);
     for (actor, device) in OUTSIDE {
         let scope = AdminScope::new(&db, actor, device);
-        for target in [BEN, CARA, NOBODY] {
+        for target in [ANNA, BEN, CARA, DORA, NOBODY] {
             let forbidden = Err(AdminError::Forbidden);
             assert_eq!(revoke_one(&scope, device_of(target)), forbidden);
             assert_eq!(offboard(&scope, target), forbidden);
@@ -171,6 +171,10 @@ fn a_call_of_revocations_takes_the_last_device_and_tells_of_each_once() {
         assert_eq!(outcomes, [Ok(()), GONE, GONE, Ok(())]);
         assert_eq!(revoked(&db), [BEN.0]);
         assert_eq!(log(&db), [told(CARA, "deviceRevoked", BEN, &BENS.0)]);
+        let page = scope.log(None, 2, None).unwrap();
+        assert_eq!(page.list.len(), 1);
+        assert_eq!(page.list[0].action, "deviceRevoked");
+        assert!(page.list[0].role.is_none() && page.list[0].quota.is_none());
     }
     // Neither the account nor its addresses are touched.
     assert_eq!(stored(&db, BEN).1, "active");

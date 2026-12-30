@@ -7,12 +7,13 @@ use landlock::LandlockStatus;
 use seccompiler::{BpfProgram, SeccompFilter, TargetArch, apply_filter};
 
 use super::*;
+use crate::sandbox::Refused;
 
 /// The call that the wall refuses.
-const WALL: &str = "T28C_WALL";
+const WALL: &str = "T28F_WALL";
 
 /// The program's side: another filter stands around it, and refuses one call.
-pub fn behind_a_wall(root: &Path) {
+pub fn behind_a_wall() {
     let wall: libc::c_long = env::var(WALL).unwrap().parse().unwrap();
     let filter = SeccompFilter::new(
         BTreeMap::from([(wall, Vec::new())]),
@@ -22,7 +23,8 @@ pub fn behind_a_wall(root: &Path) {
     );
     let filter: BpfProgram = filter.unwrap().try_into().unwrap();
     apply_filter(&filter).unwrap();
-    let refused = confine_with(root, ALL, 53, SeccompAction::KillProcess).unwrap_err();
+    let view = View { connect: &[443] };
+    let refused = linux::confine(&view, SeccompAction::KillProcess).unwrap_err();
     println!("\nresult: {}", refused.line());
 }
 
@@ -49,7 +51,7 @@ fn a_kernel_that_refuses_a_call_of_the_sandbox_is_no_start() {
 
 /// The program's side.
 pub fn log_each_version() {
-    inkfold_obs::log_to_stderr("edge-smtpd").unwrap();
+    inkfold_obs::log_to_stderr("edge-gate").unwrap();
     for abi in 1..=10 {
         Abi(abi).log();
     }
@@ -71,32 +73,20 @@ fn each_version_of_landlock_has_its_line() {
     for (abi, line) in (1..).zip(lines) {
         let (level, message) = line_of(abi);
         let expected =
-            format!("level={level:?} program=\"edge-smtpd\" message={message:?} abi=\"{abi}\"");
+            format!("level={level:?} program=\"edge-gate\" message={message:?} abi=\"{abi}\"");
         assert!(line.ends_with(&expected), "{line}");
     }
 }
 
-/// The level and the message of the line of this version. Below the version that limits it, a port is named: TCP from 4 on,
-/// UDP from 10 on (SCR-102, decision 2).
+/// The level and the message of the line of this version. Below ABI 4 nothing limits a port.
 pub fn line_of(abi: i32) -> (&'static str, &'static str) {
     match abi {
-        1..=3 => (
-            "WARN",
-            "landlock does not enforce: tcp ports, udp ports, abstract sockets, unix sockets by path",
-        ),
-        4 | 5 => (
-            "WARN",
-            "landlock does not enforce: udp ports, abstract sockets, unix sockets by path",
-        ),
-        6..=8 => (
-            "WARN",
-            "landlock does not enforce: udp ports, unix sockets by path",
-        ),
-        9 => ("WARN", "landlock does not enforce: udp ports"),
-        _ => (
+        1..=3 => ("WARN", "landlock does not enforce: tcp ports"),
+        4..=8 => (
             "INFO",
-            "landlock enforces the whole view, and leaves the own port of a udp socket free",
+            "landlock lacks rights of a later version, and the filter of system calls covers them",
         ),
+        _ => ("INFO", "landlock enforces the whole view"),
     }
 }
 
@@ -119,28 +109,17 @@ fn landlock_1_is_enough_and_none_is_not() {
     assert_eq!(linux::version(&LandlockStatus::NotImplemented), None);
 }
 
-/// Before anything is confined, so the test goes on.
-#[test]
-fn a_place_that_is_missing_is_no_start() {
-    let place = Place::new();
-    for number in 0..3 {
-        let mut places = ALL;
-        places[number] = "missing";
-        let refused = confine_with(place.root(), places, 53, SeccompAction::KillProcess);
-        assert_eq!(refused, Err(Refused::PathMissing));
-    }
-    File::create_new(place.root().join("new")).unwrap();
-}
-
 #[test]
 fn the_list_has_no_call_twice_and_no_way_out() {
     #[cfg(target_arch = "x86_64")]
-    const OLD: [libc::c_long; 10] = [
+    const OLD: [libc::c_long; 12] = [
         libc::SYS_chmod,
         libc::SYS_chown,
+        libc::SYS_creat,
         libc::SYS_fork,
         libc::SYS_link,
         libc::SYS_mkdir,
+        libc::SYS_open,
         libc::SYS_rename,
         libc::SYS_rmdir,
         libc::SYS_symlink,
@@ -153,6 +132,7 @@ fn the_list_has_no_call_twice_and_no_way_out() {
     let calls: Vec<_> = linux::CALLS.iter().map(|(call, _)| *call).collect();
     assert_eq!(BTreeSet::from_iter(&calls).len(), calls.len(), "one twice");
     for never in [
+        libc::SYS_bind,
         libc::SYS_bpf,
         libc::SYS_clone3,
         libc::SYS_execve,
@@ -179,6 +159,8 @@ fn the_list_has_no_call_twice_and_no_way_out() {
         libc::SYS_munlockall,
         libc::SYS_name_to_handle_at,
         libc::SYS_open_by_handle_at,
+        libc::SYS_openat,
+        libc::SYS_openat2,
         libc::SYS_personality,
         libc::SYS_pidfd_getfd,
         libc::SYS_pkey_mprotect,
@@ -216,26 +198,28 @@ fn the_list_has_no_call_twice_and_no_way_out() {
     assert_eq!(linux::UNKNOWN, unknown);
 }
 
-/// The calls that make a file, a name or memory with a name, and that no test can make without `unsafe` or a new
-/// dependency (SCR-102, decision 5). Their numbers are written out for each processor and not taken from `libc`.
+/// The card's "no call that opens a file", and no `bind`: by numbers that are written out for each processor and not
+/// taken from `libc`.
 #[test]
-fn inv_1_the_calls_that_no_test_makes_are_not_on_the_list() {
+fn no_call_that_opens_a_file_is_on_the_list() {
     #[cfg(target_arch = "x86_64")]
-    const NEVER: [(&str, libc::c_long); 6] = [
+    const NEVER: [(&str, libc::c_long); 7] = [
+        ("open", 2),
+        ("openat", 257),
         ("openat2", 437),
-        ("memfd_create", 319),
-        ("mknodat", 259),
-        ("io_uring_setup", 425),
         ("creat", 85),
-        ("mknod", 133),
-    ];
-    // It has neither `creat` nor `mknod`.
-    #[cfg(target_arch = "aarch64")]
-    const NEVER: [(&str, libc::c_long); 4] = [
-        ("openat2", 437),
-        ("memfd_create", 279),
-        ("mknodat", 33),
+        ("open_by_handle_at", 304),
         ("io_uring_setup", 425),
+        ("bind", 49),
+    ];
+    // It has neither `open` nor `creat`.
+    #[cfg(target_arch = "aarch64")]
+    const NEVER: [(&str, libc::c_long); 5] = [
+        ("openat", 56),
+        ("openat2", 437),
+        ("open_by_handle_at", 265),
+        ("io_uring_setup", 425),
+        ("bind", 200),
     ];
     for (name, number) in NEVER {
         let listed = linux::CALLS.iter().any(|(call, _)| *call == number);
@@ -252,19 +236,13 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         .filter(|(_, ways)| !ways.is_empty())
         .map(|(call, ways)| (*call, ways.iter().map(|way| way.to_vec()).collect()))
         .collect();
-    // F_DUPFD_CLOEXEC, F_SETFD, and in a debug build F_GETFD and F_GETFL.
+    // F_DUPFD_CLOEXEC, and in a debug build F_GETFD and F_GETFL.
     let commands: &[i32] = if cfg!(debug_assertions) {
-        &[1030, 2, 1, 3]
+        &[1030, 1, 3]
     } else {
-        &[1030, 2]
+        &[1030]
     };
-    // The access mode, O_CREAT, O_TRUNC, and O_TMPFILE without O_DIRECTORY: the same number on both processors.
-    let opens = |flags| vec![vec![(flags, 0o2000_1103, 0)]];
     let expected = BTreeMap::from([
-        #[cfg(target_arch = "x86_64")]
-        (libc::SYS_open, opens(1)),
-        #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
-        (libc::SYS_openat, opens(2)),
         // CLONE_THREAD
         (libc::SYS_clone, vec![vec![(0, 0x1_0000, 0x1_0000)]]),
         (
@@ -276,15 +254,11 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         (libc::SYS_mprotect, vec![vec![(2, 4, 0)]]),
         // PR_SET_NAME
         (libc::SYS_prctl, vec![vec![(0, -1, 15)]]),
-        // IPPROTO_TCP and TCP_NODELAY
-        (libc::SYS_setsockopt, vec![vec![(1, -1, 6), (2, -1, 1)]]),
         (
             libc::SYS_socket,
-            // AF_UNIX, AF_INET and AF_INET6; SOCK_STREAM and SOCK_DGRAM; no protocol and IPPROTO_TCP
-            [(1, 1, 0), (2, 2, 0), (10, 2, 0), (2, 1, 6), (10, 1, 6)]
-                .map(|(family, kind, protocol)| {
-                    vec![(0, -1, family), (1, 0xf, kind), (2, -1, protocol)]
-                })
+            // AF_INET and AF_INET6; SOCK_STREAM; the protocol 0
+            [2, 10]
+                .map(|family| vec![(0, -1, family), (1, 0xf, 1), (2, -1, 0)])
                 .to_vec(),
         ),
     ]);
@@ -294,22 +268,16 @@ fn these_calls_are_allowed_with_these_arguments_only() {
 /// The harness of this test has a second thread. The start of a process with one is in `one_thread.rs`.
 #[test]
 fn a_second_thread_is_no_start() {
-    let place = Place::new();
-    let [routes, spool, keyd] = ALL.map(|name| place.root().join(name));
-    let view = View {
-        read_only: &[&routes],
-        calls: [&spool, &keyd],
-        dns_port: 53,
-    };
+    let view = View { connect: &[443] };
     assert_eq!(crate::sandbox::confine(&view), Err(Refused::SecondThread));
     // It has confined nothing.
-    File::create_new(place.root().join("new")).unwrap();
+    fs::read("/proc/self/status").unwrap();
 }
 
 #[test]
 fn a_count_that_cannot_be_read_is_not_one() {
     let status = |text: &str| linux::one_thread(Ok(text.to_owned()));
-    assert!(status("Name:\tedge-smtpd\nThreads:\t1\nSigQ:\t0/1\n"));
+    assert!(status("Name:\tedge-gate\nThreads:\t1\nSigQ:\t0/1\n"));
     for other in [
         "",
         "Threads:\t2\n",

@@ -1,6 +1,6 @@
-//! The sandbox of `edge-smtpd` (card T28c; SCR-075, SCR-102): Landlock limits what it reaches, seccomp what it asks of the
-//! kernel, and no call that is left makes a file (INV-1). A copy of that of `edge-keyd`, as SCR-075, decision 3, has it;
-//! `plan/status/T28c.md` says what differs.
+//! The sandbox of `edge-gate` (card T28f; SCR-075): seccomp limits what it asks of the kernel, and no call that is left
+//! opens a file; Landlock keeps it from every path too, and limits the ports that it connects to. A copy of that of
+//! `edge-smtpd`, as SCR-075, decision 3, has it; `plan/status/T28f.md` says what differs.
 #![cfg_attr(
     not(target_os = "linux"),
     expect(dead_code, reason = "off Linux it only refuses")
@@ -8,20 +8,14 @@
 
 use std::io::{Write, stderr};
 use std::panic::PanicHookInfo;
-use std::path::Path;
 
 use inkfold_obs::{info, warn};
 
-/// What the process may reach. Every path has to exist, or [`confine`] refuses.
+/// What the process may reach: no path at all, and these ports.
 #[derive(Clone, Copy)]
 pub struct View<'a> {
-    /// Directories whose files it may read, by their names and without a list of them (SCR-088, decision 7).
-    pub read_only: &'a [&'a Path],
-    /// The directories of the sockets that it calls, and not the sockets: a rule holds for one file, and a restart of
-    /// the other process makes another.
-    pub calls: [&'a Path; 2],
-    /// The port of the local DNS, for TCP and UDP. No rule limits an address (SCR-102, decision 2).
-    pub dns_port: u16,
+    /// The ports of the places that it sends to. No rule limits an address.
+    pub connect: &'a [u16],
 }
 
 /// The version of Landlock that the kernel has.
@@ -30,31 +24,17 @@ pub struct Abi(pub i32);
 
 impl Abi {
     /// Logs the version and what is open to this process below a later one, for the first lines of the log, which starts
-    /// after [`confine`]. What the filter closes (truncation, device commands, signals) is not named.
-    ///
-    /// Where a port is not limited, nothing in this process limits it: only the firewall of the host does (SCR-102,
-    /// decision 2).
+    /// after [`confine`]. Every other right that a version lacks is closed by the filter: it has no call that opens a
+    /// file, makes a Unix socket or sends a signal. The address of a `connect` it cannot read.
     pub fn log(self) {
         let abi = self.0;
         match abi {
-            ..=3 => warn!(
-                "landlock does not enforce: tcp ports, udp ports, abstract sockets, unix sockets by path",
+            ..=3 => warn!("landlock does not enforce: tcp ports", abi = abi),
+            4..=8 => info!(
+                "landlock lacks rights of a later version, and the filter of system calls covers them",
                 abi = abi
             ),
-            4..=5 => warn!(
-                "landlock does not enforce: udp ports, abstract sockets, unix sockets by path",
-                abi = abi
-            ),
-            6..=8 => warn!(
-                "landlock does not enforce: udp ports, unix sockets by path",
-                abi = abi
-            ),
-            9 => warn!("landlock does not enforce: udp ports", abi = abi),
-            // The resolver chooses its own port, so no rule for one port fits.
-            10.. => info!(
-                "landlock enforces the whole view, and leaves the own port of a udp socket free",
-                abi = abi
-            ),
+            9.. => info!("landlock enforces the whole view", abi = abi),
         }
     }
 }
@@ -65,7 +45,6 @@ pub enum Refused {
     SecondThread,
     NoLandlock,
     NotInForce,
-    PathMissing,
     NoFilter,
 }
 
@@ -76,7 +55,6 @@ impl Refused {
             Self::SecondThread => "/proc does not show a process with one thread",
             Self::NoLandlock => "this needs Landlock ABI 1 (Linux 5.13)",
             Self::NotInForce => "Landlock is not in force",
-            Self::PathMissing => "a path of the sandbox is missing",
             Self::NoFilter => "the kernel refuses the filter of system calls",
         }
     }
@@ -118,11 +96,6 @@ pub mod linux;
 #[cfg(all(test, not(target_os = "linux")))]
 #[test]
 fn without_linux_nothing_starts() {
-    let here = Path::new("/");
-    let view = View {
-        read_only: &[here],
-        calls: [here; 2],
-        dns_port: 53,
-    };
+    let view = View { connect: &[443] };
     assert_eq!(confine(&view), Err(Refused::NoLandlock));
 }

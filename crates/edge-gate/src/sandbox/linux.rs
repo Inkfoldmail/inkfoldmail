@@ -2,12 +2,10 @@
 
 use std::collections::BTreeMap;
 use std::io;
-use std::path::Path;
 
 use landlock::{
-    ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, LandlockStatus, NetPort,
-    PathBeneath, PathFd, RestrictSelfAttr, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError,
-    RulesetStatus, Scope, make_bitflags,
+    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, LandlockStatus, NetPort,
+    RestrictSelfAttr, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError, RulesetStatus, Scope,
 };
 use libc::{c_int, c_long};
 use seccompiler::{
@@ -21,13 +19,6 @@ use super::{Abi, Refused, View};
 pub const FLOOR: ABI = ABI::V1;
 /// The newest version that the crate knows.
 const NEWEST: ABI = ABI::V10;
-
-/// The ports that Landlock looks at. Not the own port of a UDP socket: the resolver chooses it, and no rule for one port
-/// fits (card T28c, C-4).
-const PORTS: BitFlags<AccessNet> =
-    make_bitflags!(AccessNet::{BindTcp | ConnectTcp | ConnectSendUdp});
-/// The port of the DNS. No rule lets the process bind a TCP port: that of mail is bound before.
-const DNS: BitFlags<AccessNet> = make_bitflags!(AccessNet::{ConnectTcp | ConnectSendUdp});
 
 /// Whether this `/proc/self/status` shows one thread. One that cannot be read does not.
 pub fn one_thread(status: io::Result<String>) -> bool {
@@ -55,21 +46,11 @@ pub fn confine(view: &View<'_>, unlisted: SeccompAction) -> Result<Abi, Refused>
 
 fn restrict(view: &View<'_>) -> Result<Abi, Refused> {
     let ruleset = handled().map_err(|_| Refused::NoLandlock)?;
-    let open = |path: &&Path| PathFd::new(path).map_err(|_| Refused::PathMissing);
-    let read_only: Result<Vec<_>, _> = view.read_only.iter().map(open).collect();
-    let (read_only, [spool, keyd]) = (read_only?, view.calls);
-    let calls = [open(&spool)?, open(&keyd)?];
-
-    let hard = CompatLevel::HardRequirement;
+    // No rule for a path, so none can be opened. A rule for a port is left out by a kernel that has no ports.
     let status = ruleset.create().and_then(|mut rules| {
-        for place in read_only {
-            let rule = PathBeneath::new(place, AccessFs::ReadFile);
-            rules = rules.add_rule(rule.set_compatibility(hard))?;
+        for &port in view.connect {
+            rules = rules.add_rule(NetPort::new(port, AccessNet::ConnectTcp))?;
         }
-        for place in calls {
-            rules = rules.add_rule(PathBeneath::new(place, AccessFs::ResolveUnix))?;
-        }
-        let rules = rules.add_rule(NetPort::new(view.dns_port, DNS))?;
         // A second wall for a second thread, where the kernel has it (ABI 8).
         rules
             .set_compatibility(CompatLevel::BestEffort)
@@ -93,7 +74,7 @@ fn handled() -> Result<Ruleset, RulesetError> {
         // From here on as much as the kernel has. `Abi::log` tells what it has not.
         .set_compatibility(CompatLevel::BestEffort)
         .handle_access(AccessFs::from_all(NEWEST))?
-        .handle_access(PORTS)?
+        .handle_access(AccessNet::from_all(NEWEST))?
         .scope(Scope::from_all(NEWEST))
 }
 
@@ -115,9 +96,6 @@ const ANY: &[Way] = &[];
 const WHOLE: c_int = -1;
 /// The lower bits of a socket's type. Above them are its flags.
 const KIND: c_int = 0xf;
-/// None of these bits is set in an opening that only reads: the access mode, `O_CREAT`, `O_TRUNC`, and the own bit of
-/// `O_TMPFILE`. A number, because `libc` has other bits in two of these names (SCR-102, decision 1).
-const MORE_THAN_READS: c_int = 0o2000_1103;
 
 /// The calls that are answered as by a kernel that has not got them. glibc then starts a thread with `clone`, whose
 /// flags the filter can read (SCR-075, decision 5).
@@ -127,27 +105,24 @@ pub const UNKNOWN: &[c_long] = &[
 ];
 
 /// The calls that the process makes once it is confined, by name, and who needs each. Any other ends it, so also every
-/// other way to make a file or a name (INV-1).
+/// call that opens a file (card T28f): `/proc/self/status` is read before the filter.
 ///
 /// Worked out from the sources of the crates and of `std`, and run under the filter by the tests.
-/// The locks, the configuration and the port of mail come before the filter, so their calls are not here.
+/// The configuration and the bound port come before the filter, so their calls are not here.
 ///
 /// `target_env = "gnu"` marks what glibc asks for in the development builds. The program that ships is musl.
 #[rustfmt::skip]
 pub const CALLS: &[(c_long, &[Way])] = &[
-    // `listener`: a new session.
+    // `gate`: a new connection.
     (libc::SYS_accept4, ANY),
-    // The resolver: the own port of a UDP socket. The filter cannot see what is bound: Landlock refuses the name of a
-    // Unix socket, and a TCP port from ABI 4 on.
-    (libc::SYS_bind, ANY),
     // The allocator.
     (libc::SYS_brk, ANY),
-    // The clocks, where the kernel cannot answer without a call.
+    // The clocks of the limits and of the deadlines, where the kernel cannot answer without a call.
     (libc::SYS_clock_gettime, ANY),
     // The log: a thread, and never a process.
     (libc::SYS_clone, &[&[(0, libc::CLONE_THREAD, libc::CLONE_THREAD)]]),
     (libc::SYS_close, ANY),
-    // `handover`, and the resolver over TCP.
+    // `gate`: the far side.
     (libc::SYS_connect, ANY),
     // tokio's driver.
     (libc::SYS_epoll_create1, ANY),
@@ -160,27 +135,24 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // The end of a thread, and of the process.
     (libc::SYS_exit, ANY),
     (libc::SYS_exit_group, ANY),
-    // tokio's driver and `handover`, which copy a descriptor, and musl's `open`.
+    // tokio's driver, which copies a descriptor.
     (libc::SYS_fcntl, &[
         &[(1, WHOLE, libc::F_DUPFD_CLOEXEC)],
-        &[(1, WHOLE, libc::F_SETFD)],
         // `std` and tokio look at their descriptors in a debug build only.
         #[cfg(debug_assertions)]
         &[(1, WHOLE, libc::F_GETFD)],
         #[cfg(debug_assertions)]
         &[(1, WHOLE, libc::F_GETFL)],
     ]),
-    // The size of a file that is read.
-    (libc::SYS_fstat, ANY),
     // Every lock and channel.
     (libc::SYS_futex, ANY),
-    // The resolver. The seed of a hash map.
+    // The seed of the hash maps of `limits`.
     (libc::SYS_getrandom, ANY),
-    // `handover`: the UID of the spool. The resolver: whether the connection came up.
+    // `gate`: whether the connection to the far side came up.
     (libc::SYS_getsockopt, ANY),
     // The start of a thread.
     (libc::SYS_gettid, ANY),
-    // The port of mail, once there is a Directory (card T12c5b).
+    // `gate`: the port, which is bound before.
     (libc::SYS_listen, ANY),
     // The allocator, and the stack of a thread.
     (libc::SYS_madvise, ANY),
@@ -189,18 +161,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // glibc looks at a file with it.
-    #[cfg(target_env = "gnu")]
-    (libc::SYS_newfstatat, ANY),
-    // The files of the view, for reading only. No opening makes a file or cuts one (INV-1).
-    #[cfg(target_arch = "x86_64")]
-    (libc::SYS_open, &[&[(1, MORE_THAN_READS, 0)]]),
-    // On x86-64 it is glibc that opens with it.
-    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
-    (libc::SYS_openat, &[&[(2, MORE_THAN_READS, 0)]]),
     // The name of a thread.
     (libc::SYS_prctl, &[&[(0, WHOLE, libc::PR_SET_NAME)]]),
-    (libc::SYS_read, ANY),
     // Every socket.
     (libc::SYS_recvfrom, ANY),
     // The kernel makes it itself when a wait goes on after the process was halted.
@@ -220,27 +182,18 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
     (libc::SYS_set_robust_list, ANY),
-    // The resolver over TCP: `TCP_NODELAY`, and no other option.
-    (libc::SYS_setsockopt, &[&[(1, WHOLE, libc::IPPROTO_TCP), (2, WHOLE, libc::TCP_NODELAY)]]),
-    // `session`: its last words.
+    // `splice`: the end of one direction.
     (libc::SYS_shutdown, ANY),
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
-    // `handover`, then the resolver over UDP and over TCP. tokio names the protocol of a TCP socket. Landlock's rule on
-    // ports does not hold for another one, such as MPTCP.
+    // `gate`: the far side, TCP over IPv4 and IPv6 with the protocol 0, as tokio's `TcpStream::connect` asks. No Unix
+    // socket and no UDP.
     (libc::SYS_socket, &[
-        &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
-        &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_DGRAM), (2, WHOLE, 0)],
-        &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_DGRAM), (2, WHOLE, 0)],
-        &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, libc::IPPROTO_TCP)],
-        &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, libc::IPPROTO_TCP)],
+        &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
+        &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
     ]),
-    // `std` looks at a file with it if the C library is glibc.
-    #[cfg(target_env = "gnu")]
-    (libc::SYS_statx, ANY),
+    // The log.
     (libc::SYS_write, ANY),
-    // The resolver over TCP: a question behind its length.
-    (libc::SYS_writev, ANY),
 ];
 
 type Rules = BTreeMap<c_long, Vec<SeccompRule>>;

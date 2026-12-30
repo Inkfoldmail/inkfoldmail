@@ -284,6 +284,42 @@ fn without_the_right_to_bind_a_low_port_it_does_not_start() {
     expect_refusal("the port cannot be bound");
 }
 
+/// The version of Landlock of this kernel, asked without the code under test. It confines the thread that asks, and no
+/// other.
+#[cfg(target_os = "linux")]
+fn landlock_abi() -> i32 {
+    use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetCreatedAttr};
+    std::thread::spawn(|| {
+        let all = Ruleset::default().handle_access(AccessFs::from_all(ABI::V1));
+        let status = all.unwrap().create().unwrap().restrict_self().unwrap();
+        match status.landlock {
+            landlock::LandlockStatus::Available { effective_abi, .. } => effective_abi as i32,
+            other => panic!("the kernel of this test has no Landlock: {other:?}"),
+        }
+    })
+    .join()
+    .unwrap()
+}
+
+/// The test below needs Linux.
+#[cfg(not(target_os = "linux"))]
+fn landlock_abi() -> i32 {
+    0
+}
+
+/// The line of the sandbox in the log, for this version (SCR-075, decision 7).
+fn sandbox_line(abi: i32) -> String {
+    let (level, message) = match abi {
+        1..=3 => ("WARN", "landlock does not enforce: tcp ports"),
+        4..=8 => (
+            "INFO",
+            "landlock lacks rights of a later version, and the filter of system calls covers them",
+        ),
+        _ => ("INFO", "landlock enforces the whole view"),
+    };
+    format!("level=\"{level}\" program=\"edge-gate\" message=\"{message}\" abi=\"{abi}\"")
+}
+
 #[test]
 #[ignore = "needs Linux, root and a host without an install; the musl job runs it"]
 fn inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability() {
@@ -327,6 +363,10 @@ fn inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability() {
                 assert!(status.lines().any(|has| has == line), "{status}");
                 println!("{line}");
             }
+            for line in ["NoNewPrivs:\t1", "Seccomp:\t2"] {
+                assert!(status.lines().any(|has| has == line), "{status}");
+                println!("{line}");
+            }
         }
         assert_eq!(fs::read(MARK).unwrap()[..8], VERSION.to_be_bytes());
 
@@ -338,7 +378,10 @@ fn inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability() {
             first.contains("disposable keys, never real mail"),
             TEST_BUILD
         );
-        assert_eq!(log.lines().count(), 1 + usize::from(TEST_BUILD));
+        assert_eq!(log.lines().count(), 2 + usize::from(TEST_BUILD));
+        let sandbox = log.lines().nth(usize::from(TEST_BUILD)).unwrap();
+        assert!(sandbox.ends_with(&sandbox_line(landlock_abi())), "{log}");
+        println!("{sandbox}");
         // Neither a name nor an address (INV-7).
         assert!(
             !log.contains("example") && !log.contains("127.0.0."),

@@ -1,5 +1,5 @@
-//! The tests of SCR-075, 1 to 5, for this process, as SCR-102 has them. What confines itself cannot go back, so [`the_program`] is
-//! this test program once more, started by a test for one thing.
+//! The tests of SCR-075, 1, 3 and 5, for this process. What confines itself cannot go back, so [`the_program`] is this test
+//! program once more, started by a test for one thing.
 //!
 //! **A call that is not on the list ends that program with `SIGSYS`,** and every test here fails then, unless it is
 //! about that end. The message has the kernel's own line on it, with the number of the call, where `sudo` may read it.
@@ -17,30 +17,20 @@ use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetCreatedAttr};
 use seccompiler::SeccompAction;
 
 use crate::sandbox::linux::{self, FLOOR};
-use crate::sandbox::{Abi, Refused, View};
+use crate::sandbox::{Abi, View};
 
 mod attempts;
 mod starts;
 mod work;
 
-const ROUTES: &str = "routes";
-const SPOOL: &str = "spool-smtpd";
-const KEYD: &str = "keyd-smtpd";
-/// The view.
-const ALL: [&str; 3] = [ROUTES, SPOOL, KEYD];
-/// Beside the view.
-const OUTSIDE: &str = "outside";
-/// The current directory of the program, beside the view too.
-const HERE: &str = "here";
-
 /// What the program does.
-const DOES: &str = "T28C_DOES";
+const DOES: &str = "T28F_DOES";
 /// The root of its [`Place`].
-const PLACE: &str = "T28C_PLACE";
+const PLACE: &str = "T28F_PLACE";
 /// It does not confine itself.
-const FREE: &str = "T28C_FREE";
+const FREE: &str = "T28F_FREE";
 /// With this, a call that is not on the list is allowed, and the kernel logs it. Landlock then stands alone.
-const TRACE: &str = "T28C_TRACE";
+const TRACE: &str = "T28F_TRACE";
 
 /// What a test starts. In any other run it does nothing.
 #[test]
@@ -51,15 +41,16 @@ fn the_program() {
     let root = PathBuf::from(env::var_os(PLACE).unwrap());
     match &*does {
         "the version" => println!("\nresult: {}", kernel()),
-        "the daemon" => work::daemon(&root),
+        "the gate" => work::gate(),
         "the lines of the versions" => starts::log_each_version(),
-        "a start behind a wall" => starts::behind_a_wall(&root),
+        "a start behind a wall" => starts::behind_a_wall(),
         attempt => attempts::try_it(attempt, &root),
     }
 }
 
-/// Confines the program as its environment says.
-fn confine(root: &Path, dns_port: u16) -> Option<Abi> {
+/// Confines the program as its environment says, as `edge-gate` does it but for the count of threads: the harness has a
+/// second one. `one_thread.rs` has none.
+fn confine(connect: &[u16]) -> Option<Abi> {
     if env::var_os(FREE).is_some() {
         return None;
     }
@@ -68,23 +59,7 @@ fn confine(root: &Path, dns_port: u16) -> Option<Abi> {
     } else {
         SeccompAction::KillProcess
     };
-    Some(confine_with(root, ALL, dns_port, unlisted).unwrap())
-}
-
-/// As `edge-smtpd` does it, but for the count of threads: the harness has a second one. `one_thread.rs` has none.
-fn confine_with(
-    root: &Path,
-    places: [&str; 3],
-    dns_port: u16,
-    unlisted: SeccompAction,
-) -> Result<Abi, Refused> {
-    let [routes, spool, keyd] = places.map(|place| root.join(place));
-    let view = View {
-        read_only: &[&routes],
-        calls: [&spool, &keyd],
-        dns_port,
-    };
-    linux::confine(&view, unlisted)
+    Some(linux::confine(&View { connect }, unlisted).unwrap())
 }
 
 /// The version of Landlock that the kernel has, without the code under test. It confines the thread that asks.
@@ -100,19 +75,16 @@ fn kernel() -> i32 {
 
 // The test's side.
 
-/// The places of the view, and `outside` and `here`, each with a file `file` in it. In `/tmp`, for INV-1.
+/// A directory with a file `file` in it, for what the process must not reach.
 struct Place(PathBuf);
 
 impl Place {
     fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let place = Self(format!("/tmp/t28c-{}-{number}", std::process::id()).into());
+        let place = Self(format!("/tmp/t28f-{}-{number}", std::process::id()).into());
         fs::create_dir(&place.0).unwrap();
-        for directory in [ROUTES, SPOOL, KEYD, OUTSIDE, HERE] {
-            fs::create_dir(place.0.join(directory)).unwrap();
-            fs::write(place.0.join(directory).join("file"), directory).unwrap();
-        }
+        fs::write(place.0.join("file"), "a file").unwrap();
         place
     }
 
@@ -128,7 +100,7 @@ impl Place {
             .args([&*format!("{module}::the_program"), "--exact", "--nocapture"])
             .env(DOES, does)
             .env(PLACE, self.root())
-            .current_dir(self.root().join(HERE))
+            .current_dir(self.root())
             .stdin(Stdio::null());
         command
     }

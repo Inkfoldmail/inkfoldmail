@@ -7,7 +7,7 @@ use std::net::SocketAddr;
 use std::process::ExitCode;
 use std::time::Duration;
 
-use inkfold_config::{Error, Program, TEST_MARKER, installed};
+use inkfold_config::{Error, Program, TEST_MARKER, Verified, installed};
 use inkfold_obs::{error, info, log_to_stderr, log_written_within, refuse, warn};
 use tokio::net::TcpSocket;
 use tokio::runtime::Builder;
@@ -18,6 +18,8 @@ mod clock;
 mod gate;
 mod limits;
 mod sandbox;
+#[cfg(all(test, target_os = "linux"))]
+mod sandbox_tests;
 mod settings;
 mod sni;
 mod splice;
@@ -28,17 +30,22 @@ const NAME: &str = "edge-gate";
 
 fn main() -> ExitCode {
     // No second thread before the log (SCR-074, part 1).
-    let (socket, settings) = match prepare() {
+    let (socket, settings, connect) = match prepare() {
         Ok(ready) => ready,
         Err(line) => return refuse(NAME, line),
     };
-    // Step 4 of SCR-074, the sandbox, has its place here (card T28f). There is none yet.
+    // Step 4 of SCR-074. Everything that reads a file is done.
+    let abi = match sandbox::confine(&sandbox::View { connect: &connect }) {
+        Ok(abi) => abi,
+        Err(refused) => return refuse(NAME, refused.line()),
+    };
     if log_to_stderr(NAME).is_err() {
         return refuse(NAME, "the log does not start");
     }
     if let Some(marker) = TEST_MARKER {
         warn!("test install", marker = marker);
     }
+    abi.log();
     let Ok(runtime) = Builder::new_current_thread().enable_all().build() else {
         error!("the runtime does not start");
         return end();
@@ -59,20 +66,38 @@ fn end() -> ExitCode {
     ExitCode::FAILURE
 }
 
-/// Steps 2 and 3 of SCR-074: the settings, and the bound port that does not listen yet. The error is the line to print.
-fn prepare() -> Result<(TcpSocket, Settings), &'static str> {
+/// Steps 2 and 3 of SCR-074: the settings, the bound port that does not listen yet, and the ports that the sandbox lets
+/// the gate connect to. The error is the line to print.
+fn prepare() -> Result<(TcpSocket, Settings, Vec<u16>), &'static str> {
     // An error of `installed` cannot say what only the gate refuses. It comes from inside, so the mark stays as it was.
     let mut refused = None;
+    let mut connect = Vec::new();
     let settings = installed(Program::EdgeGate, |config| {
-        Settings::from_config(config).map_err(|refusal| {
+        let settings = Settings::from_config(config).map_err(|refusal| {
             refused = Some(refusal.line());
             Error::Value
-        })
+        })?;
+        connect = ports(config, &settings)?;
+        Ok(settings)
     })
     .map_err(|error| refused.unwrap_or(error.line()))?;
     let socket = bind(settings.listen).map_err(|_| "the port cannot be bound")?;
     give_up_capabilities().map_err(|_| "the right to bind the port cannot be given up")?;
-    Ok((socket, settings))
+    Ok((socket, settings, connect))
+}
+
+/// The port of every place that the gate sends to, and of no other. In private access `client.listen` is not one.
+fn ports(config: &Verified, settings: &Settings) -> Result<Vec<u16>, Error> {
+    let client = config.client()?;
+    let web = client.web.as_ref().map(|(name, _)| name);
+    let at_the_vault = [Some(&client.api_name), web]
+        .into_iter()
+        .flatten()
+        .filter_map(|name| settings.vault_names.address(name.as_str().as_bytes()));
+    Ok(at_the_vault
+        .chain([settings.public])
+        .map(|to| to.port())
+        .collect())
 }
 
 /// Binds and does not listen. The address may be used again at once, so that a restart is not held up.
@@ -104,4 +129,27 @@ fn give_up_capabilities() -> io::Result<()> {
 #[expect(clippy::unnecessary_wraps, reason = "it can fail on Linux")]
 fn give_up_capabilities() -> io::Result<()> {
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::testing::shared::{OWNER_KEY, TEST_BUILD, VERSION, config, install_id, mark};
+
+    #[test]
+    fn the_sandbox_gets_the_ports_of_the_places_that_the_gate_sends_to_and_no_other() {
+        for (file, expected) in [
+            ("public", &[8443, 8080][..]),
+            ("public-web", &[8443, 8444, 8080]),
+            // `client.listen`, 8443, is not used.
+            ("tailnet-web", &[8444, 8080]),
+        ] {
+            let bytes = config(file, TEST_BUILD);
+            let old = mark(VERSION - 1);
+            let verified =
+                inkfold_config::load(&bytes, &OWNER_KEY, &install_id(TEST_BUILD), &old).unwrap();
+            let settings = Settings::from_config(&verified).ok().unwrap();
+            assert_eq!(ports(&verified, &settings).unwrap(), expected, "{file}");
+        }
+    }
 }

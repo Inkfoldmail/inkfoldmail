@@ -1,24 +1,21 @@
 #![forbid(unsafe_code)]
-//! The tests of the sandbox that need a process with one thread (card T28c). The harness of every other test has a
+//! The tests of the sandbox that need a process with one thread (card T28f). The harness of every other test has a
 //! second one, so this has no harness: it starts itself for each case, and that program calls `confine` on its first
-//! thread, as `edge-smtpd` does.
+//! thread, as `edge-gate` does.
 
 use std::error::Error;
 use std::os::unix::net::UnixDatagram;
 use std::os::unix::process::ExitStatusExt;
-use std::path::Path;
 use std::process::{Command, Output};
-use std::{env, fs, thread};
+use std::{env, thread};
 
 mod sandbox;
 
-/// What the program that this starts does, and where.
-const DOES: &str = "T28C_DOES";
-const PLACE: &str = "T28C_PLACE";
+/// What the program that this starts does.
+const DOES: &str = "T28F_DOES";
 
 /// The signal of the filter, on both processors.
 const SIGSYS: i32 = 31;
-const DIRECTORIES: [&str; 3] = ["routes", "spool-smtpd", "keyd-smtpd"];
 
 fn main() -> Result<(), Box<dyn Error>> {
     if let Ok(does) = env::var(DOES) {
@@ -34,14 +31,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         return Ok(());
     }
-
-    let place = env::temp_dir().join(format!("t28c-one-{}", std::process::id()));
-    for directory in DIRECTORIES {
-        fs::create_dir_all(place.join(directory))?;
-    }
-    let done = cases(&place);
-    fs::remove_dir_all(&place)?;
-    done
+    cases()
 }
 
 fn program(does: &str) -> Result<(), Box<dyn Error>> {
@@ -56,14 +46,7 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
             }
         });
     }
-    let place = env::var_os(PLACE).ok_or("no place")?;
-    let place = Path::new(&place);
-    let [routes, spool, keyd] = DIRECTORIES.map(|directory| place.join(directory));
-    let view = sandbox::View {
-        read_only: &[&routes],
-        calls: [&spool, &keyd],
-        dns_port: 53,
-    };
+    let view = sandbox::View { connect: &[443] };
     let abi = sandbox::confine(&view).map_err(sandbox::Refused::line)?;
     abi.log();
     if does == "make a unix datagram socket" {
@@ -82,10 +65,10 @@ impl Drop for PanicsAgain {
     }
 }
 
-fn cases(place: &Path) -> Result<(), Box<dyn Error>> {
+fn cases() -> Result<(), Box<dyn Error>> {
     let run = |does: &str, backtrace: &str| -> Result<Output, Box<dyn Error>> {
         let mut command = Command::new(env::current_exe()?);
-        let command = command.env(DOES, does).env(PLACE, place);
+        let command = command.env(DOES, does);
         Ok(command.env("RUST_BACKTRACE", backtrace).output()?)
     };
 

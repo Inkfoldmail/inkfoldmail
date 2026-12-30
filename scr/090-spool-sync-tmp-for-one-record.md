@@ -71,8 +71,8 @@ stores at the same time wait for it too; that was not measured. It says nothing 
 - **A failed sync of `tmp` gives no `250`.** The record is in `ready` by then, so the next opening can deliver it, and the sender's retry makes a second copy.
   SCR-042, change 4, accepts that. No record is taken before this sync has returned: the lock is held until then.
 - **Why `ready` first:** the other order is safe for accepted mail too, since the `250` waits for both. The CTO accepted this one on 2026-12-29 (*judgment*), for symmetry
-  with a message of several records. Its price: until the second sync returns both names can be there, which is the case that can leave the empty name of change 2.
-  With `tmp` first neither name could be there instead, and nothing would stay behind.
+  with a message of several records. Its price: both names can be there until the second sync returns, which is the case that can leave the empty name of change 2.
+  With `tmp` first that would end with the first sync, and between the two neither name could be there: that leaves nothing behind.
 - **Invariants and tests:** FR-3; "Tests" below.
 
 ### Change 2: B5.3, the crash model

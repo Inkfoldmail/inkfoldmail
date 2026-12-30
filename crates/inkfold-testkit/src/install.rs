@@ -10,7 +10,7 @@ use std::ffi::OsStr;
 use std::fs::{self, File, OpenOptions, Permissions};
 use std::io::{self, ErrorKind, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::sync::mpsc;
@@ -77,6 +77,9 @@ const AGAIN: Duration = Duration::from_millis(10);
 
 /// How long a program may take to read its keys, and to be gone after it was killed.
 const AT_MOST: Duration = Duration::from_secs(10);
+
+/// SIGKILL, the only signal that the harness ends a program with.
+const KILLED: i32 = 9;
 
 /// The private keys of an install that its configuration has the public halves of. **They are disposable:** made anew in
 /// each run, in no file, and gone with the test. So they are outside the rule that a secret is wiped (the CTO,
@@ -427,6 +430,12 @@ impl Install {
             if let Some(status) = child.try_wait()? {
                 return Err(io::Error::other(format!("{name} ended alone: {status}")));
             }
+            // The main thread may have ended while the program's end is not yet reported here. No file, no answer: macOS.
+            let stat = fs::read(format!("/proc/{}/stat", child.id())).unwrap_or_default();
+            if main_thread_ended(&String::from_utf8_lossy(&stat)) {
+                let why = format!("{name} ended alone: its main thread has ended");
+                return Err(io::Error::other(why));
+            }
         }
         Ok(())
     }
@@ -434,7 +443,13 @@ impl Install {
     /// The first failure is the answer, and every step is done whatever failed before it.
     fn take_down(&mut self, mut result: io::Result<()>) -> io::Result<()> {
         for (name, child) in &mut mem::take(&mut self.running) {
-            result = result.and(end(name, child).map(drop));
+            result = result.and(end(name, child).and_then(|status| {
+                if status.signal() == Some(KILLED) {
+                    return Ok(());
+                }
+                // It ended before the harness ended it.
+                Err(io::Error::other(format!("{name} ended alone: {status}")))
+            }));
         }
         if result.is_ok() {
             result = self.searched();
@@ -573,6 +588,12 @@ fn again(name: &str, since: Instant, limit: Duration) -> io::Result<()> {
     }
     thread::sleep(AGAIN);
     Ok(())
+}
+
+/// By the `stat` file of a program: state Z or X. The state follows the name, which stands in `()` and may have any text.
+fn main_thread_ended(stat: &str) -> bool {
+    let after = stat.rsplit_once(')').map_or("", |(_, after)| after);
+    matches!(after.split_whitespace().next(), Some("Z" | "X"))
 }
 
 /// By its process id, and no process that it started itself. One that has ended already gives how it did.
@@ -829,6 +850,31 @@ mod tests {
         let alone = install.all_still_run().unwrap_err();
         assert!(alone.to_string().contains("ended alone"));
         drop(install);
+        fs::remove_dir(own).unwrap();
+    }
+
+    #[test]
+    fn the_state_of_the_main_thread_is_read_after_the_name() {
+        for ended in [
+            "7 (edge-gate) Z 1 7",
+            "7 (edge-gate) X 1 7",
+            "7 (a) S (b) Z 1",
+        ] {
+            assert!(main_thread_ended(ended), "{ended}");
+        }
+        for runs in ["7 (edge-gate) S 1 7", "7 (a) Z (b) R 1", "7 (Z) S 1 Z", ""] {
+            assert!(!main_thread_ended(runs), "{runs}");
+        }
+    }
+
+    /// It ends after the last look and before the harness ends it: only its status can tell.
+    #[test]
+    fn a_program_that_ended_before_it_was_killed_fails_the_way_down() {
+        let (mut install, own) = by_hand("before");
+        runs(&mut install, "edge-gate", &["sh", "-c", "exit 3"]);
+        install.child("edge-gate").unwrap().wait().unwrap();
+        let alone = install.take_down(Ok(())).unwrap_err();
+        assert_eq!(alone.to_string(), "edge-gate ended alone: exit status: 3");
         fs::remove_dir(own).unwrap();
     }
 

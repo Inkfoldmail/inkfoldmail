@@ -6,7 +6,7 @@ use std::os::unix::process::ExitStatusExt;
 
 use super::*;
 use crate::copy::copy_in_steps;
-use crate::migrate::migrate_in_steps;
+use crate::migrate::{migrate_account_in_steps, migrate_in_steps};
 
 /// Tells a child where to work and at which step to stop, as `<step>:<directory>`.
 const CHILD: &str = "TENANCY_CRASH";
@@ -88,6 +88,43 @@ fn a_crash_at_any_step_leaves_one_version_and_the_next_run_goes_on() {
             assert!(!stopped(test, step + 1, &dir), "a step is not covered");
         }
     }
+}
+
+#[test]
+fn a_crash_at_any_step_leaves_an_account_at_one_version_and_the_next_run_goes_on() {
+    use super::account::{self, FILES, TABLES};
+
+    if let Some((step, dir)) = child() {
+        let conn = open_database(&dir.join("a.db")).unwrap();
+        migrate_account_in_steps(&conn, &list(&FILES), &mut abort_at(step)).unwrap();
+        return;
+    }
+    let whole = Dir::new();
+    let whole = account::at_version_1(&whole.file("a.db"));
+    crate::migrate_account(&whole, &list(&FILES)).unwrap();
+
+    // Before a file's transaction, after its SQL, after its number, after its commit.
+    let left = [1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4];
+    let test = "tests::crash::a_crash_at_any_step_leaves_an_account_at_one_version_and_the_next_run_goes_on";
+    for (step, version) in left.into_iter().enumerate() {
+        let dir = Dir::new();
+        let path = dir.file("a.db");
+        drop(account::at_version_1(&path));
+        assert!(stopped(test, step, &dir), "step {step}");
+
+        let conn = open_database(&path).unwrap();
+        assert_intact(&conn);
+        // The number and the tables together: either alone would not show that they differ.
+        let number = usize::try_from(crate::account_version(&conn).unwrap()).unwrap();
+        assert_eq!(number, version, "step {step}");
+        assert_eq!(tables(&conn), TABLES[version - 1], "step {step}");
+        crate::migrate_account(&conn, &list(&FILES)).unwrap();
+        assert_eq!(crate::account_version(&conn), Ok(4), "step {step}");
+        assert_eq!(content(&conn), content(&whole), "step {step}");
+    }
+    let dir = Dir::new();
+    drop(account::at_version_1(&dir.file("a.db")));
+    assert!(!stopped(test, left.len(), &dir), "a step is not covered");
 }
 
 #[test]

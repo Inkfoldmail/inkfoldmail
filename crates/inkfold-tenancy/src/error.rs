@@ -27,10 +27,16 @@ pub enum Error {
     MigrationLog,
     /// The database is newer than the list of migrations.
     DatabaseNewer,
+    /// The account database has version 0 and no table: *create* of the store did not finish it.
+    NotCreated,
+    /// The account database has tables and version 0, a version and no table, or a negative version.
+    AccountVersion,
     /// This migration failed and was rolled back. The ones before it stay applied.
     Migration { version: u32, code: i32 },
     /// The SQL of this migration ended its transaction. What it did up to there may be in the database.
     MigrationEndedTransaction { version: u32 },
+    /// The SQL of this migration changed `user_version`, which only the runner sets. It was rolled back.
+    MigrationSetVersion { version: u32 },
     /// The target of a copy exists. It was not touched.
     TargetExists,
     /// The disk or the database is full.
@@ -63,11 +69,16 @@ impl fmt::Display for Error {
             Self::MigrationList => "the list of migrations is faulty",
             Self::MigrationLog => "the log of migrations has a hole",
             Self::DatabaseNewer => "the database is newer than this program",
+            Self::NotCreated => "the account database was not finished",
+            Self::AccountVersion => "the account database has no valid version",
             Self::Migration { version, code } => {
                 return write!(f, "migration {version} failed with SQLite code {code}");
             }
             Self::MigrationEndedTransaction { version } => {
                 return write!(f, "migration {version} ended its transaction");
+            }
+            Self::MigrationSetVersion { version } => {
+                return write!(f, "migration {version} set the version itself");
             }
             Self::TargetExists => "the target of the copy exists already",
             Self::NoSpace => "no space left",

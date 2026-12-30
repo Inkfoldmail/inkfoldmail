@@ -1,4 +1,5 @@
 //! `inkfoldmail doctor --data <dir>`: what would stop the vault, or what it could only log (card T44d1).
+//! The two lines on the web name come from [`crate::web`] (card T44c1).
 //!
 //! It changes no file. Of the databases it opens `system.db` alone, through [`look`]: `auth.db` belongs to
 //! `vault-auth` (SCR-062) and an account's to its account (INV-11), so it asks for their length only. No line
@@ -50,8 +51,8 @@ struct Accounts {
 /// # Errors
 ///
 /// When the writer fails.
-pub(crate) fn doctor(data: &Path, out: &mut impl Write) -> io::Result<u8> {
-    for line in inspect(data) {
+pub(crate) fn doctor(data: &Path, web: [Line; 2], out: &mut impl Write) -> io::Result<u8> {
+    for line in inspect(data).into_iter().chain(web) {
         writeln!(out, "{}  {}: {}", line.outcome.word(), line.name, line.text)?;
     }
     out.flush()?;

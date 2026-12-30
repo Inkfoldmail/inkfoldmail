@@ -21,6 +21,8 @@ PASS  rights of auth: only the owner may enter the directory auth; who that is w
 PASS  owners: system.db and all that is in accounts belong to the owner of the data directory
 NOT CHECKED YET  backup: the vault makes no backups yet
 NOT CHECKED YET  space: this version cannot measure the free space
+NOT CHECKED  web address: no web name was given
+NOT CHECKED  CAA: no web name was given
 ";
 
 const SYSTEM: usize = 0;
@@ -134,7 +136,10 @@ fn a_healthy_vault_passes_what_can_be_checked_and_no_file_changes() {
     let before = everything(&vault.0);
     let mut report = Vec::new();
     // Two checks cannot be made yet.
-    assert_eq!(doctor(&vault.0, &mut report).unwrap(), 1);
+    assert_eq!(
+        doctor(&vault.0, crate::web::not_checked(), &mut report).unwrap(),
+        1
+    );
     assert_eq!(String::from_utf8(report).unwrap(), PASSING);
     assert_eq!(everything(&vault.0), before);
 }

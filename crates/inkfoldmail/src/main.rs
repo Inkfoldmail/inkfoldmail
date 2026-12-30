@@ -6,20 +6,22 @@
 //! makes one `Line` for each check. Only `gather` asks anything. A fact that is missing is a value, so that
 //! a check that was not made cannot look like one that passed.
 //!
-//! `inkfoldmail doctor --data <dir>` looks at the vault's files instead (card T44d1, module `vault_files`).
+//! `inkfoldmail doctor --data <dir>` looks at the vault's files instead (card T44d1, module `vault_files`),
+//! and with `--web-name` at the DNS records of the web page (card T44c1, module `web`).
 
 mod facts;
 mod options;
 mod report;
 mod sandbox;
 mod vault_files;
+mod web;
 
 #[cfg(test)]
 mod tests;
 
-use facts::{RETRIES, TRY_TIME, gather};
+use facts::{RETRIES, TRY_TIME, gather, gather_web};
 use inkfold_authcheck::{Clock, HickoryResolver, MonotonicClock, Resolver};
-use options::{Command, Options, parse};
+use options::{Command, Options, Web, parse};
 use report::{exit_code, judge, write_report};
 use std::error::Error;
 use std::io::Write;
@@ -39,9 +41,12 @@ fn main() -> ExitCode {
             });
             settle(result, &mut errors)
         }
-        Ok(Command::Vault(data)) => {
-            let result = vault_files::doctor(&data, &mut std::io::stdout().lock());
-            settle(result.map_err(Into::into), &mut errors)
+        Ok(Command::Vault(data, web)) => {
+            let result = web_lines(web.as_ref()).and_then(|lines| {
+                let mut out = std::io::stdout().lock();
+                Ok(vault_files::doctor(&data, lines, &mut out)?)
+            });
+            settle(result, &mut errors)
         }
         Ok(Command::Init) => settle(
             Err("inkfoldmail: init is not built yet".into()),
@@ -61,6 +66,16 @@ fn product(server: IpAddr) -> Result<(Runtime, HickoryResolver), Box<dyn Error>>
     let server = SocketAddr::new(server, 53);
     let resolver = runtime.block_on(async { HickoryResolver::new(server, TRY_TIME, RETRIES) })?;
     Ok((runtime, resolver))
+}
+
+/// Without a web name nothing is asked, and no resolver is made.
+fn web_lines(web: Option<&Web>) -> Result<[vault_files::Line; 2], Box<dyn Error>> {
+    let Some(web) = web else {
+        return Ok(web::not_checked());
+    };
+    let (runtime, resolver) = product(web.resolver)?;
+    let facts = runtime.block_on(gather_web(web, &resolver, &MonotonicClock::new()));
+    Ok(web::judge(web, &facts))
 }
 
 /// The whole of `doctor`. The exit code comes only after the report was written.

@@ -13,6 +13,7 @@ pub enum Question<'a> {
     A(&'a str),
     Aaaa(&'a str),
     Ptr(IpAddr),
+    Caa(&'a str),
 }
 
 /// The records of one answer, all of the type asked for.
@@ -24,6 +25,8 @@ pub enum Records {
     A(Vec<Ipv4Addr>),
     Aaaa(Vec<Ipv6Addr>),
     Ptr(Vec<String>),
+    /// Each record as it came: the issuer critical flag, the tag and the value (RFC 8659, section 4.1).
+    Caa(Vec<(bool, String, Vec<u8>)>),
 }
 
 /// What a resolver can say.
@@ -62,6 +65,7 @@ impl Records {
             Self::A(records) => records.len(),
             Self::Aaaa(records) => records.len(),
             Self::Ptr(records) => records.len(),
+            Self::Caa(records) => records.len(),
         }
     }
 
@@ -73,6 +77,10 @@ impl Records {
             Self::A(records) => 4 * records.len(),
             Self::Aaaa(records) => 16 * records.len(),
             Self::Ptr(records) => records.iter().map(String::len).sum(),
+            Self::Caa(records) => records
+                .iter()
+                .map(|(_, tag, value)| 2 + tag.len() + value.len())
+                .sum(),
         }
     }
 

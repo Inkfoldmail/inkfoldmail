@@ -71,6 +71,7 @@ impl Resolver for HickoryResolver {
             Question::A(name) => (Name::from_str_relaxed(name), RecordType::A),
             Question::Aaaa(name) => (Name::from_str_relaxed(name), RecordType::AAAA),
             Question::Ptr(address) => (Ok(Name::from(address)), RecordType::PTR),
+            Question::Caa(name) => (Name::from_str_relaxed(name), RecordType::CAA),
         };
         let Ok(mut name) = name else {
             return Answer::NoAnswer;
@@ -147,6 +148,17 @@ pub(crate) fn records<'a>(kind: RecordType, answers: impl Iterator<Item = &'a RD
                 })
                 .collect(),
         ),
+        RecordType::CAA => Records::Caa(
+            answers
+                .filter_map(|data| {
+                    if let RData::CAA(caa) = data {
+                        Some((caa.issuer_critical, caa.tag.clone(), caa.value.clone()))
+                    } else {
+                        None
+                    }
+                })
+                .collect(),
+        ),
         _ => Records::Txt(
             answers
                 .filter_map(|data| {
@@ -158,5 +170,25 @@ pub(crate) fn records<'a>(kind: RecordType, answers: impl Iterator<Item = &'a RD
                 })
                 .collect(),
         ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{RData, RecordType, Records, records};
+    use mail_auth::hickory_resolver::proto::rr::rdata::{A, CAA};
+
+    #[test]
+    fn caa_records_keep_their_flag_tag_and_value() {
+        let data = [
+            RData::A(A::new(192, 0, 2, 1)),
+            RData::CAA(CAA::new_issuewild(true, None, Vec::new())),
+        ];
+        let found = records(RecordType::CAA, data.iter());
+        assert_eq!((found.count(), found.bytes()), (1, 2 + 9 + 1));
+        let Records::Caa(found) = found else {
+            panic!("not CAA records");
+        };
+        assert_eq!(found, [(true, "issuewild".to_owned(), b";".to_vec())]);
     }
 }

@@ -31,6 +31,10 @@ pub enum StoreError {
     StateMismatch,
     /// The `COMMIT` of a `/set` failed. It is not known whether it took effect: all of the call or none of it.
     CommitFailed,
+    /// The call asks for more than one call may: ids, entries, or bytes of the answer. Nothing was read or changed.
+    TooLarge,
+    /// A keyword is empty or too long.
+    KeywordLength,
     /// The name of a mailbox is empty or too long.
     NameLength,
     /// The account has a mailbox with this role.
@@ -100,6 +104,8 @@ impl fmt::Display for StoreError {
             Self::CannotCalculateChanges => f.write_str("cannot calculate the changes"),
             Self::StateMismatch => f.write_str("the account is in another state"),
             Self::CommitFailed => f.write_str("not known whether the changes were stored"),
+            Self::TooLarge => f.write_str("too much for one call"),
+            Self::KeywordLength => f.write_str("a keyword is empty or too long"),
             Self::NameLength => f.write_str("the name is empty or too long"),
             Self::MailboxExists => f.write_str("there is a mailbox with this role"),
             Self::Busy => f.write_str("the account is busy"),

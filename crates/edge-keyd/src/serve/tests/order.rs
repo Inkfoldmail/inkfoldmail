@@ -84,7 +84,7 @@ fn a_peer_without_a_uid_is_refused() {
     let audit = FakeAudit::default();
     let entries = Arc::clone(&audit.entries);
     let daemon = Daemon::new(settings(71), P256.load(7), no_domains(), IpcFrames, audit).unwrap();
-    assert!(daemon.admit(None).is_none());
+    assert!(daemon.admit(Some(Role::EdgeSmtpd), None).is_none());
     write_until(daemon, || !lock(&entries).is_empty());
     let refused = entry(Caller::OtherUid, None, Outcome::UnknownCaller);
     assert_eq!(*lock(&entries), [refused]);

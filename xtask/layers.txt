@@ -45,6 +45,8 @@ dev-allow inkfold-pgp proptest
 # SCR-017: log only for its feature that compiles out the log calls of pgp, which print user ids.
 allow inkfold-pgp log
 allow inkfold-keybundle inkfold-crypto inkfold-wire
+# Card T22c1: sha2, for the hash of a device list (SCR-069, decision 4).
+allow inkfold-keybundle sha2
 # SCR-049: the tests of the KeyBundle's reader and writer.
 dev-allow inkfold-keybundle proptest
 allow inkfold-relay-proto inkfold-wire
@@ -136,6 +138,9 @@ dev-allow inkfold-authsvc proptest
 allow inkfold-devca rcgen p256
 # B4 says "hickory", which is a family of crates; this is the member B4 names for inkfold-authcheck.
 allow inkfold-mta hickory-resolver rustls
+# Card T23d: the checksums of the store of edge-out (SCR-097, change 10), and its tests.
+allow inkfold-mta blake3
+dev-allow inkfold-mta proptest
 allow inkfold-pushsvc hyper p256
 # Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.
 allow inkfold-pushsvc zeroize subtle
@@ -212,6 +217,8 @@ dev-allow edge-keyd proptest
 allow edge-keyd inkfold-evp
 # Card T13e: SHA-256 for DKIM, from the provider that rustls already brings; in the tests, making the RSA key.
 allow edge-keyd aws-lc-rs
+# Card T13b2a: locked memory, no core file (SCR-058).
+allow edge-keyd rustix
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
 # Not in B4: card T24a

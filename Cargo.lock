@@ -1058,6 +1058,7 @@ dependencies = [
  "inkfold-evp",
  "inkfold-obs",
  "proptest",
+ "rustix",
  "rustls",
  "tokio",
 ]
@@ -1999,6 +2000,7 @@ version = "0.0.0"
 dependencies = [
  "inkfold-crypto",
  "proptest",
+ "sha2 0.11.3",
 ]
 
 [[package]]
@@ -2012,6 +2014,10 @@ dependencies = [
 [[package]]
 name = "inkfold-mta"
 version = "0.0.0"
+dependencies = [
+ "blake3",
+ "proptest",
+]
 
 [[package]]
 name = "inkfold-obs"

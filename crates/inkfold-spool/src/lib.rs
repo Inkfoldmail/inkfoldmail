@@ -267,6 +267,13 @@ impl Spool {
         Ok(guard)
     }
 
+    /// Opens a stored record for reading.
+    fn read(&self, name: &Name) -> Result<Reading<'_>, Error> {
+        self.running()?;
+        let file = self.fs.open(Dir::Ready, name.as_str())?;
+        Ok(Reading { spool: self, file })
+    }
+
     fn charge(&self, bytes: u64) -> Result<(), Error> {
         self.used
             .try_update(SeqCst, SeqCst, |used| {
@@ -452,7 +459,7 @@ pub struct Taken<'a> {
     len: u64,
 }
 
-impl Taken<'_> {
+impl<'a> Taken<'a> {
     /// The length of the whole file.
     #[must_use]
     pub fn len(&self) -> u64 {
@@ -464,11 +471,8 @@ impl Taken<'_> {
         self.len == 0
     }
 
-    fn open(&self) -> Result<Reading<'_>, Error> {
-        let spool = self.mark.spool;
-        spool.running()?;
-        let file = spool.fs.open(Dir::Ready, self.mark.name.as_str())?;
-        Ok(Reading { spool, file })
+    fn open(&self) -> Result<Reading<'a>, Error> {
+        self.mark.spool.read(&self.mark.name)
     }
 
     /// Ends the record, after the vault's `Ack`. After a success it never comes back.

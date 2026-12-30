@@ -1,4 +1,5 @@
 use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
 
 use super::*;
 use crate::open::{in_force, open_reader};
@@ -175,4 +176,53 @@ fn a_path_that_sqlite_would_read_in_another_way_is_refused() {
         assert_eq!(open_database(path.as_ref()).unwrap_err(), Error::Path);
         assert_eq!(create(path.as_ref()).unwrap_err(), Error::Path);
     }
+}
+
+/// Tells the child of the next test where to work.
+const LOOSE_UMASK: &str = "TENANCY_LOOSE_UMASK";
+
+/// Nothing is masked, so every mode here is one that a call asked for. The umask is the whole process's, so
+/// a child has it.
+#[test]
+fn only_the_owner_can_read_a_new_database_its_log_and_a_copy_whatever_the_umask() {
+    if let Ok(dir) = std::env::var(LOOSE_UMASK) {
+        let dir = PathBuf::from(dir);
+        let plain = dir.join("plain");
+        fs::write(&plain, "").unwrap();
+        assert_eq!(mode_of(&plain), 0o666, "the umask is not loose");
+
+        let conn = create(&dir.join("a.db")).unwrap();
+        conn.execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES(1)")
+            .unwrap();
+        crate::copy(&conn, &dir.join("copy.db")).unwrap();
+        // While the connection is open: SQLite removes the last two when it closes.
+        let modes = ["a.db", "a.db-wal", "a.db-shm", "copy.db"].map(|name| {
+            let mode = mode_of(&dir.join(name));
+            format!("{name} {mode:03o}")
+        });
+        assert_eq!(
+            modes,
+            ["a.db 600", "a.db-wal 600", "a.db-shm 600", "copy.db 600"]
+        );
+        return;
+    }
+    let dir = Dir::new();
+    let test =
+        "tests::open::only_the_owner_can_read_a_new_database_its_log_and_a_copy_whatever_the_umask";
+    let child = Command::new("sh")
+        .args(["-c", r#"umask 000 && exec "$0" "$@""#])
+        .arg(std::env::current_exe().unwrap())
+        .args(only(test))
+        .env(LOOSE_UMASK, &dir.0)
+        .output()
+        .unwrap();
+    let output = String::from_utf8_lossy(&child.stdout);
+    assert!(
+        child.status.success() && output.contains("1 passed"),
+        "{child:?}"
+    );
+}
+
+fn mode_of(path: &Path) -> u32 {
+    fs::metadata(path).unwrap().permissions().mode() & 0o777
 }

@@ -78,12 +78,12 @@ card's own branch and arrives here when that card merges.
 | [T12c5b](../plan/tasks/T12.md) | `edge-smtpd` listens; the planned stop; the swaks list (outline) | none | none | waits for T12c2, T12c3, T12c4, T13b2b, T13c and T15g4 |
 | [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
-| [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d1; T28b is merged (216) |
+| [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | T13d1 (229) and T28b (216), which it waited for, are merged |
 | [T13b2a](../plan/tasks/T13.md) | `edge-keyd`: locked memory, and three sockets with one role each | `226-t13b2a` | 184 | merged (184) |
-| [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | none | none | waits for T13d1, which brings the line `allow edge-keyd inkfold-config` |
+| [T13b2b](../plan/tasks/T13.md) | `main` of `edge-keyd` | none | none | not released; T13d1, which it waited for and which brought the line `allow edge-keyd inkfold-config`, is merged (229) |
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature | `277-t13c1` | 206 | merged (206) |
-| [T13d1](../plan/tasks/T13.md) | the keys of a test install, on standard input | `322-t13d1` | 229 | in review; a configuration with `edge.seal_keys` cannot start yet |
+| [T13d1](../plan/tasks/T13.md) | the keys of a test install, on standard input | `322-t13d1` | 229 | merged (229); a configuration with `edge.seal_keys` cannot start yet |
 | [T13d2a](../plan/tasks/T13.md) | `edge-keyd` makes the DKIM keys, and the link's key with its certificate | none | none | card written, not released; T15b1, which its test in `inkfold-evp` waited for, is merged (129) |
 | [T13d2b](../plan/tasks/T13.md) | the sealed key file of `edge-keyd` | none | none | not released; waits for the request on the key file (owed, with the cryptographer) and the CEO (H15, H39) |
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
@@ -96,7 +96,7 @@ card's own branch and arrives here when that card merges.
 | [T15a](../plan/tasks/T15.md) | the sending rules of EVP | `44-t15a-evp-sending` | 22 | merged (22) |
 | [T15b1](../plan/tasks/T15.md) | the pins of both sides and the two TLS configurations (SCR-083, accepted) | `154-t15b1-pins` | 129 | merged (129) |
 | [T15b2](../plan/tasks/T15.md) | the connector in `edge-spool`: TCP, the send buffer, TLS | none | none | is T15g3b, no separate card (ruled by the CTO on 2026-12-30) |
-| [T15b3](../plan/tasks/T15.md) | the frames of the client's signature, and the signer in `edge-spool` (SCR-084, accepted) | none | none | card written, not released; the frames can start on release; the signer needs sentences for SCR-084 (its open point 1) |
+| [T15b3](../plan/tasks/T15.md) | the frames of the client's signature, and the signer in `edge-spool` (SCR-084, accepted) | none | none | card written, not released; it can start on release |
 | [T15c](../plan/tasks/T15.md) | the frame header and seven frames | `75-t15c-frames` | 51 | merged (51) |
 | [T15d1](../plan/tasks/T15.md) | one connection of the vault link, from bytes to the window | `90-t15d1-link` | 61 | merged (61) |
 | [T15d2a](../plan/tasks/T15.md) | the spool behind the link, first half: the loop | `106-t15d2a-link-steps` | 80 | merged (80) |
@@ -225,7 +225,7 @@ card's own branch and arrives here when that card merges.
 | [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | `288-t32c4` | 212 | merged (212) |
 | [T32c5](../plan/tasks/T37.md) | install, invites and new devices in `system.db` | `256-t32c5` | 199 | merged (199) |
 | [T32c6](../plan/tasks/T32.md) | version 4 of `system.db`: the table `outbound_store` | none | none | card written, not released; everything it needs is on `main` |
-| [T32c7](../plan/tasks/T32.md) | ending an account whose invite was used and that was never activated | none | none | card written, not released; waits for SCR-106 (to be written) |
+| [T32c7](../plan/tasks/T32.md) | ending an account whose invite was used and that was never activated | none | none | card written, not released; waits for SCR-106 (proposed, pull request 236) and for the CEO's answer on its sentence for INV-11 |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |

@@ -25,8 +25,13 @@ fn enable(names: &[&str]) -> ClientMessage {
     })
 }
 
-fn state(number: i64) -> Option<State> {
-    Some(State::try_from(number).unwrap())
+fn change(
+    account: AccountId,
+    mailbox: Option<i64>,
+    email: Option<i64>,
+) -> Result<Option<StateChange>, Error> {
+    let state = |number: Option<i64>| number.map(State::try_from).transpose();
+    Ok(StateChange::new(account, state(mailbox)?, state(email)?))
 }
 
 /// `ClientMessage` has no `Debug`, so no `assert_eq`.
@@ -43,12 +48,16 @@ fn the_examples_come_back_byte_for_byte() {
     assert_message(ENABLE, &enable(&["Mailbox", "EncryptedEmail"]));
     assert_message(DISABLE, &ClientMessage::Disable(PushDisable));
 
-    let change = StateChange::new(ID, state(289), state(4738)).unwrap();
+    let change = change(ID, Some(289), Some(4738)).unwrap().unwrap();
     assert_eq!(read_as(CHANGE), Ok(change));
     assert_eq!(write(&change).as_deref(), Ok(CHANGE.as_bytes()));
     assert_eq!(
-        (change.account(), change.mailbox(), change.email()),
-        (ID, state(289), state(4738))
+        (
+            change.account(),
+            change.mailbox().map(State::get),
+            change.email().map(State::get)
+        ),
+        (ID, Some(289), Some(4738))
     );
 }
 
@@ -147,11 +156,17 @@ fn a_state_change_has_one_type_or_both() {
 fn every_other_state_change_is_refused() {
     const ONE: &str = r#""00010203-0405-0607-0809-0a0b0c0d0e0f":{"Mailbox":"s91"}"#;
     let changed = |changed: &str| format!(r#"{{"@type":"StateChange","changed":{changed}}}"#);
-    let states = |states: &str| changed(&ONE.replace(r#"{"Mailbox":"s91"}"#, states));
+    let states = |states: &str| {
+        changed(&format!(
+            "{{{}}}",
+            ONE.replace(r#"{"Mailbox":"s91"}"#, states)
+        ))
+    };
     let kind = |kind: &str| format!(r#"{{{kind}"changed":{{{ONE}}}}}"#);
 
     // What the cases below are made of is right.
     assert_same_text::<StateChange>(&changed(&format!("{{{ONE}}}")));
+    assert_same_text::<StateChange>(&states(r#"{"EncryptedEmail":"s91"}"#));
     assert_same_text::<StateChange>(&kind(r#""@type":"StateChange","#));
 
     for text in [
@@ -187,7 +202,7 @@ fn every_other_state_change_is_refused() {
 #[test]
 fn a_state_change_is_no_array() {
     assert_object_only(
-        &StateChange::new(ID, state(289), state(4738)).unwrap(),
+        &change(ID, Some(289), Some(4738)).unwrap().unwrap(),
         CHANGE,
         &[
             r#"["StateChange",{"00010203-0405-0607-0809-0a0b0c0d0e0f":{"Mailbox":"s91","EncryptedEmail":"s4K2"}}]"#,
@@ -215,6 +230,18 @@ fn inv_7_no_error_shows_a_text_of_the_message() {
         let error = read_as::<StateChange>(text).unwrap_err();
         assert!(!format!("{error} {error:?}").contains("MARKER"), "{text}");
     }
+    // Plain `serde_json` shows the text of the readers' own refusals, which [`read`](inkfold_wire::read) drops.
+    for text in [
+        r#"{"@type":"MARKER","dataTypes":null}"#,
+        r#"{"@type":"WebSocketPushDisable","dataTypes":["MARKER"]}"#,
+    ] {
+        let error = serde_json::from_str::<ClientMessage>(text).err().unwrap();
+        assert!(!format!("{error} {error:?}").contains("MARKER"), "{text}");
+    }
+    let error = serde_json::from_str::<StateChange>(r#"{"@type":"MARKER","changed":{}}"#);
+    let error = error.unwrap_err();
+    assert!(!format!("{error} {error:?}").contains("MARKER"));
+
     let change = read_as::<StateChange>(CHANGE).unwrap();
     let shown = format!("{change:?}");
     assert!(!shown.contains("0001") && !shown.contains("289"), "{shown}");
@@ -251,8 +278,7 @@ proptest! {
         let message = ClientMessage::Enable(PushEnable { data_types: names });
         prop_assert!(read_as::<ClientMessage>(write(&message).unwrap()) == Ok(message));
 
-        let states = (mailbox.and_then(state), email.and_then(state));
-        let change = StateChange::new(AccountId(account), states.0, states.1);
+        let change = change(AccountId(account), mailbox, email).unwrap();
         prop_assert_eq!(change.is_none(), mailbox.is_none() && email.is_none());
         if let Some(change) = change {
             prop_assert_eq!(read_as(write(&change).unwrap()), Ok(change));

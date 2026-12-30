@@ -3,7 +3,7 @@
 //! else.
 //!
 //! The caller does what each [`Reply`] says, and sends what [`Conversation::next`] gives. After a
-//! [`Reply::Close`] it sends nothing more.
+//! [`Reply::Close`] nothing more goes out.
 
 use inkfold_wire::{
     AccountId, Budget, ClientMessage, Error, PushDisable, PushEnable, State, StateChange, read,
@@ -31,6 +31,7 @@ pub enum Kind {
 }
 
 /// What the caller does next.
+#[must_use]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reply {
     Nothing,
@@ -46,6 +47,7 @@ pub struct Conversation {
     account: AccountId,
     mailbox: Topic,
     email: Topic,
+    closed: bool,
 }
 
 /// One type on this socket. Push is on while the client asks for at least one.
@@ -92,11 +94,15 @@ impl Conversation {
             account,
             mailbox: Topic::default(),
             email: Topic::default(),
+            closed: false,
         }
     }
 
-    /// A whole text message of the client.
+    /// A whole text message of the client. Behind a close it is not even read.
     pub fn message(&mut self, text: &str) -> Reply {
+        if self.closed {
+            return Reply::Nothing;
+        }
         match read(text.as_bytes(), &mut BUDGET.clone()) {
             Ok(ClientMessage::Enable(PushEnable { data_types })) => {
                 let asks = |name: &str| {
@@ -105,8 +111,7 @@ impl Conversation {
                 };
                 let (mailbox, email) = (asks("Mailbox"), asks("EncryptedEmail"));
                 // On before the read: a change between the two would be lost the other way round.
-                self.mailbox.ask(mailbox);
-                self.email.ask(email);
+                self.ask(mailbox, email);
                 if mailbox || email {
                     Reply::ReadStates
                 } else {
@@ -114,12 +119,23 @@ impl Conversation {
                 }
             }
             Ok(ClientMessage::Disable(PushDisable)) => {
-                self.mailbox.ask(false);
-                self.email.ask(false);
+                self.ask(false, false);
                 Reply::Nothing
             }
-            Err(error) => Reply::Close(code(error)),
+            Err(error) => self.close(code(error)),
         }
+    }
+
+    fn ask(&mut self, mailbox: bool, email: bool) {
+        self.mailbox.ask(mailbox);
+        self.email.ask(email);
+    }
+
+    /// With push off, and no message that could turn it on again, nothing goes out any more.
+    fn close(&mut self, code: u16) -> Reply {
+        self.closed = true;
+        self.ask(false, false);
+        Reply::Close(code)
     }
 
     /// The states that one read brought. They answer one enable, for the types that are asked for now.
@@ -129,8 +145,8 @@ impl Conversation {
     }
 
     /// For every read, also one whose answer nobody waits for any more.
-    pub const fn read_failed() -> Reply {
-        Reply::Close(UNEXPECTED)
+    pub fn read_failed(&mut self) -> Reply {
+        self.close(UNEXPECTED)
     }
 
     /// The account has a new state. Calls may come late and in any order.
@@ -142,6 +158,7 @@ impl Conversation {
     }
 
     /// Takes the message that waits. There is never more than one, and what is taken counts as sent.
+    #[must_use]
     pub fn next(&mut self) -> Option<StateChange> {
         StateChange::new(self.account, self.mailbox.take(), self.email.take())
     }
@@ -393,7 +410,39 @@ mod tests {
 
     #[test]
     fn a_failed_read_closes() {
-        assert_eq!(Conversation::read_failed(), Reply::Close(1011));
+        // Also when nobody waits for the read any more.
+        for text in [BOTH, DISABLE] {
+            let mut socket = after(BOTH);
+            assert_ne!(socket.message(text), Reply::Close(1011));
+            assert_eq!(socket.read_failed(), Reply::Close(1011), "{text}");
+        }
+    }
+
+    #[test]
+    fn nothing_goes_out_after_a_close() {
+        let too_long = format!("{BOTH:4097}");
+        let closes: [(u16, &dyn Fn(&mut Conversation) -> Reply); 3] = [
+            (1003, &|socket| socket.message("{}")),
+            (1009, &|socket| socket.message(&too_long)),
+            (1011, &Conversation::read_failed),
+        ];
+        for (code, close) in closes {
+            let mut socket = after(BOTH);
+            answer(&mut socket, 1, 1);
+            assert_eq!(close(&mut socket), Reply::Close(code));
+            // What waited is gone.
+            assert_eq!(next(&mut socket), None, "{code}");
+            // Neither a change, a read that was out, nor another enable brings anything.
+            socket.changed(Kind::Mailbox, state(2));
+            answer(&mut socket, 2, 2);
+            assert_eq!(next(&mut socket), None, "{code}");
+            for text in [BOTH, DISABLE, "{}", &too_long] {
+                assert_eq!(socket.message(text), Reply::Nothing, "{code}");
+            }
+            socket.changed(Kind::EncryptedEmail, state(3));
+            answer(&mut socket, 3, 3);
+            assert_eq!(next(&mut socket), None, "{code}");
+        }
     }
 
     #[test]
@@ -467,7 +516,7 @@ mod tests {
     }
 
     #[test]
-    fn inv_7_a_reply_shows_no_text_of_the_message() {
+    fn a_reply_shows_no_text_of_the_message() {
         for text in [
             r#"{"@type":"MARKER"}"#,
             r#"{"@type":"WebSocketPushEnable","dataTypes":"MARKER"}"#,
@@ -480,13 +529,13 @@ mod tests {
 
     /// Whatever a client does, a socket owns nothing on the heap.
     #[test]
-    fn inv_5_a_conversation_has_a_fixed_size() {
+    fn a_conversation_has_a_fixed_size() {
         assert!(!std::mem::needs_drop::<Conversation>());
     }
 
     #[derive(Clone, Copy, Debug)]
     enum Step {
-        /// The types asked for: Mailbox, EncryptedEmail.
+        /// Whether `Mailbox` and `EncryptedEmail` are asked for.
         Enable([bool; 2]),
         Disable,
         /// A type of the account gets a higher state. The signal of it comes later.

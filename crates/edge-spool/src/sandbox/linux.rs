@@ -92,7 +92,9 @@ const FIONBIO: c_int = 0x5421;
 /// The calls that the process makes once it is confined, by name, and who needs each. Any other ends it.
 ///
 /// Worked out from the sources of the crates, of `std` and of musl, and run under the filter by the tests.
-/// Not verified on aarch64 by a trace on a real host.
+/// Not verified on aarch64: the tests pass there in CI, and no trace was made on a real host.
+///
+/// `target_env = "gnu"` marks what glibc asks for in the development builds. The program that ships is musl.
 #[rustfmt::skip]
 pub const CALLS: &[(c_long, &[Way])] = &[
     // `receive`: a new session.
@@ -108,6 +110,9 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_clock_gettime, ANY),
     // `receive`, `port`, the log: a thread, and never a process.
     (libc::SYS_clone, &[&[(0, libc::CLONE_THREAD, libc::CLONE_THREAD)]]),
+    // glibc starts a thread with it. A filter cannot read its flags, so in these builds a process could be started.
+    #[cfg(target_env = "gnu")]
+    (libc::SYS_clone3, ANY),
     (libc::SYS_close, ANY),
     // `attempts`: the vault, and `edge-keyd`.
     (libc::SYS_connect, ANY),
@@ -115,6 +120,9 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_epoll_create1, ANY),
     (libc::SYS_epoll_ctl, ANY),
     (libc::SYS_epoll_pwait, ANY),
+    // glibc waits with it where the processor has it.
+    #[cfg(all(target_env = "gnu", target_arch = "x86_64"))]
+    (libc::SYS_epoll_wait, ANY),
     (libc::SYS_eventfd2, ANY),
     // The end of a thread, and of the process.
     (libc::SYS_exit, ANY),
@@ -122,11 +130,15 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // `socket`: the mode of the socket.
     #[cfg(target_arch = "aarch64")]
     (libc::SYS_fchmodat, ANY),
-    // musl's `open`, and tokio's driver, which copies its descriptor and in a debug build looks at its sockets.
+    // tokio's driver, which copies its descriptor, and musl's `open`.
     (libc::SYS_fcntl, &[
         &[(1, WHOLE, libc::F_DUPFD_CLOEXEC)],
-        &[(1, WHOLE, libc::F_GETFL)],
         &[(1, WHOLE, libc::F_SETFD)],
+        // `std` and tokio look at their descriptors in a debug build only.
+        #[cfg(debug_assertions)]
+        &[(1, WHOLE, libc::F_GETFD)],
+        #[cfg(debug_assertions)]
+        &[(1, WHOLE, libc::F_GETFL)],
     ]),
     // `inkfold-spool` and `socket`: the locks.
     (libc::SYS_flock, ANY),
@@ -160,7 +172,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // `inkfold-spool` and `socket`.
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_open, ANY),
-    #[cfg(target_arch = "aarch64")]
+    // On x86-64 it is glibc that opens with it.
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_openat, ANY),
     // The name of a thread.
     (libc::SYS_prctl, &[&[(0, WHOLE, libc::PR_SET_NAME)]]),
@@ -174,12 +187,21 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_renameat, ANY),
     // The kernel makes it itself when a wait goes on after the process was halted.
     (libc::SYS_restart_syscall, ANY),
+    // glibc registers each thread with the scheduler.
+    #[cfg(target_env = "gnu")]
+    (libc::SYS_rseq, ANY),
     // The start and the end of a thread.
     (libc::SYS_rt_sigprocmask, ANY),
+    // glibc asks for it when `std` looks for the stack of a new thread.
+    #[cfg(target_env = "gnu")]
+    (libc::SYS_sched_getaffinity, ANY),
     // A channel of `std` that is waited for.
     (libc::SYS_sched_yield, ANY),
     // `attempts`: what goes to the vault.
     (libc::SYS_sendto, ANY),
+    // glibc names the locks of each thread to the kernel.
+    #[cfg(target_env = "gnu")]
+    (libc::SYS_set_robust_list, ANY),
     // `receive`: the end of an answer.
     (libc::SYS_shutdown, ANY),
     // The start and the end of a thread.
@@ -192,6 +214,9 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     ]),
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_stat, ANY),
+    // `std` looks at a file with it if the C library is glibc.
+    #[cfg(target_env = "gnu")]
+    (libc::SYS_statx, ANY),
     // `inkfold-spool` and `socket`.
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_unlink, ANY),

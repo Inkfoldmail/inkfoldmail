@@ -330,6 +330,7 @@ fn a_full_disk_refuses_mail_and_the_service_goes_on() {
         assert_eq!(answer[..5], [0, 0, 0, 2, 0xaf], "{}", service.log());
     }
     until("the undo", || place.count("tmp") == 0);
+    drop(file);
     fs::remove_file(ballast).unwrap();
     stores(&mut service, &place, 12);
 }

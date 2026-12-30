@@ -333,3 +333,12 @@ Not reviewed by a cryptographer.
 - Whether something that `vault-core` sends can end the process `vault-auth` was read by the check and not tested.
 - The size of an entry in memory was not worked out.
 - **Not reviewed by a cryptographer.**
+
+## Tests renamed by T22d7
+
+Added on 2026-12-30 with the CTO's leave, for the gate `test-deletion`. Both are in `crates/vault-auth/src/answers/tests/enrolment.rs`.
+
+| Old name | New name |
+|---|---|
+| `the_start_of_a_record_waits_for_its_account_and_no_login_does` | `the_start_of_a_record_takes_from_the_budget_of_its_account_and_so_does_a_login` |
+| `an_enrolment_and_a_recovery_set_the_wait_back_and_a_repeat_or_a_refusal_does_not` | `an_enrolment_a_recovery_a_repeat_and_a_refusal_give_no_try_back` |

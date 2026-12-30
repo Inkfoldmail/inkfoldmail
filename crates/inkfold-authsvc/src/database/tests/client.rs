@@ -78,7 +78,7 @@ impl Vault {
             panic!("the login fails")
         };
         // The next start of the device does not wait.
-        self.logins.forget(device);
+        self.logins = Logins::new(60);
         login
     }
 

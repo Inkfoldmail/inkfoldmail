@@ -106,10 +106,10 @@ fn revoke(db: &SystemDb, id: DeviceId) -> Revoked {
 
 #[test]
 fn the_migration_is_the_contract() {
-    assert_eq!(
-        MIGRATIONS[0].sql,
-        include_str!("../../../../spec/system.sql")
-    );
+    // Version 2 stands in the contract below this line; its migration comes with card T32c2.
+    let contract = include_str!("../../../../spec/system.sql");
+    let second = contract.find("-- system.db, version 2").unwrap();
+    assert_eq!(MIGRATIONS[0].sql, &contract[..second]);
 }
 
 #[test]
@@ -147,7 +147,7 @@ fn a_file_that_is_no_system_database_is_refused_and_gets_no_tables() {
          INSERT INTO migration VALUES('auth',1,5)",
     ] {
         let dir = Dir::new();
-        let conn = crate::create(&dir.file()).unwrap();
+        let conn = crate::create_database(&dir.file()).unwrap();
         conn.execute_batch(sql).unwrap();
         let schema = |conn: &Connection| -> i64 {
             conn.query_row("SELECT count(*) FROM sqlite_schema", [], |row| row.get(0))
@@ -464,7 +464,7 @@ fn a_log_that_cannot_be_settled_is_an_error_of_open() {
     let dir = Dir::new();
     let db = dir.with_devices();
     assert_eq!(revoke(&db, ANNAS), Revoked::Now);
-    let reader = crate::open(&dir.file()).unwrap();
+    let reader = crate::open_database(&dir.file()).unwrap();
     reader
         .execute_batch("BEGIN; SELECT * FROM device_index;")
         .unwrap();
@@ -581,7 +581,7 @@ fn a_revoke_that_cannot_write_is_an_error_and_works_later() {
     let dir = Dir::new();
     let db = dir.with_devices();
     lock(&db.writer).busy_timeout(Duration::ZERO).unwrap();
-    let other = crate::open(&dir.file()).unwrap();
+    let other = crate::open_database(&dir.file()).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     let busy = db.revoke(ReusedDevice::new(ANNAS));
     let code = ffi::SQLITE_BUSY;
@@ -940,7 +940,7 @@ fn a_look_at_what_is_no_whole_system_database_says_why() {
     ];
     for (sql, expected) in cases {
         let dir = Dir::new();
-        let conn = crate::create(&dir.file()).unwrap();
+        let conn = crate::create_database(&dir.file()).unwrap();
         conn.execute_batch(sql).unwrap();
         drop(conn);
         assert_eq!(look_and_compare(&dir), Err(expected), "{sql}");
@@ -953,7 +953,7 @@ fn a_database_whose_creation_was_killed_holds_nothing_until_the_commit() {
     if let Ok(value) = std::env::var(CREATOR) {
         let (step, dir) = value.split_once(':').unwrap();
         let mut left: usize = step.parse().unwrap();
-        let conn = crate::create(&PathBuf::from(dir).join("system.db")).unwrap();
+        let conn = crate::create_database(&PathBuf::from(dir).join("system.db")).unwrap();
         crate::migrate::migrate_in_steps(&conn, DB, 5, &MIGRATIONS, &mut || {
             if left == 0 {
                 std::process::abort();

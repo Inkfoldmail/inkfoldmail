@@ -60,7 +60,7 @@ jobs:
       - name: Build inkfold-evp without its feature tls
         run: cargo build --locked --package inkfold-evp --no-default-features
 
-      - run: cargo test --locked --doc --package inkfold-config # nextest runs no compile-fail example (card T27c1)
+      - run: cargo test --locked --doc --package inkfold-config --package inkfold-authsvc # nextest runs no compile-fail example (card T27c1)
 
   # The gate that `gates` leaves out, because it takes about as long as all the others together (card T01c).
   # A pull request needs both jobs.

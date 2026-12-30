@@ -229,7 +229,7 @@ card's own branch and arrives here when that card merges.
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
 | [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | `243-t37a` | 193 | merged (193); the bytes of `sealed` are not in it and wait for a sentence in an SCR ([status](../plan/status/T37a.md)) |
 | [T37c](../plan/tasks/T37.md) | the link in memory | `279-t37c` | 205 | merged (205) |
-| [T37d](../plan/tasks/T37.md) | callers without a device | none | none | waits for SCR-070; its wiring for T22d4 |
+| [T37d](../plan/tasks/T37.md) | callers without a device | `304-t37d` | 221 | in review, pull request 221: the library part; its wiring waits for T22d4 and T20c5 ([status](../plan/status/T37d.md)) |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | waits for T37d, T22d6 and T16c4 |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e |
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |

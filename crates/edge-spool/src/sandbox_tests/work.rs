@@ -242,6 +242,7 @@ fn every_thread_is_confined_and_has_no_capability() {
     };
     // First the harness, the service, the log, the message, and the thread in which the link has listed the spool.
     // Tokio keeps such a thread for 10 s after its last work (`Builder::thread_keep_alive`). Then the four.
+    // Measured in CI on x86-64 and on aarch64: both counts, and the fifth is `tokio-rt-worker`.
     for count in [5, 4] {
         let mut seen = None;
         let began = Instant::now();

@@ -6,7 +6,9 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::task::{Context, Poll};
 use std::time::Duration;
 
-use inkfold_evp::{FrameError, KeyBundle, OutDone, Submit, SubmitPiece, Uuid, VaultToEdge};
+use inkfold_evp::{
+    Directory, FrameError, KeyBundle, OutDone, Submit, SubmitPiece, Uuid, VaultToEdge,
+};
 use tokio::io::{self, AsyncRead, DuplexStream, ReadBuf, join};
 use tokio::time::{Instant, advance, sleep};
 
@@ -142,7 +144,7 @@ fn inv_5_a_refused_frame_ends_the_link_and_what_is_behind_it_stays_unread() {
     for (frame, error) in [
         (&[0, 0, 0, 34, 0x82][..], FrameError::Length),
         (&[0, 0, 0, 33, 0x81], FrameError::Length),
-        (&[0, 0, 0, 33, 0x84], FrameError::UnknownType),
+        (&[0, 0, 0, 33, 0x86], FrameError::UnknownType),
         (&[0, 0, 0, 1, 0x06], FrameError::WrongDirection),
         // One byte behind an empty `signed`.
         (&[0, 0, 0, 3, 0x85, 0, 0xaa], FrameError::Body),
@@ -189,6 +191,18 @@ fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
             assert_eq!(vault.ended().await.1, quietly(refused));
         });
     }
+}
+
+/// Until card T15k checks and stores it. A link that dropped it in silence would hide that nobody does.
+#[test]
+fn a_directory_ends_the_link_as_an_unknown_type() {
+    paused(async {
+        let mut vault = start([], PIPE);
+        let frame = VaultToEdge::Directory(Directory { signed: b"abc" });
+        vault.say(&bytes(frame)).await;
+        let refused = End::Refused(FrameError::UnknownType);
+        assert_eq!(vault.ended().await.1, quietly(refused));
+    });
 }
 
 #[test]

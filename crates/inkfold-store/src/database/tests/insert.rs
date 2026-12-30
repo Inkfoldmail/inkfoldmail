@@ -32,6 +32,7 @@ mod create;
 mod doors;
 #[path = "insert/email.rs"]
 mod email;
+mod keys;
 mod limit;
 #[path = "insert/mailbox.rs"]
 mod mailbox;
@@ -1130,7 +1131,8 @@ fn after_a_failed_commit_every_call_settles_first() {
             (data, store, seen)
         };
         let calls = calls().into_iter().chain(calls_for_mail());
-        for (call, busy, answer, steps) in calls.chain(submission::calls()) {
+        let calls = calls.chain(submission::calls()).chain(keys::calls());
+        for (call, busy, answer, steps) in calls {
             let (data, store, seen) = prepare();
             let blocker = data.blocker();
             for _ in 0..2 {

@@ -181,7 +181,7 @@ pull request.
 
 ## 2026-12-30 · Pull requests merged and the reviews on them · CTO
 
-76 pull requests merged on 2026-12-30 up to 17:46 UTC, from GitHub's merge times, in the order of their merge. The day is counted in
+78 pull requests merged on 2026-12-30 up to 18:07 UTC, from GitHub's merge times, in the order of their merge. The day is counted in
 the time zone of the commits (UTC-5), as above, and was not over. The last column counts the Fable 5.2 reviews, checks and delta
 checks posted as comments on the pull request.
 
@@ -263,10 +263,13 @@ checks posted as comments on the pull request.
 | 248 | docs(plan): the card T05d, the envelope's plaintext | 2 |
 | 250 | docs(plan): two cards for staging on the edge (SCR-107) | 2 |
 | 246 | fix(testkit): T31a1 a program that ended alone is always noticed | 1 |
+| 253 | docs(scr): SCR-004 part b, an account's keys at the edge (accepted) | 2 |
+| 254 | docs(plan): two cards for domains and addresses (SCR-003, part a) | 2 |
 
-- **Reviews.** 143 on 75 of the 76, the CTO's own notes and reads not counted; 103 of them begin with the words "Fable 5.2", marks such as `##` and `**` left out.
+- **Reviews.** 147 on 77 of the 78, the CTO's own notes and reads not counted. 87 of them begin with the words "Fable 5.2", letter for letter; the others name it after a heading mark or further on.
   **Pull request 230 has none posted,** only a CTO note: it brought rows of `decisions.md` and `docs/plan.md`.
 - **Not in this log.** The 55 pull requests merged between the last entry of 2026-12-29 (20:58 UTC) and the start of this day (05:00 UTC).
+- **Released by the CTO on 2026-12-30, and being built or in review:** T20d1a, T22d3b, T32b2 and T51e.
 - **Spend.** No paid API was used. The reviews are Claude usage, which is outside the money cap (`CLAUDE.md`, "Money"). Tokens and
   wall-clock time: not measured.
 - **Escalations.** Open with the CEO: a sentence for INV-11 (SCR-106), the reading of INV-2 (SCR-107), and what the sweep may delete

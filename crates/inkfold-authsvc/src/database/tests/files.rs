@@ -47,9 +47,9 @@ fn a_file_that_cannot_be_finished_is_removed() {
 #[test]
 fn a_file_without_our_tables_gets_none() {
     let empty = Dir::new();
-    drop(inkfold_tenancy::create(&empty.file()).unwrap());
+    drop(inkfold_tenancy::create_database(&empty.file()).unwrap());
     let other = Dir::new();
-    let conn = inkfold_tenancy::create(&other.file()).unwrap();
+    let conn = inkfold_tenancy::create_database(&other.file()).unwrap();
     let sql = MIGRATIONS[0]
         .sql
         .lines()
@@ -59,7 +59,7 @@ fn a_file_without_our_tables_gets_none() {
     drop(conn);
     for (dir, tables) in [(empty, 0), (other, 1)] {
         assert_eq!(open_error(&dir), Some(Error::Database(Tenancy::NoDatabase)));
-        let conn = inkfold_tenancy::open(&dir.file()).unwrap();
+        let conn = inkfold_tenancy::open_database(&dir.file()).unwrap();
         assert_eq!(schema(&conn), tables);
     }
 }
@@ -75,7 +75,7 @@ fn a_file_of_a_newer_version_is_left_alone() {
         open_error(&dir),
         Some(Error::Database(Tenancy::DatabaseNewer))
     );
-    let conn = inkfold_tenancy::open(&dir.file()).unwrap();
+    let conn = inkfold_tenancy::open_database(&dir.file()).unwrap();
     assert_eq!((count(&conn, "migration"), content(&conn)), (2, before));
 }
 
@@ -118,7 +118,7 @@ fn a_file_that_can_be_read_and_not_written_does_not_open() {
     assert_eq!(open_error(&dir), Some(Error::ReadOnly));
 
     set_mode(&main, 0o644);
-    let conn = inkfold_tenancy::open(&dir.file()).unwrap();
+    let conn = inkfold_tenancy::open_database(&dir.file()).unwrap();
     assert_eq!(conn.is_readonly("main"), Ok(false));
     drop(conn);
     assert_eq!(open_error(&dir), Some(Error::ReadOnly));
@@ -151,7 +151,7 @@ fn opening_moves_the_log_into_the_file() {
     tokens_without_login(&mut db, PHONE, NOW).unwrap();
     let copied = |to: &Dir| {
         fs::copy(dir.file(), to.file()).unwrap();
-        inkfold_tenancy::open(&to.file()).map(|conn| count(&conn, "refresh_token"))
+        inkfold_tenancy::open_database(&to.file()).map(|conn| count(&conn, "refresh_token"))
     };
     assert_ne!(copied(&Dir::new()), Ok(1));
     let _second = dir.open();

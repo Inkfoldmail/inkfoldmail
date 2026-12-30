@@ -199,10 +199,10 @@ card's own branch and arrives here when that card merges.
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | merged (183) |
 | [T28a2](../plan/tasks/T28.md) | the sandbox of `edge-spool`: no special bit at the making of a file, a panic without a backtrace, one entry | none | none | not released; waits for nothing, and comes before the others and T15g4 |
-| [T28b](../plan/tasks/T28.md) | the sandbox of `edge-keyd` | none | none | not released; waits for T28a2 and T13b2a |
-| [T28c](../plan/tasks/T28.md) | the sandbox of `edge-smtpd` | none | none | not released; waits for T28a2, T12c5a and a ruling (C-1 in the card) |
+| [T28b](../plan/tasks/T28.md) | the sandbox of `edge-keyd` | none | none | not released; waits for T28a2 |
+| [T28c](../plan/tasks/T28.md) | the sandbox of `edge-smtpd` | none | none | not released; waits for T28a2, T12c5a and the request that corrects SCR-075 (not written) |
 | [T28d](../plan/tasks/T28.md) | the sandbox of `vault-auth` | none | none | not released; waits for T28a2 and T22d3b |
-| [T28e1](../plan/tasks/T28.md) | the sandbox of `vault-core`: the data and the health socket | none | none | not released; waits for T28a2, T20d1a and two rulings (E-1, E-2 in the card) |
+| [T28e1](../plan/tasks/T28.md) | the sandbox of `vault-core`: the data and the health socket | none | none | not released; waits for T28a2, T20d1a and the request that corrects SCR-075 (not written) |
 | [T28e2](../plan/tasks/T28.md) | the same for the link and the migration (outline) | none | none | waits for T28e1 and T20d2 |
 | [T28e3](../plan/tasks/T28.md) | the same for the clients (outline) | none | none | waits for T28e1 and T20d3 |
 | [T28f](../plan/tasks/T28.md) | the sandbox of `edge-gate` | none | none | not released; waits for T28a2 and T39b |

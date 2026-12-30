@@ -98,6 +98,11 @@ allow inkfold-tenancy rusqlite
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
+# Card T32d: only the owner of a database file opens it. inkfold-authsvc owns auth.db (SCR-062).
+names inkfold-tenancy open_database inkfold-authsvc vault-core
+names inkfold-tenancy create_database inkfold-authsvc vault-core
+names inkfold-tenancy migrate inkfold-authsvc vault-core
+names inkfold-tenancy SystemDb vault-core
 # Card T32b1: only the start of vault-core migrates an account database or asks for its version.
 names inkfold-tenancy migrate_account vault-core
 names inkfold-tenancy account_version vault-core

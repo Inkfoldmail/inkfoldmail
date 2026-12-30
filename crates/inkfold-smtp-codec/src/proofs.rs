@@ -13,7 +13,8 @@
 //! - the rest of `next`: that its loop puts the steps together and ends, and that it takes over the state
 //!   or the error of `follow`;
 //! - pieces longer than `BYTES` in one step;
-//! - which bytes are in a `Message` event, so also that the stuffed dot is taken out.
+//! - which bytes are in a `Message` event, so also that the stuffed dot is taken out;
+//! - of the reader of replies, everything but the step of one byte: what a complete line means.
 //!
 //! `History` stands for the bytes received. It is worked out from them alone, never from the framer.
 
@@ -21,7 +22,8 @@ use super::{
     Budget, COMMAND_LINE, Codec, Command, Error, Event, Excess, Lines, Message, Position, State,
     Step,
 };
-use crate::Envelope;
+use crate::reply::{LineBuffer, TEXT};
+use crate::{Envelope, ReplyError};
 
 const BYTES: usize = 32;
 
@@ -306,6 +308,49 @@ fn command_line_content() {
     }
 }
 
+/// A line of a reply, one byte, from every state that agrees with the bytes before it: no bare CR or LF is
+/// accepted, the line ends at a CRLF and nowhere else, no byte is taken without budget, and no index leaves
+/// the buffer. One byte is the whole step, so this holds for replies of any length.
+#[kani::proof]
+fn reply_byte() {
+    let mut history = History::any();
+    let (length, budget): (usize, usize) = (kani::any(), kani::any());
+    // After a CRLF a new line starts, and before any other byte there is one.
+    kani::assume(length <= TEXT && (!history.after_crlf() || length == 0));
+    let mut line = LineBuffer {
+        text: [0; TEXT],
+        length,
+        cr: history.after_cr(),
+        bytes: Budget::new(budget),
+    };
+    let byte: u8 = kani::any();
+
+    let end = match line.take(byte) {
+        Ok(end) => end,
+        Err(ReplyError::OverBudget) => return assert!(budget == 0),
+        Err(ReplyError::LineTooLong) => {
+            return assert!(length == TEXT && byte != b'\r' && !history.is_bare(byte));
+        }
+        Err(ReplyError::BareLf) => return assert!(byte == b'\n' && !history.after_cr()),
+        Err(ReplyError::BareCr) => return assert!(byte != b'\n' && history.after_cr()),
+        Err(_) => unreachable!(),
+    };
+
+    assert!(!history.is_bare(byte));
+    assert!(budget > 0 && line.bytes.remaining() == budget - 1);
+    history.see(byte);
+    assert!(line.cr == history.after_cr());
+    if history.after_crlf() {
+        // `length` is at most `TEXT`, so the line that is handed out is in the buffer.
+        return assert!(end == Some(length) && line.length == 0);
+    }
+    assert!(end.is_none());
+    if history.after_cr() {
+        return assert!(line.length == length);
+    }
+    assert!(line.length == length + 1 && line.length <= TEXT && line.text[length] == byte);
+}
+
 /// Where the inductions start.
 #[kani::proof]
 fn a_new_connection_agrees_with_no_bytes() {
@@ -314,6 +359,9 @@ fn a_new_connection_agrees_with_no_bytes() {
     assert!(matches!(codec.state, State::Command) && codec.length == 0);
     assert!(codec.command.cr == History::LINE_START.after_cr());
     assert!(within_budget(&codec.message, 0));
+
+    let reply = LineBuffer::new(Budget::new(limit));
+    assert!(reply.length == 0 && reply.cr == History::LINE_START.after_cr());
 
     let mut codec = codec;
     codec.state = State::AfterData;

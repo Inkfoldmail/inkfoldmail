@@ -93,6 +93,13 @@ fn an_enrolment_again_is_done_and_one_with_any_other_field_is_refused() {
             &record,
             OTHER_BODY,
         ),
+        (
+            "recovery of another",
+            NEW_PHONE,
+            key(NEW_ACCOUNT, KEY),
+            &record,
+            WORDS,
+        ),
         // A new account may take neither the words nor the device of another.
         ("taken words", NEXT_PHONE, key(nobody, KEY), &record, WORDS),
         ("taken device", PHONE, key(nobody, KEY), &record, OTHER_BODY),
@@ -147,6 +154,9 @@ fn a_recovery_sets_the_password_adds_the_device_and_ends_the_tokens_of_that_acco
 
     assert_eq!(of_others(&db), others);
     assert_eq!(count(&db.conn, "refresh_token"), 3);
+    let sql = "SELECT count(*) FROM access_token WHERE device_id<>?1";
+    let access = db.conn.query_row(sql, [STRANGER.0], |row| row.get(0));
+    assert_eq!(access, Ok(0));
     assert_eq!(
         db.record(ACCOUNT).unwrap().unwrap()[..],
         record.as_bytes()[..]
@@ -293,4 +303,21 @@ fn only_the_rows_of_unknown_accounts_are_deleted() {
 
     db.forget_accounts_except(&[]).unwrap();
     assert_eq!(content(&db.conn), Vec::<String>::new());
+}
+
+#[test]
+fn an_unknown_account_without_a_device_is_deleted_too() {
+    let (_dir, mut db, _) = enrolled();
+    let sql = "DELETE FROM device_key WHERE device_id=?1";
+    db.conn.execute(sql, [STRANGER.0]).unwrap();
+    let rows = |db: &AuthDb| {
+        ["credential", "recovery_key"].map(|table| row_of(table, OTHER_ACCOUNT, &db.conn))
+    };
+    let before = content(&db.conn);
+    db.forget_accounts_except(&[ACCOUNT, OTHER_ACCOUNT])
+        .unwrap();
+    assert_eq!(content(&db.conn), before);
+    assert_eq!(rows(&db), [1, 1]);
+    db.forget_accounts_except(&[ACCOUNT]).unwrap();
+    assert_eq!(rows(&db), [0, 0]);
 }

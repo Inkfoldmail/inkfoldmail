@@ -156,7 +156,8 @@ impl AuthDb {
 
     /// **Deletes every row of every account that is not in `known`,** its devices and tokens with it. For
     /// `inkfoldmail init --new-owner-invite` alone, with the accounts that `system.db` knows. An empty list deletes
-    /// everything: the caller must never turn a failed read of `system.db` into an empty list.
+    /// everything: the caller must never turn a failed read of `system.db` into an empty list. **It must never be
+    /// reachable from the socket.**
     ///
     /// # Errors
     /// A failure of the database; then nothing is deleted.

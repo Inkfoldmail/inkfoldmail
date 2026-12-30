@@ -302,6 +302,108 @@ fn a_sweep_that_takes_the_file_of_an_upload_first_is_noticed() {
     });
 }
 
+/// The row of an earlier commit may come back after a crash, so the checkpoint comes before the new row.
+#[test]
+fn an_upload_after_a_failed_commit_settles_first() {
+    on_both(|data, source| {
+        let mut store = data.hasty(source);
+        assert_eq!(upload(&store, 1, b"body"), Ok(4));
+        let seen = fail_at(&mut store, &[Step::Commit], BROKEN);
+        assert_eq!(upload(&store, 2, b"body"), Err(StoreError::CommitFailed));
+        assert_eq!(data.files().0.len(), 2, "the file stays");
+        take(&seen);
+        let blocker = data.blocker();
+        assert_eq!(upload(&store, 3, b"body"), Err(StoreError::Busy));
+        let busy = [
+            Step::WriteBlob,
+            Step::NameBlob,
+            Step::Checkpoint,
+            Step::DropBlob,
+        ];
+        assert_eq!(take(&seen), busy);
+        assert_eq!(data.files().0.len(), 2);
+        blocker.execute_batch("ROLLBACK").unwrap();
+        assert_eq!(upload(&store, 3, b"body"), Ok(4));
+        assert_eq!(take(&seen)[2..4], [Step::Checkpoint, Step::Begin]);
+    });
+}
+
+#[test]
+fn a_failed_rollback_keeps_the_file_of_an_upload() {
+    on_both(|data, source| {
+        let mut store = data.on(source);
+        let steps = [Step::Charge, Step::RollBack];
+        let seen = fail_at(&mut store, &steps, StoreError::NoSpace);
+        // The first failure is the answer.
+        assert_eq!(upload(&store, 1, b"body"), Err(StoreError::NoSpace));
+        assert!(!take(&seen).contains(&Step::DropBlob));
+        assert_eq!(data.files().0.len(), 1);
+        assert!(!store.is_settled(ALICE));
+        assert_eq!(rows(data), "/");
+        assert_eq!(sweep(&store), done(1));
+    });
+}
+
+/// The body can take minutes, and the account has one writer.
+#[test]
+fn no_connection_is_held_while_an_upload_is_read() {
+    struct Sends<'a>(&'a AccountStore, u8);
+
+    impl Read for Sends<'_> {
+        fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
+            self.1 += 1;
+            assert_eq!(send(self.0, self.1, b"mail"), Inserted::Committed);
+            Ok(0)
+        }
+    }
+
+    on_both(|data, source| {
+        let store = data.hasty(source);
+        let body = &mut (&b"body"[..]).chain(Sends(&store, 0));
+        let added = store.add_upload(ALICE, BlobId([1; 16]), body, &mut Budget::new(9), NOW);
+        assert_eq!(added, Ok(4));
+        assert_eq!(data.check(true), 1);
+    });
+}
+
+/// Alice asks for what only Bob has.
+#[test]
+fn inv_11_what_another_account_uploads_and_sends_is_not_there() {
+    on_both(|data, source| {
+        let store = data.on(source);
+        fs::create_dir_all(database_path(&data.0, BOB).parent().unwrap()).unwrap();
+        assert_eq!(store.create(BOB, 1_000), Created::Made);
+        for n in [1, 2] {
+            let (blob, mut budget) = (BlobId([n; 16]), Budget::new(9));
+            let added = store.add_upload(BOB, blob, &mut &b"bobs"[..], &mut budget, NOW + DAY);
+            assert_eq!(added, Ok(4));
+        }
+        let bobs = SubmissionSet {
+            create: &[new(1)],
+            cancel: &[],
+            now: at(NOW),
+        };
+        let sent = store.set_submissions(BOB, &bobs, |done| Some(done.created[0]));
+        assert_eq!(sent, Ok(Some(Ok("queued"))));
+        let before = super::sweep::everything(data, BOB);
+
+        // Bob's upload, and the one that he has sent, as if nobody had them.
+        for n in [1, 2, 3] {
+            assert_eq!(create(&store, new(n)), Err(SubmissionRefused::NoSuchUpload));
+            assert_eq!(cancel(&store, n), "[Err(NotFound)]");
+        }
+        let found = store.submissions(ALICE, &[[1; 16]]).ok().unwrap();
+        assert_eq!(found.len(), 0);
+        let found = store.open_submissions(ALICE, most(9)).ok().unwrap();
+        assert_eq!(found.len(), 0);
+        assert_eq!(store.sweep(ALICE, at(NOW + 2 * DAY)), done(0));
+        assert!(
+            before == super::sweep::everything(data, BOB),
+            "another account changed"
+        );
+    });
+}
+
 #[test]
 fn a_submission_takes_over_the_file_and_the_charge() {
     on_both(|data, source| {

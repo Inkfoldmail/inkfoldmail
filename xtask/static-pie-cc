@@ -1,0 +1,14 @@
+#!/bin/sh
+# The linker for aarch64-unknown-linux-musl (card T45a). For this target rustc 1.100.1 links a static program at a
+# fixed address and has no stable flag for a static PIE. This asks `cc` for one, with the start files of the same
+# toolchain that rustc itself takes for x86-64. Remove it when rustc links a static PIE here.
+for arg; do
+    case $arg in
+    -static | -no-pie) arg=-static-pie ;;
+    */self-contained/crt1.o) arg=${arg%crt1.o}rcrt1.o ;;
+    */self-contained/crtbegin.o | */self-contained/crtend.o) arg=${arg%.o}S.o ;;
+    esac
+    set -- "$@" "$arg"
+    shift
+done
+exec cc "$@"

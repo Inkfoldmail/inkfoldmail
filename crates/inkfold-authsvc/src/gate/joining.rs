@@ -15,9 +15,7 @@ use std::time::{Duration, Instant};
 
 use inkfold_wire::AccountId;
 
-use super::{
-    Answer, Failure, Gate, Refusal, Refused, WITHOUT_TOKEN, hidden, refused_proof, with_nonce,
-};
+use super::{Answer, Failure, Gate, Refusal, Refused, WITHOUT_TOKEN, refused_proof, with_nonce};
 use crate::dpop::{self, CheckedWithoutToken, RequestWithoutToken, Standing, key_to_look_up};
 use crate::proofs::AccountProofs;
 
@@ -251,7 +249,7 @@ impl<S: Keys> Joining<S> {
                 now,
             )
             .map_err(|error| {
-                let refused = hidden(refused_proof(error, &proofs, now));
+                let refused = refused_proof(error, &proofs, now);
                 if signed(error) {
                     return refused;
                 }

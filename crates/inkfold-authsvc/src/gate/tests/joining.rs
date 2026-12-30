@@ -310,6 +310,13 @@ fn inv_4_an_unknown_key_and_a_wrong_signature_are_answered_as_an_unknown_device(
         assert!(refused.nonce.is_none() && device.nonce.is_none());
         assert_eq!(refused.damaged_key, is_damaged);
     }
+    // It counts like the others too, or the count would show it.
+    for _ in 3..30 {
+        let again = door.proof(&key("damaged"), path);
+        assert_eq!(refusal(door.first::<Invite>(&again)), BAD);
+    }
+    let waits = Some((Refusal::Wait(900), false));
+    assert_eq!(door.honest(HOME, door.start), waits);
 }
 
 #[test]
@@ -442,6 +449,8 @@ fn the_31st_wrong_try_of_an_address_in_an_hour_waits_and_asks_nothing() {
     // The oldest ends after an hour, and with it one place.
     assert_eq!(door.honest(HOME, door.after(2700)), waits(900));
     assert_eq!(door.honest(HOME, door.after(2701)), waits(899));
+    let sooner = door.start + Duration::from_millis(3_598_500);
+    assert_eq!(door.honest(HOME, sooner), waits(2));
     let almost = door.start + Duration::from_millis(3_599_999);
     assert_eq!(door.honest(HOME, almost), waits(1));
     assert_eq!(door.honest(HOME, door.after(3600)), None);

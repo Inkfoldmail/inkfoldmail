@@ -5,7 +5,7 @@
 use std::collections::BTreeSet;
 use std::fs::{self, File, Permissions};
 use std::io::{ErrorKind, Read, Write};
-use std::net::Shutdown;
+use std::net::{Ipv4Addr, Shutdown, TcpListener};
 use std::os::fd::OwnedFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
@@ -14,7 +14,13 @@ use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicU16, AtomicUsize};
 use std::thread;
 
+use inkfold_evp::{
+    Ack, Budget, Deliver, DeliverPiece, EdgeSig, EdgeToVault, LARGEST_FRAME, LARGEST_PIECE, PROTO,
+    Piece, Record, SessionToSpool, Uuid, VaultToEdge, Welcome,
+};
 use inkfold_spool::Name;
+use tokio::net::TcpStream;
+use tokio::task::spawn_blocking;
 
 use super::*;
 
@@ -61,13 +67,14 @@ fn the_program() {
         // As `bind` gives it: in blocking mode.
         Socket::bind(root.join("s"))
     };
+    let vault = Vault(root.clone());
     let quit = async {
         while !root.join("quit").exists() {
             sleep(MS).await;
         }
     };
     finish(match &*std::env::var(PROGRAM).unwrap() {
-        "run" => run(settings, socket, quit),
+        "run" => run(settings, socket, vault, quit),
         "held" => {
             let held = |spool| Held {
                 files: Files(spool),
@@ -75,26 +82,115 @@ fn the_program() {
                 holds: AtomicBool::new(false),
             };
             settings.slow_call = SLOW;
-            run_with(settings, held, 10 * MS, socket, quit)
+            run_with(settings, held, LOOKS, socket, vault, quit)
         }
         "nowhere" => {
             settings.root = root.join("nowhere");
-            run(settings, socket, quit)
+            run(settings, socket, vault, quit)
         }
-        "no socket" => run(settings, || Err(io::Error::from_raw_os_error(13)), quit),
+        "no socket" => {
+            let socket = || Err(io::Error::from_raw_os_error(13));
+            run(settings, socket, vault, quit)
+        }
         "twice" => {
-            let first = run(settings, socket, std::future::ready(()));
+            let first = run(settings, socket, vault.clone(), std::future::ready(()));
             assert_eq!(first, End::Quit);
             fs::remove_file(root.join("s")).unwrap();
-            run(self::settings(&root.join("other")), socket, quit)
+            run(self::settings(&root.join("other")), socket, vault, quit)
         }
         "again" => {
             settings.root = root.join("nowhere");
-            assert_eq!(run(settings, socket, quit), End::NotStarted);
-            run(self::settings(&root), socket, std::future::ready(()))
+            let first = run(settings, socket, vault.clone(), quit);
+            assert_eq!(first, End::NotStarted);
+            run(self::settings(&root), socket, vault, std::future::ready(()))
         }
+        "slow" => {
+            settings.slow_call = Duration::ZERO;
+            let pace = Pace { look: MS, ..PACE };
+            run_with(settings, Files, pace, socket, vault, quit)
+        }
+        "seed" => {
+            fs::write(root.join("seed"), seed().to_string()).unwrap();
+            End::Quit
+        }
+        "notices" => {
+            every_notice();
+            End::Quit
+        }
+        "keep_up returns" => with_link(settings, (async {}, pending::<()>()), socket, quit),
+        "keep_up panics" => with_link(settings, (panics(), pending::<()>()), socket, quit),
+        "work returns" => with_link(settings, (pending::<()>(), async {}), socket, quit),
+        "work panics" => with_link(settings, (pending::<()>(), panics()), socket, quit),
         other => panic!("{other}"),
     })
+}
+
+fn panics() -> impl Future<Output = ()> + Send {
+    std::future::poll_fn(|_| panic!("planned by the test"))
+}
+
+/// The service with something else in the place of the link's two futures.
+fn with_link(
+    settings: Settings,
+    link: (
+        impl Future<Output = ()> + Send + 'static,
+        impl Future<Output = ()> + Send + 'static,
+    ),
+    socket: impl FnOnce() -> io::Result<Socket>,
+    quit: impl Future<Output = ()>,
+) -> End {
+    let store = Timed {
+        store: Files(open(&settings).unwrap()),
+        calls: Arc::default(),
+        committed: || {},
+    };
+    let stop = Stop::new();
+    end(serve(
+        settings, store, LOOKS.look, &stop, link, socket, quit,
+    ))
+}
+
+/// Every attempt fails. For the tests of other modules that start the service.
+pub struct NoVault;
+
+impl Connect for NoVault {
+    type Stream = TcpStream;
+
+    fn connect(&self) -> impl Future<Output = io::Result<Self::Stream>> + Send {
+        std::future::ready(Err(ErrorKind::ConnectionRefused.into()))
+    }
+}
+
+/// It looks for a call that hangs all the time.
+const LOOKS: Pace = Pace {
+    look: Duration::from_millis(10),
+    ..PACE
+};
+
+/// Plain TCP to the port that the file `vault` names. Without that file every attempt fails. The file `asked` says
+/// that there was one. With the file `hang` each attempt leaves a blocking step that never ends, and the file `hangs`
+/// says that it runs.
+#[derive(Clone)]
+struct Vault(PathBuf);
+
+impl Connect for Vault {
+    type Stream = TcpStream;
+
+    async fn connect(&self) -> io::Result<Self::Stream> {
+        File::create(self.0.join("asked"))?;
+        if self.0.join("hang").exists() {
+            let hangs = self.0.join("hangs");
+            spawn_blocking(move || {
+                File::create(hangs).unwrap();
+                loop {
+                    thread::sleep(GUARD);
+                }
+            });
+        }
+        let port = fs::read_to_string(self.0.join("vault"))?;
+        let port = port.parse().map_err(io::Error::other)?;
+        TcpStream::connect((Ipv4Addr::LOCALHOST, port)).await
+    }
 }
 
 fn settings(root: &Path) -> Settings {
@@ -315,10 +411,10 @@ impl Program<'_> {
         stream.shutdown(Shutdown::Both).unwrap();
     }
 
-    /// Each line from its level on, without the name of the program. None may hold an id or a path (INV-7).
+    /// Each line from its level on, without the name of the program. None may hold an id, a path or an address (INV-7).
     fn log(&self) -> Vec<String> {
         let log = fs::read_to_string(&self.log).unwrap();
-        for form in [PLACE, "vsp", "vsi", "d1d2d3d4", "a0a1a2a3"] {
+        for form in [PLACE, "vsp", "vsi", "d1d2d3d4", "a0a1a2a3", "127.0.0"] {
             assert!(!log.to_lowercase().contains(form), "{form} is in {log}");
         }
         let lines = log.lines().map(|line| {
@@ -413,6 +509,133 @@ fn message(number: u16) -> Vec<u8> {
         &[0, 0, 0, 1, 0x24],
     ]
     .concat()
+}
+
+/// A message with parts of these lengths and no two pieces alike: the bytes that the session sends, and the frames in
+/// which the vault gets it.
+fn patterned(number: u16, lens: [u32; 4]) -> (Vec<u8>, Vec<Vec<u8>>) {
+    let (routing, seal_epoch) = ([0xc1, 0xc2, 0xc3], 0x0102_0304);
+    let edge_sig = [[0x51; 32], [0x52; 32]];
+    let body: Vec<u8> = (0..=250)
+        .cycle()
+        .take(lens.iter().sum::<u32>() as usize)
+        .collect();
+    let mut session = Vec::new();
+    let mut say = |frame: SessionToSpool<'_>| frame.write(&mut session).unwrap();
+    say(SessionToSpool::Record(Record {
+        delivery_id: delivery(number),
+        account: Uuid(ACCOUNT),
+        routing: &routing,
+        seal_epoch,
+        pkesk_len: lens[0],
+        envelope_len: lens[1],
+        seipd_len: lens[2],
+        previews_len: lens[3],
+    }));
+    let mut link = vec![EdgeToVault::Deliver(Deliver {
+        delivery_id: delivery(number),
+        account: Uuid(ACCOUNT),
+        routing: &routing,
+        seal_epoch,
+        lens,
+        edge_sig,
+    })];
+    for bytes in body.chunks(LARGEST_PIECE) {
+        say(SessionToSpool::Piece(Piece { bytes }));
+        link.push(EdgeToVault::DeliverPiece(DeliverPiece { bytes }));
+    }
+    say(SessionToSpool::EdgeSig(EdgeSig { edge_sig }));
+    say(SessionToSpool::Commit);
+    let link = link.into_iter().map(|frame| {
+        let mut bytes = Vec::new();
+        frame.write(&mut bytes).unwrap();
+        bytes
+    });
+    let link = link.collect();
+    (session, link)
+}
+
+/// Five pieces, the last of them not full.
+const FIVE_PIECES: [u32; 4] = [100, 200, 4 * 65_536, 300];
+
+/// The vault, played by the test: the port that the programs of a place connect to.
+struct Listening(TcpListener);
+
+impl Listening {
+    fn new(place: &Place) -> Self {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        place.put("vault", port.to_string().as_bytes());
+        Self(listener)
+    }
+
+    /// The next link, past its `Welcome`.
+    fn link(&self) -> Edge {
+        let mut stream = None;
+        until("the link", || {
+            stream = self.0.accept().ok();
+            stream.is_some()
+        });
+        let (stream, _) = stream.unwrap();
+        stream.set_nonblocking(false).unwrap();
+        let mut edge = Edge(stream);
+        let hello = edge.frame();
+        let hello = EdgeToVault::read(&hello, &mut Budget::new(LARGEST_FRAME)).unwrap();
+        assert!(matches!(hello, Some((EdgeToVault::Hello(_), _))));
+        edge.say(VaultToEdge::Welcome(Welcome { proto: PROTO }));
+        edge
+    }
+
+    fn nobody_asks(&self) {
+        let asked = self.0.accept().map(|_| ());
+        assert_eq!(asked.unwrap_err().kind(), ErrorKind::WouldBlock);
+    }
+}
+
+/// A link, seen from the vault.
+struct Edge(std::net::TcpStream);
+
+impl Edge {
+    fn say(&mut self, frame: VaultToEdge<'_>) {
+        let mut bytes = Vec::new();
+        frame.write(&mut bytes).unwrap();
+        self.0.write_all(&bytes).unwrap();
+    }
+
+    /// The bytes of the next frame that is no `Ping`. It has to come within [`GUARD`], however many `Ping`s come.
+    fn frame(&mut self) -> Vec<u8> {
+        let began = Instant::now();
+        loop {
+            let left = GUARD.saturating_sub(began.elapsed());
+            assert!(!left.is_zero(), "no frame but `Ping` comes");
+            self.0.set_read_timeout(Some(left)).unwrap();
+            let mut frame = vec![0; 4];
+            self.0.read_exact(&mut frame).unwrap();
+            let len = u32::from_be_bytes(frame[..].try_into().unwrap());
+            frame.resize(4 + len as usize, 0);
+            self.0.read_exact(&mut frame[4..]).unwrap();
+            let read = EdgeToVault::read(&frame, &mut Budget::new(LARGEST_FRAME)).unwrap();
+            if !matches!(read, Some((EdgeToVault::Ping, _))) {
+                return frame;
+            }
+            self.say(VaultToEdge::Pong);
+        }
+    }
+
+    /// These frames come next. A failure does not show their bytes, which would be long.
+    fn gets(&mut self, frames: &[Vec<u8>]) {
+        for (number, frame) in frames.iter().enumerate() {
+            assert!(self.frame() == *frame, "frame {number} is another one");
+        }
+    }
+
+    fn ack(&mut self, number: u16) {
+        self.say(VaultToEdge::Ack(Ack {
+            delivery_id: delivery(number),
+            account: Uuid(ACCOUNT),
+        }));
+    }
 }
 
 const OPENING: &str = r#""INFO" "opening the spool""#;
@@ -747,4 +970,373 @@ fn calls_are_counted_while_they_run() {
     let panics = std::panic::AssertUnwindSafe(|| calls.time(|| panic!("planned by the test")));
     assert!(std::panic::catch_unwind(panics).is_err());
     assert_eq!(calls.longer_than(Duration::ZERO), (0, Duration::ZERO));
+}
+
+// The link (card T15g3a).
+
+#[test]
+fn a_stored_message_reaches_the_vault_and_its_file_goes() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    let (message, frames) = patterned(1, FIVE_PIECES);
+    assert_eq!(frames.len(), 6);
+    assert_eq!(program.hand_over(&message), STORED);
+    edge.gets(&frames);
+    // Time for a deletion that comes too early.
+    thread::sleep(200 * MS);
+    assert_eq!(
+        place.files("ready"),
+        [place.root.join("ready").join(name(1).as_str())]
+    );
+    edge.ack(1);
+    until("the end of the file", || place.files("ready").is_empty());
+    assert_eq!(program.quit(), Some(0));
+    assert_eq!(program.log(), [OPENING, OPEN]);
+}
+
+/// A pass comes every 60 s by itself, so 30 s tell the two apart.
+#[test]
+fn a_message_stored_while_the_link_is_idle_goes_at_once() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    // Two, because the first one could still be met by the first pass.
+    for number in 1..=2 {
+        let (message, frames) = patterned(number, [1, 2, 3, 4]);
+        assert_eq!(program.hand_over(&message), STORED);
+        let stored = Instant::now();
+        edge.gets(&frames);
+        assert!(stored.elapsed() < GUARD / 2, "{:?}", stored.elapsed());
+        edge.ack(number);
+        until("the end of the file", || place.files("ready").is_empty());
+    }
+    assert_eq!(program.quit(), Some(0));
+    assert_eq!(program.log(), [OPENING, OPEN]);
+}
+
+#[test]
+fn the_port_hears_of_every_commit_also_of_one_that_failed() {
+    /// Its message says whether the commit succeeds.
+    struct Commits(Arc<AtomicUsize>);
+
+    impl Store for Commits {
+        type Message = bool;
+        type Writer = bool;
+
+        fn message(&self) -> bool {
+            true
+        }
+        fn create(&self, message: bool, _: &VspHeader) -> Result<bool, Error> {
+            Ok(message)
+        }
+        fn write(&self, writer: bool, _: &[u8]) -> Result<bool, Error> {
+            Ok(writer)
+        }
+        fn finish(&self, writer: bool, _: &[u8; 64]) -> Result<bool, Error> {
+            Ok(writer)
+        }
+        fn commit(&self, message: bool) -> Result<(), Error> {
+            // Nobody has heard of this commit yet.
+            assert_eq!(self.0.load(SeqCst), usize::from(!message));
+            message.then_some(()).ok_or(Error::NoRoom)
+        }
+        fn has_stopped(&self) -> bool {
+            false
+        }
+    }
+
+    let heard = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&heard);
+    let store = Timed {
+        store: Commits(Arc::clone(&heard)),
+        calls: Arc::default(),
+        committed: move || {
+            counter.fetch_add(1, SeqCst);
+        },
+    };
+    let writer = store.write(store.message(), b"x").unwrap();
+    let message = store.finish(writer, &[0; 64]).unwrap();
+    assert_eq!(heard.load(SeqCst), 0);
+    assert!(store.commit(message).is_ok());
+    assert_eq!(heard.load(SeqCst), 1);
+    assert!(matches!(store.commit(false), Err(Error::NoRoom)));
+    assert_eq!(heard.load(SeqCst), 2);
+}
+
+#[test]
+fn without_a_vault_mail_is_stored_and_kept() {
+    let place = Place::new();
+    // Nobody listens there any more.
+    drop(Listening::new(&place));
+    let mut program = place.start("run");
+    until("an attempt", || place.is_there("asked"));
+    for number in 1..=3 {
+        assert_eq!(program.hand_over(&message(number)), STORED);
+    }
+    place.remove("asked");
+    until("another attempt", || place.is_there("asked"));
+    assert_eq!(program.quit(), Some(0));
+    assert_eq!(program.log(), [OPENING, OPEN]);
+    assert_eq!(place.files("ready").len(), 3);
+}
+
+/// The next link gets the whole record from its first byte, and no second copy of it. It is still up afterwards.
+fn sends_it_again(vault: &Listening, program: &Program<'_>, frames: &[Vec<u8>]) -> Edge {
+    let place = program.place;
+    let mut edge = vault.link();
+    edge.gets(frames);
+    assert_eq!(place.files("ready").len(), 1);
+    edge.ack(1);
+    until("the end of the file", || place.files("ready").is_empty());
+    // A record that is stored afterwards comes next, so nothing came in between.
+    let (message, frames) = patterned(2, [1, 2, 3, 4]);
+    assert_eq!(program.hand_over(&message), STORED);
+    edge.gets(&frames);
+    edge
+}
+
+#[test]
+fn a_link_that_breaks_in_the_middle_of_a_record_sends_it_again_from_the_first_byte() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    let (message, frames) = patterned(1, FIVE_PIECES);
+    assert_eq!(program.hand_over(&message), STORED);
+    edge.gets(&frames[..2]);
+    drop(edge);
+    let _edge = sends_it_again(&vault, &program, &frames);
+    assert_eq!(program.quit(), Some(0));
+    let ended = r#""WARN" "the link has ended" reason="Closed" not_in_flight="0""#;
+    assert_eq!(program.log(), [OPENING, OPEN, ended]);
+}
+
+#[test]
+fn a_process_killed_in_the_middle_of_a_record_sends_it_after_the_next_start() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    let (message, frames) = patterned(1, FIVE_PIECES);
+    assert_eq!(program.hand_over(&message), STORED);
+    edge.gets(&frames[..2]);
+    program.kill();
+    assert_eq!(place.files("ready").len(), 1);
+    let mut program = place.start("run");
+    let _edge = sends_it_again(&vault, &program, &frames);
+    assert_eq!(program.quit(), Some(0));
+    assert_eq!(program.log(), [OPENING, OPEN]);
+}
+
+#[test]
+fn a_spool_that_stops_ends_the_link_and_the_process_with_one_line() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    // A record that waits for its answer is there too.
+    let (message, frames) = patterned(1, FIVE_PIECES);
+    assert_eq!(program.hand_over(&message), STORED);
+    edge.gets(&frames);
+    program.stop_the_spool();
+    assert_eq!(program.end(), Some(1));
+    assert_eq!(program.log(), [OPENING, OPEN, STOPPED]);
+    assert_eq!(edge.0.read(&mut [0; 1]).unwrap(), 0);
+    vault.nobody_asks();
+    assert_eq!(place.files("ready").len(), 1);
+}
+
+/// The port has the `Stop` of the process: with another one there would be two lines.
+#[test]
+fn a_stop_that_the_link_finds_ends_the_process_with_one_line() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    let (message, frames) = patterned(1, FIVE_PIECES);
+    assert_eq!(program.hand_over(&message), STORED);
+    edge.gets(&frames);
+    // Its deletion finds no file, and then nobody knows what the disk has.
+    place.remove(&format!("ready/{}", name(1).as_str()));
+    edge.ack(1);
+    assert_eq!(program.end(), Some(1));
+    assert_eq!(program.log(), [OPENING, OPEN, STOPPED]);
+    vault.nobody_asks();
+}
+
+#[test]
+fn an_end_of_the_link_code_is_a_stop() {
+    for part in ["keep_up", "work"] {
+        let place = Place::new();
+        let mut program = place.start(&format!("{part} returns"));
+        assert_eq!(program.end(), Some(1), "{part}");
+        assert_eq!(program.log(), [OPENING, OPEN, STOPPED], "{part}");
+
+        let mut program = place.start(&format!("{part} panics"));
+        assert_eq!(program.end(), Some(1), "{part}");
+        let log = program.log();
+        assert_eq!(log.len(), 4, "{part} {log:?}");
+        assert_eq!(log[..2], [OPENING, OPEN], "{part}");
+        assert!(log[2].starts_with(r#""ERROR" "panic" file=""#), "{log:?}");
+        assert_eq!(log[3], STOPPED, "{part}");
+        place.works();
+    }
+}
+
+/// A runtime that is dropped waits for its blocking steps, so it must not be.
+#[test]
+fn a_blocking_step_that_hangs_does_not_hold_up_the_end() {
+    for stops in [false, true] {
+        let place = Place::new();
+        place.put("hang", b"");
+        let mut program = place.start("run");
+        until("the step that hangs", || place.is_there("hangs"));
+        if stops {
+            program.stop_the_spool();
+            assert_eq!(program.end(), Some(1));
+            assert_eq!(program.log(), [OPENING, OPEN, STOPPED]);
+        } else {
+            assert_eq!(program.quit(), Some(0));
+            assert_eq!(program.log(), [OPENING, OPEN]);
+        }
+    }
+}
+
+/// The port and `watch` have the same `Calls`. The second start stores nothing, so the calls that take too long are
+/// those of the link. Every call is too long there, and a look each millisecond meets one that reads 16 MiB.
+#[test]
+fn the_calls_of_the_link_are_watched() {
+    let place = Place::new();
+    let (message, frames) = patterned(1, [0, 0, 1 << 24, 0]);
+    let mut program = place.start("run");
+    assert_eq!(program.hand_over(&message), STORED);
+    assert_eq!(program.quit(), Some(0));
+    place.remove("quit");
+
+    let vault = Listening::new(&place);
+    let mut program = place.start("slow");
+    let mut edge = vault.link();
+    edge.gets(&frames);
+    assert_eq!(program.quit(), Some(0));
+    let log = program.log();
+    let hangs = r#""ERROR" "calls into the spool hang" seconds=""#;
+    assert!(log.iter().any(|line| line.starts_with(hangs)), "{log:?}");
+}
+
+#[test]
+fn two_starts_have_two_seeds() {
+    let seeds = [(); 2].map(|()| {
+        let place = Place::new();
+        assert_eq!(place.start("seed").end(), Some(0));
+        fs::read_to_string(place.root.join("seed")).unwrap()
+    });
+    assert_ne!(seeds[0], seeds[1]);
+}
+
+/// What the program `notices` does.
+fn every_notice() {
+    use attempts::Notice::{Ended, MayBeBad, NoAnswer, OtherVersion};
+    use link::End;
+
+    log_attempts(OtherVersion { ours: 1, vault: 2 });
+    let refused = [
+        FrameError::Length,
+        FrameError::UnknownType,
+        FrameError::WrongDirection,
+        FrameError::WrongFirst,
+        FrameError::Order,
+        FrameError::Body,
+        FrameError::OverBudget,
+    ];
+    let ends = [
+        End::Closed,
+        End::Stalled,
+        End::Unfinished,
+        End::EarlyAnswer,
+        End::SpoolStopped,
+        End::SecondWelcome,
+        End::Silent,
+        End::Stuck,
+    ];
+    for why in ends.into_iter().chain(refused.map(End::Refused)) {
+        let not_in_flight = 3;
+        log_attempts(Ended(link::Ended { why, not_in_flight }));
+    }
+    log_attempts(NoAnswer);
+    log_attempts(MayBeBad(4));
+    for notice in [
+        port::Notice::Damaged,
+        port::Notice::Missing,
+        port::Notice::Unsendable,
+        port::Notice::NotRead,
+        port::Notice::NotListed,
+        port::Notice::NotDeleted,
+    ] {
+        log_port(notice);
+    }
+}
+
+#[test]
+fn inv_7_each_notice_is_one_line_without_an_id() {
+    let place = Place::new();
+    let mut program = place.start("notices");
+    assert_eq!(program.end(), Some(0));
+    let version = r#""ERROR" "the vault speaks another version of the link" ours="1" vault="2""#;
+    let mut lines = vec![version.to_owned()];
+    // None for `SpoolStopped`.
+    for reason in [
+        "Closed",
+        "Stalled",
+        "Unfinished",
+        "EarlyAnswer",
+        "SecondWelcome",
+        "Silent",
+        "Stuck",
+        "Length",
+        "UnknownType",
+        "WrongDirection",
+        "WrongFirst",
+        "Order",
+        "Body",
+        "OverBudget",
+    ] {
+        lines.push(format!(
+            r#""WARN" "the link has ended" reason="{reason}" not_in_flight="3""#
+        ));
+    }
+    let others = [
+        r#""WARN" "four records have waited an hour for their answer""#,
+        r#""WARN" "records may be bad, or too long for the link" records="4""#,
+        r#""ERROR" "a stored record is damaged""#,
+        r#""ERROR" "the file of a stored record is gone""#,
+        r#""ERROR" "a stored record cannot be sent""#,
+        r#""ERROR" "the disk does not give a record""#,
+        r#""ERROR" "the spool cannot be listed""#,
+        r#""ERROR" "a delivered record cannot be deleted""#,
+    ];
+    lines.extend(others.map(str::to_owned));
+    assert_eq!(program.log(), lines);
+}
+
+#[test]
+fn a_start_that_fails_opens_no_connection() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    // As another instance would.
+    let held = File::open(&place.root).unwrap();
+    held.try_lock().unwrap();
+    assert_eq!(place.start("run").end(), Some(1));
+    drop(held);
+    for program in ["nowhere", "no socket"] {
+        assert_eq!(place.start(program).end(), Some(1), "{program}");
+    }
+    assert!(!place.is_there("asked"));
+    vault.nobody_asks();
+    // The connector does say when it was asked.
+    let _program = place.start("run");
+    vault.link();
+    assert!(place.is_there("asked"));
 }

@@ -1,0 +1,158 @@
+# SCR-099: The Landlock floor of a process that renames across directories
+
+- Status: **proposed.** The CTO's ruling of 2026-12-29 is the working reading; he accepts it after an independent check. For building with disposable test keys only. `spec/SPEC.md` and `scr/075-sandbox.md` are not edited here
+- Date: 2026-12-29
+- Author: drafter for the CTO (Opus 5.6)
+- Spec sections changed: B3.1, the paragraph under the table that SCR-075 adds (not yet in the file)
+- Accepted request changed: SCR-075, decision 7 (one sentence, one row, the cost, what the operator is told), "Order of refusals", test 1, and "Text the spec gains"
+- Protected parts touched: none found (B3.1 is not in B0.9). The write order of B5.3, which is protected, is kept as it is. No invariant changes
+- Human review needed: none beyond the CTO
+- Sources: `spec/SPEC.md` B3.1, B5.3; SCR-032, SCR-033, SCR-072, SCR-074, SCR-075, SCR-088, SCR-097 (accepted); card T28; the code on `main` at `4b50ad2`; the source of `landlock` 0.4.8 (`src/fs.rs`, `src/compat.rs`), read in part. Accepted but not on `main`, and named so where used: SCR-078, SCR-079 and SCR-086 (pull request 125)
+
+*Read* is in a file. *Worked out* is a step of logic. *Recalled* has no source here. *Judgment* is an opinion. **Nothing ran on Linux.**
+
+## Summary
+
+SCR-075, decision 7, requires Landlock ABI 1 of every process and says of a rename into another directory: "No view here needs it". Three of the eight processes do need it: `edge-spool`, `vault-core` and `edge-out`. On Linux 5.13 to 5.18 they would start and could store nothing. So these three require ABI 2 (Linux 5.19) and refuse to start below it. The other five keep ABI 1.
+
+## What is wrong
+
+- **The text** (`scr/075-sandbox.md:60`): "rename or link into another directory | ABI 2, 5.19 | nothing is lost: ABI 1 always refuses it. No view here needs it". Its middle part is right, and that is the fault: what ABI 1 always refuses is a step of our own write orders.
+- **`edge-spool`:** B5.3 has "write to `tmp` → `fsync` → rename to `ready` → `fsync` the directory → only then reply `250`". The code does that: `publish` in `crates/inkfold-spool/src/fs.rs` renames `tmp/<name>` to `ready/<name>`. *Worked out:* under ABI 1 each rename fails, the spool finds the name absent from `ready`, and it refuses the message. The process looks healthy and no mail gets in.
+- **`vault-core`:** SCR-032 has "A blob is first written to `blobs/tmp/<blob_id>` of its account and then renamed into place". `move_into_place` in `crates/inkfold-store/src/blobs.rs` renames it to `blobs/<aa>/<bb>/<blob_id>` (`names.rs`).
+- **The crate hides it** (*read*, `src/compat.rs`): a right asked for as "best effort" is left out without an error on a kernel that does not know it.
+
+## Who renames or links across directories
+
+Searched on `main`, tests and fakes left out: `grep -rnE 'rename|hard_link|linkat|\blink\(|persist\(|exchange' crates --include='*.rs'`. **Product code has two calls that rename a file, and none that links one:** `crates/inkfold-spool/src/fs.rs:122` and `crates/inkfold-store/src/disk.rs:66`. The accepted requests and the cards were searched too, because most of the eight programs are not finished.
+
+| Process (B3.1) | Across directories? | Where | Floor |
+|---|---|---|---|
+| `edge-smtpd` | no | writes no file (INV-1) | ABI 1 |
+| `edge-keyd` | no | no code writes a file. Card T13 *recommends* that it replaces its key file by a temporary one "in the same directory" | ABI 1 |
+| **`edge-spool`** | **yes, in the code** | `tmp` → `ready`, each record (B5.3). Also the Directory's file: point O2 | **ABI 2** |
+| **`edge-out`** | **yes, by accepted text; no code yet** | SCR-097, section 3: parcel, journal and mark `tmp` → `ready`; `tmp/store` → `store` | **ABI 2** |
+| `edge-public` | no | reads only; nothing is built | ABI 1 |
+| `edge-gate` | no | no file at all | ABI 1 |
+| **`vault-core`** | **yes, in the code of its store** | `blobs/tmp` → `blobs/<aa>/<bb>`, each blob (SCR-032). The program does not link `inkfold-store` yet; B3.1 makes it the one that will | **ABI 2** |
+| `vault-auth` | no | SQLite and its socket. The bundled SQLite (`libsqlite3-sys` 0.41.0) calls `rename` in two places, Apple's lock files and the RBU extension, and its build script turns on neither (*read* by search) | ABI 1 |
+
+**Renames that stay in one directory,** and so need no more than ABI 1 (*recalled*):
+
+- the version mark `config-mark.new` (SCR-033), which every program writes at step 2 of SCR-074, before the sandbox;
+- `vault-core`'s folders `*.partial` → `*.open` → no ending, all directly below `/data/snapshots` (SCR-072, change 6);
+- the certificate chain of `vault-core`, if its temporary file lies beside it (SCR-079, not on `main`; it says "a temporary file, sync, rename, sync of the directory").
+
+**Not one of the eight:** the tool that makes a backup set links blob files into `/data/snapshots` (SCR-078, S3, not on `main`). It runs while `vault-core` is stopped and is not in the table of B3.1, so no floor follows from it.
+
+## Decisions (the CTO's ruling, working reading)
+
+1. **The floor is a constant of each process.** A process whose view contains a rename or a link across directories requires ABI 2 (Linux 5.19). Below it, it does not start: one constant line and a failure code, as SCR-075 does for ABI 1. Every other process keeps ABI 1. Today: ABI 2 for `edge-spool`, `edge-out` and `vault-core`.
+   The program asks the kernel for its ABI and never compares a kernel's version number. The Linux versions in this text are those of the unchanged kernel.
+2. **The right goes to one place.** Such a view grants the cross-directory right (`LANDLOCK_ACCESS_FS_REFER`) on the smallest root that contains both directories, and on no other path:
+
+   | Process | Root |
+   |---|---|
+   | `edge-spool` | `/var/spool/inkfoldmail` |
+   | `edge-out` | `/var/spool/inkfoldmail-out` |
+   | `vault-core` | point O1; recommended: `/data/accounts` |
+
+   The right is asked for as a hard requirement, never as "best effort". Both directories get their other rights from the same rule: the kernel refuses a move that would give a file more rights than it had (*recalled*).
+3. **The write orders do not change:** not that of B5.3, not that of the blob store (SCR-032), not that of SCR-097.
+4. **The operator is told.** Below its floor, the constant line of the process names what is needed. *Proposed* for the three: "this kernel's Landlock is too old: ABI 2 is needed (Linux 5.19)". From the floor on, the first log lines of SCR-075 stay as they are, without this row: for these three it is never "not enforced", and for the other five nothing is lost. `doctor` names each program of its host that would not start on this kernel (its verdict: point O4).
+5. **The cost, plainly: `edge-spool`, `edge-out` and `vault-core` do not start on Linux 5.13 to 5.18.** Both hosts have one of them, so **a whole install needs Linux 5.19 or later on the edge and on the vault.** Without `edge-spool` no mail comes in, and without `vault-core` nobody reads any. The 5.15 series, which is maintained for years, is inside the gap (*recalled*). Which NAS or VPS has which kernel was not checked. The refusal itself loses no accepted mail, because nothing was answered `250`; but "senders retry for about 5 days" (B3.3), and after that a message goes back to its sender.
+
+## Options
+
+| Option | Result |
+|---|---|
+| **(a) ABI 2 for the three, ABI 1 for the rest (ruled)** | A kernel that is too old is seen at the start and not at the first message |
+| (b) ABI 2 for all eight | One number to explain. It refuses five programs for no reason; in a whole install it changes nothing today |
+| (c) Keep ABI 1; write straight into the last directory, without a rename across | Changes the protected write order of B5.3 and three stores for the sake of six old kernel versions |
+| (d) Keep ABI 1; leave the three unconfined below ABI 2 | A sandbox that is off without a word. SCR-075 refused it: "There is no switch" |
+
+*What would change (a):* the vault's machine, once chosen, has a kernel between 5.13 and 5.18 that cannot be updated. Then (c) for the blob store would be looked at again.
+
+## Changes
+
+### Change 1: SCR-075, decision 7, the second sentence (line 53)
+- **Now:** "Every process requires ABI 1 (Linux 5.13) for the view and seccomp for the list, and refuses with a constant line without them."
+- **Proposed:** "Every process has a floor, a constant: ABI 2 (Linux 5.19) if its view contains a rename or link across directories, which is so for `edge-spool`, `edge-out` and `vault-core`; ABI 1 (Linux 5.13) for the others. It requires its floor for the view and seccomp for the list, and refuses with a constant line without them."
+- **Why:** decision 1.
+- **Invariants and tests:** none changes; tests 1 to 3 below.
+
+### Change 2: SCR-075, decision 7, the row of the table (line 60)
+- **Now:** "| rename or link into another directory | ABI 2, 5.19 | nothing is lost: ABI 1 always refuses it. No view here needs it |"
+- **Proposed:** "| rename or link into another directory | ABI 2, 5.19 | `edge-spool`, `edge-out` and `vault-core` need it for their write orders: **no start.** For the others nothing is lost: ABI 1 always refuses it, and their views do not need it |"
+- **Why:** the table above.
+- **Invariants and tests:** as change 1.
+
+### Change 3: SCR-075, decision 7, the cost (line 69)
+- **Now:** "*Cost:* a NAS with an older kernel cannot run the vault."
+- **Proposed:** "*Cost:* a host with a kernel older than 5.19 can run neither the vault nor the edge."
+- **Why:** decision 5. The rest of the paragraph stays, so what "is measured before the CEO picks the vault's machine" is now whether its kernel has ABI 2.
+- **Invariants and tests:** none.
+
+### Change 4: SCR-075, decision 7, what the operator is told (line 68)
+- **Now:** "and `doctor` repeats it as a WARN."
+- **Proposed:** "and `doctor` repeats it as a WARN. Below its floor a process says in its one constant line which ABI and which Linux it needs, and `doctor` names each program of its host that would not start."
+- **Why:** decision 4. The verdict word for the last part is open (O4).
+- **Invariants and tests:** test 1 below; for `doctor`, "a pass and a fail fixture per check" (B11.6, T44).
+
+### Change 5: SCR-075, "Order of refusals" (line 73)
+- **Now:** "the ruleset is not fully in force at ABI 1"
+- **Proposed:** "the kernel's ABI is below the floor of this process; the ruleset is not fully in force at that floor"
+- **Why:** decision 1.
+- **Invariants and tests:** test 1 below.
+
+### Change 6: SCR-075, "Text the spec gains", the paragraph under the table of B3.1 (line 89)
+- **Now:** "Landlock's first version (Linux 5.13) is required, or the process does not start."
+- **Proposed:** "Landlock's first version (Linux 5.13) is required, and for `edge-spool`, `edge-out` and `vault-core`, which rename files between directories, its second (Linux 5.19), or the process does not start."
+- **Now:** "On a kernel between 5.13 and those,"
+- **Proposed:** "On a kernel between the required one and those,"
+- **Why:** decision 1.
+- **Invariants and tests:** none.
+
+SCR-075's test 1 stays; "expects, for each row of decision 7's table, the result of that ABI" now reads the row of change 2.
+
+## Tests a build card must carry
+
+Beside those of SCR-075, for each process with the floor ABI 2:
+
+1. **The floor.** The function that compares the kernel's ABI with the floor takes the ABI as an argument. No Landlock and ABI 1 are refused, each with its constant line; ABI 2 and the newest known one are not. For a process with the floor ABI 1, ABI 1 is accepted. (Why not on a real old kernel: point O5.)
+2. **The write order works under `confine()`:** a real store, from `tmp` to its last place. **The same with the cross-directory right left out must fail,** or the test shows nothing.
+3. **On no other path:** under `confine()`, a rename and a hard link between the root and a directory outside it are refused, in both directions; so is one between two directories of the view that are both outside the root, where the view has two.
+
+## What this does not change
+
+The other rows of decision 7's table, the views of decision 4 but for the one right, the lists of system calls, and SCR-074's order. B3.1's table of views says "read-write" and stays. No byte, frame or schema.
+
+## Effects elsewhere
+
+- **T28a** builds `edge-spool` on this reading now. Its deliverable 2 said "Hard requirement ABI 1"; that sentence is changed in `plan/tasks/T28.md` in the same pull request and marked "working reading, SCR-099 proposed".
+- **T28e.** To add to its line in the card, at acceptance: "Floor ABI 2 (SCR-099); the cross-directory right on `/data/accounts` only." The card does not contradict the ruling today, so it is not edited.
+- **`edge-out`.** To add to its row in the card, at acceptance: "The profile of `edge-out` has the floor ABI 2 and the cross-directory right on `/var/spool/inkfoldmail-out` only (SCR-099, SCR-097)."
+- **T28b, T28c, T28d, T28f, `edge-public`:** floor ABI 1, as before.
+- **T20d1** (`plan/tasks/T20.md`, step 4 and OP-25) says "no Landlock, no start" and stays true; T28e brings the number.
+- **T44** (`doctor`) and the operator's guide: Linux 5.19 on both hosts.
+- **H7,** the vault's machine, is open and the CEO's (`adr/000-decisions.md`). This request adds one condition to it and chooses nothing.
+
+## Open points
+
+| # | Point | Recommendation |
+|---|---|---|
+| **O1** | **The root in `vault-core`.** The smallest root of one rename is the `blobs` folder of one account. But accounts are made while the process runs, and a view cannot be widened after `confine()` (*recalled*) | `/data/accounts`, the smallest root that is there at the start. *What it means:* Landlock does not stop a move from one account to another. It did not before either, since the whole of `/data/accounts` is read-write; INV-11 is held by the code. High confidence |
+| **O2** | **The Directory's file.** SCR-088, section 7, has `edge-spool` write "a temporary file" and rename it to `/var/lib/inkfoldmail/routes/directory`, and does not say where the temporary file lies. In the spool's `tmp`, the smallest root would be `/var` | In `/var/lib/inkfoldmail/routes` itself; then no second root is needed. For the card that builds it. High confidence. *Seen beside it:* the view of `edge-spool` in SCR-075, decision 4, does not have that folder, though SCR-088 asks for it. That card has to add it |
+| **O3** | **A later rename in one of the other five.** On every newer kernel too, Landlock refuses a move across directories unless the view grants it (*recalled*) | A card that brings one to such a process stops and writes a request that changes its floor. Until then the table above is the whole list. High confidence |
+| **O4** | **`doctor`'s verdict** on a kernel below a floor. SCR-075 has a WARN for what is not enforced; this is a program that will not start. The ruling does not say which word, nor how `doctor` learns the ABI | FAIL, in the set that is read before a start (SCR-086, not on `main`). `doctor` asks the kernel for its ABI, as the programs do. For T44. Medium confidence |
+| **O5** | **The refusal on a real old kernel.** The runners' kernel cannot be made older by a test, and the outer filter of SCR-075's test 5 can refuse Landlock's calls but not answer "ABI 1" (*recalled*) | Test 1 above, with the ABI as an argument. The status file says that the refusal on Linux 5.13 to 5.18 was never seen. One run by hand on such a kernel, if the chosen hosts come near it. Medium confidence |
+
+## Draft row for the decisions log
+
+> | (date) | **SCR-099 accepted: a process that renames files across directories needs Landlock ABI 2 (Linux 5.19), or it does not start.** `edge-spool`, `edge-out` and `vault-core`; the other five keep ABI 1 | CTO, under the CEO's delegation | On Linux 5.13 to 5.18 they would start and could store nothing | ABI 2 for all; another write order; no sandbox on old kernels | A whole install needs Linux 5.19 on both hosts. Which NAS has it was not checked |
+
+## Not checked
+
+- Nothing ran on Linux: no refused rename, no granted one, no kernel version. That ABI 1 refuses a rename across directories is *read* in the documentation of `landlock` 0.4.8 ("this was forbidden with the first version of Landlock, but it is now handled starting with the second version") and in SCR-075; the kernel's own text was not opened again. The kernel versions 5.13 and 5.19 are read in the same file.
+- That a file system call of another library renames a file: only the code of this repository and the bundled SQLite were searched.
+- `edge-out`, `vault-core`'s store and the Directory's file are judged from text, or from a library that the program does not link yet.

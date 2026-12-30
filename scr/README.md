@@ -113,3 +113,5 @@ Anything the author could not settle, each with a recommendation.
 ```
 
 [SCR-097](097-edge-out-store-bytes.md) (B5.3, B5.4, B7, B2.3, B3.1, B4: the store of `edge-out` on disk, its bytes and the order of its syncs) is accepted by the CTO under the CEO's delegation on 2026-12-29. Its point O2, a delivery id for recipients inside the install, is not part of that and stays open. Not reviewed by a cryptographer.
+
+[SCR-099](099-landlock-floor-for-renames.md) (B3.1; corrects SCR-075, decision 7: `edge-spool`, `edge-out` and `vault-core` rename files across directories, so they need Landlock ABI 2, Linux 5.19, or do not start) is **proposed**, 2026-12-29. Card T28a builds on it as a working reading.

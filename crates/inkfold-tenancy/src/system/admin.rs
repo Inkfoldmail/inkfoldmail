@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior};
+use rusqlite::{Connection, Row, Transaction, TransactionBehavior};
 
 use super::audit::{self, Action};
 use super::budget::Budget;
@@ -160,7 +160,18 @@ impl<'a> AdminScope<'a> {
     ///
     /// [`AdminError::Forbidden`]; [`SystemError::DamagedRow`]; or a failure of `SQLite`.
     pub fn accounts(&self, ids: &[AccountId]) -> Result<Vec<Account>, AdminError> {
-        todo!()
+        let mut reader = lock(&self.db.reader);
+        let reader = reader.transaction()?;
+        let caller = self.caller(&reader)?;
+        let pending = pending_limits(&reader)?;
+        let mut found = Vec::new();
+        for id in ids.iter().filter(|id| self.sees(caller, **id)) {
+            if let Some(mut account) = find(&reader, *id)? {
+                account.quota_pending = pending.get(&id.0).copied();
+                found.push(account);
+            }
+        }
+        Ok(found)
     }
 
     /// The ids from `position` on, at least 1 and at most 256 of them. A member gets the own one only. Damaged ids are
@@ -170,7 +181,27 @@ impl<'a> AdminScope<'a> {
     ///
     /// As [`Self::accounts`].
     pub fn page(&self, position: u32, limit: u32) -> Result<Page, AdminError> {
-        todo!()
+        let mut reader = lock(&self.db.reader);
+        let reader = reader.transaction()?;
+        let AccountId(own) = self.actor;
+        let only = (self.caller(&reader)? == Role::Member).then_some(own);
+        let total = reader.query_row(
+            "SELECT count(*) FROM main.account \
+             WHERE typeof(uuid)='blob' AND length(uuid)=16 AND (?1 IS NULL OR uuid=?1)",
+            [only],
+            |row| row.get(0),
+        )?;
+        let ids = reader
+            .prepare(
+                "SELECT uuid FROM main.account \
+                 WHERE typeof(uuid)='blob' AND length(uuid)=16 AND (?1 IS NULL OR uuid=?1) \
+                 ORDER BY uuid LIMIT ?2 OFFSET ?3",
+            )?
+            .query_map((only, limit.clamp(1, MOST), position), |row| {
+                row.get(0).map(AccountId)
+            })?
+            .collect::<Result<_, _>>()?;
+        Ok(Page { ids, total })
     }
 
     /// Every domain, in the order of the ids.
@@ -179,7 +210,26 @@ impl<'a> AdminScope<'a> {
     ///
     /// As [`Self::accounts`].
     pub fn domains(&self) -> Result<Vec<Domain>, AdminError> {
-        todo!()
+        let mut reader = lock(&self.db.reader);
+        let reader = reader.transaction()?;
+        self.caller(&reader)?;
+        let mut statement =
+            reader.prepare("SELECT id, name, state FROM main.domain ORDER BY id")?;
+        let mut rows = statement.query([])?;
+        let mut found = Vec::new();
+        while let Some(row) = rows.next()? {
+            found.push(Domain {
+                id: row.get(0)?,
+                name: row.get(1)?,
+                state: match row.get_ref(2)? {
+                    ValueRef::Text(b"pending") => DomainState::Pending,
+                    ValueRef::Text(b"active") => DomainState::Active,
+                    ValueRef::Text(b"disabled") => DomainState::Disabled,
+                    _ => return Err(SystemError::DamagedRow.into()),
+                },
+            });
+        }
+        Ok(found)
     }
 
     /// The newest entries with a `seq` below `before`, at least 1 and at most 256 of them, about everybody or about one
@@ -197,7 +247,38 @@ impl<'a> AdminScope<'a> {
         limit: u32,
         about: Option<AccountId>,
     ) -> Result<Log, AdminError> {
-        todo!()
+        let mut reader = lock(&self.db.reader);
+        let reader = reader.transaction()?;
+        let caller = self.caller(&reader)?;
+        let about = match (caller, about) {
+            (Role::Member, None) => Some(self.actor),
+            (_, about) => about,
+        };
+        let mut log = Log {
+            list: Vec::new(),
+            has_more: false,
+        };
+        if about.is_some_and(|about| !self.sees(caller, about)) {
+            return Ok(log);
+        }
+        let limit = limit.clamp(1, MOST);
+        // shortcut: about one account it reads the log until the page is full; an index needs an SCR.
+        let mut statement = reader.prepare(
+            "SELECT seq, actor, action, target, entry FROM main.audit \
+             WHERE (?1 IS NULL OR seq<?1) AND (?2 IS NULL OR target=?2) \
+             AND (action<>'reuseRevoked' OR target=?3) ORDER BY seq DESC LIMIT ?4",
+        )?;
+        let about = about.map(|AccountId(id)| id);
+        // One more than asked for, to know whether there are more.
+        let mut rows = statement.query((before, about, self.actor.0, limit + 1))?;
+        while let Some(row) = rows.next()? {
+            if log.list.len() == limit as usize {
+                log.has_more = true;
+                break;
+            }
+            log.list.push(entry(row)?.ok_or(SystemError::DamagedRow)?);
+        }
+        Ok(log)
     }
 
     /// Changes roles and states, all in one transaction with their audit entries. An account that is refused stays
@@ -228,7 +309,25 @@ impl<'a> AdminScope<'a> {
         answer: impl FnOnce(&[Result<(), Refusal>]) -> bool,
         step: &mut dyn FnMut(),
     ) -> Result<(), AdminError> {
-        todo!()
+        let mut writer = lock(&self.db.writer);
+        let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+        let caller = self.administrator(&transaction)?;
+        step();
+        let mut outcomes = Vec::with_capacity(changes.len());
+        for change in changes {
+            transaction.execute_batch(SAVE)?;
+            let outcome = self.set(&transaction, caller, *change, now)?;
+            transaction.execute_batch(if outcome.is_ok() { KEEP } else { UNDO })?;
+            outcomes.push(outcome);
+            step();
+        }
+        if !answer(&outcomes) {
+            return Err(AdminError::NoAnswer);
+        }
+        step();
+        transaction.commit()?;
+        step();
+        Ok(())
     }
 
     /// Orders a limit and tries it once. The order is on disk before `apply` is called, which sets the limit in the
@@ -262,6 +361,219 @@ impl<'a> AdminScope<'a> {
         apply: &mut dyn FnMut(AccountId, &Order) -> Applied,
         step: &mut dyn FnMut(),
     ) -> Result<Result<Applied, Refusal>, AdminError> {
-        todo!()
+        let held = {
+            let mut writer = lock(&self.db.writer);
+            let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+            let caller = self.administrator(&transaction)?;
+            let Some(account) = find(&transaction, target)? else {
+                return Ok(Err(Refusal::NotFound));
+            };
+            // An owner reaches every account with a limit, the own one included.
+            if caller != Role::Owner && account.role != Role::Member {
+                return Ok(Err(Refusal::Forbidden));
+            }
+            if !open(account.state) {
+                return Ok(Err(Refusal::Limit));
+            }
+            if account.quota == limit && !pending_limits(&transaction)?.contains_key(&target.0) {
+                return Ok(Ok(Applied::Done));
+            }
+            // If the chain takes no entry, `system.db` could not follow the store. So it is tried first.
+            transaction.execute_batch(SAVE)?;
+            let action = Action::QuotaChanged(limit);
+            audit::append(&transaction, now, Some(self.actor), target, action)?;
+            transaction.execute_batch(UNDO)?;
+
+            let by = self.actor;
+            let order = Order::QuotaLimit { limit, by };
+            let held = self.db.write_intent(&transaction, target, order)?;
+            step();
+            transaction.commit()?;
+            held
+        };
+        step();
+        Ok(Ok(held.run(now, apply, step)?))
     }
+
+    /// The role of the caller, if the caller may call anything. Read in the transaction of the call.
+    fn caller(&self, conn: &Connection) -> Result<Role, AdminError> {
+        // The outer join tells a device without its account, which is damage, from no device.
+        let mut statement = conn.prepare(
+            "SELECT d.revoked IS NOT 0, a.state, a.role FROM main.device_index AS d \
+             LEFT JOIN main.account AS a ON a.uuid=d.account_uuid \
+             WHERE d.device_id=?1 AND d.account_uuid=?2",
+        )?;
+        let mut rows = statement.query((self.device.0, self.actor.0))?;
+        let Some(row) = rows.next()? else {
+            return Err(AdminError::Forbidden);
+        };
+        let (revoked, state, role) = (row.get(0)?, state(row.get_ref(1)?)?, role(row.get_ref(2)?)?);
+        if revoked || state != AccountState::Active {
+            return Err(AdminError::Forbidden);
+        }
+        Ok(role)
+    }
+
+    /// As [`Self::caller`], for a call that changes something: a member makes none.
+    fn administrator(&self, transaction: &Transaction<'_>) -> Result<Role, AdminError> {
+        match self.caller(transaction)? {
+            Role::Member => Err(AdminError::Forbidden),
+            role => Ok(role),
+        }
+    }
+
+    fn sees(&self, caller: Role, account: AccountId) -> bool {
+        caller != Role::Member || account == self.actor
+    }
+
+    /// Changes one account and tells of it, or says why not.
+    fn set(
+        &self,
+        transaction: &Transaction<'_>,
+        caller: Role,
+        change: Change,
+        now: i64,
+    ) -> Result<Result<(), Refusal>, SystemError> {
+        let Some(account) = find(transaction, change.account)? else {
+            return Ok(Err(Refusal::NotFound));
+        };
+        if let Err(refusal) = self.judge(caller, &account, change) {
+            return Ok(Err(refusal));
+        }
+        let AccountId(id) = account.id;
+        if let Some(state) = change.state.filter(|state| *state != account.state) {
+            let (name, action) = if state == AccountState::Active {
+                ("active", Action::AccountReactivated)
+            } else {
+                ("suspended", Action::AccountSuspended)
+            };
+            transaction.execute(
+                "UPDATE main.account SET state=?2, updated=?3 WHERE uuid=?1",
+                (id, name, now),
+            )?;
+            audit::append(transaction, now, Some(self.actor), account.id, action)?;
+        }
+        if let Some(role) = change.role.filter(|role| *role != account.role) {
+            let name = match role {
+                Role::Owner => "owner",
+                Role::Admin => "admin",
+                Role::Member => "member",
+            };
+            transaction.execute(
+                "UPDATE main.account SET role=?2, updated=?3 WHERE uuid=?1",
+                (id, name, now),
+            )?;
+            let action = Action::RoleChanged(role);
+            audit::append(transaction, now, Some(self.actor), account.id, action)?;
+        }
+        Ok(Ok(()))
+    }
+
+    /// The table of SCR-073, change 2, and the refusals of change 3 in their order. Nobody changes the own role or
+    /// state, so an active owner is always left. `caller` is an owner or an administrator.
+    fn judge(&self, caller: Role, account: &Account, change: Change) -> Result<(), Refusal> {
+        let reached = match caller {
+            Role::Owner => account.id != self.actor,
+            _ => account.role == Role::Member && matches!(change.role, None | Some(Role::Member)),
+        };
+        if !reached {
+            return Err(Refusal::Forbidden);
+        }
+        // From one of the two states to one of the two.
+        if change
+            .state
+            .is_some_and(|state| !(open(state) && open(account.state)))
+        {
+            return Err(Refusal::State);
+        }
+        if change.role.is_some() && !open(account.state) {
+            return Err(Refusal::Role);
+        }
+        Ok(())
+    }
+}
+
+/// Around one entry of a call, inside its transaction.
+const SAVE: &str = "SAVEPOINT entry";
+const KEEP: &str = "RELEASE entry";
+const UNDO: &str = "ROLLBACK TO entry; RELEASE entry";
+
+/// Whether administration may change the account.
+fn open(state: AccountState) -> bool {
+    matches!(state, AccountState::Active | AccountState::Suspended)
+}
+
+/// The account, without its pending limit.
+fn find(conn: &Connection, id: AccountId) -> Result<Option<Account>, SystemError> {
+    let mut statement = conn.prepare(
+        "SELECT login, role, state, quota_bytes, updated FROM main.account WHERE uuid=?1",
+    )?;
+    let mut rows = statement.query([id.0])?;
+    let Some(row) = rows.next()? else {
+        return Ok(None);
+    };
+    Ok(Some(Account {
+        id,
+        login: row.get(0)?,
+        role: role(row.get_ref(1)?)?,
+        state: state(row.get_ref(2)?)?,
+        quota: QuotaLimit::new(row.get(3)?).ok_or(SystemError::DamagedRow)?,
+        quota_pending: None,
+        updated: row.get(4)?,
+    }))
+}
+
+/// The newest pending limit of each account that has one. A damaged order is none; [`SystemDb::damaged`] counts it.
+fn pending_limits(conn: &Connection) -> Result<HashMap<[u8; 16], QuotaLimit>, SystemError> {
+    // shortcut: it reads the whole table, as the replay does; an index needs an SCR.
+    let mut statement = conn.prepare(
+        "SELECT id, account_uuid, kind, payload FROM main.intent WHERE state='pending' ORDER BY id",
+    )?;
+    let mut rows = statement.query([])?;
+    let mut found = HashMap::new();
+    while let Some(row) = rows.next()? {
+        if let Some((AccountId(id), Order::QuotaLimit { limit, .. })) = intent::decode(row)? {
+            found.insert(id, limit);
+        }
+    }
+    Ok(found)
+}
+
+/// Reads `seq`, `actor`, `action`, `target` and `entry`. None if the row is damaged.
+fn entry(row: &Row<'_>) -> rusqlite::Result<Option<Entry>> {
+    let seq = row.get(0)?;
+    let columns = [row.get_ref(1)?, row.get_ref(2)?, row.get_ref(3)?];
+    let ValueRef::Blob(entry) = row.get_ref(4)? else {
+        return Ok(None);
+    };
+    Ok((|| {
+        let repeated = audit::repeated(entry, &mut Budget::new(audit::LONGEST))?;
+        (repeated == columns).then_some(())?;
+        let [actor, _, target] = repeated;
+        let (at, number, detail) = (
+            entry.get(1..)?.first_chunk()?,
+            *entry.get(9)?,
+            entry.get(44..)?,
+        );
+        let quota = match number {
+            4 => Some(QuotaLimit::new(i64::from_be_bytes(
+                detail.try_into().ok()?,
+            ))?),
+            _ => None,
+        };
+        Some(Entry {
+            seq,
+            at: i64::from_be_bytes(*at),
+            actor: account(actor).ok(),
+            action: audit::name(number, detail)?,
+            account: account(target).ok()?,
+            role: match (number, detail) {
+                (3, [1]) => Some(Role::Member),
+                (3, [2]) => Some(Role::Admin),
+                (3, [3]) => Some(Role::Owner),
+                _ => None,
+            },
+            quota,
+        })
+    })())
 }

@@ -60,6 +60,10 @@ fn bytes(dir: &Dir) -> Vec<(PathBuf, Vec<u8>)> {
     files
 }
 
+fn unchanged(dir: &Dir, before: &[(PathBuf, Vec<u8>)]) {
+    assert!(bytes(dir) == before, "a file changed");
+}
+
 fn put(db: &SystemDb, AccountId(id): AccountId, column: &str, value: impl rusqlite::ToSql) {
     let sql = format!("UPDATE account SET {column}=?2 WHERE uuid=?1");
     let changed = lock(&db.writer)
@@ -89,8 +93,11 @@ fn stored(db: &SystemDb, AccountId(id): AccountId) -> (String, String, i64, i64)
         .unwrap()
 }
 
-/// Actor, action, target and detail of each entry, the oldest first.
-fn log(db: &SystemDb) -> Vec<(Option<Vec<u8>>, String, Vec<u8>, Vec<u8>)> {
+/// Actor, action, target and detail of an entry.
+type Told = (Option<Vec<u8>>, String, Vec<u8>, Vec<u8>);
+
+/// Each entry, the oldest first.
+fn log(db: &SystemDb) -> Vec<Told> {
     assert!(matches!(db.check_chain(), Ok(Chain::Whole(_))));
     lock(&db.writer)
         .prepare("SELECT actor, action, target, substr(entry,45) FROM audit ORDER BY seq")
@@ -106,7 +113,7 @@ fn told(
     action: &str,
     AccountId(target): AccountId,
     detail: &[u8],
-) -> (Option<Vec<u8>>, String, Vec<u8>, Vec<u8>) {
+) -> Told {
     (Some(by.into()), action.into(), target.into(), detail.into())
 }
 
@@ -138,134 +145,182 @@ const OUTSIDE: [(AccountId, DeviceId); 6] = [
     (ANNA, ANNAS_OTHER),
 ];
 
-/// SCR-073, change 2: whom an owner and an administrator reach with `Account/set`. The limit of an own account is the
-/// one exception. The targets are the caller, a member, another administrator, another owner, and nobody.
-#[test]
-fn inv_11_who_may_change_whom() {
-    const NO: Result<(), Refusal> = Err(Refusal::Forbidden);
-    const GONE: Result<(), Refusal> = Err(Refusal::NotFound);
+type Outcome = Result<(), Refusal>;
+const NO: Outcome = Err(Refusal::Forbidden);
+const GONE: Outcome = Err(Refusal::NotFound);
+
+/// An account, its role, and what comes of a call on it while its state is no hindrance.
+type Target = (AccountId, &'static str, Outcome);
+
+/// SCR-073, change 2: whom an owner and an administrator reach with `Account/set`. The targets are the caller, a
+/// member, another administrator, another owner, and nobody.
+const REACH: [(AccountId, DeviceId, [Target; 5]); 2] = [
+    (
+        ANNA,
+        ANNAS,
+        [
+            (ANNA, "owner", NO),
+            (BEN, "member", Ok(())),
+            (CARA, "admin", Ok(())),
+            (DORA, "owner", Ok(())),
+            (NOBODY, "", GONE),
+        ],
+    ),
+    (
+        CARA,
+        CARAS,
+        [
+            (CARA, "admin", NO),
+            (BEN, "member", Ok(())),
+            (EDDA, "admin", NO),
+            (DORA, "owner", NO),
+            (NOBODY, "", GONE),
+        ],
+    ),
+];
+
+/// One of the calls of the matrix: who calls, and what the target is before it.
+struct Case<'a> {
+    dir: &'a Dir,
+    db: &'a SystemDb,
+    actor: AccountId,
+    device: DeviceId,
+    target: AccountId,
+    role: &'static str,
+    state: AccountState,
+    reached: Outcome,
+}
+
+impl Case<'_> {
+    /// Whether the state lets administration change the account.
+    fn open(&self) -> bool {
+        matches!(self.state, AccountState::Active | AccountState::Suspended)
+    }
+
+    /// Makes the call on the target as the case says. A refused one changes no byte and is not told.
+    fn check(&self, expected: Outcome, call: impl FnOnce(&AdminScope<'_>) -> Outcome) {
+        lock(&self.db.writer)
+            .execute_batch("DELETE FROM intent; DELETE FROM audit")
+            .unwrap();
+        if self.target != NOBODY {
+            put(self.db, self.target, "role", self.role);
+            put(self.db, self.target, "state", text(self.state));
+            put(self.db, self.target, "quota_bytes", 1);
+        }
+        let before = bytes(self.dir);
+        let found = call(&AdminScope::new(self.db, self.actor, self.device));
+        let at = format!("{} {:?}", self.role, self.state);
+        assert_eq!(found, expected, "{at}");
+        if expected.is_err() {
+            unchanged(self.dir, &before);
+            assert_eq!(audit::entries(self.db), 0, "{at}");
+        }
+    }
+}
+
+/// Each actor of [`REACH`] with each target in each state.
+fn each_case(check: impl Fn(&Case<'_>)) {
     let dir = Dir::new();
     let db = people(&dir);
-    for (actor, device, targets, reached, own_limit, may_grant) in [
-        (
-            ANNA,
-            ANNAS,
-            [ANNA, BEN, CARA, DORA, NOBODY],
-            [NO, Ok(()), Ok(()), Ok(()), GONE],
-            Ok(()),
-            true,
-        ),
-        (
-            CARA,
-            CARAS,
-            [CARA, BEN, EDDA, DORA, NOBODY],
-            [NO, Ok(()), NO, NO, GONE],
-            NO,
-            false,
-        ),
-    ] {
-        let scope = AdminScope::new(&db, actor, device);
-        for (at, (target, reached)) in targets.into_iter().zip(reached).enumerate() {
+    for (actor, device, targets) in REACH {
+        for (target, role, reached) in targets {
             for state in STATES {
                 // The caller is active, and nobody has no state.
                 let fixed = target == actor || target == NOBODY;
                 if fixed && state != AccountState::Active {
                     continue;
                 }
-                let role = ["owner", "member", "admin", "owner", ""][at];
-                let role = if target == CARA { "admin" } else { role };
-                let open = matches!(state, AccountState::Active | AccountState::Suspended);
-                let change = Change {
-                    account: target,
-                    ..NOTHING
-                };
-                let reset = || {
-                    let conn = lock(&db.writer);
-                    conn.execute_batch("DELETE FROM intent; DELETE FROM audit")
-                        .unwrap();
-                    drop(conn);
-                    if target != NOBODY {
-                        put(&db, target, "role", role);
-                        put(&db, target, "state", text(state));
-                        put(&db, target, "quota_bytes", 1);
-                        put(&db, target, "updated", 1);
-                    }
-                };
-                let compare = |what: &str, expected: Result<(), Refusal>, got, before: &[_]| {
-                    assert_eq!(got, expected, "{what}, target {at}, {state:?}");
-                    if expected.is_err() {
-                        assert!(bytes(&dir) == before, "{what}, target {at}, {state:?}");
-                        assert_eq!(audit::entries(&db), 0);
-                    }
-                };
-
-                for wanted in STATES {
-                    reset();
-                    let settable = matches!(wanted, AccountState::Active | AccountState::Suspended);
-                    let refused = Err(Refusal::State);
-                    let expected = reached.and(if open && settable { Ok(()) } else { refused });
-                    let before = bytes(&dir);
-                    let got = set(
-                        &scope,
-                        Change {
-                            state: Some(wanted),
-                            ..change
-                        },
-                    )
-                    .unwrap();
-                    compare("state", expected, got, &before);
-                    if expected.is_ok() {
-                        assert_eq!(stored(&db, target).1, text(wanted));
-                        assert_eq!(audit::entries(&db), i64::from(state != wanted));
-                    }
-                }
-                for (wanted, name) in [
-                    (Role::Owner, "owner"),
-                    (Role::Admin, "admin"),
-                    (Role::Member, "member"),
-                ] {
-                    reset();
-                    let granted = if may_grant || wanted == Role::Member {
-                        Ok(())
-                    } else {
-                        NO
-                    };
-                    let refused = Err(Refusal::Role);
-                    let expected = reached
-                        .and(granted)
-                        .and(if open { Ok(()) } else { refused });
-                    let before = bytes(&dir);
-                    let got = set(
-                        &scope,
-                        Change {
-                            role: Some(wanted),
-                            ..change
-                        },
-                    )
-                    .unwrap();
-                    compare("role", expected, got, &before);
-                    if expected.is_ok() {
-                        assert_eq!(stored(&db, target).0, name);
-                        assert_eq!(audit::entries(&db), i64::from(role != name));
-                    }
-                }
-                reset();
-                let reached = if target == actor { own_limit } else { reached };
-                let expected = reached.and(if open { Ok(()) } else { Err(Refusal::Limit) });
-                let before = bytes(&dir);
-                let got = scope.order_limit(target, limit(7), 8, |_, _| Applied::Done);
-                let got = got
-                    .unwrap()
-                    .map(|applied| assert_eq!(applied, Applied::Done));
-                compare("limit", expected, got, &before);
-                assert_eq!(states(&db).len(), usize::from(expected.is_ok()));
-                if expected.is_ok() {
-                    assert_eq!(stored(&db, target).2, 7);
-                    assert_eq!(audit::entries(&db), 1);
-                }
+                check(&Case {
+                    dir: &dir,
+                    db: &db,
+                    actor,
+                    device,
+                    target,
+                    role,
+                    state,
+                    reached,
+                });
             }
         }
     }
+}
+
+#[test]
+fn inv_11_who_may_set_whose_state_and_role() {
+    each_case(|case| {
+        let change = Change {
+            account: case.target,
+            ..NOTHING
+        };
+        for wanted in STATES {
+            let settable = matches!(wanted, AccountState::Active | AccountState::Suspended);
+            let refused = Err(Refusal::State);
+            let allowed = if case.open() && settable {
+                Ok(())
+            } else {
+                refused
+            };
+            let expected = case.reached.and(allowed);
+            let state = Some(wanted);
+            case.check(expected, |scope| {
+                set(scope, Change { state, ..change }).unwrap()
+            });
+            if expected.is_ok() {
+                assert_eq!(stored(case.db, case.target).1, text(wanted));
+                let told = i64::from(case.state != wanted);
+                assert_eq!(audit::entries(case.db), told);
+            }
+        }
+        for (wanted, name) in [
+            (Role::Owner, "owner"),
+            (Role::Admin, "admin"),
+            (Role::Member, "member"),
+        ] {
+            // Only an owner grants more than `member`.
+            let granted = if case.actor == ANNA || wanted == Role::Member {
+                Ok(())
+            } else {
+                NO
+            };
+            let refused = Err(Refusal::Role);
+            let allowed = if case.open() { Ok(()) } else { refused };
+            let expected = case.reached.and(granted).and(allowed);
+            let role = Some(wanted);
+            case.check(expected, |scope| {
+                set(scope, Change { role, ..change }).unwrap()
+            });
+            if expected.is_ok() {
+                assert_eq!(stored(case.db, case.target).0, name);
+                let told = i64::from(case.role != name);
+                assert_eq!(audit::entries(case.db), told);
+            }
+        }
+    });
+}
+
+/// The same reach, with one exception: an owner may change the own limit.
+#[test]
+fn inv_11_who_may_order_whose_limit() {
+    each_case(|case| {
+        let reached = if case.target == ANNA {
+            Ok(())
+        } else {
+            case.reached
+        };
+        let refused = Err(Refusal::Limit);
+        let expected = reached.and(if case.open() { Ok(()) } else { refused });
+        case.check(expected, |scope| {
+            let ordered = scope.order_limit(case.target, limit(7), 8, |_, _| Applied::Done);
+            ordered
+                .unwrap()
+                .map(|applied| assert_eq!(applied, Applied::Done))
+        });
+        assert_eq!(states(case.db).len(), usize::from(expected.is_ok()));
+        if expected.is_ok() {
+            assert_eq!(stored(case.db, case.target).2, 7);
+            assert_eq!(audit::entries(case.db), 1);
+        }
+    });
 }
 
 #[test]
@@ -295,7 +350,7 @@ fn inv_4_who_may_call_nothing_changes_nothing() {
             assert_eq!(ordered, Err(AdminError::Forbidden), "{at}");
         }
     }
-    assert!(bytes(&dir) == before);
+    unchanged(&dir, &before);
 }
 
 /// `Account/get`, `Account/query`, `AuditLog/query` and `Domain/get` of the table: a member sees the own account.
@@ -514,7 +569,7 @@ fn what_changes_nothing_is_not_told_and_writes_nothing() {
     }
     let same = scope.order_limit(BEN, limit(1), 8, |_, _| unreachable!());
     assert_eq!(same, Ok(Ok(Applied::Done)));
-    assert!(bytes(&dir) == before);
+    unchanged(&dir, &before);
 
     // With another limit on its way, the one in force is an order like any other.
     for (bytes, answer) in [(9, Applied::Later), (1, Applied::Later)] {
@@ -571,7 +626,8 @@ fn an_answer_that_fails_changes_nothing() {
         scope.set_accounts(&[change], 8, |_| panic!("the answer"))
     }));
     assert!(panicked.is_err());
-    assert!(bytes(&dir) == before && rows(&db) == rows_before);
+    unchanged(&dir, &before);
+    assert_eq!(rows(&db), rows_before);
     assert_eq!(audit::entries(&db), 0);
     assert_eq!(set(&scope, change), Ok(Ok(())));
 }
@@ -643,7 +699,7 @@ fn what_changed_since_the_door_is_seen() {
         assert_eq!(set(&scope, change), Err(AdminError::Forbidden), "{how}");
         let ordered = scope.order_limit(BEN, limit(7), 8, |_, _| unreachable!());
         assert_eq!(ordered, Err(AdminError::Forbidden), "{how}");
-        assert!(bytes(&dir) == before, "{how}");
+        unchanged(&dir, &before);
     }
 }
 
@@ -706,7 +762,7 @@ fn a_damaged_chain_stops_an_administrator() {
         assert_eq!(failed, Err(damaged), "{sql}");
         let ordered = scope.order_limit(BEN, limit(7), 8, |_, _| unreachable!());
         assert_eq!(ordered, Err(damaged), "{sql}");
-        assert!(bytes(&dir) == before, "{sql}");
+        unchanged(&dir, &before);
     }
 }
 
@@ -749,7 +805,7 @@ fn inv_7_a_damaged_row_is_not_acted_on_and_no_error_shows_it() {
             let shown = format!("{error} {error:?}");
             assert!(!shown.contains("canary"), "{shown}");
         }
-        assert!(bytes(&dir) == before);
+        unchanged(&dir, &before);
     }
     for error in [AdminError::Forbidden, AdminError::NoAnswer] {
         assert_ne!(error.to_string(), "");
@@ -780,13 +836,7 @@ fn with_log(dir: &Dir) -> SystemDb {
     change(BEN, None, Some(AccountState::Active));
     let done = scope.order_limit(BEN, limit(7), 9, |_, _| Applied::Done);
     assert_eq!(done, Ok(Ok(Applied::Done)));
-    assert_eq!(
-        revoke(
-            &db,
-            DeviceId([1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 3])
-        ),
-        Revoked::Now
-    );
+    assert_eq!(revoke(&db, BENS), Revoked::Now);
     assert_eq!(revoke(&db, ANNAS_OTHER), Revoked::Now);
     lock(&db.writer)
         .execute("UPDATE device_index SET revoked=0", [])
@@ -871,17 +921,15 @@ fn the_log_comes_in_pages_with_what_each_entry_tells() {
     assert!(all.unwrap().list[3] == owner);
 
     // The other two roles.
-    for (role, state) in [(Role::Member, None), (Role::Admin, None)] {
+    for role in [Some(Role::Member), Some(Role::Admin)] {
         let scope = AdminScope::new(&db, ANNA, ANNAS);
-        let account = CARA;
-        let role = Some(role);
         let change = Change {
-            account,
+            account: CARA,
             role,
-            state,
+            state: None,
         };
         assert_eq!(set(&scope, change), Ok(Ok(())));
-        assert!(scope.log(None, 1, None).unwrap().list[0].role == role);
+        assert_eq!(scope.log(None, 1, None).unwrap().list[0].role, role);
     }
 
     // No more than 256 at once.

@@ -51,7 +51,7 @@ impl Action {
 }
 
 /// The column `action` for a number and its detail, if this program writes such an entry.
-fn name(number: u8, detail: &[u8]) -> Option<&'static str> {
+pub(super) fn name(number: u8, detail: &[u8]) -> Option<&'static str> {
     match (number, detail.len()) {
         (1, 0) => Some("accountSuspended"),
         (2, 0) => Some("accountReactivated"),

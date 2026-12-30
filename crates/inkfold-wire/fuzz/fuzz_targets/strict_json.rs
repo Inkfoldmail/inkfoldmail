@@ -10,7 +10,8 @@
 use std::collections::BTreeMap;
 
 use inkfold_wire::{
-    AccountGet, AccountGetAnswer, AccountId, AccountQuery, AccountQueryAnswer, AccountSet,
+    AccountGet, AccountGetAnswer, AccountId, AccountOffboard, AccountOffboardAnswer,
+    AdminDeviceRevoke, AdminDeviceRevokeAnswer, AccountQuery, AccountQueryAnswer, AccountSet,
     AccountSetAnswer, AliasGet, AliasGetAnswer, AliasSet, AliasSetAnswer, AnyId, Arguments,
     AuditLogQuery, AuditLogQueryAnswer, BlobId, Budget, Bytes, BytesBetween, Changes, ChangesArgs,
     ClientMessage, CreationId, DeviceGet, DeviceGetAnswer, DeviceId, DeviceRenewCert,
@@ -129,6 +130,10 @@ macro_rules! for_each_form {
         $function::<QuotaGet>($($argument),*);
         $function::<QuotaGetAnswer>($($argument),*);
         $function::<AccountGet>($($argument),*);
+        $function::<AccountOffboard>($($argument),*);
+        $function::<AccountOffboardAnswer>($($argument),*);
+        $function::<AdminDeviceRevoke>($($argument),*);
+        $function::<AdminDeviceRevokeAnswer>($($argument),*);
         $function::<AccountGetAnswer>($($argument),*);
         $function::<AccountQuery>($($argument),*);
         $function::<AccountQueryAnswer>($($argument),*);

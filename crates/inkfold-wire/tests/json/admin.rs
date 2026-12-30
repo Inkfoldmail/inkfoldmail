@@ -4,11 +4,12 @@ use std::fmt::Debug;
 use std::marker::PhantomData;
 
 use inkfold_wire::{
-    AccountGet, AccountGetAnswer, AccountId, AccountObject, AccountPatch, AccountProperty,
-    AccountQuery, AccountQueryAnswer, AccountRole, AccountSet, AccountSetAnswer, AccountState,
-    AccountStateOrder, AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, Budget,
-    DomainGet, DomainGetAnswer, DomainId, DomainObject, DomainProperty, DomainState, Given,
-    Install, SetError, SetErrorName, UnsignedInt, Updated, write,
+    AccountGet, AccountGetAnswer, AccountId, AccountObject, AccountOffboard, AccountOffboardAnswer,
+    AccountPatch, AccountProperty, AccountQuery, AccountQueryAnswer, AccountRole, AccountSet,
+    AccountSetAnswer, AccountState, AccountStateOrder, AdminDeviceRevoke, AdminDeviceRevokeAnswer,
+    AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, Budget, DomainGet,
+    DomainGetAnswer, DomainId, DomainObject, DomainProperty, DomainState, Given, Install, SetError,
+    SetErrorName, UnsignedInt, Updated, write,
 };
 use proptest::collection::{btree_map, vec};
 use proptest::option;
@@ -28,6 +29,8 @@ const INSTALL: Member = ("accountId", Neither, r#""install""#);
 const ID: &str = r#""10111213-1415-1617-1819-1a1b1c1d1e1f""#;
 const IDS: &str = r#"["10111213-1415-1617-1819-1a1b1c1d1e1f"]"#;
 
+const DEVICE: &str = r#""dddab0c5fe1ec70989d926c1d6e988d2""#;
+
 /// A call or its answer comes back byte for byte.
 fn assert_example<T: Serialize + DeserializeOwned>(example: &str) {
     assert_same_text::<(String, T, String)>(example);
@@ -46,6 +49,18 @@ fn the_examples_come_back_byte_for_byte() {
     );
     assert_example::<AccountGetAnswer>(
         r#"["Account/get",{"accountId":"install","list":[{"id":"10111213-1415-1617-1819-1a1b1c1d1e1f","login":"b","role":"member","state":"suspended","quotaBytes":10737418240,"quotaPending":null}],"notFound":[]},"a1"]"#,
+    );
+    assert_example::<AccountOffboard>(
+        r#"["Account/offboard",{"accountId":"install","ids":["10111213-1415-1617-1819-1a1b1c1d1e1f"]},"a2"]"#,
+    );
+    assert_example::<AccountOffboardAnswer>(
+        r#"["Account/offboard",{"accountId":"install","offboarded":["10111213-1415-1617-1819-1a1b1c1d1e1f"],"notOffboarded":{}},"a2"]"#,
+    );
+    assert_example::<AdminDeviceRevoke>(
+        r#"["Device/revoke",{"accountId":"install","ids":["dddab0c5fe1ec70989d926c1d6e988d2"]},"c2"]"#,
+    );
+    assert_example::<AdminDeviceRevokeAnswer>(
+        r#"["Device/revoke",{"accountId":"install","revoked":["dddab0c5fe1ec70989d926c1d6e988d2"],"notRevoked":{}},"c2"]"#,
     );
     assert_example::<AuditLogQuery>(
         r#"["AuditLog/query",{"accountId":"install","before":null,"limit":1},"a3"]"#,
@@ -173,6 +188,34 @@ fn a_query_of_accounts() {
         ("ids", Neither, IDS),
         ("total", Neither, "4"),
     ]);
+}
+
+/// 1 to 16 ids, `install` and nothing else.
+#[test]
+fn a_revocation_and_an_offboarding() {
+    const DEVICES: &str = r#"["dddab0c5fe1ec70989d926c1d6e988d2"]"#;
+    assert_members::<AdminDeviceRevoke>(&[INSTALL, ("ids", Neither, DEVICES)]);
+    assert_members::<AccountOffboard>(&[INSTALL, ("ids", Neither, IDS)]);
+    assert_members::<AdminDeviceRevokeAnswer>(&[
+        INSTALL,
+        ("revoked", Neither, DEVICES),
+        ("notRevoked", Neither, "{}"),
+    ]);
+    assert_members::<AccountOffboardAnswer>(&[
+        INSTALL,
+        ("offboarded", Neither, IDS),
+        ("notOffboarded", Neither, "{}"),
+    ]);
+    let call = |id: &str, count| {
+        let ids = vec![id; count].join(",");
+        format!(r#"{{"accountId":"install","ids":[{ids}]}}"#)
+    };
+    for count in [1, 16] {
+        assert_same_text::<AdminDeviceRevoke>(&call(DEVICE, count));
+        assert_same_text::<AccountOffboard>(&call(ID, count));
+    }
+    assert_refused::<AdminDeviceRevoke>(&[&call(DEVICE, 0), &call(DEVICE, 17)]);
+    assert_refused::<AccountOffboard>(&[&call(ID, 0), &call(ID, 17)]);
 }
 
 #[test]

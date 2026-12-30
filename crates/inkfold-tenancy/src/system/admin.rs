@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::fmt;
 
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, Row, Transaction, TransactionBehavior};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
 use super::audit::{self, Action};
 use super::budget::Budget;
@@ -341,6 +341,101 @@ impl<'a> AdminScope<'a> {
         Ok(())
     }
 
+    /// Revokes devices of other accounts, all in one transaction with an entry for each. It may take the last device
+    /// of an account. An id that nobody has, and one of an account out of the caller's reach (the own one among them),
+    /// are both [`Refusal::NotFound`]. A device that is revoked already is `Ok`, and has no entry.
+    ///
+    /// `answer` is as that of [`Self::set_accounts`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_accounts`].
+    pub fn revoke_devices(
+        &self,
+        ids: &[DeviceId],
+        now: i64,
+        answer: impl FnOnce(&[Result<(), Refusal>]) -> bool,
+    ) -> Result<(), AdminError> {
+        let mut writer = lock(&self.db.writer);
+        let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+        let caller = self.administrator(&transaction)?;
+        let mut outcomes = Vec::with_capacity(ids.len());
+        for id in ids {
+            outcomes.push(self.revoke_device(&transaction, caller, *id, now)?);
+        }
+        if !answer(&outcomes) {
+            return Err(AdminError::NoAnswer);
+        }
+        transaction.commit()?;
+        Ok(())
+    }
+
+    /// Begins to offboard one account, in one transaction: `active` or `suspended` becomes `offboarding`, every
+    /// device is revoked, every address is `killed`, and one entry tells of it. The mailbox is not touched, a limit
+    /// that waits stays ordered, and there is no way back.
+    ///
+    /// `answer` gets what became of it before the commit, as in [`Self::set_accounts`].
+    ///
+    /// # Errors
+    ///
+    /// As [`Self::set_accounts`].
+    pub fn offboard(
+        &self,
+        target: AccountId,
+        now: i64,
+        answer: impl FnOnce(Result<(), Refusal>) -> bool,
+    ) -> Result<(), AdminError> {
+        self.offboard_in_steps(target, now, answer, &mut || {})
+    }
+
+    /// `step` is called between the steps, for the crash test.
+    pub(super) fn offboard_in_steps(
+        &self,
+        target: AccountId,
+        now: i64,
+        answer: impl FnOnce(Result<(), Refusal>) -> bool,
+        step: &mut dyn FnMut(),
+    ) -> Result<(), AdminError> {
+        let mut writer = lock(&self.db.writer);
+        let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+        let caller = self.administrator(&transaction)?;
+        step();
+        let outcome = match find(&transaction, target)? {
+            None => Err(Refusal::NotFound),
+            Some(account) if !self.in_reach(caller, &account) => Err(Refusal::Forbidden),
+            Some(account) if !open(account.state) => Err(Refusal::State),
+            Some(_) => Ok(()),
+        };
+        if outcome.is_ok() {
+            let AccountId(id) = target;
+            transaction.execute(
+                "UPDATE main.account SET state='offboarding', updated=?2 WHERE uuid=?1",
+                (id, now),
+            )?;
+            step();
+            transaction.execute(
+                "UPDATE main.device_index SET revoked=1 WHERE account_uuid=?1",
+                [id],
+            )?;
+            step();
+            transaction.execute(
+                "UPDATE main.address SET state='killed' WHERE account_uuid=?1",
+                [id],
+            )?;
+            step();
+            let action = Action::OffboardingStarted;
+            audit::append(&transaction, now, Some(self.actor), target, action)?;
+            step();
+        }
+        if !answer(outcome) {
+            return Err(AdminError::NoAnswer);
+        }
+        step();
+        transaction.commit()?;
+        step();
+        Ok(())
+    }
+
     /// Orders a limit and tries it once. The order is on disk before `apply` is called, which sets the limit in the
     /// store; no lock is held meanwhile. [`Applied::Later`] means that the order is taken and
     /// [`SystemDb::run_intents`] goes on with it: `apply` said so, or an older order of the account waits, and then
@@ -437,6 +532,48 @@ impl<'a> AdminScope<'a> {
         }
     }
 
+    /// Whether an owner or an administrator may act on the account (SCR-073, change 2).
+    fn in_reach(&self, caller: Role, account: &Account) -> bool {
+        match caller {
+            Role::Owner => account.id != self.actor,
+            _ => account.role == Role::Member,
+        }
+    }
+
+    /// Revokes one device and tells of it, or says why not.
+    fn revoke_device(
+        &self,
+        transaction: &Transaction<'_>,
+        caller: Role,
+        DeviceId(id): DeviceId,
+        now: i64,
+    ) -> Result<Result<(), Refusal>, SystemError> {
+        let found = transaction
+            .query_row(
+                "SELECT account_uuid, revoked IS NOT 0 FROM main.device_index WHERE device_id=?1",
+                [id],
+                |row| Ok((account(row.get_ref(0)?), row.get::<_, bool>(1)?)),
+            )
+            .optional()?;
+        let Some((owner, revoked)) = found else {
+            return Ok(Err(Refusal::NotFound));
+        };
+        // A device without its account is damage.
+        let owner = find(transaction, owner?)?.ok_or(SystemError::DamagedRow)?;
+        if !self.in_reach(caller, &owner) {
+            return Ok(Err(Refusal::NotFound));
+        }
+        if !revoked {
+            transaction.execute(
+                "UPDATE main.device_index SET revoked=1 WHERE device_id=?1",
+                [id],
+            )?;
+            let action = Action::DeviceRevoked(DeviceId(id));
+            audit::append(transaction, now, Some(self.actor), owner.id, action)?;
+        }
+        Ok(Ok(()))
+    }
+
     fn sees(&self, caller: Role, account: AccountId) -> bool {
         caller != Role::Member || account == self.actor
     }
@@ -487,11 +624,8 @@ impl<'a> AdminScope<'a> {
     /// The table of SCR-073, change 2, and the refusals of change 3 in their order. Nobody changes the own role or
     /// state, so an active owner is always left. `caller` is an owner or an administrator.
     fn judge(&self, caller: Role, account: &Account, change: Change) -> Result<(), Refusal> {
-        let reached = match caller {
-            Role::Owner => account.id != self.actor,
-            _ => account.role == Role::Member && matches!(change.role, None | Some(Role::Member)),
-        };
-        if !reached {
+        let grants = caller == Role::Owner || matches!(change.role, None | Some(Role::Member));
+        if !(self.in_reach(caller, account) && grants) {
             return Err(Refusal::Forbidden);
         }
         // From one of the two states to one of the two.

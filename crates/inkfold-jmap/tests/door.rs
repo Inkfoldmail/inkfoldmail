@@ -447,7 +447,9 @@ impl Handlers for Install {
         let (name, account) = (call.name().to_owned(), call.account().to_owned());
         self.administered
             .push((name, account, call.role(), call.objects()));
-        let writes = call.name().ends_with("/set") || call.name().ends_with("/revoke");
+        let writes = ["/set", "/revoke", "/offboard"]
+            .iter()
+            .any(|verb| call.name().ends_with(verb));
         if writes && call.role() == Role::Member {
             return Err(MethodErrorType::Forbidden);
         }
@@ -601,6 +603,7 @@ fn the_number_of_objects_is_handed_to_administration() {
     const SET: &str = "Account/set";
     const GET: &str = "Account/get";
     const REVOKE: &str = "Device/revoke";
+    const OFFBOARD: &str = "Account/offboard";
     let member = registered("m1", Role::Member);
     let owner = registered("o1", Role::Owner);
     let ids = |count| format!(r#","ids":[{}]"#, list(count));
@@ -616,9 +619,12 @@ fn the_number_of_objects_is_handed_to_administration() {
         (owner, GET, ids(257), 257, too_large.clone()),
         (owner, GET, ids(256), 256, administered(GET)),
         (member, REVOKE, ids(257), 257, error("forbidden")),
-        (owner, REVOKE, ids(257), 257, too_large),
+        (owner, REVOKE, ids(257), 257, too_large.clone()),
+        (member, OFFBOARD, ids(257), 257, error("forbidden")),
+        (owner, OFFBOARD, ids(257), 257, too_large),
+        (owner, OFFBOARD, ids(256), 256, administered(OFFBOARD)),
     ] {
-        let mut install = Install::new(&[SET, GET, REVOKE]);
+        let mut install = Install::new(&[SET, GET, REVOKE, OFFBOARD]);
         let call = call(name, Some("install"), &more);
         let answer = ask_install(caller, &[ADMIN], call, &mut install);
         assert_eq!(answer, expected, "{name}, {count}");

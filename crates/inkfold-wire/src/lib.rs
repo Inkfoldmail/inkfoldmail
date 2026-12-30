@@ -133,8 +133,9 @@ pub use ids::{
 };
 pub use integers::{Between, Int, UnsignedInt};
 pub use jmap::{
-    AccountGet, AccountGetAnswer, AccountObject, AccountPatch, AccountProperty, AccountQuery,
-    AccountQueryAnswer, AccountRole, AccountSet, AccountSetAnswer, AccountState, AccountStateOrder,
+    AccountGet, AccountGetAnswer, AccountObject, AccountOffboard, AccountOffboardAnswer,
+    AccountPatch, AccountProperty, AccountQuery, AccountQueryAnswer, AccountRole, AccountSet,
+    AccountSetAnswer, AccountState, AccountStateOrder, AdminDeviceRevoke, AdminDeviceRevokeAnswer,
     AliasGet, AliasGetAnswer, AliasId, AliasObject, AliasPatch, AliasProperty, AliasSet,
     AliasSetAnswer, AliasState, AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer,
     Cancel, Changes, ChangesArgs, DeviceGet, DeviceGetAnswer, DeviceObject, DevicePatch,

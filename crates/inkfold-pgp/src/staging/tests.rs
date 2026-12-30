@@ -1,6 +1,9 @@
 use super::*;
 
+use std::cell::Cell;
 use std::fmt::Write as _;
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::time::Duration;
 
 use proptest::prelude::*;
 use sha2::{Digest, Sha256};
@@ -22,14 +25,48 @@ fn fixed() -> StagingWriter {
     StagingWriter::with(key, salt).unwrap()
 }
 
-fn stage_with(writer: StagingWriter, pieces: &[&[u8]]) -> (Vec<u8>, StagedMessage) {
-    let mut staged = Vec::new();
-    let mut writer = writer;
-    for piece in pieces {
-        writer = writer.write(piece, &mut staged).unwrap();
+/// Runs `work`, which calls the writer or the reader on `input` bytes, and fails if it does not end.
+/// A loop without end stands inside one call, so no count of the calls would see it: the limit is a
+/// time, worked out from the input's length. The thread of a call that did not end is left behind.
+fn limited<T: Send + 'static>(input: usize, work: impl FnOnce() -> T + Send + 'static) -> T {
+    thread_local!(static STUCK: Cell<bool> = const { Cell::new(false) });
+    // So that a proptest does not wait again for each step of its shrinking.
+    assert!(!STUCK.get(), "an earlier call had no end");
+    let limit = Duration::from_secs(30) + Duration::from_micros(2 * input as u64);
+    let (done, waits) = mpsc::channel();
+    let worker = std::thread::spawn(move || done.send(work()));
+    match waits.recv_timeout(limit) {
+        Ok(value) => value,
+        Err(RecvTimeoutError::Disconnected) => {
+            std::panic::resume_unwind(worker.join().unwrap_err())
+        }
+        Err(RecvTimeoutError::Timeout) => {
+            STUCK.set(true);
+            panic!("no end within {limit:?} for {input} bytes");
+        }
     }
-    let message = writer.finish(&mut staged).unwrap();
-    (staged, message)
+}
+
+/// A second value for the same message, for a thread to own.
+fn copy(message: &StagedMessage) -> StagedMessage {
+    StagedMessage {
+        key: message.key.clone(),
+        salt: message.salt.clone(),
+        length: message.length,
+    }
+}
+
+fn stage_with(writer: StagingWriter, pieces: &[&[u8]]) -> (Vec<u8>, StagedMessage) {
+    let pieces: Vec<Vec<u8>> = pieces.iter().map(|piece| piece.to_vec()).collect();
+    limited(pieces.iter().map(Vec::len).sum(), move || {
+        let mut staged = Vec::new();
+        let mut writer = writer;
+        for piece in &pieces {
+            writer = writer.write(piece, &mut staged).unwrap();
+        }
+        let message = writer.finish(&mut staged).unwrap();
+        (staged, message)
+    })
 }
 
 fn stage(text: &[u8]) -> (Vec<u8>, StagedMessage) {
@@ -44,18 +81,28 @@ fn budget(bytes: u64) -> Budget {
     }
 }
 
-/// One read in pieces of `size`: what it gave, and how it ended.
+/// One read of the pieces: what it gave, and how it ended.
+fn read_pieces(message: &StagedMessage, pieces: &[&[u8]]) -> (Vec<u8>, Result<(), Error>) {
+    let message = copy(message);
+    let pieces: Vec<Vec<u8>> = pieces.iter().map(|piece| piece.to_vec()).collect();
+    let length = pieces.iter().map(Vec::len).sum();
+    limited(length, move || {
+        let mut text = Zeroizing::new(Vec::new());
+        let mut reader = message.reader();
+        let mut budget = budget(length as u64);
+        for piece in &pieces {
+            reader = match reader.read(piece, &mut text, &mut budget) {
+                Ok(reader) => reader,
+                Err(error) => return (text.to_vec(), Err(error)),
+            };
+        }
+        (text.to_vec(), reader.finish())
+    })
+}
+
+/// One read in pieces of `size`.
 fn read(message: &StagedMessage, staged: &[u8], size: usize) -> (Vec<u8>, Result<(), Error>) {
-    let mut text = Zeroizing::new(Vec::new());
-    let mut reader = message.reader();
-    let mut budget = budget(staged.len() as u64);
-    for piece in staged.chunks(size) {
-        reader = match reader.read(piece, &mut text, &mut budget) {
-            Ok(reader) => reader,
-            Err(error) => return (text.to_vec(), Err(error)),
-        };
-    }
-    (text.to_vec(), reader.finish())
+    read_pieces(message, &staged.chunks(size).collect::<Vec<_>>())
 }
 
 /// A text that has a different byte in each place of a chunk and of its neighbour.
@@ -116,7 +163,8 @@ fn the_staged_bytes_are_those_of_a_second_implementation() {
 /// Test 2: the files that a stock reader opens. `STOCK_DIR=<dir> cargo test -p inkfold-pgp -- --ignored`
 /// writes, for each length, the text, and two whole `OpenPGP` messages: the packet header, the version
 /// and algorithm bytes and the salt in front of the staged bytes, of the text and of a literal packet
-/// that holds it. The session key is `00 01 … 1f`.
+/// that holds it. The session key is `00 01 … 1f`: a published key, for test files only. Under it the
+/// literal packets of 65,524 and 131,060 bytes of text end exactly on a chunk.
 #[test]
 #[ignore = "writes the files for test 2 of card T06b"]
 fn writes_the_files_for_a_stock_reader() {
@@ -129,7 +177,7 @@ fn writes_the_files_for_a_stock_reader() {
         packet.extend_from_slice(body);
         packet
     };
-    for length in [1, 65_535, 65_536, 65_537, MAX] {
+    for length in [1, 65_524, 65_535, 65_536, 65_537, 131_060, MAX] {
         let text = vec![b'a'; length];
         // Binary format, no file name, no date.
         let mut literal = vec![b'b', 0, 0, 0, 0, 0];
@@ -206,14 +254,26 @@ proptest! {
         let (staged, message) = stage_with(fixed(), &cut(&text, &writes));
         prop_assert_eq!(&staged, &whole);
 
-        let mut back = Zeroizing::new(Vec::new());
-        let mut budget = budget(staged.len() as u64);
-        let mut reader = message.reader();
-        for piece in cut(&staged, &reads) {
-            reader = reader.read(piece, &mut back, &mut budget).unwrap();
+        let (back, end) = read_pieces(&message, &cut(&staged, &reads));
+        prop_assert_eq!(end, Ok(()));
+        prop_assert_eq!(&back, &text);
+    }
+}
+
+#[test]
+fn a_staged_length_of_whole_sealed_chunks_is_read_and_checked() {
+    for (length, chunks) in [(65_520, 1), (131_056, 2), (196_592, 3)] {
+        let text = varied(length);
+        let (staged, message) = stage(&text);
+        assert_eq!(staged.len(), chunks * SEALED, "{length}");
+        for size in [1000, SEALED, staged.len()] {
+            assert_eq!(read(&message, &staged, size), (text.clone(), Ok(())));
+            let mut changed = staged.clone();
+            changed[staged.len() - 1] ^= 1;
+            assert_eq!(read(&message, &changed, size).1, Err(Error::Damaged));
+            let cut = &staged[..staged.len() - TAG];
+            assert_eq!(read(&message, cut, size).1, Err(Error::Damaged));
         }
-        prop_assert_eq!(reader.finish(), Ok(()));
-        prop_assert_eq!(&*back, &text);
     }
 }
 
@@ -367,40 +427,42 @@ fn an_end_without_the_final_tag_is_no_end() {
 
 #[test]
 fn inv_5_the_reader_takes_its_length_and_no_byte_more() {
-    let (staged, message) = stage(&varied(PLAIN + 1));
-    let mut text = Zeroizing::new(Vec::new());
-    let longer = [&staged[..], &[0]].concat();
-    let mut spare = budget(longer.len() as u64);
-    assert_eq!(
-        message.reader().read(&longer, &mut text, &mut spare).err(),
-        Some(Error::Damaged)
-    );
-    // The byte behind the end, in a call of its own.
-    let reader = message
-        .reader()
-        .read(&staged, &mut text, &mut spare)
-        .unwrap();
-    assert_eq!(
-        reader.read(&[0], &mut text, &mut spare).err(),
-        Some(Error::Damaged)
-    );
+    limited(4 * SEALED, || {
+        let (staged, message) = stage(&varied(PLAIN + 1));
+        let mut text = Zeroizing::new(Vec::new());
+        let longer = [&staged[..], &[0]].concat();
+        let mut spare = budget(longer.len() as u64);
+        assert_eq!(
+            message.reader().read(&longer, &mut text, &mut spare).err(),
+            Some(Error::Damaged)
+        );
+        // The byte behind the end, in a call of its own.
+        let reader = message
+            .reader()
+            .read(&staged, &mut text, &mut spare)
+            .unwrap();
+        assert_eq!(
+            reader.read(&[0], &mut text, &mut spare).err(),
+            Some(Error::Damaged)
+        );
 
-    text.clear();
-    let mut short = budget(staged.len() as u64 - 1);
-    assert_eq!(
-        message.reader().read(&staged, &mut text, &mut short).err(),
-        Some(Error::BytesSpent)
-    );
-    assert!(text.is_empty());
-    assert_eq!(short.bytes, staged.len() as u64 - 1);
+        text.clear();
+        let mut short = budget(staged.len() as u64 - 1);
+        assert_eq!(
+            message.reader().read(&staged, &mut text, &mut short).err(),
+            Some(Error::BytesSpent)
+        );
+        assert!(text.is_empty());
+        assert_eq!(short.bytes, staged.len() as u64 - 1);
 
-    let mut fits = budget(staged.len() as u64);
-    let reader = message
-        .reader()
-        .read(&staged, &mut text, &mut fits)
-        .unwrap();
-    assert_eq!(reader.finish(), Ok(()));
-    assert_eq!(fits.bytes, 0);
+        let mut fits = budget(staged.len() as u64);
+        let reader = message
+            .reader()
+            .read(&staged, &mut text, &mut fits)
+            .unwrap();
+        assert_eq!(reader.finish(), Ok(()));
+        assert_eq!(fits.bytes, 0);
+    });
 }
 
 proptest! {
@@ -429,38 +491,40 @@ proptest! {
 
 #[test]
 fn inv_5_one_chunk_is_held() {
-    let piece = vec![b'x'; 40_000];
-    let mut staged = Vec::new();
-    let mut staged_pieces = 0;
-    let mut writer = fixed();
-    let (mut taken, mut written_held) = (0usize, 0);
-    while taken < MAX {
-        let now = &piece[..piece.len().min(MAX - taken)];
-        writer = writer.write(now, &mut staged).unwrap();
-        taken += now.len();
-        staged_pieces += 1;
-        written_held = written_held.max(taken - staged.len() / SEALED * PLAIN);
-        assert_eq!(staged.len() % SEALED, 0);
-    }
-    assert!(staged_pieces > 1000);
-    let message = writer.finish(&mut staged).unwrap();
+    limited(MAX, || {
+        let piece = vec![b'x'; 40_000];
+        let mut staged = Vec::new();
+        let mut staged_pieces = 0;
+        let mut writer = fixed();
+        let (mut taken, mut written_held) = (0usize, 0);
+        while taken < MAX {
+            let now = &piece[..piece.len().min(MAX - taken)];
+            writer = writer.write(now, &mut staged).unwrap();
+            taken += now.len();
+            staged_pieces += 1;
+            written_held = written_held.max(taken - staged.len() / SEALED * PLAIN);
+            assert_eq!(staged.len() % SEALED, 0);
+        }
+        assert!(staged_pieces > 1000);
+        let message = writer.finish(&mut staged).unwrap();
 
-    let mut reader = message.reader();
-    let mut text = Zeroizing::new(Vec::with_capacity(2 * PLAIN));
-    let mut spare = budget(staged.len() as u64);
-    let (mut came, mut given, mut read_held) = (0usize, 0, 0);
-    for piece in staged.chunks(1009) {
-        reader = reader.read(piece, &mut text, &mut spare).unwrap();
-        came += piece.len();
-        given += text.len();
-        text.clear();
-        read_held = read_held.max(came - given - given.div_ceil(PLAIN) * TAG);
-    }
-    reader.finish().unwrap();
-    assert_eq!(given, MAX);
-    println!("held: {written_held} writing, {read_held} reading");
-    assert!(written_held < PLAIN);
-    assert!(read_held <= HELD + TAG);
+        let mut reader = message.reader();
+        let mut text = Zeroizing::new(Vec::with_capacity(2 * PLAIN));
+        let mut spare = budget(staged.len() as u64);
+        let (mut came, mut given, mut read_held) = (0usize, 0, 0);
+        for piece in staged.chunks(1009) {
+            reader = reader.read(piece, &mut text, &mut spare).unwrap();
+            came += piece.len();
+            given += text.len();
+            text.clear();
+            read_held = read_held.max(came - given - given.div_ceil(PLAIN) * TAG);
+        }
+        reader.finish().unwrap();
+        assert_eq!(given, MAX);
+        println!("held: {written_held} writing, {read_held} reading");
+        assert!(written_held < PLAIN);
+        assert!(read_held < HELD);
+    });
 }
 
 #[test]
@@ -563,14 +627,16 @@ fn send<T: Send>() {}
 
 #[test]
 fn an_empty_message_is_refused() {
-    for before in [Vec::new(), b"here already".to_vec()] {
-        let mut staged = before.clone();
-        assert_eq!(fixed().finish(&mut staged).err(), Some(Error::EmptyMessage));
-        let mut writer = fixed();
-        for _ in 0..3 {
-            writer = writer.write(b"", &mut staged).unwrap();
+    limited(0, || {
+        for before in [Vec::new(), b"here already".to_vec()] {
+            let mut staged = before.clone();
+            assert_eq!(fixed().finish(&mut staged).err(), Some(Error::EmptyMessage));
+            let mut writer = fixed();
+            for _ in 0..3 {
+                writer = writer.write(b"", &mut staged).unwrap();
+            }
+            assert_eq!(writer.finish(&mut staged).err(), Some(Error::EmptyMessage));
+            assert_eq!(staged, before);
         }
-        assert_eq!(writer.finish(&mut staged).err(), Some(Error::EmptyMessage));
-        assert_eq!(staged, before);
-    }
+    });
 }

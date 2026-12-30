@@ -128,7 +128,8 @@ impl StagingWriter {
         Self::with(key, salt)
     }
 
-    /// Never public: a key and salt that a caller chose could encrypt two messages.
+    /// Never public: a key and salt that a caller chose could encrypt two messages. Not `cfg(test)`,
+    /// though the card says so: `drawn` is built on it.
     fn with(key: Secret, salt: Secret) -> Result<Self, Error> {
         let plaintext = Plaintext(Arc::new(Mutex::new(Source::new(PLAIN))));
         let cipher = SymEncryptedProtectedData::encrypt_seipdv2_stream(

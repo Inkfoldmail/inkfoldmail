@@ -153,6 +153,32 @@ fn a_start_has_30_s_with_tls_and_to_the_last_byte_of_hello() {
     });
 }
 
+/// The vault gets the first turn at 30 s, and the last byte comes in the same instant.
+#[test]
+fn a_hello_that_is_whole_at_30_s_is_taken_and_one_after_that_is_not() {
+    paused(async {
+        let mut vault = Vault::new(2, REAL);
+        let begin = Instant::now();
+        let mut in_time = vault.connect(0);
+        let mut late = vault.connect(1);
+        for edge in [&mut in_time, &mut late] {
+            edge.say(&HELLO[..5]).await;
+        }
+        sleep(seconds(30)).await;
+        for _ in 0..10 {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(begin.elapsed(), seconds(30));
+        in_time.say(&HELLO[5..]).await;
+        in_time.welcome().await;
+        sleep(Duration::from_millis(2)).await;
+        // It is closed already.
+        assert!(late.stream.write_all(&HELLO[5..]).await.is_err());
+        late.nothing_more().await;
+        in_time.only_pong().await;
+    });
+}
+
 /// The refusal of a version is a part of the start: a peer that does not take it holds a place for 30 s at most.
 #[test]
 fn a_peer_that_does_not_take_the_refusal_of_its_version_is_closed_at_30_s() {
@@ -165,7 +191,8 @@ fn a_peer_that_does_not_take_the_refusal_of_its_version_is_closed_at_30_s() {
             assert!(begin.elapsed() < seconds(200), "it never ends");
             sleep(Duration::from_millis(1)).await;
         }
-        assert_at(begin, seconds(30));
+        // The loop above sees it one step of 1 ms late at most.
+        assert_at(begin + Duration::from_millis(1), seconds(30));
     });
 }
 

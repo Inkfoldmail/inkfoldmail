@@ -11,13 +11,15 @@ fn no_place(vault: &Vault) -> usize {
     notices.iter().filter(|told| **told == NO_PLACE).count()
 }
 
-async fn four_hang(vault: &mut Vault) -> Edge {
+/// Fills the places of an edge, after those of the edges before it.
+async fn four_hang(vault: &mut Vault, edge: u32) -> Edge {
     vault.disk.hang();
-    let mut link = vault.link(0).await;
+    let place = edge as usize;
+    let mut link = vault.link(place).await;
     for id in 1..=4 {
-        link.say(&record(id)).await;
+        link.say(&record(10 * edge + id)).await;
     }
-    vault.disk.hanging(4).await;
+    vault.disk.hanging(4 * (place + 1)).await;
     link.only_pong().await;
     link
 }
@@ -123,7 +125,7 @@ fn a_flapping_link_during_a_migration_keeps_nothing_and_after_it_all_are_stored(
 fn the_hour_of_a_disk_that_hangs_survives_a_replaced_link() {
     paused(async {
         let mut vault = Vault::new(1, ENDLESS);
-        let mut link = four_hang(&mut vault).await;
+        let mut link = four_hang(&mut vault, 0).await;
         for _ in 0..5 {
             link.only_pong().await;
             sleep(seconds(700)).await;
@@ -171,7 +173,7 @@ fn the_hour_of_a_disk_that_hangs_survives_a_replaced_link() {
 fn a_disk_that_hangs_is_told_also_while_no_link_is_up() {
     paused(async {
         let mut vault = Vault::new(2, REAL);
-        drop(four_hang(&mut vault).await);
+        drop(four_hang(&mut vault, 0).await);
         sleep(seconds(3599)).await;
         assert_eq!(vault.notices(), []);
         sleep(seconds(2)).await;
@@ -179,16 +181,34 @@ fn a_disk_that_hangs_is_told_also_while_no_link_is_up() {
     });
 }
 
+/// No link wakes the vault, so its one timer must be set for the hour that is over first.
+#[test]
+fn two_edges_whose_places_fill_at_different_times_are_each_told_after_their_own_hour() {
+    paused(async {
+        let mut vault = Vault::new(2, REAL);
+        drop(four_hang(&mut vault, 0).await);
+        sleep(seconds(1000)).await;
+        drop(four_hang(&mut vault, 1).await);
+        sleep(seconds(2599)).await;
+        assert_eq!(vault.notices(), []);
+        sleep(seconds(2)).await;
+        assert_eq!(vault.notices(), [NO_PLACE]);
+        sleep(seconds(998)).await;
+        assert_eq!(vault.notices(), [NO_PLACE]);
+        sleep(seconds(2)).await;
+        assert_eq!(vault.notices(), [NO_PLACE; 2]);
+    });
+}
+
 #[test]
 fn a_place_given_back_while_no_link_is_up_ends_the_hour() {
     paused(async {
         let mut vault = Vault::new(1, REAL);
-        drop(four_hang(&mut vault).await);
+        drop(four_hang(&mut vault, 0).await);
         sleep(seconds(1800)).await;
         vault.disk.let_one_go();
-        until(|| vault.disk.stored().len() == 1).await;
-        // The thread gives its place back a moment later.
-        std::thread::sleep(Duration::from_millis(100));
+        // The thread gives its place back before it ends.
+        until(|| vault.disk.ended_threads() == 1).await;
         sleep(seconds(10_000)).await;
         assert_eq!(vault.notices(), []);
     });

@@ -38,7 +38,7 @@ pub trait Listen: Sync {
     fn secure(&self, raw: Self::Raw) -> impl Future<Output = Option<(Self::Stream, usize)>> + Send;
 }
 
-/// What the operator may have to hear of. No id, and not which edge (INV-7). The caller limits the lines that it logs.
+/// What the operator may have to hear of. No id (INV-7), and so far not which edge. The caller limits the lines that it logs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LinksNotice {
     /// From a link. [`Notice::NoPlace`] counts over all links of an edge.
@@ -144,9 +144,10 @@ impl Links {
                         let oldest = unfinished().map(|task| task.number).min();
                         tasks.retain(|task| Some(task.number) != oldest);
                     }
-                    // From now on, and not from its first turn.
+                    // From now on, and not from its first turn. The time is over just after its last instant, so a
+                    // `Hello` that is whole at that instant is taken, whoever has the first turn then.
                     let start = timeout(
-                        terms.handshake,
+                        terms.handshake.saturating_add(Duration::from_nanos(1)),
                         start(listen, raw, self.edges.len(), notice, terms.proto),
                     );
                     tasks.push_back(Task {

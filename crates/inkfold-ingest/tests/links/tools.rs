@@ -1,5 +1,7 @@
+use std::cell::RefCell;
 use std::io::Read;
 use std::pin::Pin;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
 use std::task::{Context, Poll};
 use std::time::Instant as RealInstant;
@@ -306,11 +308,25 @@ impl Port for Nobody {
     fn audit_head(&self, _: AuditHead) {}
 }
 
+/// Counts a thread when it ends: after the job of `Work`, whose last act is to give the place back.
+struct OnEnd(Arc<AtomicUsize>);
+
+impl Drop for OnEnd {
+    fn drop(&mut self) {
+        self.0.fetch_add(1, Ordering::SeqCst);
+    }
+}
+
+thread_local! {
+    static ON_END: RefCell<Option<OnEnd>> = const { RefCell::new(None) };
+}
+
 /// A store in memory, in which every commit hangs while `hangs`.
 #[derive(Default)]
 pub struct Disk {
     state: Mutex<Commits>,
     moved: Condvar,
+    ended_threads: Arc<AtomicUsize>,
 }
 
 #[derive(Default)]
@@ -356,6 +372,11 @@ impl Disk {
         stored
     }
 
+    /// How many threads that called the store have ended.
+    pub fn ended_threads(&self) -> usize {
+        self.ended_threads.load(Ordering::SeqCst)
+    }
+
     /// The most calls that ran at once.
     pub fn most(&self) -> usize {
         self.state.lock().unwrap().most
@@ -364,6 +385,7 @@ impl Disk {
 
 impl Take for Disk {
     fn take(&self, record: &Checked, _: &[u8], _: &[u8], body: &mut dyn Read) -> Outcome {
+        ON_END.set(Some(OnEnd(Arc::clone(&self.ended_threads))));
         let mut state = self.state.lock().unwrap();
         state.running += 1;
         state.most = state.most.max(state.running);

@@ -108,6 +108,7 @@ fn a_link_replaced_within_30_s_of_its_last_byte_is_told() {
     for (quiet, told) in [
         (Duration::ZERO, true),
         (Duration::from_millis(29_900), true),
+        (seconds(30), true),
         (Duration::from_millis(30_100), false),
     ] {
         paused(async {
@@ -121,6 +122,18 @@ fn a_link_replaced_within_30_s_of_its_last_byte_is_told() {
             assert_eq!(vault.notices(), expected[..usize::from(told)]);
         });
     }
+}
+
+/// Two hosts with one key close each other's link before the first `Ping`, which comes after 30 s. The last byte is
+/// then that of the `Hello`.
+#[test]
+fn a_link_replaced_before_any_byte_follows_its_hello_is_told() {
+    paused(async {
+        let mut vault = Vault::new(1, REAL);
+        let _old = vault.link(0).await;
+        let _new = vault.link(0).await;
+        assert_eq!(vault.notices(), [LinksNotice::Replaced]);
+    });
 }
 
 #[test]

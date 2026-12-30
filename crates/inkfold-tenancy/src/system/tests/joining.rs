@@ -149,7 +149,7 @@ fn refused<T: PartialEq + std::fmt::Debug>(db: &SystemDb, expected: &T, call: im
 fn a_version_2_file_with_rows_migrates_and_keeps_them() {
     let dir = Dir::new();
     let db = dir.with_devices_in(&MIGRATIONS[..2]);
-    assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+    assert_eq!(revoke(&db, BENS), Revoked::Now);
     run(
         &db,
         "INSERT INTO domain VALUES(1,'example.org','active',''); \
@@ -285,45 +285,30 @@ fn an_invite_is_made_with_its_account() {
     let dir = Dir::new();
     let db = people(&dir);
     invited(&db, 0x10, Role::Admin);
-    let row: (
-        Vec<u8>,
-        String,
-        String,
-        String,
-        i64,
-        i64,
-        Option<Vec<u8>>,
-        i64,
-    ) = lock(&db.writer)
-        .query_row("SELECT * FROM account WHERE uuid=?1", [id(0x10).0], |row| {
-            row.try_into()
-        })
-        .unwrap();
-    let expected = (
-        vec![0x10; 16],
-        "login-16".into(),
-        "admin".into(),
-        "invited".into(),
-        5,
-        6,
-        None,
-        NOW,
-    );
-    assert_eq!(row, expected);
-    let row: (Vec<u8>, Vec<u8>, Vec<u8>, i64, Option<i64>, Option<Vec<u8>>) = lock(&db.writer)
-        .query_row("SELECT * FROM invite", [], |row| row.try_into())
-        .unwrap();
-    assert_eq!(
-        row,
-        (
-            vec![0x10; 16],
-            vec![0x10; 32],
-            ANNA.0.into(),
-            OVER,
-            None,
-            None
-        )
-    );
+    let rows = all(&db);
+    let ids = Value::Blob(vec![0x10; 16]);
+    let row = |table| rows.iter().find(|row| row.0 == table && row.1[0] == ids);
+    let text = |text: &str| Value::Text(text.into());
+    let account = [
+        ids.clone(),
+        text("login-16"),
+        text("admin"),
+        text("invited"),
+        Value::Integer(5),
+        Value::Integer(6),
+        Value::Null,
+        Value::Integer(NOW),
+    ];
+    assert_eq!(row("account").unwrap().1, account);
+    let invite = [
+        ids.clone(),
+        Value::Blob(vec![0x10; 32]),
+        Value::Blob(ANNA.0.into()),
+        Value::Integer(OVER),
+        Value::Null,
+        Value::Null,
+    ];
+    assert_eq!(row("invite").unwrap().1, invite);
     // The door knows it at once, and no device is known.
     let page = AdminScope::new(&db, ANNA, ANNAS)
         .log(None, 9, None)
@@ -400,7 +385,7 @@ fn a_login_is_1_to_299_bytes_and_free() {
         assert_eq!(make(&anna(&db), &new, NOW), Ok(Ok(OVER)));
         // What is stored can be read.
         let shown = AdminScope::new(&db, ANNA, ANNAS).accounts(&[new.account]);
-        assert!(shown.unwrap()[0].login == new.login);
+        assert_eq!(shown.unwrap()[0].login, new.login);
     }
 }
 

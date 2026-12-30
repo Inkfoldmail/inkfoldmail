@@ -1,7 +1,8 @@
 //! Opening one database with the five settings of B5.5.
 
-use std::fs::{self, File};
+use std::fs::{self, File, OpenOptions};
 use std::io::ErrorKind;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use rusqlite::{Connection, OpenFlags};
@@ -75,8 +76,11 @@ pub(crate) fn absolute(path: &Path) -> Result<(), Error> {
 }
 
 /// Creates the file, or fails with `exists` if there is anything at the path, a dangling link included.
+/// Only its owner may read or write it. `SQLite` gives `-wal` and `-shm` the mode of the database.
 pub(crate) fn create_new(path: &Path, exists: Error) -> Result<File, Error> {
-    File::create_new(path).map_err(|error| match error.kind() {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true).mode(0o600);
+    options.open(path).map_err(|error| match error.kind() {
         ErrorKind::AlreadyExists => exists,
         _ => error.into(),
     })

@@ -45,7 +45,7 @@ pub fn service(place: &Place) {
     };
     let directory = place.socket();
     let socket = || socket::bind(&directory, uid, gid);
-    service::finish(service::run(settings, socket, std::future::pending()));
+    service::finish(service::run(settings, socket, Tcp, std::future::pending()));
 }
 
 struct Tcp;
@@ -222,24 +222,40 @@ fn every_thread_is_confined_and_has_no_capability() {
     stream.write_all(&cut[..cut.len() - 1]).unwrap();
     until("the thread of the message", || place.count("tmp") > 0);
 
-    let first = service.child.id();
-    let mut confined = 0;
-    for thread in fs::read_dir(format!("/proc/{first}/task")).unwrap() {
-        let status = fs::read_to_string(thread.unwrap().path().join("status")).unwrap();
-        let field = |name: &str| {
-            let line = status.lines().find_map(|line| line.strip_prefix(name));
-            line.unwrap().trim_start_matches(':').trim().to_owned()
-        };
-        assert_eq!(field("Seccomp"), "2");
-        assert_eq!(field("NoNewPrivs"), "1");
-        for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
-            assert_eq!(field(set), "0000000000000000", "{set}");
+    let tasks = format!("/proc/{}/task", service.child.id());
+    // The names of the threads, each of them checked. None if one has ended meanwhile.
+    let look = || -> Option<Vec<String>> {
+        let threads = fs::read_dir(&tasks).unwrap().map(|thread| {
+            let status = fs::read_to_string(thread.ok()?.path().join("status")).ok()?;
+            let field = |name: &str| {
+                let line = status.lines().find_map(|line| line.strip_prefix(name));
+                line.unwrap().trim_start_matches(':').trim().to_owned()
+            };
+            assert_eq!(field("Seccomp"), "2");
+            assert_eq!(field("NoNewPrivs"), "1");
+            for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
+                assert_eq!(field(set), "0000000000000000", "{set}");
+            }
+            Some(field("Name"))
+        });
+        threads.collect()
+    };
+    // First the harness, the service, the log, the message, and the thread in which the link has listed the spool.
+    // Tokio keeps such a thread for 10 s after its last work (`Builder::thread_keep_alive`). Then the four.
+    for count in [5, 4] {
+        let mut seen = None;
+        let began = Instant::now();
+        while seen
+            .as_ref()
+            .is_none_or(|seen: &Vec<_>| seen.len() != count)
+        {
+            assert!(began.elapsed() < GUARD, "not {count} threads: {seen:?}");
+            thread::sleep(Duration::from_millis(1));
+            seen = look();
         }
-        confined += 1;
+        println!("{count} threads: {seen:?}");
+        service.still_runs();
     }
-    // The harness, the service, the log and the message.
-    assert_eq!(confined, 4);
-    service.still_runs();
 }
 
 /// The vault of [`the_link_delivers_and_deletes`]: it takes what comes, and answers each record.

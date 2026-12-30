@@ -76,7 +76,12 @@ fn the_program() {
         slow_call: GUARD,
     };
     let socket = || bind(&directory, ids[0], ids[1]);
-    service::finish(service::run(settings, socket, std::future::pending()));
+    service::finish(service::run(
+        settings,
+        socket,
+        service::tests::NoVault,
+        std::future::pending(),
+    ));
 }
 
 /// This test program, as [`the_program`].

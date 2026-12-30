@@ -31,7 +31,7 @@ const NO_ANSWER: Duration = Duration::from_secs(3600);
 pub trait Stream: AsyncRead + AsyncWrite + Unpin + Send {}
 impl<S: AsyncRead + AsyncWrite + Unpin + Send> Stream for S {}
 
-/// The spool, and the encoder of `Deliver`. Provisional: neither is built.
+/// The spool, and the encoder of `Deliver`.
 ///
 /// The calls take `&self` because the link reads, writes and waits for the next record at the same time.
 pub trait Port: Sync {

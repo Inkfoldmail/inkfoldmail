@@ -21,7 +21,7 @@ const INVITES: u32 = 64;
 /// The most devices of an account that are not revoked (SCR-071, decision 5).
 const DEVICES: u32 = 16;
 /// The most ids that a recovery revokes (SCR-101, point 4).
-const REVOKED: usize = 16;
+pub(super) const REVOKED: usize = 16;
 
 /// How long an invite holds, 1 to 86,400 seconds (SCR-101, point 5).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

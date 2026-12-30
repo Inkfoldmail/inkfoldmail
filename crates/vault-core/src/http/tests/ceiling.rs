@@ -122,19 +122,28 @@ impl Vault {
         }
     }
 
-    /// Goes on only when exactly so many bytes are free: bodies that do not come take all of them.
+    /// Goes on only when exactly so many bytes are free: bodies that do not come take all of them. Fails when there is
+    /// no room for the next of them for 5 s.
     async fn until_free(&self, bytes: usize) {
+        const WAIT: Duration = Duration::from_secs(5);
         let mut open = Vec::new();
         let mut left = bytes / 2;
         while left > 0 {
             let body = left.min(LARGEST);
             // Four for each account.
-            open.push(self.enter(&format!("full{}", open.len() / 4), body).await);
+            let account = format!("full{}", open.len() / 4);
+            let entered = timeout(WAIT, self.enter(&account, body)).await;
+            let taken = bytes - 2 * left;
+            let next = taken + 2 * body;
+            open.push(entered.unwrap_or_else(|_| {
+                panic!("expected {bytes} bytes free, saw {taken} or more and fewer than {next}")
+            }));
             left -= body;
         }
         let one_byte = announced(of("one-more", api()), 1);
         let closes = unavailable().with("connection", "close");
-        assert_eq!(self.ask_bytes(&one_byte).await, closes);
+        let reply = self.ask_bytes(&one_byte).await;
+        assert_eq!(reply, closes, "expected {bytes} bytes free, saw more");
     }
 
     /// Goes on only when the account has its four places, and nothing is taken of the smallest ceiling.
@@ -676,6 +685,8 @@ fn the_share_is_whole_again_after_each_way_to_end() {
     ];
     on_loopback(async {
         for (way, world, answer) in ways {
+            // Shown only with a failure, also with one inside a helper.
+            eprintln!("way to end: {way}");
             let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
             let mut client = vault.send(&filled("a", LARGEST)).await;
             match answer {
@@ -697,7 +708,8 @@ fn a_connection_that_breaks_gives_the_share_back_when_its_reader_or_its_answer_e
             ..long_answers(2 * EIGHT)
         };
         let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
-        // While its body is read: the reader goes on and keeps everything.
+        eprintln!("way to end: the client leaves while its body is read");
+        // The reader goes on and keeps everything.
         let client = vault.send(&filled("a", LARGEST)).await;
         vault.until_checked(1).await;
         drop(client);
@@ -708,14 +720,15 @@ fn a_connection_that_breaks_gives_the_share_back_when_its_reader_or_its_answer_e
         gate.open();
         vault.until_free(ONE_REQUEST).await;
         assert_eq!(vault.world.has(is_work), 0);
-        // While its answer is sent: exactly its length is held, after half of it too.
+        eprintln!("way to end: the client leaves while its answer is sent");
+        // Exactly its length is held, after half of it too.
         let mut client = vault.stuck(filled("a", LARGEST)).await;
         vault.until_free(48_234_496).await;
         client.0.read_exact(&mut vec![0; EIGHT]).await.unwrap();
         vault.until_free(48_234_496).await;
         drop(client);
         vault.until_free(ONE_REQUEST).await;
-        // And when all of it is sent.
+        eprintln!("way to end: all of the answer is sent");
         let mut client = vault.stuck(filled("a", LARGEST)).await;
         vault.until_free(48_234_496).await;
         assert_eq!(client.reply().await.body.len(), 2 * EIGHT);

@@ -19,7 +19,7 @@ pub(super) const TABLES: [&[&str]; 4] = [&["a"], &["a", "b"], &["a", "b", "c"], 
 
 /// A database as *create* leaves it. The row is one that running entry 1 again could not make.
 pub(super) fn at_version_1(path: &Path) -> Connection {
-    let conn = create(path).unwrap();
+    let conn = create_database(path).unwrap();
     conn.execute_batch(&format!(
         "BEGIN; {}; INSERT INTO a VALUES(1); PRAGMA user_version=1; COMMIT",
         FILES[0]
@@ -58,7 +58,7 @@ fn entry_1_is_never_run() {
     migrate_account(&conn, &list(&["this is no SQL", FILES[1]])).unwrap();
     assert_eq!(account_version(&conn), Ok(2));
 
-    let empty = create(&dir.file("empty.db")).unwrap();
+    let empty = create_database(&dir.file("empty.db")).unwrap();
     assert_eq!(
         migrate_account(&empty, &list(&FILES)),
         Err(Error::NotCreated)
@@ -69,7 +69,7 @@ fn entry_1_is_never_run() {
 #[test]
 fn a_database_without_a_version_or_with_a_newer_one_is_refused_and_not_changed() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     for (sql, version, refusal) in [
         ("", Err(Error::NotCreated), Error::NotCreated),
         (
@@ -114,7 +114,7 @@ fn a_database_without_a_version_or_with_a_newer_one_is_refused_and_not_changed()
 #[test]
 fn a_version_without_any_table_is_refused() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     for version in [1, 4, 5] {
         conn.execute_batch(&format!("PRAGMA user_version={version}"))
             .unwrap();
@@ -134,7 +134,7 @@ fn an_account_that_is_being_created_is_unfinished_or_whole() {
     for _ in 0..50 {
         let dir = Dir::new();
         let path = dir.file("a.db");
-        let creator = create(&path).unwrap();
+        let creator = create_database(&path).unwrap();
         let reader = open_database(&path).unwrap();
         std::thread::scope(|scope| {
             let creating = scope.spawn(move || {
@@ -355,7 +355,7 @@ fn a_version_that_stands_only_in_the_log_is_read() {
 fn inv_7_a_refusal_of_an_account_shows_no_path_sql_or_value() {
     const MARKER: &str = "canary-4711";
     let dir = Dir::new();
-    let conn = create(&dir.file(MARKER)).unwrap();
+    let conn = create_database(&dir.file(MARKER)).unwrap();
     let mut errors = vec![migrate_account(&conn, &list(&FILES)).unwrap_err()];
     conn.execute_batch(&format!("CREATE TABLE \"{MARKER}\"(x)"))
         .unwrap();

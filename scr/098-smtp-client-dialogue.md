@@ -1,6 +1,6 @@
 # SCR-098: One SMTP dialogue as a client: what each reply means and what the client never does
 
-- Status: **proposed.** The Fable 5.2 check (a comment on pull request 175) said "accept after changes"; its changes are in this text. It waits for the CTO's acceptance. Nothing may be built on it before that
+- Status: **proposed.** The Fable 5.2 check (a comment on pull request 175) said "accept after changes", and its second look "accept, with one small point still owed"; both are in this text. It waits for the CTO's acceptance. Nothing may be built on it before that
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO. The decisions marked *ruled* are the CTO's working rulings, given with the order for this request
 - Spec sections changed: B5.4 gains one paragraph, and its sentence "`REQUIRETLS` is honoured." is replaced for version 1; Appendix A, the line "SMTP" ("8689 M", and how 2920 and 3030 are read); B4, one line of the allow-matrix in `xtask/layers.txt`. B5.1 is not changed
@@ -11,7 +11,7 @@
 - Sources: card T24b; card T23, open points 4, 5 and 13; `plan/status/T08b.md`, `T23a.md`, `T23c.md`, `T24a.md`; SCR-005; `crates/inkfold-mta/src/{queue,tls}.rs`; `crates/inkfold-smtp-codec/src/reply.rs`; RFC 1870, 2034, 3207, 3463, 5321, 6152 and 6531 in `vectors/third-party/smtp/`. SCR-097; RFC 8689
 - Line numbers: `main` at `7042b1a`, and SCR-097 at `bc97fd1`. `rfc5321:3576` is line 3576 of `vectors/third-party/smtp/rfc5321.txt`, and so on
 
-*Ruled*: a working ruling of the CTO. *Observed*: read in the named file. *Worked out*: a step of logic. *Judgment*: an opinion. *Recalled*: from memory. **O-n** is a point that the first text left open; "Ruled by the CTO" has the answers, and what is still open.
+*Ruled*: a working ruling of the CTO. *Observed*: read in the named file. *Worked out*: a step of logic. *Judgment*: an opinion. *Recalled*: from memory. **O-n** is a point that the first text left open; "Ruled by the CTO" has the answers.
 
 ## Summary
 
@@ -33,6 +33,7 @@ The rule behind it: **before the final dot, a doubt means "not sent, try again".
 | S8 | After `STARTTLS` never plain text on that connection | `rfc3207:119` leaves it to the client after a 454; `:158` says that a client which cannot start the handshake "SHOULD abort the connection" | No conflict: stricter than the first, as the second |
 | S9 | `<` and `>` in a path are refused | `rfc5321:2332`: both are allowed inside a quoted local part | Follows the ruling. **A departure.** *Cost:* an address with `<` or `>` in a quoted local part, such as `"a>b"@example.org`, cannot be mailed in version 1 |
 | S10 | Card ownership without `Cargo.lock` | Two dependencies more change the entry `edge-out` in `Cargo.lock` | Added to decision 1. Confirmed; no new package |
+| S11 | A path over 256 bytes is refused | `rfc5321:3462-3470` gives the size as what a server "MUST be able to receive", and not as a maximum for a client: "Clients MAY attempt to transmit these" larger ones | **A mild departure:** 256 bounds the command line. No limit on the local part or the domain alone. *Cost:* an address over 254 bytes cannot be mailed |
 
 ## Decisions
 
@@ -131,7 +132,7 @@ The table from result to `Outcome` is T24f's (O-3). What is fixed here for it: t
 | `SMTPUTF8` | Offered, and needed (below): `SMTPUTF8` | *Lacks*, if it is needed (`rfc6531:292`) |
 
 - **Who needs `SMTPUTF8`.** The caller gives an argument, "this message needs `SMTPUTF8`": T24e's reader finds out, because headers "at any level within its MIME structure" count (RFC 6531, 3.2), and T24f passes it on. The client adds one thing by itself: a byte above `0x7F` in the sender or in a recipient.
-- **Whose need it is.** *Lacks* names the first that applies: the message (always so for `8BITMIME`), the sender, the recipients. For the message or the sender it is the result of every recipient. **If only recipients cause it, it is the result of those places, and the others get *Later* at `MAIL` without a code:** nothing was tried for them. The caller may call again at once without the places that caused it. If it does not, the others are due at the next attempt.
+- **Whose need it is.** *Lacks* names the first that applies: the message (always so for `8BITMIME`), the sender, the recipients. For the message or the sender it is the result of every recipient. **If only recipients cause it, it is the result of those places, and the others get *Later* at `MAIL` without a code:** nothing was tried for them. The caller calls again for those others at once, without the places that caused it, before it records anything for them. The two calls are one attempt of the schedule: the extra call is not counted.
 - **The order in the line is `SIZE`, `BODY`, `SMTPUTF8`** (*judgment*: the grammar allows any). With all three: `MAIL FROM:<a@example.org> SIZE=21 BODY=8BITMIME SMTPUTF8`.
 - Judged from the last `EHLO` before `MAIL`. *Lacks* comes before `MAIL`, so no address was sent. Then `QUIT`.
 - The size is "the number of octets, including CR-LF pairs, but not the SMTP DATA command's terminating dot or doubled quoting dots" (`rfc1870:148`). The two signature fields in front of the message count.
@@ -194,11 +195,11 @@ The table from result to `Outcome` is T24f's (O-3). What is fixed here for it: t
   | The `EHLO` name | Empty; over 255 bytes; anything but printable ASCII without a space (`0x21` to `0x7E`) |
   | The recipients | None given |
   | The sender | As a recipient, but the empty path is allowed: `MAIL FROM:<>`, for bounces |
-  | Each recipient, by its place | Empty; `<` or `>`; a control byte, which is `0x00` to `0x1F` and `0x7F`, so CR and LF too; not valid UTF-8; a local part over 64 bytes, or a path over 256 with its two brackets, so over 254 without them |
+  | Each recipient, by its place | Empty; `<` or `>`; a control byte, which is `0x00` to `0x1F` and `0x7F`, so CR and LF too; not valid UTF-8; a path over 256 bytes with its two brackets, so over 254 without them (S11) |
   | The message | It does not end in CRLF; a bare CR or LF (O-8) |
 
-  Without it, an address could carry a command of its own. The domain is what stands behind the last `@`; without one, all of it is the local part. Nothing else of the grammar is judged: that is the server's.
-- *The lengths* are those of RFC 5321, 4.5.3.1.1 to 4.5.3.1.3: "The maximum total length of a user name or other local-part is 64 octets"; "of a domain name or number is 255 octets"; "of a reverse-path or forward-path is 256 octets (including the punctuation and element separators)". *Worked out:* a domain over 255 always makes the path too long, so it needs no check of its own in a path; the `EHLO` name does.
+  Without it, an address could carry a command of its own. Nothing else of the grammar is judged: that is the server's.
+- *The lengths* are figures of RFC 5321: "The maximum total length of a reverse-path or forward-path is 256 octets (including the punctuation and element separators)" (4.5.3.1.3), and for the `EHLO` name "The maximum total length of a domain name or number is 255 octets" (4.5.3.1.2). The 64 octets of a local part (4.5.3.1.1) are no reason to refuse: a server may take more.
 - *The message comes in two pieces* (`signed` of T24a). A CRLF that is cut by the border between them is a CRLF, and not a bare CR and a bare LF.
 - The refusal names the place of the recipient, or the sender, the name, the message or the empty list, and never the text (INV-7). It is an error of the call, and nobody gets a result, because nothing was tried. For a recipient, the caller records `Failed(None)` (O-14) and calls again without it. For the sender or the message it records `Failed(None)` for every recipient. For the `EHLO` name it records nothing and tells the operator (O-16). A call without a recipient is a fault of the caller, with nobody to record it for.
 - No address, reply text or server name in a log or an error, and no `Debug` on what holds one.
@@ -308,7 +309,7 @@ Handoffs in `plan/status/` are records and are not edited, this one and T23c's. 
 - **Now:** "1870, 2920 (strict), 6152, 3030, 6531, 2034, 8689, 7505 M"
 - **Proposed:** the same, and behind it: "In version 1, 8689 is not met by `edge-out` as a client. 2920 and 3030 are M for the receiving side only: the client pipelines nothing and sends no `BDAT`."
 
-**Not changed: B5.1** (`spec/SPEC.md:388`, protected). `edge-smtpd` goes on advertising `REQUIRETLS` to senders, and inside TLS only (SCR-029, 14). **Whether that is right while `edge-out` does not honour it is open: O-17.**
+**Not changed: B5.1** (`spec/SPEC.md:388`, protected). `edge-smtpd` goes on advertising `REQUIRETLS` to senders, and inside TLS only (SCR-029, 14). That stays right while `edge-out` does not honour it, on a condition: O-17.
 
 **What a sender loses.** `REQUIRETLS` asks every server on the way to pass the message on only over TLS with a server whose name is proved, and only to servers that promise the same (RFC 8689, 2 and 4.2). In version 1 a member cannot ask for that. Each message goes by the TLS table: where neither MTA-STS nor DANE applies, that can be TLS with a server that nobody checked, or plain text if the server offers no `STARTTLS`. And the next server gets no word that it must not pass the message on without TLS.
 It comes back with card T23, open point 5, which needs a field in the submission. Nothing that works today is lost: nothing carries the wish now.
@@ -336,7 +337,7 @@ All over an in-memory stream with a fake server and a paused clock.
 9. The parameters: each extension offered or not, needed or not, with the exact bytes of `MAIL`. Names in small letters. A name in the first line of the reply is not an extension. A name is the whole first word: `STARTTLSX` and `SIZE=1000` offer nothing. `SMTPUTF8` needed by the caller's argument alone, by the sender alone and by a recipient alone. **One recipient with a byte above `0x7F` and one without, and a server without `SMTPUTF8`: *Lacks* names place 0 only, place 1 is *Later*, and nothing but `QUIT` goes out after `EHLO`.** `SIZE` counts the message without doubled dots.
 10. **The dot:** a line that begins with a dot, a line of one dot, a dot as the first byte of the message, and one at each border between two pieces and between two blocks. Property: what the fake server undoes is the message, byte for byte, for any cut.
 11. Each wait by its name, with **ten different values**; the final dot's is pinned as 600 seconds. A reply just before its end is taken, one just after is a fault. A server that sends one byte at a time does not get more time. After `QUIT`: no reply, a malformed one, a close: the results are the same.
-12. **Every row of the table in decision 7**, for the sender and for each place: CR, LF, NUL, `0x1F`, `0x7F`, `<`, `>`, bytes that are not UTF-8, an empty recipient; a local part of 64 and of 65 bytes; a path of 256 and of 257 with its brackets. The `EHLO` name: empty, a space, a CR, `0x7F`, a byte above it, 256 bytes; one of 255 is taken. No recipient. A message without a last CRLF, with a bare CR, with a bare LF. In all of them nothing is written. Two at once: the first in the order is told. `MAIL FROM:<>` goes out. **A CRLF cut by the border of the two pieces is taken;** a CR at the end of the first piece without a LF behind it is refused.
+12. **Every row of the table in decision 7**, for the sender and for each place: CR, LF, NUL, `0x1F`, `0x7F`, `<`, `>`, bytes that are not UTF-8, an empty recipient; a path of 256 and of 257 bytes with its brackets; a local part of 65 bytes in a path that is short enough is taken. The `EHLO` name: empty, a space, a CR, `0x7F`, a byte above it, 256 bytes; one of 255 is taken. No recipient. A message without a last CRLF, with a bare CR, with a bare LF. In all of them nothing is written. Two at once: the first in the order is told. `MAIL FROM:<>` goes out. **A CRLF cut by the border of the two pieces is taken;** a CR at the end of the first piece without a LF behind it is refused.
 13. **Bytes behind a reply** (`BytesBehind`): the table of decision 8, line by line. No further command is sent.
 14. **A greeting and an `EHLO` reply that look as if they had an enhanced code:** it does not appear in the result.
 15. **The step before the dot:** it is called once, with the right places, after the last byte of the message and before the first of the last line. *Stop*: neither the last line nor `QUIT` goes out.
@@ -348,13 +349,13 @@ All over an in-memory stream with a fake server and a paused clock.
 
 - **T24b:** amended in this pull request, not released.
 - **T24f** owns the table from result to `Outcome`; its outline says so now. T23c's handoff still names T24c (`plan/status/T23c.md:46`); it is a record and is not edited.
-- **T24f** is also the caller: it gives the nine waits, the TLS function and the step before the dot, and chooses the next MX. Its outline has four duties from here: the argument for `SMTPUTF8`; a second call without the places that *Lacks* names; a handshake function that never gives back a stream without a completed handshake; and `TlsRequirement` turned into "required" or "if offered" by a `match` without a catch-all, so that a sixth value does not become "if offered" in silence.
+- **T24f** is also the caller: it gives the nine waits, the TLS function and the step before the dot, and chooses the next MX. Its outline has four duties from here: the argument for `SMTPUTF8`; a second call at once for the recipients that did not cause *Lacks*, before anything is recorded for them and not counted as an attempt of the schedule; a handshake function that never gives back a stream without a completed handshake; and `TlsRequirement` turned into "required" or "if offered" by a `match` without a catch-all, so that a sixth value does not become "if offered" in silence.
 - **T24e** refuses a message that does not end in CRLF before it is accepted, with a test (O-15), and says whether a message needs `SMTPUTF8`. Its outline has both now.
 - **T24a:** no code changes; the client takes the two pieces that `signed` gives. Its card has the new sentence for the client's author.
 - **T24d:** a bounce can name stage, code and enhanced code only if the client's result is still at hand. After a restart the journal has the code alone.
 - **T23**, open point 4: its first half (what happens when `STARTTLS` is not offered, in each of the five behaviours) is answered here. Open is plain text after a refused `STARTTLS` or a failed handshake, and that is the CEO's. Its other questions (an MTA-STS policy that cannot be fetched, TLS versions, names) are not touched. Open point 5 stays open, and 13 but for the final dot.
 - **T23's table of "other requirements"** (`plan/tasks/T23.md:129-130`) gives "`REQUIRETLS`" and "8689 M" to T23b. For version 1 neither is due there.
-- **T12, OP-18** (`plan/tasks/T12.md:1361`) asks about `REQUIRETLS` on inbound mail. It belongs with O-17.
+- **T12, OP-18** (`plan/tasks/T12.md:1361`) asks about `REQUIRETLS` on inbound mail, and **the request that designs the auto-reply of offboarding** (B5.10, step 2; SCR-003 by SCR-073, not written) has the condition of O-17 to answer.
 
 ## What this does not decide
 
@@ -376,38 +377,41 @@ On the draft of this request, and on the Fable 5.2 check. The three places where
 | O-7 | The enhanced code in a result | Carried. Never logged unredacted | The three digits only |
 | O-8 | A message without a last CRLF, or with a bare CR or LF | **Refused before anything is sent.** The client changes no byte but by dot-stuffing. *Changed from the draft* | Add the last CRLF, as the draft had it |
 | O-9 | A bound on the whole transaction | None in the client | An eleventh wait |
-| O-10 | What else is refused before a byte is sent | The table in decision 7: control bytes `0x00` to `0x1F` and `0x7F`, an empty recipient or name, no recipient, a path that is not UTF-8 or too long, a name that is not printable ASCII (`rfc6531:548`) | Only CR, LF, `<` and `>`, in paths only |
+| O-10 | What else is refused before a byte is sent | The table in decision 7: control bytes `0x00` to `0x1F` and `0x7F`, an empty recipient or name, no recipient, a path that is not UTF-8 or is over 256 bytes (S11), a name that is not printable ASCII (`rfc6531:548`) | Only CR, LF, `<` and `>`, in paths only. A limit of 64 bytes on a local part |
 | O-11 | Bytes that wait just before the final dot | One look without waiting, after the caller's "go": *Later*, no dot | Not looked at; a look before the step only |
 | O-12 | A 5yz after the final dot. RFC 5321, 4.2.5: "SHOULD not again attempt delivery to the same server" | "Failed for good" | The caller decides, since another server is left open |
 | O-13 | The number behind `SIZE` | Not read; the server refuses at `MAIL` | A check of our own (`rfc1870`, section 7) |
 | O-14 | An address that was refused before a byte was sent | `Failed(None)` | `Deferred(None)` |
 | O-15 | Who stops a message without a last CRLF early | T24e, before it is accepted. The client keeps its own refusal (O-8) | A refusal in `Question::read`, which is merged code |
 | O-16 | The message or the sender is refused before a byte is sent | `Failed(None)` for every recipient. A bad `EHLO` name is a fault of the install: nothing is recorded against the message, and the operator is told | |
+| O-17 | The edge advertises `REQUIRETLS` to senders (B5.1), and `edge-out` does not honour it | **It goes on advertising in version 1,** because no inbound message is sent on or bounced by SMTP (below). **The condition:** the request that designs the offboarding auto-reply (B5.10, step 2) decides, together with OP-18 of card T12, how a reply to a `REQUIRETLS` message is sent, or that none is | Stop advertising: a sender who asks for `REQUIRETLS` could not write to us at all, and B5.1 is protected |
 
-Card T23, open point 4, first half: ruled as decision 3 has it. The rulings on S4 to S7, S9 and S10 are in the table at the top.
+**Why O-17 holds.** By RFC 8689, 1, advertising is "in effect promising that it will honor the requirement to enforce TLS transmission and REQUIRETLS support for onward transmission of those messages". In version 1 there is no onward transmission (the check's sources, looked up again here):
+
+- *Not bounced.* `spec/SPEC.md:405`: "An unknown or killed alias → `550 5.1.1` at `RCPT`, never after `DATA`, which avoids backscatter." The bounces of B5.4 are for a member's own mail and "are sealed like inbound mail to the sender's account" (`:543`), so they never leave by SMTP.
+- *Not sent on.* The non-goals have "Server-side search or decryption." (`:52`), and the table of lessons "no Sieve" (`:1030`). The check found no text with a forwarding rule, a list or a redirect on the server.
+- *What could change it.* B5.10, step 2, "or set an auto-reply" (`:815`): a new message made because of an inbound one, which RFC 8689, 6, names ("vacation" responders).
+
+Card T23, open point 4, first half: ruled as decision 3 has it. The rulings on S4 to S7 and S9 to S11 are in the table at the top.
 
 ## Left to answer
 
-**O-17, for the CTO: is it right that the edge advertises `REQUIRETLS` to senders (B5.1) while `edge-out` does not honour it?** By RFC 8689, 1, advertising is "in effect promising that it will honor the requirement to enforce TLS transmission and REQUIRETLS support for onward transmission of those messages".
+**For the CEO, through the CTO:** may `edge-out` try again in plain text after a refused `STARTTLS` or a failed handshake, when TLS is only "if offered" (decision 3)? **The CTO recommends: no, not in version 1.** Confidence low, either way.
 
-| Option | Judged |
-|---|---|
-| (a) Go on advertising | True as long as no inbound message is ever sent on, and none is bounced: RFC 8689, 5, wants a bounce of such a message to "also specify the REQUIRETLS SMTP option unless redacted", which `edge-out` cannot. Whether version 1 ever does either was not checked |
-| (b) Stop until `edge-out` honours it | Promises nothing that is not kept. A sender who asks for `REQUIRETLS` cannot write to us at all. It changes B5.1, a protected part, so it needs a request of its own |
+- *What "no" buys* (*judgment*, the check's): turning TLS off then needs someone who rewrites the server's reply, and not only someone who breaks a handshake. And an honest fault never sends mail in plain text to a server that offered TLS.
+- *What it costs a member:* mail to a server whose TLS is broken waits. The member gets a notice after 1 day and after 3 days, and a bounce after 5 days (`spec/SPEC.md:542`: "Delay DSNs at 1 and 3 days. Expiry at 5 days"). Other mail servers do try again in plain text by default (*recalled*, the check's), so this install would be the stricter one.
 
-*Recommendation (judgment, low):* (a), if the CTO confirms that no inbound message goes on or is bounced; else (b). It holds up neither this request nor card T24b.
-
-**For the CEO, through the CTO:** may `edge-out` try again in plain text after a refused `STARTTLS` or a failed handshake, when TLS is only "if offered" (decision 3)? **The CTO recommends: no, not in version 1.** *Cost of no:* a server whose TLS is broken gets no mail from us. *Would change it:* a server that members need and that does not repair its TLS.
+*Would change it:* a server that members need and that does not repair its TLS.
 
 ## Told to the CEO
 
-Told by the CTO with this request, and not decided by the CEO:
+Told by the CTO in chat on 2026-12-29, and not decided by the CEO:
 
 - **Version 1 does not honour `REQUIRETLS`,** which the spec names. A member cannot ask that a message travel over proved TLS only. Nothing that works today is lost.
 
 ## Draft row for the decisions log
 
-> | (date) | **SCR-098 accepted: one SMTP dialogue as a client.** One result for each recipient. A fault before the final dot is "for now", one from the final dot on is "no answer" and never "failed". A 5yz to the greeting, `EHLO`, `MAIL` or `DATA` goes to the caller with stage and code. A 552 to `RCPT` is "for now" only behind an accepted `RCPT`, else "failed for good". After `STARTTLS` nothing but `QUIT` in plain text on that connection. No conversion of a message, no `HELO`, no pipelining, no `REQUIRETLS` in version 1. Every wait is the caller's but the final dot's, which is 10 minutes. A message without a last CRLF, or with a bare CR or LF, is refused before anything is sent. A step of the caller before the final dot, for SCR-097. O-1 to O-16 as in the table of the request; O-17 (advertising `REQUIRETLS` to senders) is open. Card T23, open point 4, first half: no `STARTTLS` offered means no message where TLS is required, and plain text where it is "if offered". Told to the CEO, not decided by the CEO: version 1 does not honour `REQUIRETLS`. | CTO, under the CEO's delegation | Card T24b did not say what a reply means, and its builder stopped | `HELO` as a fallback; conversion to 7 bits; constants for the waits | The `HELO` fallback is a SHOULD of RFC 5321 that is not followed. Version 1 does not honour `REQUIRETLS`, against B5.4 and Appendix A. 552 to `RCPT` behind an accepted one departs from RFC 1870, 6.4, and closing without `QUIT` after a fault from RFC 5321, 4.1.1.10. An address with `<` or `>` in quotes cannot be mailed. Plain text after a refused `STARTTLS` or a failed handshake is open and the CEO's; the CTO recommends no |
+> | (date) | **SCR-098 accepted: one SMTP dialogue as a client.** One result for each recipient. A fault before the final dot is "for now", one from the final dot on is "no answer" and never "failed". A 5yz to the greeting, `EHLO`, `MAIL` or `DATA` goes to the caller with stage and code. A 552 to `RCPT` is "for now" only behind an accepted `RCPT`, else "failed for good". After `STARTTLS` nothing but `QUIT` in plain text on that connection. No conversion of a message, no `HELO`, no pipelining, no `REQUIRETLS` in version 1. Every wait is the caller's but the final dot's, which is 10 minutes. A message without a last CRLF, or with a bare CR or LF, is refused before anything is sent. A step of the caller before the final dot, for SCR-097. O-1 to O-17 as in the table of the request. The edge goes on advertising `REQUIRETLS` to senders, because version 1 sends no inbound message on and bounces none by SMTP; the request that designs the offboarding auto-reply decides, with OP-18 of card T12, how a reply to such a message is sent, or that none is. Card T23, open point 4, first half: no `STARTTLS` offered means no message where TLS is required, and plain text where it is "if offered". Told to the CEO, not decided by the CEO: version 1 does not honour `REQUIRETLS`. | CTO, under the CEO's delegation | Card T24b did not say what a reply means, and its builder stopped | `HELO` as a fallback; conversion to 7 bits; constants for the waits | The `HELO` fallback is a SHOULD of RFC 5321 that is not followed. Version 1 does not honour `REQUIRETLS`, against B5.4 and Appendix A. 552 to `RCPT` behind an accepted one departs from RFC 1870, 6.4, and closing without `QUIT` after a fault from RFC 5321, 4.1.1.10. An address with `<` or `>` in quotes, or over 254 bytes, cannot be mailed. Plain text after a refused `STARTTLS` or a failed handshake is open and the CEO's; the CTO recommends no |
 
 ## Not verified
 
@@ -416,6 +420,6 @@ Told by the CTO with this request, and not decided by the CEO:
 - The RFC texts are the copies in the repository. Whether a later RFC or an erratum changes a quoted sentence was not checked.
 - The queue and the reader were read, not run. That tokio's in-memory stream can fail at a chosen byte (test 5) was not tried; the fake may need a stream of its own.
 - That one poll of a stream finds what has arrived, without waiting, was not tried. A poll can say "nothing" of bytes that the runtime has not seen yet (*recalled*), so the look narrows the gap and does not close it.
-- RFC 8689 was read in 1, 2, 4 and 5 only.
+- RFC 8689 was read in 1, 2, 4, 5 and the start of 6 only. That no text sends an inbound message on or bounces it (O-17) rests on a search by the check, not on reading every request whole.
 - That T24a accepts and signs a body without a last CRLF was read in its code and its handoff, and not run.
 - Not reviewed by a human.

@@ -121,7 +121,7 @@ fn a_login_with_a_known_password_after_each_guess_gives_22_tries() {
         assert_eq!(stored, Got::Done);
 
         let (mut seconds, mut logins) = (0, 0);
-        loop {
+        for _ in 0..=u8::MAX {
             vault.wait(1);
             seconds += 1;
             if !tries.log_in(&mut core, known, NEW_PASSWORD) {

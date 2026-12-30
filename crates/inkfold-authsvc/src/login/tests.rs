@@ -594,7 +594,7 @@ fn an_account_has_213_tries_on_its_first_day_and_192_on_each_later_one() {
         let mut tries = 0;
         while now < day * 86_400 {
             match vault.register(ACCOUNT, now) {
-                Ok(()) => tries += 1,
+                Ok(()) if tries < 300 => tries += 1,
                 Err(Refusal::Wait(seconds)) => now += seconds,
                 other => panic!("{other:?}"),
             }
@@ -655,7 +655,11 @@ fn if_both_limits_refuse_the_longer_time_is_answered() {
     for now in &FREE_AT[..11] {
         vault.guess(PHONE, *now).unwrap();
     }
-    while vault.register(ACCOUNT, 1_023) == Ok(()) {}
+    // Two of the eleven are back, and the next one comes at 1,350 s.
+    for _ in 0..13 {
+        assert_eq!(vault.register(ACCOUNT, 1_023), Ok(()));
+    }
+    assert_eq!(vault.register(ACCOUNT, 1_023), wait(327));
     assert_eq!(vault.guess(PHONE, 1_023), wait(900));
 }
 

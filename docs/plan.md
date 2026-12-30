@@ -52,7 +52,7 @@ card's own branch and arrives here when that card merges.
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
 | [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | merged (54) |
 | [T05c](../plan/tasks/T05.md) | the Padding packet; the choice of a bucket (outline) | none | none | card on `main`, not started |
-| [T05d](../plan/tasks/T05.md) | the envelope's plaintext | none | none | card written; released by the CTO when pull request 248 merges |
+| [T05d](../plan/tasks/T05.md) | the envelope's plaintext | `371-t05d` | 269 | open |
 | [T06](../plan/tasks/T06.md) | OpenPGP facade and the PKESK split | `11-t06-pgp` | 10 | merged (10) |
 | [T06b](../plan/tasks/T06.md) | the writer and the reader for staging, in `inkfold-pgp` (SCR-107) | none | none | card released when pull request 274 merges |
 | [T07a1](../plan/tasks/T07.md) | a clock and a DNS fake | `87-t07a1-fakes` | 57 | merged (57) |
@@ -314,7 +314,7 @@ card's own branch and arrives here when that card merges.
 | [T51b](../plan/tasks/T51.md) | the client half of OPAQUE, measured in WebAssembly | none | none | T51a, which it waited for, is merged (150) |
 | [T51c](../plan/tasks/T51.md) | the keeper of the tokens: refresh | none | none | T51a, which it waited for, is merged (150) |
 | [T51d](../plan/tasks/T51.md) | login, logout, a new password, a revoked device | none | none | waits for T51b and T51c |
-| [T51e](../plan/tasks/T51.md) | calls, the tolerant reader, lost answers | none | none | T51a, which it waited for, is merged (150) |
+| [T51e](../plan/tasks/T51.md) | calls, the tolerant reader, lost answers | `391-t51e` | 272 | released by the CTO on 2026-12-30, built in pull request 272 |
 | [T51f](../plan/tasks/T51.md) | mailboxes, the message list, `/changes` | none | none | waits for T51e |
 | [T51g](../plan/tasks/T51.md) | upload and download | none | none | T51a (150) and T20c3 (110), which it waited for, are merged |
 | [T51h](../plan/tasks/T51.md) | reading a message in three stages | none | none | T51a, which the first half waited for, is merged (150); the rest waits for T05d to be built and for O-24; O-13 and O-15 are answered (SCR-004, part a) |

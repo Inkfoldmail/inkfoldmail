@@ -107,8 +107,7 @@ fn main() -> ExitCode {
 
 /// Steps 1, 2 and 4: the locks, the configuration, the sandbox. An error is the line to end with.
 fn start() -> Result<(Config, Abi), &'static str> {
-    // The process ends with this text, so nothing is lost by never freeing it.
-    memory::lock().map_err(|refused| &*refused.to_string().leak())?;
+    memory::lock().map_err(memory::Refused::line)?;
     let config = installed(Program::EdgeKeyd, take).map_err(Error::line)?;
     let [smtpd, out, spool] = PLACES.map(|place| Path::new(RUN).join(place.directory));
     let view = View {

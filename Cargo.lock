@@ -1991,6 +1991,11 @@ dependencies = [
 [[package]]
 name = "inkfold-pushsvc"
 version = "0.0.0"
+dependencies = [
+ "proptest",
+ "subtle",
+ "zeroize",
+]
 
 [[package]]
 name = "inkfold-relay"

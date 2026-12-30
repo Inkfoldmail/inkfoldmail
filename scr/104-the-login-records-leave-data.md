@@ -1,0 +1,290 @@
+# SCR-104: The login records leave `/data`
+
+- Status: **proposed**, 2026-12-30. Nothing here is in force. For building with disposable test keys only. Not reviewed by a human. `spec/SPEC.md`, the other requests, the cards and the contract files are not edited here
+- Date: 2026-12-30
+- Author: drafter for the CTO (Opus 5.6)
+- Spec sections changed: B3.1 (rows `vault-core` and `vault-auth`, one sentence under the table), B5.5 (the layout), B4 (the feature `test-install`, as SCR-102 words it)
+- Accepted requests changed: SCR-064, SCR-075, SCR-074 and SCR-102 (`main`); SCR-078 and SCR-086 (accepted by their own status lines, not on `main`: pull request 125, read at `5563e155`)
+- Contract files: the first line of `spec/auth.sql`, a comment, and so `contracts.lock` (change 3). Only the CTO places that line
+- Protected parts touched: none found (B3.1 and B5.5 are not in B0.9). No invariant changes. INV-11 is not touched
+- Human review needed: none beyond the CTO. The CEO is told one product fact (section 6)
+- Sources: `spec/SPEC.md` B0.4, B1.3, B3.1 to B3.3, B4, B5.5, B10.5; SCR-059, 062, 064, 072, 074, 075, 099, 102; SCR-078, SCR-086 and the cards T30, T44 and T45 in pull request 125; `plan/tasks/T20.md`, `T22.md`, `T28.md`, `T32.md`, `T44.md`; `crates/inkfoldmail/src/vault_files.rs`, `crates/inkfold-authsvc/src/database.rs`. Outside: the kernel's documentation of Landlock (docs.kernel.org, "Landlock: unprivileged access control"), landlock(7) and rename(2) (man7.org), all read on 2026-12-30
+
+*Documented* is in one of the three outside texts. *Read* is in a file of this repository. *Worked out* is a step of logic. *Recalled* has no source here. *Judgment* is an opinion. **Nothing was run.** Every path and option that is new here is **proposed, for the CTO**.
+
+## Summary
+
+`vault-core` has a Landlock rule on `/data`, and that rule reaches `/data/auth`, where `vault-auth` keeps the login records. This request takes the records out: `vault-auth` gets a folder of its own at `/auth`, beside `/data` and not in it. From then on the kernel refuses `vault-core` every opening of a login record, on every kernel on which `vault-core` starts at all.
+
+**Moving the live file alone would not be enough.** By SCR-078 each backup set holds a copy of `auth.db`, and the sets, and what a restore puts aside, lie below `/data` too. They move as well, to a folder that neither process sees.
+
+On the host the three folders stay together in one folder, so an operator still has one thing to keep, and `restore` can still rename.
+
+## 1. The problem, and every text that names the folder
+
+*Documented:* "One policy layer grants access to a file path if at least one of its rules encountered on the path grants the access." So a rule on `/data` grants what lies in `/data/auth`, and no second rule in the same ruleset takes it back (*worked out*).
+
+SCR-102 therefore lets owner and mode alone hold, in test installs only, and accepts this cost: "**no build of `vault-core` without the feature, a release above all, can start until the move below is decided and built.**" Its O3: "**The direction is accepted by the CTO: `/data/auth` out of `/data`.** Then nothing of `vault-auth` lies below a rule of `vault-core`, whatever is added to `/data` later."
+
+| Place | What it says |
+|---|---|
+| `spec/SPEC.md:314` (B3.1) | "\| `vault-auth` \| `/data/auth/auth.db` \| Unix socket to `vault-core` \|" |
+| `spec/SPEC.md:583` (B5.5) | "/data/auth/auth.db" |
+| `spec/auth.sql:1`, **a contract file** | "-- auth.db, version 1. SQLite 3, one file: /data/auth/auth.db." |
+| SCR-062, lines 15, 21 and 25 | the path, and that first line of the contract |
+| SCR-062, line 50 | "`vault-auth` can write only in `/data/auth`" |
+| SCR-064, lines 27 and 120 | "`/data/auth` belongs to `vault-auth`, mode 0700." |
+| SCR-064, line 29 | "until T28 nothing else keeps `vault-core` out of `auth.db`" |
+| SCR-064, lines 113 and 115 | "read-write `/data/auth`; make and remove its socket in `/run/inkfoldmail/auth-core`" |
+| SCR-075, line 47 | "read-write `/data` without `/data/auth`", replaced by SCR-102, change 1 |
+| SCR-075, line 48 | "\| `vault-auth` \| read-write `/data/auth`; its socket \|" |
+| SCR-102 | decision 3; changes 1, 4, 5 and 9; tests 3, 4 and 6; O3 |
+| SCR-078, S1 | "`vault-core` holds an exclusive lock (`File::try_lock`, as SCR-059, S3) on the directory `/data` for its whole life, `vault-auth` on `/data/auth`." |
+| SCR-078, S2, the set | "is `/data/snapshots/backup-<YYYYMMDDThhmmssZ>/`, UTC, with the layout of `/data` below it and the file `manifest`." So `auth/auth.db` is in it |
+| SCR-078, decision 3 | the mark `/data/auth/closing`; `incoming-<time>` and `replaced-<time>` in `/data`; "**Nothing is deleted:**" |
+| SCR-078, "Text for the spec" and "Effects elsewhere", 7 | B3.1; "these places have to be read again" |
+| Cards on `main` | T22d3b, 5; T28d, 1 and its tests; T28e1, 5, tests 3 and 4, E-1; T32, OP-11; T44d1, "Owners and modes" |
+| Cards in pull request 125 | T30a to T30c; T44e3, 1, 2 and 4; T45c, 2, 5 and 6 |
+| `crates/inkfoldmail/src/vault_files.rs` | `data.join("auth/auth.db")`, `data.join("auth")`, and the texts beside them: the only code on `main` that builds the path |
+
+**The second half of the problem** (*worked out*; SCR-102 lists it under "Not checked"). A set under `/data/snapshots` lies below `vault-core`'s rule, and so does `replaced-<time>`, which holds the old `auth.db` until somebody removes it by hand. Only owner and mode (root, 0700) would keep `vault-core` out. An old login record is still a login record.
+
+## 2. The options
+
+**All of them share this.** The rights are those of SCR-075 and SCR-102: to open a file for reading or writing, list a directory, make and remove files, and truncate where the kernel has the right. Only the places differ. `vault-core`'s floor stays ABI 2 and `vault-auth`'s stays ABI 1 (SCR-099).
+
+**What the floor gives.** The rights to read, write, list, make and remove are there from ABI 1 (*documented*), so "cannot open" holds on every supported kernel. Two limits:
+- Truncating by path is governed from ABI 3, Linux 6.2 (*documented*). Below it, owner and mode refuse it.
+- `chdir`, `stat`, `flock`, `chmod`, `chown`, `setxattr`, `utime`, `fcntl` and `access` cannot be restricted by any version (*documented*). Owner and mode hold there too. So the claim is "cannot open or list", and not "cannot learn that it is there".
+
+### (a) A folder beside `/data`, mounted at a path of its own
+
+`vault-auth` gets `/auth`. `vault-core` keeps `/data` and every path in it. There are two ways to lay it out on the host.
+
+**(a1) Two independent volumes.** `restore` moves things by renaming. *Documented* for `EXDEV`: "rename() does not work across different mount points, even if the same filesystem is mounted on both." So each volume needs its own `incoming`, `replaced` and half of each set. A set can then be half there, and each step of `restore` has a state in which one volume is done and the other is not. A NAS that takes snapshots of each volume takes them at two moments.
+
+**(a2) One folder on the host with three in it (recommended).**
+
+```
+<the vault's folder>/data     vault-core sees it as /data, and nothing else of this
+<the vault's folder>/auth     vault-auth sees it as /auth, and nothing else of this
+<the vault's folder>/backup   neither sees it
+<the vault's folder>          the root tools and doctor see it whole, as /vault
+```
+
+`backup`, `restore`, `rollback` and `init` have one mount, so each rename and each hard link stays inside it. The sets, `incoming-<time>` and `replaced-<time>` lie outside both views.
+
+### (b) One volume, with `/data` split into two
+
+`/data/core/` takes `system.db`, `accounts`, `snapshots`, `tls`, the reserve and the marks. `/data/auth` stays. `vault-core`'s rule is on `/data/core`. On the disk this is the same as (a2). What differs is the names: here every path of `vault-core` changes, and the login path and the contract do not.
+
+### (c) Keep the folder, and rely on mounts alone
+
+`vault-core`'s container gets `/data` with something empty mounted over `/data/auth`, or gets each of its paths as a mount of its own.
+
+### Side by side
+
+| | (a1) two volumes | (a2) one folder, three in it | (b) `/data/core` | (c) mounts only |
+|---|---|---|---|---|
+| **Rule of `vault-core`** | `/data`, as SCR-102 words it. Nothing of `vault-auth` is below it | the same | `/data/core` | `/data`, and it still covers the folder |
+| **Rule of `vault-auth`** | `/auth` | `/auth` | `/data/auth` | `/data/auth` |
+| **Who enforces it** | the kernel, by the program's own act, in every shape of B0.4 | the same | the same | the operator's Compose file. The program cannot do it: mounting needs a privilege, and T45c drops all of them (*recalled*). SCR-075, decision 1, calls Compose "a second wall and not this one". Without containers (shape B) there is no wall |
+| **Copies in sets, and what a restore puts aside** | covered only if each set is cut in two | outside both views | outside both views, if they move to a third folder | below the rule |
+| **Compose** | one volume for each service, two for `admin` and `doctor` | one mount for each service. `admin` and `doctor` mount the whole folder | as (a2) | one volume and an empty mount over a part of it |
+| **Backup: records and mail of one moment** | yes, both processes are stopped. But a set has two halves | yes, one set, one rename at the end | yes | as today |
+| **Restore: records and mail stay together** | a crash can leave the volumes at different steps. One volume can be put back alone | one mark, one mount. One subfolder can still be put back alone, by hand | as (a2) | as today |
+| **Upgrade and rollback** | `rollback` to a `.open` folder touches `system.db` and `accounts` only, so nothing changes | the same | the same, with other paths | the same |
+| **What a NAS operator sees** | two volumes or shares | one folder. Three lines in the Compose file name parts of it | one folder | one folder, and a line that looks useless and must not be deleted |
+| **An existing test install** | stop, copy, change the file | stop, move two folders, change the file | stop, move everything but `auth` | nothing |
+| **Texts** | as (a2), and a new `restore` | section 4 | B3.1, B5.5, SCR-064, 072, 075, 078, 079, 086, 099, 102; T16, T20, T28, T30, T32, T44, T45. No contract file | SCR-102, decision 3, becomes permanent |
+| **Cost to honest operators** | two things to back up, and to put back together | the whole folder has to be backed up and put back, not a part | the same | none, until the line is lost |
+
+**Consistency, by the backup requests.** SCR-078, decision 1, makes a set while both processes are stopped and both locks are held: "all databases are from the same moment". (a2) and (b) keep that word for word. SCR-072's copies before a migration never held `auth.db` ("It is not in the folder"), so they are the same under every option.
+
+## 3. Recommendation
+
+**(a2)** (*judgment*, high confidence for the folder of its own, medium for the names).
+
+1. The rule is the program's own and the kernel holds it, also where no container is.
+2. `vault-core` keeps all its paths. SCR-072, 079 and 099 and the card T20 do not change.
+3. The copies leave `vault-core`'s view together with the live file. A side effect: `vault-core` can no longer rename a backup set, which it can under SCR-078, because `/data/snapshots` is its own.
+4. `restore` keeps its marks and its five steps, and the bytes of the manifest and its worked example do not change.
+5. T28e1 is not built. Built after this, it never needs the view that depends on a feature, nor its two builds.
+
+**Against it:** the root tools call the folder of the data `/vault/data`, and `vault-core` calls it `/data`. That can confuse in a runbook. Without containers something has to give the folders these names; systemd's `BindPaths=` is one way (*recalled*). That shape comes later (T45).
+
+**What would change it:**
+- An engine on the chosen NAS that cannot mount a subfolder of a shared folder. Then (a1), with a `restore` written for two volumes.
+- A wish for one name everywhere, inside and outside the containers. Then (b), at the price of the texts in its column.
+
+**Proposed, for the CTO:** the names `/auth`, `/vault`, `data`, `auth` and `backup`; the option `--vault <dir>` in place of `--data <dir>` for the tools that see the whole.
+
+## 4. The changes
+
+### Change 1: B3.1
+
+- **Now** (`spec/SPEC.md:314`): "| `vault-auth` | `/data/auth/auth.db` | Unix socket to `vault-core` | tokio set, no capabilities |". SCR-064, change 1, makes the view "read-write `/data/auth`; make and remove its socket in `/run/inkfoldmail/auth-core`".
+- **Proposed:** the view "read-write `/auth`; make and remove its socket in `/run/inkfoldmail/auth-core`".
+- The row of `vault-core` follows change 5.
+- **Proposed, one sentence under the table:** "Nothing of `vault-auth`, and no copy of it, lies below `/data`; backup sets, and what a restore puts aside, lie in neither view."
+- **Why:** sections 1 and 3. The sentence binds later cards too, that of the sealed `ServerSetup` among them (O-33).
+- **Invariants and tests:** none changes; tests 1 to 3.
+
+### Change 2: B5.5, "Layout"
+
+- **Now** (`spec/SPEC.md:583`): "/data/auth/auth.db"
+- **Proposed:** "/auth/auth.db". Under the block: "`/data` and `/auth` are the folders `data` and `auth` of one folder of the operator's, on one file system. The folder `backup` beside them holds the backup sets. `vault-core` gets the first, `vault-auth` the second, and only the tools that run as root, and `doctor`, get the whole."
+- **Why:** section 2, (a2).
+- **Invariants and tests:** none; test 6.
+
+### Change 3: `spec/auth.sql`, the first line (a contract file)
+
+- **Now:** "-- auth.db, version 1. SQLite 3, one file: /data/auth/auth.db."
+- **Proposed:** "-- auth.db, version 1. SQLite 3, one file." The place stands in B5.5 alone, as with `system.sql`, which names no path (SCR-102). *Alternative:* the new path in the comment.
+- **`contracts.lock` changes** by this one hash. No table changes, and `auth.db` stays at version 1. `inkfold-authsvc` includes the file as its migration, and its test over the tables leaves out lines that begin with `--` (*read*).
+- **Invariants and tests:** the present tests of `inkfold-authsvc`, unchanged; `cargo xtask contract-hash`.
+
+### Change 4: SCR-064
+
+- **Now** (lines 27 and 120): "`/data/auth` belongs to `vault-auth`, mode 0700."
+- **Proposed:** "`/auth` belongs to `vault-auth`, mode 0700."
+- Lines 113 and 115 take the path of change 1. Line 29, "until T28 nothing else keeps `vault-core` out of `auth.db`", is true again, with T28e1 for T28. SCR-062 gets a pointer in its status line, and its line 50 is answered in part: `vault-auth` can write a copy before version 2 below `/auth`. The form of that copy stays owed.
+- **Why:** owner and mode stay as the second wall.
+- **Invariants and tests:** test 1.
+
+### Change 5: SCR-075, decision 4, the rows of `vault-core` and `vault-auth`
+
+- **Now** (as SCR-102, change 1, has it): "**The rule on `/data` covers `/data/auth`: only its owner and mode keep `vault-core` out. It exists only in a build with the feature `test-install`; without it `vault-core` does not start (SCR-102, decision 3)**"
+- **Proposed:** "**`vault-core` does not start if there is anything named `/data/auth` (SCR-104)**". The rest of the row stays, "files only" included.
+- **Now** (line 48): "| `vault-auth` | read-write `/data/auth`; its socket |"
+- **Proposed:** "| `vault-auth` | read-write `/auth`; its socket |"
+- **Why:** nothing in the layout is below the rule any more. The check catches an install that was not moved, and a Compose file that gives `vault-core` the whole folder.
+- **Invariants and tests:** tests 1 to 3.
+
+### Change 6: SCR-102
+
+| Part | Becomes |
+|---|---|
+| Decision 3, "The rule on `/data` is for files" | stays. Its reason, the renamed folder `auth`, falls away; a narrow view is still better |
+| Decision 3, the check at each start (`lstat`, then two attempts) | **replaced:** at step 4, before `confine`, `lstat` of `/data/auth`. Only "not there" (`ENOENT`) lets the start go on. Everything else refuses, with one constant line that names the layout. It holds in every build. It opens nothing |
+| Decision 3, "'For test installs only' is held by the build", and its cost | **ends.** The rule on `/data` is in every build. The sentence "no build of `vault-core` without the feature … can start" ends with the merge of T28e1 as section 4 has it. A release still refuses at step 6, because nothing unlocks its key (SCR-074, rule 1) |
+| Decision 3, "The log says it" | **ends.** `vault-core`'s lines are those of the other processes |
+| Change 1 | as change 5 here |
+| Change 4 (what the operator is told) | the half-sentence "those of `vault-core` say that Landlock does not keep it out of `/data/auth` and that owner and mode do;" goes. What it says on UDP stays |
+| Change 5 ("Order of refusals") | "in `vault-core`, `/data/auth` is there, or cannot be looked at; no Landlock;" |
+| Change 9 (SCR-074, the feature in B4) | withdrawn: the text is again "and the three programs read disposable keys from standard input; never in a release (B10.4)" |
+| Tests 3, 4 and 6 | replaced by tests 1 to 3 below |
+| "To measure", 3 (the refused rename of `auth`) | falls away |
+| O3 | answered by this request. **As a condition before real mail it is met when T28d, T28e1, T30a, T30b, T44e3 and T45c are merged with it,** not when this text is accepted |
+
+### Change 7: SCR-078 (its text is in pull request 125)
+
+`<vault>` is the folder that the tool gets by `--vault`.
+
+| Part | Now | Proposed |
+|---|---|---|
+| S1 | "`vault-auth` on `/data/auth`" | "`vault-auth` on `/auth`". The tool locks `<vault>/data` and `<vault>/auth`, which are the same directories |
+| S2, the set | "`/data/snapshots/backup-<YYYYMMDDThhmmssZ>/`, UTC, with the layout of `/data` below it" | "`<vault>/backup/backup-<YYYYMMDDThhmmssZ>/`, UTC. Below it lies what is in `<vault>/data`, and in `auth/` what is in `<vault>/auth`". **A path in the manifest stays what it was,** `auth/auth.db` among them |
+| S2, what is left out | "by name and only directly under `/data`" | the same list, directly under `<vault>/data` and `<vault>/auth`. `backup` ends with an error if `<vault>/data/auth` is there: the two would meet in one name |
+| S3 | blob files are hard links | unchanged: `data` and `backup` are in one mount. `auth.db` is copied and never linked |
+| S4, S5 | "sync of `snapshots`"; old sets removed there | the same in `<vault>/backup`. `vault-core`'s own copies stay in `/data/snapshots` |
+| S6 | "`/data/snapshots` is mode 0700 and `vault-core`'s … each `backup-<time>` in it is root's, 0700" | `<vault>/backup` is root's, 0700. The care about "a directory of a lesser id" stays for `rollback` to a `.open` folder |
+| Decision 3, the marks | "`/data/auth/closing`" | "`/auth/closing`". The other marks stay in `/data` |
+| Decision 3, steps 1, 3 and 5 | `incoming-<time>` and `replaced-<time>` in `/data` | both in `<vault>`. What is moved is the content of `data` and of `auth`, never the two folders themselves, because a container's mount hangs on the folder (*recalled*) |
+| Decision 4, 1 | the same two folders | the same. `rollback` to a `.open` folder does not touch `auth` |
+| Decision 4, 2 | "`vault-core` can rename a folder in `snapshots`, so the name proves nothing" | that reason ends. The hash is still asked for: the operator can pick the wrong set, and a set can come from elsewhere |
+| "Text for the spec", B3.1 and B5.5 | `/data/auth`, `/data/snapshots/backup-<time>` | the paths above |
+
+**One new rule for steps 3 and 5: `auth.db` leaves first and comes last.** Today the folder `auth` moves by one rename, so its files arrive together. Now they move one by one. `vault-auth` does not see the mark `restoring` and may start in between. If `auth.db` were there without its `-wal`, it would open an incomplete database; without `closing`, an old one. With the rule it finds no `auth.db` and refuses, because a missing file is "never a new file" (SCR-062). The order in step 5 is: `closing`, the other files, a sync, `auth.db`.
+
+**Before the first change,** `restore`, `rollback` and `backup` rename one empty file of their own from `<vault>/data` to `<vault>/backup`, or from `<vault>/auth`. If either fails with `EXDEV`, they end and say that the three folders must lie in one mount.
+
+*Invariants and tests:* SCR-078's own tests with the new paths; tests 4 and 5 here.
+
+### Change 8: SCR-086 (pull request 125), the command lines
+
+- **Now:** "inkfoldmail doctor --host vault --data /data --before-start", and the longer line with `--data /data`.
+- **Proposed:** `--vault /vault` in place of `--data /data` in both.
+- **Why:** `doctor` looks at both folders, and at the owners of all three.
+
+### Change 9: the cards
+
+| Card | Change |
+|---|---|
+| T22d3b, 5 | the path `/auth/auth.db` |
+| T28d, 1 and tests | the view `/auth`. "Refused" keeps `/data/system.db`, `/data/accounts` and a file made in `/data` |
+| **T28e1** | deliverable 5 becomes the check of change 6. Tests 3 and 4 become tests 1 to 3 below. One build in the `musl` job for them and not two. E-1 is settled by this request. **It waits for this request:** built before, it would be built twice |
+| T30a, T30b | `--vault`; change 7; tests 4 and 5 |
+| T30c | the place of the mark. `found(directory)` takes the directory as a value already |
+| T32, OP-11 | the path, and that `vault-auth` may write its copy below `/auth` |
+| T44d1's code, by a follow-up card | `vault_files.rs` takes the vault's folder: `data/…` and `auth/auth.db`. New lines: FAIL if `data/auth` is there; `auth` is 0700 and 47202's; `backup` is 0700 and root's; the vault's folder is root's and nobody else may write in it. Its merged tests change with it |
+| T44e3 | `init vault --vault <dir>` makes `data`, `auth` and `backup`. The half-made files lie in `<vault>/.init`, and `.init-done` in `<vault>`. T44e1 uses the same places |
+| T45c, 2, 5 and 6 | the mounts of (a2), in place of "**`/data` is one volume,**". `vault-core` gets no mount of `auth` or `backup`. `backup.sh` reads `backup/backup-<time>`, and the password file lies outside the vault's folder |
+| T20 | none. Its paths are all in `/data` |
+
+### An existing test install
+
+None exists: `vault-auth` refuses to start, and no card that makes a vault is built (*read*: `crates/vault-auth/src/main.rs`, `docs/plan.md`). Somebody who has made the tree by hand does this once, as root, with both processes stopped:
+
+1. Make the vault's folder, root's, mode 0755. Rename the old folder into it as `data`.
+2. Rename `data/auth` to `auth`, beside `data`. Owner and mode stay.
+3. Make `backup`, root's, mode 0700. Move sets and `replaced-*` out of `data`, or delete them: they hold login records.
+4. Change the Compose file and start.
+
+If step 2 is forgotten, `vault-core` refuses with its line and `vault-auth` finds no database. Neither makes a new one. **Going back to an older program** means the same steps backwards; no byte in a file changes.
+
+## 5. Tests
+
+On a real kernel, in the `musl` job on both processors, with the real UIDs 47201 and 47202. Each prints the ABI that it found.
+
+1. **`the_login_folder_cannot_be_opened` (T28e1).** A child of the test calls `vault-core`'s `confine()` and then tries, on a folder outside its view: list it; open `auth.db` for reading and for writing; make a file; remove one; rename `auth.db` into `/data`; open it through a symbolic link that lies in `/data`. Each is refused.
+   - **The folder and the file are open to everybody in this test (0777, 0666),** and the same calls without `confine()` succeed first. Otherwise owner and mode would answer, with the same `EACCES`, and the test would show nothing about Landlock.
+   - A second round with the right owner and 0700.
+   - Truncating by path: refused from ABI 3 on. Below it the first round prints that Landlock does not refuse it, and the second shows that owner and mode do.
+2. **Why the start refuses (T28e1).** The same open file placed in `/data/auth`: confined, `vault-core` *can* open it. This shows that the check of test 3 is needed and that test 1 measures the place.
+3. **The check at the start (T28e1).** With a folder, a plain file, a symbolic link or a dead link named `/data/auth`: the constant line, a failure code, and nothing opened. Without it, the start goes on, with the feature `test-install` and without it; without it, it then ends at step 6 with that step's line. An answer other than `ENOENT` is refused, shown by a function that takes the number of the error.
+4. **No copy below `/data` (T30a, T30b).** After `backup`, `restore`, a second `restore` and a `rollback` to a `.open` folder: no file named `auth.db` exists below `<vault>/data`, and the live one has one name (link count 1).
+5. **Order and crashes (T30b).** A kill at each step of `restore`, then a start of `vault-auth` alone: it refuses, or it finds a whole `auth.db` and, if that is the restored one, `closing` beside it. The second run of `restore` ends the same. With `auth` on another mount: refused, and nothing changed.
+6. **The images (T45c).** From the container of `vault-core`: no `/auth`, no `/vault`. From that of `vault-auth`: no `/data`. With the whole folder mounted as `/data` by mistake, `vault-core` refuses.
+7. **`vault-auth` works in `/auth` under its own sandbox:** T28d's tests, with the path.
+
+*By hand:* add a rule on the login folder to `vault-core`'s view, and take out the check of `/data/auth`. Each must fail a test.
+
+## 6. Costs, what is not solved, and what is the CEO's
+
+**Costs**
+- One more path to know, and two names for one folder (section 3).
+- SCR-078 and SCR-086 are read once more, and pull request 125 carries the new paths. `vault_files.rs` and its tests change.
+- `auth` moves file by file in a restore and not by one rename. The rule of change 7 answers that, and it is one more thing to test.
+- T28e1 waits for this decision. In exchange its temporary form is never built.
+
+**Not solved**
+- **What `vault-core` may ask.** It reaches `vault-auth` through the socket. If it is taken over it can still set a password for a member with a live token, use the devices' guesses (SCR-064, decision 1; SCR-103, proposed), and set `revoked` back in `system.db`. This request closes the file and not the conversation.
+- **Root,** and whoever holds the disk.
+- **A folder that is put back by hand,** or by the NAS, and above all `auth` or `data` alone. Old passwords and tokens then work again, or records and devices do not match. Nothing notices; SCR-078, decision 5, is the answer and becomes SCR-087. With (a2) one snapshot can hold the whole folder. Whether a given NAS takes it at one moment is to be measured.
+- **Files opened before `confine()`** are not under the rules (*documented*: "Files or directories opened before the sandboxing are not subject to these restrictions."). `vault-core` opens nothing of `vault-auth`, and the check of change 6 is an `lstat`.
+- **A mount that an operator adds below `/data`** under another name than `auth`. The rule would cover it. `vault-core` cannot add one itself: "Threads sandboxed with filesystem restrictions cannot modify filesystem topology" (*documented*).
+
+**The CEO's.** Nothing here is money, an account or public. He should be told one plain sentence: **"The vault keeps its files in one folder with three parts, mail, logins and backups, and whoever backs it up or puts it back must take the whole folder, never one part."**
+
+## What this does not change
+
+The tables of `auth.db`, `system.db` and the accounts. The manifest's bytes and example. SCR-072's copies and their folder. SCR-099's floors and its right on `/data/accounts`. The health socket and the calls of `edge-smtpd` (SCR-102, decisions 1, 2, 4 and 5). Each socket, frame, UID and the order of the start. The edge.
+
+## Open questions
+
+| # | Question | Recommendation |
+|---|---|---|
+| **O1** | (a2), or (b) with one name everywhere? | (a2). Both give the same wall |
+| **O2** | The names `/auth`, `/vault`, `data`, `auth`, `backup`, and `--vault` | As written. If `--data` should stay as the option's name, it would mean the parent, which misleads |
+| **O3** | Does `spec/auth.sql` name a path at all? | No. Then no later move touches a contract |
+| **O4** | Do the texts of SCR-078 and SCR-086 change in pull request 125, or after it? | In it, after this is accepted: they are not on `main` yet, so they can arrive right |
+| **O5** | Who changes `vault_files.rs`? | A small follow-up card of T44, before T44e3 |
+| **O6** | Is the backup half (change 7) accepted together with the rest? | Yes. Without it a copy of the login records lies below `vault-core`'s rule after the first backup. If it is put off, O3 of SCR-102 is not met by the live file alone |
+
+## Not checked
+
+- Nothing ran: no refused opening, no mount, no lock on one directory seen through two mounts, no container.
+- *Recalled, to be measured by T45c:* that Compose mounts a subfolder of a folder on the host as (a2) needs, on the engines of the usual NAS systems, and how a named volume would do it; that a mount follows the folder and not its name; `BindPaths=` of systemd.
+- Which NAS has which kernel (SCR-075). This request needs no newer one than SCR-099 does.
+- The places in section 1 were found by searching `main` and pull request 125 for `/data/auth`, `auth.db`, `--data`, `snapshots` and `replaced-`. The texts of the other open pull requests were not read whole.

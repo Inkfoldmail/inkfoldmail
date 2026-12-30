@@ -763,6 +763,14 @@ fn a_rollback_that_fails_hides_no_refusal() {
         let refused = store.add_device(ALICE, &SECOND, b"two", at(6), |_| false);
         assert_eq!(refused, Ok(ListChanged));
         assert!(!store.is_settled(ALICE));
+        // Each refusal ends with a rollback, also where nothing was written.
+        fail(&mut store);
+        let other = FirstKeys {
+            wrapped_mek: &[9; 126],
+            ..FIRST
+        };
+        assert_eq!(store.enrol(ALICE, &other, at(6)), Ok(Different));
+        assert!(!store.is_settled(ALICE));
         fail(&mut store);
         let unknown = store.rename_device(ALICE, [9; 16], None);
         assert_eq!(unknown, Err(StoreError::NoSuchDevice));

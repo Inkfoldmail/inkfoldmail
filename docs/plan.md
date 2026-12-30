@@ -148,7 +148,7 @@ card's own branch and arrives here when that card merges.
 | [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | `236-t17b4` | 187 | merged (187) |
 | [T17d](../plan/tasks/T15.md) | `vault-core` issues the Directory (outline, in T15's card) | none | none | not released; waits for T15j, `Routes` (SCR-003, part a), a way to send on T17b3's loop, a sentence in SCR-074 on its signing key, and the column `signer` in version 5 of `system.db` (the clock that once stood far ahead is ruled) |
 | [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | `401-t17c` | none | released by the CTO on 2026-12-30, being built; T17a (166) and T17b4 (187), which it waited for, are merged |
-| [T17e1](../plan/tasks/T17.md) | the way for the vault's own frames in the loop of a link (SCR-004, part b) | none | none | card written; released by the CTO when the pull request of its card merges |
+| [T17e1](../plan/tasks/T17.md) | the way for the vault's own frames in the loop of a link (SCR-004, part b) | none | none | built (branch `415-t17e1`); in review |
 | [T17e2](../plan/tasks/T17.md) | `vault-core` sends a KeyBundle while its member has a live session (SCR-004, part b) | none | none | card written, not released: waits for T17e1, T47b, T18b2c, T20d2, T20d3, and T22d4a to T22d4d (pull request 267) with the end of a token in `Caller`; and the CTO's sentence on a second `ask` on a live link (deliverable 6) |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |

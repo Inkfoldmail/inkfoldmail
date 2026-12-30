@@ -652,6 +652,7 @@ fn inv_5_a_file_that_is_too_long_is_not_read_whole() {
 #[test]
 fn inv_8_a_host_without_a_configuration_starts_nothing() {
     let mut names = std::collections::BTreeSet::new();
+    let mut users = std::collections::BTreeSet::new();
     for program in [
         Program::EdgeSmtpd,
         Program::EdgeOut,
@@ -671,7 +672,7 @@ fn inv_8_a_host_without_a_configuration_starts_nothing() {
         // Each is a program of this workspace, with a user that no other one has.
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         assert!(root.join(name).join("src/main.rs").exists(), "{name}");
-        assert!(names.insert(name) && names.insert(&*user.to_string().leak()));
+        assert!(names.insert(name) && users.insert(user));
     }
 }
 

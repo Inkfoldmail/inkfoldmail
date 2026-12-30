@@ -64,6 +64,19 @@ fn a_late_hello_on_an_older_connection_leaves_the_live_link() {
     });
 }
 
+/// The card closes it only for a later link that "is up already".
+#[test]
+fn an_older_connection_comes_up_when_the_later_link_has_ended() {
+    paused(async {
+        let mut vault = Vault::new(1, REAL);
+        let mut older = vault.connect(0);
+        drop(vault.link(0).await);
+        until(|| vault.open() == 1).await;
+        older.greet().await;
+        older.only_pong().await;
+    });
+}
+
 /// It counts as up from its `Hello` on, although its `Welcome` is not taken yet.
 #[test]
 fn a_late_hello_leaves_a_link_that_still_writes_its_welcome() {

@@ -38,6 +38,8 @@ fn inv_9_nothing_is_read_before_tls_has_said_who_it_is() {
             edge.say(&HELLO).await;
             patiently(edge.nothing_more()).await;
         }
+        // The live link does not notice.
+        edge.only_pong().await;
         assert_eq!(vault.did(1), [Did::Closed]);
         assert_eq!(vault.did(2), [Did::Closed]);
     });

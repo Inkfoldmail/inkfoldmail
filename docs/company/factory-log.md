@@ -181,7 +181,7 @@ pull request.
 
 ## 2026-12-30 · Pull requests merged and the reviews on them · CTO
 
-74 pull requests merged on 2026-12-30 up to 17:27 UTC, from GitHub's merge times, in the order of their merge. The day is counted in
+76 pull requests merged on 2026-12-30 up to 17:46 UTC, from GitHub's merge times, in the order of their merge. The day is counted in
 the time zone of the commits (UTC-5), as above, and was not over. The last column counts the Fable 5.2 reviews, checks and delta
 checks posted as comments on the pull request.
 
@@ -261,9 +261,11 @@ checks posted as comments on the pull request.
 | 249 | feat(edge-spool): T15b3 the client's signature from edge-keyd | 1 |
 | 251 | docs(scr): SCR-106 follows SCR-003 part a (proposed) | 1 |
 | 248 | docs(plan): the card T05d, the envelope's plaintext | 2 |
+| 250 | docs(plan): two cards for staging on the edge (SCR-107) | 2 |
+| 246 | fix(testkit): T31a1 a program that ended alone is always noticed | 1 |
 
-- **Reviews.** 140 on 73 of the 74, the CTO's own notes and reads not counted; 100 of them begin with the words "Fable 5.2". **Pull request 230 has none posted,** only a CTO note: it brought rows of `decisions.md` and
-  `docs/plan.md`.
+- **Reviews.** 143 on 75 of the 76, the CTO's own notes and reads not counted; 103 of them begin with the words "Fable 5.2".
+  **Pull request 230 has none posted,** only a CTO note: it brought rows of `decisions.md` and `docs/plan.md`.
 - **Not in this log.** The 55 pull requests merged between the last entry of 2026-12-29 (20:58 UTC) and the start of this day (05:00 UTC).
 - **Spend.** No paid API was used. The reviews are Claude usage, which is outside the money cap (`CLAUDE.md`, "Money"). Tokens and
   wall-clock time: not measured.
@@ -274,6 +276,6 @@ checks posted as comments on the pull request.
   2. SCR-106 merged as proposed while SCR-003, part a, was in review. With an address made for every invited account, its decision 6
      would have let no invite be withdrawn (the CTO's note on pull request 236). Pull request 251 amended it.
   3. The step that makes a test install (T31a1) failed once in the CI of pull request 241, which had not caused it. The fix is pull
-     request 246, open when this was written.
+     request 246, merged on the same day.
   4. T15b3's card names `cargo mutants`, and it ran nowhere (the CTO's note on pull request 249). Faults planted by the reviewer stood
      in for it.

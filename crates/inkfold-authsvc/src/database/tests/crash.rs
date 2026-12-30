@@ -13,6 +13,11 @@ use crate::opaque::ServerSetup;
 const CHILD: &str = "AUTHSVC_CRASH";
 const TEST: &str = "database::tests::crash::a_crash_at_any_step_leaves_a_whole_event_or_none";
 const SIGABRT: i32 = 6;
+const NEW_ACCOUNT: AccountId = AccountId([6; 16]);
+const NEW_PHONE: DeviceId = DeviceId([7; 16]);
+const WORDS: [u8; 32] = [0xc1; 32];
+const OTHER_WORDS: [u8; 32] = [0xc2; 32];
+const BODY: [u8; 32] = [0xd1; 32];
 
 static STEPS_LEFT: AtomicUsize = AtomicUsize::new(0);
 
@@ -32,6 +37,10 @@ fn child(task: &str) {
     let setup = fs::read(dir.join("setup")).unwrap();
     let setup = ServerSetup::from_bytes(&setup.try_into().unwrap()).unwrap();
     let mut vault = Vault::with(setup);
+    let new_phone = |account| DeviceKey {
+        account,
+        pubkey: KEY,
+    };
     // OPAQUE comes first: no step of it is stopped.
     let login = vault.logged_in(&db, PHONE, PASSWORD);
     let record = vault.record(NEW_PASSWORD);
@@ -46,6 +55,15 @@ fn child(task: &str) {
             let change = db.change_password(&hash(&read("from-login")), &record, NOW);
             assert_eq!(change, Ok(PasswordChange::Stored));
         }
+        "enrol" => {
+            let done = db.enrol(NEW_PHONE, &new_phone(NEW_ACCOUNT), &record, &OTHER_WORDS);
+            assert_eq!(done, Ok(Enrolled::Done));
+        }
+        "recover" => {
+            let done = db.recover(NEW_PHONE, &new_phone(ACCOUNT), &record, &BODY);
+            assert_eq!(done, Ok(Recovered::Done));
+        }
+        "forget" => db.forget_accounts_except(&[ACCOUNT]).unwrap(),
         _ => panic!("{event}"),
     }
 }
@@ -72,6 +90,8 @@ fn before() -> (Dir, AuthDb, [Pair; 3]) {
     let (dir, mut db) = new_database();
     let vault = Vault::new();
     first_record(&db, &vault);
+    let row = params![WORDS, ACCOUNT.0];
+    db.conn.execute(sql::ADD_RECOVERY_KEY, row).unwrap();
     let first = tokens_without_login(&mut db, PHONE, NOW).unwrap();
     let second = pair(db.refresh(PHONE, &hash(&first.refresh_token), NOW));
     let third = pair(db.refresh(PHONE, &hash(&second.refresh_token), NOW));
@@ -89,7 +109,9 @@ fn a_crash_at_any_step_leaves_a_whole_event_or_none() {
     if let Ok(task) = std::env::var(CHILD) {
         return child(&task);
     }
-    for event in ["refresh", "login", "logout", "use", "password"] {
+    for event in [
+        "refresh", "login", "logout", "use", "password", "enrol", "recover", "forget",
+    ] {
         let mut committed = 0;
         let mut step = 0;
         loop {
@@ -121,9 +143,27 @@ fn a_crash_at_any_step_leaves_a_whole_event_or_none() {
                     let found = db.find_access(&sent, NOW).unwrap().unwrap();
                     assert_eq!(found.origin, Origin::Refresh);
                 }
+                ("enrol", true) => {
+                    let found = db.find_recovery(&OTHER_WORDS).unwrap().unwrap();
+                    assert_eq!(found.account, NEW_ACCOUNT);
+                    assert!(db.record(NEW_ACCOUNT).unwrap().is_some());
+                    assert!(db.find_device(NEW_PHONE).unwrap().is_some());
+                }
+                ("recover", true) => {
+                    // Sent again after a lost answer.
+                    let key = db.find_device(NEW_PHONE).unwrap().unwrap();
+                    let before = content(&db.conn);
+                    let record = Vault::new().record(PASSWORD);
+                    let again = db.recover(NEW_PHONE, &key, &record, &BODY);
+                    assert_eq!(again, Ok(Recovered::Done));
+                    assert_eq!(content(&db.conn), before);
+                    assert_eq!(count(&db.conn, "refresh_token"), 0);
+                    assert_eq!(count(&db.conn, "access_token"), 0);
+                }
+                ("forget", true) => assert!(db.find_device(STRANGER).unwrap().is_none()),
                 _ => {}
             }
-            if !(is_new && ["login", "logout"].contains(&event)) {
+            if !(is_new && ["login", "logout", "recover"].contains(&event)) {
                 // The client sends the same again, however late: never *reused*.
                 let next = pair(db.refresh(PHONE, &sent, NOW + 500));
                 assert_eq!(

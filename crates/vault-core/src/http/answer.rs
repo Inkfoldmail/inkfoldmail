@@ -40,6 +40,10 @@ pub enum Refusal {
     PasswordLoginNeeded,
     Forbidden,
     RequestTooLong,
+    /// `maxCallsInRequest`.
+    TooManyCalls,
+    /// `using` has a name that the Session does not show.
+    UnknownCapability,
     UploadTooLong,
     /// `maxConcurrentRequests`.
     TooManyRequests,
@@ -92,6 +96,14 @@ impl Refusal {
             Self::RequestTooLong => (
                 StatusCode::BAD_REQUEST,
                 r#"{"type":"urn:ietf:params:jmap:error:limit","status":400,"limit":"maxSizeRequest"}"#,
+            ),
+            Self::TooManyCalls => (
+                StatusCode::BAD_REQUEST,
+                r#"{"type":"urn:ietf:params:jmap:error:limit","status":400,"limit":"maxCallsInRequest"}"#,
+            ),
+            Self::UnknownCapability => (
+                StatusCode::BAD_REQUEST,
+                r#"{"type":"urn:ietf:params:jmap:error:unknownCapability","status":400}"#,
             ),
             Self::UploadTooLong => (
                 StatusCode::BAD_REQUEST,

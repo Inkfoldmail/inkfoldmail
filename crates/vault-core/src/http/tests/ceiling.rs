@@ -8,6 +8,7 @@ use std::task::{Context, Poll};
 
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 use tokio::net::TcpSocket;
+use tokio::sync::Notify;
 use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep};
 
@@ -140,10 +141,17 @@ impl Vault {
             }));
             left -= body;
         }
-        let one_byte = announced(of("one-more", api()), 1);
         let closes = unavailable().with("connection", "close");
-        let reply = self.ask_bytes(&one_byte).await;
-        assert_eq!(reply, closes, "expected {bytes} bytes free, saw more");
+        let reply = self.announce_one_byte("one-more").await;
+        assert_eq!(reply, Some(closes), "expected {bytes} bytes free, saw more");
+    }
+
+    /// The answer to a request that announces one byte and does not send it. `None` if there is room for it: the vault
+    /// would wait 30 s for that byte.
+    async fn announce_one_byte(&self, account: &str) -> Option<Reply> {
+        let head = announced(of(account, api()), 1);
+        let reply = timeout(Duration::from_secs(5), self.ask_bytes(&head)).await;
+        reply.ok()
     }
 
     /// Goes on only when the account has its four places, and nothing is taken of the smallest ceiling.
@@ -195,7 +203,8 @@ impl Vault {
     }
 
     /// Waits until so many requests have passed row 14. On the one thread of a test's runtime such a request has then
-    /// also come as far as it can go: it has its share and its reader, or it waits.
+    /// also come as far as it can go: it has its share and its reader, or it waits. The reader's thread may not have
+    /// begun.
     async fn until_checked(&self, count: usize) {
         self.world.until(count, is_second_step).await;
     }
@@ -253,7 +262,7 @@ fn bodies_take_twice_their_length_before_their_first_byte() {
             .world
             .until(1, |call| matches!(call, Call::FirstStep(..)))
             .await;
-        assert_eq!(vault.ask_bytes(&announced(of("z", api()), 1)).await, closes);
+        assert_eq!(vault.announce_one_byte("z").await, Some(closes));
     });
 }
 
@@ -323,9 +332,8 @@ fn an_answer_gives_back_what_it_has_taken_and_no_more() {
             assert_eq!(vault.ask(&api()).await, done());
         }
         let _open = vault.open_bodies("aaaabbbbccccddddeeeeffffggggiii").await;
-        let one_byte = announced(of("z", api()), 1);
         let closes = unavailable().with("connection", "close");
-        assert_eq!(vault.ask_bytes(&one_byte).await, closes);
+        assert_eq!(vault.announce_one_byte("z").await, Some(closes));
     });
 }
 
@@ -362,8 +370,10 @@ fn a_body_that_is_read_too_long_is_a_fault_and_keeps_its_place_and_its_share() {
         let closes = |reply: Reply| reply.with("connection", "close");
         let fifth = vault.ask_bytes(&announced(of("a", api()), 1)).await;
         assert_eq!(fifth, closes(too_many()));
-        let one_byte = announced(of("d", api()), 1);
-        assert_eq!(vault.ask_bytes(&one_byte).await, closes(unavailable()));
+        assert_eq!(
+            vault.announce_one_byte("d").await,
+            Some(closes(unavailable()))
+        );
         gate.open();
         drop(open);
         let calls = vault.world.calls();
@@ -703,20 +713,25 @@ fn a_connection_that_breaks_gives_the_share_back_when_its_reader_or_its_answer_e
     on_loopback(async {
         let gate = Gate::default();
         let here = gate.clone();
+        let begun = Arc::new(Notify::new());
+        let begins = Arc::clone(&begun);
         let world = World {
-            reading: Box::new(move |_| here.pass()),
+            reading: Box::new(move |_| {
+                begins.notify_one();
+                here.pass();
+            }),
             ..long_answers(2 * EIGHT)
         };
         let vault = Vault::with(world, limits(ONE_REQUEST, SHORT)).await;
         eprintln!("way to end: the client leaves while its body is read");
         // The reader goes on and keeps everything.
         let client = vault.send(&filled("a", LARGEST)).await;
-        vault.until_checked(1).await;
+        // A reader that still waits for its thread when the client leaves never begins, and gives everything back.
+        begun.notified().await;
         drop(client);
         sleep(Duration::from_millis(100)).await;
-        let one_byte = announced(of("b", api()), 1);
         let closes = unavailable().with("connection", "close");
-        assert_eq!(vault.ask_bytes(&one_byte).await, closes);
+        assert_eq!(vault.announce_one_byte("b").await, Some(closes));
         gate.open();
         vault.until_free(ONE_REQUEST).await;
         assert_eq!(vault.world.has(is_work), 0);
@@ -934,7 +949,7 @@ fn the_bytes_of_an_answer_are_written_from_where_the_work_has_put_them() {
             let limits = limits(ONE_REQUEST, SHORT);
             tokio::spawn(listen(
                 Spying(bound, vectored, Arc::clone(&seen)),
-                Settings::new(String::new(), limits).unwrap(),
+                Settings::new(base(), limits).unwrap(),
                 Arc::clone(&world),
                 Arc::clone(&world),
                 Arc::clone(&world),

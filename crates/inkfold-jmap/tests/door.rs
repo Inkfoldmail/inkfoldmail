@@ -7,10 +7,12 @@
 use std::collections::BTreeMap;
 
 use inkfold_jmap::{
-    AdminCall, AllowedCall, Caller, DeviceStanding, Handlers, Method, RequestRefusal, Role, serve,
+    AdminCall, AllowedCall, Caller, DeviceStanding, Handlers, Method, RequestRefusal, Role,
+    read_request, run_request,
 };
 use inkfold_wire::{
     Answer, Arguments, Budget, ChangesArgs, EmailId, Error, FixedBytes, Get, MethodErrorType,
+    Response,
 };
 
 const CORE: &str = "urn:ietf:params:jmap:core";
@@ -139,6 +141,76 @@ fn call(name: &str, account: Option<&str>, more: &str) -> String {
     let account = account.map(|id| format!(r#""accountId":"{id}""#));
     let account = account.unwrap_or_default();
     format!(r#"["{name}",{{{account}{more}}},"c0"]"#)
+}
+
+/// Handlers that note every call and answer each with `{}`.
+#[derive(Default)]
+struct Noted(Vec<String>);
+
+impl Handlers for Noted {
+    fn handle(&mut self, call: AllowedCall<'_>, _: Arguments) -> Result<Answer, MethodErrorType> {
+        self.0
+            .push(format!("{:?} {}", call.method(), call.account()));
+        Ok(empty())
+    }
+
+    fn administers(&self, name: &str) -> bool {
+        ADMIN_METHODS.contains(&name)
+    }
+
+    fn administer(&mut self, call: AdminCall<'_>, _: Arguments) -> Result<Answer, MethodErrorType> {
+        self.0.push(format!("{} {}", call.name(), call.account()));
+        Ok(empty())
+    }
+}
+
+/// `serve` of the crate, for every test of this file. Before it, a look with handlers of its own that both halves give
+/// what `serve` gives; and `run_request` by itself refuses a device that is not registered.
+#[cfg(test)]
+fn serve<H: Handlers>(
+    caller: Caller<'_>,
+    body: &[u8],
+    budget: &mut Budget,
+    served: &[&str],
+    handlers: &mut H,
+) -> Result<Response, RequestRefusal> {
+    let bytes = |response: Response| response.finish(&FixedBytes([0; 32])).unwrap();
+    let (mut left, mut noted) = (*budget, Noted::default());
+    let read = read_request(body, &mut left, served);
+    let refusal = match caller.device {
+        DeviceStanding::Registered => None,
+        DeviceStanding::Revoked => Some(RequestRefusal::RevokedDevice),
+        DeviceStanding::NotProven => Some(RequestRefusal::UnprovenDevice),
+    };
+    if refusal.is_some() {
+        if let Ok(request) = read {
+            assert_eq!(run_request(caller, request, &mut noted).err(), refusal);
+        }
+        assert_eq!(noted.0, [""; 0]);
+    } else {
+        let halves = read.and_then(|request| run_request(caller, request, &mut noted));
+        let (mut left_whole, mut noted_whole) = (*budget, Noted::default());
+        let whole = inkfold_jmap::serve(caller, body, &mut left_whole, served, &mut noted_whole);
+        assert_eq!(halves.map(bytes), whole.map(bytes));
+        assert_eq!((left, noted.0), (left_whole, noted_whole.0));
+    }
+    inkfold_jmap::serve(caller, body, budget, served, handlers)
+}
+
+#[test]
+fn run_request_refuses_a_device_that_is_not_registered_by_itself() {
+    for (device, refusal) in [
+        (DeviceStanding::Revoked, RequestRefusal::RevokedDevice),
+        (DeviceStanding::NotProven, RequestRefusal::UnprovenDevice),
+    ] {
+        let body = request(&SERVED, &[call("Quota/get", Some("m1"), "")]);
+        let read = read_request(body.as_bytes(), &mut AMPLE.clone(), &SERVED).ok();
+        let mut store = FakeStore::default();
+        let caller = Caller { device, ..MEMBER };
+        let answer = run_request(caller, read.unwrap(), &mut store);
+        assert_eq!(answer.err(), Some(refusal));
+        assert_eq!(store.touched, []);
+    }
 }
 
 /// The entries of the response, without what stands around them.

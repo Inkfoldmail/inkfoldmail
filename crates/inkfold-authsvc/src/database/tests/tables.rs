@@ -31,6 +31,9 @@ fn the_tables_refuse_every_wrong_row() {
     let credential = |id: &str, record: &str| format!("credential VALUES({id}, {record})");
     let device =
         |id: &str, account: &str, key: &str| format!("device_key VALUES({id}, {account}, {key})");
+    let recovery = |key: &str, account: &str, device: &str, body: &str| {
+        format!("recovery_key VALUES({key}, {account}, {device}, {body})")
+    };
     let refresh = |hash: &str, id: &str, state: &str, spent: &str, end: &str| {
         format!("refresh_token VALUES({hash}, {id}, {state}, {spent}, {end})")
     };
@@ -39,6 +42,10 @@ fn the_tables_refuse_every_wrong_row() {
     };
     let good = [
         credential(nobody, record),
+        credential(laptop, record),
+        credential(phone, record),
+        recovery(X32, nobody, "NULL", "NULL"),
+        recovery("zeroblob(32)", laptop, nobody, X32),
         device(nobody, nobody, X32),
         refresh(X32, laptop, "'newest'", "NULL", "9"),
         refresh("zeroblob(32)", laptop, "'replaced'", "NULL", "9"),
@@ -58,6 +65,18 @@ fn the_tables_refuse_every_wrong_row() {
         credential(id, "zeroblob(193)"),
         credential(id, "NULL"),
         credential(id, "printf('%192d', 1)"),
+        // `phone` has a record and no recovery key, so each is wrong for its own reason.
+        recovery(short, phone, "NULL", "NULL"),
+        recovery("NULL", phone, "NULL", "NULL"),
+        recovery(text32, phone, "NULL", "NULL"),
+        recovery(X32, phone, "NULL", "NULL"),
+        recovery(new, nobody, "NULL", "NULL"),
+        recovery(new, id, "NULL", "NULL"),
+        recovery(new, "NULL", "NULL", "NULL"),
+        recovery(new, phone, short, X32),
+        recovery(new, phone, nobody, short),
+        recovery(new, phone, nobody, "NULL"),
+        recovery(new, phone, "NULL", X32),
         device(short, nobody, X32),
         device(ID, nobody, X32),
         device("NULL", nobody, X32),
@@ -165,6 +184,11 @@ fn no_statement_of_an_event_reads_the_whole_of_a_token_table() {
         (sql::ADD_REFRESH, ""),
         (sql::END_REFRESH, by_token),
         (sql::FORGET_REFRESH, by_device),
+        (
+            sql::FORGET_REFRESH_OF_ACCOUNT,
+            "SEARCH main.refresh_token USING PRIMARY KEY (device_id=?); LIST SUBQUERY 1; \
+             SCAN main.device_key",
+        ),
         (sql::FORGET_EXPIRED_REFRESH, by_device),
         (sql::FORGET_ALL_EXPIRED_REFRESH, "SCAN main.refresh_token"),
     ];
@@ -184,6 +208,7 @@ fn no_statement_of_an_event_reads_the_whole_of_a_token_table() {
         sql::LIVE_ACCESS,
         sql::END_ACCESS,
         sql::END_LOGIN_ORIGIN,
+        sql::FORGET_ACCESS_OF_ACCOUNT,
         sql::FORGET_EXPIRED_ACCESS,
     ] {
         let plan = plan(&db.conn, statement);

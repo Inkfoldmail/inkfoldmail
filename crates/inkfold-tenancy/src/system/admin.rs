@@ -411,7 +411,7 @@ impl<'a> AdminScope<'a> {
     }
 
     /// The role of the caller, if the caller may call anything. Read in the transaction of the call.
-    fn caller(&self, conn: &Connection) -> Result<Role, AdminError> {
+    pub(super) fn caller(&self, conn: &Connection) -> Result<Role, AdminError> {
         // The outer join tells a device without its account, which is damage, from no device.
         let mut statement = conn.prepare(
             "SELECT d.revoked IS NOT 0, a.state, a.role FROM main.device_index AS d \

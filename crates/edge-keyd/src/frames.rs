@@ -4,7 +4,7 @@ use std::io;
 
 use inkfold_evp::{
     Budget as FrameBudget, DkimSignatures, FrameError, KeydToOut, KeydToSession, OutToKeyd,
-    SessionToKeyd, SignDkim, SignSeal, SignTls, TlsSignature,
+    SealSignature, SessionToKeyd, SignDkim, SignSeal, SignTls, TlsSignature,
 };
 use inkfold_obs::Redacted;
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
@@ -61,6 +61,14 @@ impl Frames for IpcFrames {
                 signature: signature.expose_redacted(),
             })
             .write(&mut bytes),
+            Answer::SealSignature(signature) => {
+                let mut edge_sig = [[0; 32]; 2];
+                // Both have 64 bytes by their types.
+                edge_sig
+                    .as_flattened_mut()
+                    .copy_from_slice(signature.expose_redacted());
+                KeydToSession::SealSignature(SealSignature { edge_sig }).write(&mut bytes)
+            }
             Answer::DkimSignatures(fields) => KeydToOut::DkimSignatures(DkimSignatures {
                 fields: fields.expose_redacted(),
             })
@@ -111,6 +119,7 @@ fn sign_tls(frame: &SignTls<'_>) -> Request {
 fn sign_seal(frame: SignSeal) -> Request {
     Request::SignSeal {
         seal_epoch: frame.seal_epoch,
+        digest: Redacted::new(frame.digest),
     }
 }
 

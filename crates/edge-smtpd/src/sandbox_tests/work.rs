@@ -87,14 +87,13 @@ pub fn daemon(root: &Path) {
                 let (recipients, messages) = behind();
                 (recipients, messages, Tls::new(Arc::clone(&tls)))
             };
-            listen(listener, settings, ports).await
-        } else {
-            let ports = move || {
-                let (recipients, messages) = behind();
-                (recipients, messages, NoTls(PhantomData))
-            };
-            listen(listener, settings, ports).await
+            listen(listener, settings, ports).await;
         }
+        let ports = move || {
+            let (recipients, messages) = behind();
+            (recipients, messages, NoTls(PhantomData))
+        };
+        listen(listener, settings, ports).await
     });
 }
 
@@ -730,7 +729,7 @@ fn a_confined_edge_starts_tls() {
     let (udp, tcp, dns) = both();
     let _asked = serve_dns(udp, Some(tcp));
     serve_spool(&place);
-    let mut edge = Daemon::start_with(&place, &dns, &[WITH_TLS]);
+    let mut edge = Daemon::start_with(&place, &dns, &[WITH_TLS, TRACE]);
     let mut plain = edge.greeted();
     plain.say(EHLO.0, EHLO.1);
     plain.say("STARTTLS\r\n", "220 Ready to start TLS\r\n");
@@ -738,12 +737,21 @@ fn a_confined_edge_starts_tls() {
     let config = Arc::new(client_config(None, None));
     let mut tls = rustls::ClientConnection::new(config, name).unwrap();
     let mut stream = plain.0;
-    if let Err(error) = tls.complete_io(&mut stream) {
-        // A call that the filter ends it for shows here, with its number.
-        thread::sleep(Duration::from_millis(500));
-        edge.still_runs();
-        panic!("no handshake: {error}\n{}", edge.read("log"));
-    }
+    let shaken = tls.complete_io(&mut stream);
+    thread::sleep(Duration::from_millis(500));
+    // Temporary: the calls that are not on the list, of this program alone.
+    let kernel = Command::new("sudo").args(["-n", "dmesg"]).output().unwrap();
+    let pid = format!(" pid={} ", edge.child.id());
+    let kernel = String::from_utf8_lossy(&kernel.stdout);
+    let calls: Vec<_> = kernel
+        .lines()
+        .filter(|line| line.contains("type=1326") && line.contains(&pid))
+        .collect();
+    assert!(
+        calls.is_empty() && shaken.is_ok(),
+        "{shaken:?}\n{calls:#?}\n{}",
+        edge.read("log")
+    );
     let mut secure = Client(rustls::StreamOwned::new(tls, stream));
     let offered = EHLO.1.replace("250 STARTTLS", "250 REQUIRETLS");
     secure.say(EHLO.0, &offered);

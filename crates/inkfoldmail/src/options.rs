@@ -3,14 +3,17 @@
 use std::ffi::OsString;
 use std::fmt;
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr};
+use std::path::PathBuf;
 
 const USAGE: &str = "usage: inkfoldmail doctor --domain <name> --edge-ipv4 <addr> \
     [--edge-ipv6 <addr>] --resolver <addr> [--dnsbl-zen <zone>] [--dnsbl-barracuda <zone>] \
-    [--dnsbl-spamcop <zone>]";
+    [--dnsbl-spamcop <zone>]\n       inkfoldmail doctor --data <dir>";
 
 /// What the command line asks for.
 pub(crate) enum Command {
     Doctor(Options),
+    /// `doctor` on the vault's data directory, an absolute path.
+    Vault(PathBuf),
     Init,
 }
 
@@ -86,7 +89,7 @@ impl std::error::Error for WrongCommandLine {}
 ///
 /// # Errors
 ///
-/// When they are not exactly one of the two commands with its options.
+/// When they are not exactly one of the commands with its options.
 pub(crate) fn parse(
     words: impl IntoIterator<Item = OsString>,
 ) -> Result<Command, WrongCommandLine> {
@@ -96,6 +99,12 @@ pub(crate) fn parse(
         .collect::<Result<_, _>>()
         .map_err(|_| WrongCommandLine)?;
     match words.split_first() {
+        Some((command, [option, dir])) if command == "doctor" && option == "--data" => {
+            let dir = PathBuf::from(dir);
+            dir.is_absolute()
+                .then_some(Command::Vault(dir))
+                .ok_or(WrongCommandLine)
+        }
         Some((command, options)) if command == "doctor" => {
             doctor(options).map(Command::Doctor).ok_or(WrongCommandLine)
         }

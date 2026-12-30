@@ -103,6 +103,8 @@ allow inkfold-audit sha2
 allow inkfold-obs tracing
 # SCR-037, group K: doctor asks DNS through the resolver of card T10, which needs a Tokio runtime.
 allow inkfoldmail inkfold-authcheck tokio
+# Card T44d1: doctor looks at system.db through `system::look`, which only reads.
+allow inkfoldmail inkfold-tenancy
 
 dev-only inkfold-testkit
 # Card T07a1, for its tests.
@@ -112,10 +114,19 @@ dev-allow inkfold-testkit proptest
 never inkfold-admin-api inkfold-store
 # Layering rule 2: edge-gate depends on rustix and tokio only.
 allow edge-gate rustix tokio
+# Card T39, for its tests.
+dev-allow edge-gate proptest
 # Layering rule 3: ARK unwrap code is never linked into a vault binary. B4 puts the ARK wrap code in
 # inkfold-crypto and names no smaller unit, so the whole crate is refused.
 never vault-core inkfold-crypto
 never vault-auth inkfold-crypto
+# Card T22d3: the process of the logins, over the library with its rules.
+allow vault-auth inkfold-authsvc inkfold-evp inkfold-tenancy inkfold-obs tokio
+# Card T22d3, ruled by the CTO on 2026-12-29: inkfold-wire for the types of the ids alone, since this process reads no
+# JSON; zeroize, because the owner of a buffer wipes it (SCR-064, decision 4).
+allow vault-auth inkfold-wire zeroize
+# Card T22d3, for its tests. opaque-ke and sha2 are the client's side of a login (ruled as above).
+dev-allow vault-auth opaque-ke sha2
 # Card T20c1: the HTTP connection of the vault. hyper without axum is the CTO's decision at gate G3.
 # Card T20c2: sha2, for the hash of a body that the proof has signed.
 allow vault-core hyper inkfold-obs sha2 tokio

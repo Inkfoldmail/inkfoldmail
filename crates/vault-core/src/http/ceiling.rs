@@ -16,13 +16,9 @@ const EACH_ITEM: usize = 704;
 /// What the values read from a body of this length can take beside their text: an item has two bytes or more
 /// (SCR-092, decision 1).
 pub const fn hold(length: usize) -> usize {
-    let items = length / 2;
-    EACH_ITEM
-        * if items < MOST_ITEMS {
-            items
-        } else {
-            MOST_ITEMS
-        }
+    let half = length / 2;
+    let items = if half < MOST_ITEMS { half } else { MOST_ITEMS };
+    EACH_ITEM * items
 }
 
 pub struct Ceiling {

@@ -1,7 +1,8 @@
 //! What each frame looks like: the rows of SCR-036, "Test vectors the text needs", both ways.
 
 use inkfold_evp::{
-    Ack, AuditHead, EdgeToVault, FrameError, KeyBundle, Nack, SubmissionKey, VaultToEdge,
+    Ack, AuditHead, Directory, EdgeToVault, FrameError, KeyBundle, LARGEST_DIRECTORY, Nack,
+    SubmissionKey, VaultToEdge,
 };
 
 use crate::{A, ACCOUNT, D, H, from_edge, from_vault};
@@ -120,4 +121,51 @@ fn a_frame_is_written_behind_what_the_buffer_holds() {
     assert_eq!(written, [0xee, 0, 0, 0, 1, 6, 0, 0, 0, 1, 6]);
     // The reader takes one frame and says where the next one starts.
     assert!(from_edge(&written[1..]) == Ok(Some((EdgeToVault::Ping, 5))));
+}
+
+/// SCR-088, "Worked example": the whole container, made with disposable keys.
+const EXAMPLE: [&str; 13] = [
+    "696e6b666f6c646d61696c2f76312f7369672f6469726563746f727900000000",
+    "00000008000000006b32f8000000000000000008000000006b48100000000000",
+    "00000026000000000000000b6578616d706c652e636f6d000000000000000b65",
+    "78616d706c652e6f726700000000000000907bb6476da6de676937f91432e717",
+    "72f0f3f26575232311b2ec1444a1090f65a5a0a1a2a3a4a5a6a7a8a9aaabacad",
+    "aeaf984994a8c64c0ad64f4f0eee0d028309f3def67a6306dd588e464d512d28",
+    "e2eba0a1a2a3a4a5a6a7a8a9aaabacadaeafc0739a0546f154edf15cfb253803",
+    "8acf1403b86df07dc4d9cb721782f6b07574b0b1b2b3b4b5b6b7b8b9babbbcbd",
+    "bebf00000000000000200d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d0d",
+    "0d0d0d0d0d0d0d0d0d0d0000000000000010000102030405060708090a0b0c0d",
+    "0e0fd6e593e31025bbaf9240740b902fb1011f6439a426ddb9f5534af53eb0cd",
+    "bef234ff723733a969528be5296c57f09837fe1d2ec1b89dcc5b95267ff6facf",
+    "c109",
+];
+
+fn directory(signed: &[u8], len: [u8; 4], count: &[u8]) {
+    let [a, b, c, d] = len;
+    let frame = VaultToEdge::Directory(Directory { signed });
+    vault_frame(&frame, [a, b, c, d, 0x84], &[count, signed]);
+}
+
+#[test]
+fn a_directory_is_a_length_and_the_bytes() {
+    directory(&[], [0, 0, 0, 2], &[0]);
+    directory(&[0xcc], [0, 0, 0, 3], &[1]);
+    let digits = EXAMPLE.concat();
+    let pair = |at| u8::from_str_radix(&digits[at..at + 2], 16).unwrap();
+    let example: Vec<u8> = (0..digits.len()).step_by(2).map(pair).collect();
+    assert_eq!(example.len(), 386);
+    directory(&example, [0, 0, 1, 0x85], &[0x82, 3]);
+}
+
+/// The limit is that of the type, not that of a `KeyBundle`.
+#[test]
+fn inv_5_the_largest_directory_passes_and_one_byte_more_is_not_written() {
+    assert_eq!(LARGEST_DIRECTORY, 398_640);
+    let signed = vec![0xcc; LARGEST_DIRECTORY + 1];
+    directory(&signed[1..], [0, 6, 0x15, 0x34], &[0xb0, 0xaa, 0x18]);
+
+    let mut written = vec![1, 2, 3];
+    let frame = VaultToEdge::Directory(Directory { signed: &signed });
+    assert_eq!(frame.write(&mut written), Err(FrameError::Length));
+    assert_eq!(written, [1, 2, 3]);
 }

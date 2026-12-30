@@ -3,13 +3,13 @@
 use inkfold_evp::{Budget, EdgeToVault, FrameError, Hello, Nack, Uuid, VaultToEdge, Welcome};
 
 use crate::{
-    A, ACK, AUDIT_HEAD, D, DELIVER, DELIVER_PIECE, DELIVER_STOP, H, HELLO, KEY_BUNDLE, NACK,
-    OUT_DONE, OUT_STATUS, OUT_STORE, PING, PONG, SUBMISSION_KEY, SUBMIT, SUBMIT_PIECE, SUBMIT_STOP,
-    WELCOME, framed, from_edge, from_vault, header, plenty,
+    A, ACK, AUDIT_HEAD, D, DELIVER, DELIVER_PIECE, DELIVER_STOP, DIRECTORY, H, HELLO, KEY_BUNDLE,
+    NACK, OUT_DONE, OUT_STATUS, OUT_STORE, PING, PONG, SUBMISSION_KEY, SUBMIT, SUBMIT_PIECE,
+    SUBMIT_STOP, WELCOME, framed, from_edge, from_vault, header, plenty,
 };
 
 /// Each type with the smallest and the largest `len` of SCR-036, decision 8, of SCR-054, decision 2, of SCR-055,
-/// decision 2, and of SCR-005, section 3.
+/// decision 2, of SCR-005, section 3, and of SCR-088, decision 6.
 const EDGE: [(u8, usize, usize); 9] = [
     (HELLO, 2, 4),
     (DELIVER, 103, 65_543),
@@ -21,10 +21,11 @@ const EDGE: [(u8, usize, usize); 9] = [
     (DELIVER_STOP, 1, 1),
     (OUT_STORE, 18, 27),
 ];
-const VAULT: [(u8, usize, usize); 9] = [
+const VAULT: [(u8, usize, usize); 10] = [
     (WELCOME, 2, 4),
     (ACK, 33, 33),
     (NACK, 35, 41),
+    (DIRECTORY, 2, 398_644),
     (KEY_BUNDLE, 2, 1_048_576),
     (SUBMIT, 66, 69),
     (PONG, 1, 1),
@@ -152,6 +153,14 @@ fn a_byte_left_over_in_a_body_is_refused() {
     bad_edge_body(AUDIT_HEAD, &[&[0], &H, &[0]]);
     bad_edge_body(SUBMISSION_KEY, &[&[1, 0xcc], &[0]]);
     bad_vault_body(KEY_BUNDLE, &[&[1, 0xcc], &[0]]);
+}
+
+#[test]
+fn a_broken_directory_body_is_refused() {
+    // A byte left over, a count longer than needed, and a count above the body.
+    bad_vault_body(DIRECTORY, &[&[0, 0xaa]]);
+    bad_vault_body(DIRECTORY, &[&[0x81, 0, 0xaa]]);
+    bad_vault_body(DIRECTORY, &[&[2, 0xaa]]);
 }
 
 #[test]

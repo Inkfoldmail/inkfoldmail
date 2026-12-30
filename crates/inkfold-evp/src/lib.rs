@@ -1,7 +1,7 @@
 #![forbid(unsafe_code)]
 #![cfg_attr(not(feature = "tls"), no_std)]
 //! The Edge to Vault Protocol (`no_std`, spec B4). So far the rules for when to send (card
-//! T15a), the header and eighteen of the frames (cards T15c, T15d3, T15d4 and T15h), the order of the frames of a
+//! T15a), the header and nineteen of the frames (cards T15c, T15d3, T15d4, T15h and T15j), the order of the frames of a
 //! record (card T15d3), the first frames with the version and the times (card T15d4), and the bounded readers of
 //! the vault's frames (card T15d1) and of the edge's (card T17b1). Also the frames between `edge-smtpd`
 //! and `edge-keyd`, those between `edge-smtpd` and `edge-spool` with their order (card T15e), and those between
@@ -31,8 +31,8 @@ pub use auth::{
     RefreshQuestion, RegisterStart, Wait,
 };
 pub use frame::{
-    Ack, AuditHead, Budget, Deliver, DeliverPiece, EdgeToVault, FrameError, Hello, KeyBundle,
-    LARGEST_FRAME, Nack, SubmissionKey, Uuid, VaultToEdge, Welcome,
+    Ack, AuditHead, Budget, Deliver, DeliverPiece, Directory, EdgeToVault, FrameError, Hello,
+    KeyBundle, LARGEST_DIRECTORY, LARGEST_FRAME, Nack, SubmissionKey, Uuid, VaultToEdge, Welcome,
 };
 pub use handover::{
     CONNECTION_BUDGET, EdgeSig, LARGEST_MESSAGE, LARGEST_PIECE, LARGEST_PKESK_AND_ENVELOPE,

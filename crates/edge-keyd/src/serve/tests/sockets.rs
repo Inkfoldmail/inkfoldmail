@@ -40,21 +40,21 @@ fn a_caller_on_the_socket_of_another_role_or_of_nobody_is_closed_without_a_byte(
     }
 }
 
-/// Each socket has a loop of its own, and the rate of entries is that of one daemon.
+/// Each socket has a loop of its own, and while one entry hangs no other is sent, whichever socket it is about.
 #[test]
 fn inv_5_the_refused_connections_of_all_sockets_are_written_by_one_task() {
-    let running = start(as_nobody);
+    let audit = FakeAudit {
+        hangs_on: Some(Outcome::UnknownCaller),
+        ..FakeAudit::default()
+    };
+    let running = start_with(IpcFrames, P256.load(7), audit, as_nobody);
     let begun = Instant::now();
     wait_until(|| {
         for path in [&running.path, &running.other(), &running.of_nobody()] {
             assert_eq!(Client::connect(path).reply(), Reply::Closed);
         }
+        // More than two rounds.
         begun.elapsed() > Duration::from_millis(2500)
     });
-    let rounds = usize::try_from(begun.elapsed().as_secs()).unwrap();
-    let entries = running.entries().len();
-    assert!(
-        (1..=rounds + 1).contains(&entries),
-        "{entries} in {rounds} rounds"
-    );
+    assert_eq!(running.entries().len(), 1);
 }

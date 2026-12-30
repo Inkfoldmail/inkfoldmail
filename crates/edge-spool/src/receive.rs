@@ -619,4 +619,4 @@ fn code(error: &Error) -> SpoolRefusal {
 }
 
 #[cfg(test)]
-pub(crate) mod tests;
+mod tests;

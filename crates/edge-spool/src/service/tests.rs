@@ -1584,3 +1584,18 @@ fn the_calls_of_staging_are_watched() {
     disk.rewind(&mut file).unwrap();
     assert_eq!(disk.read(&mut file, &mut [0]).unwrap(), 0);
 }
+
+/// 15: the sweep runs only behind the lock, so a second start deletes nothing of the one that serves.
+#[test]
+fn inv_7_a_second_start_sweeps_nothing() {
+    let place = Place::new();
+    let mut first = place.start("run");
+    assert_eq!(first.hand_over(&message(1)), STORED);
+    place.put("staging/0123456789abcdef", b"x");
+    let mut second = place.start("run");
+    assert_eq!(second.end(), Some(1));
+    let held = r#""ERROR" "the spool is held by another process""#;
+    assert_eq!(second.log(), [OPENING, held]);
+    assert_eq!(place.files("staging").len(), 1);
+    assert_eq!(first.quit(), Some(0));
+}

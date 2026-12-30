@@ -686,6 +686,26 @@ async fn listen_ends_only_after_the_last_file_is_gone() {
     world.is_clean();
 }
 
+/// 12: a connection that is closing still counts for its kind.
+#[tokio::test(start_paused = true)]
+async fn a_place_of_a_kind_counts_until_the_file_is_gone() {
+    let world = World::new(u64::MAX);
+    let running = world.with_places(1);
+    let (doing, mut hand) = hold(Doing::Hang);
+    world.planned.plan("close", doing);
+    let first = staged_on(&running, &data(10)).await;
+    drop(first);
+    hand.arrived().await;
+    let mut next = running.connect();
+    next.send(&stage(&data(10))).await;
+    closes(&mut next).await;
+    drop(hand);
+    until(|| world.space.used() == 0).await;
+    settle().await;
+    let mut served = staged_on(&running, &data(10)).await;
+    read_back(&mut served, &data(10)).await;
+}
+
 /// 14.
 #[tokio::test(start_paused = true)]
 async fn a_session_that_dies_leaves_nothing() {

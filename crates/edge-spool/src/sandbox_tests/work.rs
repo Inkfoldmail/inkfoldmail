@@ -191,7 +191,15 @@ fn staging_works_confined() {
 fn a_full_disk_ends_one_staged_message() {
     let place = Place::within(Path::new(&env::var_os("T28A_SMALL_DISK").unwrap()));
     let mut service = start(&place);
-    stage_and_read(&place, &[0x33; 12], 1);
+    // Open until the disk has room again: a file that is freed behind the ballast would leave room.
+    let mut first = staging(&place);
+    let stage = staging_frame(&StagingToSpool::Stage(Stage { bytes: &[0x33; 12] }));
+    first.write_all(&stage).unwrap();
+    first
+        .write_all(&staging_frame(&StagingToSpool::ReadBack))
+        .unwrap();
+    let mut heard = [0; 18];
+    first.read_exact(&mut heard).unwrap();
     let ballast = place.outside().join("ballast");
     let mut file = File::create(&ballast).unwrap();
     let full = loop {
@@ -201,13 +209,12 @@ fn a_full_disk_ends_one_staged_message() {
     };
     assert_eq!(full.kind(), ErrorKind::StorageFull);
     let mut stream = staging(&place);
-    let frame = staging_frame(&StagingToSpool::Stage(Stage { bytes: &[0x33; 12] }));
-    stream.write_all(&frame).unwrap();
+    stream.write_all(&stage).unwrap();
     let mut answer = [0; 6];
     stream.read_exact(&mut answer).unwrap();
     service.still_runs();
     assert_eq!(answer, [0, 0, 0, 2, 0xaf, 1], "{}", service.log());
-    drop(stream);
+    drop((stream, first));
     drop(file);
     fs::remove_file(ballast).unwrap();
     stage_and_read(&place, &[0x33; 12], 1);

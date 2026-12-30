@@ -102,7 +102,7 @@ card's own branch and arrives here when that card merges.
 | [T15g2](../plan/tasks/T15.md) | its socket | `138-t15g2-spool-socket` | 107 | merged (107) |
 | [T15g3](../plan/tasks/T15.md) | its link (outline) | none | none | waits for T15b and T15d2b |
 | [T15g4](../plan/tasks/T15.md) | its `main` (outline) | none | none | waits for T15g3 and T27c |
-| [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | none | none | card on `main`, not released |
+| [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | none | open |
 | [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15h and T15g3 |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory (outline) | none | none | not released; waits for the CTO's release |
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory (outline) | none | none | not released; waits for T03f, T15j and T15g4 |

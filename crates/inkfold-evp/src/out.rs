@@ -25,7 +25,7 @@ pub struct Submit {
     pub account: Uuid,
     pub key_id: [u8; 32],
     /// The bytes of the sealed message: from 1 to [`LARGEST_SUBMISSION`].
-    #[serde(serialize_with = "write_size", deserialize_with = "read_size")]
+    #[serde(serialize_with = "size")]
     pub size: u32,
 }
 
@@ -108,19 +108,11 @@ impl<'de> Deserialize<'de> for OutCode {
     }
 }
 
-// `serde` passes the field by reference.
+/// Reading rests on this too: `decode` writes each body again. `serde` passes the field by reference.
 #[expect(clippy::trivially_copy_pass_by_ref)]
-fn write_size<S: Serializer>(size: &u32, output: S) -> Result<S::Ok, S::Error> {
+fn size<S: Serializer>(size: &u32, output: S) -> Result<S::Ok, S::Error> {
     if !(1..=LARGEST_SUBMISSION).contains(size) {
         return Err(ser::Error::custom("no size of a submission"));
     }
     size.serialize(output)
-}
-
-fn read_size<'de, D: Deserializer<'de>>(input: D) -> Result<u32, D::Error> {
-    let size = u32::deserialize(input)?;
-    if !(1..=LARGEST_SUBMISSION).contains(&size) {
-        return Err(de::Error::custom("no size of a submission"));
-    }
-    Ok(size)
 }

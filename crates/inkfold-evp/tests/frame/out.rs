@@ -158,7 +158,7 @@ fn a_broken_frame_is_not_written() {
         let refused = submit(size).write(&mut out);
         assert_eq!(refused, Err(FrameError::Body), "{size}");
     }
-    for bytes in [&[][..], &[0xcc; 65_537]] {
+    for bytes in [&[][..], &vec![0xcc; 65_537]] {
         assert_eq!(piece(bytes).write(&mut out), Err(FrameError::Length));
     }
     assert_eq!(out, [1, 2, 3]);

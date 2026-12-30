@@ -167,6 +167,7 @@ fn inv_5_a_refused_frame_ends_the_link_and_what_is_behind_it_stays_unread() {
 #[test]
 fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
     let (submission_id, account) = ([1; 16], Uuid([2; 16]));
+    let piece = vec![4; 65_536];
     for frame in [
         VaultToEdge::Submit(Submit {
             submission_id,
@@ -174,9 +175,7 @@ fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
             key_id: [3; 32],
             size: 1,
         }),
-        VaultToEdge::SubmitPiece(SubmitPiece {
-            bytes: &[4; 65_536],
-        }),
+        VaultToEdge::SubmitPiece(SubmitPiece { bytes: &piece }),
         VaultToEdge::SubmitStop,
         VaultToEdge::OutDone(OutDone {
             submission_id,

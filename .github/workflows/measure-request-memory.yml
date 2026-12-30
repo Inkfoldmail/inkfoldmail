@@ -1,0 +1,60 @@
+# A measurement for SCR-092. It is not to be merged.
+name: measure-request-memory
+
+on: pull_request
+
+permissions:
+  contents: read
+
+jobs:
+  measure:
+    if: github.head_ref == '208-measure-request-memory'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            target: x86_64-unknown-linux-musl
+          - runner: ubuntu-24.04-arm
+            target: aarch64-unknown-linux-musl
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      MUSL_TARGET: ${{ matrix.target }}
+      TARGET_CC: musl-gcc
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install the pinned toolchain, the target and a C compiler for musl
+        run: |
+          rustup toolchain install
+          rustup target add "$MUSL_TARGET"
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends musl-tools
+
+      - name: Measure, for musl and then for the runner's own target
+        shell: bash
+        run: |
+          own=${MUSL_TARGET%musl}gnu
+          rustc -vV
+          uname -srm
+          echo "page size $(getconf PAGESIZE), transparent huge pages $(cat /sys/kernel/mm/transparent_hugepage/enabled)"
+          for target in "$MUSL_TARGET" "$own"; do
+            cargo build --release --locked --package inkfold-wire --example measure_request_memory --target "$target"
+          done
+          program=target/$MUSL_TARGET/release/examples/measure_request_memory
+          readelf --file-header --program-headers "$program" > headers.txt
+          if grep --quiet INTERP headers.txt; then echo "not static"; exit 1; fi
+          for target in "$MUSL_TARGET" "$own"; do
+            program=target/$target/release/examples/measure_request_memory
+            for shape in control list members; do
+              "$program" write "$shape" "$RUNNER_TEMP/$shape.json"
+              for run in 1 2 3; do
+                # On its own line, so that a failed run fails the step.
+                line=$("$program" measure "$shape" "$RUNNER_TEMP/$shape.json")
+                echo "target=$target run=$run $line"
+              done
+            done
+          done

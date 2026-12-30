@@ -60,7 +60,7 @@ fn the_fuzz_targets_start_from_this_corpus() {
         )
     });
     let long_line = [&b"\x7f~\xff250 "[..], &[b'x'; 506], b"\r\n"].concat();
-    let replies: [(&str, &[u8]); 6] = [
+    let replies: [(&str, &[u8]); 10] = [
         ("reply-bare-code", b"\x01~~250\r\n"),
         ("reply-behind", b"\x09~~220 go ahead\r\n250 injected\r\n"),
         (
@@ -74,6 +74,11 @@ fn the_fuzz_targets_start_from_this_corpus() {
         ),
         ("reply-long-line", &long_line),
         ("reply-mixed", b"\x04~~250-a\r\n550 b\r\n"),
+        // Whole paths, for `mailbox_addr`.
+        ("mailbox-literal", b"alice@[IPv6:2001:db8::1]"),
+        ("mailbox-odd-dots", b".a..b.@-a.b-"),
+        ("mailbox-plain", b"Alice+news@Example.COM"),
+        ("mailbox-quoted", b"\"al\\ice \\\"@\\\\\"@example.com"),
     ];
     let replies = replies.map(|(name, bytes)| (name.into(), bytes.to_vec()));
     let mut expected: Vec<_> = corpus.into_iter().chain(replies).collect();

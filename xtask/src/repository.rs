@@ -3,6 +3,7 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
+use std::process::Command;
 
 use crate::cargo::{self, Package};
 use crate::gates::STAR_CRATES;
@@ -120,6 +121,68 @@ fn every_crate_root_starts_by_forbidding_unsafe() {
     for target in packages().iter().flat_map(|package| &package.targets) {
         let source = fs::read_to_string(&target.src_path).unwrap();
         assert!(forbids_unsafe(&source), "{}", target.src_path.display());
+    }
+}
+
+/// Whether a `main` of `source` has nothing between its braces, or there is none to see. A comment is nothing.
+fn starts_nothing(source: &str) -> bool {
+    let tokens = tokens(source);
+    let mut mains = (0..tokens.len()).filter(|at| tokens[*at..].starts_with(&["fn", "main"]));
+    let empty = |at: usize| {
+        let body = tokens[at..].iter().position(|token| *token == "{");
+        body.is_none_or(|open| group(&tokens[at + open..]).is_empty())
+    };
+    mains.next().is_none_or(empty) || mains.any(empty)
+}
+
+/// A service manager takes the end of an empty program for a success (card T01g).
+#[test]
+fn no_program_has_an_empty_main() {
+    for bad in [
+        "",
+        "// fn main() { run() }",
+        "fn main() {}",
+        "fn main() -> () { /* later */ }",
+        "async fn main() {\n    // later\n}",
+        "fn main() { run() } mod m { fn main() {} }",
+    ] {
+        assert!(starts_nothing(bad), "{bad:?}");
+    }
+    assert!(!starts_nothing(
+        "fn a() {} fn main() -> ExitCode { run() } fn b() {}"
+    ));
+
+    let mut programs = 0;
+    for target in packages().iter().flat_map(|package| &package.targets) {
+        if target.kind == ["bin"] {
+            let source = fs::read_to_string(&target.src_path).unwrap();
+            assert!(!starts_nothing(&source), "{}", target.src_path.display());
+            programs += 1;
+        }
+    }
+    // With `xtask`.
+    assert_eq!(programs, BINARIES.len() + 1);
+}
+
+/// Here and not in the four packages, which have no test of their own program yet (card T01g).
+#[test]
+fn a_program_with_no_function_yet_says_so_and_fails() {
+    for (name, lacks) in [
+        ("edge-out", "nothing to serve"),
+        ("edge-public", "nothing to serve"),
+        ("inkfold-relay", "nothing to serve"),
+        ("inkfoldmail-admin", "no command"),
+    ] {
+        let output = Command::new("cargo")
+            .args(["run", "--quiet", "--locked", "--package", name])
+            .current_dir(root())
+            .output()
+            .unwrap();
+        let said = format!("{name}: refusing to start: this version has {lacks}\n");
+        assert_eq!(String::from_utf8_lossy(&output.stderr), said);
+        assert_eq!(output.stdout, b"", "{name}");
+        // Cargo's own failures end with 101.
+        assert_eq!(output.status.code(), Some(1), "{name}");
     }
 }
 

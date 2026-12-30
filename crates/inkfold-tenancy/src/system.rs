@@ -1,5 +1,6 @@
 //! `system.db`: whose a device is, what its account may do, and the one write that a reused refresh token
-//! needs (SCR-063, card T32c1).
+//! needs (SCR-063, card T32c1); the orders that touch two databases, the audit chain and the submission keys
+//! (SCR-072, card T32c2).
 //!
 //! No caller gets a connection, and no function takes SQL, a login name or an account id.
 
@@ -10,21 +11,38 @@ use std::os::unix::ffi::OsStrExt;
 use std::path::Path;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+use rusqlite::config::DbConfig;
 use rusqlite::types::ValueRef;
-use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior, ffi};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, ffi};
 
 use crate::open::{absolute, open_reader, remove};
 use crate::{Error, Migration, migrate};
 
+mod audit;
+mod budget;
+mod intent;
+mod submission_key;
 #[cfg(test)]
 mod tests;
 
+use audit::Action;
+pub use audit::Chain;
+pub use intent::{Applied, Order, QuotaLimit};
+
 /// `migration.db` of this file (SCR-063, Change 1).
 const DB: &str = "system";
-const MIGRATIONS: [Migration<'static>; 1] = [Migration {
-    version: 1,
-    sql: include_str!("system/001.sql"),
-}];
+const MIGRATIONS: [Migration<'static>; 2] = [
+    Migration {
+        version: 1,
+        sql: include_str!("system/001.sql"),
+    },
+    Migration {
+        version: 2,
+        sql: include_str!("system/002.sql"),
+    },
+];
+
+const NEWEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].version;
 
 /// The id of a device. It has no `Debug`, so that no log line shows one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -92,7 +110,11 @@ pub enum SystemError {
     /// The process may read the database and not write it, or not its `-wal` or `-shm`, so it could not revoke a
     /// device. A `-wal` is never deleted as a repair: it can hold the newest revocations.
     ReadOnly,
-    /// A row holds an id that is no BLOB of 16 bytes, an unknown role or state, or a device of no account.
+    /// The database is older than this program. Only the start of `vault-core` migrates it, after a copy
+    /// (SCR-072, change 6).
+    NotMigrated,
+    /// A row holds an id that is no BLOB of 16 bytes, an unknown role or state, or a device of no account; or
+    /// the audit chain has no end that an entry could follow; or an order is not there as it was written.
     DamagedRow,
     /// [`look`] found tables, and no version of `system.db` logged: the file is another database.
     OtherDatabase,
@@ -103,6 +125,7 @@ impl fmt::Display for SystemError {
         match self {
             Self::Database(error) => error.fmt(f),
             Self::ReadOnly => f.write_str("the system database cannot be written"),
+            Self::NotMigrated => f.write_str("the system database has not been migrated"),
             Self::DamagedRow => f.write_str("a row of the system database is damaged"),
             Self::OtherDatabase => f.write_str("the file is not a system database"),
         }
@@ -129,11 +152,24 @@ pub struct SystemDb {
     /// database, and a reader cannot.
     reader: Mutex<Connection>,
     writer: Mutex<Connection>,
+    /// The ids of the intents that a call is working on. Taken after the writer and before the reader.
+    held: Mutex<Vec<i64>>,
+}
+
+/// What [`SystemDb::damaged`] counted. Numbers only.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Damaged {
+    /// Stored ids of devices and accounts that are no BLOB of 16 bytes.
+    pub ids: u32,
+    /// Intents with an unknown kind, a payload that is not one of their kind, or an account id that is no BLOB
+    /// of 16 bytes. Every such row counts, whatever its state: also one that has ended. None is ever applied, and
+    /// while one is pending, the later ones of its account wait until a person acts.
+    pub intents: u32,
 }
 
 impl SystemDb {
-    /// Opens the database, which must exist, and brings it up to the newest version. `vault-core` calls this
-    /// at its start. `now` is the time in seconds since 1970, for the log of migrations.
+    /// Opens the database, which must exist and have the newest version. `vault-core` calls this at its start.
+    /// It does not migrate: a file of an older version is refused, and its bytes stay as they are.
     ///
     /// A file that was never made whole counts as missing and gets no tables: one that is empty, or in which
     /// no version of `system.db` is logged. So a lost database is an error and does not come back empty. The
@@ -143,16 +179,19 @@ impl SystemDb {
     /// What another process left in the log is on disk before this returns, so that [`Self::revoke`] can answer
     /// [`Revoked::Already`] without a write.
     ///
-    /// One damaged row does not stop the vault: see [`Self::damaged_ids`].
+    /// One damaged row does not stop the vault: see [`Self::damaged`].
     ///
     /// # Errors
     ///
-    /// [`Error::NoDatabase`]; [`SystemError::ReadOnly`]; [`Error::DatabaseNewer`]; [`Error::Sqlite`] with the
+    /// [`Error::NoDatabase`]; [`SystemError::ReadOnly`]; [`SystemError::NotMigrated`]; [`Error::DatabaseNewer`];
+    /// [`Error::MigrationLog`]; [`Error::Sqlite`] with the
     /// code for "busy" (5) if another connection keeps the log in use for 5 seconds, or at once if another
     /// checkpoint runs at that moment, as when two processes open the database together; or another failure of
-    /// [`crate::open_database`] or [`migrate`].
-    pub fn open(path: &Path, now: i64) -> Result<Self, SystemError> {
+    /// [`crate::open_database`].
+    pub fn open(path: &Path) -> Result<Self, SystemError> {
         let writer = crate::open_database(path)?;
+        // A refused file stays as it is: closing the last connection would move a log that a crash left into it.
+        writer.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
         // SQLite falls back to reading if it may not write, and reports nothing.
         if writer.is_readonly("main")? {
             return Err(SystemError::ReadOnly);
@@ -160,14 +199,18 @@ impl SystemDb {
         if !was_made(&writer)? {
             return Err(Error::NoDatabase.into());
         }
+        if version(&writer)? < NEWEST {
+            return Err(SystemError::NotMigrated);
+        }
         check_writable(&writer)?;
-        migrate(&writer, DB, now, &MIGRATIONS)?;
         settle(&writer)?;
+        writer.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         Self::with_reader(writer, path)
     }
 
-    /// Makes the database, which must not exist, and opens it. If that fails, the file is removed again. A
-    /// crash in this call can leave a file that [`Self::open`] refuses as missing; somebody has to remove it.
+    /// Makes the database, which must not exist, in the newest version, and opens it. `now` is the time in
+    /// seconds since 1970, for the log of migrations. If that fails, the file is removed again. A crash in this
+    /// call can leave a file that [`Self::open`] refuses as missing or as not migrated; somebody has to remove it.
     ///
     /// # Errors
     ///
@@ -196,18 +239,25 @@ impl SystemDb {
         Ok(Self {
             reader: Mutex::new(open_reader(path)?),
             writer: Mutex::new(writer),
+            held: Mutex::default(),
         })
     }
 
-    /// How many stored ids are no BLOB of 16 bytes. The vault writes no other, so more than 0 means damage or
-    /// a change from outside (SCR-063, Change 1). The tables take such a row; [`Self::device`] never gives it
-    /// out. `vault-core` reports the number at its start, and `inkfoldmail doctor` does. It reads every row.
+    /// How many stored ids and intents are damaged. The vault writes none like that, so more than 0 means damage
+    /// or a change from outside (SCR-063, Change 1; SCR-072, Change 2). The tables take such a row; no call gives
+    /// it out. `vault-core` reports the numbers at its start. It reads every row.
     ///
     /// # Errors
     ///
     /// A failure of `SQLite`.
-    pub fn damaged_ids(&self) -> Result<u32, SystemError> {
-        count_damaged_ids(&lock(&self.reader))
+    pub fn damaged(&self) -> Result<Damaged, SystemError> {
+        let mut reader = lock(&self.reader);
+        // One transaction, so that both numbers are of one moment.
+        let reader = reader.transaction()?;
+        Ok(Damaged {
+            ids: count_damaged_ids(&reader)?,
+            intents: intent::count_damaged(&reader)?,
+        })
     }
 
     /// Whose the device is, whether it is revoked, and the state and role of its account, all of one moment.
@@ -236,9 +286,15 @@ impl SystemDb {
     }
 
     /// Revokes a device whose refresh token was reused (B5.7). The revocation is on disk before this returns,
-    /// and [`Self::device`] shows it from then on. Called again, it changes nothing.
+    /// and [`Self::device`] shows it from then on. Called again, it changes nothing. `now` is the time in seconds
+    /// since 1970.
     ///
-    /// This is system-scope code. It can set `device_index.revoked` to 1 and do nothing else: it takes no
+    /// The audit entry goes into the same transaction (SCR-072, Change 5). The device is revoked without one if
+    /// the stored id of its account is damaged. **Working reading, exception to SCR-072, owed an addendum:** also
+    /// if the damaged end of the chain takes no entry, which [`Self::check_chain`] reports. One bad row must not
+    /// keep a stolen device alive. No other change goes through without its entry.
+    ///
+    /// This is system-scope code. It can set `device_index.revoked` to 1 and tell it, and do nothing else: it takes no
     /// account, never sets it back and gives no row out. `vault-core` calls it for one reason only, a reused
     /// refresh token. There is no caller at that moment: a refresh carries no access token, and the check of
     /// the request gives *reused* in place of one. No code that has a caller, a JMAP method included, may
@@ -248,14 +304,15 @@ impl SystemDb {
     /// # Errors
     ///
     /// A failure of `SQLite`. The device may or may not be revoked then; the call can be repeated.
-    pub fn revoke(&self, device: ReusedDevice) -> Result<Revoked, SystemError> {
-        self.revoke_in_steps(device, &mut || {})
+    pub fn revoke(&self, device: ReusedDevice, now: i64) -> Result<Revoked, SystemError> {
+        self.revoke_in_steps(device, now, &mut || {})
     }
 
     /// `step` is called between the steps, for the crash test.
     fn revoke_in_steps(
         &self,
         ReusedDevice(DeviceId(id)): ReusedDevice,
+        now: i64,
         step: &mut dyn FnMut(),
     ) -> Result<Revoked, SystemError> {
         let mut writer = lock(&self.writer);
@@ -265,20 +322,47 @@ impl SystemDb {
             "UPDATE main.device_index SET revoked=1 WHERE device_id=?1 AND revoked IS 0",
             [id],
         )?;
-        let known: bool = transaction.query_row(
-            "SELECT EXISTS(SELECT 1 FROM main.device_index WHERE device_id=?1)",
-            [id],
-            |row| row.get(0),
-        )?;
+        step();
+        // None: no such device. An error inside: the id of its account is damaged.
+        let owner = transaction
+            .query_row(
+                "SELECT account_uuid FROM main.device_index WHERE device_id=?1",
+                [id],
+                |row| Ok(account(row.get_ref(0)?)),
+            )
+            .optional()?;
+        if let (1.., Some(Ok(owner))) = (changed, owner) {
+            match audit::append(
+                &transaction,
+                now,
+                None,
+                owner,
+                Action::ReuseRevoked(DeviceId(id)),
+            ) {
+                // Working reading, exception to SCR-072, owed an addendum: see `revoke`.
+                Ok(()) | Err(SystemError::DamagedRow) => {}
+                Err(error) => return Err(error),
+            }
+        }
         step();
         transaction.commit()?;
         step();
-        Ok(match (changed, known) {
-            (0, false) => Revoked::NoSuchDevice,
-            (0, true) => Revoked::Already,
+        Ok(match (changed, owner) {
+            (0, None) => Revoked::NoSuchDevice,
+            (0, Some(_)) => Revoked::Already,
             _ => Revoked::Now,
         })
     }
+}
+
+/// Brings `system.db` up to the newest version. Only the start of `vault-core` may call it (card T32b2), once
+/// every database has been copied (SCR-072, change 6).
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "the start across all databases is card T32b2")
+)]
+pub(crate) fn migrate_system(conn: &Connection, now: i64) -> Result<(), Error> {
+    migrate(conn, DB, now, &MIGRATIONS)
 }
 
 /// What [`look`] found.
@@ -286,7 +370,7 @@ impl SystemDb {
 pub struct Look {
     /// The newest version of `system.db` that is logged in the file. It can be older than this program's.
     pub version: u32,
-    /// As [`SystemDb::damaged_ids`].
+    /// As [`Damaged::ids`].
     pub damaged_ids: u32,
 }
 
@@ -392,6 +476,14 @@ fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
             SystemError::OtherDatabase
         });
     }
+    Ok(Look {
+        version: version(&conn)?,
+        damaged_ids: count_damaged_ids(&conn)?,
+    })
+}
+
+/// The newest version that is logged. It only reads.
+fn version(conn: &Connection) -> Result<u32, SystemError> {
     let (version, whole): (u32, bool) = conn.query_row(
         "SELECT max(version), min(version)=1 AND max(version)=count(*) AND count(DISTINCT version)=count(*) \
          AND min(typeof(version)='integer') FROM main.migration WHERE db=?1",
@@ -401,13 +493,10 @@ fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
     if !whole {
         return Err(Error::MigrationLog.into());
     }
-    if MIGRATIONS.iter().all(|known| known.version < version) {
+    if version > NEWEST {
         return Err(Error::DatabaseNewer.into());
     }
-    Ok(Look {
-        version,
-        damaged_ids: count_damaged_ids(&conn)?,
-    })
+    Ok(version)
 }
 
 fn count_damaged_ids(conn: &Connection) -> Result<u32, SystemError> {
@@ -422,8 +511,8 @@ fn count_damaged_ids(conn: &Connection) -> Result<u32, SystemError> {
 }
 
 /// A thread that panicked with the lock leaves no open transaction: `rusqlite` rolls it back.
-fn lock(connection: &Mutex<Connection>) -> MutexGuard<'_, Connection> {
-    connection.lock().unwrap_or_else(PoisonError::into_inner)
+fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
+    value.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// Takes the write lock and gives it back. `SQLite` calls a connection writable by the rights of the database

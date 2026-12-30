@@ -40,6 +40,7 @@ card's own branch and arrives here when that card merges.
 | [T02e](../plan/tasks/T02e.md) | an array in place of an object is refused | `74-t02e-objects` | 45 | merged (45) |
 | [T02f](../plan/tasks/T02.md) | the rest of the error registry | none | none | card on `main`, not started |
 | [T02g](../plan/tasks/T02.md) | the administration objects | none | none | may be built, not started (SCR-073 is accepted) |
+| [T02h](../plan/tasks/T37.md) | the texts and bodies of enrolment, links and recovery | none | none | waits for SCR-070 and SCR-071 |
 | [T03a](../plan/tasks/T03.md) | the label registry | `55-t03a-labels` | 27 | merged (27) |
 | [T03b](../plan/tasks/T03.md) | length prefixes and field encodings | `78-t03b-fields` | 50 | merged (50) |
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
@@ -158,12 +159,16 @@ card's own branch and arrives here when that card merges.
 | [T22b5](../plan/tasks/T22.md) | `auth.db` | `130-t22b5-auth-db` | 105 | merged (105) |
 | [T22b6](../plan/tasks/T22.md) | a logout keeps the spent tokens, and a `jti` cache for each device (outline) | none | none | SCR-091 is accepted; the card is an outline, not released |
 | [T22c](../plan/tasks/T22.md) | the device list (outline) | none | none | card on `main`, not started |
+| [T22c1](../plan/tasks/T22.md) | the bytes of the device list | none | none | waits for SCR-069 |
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
 | [T22d3](../plan/tasks/T22.md) | the process `vault-auth`, part one | `143-t22d3-vault-auth` | 140 | merged (140) |
 | [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | none | none | waits for T01h2 and T27c2; a release also for the CEO (O-33) |
 | T22d4 | a part of the rest of SCR-064, with the three calls without a token | none | none | not started; no card on `main` |
+| [T22d5](../plan/tasks/T22.md) | five frames for enrolment, links and recovery | none | none | waits for SCR-070 |
+| [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | none | none | waits for T22d5 and T22f |
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
+| [T22f](../plan/tasks/T22.md) | `auth.db`: the first record with its device, a further device, a recovery | none | none | waits for SCR-070 and SCR-071 |
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b](../plan/tasks/T23.md) | the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
@@ -200,6 +205,7 @@ card's own branch and arrives here when that card merges.
 | [T32c2](../plan/tasks/T32.md) | version 2 of `system.db`, intents, the audit chain | none | none | may be built after T32d, not started (SCR-072 is accepted for it) |
 | [T32c3](../plan/tasks/T32.md) | the administrator's functions on `system.db` | none | none | waits for T32c2 |
 | [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | none | none | waits for T32c2 and for pull request 137 (`CLAUDE.md`) |
+| [T32c5](../plan/tasks/T37.md) | install, invites and new devices in `system.db` | none | none | waits for SCR-070 and T32c2 |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | none | none | released; waits for T16b5 and the first part of T22d3 |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
@@ -209,6 +215,13 @@ card's own branch and arrives here when that card merges.
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | none | none | not released (SCR-073 is accepted) |
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b (the CEO said yes to question B on 2026-12-29) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
+| [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | none | none | waits for SCR-070 and SCR-071 |
+| [T37c](../plan/tasks/T37.md) | the link in memory | none | none | waits for SCR-071 |
+| [T37d](../plan/tasks/T37.md) | callers without a device | none | none | waits for SCR-070; its wiring for T22d4 |
+| [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | waits for T37d, T02h, T22d6, T32c5 and T16c4 (pull request 126) |
+| [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e and T37c |
+| [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
+| [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written; last |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | 131 | merged (131) |
 | [T39b](../plan/tasks/T39.md) | `edge-gate` starts | none | none | waits for T27c2 |
 | [T40a](../plan/tasks/T40.md) | the relay's types, signed bytes and puzzle | none | none | not released: it comes after sending and receiving mail; its puzzle waits for H11 (the CEO) |
@@ -222,6 +235,7 @@ card's own branch and arrives here when that card merges.
 | [T44c](../plan/tasks/T44.md) | the DNS records whose right value only the edge knows (outline) | none | none | card on `main`, not started |
 | [T44d](../plan/tasks/T44.md) | the facts of running hosts (outline) | none | none | card on `main`, not started |
 | [T44e](../plan/tasks/T44.md) | `init` (outline) | none | none | card on `main`, not started |
+| [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | waits for SCR-070, T32c5 and T22f |
 | [T47a](../plan/tasks/T47.md) | `Quota/get` | none | none | waits for T16b5, T19a and T18b2 |
 | [T47b](../plan/tasks/T47.md) | `Key` and `Device` | none | none | waits for T47a, T16c4, T32c4 and T02h |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b, T16c4 and T32c4 |
@@ -238,6 +252,10 @@ card's own branch and arrives here when that card merges.
 | [T51k](../plan/tasks/T51.md) | its mail commands | none | none | waits for T51j and T51e, then T51f to T51i |
 | [T51l](../plan/tasks/T51.md) | the library against the vault's own listener | none | none | waits for T51d and T51e; login over HTTP for T22d4 |
 | [T51m](../plan/tasks/T51.md) | the shared crates on the other platforms | none | none | waits for T51a |
+| [T51n](../plan/tasks/T37.md) | the app's side of enrolment | none | none | waits for SCR-070, T51b, T22c1, T37a and T02h |
+| [T51o](../plan/tasks/T37.md) | the app's side of a device link | none | none | waits for SCR-071, T51d and T51n |
+| [T51p](../plan/tasks/T37.md) | the app's side of a recovery | none | none | waits for SCR-071 and T51n |
+| [T51q](../plan/tasks/T37.md) | the app confirms a web login | none | none | waits for SCR-069, T37a and T22c1 |
 
 | No card | Title | Branch | Pull request | Status |
 |---|---|---|---|---|
@@ -301,11 +319,14 @@ here, so the heading stands for every split.
   has a second part, T39b, for its `main`.
 - **T32** is split into T32a, T32b1, T32b2, T32c1 to T32c4 and T32d by its card. **T34** is split into T34a to T34c, **T35** into T35a and
   T35b, and **T47** into T47a to T47c.
+- **T37** is split into T37a and T37c to T37g by its card. Parts of it are in the cards of T22 (T22c1, T22d5, T22d6, T22f), T16 (T16c4) and T44
+  (T44e1). T02h, T32c5 and T51n to T51q stand in T37's card and have not moved to the cards of T02, T32 and T51, which are on `main`. There is no T37b.
+  SCR-069 to SCR-071 are accepted (2026-12-29), and that releases no card: a row that waits for one of them waits until it is on `main` and the CTO releases the card.
 - **T44** is split into T44a (`doctor` with the DNS checks, merged), T44c, T44d and T44e (`init`); there is
   no T44b.
 - **T51** (the client library and the command-line client) is not in the spec's list, which ends at T50. The CTO numbered it on
-  2026-12-29. Its card splits it into T51a to T51m. T51n to T51q (enrol, link, recover, confirm a web login) are written in the card of T37 on
-  `163-enrolment-docs`, which has their rows. Its crate and binary are in SCR-067 (accepted).
+  2026-12-29. Its card splits it into T51a to T51m. T51n to T51q (enrol, link, recover, confirm a web login) are written in the card of T37,
+  which has their rows. Its crate and binary are in SCR-067 (accepted).
 - **T18b** is split into T18b1 (the Session object) and T18b2 (the API call) by its card, and T18b2 into T18b2a (memory), T18b2b (HTTP) and
   T18b2c (the store). A row that waits for T18b2 waits for all three.
 - **T18** is split into T18a1, T18a2, T18a3 (the `/changes` calculation, which T18's card on `main` still lists under

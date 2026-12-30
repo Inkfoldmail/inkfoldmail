@@ -4,5 +4,13 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[dependencies]
+inkfold-evp = { path = "../inkfold-evp" }
+inkfold-wire = { path = "../inkfold-wire" }
+tokio = { version = "1.55.1", default-features = false, features = ["sync"] }
+
+[dev-dependencies]
+proptest = { version = "1", default-features = false, features = ["std"] }
+
 [lints]
 workspace = true

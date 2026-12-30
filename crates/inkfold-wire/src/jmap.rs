@@ -1,6 +1,7 @@
 //! What the objects of the JMAP methods have in common (SCR-061, sections 1 and 7), and its objects
-//! (sections 2 to 5 and 8 to 13).
+//! (sections 2 to 5 and 8 to 13); the objects of the administration (SCR-073, change 3).
 
+mod admin;
 mod alias;
 mod device;
 mod email;
@@ -15,6 +16,12 @@ mod quota;
 mod submission;
 mod thread;
 
+pub use admin::{
+    AccountGet, AccountGetAnswer, AccountObject, AccountPatch, AccountProperty, AccountQuery,
+    AccountQueryAnswer, AccountRole, AccountSet, AccountSetAnswer, AccountState, AccountStateOrder,
+    AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, DomainGet, DomainGetAnswer,
+    DomainId, DomainObject, DomainProperty, DomainState, Install,
+};
 pub use alias::{
     AliasGet, AliasGetAnswer, AliasId, AliasObject, AliasPatch, AliasProperty, AliasSet,
     AliasSetAnswer, AliasState, EncLabel, Kill,

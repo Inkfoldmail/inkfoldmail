@@ -10,7 +10,7 @@ use crate::{AccountUuid, BlobId, StoreError};
 
 /// Every result of a sweep. After any but the first, some leftovers may be gone. The sweep can be repeated.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Sweeping {
+pub enum Sweeping {
     Done {
         /// Files deleted: blobs that no row names, and temporary files.
         deleted: u64,

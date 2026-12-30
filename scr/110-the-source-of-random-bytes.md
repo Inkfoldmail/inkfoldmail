@@ -18,7 +18,7 @@ The ruling on OP-28 in card T20, as it stands: "a, **only if** `rustix` with tha
 
 ## What is there today (*read*, and `cargo tree -i rustix@1.1.6 -e features`)
 
-`rustix` 1.1.6 is in the root `Cargo.lock`. Three crates use it, each with `default-features = false`:
+`rustix` 1.1.6 is in the root `Cargo.lock`. Three crates use it, each with `default-features = false`; the table adds the two that could or should:
 
 | Crate | Features | Its line in `xtask/layers.txt` allows `rustix` |
 |---|---|---|
@@ -55,14 +55,14 @@ The ruling on OP-28 in card T20, as it stands: "a, **only if** `rustix` with tha
 - **Each call asks for at most 256 bytes.** A longer buffer is filled in pieces.
 - **An error, an interrupted call, or fewer bytes than asked for: the function says "none".** Nothing of the buffer is used, and no byte is made up, repeated or left zero in its place. It does not try again. The count that the call returns is checked every time.
 - The kernel is *recalled* to give a request of up to 256 bytes whole and uninterrupted once its pool is ready, so this refusal should not be seen in a running vault. Without flags the call waits for a pool that is not ready yet, just after a boot (*recalled*).
-- **The caller then fails as a whole.** A delivery is answered `Failed`, and the edge sends it again. An upload is refused as a failed store. The reserve is not written: `reserve.new` is removed, the vault warns and is `degraded`, and the next try follows the next sweep, as card T20 has it for any failed write.
+- **The caller then fails as a whole.** A delivery is answered `Failed`; it gets no `Ack`, and card T20d2 has "what has no `Ack` comes again". An upload is refused as a failed store. The reserve is not written: `reserve.new` is removed, the vault warns and is `degraded`, and the next try follows the next sweep, as card T20 has it for any failed write.
 - **The reserve is written piece by piece,** from a buffer of a fixed size, never from one buffer of 16 MB (B1.3). *Worked out:* about 65,000 calls for the file. Not measured.
 
 **5. Not on Linux.** The product is built for Linux (B1.3). On another target, where developers build, the function of decision 2 says "none", and tests pass a function of their own.
 
 **6. No keys.** This request makes nothing a source for a key, a token, a nonce, a salt or an id that a peer must not guess. It changes none of these:
 
-- SCR-007, Change 5 (accepted): nonces and random keys come "directly from the operating system's random source"; in `inkfold-crypto` through the crate `getrandom`. No vault program may link that crate.
+- SCR-007, Change 5 (accepted): nonces and random keys come "directly from the operating system's random source"; in `inkfold-crypto` through the crate `getrandom`. No vault program may link `inkfold-crypto` (the `never` lines of `xtask/layers.txt`).
 - SCR-017 (accepted): the source of `inkfold-pgp`.
 - SCR-079 (accepted): `vault-core` makes the web key and the account key "with the system's random source". It names no call, and this request does not either: the card that makes those keys does.
 
@@ -96,7 +96,8 @@ With the card that brings the function (T20d1b):
 | R1 | A short or interrupted call: refuse (decision 4), or go on until the buffer is full? | Refuse, with pieces of 256 bytes. One rule, one path to test, and no loop that could keep a partly filled buffer. To go on is also safe if written right, and would matter only if the recalled behaviour of the kernel is wrong | medium |
 | R2 | May the third use, the name of an upload's blob, stand here beside the two of OP-28? | Yes: J-11 already takes the same source for it as a working reading and says that a request is owed | high |
 | R3 | Off Linux: "none" (decision 5), or a second source for developers? | "None". A second source is a second path that no product runs | high |
+| R4 | SCR-079 has `vault-core` make the web key and the account key "with the system's random source". Is the function of decision 2 that source? | No. A key library takes a generator of its own kind, and the card that makes the keys names it. This function stays one for bytes that are no key | medium |
 
 ## Not checked
 
-Nothing was built or run. No compile with the feature was tried. The behaviour of the kernel call is recalled; no manual page was read. The system calls of `vault-core`'s sandbox are not written yet.
+Nothing was built or run. No compile with the feature was tried. The behaviour of the kernel call is recalled; no manual page was read. A search of SCR-075, SCR-099, SCR-102 and card T28 for `getrandom` found nothing on `vault-core`'s list of system calls; the filters of the edge programs allow it.

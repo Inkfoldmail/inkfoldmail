@@ -1,0 +1,13 @@
+version = 7
+install_id = "INSTALL"
+access = "public"
+
+[client]
+listen = "127.0.0.3:8443"
+api_name = "mail-api.example.org"
+web_name = "webmail1.example.org"
+web_listen = "127.0.0.4:8444"
+
+[public]
+gate_listen = "127.0.0.1:443"
+pages_listen = "127.0.0.2:8080"

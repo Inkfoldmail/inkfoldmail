@@ -452,7 +452,7 @@ fn is_email(conn: &Connection, id: i64) -> Result<bool, StoreError> {
     exists(conn, &sql, [id])
 }
 
-fn check_count(count: usize) -> Result<(), StoreError> {
+pub(super) fn check_count(count: usize) -> Result<(), StoreError> {
     if count <= MOST {
         Ok(())
     } else {

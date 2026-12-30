@@ -22,7 +22,7 @@
 //! fn limit(store: Arc<AccountStore>) -> SetQuotaLimit { SetQuotaLimit::made_by_vault_core(store) }
 //! ```
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt;
 use std::io::Read;
 use std::num::NonZeroUsize;
@@ -30,9 +30,10 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::database::{
-    AccountStore, Changes, Created, Delivery, EmailRefused, EmailSet, Emails, Filter, Inserted,
-    ItemType, LimitSet, Listed, MailboxRefused, MailboxSet, Mailboxes, Message, Role, SetDone,
-    Submission, SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
+    AccountStore, AliasLabel, Changes, Created, Delivery, Device, EmailRefused, EmailSet, Emails,
+    Filter, FirstKeys, Inserted, ItemType, Joined, Keys, KeysNow, KeysPatch, LimitSet, Listed,
+    MailboxRefused, MailboxSet, Mailboxes, Message, NewDevice, Role, SetDone, Submission,
+    SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
 };
 use crate::{AccountUuid, BlobId, Budget, StoreError};
 
@@ -47,7 +48,7 @@ pub struct AuthContext {
 }
 
 impl AuthContext {
-    /// `account` comes from a checked token only.
+    /// `account` comes from a checked token, or from a verified invite or recovery key.
     #[must_use]
     pub fn made_by_vault_core(account: AccountUuid) -> Self {
         Self { account }
@@ -300,6 +301,109 @@ impl AccountHandle {
     /// Only those of every call.
     pub fn open_submissions(&self, most: NonZeroUsize) -> Result<Vec<Submission>, StoreError> {
         self.store.open_submissions(self.account, most)
+    }
+
+    /// Stores the first keys and the first device of a new account, in one transaction. If exactly these are there
+    /// already, it is [`Joined::Done`] too and nothing is written, so a repeat is safe. `at` is when the device was made.
+    ///
+    /// # Errors
+    /// [`StoreError::KeyLength`]: see [`FirstKeys`]. After [`StoreError::CommitFailed`] both are stored or neither:
+    /// repeat the call. After any other error nothing is changed.
+    pub fn enrol(&self, first: &FirstKeys<'_>, at: SystemTime) -> Result<Joined, StoreError> {
+        self.store.enrol(self.account, first, at)
+    }
+
+    /// Adds a device by a link or a recovery, and stores the device list that names it, in one transaction.
+    ///
+    /// If `list` is not the stored one, `check` gets the stored one and says whether it may be replaced. If `list` is
+    /// the stored one, `check` is not asked. It runs while the account is locked, so it must not call the store: that
+    /// would wait for itself.
+    ///
+    /// Left to the caller: how many devices an account may have, and whether one is revoked. Both stand in `system.db`.
+    ///
+    /// # Errors
+    /// [`StoreError::KeyLength`] for a list that has not 1 to 16,384 bytes, and [`StoreError::NotEnrolled`]. After
+    /// [`StoreError::CommitFailed`] everything is stored or nothing. After any other error nothing is changed.
+    pub fn add_device(
+        &self,
+        device: &NewDevice,
+        list: &[u8],
+        at: SystemTime,
+        check: impl FnOnce(&[u8]) -> bool,
+    ) -> Result<Joined, StoreError> {
+        self.store.add_device(self.account, device, list, at, check)
+    }
+
+    /// # Errors
+    /// [`StoreError::NotEnrolled`]
+    pub fn keys(&self) -> Result<Keys, StoreError> {
+        self.store.keys(self.account)
+    }
+
+    /// Replaces the keys that `patch` names, all in one transaction, if `check` allows it.
+    ///
+    /// `check` gets what is stored now. With `None` from it nothing is changed, and the call gives `Ok(None)`. It runs
+    /// while the account is locked, so it must not call the store: that would wait for itself.
+    ///
+    /// # Errors
+    /// [`StoreError::KeyLength`]: see [`KeysPatch`]. [`StoreError::NotEnrolled`]. After [`StoreError::CommitFailed`]
+    /// the whole patch is stored or nothing: read the keys again. After any other error nothing is changed.
+    pub fn set_keys<T>(
+        &self,
+        patch: &KeysPatch<'_>,
+        check: impl FnOnce(&KeysNow) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        self.store.set_keys(self.account, patch, check)
+    }
+
+    /// The devices of the account by id, also those that are revoked: only `system.db` knows which.
+    ///
+    /// It reads every row. What bounds their number is the caller of [`add_device`](Self::add_device).
+    ///
+    /// # Errors
+    /// An id that has not 16 bytes is a failure of the database, and not a shorter list.
+    pub fn devices(&self) -> Result<Vec<Device>, StoreError> {
+        self.store.devices(self.account)
+    }
+
+    /// Gives a device a name of 1 to 1,024 bytes, stored as they are, or takes it away.
+    ///
+    /// # Errors
+    /// [`StoreError::NameLength`] and [`StoreError::NoSuchDevice`]. After [`StoreError::CommitFailed`] the device may
+    /// have the new name.
+    pub fn rename_device(&self, id: [u8; 16], name_enc: Option<&[u8]>) -> Result<(), StoreError> {
+        self.store.rename_device(self.account, id, name_enc)
+    }
+
+    /// The labels of the aliases, by id.
+    ///
+    /// It reads every row. What bounds their number is the caller of [`set_alias_labels`](Self::set_alias_labels).
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn alias_labels(&self) -> Result<Vec<AliasLabel>, StoreError> {
+        self.store.alias_labels(self.account)
+    }
+
+    /// Sets the label of each alias, or takes it away with `None`, all in one transaction. At most 256 labels, each of 1
+    /// to 1,024 bytes. Taking away what is not there is no error.
+    ///
+    /// `before_commit` runs when the labels are written and not yet committed, also if there is none. With `None` from it
+    /// nothing is changed, and the call gives `Ok(None)`. It runs while the account is locked, so it must not call the
+    /// store: that would wait for itself. Nobody may wait for the store while holding a lock that it needs.
+    ///
+    /// Left to the caller: that the ids are aliases of this member. The store does not know them.
+    ///
+    /// # Errors
+    /// [`StoreError::TooLarge`] and [`StoreError::LabelLength`]. After [`StoreError::CommitFailed`], which can come after
+    /// `before_commit` has succeeded, it is not known whether a label changed. After any other error none has.
+    pub fn set_alias_labels<T>(
+        &self,
+        labels: &BTreeMap<[u8; 32], Option<&[u8]>>,
+        before_commit: impl FnOnce() -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        self.store
+            .set_alias_labels(self.account, labels, before_commit)
     }
 }
 

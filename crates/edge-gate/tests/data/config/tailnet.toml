@@ -1,0 +1,13 @@
+version = 7
+install_id = "INSTALL"
+access = "tailnet"
+
+[edge]
+host_name = "mx.example.org"
+smtp_listen = "127.0.0.1:25"
+resolver = "127.0.0.1:53"
+postmaster = "postmaster@example.org"
+
+[client]
+listen = "127.0.0.3:8443"
+api_name = "mail-api.example.org"

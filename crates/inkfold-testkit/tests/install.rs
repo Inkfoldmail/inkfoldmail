@@ -285,6 +285,7 @@ mod tests {
             install.kill("edge-gate").map(drop)
         })
         .unwrap();
+        drop(folder);
 
         let folder = StandIns::new("serve");
         in_an_install(|install| {
@@ -386,6 +387,8 @@ mod tests {
         });
         let why = leaked.unwrap_err().to_string();
         assert_eq!(why, "INV-7: the postmaster is in the log of edge-smtpd");
+
+        drop(folder);
 
         // One that the test plants itself. The stand-in writes this line in every install.
         let folder = StandIns::new("serve");

@@ -149,6 +149,11 @@ mod started {
         }
     }
 
+    /// How far the memory grows at least when every place of `edge-out` holds a request: each has a buffer of 64 KiB.
+    fn held() -> u64 {
+        u64::try_from(FROM_OUT).unwrap() * 64
+    }
+
     #[test]
     #[ignore = "needs root and Linux"]
     fn inv_1_the_running_daemon_is_locked_and_leaves_no_dump() {
@@ -174,9 +179,7 @@ mod started {
         println!("not locked at rest: {:#?}", not_locked(&daemon));
         let mut load = edge.full_load();
         all_hold(&mut load);
-        // Each request of `edge-out` has a buffer of 64 KiB.
-        let grown = u64::try_from(FROM_OUT).unwrap() * 64;
-        let after = at_rest(&daemon, before[1] + grown);
+        let after = at_rest(&daemon, before[1] + held());
         println!("not locked under load: {:#?}", not_locked(&daemon));
         println!("VmLck and VmSize in KiB: {before:?}, under load {after:?}");
         // What was mapped before the lock is locked too, but for a few pages of the kernel's own: without `CURRENT`
@@ -238,11 +241,12 @@ mod started {
         edge.give_away();
         let mut daemon = start(&edge, &needed(0), &edge.real_and_locked());
         edge.until_it_listens(&mut daemon);
-        let mut locked = 0;
+        let [mut locked, size] = at_rest(&daemon, 0);
         let mut load = edge.full_load();
         for _ in 0..3 {
             all_hold(&mut load);
-            locked = locked.max(kib(&daemon, ["VmLck:"])[0]);
+            // The callers have written, and the daemon may not have read yet.
+            locked = locked.max(at_rest(&daemon, size + held())[0]);
             load.iter_mut().for_each(Load::go_on);
             for caller in &mut load {
                 caller.has("answered");

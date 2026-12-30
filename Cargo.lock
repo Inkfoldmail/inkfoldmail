@@ -3954,6 +3954,7 @@ dependencies = [
  "hyper",
  "inkfold-obs",
  "inkfold-wire",
+ "proptest",
  "sha2 0.11.3",
  "tokio",
 ]

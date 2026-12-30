@@ -282,6 +282,7 @@ impl Tokens for Store {
 
     async fn use_access(
         &self,
+        _account: AccountId,
         token: &TokenHash,
         now: u64,
     ) -> Result<Result<(), InvalidToken>, Failure> {
@@ -291,6 +292,7 @@ impl Tokens for Store {
 
     async fn refresh(
         &self,
+        _account: AccountId,
         device: DeviceId,
         token: &TokenHash,
         now: u64,
@@ -301,6 +303,7 @@ impl Tokens for Store {
 
     async fn log_out(
         &self,
+        _account: AccountId,
         token: &TokenHash,
         now: u64,
     ) -> Result<Result<(), InvalidToken>, Failure> {
@@ -310,6 +313,7 @@ impl Tokens for Store {
 
     async fn login_start(
         &self,
+        _account: AccountId,
         device: DeviceId,
         ke1: &[u8; KE1_LEN],
     ) -> Result<Result<[u8; KE2_LEN], LoginStartRefusal>, Failure> {
@@ -336,6 +340,7 @@ impl Tokens for Store {
 
     async fn login_finish(
         &self,
+        _account: AccountId,
         device: DeviceId,
         ke3: &[u8; KE3_LEN],
         now: u64,
@@ -356,6 +361,7 @@ impl Tokens for Store {
 
     async fn password_start(
         &self,
+        _account: AccountId,
         token: &TokenHash,
         request: &[u8; REGISTRATION_REQUEST_LEN],
         now: u64,
@@ -381,6 +387,7 @@ impl Tokens for Store {
 
     async fn password_finish(
         &self,
+        _account: AccountId,
         token: &TokenHash,
         upload: &[u8; RECORD_LEN],
         now: u64,

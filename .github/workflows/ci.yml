@@ -110,7 +110,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 60
+    timeout-minutes: 15
     env:
       MUSL_TARGET: ${{ matrix.target }}
       TARGET_CC: musl-gcc
@@ -241,10 +241,6 @@ jobs:
           install --mode 0755 "$binary" /tmp/edge-smtpd-tests
           sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
-
-      - name: Measure (temporary, card T28c)
-        shell: bash
-        run: bash crates/edge-smtpd/measure.sh || true
 
       # The tests put an install on this machine, start the program under its own UID, and remove the install again.
       - name: Run edge-gate as it starts on a host (card T39b)

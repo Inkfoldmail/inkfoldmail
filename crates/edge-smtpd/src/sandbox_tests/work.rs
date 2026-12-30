@@ -9,7 +9,7 @@ use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Child;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::{Duration, Instant};
 
 use inkfold_authcheck::{Checker, HickoryResolver, MonotonicClock};
@@ -40,6 +40,8 @@ const MINUTE: Duration = Duration::from_mins(1);
 /// In the order of SCR-074: the port, the sandbox, the log. Then what cards T12c5b and later do: the port listens, and
 /// each message is checked with the DNS and handed over to the spool.
 pub fn daemon(root: &Path) {
+    static CHECKER: OnceLock<Checker<HickoryResolver, MonotonicClock>> = OnceLock::new();
+
     let socket = port::bind((Ipv4Addr::LOCALHOST, 0).into()).unwrap();
     let dns: u16 = env::var(DNS_PORT).unwrap().parse().unwrap();
     let store = ToSpool {
@@ -60,8 +62,8 @@ pub fn daemon(root: &Path) {
         let listener = socket.listen(128).unwrap();
         let dns = (Ipv4Addr::LOCALHOST, dns).into();
         let resolver = HickoryResolver::new(dns, TRY_TIME, RETRIES).unwrap();
-        let checker = Checker::new(resolver, MonotonicClock::new()).unwrap();
-        let checker = &*Box::leak(Box::new(checker));
+        let checker =
+            CHECKER.get_or_init(|| Checker::new(resolver, MonotonicClock::new()).unwrap());
         let settings = Settings {
             name: "edge.example".into(),
             admission: Admission::new(5),

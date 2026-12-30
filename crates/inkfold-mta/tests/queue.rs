@@ -289,7 +289,7 @@ fn a_message_whose_key_ended_first_is_lost() -> Result<(), QueueError> {
         let mut queue = restart(1, min(90), &journal)?;
         let lost = Fact::Ended(End::Lost);
         assert_ne!(
-            queue.step(min(90) - NANO),
+            queue.step(min(90).saturating_sub(NANO)),
             QueueStep::Record(lost.clone()),
             "journal: {journal:?}"
         );

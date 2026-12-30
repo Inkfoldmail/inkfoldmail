@@ -1,6 +1,6 @@
 # SCR-072: `system.db` version 2, orders between databases, the audit chain, and migrations across databases
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check.** In force: changes 1 to 7. **Change 6 for account databases, and change 7 (question A), are accepted: the CEO's answer of 2026-12-29** (the row "The vault may open every mailbox database before it starts serving" in `docs/company/decisions.md`). The start reads no mail. No card is released by it. Change 3 has the CEO's yes (question C, 2026-12-29). Not reviewed by a cryptographer
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check.** In force: changes 1 to 7. **Change 6 for account databases, and change 7 (question A), are accepted: the CEO's answer of 2026-12-29** (the row "The vault may open every mailbox database before it starts serving" in `docs/company/decisions.md`). The start reads no mail. No card is released by it. Change 3 has the CEO's yes (question C, 2026-12-29). Not reviewed by a cryptographer. **Read with [SCR-105](105-amendments-from-the-store-and-member-cards.md), 2026-12-30,** which adds three points to change 3
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.5 (values beside the SQL, rules 2 and 3, "Migrations"), B5.9 (the bytes of an entry), B3.2 (step 3), B1.3 (the start), B10.1 (change 7), `spec/system.sql` (version 2) and its line in `contracts.lock`

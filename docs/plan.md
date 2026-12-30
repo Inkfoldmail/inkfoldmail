@@ -213,7 +213,7 @@ card's own branch and arrives here when that card merges.
 | [T30d](../plan/tasks/T30.md) | the edge remembers how far the vault had come (outline) | none | none | waits for SCR-087 (not written), T27d, T15g3a and T20d2 |
 | [T30e](../plan/tasks/T30.md) | the restore drill, `fsck`, `support-bundle` (outline) | none | none | waits for T20d3 and SCR-001 |
 | [T30f](../plan/tasks/T30.md) | the admin socket of `vault-core` (outline) | none | none | waits for SCR-093 (reserved, not written) |
-| [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1 | none | none | waits for the first start card |
+| [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1: the harness, with stand-ins | `316-t31a1` | 227 | in review; no real daemon started: `edge-smtpd` (T12c5a, merged) is owed next |
 | [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | none | none | waits for T15g4, T13b2b, T17 and T20d2 |
 | [T31a3](../plan/tasks/T31.md) | stage 3: a message from SMTP to the stored mail | none | none | waits for T31a2 and T12c5b (the Directory and the seal: SCR-088 and SCR-089, accepted) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
@@ -241,7 +241,7 @@ card's own branch and arrives here when that card merges.
 | [T37g](../plan/tasks/T37.md) | the recovery calls | none | none | waits for T37e. No real account before it is merged |
 | [T38a](../plan/tasks/T38.md) | certificates of devices, with a test CA (outline) | none | none | waits for a request that is not written; last |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | 131 | merged (131) |
-| [T39b](../plan/tasks/T39.md) | `edge-gate` starts | none | none | released by the CTO on 2026-12-30, building |
+| [T39b](../plan/tasks/T39.md) | `edge-gate` starts | `310-t39b` | 223 | in review ([status](../plan/status/T39b.md)) |
 | [T40a](../plan/tasks/T40.md) | the relay's types, signed bytes and puzzle | none | none | not released: it comes after sending and receiving mail; its puzzle waits for H11 (the CEO) |
 | [T40b](../plan/tasks/T40.md) | the relay's rules and its table | none | none | waits for T40a |
 | [T40c](../plan/tasks/T40.md) | the relay's HTTP server | none | none | waits for T40b |

@@ -64,6 +64,8 @@ struct Known {
     news: Option<Duration>,
     under_way: Option<usize>,
     pushed: Option<Duration>,
+    /// The handle of the last `bind`.
+    set: Option<u8>,
 }
 
 /// One push that has no answer yet.
@@ -134,7 +136,7 @@ impl Model {
         bind.filter(|at| self.age(*at) < DAY)
     }
 
-    fn event(&mut self, n: u16, with: u8, is_news: bool) {
+    fn event(&mut self, n: u16, mut with: u8, is_news: bool) {
         let time = self.time;
         let taken = if is_news {
             self.queue.news(device(n), handle(with), self.now)
@@ -163,15 +165,26 @@ impl Model {
             news: None,
             under_way: None,
             pushed: None,
+            set: None,
         });
+        let under_way = self
+            .flights
+            .iter()
+            .find(|flight| known.under_way == Some(flight.id));
+        let bind_under_way = under_way.and_then(|flight| self.live_bind(flight.bind));
+        if is_news && self.live_bind(known.bind).or(bind_under_way).is_some() {
+            // The handle in the store can be the older one.
+            with = known.handle;
+        }
         known.marked = None;
         known.bind = self.live_bind(known.bind);
         known.news = self.live_news(known.news);
         if known.handle != with {
             known.handle = with;
-            if let Some(id) = known.under_way.take() {
-                let flight = self.flights.iter().find(|flight| flight.id == id).unwrap();
-                known.bind = older(self.live_bind(flight.bind), known.bind);
+            // A bind is for one handle; news is for the device.
+            known.bind = None;
+            known.under_way = None;
+            if let Some(flight) = under_way {
                 known.news = older(self.live_news(flight.news), known.news);
             }
         }
@@ -179,6 +192,7 @@ impl Model {
             known.news = known.news.or(Some(time));
         } else {
             known.bind = known.bind.or(Some(time));
+            known.set = Some(with);
         }
         self.known.insert(n, known);
         // At most one mark gave way, and it was the oldest.
@@ -220,7 +234,10 @@ impl Model {
                     assert_eq!(push.ttl, DAY.checked_sub(self.age(at)).unwrap().as_secs());
                     assert!(push.ttl > 0);
                 }
-                None => assert!(push.ttl == 0 && bind.is_some()),
+                None => {
+                    assert!(push.ttl == 0 && bind.is_some());
+                    assert_eq!(known.set, Some(known.handle), "a handle from the store");
+                }
             }
             self.pushes += 1;
             let id = self.pushes;

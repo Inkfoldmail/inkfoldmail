@@ -190,6 +190,58 @@ fn a_bind_outlives_the_older_news_beside_it() {
 }
 
 #[test]
+fn a_bind_for_a_new_handle_has_an_age_of_its_own() {
+    for under_way in [false, true] {
+        let mut queue = queue();
+        queue.bind(device(1), handle(1), START).unwrap();
+        if under_way {
+            one(&mut queue, START);
+        }
+        queue.bind(device(1), handle(2), START + secs(60)).unwrap();
+        let push = one(&mut queue, START + DAY);
+        assert!(push.handle == handle(2) && push.ttl == 0);
+    }
+}
+
+#[test]
+fn news_never_replaces_a_handle_whose_bind_was_not_accepted() {
+    for under_way in [false, true] {
+        let mut queue = queue();
+        queue.bind(device(1), handle(2), START).unwrap();
+        let push = under_way.then(|| one(&mut queue, START));
+        // A delivery that read the store before the `set`.
+        queue.news(device(1), handle(1), START + secs(1)).unwrap();
+        if let Some(push) = push {
+            answered(&mut queue, push, Answer::NoAnswer, START + secs(1));
+        }
+        let push = one(&mut queue, START + GAP);
+        assert!(push.handle == handle(2) && push.ttl == 86_391);
+        answered(&mut queue, push, Answer::Accepted, START + GAP);
+        // The handle is bound now, so another one in the store is a newer one.
+        queue.news(device(1), handle(3), START + GAP).unwrap();
+        assert!(one(&mut queue, START + GAP * 2).handle == handle(3));
+    }
+}
+
+#[test]
+fn retry_after_is_kept_when_the_life_is_shorter() {
+    let settings = Settings {
+        life: secs(60),
+        ..Settings::default()
+    };
+    let after = Some(secs(3_600));
+    for answer in [Answer::Later(after), Answer::HandleLimit(after)] {
+        let mut queue = Queue::new(settings).unwrap();
+        queue.news(device(1), handle(1), START).unwrap();
+        let push = one(&mut queue, START);
+        answered(&mut queue, push, answer, START);
+        let late = START + secs(3_590);
+        queue.news(device(1), handle(1), late).unwrap();
+        one_at(&mut queue, late, START + secs(3_600));
+    }
+}
+
+#[test]
 fn news_after_an_entry_that_is_too_old_starts_a_new_one() {
     let mut queue = with_news();
     queue.news(device(1), handle(1), START + DAY).unwrap();

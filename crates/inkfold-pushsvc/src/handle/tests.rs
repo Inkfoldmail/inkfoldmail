@@ -1,6 +1,6 @@
 use core::fmt::{Debug, Display};
 
-use zeroize::{ZeroizeOnDrop, Zeroizing};
+use zeroize::ZeroizeOnDrop;
 
 use super::*;
 use crate::queue::{Due, Push, Queue};
@@ -29,11 +29,12 @@ has_none_of!(Push: Debug, Display, Clone);
 has_none_of!(Due: Debug, Display, Clone);
 has_none_of!(Queue: Debug, Display, Clone);
 
-/// Stops the build if what the box holds is not wiped.
-const _: () = {
-    const fn wiped_when_dropped<T: ZeroizeOnDrop>() {}
-    wiped_when_dropped::<Zeroizing<[u8; HANDLE_LEN]>>();
-};
+/// Seeing the wiped bytes would need `unsafe`. So this does not compile if the field is of a type that is not wiped.
+#[test]
+fn inv_7_a_handle_is_wiped_when_dropped() {
+    fn wiped_when_dropped<T: ZeroizeOnDrop>(_: &T) {}
+    wiped_when_dropped(&*Handle::new(&[7; HANDLE_LEN]).0);
+}
 
 #[test]
 fn two_handles_are_equal_only_if_every_byte_is() {

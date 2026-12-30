@@ -20,6 +20,8 @@ pub type Device = (AccountId, DeviceId);
 pub const PLACES: usize = 4_000;
 /// The largest `ttl` that the relay takes (SCR-076, decision 2).
 const LONGEST_LIFE: Duration = Duration::from_hours(24);
+/// A longer `Retry-After` counts as this one, so that a wrong one does not stop the queue for ever.
+const LONGEST_RETRY_AFTER: Duration = Duration::from_hours(24);
 
 /// The times of SCR-077, decision 6. The default has its numbers.
 #[derive(Clone, Copy, Debug)]
@@ -29,7 +31,7 @@ pub struct Settings {
     /// The wait after the first failure. Each further one doubles it, up to `longest_wait`.
     pub first_wait: Duration,
     pub longest_wait: Duration,
-    /// How long after its first event an entry ends. Also the most that a `Retry-After` can ask for.
+    /// How long after its first event an entry ends.
     pub life: Duration,
 }
 
@@ -144,6 +146,16 @@ struct Place {
     not_before: Duration,
 }
 
+impl Place {
+    /// Whether a bind waits here, or is under way and would come back if the push fails.
+    fn has_bind(&self, clock: Duration, life: Duration) -> bool {
+        let (_, served) = self.under_way.unwrap_or_default();
+        [served, self.waiting]
+            .into_iter()
+            .any(|waiting| live(waiting, clock, life).bind.is_some())
+    }
+}
+
 pub struct Queue {
     settings: Settings,
     most: usize,
@@ -218,13 +230,20 @@ impl Queue {
 
     /// New mail for the device. A handle that is marked as gone makes nothing.
     ///
+    /// `handle` comes from the store and can be older than one that `bind` brought. So while a bind has not been
+    /// accepted, the news goes to the handle of that bind.
+    ///
     /// # Errors
     /// There is no room. The mail is safe, and the next one wakes the device.
-    pub fn news(&mut self, device: Device, handle: Handle, now: Duration) -> Result<(), Full> {
+    pub fn news(&mut self, device: Device, mut handle: Handle, now: Duration) -> Result<(), Full> {
         self.tick(now);
-        let place = self.places.get(&device);
-        if place.is_some_and(|place| place.gone.is_some() && place.handle == handle) {
-            return Ok(());
+        if let Some(place) = self.places.get(&device) {
+            if place.gone.is_some() && place.handle == handle {
+                return Ok(());
+            }
+            if place.has_bind(self.clock, self.settings.life) {
+                handle = place.handle.copy();
+            }
         }
         let event = Waiting {
             bind: None,
@@ -340,7 +359,7 @@ impl Queue {
             Answer::BadRequest | Answer::BadSignature => {}
             Answer::HandleLimit(after) => {
                 place.waiting = live(served, clock, life).and(place.waiting);
-                let wait = after.unwrap_or_default().min(life).max(gap);
+                let wait = after.unwrap_or_default().min(LONGEST_RETRY_AFTER).max(gap);
                 place.not_before = clock.saturating_add(wait);
             }
             _ => place.waiting = live(served, clock, life).and(place.waiting),
@@ -383,6 +402,8 @@ impl Queue {
                 if let Some((_, served)) = place.under_way.take() {
                     place.waiting = live(served, clock, life).and(place.waiting);
                 }
+                // The old handle needs no bind any more, and one for the new handle has its own age.
+                place.waiting.bind = None;
                 // The gap is the device's. A longer wait was the old handle's.
                 place.not_before = place.not_before.min(clock.saturating_add(gap));
             }
@@ -434,7 +455,6 @@ impl Queue {
         let Settings {
             first_wait,
             longest_wait,
-            life,
             ..
         } = self.settings;
         if serial >= self.failed || self.step.is_zero() {
@@ -446,7 +466,10 @@ impl Queue {
             self.failed = self.serial;
         }
         let spread = (self.step / 4).saturating_mul(spread.into()) / u32::from(u16::MAX);
-        let wait = after.unwrap_or_default().min(life).max(self.step);
+        let wait = after
+            .unwrap_or_default()
+            .min(LONGEST_RETRY_AFTER)
+            .max(self.step);
         let until = self.clock.saturating_add(wait).saturating_add(spread);
         self.hold = self.hold.max(until);
     }

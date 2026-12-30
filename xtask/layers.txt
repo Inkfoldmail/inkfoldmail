@@ -166,3 +166,6 @@ allow edge-keyd inkfold-evp
 allow edge-keyd aws-lc-rs
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
+# Not in B4: card T24a
+allow edge-out inkfold-evp sha2
+dev-allow edge-out inkfold-authcheck proptest

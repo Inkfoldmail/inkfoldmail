@@ -1,8 +1,8 @@
 //! The order of the frames (SCR-107, R2, rules 2 to 4).
 
 use inkfold_evp::{
-    Budget, FrameError, LARGEST_STAGED, MOST_READ_BACKS, STAGING_BUDGET, Stage, StagingOrder,
-    StagingToSpool, Verdict,
+    Budget, FrameError, LARGEST_STAGED, MOST_READ_BACKS, STAGING_BUDGET, SpoolToStaging, Stage,
+    Staged, StagingOrder, StagingToSpool, Verdict,
 };
 
 fn stage(bytes: &[u8]) -> StagingToSpool<'_> {
@@ -104,4 +104,23 @@ fn inv_5_the_budget_of_a_staging_connection() {
         .map(|frame| StagingToSpool::read(frame, &mut budget).err())
         .last();
     assert_eq!(last, Some(Some(FrameError::OverBudget)));
+}
+
+/// The session's reader charges its `Budget` as the other reader does, and leaves it unchanged while it needs more
+/// bytes.
+#[test]
+fn inv_5_the_budget_of_an_answer() {
+    let mut frame = Vec::new();
+    let staged = SpoolToStaging::Staged(Staged { bytes: &[0x55; 10] });
+    assert_eq!(staged.write(&mut frame), Ok(()));
+    let mut budget = Budget::new(frame.len());
+    for cut in 0..frame.len() {
+        let read = SpoolToStaging::read(&frame[..cut], &mut budget);
+        assert!(read.is_ok_and(|read| read.is_none()));
+        assert_eq!(budget.remaining(), frame.len());
+    }
+    assert!(SpoolToStaging::read(&frame, &mut budget).is_ok_and(|read| read.is_some()));
+    assert_eq!(budget.remaining(), 0);
+    let read = SpoolToStaging::read(&frame, &mut Budget::new(frame.len() - 1));
+    assert_eq!(read.err(), Some(FrameError::OverBudget));
 }

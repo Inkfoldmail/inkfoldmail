@@ -167,7 +167,7 @@ card's own branch and arrives here when that card merges.
 | [T20c2](../plan/tasks/T20.md) | a body in memory, and the second step of the proof | `124-t20c2-bodies` | 99 | merged (99) |
 | [T20c3](../plan/tasks/T20.md) | upload and download over HTTP | `140-t20c3-transfers` | 110 | merged (110) |
 | [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP | none | none | waits for `tokio-tungstenite` at G3; its piece for the web page also for SCR-066 and SCR-082 |
-| [T20c5](../plan/tasks/T20.md) | TLS in front of the API | none | none | written, not released; waits for SCR-112, T27c4, `tokio-rustls` for `vault-core` and T20d1a. It does not wait for T38 |
+| [T20c5](../plan/tasks/T20.md) | TLS in front of the API | none | none | written, not released; SCR-112 is accepted (2026-12-30); waits for T27c4, `tokio-rustls` for `vault-core` and T20d1a. It does not wait for T38 |
 | [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | `392-t20d1a` | 278 | merged (278); the operator's group is 47205 (T20, OP-33) |
 | [T20d1b](../plan/tasks/T20.md) | the sweep and the reserve file in `vault-core` | none | none | not released; waits for T20d1a, T32e and SCR-110, the source of random bytes (T20, OP-34) |
 | [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | none | none | not released; waits for T20d1b, T32b2, T32f and SCR-110 (T20, OP-34) |
@@ -221,7 +221,7 @@ card's own branch and arrives here when that card merges.
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | merged (204) |
-| [T27c4](../plan/tasks/T27c.md) | the field `client.certificate` | none | none | written, not released; waits for SCR-112 |
+| [T27c4](../plan/tasks/T27c.md) | the field `client.certificate` | none | none | written, not released; SCR-112 is accepted (2026-12-30) |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | `293-t27c2` | 214 | merged (214) |
 | [T27c3](../plan/tasks/T27c.md) | the pins in the configuration, and 2,048 items for 512 (SCR-004, part b) | none | none | card written; released by the CTO when the pull request of its card merges |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |

@@ -1,6 +1,6 @@
 # SCR-112: The key of `vault-core`'s listener for clients, in a test install
 
-- Status: **proposed**, 2026-12-30. Nothing is built. **Disposable keys only, never real mail. Not reviewed by a human cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for test installs only.** The CTO read it whole; the Fable 5.2 check of its text is on pull requests 277 and 282. Nothing is built. **Disposable keys only, never real mail. Not reviewed by a human cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Sonnet 5.6)
 - Spec sections changed: B3.1, one sentence under the table (decision 5); B5.11, one paragraph on tailnet mode
@@ -38,7 +38,7 @@ The form is that of SCR-074, part 2, rule 6: each item is 4 bytes of length, big
 | `client.certificate` | a string of lower-case hex digits, an even number of them: one certificate in DER, 1 to 2,048 bytes. **Optional** in the table `client` | `vault-core` |
 
 - **What `inkfold-config` checks:** the hex and the two bounds, else `Value`. The DER is not looked into, as for the two certificates of the link (*read*, `fields.rs`). `ed25519::usable` checks a raw Ed25519 public key and nothing about a certificate, so it is not used here. The crate gets no certificate parser and no TLS library: `edge-gate` links it.
-- **The upper bound is new** (*judgment*): the link's certificates have none but the file's. It is the certificate size that SCR-004 measures with.
+- **The upper bound is new** (*judgment*, ruled by the CTO, 2026-12-30): the link's certificates have none but the file's. It is the certificate size that SCR-004 measures with.
 - **Absent:** `load` accepts the file, with the field or the table `client` missing. The function of `vault-core` that takes its fields (step 2) returns `Value` in a test install. `edge-gate`, which reads the table `client` too, does nothing with the field. A release reads no certificate and refuses at step 6 as before, so a real install needs no certificate that nobody can make yet.
 - **The card that adds the field is T27c4** ([T27c](../plan/tasks/T27c.md)).
 - **The limits, recounted.** SCR-004, part b (accepted), measures the largest list with 7 `dkim` entries: 330 items and 250 pins of 6 each, **1,830**, in 52,459 bytes. This field adds a key and a value: **1,832 of 2,048**. SCR-003, part a (accepted, not built), raises `dkim` to 20 entries, 8 items each: 13 more are 104, so **1,936 of 2,048** (all *worked out*). Bytes: at 2,048 the field adds about 4,110, so about 56,600 of 65,536 with 7 entries. With 20 entries of the longest names, about 440 bytes each, it is about 62,300 (*estimate*, not measured). The reader on `main` still says 512 and 7 (*read*); the cards of SCR-004 and SCR-003 change them, not this request's.
@@ -169,15 +169,19 @@ The handshake runs in the connection's own task and has a deadline (card T20, "T
 
 ## For the CTO
 
-**Ruled by the CTO, 2026-12-30, and written in above:** the key is ECDSA P-256 only; ALPN `http/1.1` only and SNI not looked at; no session resumption and no early data; dates not looked at; the port (a); no client listener in public mode before T38; `spki` over the DER `SubjectPublicKeyInfo`; T20c5 brings the second item; the tests use a fixed key. **One question is open:**
+**Ruled by the CTO, 2026-12-30, and written in above:** the key is ECDSA P-256 only; ALPN `http/1.1` only and SNI not looked at; no session resumption and no early data; dates not looked at; the port (a); no client listener in public mode before T38; `spki` over the DER `SubjectPublicKeyInfo`; T20c5 brings the second item; the tests use a fixed key; the upper bound of `client.certificate`, 2,048 bytes (a judgment of size, ruled). **One question is open:**
 
 1. **The TLS adapter for `vault-core`, at G3; nothing is granted here.** T20c5 needs `rustls` 0.23.49 (in `Cargo.lock`) and its lines in `xtask/layers.txt`. *a)* Grant `rustls` and `tokio-rustls` 0.26.6 (not in the lock file; T26 and T40 wait for it too) with T20c5. *b)* No new package: T20c5 writes the glue between `rustls` and `tokio` itself, which is more code of our own on the path of every client byte. **Recommendation: a**, high.
+
+**Ruled by the CTO, 2026-12-30: a.** `tokio-rustls`, exactly `=0.26.6`, default features off, as ruled for `edge-smtpd` (card T12c2a). T20c5 uses it once it is in `Cargo.lock` through the pull request that brings it with the checks of B11.8 (cargo vet; that the crate is on crates.io, its age and its owner); if that pull request is not merged when T20c5 is built, T20c5 stops and asks: an engineer adds no dependency.
 
 ## What this does not decide
 
 Where the key lies in a release, and who makes it (O-31); the public mode's device certificates (T38); the web certificate (SCR-079); the real login of a client (T22d4). Nothing here is for real mail.
 
 Before ADR-020 is accepted, the fixed key's public half goes on its list of test keys under `vectors/`.
+
+**Open, and not decided here (ruled by the CTO, 2026-12-30, as a thing to settle when ADR-020 is accepted, not before):** once the key is on that list, a client that follows ADR-020 refuses to pin it, and the pin test of this request could not pass as written. ADR-020 writes down rules of the CEO, so this request does not read it in a new way. Until ADR-020 is accepted the fixed key is on no list and the pin test stands as written; the change that accepts ADR-020 must say which build pins a listed key in a test and show that a release build refuses it.
 
 ## Not checked
 

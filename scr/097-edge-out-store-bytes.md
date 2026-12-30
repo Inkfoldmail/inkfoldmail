@@ -3,8 +3,8 @@
 - Status: proposed
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
-- Spec sections changed: B5.4 ("Delivery", as SCR-005 leaves it), B7 (one sentence), B2.3 (the row that SCR-005 adds)
-- Accepted requests changed: SCR-005, section 4 ("Taking a message": two more syncs, and what is deleted in `tmp`) and change 6 (the row of B2.3)
+- Spec sections changed: B3.1 (one cell); B5.4 ("Delivery", as SCR-005 leaves it), B7 (one sentence), B2.3 (the row that SCR-005 adds)
+- Accepted requests changed: SCR-005, section 4 ("Taking a message": two more syncs, and what is deleted in `tmp`) and changes 5 and 6 (a cell of B3.1, the row of B2.3)
 - Protected parts touched (B0.9): "protocol compatibility rules (B7)", as SCR-044 touched them for the spool file. No frame, no invariant and nothing in `edge-spool` changes
 - Human review needed: the CTO, after a Fable 5.2 check. The checksums are a hash without a key, to find damage only: **not reviewed by a cryptographer** (B6.9, owed before real mail)
 - Sources: `spec/SPEC.md` B0.9, B1.2, B2.3, B3.1, B5.3, B5.4, B7; SCR-005 (accepted), sections 1, 4, 5, 8, 9; SCR-042, SCR-044, SCR-050 (accepted); card T23. **Not on `main`, and named so where used:** SCR-090 (accepted, branch `167-spool-sync-tmp` at `c8657e1`, pull request 141); card T23c as built (`queue.rs` and `plan/status/T23c.md`, pull request 151 at `e00a487`). Line numbers are those of `main` at `431bd9d`
@@ -137,7 +137,9 @@ It has a checksum because a changed name would read as another store, and then t
 | The parcel is removed | line 7, 8 or 9 synced, or the mark safe. Then `ready` is synced |
 | The end of a journal | section 5 |
 
-**Step 6 is the moment of acceptance; `Accepted` waits for step 8** (SCR-005, section 4: "The journal in `ready` is the moment of acceptance. Only after its directory sync …").
+**`Accepted` waits for step 8.** SCR-005, section 4, has "The journal in `ready` is the moment of acceptance. Only after its directory sync …". Here one condition is added: in `ready` *and no longer in `tmp`* (section 4, step 4).
+
+**Making the store:** `tmp` and `ready` are made and the directory above them is synced; the store file is written in `tmp` and synced, renamed to `store`, and then `/var/spool/inkfoldmail-out` itself and `tmp` are synced. Until that has returned there is no store, and the call can be made again.
 
 **Steps 4 and 8 are new, and change SCR-005.** They are SCR-090's finding, in a second place. Under the crash model of SCR-042 a file can be under both names after a power cut; the start deletes the one in `tmp`; and where the two are one file with one link, that frees the file in `ready`. *Worked out:* without step 8 an accepted journal can be lost. Without step 4 the parcel can be freed under a journal that is there, and a message that never left is reported `Lost`. That makes 6 syncs for each message instead of 4.
 
@@ -160,8 +162,9 @@ In this order. **Until step 4 nothing is changed.**
 
 1. Lock the directory. Read `store`. **Missing: the error "no store". Damaged, or another `ver`: an error of its own.** Neither makes a new one (SCR-005, section 8).
 2. `tmp` and `ready` are there and on one file system; else an error.
-3. List `ready`. **The store does not open** if it cannot be listed, or has an entry of another form or that is no regular file, two different ids with one number, or one id with two numbers (SCR-005, section 1).
-4. In `tmp`, delete each regular file with a name of section 1, and the unfinished store file. Go through it again until a pass removes nothing. Anything else is left and counted (O8).
+3. List `ready`. **The store does not open** if it cannot be listed, or has an entry of another form or that is no regular file, two different ids with one number, or one id with two numbers (SCR-005, section 1); or if a journal or a mark has the right magic and another `ver` (O6). These five bytes of every file are looked at here, before anything is changed.
+4. In `tmp`, for each regular file with a name of section 1: **if `ready` has the same name, delete it there first and sync `ready`;** then delete it in `tmp`. Also delete an unfinished store file. Go through `tmp` again until a pass removes nothing. Anything else is left and counted (O8).
+   *Why from `ready` too:* a name still in `tmp` proves that step 4 or 8 of section 3 had not returned, so no `Accepted` was sent, no attempt was made and no `Lost` was said. SCR-050 uses its list in the same way. If only the name in `tmp` were deleted, the file in `ready` could be freed with it (above). The next step would find a damaged journal and say `Lost`, for good, of a message that was never accepted.
 5. Each journal without a mark is read, by the table below. A damaged one gets a mark.
 6. A parcel is deleted if its submission is ended or marked, or if a look at the exact names finds neither a journal nor a mark. *The look, and not the list:* a list that missed a name would delete an accepted message.
 7. Count bytes and entries. Sync `tmp` and `ready`, always.
@@ -175,7 +178,7 @@ A start does not read the parcels, which can be 2 GiB. A parcel is checked when 
 | An error of the disk | says nothing about the file (O5) |
 | Shorter than 162 bytes, or longer than the caller's bound on lines allows (O4) | damaged |
 | A wrong magic | damaged |
-| Another `ver` | unknown version: the store does not open, and no file is changed (O6) |
+| Another `ver` | unknown version: found in step 3 already, so the store does not open and no file is changed (O6) |
 | A wrong `H0`, or a field that the head's table refuses | damaged |
 | A whole line with a wrong hash, **also the last one** (O3) | damaged |
 | A line with a right hash that breaks a rule of section 2, that `Queue::apply` refuses, or that breaks the order below | damaged |
@@ -223,7 +226,7 @@ The caller gives all of them: the bytes of all parcels, the bytes of one account
 
 ## Example (*by script*)
 
-Number 301, submission id `00…0f`, account `a0…af`, key id `40…5f`, two recipients, accepted at 1,798,761,600, the key ends 20 days later. The sealed bytes are the three bytes `61 62 63`, in place of a real parcel. Place 0 is delivered with 250 and place 1 refused with 550, both 2 s after acceptance; the bounce has the id `c0…cf`.
+Number 301, submission id `00…0f`, account `a0…af`, key id `40…5f`, two recipients, accepted at 1,798,761,600, the key ends 20 days later. The sealed bytes are the three bytes `61 62 63`, in place of a real parcel. Line 1 follows O1 (a). Without that kind of line, every hash after `H0` is another one. Place 0 is delivered with 250 and place 1 refused with 550, both 2 s after acceptance; the bounce has the id `c0…cf`.
 
 The name: `000000000000012d-000102030405060708090a0b0c0d0e0f-a0a1a2a3-a4a5-a6a7-a8a9-aaabacadaeaf.voj`
 
@@ -274,6 +277,8 @@ A store file with the name `e0…ef`: `56 4f 53 31 01`, `e0…ef`, then `2d966cc
 
 - **Now** (`scr/005-outbound.md:168`): "The parcel goes to `tmp`, is synced, renamed into `ready`, and the directory is synced; then the journal in the same way."
 - **Proposed:** "The parcel goes to `tmp`, is synced, renamed into `ready`, and `ready` and then `tmp` are synced; then the journal in the same way."
+- **Now** (the same line): "**The journal in `ready` is the moment of acceptance.**"
+- **Proposed:** "**The journal in `ready`, and no longer in `tmp`, is the moment of acceptance.** A start that finds a file under both names deletes it in `ready`, syncs `ready`, and then deletes it in `tmp`."
 - **Now** (the same line): "At a start a parcel without a journal is deleted, and so is all of `tmp`."
 - **Proposed:** "At a start a parcel without a journal or a mark is deleted, and so is every file in `tmp` that has a name of the store. Anything else in `tmp` is left, counted and reported."
 - **Why:** section 3 above; O8.
@@ -294,16 +299,21 @@ A store file with the name `e0…ef`: `56 4f 53 31 01`, `e0…ef`, then `2d966cc
 
 - **Now** (`scr/005-outbound.md:433`): "the result and reply code for each place in the list, the delivery ids of notices; and the store's name"
 - **Proposed:** "the result and reply code for each place in the list, the delivery ids of notices, the hash of the sealed message, the day on which damage was found; and the store's name". With O2 also: "which places are inside the install, and the delivery id of their copy".
+- **B3.1, the row of `edge-out`** (SCR-005, change 5): "(ciphertext, and journals without addresses)" becomes "(ciphertext, journals without addresses, their marks and the store's name)".
 
 ## Tests that the build card must carry
 
 1. The example, both ways, byte for byte. Every kind of line once, and each limit of a field, one below and one above.
 2. A journal cut to every length: whole lines stay and a torn one is cut. In the head it is damage. Every byte of the example changed: damaged, except the fifth, which is an unknown version.
 3. Behind right hashes, each fault alone: a field that must be 0; a slot above the recipients; each wrong result; ids that are not those of the name; two lines exchanged; a line after the end; a fact that `apply` refuses.
-4. A power cut and an error before and after each operation of sections 3, 4 and 5, under "each name alone": nothing that was called accepted is lost, no recorded success is forgotten, `Lost` is never taken back. Once more with the rule that removing one of two names frees the file, as SCR-090's tests have it. Without step 4 or step 8 a test fails.
+4. A power cut and an error before and after each operation of sections 3, 4 and 5, under "each name alone": nothing that was called accepted is lost, no recorded success is forgotten, `Lost` is never taken back, **and never said of a message for which no `Accepted` could have gone out**. Once more with the rule that removing one of two names frees the file, as SCR-090's tests have it. Without step 4 or step 8 a test fails.
 5. Damage found, restart after 20 days, and again after 21: the date did not move, and the files go only after an `OutDone`.
 6. SCR-005, tests 5, 6, 13 and 15, as far as they are about files.
 7. INV-5: the budget to the byte. INV-7: a marker in each id shows in no error and no `Debug` text.
+
+## What this does not change
+
+The frames and codes of SCR-005, its order of refusals, its times and limits; the schedule and the queue of T23a and T23c; the file, the order and the bytes of the inbound spool (SCR-042, 044, 050, 056, 090); every invariant.
 
 ## What this does not decide
 
@@ -338,11 +348,13 @@ The sealed bytes and who opens them (O-23). The text of a bounce. The operator's
 | **O9** | **"Three times"** (SCR-005, section 1) are not named there | **(a)** Accepted, the key's end, and the day of damage: the rules need these three and no other. The third is in the mark. (b) Also the time of the end: it would go into the age of lines 7 to 9, which is 0 now | (a). *Judgment*, medium |
 | **O10** | **A parcel without a journal, whose number is not above every journal's.** A crash cannot leave that, since bodies come one at a time and a failed one gives its number back. So its journal is gone | (a) Delete it, as SCR-005 says for every parcel without a journal. **(b)** Give it a mark: the name still has the id, and the edge says `Lost` instead of taking the message a second time | (b), as one more line of step 6. *Judgment*, medium. The text above has (a), the accepted rule |
 
+**What would change a recommendation.** O1: a server that does not bear the wait of one sync before the dot, or a measured cost; (b) if a stop before the dot turns out to be common. O2: the reviewer of B6.9 or the CEO wants the link hidden, then (b). O3: a disk in the pilot that leaves whole lines with wrong bytes after a power cut. O4: a pilot in which messages reach the bound. O5: such an error that stays, seen in the pilot. O6: a rule that an edge is never taken back to an older program. O7: a third user of the seam, then (b). O8 and O9: an accepted text that says otherwise. O10: a way in which a crash can leave such a parcel.
+
 ## Row for the decisions log
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| (date) | **SCR-097 accepted: the store of `edge-out` on disk.** A store file, a parcel (the sealed bytes, unchanged), a journal (a head of 162 bytes, and lines of 257 bytes, one for each fact, each with a running BLAKE3 without a key) and a mark with the day on which damage was found. `tmp` is synced after each rename, so `Accepted` costs 6 syncs. A torn last line is cut off; other damage is `Lost`. O1 to O10 are ruled: (rulings) | CTO, under the CEO's delegation | SCR-005 gives no bytes, and card T23d waits for them | The spool's file; one log; SQLite; short lines | Not reviewed by a cryptographer. No disk was tried and no power was cut |
+| (date) | **SCR-097 accepted: the store of `edge-out` on disk.** A store file, a parcel (the sealed bytes, unchanged), a journal (a head of 162 bytes, and lines of 257 bytes, one for each fact, each with a running BLAKE3 without a key) and a mark with the day on which damage was found. `tmp` is synced after each rename, so `Accepted` costs 6 syncs, and a start takes back what is still in `tmp`. A torn last line is cut off; other damage is `Lost`. O1 to O10 are ruled: (rulings) | CTO, under the CEO's delegation | SCR-005 gives no bytes, and card T23d waits for them | The spool's file; one log; SQLite; short lines | Not reviewed by a cryptographer. No disk was tried and no power was cut |
 
 ## Not checked
 

@@ -247,7 +247,8 @@ fn handed_out(tokens: &[&str], types: &BTreeSet<&str>) -> BTreeSet<String> {
                 attributes.push(attribute);
                 at += attribute.len() + 2;
             }
-            ["use", ..] => {
+            // `use<T>` in a type is no import.
+            ["use", next, ..] if next != "<" => {
                 let end = rest
                     .iter()
                     .position(|token| *token == ";")
@@ -1178,6 +1179,24 @@ mod tests {
         }
     }
 
+    /// `use<T>` says what a returned type captures. It has no `;` of its own.
+    #[test]
+    fn inv_11_a_capture_is_no_import() {
+        let captures = "fn a<T>(b: T) -> impl C + use<T> { b }";
+        let text = format!("{captures} impl SweepAccount {{ fn d(&self) {{ e(); }} }}");
+        assert_eq!(named("inkfold-store", &text), [""; 0]);
+        assert_refused(&[
+            (
+                &format!("{captures} pub type Mail = InsertDelivery;"),
+                after("InsertDelivery", "="),
+            ),
+            (
+                "fn a() -> impl C + use<SweepAccount> { b }",
+                after("SweepAccount", "<"),
+            ),
+        ]);
+    }
+
     #[test]
     fn one_statement_is_enough_to_read_the_sources() {
         for (line, reads) in [
@@ -1229,6 +1248,57 @@ mod tests {
             found("names b B a", "struct B;"),
             ["xtask/layers.txt names B, which b does not define"]
         );
+    }
+
+    /// Card T16b5: the lines of the real file, each with one bad example, against the real files of the store.
+    #[test]
+    fn inv_11_the_real_file_guards_the_doors() {
+        let real = Layers::parse(include_str!("../layers.txt")).unwrap();
+        let source = |package: &str, text: &str| Source {
+            package: package.into(),
+            path: package.into(),
+            text: text.into(),
+        };
+        let found = |package: &str, text: &str| {
+            real.name_violations(&[
+                source(
+                    "inkfold-store",
+                    include_str!("../../crates/inkfold-store/src/doors.rs"),
+                ),
+                source(
+                    "inkfold-store",
+                    include_str!("../../crates/inkfold-store/src/lib.rs"),
+                ),
+                source(
+                    "inkfold-tenancy",
+                    "pub struct AccountDbPool {} pub struct ReusedDevice {}",
+                ),
+                source(package, text),
+            ])
+        };
+        for (word, allowed, refused) in [
+            ("made_by_vault_core", "vault-core", "inkfold-ingest"),
+            ("InsertDelivery", "inkfold-ingest", "inkfold-jmap"),
+            ("CreateAccount", "vault-core", "inkfold-admin-api"),
+            ("SweepAccount", "vault-core", "inkfold-ingest"),
+            ("SetQuotaLimit", "vault-core", "inkfoldmail-admin"),
+            ("AuthContext", "inkfold-jmap", "inkfold-ingest"),
+            ("AccountDbPool", "vault-core", "inkfold-jmap"),
+        ] {
+            let text = format!("fn f() {{ {word} }}");
+            assert_eq!(found(allowed, &text), [""; 0], "{word}");
+            let expected = format!("{refused}: {refused} may not name {word}");
+            assert_eq!(found(refused, &text), [expected]);
+        }
+        for name in [
+            "InsertDelivery",
+            "CreateAccount",
+            "SweepAccount",
+            "SetQuotaLimit",
+        ] {
+            let lent = found("inkfold-store", &format!("fn lend() -> {name} {{ a }}"));
+            assert_eq!(lent, [format!("inkfold-store: {}", after(name, ">"))]);
+        }
     }
 
     /// The three layering rules under the table in B4, against the real file.

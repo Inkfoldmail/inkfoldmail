@@ -10,7 +10,7 @@
 - Accepted requests touched: SCR-005, 051, 057, 058, 059, 074, 075, 084 and 098, and SCR-004 part b ("Effects elsewhere"). Their files are not edited
 - Human review needed: the sealed form is a new use of two named ciphers, so it joins the review of B6.9, owed before real mail
 - Sources, accepted: SCR-004 parts a and b, SCR-005, 007, 036, 049, 051, 057, 058, 059, 061, 069, 071, 074, 075, 082, 084, 089, 097, 098; `spec/SPEC.md`
-- Sources not accepted: SCR-107 (proposed, on `main`), its R1; card T06b (on `main`, not built); RFC 9580 as pinned in pull request 257, which is open; ADR-006 and ADR-018 (proposed); `spec/crypto.md` (a draft)
+- Sources: SCR-107 (accepted for test installs only), its R1. Sources not accepted: card T06b (on `main`, not built); RFC 9580 as pinned in pull request 257 (merged); ADR-006 and ADR-018 (proposed); `spec/crypto.md` (a draft)
 - Line numbers: `main` at `6af24ba3`
 
 *Read*: in the file named. *Worked out*: a sum or a step of logic. *Computed*: by a throwaway script in Python that shares no code with ours. *Judgment*: an opinion, or a value that no text gives. Nothing of ours was built, run or measured for this request.
@@ -514,7 +514,7 @@ All are open. The last column is the recommendation, and not a ruling.
 - R1 was read against the text of RFC 9580, 5.13.2, that pull request 257 pins: key derivation, associated data, nonce and last tag agree. The RFC's own sample was not run.
 - No figure of memory was measured. How long two passes over 64 MiB take on a small VPS is not known.
 - No proof is given that the two layers together are safe. It is the usual form of hybrid encryption (*judgment*).
-- SCR-107 is proposed and can still change.
+- SCR-107 is accepted for test installs only; not reviewed by a human cryptographer.
 - Whether an honest vault holds back what a device handed in before it was blocked. Decision 8 assumes that it does not.
 - When `edge-out` reads its configuration: assumed at its start, as part b has it for the other two.
 - Whether a member's app can sign and seal 50 MB in a browser without holding all of it.

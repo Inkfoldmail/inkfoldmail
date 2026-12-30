@@ -14,6 +14,7 @@ use crate::names::database_path;
 use crate::{AccountUuid, StoreError};
 
 mod create;
+mod email;
 mod insert;
 mod limit;
 mod mailbox;
@@ -28,6 +29,7 @@ mod tests;
 mod upload;
 
 pub use create::Created;
+pub use email::{Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, Listed, Thread};
 pub use insert::{Delivery, Inserted, Role};
 pub use limit::LimitSet;
 pub use mailbox::{Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};

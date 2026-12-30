@@ -315,6 +315,7 @@ impl BlobStore for FsBlobStore {
         let account = AccountPaths::new(&self.data, a);
         self.require_account(&account)?;
         self.make_dir(&account, &account.blobs)?;
+        self.has_dir(&account.blobs)?;
         self.make_dir(&account, &account.tmp)?;
         let tmp = account.blob(b).tmp;
         let mut file = match self.disk.create(&tmp) {
@@ -348,6 +349,7 @@ impl BlobStore for FsBlobStore {
 
     fn get(&self, a: AccountUuid, b: BlobId) -> Result<Box<dyn Read>, StoreError> {
         let account = AccountPaths::new(&self.data, a);
+        self.has_dir(&account.blobs)?;
         self.or_missing(&account, self.disk.open(&account.blob(b).file))
     }
 

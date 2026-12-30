@@ -153,12 +153,13 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_getrandom, ANY),
     // `receive`: the UID of the caller. `attempts`: whether the connection came up.
     (libc::SYS_getsockopt, ANY),
-    // The message of a panic. Without it the process would end before the stop is logged.
+    // The start of a thread.
     (libc::SYS_gettid, ANY),
     // `service`: the listener does not block.
     (libc::SYS_ioctl, &[&[(1, WHOLE, FIONBIO)]]),
     // `socket`.
     (libc::SYS_listen, ANY),
+    // `inkfold-spool` and `socket`: what lies at a path.
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_lstat, ANY),
     // The allocator, and the stack of a thread.
@@ -167,7 +168,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, ANY),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // `inkfold-spool`: an entry of a directory whose kind the file system does not tell.
+    // `lstat`, which this processor has not.
+    #[cfg(target_arch = "aarch64")]
     (libc::SYS_newfstatat, ANY),
     // `inkfold-spool` and `socket`.
     #[cfg(target_arch = "x86_64")]
@@ -202,8 +204,6 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
     (libc::SYS_set_robust_list, ANY),
-    // `receive`: the end of an answer.
-    (libc::SYS_shutdown, ANY),
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
     // `socket` and `attempts`: streams only.
@@ -212,8 +212,6 @@ pub const CALLS: &[(c_long, &[Way])] = &[
         &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM)],
         &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM)],
     ]),
-    #[cfg(target_arch = "x86_64")]
-    (libc::SYS_stat, ANY),
     // `std` looks at a file with it if the C library is glibc.
     #[cfg(target_env = "gnu")]
     (libc::SYS_statx, ANY),
@@ -223,8 +221,6 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     #[cfg(target_arch = "aarch64")]
     (libc::SYS_unlinkat, ANY),
     (libc::SYS_write, ANY),
-    // The log, and pieces that go out together.
-    (libc::SYS_writev, ANY),
 ];
 
 /// `None` for a processor that `seccompiler` does not know, or a table that is wrong.
@@ -237,9 +233,7 @@ fn filter(unlisted: SeccompAction) -> Option<BpfProgram> {
         })
         .collect::<Option<_>>()?;
     let processor = TargetArch::try_from(std::env::consts::ARCH).ok()?;
-    // TEMPORARY, not for main: logs the calls that are used.
-    let listed = std::env::var_os("T28A_USED").map_or(SeccompAction::Allow, |_| SeccompAction::Log);
-    let filter = SeccompFilter::new(rules, unlisted, listed, processor).ok()?;
+    let filter = SeccompFilter::new(rules, unlisted, SeccompAction::Allow, processor).ok()?;
     filter.try_into().ok()
 }
 

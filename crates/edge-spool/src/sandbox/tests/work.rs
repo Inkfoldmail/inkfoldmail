@@ -195,6 +195,22 @@ fn a_start_after_a_kill_in_the_middle_of_a_record_cleans_up_and_works() {
     stores(&mut service, &place, 12);
 }
 
+/// It ends with its own code and its last lines, and not by the filter.
+#[test]
+fn a_start_that_fails_ends_by_itself() {
+    let place = Place::new();
+    let mut first = start(&place);
+    let mut second = place.start(&mut place.program("the service"));
+    let status = second.child.wait().unwrap();
+    assert_eq!(status.code(), Some(1), "{}", why(status));
+    let log = second.log();
+    assert!(
+        log.contains("the spool is held by another process"),
+        "{log}"
+    );
+    first.still_runs();
+}
+
 /// Test 4. The first thread is that of the test program, which was there before `confine`: the real one has one thread
 /// then (SCR-074, step 4).
 #[test]

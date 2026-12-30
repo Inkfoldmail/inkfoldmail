@@ -155,22 +155,6 @@ jobs:
             grep --quiet "^test socket::tests::$test \.\.\. ok\$" root.txt
           done
 
-      # TEMPORARY, not for main: which calls of the list are used.
-      - name: Trace
-        shell: bash
-        run: |
-          sudo sysctl -w kernel.printk_ratelimit=0
-          : > used.txt
-          for test in work::the_link work::a_start work::every attempts::what_the_work starts:: work::the_service; do
-            sudo dmesg --clear
-            sudo dmesg --follow > follow.txt 2>/dev/null &
-            T28A_USED=1 timeout 200 /tmp/edge-spool-tests "sandbox::tests::$test" 2>&1 | grep '^test ' || true
-            sleep 2
-            sudo pkill dmesg || true
-            grep -o 'syscall=[0-9]*' follow.txt | sort -u >> used.txt || true
-          done
-          echo "used: $(sort -u used.txt | cut -d= -f2 | sort -n | tr '\n' ' ')"
-
       # The program of the step before. No root: the sandbox needs none, and only the small disk is made by it.
       - name: Run edge-spool in its sandbox (card T28a)
         shell: bash

@@ -21,7 +21,7 @@ use crate::dkim::tests::example_domain;
 use crate::frames::IpcFrames;
 use crate::key::tests::P256;
 use crate::serve::tests::{
-    Client, HASH, Reply, SCHEME, dkim_example, frame, largest_dkim, read_answer, runtime,
+    Client, HASH, Reply, SCHEME, dkim_example, frame, largest_dkim, read_answer, runtime, seal_key,
     serve_all, settings,
 };
 use crate::serve::{Audit, AuditFailed, Daemon, Entry};
@@ -107,7 +107,15 @@ fn the_program() {
         _ => example_domain(&format!("d{number}.example")),
     });
     let domains = Domains::new(domains.collect()).unwrap();
-    let daemon = Daemon::new(settings, P256.load(7), domains, IpcFrames, NoAudit).unwrap();
+    let daemon = Daemon::new(
+        settings,
+        P256.load(7),
+        seal_key(),
+        domains,
+        IpcFrames,
+        NoAudit,
+    )
+    .unwrap();
     let daemon = Arc::new(daemon);
     runtime().block_on(async {
         serve_all(sockets, &daemon).join_next().await;

@@ -1,0 +1,62 @@
+use super::*;
+
+const NO_LIMIT: Option<u64> = None;
+
+/// Every step as it should be, with the lowest limit that will do.
+fn fine() -> ([bool; 3], [Option<u64>; 2], bool, Option<u64>) {
+    ([true; 3], [Some(0); 2], true, Some(NEEDED))
+}
+
+#[test]
+fn inv_1_each_step_that_is_refused_is_named() {
+    for (number, refused) in [Refused::CoreLimit, Refused::Dumpable, Refused::Lock]
+        .into_iter()
+        .enumerate()
+    {
+        let (mut done, core, not_dumpable, limit) = fine();
+        done[number] = false;
+        assert_eq!(judge(done, core, not_dumpable, limit), Err(refused));
+        let step = format!("step {}", number + 1);
+        assert!(refused.line().contains(&step), "{refused:?}");
+    }
+    // The first one is named.
+    let (_, core, not_dumpable, limit) = fine();
+    assert_eq!(
+        judge([false; 3], core, not_dumpable, limit),
+        Err(Refused::CoreLimit)
+    );
+}
+
+#[test]
+fn inv_1_each_value_that_reads_back_wrong_is_refused() {
+    let (done, core, not_dumpable, limit) = fine();
+    assert_eq!(judge(done, core, not_dumpable, limit), Ok(()));
+    assert_eq!(judge(done, core, not_dumpable, NO_LIMIT), Ok(()));
+    for wrong in [
+        [Some(1), Some(0)],
+        [Some(0), Some(1)],
+        [NO_LIMIT, Some(0)],
+        [Some(0), NO_LIMIT],
+    ] {
+        assert_eq!(
+            judge(done, wrong, not_dumpable, limit),
+            Err(Refused::ReadBack)
+        );
+    }
+    assert_eq!(judge(done, core, false, limit), Err(Refused::ReadBack));
+    assert!(Refused::ReadBack.line().contains("step 4"));
+    // One byte too few has the line of step 3, which says what to raise.
+    for low in [0, NEEDED - 1] {
+        assert_eq!(
+            judge(done, core, not_dumpable, Some(low)),
+            Err(Refused::Lock)
+        );
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+#[test]
+fn inv_1_a_system_that_is_not_linux_is_refused() {
+    assert_eq!(lock(), Err(Refused::System));
+    assert_eq!(no_dump_again(), Err(Refused::System));
+}

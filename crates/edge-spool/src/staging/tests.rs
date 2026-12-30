@@ -305,8 +305,10 @@ async fn inv_5_a_frame_out_of_order_closes() {
     closed_without_answer(&[&*first_of_record, &short].concat()).await;
     assert_eq!(world.dir.count(), (0, 0));
 
-    let mut client = staged_on(&running, &data(10)).await;
-    read_back(&mut client, &data(10)).await;
+    // Behind a full `Stage`, so that only the `ReadBack` is in the way of the next one.
+    let full = data(FULL);
+    let mut client = staged_on(&running, &full).await;
+    read_back(&mut client, &full).await;
     client.send(&short).await;
     closes(&mut client).await;
     world.is_clean();

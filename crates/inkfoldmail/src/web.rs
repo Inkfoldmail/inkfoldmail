@@ -97,6 +97,9 @@ fn address(web: &Web, found: &Fact<Vec<IpAddr>>) -> (Outcome, &'static str) {
         Ok(found) => found,
         Err(missing) => return (Outcome::Fail, unanswered(*missing)),
     };
+    if found.len() > Budget::new().records {
+        return (Outcome::Fail, LIMIT);
+    }
     let edge: Vec<IpAddr> = [IpAddr::V4(web.edge_ipv4)]
         .into_iter()
         .chain(web.edge_ipv6.map(IpAddr::V6))

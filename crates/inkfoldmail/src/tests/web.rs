@@ -340,6 +340,17 @@ fn a_flood_of_records_ends_on_the_budget() {
 }
 
 #[test]
+fn a_flood_of_addresses_ends_on_the_budget_too() {
+    let many = |count: usize| {
+        let dns = zone().with("A mail.example.org.", Reply::A(vec!["192.0.2.10"; count]));
+        address_line(&web(true), &dns)
+    };
+    // One IPv6 address beside them.
+    assert_eq!(many(99), ADDRESS_PASS);
+    assert_eq!(many(100), format!("FAIL web address: {LIMIT}"));
+}
+
+#[test]
 fn the_report_of_the_vault_ends_with_these_two_lines() {
     let report = |lines| {
         let mut out = Vec::new();

@@ -83,7 +83,8 @@ impl Check {
 pub(crate) enum Outcome {
     Pass,
     Fail,
-    /// The operator gave nothing to check. Only reverse DNS on IPv6 and the block lists may say so.
+    /// The operator gave nothing to check. Only reverse DNS on IPv6, the block lists and the web name's lines
+    /// (SCR-086) may say so.
     NotChecked,
     /// This version cannot make the check.
     NotCheckedYet,

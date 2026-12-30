@@ -21,6 +21,21 @@ fn init_is_not_built_yet() {
     assert_eq!(output.stderr, b"inkfoldmail: init is not built yet\n");
 }
 
+/// Without a web name nothing is asked, so no socket is opened.
+#[test]
+fn the_vault_form_without_a_web_name_ends_with_the_two_web_lines() {
+    let output = run(&[
+        "doctor".as_ref(),
+        "--data".as_ref(),
+        "/nonexistent".as_ref(),
+    ])
+    .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+    assert!(output.stdout.ends_with(
+        b"\nNOT CHECKED  web address: no web name was given\nNOT CHECKED  CAA: no web name was given\n"
+    ));
+}
+
 #[test]
 fn a_wrong_command_line_prints_the_usage() {
     let not_unicode = OsString::from_vec(vec![b'x', 0xff]);

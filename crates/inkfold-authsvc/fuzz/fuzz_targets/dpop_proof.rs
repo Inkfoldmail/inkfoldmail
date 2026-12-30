@@ -12,7 +12,7 @@
 use ed25519_dalek::{Signer, SigningKey};
 use inkfold_authsvc::dpop::{
     Error, Freshness, Limits, Refusal, ReplayCache, Request, RequestWithoutToken, Standing, check,
-    check_without_token,
+    check_without_token, key_to_look_up,
 };
 use inkfold_wire::Budget;
 use libfuzzer_sys::fuzz_target;
@@ -100,11 +100,15 @@ fuzz_target!(|input: &[u8]| {
         assert!(left.bytes <= BUDGET.bytes && left.items <= BUDGET.items);
         error
     };
+    let mut left = BUDGET;
+    let named = key_to_look_up(&proof, &mut left);
+    assert!(left.bytes <= BUDGET.bytes && left.items <= BUDGET.items);
     let with_token = kind != b't';
     let mut cache = new_cache();
     let first = run(with_token, &mut cache);
     if first.is_none() {
         assert!(signed, "nobody signed this proof");
+        assert_eq!(named, Some(key));
         let replay = Some(Error::Refused(Refusal::Replay));
         assert_eq!(run(with_token, &mut cache), replay);
         let other_kind = Some(Error::Refused(Refusal::ClaimsShape));

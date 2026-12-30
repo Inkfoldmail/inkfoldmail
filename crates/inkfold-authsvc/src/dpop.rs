@@ -384,6 +384,17 @@ impl<'a> Compact<'a> {
     }
 }
 
+/// The key that the header names, to look up whose it is (SCR-070, decision 5). **Only an index: nobody has checked
+/// anything.** The proof is then checked with the key that is stored, by [`check_without_token`], which takes a budget of
+/// its own. None if the budget runs out, or if there is no such key to read.
+#[must_use]
+pub fn key_to_look_up(proof: &[u8], budget: &mut Budget) -> Option<[u8; 32]> {
+    budget.bytes = budget.bytes.checked_sub(proof.len())?;
+    let json = Compact::split(proof)?.header;
+    let header: Header = object(&json, budget, Refusal::HeaderJson, Refusal::HeaderShape).ok()?;
+    decode(header.jwk.get("x")?.as_bytes())?.try_into().ok()
+}
+
 // No `Debug` on what is read from a proof (INV-7).
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

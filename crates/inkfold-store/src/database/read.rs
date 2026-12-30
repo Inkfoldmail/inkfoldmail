@@ -3,7 +3,9 @@
 use std::io::Read;
 use std::num::NonZeroUsize;
 
-use rusqlite::{Connection, OptionalExtension, Params, Row, Transaction, TransactionBehavior};
+use rusqlite::{
+    Connection, OptionalExtension, Params, Row, Statement, Transaction, TransactionBehavior,
+};
 
 use super::{AccountStore, Lease, Step};
 use crate::blobs::BlobStore;
@@ -108,26 +110,16 @@ impl AccountStore {
     pub(crate) fn message(&self, a: AccountUuid, id: i64) -> Result<Message, StoreError> {
         let lease = self.reader(a)?;
         let transaction = begin(&lease)?;
-        let sql = "SELECT mailbox_id FROM email_mailbox WHERE email_id = ?1 ORDER BY mailbox_id";
-        let mailboxes = all(&transaction, sql, [id], |row| row.get(0))?;
+        let mailboxes = all(&transaction, MAILBOXES, [id], |row| row.get(0))?;
         let sql = "SELECT pkesk, envelope, routing, edge_sig, seal_epoch, received_hour, size_bucket, size_bytes
                    FROM email WHERE id = ?1";
-        let found = transaction.query_row(sql, [id], |row| {
-            Ok(Message {
-                pkesk: row.get(0)?,
-                envelope: row.get(1)?,
-                routing: row.get(2)?,
-                edge_sig: row.get(3)?,
-                seal_epoch: row.get(4)?,
-                received_hour: row.get(5)?,
-                size_bucket: row.get(6)?,
-                size_bytes: row.get(7)?,
-                mailboxes,
-            })
-        });
-        let message = found.optional()?.ok_or(StoreError::NoSuchMessage)?;
+        let found = transaction.query_row(sql, [id], stored).optional()?;
+        let message = found.ok_or(StoreError::NoSuchMessage)?;
         transaction.finish()?;
-        Ok(message)
+        Ok(Message {
+            mailboxes,
+            ..message
+        })
     }
 
     pub(crate) fn body(&self, a: AccountUuid, id: i64) -> Result<Box<dyn Read>, StoreError> {
@@ -151,6 +143,25 @@ impl AccountStore {
     }
 }
 
+/// The mailboxes of a message.
+pub(super) const MAILBOXES: &str =
+    "SELECT mailbox_id FROM email_mailbox WHERE email_id = ?1 ORDER BY mailbox_id";
+
+/// The first eight columns of a row, in the order of the fields. The mailboxes are not in it.
+pub(super) fn stored(row: &Row<'_>) -> rusqlite::Result<Message> {
+    Ok(Message {
+        pkesk: row.get(0)?,
+        envelope: row.get(1)?,
+        routing: row.get(2)?,
+        edge_sig: row.get(3)?,
+        seal_epoch: row.get(4)?,
+        received_hour: row.get(5)?,
+        size_bucket: row.get(6)?,
+        size_bytes: row.get(7)?,
+        mailboxes: Vec::new(),
+    })
+}
+
 /// So that several statements see one state of the account. Dropped, it ends too.
 pub(super) fn begin<'a>(lease: &'a Lease<'_>) -> Result<Transaction<'a>, StoreError> {
     let begun = Transaction::new_unchecked(&lease.0, TransactionBehavior::Deferred);
@@ -163,7 +174,14 @@ pub(super) fn all<T>(
     values: impl Params,
     read: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
 ) -> Result<Vec<T>, StoreError> {
-    let mut statement = conn.prepare(sql)?;
+    rows(&mut conn.prepare(sql)?, values, read)
+}
+
+pub(super) fn rows<T>(
+    statement: &mut Statement<'_>,
+    values: impl Params,
+    read: impl FnMut(&Row<'_>) -> rusqlite::Result<T>,
+) -> Result<Vec<T>, StoreError> {
     let rows = statement.query_map(values, read)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }

@@ -18,7 +18,7 @@ mod tests {
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::os::unix::process::{CommandExt, ExitStatusExt};
     use std::path::{Path, PathBuf};
-    use std::process::{Command, Output};
+    use std::process::{Command, Output, Stdio};
     use std::sync::mpsc;
     use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
     use std::{env, fs, net, process, thread};
@@ -707,16 +707,30 @@ mod tests {
         })
     }
 
-    /// From the runner's `openssl`: no crate that the testkit may use makes an RSA key (card T31a1b, H-1).
+    /// From the runner's `openssl`: no crate that the testkit may use makes an RSA key (card T31a1b, H-1). The second
+    /// call makes it PKCS #8 in DER whatever form the first one writes.
     fn rsa_key() -> io::Result<Vec<u8>> {
-        let made = Command::new("openssl")
-            .args(["genpkey", "-algorithm", "RSA", "-outform", "DER"])
-            .args(["-pkeyopt", "rsa_keygen_bits:2048"])
-            .output()?;
-        if !made.status.success() || made.stdout.is_empty() {
-            return Err(io::Error::other(format!("openssl: {}", made.status)));
+        let size = "rsa_keygen_bits:2048";
+        let made = openssl(&["genpkey", "-algorithm", "RSA", "-pkeyopt", size], &[])?;
+        openssl(&["pkcs8", "-topk8", "-nocrypt", "-outform", "DER"], &made)
+    }
+
+    /// What `openssl` writes. `input` is one key, which a pipe has room for.
+    fn openssl(arguments: &[&str], input: &[u8]) -> io::Result<Vec<u8>> {
+        let mut child = Command::new("openssl")
+            .args(arguments)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        if let Some(mut stdin) = child.stdin.take() {
+            stdin.write_all(input)?;
         }
-        Ok(made.stdout)
+        let done = child.wait_with_output()?;
+        if !done.status.success() || done.stdout.is_empty() {
+            return Err(io::Error::other(format!("openssl: {}", done.status)));
+        }
+        Ok(done.stdout)
     }
 
     /// One `SignTls` to `edge-keyd` (SCR-051), and its 70 bytes.

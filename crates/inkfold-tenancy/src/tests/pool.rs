@@ -403,15 +403,18 @@ fn is_closed_after(f: &Fixture, reader: bool, sql: &str) -> bool {
             f.pool.writer(&0, NOW)
         }
     };
-    let lease = take().unwrap();
-    lease.execute_batch("PRAGMA cache_size=-77").unwrap();
-    lease.execute_batch(sql).unwrap();
-    drop(lease);
-    let size: i64 = take()
+    let size = || -> i64 {
+        let lease = take().unwrap();
+        let read = lease.query_row("PRAGMA cache_size", [], |row| row.get(0));
+        read.unwrap()
+    };
+    take()
         .unwrap()
-        .query_row("PRAGMA cache_size", [], |row| row.get(0))
+        .execute_batch("PRAGMA cache_size=-77")
         .unwrap();
-    size != -77
+    assert_eq!(size(), -77, "a clean lease keeps the mark");
+    take().unwrap().execute_batch(sql).unwrap();
+    size() != -77
 }
 
 #[test]

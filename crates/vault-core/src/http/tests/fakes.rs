@@ -149,7 +149,7 @@ impl World {
 }
 
 /// An account that only the second step gives, and whether it has been looked up again since.
-pub struct Accepted(String, bool);
+pub struct Accepted(pub String, bool);
 
 impl Checks for Arc<World> {
     type Token = String;

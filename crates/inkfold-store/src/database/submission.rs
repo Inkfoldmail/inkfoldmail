@@ -1,13 +1,16 @@
 //! What a member sends, until the edge has it: create, cancel and read (SCR-061, sections 5 and 6). The states
 //! after `queued` are set by the calls without a user (card T25b2).
 
+use std::cell::RefCell;
 use std::num::NonZeroUsize;
 use std::time::SystemTime;
 
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 
 use super::limit::give_back;
 use super::read::{all, begin};
+use super::set::SetDone;
+use super::upload::NO_TYPE;
 use super::{AccountStore, Step, seconds};
 use crate::blobs::BlobStore;
 use crate::{AccountUuid, BlobId, StoreError};
@@ -42,6 +45,7 @@ pub struct SubmissionSet<'a> {
 }
 
 /// The result of each entry, in the order given.
+#[derive(Default)]
 pub struct SubmissionSetDone {
     /// `held` or `queued`.
     pub created: Vec<Result<&'static str, SubmissionRefused>>,
@@ -89,27 +93,27 @@ impl AccountStore {
     ) -> Result<Option<T>, StoreError> {
         let now = seconds(set.now);
         let mut freed = Vec::new();
-        let answered = self
-            .write(a, |conn| {
-                let sql = "SELECT count(*) FROM submission WHERE state IN('held','queued')";
-                let mut waiting: i64 = conn.query_row(sql, [], |row| row.get(0))?;
-                let mut done = SubmissionSetDone {
-                    created: Vec::new(),
-                    canceled: Vec::new(),
-                };
-                // Without savepoints: each entry is refused before its first write.
-                for new in set.create {
-                    let created = self.create_submission(conn, a, new, waiting, now)?;
-                    waiting += i64::from(created.is_ok());
-                    done.created.push(created);
-                }
-                for id in set.cancel {
-                    let canceled = self.cancel_submission(conn, id, now, &mut freed)?;
-                    done.canceled.push(canceled);
-                }
-                Ok(answer(&done))
-            })
-            .map_err(|unwritten| unwritten.why)?;
+        // Beside the runner's own lists: those have a number for each new item, and a submission has none.
+        let results = RefCell::new(SubmissionSetDone::default());
+        let entries = |transaction: &mut Transaction<'_>, _: &mut SetDone<SubmissionRefused>| {
+            let sql = "SELECT count(*) FROM submission WHERE state IN('held','queued')";
+            let mut waiting: i64 = transaction.query_row(sql, [], |row| row.get(0))?;
+            for new in set.create {
+                let created = self.entry(transaction, |conn| {
+                    self.create_submission(conn, a, new, waiting, now)
+                })?;
+                waiting += i64::from(created.is_ok());
+                results.borrow_mut().created.push(created);
+            }
+            for id in set.cancel {
+                let canceled = self.entry(transaction, |conn| {
+                    self.cancel_submission(conn, id, now, &mut freed)
+                })?;
+                results.borrow_mut().canceled.push(canceled);
+            }
+            Ok(())
+        };
+        let answered = self.set(a, NO_TYPE, None, entries, |_| answer(&results.borrow()))?;
         if answered.is_some() {
             for blob in freed {
                 // If it fails, the sweep takes the file.

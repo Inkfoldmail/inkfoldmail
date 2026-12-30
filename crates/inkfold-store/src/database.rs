@@ -18,6 +18,7 @@ mod insert;
 mod limit;
 mod mailbox;
 mod read;
+mod set;
 #[cfg(test)]
 mod sources;
 mod submission;
@@ -29,7 +30,9 @@ mod upload;
 pub use create::Created;
 pub use insert::{Delivery, Inserted, Role};
 pub use limit::LimitSet;
+pub use mailbox::{Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
 pub use read::{Change, Changes, ItemType, Message, Usage};
+pub use set::{Edit, SetDone};
 pub use submission::{
     NewSubmission, Submission, SubmissionRefused, SubmissionSet, SubmissionSetDone,
 };
@@ -115,19 +118,16 @@ enum Step {
     StartLog,
     SyncName,
     Tables,
+    /// Inside the savepoint of an entry of a `/set`.
+    Entry,
+    EndEntry,
+    Answer,
     Upload,
     Submission,
 }
 
 /// Hears of each step. An error of it counts as an error of that step.
 type Hook = Box<dyn Fn(Step, Option<&Connection>) -> Result<(), StoreError> + Send + Sync>;
-
-/// Why a write transaction left nothing, as far as is known.
-struct Unwritten {
-    why: StoreError,
-    /// No row of it can be there, now or after a crash.
-    undone: bool,
-}
 
 /// The data directories that have a store in this process.
 static OPEN: Mutex<BTreeSet<PathBuf>> = Mutex::new(BTreeSet::new());
@@ -248,43 +248,6 @@ impl AccountStore {
             .and_then(|()| Ok(transaction.commit()?))
             .and_then(|()| self.step(Step::Committed, Some(writer)))
             .inspect_err(|_| self.unsettle(a))
-    }
-
-    /// Does `work` in one write transaction, which it can end without a change by giving `None`.
-    ///
-    /// # Errors
-    /// The first failure. [`StoreError::CommitFailed`] for a `COMMIT`, whatever its reason.
-    fn write<T>(
-        &self,
-        a: AccountUuid,
-        work: impl FnOnce(&Connection) -> Result<Option<T>, StoreError>,
-    ) -> Result<Option<T>, Unwritten> {
-        let not_begun = |why| Unwritten { why, undone: true };
-        let lease = self.writer(a).map_err(not_begun)?;
-        self.step(Step::Begin, Some(&lease.0)).map_err(not_begun)?;
-        let transaction = Transaction::new_unchecked(&lease.0, TransactionBehavior::Immediate)
-            .map_err(|error| not_begun(error.into()))?;
-        let done = self
-            .step(Step::Begun, Some(&transaction))
-            .and_then(|()| work(&transaction));
-        match done {
-            Ok(Some(done)) => match self.commit(a, &lease.0, transaction) {
-                Ok(()) => Ok(Some(done)),
-                Err(_) => Err(Unwritten {
-                    why: StoreError::CommitFailed,
-                    undone: false,
-                }),
-            },
-            Ok(None) => {
-                // If it fails, the account is not settled, and the answer stays.
-                self.roll_back(a, transaction).ok();
-                Ok(None)
-            }
-            Err(why) => Err(Unwritten {
-                why,
-                undone: self.roll_back(a, transaction).is_ok(),
-            }),
-        }
     }
 
     /// Brings every row that can be seen onto the disk, unless that is known already. `writer` is the only

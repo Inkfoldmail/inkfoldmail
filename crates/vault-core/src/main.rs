@@ -26,6 +26,8 @@ mod fakes;
     )
 )]
 mod http;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T37f calls it"))]
+mod links;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T25c has the sender"))]
 mod outbox;
 #[cfg_attr(

@@ -332,7 +332,10 @@ fn an_upload_after_a_failed_commit_settles_first() {
 fn a_failed_rollback_keeps_the_file_of_an_upload() {
     on_both(|data, source| {
         let mut store = data.on(source);
-        let steps = [Step::Charge, Step::RollBack];
+        assert_eq!(sweep(&store), done(0));
+        assert!(store.is_settled(ALICE));
+        // The account cannot be settled either, so nobody knows whether a row names the file.
+        let steps = [Step::Charge, Step::RollBack, Step::Checkpoint];
         let seen = fail_at(&mut store, &steps, StoreError::NoSpace);
         // The first failure is the answer.
         assert_eq!(upload(&store, 1, b"body"), Err(StoreError::NoSpace));
@@ -341,6 +344,16 @@ fn a_failed_rollback_keeps_the_file_of_an_upload() {
         assert!(!store.is_settled(ALICE));
         assert_eq!(rows(data), "/");
         assert_eq!(sweep(&store), done(1));
+
+        // Here it can, and that comes before the file goes.
+        let seen = fail_at(&mut store, &steps[..2], StoreError::NoSpace);
+        assert_eq!(upload(&store, 2, b"body"), Err(StoreError::NoSpace));
+        let seen = take(&seen);
+        let at = |step| seen.iter().position(|one| *one == step).unwrap();
+        assert!(at(Step::RollBack) < at(Step::Checkpoint));
+        assert!(at(Step::Checkpoint) < at(Step::DropBlob));
+        assert_eq!(data.files(), (vec![], 0));
+        assert!(store.is_settled(ALICE));
     });
 }
 
@@ -1015,7 +1028,7 @@ pub(super) fn calls() -> [(Call, &'static str, &'static str, usize); 3] {
             |store| format!("{:?}", set(store, &[], &[1]).map(|done| done.1)),
             "Err(Busy)",
             "Ok(\"[Err(NotFound)]\")",
-            4,
+            7,
         ),
         (
             |store| format!("{:?}", store.submissions(ALICE, &[]).map(|list| list.len())),

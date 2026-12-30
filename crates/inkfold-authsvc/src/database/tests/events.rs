@@ -355,6 +355,8 @@ fn inv_7_nothing_that_comes_from_a_row_can_be_printed() {
         assert!(Probe::<Error>::HAS_DEBUG);
         assert!(!Probe::<Access>::HAS_DEBUG);
         assert!(!Probe::<DeviceKey>::HAS_DEBUG);
+        assert!(!Probe::<Recovery>::HAS_DEBUG);
+        assert!(!Probe::<LatestRecovery>::HAS_DEBUG);
         assert!(!Probe::<RefreshAnswer>::HAS_DEBUG);
         assert!(!Probe::<AuthDb>::HAS_DEBUG);
     }

@@ -1,6 +1,6 @@
 #![forbid(unsafe_code)]
-//! Account database schema, blobs, commit, shredding (spec B4). So far mail from the edge (cards T16a and T16b),
-//! and what a member uploads and sends (card T16c5).
+//! Account database schema, blobs, commit, shredding (spec B4). So far mail from the edge (cards T16a and T16b), the
+//! mailboxes of a user (card T16c1), and what a user uploads and sends (card T16c5).
 //!
 //! A user reaches the own account through [`MessageStore::account`]. Beside it there are the four calls without
 //! a user of SCR-038, decision 6, which return outcome codes and counts only: [`InsertDelivery`],
@@ -16,9 +16,10 @@ mod names;
 
 pub use budget::Budget;
 pub use database::{
-    AccountStore, Change, Changes, Created, Databases, Delivery, Inserted, ItemType, Lease,
-    LeaseError, LimitSet, Message, NewSubmission, Role, Submission, SubmissionRefused,
-    SubmissionSet, SubmissionSetDone, Sweeping, Usage,
+    AccountStore, Change, Changes, Created, Databases, Delivery, Edit, Inserted, ItemType, Lease,
+    LeaseError, LimitSet, Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, Message,
+    NewMailbox, NewSubmission, Role, SetDone, Submission, SubmissionRefused, SubmissionSet,
+    SubmissionSetDone, Sweeping, Usage,
 };
 pub use doors::{
     AccountHandle, AuthContext, CreateAccount, InsertDelivery, MessageStore, SetQuotaLimit,

@@ -2,6 +2,7 @@
 
 mod client;
 mod crash;
+mod enrolment;
 mod events;
 mod files;
 #[allow(clippy::duplicate_mod, reason = "the tests of T22b3 run here again")]
@@ -128,7 +129,13 @@ fn count(conn: &Connection, table: &str) -> i64 {
 /// Every row of every table, as text.
 fn content(conn: &Connection) -> Vec<String> {
     let mut all = Vec::new();
-    for table in ["credential", "device_key", "refresh_token", "access_token"] {
+    for table in [
+        "credential",
+        "recovery_key",
+        "device_key",
+        "refresh_token",
+        "access_token",
+    ] {
         let mut statement = conn.prepare(&format!("SELECT * FROM {table}")).unwrap();
         let columns = statement.column_count();
         let mut rows = statement.query([]).unwrap();

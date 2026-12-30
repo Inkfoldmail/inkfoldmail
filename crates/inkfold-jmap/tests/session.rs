@@ -224,7 +224,9 @@ fn every_address_starts_with_the_base_address() {
         "[2001:db8::7]",
         "[2001:db8::7]:8443",
     ] {
-        let parts = read_back(&made(&format!("https://{authority}"), ID, "alice", &ALL));
+        let text = format!("https://{authority}");
+        assert_eq!(BaseAddress::new(&text).unwrap().to_text(), text);
+        let parts = read_back(&made(&text, ID, "alice", &ALL));
         assert_eq!(parts.api_url, format!("https://{authority}/jmap"));
         let websocket = parts.capabilities.websocket.unwrap();
         assert_eq!(websocket.url, format!("wss://{authority}/jmap/ws"));

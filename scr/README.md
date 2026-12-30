@@ -60,6 +60,8 @@ Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 
 [SCR-091](091-logout-and-proof-cache.md) (B5.7: a logout keeps the spent refresh tokens, and each device has its own `jti` cache) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with disposable test keys only; not reviewed by a cryptographer.
 
+[SCR-092](092-memory-of-one-api-request.md) (B5.6: the memory that one API request may hold while its JSON is read, 704 bytes for each item that its body can have, and row 15a of SCR-060 before row 15) is accepted by the CTO under the CEO's delegation on 2026-12-29. Not reviewed by a human.
+
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.
 

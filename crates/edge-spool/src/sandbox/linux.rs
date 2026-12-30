@@ -213,8 +213,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // `lstat`, which this processor has not.
-    #[cfg(target_arch = "aarch64")]
+    // `lstat`, which aarch64 has not. glibc asks with it for `stat` too.
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_newfstatat, ANY),
     // `inkfold-spool` and `socket`. It makes no file, or one without a special bit, as with `chmod`.
     #[cfg(target_arch = "x86_64")]

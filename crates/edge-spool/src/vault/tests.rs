@@ -484,7 +484,9 @@ async fn inv_9_a_link_comes_up_with_the_pinned_vault() {
         end(&mut tls);
     });
     let connector = connector(port, dir.daemon(), dir.uid());
+    let began = Instant::now();
     let mut stream = attempt(&connector).await.unwrap();
+    println!("one attempt: {:?}", began.elapsed());
     welcomed(&mut stream).await;
     // One connection, one request, and nothing behind it.
     drop(stream);

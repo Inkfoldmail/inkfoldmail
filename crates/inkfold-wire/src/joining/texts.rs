@@ -1,4 +1,4 @@
-//! The texts of the two QR codes (SCR-070, decision 2; SCR-071, decision 2).
+//! The texts of the two QR codes (SCR-070, decision 2; SCR-071, decision 2; SCR-101, points 3 and 7).
 //!
 //! Each ends in a secret of 16 bytes, from which a private key is made. Nothing in this crate is wiped, so no type
 //! here holds it: it goes straight between the text and memory of the caller.
@@ -15,8 +15,9 @@ const LONGEST: u16 = 512;
 const INVITE: &str = "inkfoldmail://enrol?v=1&";
 const LINK: &str = "inkfoldmail://link?v=1&";
 
-/// The host of the vault: 1 to 253 of `a-z 0-9 . -`. Whether such a name can exist is not checked.
-// SCR-101: these characters and this length.
+/// The host of the vault, a name and no address: 1 to 253 of `a-z 0-9 . -`, no part of it empty, and the last part not
+/// all digits. A name outside ASCII stands in its `xn--` form. Whether such a name can exist is not checked.
+// SCR-101, point 3.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Host(String);
 
@@ -26,7 +27,12 @@ impl TryFrom<String> for Host {
 
     fn try_from(text: String) -> Result<Self, Error> {
         let taken = |letter| matches!(letter, b'a'..=b'z' | b'0'..=b'9' | b'.' | b'-');
-        if !(1..=253).contains(&text.len()) || !text.bytes().all(taken) {
+        let digits = |part: &str| part.bytes().all(|letter| letter.is_ascii_digit());
+        if text.len() > 253
+            || !text.bytes().all(taken)
+            || text.split('.').any(str::is_empty)
+            || text.rsplit('.').next().is_none_or(digits)
+        {
             return Err(Error::WrongShape);
         }
         Ok(Self(text))

@@ -13,6 +13,7 @@ use crate::{
     read, write,
 };
 
+mod examples;
 mod texts;
 
 const AMPLE: Budget = Budget {
@@ -44,12 +45,14 @@ fn zeros(bytes: u32) -> String {
 enum Is {
     /// Exactly so many bytes.
     Bytes(u32),
+    /// Exactly so many bytes, or `null`.
+    BytesOrNull(u32),
     /// From so many bytes to so many.
     Between(u32, u32),
     /// A value, and some that are refused.
     Json(&'static str, &'static [&'static str]),
 }
-use Is::{Between, Bytes, Json};
+use Is::{Between, Bytes, BytesOrNull, Json};
 
 const DEVICE: Is = Json(
     r#""303132333435363738393a3b3c3d3e3f""#,
@@ -57,6 +60,7 @@ const DEVICE: Is = Json(
         r#""303132333435363738393A3B3C3D3E3F""#,
         r#""303132333435363738393a3b3c3d3e""#,
         r#""MDEyMzQ1Njc4OTo7PD0-Pw""#,
+        r#""30313233-3435-3637-3839-3a3b3c3d3e3f""#,
     ],
 );
 const TIME: Is = Json("1798502400", &["-1", "1.5", "9007199254740992", r#""1""#]);
@@ -74,7 +78,7 @@ fn assert_members<T: Serialize + DeserializeOwned>(members: &[(&'static str, Is)
         .iter()
         .map(|(name, is)| {
             let value = match is {
-                Bytes(count) | Between(count, _) => zeros(*count),
+                Bytes(count) | BytesOrNull(count) | Between(count, _) => zeros(*count),
                 Json(value, _) => (*value).to_owned(),
             };
             (*name, value)
@@ -98,7 +102,10 @@ fn assert_members<T: Serialize + DeserializeOwned>(members: &[(&'static str, Is)
         for wrong in ["true", "[[]]", "[null]", r#"{"":0}"#] {
             assert_wrong::<T>(&with(wrong));
         }
-        // A login is any text.
+        if !matches!(is, BytesOrNull(_)) {
+            assert_wrong::<T>(&with("null"));
+        }
+        // A login is any text that is not empty.
         if *name != "login" {
             assert_wrong::<T>(&with(r#""=""#));
         }
@@ -117,7 +124,7 @@ fn assert_members<T: Serialize + DeserializeOwned>(members: &[(&'static str, Is)
                     assert_wrong::<T>(&with(wrong));
                 }
             }
-            Bytes(least) | Between(least, _) => {
+            Bytes(least) | BytesOrNull(least) | Between(least, _) => {
                 let most = if let Between(_, most) = is {
                     most
                 } else {
@@ -146,16 +153,6 @@ fn assert_members<T: Serialize + DeserializeOwned>(members: &[(&'static str, Is)
         r#""""#,
     ] {
         assert_wrong::<T>(wrong);
-    }
-}
-
-/// None of these members may be `null`.
-fn assert_no_null<T: Serialize + DeserializeOwned>(members: &[&'static str], text: &str) {
-    for name in members {
-        // The value ends at the next member or at the end: none here has a comma.
-        let (before, after) = text.split_once(&format!("\"{name}\":")).unwrap();
-        let end = after.find([',', '}']).unwrap();
-        assert_wrong::<T>(&format!("{before}\"{name}\":null{}", &after[end..]));
     }
 }
 
@@ -195,13 +192,6 @@ fn the_bodies_of_an_enrolment() {
         ("signedDeviceList", Bytes(247)),
         ("enrolmentBinding", Bytes(244)),
     ]);
-    let names = [
-        "deviceId",
-        "wrappedArks",
-        "wrappedOpenpgp",
-        "enrolmentBinding",
-    ];
-    assert_no_null::<EnrolAccount>(&names, &account(97));
 }
 
 /// SCR-070, decision 6: the body has at most 98,304 bytes.
@@ -236,9 +226,8 @@ fn the_bodies_of_a_link() {
     assert_members::<LinkCreateAnswer>(&[("expires", TIME)]);
     assert_members::<LinkDevice>(&[("handover", Bytes(1432))]);
     assert_members::<LinkPending>(&[("linkKey", Bytes(32))]);
-    assert_members::<LinkPendingAnswer>(&[("handover", Bytes(1432))]);
+    assert_members::<LinkPendingAnswer>(&[("handover", BytesOrNull(1432))]);
     assert_same::<LinkPendingAnswer>(r#"{"handover":null}"#);
-    assert_no_null::<LinkDevice>(&["handover"], r#"{"handover":""}"#);
     assert_members::<LinkReveal>(&[("linkKey", Bytes(32)), ("r", Bytes(32))]);
     assert_members::<LinkApprove>(&[
         ("linkKey", Bytes(32)),
@@ -343,6 +332,8 @@ fn a_recovery_revokes_at_most_16_devices_and_none_twice() {
     assert_same::<RecoveryDevice>(&body(&ids[..16]));
     assert_wrong::<RecoveryDevice>(&body(&ids));
     assert_wrong::<RecoveryDevice>(&body(&[1, 2, 1]));
+    // The new device itself.
+    assert_wrong::<RecoveryDevice>(&body(&[1, 99]));
 }
 
 const UUID: &str = r#""00010203-0405-0607-0809-0a0b0c0d0e0f""#;
@@ -359,11 +350,14 @@ fn the_arguments_for_an_invite() {
             ),
         ),
         ("inviteKey", Bytes(32)),
-        ("login", Json(r#""b""#, &["null", "0"])),
+        ("login", Json(r#""b""#, &[r#""""#, "null", "0"])),
         ("role", Json(r#""member""#, &[r#""Member""#, "null"])),
         ("quotaBytes", Json("10737418240", NUMBERS)),
         ("outboundPerDay", Json("500", NUMBERS)),
-        ("expiresIn", Json("86400", &["0", "86401", "-1", "null"])),
+        (
+            "expiresIn",
+            Json("86400", &["0", "86401", "-1", "1.0", "null"]),
+        ),
     ]);
     let create = |expires| {
         let key = zeros(32);
@@ -375,6 +369,7 @@ fn the_arguments_for_an_invite() {
     let create = create(86_400);
     for text in [
         r#"{"accountId":"install"}"#,
+        r#"{"accountId":"install","create":{}}"#,
         r#"{"accountId":"install","create":{},"destroy":[]}"#,
         &format!(r#"{{"accountId":"install","create":{{"k1":{create}}}}}"#),
         &format!(r#"{{"accountId":"install","destroy":[{UUID}]}}"#),

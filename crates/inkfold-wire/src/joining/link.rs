@@ -41,7 +41,7 @@ pub struct LinkPending {
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct LinkPendingAnswer {
-    // SCR-101: `{"handover":null}` while there is none, and not a bare `null`.
+    // SCR-101, point 2: `{"handover":null}` while there is none, and not a bare `null`.
     #[serde(deserialize_with = "Option::deserialize")]
     pub handover: Option<Handover>,
 }
@@ -68,7 +68,7 @@ pub struct LinkApprove {
     pub if_unchanged: FixedBytes<32>,
 }
 
-/// The answer to `/link/collect`.
+/// The answer to `/link/collect`. What is not there yet is left out (SCR-101, point 6).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(try_from = "Collected", into = "Collected")]
 pub enum LinkCollected {

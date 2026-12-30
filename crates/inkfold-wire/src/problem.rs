@@ -29,7 +29,7 @@ pub enum ProblemName {
     EdgeUnreachable,
 }
 
-/// Which limit of the [`Session`](crate::Session) the request is above.
+/// Which limit the request is above. All but the last stand in the [`Session`](crate::Session).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum LimitName {
     MaxSizeRequest,
@@ -37,6 +37,8 @@ pub enum LimitName {
     MaxConcurrentRequests,
     MaxSizeUpload,
     MaxConcurrentUpload,
+    /// The open links of an account. The Session does not show it (SCR-101, point 9).
+    MaxLinks,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -107,12 +109,13 @@ impl ProblemName {
 }
 
 impl LimitName {
-    const ALL: [Self; 5] = [
+    const ALL: [Self; 6] = [
         Self::MaxSizeRequest,
         Self::MaxCallsInRequest,
         Self::MaxConcurrentRequests,
         Self::MaxSizeUpload,
         Self::MaxConcurrentUpload,
+        Self::MaxLinks,
     ];
 
     const fn as_str(self) -> &'static str {
@@ -122,6 +125,7 @@ impl LimitName {
             Self::MaxConcurrentRequests => "maxConcurrentRequests",
             Self::MaxSizeUpload => "maxSizeUpload",
             Self::MaxConcurrentUpload => "maxConcurrentUpload",
+            Self::MaxLinks => "maxLinks",
         }
     }
 }

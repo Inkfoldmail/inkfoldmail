@@ -221,14 +221,24 @@ fn a_port_has_one_spelling() {
     }
 }
 
-/// SCR-101: 1 to 253 of `a-z 0-9 . -`.
+/// SCR-101, point 3.
 #[test]
-fn a_host_has_small_letters_digits_points_and_hyphens() {
+fn a_host_is_a_name_and_no_address() {
     let long = |count: u8| (0..count).map(|_| 'a').collect::<String>();
-    for text in ["a", "az-09.x", "100.64.0.1", &long(253)] {
-        let made = Host::try_from(text.to_owned());
-        assert_eq!(made.as_ref().map(Host::get).ok(), Some(text));
+    for text in [
+        "a",
+        "az-09.x",
+        "xn--a.example",
+        "1.a",
+        "a.0x7f",
+        "a.1b",
+        "a.-",
+    ] {
+        assert_eq!(host(text).get(), text);
+        let text = INVITE.replace("vault.example.org", text);
+        assert_eq!(again(&text).as_deref(), Ok(text.as_str()));
     }
+    assert_eq!(host(&long(253)).get(), long(253));
     for text in [
         "",
         "A",
@@ -242,21 +252,66 @@ fn a_host_has_small_letters_digits_points_and_hyphens() {
         "a&b",
         "`",
         "{",
+        ".",
+        ".a",
+        "a.",
+        "a..b",
+        "100.64.0.1",
+        "010.0.0.1",
+        "a.1",
+        "1",
+        "127",
         &long(254),
     ] {
         let error = Host::try_from(text.to_owned()).err();
         assert_eq!(error, Some(Error::WrongShape), "{text}");
         assert_refused(&INVITE.replace("vault.example.org", text));
+        assert_refused(&LINK.replace("vault.example.org", text));
+    }
+}
+
+/// 16 bytes are 22 letters with 4 bits too many, and 32 are 43 with 2 too many.
+#[test]
+fn a_member_whose_unused_last_bits_are_not_zero_is_refused() {
+    for text in [INVITE, LINK] {
+        let (address, bytes) = text.split_once("&spki=").unwrap();
+        let bytes: Vec<_> = bytes.split('&').collect();
+        for (at, member) in bytes.iter().enumerate() {
+            let (rest, last) = member.split_at(member.len() - 1);
+            // The next letter of the alphabet has the lowest bit set.
+            let other = format!("{rest}{}", char::from(last.as_bytes()[0] + 1));
+            let mut changed = bytes.clone();
+            changed[at] = &other;
+            assert_refused(&format!("{address}&spki={}", changed.join("&")));
+        }
     }
 }
 
 #[test]
+fn a_string_without_room_is_given_its_room_once() {
+    let mut out = String::new();
+    assert_eq!(invite().write(&from(0x40), &mut out), Ok(()));
+    // 267 letters stand before the secret: a string that had grown for it would have twice their room.
+    assert!((289..534).contains(&out.capacity()));
+}
+
+/// The table of SCR-101, point 3.
+#[test]
 fn a_text_has_at_most_512_bytes() {
-    // The rest of the two examples has 272 and 270 bytes.
-    for (text, most) in [(INVITE, 240_u8), (LINK, 242)] {
+    for (text, port, most) in [
+        (INVITE, "1", 242_u8),
+        (INVITE, "443", 240),
+        (INVITE, "65535", 238),
+        (LINK, "1", 244),
+        (LINK, "443", 242),
+        (LINK, "65535", 240),
+    ] {
         let with = |count: u8| {
             let host: String = (0..count).map(|_| 'a').collect();
-            text.replace("vault.example.org", &host)
+            text.replace(
+                "h=vault.example.org&port=443",
+                &format!("h={host}&port={port}"),
+            )
         };
         assert_eq!(with(most).len(), 512);
         assert_eq!(again(&with(most)), Ok(with(most)));
@@ -305,7 +360,7 @@ fn a_secret_has_one_spelling() {
 proptest! {
     #[test]
     fn a_text_written_and_read_again_is_the_same(
-        name in "[a-z0-9.-]{1,60}",
+        name in r"([a-z0-9-]{1,9}\.){0,5}[a-z-][a-z0-9-]{0,9}",
         port in 1..=u16::MAX,
         (one, two, three) in any::<([u8; 32], [u8; 32], [u8; 32])>(),
         (install, account, secret) in any::<([u8; 16], [u8; 16], [u8; 16])>(),

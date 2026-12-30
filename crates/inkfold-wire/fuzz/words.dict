@@ -175,6 +175,7 @@
 "\"urn:x-inkfoldmail:error:loginFailed\""
 "\"maxSizeRequest\""
 "\"maxSizeUpload\""
+"\"maxLinks\""
 # SCR-061, Part 2.
 "\"used\":"
 "\"hardLimit\":"

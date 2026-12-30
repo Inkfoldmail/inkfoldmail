@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use serde::de::{Deserializer, Error as _};
 use serde::{Deserialize, Serialize};
 
 use crate::{
@@ -29,7 +30,7 @@ pub struct InviteSet {
     pub destroy: Option<Vec<AccountId>>,
 }
 
-/// A new invite and its account. No accepted text limits `login`, `quotaBytes` or `outboundPerDay`.
+/// A new invite and its account.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct InviteCreate {
@@ -37,12 +38,15 @@ pub struct InviteCreate {
     pub account_uuid: AccountId,
     /// The public key of the invite. The vault never gets its secret.
     pub invite_key: FixedBytes<32>,
+    /// At least one byte. Whoever writes one keeps to that too: this type does not check it.
+    // SCR-101, point 6.
+    #[serde(deserialize_with = "not_empty")]
     pub login: String,
     pub role: AccountRole,
     pub quota_bytes: UnsignedInt,
     pub outbound_per_day: UnsignedInt,
     /// Seconds.
-    // SCR-101: at least 1. SCR-070 gives the other limit.
+    // SCR-101, point 5: at least 1.
     pub expires_in: Between<1, 86_400>,
 }
 
@@ -65,4 +69,12 @@ pub struct InviteCreated {
     pub id: AccountId,
     /// Whole seconds since 1970-01-01 UTC.
     pub expires: UnsignedInt,
+}
+
+fn not_empty<'de, D: Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    let text = String::deserialize(input)?;
+    if text.is_empty() {
+        return Err(D::Error::custom("an empty text"));
+    }
+    Ok(text)
 }

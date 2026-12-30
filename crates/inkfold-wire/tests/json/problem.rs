@@ -73,12 +73,13 @@ const NAMES: [(ProblemName, &str); 18] = [
     ),
 ];
 
-const LIMITS: [(LimitName, &str); 5] = [
+const LIMITS: [(LimitName, &str); 6] = [
     (LimitName::MaxSizeRequest, "maxSizeRequest"),
     (LimitName::MaxCallsInRequest, "maxCallsInRequest"),
     (LimitName::MaxConcurrentRequests, "maxConcurrentRequests"),
     (LimitName::MaxSizeUpload, "maxSizeUpload"),
     (LimitName::MaxConcurrentUpload, "maxConcurrentUpload"),
+    (LimitName::MaxLinks, "maxLinks"),
 ];
 
 fn problem(kind: ProblemKind, status: i64) -> Result<Problem, Error> {
@@ -217,7 +218,7 @@ proptest! {
     }
 
     #[test]
-    fn a_problem_written_and_read_again_is_the_same(at in 0..23_usize, status in 400..=599_i64) {
+    fn a_problem_written_and_read_again_is_the_same(at in 0..24_usize, status in 400..=599_i64) {
         let kind = NAMES.get(at).map_or_else(
             || ProblemKind::Limit(LIMITS[at - NAMES.len()].0),
             |(name, _)| ProblemKind::Only(*name),

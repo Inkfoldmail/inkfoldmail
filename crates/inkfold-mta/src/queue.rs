@@ -16,7 +16,7 @@ use crate::schedule::{DelayNotice, Item, Step, next_step};
 pub const MAX_RECIPIENTS: u8 = 100;
 
 /// The queue ends this long before the submission key does, to leave time for the bounce.
-const TIME_FOR_THE_BOUNCE: Duration = Duration::from_secs(60 * 60);
+const TIME_FOR_THE_BOUNCE: Duration = Duration::from_hours(1);
 
 /// What an attempt brought for one recipient, with the server's three-digit code where there was one.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -34,10 +34,12 @@ pub enum Outcome {
 /// A message to the sender, which goes into the inbound spool under a delivery id chosen before.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Report {
-    /// The message is late for the recipients in [`Queue::pending`] at the time the notice is made.
+    /// The message is late for the recipients in [`Queue::pending`] at the time the notice is made. A notice that
+    /// is made again after a crash can name fewer.
     Delay(DelayNotice),
-    /// These recipients did not get it. The list is fixed with the id: the vault keeps one of two copies with
-    /// one id, so both must say the same. [`Queue::last_outcome`] has the reason for each.
+    /// No server is known to have taken the message for these recipients. The list is fixed with the id: the
+    /// vault keeps one of two copies with one id, so a recipient added later would be lost.
+    /// [`Queue::last_outcome`] has the reason for each, and [`Queue::went_unanswered`] says who may have it.
     Bounce(Vec<u8>),
 }
 
@@ -46,9 +48,11 @@ pub enum Report {
 pub enum End {
     /// A server took the message for every recipient.
     Delivered,
-    /// At least one recipient did not get it, and every such recipient is in a stored bounce.
+    /// For at least one recipient no server is known to have taken it, and every such recipient is in a stored
+    /// bounce. One that [`Queue::went_unanswered`] names may have it all the same: that is "unknown", not failed.
     Undelivered,
-    /// The edge can no longer say what happened. Only the caller finds this out, never [`Queue::step`].
+    /// The edge can no longer say what happened: the key ended before the message did, or the caller found the
+    /// parcel or the journal damaged.
     Lost,
 }
 
@@ -89,9 +93,6 @@ pub enum QueueStep {
     WaitUntil(Duration),
     /// The message has ended. Nothing is left to do but to tell the vault.
     Ended(End),
-    /// The key ended before the message did, so the edge was off or stuck for its last hour. Nobody can open the
-    /// message any more, for an attempt or for a bounce. SCR-005 has no rule for this: the caller must not guess.
-    KeyEnded,
 }
 
 /// Why the queue refused a number of recipients or a fact. A journal with such a fact is damaged.
@@ -125,6 +126,7 @@ struct Recipient {
     attempts: u32,
     last_ended: Duration,
     last_outcome: Option<Outcome>,
+    went_unanswered: bool,
     bounced: bool,
 }
 
@@ -186,11 +188,19 @@ impl Queue {
             .collect()
     }
 
-    /// What the last attempt for this recipient brought. A bounce says of [`Outcome::Unanswered`] that the
-    /// recipient may have the message.
+    /// What the last attempt for this recipient brought.
     #[must_use]
     pub fn last_outcome(&self, place: u8) -> Option<Outcome> {
         self.recipients.get(usize::from(place))?.last_outcome
+    }
+
+    /// Whether any attempt for this recipient had no answer after the final dot. No later outcome clears it.
+    /// Unless the message was delivered to it later, this recipient's outcome is unknown and never "failed".
+    #[must_use]
+    pub fn went_unanswered(&self, place: u8) -> bool {
+        self.recipients
+            .get(usize::from(place))
+            .is_some_and(|recipient| recipient.went_unanswered)
     }
 
     /// Says what to do at this age. Do not ask while a step is under way.
@@ -204,8 +214,9 @@ impl Queue {
         if let Some(end) = self.known_end() {
             return QueueStep::Record(Fact::Ended(end));
         }
+        // Nobody can open the message any more, for an attempt or for a bounce.
         if age >= self.key_ends {
-            return QueueStep::KeyEnded;
+            return QueueStep::Record(Fact::Ended(End::Lost));
         }
         // Ruling 7 of card T23: `next_step` would count the wait anew at each call.
         if self
@@ -288,6 +299,7 @@ impl Queue {
                         recipient.attempts = recipient.attempts.saturating_add(1);
                         recipient.last_ended = *ended;
                         recipient.last_outcome = Some(*outcome);
+                        recipient.went_unanswered |= *outcome == Outcome::Unanswered;
                     }
                 }
             }

@@ -114,19 +114,83 @@ fn a_stop_at_each_row_of_the_table() -> Result<(), QueueError> {
     Ok(())
 }
 
+/// The CEO's decision of 2026-12-29: a message that may have arrived is never shown as failed. So the mark of an
+/// attempt without an answer stays, whatever comes after it, to the end of the message.
 #[test]
-fn an_unanswered_recipient_is_tried_again_and_the_bounce_can_say_so() -> Result<(), QueueError> {
-    let queue = restart(
-        1,
-        min(61),
-        &[attempted(min(0), &[(0, Outcome::Unanswered)])],
-    )?;
-    assert_eq!(queue.step(min(1)), QueueStep::Reserve(bounce(&[0])));
-    assert_eq!(queue.last_outcome(0), Some(Outcome::Unanswered));
-    assert_eq!(queue.last_outcome(1), None);
-
-    let queue = restart(1, LONG, &[attempted(min(0), &[(0, Outcome::Unanswered)])])?;
+fn an_attempt_without_an_answer_is_never_forgotten() -> Result<(), QueueError> {
+    let unanswered = attempted(min(0), &[(0, Outcome::Unanswered), (1, FAILED)]);
+    let queue = restart(2, LONG, std::slice::from_ref(&unanswered))?;
     assert_eq!(queue.step(min(2)), QueueStep::Attempt(vec![0]));
+
+    let ends = [
+        // Refused for good by the next attempt.
+        (min(2), Some(FAILED), FAILED),
+        // Put off by the next attempt, and then the queue's end.
+        (min(5 * DAY), Some(DEFERRED), DEFERRED),
+        // The queue's end with nothing in between.
+        (min(5 * DAY), None, Outcome::Unanswered),
+    ];
+    for (age, next, last) in ends {
+        let mut journal = vec![unanswered.clone()];
+        journal.extend(next.map(|outcome| attempted(min(2), &[(0, outcome)])));
+        let queue = restart(2, LONG, &journal)?;
+        assert_eq!(queue.step(age), QueueStep::Reserve(bounce(&[0, 1])));
+
+        journal.push(reserved(1, bounce(&[0, 1])));
+        journal.push(Fact::Stored([1; 16]));
+        journal.push(Fact::Ended(End::Undelivered));
+        let queue = restart(2, LONG, &journal)?;
+        assert_eq!(queue.step(age), QueueStep::Ended(End::Undelivered));
+        assert_eq!(queue.last_outcome(0), Some(last));
+        assert!(queue.went_unanswered(0), "last: {last:?}");
+        assert!(!queue.went_unanswered(1), "last: {last:?}");
+    }
+    assert_eq!(queue.last_outcome(2), None);
+    assert!(!queue.went_unanswered(2));
+    Ok(())
+}
+
+#[test]
+fn a_permanent_failure_is_final() -> Result<(), QueueError> {
+    let mut queue = restart(1, LONG, &[attempted(min(0), &[(0, FAILED)])])?;
+    // A retry would be due at 2 minutes.
+    assert_eq!(queue.step(min(2)), QueueStep::Reserve(bounce(&[0])));
+    assert_eq!(queue.pending(), []);
+    assert_eq!(
+        queue.apply(&attempted(min(2), &[(0, DELIVERED)])),
+        Err(QueueError::Place)
+    );
+    Ok(())
+}
+
+/// SCR-005, R12, for recipients with different schedules: one is due while the other has its notice due.
+#[test]
+fn an_attempt_goes_before_the_notice_of_another_recipient() -> Result<(), QueueError> {
+    let mut journal = vec![
+        attempted(min(0), &[(1, DEFERRED)]),
+        attempted(min(DAY - 1), &[(0, DEFERRED)]),
+    ];
+    let queue = restart(2, LONG, &journal)?;
+    assert_eq!(queue.step(min(DAY)), QueueStep::Attempt(vec![1]));
+
+    journal.push(attempted(min(DAY), &[(1, DEFERRED)]));
+    let queue = restart(2, LONG, &journal)?;
+    assert_eq!(
+        queue.step(min(DAY)),
+        QueueStep::Reserve(Report::Delay(DelayNotice::OneDay))
+    );
+    Ok(())
+}
+
+#[test]
+fn an_attempt_goes_before_a_new_bounce_of_another_recipient() -> Result<(), QueueError> {
+    let mut journal = vec![attempted(min(0), &[(0, FAILED)])];
+    let queue = restart(2, LONG, &journal)?;
+    assert_eq!(queue.step(min(0)), QueueStep::Attempt(vec![1]));
+
+    journal.push(attempted(min(0), &[(1, DEFERRED)]));
+    let queue = restart(2, LONG, &journal)?;
+    assert_eq!(queue.step(min(0)), QueueStep::Reserve(bounce(&[0])));
     Ok(())
 }
 
@@ -212,8 +276,9 @@ fn the_queue_ends_after_five_days_or_an_hour_before_the_key() -> Result<(), Queu
     Ok(())
 }
 
+/// The edge was off until the key had ended: no bounce can be made, and the member sees "unknown".
 #[test]
-fn a_key_that_ended_first_is_said_and_not_guessed_about() -> Result<(), QueueError> {
+fn a_message_whose_key_ended_first_is_lost() -> Result<(), QueueError> {
     let deferred = attempted(min(0), &[(0, DEFERRED)]);
     let held = reserved(1, bounce(&[0]));
     for journal in [
@@ -221,10 +286,16 @@ fn a_key_that_ended_first_is_said_and_not_guessed_about() -> Result<(), QueueErr
         vec![deferred.clone()],
         vec![deferred.clone(), held.clone()],
     ] {
-        assert_eq!(
-            restart(1, min(90), &journal)?.step(min(90)),
-            QueueStep::KeyEnded
+        let mut queue = restart(1, min(90), &journal)?;
+        let lost = Fact::Ended(End::Lost);
+        assert_ne!(
+            queue.step(min(90) - NANO),
+            QueueStep::Record(lost.clone()),
+            "journal: {journal:?}"
         );
+        assert_eq!(queue.step(min(90)), QueueStep::Record(lost.clone()));
+        queue.apply(&lost)?;
+        assert_eq!(queue.step(min(90)), QueueStep::Ended(End::Lost));
     }
     // What is known already needs no key.
     let journal = [deferred, held, Fact::Stored([1; 16])];
@@ -499,6 +570,10 @@ impl World {
     }
 }
 
+/// More than any walk can need: the largest had 47,676 states before the mark of an attempt without an answer, and
+/// that mark can at most double them for each of three recipients. A queue that never ends fails here, not hangs.
+const MOST_STATES: usize = 400_000;
+
 /// Goes through every order of events for one message, with a stop of the edge at each step, and gives the
 /// number of different states and of ends. The queue is made from the journal at every step, so a stop right
 /// after a sync is in every line.
@@ -523,9 +598,11 @@ fn walk(domains: &[u8], key_ends: Duration) -> Result<(usize, usize), QueueError
         if !seen.insert(state) {
             continue;
         }
-        let step = queue.step(world.age);
-        assert_ne!(step, QueueStep::KeyEnded, "{world:?}");
-        match step {
+        assert!(
+            seen.len() <= MOST_STATES,
+            "the walk does not end: {world:?}"
+        );
+        match queue.step(world.age) {
             QueueStep::Attempt(due) => {
                 assert!(world.age < queue_ends, "tried after the end: {world:?}");
                 assert!(
@@ -563,7 +640,6 @@ fn walk(domains: &[u8], key_ends: Duration) -> Result<(usize, usize), QueueError
                 world.check_end(end, key_ends);
                 ends += 1;
             }
-            QueueStep::KeyEnded => {}
         }
     }
     Ok((seen.len(), ends))

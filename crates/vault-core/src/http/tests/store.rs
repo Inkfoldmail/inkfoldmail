@@ -566,6 +566,9 @@ fn a_look_up_that_fails_is_a_fault() {
 fn a_method_that_is_not_built_is_unknown() {
     on_loopback(async {
         let vault = Real::with(inkfold_jmap::HANDLERS, &[51]).await;
+        // A revoked device too: the table comes before the second look.
+        let gone = (device(1), AccountId([51; 16]));
+        vault.devices.revoked.lock().unwrap().insert(gone);
         for (name, _, _) in METHODS {
             let reply = vault.ask(51, "1.m", &[mine(name, 51)]).await;
             assert_eq!(entries(&reply), error("unknownMethod"), "{name}");

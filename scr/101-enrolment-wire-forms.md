@@ -108,7 +108,7 @@ SCR-070 and SCR-071 name the calls and their fields. In some places they leave o
 | `expires` is seconds since 1970 | `071:45`: "`{expires}`"; `070:160`: "answers `id` … and `expires`". No unit. `070:39` has "`created` is seconds since 1970", and SCR-061 has it for `holdUntil` and `updated` | Open in words, clear by all other times |
 | `ifUnchanged` is one hash | `071:72`: "the hash of the present list, as in SCR-061". There it is an object with a hash for each member (`061:463`) | **A real doubt.** One value is replaced, so one hash. It is never `null`: the list is `NOT NULL` (`070:246`) |
 | `/link/collect` leaves `r` out | `071:49`: "`{state:"waiting", r}` once `r` is there". Not said what comes before | As `/web/collect` answers `{"state":"waiting"}` alone (`082:124`). Three answers and no other mixture: `waiting`; `waiting` with `r`; `approved` with `sealed`, `approval` and `signedDeviceList` and without `r` (`071:52`) |
-| `mode` is `tailnet` only | `070:33` writes `mode=tailnet`; `070:131`: "Public mode is not decided here" | Follows. `mode=public` is refused until its own request |
+| `mode` is `tailnet` only | `070:33` writes `mode=tailnet`; `070:131`: "Public mode is not decided here" | Follows for an install in private mode. `mode=public` is refused until its own request. **An install in public mode cannot enrol anybody meanwhile: O-11** |
 | Any order in JSON | `070:35`: "Exactly these members in this order" | Said of the QR text, and holds for that alone. SCR-061 has "A reader takes any order" for a patch (`061:244`) |
 | `signedDeviceList` is exactly 247 bytes in `/enrol/account`, and 1 to 16,384 elsewhere | `070:93`: "(247)". `069:35`: at most 7,846, "below the 16,384 of `signedDeviceList` in SCR-061, which stays" | Follows. 247 is a list of one device with nothing revoked |
 | `Invite/set` in the common form | `070:160` names what `create` and `destroy` take and that `create` "answers `id` … and `expires`" | Follows from SCR-061, 1.5 and D1: `accountId` (`install`), `created`, `notCreated`, `destroyed`, `notDestroyed`, and no state. `update` is unknown |
@@ -153,7 +153,7 @@ SCR-070 and SCR-071 name the calls and their fields. In some places they leave o
 
 ## Order of refusals
 
-For the QR texts, as SCR-053, decision 1: the text is longer than the budget, `BytesSpent`, and nothing is looked at; then everything else, more than 512 bytes first, as one error, `WrongShape`. For a body: `inkfold_wire::read` as it stands. Both come where SCR-070, decision 6, has "the shape": after the proof and before the state. A body of a wrong shape is `400` `notRequest`, one that is not JSON or has a member twice is `400` `notJSON` (SCR-060, decision 3). `Invite/set` is a JMAP method: `invalidArguments` (SCR-061, 1.2).
+For the QR texts, as SCR-053, decision 1: the text is longer than the budget, `BytesSpent`, and nothing is looked at; then everything else, more than 512 bytes first, as one error, `WrongShape`. For a body: `inkfold_wire::read` as it stands. Both come where SCR-070, decision 6, has "the shape": after the proof and before the state. A body of a wrong shape is `400` `notRequest`, one that is not JSON is `400` `notJSON` (`060:373`, whose order SCR-070, decision 6, takes over for the calls without a token); a member given twice is `notJSON` (`060:243`). For `/link/create`, `/pending`, `/reveal` and `/approve`, which have a token, SCR-060 has a table for `/jmap` only (row 15). That they answer the same is a reading of this draft. `Invite/set` is a JMAP method: `invalidArguments` (SCR-061, 1.2).
 
 ## Examples (*computed*)
 
@@ -252,7 +252,18 @@ The entries of `AuditLog/query`, one of each kind; 177 bytes, `c6ecddda5b4a7b5c8
 {"seq":2,"at":1798502460,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"inviteWithdrawn","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null}
 ```
 
-The two QR texts have their examples in SCR-070 and SCR-071; nothing in them changes. The largest `/enrol/account` body has 89,553 bytes (*computed*), so its limit of 98,304 stands.
+The two QR texts, printed by `scr/069-device-list-bytes.py`, whose lengths alone stand in SCR-070 and SCR-071. An invite, 289 characters, SHA-256 `33a2a7042c852ea85c1eea1d5d49204a0c601a41d1b89b682b8621891e075b41`:
+
+```
+inkfoldmail://enrol?v=1&h=vault.example.org&port=443&mode=tailnet&spki=LXEWQrcmsEQBYnyp-6wy9chTD7GQPMTbAiWHF5IaSIE&iid=oaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaGhoaE&inst=EBESExQVFhcYGRobHB0eHw&acc=AAECAwQFBgcICQoLDA0ODw&ck=oqKioqKioqKioqKioqKioqKioqKioqKioqKioqKioqI&s=QEFCQ0RFRkdISUpLTE1OTw
+```
+
+A link, 287 characters, SHA-256 `681a3396d04fcb1cdb8142f81c7fba4eccaf33a6271dc4fbac55744f6b0143b9`:
+
+```
+inkfoldmail://link?v=1&h=vault.example.org&port=443&mode=tailnet&spki=LXEWQrcmsEQBYnyp-6wy9chTD7GQPMTbAiWHF5IaSIE&inst=EBESExQVFhcYGRobHB0eHw&acc=AAECAwQFBgcICQoLDA0ODw&aik=sbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbGxsbE&c=qT5kM0QJD0Y5XxOVfWSJVC7b8FjuMb45W7RwkEY9-JA&s=UFFSU1RVVldYWVpbXF1eXw
+```
+The largest `/enrol/account` body has 89,553 bytes (*computed*), so its limit of 98,304 stands.
 
 ## Options
 
@@ -292,6 +303,7 @@ None of these changes a ruling. Each has a recommendation.
 | O-8 | `Invite/set`: no set error is named for a login that is taken, for the 65th open invite, or for a role out of reach; and not said whether `create` and `destroy` may each be left out | `invalidProperties` `["login"]`; `overQuota`; `forbidden`, as in SCR-073. Each may be left out, as in `Mailbox/set`. For T37e; T02h needs only the last. *High* |
 | O-9 | `/link/pending` and `/link/reveal` for a link that is over or unknown or not at that step, and `/link/create` with 4 links open: no answer is named. `071:77` has `403` `x:linkUsed` for `/link/approve` only | The same `403` `x:linkUsed` for the first two. For the fifth link the CTO names one; T37f needs it, T02h does not. *Medium* |
 | O-10 | `accountUuid` could be read as base64url (point 6a) | Keep the ruling: `id` in the answer of the same call is an account id in the form of SCR-053. *High* |
+| O-11 | **`mode=tailnet` alone does not fit an install in public mode.** There a new device still "joins over the private network" (`070:131`). Its descriptor says `public` (`070:39`), and the app stops if the descriptor differs from the invite in mode or address (`070:38`). So nobody can enrol there. The clash is in SCR-070 already | Keep the ruling: V1 enrols in private mode, the default of B5.11. The request on public mode says what invite and descriptor hold there; until then `init` (T44e1) makes no invite for an install in public mode and says why. *High* |
 
 ## Draft row for the decisions log
 

@@ -193,9 +193,13 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // glibc looks at a file with it.
-    #[cfg(target_env = "gnu")]
+    // glibc looks at a file with it, and so does musl on aarch64: the TLS provider, once, at its first random number,
+    // for `/dev/sysgenid` (aws-lc, `vm_ube_detect.c`). The path is in memory, so no argument rule is possible.
+    #[cfg(any(target_env = "gnu", target_arch = "aarch64"))]
     (libc::SYS_newfstatat, ANY),
+    // The same with musl on x86-64.
+    #[cfg(all(target_env = "musl", target_arch = "x86_64"))]
+    (libc::SYS_stat, ANY),
     // The files of the view, for reading only. No opening makes a file or cuts one (INV-1).
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_open, &[&[(1, MORE_THAN_READS, 0)]]),

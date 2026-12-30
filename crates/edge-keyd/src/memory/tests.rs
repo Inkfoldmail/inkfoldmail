@@ -61,7 +61,8 @@ fn inv_1_a_system_that_is_not_linux_is_refused() {
 }
 
 /// Of the daemon in a process of its own, because a lock would hold for every other test. Root starts these in the
-/// `musl` job of CI, and they pass on Linux only: root alone can start a process under another UID, and that process has no right to pass a limit.
+/// `musl` job of CI, and they pass on Linux only: root alone can start a process under another UID, and that
+/// process has no right to pass a limit.
 mod started {
     use std::fs;
     use std::os::unix::fs::MetadataExt;
@@ -85,17 +86,35 @@ mod started {
         format!("-l {}", NEEDED / 1024 - less_kib)
     }
 
-    /// A line of `/proc/<pid>/status`, in KiB.
-    fn kib(daemon: &Running, name: &str) -> u64 {
+    /// Lines of `/proc/<pid>/status`, in KiB, all from one look.
+    fn kib<const N: usize>(daemon: &Running, names: [&str; N]) -> [u64; N] {
         let status = fs::read_to_string(format!("/proc/{}/status", daemon.child.id())).unwrap();
-        let line = status.lines().find(|line| line.starts_with(name)).unwrap();
-        line.split_whitespace().nth(1).unwrap().parse().unwrap()
+        names.map(|name| {
+            let line = status.lines().find(|line| line.starts_with(name)).unwrap();
+            line.split_whitespace().nth(1).unwrap().parse().unwrap()
+        })
     }
 
-    /// `VmLck` and `VmSize` when both have stood still for a moment: the daemon reads and allocates on its own, and a
-    /// value that grows between two looks would be compared with an older one.
+    /// The first lines of the mappings that are not locked, which have no `lo` among their flags.
+    fn not_locked(daemon: &Running) -> Vec<String> {
+        let maps = fs::read_to_string(format!("/proc/{}/smaps", daemon.child.id())).unwrap();
+        let mut first = "";
+        let mut found = Vec::new();
+        for line in maps.lines() {
+            if let Some(flags) = line.strip_prefix("VmFlags:") {
+                if !flags.split_whitespace().any(|flag| flag == "lo") {
+                    found.push(first.to_owned());
+                }
+            } else if !line.split_whitespace().next().unwrap().ends_with(':') {
+                first = line;
+            }
+        }
+        found
+    }
+
+    /// `VmLck` and `VmSize` when both have stood still for a moment, because the daemon reads and allocates on its own.
     fn at_rest(daemon: &Running, enough: u64) -> [u64; 2] {
-        let look = || [kib(daemon, "VmLck:"), kib(daemon, "VmSize:")];
+        let look = || kib(daemon, ["VmLck:", "VmSize:"]);
         let mut last = look();
         until("a rest", || {
             std::thread::sleep(std::time::Duration::from_millis(200));
@@ -152,13 +171,18 @@ mod started {
         assert_eq!((owner(&other), owner(&daemon)), (EDGE_KEYD, 0));
 
         let before = at_rest(&daemon, 0);
-        assert!(before[0] > 0);
+        println!("not locked at rest: {:#?}", not_locked(&daemon));
         let mut load = edge.full_load();
         all_hold(&mut load);
         // Each request of `edge-out` has a buffer of 64 KiB.
         let grown = u64::try_from(FROM_OUT).unwrap() * 64;
         let after = at_rest(&daemon, before[1] + grown);
+        println!("not locked under load: {:#?}", not_locked(&daemon));
         println!("VmLck and VmSize in KiB: {before:?}, under load {after:?}");
+        // What was mapped before the lock is locked too, but for a few pages of the kernel's own: without `CURRENT`
+        // the whole program would be missing.
+        assert!(before[0] > 0 && before[1] - before[0] < 1024);
+        println!("CURRENT holds");
         assert_eq!(after[0] - before[0], after[1] - before[1]);
         // Its callers would fail when it ends first.
         for caller in load {
@@ -189,7 +213,8 @@ mod started {
         assert!(!abort(&mut daemon));
     }
 
-    /// 64 KiB are too few for `mlockall`. With 1 KiB below the figure it passes, and step 4 refuses.
+    /// 64 KiB are too few for `mlockall`. With 1 KiB below the figure it passes, and step 4 refuses: it reads the soft
+    /// limit, and the hard one is higher there.
     #[test]
     #[ignore = "needs root and Linux"]
     fn inv_1_a_limit_that_is_too_low_ends_the_start_before_a_socket() {
@@ -197,11 +222,12 @@ mod started {
         edge.leave_sockets();
         edge.give_away();
         let before = edge.state();
-        for limit in ["-l 64".to_owned(), needed(1)] {
+        for limit in ["-l 64".to_owned(), format!("-S {}", needed(1))] {
             let mut daemon = start(&edge, &limit, &edge.real_and_locked());
             assert_eq!(daemon.end(), Some(1), "{limit}");
             assert_eq!(daemon.log(), format!("{}\n", Refused::Lock), "{limit}");
             assert_eq!(edge.state(), before, "{limit}");
+            println!("refused with ulimit {limit}");
         }
     }
 
@@ -216,21 +242,25 @@ mod started {
         let mut load = edge.full_load();
         for _ in 0..3 {
             all_hold(&mut load);
-            locked = locked.max(kib(&daemon, "VmLck:"));
+            locked = locked.max(kib(&daemon, ["VmLck:"])[0]);
             load.iter_mut().for_each(Load::go_on);
             for caller in &mut load {
                 caller.has("answered");
             }
-            locked = locked.max(kib(&daemon, "VmLck:"));
+            locked = locked.max(kib(&daemon, ["VmLck:"])[0]);
             load.iter_mut().for_each(Load::go_on);
         }
         load.into_iter().for_each(Load::ends_well);
         assert!(!daemon.has_ended(), "{}", daemon.log());
-        let [peak, resident] = ["VmPeak:", "VmHWM:"].map(|name| kib(&daemon, name));
+        let [peak, resident] = kib(&daemon, ["VmPeak:", "VmHWM:"]);
         println!(
             "in KiB: VmPeak {peak}, VmLck {locked}, VmHWM {resident}, allowed {}",
             NEEDED / 1024
         );
         assert!(peak <= NEEDED / 1024);
+        // The stacks and the program are locked and not in RAM. Without `ONFAULT` all but the guard pages would be, so a
+        // difference of a few KiB says nothing.
+        assert!(resident + 4096 < locked);
+        println!("ONFAULT holds");
     }
 }

@@ -41,7 +41,7 @@ card's own branch and arrives here when that card merges.
 | [T03c](../plan/tasks/T03.md) | the recovery wrap of the account root key, and the keys under it | `94-t03c-ark-wrap` | 71 | merged (71) |
 | [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there (outline) | none | none | not released; waits for the CTO's release |
 | [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | none | none | card written, not released; T03d is merged |
-| [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup (outline) | none | none | not released; waits for T03d |
+| [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup | none | none | card written, not released; T03d is merged |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
 | [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | merged (54) |
@@ -72,10 +72,11 @@ card's own branch and arrives here when that card merges.
 | [T12c5](../plan/tasks/T12.md) | `main`: the signed configuration, locked memory, the start and the end of the process | none | none | card on `main`, not started |
 | [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
-| [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d |
+| [T13b2](../plan/tasks/T13.md) | `main`: locked memory, configuration, sockets, keys, the real audit (outline) | none | none | waits for T13d1 (its card is in pull request 127) |
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key (outline) | none | none | card on `main`, not started |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature | none | none | card written, not released; waits for T03e |
-| [T13d](../plan/tasks/T13.md) | the key file, and making the keys on the edge (outline) | none | none | card on `main`, not started |
+| [T13d2a](../plan/tasks/T13.md) | `edge-keyd` makes the DKIM keys, and the link's key with its certificate | none | none | card written, not released; its test in `inkfold-evp` waits for T15b1 |
+| [T13d2b](../plan/tasks/T13.md) | the sealed key file of `edge-keyd` | none | none | not released; waits for the request on the key file (owed, with the cryptographer) and the CEO (H15, H39) |
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
 | [T13f](../plan/tasks/T13.md) | the client's signature for the link, in `edge-keyd` (SCR-084, accepted) | none | none | no card yet |
 | [T14a](../plan/tasks/T14.md) | write order, recovery at a start and byte limit | `34-t14a-spool` | 25 | merged (25) |
@@ -154,7 +155,7 @@ card's own branch and arrives here when that card merges.
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b](../plan/tasks/T23.md) | the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | none | none | card on `main`, not released |
-| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released; its byte layout is owed |
+| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released until SCR-097 (its byte layout, proposed) is accepted; waits for T23c and for pull request 141 (SCR-090) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | not released; waits for SCR-098 (proposed) |
 | [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15h, T15i, T23c and T23d |

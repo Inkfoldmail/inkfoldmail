@@ -1273,6 +1273,10 @@ mod tests {
                     "inkfold-tenancy",
                     "pub struct AccountDbPool {} pub struct ReusedDevice {}",
                 ),
+                source(
+                    "inkfold-signed",
+                    "fn prefixed_len() {} fn write_prefixed() {} fn exactly() {}",
+                ),
                 source(package, text),
             ])
         };

@@ -5,7 +5,7 @@
 
 use std::fs::{self, File, Metadata, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt, fchown};
 use std::path::{Path, PathBuf};
 
 use crate::load::{MARK_LEN, MAX_LEN};
@@ -74,6 +74,26 @@ pub fn installed<T>(
     host.installed(take, File::sync_all)
 }
 
+/// What is done to the mark's file and directory: a value, because no test can make a real disk fail at each of them.
+trait Disk {
+    fn give(&mut self, file: &File, user: u32) -> io::Result<()> {
+        fchown(file, Some(user), None)
+    }
+
+    fn write(&mut self, mut file: &File, bytes: &[u8]) -> io::Result<()> {
+        file.write_all(bytes)
+    }
+
+    fn sync(&mut self, file: &File) -> io::Result<()>;
+}
+
+/// `File::sync_all` is the real disk.
+impl<F: FnMut(&File) -> io::Result<()>> Disk for F {
+    fn sync(&mut self, file: &File) -> io::Result<()> {
+        self(file)
+    }
+}
+
 /// Where the files lie, and whose they are.
 struct Host {
     /// The directory of the three files.
@@ -85,11 +105,10 @@ struct Host {
 }
 
 impl Host {
-    /// `sync` is a value for the tests: no test can make a disk refuse it.
     fn installed<T>(
         &self,
         take: impl FnOnce(&Verified) -> Result<T, Error>,
-        sync: impl FnMut(&File) -> io::Result<()>,
+        mut disk: impl Disk,
     ) -> Result<T, Error> {
         // In what is no directory no file is found.
         open(&self.shared, self.root, |path| File::open(path)).ok_or(Error::Files)?;
@@ -107,8 +126,11 @@ impl Host {
         // Before `take`, which need not ask for a field: no program goes on with a file that another one refuses.
         verified.fields()?;
         let taken = take(&verified)?;
-        if verified.mark()[..] != mark {
-            self.raise(&own, &mark, verified.mark(), sync)
+        if verified.mark()[..] == mark {
+            // The start that raised it may have ended before this, and then a power cut could bring the older one back.
+            disk.sync(&own).map_err(|_| Error::MarkWrite)?;
+        } else {
+            self.raise(&own, &mark, verified.mark(), disk)
                 .ok_or(Error::MarkWrite)?;
         }
         Ok(taken)
@@ -129,7 +151,7 @@ impl Host {
         own: &File,
         old: &[u8],
         new: &[u8; MARK_LEN],
-        mut sync: impl FnMut(&File) -> io::Result<()>,
+        mut disk: impl Disk,
     ) -> Option<()> {
         own.try_lock().ok()?;
         // The lock has to be on the directory that lies there now, not on one that was there a moment ago.
@@ -141,10 +163,16 @@ impl Host {
         let path = self.own.join(NEW_MARK);
         let mut options = OpenOptions::new();
         options.write(true);
-        let mut file = match fs::symlink_metadata(&path) {
+        let file = match fs::symlink_metadata(&path) {
             // Fails if something is there by now, a link too.
             Err(error) if error.kind() == ErrorKind::NotFound => {
-                options.create_new(true).mode(0o600).open(&path).ok()?
+                let made = options.create_new(true).mode(0o600).open(&path).ok()?;
+                // Root may start a program too, and a mark of root's would be refused from then on.
+                if disk.give(&made, self.user).is_err() {
+                    fs::remove_file(&path).ok();
+                    return None;
+                }
+                made
             }
             // A crash left it. It is emptied only when it is known to be that file and no other name of the mark.
             _ => {
@@ -156,10 +184,10 @@ impl Host {
                 left
             }
         };
-        file.write_all(new).ok()?;
-        sync(&file).ok()?;
+        disk.write(&file, new).ok()?;
+        disk.sync(&file).ok()?;
         fs::rename(&path, self.own.join(MARK)).ok()?;
-        sync(own).ok()
+        disk.sync(own).ok()
     }
 }
 

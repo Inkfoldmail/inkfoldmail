@@ -444,7 +444,8 @@ mod tests {
     /// Refuses, and ends the process as a `main` with this answer does.
     fn refuse_alone() -> ! {
         // An `ExitCode` can only be printed. `RAN` here is for "the failure code".
-        let failed = format!("{:?}", refuse(REFUSAL)) == format!("{:?}", ExitCode::FAILURE);
+        let failed =
+            format!("{:?}", refuse("alone", REFUSAL)) == format!("{:?}", ExitCode::FAILURE);
         std::process::exit(if failed { RAN } else { 1 })
     }
 
@@ -454,7 +455,10 @@ mod tests {
             refuse_alone();
         }
         let log = read_at_once("a_refusal_is_its_line_and_nothing_else");
-        assert_eq!(log, format!("{REFUSAL}\n"));
+        assert_eq!(
+            log,
+            "alone: refusing to start: the configuration has no good signature\n"
+        );
     }
 
     /// SCR-074, part 1. A socket stands in for the pipe, because `std` can fill one up without waiting.

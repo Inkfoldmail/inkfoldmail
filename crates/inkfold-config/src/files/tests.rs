@@ -2,7 +2,7 @@
 
 use std::cell::Cell;
 use std::os::unix::fs::{PermissionsExt, chown, symlink};
-use std::os::unix::process::ExitStatusExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -150,7 +150,7 @@ fn inv_8_the_mark_is_synced_before_and_after_it_is_renamed() {
     let place = Place::new();
     let new = mark_of(9, &config(9, 25));
     let calls = Cell::new(0);
-    let taken = place.host().installed(Verified::accounts, |synced| {
+    let taken = place.host().installed(Verified::accounts, |synced: &File| {
         calls.set(calls.get() + 1);
         let found = synced.metadata()?;
         if calls.get() == 1 {
@@ -170,15 +170,25 @@ fn inv_8_the_mark_is_synced_before_and_after_it_is_renamed() {
 }
 
 #[test]
-fn inv_8_an_equal_mark_needs_no_lock_and_no_sync() {
+fn inv_8_an_equal_mark_needs_no_lock_and_writes_nothing() {
     let place = Place::new();
-    place.write("own/config-mark", &mark_of(9, &config(9, 25)));
+    let equal = mark_of(9, &config(9, 25));
+    place.write("own/config-mark", &equal);
     let held = File::open(place.0.join("own")).unwrap();
     held.try_lock().unwrap();
-    let taken = place
-        .host()
-        .installed(Verified::accounts, |_| panic!("a sync"));
-    assert_eq!(taken, Ok(25));
+    // The start before may have ended between the rename and the sync of the directory, so that one is made up for.
+    let mut calls = 0;
+    let taken = place.host().installed(Verified::accounts, |synced: &File| {
+        calls += 1;
+        let own = fs::symlink_metadata(place.0.join("own"))?;
+        assert!(is_same(&synced.metadata()?, &own));
+        Ok(())
+    });
+    assert_eq!((taken, calls), (Ok(25), 1));
+    let failed = |_: &File| Err(ErrorKind::Other.into());
+    let taken = place.host().installed(Verified::accounts, failed);
+    assert_eq!(taken, Err(Error::MarkWrite));
+    assert_eq!((place.mark(), place.names().len()), (equal, 1));
 }
 
 /// SCR-033's rows 4 to 15, as far as each can fail here.
@@ -271,7 +281,7 @@ fn inv_8_a_crash_at_each_step_leaves_the_old_mark_or_the_new_one() {
                 end_at("before the write");
                 verified.accounts()
             },
-            |file| {
+            |file: &File| {
                 calls += 1;
                 end_at(["", "after the write", "after the rename"][calls]);
                 file.sync_all()?;
@@ -328,13 +338,52 @@ fn inv_8_what_a_crash_left_is_emptied_first() {
     assert_eq!(place.mark(), mark_of(9, &config(9, 25)));
 }
 
+/// A disk that takes half of the mark, or that does not give the new file to the user.
+struct Failing {
+    write: bool,
+}
+
+impl Disk for Failing {
+    fn give(&mut self, _: &File, _: u32) -> io::Result<()> {
+        if self.write {
+            Ok(())
+        } else {
+            Err(ErrorKind::PermissionDenied.into())
+        }
+    }
+
+    fn write(&mut self, mut file: &File, bytes: &[u8]) -> io::Result<()> {
+        file.write_all(&bytes[..20])?;
+        Err(ErrorKind::StorageFull.into())
+    }
+
+    fn sync(&mut self, _: &File) -> io::Result<()> {
+        panic!("nothing is synced after a failure")
+    }
+}
+
+#[test]
+fn inv_8_a_failed_write_or_a_file_of_another_user_gives_no_value() {
+    for (write, left) in [(true, 2), (false, 1)] {
+        let place = Place::new();
+        let taken = place
+            .host()
+            .installed(Verified::accounts, Failing { write });
+        assert_eq!(taken, Err(Error::MarkWrite));
+        // A file that is not the user's would hold up every later start, so its name goes.
+        assert_eq!((place.mark(), place.names().len()), (mark(7), left));
+        assert_eq!(place.start(), Ok(25));
+        assert_eq!(place.mark(), mark_of(9, &config(9, 25)));
+    }
+}
+
 /// No space, or a disk that fails, comes from the test: `sync` is where a file system may tell it at the latest.
 #[test]
 fn inv_8_a_failed_sync_gives_no_value() {
     for failing in [1, 2] {
         let place = Place::new();
         let mut calls = 0;
-        let taken = place.host().installed(Verified::accounts, |_| {
+        let taken = place.host().installed(Verified::accounts, |_: &File| {
             calls += 1;
             if calls == failing {
                 return Err(ErrorKind::StorageFull.into());
@@ -651,9 +700,8 @@ fn inv_5_a_file_that_is_too_long_is_not_read_whole() {
 /// On the real paths, which this machine has not, or has with other owners than the program's own.
 #[test]
 fn inv_8_a_host_without_a_configuration_starts_nothing() {
-    let mut names = std::collections::BTreeSet::new();
-    let mut users = std::collections::BTreeSet::new();
-    for program in [
+    // The numbers of `plan/status/T15g2.md` and of SCR-074, part 3.
+    for (program, expected) in [
         Program::EdgeSmtpd,
         Program::EdgeOut,
         Program::EdgeKeyd,
@@ -663,26 +711,55 @@ fn inv_8_a_host_without_a_configuration_starts_nothing() {
         Program::VaultCore,
         Program::VaultAuth,
         Program::InkfoldmailAdmin,
-    ] {
+    ]
+    .into_iter()
+    .zip([
+        ("edge-smtpd", 47_101),
+        ("edge-out", 47_102),
+        ("edge-keyd", 47_104),
+        ("edge-spool", 47_105),
+        ("edge-public", 47_106),
+        ("edge-gate", 47_107),
+        ("vault-core", 47_201),
+        ("vault-auth", 47_202),
+        ("inkfoldmail-admin", 47_203),
+    ]) {
         let taken = installed(program, |_| -> Result<(), Error> {
             panic!("no file is good")
         });
         assert_eq!(taken, Err(Error::Files));
-        let (name, user) = program.identity();
+        let (name, _) = program.identity();
+        assert_eq!(program.identity(), expected);
         // Each is a program of this workspace, with a user that no other one has.
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
         assert!(root.join(name).join("src/main.rs").exists(), "{name}");
-        assert!(names.insert(name) && users.insert(user));
     }
 }
+
+/// Tells a child of the next test where its host lies.
+const AS_THE_USER: &str = "T27C2_USER";
 
 /// Root owns the shared files and the program's user its mark, with the numbers of a real host.
 #[test]
 #[ignore = "needs root"]
 fn inv_8_only_files_of_the_real_owners_are_taken() {
     const STRANGER: u32 = 47_103;
-    let place = Place::new();
     let (_, user) = Program::EdgeSpool.identity();
+    let start_in = |place: &Place| {
+        let host = Host {
+            root: 0,
+            user,
+            ..place.host()
+        };
+        host.installed(Verified::accounts, File::sync_all)
+    };
+    if let Some(path) = std::env::var_os(AS_THE_USER) {
+        // Not dropped: the parent removes it.
+        let place = std::mem::ManuallyDrop::new(Place(path.into()));
+        assert_eq!(start_in(&place), Ok(25));
+        return;
+    }
+    let place = Place::new();
     let give = |name: &str, owner| chown(place.0.join(name), Some(owner), Some(owner)).unwrap();
     let shared = ["etc", "etc/config", "etc/owner-key", "etc/install-id"];
     let own = ["own", "own/config-mark"];
@@ -692,12 +769,7 @@ fn inv_8_only_files_of_the_real_owners_are_taken() {
     for name in own {
         give(name, user);
     }
-    let host = Host {
-        root: 0,
-        user,
-        ..place.host()
-    };
-    let start = || host.installed(Verified::accounts, File::sync_all);
+    let start = || start_in(&place);
     for (names, right, wrong) in [
         (&shared[..], 0, [user, STRANGER]),
         (&own, user, [0, STRANGER]),
@@ -720,5 +792,39 @@ fn inv_8_only_files_of_the_real_owners_are_taken() {
         b"kept"
     );
     give("own/config-mark.new", user);
+    assert_eq!(start(), Ok(25));
+
+    // Root raises the mark with nothing left over, and the program can still read it, and raise it itself.
+    place.write("etc/config", &config(10, 25));
+    assert_eq!(place.names(), ["config-mark"]);
+    assert_eq!(start(), Ok(25));
+    assert_eq!(place.mark(), mark_of(10, &config(10, 25)));
+    let owner = || fs::metadata(place.0.join("own/config-mark")).unwrap().uid();
+    assert_eq!(owner(), user);
+    // A copy, because this user may not get to where the test program lies.
+    set_mode(&place.0, 0o755);
+    let program = place.0.join("program");
+    fs::copy(std::env::current_exe().unwrap(), &program).unwrap();
+    set_mode(&program, 0o755);
+    for version in [10, 11] {
+        place.write("etc/config", &config(version, 25));
+        let child = Command::new(&program)
+            .args([
+                "files::tests::inv_8_only_files_of_the_real_owners_are_taken",
+                "--ignored",
+                "--exact",
+                "--nocapture",
+            ])
+            .env(AS_THE_USER, &place.0)
+            .current_dir("/")
+            .uid(user)
+            .gid(user)
+            .output()
+            .unwrap();
+        assert!(child.status.success(), "{child:?}");
+        assert!(String::from_utf8_lossy(&child.stdout).contains("1 passed"));
+        assert_eq!(place.mark(), mark_of(version, &config(version, 25)));
+        assert_eq!(owner(), user);
+    }
     assert_eq!(start(), Ok(25));
 }

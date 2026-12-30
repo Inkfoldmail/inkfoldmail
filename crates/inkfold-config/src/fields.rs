@@ -3,7 +3,7 @@
 //! [`Schema`] is what the text may say, in the types of TOML alone. [`Fields`] is what the programs get. A number or a
 //! text that is no good value is found on the way from the one to the other, so it is refused after everything else.
 
-use core::net::{Ipv4Addr, SocketAddr};
+use core::net::{IpAddr, SocketAddr};
 
 use inkfold_signed::ed25519;
 use inkfold_signed::seal::SealKeys;
@@ -121,7 +121,7 @@ pub enum Access {
     Public,
 }
 
-/// A host name in lower case with at least two labels. It is no address.
+/// A host name in lower case with at least two labels, the last of which is no number. So it is no address.
 #[derive(Clone, PartialEq, Eq)]
 pub struct HostName(String);
 
@@ -176,7 +176,7 @@ pub struct Client {
     pub listen: SocketAddr,
     /// `mail-api.<domain>`.
     pub api_name: HostName,
-    /// `web_name` and `web_listen`. The file has both or neither.
+    /// `web_name`, which is not `api_name`, and `web_listen`. The file has both or neither.
     pub web: Option<(HostName, SocketAddr)>,
 }
 
@@ -290,9 +290,14 @@ fn client(text: ClientText) -> Option<Client> {
     if !domain.contains('.') {
         return None;
     }
+    let api_name = host_name(text.api_name)?;
+    // The gate tells the two services apart by the name.
+    if web.as_ref().is_some_and(|(name, _)| *name == api_name) {
+        return None;
+    }
     Some(Client {
         listen: reached(&text.listen)?,
-        api_name: host_name(text.api_name)?,
+        api_name,
         web,
     })
 }
@@ -302,16 +307,21 @@ fn listens(text: &str) -> Option<SocketAddr> {
     text.parse().ok().filter(|to: &SocketAddr| to.port() != 0)
 }
 
-/// One that another process connects to, so not "every address of this host".
+/// One that another process connects to, so the address of one host, also behind `::ffff:`.
 fn reached(text: &str) -> Option<SocketAddr> {
-    listens(text).filter(|to| !to.ip().is_unspecified())
+    listens(text).filter(|to| {
+        let ip = to.ip().to_canonical();
+        let broadcast = matches!(ip, IpAddr::V4(ip) if ip.is_broadcast());
+        !ip.is_unspecified() && !ip.is_multicast() && !broadcast
+    })
 }
 
 fn host_name(text: String) -> Option<HostName> {
+    let (_, last) = text.rsplit_once('.')?;
     let good = text.len() <= 253
-        && text.contains('.')
         && text.split('.').all(is_label)
-        && text.parse::<Ipv4Addr>().is_err();
+        // No top-level domain is a number, and some readers take `127.1` for an address.
+        && !last.bytes().all(|byte| byte.is_ascii_digit());
     good.then_some(HostName(text))
 }
 

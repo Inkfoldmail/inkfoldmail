@@ -490,3 +490,43 @@ proptest! {
         prop_assert!(refused.is_some_and(|kind| kind != Error::Signature));
     }
 }
+
+/// Scripts tell the kinds apart by these.
+#[test]
+fn inv_8_each_kind_has_exactly_this_line() {
+    for (kind, line) in [
+        (
+            Error::Files,
+            "a file of the configuration is missing or is not as it must be",
+        ),
+        (Error::Size, "the configuration is too short or too long"),
+        (Error::Key, "the key of the configuration is no key"),
+        (Error::Mark, "the mark of the configuration is no mark"),
+        (Error::Signature, "the configuration has no good signature"),
+        (
+            Error::Shape,
+            "the configuration does not have the expected form",
+        ),
+        (Error::Budget, "the configuration has too many parts"),
+        (
+            Error::Version,
+            "the version of the configuration is below 1",
+        ),
+        (Error::Install, "the configuration is for another install"),
+        (Error::Older, "the configuration is older than the last one"),
+        (
+            Error::Replaced,
+            "the configuration has the version of another one",
+        ),
+        (
+            Error::Value,
+            "the configuration has a wrong value or lacks a table",
+        ),
+        (
+            Error::MarkWrite,
+            "the mark of the configuration cannot be raised",
+        ),
+    ] {
+        assert_eq!(kind.line(), line);
+    }
+}

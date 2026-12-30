@@ -52,7 +52,7 @@ pub enum Error {
 }
 
 impl Error {
-    /// What the program prints before it ends, and nothing else (SCR-033, decision 7): one constant text for each kind.
+    /// What the program prints behind its name before it ends, and nothing else (SCR-033, decision 7): one constant text for each kind.
     /// `inkfold_obs::refuse` writes it.
     #[must_use]
     pub fn line(self) -> &'static str {

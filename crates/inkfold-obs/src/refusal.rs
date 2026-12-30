@@ -10,18 +10,19 @@ use std::time::Duration;
 
 const LIMIT: Duration = Duration::from_secs(1);
 
-/// Writes `line` and a line end to standard error, and gives the code that `main` ends with. For a refusal before the
+/// Writes `<program>: refusing to start: <line>` and a line end to standard error, and gives the code that `main` ends with. For a refusal before the
 /// log has started; nothing may follow it but the end of the process.
 ///
 /// It never waits longer than a second: a full pipe that nobody reads must not keep the process from ending. Then the
 /// line is lost, and so it is if the system gives no thread or no second descriptor.
 #[must_use = "the process has to end with this code"]
-pub fn refuse(line: &'static str) -> ExitCode {
+pub fn refuse(program: &'static str, line: &'static str) -> ExitCode {
     // A descriptor of its own, because a writer that hangs holds the lock of `std`'s standard error.
     if let Ok(stderr) = io::stderr().as_fd().try_clone_to_owned() {
         let (done, written) = mpsc::channel();
+        let text = format!("{program}: refusing to start: {line}\n");
         let write = move || {
-            let result = File::from(stderr).write_all(format!("{line}\n").as_bytes());
+            let result = File::from(stderr).write_all(text.as_bytes());
             done.send(result).ok();
         };
         if thread::Builder::new().spawn(write).is_ok() {

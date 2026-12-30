@@ -228,6 +228,8 @@ fn each_field_at_its_ends_and_beyond() {
         "edge_certificates = []".into(),
         "edge_certificates = [\"30\", \"31\", \"32\"]".into(),
         "edge_certificates = [\"30\", \"\"]".into(),
+        // The name of the page: not the one of the vault.
+        quoted("web_name", "mail-api.example.org"),
         quoted("api_name", "mail-api.org"),
         quoted("api_name", "mail.example.org"),
         quoted("api_name", "mail-api..example.org"),
@@ -248,6 +250,12 @@ fn each_field_at_its_ends_and_beyond() {
         "mx example.org",
         "müx.example.org",
         "127.0.0.1",
+        // Some readers of addresses take these for one too.
+        "256.0.0.1",
+        "1.2.3.4.5",
+        "127.1",
+        "0x7f.1",
+        "mx.example.123",
     ] {
         bad.extend(["host_name", "web_name"].map(|field| quoted(field, name)));
         bad.push(quoted("postmaster", &format!("anna@{name}")));
@@ -271,7 +279,7 @@ fn each_field_at_its_ends_and_beyond() {
     judge(&good, &bad);
 }
 
-/// Port 0 is no port. "Every address of this host" is one to listen on, and not one to connect to.
+/// Port 0 is no port. "Every address of this host" is one to listen on. To connect to, an address must be that of one host.
 #[test]
 fn each_address_and_port_at_its_ends_and_beyond() {
     let (mut good, mut bad) = (Vec::new(), Vec::new());
@@ -305,6 +313,23 @@ fn each_address_and_port_at_its_ends_and_beyond() {
             &mut bad
         }
         .extend(any);
+        if !only_listened_on {
+            for value in [
+                "[::ffff:0.0.0.0]:25",
+                "255.255.255.255:25",
+                "[::ffff:255.255.255.255]:25",
+                "224.0.0.0:25",
+                "239.255.255.255:25",
+                "[::ffff:224.0.0.1]:25",
+                "[ff00::]:25",
+                "[ff02::1]:25",
+            ] {
+                bad.push(quoted(field, value));
+            }
+            for value in ["223.255.255.255:25", "[::ffff:10.0.0.1]:25", "[fe00::1]:25"] {
+                good.push(quoted(field, value));
+            }
+        }
     }
     judge(&good, &bad);
 }

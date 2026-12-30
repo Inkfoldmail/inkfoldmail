@@ -4,6 +4,7 @@
 use super::*;
 
 mod fixture;
+mod joining;
 mod login;
 mod order;
 mod password;

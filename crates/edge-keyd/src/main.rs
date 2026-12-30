@@ -22,10 +22,16 @@ mod memory;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod refusals;
 mod sandbox;
+// Here and not in `sandbox`, which `one_thread.rs` has too.
+#[cfg(test)]
+#[cfg(target_os = "linux")]
+mod sandbox_tests;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod serve;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod socket;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
+mod unlock;
 
 fn main() -> ExitCode {
     eprintln!("edge-keyd: refusing to start: this version cannot read a signed configuration");
@@ -36,7 +42,7 @@ fn main() -> ExitCode {
 mod tests {
     use super::*;
 
-    /// A unit test and not one that runs the program: the musl job expects one test program in this package.
+    /// A unit test and not one that runs the program: the musl job picks the test programs of this package by name.
     #[test]
     fn the_program_does_not_start() {
         assert_eq!(main(), ExitCode::FAILURE);

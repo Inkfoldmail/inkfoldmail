@@ -22,6 +22,7 @@
 //! fn limit(store: Arc<AccountStore>) -> SetQuotaLimit { SetQuotaLimit::made_by_vault_core(store) }
 //! ```
 
+use std::collections::BTreeSet;
 use std::fmt;
 use std::io::Read;
 use std::num::NonZeroUsize;
@@ -29,10 +30,11 @@ use std::sync::Arc;
 use std::time::SystemTime;
 
 use crate::database::{
-    AccountStore, Changes, Created, Delivery, Inserted, ItemType, LimitSet, MailboxRefused,
-    MailboxSet, Mailboxes, Message, Role, SetDone, Sweeping, Usage,
+    AccountStore, Changes, Created, Delivery, EmailRefused, EmailSet, Emails, Filter, Inserted,
+    ItemType, LimitSet, Listed, MailboxRefused, MailboxSet, Mailboxes, Message, Role, SetDone,
+    Submission, SubmissionSet, SubmissionSetDone, Sweeping, Thread, Usage,
 };
-use crate::{AccountUuid, StoreError};
+use crate::{AccountUuid, BlobId, Budget, StoreError};
 
 /// Who is signed in: one account, and no role.
 ///
@@ -173,6 +175,132 @@ impl AccountHandle {
     ) -> Result<Option<T>, StoreError> {
         self.store.set_mailboxes(self.account, set, answer)
     }
+
+    /// What is stored of these messages, and the state that it belongs to. An id that is not in the result was not
+    /// found. `pkesk` and `envelope` say whether those two fields are asked for.
+    ///
+    /// `most` is what those two may take together as base64url, over all messages: the caller gives 8,388,608
+    /// (SCR-061, 3.2). It bounds the memory of the call, but for a call with one id, which always passes: there
+    /// the bound is what the delivery was allowed. The other fields of a message are not counted:
+    /// they are small while the caller of [`set_emails`](Self::set_emails) keeps to the five keywords of SCR-061.
+    ///
+    /// # Errors
+    /// [`StoreError::TooLarge`] for more than 256 ids, and for more than `most`.
+    pub fn emails(
+        &self,
+        ids: &BTreeSet<i64>,
+        pkesk: bool,
+        envelope: bool,
+        most: u64,
+    ) -> Result<Emails, StoreError> {
+        self.store.emails(self.account, ids, pkesk, envelope, most)
+    }
+
+    /// The ids of the messages that `filter` lets through, by hour and then by id: newest first, or with `ascending`
+    /// oldest first. The first `position` of them are left out. `total` asks how many there are.
+    ///
+    /// Left to the caller: `limit`, which bounds the ids that are held in memory, 256 by SCR-061. The store takes any
+    /// number. Any `position` is allowed too, and the further it is, the longer the call takes. A `total` reads the
+    /// index of the whole account or mailbox.
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn query(
+        &self,
+        filter: &Filter<'_>,
+        ascending: bool,
+        position: u64,
+        limit: usize,
+        total: bool,
+    ) -> Result<Listed, StoreError> {
+        self.store
+            .query(self.account, filter, ascending, position, limit, total)
+    }
+
+    /// The messages with each of these hints, in the order of the hints. A hint that no message has is not in the
+    /// result.
+    ///
+    /// Of a thread with more than `most` messages it gives the newest. The caller gives 1,024 (SCR-061, section 4):
+    /// the store takes any number.
+    ///
+    /// # Errors
+    /// [`StoreError::TooLarge`] for more than 256 hints.
+    pub fn threads(
+        &self,
+        hints: &BTreeSet<[u8; 32]>,
+        most: NonZeroUsize,
+    ) -> Result<Vec<Thread>, StoreError> {
+        self.store.threads(self.account, hints, most)
+    }
+
+    /// Changes keywords, mailboxes and hints of messages, all in one transaction. A refused entry changes nothing and
+    /// does not stop the others. No message is destroyed yet: each is refused.
+    ///
+    /// [`EmailSet`] says what the store checks and what it leaves to the caller.
+    ///
+    /// `answer` sees what was done before it is committed. With `None` from it nothing is done, and the call gives
+    /// `Ok(None)`. It runs while the account is locked, so it must not call the store: that would wait for itself.
+    ///
+    /// # Errors
+    /// [`StoreError::TooLarge`] for too many entries, [`StoreError::TooManyKeys`], [`StoreError::KeywordLength`], and
+    /// [`StoreError::StateMismatch`]. After [`StoreError::CommitFailed`] everything may be done or nothing: read the
+    /// state again. After any other error nothing is done.
+    pub fn set_emails<T>(
+        &self,
+        set: &EmailSet<'_>,
+        answer: impl FnOnce(&SetDone<EmailRefused>) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        self.store.set_emails(self.account, set, answer)
+    }
+
+    /// Stores the whole of `body` as an upload, charges it and returns its size. `blob` is 16 new random bytes.
+    /// `expires` is in whole seconds since 1970; from then on a sweep takes the upload away.
+    ///
+    /// # Errors
+    /// [`StoreError::OverBudget`], [`StoreError::OverQuota`], [`StoreError::NoSpace`], [`StoreError::Reader`],
+    /// [`StoreError::BlobExists`], and [`StoreError::NoSuchBlob`] if a sweep took the file first: nothing is stored. After [`StoreError::CommitFailed`] the upload may be there.
+    pub fn add_upload(
+        &self,
+        blob: BlobId,
+        body: &mut dyn Read,
+        budget: &mut Budget,
+        expires: i64,
+    ) -> Result<i64, StoreError> {
+        self.store
+            .add_upload(self.account, blob, body, budget, expires)
+    }
+
+    /// Creates and cancels submissions in one transaction. An entry that is refused changes nothing, and the
+    /// others are done.
+    ///
+    /// `answer` gets what was done before it is committed. If it gives `None`, nothing is changed and the result is
+    /// `None`. It runs while the account is locked for writing, so it must not call the store.
+    ///
+    /// # Errors
+    /// Nothing is changed, but for [`StoreError::CommitFailed`]: then it is not known.
+    pub fn set_submissions<T>(
+        &self,
+        set: &SubmissionSet<'_>,
+        answer: impl FnOnce(&SubmissionSetDone) -> Option<T>,
+    ) -> Result<Option<T>, StoreError> {
+        self.store.set_submissions(self.account, set, answer)
+    }
+
+    /// The submissions with these ids, in this order. One that is not there is left out.
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn submissions(&self, ids: &[[u8; 16]]) -> Result<Vec<Submission>, StoreError> {
+        self.store.submissions(self.account, ids)
+    }
+
+    /// Of the submissions that are not final, the `most` that changed last, by id.
+    ///
+    /// # Errors
+    /// Only those of every call.
+    pub fn open_submissions(&self, most: NonZeroUsize) -> Result<Vec<Submission>, StoreError> {
+        self.store.open_submissions(self.account, most)
+    }
 }
 
 /// *Insert a delivery* from the edge.
@@ -234,7 +362,8 @@ impl CreateAccount {
     }
 }
 
-/// *Sweep*: deletes what deliveries that did not end have left.
+/// *Sweep*: deletes what deliveries and uploads that did not end have left, takes away the uploads that have
+/// expired, and checks the charge and the files of the account.
 ///
 /// ```compile_fail,E0451
 /// use std::sync::Arc;
@@ -251,7 +380,10 @@ impl SweepAccount {
         Self { store }
     }
 
-    /// Deletes only what is at least 1 hour old at `now`.
+    /// Deletes only files that are at least 1 hour old at `now`, and takes away the uploads that have expired at
+    /// `now`, with their charge.
+    ///
+    /// `now` must be the real clock: a later one takes uploads that are not sent yet too early.
     #[must_use]
     pub fn sweep(&self, a: AccountUuid, now: SystemTime) -> Sweeping {
         self.store.sweep(a, now)

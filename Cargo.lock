@@ -1055,13 +1055,18 @@ version = "0.0.0"
 dependencies = [
  "aws-lc-rs",
  "inkfold-authcheck",
+ "inkfold-config",
  "inkfold-evp",
  "inkfold-obs",
  "inkfold-signed",
+ "landlock",
+ "libc",
  "proptest",
  "rustix",
  "rustls",
+ "seccompiler",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]
@@ -1086,11 +1091,13 @@ version = "0.0.0"
 dependencies = [
  "inkfold-authcheck",
  "inkfold-classify",
+ "inkfold-config",
  "inkfold-evp",
  "inkfold-mime-guard",
  "inkfold-obs",
  "inkfold-smtp-codec",
  "proptest",
+ "rustix",
  "tokio",
 ]
 

@@ -30,9 +30,12 @@ use crate::tokens::{
     Rules, SpentChange, SpentToken, Step, TokenHash, Tokens,
 };
 
+mod enrolment;
 mod sql;
 #[cfg(test)]
 mod tests;
+
+pub use enrolment::{Enrolled, LatestRecovery, Recovered, Recovery};
 
 /// `migration.db` of this file.
 const DB: &str = "auth";
@@ -54,7 +57,7 @@ pub enum Error {
     Time,
     /// The system gives no randomness.
     NoRandomness,
-    /// The device has a key already. Nothing was changed.
+    /// The device has another key already, or is another account's. Nothing was changed.
     DeviceExists,
     /// Rows that belong together do not fit together.
     Damaged,
@@ -107,6 +110,7 @@ impl From<NoRandomness> for Error {
 }
 
 /// What is stored of a device.
+#[derive(PartialEq, Eq)]
 pub struct DeviceKey {
     pub account: AccountId,
     pub pubkey: [u8; 32],
@@ -212,19 +216,6 @@ impl AuthDb {
             rules,
             step: || {},
         })
-    }
-
-    /// Stores the key of a new device, for the cards of enrolment.
-    ///
-    /// # Errors
-    /// [`Error::DeviceExists`]; its key and its tokens stay.
-    pub fn add_device(&mut self, device: DeviceId, key: &DeviceKey) -> Result<(), Error> {
-        let write = self.begin()?;
-        let row = params![device.0, key.account.0, key.pubkey];
-        if write.run(sql::ADD_DEVICE, row)? == 0 {
-            return Err(Error::DeviceExists);
-        }
-        write.commit()
     }
 
     /// # Errors

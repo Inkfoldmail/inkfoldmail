@@ -199,6 +199,10 @@ dev-allow vault-auth opaque-ke sha2
 allow vault-core hyper inkfold-obs sha2 tokio
 # Card T20c3: the text forms of an account id and a blob id.
 allow vault-core inkfold-wire
+# Card T18b2b: the door of the API and the Session.
+allow vault-core inkfold-jmap
+# Card T37c, ruled by the CTO on 2026-12-30: zeroize, because the link in memory wipes `r` and what is sealed.
+allow vault-core zeroize
 # Card T20b, for its tests.
 dev-allow vault-core proptest
 
@@ -228,6 +232,8 @@ allow edge-keyd inkfold-evp
 allow edge-keyd aws-lc-rs
 # Card T13b2a: locked memory, no core file (SCR-058).
 allow edge-keyd rustix
+# Card T13c1: the edge seal (SCR-089, decision 5).
+allow edge-keyd inkfold-signed
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
 # Not in B4: card T24a

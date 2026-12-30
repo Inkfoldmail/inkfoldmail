@@ -121,10 +121,12 @@ fn the_migration_is_the_contract() {
     let contract = include_str!("../../../../spec/system.sql");
     let second = contract.find("-- system.db, version 2").unwrap();
     let third = contract.find("-- system.db, version 3").unwrap();
+    // Version 4 is in the contract before its card (T16c5's follow-up) builds the migration.
+    let fourth = contract.find("-- system.db, version 4").unwrap();
     assert_eq!(MIGRATIONS.map(|file| file.version), [1, 2, 3]);
     assert_eq!(MIGRATIONS[0].sql, &contract[..second]);
     assert_eq!(MIGRATIONS[1].sql, &contract[second..third]);
-    assert_eq!(MIGRATIONS[2].sql, &contract[third..]);
+    assert_eq!(MIGRATIONS[2].sql, &contract[third..fourth]);
 }
 
 /// As version 1, as version 2 and as version 3, one row each.

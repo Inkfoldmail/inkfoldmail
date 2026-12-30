@@ -22,8 +22,9 @@ fn owed(mut bytes: &[u8]) -> Vec<Reply> {
                 Reply::Signature(FAKE_SIGNATURE.to_vec())
             }
             SessionToKeyd::SignSeal(SignSeal {
-                seal_epoch: EPOCH, ..
-            }) => FAILED,
+                seal_epoch: EPOCH,
+                digest,
+            }) => seal_of(&digest),
             _ => WRONG_VALUE,
         });
         bytes = &bytes[used..];

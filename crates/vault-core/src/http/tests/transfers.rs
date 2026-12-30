@@ -705,7 +705,7 @@ fn a_download_keeps_its_place_until_its_last_byte_has_left() {
             let (pipes, accepts) = unbounded_channel();
             tokio::spawn(listen(
                 Pipes(accepts),
-                Settings::new(String::new(), limits).unwrap(),
+                Settings::new(base(), limits).unwrap(),
                 Arc::clone(&world),
                 Arc::clone(&world),
                 world,

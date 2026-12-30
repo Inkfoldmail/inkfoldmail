@@ -35,7 +35,7 @@ impl Write for Capture {
 }
 
 /// The lines of the whole process that have this text. The sink is taken once for the process.
-fn logged(text: &str) -> usize {
+pub fn logged(text: &str) -> usize {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| assert!(inkfold_obs::log_to("vault-core", Capture).is_ok()));
     let log = LOG.lock().unwrap_or_else(PoisonError::into_inner);
@@ -112,7 +112,7 @@ fn settings_refuse_zero_and_what_the_library_would_panic_on() {
     for (change, fits) in table {
         let mut limits = Limits::START;
         change(&mut limits);
-        let settings = Settings::new("https://vault.example.org".into(), limits);
+        let settings = Settings::new(base(), limits);
         assert_eq!(settings.is_some(), fits, "{limits:?}");
     }
 }
@@ -213,7 +213,7 @@ fn a_failed_accept_does_not_end_the_loop_and_pauses_only_for_the_listeners_own_e
             let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
             let address = bound.local_addr().unwrap();
             let world = Arc::new(World::default());
-            let settings = Settings::new(String::new(), Limits::START).unwrap();
+            let settings = Settings::new(base(), Limits::START).unwrap();
             let listener = Failing(bound, kinds);
             tokio::spawn(listen(
                 listener,

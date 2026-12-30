@@ -4,7 +4,7 @@
 use std::ffi::OsString;
 use std::io::ErrorKind;
 use std::path::Path;
-use std::process::{Command, Stdio};
+use std::process::{Command, Output, Stdio};
 
 use serde::Deserialize;
 
@@ -65,10 +65,7 @@ fn build(root: &Path, target: &str, out: &Path) -> Result<Outcome> {
         .stderr(Stdio::inherit())
         .output()
         .map_err(|error| Error::Command("cargo build".into(), error.to_string()))?;
-    if !run.status.success() {
-        return Err(Error::Command("cargo build".into(), run.status.to_string()));
-    }
-    let mut found = unit_faults(&run.stdout)?;
+    let mut found = run_faults(&run)?;
 
     let built = root.join("target").join(target).join("release");
     let secret = places.map(|(place, _)| place);
@@ -151,6 +148,14 @@ fn changes_the_build(name: &str) -> bool {
         || name.starts_with("CARGO_PROFILE_")
 }
 
+/// Why what cargo's `run` built may not be released. An error if the build failed.
+fn run_faults(run: &Output) -> Result<Vec<String>> {
+    if !run.status.success() {
+        return Err(Error::Command("cargo build".into(), run.status.to_string()));
+    }
+    unit_faults(&run.stdout)
+}
+
 /// One line of cargo's `--message-format=json`.
 #[derive(Deserialize)]
 #[serde(tag = "reason", rename_all = "kebab-case")]
@@ -180,8 +185,9 @@ struct Profile {
     debug_assertions: bool,
 }
 
-/// Why the units in cargo's `output` may not be in a release. Debug assertions that come from rustflags are not in
-/// it (SCR-074, part 2, rule 4), so the features are the line to trust.
+/// Why the units in cargo's `output` may not be in a release. It holds what cargo turned on itself. Flags for rustc
+/// from a configuration file or from `RUSTC_WRAPPER` can add the feature's code and debug assertions, and no unit says
+/// so; nor does a fresh unit say how it was built. Then only the search for the marker refuses the program.
 fn unit_faults(output: &[u8]) -> Result<Vec<String>> {
     let (mut found, mut programs) = (Vec::new(), Vec::new());
     for message in serde_json::Deserializer::from_slice(output).into_iter() {
@@ -420,6 +426,8 @@ mod tests {
         let places = [("/home/x/repo", "/build"), ("/home/x/.cargo", "/cargo")];
         let root = Path::new("/home/x/repo");
         let command = command(root, TARGETS[0].0, &places, std::iter::empty()).unwrap();
+        let format = "--message-format=json-render-diagnostics";
+        assert!(command.get_args().any(|arg| arg == format), "{command:?}");
         let flags = "target.x86_64-unknown-linux-musl.rustflags=[\"--remap-path-prefix=/home/x/repo=/build\",\
                      \"--remap-path-prefix=/home/x/.cargo=/cargo\"]";
         assert!(command.get_args().any(|arg| arg == flags), "{command:?}");
@@ -492,6 +500,27 @@ mod tests {
             units(&line("x", "", true)),
             ["x is built with debug assertions"]
         );
+    }
+
+    #[test]
+    fn a_failed_build_and_a_faulty_unit_both_stop_the_release() {
+        use std::os::unix::process::ExitStatusExt;
+        let run = |code: i32, more: &str| {
+            let programs = PROGRAMS.map(|name| line(name, "", false)).concat();
+            run_faults(&Output {
+                status: std::process::ExitStatus::from_raw(code << 8),
+                stdout: (programs + more).into_bytes(),
+                stderr: Vec::new(),
+            })
+        };
+        assert_eq!(run(0, "").unwrap(), [""; 0]);
+        assert_eq!(
+            run(0, &line("x", r#""test-install""#, false)).unwrap(),
+            ["x is built with test-install"]
+        );
+        // Also if cargo reported every program before it failed.
+        let failed = run(101, "").unwrap_err().to_string();
+        assert_eq!(failed, "`cargo build`: exit status: 101");
     }
 
     #[test]

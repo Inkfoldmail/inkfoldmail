@@ -336,7 +336,7 @@ jobs:
           "$(program one_thread)" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 20 passed; 0 failed; 0 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 21 passed; 0 failed; 0 ignored;' sandbox.txt
           test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             "$(program start)" --ignored --exact --show-output "$test" | tee root.txt

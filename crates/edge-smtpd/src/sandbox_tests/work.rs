@@ -30,9 +30,13 @@ use crate::port;
 use crate::ports::Outcome;
 use crate::session::Settings;
 use crate::session::tests::fakes::{FakeRecipients, NoTls, World};
+use crate::tls::Tls;
+use crate::tls::tests::{Daemon as Keyd, client_config, setup};
 
 const DNS_PORT: &str = "T28C_DNS_PORT";
 const SPOOL_UID: &str = "T28C_SPOOL_UID";
+/// The program answers `STARTTLS` with [`Tls`].
+const WITH_TLS: &str = "T12C2A_TLS";
 const MINUTE: Duration = Duration::from_mins(1);
 
 // The program's side.
@@ -48,6 +52,9 @@ pub fn daemon(root: &Path) {
         path: root.join(SPOOL).join("socket"),
         uid: env::var(SPOOL_UID).unwrap().parse().unwrap(),
     };
+    // Before the sandbox, as the chain's file is read (card T12c2b). The key daemon runs as the spool's user here.
+    let tls =
+        env::var_os(WITH_TLS).map(|_| Arc::new(setup(root.join(KEYD).join("socket"), store.uid)));
     // Before the sandbox: the program itself never asks for this, so the call is not on the list.
     println!("\nport {}", socket.local_addr().unwrap().port());
     let abi = confine(root, dns);
@@ -68,14 +75,26 @@ pub fn daemon(root: &Path) {
             name: "edge.example".into(),
             admission: Admission::new(5),
         };
-        let ports = || {
+        let behind = move || {
             let name = "edge.example".into();
             let now = || 1_800_000_000;
             let messages = Authenticating::new(store.clone(), checker, name, LIMITS, now);
-            let recipients = FakeRecipients(World::default());
-            (recipients, messages, NoTls(PhantomData))
+            (FakeRecipients(World::default()), messages)
         };
-        listen(listener, Arc::new(settings), ports).await
+        let settings = Arc::new(settings);
+        if let Some(tls) = tls {
+            let ports = move || {
+                let (recipients, messages) = behind();
+                (recipients, messages, Tls::new(Arc::clone(&tls)))
+            };
+            listen(listener, settings, ports).await
+        } else {
+            let ports = move || {
+                let (recipients, messages) = behind();
+                (recipients, messages, NoTls(PhantomData))
+            };
+            listen(listener, settings, ports).await
+        }
     });
 }
 
@@ -295,10 +314,15 @@ struct Daemon<'a> {
 
 impl<'a> Daemon<'a> {
     fn start(place: &'a Place, dns: &str) -> Self {
+        Self::start_with(place, dns, &[])
+    }
+
+    fn start_with(place: &'a Place, dns: &str, with: &[&str]) -> Self {
         let file = |name| File::create(place.root().join(name)).unwrap();
         let child = place
             .program("the daemon")
             .env(DNS_PORT, dns)
+            .envs(with.iter().map(|name| (name, "1")))
             .env(
                 SPOOL_UID,
                 fs::metadata(place.root()).unwrap().uid().to_string(),
@@ -370,9 +394,9 @@ impl Drop for Daemon<'_> {
     }
 }
 
-struct Client(TcpStream);
+struct Client<S = TcpStream>(S);
 
-impl Client {
+impl<S: Read + Write> Client<S> {
     fn say(&mut self, bytes: &str, reply: &str) {
         self.0.write_all(bytes.as_bytes()).unwrap();
         self.expect(reply);
@@ -696,6 +720,31 @@ fn a_confined_edge_outlives_the_failures_of_the_others() {
     fs::remove_file(place.root().join(SPOOL).join("socket")).unwrap();
     serve_spool(&place);
     edge.talk(&[EHLO, MAIL, RCPT, DATA, HI, QUIT]);
+}
+
+/// Card T12c2a, test 13: the connection to the key daemon, the handshake's thread and the handshake, confined.
+#[test]
+fn a_confined_edge_starts_tls() {
+    let place = Place::new();
+    let _keyd = Keyd::start(&place.root().join(KEYD).join("socket"), &[]);
+    let (udp, tcp, dns) = both();
+    let _asked = serve_dns(udp, Some(tcp));
+    serve_spool(&place);
+    let mut edge = Daemon::start_with(&place, &dns, &[WITH_TLS]);
+    let mut plain = edge.greeted();
+    plain.say(EHLO.0, EHLO.1);
+    plain.say("STARTTLS\r\n", "220 Ready to start TLS\r\n");
+    let name = "edge.test".try_into().unwrap();
+    let config = Arc::new(client_config(None, None));
+    let tls = rustls::ClientConnection::new(config, name).unwrap();
+    let mut secure = Client(rustls::StreamOwned::new(tls, plain.0));
+    let offered = EHLO.1.replace("250 STARTTLS", "250 REQUIRETLS");
+    secure.say(EHLO.0, &offered);
+    for (bytes, reply) in [MAIL, RCPT, DATA, HI, QUIT] {
+        secure.say(bytes, reply);
+    }
+    secure.expect_end();
+    edge.still_runs();
 }
 
 /// Test 4. The first thread is that of the test program, which was there before `confine`: it is taken in too.

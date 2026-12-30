@@ -1903,11 +1903,11 @@ name = "inkfold-crypto"
 version = "0.0.0"
 dependencies = [
  "chacha20poly1305",
- "ed25519-dalek",
  "getrandom 0.4.4",
  "hkdf 0.13.0",
  "hpke-rs",
  "hpke-rs-crypto",
+ "inkfold-signed",
  "proptest",
  "serde_json",
  "sha2 0.11.3",
@@ -1997,6 +1997,15 @@ version = "0.0.0"
 [[package]]
 name = "inkfold-relay-proto"
 version = "0.0.0"
+
+[[package]]
+name = "inkfold-signed"
+version = "0.0.0"
+dependencies = [
+ "ed25519-dalek",
+ "proptest",
+ "zeroize",
+]
 
 [[package]]
 name = "inkfold-smtp-codec"

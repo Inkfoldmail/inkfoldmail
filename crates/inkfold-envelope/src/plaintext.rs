@@ -366,14 +366,14 @@ impl<'a> Plaintext<'a> {
     /// Every rule but the counts, for the reader and the writer.
     fn values_are_valid(&self) -> bool {
         let addresses = [&self.from, &self.to, &self.cc];
-        let ids = self.in_reply_to.iter().chain(&self.references);
+        let mut ids = self.in_reply_to.iter().chain(&self.references);
         addresses
             .into_iter()
             .flatten()
             .all(|address| address.name.len() <= PERSON && address.addr.len() <= ADDRESS)
             && self.subject.len() <= SUBJECT
             && self.message_id.len() <= MESSAGE_ID
-            && ids.into_iter().all(|id| id.len() <= MESSAGE_ID)
+            && ids.all(|id| id.len() <= MESSAGE_ID)
             && self.snippet.chars().nth(SNIPPET).is_none()
             && self.attachments.iter().all(|attachment| {
                 attachment.name.is_none_or(|name| name.len() <= FILE_NAME)

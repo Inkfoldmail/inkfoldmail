@@ -25,6 +25,13 @@ mod tests {
     const EDGE_SMTPD: u32 = 47_101;
     const ETC: &str = "/etc/inkfoldmail";
     const VAR: &str = "/var/lib/inkfoldmail";
+    const RUN: &str = "/run/inkfoldmail";
+    /// What the sandbox lets the program reach (card T28c), as the deployment makes it (SCR-059, S1; SCR-088).
+    const VIEW: [&str; 3] = [
+        "/var/lib/inkfoldmail/routes",
+        "/run/inkfoldmail/spool-smtpd",
+        "/run/inkfoldmail/keyd-smtpd",
+    ];
 
     /// What `memory::NEEDED` is, in KiB.
     const NEEDED: &str = "-l 65536";
@@ -101,10 +108,15 @@ mod tests {
         /// Fails where an install is.
         fn new(port: u16) -> Self {
             fs::create_dir(ETC).unwrap();
-            // Before there is a `Host`, whose end removes both: this one may be somebody's.
+            // Before there is a `Host`, whose end removes all three: one may be somebody's.
             if let Err(error) = fs::create_dir(VAR) {
                 fs::remove_dir(ETC).unwrap();
                 panic!("{VAR}: {error}");
+            }
+            if let Err(error) = fs::create_dir(RUN) {
+                fs::remove_dir(ETC).unwrap();
+                fs::remove_dir(VAR).unwrap();
+                panic!("{RUN}: {error}");
             }
             let own = Path::new(VAR).join("edge-smtpd");
             let host = Self {
@@ -117,6 +129,12 @@ mod tests {
                 fs::set_permissions(directory, fs::Permissions::from_mode(mode)).unwrap();
             }
             chown(&own, Some(EDGE_SMTPD), Some(EDGE_SMTPD)).unwrap();
+            fs::set_permissions(RUN, fs::Permissions::from_mode(0o755)).unwrap();
+            for directory in VIEW {
+                fs::create_dir(directory).unwrap();
+                fs::set_permissions(directory, fs::Permissions::from_mode(0o710)).unwrap();
+                chown(directory, None, Some(EDGE_SMTPD)).unwrap();
+            }
             host.write("config", &config(TEST_INSTALL, port));
             host.write("owner-key", &bytes(OWNER_KEY));
             host.write("install-id", &install_id(TEST_INSTALL));
@@ -149,6 +167,7 @@ mod tests {
         fn drop(&mut self) {
             fs::remove_dir_all(ETC).ok();
             fs::remove_dir_all(VAR).ok();
+            fs::remove_dir_all(RUN).ok();
         }
     }
 
@@ -172,6 +191,8 @@ mod tests {
     struct Process {
         /// The capability sets of each of its threads.
         capabilities: Vec<String>,
+        /// `NoNewPrivs` and `Seccomp` of each of its threads.
+        confined: Vec<String>,
         /// The owner of its files in `/proc`: root, if it is not dumpable.
         owner: u32,
         core_limit: Vec<String>,
@@ -181,11 +202,15 @@ mod tests {
 
     impl Process {
         fn look(proc: &Path) -> Self {
-            let mut capabilities = Vec::new();
+            let (mut capabilities, mut confined) = (Vec::new(), Vec::new());
             for task in tasks(proc) {
                 let status = fs::read_to_string(task.join("status")).unwrap();
                 let sets = status.lines().filter(|line| line.starts_with("Cap"));
                 capabilities.extend(sets.map(str::to_owned));
+                let walls = status
+                    .lines()
+                    .filter(|line| line.starts_with("NoNewPrivs:") || line.starts_with("Seccomp:"));
+                confined.extend(walls.map(str::to_owned));
             }
             let status = fs::read_to_string(proc.join("status")).unwrap();
             let locked = status
@@ -199,6 +224,7 @@ mod tests {
                 .unwrap();
             Self {
                 capabilities,
+                confined,
                 owner: fs::metadata(proc.join("status")).unwrap().uid(),
                 core_limit: core.split_whitespace().take(2).map(str::to_owned).collect(),
                 locked: locked.split_whitespace().next().unwrap().parse().unwrap(),
@@ -327,6 +353,9 @@ mod tests {
             // The thread of the log has sets of its own.
             assert_eq!(seen.process.set(set), ["0000000000000000"; 2], "{set}");
         }
+        // The program and the thread of its log (card T28c).
+        let confined = ["NoNewPrivs:\t1", "Seccomp:\t2"];
+        assert_eq!(seen.process.confined, [confined; 2].concat());
         assert_eq!(seen.process.owner, 0);
         assert_eq!(seen.process.core_limit, ["0", "0"]);
         assert!(seen.process.locked > 0, "its memory is not locked");
@@ -339,8 +368,12 @@ mod tests {
         let marker = TEST_MARKER
             .map(|marker| format!("\"INFO\" program=\"edge-smtpd\" message=\"{marker}\""));
         let last = "\"ERROR\" program=\"edge-smtpd\" message=\"no Directory, not listening\"";
-        let expected: Vec<_> = marker.into_iter().chain([last.to_owned()]).collect();
-        assert_eq!(messages, expected);
+        let first = messages.len() - 2;
+        assert_eq!(messages[..first], Vec::from_iter(&marker));
+        let version = messages[first];
+        assert!(version.contains(" message=\"landlock "), "{version}");
+        assert!(version.contains(" abi=\""), "{version}");
+        assert_eq!(messages[first + 1], last);
         // The file was taken, and with it the mark was raised.
         assert_eq!(host.mark()[..8], 7_u64.to_be_bytes());
         assert_ne!(host.mark(), mark(7));
@@ -382,6 +415,7 @@ mod tests {
         assert_eq!(seen.owner, EDGE_SMTPD);
         assert_eq!(seen.core_limit, ["unlimited", "unlimited"]);
         assert_eq!(seen.locked, 0);
+        assert_eq!(seen.confined, ["NoNewPrivs:\t0", "Seccomp:\t0"]);
 
         comes_to_the_directory(25, true);
     }
@@ -390,6 +424,20 @@ mod tests {
     #[ignore = "needs root and Linux"]
     fn a_high_port_needs_no_capability_and_runs_the_same_code() {
         comes_to_the_directory(HIGH, false);
+    }
+
+    /// Card T28c. The port is bound before the sandbox (SCR-074), and the log has not begun.
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal() {
+        let _host = Host::new(HIGH);
+        for directory in VIEW {
+            fs::remove_dir(directory).unwrap();
+            let seen = start(HIGH, NEEDED, false);
+            let line = "edge-smtpd: refusing to start: a path of the sandbox is missing\n";
+            assert_eq!(seen.said, line, "{directory}");
+            fs::create_dir(directory).unwrap();
+        }
     }
 
     #[test]

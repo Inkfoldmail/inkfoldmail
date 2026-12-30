@@ -354,7 +354,7 @@ fn inv_8_of_two_refusals_the_earlier_one_is_given() {
     }
 }
 
-/// `load` has no list yet, and takes the numbers of SCR-033.
+/// `load` takes the numbers of SCR-033.
 #[test]
 fn inv_8_a_text_over_the_budget_is_refused_before_the_reader_sees_it() {
     let filled = |items: &str| refusal(&file(format!("{TOML}{items}")));
@@ -383,6 +383,9 @@ fn inv_7_no_output_has_a_byte_of_the_file() {
 #[test]
 fn each_kind_has_a_text_of_its_own() {
     let kinds = [
+        Error::Files,
+        Error::Value,
+        Error::MarkWrite,
         Error::Size,
         Error::Key,
         Error::Mark,
@@ -395,6 +398,7 @@ fn each_kind_has_a_text_of_its_own() {
         Error::Replaced,
     ];
     let texts: std::collections::BTreeSet<_> = kinds.iter().map(Error::to_string).collect();
+    assert!(kinds.iter().all(|kind| kind.line() == kind.to_string()));
     assert_eq!(texts.len(), kinds.len());
     assert!(texts.iter().all(|text| text.contains("configuration")));
 }
@@ -411,8 +415,10 @@ fn inv_8_the_mark_and_the_key_cannot_be_left_out() {
 }
 
 /// The sources of this crate without its tests.
-const SOURCES: [&str; 3] = [
+const SOURCES: [&str; 5] = [
     include_str!("../lib.rs"),
+    include_str!("../fields.rs"),
+    include_str!("../files.rs"),
     include_str!("../load.rs"),
     include_str!("../reader.rs"),
 ];
@@ -420,8 +426,10 @@ const SOURCES: [&str; 3] = [
 #[test]
 fn inv_8_this_crate_has_no_signing_key() {
     let modules: usize = SOURCES.iter().map(|s| s.matches("\nmod ").count()).sum();
-    // `load`, `reader`, and the `tests` of each and of the root. Another module must join `SOURCES`.
-    assert_eq!(modules, 5);
+    // `fields`, `files`, `load`, `reader`, and the `tests` of each and of the root; and `testing`, which is built for tests
+    // alone and signs. Another module must join `SOURCES`.
+    assert_eq!(modules, 10);
+    assert!(SOURCES[0].contains("#[cfg(test)]\nmod testing;"));
     for source in SOURCES {
         for word in ["SigningKey", "ed25519::sign", "ed25519_dalek", "from_seed"] {
             assert!(!source.contains(word), "{word}");
@@ -449,7 +457,13 @@ fn no_crate_turns_on_the_feature_of_the_fuzz_target() {
 #[test]
 fn the_step_of_the_fuzz_target_is_the_one_behind_the_signature() {
     assert_eq!(parse_unsigned(TOML.as_bytes()), Ok(()));
+    let whole = include_bytes!("../../fuzz/seeds/config_toml/whole");
+    assert_eq!(parse_unsigned(whole), Ok(()));
     assert_eq!(parse_unsigned(b"= ="), Err(Error::Shape));
+    assert_eq!(
+        parse_unsigned(format!("{TOML}accounts = 0").as_bytes()),
+        Err(Error::Value)
+    );
     let over = over_budget(TOML);
     assert_eq!(parse_unsigned(over.as_bytes()), Err(Error::Budget));
 }
@@ -474,5 +488,45 @@ proptest! {
     ) {
         let refused = load(&file(&toml), &bytes(PUBLIC), &install_id, &mark).err();
         prop_assert!(refused.is_some_and(|kind| kind != Error::Signature));
+    }
+}
+
+/// Scripts tell the kinds apart by these.
+#[test]
+fn inv_8_each_kind_has_exactly_this_line() {
+    for (kind, line) in [
+        (
+            Error::Files,
+            "a file of the configuration is missing or is not as it must be",
+        ),
+        (Error::Size, "the configuration is too short or too long"),
+        (Error::Key, "the key of the configuration is no key"),
+        (Error::Mark, "the mark of the configuration is no mark"),
+        (Error::Signature, "the configuration has no good signature"),
+        (
+            Error::Shape,
+            "the configuration does not have the expected form",
+        ),
+        (Error::Budget, "the configuration has too many parts"),
+        (
+            Error::Version,
+            "the version of the configuration is below 1",
+        ),
+        (Error::Install, "the configuration is for another install"),
+        (Error::Older, "the configuration is older than the last one"),
+        (
+            Error::Replaced,
+            "the configuration has the version of another one",
+        ),
+        (
+            Error::Value,
+            "the configuration has a wrong value or lacks a table",
+        ),
+        (
+            Error::MarkWrite,
+            "the mark of the configuration cannot be raised",
+        ),
+    ] {
+        assert_eq!(kind.line(), line);
     }
 }

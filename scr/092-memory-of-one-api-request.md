@@ -7,7 +7,7 @@
 - Accepted request changed: SCR-060, decision 2 ("Memory") and decision 3 (row 15a). "What is replaced" lists the sentences
 - Protected parts touched: B0.9, "JSON strictness and the error model (B5.6)", because one refusal moves in the order of SCR-060. No error name is added, and what counts as strict JSON does not change
 - Invariants: INV-5 is served, none is changed: "Every untrusted parser is bounded in bytes, items, depth and time"
-- Human review needed: none beyond the CTO, under the CEO's delegation. Nothing here is cryptographic
+- Human review needed: none beyond the CTO, under the CEO's delegation, after the independent check that a protected part gets. Nothing here is cryptographic
 - Sources: SCR-060 (accepted); `plan/status/T20c2.md`, `T20c3.md`, `T18a2.md`; pull request 110 and its CI run 52603232383; the test at commit `77c53fd`;
   `serve.rs`, `ceiling.rs` and `body.rs` of `crates/vault-core/src/http/`, `json.rs` and `envelope.rs` of `crates/inkfold-wire/src/`; `serde_json` 1.0.157, `src/value/de.rs` and `src/map.rs`; Rust 1.100.1, `library/alloc/src/collections/btree/node.rs`
 - Line numbers: `main` at `431bd9d`
@@ -82,12 +82,16 @@ For a request to `/jmap` whose body has arrived with `L` bytes:
 *Why not (b)* (*worked out*, `c` = 512). Two accounts each send one request of 1,048,576 bytes. Each holds 2,097,152 + 33,554,432 = 35,651,584 bytes, both together 71,303,168. The ceiling has 4,194,304 left, and each now needs 16,777,216. Both wait 5 s and both get `503`, though either alone would have been served. With (a) the second waits and
 holds only its body.
 
+**What (a) does not solve** (*worked out*). Whoever waits, or is still sending, holds the share of its body. The largest request gets its share only while all body shares together, its own among them, are at most 75,497,472 − 16,777,216 − `c` × 65,536. In shares of the largest body (2,097,152 bytes, also held by every chunked body
+that is still arriving) that is **12 with `c` = 512 and 6 with `c` = 704**; today it is 28. One account can hold 4. So a few accounts that send large bodies slowly keep the largest request of another from its share, and it gets `503` after 5 s. Small requests go on being served as long as their own share fits. (b) fails with two accounts and
+one request each; (a) needs more. O-2 covers this too.
+
 - **For each account: one at a time.** Its other requests, up to `maxConcurrentRequests` (4), wait with their bodies held, as they do today for the answer's share (`:169`).
 - **For the install:** as many as fit under the ceiling, in the line that `Ceiling` has. No new number.
 - **The wait** is the 5 s of row 15a. After a wait the token, the device and the account are looked up again, as today, and now before the JSON is read.
 - **The end.** The values live until the work has run. The share then falls to the length of the answer, in the one step that exists (`AnswerShare::shrink`), and stays until the last byte is sent. A request that is refused in row 15 gives all of it back at once. A thread that has passed its deadline keeps its share until it ends.
 
-*Confidence:* high for (a) over (b). *What would change it:* a reader that needs no such hold (alternatives 1 and 2 below).
+*Confidence:* high for (a) over (b), medium that (a) is enough without a smaller hold. *What would change it:* a reader that needs no such hold (alternatives 1 and 2 below).
 
 ### 3. The order, and what the client gets
 
@@ -110,7 +114,7 @@ instead of `400` while there is no room.
 
 ## The arithmetic
 
-All *worked out*. `c` = 512 is the CTO's note. `c` = 704 is 640 + 32 + 32: a leaf, a short key and a short text, the most that one member costs in the model. Both are candidates and neither is a ruling.
+All *worked out*. `c` = 512 is the CTO's note. `c` = 704 is 640 + 32 + 32: a leaf, a short key and a short text, the most that one member costs in the model; it rests on the allocator's sizes, which are *recalled*. Both are candidates and neither is a ruling.
 
 | Body | Items at most | Held in all, `c` = 512 | Held in all, `c` = 704 |
 |---|---|---|---|
@@ -157,7 +161,7 @@ C = {"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":{"a":"b"}}}}}}}}}}}     11
 
 | What | How |
 |---|---|
-| Three shapes | the one of commit `77c53fd` again, as a control; the one above; the same chain with 12 objects, 5,040 times as the members of the arguments themselves, with the keys `0` to `13af` (414,028 bytes, 65,527 items; the model gives 41,504,352) |
+| Three shapes | as a control, the one of commit `77c53fd` (on the branch of pull request 110) again: `{"using":[],"methodCalls":[["A/a",{"list":[{"a":1},…]},"a"]]}` with 32,000 objects, 256,051 bytes; the one above; the same chain with 12 objects, 5,040 times as the members of the arguments themselves, with the keys `0` to `13af` (414,028 bytes, 65,527 items; the model gives 41,504,352) |
 | Where | x86-64 and aarch64, target `*-unknown-linux-musl`, release build, because B1.3 ships that. Once more on the runner's own target, to compare with 22,294,528 |
 | What is read | the **peak**: `VmHWM` in `/proc/self/status` after `inkfold_wire::read`, less the resident memory before it. One process for each shape, which makes nothing larger before. No allocator of our own: it would take `unsafe` |
 | And then | the same figure after the largest `Arguments::into_type` that a handler has. It builds a second form while the first is taken apart. If no handler is there yet, T19a owes it |
@@ -182,7 +186,8 @@ SCR-060's test 13a stays ("A body is taken while an answer waits"). A test that 
 
 | Where | Now | Then |
 |---|---|---|
-| SCR-060, decision 2, `:160` | "as much again" for the values | `c` × 65,536 for the one request that is being read, and the text of the values |
+| SCR-060, the rulings, `:46` | "the answer's right before the work" | "the answer's, with that of the values, before the JSON is read" |
+| decision 2, `:160` | "as much again" for the values | `c` × 65,536 for the one request that is being read, and the text of the values |
 | `:167` | "after row 15 and right before the work (row 15a)" | "after row 14 and before the JSON is read (row 15a), together with the hold of SCR-092" |
 | `:172` | "25,165,824 bytes […] a third of a ceiling of 75,497,472" | that plus `c` × 65,536 |
 | decision 3, `:213-214` | row 15, then row 15a | row 15a, then row 15 |
@@ -218,8 +223,8 @@ B5.6, "Endpoints": the paragraph of SCR-060 (`:652`) becomes
 | | Point | Options | Recommendation |
 |---|---|---|---|
 | **O-1** | The value of `c`. **It blocks acceptance** | (i) 512, as in the note: 1.47 times what was measured. (ii) 704, the most that one member costs in the model. (iii) The highest peak for one item among the three shapes and both processors, rounded up | **(iii).** Not 512 before the nested shape is measured. If the result is above 768, the ceiling, the items or the reader must change too. *Judgment*, high confidence that 512 is too low by the model, medium in the model for musl |
-| **O-2** | One account can hold most of the ceiling while its work runs | (i) Accept it for version 1. (ii) A smaller items budget. (iii) Count first (alternative 2). (iv) A higher ceiling | **(i) for T18b2, then (ii) before real mail,** once T19 and T25 give the largest honest request. No number is proposed: no source has one. *Judgment*, medium |
-| **O-3** | The order of rows 15 and 15a | (a), (b) or (c) of decision 2 | **(a).** *Judgment*, high |
+| **O-2** | One account can hold most of the ceiling while its work runs, and a few with large bodies can keep out another's largest request | (i) Accept it for version 1. (ii) A smaller items budget. (iii) Count first (alternative 2). (iv) A higher ceiling | **(i) for T18b2, then (ii) before real mail,** once T19 and T25 give the largest honest request. No number is proposed: no source has one. *Judgment*, medium |
+| **O-3** | The order of rows 15 and 15a | (a), (b) or (c) of decision 2 | **(a).** *Judgment*, high over (b); medium that it is enough by itself (decision 2, "What (a) does not solve") |
 | **O-4** | The second request of one account while the first is read or its answer is being sent | (i) It waits up to 5 s, then `503`. (ii) `429` `maxConcurrentRequests` at once | **(i),** as today for the answer. (ii) would contradict the 4 that the Session shows. *Judgment*, high |
 
 ## Draft row for the decisions log

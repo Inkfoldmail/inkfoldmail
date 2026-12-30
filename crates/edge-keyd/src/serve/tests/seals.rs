@@ -141,6 +141,20 @@ fn edge_out_gets_no_seal_from_a_daemon_with_a_key() {
     assert_eq!(running.entries(), [refused]);
 }
 
+/// The role is refused before the missing key (rows 3 and 6 at once).
+#[test]
+fn edge_out_is_not_allowed_a_seal_by_a_daemon_without_a_key_either() {
+    let running = start(|settings| {
+        as_edge_out(settings);
+        without_a_seal_key(settings);
+    });
+    let mut client = running.connect();
+    assert_eq!(client.ask_seal(EPOCH), NOT_ALLOWED);
+    assert_eq!(client.reply(), Reply::Closed);
+    let refused = seal_entry(Role::EdgeOut, Outcome::NotAllowed);
+    assert_eq!(running.entries(), [refused]);
+}
+
 #[test]
 fn a_seal_without_an_audit_entry_is_not_given() {
     for audit in [failing_audit(), hanging_on(Outcome::Signed)] {

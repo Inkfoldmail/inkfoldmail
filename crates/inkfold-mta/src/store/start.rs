@@ -416,23 +416,22 @@ fn closed_by(name: FileName, kind: Kind, unread: Unread) -> Error {
 ///
 /// [`Error::NotFound`] if `ready` has no journal and no mark of it. [`Error::NotDamaged`] if its journal or its mark
 /// reads well, or its journal is one that the next start takes back. Otherwise the store cannot be used, or the disk
-/// failed.
+/// failed, also where it cannot say whether the two files are there.
 pub fn mark(root: &Path, submission: &FileName, now: u64) -> Result<(), Error> {
     mark_by_hand(&StdFs::lock(root)?, submission, now)
 }
 
 pub(super) fn mark_by_hand(fs: &dyn Fs, name: &FileName, now: u64) -> Result<(), Error> {
     check_store(fs)?;
+    // A look that fails refuses the mark: the name could be a wrong one.
     let stat = |kind| fs.stat(Dir::Ready, name.file(kind).as_ref());
-    let reads_well = match (stat(Kind::Mark), stat(Kind::Journal)) {
-        (Ok(Some(Entry::File(len))), _) => fs
+    let reads_well = match (stat(Kind::Mark)?, stat(Kind::Journal)?) {
+        (Some(Entry::File(len)), _) => fs
             .open(Dir::Ready, &name.file(Kind::Mark))
             .is_ok_and(|file| read_mark(file, len, &mut Budget::of_file(len, MARK)).is_ok()),
-        (Ok(None), Ok(Some(Entry::File(len)))) => {
+        (None, Some(Entry::File(len))) => {
             is_in_tmp(fs, name, Kind::Journal)? || open_journal(fs, name, len).is_ok()
         }
-        // The disk cannot even say what is there.
-        (Err(_), _) | (Ok(None), Err(_)) => false,
         _ => return Err(Error::NotFound),
     };
     if reads_well {

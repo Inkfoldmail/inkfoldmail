@@ -405,7 +405,8 @@ impl Store {
             self.settle(id, submission)?;
             old.push(*id);
             let name = name(id, submission);
-            if submission.journal_len() > 0 {
+            // Not its length: a damaged journal can be empty.
+            if !matches!(submission.record, Record::Marked { journal: None, .. }) {
                 journals.push(name.file(Kind::Journal));
             }
             if matches!(submission.record, Record::Marked { .. }) {

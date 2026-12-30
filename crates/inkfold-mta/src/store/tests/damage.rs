@@ -248,6 +248,23 @@ fn a_damaged_journal_goes_before_its_mark() {
 }
 
 #[test]
+fn an_empty_damaged_journal_goes_with_its_mark() {
+    let empty = file(Dir::Ready, A, Kind::Journal, b"");
+    let good = ready_journal(name(2, 'b'), &[]);
+    let fs = FakeFs::new(&disk([empty, good.clone()]));
+    let (store, found) = open(&fs).unwrap();
+    assert_eq!(found.marked, 1);
+    store.append(&A.id, &Line::OutDone).unwrap();
+    let later = NOW + 21 * DAY;
+    store.remove_old(later).unwrap();
+    drop(store);
+    assert_eq!(fs.live(), disk([good]));
+    let (store, found) = open_at(&fs, later).unwrap();
+    assert_eq!(found.marked, 0);
+    assert_eq!(store.answer(&A.id).unwrap(), Answer::Unknown);
+}
+
+#[test]
 fn a_mark_with_the_highest_number_stays_and_its_number_is_not_used_again() {
     let fs = FakeFs::new(&disk([ready_mark(name(7, 'a'), 0)]));
     let (store, _) = open(&fs).unwrap();
@@ -500,6 +517,30 @@ fn the_operators_mark_refuses_what_needs_none() {
     let fs = FakeFs::new(&disk);
     assert!(matches!(mark_by_hand(&fs, &A, NOW), Err(Error::Unfinished)));
     assert_eq!(fs.live(), disk);
+}
+
+#[test]
+fn the_operators_mark_refuses_when_the_disk_cannot_say_what_is_there() {
+    let start = disk([newer(ready_journal(A, &[])), newer(ready_mark(A, NOW))]);
+    let wrong = name(9, 'z');
+    let fs = FakeFs::new(&start);
+    assert!(matches!(
+        mark_by_hand(&fs, &wrong, NOW),
+        Err(Error::NotFound)
+    ));
+    // The last two operations are the looks for the mark and for the journal.
+    let looks = fs.operations();
+    let refused = |operation, name| {
+        let fs = FakeFs::new(&start);
+        fs.fail(operation, Fault::ErrorBefore);
+        let error = mark_by_hand(&fs, name, NOW).err();
+        assert!(matches!(error, Some(Error::Io(_))), "{operation} {error:?}");
+        assert_eq!(fs.live(), start);
+    };
+    for operation in looks - 2..looks {
+        refused(operation, &wrong);
+        refused(operation, &A);
+    }
 }
 
 #[test]

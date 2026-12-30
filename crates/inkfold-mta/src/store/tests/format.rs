@@ -304,7 +304,7 @@ fn each_result_is_one_of_the_table() {
 
 #[test]
 fn a_fault_behind_right_hashes_is_damage() {
-    let faults: [(&str, &[Raw]); 27] = [
+    let faults: [(&str, &[Raw]); 28] = [
         ("a result with an id", &[(1, 2, 9, &[(0, DELIVERED)])]),
         ("no result", &[(1, 2, 0, &[])]),
         (
@@ -334,6 +334,8 @@ fn a_fault_behind_right_hashes_is_damage() {
         ("a dot with an age", &[(11, 1, 0, &[(0, 1)])]),
         ("a dot with an id", &[(11, 0, 1, &[(0, 1)])]),
         ("a dot for nobody", &[(11, 0, 0, &[])]),
+        // The queue is not asked about this line.
+        ("a dot above the recipients", &[(11, 0, 0, &[(2, 1)])]),
         // What `Queue::apply` refuses.
         ("a second success", &[BOTH, BOTH]),
         ("stored but not reserved", &[(6, 0, 9, &[])]),

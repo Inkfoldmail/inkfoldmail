@@ -30,7 +30,8 @@ pub enum Error {
     TooManyEntries,
     /// This journal or mark has a version that this program does not know. [`super::mark`] is the way out.
     NewerFile(StoredFile),
-    /// The disk failed at the read of this journal or mark. [`super::mark`] is the way out if that stays.
+    /// The disk failed at this file. [`super::mark`] is the way out if that stays, but only for a journal or a mark that
+    /// cannot be read: not for a parcel, and not where the disk cannot say whether the file is there.
     Unreadable { file: StoredFile, error: io::Error },
     /// The budget of a reader is used up. This says nothing about the file.
     OverBudget,

@@ -147,6 +147,33 @@ fn one_body_at_a_time_and_the_highest_number_waits_for_the_last_sync() {
 }
 
 /// Every operation of a take, by what a failure of it does (SCR-097, section 3, "When a step fails").
+/// SCR-097, section 3, steps 4 and 8: `ready` is synced before `tmp`, so a name is never safely gone from `tmp` before
+/// it is safe in `ready`.
+#[test]
+fn the_taking_syncs_ready_before_tmp() {
+    let (fs, store) = empty();
+    let before = fs.operations();
+    take(&store, id('a')).unwrap();
+    for operation in before..fs.operations() {
+        let (fs, store) = empty();
+        fs.fail(operation, Fault::CrashBefore);
+        take(&store, id('a')).unwrap_err();
+        let left = fs.all_crashes();
+        for kind in [Kind::Parcel, Kind::Journal] {
+            let file = name(1, 'a').file(kind);
+            let having = |dir| {
+                let has = |disk: &&Disk| disk.contains_key(&(dir, file.clone()));
+                left.iter().filter(has).count()
+            };
+            let (in_tmp, in_ready) = (having(Dir::Tmp), having(Dir::Ready));
+            assert!(
+                in_tmp > 0 || in_ready == 0 || in_ready == left.len(),
+                "{operation} {kind:?}"
+            );
+        }
+    }
+}
+
 #[test]
 fn a_failed_step_refuses_the_message_or_stops_the_store() {
     // create, write, write, sync; look, rename, 2 syncs; create, write, sync; look, rename, 2 syncs.

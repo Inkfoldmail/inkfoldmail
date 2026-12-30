@@ -228,6 +228,13 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
     The CTO's readings, not the CEO's words: agents that were running when a directive came finish
     on their models; a review that an agent started on Opus 5.6 in between posts counts as the
     review of its pull request, with the CTO's own read on top.
+  - When a developer is stuck (CEO, 2026-12-30): "and whenever this is confusion and sonnet cannot
+    understand anything first ask Opus 5.6 and then try to fix it and use Fable for final reviews."
+    The CTO's reading: a Sonnet 5.6 agent that does not understand its card, a contract or a failure
+    does not guess. An Opus 5.6 agent is asked first (the agent starts one with the Agent tool's
+    `model` set to `opus` if it can, else it reports and the CTO starts one); the Sonnet 5.6 agent
+    then fixes with that answer; the review at the end is on Fable 5.2 as above. A question that is
+    a ruling (protocol, crypto, schema, an invariant) still goes to the CTO, not to the helper.
   - "Parallel agents" means subagents in worktrees, never agent teams: `.claude/settings.json` sets
     `CLAUDE_CODE_EXPERIMENTAL_AGENT_TEAMS` to `0` (B11.7).
   - Effort (CEO decision, 2026-12-28, replacing the same day's "high" for engineers): engineers run

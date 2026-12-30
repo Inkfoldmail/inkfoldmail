@@ -25,6 +25,7 @@ mod audit;
 mod budget;
 mod intent;
 mod joining;
+mod member;
 mod submission_key;
 #[cfg(test)]
 mod tests;
@@ -39,6 +40,7 @@ pub use joining::{
     AccessMode, Founding, Install, InstallRefusal, Invite, InviteRefusal, InviteScope, JoinRefusal,
     Joining, Lifetime, NewInvite, OwnerRemoved,
 };
+pub use member::{Alias, AliasId, Kill, KillOrder, MemberScope, OwnDevice, Revocation};
 
 /// `migration.db` of this file (SCR-063, Change 1).
 const DB: &str = "system";

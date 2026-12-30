@@ -297,7 +297,7 @@ fn write(plaintext: &Plaintext) -> Result<Vec<u8>, PlaintextError> {
 
 fn assert_both_ways(value: &Plaintext, bytes: &[u8]) {
     assert_eq!(write(value).unwrap(), bytes);
-    assert!(read(bytes).unwrap() == *value);
+    assert_eq!(read(bytes).unwrap(), *value);
 }
 
 fn assert_malformed(bytes: &[u8], what: &str) {
@@ -393,7 +393,7 @@ fn the_example_goes_through_a_container_of_each_suite() {
     for key in keys() {
         let container = seal(key.suite, &key.public, ROUTING, &bytes).unwrap();
         let opened = key.open(ROUTING, &container).unwrap();
-        assert!(read(&opened).unwrap() == example());
+        assert_eq!(read(&opened).unwrap(), example());
     }
 }
 
@@ -648,11 +648,11 @@ fn the_largest_plaintext_has_63_951_bytes_and_is_read() {
     let value = largest(&snippet);
     assert_eq!(LARGEST_PLAINTEXT, 63_951);
     assert_eq!(value.size(), Ok(63_951));
-    assert!(value.clone().fit() == value);
+    assert_eq!(value.clone().fit(), value);
 
     let mut out = vec![0xee; 63_951];
     assert_eq!(value.write(&mut out), Ok(63_951));
-    assert!(read(&out).unwrap() == value);
+    assert_eq!(read(&out).unwrap(), value);
     for (key, container) in keys().iter().zip([64_006, 65_094]) {
         let sealed = seal(key.suite, &key.public, ROUTING, &out).unwrap();
         assert_eq!(sealed.len(), container);

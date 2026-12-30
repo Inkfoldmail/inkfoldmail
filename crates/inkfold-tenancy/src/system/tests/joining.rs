@@ -1,0 +1,1076 @@
+//! The install, invites and new devices (SCR-070, decisions 4, 7, 9 and 10; SCR-071, decisions 5 and 6).
+
+use super::*;
+
+const CARA: AccountId = AccountId([0xc3; 16]);
+const CARAS: DeviceId = DeviceId([4; 16]);
+const NEW: DeviceId = DeviceId([7; 16]);
+const NOW: i64 = 1_000;
+/// Every invite here holds 100 seconds.
+const OVER: i64 = 1_100;
+const AIK: [u8; 32] = [0xaa; 32];
+const BODY: [u8; 32] = [0xbb; 32];
+
+/// Anna, an owner with two devices; Cara, an administrator; and Ben, a member. All are active.
+fn people(dir: &Dir) -> SystemDb {
+    let db = dir.with_devices();
+    run(
+        &db,
+        "INSERT INTO account VALUES(unhex(replace(hex(zeroblob(16)),'00','c3')),'cara','admin','active',1,1,NULL,1); \
+         INSERT INTO device_index(device_id, account_uuid) \
+         VALUES(unhex(replace(hex(zeroblob(16)),'00','04')), unhex(replace(hex(zeroblob(16)),'00','c3')))",
+    );
+    db
+}
+
+fn run(db: &SystemDb, sql: &str) {
+    lock(&db.writer).execute_batch(sql).unwrap();
+}
+
+fn id(n: u8) -> AccountId {
+    AccountId([n; 16])
+}
+
+fn invite(n: u8, role: Role) -> NewInvite {
+    NewInvite {
+        account: id(n),
+        has_folder: false,
+        key: [n; 32],
+        login: format!("login-{n}"),
+        role,
+        quota: QuotaLimit::new(5).unwrap(),
+        outbound_per_day: QuotaLimit::new(6).unwrap(),
+        lifetime: Lifetime::new(100).unwrap(),
+    }
+}
+
+/// Every row of every table that a call of this card may write.
+fn all(db: &SystemDb) -> Vec<(&'static str, Vec<Value>)> {
+    let conn = lock(&db.writer);
+    let mut found = Vec::new();
+    for table in ["account", "device_index", "invite", "install", "audit"] {
+        let mut statement = conn
+            .prepare(&format!("SELECT * FROM {table} ORDER BY 1"))
+            .unwrap();
+        let columns = statement.column_count();
+        let read = statement
+            .query_map([], |row| (0..columns).map(|i| row.get(i)).collect())
+            .unwrap();
+        found.extend(read.map(|row| (table, row.unwrap())));
+    }
+    found
+}
+
+fn count(db: &SystemDb, what: &str) -> i64 {
+    lock(&db.writer)
+        .query_row(&format!("SELECT count(*) FROM {what}"), [], |row| {
+            row.get(0)
+        })
+        .unwrap()
+}
+
+/// Role, state, key and time of the last change.
+fn stored(
+    db: &SystemDb,
+    AccountId(id): AccountId,
+) -> Option<(String, String, Option<Vec<u8>>, i64)> {
+    lock(&db.writer)
+        .query_row(
+            "SELECT role, state, aik_pub, updated FROM account WHERE uuid=?1",
+            [id],
+            |row| row.try_into(),
+        )
+        .optional()
+        .unwrap()
+}
+
+/// Actor, action, target and detail of an entry.
+type Told = (Option<Vec<u8>>, String, Vec<u8>, Vec<u8>);
+
+fn log(db: &SystemDb) -> Vec<Told> {
+    assert!(matches!(db.check_chain(), Ok(Chain::Whole(_))));
+    lock(&db.writer)
+        .prepare("SELECT actor, action, target, substr(entry,45) FROM audit ORDER BY seq")
+        .unwrap()
+        .query_map([], |row| row.try_into())
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+fn told(by: Option<AccountId>, action: &str, AccountId(target): AccountId, detail: &[u8]) -> Told {
+    let by = by.map(|AccountId(id)| id.into());
+    (by, action.into(), target.into(), detail.into())
+}
+
+fn anna(db: &SystemDb) -> InviteScope<'_> {
+    InviteScope::new(db, ANNA, ANNAS)
+}
+
+fn make(
+    scope: &InviteScope<'_>,
+    new: &NewInvite,
+    now: i64,
+) -> Result<Result<i64, InviteRefusal>, AdminError> {
+    let mut found = None;
+    scope.set_invites(std::slice::from_ref(new), &[], now, |created, removed| {
+        assert_eq!((created.len(), removed.len()), (1, 0));
+        found = Some(created[0]);
+        true
+    })?;
+    Ok(found.unwrap())
+}
+
+fn withdraw(scope: &InviteScope<'_>, target: AccountId, now: i64) -> Result<(), InviteRefusal> {
+    let mut found = None;
+    scope
+        .set_invites(&[], &[target], now, |created, removed| {
+            assert_eq!((created.len(), removed.len()), (0, 1));
+            found = Some(removed[0]);
+            true
+        })
+        .unwrap();
+    found.unwrap()
+}
+
+/// Anna invites account `n`.
+fn invited(db: &SystemDb, n: u8, role: Role) {
+    assert_eq!(make(&anna(db), &invite(n, role), NOW), Ok(Ok(OVER)));
+}
+
+/// Checks what comes of a call, and that it changed no row.
+fn refused<T: PartialEq + std::fmt::Debug>(db: &SystemDb, expected: &T, call: impl FnOnce() -> T) {
+    let before = all(db);
+    assert_eq!(call(), *expected);
+    assert!(all(db) == before, "a row changed: {expected:?}");
+}
+
+#[test]
+fn a_version_2_file_with_rows_migrates_and_keeps_them() {
+    let dir = Dir::new();
+    let db = dir.with_devices_in(&MIGRATIONS[..2]);
+    assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+    run(
+        &db,
+        "INSERT INTO domain VALUES(1,'example.org','active',''); \
+         INSERT INTO intent VALUES(1,'aliasKill',zeroblob(16),zeroblob(32),'pending'); \
+         INSERT INTO submission_key VALUES(1,x'01')",
+    );
+    let tables = [
+        "account",
+        "device_index",
+        "domain",
+        "address",
+        "intent",
+        "audit",
+        "submission_key",
+    ];
+    let dump = |conn: &Connection| -> Vec<Vec<Value>> {
+        let mut found = Vec::new();
+        for table in tables {
+            let mut statement = conn
+                .prepare(&format!("SELECT * FROM {table} ORDER BY 1"))
+                .unwrap();
+            let columns = statement.column_count();
+            let rows = statement
+                .query_map([], |row| (0..columns).map(|i| row.get(i)).collect())
+                .unwrap();
+            found.extend(rows.map(Result::unwrap));
+        }
+        found
+    };
+    let before = dump(&lock(&db.writer));
+    assert_eq!(before.len(), 9);
+    drop(db);
+    assert_eq!(
+        SystemDb::open(&dir.file()).err(),
+        Some(SystemError::NotMigrated)
+    );
+
+    let conn = crate::open_database(&dir.file()).unwrap();
+    for _ in 0..2 {
+        migrate_system(&conn, 6).unwrap();
+        assert_eq!(dump(&conn), before);
+    }
+    drop(conn);
+    let db = SystemDb::open(&dir.file()).unwrap();
+    assert_eq!((count(&db, "install"), count(&db, "invite")), (0, 0));
+    invited(&db, 0x10, Role::Member);
+}
+
+#[test]
+fn a_lifetime_is_a_second_to_a_day() {
+    for (seconds, good) in [
+        (0, false),
+        (1, true),
+        (86_400, true),
+        (86_401, false),
+        (u32::MAX, false),
+    ] {
+        assert_eq!(Lifetime::new(seconds).is_some(), good, "{seconds}");
+    }
+}
+
+/// SCR-070, decision 10. Each case: the caller, the role of the invited account, and whether both calls are allowed.
+#[test]
+fn inv_11_who_may_invite_whom_and_withdraw_whose_invite() {
+    for (actor, device, role, byte, allowed) in [
+        (ANNA, ANNAS, Role::Owner, 3, true),
+        (ANNA, ANNAS, Role::Admin, 2, true),
+        (ANNA, ANNAS, Role::Member, 1, true),
+        (CARA, CARAS, Role::Owner, 3, false),
+        (CARA, CARAS, Role::Admin, 2, false),
+        (CARA, CARAS, Role::Member, 1, true),
+    ] {
+        let dir = Dir::new();
+        let db = people(&dir);
+        let scope = InviteScope::new(&db, actor, device);
+        if allowed {
+            assert_eq!(make(&scope, &invite(0x10, role), NOW), Ok(Ok(OVER)));
+            assert_eq!(
+                log(&db),
+                [told(Some(actor), "inviteMade", id(0x10), &[byte])]
+            );
+            assert_eq!(withdraw(&scope, id(0x10), NOW), Ok(()));
+            assert_eq!(log(&db).len(), 2);
+            assert_eq!(
+                log(&db)[1],
+                told(Some(actor), "inviteWithdrawn", id(0x10), &[])
+            );
+            assert_eq!((stored(&db, id(0x10)), count(&db, "invite")), (None, 0));
+        } else {
+            let no = InviteRefusal::Forbidden;
+            refused(&db, &Ok(Err(no)), || make(&scope, &invite(0x10, role), NOW));
+            invited(&db, 0x10, role);
+            refused(&db, &Err(no), || withdraw(&scope, id(0x10), NOW));
+        }
+    }
+}
+
+/// A member; a suspended owner; nobody; an owner with an unknown device, with another's, and with a revoked one.
+#[test]
+fn inv_4_who_may_not_administer_makes_and_withdraws_nothing() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    revoke(&db, ANNAS_OTHER);
+    invited(&db, 0x10, Role::Member);
+    let check = |actor, device| {
+        let scope = InviteScope::new(&db, actor, device);
+        // Late enough that the invite would be removed.
+        refused(&db, &Err(AdminError::Forbidden), || {
+            make(&scope, &invite(0x11, Role::Member), OVER)
+        });
+        refused(&db, &Err(AdminError::Forbidden), || {
+            scope.set_invites(&[], &[id(0x10)], NOW, |_, _| true)
+        });
+    };
+    for (actor, device) in [
+        (BEN, BENS),
+        (id(0x99), UNKNOWN),
+        (ANNA, UNKNOWN),
+        (ANNA, CARAS),
+        (ANNA, ANNAS_OTHER),
+    ] {
+        check(actor, device);
+    }
+    run(
+        &db,
+        "UPDATE account SET state='suspended' WHERE login='anna'",
+    );
+    check(ANNA, ANNAS);
+}
+
+#[test]
+fn an_invite_is_made_with_its_account() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Admin);
+    let row: (
+        Vec<u8>,
+        String,
+        String,
+        String,
+        i64,
+        i64,
+        Option<Vec<u8>>,
+        i64,
+    ) = lock(&db.writer)
+        .query_row("SELECT * FROM account WHERE uuid=?1", [id(0x10).0], |row| {
+            row.try_into()
+        })
+        .unwrap();
+    let expected = (
+        vec![0x10; 16],
+        "login-16".into(),
+        "admin".into(),
+        "invited".into(),
+        5,
+        6,
+        None,
+        NOW,
+    );
+    assert_eq!(row, expected);
+    let row: (Vec<u8>, Vec<u8>, Vec<u8>, i64, Option<i64>, Option<Vec<u8>>) = lock(&db.writer)
+        .query_row("SELECT * FROM invite", [], |row| row.try_into())
+        .unwrap();
+    assert_eq!(
+        row,
+        (
+            vec![0x10; 16],
+            vec![0x10; 32],
+            ANNA.0.into(),
+            OVER,
+            None,
+            None
+        )
+    );
+    // The door knows it at once, and no device is known.
+    let page = AdminScope::new(&db, ANNA, ANNAS)
+        .log(None, 9, None)
+        .unwrap();
+    assert_eq!(page.list[0].action, "inviteMade");
+    assert_eq!(count(&db, "device_index"), 4);
+}
+
+/// SCR-101, point 6: each invite here breaks every rule from its own on, and the first is told.
+#[test]
+fn the_first_refusal_in_the_order_of_the_request_is_given() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    for n in 0x10..0x10 + 64 {
+        invited(&db, n, Role::Member);
+    }
+    let cara = InviteScope::new(&db, CARA, CARAS);
+    let mut new = invite(0x10, Role::Admin);
+    let mut check = |expected, change: &dyn Fn(&mut NewInvite)| {
+        change(&mut new);
+        refused(&db, &Ok(Err(expected)), || make(&cara, &new, NOW));
+    };
+    check(InviteRefusal::Forbidden, &|_| {});
+    // The 65th.
+    check(InviteRefusal::TooMany, &|new| new.role = Role::Member);
+    run(&db, "UPDATE invite SET used_at=1, used_sha256=zeroblob(32)");
+    check(InviteRefusal::Account, &|_| {});
+    check(InviteRefusal::Account, &|new| {
+        new.account = id(0x99);
+        new.has_folder = true;
+    });
+    check(InviteRefusal::Login, &|new| new.has_folder = false);
+    check(InviteRefusal::Key, &|new| new.login = "free".into());
+    new.key = [0x99; 32];
+    assert_eq!(make(&cara, &new, NOW), Ok(Ok(OVER)));
+}
+
+#[test]
+fn the_same_invite_again_is_refused() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Member);
+    for now in [NOW, OVER] {
+        // Also when it ran out: an account id is never used again (SCR-070, decision 4).
+        refused(&db, &Ok(Err(InviteRefusal::Account)), || {
+            make(&anna(&db), &invite(0x10, Role::Member), now)
+        });
+    }
+}
+
+#[test]
+fn a_login_is_1_to_299_bytes_and_free() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    run(&db, "UPDATE account SET state='deleted' WHERE login='ben'");
+    let mut new = invite(0x10, Role::Member);
+    for login in [
+        String::new(),
+        "a".repeat(300),
+        "\u{e9}".repeat(150),
+        "anna".into(),
+        "ben".into(),
+    ] {
+        new.login = login;
+        refused(&db, &Ok(Err(InviteRefusal::Login)), || {
+            make(&anna(&db), &new, NOW)
+        });
+    }
+    for (n, login) in [(0x10, "a".into()), (0x11, "a".repeat(299))] {
+        let new = NewInvite {
+            login,
+            ..invite(n, Role::Member)
+        };
+        assert_eq!(make(&anna(&db), &new, NOW), Ok(Ok(OVER)));
+        // What is stored can be read.
+        let shown = AdminScope::new(&db, ANNA, ANNAS).accounts(&[new.account]);
+        assert!(shown.unwrap()[0].login == new.login);
+    }
+}
+
+/// CTO's rulings 1 and 2 on this card. To the second: at the last one an invite holds, at `expires` it is over.
+#[test]
+fn an_invite_that_ran_out_makes_room_for_the_next() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    for n in 0x10..0x10 + 64 {
+        invited(&db, n, if n == 0x10 { Role::Owner } else { Role::Member });
+    }
+    // One is used, and one has a device all the same: both stay.
+    run(
+        &db,
+        "UPDATE invite SET used_at=1, used_sha256=zeroblob(32) WHERE hex(pubkey) LIKE '20%'; \
+         INSERT INTO device_index SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '21%'",
+    );
+    invited(&db, 0x90, Role::Member);
+    let cara = InviteScope::new(&db, CARA, CARAS);
+    let mut new = invite(0x91, Role::Member);
+    new.login = "login-16".into();
+    refused(&db, &Ok(Err(InviteRefusal::TooMany)), || {
+        make(&cara, &new, OVER - 1)
+    });
+    // One that is refused for itself removes nothing.
+    let taken = NewInvite {
+        login: "anna".into(),
+        ..new.clone()
+    };
+    refused(&db, &Ok(Err(InviteRefusal::Login)), || {
+        make(&cara, &taken, OVER)
+    });
+    let entries = log(&db).len();
+    assert_eq!(make(&cara, &new, OVER), Ok(Ok(OVER + 100)));
+    assert_eq!(count(&db, "invite"), 3);
+    assert_eq!(count(&db, "account WHERE state='invited'"), 3);
+    for (n, stays) in [(0x10, false), (0x20, true), (0x21, true), (0x90, false)] {
+        assert_eq!(stored(&db, id(n)).is_some(), stays, "{n}");
+    }
+    // Only the new one is told.
+    assert_eq!(
+        log(&db)[entries..],
+        [told(Some(CARA), "inviteMade", id(0x91), &[1])]
+    );
+}
+
+#[test]
+fn only_an_unused_invite_is_withdrawn() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    for n in [0x10, 0x11, 0x12, 0x13] {
+        invited(&db, n, Role::Member);
+    }
+    let joined = Joining::new(&db, id(0x10)).first_device(NEW, &AIK, &BODY, NOW);
+    assert_eq!(joined, Ok(Ok(())));
+    run(
+        &db,
+        "INSERT INTO device_index SELECT zeroblob(16), account_uuid, NULL, 0 FROM invite WHERE hex(pubkey) LIKE '11%'; \
+         UPDATE account SET state='active' WHERE login='login-18'",
+    );
+    for (target, why) in [
+        (id(0x99), InviteRefusal::NotFound),
+        (BEN, InviteRefusal::NotFound),
+        (id(0x10), InviteRefusal::Forbidden),
+        (id(0x11), InviteRefusal::Forbidden),
+        (id(0x12), InviteRefusal::Forbidden),
+    ] {
+        refused(&db, &Err(why), || withdraw(&anna(&db), target, NOW));
+    }
+    // Also one that ran out; and a second time it is gone.
+    assert_eq!(withdraw(&anna(&db), id(0x13), OVER), Ok(()));
+    let again = Err(InviteRefusal::NotFound);
+    refused(&db, &again, || withdraw(&anna(&db), id(0x13), OVER));
+}
+
+#[test]
+fn a_call_does_each_in_order_and_one_refusal_holds_up_no_other() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Member);
+    let mut taken = invite(0x12, Role::Member);
+    taken.login = "login-17".into();
+    let new = [
+        invite(0x11, Role::Member),
+        taken,
+        invite(0x13, Role::Member),
+    ];
+    let gone = [id(0x10), id(0x99), id(0x13)];
+    let set = |good| {
+        anna(&db).set_invites(&new, &gone, NOW, |created, removed| {
+            assert_eq!(created, [Ok(OVER), Err(InviteRefusal::Login), Ok(OVER)]);
+            assert_eq!(removed, [Ok(()), Err(InviteRefusal::NotFound), Ok(())]);
+            good
+        })
+    };
+    refused(&db, &Err(AdminError::NoAnswer), || set(false));
+    assert_eq!(set(true), Ok(()));
+    assert_eq!(count(&db, "invite"), 1);
+    assert!(stored(&db, id(0x11)).is_some());
+    assert_eq!(log(&db).len(), 5);
+}
+
+#[test]
+fn a_damaged_row_or_chain_changes_nothing() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Member);
+    let damaged = SystemError::DamagedRow;
+    let twice = "INSERT INTO audit VALUES(9223372036854775807,x'',NULL,'x',NULL,x'',zeroblob(32))";
+    damage(&db, twice);
+    refused(&db, &Err(damaged.into()), || {
+        make(&anna(&db), &invite(0x11, Role::Member), NOW)
+    });
+    refused(&db, &Err(damaged.into()), || {
+        anna(&db).set_invites(&[], &[id(0x10)], NOW, |_, _| true)
+    });
+    damage(&db, "UPDATE account SET role='x' WHERE login='login-16'");
+    refused(&db, &Err(damaged.into()), || {
+        anna(&db).set_invites(&[], &[id(0x10)], NOW, |_, _| true)
+    });
+    // An unused invite whose account has a key already.
+    damage(
+        &db,
+        "UPDATE account SET aik_pub=x'01' WHERE login='login-16'",
+    );
+    let joining = Joining::new(&db, id(0x10));
+    refused(&db, &Err(damaged), || {
+        joining.first_device(NEW, &AIK, &BODY, NOW)
+    });
+    damage(
+        &db,
+        "UPDATE invite SET used_at=1, used_sha256=x'01'; UPDATE account SET state='x' WHERE login='login-16'",
+    );
+    refused(&db, &Err(damaged), || {
+        joining.first_device(NEW, &AIK, &BODY, NOW)
+    });
+    refused(&db, &Err(damaged), || joining.activate(NOW));
+    assert_eq!(db.invite(&[0x10; 32], NOW).err(), Some(damaged));
+}
+
+#[test]
+fn an_invite_is_found_by_its_key_until_it_is_over() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Member);
+    invited(&db, 0x11, Role::Member);
+    let found = |key: u8, now| db.invite(&[key; 32], now).unwrap();
+    let mut expected = Invite {
+        account: id(0x10),
+        used_by: None,
+    };
+    assert!(found(0x10, OVER - 1) == Some(expected));
+    let joined = Joining::new(&db, id(0x10)).first_device(NEW, &AIK, &BODY, NOW);
+    assert_eq!(joined, Ok(Ok(())));
+    expected.used_by = Some(BODY);
+    assert!(found(0x10, OVER - 1) == Some(expected));
+    assert!(found(0x10, OVER).is_none());
+    assert!(found(0x12, NOW).is_none());
+    // The row of a used one stays, whoever makes the next invite.
+    assert_eq!(
+        make(&anna(&db), &invite(0x13, Role::Member), OVER),
+        Ok(Ok(OVER + 100))
+    );
+    assert!(found(0x10, NOW) == Some(expected));
+    assert!(found(0x11, NOW).is_none());
+}
+
+#[test]
+fn the_first_device_uses_the_invite_once() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    revoke(&db, BENS);
+    invited(&db, 0x10, Role::Member);
+    invited(&db, 0x11, Role::Member);
+    let joining = Joining::new(&db, id(0x10));
+    let join = |device, now| joining.first_device(device, &AIK, &BODY, now);
+    let refuse = |why, device, now| refused(&db, &Ok(Err(why)), || join(device, now));
+    refuse(JoinRefusal::NoInvite, NEW, OVER);
+    refuse(JoinRefusal::DeviceExists, ANNAS, NOW);
+    // Revoked.
+    refuse(JoinRefusal::DeviceExists, BENS, NOW);
+    refused(&db, &Ok(Err(JoinRefusal::NoInvite)), || {
+        Joining::new(&db, BEN).first_device(NEW, &AIK, &BODY, NOW)
+    });
+
+    let other = stored(&db, id(0x11));
+    assert_eq!(join(NEW, OVER - 1), Ok(Ok(())));
+    let expected = (
+        "member".into(),
+        "invited".into(),
+        Some(AIK.into()),
+        OVER - 1,
+    );
+    assert_eq!(stored(&db, id(0x10)), Some(expected));
+    assert_eq!(stored(&db, id(0x11)), other);
+    let used = "invite WHERE used_at=1099 AND used_sha256=unhex(replace(hex(zeroblob(32)),'00','bb')) \
+                AND hex(pubkey) LIKE '10%'";
+    assert_eq!(count(&db, used), 1);
+    assert_eq!(count(&db, "invite WHERE used_at IS NOT NULL"), 1);
+    let device = db.device(NEW).unwrap().unwrap();
+    assert!(device.account == id(0x10) && !device.revoked);
+    assert_eq!(device.state, AccountState::Invited);
+
+    // The same body is done, whatever became of the device; another is refused.
+    revoke(&db, NEW);
+    refused(&db, &Ok(Ok(())), || join(NEW, NOW));
+    refused(&db, &Ok(Err(JoinRefusal::InviteUsed)), || {
+        joining.first_device(DeviceId([8; 16]), &AIK, &[0xbc; 32], NOW)
+    });
+    refuse(JoinRefusal::NoInvite, NEW, OVER);
+    assert!(revoked(&db, NEW));
+}
+
+#[test]
+fn an_account_is_activated_once_its_invite_is_used() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    invited(&db, 0x10, Role::Member);
+    invited(&db, 0x11, Role::Member);
+    let joining = Joining::new(&db, id(0x10));
+    let forbidden = Ok(Err(JoinRefusal::Forbidden));
+    refused(&db, &forbidden, || joining.activate(NOW));
+    refused(&db, &forbidden, || {
+        Joining::new(&db, id(0x99)).activate(NOW)
+    });
+    // Active, and never invited.
+    refused(&db, &forbidden, || Joining::new(&db, BEN).activate(NOW));
+
+    assert_eq!(joining.first_device(NEW, &AIK, &BODY, NOW), Ok(Ok(())));
+    // Also after the invite ran out.
+    assert_eq!(joining.activate(OVER + 5), Ok(Ok(())));
+    let (_, state, key, updated) = stored(&db, id(0x10)).unwrap();
+    assert_eq!(
+        (&*state, key, updated),
+        ("active", Some(AIK.into()), OVER + 5)
+    );
+    assert_eq!(stored(&db, id(0x11)).unwrap().1, "invited");
+    refused(&db, &Ok(Ok(())), || joining.activate(OVER + 9));
+
+    for (state, why) in [
+        ("suspended", JoinRefusal::Suspended),
+        ("offboarding", JoinRefusal::Forbidden),
+        ("deleted", JoinRefusal::Forbidden),
+    ] {
+        run(
+            &db,
+            &format!("UPDATE account SET state='{state}' WHERE login='login-16'"),
+        );
+        refused(&db, &Ok(Err(why)), || joining.activate(NOW));
+    }
+}
+
+/// `n` more devices of Anna's, from 0x40 on.
+fn devices(db: &SystemDb, n: u8) {
+    for device in 0x40..0x40 + n {
+        let added = Joining::new(db, ANNA).further_device(ANNAS, DeviceId([device; 16]));
+        assert_eq!(added, Ok(Ok(())), "{device}");
+    }
+}
+
+#[test]
+fn a_registered_device_approves_a_further_one() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    let annas = Joining::new(&db, ANNA);
+    let refuse = |why, by, device| {
+        refused(&db, &Ok(Err(why)), || annas.further_device(by, device));
+    };
+    refuse(JoinRefusal::Forbidden, BENS, NEW);
+    refuse(JoinRefusal::Forbidden, UNKNOWN, NEW);
+    refuse(JoinRefusal::DeviceExists, ANNAS, BENS);
+
+    assert_eq!(annas.further_device(ANNAS, NEW), Ok(Ok(())));
+    let device = db.device(NEW).unwrap().unwrap();
+    assert!(device.account == ANNA && !device.revoked);
+    refused(&db, &Ok(Ok(())), || annas.further_device(ANNAS, NEW));
+
+    // Three are there. The 16th joins, the 17th does not, and one that is there is done all the same.
+    devices(&db, 13);
+    refuse(JoinRefusal::TooManyDevices, ANNAS, UNKNOWN);
+    refused(&db, &Ok(Ok(())), || annas.further_device(ANNAS, NEW));
+    // A revoked one makes room, comes back never, and approves nothing.
+    revoke(&db, NEW);
+    refuse(JoinRefusal::DeviceExists, ANNAS, NEW);
+    refuse(JoinRefusal::Forbidden, NEW, UNKNOWN);
+    assert_eq!(annas.further_device(ANNAS, UNKNOWN), Ok(Ok(())));
+
+    for (state, why) in [
+        ("invited", JoinRefusal::Forbidden),
+        ("suspended", JoinRefusal::Suspended),
+    ] {
+        run(
+            &db,
+            &format!("UPDATE account SET state='{state}' WHERE login='anna'"),
+        );
+        refuse(why, ANNAS, UNKNOWN);
+        let one = DeviceId([0x77; 16]);
+        refused(&db, &Ok(Err(why)), || annas.recovered_device(one, &[ANNAS]));
+    }
+}
+
+#[test]
+fn a_recovery_adds_one_device_and_revokes_the_others() {
+    let dir = Dir::new();
+    let db = people(&dir);
+    devices(&db, 14);
+    let annas = Joining::new(&db, ANNA);
+    let recover = |device, revoke: &[DeviceId]| annas.recovered_device(device, revoke);
+    let refuse = |why, device, revoke: &[DeviceId]| {
+        refused(&db, &Ok(Err(why)), || recover(device, revoke));
+    };
+    let exists = JoinRefusal::DeviceExists;
+    // The number that is left counts, and what was revoked on the way comes back with the refusal.
+    refuse(JoinRefusal::TooManyDevices, NEW, &[]);
+    refuse(JoinRefusal::TooManyDevices, NEW, &[UNKNOWN, BENS]);
+    refuse(exists, NEW, &[ANNAS, NEW]);
+    refuse(exists, BENS, &[ANNAS]);
+    // Her own already, with something left to revoke: not the same call again.
+    refuse(exists, ANNAS, &[ANNAS_OTHER]);
+
+    // One of hers, one that only the other databases know, and one of Ben's, which stays.
+    let old = [ANNAS, UNKNOWN, BENS];
+    assert_eq!(recover(NEW, &old), Ok(Ok(())));
+    assert!(!revoked(&db, NEW) && !revoked(&db, ANNAS_OTHER) && !revoked(&db, BENS));
+    assert!(revoked(&db, ANNAS) && revoked(&db, UNKNOWN));
+    assert!(db.device(UNKNOWN).unwrap().unwrap().account == ANNA);
+    assert!(db.device(BENS).unwrap().unwrap().account == BEN);
+    refused(&db, &Ok(Ok(())), || recover(NEW, &old));
+    // No revoked id becomes usable, by whatever call.
+    refuse(exists, ANNAS, &[]);
+    refused(&db, &Ok(Err(exists)), || annas.further_device(NEW, UNKNOWN));
+    refused(&db, &Ok(Err(exists)), || {
+        Joining::new(&db, BEN).further_device(BENS, UNKNOWN)
+    });
+}
+
+fn install() -> Install {
+    Install {
+        id: [1; 16],
+        name: "Example home".into(),
+        identity_pub: [2; 32],
+        access_mode: AccessMode::Tailnet,
+        created: 5,
+    }
+}
+
+#[test]
+fn the_install_is_written_once() {
+    let dir = Dir::new();
+    let init = Founding::create(&dir.file(), 5).unwrap();
+    for name in [
+        String::new(),
+        "a".repeat(65),
+        "a\nb".into(),
+        "a\u{7f}".into(),
+    ] {
+        let bad = Install { name, ..install() };
+        refused(&init.0, &Ok(Err(InstallRefusal::Name)), || {
+            init.write_install(&bad)
+        });
+    }
+    assert_eq!(init.write_install(&install()), Ok(Ok(())));
+    let row: (Vec<u8>, String, Vec<u8>, String, i64) = lock(&init.0.writer)
+        .query_row("SELECT * FROM install", [], |row| row.try_into())
+        .unwrap();
+    let expected = (
+        vec![1; 16],
+        "Example home".into(),
+        vec![2; 32],
+        "tailnet".into(),
+        5,
+    );
+    assert_eq!(row, expected);
+    refused(&init.0, &Ok(Ok(())), || init.write_install(&install()));
+    for change in [
+        |new: &mut Install| new.id = [9; 16],
+        |new: &mut Install| new.name = "Other".into(),
+        |new: &mut Install| new.identity_pub = [9; 32],
+        |new: &mut Install| new.access_mode = AccessMode::Public,
+        |new: &mut Install| new.created = 6,
+    ] {
+        let mut other = install();
+        change(&mut other);
+        refused(&init.0, &Ok(Err(InstallRefusal::Another)), || {
+            init.write_install(&other)
+        });
+    }
+    drop(init);
+    let init = Founding::open(&dir.file()).unwrap();
+    assert_eq!(init.write_install(&install()), Ok(Ok(())));
+
+    let dir = Dir::new();
+    let init = Founding::create(&dir.file(), 5).unwrap();
+    let public = Install {
+        name: "a".repeat(64),
+        access_mode: AccessMode::Public,
+        ..install()
+    };
+    assert_eq!(init.write_install(&public), Ok(Ok(())));
+    assert_eq!(count(&init.0, "install WHERE access_mode='public'"), 1);
+}
+
+/// SCR-070, test 8.
+#[test]
+fn a_first_owner_who_was_never_activated_is_replaced() {
+    for used in [false, true] {
+        let dir = Dir::new();
+        let init = Founding::create(&dir.file(), 5).unwrap();
+        let db = &init.0;
+        refused(db, &Ok(Ok(OwnerRemoved::Nobody)), || init.remove_owner(NOW));
+        let mut first = invite(0x10, Role::Member);
+        for (change, why) in [
+            (
+                NewInvite {
+                    has_folder: true,
+                    ..first.clone()
+                },
+                InviteRefusal::Account,
+            ),
+            (
+                NewInvite {
+                    login: String::new(),
+                    ..first.clone()
+                },
+                InviteRefusal::Login,
+            ),
+        ] {
+            refused(db, &Ok(Err(why)), || init.invite_owner(&change, NOW));
+        }
+        assert_eq!(init.invite_owner(&first, NOW), Ok(Ok(OVER)));
+        assert_eq!(stored(db, id(0x10)).unwrap().0, "owner");
+        assert_eq!(count(db, "invite WHERE created_by IS NULL"), 1);
+        first.account = id(0x11);
+        refused(db, &Ok(Err(InviteRefusal::Forbidden)), || {
+            init.invite_owner(&first, NOW)
+        });
+
+        let stranger = Joining::new(db, id(0x10));
+        if used {
+            assert_eq!(stranger.first_device(NEW, &AIK, &BODY, NOW), Ok(Ok(())));
+        }
+        let expected = if used {
+            OwnerRemoved::Used
+        } else {
+            OwnerRemoved::Unused
+        };
+        assert_eq!(init.remove_owner(NOW), Ok(Ok(expected)));
+        assert_eq!(rows(db), Vec::<Vec<Value>>::new());
+        assert_eq!(count(db, "invite"), 0);
+        refused(db, &Ok(Err(JoinRefusal::Forbidden)), || {
+            stranger.activate(NOW)
+        });
+        refused(db, &Ok(Ok(OwnerRemoved::Nobody)), || init.remove_owner(NOW));
+
+        assert_eq!(
+            init.invite_owner(&invite(0x12, Role::Owner), NOW),
+            Ok(Ok(OVER))
+        );
+        let owner = Joining::new(db, id(0x12));
+        assert_eq!(owner.first_device(NEW, &AIK, &BODY, NOW), Ok(Ok(())));
+        assert_eq!(owner.activate(NOW), Ok(Ok(())));
+        assert_eq!(
+            log(db),
+            [
+                told(None, "inviteMade", id(0x10), &[3]),
+                told(None, "inviteWithdrawn", id(0x10), &[]),
+                told(None, "inviteMade", id(0x12), &[3]),
+            ]
+        );
+        refused(db, &Ok(Err(InviteRefusal::Forbidden)), || {
+            init.remove_owner(NOW)
+        });
+    }
+}
+
+/// One account in any other state is enough, also in one that nobody knows.
+#[test]
+fn an_install_that_lives_keeps_its_first_owner() {
+    for state in ["active", "suspended", "offboarding", "deleted", "x"] {
+        let dir = Dir::new();
+        let init = Founding::create(&dir.file(), 5).unwrap();
+        assert_eq!(
+            init.invite_owner(&invite(0x10, Role::Owner), NOW),
+            Ok(Ok(OVER))
+        );
+        damage(
+            &init.0,
+            &format!("INSERT INTO account VALUES(x'01','other','member','{state}',1,1,NULL,1)"),
+        );
+        refused(&init.0, &Ok(Err(InviteRefusal::Forbidden)), || {
+            init.remove_owner(NOW)
+        });
+    }
+}
+
+/// Which call a child makes and at which step it stops, as `<step>:<call>:<directory>`.
+const CHILD: &str = "SYSTEM_JOINING_CRASH";
+
+/// Each call, and how many steps it has.
+const CALLS: [(&str, usize); 8] = [
+    ("invites", 9),
+    ("first", 5),
+    ("activate", 3),
+    ("further", 3),
+    ("recover", 5),
+    ("install", 3),
+    ("owner", 5),
+    ("replace", 6),
+];
+
+/// What the call finds.
+fn before(dir: &Dir, call: &str) {
+    if matches!(call, "install" | "owner" | "replace") {
+        let init = Founding::create(&dir.file(), 5).unwrap();
+        if call == "replace" {
+            init.invite_owner(&invite(0x10, Role::Owner), NOW)
+                .unwrap()
+                .unwrap();
+            let stranger = Joining::new(&init.0, id(0x10));
+            assert_eq!(stranger.first_device(NEW, &AIK, &BODY, NOW), Ok(Ok(())));
+        }
+        return;
+    }
+    let db = people(dir);
+    invited(&db, 0x10, Role::Member);
+    if call == "activate" {
+        let joining = Joining::new(&db, id(0x10));
+        assert_eq!(joining.first_device(NEW, &AIK, &BODY, NOW), Ok(Ok(())));
+    }
+}
+
+/// Makes the call, which must be done.
+fn act(db: SystemDb, call: &str, step: &mut dyn FnMut()) -> SystemDb {
+    let invited = Joining::new(&db, id(0x10));
+    let annas = Joining::new(&db, ANNA);
+    match call {
+        "invites" => {
+            let new = [invite(0x11, Role::Member)];
+            let set = anna(&db).set_invites_in_steps(&new, &[id(0x10)], NOW, |_, _| true, step);
+            assert_eq!(set, Ok(()));
+        }
+        "first" => assert_eq!(
+            invited.first_device_in_steps(NEW, &AIK, &BODY, NOW, step),
+            Ok(Ok(()))
+        ),
+        "activate" => assert_eq!(invited.activate_in_steps(NOW, step), Ok(Ok(()))),
+        "further" => assert_eq!(annas.further_device_in_steps(ANNAS, NEW, step), Ok(Ok(()))),
+        "recover" => {
+            let old = [ANNAS, UNKNOWN];
+            assert_eq!(annas.recovered_device_in_steps(NEW, &old, step), Ok(Ok(())));
+        }
+        _ => {
+            let init = Founding(db);
+            match call {
+                "install" => {
+                    assert_eq!(init.write_install_in_steps(&install(), step), Ok(Ok(())));
+                }
+                "owner" => {
+                    let new = invite(0x10, Role::Owner);
+                    assert_eq!(init.invite_owner_in_steps(&new, NOW, step), Ok(Ok(OVER)));
+                }
+                _ => {
+                    let removed = init.remove_owner_in_steps(NOW, step);
+                    assert_eq!(removed, Ok(Ok(OwnerRemoved::Used)));
+                }
+            }
+            return init.0;
+        }
+    }
+    db
+}
+
+/// Stops a process after every step of every call that changes something. The call is there whole or not at all; made
+/// again where it was lost, it ends as an unbroken one. A stopped process is not a power cut.
+#[test]
+fn a_crash_at_any_step_leaves_a_whole_call_or_none() {
+    if let Ok(value) = std::env::var(CHILD) {
+        let mut parts = value.splitn(3, ':');
+        let mut next = || parts.next().unwrap();
+        let mut left: usize = next().parse().unwrap();
+        let call = next();
+        let db = SystemDb::open(&PathBuf::from(next()).join("system.db")).unwrap();
+        act(db, call, &mut || {
+            if left == 0 {
+                std::process::abort();
+            }
+            left -= 1;
+        });
+        return;
+    }
+    for (call, steps) in CALLS {
+        let dir = Dir::new();
+        before(&dir, call);
+        let db = SystemDb::open(&dir.file()).unwrap();
+        let old = all(&db);
+        let new = all(&act(db, call, &mut || {}));
+        assert!(old != new, "{call}");
+
+        for step in 0..=steps {
+            let at = format!("{call}, step {step}");
+            let dir = Dir::new();
+            before(&dir, call);
+            let output = Command::new(std::env::current_exe().unwrap())
+                .args([
+                    "system::tests::joining::a_crash_at_any_step_leaves_a_whole_call_or_none",
+                    "--exact",
+                ])
+                .env(CHILD, format!("{step}:{call}:{}", dir.0.to_str().unwrap()))
+                .output()
+                .unwrap();
+            // The last child comes to its end, so no step is left out.
+            let signal = (step < steps).then_some(6);
+            assert_eq!(output.status.signal(), signal, "{at}: {output:?}");
+            assert_eq!(output.status.success(), step == steps, "{at}");
+
+            // The last step comes after the commit.
+            let done = step + 1 >= steps;
+            let db = SystemDb::open(&dir.file()).unwrap();
+            assert!(
+                all(&db) == if done { new.clone() } else { old.clone() },
+                "{at}"
+            );
+            assert!(matches!(db.check_chain(), Ok(Chain::Whole(_))), "{at}");
+            if !done {
+                assert!(all(&act(db, call, &mut || {})) == new, "{at}");
+            }
+        }
+    }
+}
+
+/// Not a check: prints what the calls cost with 250 accounts, 1,000 devices and 64 invites.
+/// `cargo test -p inkfold-tenancy --release -- --ignored --nocapture the_cost_of_joining`
+#[test]
+#[ignore = "a measurement"]
+fn the_cost_of_joining() {
+    let time = |what: &str, call: &mut dyn FnMut()| {
+        let start = std::time::Instant::now();
+        call();
+        println!("{what}: {:?}", start.elapsed());
+    };
+    let dir = Dir::new();
+    let db = people(&dir);
+    run(
+        &db,
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<247) \
+         INSERT INTO account SELECT randomblob(16),'m'||i,'member','active',1,1,NULL,1 FROM n; \
+         INSERT INTO device_index SELECT randomblob(16),uuid,NULL,0 FROM account, (VALUES(1),(2),(3),(4)) WHERE login LIKE 'm%'",
+    );
+    time("64 invites, one call each", &mut || {
+        for n in 0x10..0x10 + 64 {
+            invited(&db, n, Role::Member);
+        }
+    });
+    time("find by key", &mut || {
+        assert!(db.invite(&[0x10; 32], NOW).unwrap().is_some());
+    });
+    let joining = Joining::new(&db, id(0x10));
+    time("first device", &mut || {
+        joining
+            .first_device(NEW, &AIK, &BODY, NOW)
+            .unwrap()
+            .unwrap();
+    });
+    time("activate", &mut || joining.activate(NOW).unwrap().unwrap());
+    time("one invite that removes 63", &mut || {
+        make(&anna(&db), &invite(0x90, Role::Member), OVER)
+            .unwrap()
+            .unwrap();
+    });
+    assert_eq!(count(&db, "invite"), 2);
+    drop(db);
+    println!("{} bytes", fs::metadata(dir.file()).unwrap().len());
+}

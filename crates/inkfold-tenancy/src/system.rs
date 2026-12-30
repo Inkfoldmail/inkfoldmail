@@ -1,8 +1,11 @@
 //! `system.db`: whose a device is, what its account may do, and the one write that a reused refresh token
 //! needs (SCR-063, card T32c1); the orders that touch two databases, the audit chain and the submission keys
-//! (SCR-072, card T32c2); what administration may do (SCR-073, card T32c3).
+//! (SCR-072, card T32c2); what administration may do (SCR-073, card T32c3); the install, invites and new devices
+//! (SCR-070, card T32c5).
 //!
-//! No caller gets a connection, and no function takes SQL or a login name. Only [`AdminScope`] takes an account id.
+//! No caller gets a connection, and no function takes SQL or a login name. Only [`AdminScope`],
+//! [`InviteScope`], [`Joining`] and [`Founding`] take an account id, and only the last two of them and the invites a
+//! login, to store it.
 
 use std::fmt::{self, Write as _};
 use std::fs;
@@ -22,6 +25,7 @@ mod admin;
 mod audit;
 mod budget;
 mod intent;
+mod joining;
 mod submission_key;
 #[cfg(test)]
 mod tests;
@@ -32,10 +36,14 @@ pub use admin::{
 use audit::Action;
 pub use audit::Chain;
 pub use intent::{Applied, Order, QuotaLimit};
+pub use joining::{
+    AccessMode, Founding, Install, InstallRefusal, Invite, InviteRefusal, InviteScope, JoinRefusal,
+    Joining, Lifetime, NewInvite, OwnerRemoved,
+};
 
 /// `migration.db` of this file (SCR-063, Change 1).
 const DB: &str = "system";
-const MIGRATIONS: [Migration<'static>; 2] = [
+const MIGRATIONS: [Migration<'static>; 3] = [
     Migration {
         version: 1,
         sql: include_str!("system/001.sql"),
@@ -43,6 +51,10 @@ const MIGRATIONS: [Migration<'static>; 2] = [
     Migration {
         version: 2,
         sql: include_str!("system/002.sql"),
+    },
+    Migration {
+        version: 3,
+        sql: include_str!("system/003.sql"),
     },
 ];
 

@@ -25,7 +25,7 @@ pub enum Chain {
     BrokenAt(i64),
 }
 
-/// What an entry tells of. The numbers 5 and 7 to 9 come with other cards.
+/// What an entry tells of. The numbers 5 and 7 come with another card.
 #[derive(Clone, Copy)]
 pub(super) enum Action {
     AccountSuspended,
@@ -33,6 +33,8 @@ pub(super) enum Action {
     RoleChanged(Role),
     QuotaChanged(QuotaLimit),
     ReuseRevoked(DeviceId),
+    InviteMade(Role),
+    InviteWithdrawn,
 }
 
 impl Action {
@@ -41,12 +43,21 @@ impl Action {
         match self {
             Self::AccountSuspended => (1, vec![]),
             Self::AccountReactivated => (2, vec![]),
-            Self::RoleChanged(Role::Member) => (3, vec![1]),
-            Self::RoleChanged(Role::Admin) => (3, vec![2]),
-            Self::RoleChanged(Role::Owner) => (3, vec![3]),
+            Self::RoleChanged(role) => (3, vec![number(role)]),
             Self::QuotaChanged(limit) => (4, limit.get().to_be_bytes().into()),
             Self::ReuseRevoked(DeviceId(id)) => (6, id.into()),
+            Self::InviteMade(role) => (8, vec![number(role)]),
+            Self::InviteWithdrawn => (9, vec![]),
         }
+    }
+}
+
+/// The byte of a role in a detail.
+fn number(role: Role) -> u8 {
+    match role {
+        Role::Member => 1,
+        Role::Admin => 2,
+        Role::Owner => 3,
     }
 }
 
@@ -58,6 +69,8 @@ pub(super) fn name(number: u8, detail: &[u8]) -> Option<&'static str> {
         (3, 1) if matches!(detail, [1..=3]) => Some("roleChanged"),
         (4, 8) => Some("quotaChanged"),
         (6, 16) => Some("reuseRevoked"),
+        (8, 1) if matches!(detail, [1..=3]) => Some("inviteMade"),
+        (9, 0) => Some("inviteWithdrawn"),
         _ => None,
     }
 }

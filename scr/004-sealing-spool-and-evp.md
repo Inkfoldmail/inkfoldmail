@@ -1,6 +1,6 @@
 # SCR-004, part a: The plaintext of the envelope
 
-- Status: **proposed**, changed on 2026-12-30 after an independent check (Fable 5.2, on pull request 240: "accept with changes") and the CTO's rulings on it. The rulings are working readings until this is accepted. Nothing may be built on it. **Not reviewed by a cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, for building with disposable test keys only, after an independent check and a delta check (Fable 5.2, on pull request 240) and the CTO's read of the whole. **Not reviewed by a cryptographer:** the review of B6.9 stays owed before real mail. No real mail is stored before O6 is ruled. `spec/SPEC.md` is not edited here
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B5.1, "Sender authentication" (two sentences replaced); B5.2, step 1 (replaced), step 3 (one sentence replaced) and step 4 (one sentence added). B5.3: checked, no change needed here
@@ -96,7 +96,7 @@ Lengths of text are in bytes of UTF-8. Every limit without a source is *judgment
 - *Text* is what the header means: encoded words decoded, folds removed, U+FFFD for what is not valid. Control characters (U+0000 to U+001F, U+007F to U+009F) become a space. **It is still the sender's text and hostile:** a client shows it as text and never as markup, and guards against characters that turn the direction. *Alternative:* the raw bytes of the fields, so that the edge parses less. Each client would then decode them, and two clients would show two senders for one message. *Judgment*, medium confidence.
 - *From the message to the values.* **This request fixes what the bytes are for given values. Which values a message gives is owned by the card of the guard (O8).** T05d's vectors therefore start from values, not from messages. The contract that card must meet:
   1. It states for each field which occurrence counts if the field stands twice, which character sets are decoded, and which forms of a date are read.
-  2. `from` and `from_domain` come from the same occurrence. If `from_domain` is not empty and `from` was read, `from` holds exactly one address, and its domain is `from_domain`. Where the two readers disagree, `from` is empty and bit 0 is set, so that no message shows one sender and carries a pass for another.
+  2. `from` and `from_domain` come from the same occurrence. If `from_domain` is not empty and `from` was read, `from` holds exactly one address, and its domain is `from_domain`; the two are compared as bytes after ASCII letters are lowered. Where the two readers disagree, `from` is empty and bit 0 is set, so that no message shows one sender and carries a pass for another.
   3. It states what `from` holds when `dmarc` is 8 (not exactly one `From` field with exactly one address). Whatever it holds, a client never shows it as checked.
 - *A writer without a field reader* writes fields 1 to 4 and 6 to 9 empty, `date` as none, and **sets bits 0 to 4 of `cut`**. It fills the others: 10 from the guard, 11 and 12 from the checks, 13 to 15 from the session, 16 from its own read. So "not read" is never written as "there is none".
 - *Mail without a sender's host* (a bounce, a local message, later a client's own copy) fits without a change: 12 is none, 15 is empty, 11 is "nothing checked".
@@ -112,7 +112,7 @@ Lengths of text are in bytes of UTF-8. Every limit without a source is *judgment
 
 *Worked out:* of 17 references whose first is too long, items 2 to 17 stay, 16 of them. Of 18 whose third is too long, 17 are left, and items 1 and 4 to 18 stay. Of 5 items in `in_reply_to` whose second is too long, items 1, 3, 4 and 5 stay. Of 17 addresses in `rcpt_to` whose first is too long, items 2 to 17 stay.
 
-**`cut` says what is not whole.** A bit is set if anything of its field was cut, emptied, left out or not read:
+**`cut` says what is not whole.** A bit is set if anything of its field was cut, emptied, left out or not read (bit 5: only if it was cut, emptied or left out):
 
 | Bit | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
 |---|---|---|---|---|---|---|---|---|
@@ -120,7 +120,7 @@ Lengths of text are in bytes of UTF-8. Every limit without a source is *judgment
 
 - **Bit 7 is `mail_from` alone,** because its empty value has a meaning. Empty with bit 7 clear is `<>`, a bounce. Empty with bit 7 set is a sender too long to write, and no bounce.
 - **Bit 4 is shared by three fields, because no bit is free.** If it is set, a reader knows only that one of the three is not whole. It may use the ids that are there, and it may not conclude from an empty one that the message has none.
-- Bit 5 is one bit for the whole list. If it is set, an empty `mime` means "no type, or one too long", and there may be more attachments than the list has.
+- Bit 5 is one bit for the whole list. If it is set, an empty `mime` means "no type, or one too long", and there may be more attachments than the list has. It is set only for a value that was cut, emptied or left out, or for a list that was shortened. An attachment whose `name` is none (undetermined), or a part that the guard did not open, does not set it.
 - `snippet` has no bit: it is always a cut. `date` has none: see field 5. The marks of `auth_summary` are in P6.
 
 **What a client owes.** It shows that a field with a set bit is not whole; it never reads an empty value as "none" while its bit is set; and when it needs the whole of a field of bits 0 to 5, it takes it from the opened body.
@@ -169,7 +169,7 @@ SCR-056 fixes one half: "`content_sha256` is computed from the message before pa
 
 The reader takes a `Budget` and works in this order. It stops at the first refusal, gives no field out, and its error holds nothing of the content (INV-7).
 
-1. The length of the plaintext is charged. More than the budget, or more than 63,951, the largest that can be valid: **over budget**. The charge goes to the `Budget` of the crate that `open` already takes the container from (*read*, `crates/inkfold-envelope/src/lib.rs`), a second time, because the plaintext is a second copy in memory.
+1. The length of the plaintext is compared with 63,951, the largest that can be valid, before anything is charged. More: **over budget**, and a plaintext that is too long charges nothing. Then the length is charged. More than the budget: **over budget**. The charge goes to the `Budget` of the crate that `open` already takes the container from (*read*, `crates/inkfold-envelope/src/lib.rs`), a second time, because the plaintext is a second copy in memory.
 2. The fields in their order. **Malformed**, one kind for all: the bytes end early; a number or a length is not in its shortest form, or does not fit its width (`size` and `spam_score` above the largest `u32`, `date` above the largest `u64`, a count or a length above its own type); a count or a length is above its limit in P3 or P6 (seen before anything is reserved); text is not UTF-8; `snippet` has more than 200 characters; an optional value begins with another byte than `00` or `01`; a number is not in its closed list; `ip_net` has another length than 0, 3 or 8; bit 6 or 7 of `marks` is set.
 3. Bytes are left over: **malformed**.
 
@@ -183,7 +183,7 @@ The writer refuses to write what the reader would refuse.
 
 ### P9. The authentication results sit in the envelope only (O-16)
 
-*A decision of its own, on a protected part. Ruled by the CTO, a working reading until acceptance. Not reviewed by a cryptographer.*
+*A decision of its own, on a protected part. Ruled by the CTO. Not reviewed by a cryptographer.*
 
 **Two sources disagree.** B5.2, step 1: "`M = Authentication-Results header ‖ received message` (dot-unstuffed)." (`spec/SPEC.md:446`) B5.1: "Results go into an `Authentication-Results` header inside the sealed plaintext. Clients trust that header only under a valid edge seal signature" (`spec/SPEC.md:431`). Step 3 has `auth_summary` in the envelope as well, so the spec has them twice. ADR-019, point 2 (proposed): "The authentication results no longer sit in front of the sealed message body; they travel in the envelope."
 
@@ -198,11 +198,11 @@ The edge's seal covers the envelope as it covers the body, so the results lose n
 
 ### P10. A delivery id is 16 fresh random bytes (O-21)
 
-*Also a decision of its own. Ruled by the CTO, a working reading until acceptance. Not reviewed by a cryptographer.*
+*Also a decision of its own. Ruled by the CTO. Not reviewed by a cryptographer.*
 
 SCR-042 fixes that it "never depends on the content of the message" (`scr/042-spool-write-order-conditions.md:122`).
 
-**`delivery_id` is 16 random bytes, new for each record, so two accounts never share one. It is drawn once, before anything of the record is sealed,** because it stands in the routing bytes and in the file name. **It is never drawn again for a repeat of the same record.** If the random source fails, there is no `250`.
+**`delivery_id` is 16 random bytes, new for each record, so nothing ties the ids of two accounts' records together. It is drawn once, before anything of the record is sealed,** because it stands in the routing bytes and in the file name. **It is never drawn again for a record that the edge sends again; a message that the sender sends again is a new transaction and gets new ids (SCR-042, change 4).** If the random source fails, there is no `250`.
 
 | Option | Cost |
 |---|---|
@@ -213,11 +213,11 @@ Which source gives the bytes inside the sandbox of `edge-smtpd` is a question of
 
 ## What sealing needs from the padding rule
 
-The padding rule is SCR-052's, and card T05c builds it. This section repeats only what other texts on `main` say of it. *P* is the padding.
+This section states what sealing needs from the padding rule, with the line each point rests on. Card T05c builds the rule. *P* is the padding.
 
 - *P* is a packet of its own in the encrypted content, beside `M` and never a part of it: "An RFC 9580 Padding packet brings the content up to one of the buckets" (`spec/SPEC.md:450`).
 - It is random and drawn while the body is written, and so after the hash of P7, which is computed before padding and encryption (`scr/056-spool-file-order.md:51`).
-- A client never sees it: `open_message` "skips a Padding packet before or after the literal one" (`plan/tasks/T05.md:253`).
+- A client never sees it: `open_message` "skips a Padding packet before or after the literal one" (`plan/tasks/T05.md:252` to `:253`).
 - `seipd` has exactly the size of the smallest bucket that holds the message, one of eight (`scr/051-ipc-frame-bytes.md:264`; `scr/056-spool-file-order.md:73`).
 - The bucket is chosen from the length of `M` (`scr/056-spool-file-order.md:45`). With P9 that is the length of the received message, without a results header.
 - The largest `seipd` is 67,108,864 bytes (`scr/054-deliver-bytes.md:101`).
@@ -270,7 +270,7 @@ The values are those of a message of 138 bytes from `bob@example.net` to `a@exam
 
 **B5.2, step 4** gains:
 
-> `delivery_id` is 16 random bytes, new for each record, drawn once before sealing and never again for a repeat.
+> `delivery_id` is 16 random bytes, new for each record, drawn once before sealing and never again for a record that the edge sends again; a message that the sender sends again is a new transaction and gets new ids (SCR-042, change 4).
 
 **B5.1, "Sender authentication".** *Now:* the two sentences quoted in P9. *Proposed:*
 
@@ -310,12 +310,12 @@ The last sentence of that paragraph stays.
 |---|---|
 | **T05d** 🔴 (M) | Released, once this is accepted. Owns `inkfold-envelope`: types, writer with the cutting, reader, vectors, fuzz |
 | T15d, the rest | Not by this text: Appendix A shows that nothing of it waits for SCR-004 |
-| T12c4d (sealing in `edge-smtpd`) | **Not released.** It still needs the padding rule (T05c), staging (O11), the random source at G3 (P10), O10 ruled in SCR-019, and part b for the keys. It can go before the card of O8, with the writer that has no field reader (P3) |
+| T12c4d (sealing in `edge-smtpd`) | **Not released.** It still needs the padding rule (T05c), staging (SCR-107, proposed), the random source at G3 (P10), O10 ruled in SCR-019, and part b for the keys. It can go before the card of O8, with the writer that has no field reader (P3) |
 | T51h, second half | Not released: O-24, how a client learns the edge's seal key |
 
 ## Open, for the CTO
 
-*Ruled by the CTO after the check: working readings until acceptance. O1 and O2 are now P9 and P10, and O9 is the section on the padding rule.*
+*Ruled by the CTO after the check. O1 and O2 are now P9 and P10, and O9 is the section on the padding rule.*
 
 **O3. Whether version 1 allows suite `0x0002` only (O-15).** *Ruled:* no rule here. The edge seals with the suite that the KeyBundle names (SCR-049, decision 4), and clients make `0x0002`, the default of B6.6. *Cost:* a KeyBundle of suite `0x0001` puts the subject and the snippet, which is text of the body, under another suite than the body. Which suite a real install uses is the CEO's (H4, O-36), and so is `compat_x25519` (H8). *Alternative:* refuse `0x0001`; it would decide a part of H4.
 
@@ -331,7 +331,7 @@ The last sentence of that paragraph stays.
 
 **O10. Which expiry stops sealing (O-18, SCR-019, a draft).** *Ruled, for test installs:* the KeyBundle's `expires` alone, which SCR-049 checks already. *Cost:* a certificate that carries an expiry of its own is sealed to after it. It touches INV-6: marked for the cryptographer. SCR-019 is the place that states it.
 
-**O11. Encrypted staging.** T12c4b needs it (O-26; T12, OP-7 and OP-28), and card T14, OP-14, gives it to SCR-001 and SCR-003, not to this one. *Ruled:* a request of its own. A cipher over pieces needs a rule against reordering and cutting that the spec does not name, and no card invents one.
+**O11. Encrypted staging.** T12c4b needs it (O-26; T12, OP-7 and OP-28), and card T14, OP-14, gives it to SCR-001 and SCR-003, not to this one. *Ruled:* a request of its own. That request is SCR-107 (proposed, pull request 244). A cipher over pieces needs a rule against reordering and cutting that the spec does not name, and no card invents one.
 
 ## What this does not decide
 

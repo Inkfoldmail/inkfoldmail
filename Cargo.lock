@@ -1981,7 +1981,9 @@ name = "inkfold-envelope"
 version = "0.0.0"
 dependencies = [
  "inkfold-crypto",
+ "postcard",
  "proptest",
+ "serde",
 ]
 
 [[package]]

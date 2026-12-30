@@ -2,16 +2,20 @@
 //! The sealed envelope of spec B5.2, step 3, as a container: [`seal`] writes it and [`open`] reads it.
 //!
 //! The header and the order of the reader's checks are those of SCR-046. **Not reviewed by a
-//! cryptographer.** The plaintext and the routing bytes are bytes to this crate: the fields of the
-//! plaintext come with card T05d, those of the routing record are in `inkfold-wire`, and padding comes with
-//! T05c. The interface is provisional until the contracts are frozen.
+//! cryptographer.** The plaintext and the routing bytes are bytes to `seal` and `open`: [`Plaintext`] has the
+//! fields of the plaintext, those of the routing record are in `inkfold-wire`, and padding comes with T05c. The interface is provisional until the contracts are frozen.
 
 mod error;
+mod plaintext;
 
 use inkfold_crypto::hpke::{self, Secret, Suite};
 use inkfold_crypto::labels;
 
 pub use error::Error;
+pub use plaintext::{
+    Address, Attachment, AuthResults, CheckResult, Cut, LARGEST_PLAINTEXT, Marks, Plaintext,
+    PlaintextError, Policy, Signature, ip_net,
+};
 
 const MAGIC: [u8; 2] = *b"VE";
 const VERSION: u8 = 0x01;

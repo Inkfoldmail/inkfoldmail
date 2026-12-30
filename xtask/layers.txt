@@ -35,6 +35,8 @@ names inkfold-signed prefixed_len inkfold-crypto
 names inkfold-signed write_prefixed inkfold-crypto
 names inkfold-signed exactly inkfold-crypto
 allow inkfold-envelope inkfold-crypto inkfold-wire
+# SCR-037, group C: the plaintext of the envelope is postcard, which works on serde's types (card T05d).
+allow inkfold-envelope postcard serde
 # Card T05a, for its tests.
 dev-allow inkfold-envelope proptest
 allow inkfold-pgp pgp

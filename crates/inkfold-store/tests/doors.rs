@@ -10,10 +10,10 @@ use std::time::{Duration, SystemTime};
 
 use inkfold_store::{
     AccountStore, AccountUuid, AuthContext, BlobId, Budget, CreateAccount, Created, Databases,
-    Delivery, Edit, Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, InsertDelivery,
-    Inserted, ItemType, Lease, LeaseError, LimitSet, Listed, MessageStore, NewSubmission, Role,
-    SetQuotaLimit, StoreError, SubmissionRefused, SubmissionSet, SweepAccount, Sweeping, Thread,
-    database_path,
+    Delivery, Edit, Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, FirstKeys,
+    InsertDelivery, Inserted, ItemType, Joined, KeysPatch, Lease, LeaseError, LimitSet, Listed,
+    MessageStore, NewDevice, NewSubmission, Role, SetQuotaLimit, StoreError, SubmissionRefused,
+    SubmissionSet, SweepAccount, Sweeping, Thread, database_path,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -205,5 +205,72 @@ fn an_upload_is_sent_and_cancelled_through_the_doors() {
     assert_eq!((open.len(), open[0].id), (1, [2; 16]));
     let first = &handle.submissions(&[[1; 16]]).ok().unwrap()[0];
     assert_eq!(first.state, "canceled");
+    fs::remove_dir_all(data).unwrap();
+}
+
+/// An enrolment, the first `KeyBundle`, a link, a name and a label, each of them twice.
+#[test]
+fn a_member_enrols_and_links_a_device_through_the_doors() {
+    let data = std::env::temp_dir().join(format!("inkfold-doors-keys-{}", std::process::id()));
+    let alice = AccountUuid([1; 16]);
+    fs::create_dir_all(database_path(&data, alice).parent().unwrap()).unwrap();
+    let store = AccountStore::new(&data, Files(data.clone())).unwrap();
+    let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
+    assert_eq!(create.create(alice, 100), Created::Made);
+    let auth = AuthContext::made_by_vault_core(alice);
+    let handle = store.account(alice, &auth).ok().unwrap();
+    let counts = || {
+        let conn = Connection::open(database_path(&data, alice)).unwrap();
+        let sql = "SELECT (SELECT count(*) FROM keyset), (SELECT count(*) FROM device),
+                   (SELECT count(*) FROM alias_meta)";
+        let read = |row: &rusqlite::Row<'_>| Ok([row.get(0)?, row.get(1)?, row.get(2)?]);
+        let counts: [i64; 3] = conn.query_row(sql, [], read).unwrap();
+        counts
+    };
+    assert_eq!(counts(), [0, 0, 0]);
+    assert_eq!(handle.keys().err(), Some(StoreError::NotEnrolled));
+
+    let device = |n| NewDevice {
+        id: [n; 16],
+        pubkey: [n; 32],
+    };
+    let first = FirstKeys {
+        device: device(1),
+        signed_device_list: b"one",
+        wrapped_arks: &[1; 213],
+        wrapped_openpgp: &[2; 97],
+        wrapped_mek: &[3; 126],
+        wrapped_thread_hmac: &[4; 132],
+        wrapped_aik: &[5; 124],
+        enrolment_binding: &[6; 244],
+    };
+    let now = SystemTime::now();
+    for _ in 0..2 {
+        assert_eq!(handle.enrol(&first, now), Ok(Joined::Done));
+        assert_eq!(counts(), [1, 1, 0]);
+    }
+    let patch = KeysPatch {
+        key_bundle: Some(b"bundle"),
+        ..KeysPatch::default()
+    };
+    // The bytes stand for their hash. The second time another device came first.
+    for expected in [Some(()), None] {
+        let done = handle.set_keys(&patch, |now| now.keys.key_bundle.is_none().then_some(()));
+        assert_eq!(done, Ok(expected));
+    }
+    for _ in 0..2 {
+        let joined = handle.add_device(&device(2), b"two", now, |stored| stored == b"one");
+        assert_eq!(joined, Ok(Joined::Done));
+        assert_eq!(handle.rename_device([2; 16], Some(b"phone")), Ok(()));
+        let labels = [([7; 32], Some(&b"label"[..]))].into();
+        assert_eq!(handle.set_alias_labels(&labels, || Some(3)), Ok(Some(3)));
+        assert_eq!(counts(), [1, 2, 1]);
+    }
+    let keys = handle.keys().ok().unwrap();
+    assert_eq!(keys.signed_device_list, b"two");
+    assert_eq!(keys.key_bundle.as_deref(), Some(&b"bundle"[..]));
+    let devices = handle.devices().ok().unwrap();
+    assert_eq!(devices[1].name_enc.as_deref(), Some(&b"phone"[..]));
+    assert_eq!(handle.alias_labels().ok().unwrap()[0].enc_label, b"label");
     fs::remove_dir_all(data).unwrap();
 }

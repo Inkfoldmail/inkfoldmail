@@ -626,6 +626,23 @@ fn descriptor_the_mode_is_one_of_two_names() {
     }
 }
 
+/// The writer has no check of the length: the limits of its fields keep it under the 1,024 bytes of the reader.
+#[test]
+fn the_largest_descriptor_that_can_be_signed_has_543_bytes_and_is_read() {
+    let base = base_address(&"a".repeat(253), u16::MAX).unwrap();
+    let name = "n".repeat(64);
+    let descriptor = Descriptor {
+        name: &name,
+        base: &base,
+        ..DESCRIPTOR
+    };
+    let object = sign_descriptor(&descriptor, &identity()).unwrap();
+    assert_eq!(object.len(), 543);
+    let public = identity().public_half();
+    let read = read_descriptor(&object, &public, &mut covers(&object, 6));
+    assert!(read.unwrap() == descriptor);
+}
+
 /// SCR-049, decision 7: the budget, then the label and the cap, then the signature. None of these is signed, so an object
 /// that gets as far as its signature is `NotSigned`.
 #[test]

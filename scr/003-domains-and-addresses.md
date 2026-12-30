@@ -1,14 +1,14 @@
 # SCR-003: Domains and addresses. Part a: a domain, a first address, a second domain
 
-- Status: **proposed**, 2026-12-30. Nothing here is in force. An independent Fable 5.2 check of head `2a5b23c7` said "accept with changes" (pull request 241); its changes are worked in with the CTO's rulings of the same day, which are working readings until he accepts the request. He accepts it only after his own read of the whole text. For building with disposable test keys and for test installs only. **Not reviewed by a cryptographer** or any other human. `spec/SPEC.md`, `spec/system.sql`, `contracts.lock`, the accepted requests and the cards are not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for building with disposable test keys and for test installs only. Not reviewed by a cryptographer.** The CTO read the whole text at `57211028`, after an independent Fable 5.2 check and its delta check (pull request 241), whose points are worked in. **The sentence for INV-11 is the CEO's and open; T32c7 waits for it.** `spec/SPEC.md`, `spec/system.sql`, `contracts.lock`, the other requests and the cards are not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.5 (`system.db` version 5; what `login` is), B5.9 (two actions), B5.10 (`Domain/set`), B2.3 (one sentence), B4 (one row)
-- Accepted requests changed: SCR-070 (decisions 4 and 9), SCR-072 (changes 1 and 5), SCR-073 (changes 1 to 3), SCR-088 (decision 2 and P9, for a primary address), SCR-101 (point 6, `login`), SCR-033 (decision 1, one number), **SCR-086 (decision 3 and its text for B5.10)**. SCR-106 is proposed and not accepted: "Part a changes SCR-106 as follows", below
+- Accepted requests changed: SCR-070 (decisions 4 and 9), SCR-072 (changes 1 and 5), SCR-073 (changes 1 to 3), SCR-088 (decision 2 and P9, for a primary address), SCR-101 (point 6, `login`), SCR-033 (decision 1, one number), **SCR-086 (decision 3 and its text for B5.10)**. SCR-106 (on `main`) is proposed and not accepted: "Part a changes SCR-106 as follows", below
 - Protected parts touched: "JSON strictness and the error model (B5.6)": no new error name, one new method with its object. No invariant changes by this request. INV-11 is applied (decision 1, "What it costs"), and the sentence that SCR-106 proposes for it gains two words here, which are the CEO's to allow
-- Human review needed: the CTO. **The CEO has not been told that a login is an address:** "To tell the CEO". His other points are under "Not decided here". No cryptography is chosen: the keyed hash is SCR-088's
-- Sources: `spec/SPEC.md` B0.3, B2.3, B4, B5.1, B5.5, B5.9 to B5.12; `spec/system.sql`; SCR-033, 061, 070, 072, 073, 074, 078, 082, 086, 088, 101, 103 (accepted); SCR-106 (pull request 236, proposed); SCR-004, part a (pull request 240, proposed); card T32c7 (pull request 228); ADR-013 (**proposed**); the idea on the admin console (pull request 234); cards T03, T13, T15, T32, T34, T37, T44; the code on `main`
-- Line numbers: `main` at `726cfa01`. `088:76` is line 76 of `scr/088-directory-bytes.md`, and so on; `SPEC:790` is line 790 of `spec/SPEC.md`. The console idea was read at `0e1b0ab9`, SCR-106 at `725c8464`, SCR-004 at `0a4744d1`, T32c7 at `0771d336`. `joining.rs` and `member.rs` are in `crates/inkfold-tenancy/src/system/`
+- Human review needed: the CTO. **The CEO was told on 2026-12-30 that a login is an address; one question to him is open:** "To tell the CEO". His other points are under "Not decided here". No cryptography is chosen: the keyed hash is SCR-088's
+- Sources: `spec/SPEC.md` B0.3, B2.3, B4, B5.1, B5.5, B5.9 to B5.12; `spec/system.sql`; SCR-033, 061, 070, 072, 073, 074, 078, 082, 086, 088, 101, 103 (accepted); SCR-106 (proposed); SCR-107 (pull request 244, proposed); card T12d (pull request 243); SCR-004, part a (pull request 240, proposed); card T32c7 (pull request 228); ADR-013 (**proposed**); the idea on the admin console (pull request 234); cards T03, T13, T15, T32, T34, T37, T44; the code on `main`
+- Line numbers: `main` at `80998a78`. `088:76` is line 76 of `scr/088-directory-bytes.md`, and so on; `SPEC:790` is line 790 of `spec/SPEC.md`. The console idea was read at `0e1b0ab9`, SCR-004 at `0a4744d1`, SCR-107 at `eb2b840f`, T12d at `4e061255`, T32c7 at `0771d336`. `joining.rs` and `member.rs` are in `crates/inkfold-tenancy/src/system/`
 
 *Read* is in a file. *Run* was tried in SQLite (3.54.0, and 3.50.4 for the index and the ending of an account) with a throwaway script. *Worked out* is a step of logic, *judgment* an opinion.
 
@@ -31,7 +31,7 @@ No program can make a domain or an address, so the edge has nothing to accept ma
 
 **What it does not give:** one person with an address in both domains. That is part c. If the first install needs it, part c is needed too. And mail for an address is accepted only once the edge holds that account's KeyBundle (`451` until then, `088:85`): how it gets there is SCR-004's, part b. Sending is part b of this request. "Is part a enough to receive?", below, has the whole list.
 
-## Decisions (proposed)
+## Decisions
 
 ### 1. A login is the full address
 
@@ -129,7 +129,7 @@ One transaction of `system.db` each. Nothing in an account's database, so no `in
 
 ### 5. What the edge needs: the place of `dir_key` and of the last version
 
-SCR-088 asks for it: "`system.db` needs a place for `dir_key` and the last version: one row in a table of its own (*recommended*, medium)" (`088:262`). No version of `system.sql` has it, and without the key no address can be made. Proposed as version 5, after T32c6's version 4:
+SCR-088 asks for it: "`system.db` needs a place for `dir_key` and the last version: one row in a table of its own (*recommended*, medium)" (`088:262`). No version of `system.sql` has it, and without the key no address can be made. Version 5, after T32c6's version 4:
 
 ```sql
 -- system.db, version 5 (SCR-003, part a, decision 5).
@@ -138,7 +138,7 @@ CREATE UNIQUE INDEX address_primary ON address(account_uuid) WHERE kind='primary
 ```
 
 - *Run:* a second row, 31 bytes, a text of 32 characters and −1 are refused. A second primary address of one account is refused, an alias beside the primary one is taken.
-- **The migration to version 5 makes the table and no key.** No accepted text says who makes `dir_key`: SCR-088 has that "The vault holds `dir_key` in any case" (`088:76`), and T17d waits for "the store of `dir_key`" (`088:279`). **Proposed (O7):** `init` alone draws the 32 bytes, from the operating system's random source, and writes the row in its one transaction.
+- **The migration to version 5 makes the table and no key.** No accepted text says who makes `dir_key`: SCR-088 has that "The vault holds `dir_key` in any case" (`088:76`), and T17d waits for "the store of `dir_key`" (`088:279`). **`init` alone (O7)** draws the 32 bytes, from the operating system's random source, and writes the row in its one transaction.
 - **While the row is missing,** an invite, `Domain/set` and the Directory's writer end in a server failure (`serverFail`; for the writer an alert and no Directory), and nothing is written. It is never `invalidProperties` `["login"]`, which would look like a taken login. A caller without the right still gets `forbidden`. **No program makes a new key because it found none:** with another key every stored HMAC is wrong, and the edge would refuse all mail with `550`.
 - **The type for the writer:** `Routes` (a proposed name), made from a `SystemDb`: it gives `dir_key`, the active names and the rows, and raises `last_version`. One line, `names inkfold-tenancy Routes vault-core`; the CTO's with the other.
 - `last_version` is raised and on disk **before** a Directory with that version is sent (T17d).
@@ -203,11 +203,11 @@ Entry 8, `inviteMade`, already tells of a primary address, since the account's l
 
 ## Part a changes SCR-106 as follows
 
-SCR-106 (pull request 236, read at `725c8464`) is proposed, and refuses an account that has an address. With part a **every** invited account has one, so no invite could be withdrawn, used or unused. The CTO carries these changes into SCR-106 before he accepts it; its file is not edited here.
+SCR-106 is on `main` as proposed (pull request 236), and refuses an account that has an address. With part a **every** invited account has one, so no invite could be withdrawn, used or unused. The CTO carries these changes into SCR-106 before he accepts it; its file is not edited here.
 
 | Where | Now | With part a |
 |---|---|---|
-| Decision 6 | "An account with a row in `address` is refused whole: nothing of it is removed." and the rest of the point | "**The address goes with the account:** its one primary address, first of all rows. An account that has an address of another kind is refused whole, `forbidden` for that id alone, by a condition in the statement on `account` and not by the reference. No such account can come about: only a primary address is made for an account that is `invited`." |
+| Decision 6 | "An account with a row in `address` is refused whole: nothing of it is removed." and the rest of the point | "**The address goes with the account:** its one primary address, first of all rows. An account that has an address of another kind is refused whole, `forbidden` for that id alone, by a condition in every statement and not by the reference: nothing of it is deleted. No such account can come about: only a primary address is made for an account that is `invited`." |
 | "The guard" | the condition "that the account has no row in `address`" in each statement, and "Exactly one row of `invite` and one of `account` must go" | The four statements below. Exactly one row of `address`, one of `invite` and one of `account` must go; the number of device rows stays no condition |
 | "What it destroys" | "the account, its invite and every row of `device_index` of the account" | "the account, its primary address, its invite and every row of `device_index` of the account" |
 | "Why these three tables are all" | "An address is refused (decision 6)." | "four tables"; "The address goes first (decision 6)." |
@@ -226,17 +226,34 @@ SCR-106 (pull request 236, read at `725c8464`) is proposed, and refuses an accou
 ```sql
 DELETE FROM address WHERE account_uuid=?1 AND kind='primary'
   AND EXISTS(SELECT 1 FROM account AS a WHERE a.uuid=?1 AND a.state='invited')
-  AND EXISTS(SELECT 1 FROM invite AS i WHERE i.account_uuid=?1 AND i.used_at IS NOT NULL);
+  AND EXISTS(SELECT 1 FROM invite AS i WHERE i.account_uuid=?1 AND i.used_at IS NOT NULL)
+  AND NOT EXISTS(SELECT 1 FROM address AS d WHERE d.account_uuid=?1 AND d.kind<>'primary');
 DELETE FROM device_index WHERE account_uuid=?1
   AND EXISTS(SELECT 1 FROM account AS a WHERE a.uuid=?1 AND a.state='invited')
-  AND EXISTS(SELECT 1 FROM invite AS i WHERE i.account_uuid=?1 AND i.used_at IS NOT NULL);
+  AND EXISTS(SELECT 1 FROM invite AS i WHERE i.account_uuid=?1 AND i.used_at IS NOT NULL)
+  AND NOT EXISTS(SELECT 1 FROM address AS d WHERE d.account_uuid=?1 AND d.kind<>'primary');
 DELETE FROM invite WHERE account_uuid=?1 AND used_at IS NOT NULL
-  AND EXISTS(SELECT 1 FROM account AS a WHERE a.uuid=?1 AND a.state='invited');
+  AND EXISTS(SELECT 1 FROM account AS a WHERE a.uuid=?1 AND a.state='invited')
+  AND NOT EXISTS(SELECT 1 FROM address AS d WHERE d.account_uuid=?1 AND d.kind<>'primary');
 DELETE FROM account WHERE uuid=?1 AND state='invited'
   AND NOT EXISTS(SELECT 1 FROM address AS d WHERE d.account_uuid=?1);
 ```
 
-**The guard on the address row is the whole guard:** without `invited` or `used_at` in the first statement, an active member's address would be deleted, and only the count of the later rows would bring it back. **For an unused invite** the statement on `address` comes first in `remove_unused` and has the three conditions that the one on `invite` has there: `used_at` is empty, the account is `invited`, and no device has joined (*run* for the clean-up). When `destroy` calls it, the statement on `account` also has the last condition above, and the same three counts are asked for, so that an account with an alias is `forbidden` for its id alone. In the clean-up nothing more is needed, because no `invited` account has any other address; part c keeps that.
+**The guard is the conditions, and each of the first three statements has all three:** the account is `invited`, its invite is used, and it has no address of another kind. Without `invited` or `used_at` in the first one, an active member's address would be deleted.
+
+*Run,* each case without any rollback; the counts are those of `address`, `device_index`, `invite`, `account`:
+
+| Account | Counts | What is left |
+|---|---|---|
+| `invited`, used invite, one device; the same without a device | 1, 1, 1, 1; 1, 0, 1, 1 | nothing of it |
+| `invited`, used invite, with an alias beside the primary address, or an alias only | 0, 0, 0, 0 | all of it |
+| `active` (also with an alias), `suspended`, `offboarding`, `deleted`, each with its used invite | 0, 0, 0, 0 | all of it |
+| `invited`, unused invite; an id that nobody has | 0, 0, 0, 0 | all of it |
+| `invited`, used invite, no address | 0, 1, 1, 1 | nothing: here only the second line refuses |
+
+**The second line** is the count of the rows and the savepoint: if not exactly one row of `address`, of `invite` and of `account` went, the id is refused and its savepoint undoes the rest. **So an invited account that has no address, made before version 5, cannot be ended by this path;** with O7 no such account exists outside tests.
+
+**For an unused invite** the statement on `address` comes first in `remove_unused`. It and the one on `invite` ask that `used_at` is empty, that the account is `invited`, that no device has joined and that there is no address of another kind (*run* for the clean-up: an account with an alias stays whole and holds up nothing). When `destroy` calls it, the same counts are asked for. No `invited` account has another address in any case; part c keeps that.
 
 **Card T32c7** (pull request 228, read at `0771d336`) changes with it, there and not here:
 
@@ -246,7 +263,7 @@ DELETE FROM account WHERE uuid=?1 AND state='invited'
 - **Deliverable 2:** the conditions and the counts of the four statements; the paragraph that keeps the condition on `address` out of `remove_unused` goes.
 - **Deliverable 4:** the order is `address`, `device_index`, `invite`, `account`; `remove_owner` deletes the same four.
 - **Test 9:** as test 6 above, with the alias as the case that is refused, and other ids of the same call that go through. **Test 1** also compares the address of each target after a refusal. **Test 10:** the merged tests pass with the address among the rows.
-- **"Tests can fail":** the state and `used_at` left out of the statement on `address`, one at a time; `address` not first.
+- **"Tests can fail":** the state and `used_at` left out of the statement on `address`, one at a time; the condition on an address of another kind left out of each of the first three statements, one at a time (the test looks at the rows with the second line taken out, or that line hides the fault); the count check left out (an invited account without an address, put there by raw SQL, must stay whole); `address` not first.
 
 ## Tests that the build cards must carry
 
@@ -274,11 +291,11 @@ DELETE FROM account WHERE uuid=?1 AND state='invited'
 | T17d | A place for `dir_key` and the last version. It still waits for its own list, **the ruling on a clock that once stood far ahead among it** (`088:96`) |
 | T32c7 (pull request 228) | "Part a changes SCR-106 as follows". It comes after the new card in `inkfold-tenancy` |
 
-T47c (`create`), T24e, T12c4, T14c2 and T35's successor go on waiting: appendix. **No card is released by this text.**
+T47c (`create`), T24e, T12c4, T14c2 and T35's successor go on waiting: appendix. The two new cards get their ids from the CTO after the merge. **No card is released by this text.**
 
-## Ruled by the CTO on 2026-12-30, after the check
+## Ruled by the CTO on 2026-12-30
 
-Working readings until he accepts the request.
+O1 to O6 after the check, O7 to O9 after the delta check.
 
 | # | The texts | The ruling |
 |---|---|---|
@@ -287,40 +304,35 @@ Working readings until he accepts the request.
 | **O3** | Who adds a domain, and who sets it `active`. B5.10 (`SPEC:826`): "**Domains** go from `pending` to `active` once `doctor` passes", and `SPEC:790` lets an administrator do both. SCR-086: "An owner sets it, by an audited call". **On adding a domain no later accepted text narrows B5.10** | An owner for both. For `active` that is SCR-086. For adding it is this request's own proposal: whoever may add names fills the 20 places, and part a cannot take one away. *Judgment*, high |
 | **O4** | 7 `dkim` entries (`074:72`, for a test install; the code, for all) against 20 domains (`SPEC:62`, `088:38`) | 20 for the product, and the test keys' input keeps its own bound (decision 6). *Judgment*, high |
 | **O5** | The web login. `082:122` shows `"login":"alice"`, and a login is "Compared byte by byte" (`joining.rs`). A member who types a capital letter is unknown | The server goes on comparing bytes. **Clients lower the ASCII letters `A` to `Z` and nothing else, never by the platform's locale** (a Turkish `I` would become a letter outside ASCII): on the web page, where an invite is typed, and where `init` asks. A sentence in the card of each |
-| **O6** | `T12c4` is held "only when SCR-003 and SCR-004 are accepted" (`plan/tasks/T12.md`, OP-28), and without it no message is stored | From this request it needs two points, now in part f and **owed before T12c4**: the replies to refused content (T12, OP-8) and how the guard gets a whole message that the edge must not hold (T12, OP-7). The share of a network (T14, OP-11; finding R-27) is ruled away for the first test install: no shares until T14c2 |
-
-## Still open, for the CTO
-
-| # | The texts | Recommendation |
-|---|---|---|
-| **O7** | Who writes the first row of `directory`. No accepted text names the maker of `dir_key` (decision 5) | `init` alone (`Founding`): the first owner's address needs the key in the same transaction, and there is then one maker. A file of version 4 that already has an install gets no key and is made anew. No program on `main` can make such an install outside a test (*read*: only `Founding` writes `install`, and nothing calls it), so nothing is lost. *Not taken:* `vault-core` at its start, if the row is missing: it would hide a lost row. *Judgment*, high |
-| **O8** | **Who makes the vault's Directory key.** "`vault-core` holds the private half" (`088:116`), and the public half stands in the signed configuration. In a test install the key comes on standard input with T17d (`074:78`). For any other install no text says who makes it or where it rests, and decision 5 gives it no place | For the test install nothing more is needed. For a real one: `init` on the vault makes it and shows the public half in its first round, for the configuration; its rest is part of O-31. A request of its own, with T17d or O-31. *Judgment*, medium |
-| **O9** | **Staging for the first message.** Card T14, OP-14, gives it to SCR-001 and to this request. SCR-004, part a (pull request 240, proposed), O11: "T12c4b needs it", with two options: (a) a request of its own now, (b) one message at a time in memory for the first test install, which goes above B1.3 and against ADR-019 | None here: it is the CTO's, and is not ruled by this text. Appendix 1 has the row as open |
+| **O6** | `T12c4` is held "only when SCR-003 and SCR-004 are accepted" (`plan/tasks/T12.md`, OP-28), and without it no message is stored | From this request it needs two points, **owed before T12c4**: the replies to refused content (T12, OP-8) and how the guard gets a whole message that the edge must not hold (T12, OP-7). SCR-107 (proposed) answers both (O9). The share of a network (T14, OP-11; finding R-27) is ruled away for the first test install: no shares until T14c2 |
+| **O7** | Who writes the first row of `directory`. No accepted text names the maker of `dir_key` (decision 5) | `init` alone (`Founding`): the first owner's address needs the key in the same transaction, and there is then one maker. **The test harness makes its install through `Founding` too,** never by raw SQL. A file of version 4 that already has an install gets no key and is made anew. No program on `main` can make such an install outside a test (*read*: only `Founding` writes `install`, and nothing calls it), so nothing is lost. *Not taken:* `vault-core` at its start, if the row is missing: it would hide a lost row |
+| **O8** | **Who makes the vault's Directory key.** "`vault-core` holds the private half" (`088:116`), and the public half stands in the signed configuration. No text says who makes it or where it rests, and decision 5 gives it no place | **A test install:** it comes on standard input, with T17d (`074:78`). **A real install:** a request of its own, together with O-31, which is the CEO's before real mail. The natural maker is `init` on the vault, because the public half must be there before the owner signs the configuration |
+| **O9** | **Staging for the first message.** Card T14, OP-14, gives it to SCR-001 and to this request; SCR-004, part a (pull request 240, proposed), names it in O11 | A request of its own: **SCR-107** (pull request 244, proposed). It also answers T12, OP-7, OP-8 and the part of OP-24 on the end of a message |
 
 ## Is part a enough to receive?
 
 **No.** *Worked out.* Before the first message from outside is stored, these are needed beside it:
 
 1. **SCR-004, part b:** the KeyBundle and its pin at the edge. Pull request 240 does not propose it. Without it every address answers `451`.
-2. **The address parser** and its rules (T12, OP-10). T12c3a, which answers `RCPT`, "waits for the address parser" (`docs/plan.md`).
-3. **The replies** to refused content (T12, OP-8) and those that SCR-029 leaves to later cards (T12, OP-24).
-4. **How the guard gets a whole message** (T12, OP-7).
-5. **Staging,** or its stop-gap (O9).
+2. **The address parser** and its rules (T12, OP-10): card T12d (pull request 243). T12c3a, which answers `RCPT`, "waits for the address parser" (`docs/plan.md`).
+3. **The replies** to refused content (T12, OP-8) and those that SCR-029 leaves to later cards (T12, OP-24). SCR-107 has the first, and of the second those at the end of a message; the others stay open.
+4. **How the guard gets a whole message** (T12, OP-7): SCR-107.
+5. **Staging:** a request of its own, SCR-107 (pull request 244, proposed).
 6. **The ruling on a clock that once stood far ahead** (`088:96`), for T17d.
-7. **Who makes the vault's Directory key** (O8). No text says it; for a test install it comes on standard input.
-8. **O1,** in SCR-086's words.
+7. **Who makes the vault's Directory key** (O8): for a test install it comes on standard input; for a real one a request is owed.
+8. **O1:** SCR-086's words, changed by rows 14 and 15.
 
 The build cards that wait for these, and the DKIM and DNS steps, are not listed again.
 
 ## To tell the CEO
 
-Not told and not asked yet. In plain words:
+**Told to him on 2026-12-30,** in the CTO's status, in plain words:
 
 1. The server at home will keep each member's main address as readable text, in its shared database and in backups, and administrators see it in the list of accounts.
 2. Anyone who knows a member's address can keep that member out of the **web page**. The apps are not touched, and the page is off until the member switches it on.
 3. No call changes a login today. One can be added later.
 
-**One question,** in place of the one that SCR-106 has put to him: may INV-11 gain this sentence? "An administrator may also end an account whose invite was used and that was never activated, with its devices, its invite and its address. Nothing of it is read."
+**One question, asked and open,** in place of the one that SCR-106 has put to him: may INV-11 gain this sentence? "An administrator may also end an account whose invite was used and that was never activated, with its devices, its invite and its address. Nothing of it is read."
 
 ## Not decided here: the CEO's, or another request's
 
@@ -351,16 +363,16 @@ No Rust was built or run. The SQL ran in the system's `sqlite3` tool and in Pyth
 | `Address/get`, `Address/set`; an address for an account that exists; a domain that ends | `073:27`; SPEC B5.10 | an administrator's call | only if one person needs both domains | c |
 | A member makes or revives an alias | `061:34`, `061:573`; T32 (T32c4), T47 (T47c), `plan/status/T32c3.md` | T47c `create` | no | d |
 | Successor and auto-reply at an offboarding; what the edge is told | `073:113`; T35a; `098:358` | T35's rest | no | e |
-| **The address parser** and its rules: `+tag`, letters outside ASCII, a cap on unknown recipients in one session | T12 OP-10; SCR-004, part a (pull request 240); `docs/plan.md`, T12c3a | T12c3a, so every `RCPT` | **yes** | f, first |
-| **The replies to refused content** | T12 OP-8; SCR-004, part a | T12c4 | **yes** | f, first |
-| **The replies that SCR-029 leaves to later cards:** a failure of the store, an expired Directory, a path outside ASCII | T12 OP-24; SCR-004, part a | T12c3, T12c4 | **yes** | f, first |
-| **How the guard gets a whole message** | T12 OP-7 ("needs an SCR") | T12c4 | **yes** | f, first |
+| **The address parser** and its rules: `+tag`, letters outside ASCII, a cap on unknown recipients in one session | T12 OP-10; SCR-004, part a (pull request 240); `docs/plan.md`, T12c3a | T12c3a, so every `RCPT` | **yes** | card T12d (pull request 243) |
+| **The replies to refused content** | T12 OP-8; SCR-004, part a | T12c4 | **yes** | SCR-107 (proposed) |
+| **The replies that SCR-029 leaves to later cards:** a failure of the store, an expired Directory, a path outside ASCII | T12 OP-24; SCR-004, part a | T12c3, T12c4 | **yes** | SCR-107 for the end of a message; the others f, first |
+| **How the guard gets a whole message** | T12 OP-7 ("needs an SCR") | T12c4 | **yes** | SCR-107 (proposed) |
 | The caps: a message against its network's share; how a recipient is counted | T14 OP-11; X-43, X-61; ADR-008, ADR-019 | T14c2 | no: ruled away for the first test install (O6) | f |
 | "Mailbox full" and the 14 days while the vault is away | X-44, X-62; ADR-016; `030:74` | T14c2 | no | f |
 | The table of answers at `RCPT` | X-53; T12 OP-6; ADR-016, point 11 | T12c | no | f |
 | Ten minutes for `DATA`: whole or for each wait; a lowest rate | X-66; T12 OP-3; `029:404` | nothing: T12a is built | no | f |
 | IPv6 by /48 | T12 OP-16 | nothing | no | f |
-| Staging on the edge | T14 OP-14; T12 OP-7, OP-28; SCR-004, part a, O11 | T12c4b | **open (O9):** yes, unless O11's option (b) is ruled | f, or a request of its own |
+| Staging on the edge | T14 OP-14; T12 OP-7, OP-28; SCR-004, part a, O11 | T12c4b | **yes** | a request of its own: SCR-107 (pull request 244, proposed) |
 | Text that a new B5.1 must carry over | `012:44`, `014:194`, `029:383`, `049:629`; T33 OP-4; T11 OP-7 (feedback goes) | nothing | no | f |
 | 16 days and 5 minutes for a Directory | `088:108`; X-63 | real mail | no: in force for test installs | g |
 | The release inside a grant | X-55; ADR-013, "Open", point 1 | grants | no | g, with SCR-004 |
@@ -378,7 +390,15 @@ SCR-089 leaves nothing to SCR-003. It gives the seal; a domain appears in it now
 | **c** | An owner gives an existing account a further address, in either domain; an address for several members; `Address/get`; `disabled` for a domain, whose row is never deleted; no address for an account that is still `invited` | Which addresses an administrator may see (INV-11) | wanted if one person uses both domains |
 | **d** | A member's own aliases: make and revive | **The CEO:** it would be a sixth case of a member's own write to `system.db`. ADR-013 (proposed) or a smaller rule | no |
 | **e** | Offboarding: a successor, an auto-reply, what the edge hears | c; SCR-004's frames for a stop | no |
-| **f** | The receive path of B5.1, for which `scr/README.md` reserved the number | First, and owed before T12c3a and T12c4: the address parser (T12, OP-10) and the replies (OP-8, OP-24), and the whole message for the guard (OP-7). The rest: X-43, X-44, X-53, X-61, X-62 | **the first four points: yes.** The rest: no |
+| **f** | The receive path of B5.1, for which `scr/README.md` reserved the number | First, and owed before T12c3a: the replies of OP-24 that SCR-107 does not have. The parser is T12d's; staging, OP-7 and OP-8 are SCR-107's. The rest: X-43, X-44, X-53, X-61, X-62 | **the first point: yes.** The rest: no |
 | **g** | Before real mail: the Directory's life, a new `dir_key`, catch-all and sender filters | The CEO on P8 and the catch-all; ADR-013; SCR-004 | before real mail, not before the test |
 
 `b` and `c` do not depend on each other.
+
+---
+
+## Row for `docs/company/decisions.md`
+
+| Date | Decision | Who | Why | Rejected alternative | Dissent |
+|---|---|---|---|---|---|
+| 2026-12-30 | **SCR-003, part a, accepted, for building with disposable test keys and for test installs only.** A login is the account's full primary address. `init` makes the first domains, the first owner's address and `dir_key`; an owner adds a domain and sets it `active` with `Domain/set`; an invite makes its account's address, which goes with an account that was never active. `system.db` version 5. The limit is 20 domains, also in the signed configuration. A domain becomes `active` before the two mail tests of SCR-086, not after them. **The sentence for INV-11 is the CEO's and open; T32c7 waits for it.** | CTO, under the CEO's delegation | Nothing could make a domain or an address, so no mail could arrive. The same name in two domains must not collide, and no method changes a login. | A free login name; the HMAC as the login; host commands only; 7 domains. | The vault keeps primary addresses as text, and whoever knows an address can hold that member's web login shut for a time; the CEO was told both on 2026-12-30. No way back from `active` yet. Not reviewed by a cryptographer. |

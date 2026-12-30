@@ -843,7 +843,8 @@ fn two_writes_have_two_marks_and_a_number_is_not_given_twice() {
 fn a_record_that_cannot_be_read_is_not_overwritten() {
     let store = MemoryStore::default();
     run(async { store.hold().await.unwrap().replace(b"{\"later\":1}").await }).unwrap();
-    assert_eq!(run(begin(&store, &[Reread::Key])), Err(StoreFailed));
+    let failed = Err(NotBegun::Store(StoreFailed));
+    assert_eq!(run(begin(&store, &[Reread::Key])), failed);
     assert_eq!(
         run(store.read()).unwrap().unwrap().as_slice(),
         b"{\"later\":1}"
@@ -964,4 +965,103 @@ fn a_repeat_of_a_read_still_corrects_its_clock() {
     ))
     .unwrap();
     assert!(vault.seen.borrow().len() > 1);
+}
+
+/// A problem-details body may be a gateway's, not the vault's.
+#[test]
+fn a_502_or_a_504_with_a_readable_body_does_not_settle_a_write() {
+    let blank = br#"{"type":"about:blank","title":"Bad Gateway","status":502}"#;
+    let fail = br#"{"type":"urn:ietf:params:jmap:error:serverFail","status":504}"#;
+    for (status, body) in [502, 504]
+        .into_iter()
+        .flat_map(|status| [(status, &blank[..]), (status, &fail[..])])
+    {
+        let vault = vault();
+        vault.plans([Next::Give(response(status, vec![], body))]);
+        let store = MemoryStore::default();
+        let mut request = ApiRequest::default();
+        request.add(mailbox_set("s2")).unwrap();
+        let sent = run(send(&exchange(&vault), &store, TOKEN, &request, None));
+        assert!(matches!(sent, Ok(Sent::NotKnown(_))), "{status}");
+        assert_eq!(open_marks(&store).len(), 1, "{status}");
+    }
+}
+
+#[test]
+fn a_server_fail_of_a_call_ends_the_mark() {
+    let vault = vault();
+    let body = answer(r#"["error",{"type":"serverFail"},"c0"]"#);
+    vault.plans([Next::Give(response(200, vec![], &body))]);
+    let store = MemoryStore::default();
+    let mut request = ApiRequest::default();
+    let call = request.add(mailbox_set("s2")).unwrap();
+    let sent = run(send(&exchange(&vault), &store, TOKEN, &request, None));
+    let Ok(Sent::Answered(mut answers)) = sent else {
+        panic!("answered");
+    };
+    let got = answers.take(&call).unwrap();
+    assert_eq!(got.err(), Some(MethodErrorType::ServerFail));
+    // A mark was written, and is gone.
+    assert!(run(store.read()).unwrap().is_some());
+    assert_eq!(open_marks(&store).len(), 0);
+}
+
+/// Only a damaged record has the last number.
+#[test]
+fn a_record_with_no_number_left_is_refused_and_kept() {
+    let store = MemoryStore::default();
+    let damaged = br#"{"next":18446744073709551615,"writes":[]}"#;
+    run(async { store.hold().await.unwrap().replace(damaged).await }).unwrap();
+    let failed = Err(NotBegun::Store(StoreFailed));
+    assert_eq!(run(begin(&store, &[Reread::Key])), failed);
+    assert_eq!(run(store.read()).unwrap().unwrap().as_slice(), damaged);
+}
+
+/// A record of `marks` writes, put in the store as `change` writes it, and whether its reader takes it.
+fn filled(store: &MemoryStore, marks: u64) -> bool {
+    let writes = (0..marks)
+        .map(|mark| Pending {
+            mark: Mark(mark),
+            reread: vec![Reread::Key],
+        })
+        .collect();
+    let next = marks;
+    let bytes = Zeroizing::new(write(&Record { next, writes }).unwrap());
+    let takes = parse(Some(bytes.clone())).is_ok();
+    run(async { store.hold().await.unwrap().replace(&bytes).await }).unwrap();
+    takes
+}
+
+#[test]
+fn the_record_is_never_written_larger_than_its_reader_takes() {
+    let store = MemoryStore::default();
+    // The most marks of one type that the reader takes.
+    let (mut most, mut over) = (0, 65_536);
+    while over - most > 1 {
+        let half = u64::midpoint(most, over);
+        if filled(&store, half) {
+            most = half;
+        } else {
+            over = half;
+        }
+    }
+    assert!(filled(&store, most - 1));
+    // At the limit: the last one that fits is written, and read.
+    let last = run(begin(&store, &[Reread::Key])).unwrap();
+    assert_eq!(open_marks(&store).len() as u64, most);
+
+    // One over: nothing is written and nothing leaves.
+    let vault = vault();
+    let before = run(store.read()).unwrap();
+    let mut request = ApiRequest::default();
+    request.add(mailbox_set("s2")).unwrap();
+    let sent = run(send(&exchange(&vault), &store, TOKEN, &request, None));
+    assert_eq!(sent.err(), Some(NotBegun::RecordFull));
+    assert!(vault.seen.borrow().is_empty());
+    assert_eq!(run(store.read()).unwrap(), before);
+
+    // The way back.
+    run(end(&store, last)).unwrap();
+    assert_eq!(open_marks(&store).len() as u64, most - 1);
+    run(begin(&store, &[Reread::Key])).unwrap();
 }

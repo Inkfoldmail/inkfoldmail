@@ -106,16 +106,21 @@ fn parse(bytes: Option<Zeroizing<Vec<u8>>>) -> Result<Record, StoreFailed> {
     read(&bytes, &mut budget).map_err(|_| StoreFailed)
 }
 
-/// Reads the record under the hold, changes it and replaces it.
+/// Reads the record under the hold, changes it and replaces it. A record that [`parse`] would not take is not
+/// written: [`NotBegun::RecordFull`].
 async fn change<S: Store, T>(
     store: &S,
-    edit: impl FnOnce(&mut Record) -> T,
-) -> Result<T, StoreFailed> {
-    let mut hold = store.hold().await?;
-    let mut record = parse(store.read().await?)?;
-    let out = edit(&mut record);
-    let bytes = Zeroizing::new(write(&record).map_err(|_| StoreFailed)?);
-    hold.replace(&bytes).await?;
+    edit: impl FnOnce(&mut Record) -> Result<T, StoreFailed>,
+) -> Result<T, NotBegun> {
+    let failed = NotBegun::Store;
+    let mut hold = store.hold().await.map_err(failed)?;
+    let mut record = parse(store.read().await.map_err(failed)?).map_err(failed)?;
+    let out = edit(&mut record).map_err(failed)?;
+    let bytes = write(&record).map_err(|_| failed(StoreFailed))?;
+    let bytes = Zeroizing::new(bytes);
+    let mut budget = RECORD;
+    read::<Record>(&bytes, &mut budget).map_err(|_| NotBegun::RecordFull)?;
+    hold.replace(&bytes).await.map_err(failed)?;
     Ok(out)
 }
 
@@ -141,17 +146,20 @@ pub async fn under_way<S: Store>(store: &S) -> Result<Vec<(Mark, Vec<Reread>)>, 
 pub async fn end<S: Store>(store: &S, mark: Mark) -> Result<(), StoreFailed> {
     change(store, |record| {
         record.writes.retain(|pending| pending.mark != mark);
+        Ok(())
     })
     .await
+    // Never `RecordFull`: it only takes out of a record that was read.
+    .map_err(|_| StoreFailed)
 }
 
-async fn begin<S: Store>(store: &S, reread: &[Reread]) -> Result<Mark, StoreFailed> {
+async fn begin<S: Store>(store: &S, reread: &[Reread]) -> Result<Mark, NotBegun> {
     change(store, |record| {
         let mark = Mark(record.next);
-        record.next += 1;
+        record.next = record.next.checked_add(1).ok_or(StoreFailed)?;
         let reread = reread.to_vec();
         record.writes.push(Pending { mark, reread });
-        mark
+        Ok(mark)
     })
     .await
 }
@@ -555,7 +563,7 @@ pub enum Sent {
         /// The `Date` of the answer.
         date: Option<u64>,
     },
-    /// No answer, or `500` (R11). For a request that writes, also a refusal without a readable name.
+    /// No answer, or `500` (R11). For a request that writes, also `502`, `504` and a refusal without a readable name.
     NotKnown(Lost),
     /// An answer that cannot be taken for one.
     Fault(Lost),
@@ -567,6 +575,8 @@ pub enum NotBegun {
     Proof(NotSent),
     /// The mark could not be kept.
     Store(StoreFailed),
+    /// The record has no room for one more mark: [`end`] the writes of [`under_way`] once their changes are read.
+    RecordFull,
     /// `repeat_of` is of a request that writes something else.
     NotARepeat,
 }
@@ -594,7 +604,7 @@ pub async fn send<T: Transport, K: DeviceKey, C: Clock, S: Store>(
     let mark = match repeat_of.and_then(|lost| lost.mark) {
         Some(mark) => Some(mark),
         None if types.is_empty() => None,
-        None => Some(begin(store, &types).await.map_err(NotBegun::Store)?),
+        None => Some(begin(store, &types).await?),
     };
     let body = request.body();
     let call = Call {
@@ -618,7 +628,9 @@ pub async fn send<T: Transport, K: DeviceKey, C: Clock, S: Store>(
             }
         }
         // A gateway between us and the vault may have answered after the vault had run it.
-        Ok(Outcome::Refused(refusal)) if writes && refusal.name == Name::None => {
+        Ok(Outcome::Refused(refusal))
+            if writes && (refusal.name == Name::None || matches!(refusal.status, 502 | 504)) =>
+        {
             (Ok(Sent::NotKnown(lost(types))), false)
         }
         Ok(Outcome::Refused(refusal)) => (Ok(Sent::Refused(refusal)), settled),

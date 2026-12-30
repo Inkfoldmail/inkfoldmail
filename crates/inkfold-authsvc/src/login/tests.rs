@@ -1,7 +1,10 @@
 //! Task card T22d1: the open login, the password change and the backoff, against a real OPAQUE client.
 
+use std::collections::BTreeMap;
 use std::fmt::Debug;
+use std::fs;
 use std::marker::PhantomData;
+use std::path::Path;
 
 use inkfold_wire::{AccountId, DeviceId};
 use opaque_ke::argon2::Argon2;
@@ -534,6 +537,331 @@ proptest! {
             }
         }
     }
+}
+
+// --- The budget of the account (SCR-103) ---
+
+const OTHER_ACCOUNT: AccountId = AccountId([9; 16]);
+
+impl Vault {
+    fn register(&mut self, account: AccountId, now: u64) -> Result<(), Refusal> {
+        let request = FastChange::new(b"guess").request;
+        self.logins
+            .register_start(&self.setup, account, &request, now)
+            .map(|_| ())
+    }
+
+    /// Exactly this many starts are left to the account. It has none afterwards.
+    #[track_caller]
+    fn has_left(&mut self, account: AccountId, tries: usize, now: u64) {
+        for _ in 0..tries {
+            assert_eq!(self.register(account, now), Ok(()));
+        }
+        assert_eq!(self.register(account, now), wait(450));
+    }
+}
+
+#[test]
+fn every_kind_of_start_and_every_device_takes_from_one_budget() {
+    let mut vault = Vault::new();
+    vault.guess(PHONE, 0).unwrap();
+    vault.password_guess(LAPTOP, 0).unwrap();
+    vault.has_left(ACCOUNT, 20, 0);
+    vault.has_left(OTHER_ACCOUNT, 22, 0);
+    assert_eq!(vault.guess(DeviceId([4; 16]), 0), wait(450));
+}
+
+#[test]
+fn one_try_comes_back_every_450_s_and_never_more_than_22() {
+    let mut vault = Vault::new();
+    vault.has_left(ACCOUNT, 22, 0);
+    assert_eq!(vault.register(ACCOUNT, 449), wait(1));
+    vault.has_left(ACCOUNT, 1, 450);
+    // Half a try is not lost: it began at 450 s.
+    vault.has_left(ACCOUNT, 2, 450 + 900);
+    let full = 1_350 + 9_900;
+    vault.has_left(ACCOUNT, 22, full);
+    vault.has_left(ACCOUNT, 21, full + 9_899 - 449);
+    vault.has_left(ACCOUNT, 22, full + 1_000_000);
+}
+
+/// SCR-103, section 3: 213 on the first day and 192 on each later one.
+#[test]
+fn an_account_has_213_tries_on_its_first_day_and_192_on_each_later_one() {
+    let mut vault = Vault::new();
+    let mut now = 0;
+    let days = [1, 2, 3].map(|day| {
+        let mut tries = 0;
+        while now < day * 86_400 {
+            match vault.register(ACCOUNT, now) {
+                Ok(()) if tries < 300 => tries += 1,
+                Err(Refusal::Wait(seconds)) => now += seconds,
+                other => panic!("{other:?}"),
+            }
+        }
+        tries
+    });
+    assert_eq!(days, [213, 192, 192]);
+}
+
+#[test]
+fn neither_a_login_nor_a_new_password_nor_a_device_that_is_gone_gives_a_try_back() {
+    let mut vault = Vault::new();
+    let ke3 = vault.open(PHONE, PASSWORD, 0);
+    assert_eq!(vault.finish(PHONE, &ke3, 0), Ok(()));
+    vault.change_password(PHONE, 0);
+    vault.logins.forget(PHONE);
+    vault.has_left(ACCOUNT, 20, 0);
+}
+
+#[test]
+fn a_start_that_is_refused_takes_no_try() {
+    let mut vault = Vault::new();
+    vault.guess(PHONE, 0).unwrap();
+    for _ in 0..30 {
+        assert_eq!(vault.guess(PHONE, 0), wait(1));
+        assert_eq!(vault.password_guess(PHONE, 0), wait(1));
+        let malformed = [
+            vault.start(LAPTOP, &[MALFORMED; 96], 0).err(),
+            vault.password_start(LAPTOP, &[MALFORMED; 32], 0).err(),
+            vault
+                .logins
+                .register_start(&vault.setup, ACCOUNT, &[MALFORMED; 32], 0)
+                .err(),
+        ];
+        assert_eq!(malformed, [Some(Refusal::Malformed); 3]);
+    }
+    vault.has_left(ACCOUNT, 21, 0);
+    // Nor does one that finds the budget empty make the wait longer.
+    assert_eq!(vault.register(ACCOUNT, 449), wait(1));
+    // Nothing is kept for an account that never got an answer.
+    let malformed = &[MALFORMED; 32];
+    let setup = &vault.setup;
+    let refused = vault
+        .logins
+        .register_start(setup, OTHER_ACCOUNT, malformed, 0);
+    assert_eq!(refused, Err(Refusal::Malformed));
+    assert!(vault.logins.budgets.keys().eq(&[ACCOUNT]));
+}
+
+#[test]
+fn if_both_limits_refuse_the_longer_time_is_answered() {
+    let mut vault = Vault::new();
+    vault.guess(PHONE, 0).unwrap();
+    vault.has_left(ACCOUNT, 21, 0);
+    assert_eq!(vault.guess(PHONE, 0), wait(450));
+
+    let mut vault = Vault::new();
+    for now in &FREE_AT[..11] {
+        vault.guess(PHONE, *now).unwrap();
+    }
+    // Two of the eleven are back, and the next one comes at 1,350 s.
+    for _ in 0..13 {
+        assert_eq!(vault.register(ACCOUNT, 1_023), Ok(()));
+    }
+    assert_eq!(vault.register(ACCOUNT, 1_023), wait(327));
+    assert_eq!(vault.guess(PHONE, 1_023), wait(900));
+}
+
+#[test]
+fn a_clock_that_runs_back_never_makes_the_budget_say_more_than_450_s() {
+    let mut vault = Vault::new();
+    vault.has_left(ACCOUNT, 22, 100_000);
+    assert_eq!(vault.register(ACCOUNT, 0), wait(450));
+}
+
+/// The ruling of 2026-12-29 still holds: the member's other device is not kept out.
+#[test]
+fn one_device_that_tries_for_seven_days_keeps_no_other_device_from_logging_in() {
+    let mut vault = Vault::new();
+    let mut thief = 0;
+    for hour in 1..=7 * 24 {
+        let now = hour * 3_600;
+        while thief <= now {
+            match vault.guess(PHONE, thief) {
+                Ok(()) => {}
+                Err(Refusal::Wait(seconds)) => thief += seconds,
+                other => panic!("{other:?}"),
+            }
+        }
+        let ke3 = vault.open(LAPTOP, PASSWORD, now);
+        assert_eq!(vault.finish(LAPTOP, &ke3, now), Ok(()), "hour {hour}");
+    }
+}
+
+// --- The two maps ---
+
+fn number(number: usize) -> [u8; 16] {
+    (u128::MAX - number as u128).to_be_bytes()
+}
+
+fn seen(last_start: u64) -> super::Device {
+    super::Device {
+        starts: 1,
+        last_start,
+        open: None,
+    }
+}
+
+#[test]
+fn a_device_is_forgotten_9900_s_after_its_last_start_and_a_budget_when_it_is_full() {
+    let mut vault = Vault::new();
+    vault.open(PHONE, PASSWORD, 0);
+    vault.guess(PHONE, 1).unwrap();
+    // A login that succeeds leaves the entry, and does not make it live longer.
+    let ke3 = vault.open(LAPTOP, PASSWORD, 1);
+    vault.finish(LAPTOP, &ke3, 2).unwrap();
+    let budgets = |vault: &Vault| vault.logins.budgets.len();
+
+    // Three tries are missing, the first since 0 s.
+    vault.register(OTHER_ACCOUNT, 1_349).unwrap();
+    assert_eq!(budgets(&vault), 2);
+    vault.register(OTHER_ACCOUNT, 1_350).unwrap();
+    assert_eq!(budgets(&vault), 1);
+
+    vault.register(OTHER_ACCOUNT, 9_900).unwrap();
+    assert!(vault.logins.remembers(PHONE) && vault.logins.remembers(LAPTOP));
+    assert_eq!(vault.logins.devices[&PHONE].starts, 2);
+    vault.register(OTHER_ACCOUNT, 9_901).unwrap();
+    assert!(vault.logins.devices.is_empty());
+    // Its count is gone with it.
+    vault.guess(PHONE, 9_901).unwrap();
+    assert_eq!(vault.guess(PHONE, 9_901), wait(1));
+}
+
+#[test]
+fn at_the_ceiling_a_new_device_waits_for_the_next_entry_that_goes() {
+    let mut vault = Vault::new();
+    vault.logins.devices.insert(PHONE, seen(100));
+    let others = (1..16_384).map(|n| (DeviceId(number(n)), seen(200)));
+    vault.logins.devices.extend(others);
+    assert_eq!(vault.guess(LAPTOP, 300), Err(Refusal::Full(900)));
+    assert_eq!(vault.password_guess(LAPTOP, 9_990), Err(Refusal::Full(10)));
+    assert_eq!(vault.guess(LAPTOP, 9_999), Err(Refusal::Full(1)));
+    assert_eq!(vault.logins.devices.len(), 16_384);
+    // One without a device needs no entry here, and one with an entry is served, with its count.
+    assert_eq!(vault.register(ACCOUNT, 9_999), Ok(()));
+    let known = DeviceId(number(1));
+    assert_eq!(vault.guess(known, 9_999), Ok(()));
+    assert_eq!(vault.guess(known, 9_999), wait(2));
+
+    assert_eq!(vault.guess(LAPTOP, 10_000), Ok(()));
+    assert_eq!(vault.guess(PHONE, 10_000), Err(Refusal::Full(100)));
+}
+
+#[test]
+fn at_the_ceiling_a_new_account_waits_for_the_next_budget_that_is_full() {
+    let mut vault = Vault::new();
+    vault.logins.budgets.insert(OTHER_ACCOUNT, 1_000);
+    let others = (1..4_096).map(|n| (AccountId(number(n)), 1_100));
+    vault.logins.budgets.extend(others);
+    assert_eq!(vault.guess(PHONE, 0), Err(Refusal::Full(900)));
+    assert_eq!(vault.register(ACCOUNT, 999), Err(Refusal::Full(1)));
+    assert_eq!(vault.register(OTHER_ACCOUNT, 100), Ok(()));
+    assert_eq!(vault.logins.budgets.len(), 4_096);
+    // Nothing is kept for a device whose start was refused.
+    assert!(vault.logins.devices.is_empty());
+    assert_eq!(vault.register(ACCOUNT, 1_100), Ok(()));
+}
+
+/// The wait would be there without the ceiling too, so it is a member's wait. The longer time is answered.
+#[test]
+fn a_wait_beside_a_full_map_is_a_wait() {
+    for (next_goes, answered) in [(500, 500), (3, 8)] {
+        let mut vault = Vault::new();
+        let four_starts = super::Device {
+            starts: 4,
+            ..seen(0)
+        };
+        vault.logins.devices.insert(PHONE, four_starts);
+        let others = (0..4_096).map(|n| (AccountId(number(n)), next_goes));
+        vault.logins.budgets.extend(others);
+        assert_eq!(vault.guess(PHONE, 0), wait(answered));
+    }
+    // Two full maps: there is room when the later one has some.
+    let mut vault = Vault::new();
+    let devices = (0..16_384).map(|n| (DeviceId(number(n)), seen(0)));
+    vault.logins.devices.extend(devices);
+    let budgets = (0..4_096).map(|n| (AccountId(number(n)), 9_900));
+    vault.logins.budgets.extend(budgets);
+    assert_eq!(vault.guess(PHONE, 9_800), Err(Refusal::Full(100)));
+}
+
+/// `plan/status/T22d7.md` chooses the ceilings from these. On a 64-bit machine, without what the maps and the
+/// allocator add.
+#[cfg(target_pointer_width = "64")]
+#[test]
+fn the_bytes_of_an_entry_are_those_of_the_status_file() {
+    let device = size_of::<(DeviceId, super::Device)>();
+    assert_eq!((device, size_of::<Open>()), (40, 192));
+    assert_eq!(size_of::<(AccountId, u64)>(), 24);
+}
+
+/// Every line of the product that names a call which evaluates the password function, by file. **If this fails, somebody
+/// evaluates it at a new place.** That has to go through `Logins::evaluate`, which counts (SCR-103); then change the
+/// number here. `login_start` is also the name of rules and questions that do not evaluate, and they are counted too.
+#[test]
+fn nothing_in_the_product_evaluates_the_password_function_without_the_count() {
+    fn read(directory: &Path, found: &mut BTreeMap<(String, &'static str), usize>) {
+        const NAMES: [&str; 5] = [
+            "registration_start",
+            "login_start",
+            "opaque_ke",
+            "ServerLogin::start",
+            "ServerRegistration::<Suite>::start",
+        ];
+        for entry in fs::read_dir(directory).unwrap() {
+            let path = entry.unwrap().path();
+            // The tests lie in `tests.rs` and `tests/`.
+            if path.file_stem().unwrap() == "tests" {
+                continue;
+            }
+            if path.is_dir() {
+                read(&path, found);
+            } else if path.extension().is_some_and(|end| end == "rs") {
+                let text = fs::read_to_string(&path).unwrap();
+                let code = text.lines().filter(|line| !line.trim().starts_with("//"));
+                for line in code {
+                    for name in NAMES.iter().filter(|name| line.contains(**name)) {
+                        let file = path.file_name().unwrap().to_str().unwrap();
+                        *found.entry((file.into(), *name)).or_default() += 1;
+                    }
+                }
+            }
+        }
+    }
+    let crates = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let mut found = BTreeMap::new();
+    for entry in fs::read_dir(crates).unwrap() {
+        let source = entry.unwrap().path().join("src");
+        if source.is_dir() {
+            read(&source, &mut found);
+        }
+    }
+    let found: Vec<_> = found
+        .iter()
+        .map(|((file, name), lines)| (file.as_str(), *name, *lines))
+        .collect();
+    assert_eq!(
+        found,
+        [
+            // The question, and what asks the budget for it. Neither evaluates by itself.
+            ("answers.rs", "login_start", 3),
+            // What `vault-core` asks over the socket.
+            ("gate.rs", "login_start", 3),
+            ("guesses.rs", "login_start", 2),
+            // The rule, and three calls inside `evaluate`, of which one evaluates.
+            ("login.rs", "login_start", 4),
+            // One call inside `evaluate`.
+            ("login.rs", "registration_start", 1),
+            // The two functions, and nothing else that reaches the library.
+            ("opaque.rs", "ServerLogin::start", 1),
+            ("opaque.rs", "ServerRegistration::<Suite>::start", 1),
+            ("opaque.rs", "login_start", 1),
+            ("opaque.rs", "opaque_ke", 5),
+            ("opaque.rs", "registration_start", 1),
+        ]
+    );
 }
 
 // --- The password change ---

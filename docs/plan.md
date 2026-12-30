@@ -194,7 +194,7 @@ card's own branch and arrives here when that card merges.
 | [T26c2](../plan/tasks/T26.md) | push: the vault around it (outline) | none | none | waits for T26a, T26b, T26c1, T17, T18b2 and T20d3 |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
-| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; waits for T01h |
+| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | built, in review |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | none | none | waits for T27c1 and T01h |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | merged (183) |
@@ -227,7 +227,7 @@ card's own branch and arrives here when that card merges.
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b (the CEO said yes to question B on 2026-12-29) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
 | [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | `243-t37a` | 193 | in review; the bytes of `sealed` are not in it and wait for a sentence in an SCR ([status](../plan/status/T37a.md)) |
-| [T37c](../plan/tasks/T37.md) | the link in memory | none | none | waits for SCR-071 |
+| [T37c](../plan/tasks/T37.md) | the link in memory | `279-t37c` | 205 | in review ([status](../plan/status/T37c.md)) |
 | [T37d](../plan/tasks/T37.md) | callers without a device | none | none | waits for SCR-070; its wiring for T22d4 |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | waits for T37d, T02h, T22d6, T32c5 and T16c4 (pull request 126) |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e and T37c |

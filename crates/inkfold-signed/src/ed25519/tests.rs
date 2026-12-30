@@ -124,10 +124,35 @@ fn a_key_of_small_order_is_refused_though_the_equation_holds() {
     let key = VerifyingKey::from_bytes(&public).unwrap();
     let loose = ed25519_dalek::Verifier::verify(&key, message, &Signature::from_bytes(&signature));
     assert!(loose.is_ok());
+    assert!(!usable(&public));
     assert_eq!(
         verify(KEYBUNDLE, &public, message, &signature),
         Err(Refusal::NotSigned)
     );
+}
+
+/// The points of order 1, 2 and 4 with the simplest bytes, and a number that belongs to no point.
+#[test]
+fn a_key_that_is_no_point_or_has_small_order_cannot_be_used() {
+    let mut neutral = [0; 32];
+    neutral[0] = 1;
+    let mut order_2 = [0xff; 32];
+    (order_2[0], order_2[31]) = (0xec, 0x7f);
+    let mut no_point = [0; 32];
+    no_point[0] = 2;
+    assert!(VerifyingKey::from_bytes(&no_point).is_err());
+    for small in [neutral, order_2, [0; 32]] {
+        assert!(VerifyingKey::from_bytes(&small).is_ok());
+        assert!(!usable(&small), "{small:?}");
+    }
+    assert!(!usable(&no_point));
+}
+
+#[test]
+fn the_published_keys_can_be_used() {
+    for v in vectors() {
+        assert!(usable(&v.public), "{}", v.name);
+    }
 }
 
 #[test]

@@ -1,5 +1,15 @@
 #![forbid(unsafe_code)]
-//! Signed configuration (spec B4). Until its task card it has only the guard on the feature `test-install` (SCR-074).
+//! Signed configuration (spec B4, SCR-033): [`load`] checks a file and gives what it says, and touches no file, clock,
+//! network or log. The files themselves are card T27c2's. Also the guard on the feature `test-install` (SCR-074).
+//!
+//! Not reviewed by a cryptographer. For disposable test keys only.
+
+mod load;
+mod reader;
+
+#[cfg(feature = "fuzzing")]
+pub use load::parse_unsigned;
+pub use load::{Error, Verified, load};
 
 #[cfg(all(feature = "test-install", not(debug_assertions)))]
 compile_error!("SCR-074: the feature test-install must not be in a release");

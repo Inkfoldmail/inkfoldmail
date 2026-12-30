@@ -306,7 +306,7 @@ fn read_record(
         });
     }
     Ok(Some(Record::Journal {
-        journal,
+        journal: Box::new(journal),
         synced: torn > 0,
     }))
 }

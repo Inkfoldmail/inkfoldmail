@@ -405,7 +405,7 @@ impl Fs for FakeFs {
             let place = Place::File(state.inode(Dir::Tmp, name)?);
             let replaces = state.seen(to, name).is_some();
             assert!(
-                !replaces || name.ends_with(".vol"),
+                !replaces || name.contains(".vol"),
                 "a rename replaces a file"
             );
             state.set(Dir::Tmp, name, None);

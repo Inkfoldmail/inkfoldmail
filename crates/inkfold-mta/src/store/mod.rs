@@ -111,7 +111,7 @@ struct Submission {
 
 enum Record {
     Journal {
-        journal: Journal,
+        journal: Box<Journal>,
         /// Whether what a start has read was synced after that start.
         synced: bool,
     },
@@ -292,7 +292,7 @@ impl Store {
             file.write(&bytes)?;
             file.sync()
         }))?;
-        *journal = next;
+        **journal = next;
         *synced = true;
         Ok(stored)
     }

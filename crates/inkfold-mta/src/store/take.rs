@@ -269,7 +269,7 @@ impl Unaccepted<'_> {
                 number: name.number,
                 parcel: Some(submit.size.into()),
                 record: Record::Journal {
-                    journal,
+                    journal: Box::new(journal),
                     synced: true,
                 },
             },

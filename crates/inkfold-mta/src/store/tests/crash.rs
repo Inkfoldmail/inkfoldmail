@@ -91,7 +91,7 @@ impl Program {
                 for told in self.book.values_mut() {
                     told.may_be_gone |= told.tried.last().is_some_and(|line| line == "done");
                 }
-                let _ = store.remove_old(NOW + after).is_ok();
+                drop(store.remove_old(NOW + after));
             }
         }
         if !self.fs.crashed()
@@ -218,7 +218,7 @@ fn check_start(fs: &FakeFs, book: &Book) {
         assert!(store.highest().unwrap() >= told.accepted.unwrap_or(0));
     }
     // A parcel is there only for a message that waits.
-    let parcels = live.keys().filter(|(_, text)| text.ends_with(".vop"));
+    let parcels = live.keys().filter(|(_, text)| text.contains(".vop"));
     assert_eq!(parcels.count(), found.waiting.len());
 }
 

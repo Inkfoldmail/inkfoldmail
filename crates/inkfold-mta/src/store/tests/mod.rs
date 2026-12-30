@@ -1,8 +1,11 @@
 //! The tests over the fake file system. `tests/store_files.rs` runs the store over real files.
 
 mod crash;
+mod damage;
 mod format;
+mod making;
 mod model;
+mod rules;
 
 use std::time::Duration;
 

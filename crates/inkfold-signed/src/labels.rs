@@ -76,6 +76,9 @@ pub const DIRECTORY: Label = Label("inkfoldmail/v1/sig/directory");
 /// The start of the input of the HMAC over an address (SCR-088, decision 2). Only [`crate::directory`] uses it.
 pub(crate) const DIR_HMAC: Label = Label("inkfoldmail/v1/dir-hmac");
 
+/// The start of the signed bytes of the configuration (SCR-033, decision 2).
+pub const CONFIG: Label = Label("inkfoldmail/v1/sig/config");
+
 /// HKDF `info` of the seed of an invite's key (SCR-070, decision 1).
 pub const INVITE_SIG: &str = "inkfoldmail/v1/invite/sig";
 

@@ -110,7 +110,7 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 45
+    timeout-minutes: 15
     env:
       MUSL_TARGET: ${{ matrix.target }}
       TARGET_CC: musl-gcc
@@ -177,11 +177,6 @@ jobs:
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
-
-      - name: Measure (temporary, card T28b)
-        if: always()
-        shell: bash
-        run: bash crates/edge-keyd/measure.sh
 
       - name: Run the socket of edge-spool with real UIDs
         shell: bash

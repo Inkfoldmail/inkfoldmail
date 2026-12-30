@@ -26,7 +26,7 @@ use tokio::time::{Instant, sleep, timeout};
 
 use super::answer::{Answer, Content, Nonce, Refusal, respond};
 use super::body::{Failure, gather};
-use super::ceiling::{AnswerShare, Ceiling, MOST_ANSWER};
+use super::ceiling::{AnswerShare, Ceiling, MOST_ANSWER, hold};
 use super::io::{Io, Timer};
 use super::path::{Route, route};
 use crate::places::Places;
@@ -48,8 +48,9 @@ const MOST_UPLOAD: usize = 75_497_472;
 const MOST_PASSWORD: usize = 4_096;
 /// `maxConcurrentRequests`, for each account and for the API only (SCR-060, decision 2).
 const REQUESTS: usize = 4;
-/// What one request of the API can take of the ceiling: its body and the values read from it, and its answer.
-const MOST_OF_ONE: usize = 2 * MOST_REQUEST + MOST_ANSWER;
+/// What one request of the API can take of the ceiling: its body and the text in the values read from it, the rest of
+/// these values, and its answer (SCR-092, decision 4).
+const MOST_OF_ONE: usize = 2 * MOST_REQUEST + MOST_ANSWER + hold(MOST_REQUEST);
 
 /// The limits of the connections and of what they hold.
 #[derive(Clone, Copy, Debug)]
@@ -73,7 +74,7 @@ pub struct Limits {
     pub check: Duration,
     /// For [`Work`]. The answer is given up then, and work that has begun goes on.
     pub work: Duration,
-    /// For the share of an answer.
+    /// For the share of the values and the answer.
     pub share: Duration,
     /// For a whole download, from its first byte to its last.
     pub download: Duration,
@@ -87,7 +88,8 @@ pub struct Limits {
     /// Open at once.
     pub connections: usize,
     /// Bytes in all connections together, of bodies held in memory, of the values read from them and of unsent
-    /// answers of the API.
+    /// answers of the API. A body takes twice its length before its first byte. A request of the API takes the rest of
+    /// its values and its answer in one share, before its JSON is read.
     pub ceiling: usize,
 }
 
@@ -263,8 +265,8 @@ pub trait Checks: Send + Sync + 'static {
         sha256: [u8; 32],
     ) -> impl Future<Output = Result<Self::Accepted, Ended>> + Send;
 
-    /// Row 15a, after a wait: the token, the device and the account looked up once more. No proof is checked and
-    /// nothing is stored. The caller as it is now runs the request, and not the one from before the wait.
+    /// Row 15a, after a wait and before row 15: the token, the device and the account looked up once more. No proof is
+    /// checked and nothing is stored. The caller as it is now runs the request, and not the one from before the wait.
     fn still_allowed(
         &self,
         caller: Self::Accepted,
@@ -278,7 +280,8 @@ pub trait Work: Send + Sync + 'static {
     /// What a body says.
     type Request: Send + 'static;
 
-    /// Row 15: what the body says. It changes nothing.
+    /// Row 15: what the body says. It changes nothing. For the API it stands behind row 15a, so there is room for the
+    /// values.
     ///
     /// # Errors
     /// The refusal of a body that says nothing that this route takes.
@@ -490,8 +493,8 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
     ) -> Result<(Answer, Option<AnswerShare>), Stop> {
         let declared = length(&body);
         let (most, too_long) = after_the_proof(&route, &caller.account, &head.headers, declared)?;
-        // Of row 12 what is behind the length: a place, and the share for the body and the values read from it. Work
-        // goes on without its client, so without places one account could hold every thread.
+        // Of row 12 what is behind the length: a place, and the share for the body and the text in its values.
+        // Work goes on without its client, so without places one account could hold every thread.
         let most = declared.unwrap_or(most);
         let mut downloading = None;
         let places = match &route {
@@ -534,28 +537,30 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
             return Ok((answer, None));
         }
 
-        // The thread owns the place and the share while it runs, and gives them back only if it comes to an end.
+        let mut answers = None;
+        if route == Route::Api {
+            let room = hold(body.bytes.len());
+            let share;
+            (share, accepted) = self.answers_share(&account, room, accepted).await?;
+            answers = Some(share);
+        }
+        // The thread owns the place and the shares while it runs, and gives them back only if it comes to an end. What it
+        // has read stands before them, so that it is gone first if nobody waits any more.
         let owned = (place, share);
-        let (owned, route, request) = self
+        let (request, route, owned, mut answers) = self
             .blocking(move |server| {
                 let request = server.work.read(&route, body.bytes);
-                (owned, route, request)
+                (request, route, owned, answers)
             })
             .await
             // Nothing can have changed yet, so the client may know.
             .ok_or(Refusal::Fault)?;
         let request = request?;
 
-        let mut share = None;
-        if route == Route::Api {
-            let answers;
-            (answers, accepted) = self.answers_share(&account, accepted).await?;
-            share = Some(answers);
-        }
         self.blocking(move |server| {
             let mut answer = server.work.run(route, accepted, request)?;
             drop(owned);
-            match (&mut answer, &mut share) {
+            match (&mut answer, &mut answers) {
                 (Answer::Done(bytes), Some(share)) if bytes.len() <= MOST_ANSWER => {
                     // Room that the bytes do not fill would be held and not counted.
                     bytes.shrink_to_fit();
@@ -566,7 +571,7 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
                 }
                 _ => {}
             }
-            Some((answer, share))
+            Some((answer, answers))
         })
         .await
         .flatten()
@@ -587,13 +592,15 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
         accepted.map_err(Refusal::from)
     }
 
-    /// Row 15a, and the caller as it is after it.
+    /// Row 15a, before the JSON is read: the share for the answer and for values that take `hold`, and the caller as it
+    /// is after it.
     async fn answers_share(
         &self,
         account: &str,
+        hold: usize,
         caller: C::Accepted,
     ) -> Result<(AnswerShare, C::Accepted), Refusal> {
-        let mut share = pin!(self.ceiling.answer(account));
+        let mut share = pin!(self.ceiling.answer(account, hold));
         if let Poll::Ready(share) = poll_fn(|cx| Poll::Ready(share.as_mut().poll(cx))).await {
             return Ok((share, caller));
         }

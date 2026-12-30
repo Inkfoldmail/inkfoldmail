@@ -13,6 +13,7 @@ use rusqlite::types::Value;
 
 use super::*;
 
+mod admin;
 mod audit;
 mod intents;
 mod submission_keys;

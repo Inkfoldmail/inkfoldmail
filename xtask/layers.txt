@@ -70,6 +70,12 @@ allow inkfold-spool blake3
 # Card T14a, for its tests.
 dev-allow inkfold-spool proptest
 allow inkfold-ingest inkfold-store inkfold-evp
+# SCR-037, part 1: the reader of the routing record (card T17b2).
+allow inkfold-ingest inkfold-wire
+# Card T17, ruling Q1: the server side of EVP.
+allow inkfold-ingest tokio
+# Card T17b2, for its tests.
+dev-allow inkfold-ingest proptest
 allow inkfold-store rusqlite
 # Card T16a, for its tests.
 dev-allow inkfold-store proptest
@@ -182,3 +188,6 @@ allow edge-keyd inkfold-evp
 allow edge-keyd aws-lc-rs
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
+# Not in B4: card T24a
+allow edge-out inkfold-evp sha2
+dev-allow edge-out inkfold-authcheck proptest

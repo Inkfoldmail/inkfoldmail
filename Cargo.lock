@@ -1065,6 +1065,12 @@ dependencies = [
 [[package]]
 name = "edge-out"
 version = "0.0.0"
+dependencies = [
+ "inkfold-authcheck",
+ "inkfold-evp",
+ "proptest",
+ "sha2 0.11.3",
+]
 
 [[package]]
 name = "edge-public"
@@ -1838,6 +1844,9 @@ dependencies = [
 [[package]]
 name = "inkfold-admin-api"
 version = "0.0.0"
+dependencies = [
+ "inkfold-tenancy",
+]
 
 [[package]]
 name = "inkfold-audit"
@@ -1939,6 +1948,12 @@ dependencies = [
 [[package]]
 name = "inkfold-ingest"
 version = "0.0.0"
+dependencies = [
+ "inkfold-evp",
+ "inkfold-wire",
+ "proptest",
+ "tokio",
+]
 
 [[package]]
 name = "inkfold-jmap"

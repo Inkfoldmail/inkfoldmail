@@ -14,6 +14,8 @@ mod life;
 mod migration;
 #[cfg(test)]
 mod order;
+#[cfg(test)]
+mod own;
 
 use std::io::Read;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -24,10 +26,11 @@ use inkfold_evp::{
     AuditHead, Budget, Deliver, DeliverPiece, EdgeToVault, FRAME, LARGEST_FRAME, SILENT, Uuid,
     VaultToEdge,
 };
-use inkfold_ingest::{Checked, End, Notice, Outcome, Port, Take, Times, Why, Work, serve};
+use inkfold_ingest::{Checked, End, Notice, Outcome, OwnLink, Port, Take, Times, Why, Work, serve};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, DuplexStream, duplex};
 use tokio::runtime::Builder;
 use tokio::select;
+use tokio::sync::Notify;
 use tokio::sync::watch;
 use tokio::task::{JoinHandle, yield_now};
 use tokio::time::sleep;
@@ -138,6 +141,8 @@ enum Said {
     Ack(u8),
     Nack(u8, u16),
     Pong,
+    /// A `KeyBundle`, by the first of its bytes.
+    Own(u8),
 }
 
 /// The edge's end of a link.
@@ -179,9 +184,9 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Edge<S> {
                         Said::Nack(id(nack.delivery_id, nack.account), nack.code)
                     }
                     VaultToEdge::Pong => Said::Pong,
+                    VaultToEdge::KeyBundle(bundle) => Said::Own(bundle.signed[0]),
                     VaultToEdge::Welcome(_)
                     | VaultToEdge::Directory(_)
-                    | VaultToEdge::KeyBundle(_)
                     | VaultToEdge::Submit(_)
                     | VaultToEdge::SubmitPiece(_)
                     | VaultToEdge::SubmitStop
@@ -205,11 +210,85 @@ impl<S: AsyncRead + AsyncWrite + Unpin> Edge<S> {
     }
 }
 
+/// What the vault has of its own. It never has anything, unless a test gives it a frame.
+#[derive(Default)]
+struct Says {
+    state: Mutex<Saying>,
+    given: Notify,
+}
+
+#[derive(Default)]
+struct Saying {
+    bytes: Option<Vec<u8>>,
+    /// The answer is no, and then there is nothing.
+    no: bool,
+    /// The bytes stay after they were written.
+    for_ever: bool,
+    /// How long the question takes.
+    takes: Duration,
+    asked: usize,
+    written: usize,
+}
+
+#[cfg(test)]
+impl Says {
+    fn set<R>(&self, change: impl FnOnce(&mut Saying) -> R) -> R {
+        let changed = change(&mut self.state.lock().unwrap());
+        self.given.notify_one();
+        changed
+    }
+
+    /// There is something to say from now on.
+    fn has(&self, bytes: &[u8]) {
+        self.set(|state| state.bytes = Some(bytes.to_vec()));
+    }
+
+    fn asked(&self) -> usize {
+        self.state.lock().unwrap().asked
+    }
+
+    fn written(&self) -> usize {
+        self.state.lock().unwrap().written
+    }
+}
+
+#[cfg(test)]
+impl OwnLink for Says {
+    async fn ready(&self) {
+        while self.state.lock().unwrap().bytes.is_none() {
+            self.given.notified().await;
+        }
+    }
+
+    async fn ask(&self) -> Option<Vec<u8>> {
+        // What it will say is fixed when it is asked.
+        let (answer, takes) = self.set(|state| {
+            state.asked += 1;
+            if state.no {
+                state.bytes = None;
+            }
+            (state.bytes.clone(), state.takes)
+        });
+        sleep(takes).await;
+        answer
+    }
+
+    fn written(&self) {
+        self.set(|state| {
+            state.written += 1;
+            if !state.for_ever {
+                state.bytes = None;
+            }
+        });
+    }
+}
+
 /// What outlives a link.
 struct Vault<T> {
     work: Arc<Work>,
     take: Arc<T>,
     port: Arc<Counts>,
+    own: Arc<Says>,
     notices: Arc<Mutex<Vec<Notice>>>,
     migration: watch::Sender<bool>,
 }
@@ -244,6 +323,7 @@ impl<T: Take> Vault<T> {
             work: Arc::default(),
             take,
             port: Arc::default(),
+            own: Arc::default(),
             notices: Arc::default(),
             migration: watch::Sender::new(false),
         }
@@ -258,9 +338,13 @@ impl<T: Take> Vault<T> {
         let (work, take) = (Arc::clone(&self.work), Arc::clone(&self.take));
         let (port, notices) = (Arc::clone(&self.port), Arc::clone(&self.notices));
         let migration = self.migration.subscribe();
+        let own = Arc::clone(&self.own);
         async move {
             let notice = |notice| notices.lock().unwrap().push(notice);
-            serve(stream, &work, &take, &*port, &notice, migration, times).await
+            serve(
+                stream, &work, &take, &*port, &*own, &notice, migration, times,
+            )
+            .await
         }
     }
 

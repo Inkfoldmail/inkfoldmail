@@ -10,11 +10,13 @@ use inkfold_evp::{
     AuditHead, Budget, Deliver, DeliverPiece, EdgeToVault, FRAME, HANDSHAKE, LARGEST_FRAME,
     PING_EVERY, SILENT, Uuid, VaultToEdge,
 };
-use inkfold_ingest::{Checked, Links, LinksNotice, Listen, Outcome, Port, Take, Times, Why};
+use inkfold_ingest::{
+    Checked, Links, LinksNotice, Listen, Outcome, Own, OwnLink, Port, Take, Times, Why,
+};
 use tokio::io::{self, DuplexStream, ReadBuf, duplex};
 use tokio::runtime::Builder;
 use tokio::select;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Notify, mpsc, watch};
 use tokio::task::{JoinHandle, yield_now};
 
 pub use inkfold_ingest::Terms;
@@ -303,6 +305,94 @@ impl Listen for Socket {
 
 struct Nobody;
 
+/// The links of `Own`, as they start and end, in their order.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Life {
+    Started(usize),
+    Dropped(usize),
+}
+
+/// What the vault has of its own, for all links. The objects are numbered from 0.
+#[derive(Default)]
+pub struct Mine {
+    pub state: Mutex<Holding>,
+    given: Notify,
+}
+
+#[derive(Default)]
+pub struct Holding {
+    pub bytes: Option<Vec<u8>>,
+    pub lives: Vec<Life>,
+    /// The number of the object that was asked, and of the one whose bytes were written.
+    pub asked: Vec<usize>,
+    pub written: Vec<usize>,
+}
+
+impl Mine {
+    pub fn has(&self, bytes: &[u8]) {
+        self.state.lock().unwrap().bytes = Some(bytes.to_vec());
+        self.given.notify_waiters();
+    }
+
+    pub fn lives(&self) -> Vec<Life> {
+        self.state.lock().unwrap().lives.clone()
+    }
+}
+
+pub struct Object {
+    mine: Arc<Mine>,
+    number: usize,
+}
+
+impl Drop for Object {
+    fn drop(&mut self) {
+        let dropped = Life::Dropped(self.number);
+        self.mine.state.lock().unwrap().lives.push(dropped);
+    }
+}
+
+/// `Mine`, shared with the test.
+struct Shared(Arc<Mine>);
+
+impl Own for Shared {
+    type Link = Object;
+
+    fn start(&self, _: usize) -> Object {
+        let mut state = self.0.state.lock().unwrap();
+        let started = |life: &&Life| matches!(life, Life::Started(_));
+        let number = state.lives.iter().filter(started).count();
+        state.lives.push(Life::Started(number));
+        Object {
+            mine: Arc::clone(&self.0),
+            number,
+        }
+    }
+}
+
+impl OwnLink for Object {
+    async fn ready(&self) {
+        loop {
+            let given = self.mine.given.notified();
+            if self.mine.state.lock().unwrap().bytes.is_some() {
+                return;
+            }
+            given.await;
+        }
+    }
+
+    fn ask(&self) -> impl Future<Output = Option<Vec<u8>>> + Send {
+        let mut state = self.mine.state.lock().unwrap();
+        state.asked.push(self.number);
+        std::future::ready(state.bytes.clone())
+    }
+
+    fn written(&self) {
+        let mut state = self.mine.state.lock().unwrap();
+        state.written.push(self.number);
+        state.bytes = None;
+    }
+}
+
 impl Port for Nobody {
     fn submission_key(&self, _: &[u8]) {}
     fn audit_head(&self, _: AuditHead) {}
@@ -420,6 +510,7 @@ pub struct Vault {
     pub disk: Arc<Disk>,
     pub migration: watch::Sender<bool>,
     notices: Arc<Mutex<Vec<LinksNotice>>>,
+    pub mine: Arc<Mine>,
     pub running: JoinHandle<()>,
 }
 
@@ -437,6 +528,8 @@ impl Vault {
         let disk = Arc::<Disk>::default();
         let migration = watch::Sender::new(false);
         let notices = Arc::<Mutex<Vec<_>>>::default();
+        let mine = Arc::<Mine>::default();
+        let own = Shared(Arc::clone(&mine));
         let (take, runs, told) = (
             Arc::clone(&disk),
             migration.subscribe(),
@@ -447,7 +540,7 @@ impl Vault {
             let notice = |notice| told.lock().unwrap().push(notice);
             let mut links = Links::new(edges);
             match links
-                .serve(&socket, &take, &Nobody, &notice, &runs, terms)
+                .serve(&socket, &take, &Nobody, &own, &notice, &runs, terms)
                 .await {}
         });
         Self {
@@ -458,6 +551,7 @@ impl Vault {
             disk,
             migration,
             notices,
+            mine,
             running,
         }
     }

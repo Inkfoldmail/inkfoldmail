@@ -236,9 +236,7 @@ fn invalid(who: Person, property: &str) -> String {
     not_updated(who, &error)
 }
 
-/// The examples of SCR-073, change 3, as one story. Two things differ from the text, which was written by hand:
-/// an owner who asks for all accounts sees the own one too, and the log of a real install already holds the two
-/// invites, so the suspension is entry 3 and there are older ones.
+/// The examples of SCR-073, change 3, as one story, byte for byte.
 #[test]
 fn the_examples_of_scr_073() {
     let vault = vault(&[ANNA, BEN], &[]);
@@ -801,6 +799,53 @@ fn a_limit_that_was_set_is_answered_though_the_caller_is_revoked_meanwhile() {
     let allowed = judge(Role::Owner, &name, 1).unwrap();
     let mut store = Revoking(&vault.db, ANNA.device());
     assert!(handle(allowed, &scope, &mut store, NOW, arguments).is_ok());
+}
+
+/// The limit is ordered and set before the one transaction of roles and states finds the caller revoked: the call
+/// is an error, and the limit stands and is in the log.
+#[test]
+fn a_call_that_is_refused_half_way_keeps_the_limit_that_was_set() {
+    let vault = vault(&[ANNA, BEN, CARA, DORA], &[]);
+    let update = format!(
+        r#","update":{{"{}":{{"quotaBytes":5}},"{}":{{"state":"suspended"}}}}"#,
+        BEN.text(),
+        CARA.text()
+    );
+    let Call(name, arguments, _) =
+        read(request("Account/set", &update).as_bytes(), &mut budget()).unwrap();
+    let scope = AdminScope::new(&vault.db, ANNA.id(), ANNA.device());
+    let allowed = judge(Role::Owner, &name, 2).unwrap();
+    let mut store = Revoking(&vault.db, ANNA.device());
+    let answered = handle(allowed, &scope, &mut store, NOW, arguments);
+    assert_eq!(answered.err(), Some(MethodErrorType::Forbidden));
+    let other = AdminScope::new(&vault.db, DORA.id(), DORA.device());
+    let accounts = other.accounts(&[BEN.id(), CARA.id()]).unwrap();
+    assert_eq!(accounts[0].quota.get(), 5);
+    assert_eq!(accounts[1].state, AccountState::Active);
+    let log = call(&vault, DORA, &request("AuditLog/query", ""));
+    assert!(log.contains(r#""action":"quotaChanged""#));
+    assert!(!log.contains("accountSuspended"));
+}
+
+/// Two entries of one transaction that end differently: each gets its own outcome.
+#[test]
+fn each_entry_of_a_call_gets_its_own_outcome() {
+    let vault = vault(&[ANNA, BEN, CARA], &[]);
+    let update = format!(
+        r#","update":{{"{}":{{"state":"suspended"}},"{}":{{"state":"suspended"}}}}"#,
+        ANNA.text(),
+        BEN.text()
+    );
+    assert_eq!(
+        call(&vault, CARA, &request("Account/set", &update)),
+        format!(
+            r#"["Account/set",{{"accountId":"install","updated":{{"{}":null}},"notUpdated":{{"{}":{{"type":"forbidden"}}}}}},"c"]"#,
+            BEN.text(),
+            ANNA.text()
+        )
+    );
+    assert_eq!(vault.account(BEN).state, AccountState::Suspended);
+    assert_eq!(vault.account(ANNA).state, AccountState::Active);
 }
 
 #[test]

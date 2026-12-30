@@ -4,8 +4,13 @@ version.workspace = true
 edition.workspace = true
 publish.workspace = true
 
+[features]
+# For a test install only, never for a release: the login secret comes on standard input (SCR-074, part 2).
+test-install = ["inkfold-config/test-install"]
+
 [dependencies]
 inkfold-authsvc = { path = "../inkfold-authsvc" }
+inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp" }
 inkfold-obs = { path = "../inkfold-obs" }
 inkfold-tenancy = { path = "../inkfold-tenancy" }
@@ -13,6 +18,10 @@ inkfold-tenancy = { path = "../inkfold-tenancy" }
 inkfold-wire = { path = "../inkfold-wire" }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 zeroize = "1"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# No core file and no dump (SCR-058, steps 1 and 2).
+rustix = { version = "=1.1.6", default-features = false, features = ["process"] }
 
 [dev-dependencies]
 # The client's side of a login, at the versions and features of `inkfold-authsvc`.

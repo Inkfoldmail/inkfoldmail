@@ -28,7 +28,11 @@ pub trait Limits {
     /// Sets the limit of an account in its store, as [`tenancy::SystemDb::run_intents`] takes it. It is called
     /// with no lock held, and may be called again for an order that is done. [`Applied::Refused`] is final, and
     /// is only for a mailbox that holds more than the limit. [`Applied::Later`] means that no write of this call
-    /// can land any more. Whoever implements this runs `run_intents` again after it.
+    /// can land any more.
+    ///
+    /// Whoever implements this runs `run_intents` again after **every** `Account/set` with a limit, whether it
+    /// answered or failed, and not only after its own `Later`: when the 10 s of a call are over, [`handle`] takes
+    /// `Later` itself and never calls this, so the order waits for that replay.
     fn set(&mut self, account: tenancy::AccountId, order: &Order) -> Applied;
 }
 
@@ -38,8 +42,9 @@ pub trait Limits {
 ///
 /// # Errors
 ///
-/// `invalidArguments`, `requestTooLarge`, `forbidden`, `unknownMethod` or `serverFail`. After `serverFail` of an
-/// `Account/set` with a limit, an order can stand all the same.
+/// `invalidArguments`, `requestTooLarge`, `forbidden`, `unknownMethod` or `serverFail`. After `serverFail` or
+/// `forbidden` of an `Account/set` with a limit, an order can stand all the same and is in the log: the caller
+/// learns of it from `Account/get` or `AuditLog/query`.
 #[expect(clippy::needless_pass_by_value, reason = "one judged call runs once")]
 pub fn handle(
     allowed: Allowed,

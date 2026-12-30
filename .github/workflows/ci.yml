@@ -242,6 +242,19 @@ jobs:
           sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
 
+      # The tests put an install on this machine, start the program under its own UID, and remove the install again.
+      - name: Run edge-gate as it starts on a host (card T39b)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-gate --test started --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          for test in inv_8_a_refused_configuration_binds_nothing_and_leaves_the_mark \
+            without_the_right_to_bind_a_low_port_it_does_not_start \
+            inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability; do
+            sudo timeout 120 "$binary" --ignored --exact --show-output "$test" | tee root.txt
+            grep --quiet "^test $test \.\.\. ok\$" root.txt
+          done
+
       # The program itself. Root writes the files of a host, and `setpriv` gives the UID and the capability. One run for
       # each test, because they share these files.
       - name: Start edge-smtpd on port 25 with real UIDs (card T12c5a)

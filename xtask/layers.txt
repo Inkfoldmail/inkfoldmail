@@ -172,6 +172,8 @@ dev-allow inkfold-testkit proptest
 never inkfold-admin-api inkfold-store
 # Layering rule 2: edge-gate depends on rustix and tokio only.
 allow edge-gate rustix tokio
+# SCR-033, decision 9: the gate checks the signed configuration itself (card T39b). No TLS library through any chain.
+allow edge-gate inkfold-config inkfold-obs
 # Card T39, for its tests.
 dev-allow edge-gate proptest
 # Layering rule 3: ARK unwrap code is never linked into a vault binary. B4 puts the ARK wrap code in

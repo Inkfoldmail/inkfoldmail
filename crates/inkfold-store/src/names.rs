@@ -60,7 +60,8 @@ impl AccountPaths {
 }
 
 /// `<data>/accounts/<uuid>/account.db`, for whoever opens the connections.
-pub(crate) fn database_path(data: &Path, a: AccountUuid) -> PathBuf {
+#[must_use]
+pub fn database_path(data: &Path, a: AccountUuid) -> PathBuf {
     AccountPaths::new(data, a).account.join("account.db")
 }
 

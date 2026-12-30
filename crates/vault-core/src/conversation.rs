@@ -421,15 +421,15 @@ mod tests {
     #[test]
     fn nothing_goes_out_after_a_close() {
         let too_long = format!("{BOTH:4097}");
-        let closes: [(u16, &dyn Fn(&mut Conversation) -> Reply); 3] = [
-            (1003, &|socket| socket.message("{}")),
-            (1009, &|socket| socket.message(&too_long)),
-            (1011, &Conversation::read_failed),
-        ];
-        for (code, close) in closes {
+        for code in [1003, 1009, 1011] {
             let mut socket = after(BOTH);
             answer(&mut socket, 1, 1);
-            assert_eq!(close(&mut socket), Reply::Close(code));
+            let reply = match code {
+                1003 => socket.message("{}"),
+                1009 => socket.message(&too_long),
+                _ => socket.read_failed(),
+            };
+            assert_eq!(reply, Reply::Close(code));
             // What waited is gone.
             assert_eq!(next(&mut socket), None, "{code}");
             // Neither a change, a read that was out, nor another enable brings anything.

@@ -5,6 +5,7 @@
   **Corrected again on the same day, accepted by the CTO in the same way,** with card T18a2 (pull request 98): the name of a type in test 2 of T18b, and the place of the two refusals of the device in decision 3; and, found while SCR-065 was written, when a client may repeat a refresh (decision 5, "The client's half").
   **Corrected once more on the same day, accepted by the CTO in the same way,** after the check of pull request 101: the full list of when a refresh may be repeated, and the repeat of the kept token (decision 5); the names in the table "The request", a deferred method with a `#` argument (pull request 98) and `Transfer-Encoding` (row 11, pull request 99) in decision 3.
   **And after the review of pull request 99, accepted by the CTO in the same way:** the connection that is closed without an answer in row 16 (decision 3)
+  **Corrected on 2026-12-30, accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a human cryptographer,** with card T18b2c (O-8): the place of the second look at the device in the order of the errors of one call (decision 3).
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B4 (the row of `inkfold-jmap`) and Appendix B (the row HTTP); B5.6 ("Capabilities", "Errors", "Endpoints": added text; one phrase corrected); B5.7 ("OPAQUE", "Devices and tokens": added text);
@@ -247,7 +248,7 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 | a name in `using` that the Session does not have | `UnknownCapability` | `400` `unknownCapability` |
 | the server cannot write its own answer | `Json(Unwritable)` | `500` `serverFail` |
 
-**The API: errors of one call.** The order is: the size of the answers so far; `door::Refusal` in its own order (method, row, role, account); the number of objects; a deferred method; the arguments; the state; the handler. The status is `200`, and the entry is `["error",{"type":"…"},"<call id>"]` with no other member. The other calls run (RFC 8620, 3.6.2).
+**The API: errors of one call.** The order is: the size of the answers so far; `door::Refusal` in its own order (method, row, role, account); the number of objects; a deferred method; the second look at the device (*corrected*, new); the arguments; the state; the handler. The status is `200`, and the entry is `["error",{"type":"…"},"<call id>"]` with no other member. The other calls run (RFC 8620, 3.6.2).
 
 | Case | In code (`door::Refusal`) | `type` |
 |---|---|---|
@@ -259,6 +260,7 @@ In the tables, a type without a colon has `urn:ietf:params:jmap:error:` in front
 | **any account but the caller's: another's, nobody's, malformed, `install`** | `NotOwnAccount` | `forbidden` |
 | more than 256 objects | T18a2 | `requestTooLarge` |
 | a deferred method (`EncryptedEmail/import`, `Feedback/set`), whatever arguments pass the rows above, a name with `#` in front included (*corrected*, new) | T18a2 | `unknownMethod` |
+| **the second look** (*corrected*, new; O-8 of T18): before the arguments of a call that changes state are read, the vault looks the device up again. It is no longer registered for this account, or it is revoked; it cannot be looked up | T18b2c | `forbidden`; `serverFail` |
 | arguments of the wrong type; a name with `#` in front | T18a2 | `invalidArguments` |
 | `ifInState` does not fit; a state that is not kept | the handlers | `stateMismatch`; `cannotCalculateChanges` |
 | too many calls of a method that has a limit of its own (`KeyLookup/query`: SCR-061) | the handler | `rateLimit` |

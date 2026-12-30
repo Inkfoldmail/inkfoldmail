@@ -244,6 +244,8 @@ allow edge-keyd rustix
 allow edge-keyd landlock seccompiler libc
 # Card T13c1: the edge seal (SCR-089, decision 5).
 allow edge-keyd inkfold-signed
+# Card T13d1: the keys of a test install (SCR-074, part 2); the buffer that they are read into is wiped.
+allow edge-keyd inkfold-config zeroize
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
 # Not in B4: card T24a

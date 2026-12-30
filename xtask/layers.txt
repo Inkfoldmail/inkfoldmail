@@ -71,6 +71,8 @@ allow inkfold-ingest inkfold-wire
 allow inkfold-ingest tokio
 # Card T17b2, for its tests.
 dev-allow inkfold-ingest proptest
+# Card T17a, for its tests: they join the real pool to the store.
+dev-allow inkfold-ingest inkfold-tenancy
 allow inkfold-store rusqlite
 # Card T16a, for its tests.
 dev-allow inkfold-store proptest

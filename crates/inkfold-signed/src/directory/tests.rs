@@ -668,6 +668,9 @@ fn the_table_of_addresses() {
     for (local, domain, normal) in table_of_addresses() {
         let name = format!("{:?} at {domain}", local.escape_ascii().to_string());
         let domain = domain.as_bytes();
+        // Neither door shows why an address with a `+` is unknown.
+        let form = normal_form(DOMAINS.into_iter(), &local, domain);
+        assert_eq!(form, normal.clone().map(String::into_bytes), "{name}");
         let hmac_addr = |normal: &String| {
             // The formula of SCR-088, decision 2, with a key that `hmac` fills up itself.
             let input = [&b"inkfoldmail/v1/dir-hmac"[..], &lp(normal.as_bytes())].concat();

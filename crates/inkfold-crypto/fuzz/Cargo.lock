@@ -519,6 +519,9 @@ version = "0.0.0"
 dependencies = [
  "blake3",
  "ed25519-dalek",
+ "hmac",
+ "sha2",
+ "subtle",
  "zeroize",
 ]
 

@@ -108,8 +108,11 @@ impl<'de> Deserialize<'de> for OutCode {
     }
 }
 
-/// Reading rests on this too: `decode` writes each body again. `serde` passes the field by reference.
-#[expect(clippy::trivially_copy_pass_by_ref)]
+/// Reading rests on this too: `decode` writes each body again.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the signature is of serde"
+)]
 fn size<S: Serializer>(size: &u32, output: S) -> Result<S::Ok, S::Error> {
     if !(1..=LARGEST_SUBMISSION).contains(size) {
         return Err(ser::Error::custom("no size of a submission"));

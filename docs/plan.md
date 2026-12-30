@@ -140,7 +140,7 @@ card's own branch and arrives here when that card merges.
 | [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
 | [T18b1](../plan/tasks/T18.md) | the Session object | `139-t18b1-session` | 109 | merged (109) |
 | [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | open |
-| [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | none | none | not released; waits for T18b2a |
+| [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | `278-t18b2b` | 207 | open |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | none | none | not released; waits for T18b2b, and for the CTO's sentence in an SCR on where the second look at a device stands in the order of the errors of one call (O-8 of its card) |
 | T19a | first part of T19 (`Mailbox`, `EncryptedEmail`, `Thread`): the first real handlers | none | none | no card yet. What lands on it: the first handlers in the shape that T18b2c fixes, widened if a method needs more than the account (T18, O-1); a change to SCR-060 with a measurement before `EncryptedEmail/get` is released (T18, O-5); the memory of `into_type` with a real handler (owed by SCR-092); the 4,096 of `/changes` and the adapter to the log (T18a3); the ruling on INV-4 for its own methods that change state (`plan/status/T18a2.md`, point 8; the look itself is T18b2c's) |
 | [T20a](../plan/tasks/T20.md) | refusing to start, and the order of an upload | `68-t20a-vault-core-uploads` | 38 | merged (38) |
@@ -194,7 +194,7 @@ card's own branch and arrives here when that card merges.
 | [T26c2](../plan/tasks/T26.md) | push: the vault around it (outline) | none | none | waits for T26a, T26b, T26c1, T17, T18b2 and T20d3 |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
-| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; waits for T01h |
+| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | built, in review |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | none | none | waits for T27c1 and T01h |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | merged (183) |
@@ -227,7 +227,7 @@ card's own branch and arrives here when that card merges.
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b (the CEO said yes to question B on 2026-12-29) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
 | [T37a](../plan/tasks/T37.md) | the cryptography of invite and link | `243-t37a` | 193 | in review; the bytes of `sealed` are not in it and wait for a sentence in an SCR ([status](../plan/status/T37a.md)) |
-| [T37c](../plan/tasks/T37.md) | the link in memory | none | none | waits for SCR-071 |
+| [T37c](../plan/tasks/T37.md) | the link in memory | `279-t37c` | 205 | in review ([status](../plan/status/T37c.md)) |
 | [T37d](../plan/tasks/T37.md) | callers without a device | none | none | waits for SCR-070; its wiring for T22d4 |
 | [T37e](../plan/tasks/T37.md) | the enrolment calls | none | none | waits for T37d, T02h, T22d6, T32c5 and T16c4 (pull request 126) |
 | [T37f](../plan/tasks/T37.md) | the link calls | none | none | waits for T37e and T37c |

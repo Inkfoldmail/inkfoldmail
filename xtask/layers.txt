@@ -152,7 +152,11 @@ allow inkfold-pushsvc hyper p256
 # Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.
 allow inkfold-pushsvc zeroize subtle
 dev-allow inkfold-pushsvc proptest
-allow inkfold-config ed25519-dalek
+# SCR-033: the label and the check of the signature are those of inkfold-signed; the pass before the reader is ours
+# (card T27c1).
+allow inkfold-config inkfold-signed toml toml_parser serde sha2
+# Card T27c1, for its tests: they sign, and nothing else here does.
+dev-allow inkfold-config ed25519-dalek proptest
 allow inkfold-audit sha2
 allow inkfold-obs tracing
 # SCR-037, group K: doctor asks DNS through the resolver of card T10, which needs a Tokio runtime.
@@ -197,6 +201,10 @@ dev-allow vault-auth opaque-ke sha2
 allow vault-core hyper inkfold-obs sha2 tokio
 # Card T20c3: the text forms of an account id and a blob id.
 allow vault-core inkfold-wire
+# Card T18b2b: the door of the API and the Session.
+allow vault-core inkfold-jmap
+# Card T37c, ruled by the CTO on 2026-12-30: zeroize, because the link in memory wipes `r` and what is sealed.
+allow vault-core zeroize
 # Card T20b, for its tests.
 dev-allow vault-core proptest
 
@@ -226,6 +234,8 @@ allow edge-keyd inkfold-evp
 allow edge-keyd aws-lc-rs
 # Card T13b2a: locked memory, no core file (SCR-058).
 allow edge-keyd rustix
+# Card T13c1: the edge seal (SCR-089, decision 5).
+allow edge-keyd inkfold-signed
 # Card T13e: a second opinion on our signatures.
 dev-allow edge-keyd inkfold-authcheck
 # Not in B4: card T24a

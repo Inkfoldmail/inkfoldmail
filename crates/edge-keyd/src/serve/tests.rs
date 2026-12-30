@@ -25,6 +25,7 @@ mod log;
 mod order;
 mod properties;
 mod refused;
+mod seals;
 mod sockets;
 mod uids;
 
@@ -37,6 +38,26 @@ pub const HASH: [u8; 32] = [9; 32];
 pub const SCHEME: u16 = 0x0403;
 /// The epoch of the daemon's edge seal.
 const EPOCH: u32 = 5;
+/// The install and the disposable seal key of SCR-089, "Worked example".
+const INSTALL: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15];
+const SEAL_SEED: [u8; 32] = [5; 32];
+
+/// The private seal key that fits [`settings`].
+#[expect(clippy::unnecessary_wraps, reason = "as `Daemon::new` takes it")]
+pub fn seal_key() -> Option<Box<SigningKey>> {
+    Some(Box::new(SigningKey::from_seed(&SEAL_SEED)))
+}
+
+/// A list with the public half of each seed.
+fn seal_keys(seeds: &[(u32, [u8; 32])]) -> SealKeys {
+    let public = |&(epoch, seed)| (epoch, SigningKey::from_seed(&seed).public_half());
+    SealKeys::new(&seeds.iter().map(public).collect::<Vec<_>>()).unwrap()
+}
+
+/// `start_at` then gives the daemon no private key either.
+fn without_a_seal_key(settings: &mut Settings) {
+    settings.seal_keys = seal_keys(&[]);
+}
 
 /// Reads as [`IpcFrames`] and never gets an answer out.
 struct NeverAnswers;
@@ -70,6 +91,12 @@ pub fn frame(scheme: u16, hash: &[u8]) -> Vec<u8> {
 fn seal_frame(seal_epoch: u32) -> Vec<u8> {
     let digest = HASH;
     written(&SessionToKeyd::SignSeal(SignSeal { seal_epoch, digest }))
+}
+
+/// The seal that the daemon of [`settings`] owes for a digest, made by `inkfold-signed`.
+fn seal_of(digest: &[u8; 32]) -> Reply {
+    let (key, epoch) = (seal_key().unwrap(), NonZeroU32::new(EPOCH).unwrap());
+    Reply::Seal(seal::sign(&key, &INSTALL, epoch, digest).unwrap())
 }
 
 fn written(request: &SessionToKeyd<'_>) -> Vec<u8> {
@@ -185,7 +212,8 @@ pub fn settings(mine: u32) -> Settings {
         sign_tls_requests: 1_000_000,
         sign_seal_requests: 1_000_000,
         sign_dkim_requests: 1_000_000,
-        seal_epoch: EPOCH,
+        install_id: INSTALL,
+        seal_keys: seal_keys(&[(EPOCH, SEAL_SEED)]),
         read_deadline: LONG * 10,
         write_deadline: LONG * 10,
         audit_deadline: LONG * 10,
@@ -242,7 +270,7 @@ fn start_with(
     start_at(SystemTime::now, frames, key, no_domains(), audit, change)
 }
 
-/// A daemon with this clock.
+/// A daemon with this clock. It gets the seal key if the changed settings have a public one.
 fn start_at(
     clock: fn() -> SystemTime,
     frames: impl Frames,
@@ -263,7 +291,8 @@ fn start_at(
     let mut settings = settings(mine);
     change(&mut settings);
     let (entries, kept) = (Arc::clone(&audit.entries), Arc::clone(&audit.kept));
-    let mut daemon = Daemon::new(settings, key, domains, frames, audit).unwrap();
+    let seal_key = settings.seal_keys.current().and_then(|_| seal_key());
+    let mut daemon = Daemon::new(settings, key, seal_key, domains, frames, audit).unwrap();
     daemon.clock = clock;
     let daemon = Arc::new(daemon);
     let running = Running {
@@ -354,6 +383,7 @@ impl Client {
 #[derive(Debug, PartialEq, Eq)]
 pub enum Reply {
     Signature(Vec<u8>),
+    Seal([u8; SIGNATURE_LEN]),
     Refused(u8),
     /// The end of the stream, and not one byte before it.
     Closed,
@@ -392,7 +422,9 @@ fn read_reply(stream: &mut impl Read) -> io::Result<Reply> {
     Ok(match answer {
         KeydToSession::TlsSignature(answer) => Reply::Signature(answer.signature.to_vec()),
         KeydToSession::Refused(code) => Reply::Refused(code.into()),
-        KeydToSession::SealSignature(_) => panic!("a seal signature"),
+        KeydToSession::SealSignature(answer) => {
+            Reply::Seal(answer.edge_sig.concat().try_into().unwrap())
+        }
     })
 }
 

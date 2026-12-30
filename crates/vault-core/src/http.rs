@@ -3,8 +3,9 @@
 //! caller, the work and the store are traits; only the tests have them yet.
 
 mod answer;
+pub mod api;
 mod body;
-pub mod ceiling;
+mod ceiling;
 mod io;
 mod path;
 mod serve;

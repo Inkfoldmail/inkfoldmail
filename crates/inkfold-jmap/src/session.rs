@@ -13,12 +13,12 @@ use crate::method::{ADMIN, CORE, CRYPTO, SUBMISSION, WEBSOCKET};
 
 /// `maxSizeRequest`: the most bytes of a request to `/jmap` (SCR-060, decision 2).
 pub const MAX_SIZE_REQUEST: usize = 1_048_576;
-/// 72 MiB (B5.6).
-const MAX_SIZE_UPLOAD: usize = 75_497_472;
-/// For each account (B5.6).
-const MAX_CONCURRENT_UPLOAD: usize = 4;
-/// For each account, and for `/jmap` only (SCR-060, decision 2).
-const MAX_CONCURRENT_REQUESTS: usize = 4;
+/// `maxSizeUpload`: 72 MiB (B5.6).
+pub const MAX_SIZE_UPLOAD: usize = 75_497_472;
+/// `maxConcurrentUpload`, for each account (B5.6).
+pub const MAX_CONCURRENT_UPLOAD: usize = 4;
+/// `maxConcurrentRequests`, for each account and for `/jmap` only (SCR-060, decision 2).
+pub const MAX_CONCURRENT_REQUESTS: usize = 4;
 /// Seven days, in seconds (SCR-061).
 const MAX_DELAYED_SEND: usize = 604_800;
 
@@ -99,6 +99,12 @@ impl BaseAddress {
         Some(Self {
             authority: authority.to_owned(),
         })
+    }
+
+    /// The text that [`new`](Self::new) takes.
+    #[must_use]
+    pub fn to_text(&self) -> String {
+        format!("https://{}", self.authority)
     }
 }
 

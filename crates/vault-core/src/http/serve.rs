@@ -17,6 +17,7 @@ use hyper::http::request::Parts;
 use hyper::server::conn::http1::Builder;
 use hyper::service::service_fn;
 use hyper::{Request, Response, Version};
+use inkfold_jmap::{BaseAddress, MAX_CONCURRENT_REQUESTS, MAX_SIZE_REQUEST, MAX_SIZE_UPLOAD};
 use inkfold_obs::warn;
 use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::{TcpListener, TcpStream};
@@ -40,17 +41,11 @@ const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
 /// A full house is logged at most this often.
 const FULL_PAUSE: Duration = Duration::from_secs(1);
 
-/// `maxSizeRequest` (SCR-060, decision 2).
-const MOST_REQUEST: usize = 1_048_576;
-/// `maxSizeUpload`: 72 MiB (B5.6).
-const MOST_UPLOAD: usize = 75_497_472;
 /// A body of `/auth/password/*` (SCR-060, decision 3, row 12).
 const MOST_PASSWORD: usize = 4_096;
-/// `maxConcurrentRequests`, for each account and for the API only (SCR-060, decision 2).
-const REQUESTS: usize = 4;
 /// What one request of the API can take of the ceiling: its body and the text in the values read from it, the rest of
 /// these values, and its answer (SCR-092, decision 4).
-const MOST_OF_ONE: usize = 2 * MOST_REQUEST + MOST_ANSWER + hold(MOST_REQUEST);
+const MOST_OF_ONE: usize = 2 * MAX_SIZE_REQUEST + MOST_ANSWER + hold(MAX_SIZE_REQUEST);
 
 /// The limits of the connections and of what they hold.
 #[derive(Clone, Copy, Debug)]
@@ -117,8 +112,8 @@ impl Limits {
 }
 
 pub struct Settings {
-    /// The configured address of the listener in the form of SCR-045, without a `/` at its end.
-    base: String,
+    /// The configured address of the listener. The [`Work`] shows the same one to clients.
+    base: BaseAddress,
     limits: Limits,
 }
 
@@ -126,7 +121,7 @@ impl Settings {
     /// `None` if a limit is zero, or so far off that `hyper` or `tokio` would panic on it: a buffer outside
     /// 8,192 to 65,536 bytes, a head above the buffer, more fields than the head has bytes, a deadline above
     /// an hour. Nor may the ceiling be too low for one request of the API, which would then never be served.
-    pub fn new(base: String, limits: Limits) -> Option<Self> {
+    pub fn new(base: BaseAddress, limits: Limits) -> Option<Self> {
         let hour = Duration::from_hours(1);
         let fits = (8_192..=65_536).contains(&limits.buffer)
             && (1..=limits.buffer).contains(&limits.head)
@@ -315,6 +310,7 @@ pub struct Way {
 }
 
 pub struct Server<C, W, S> {
+    /// The text of the address, for the URL that a proof is compared with.
     base: String,
     pub limits: Limits,
     checks: C,
@@ -351,12 +347,12 @@ pub async fn listen<L: Listener, C: Checks>(
         .max_buf_size(limits.buffer);
     let places = Arc::new(Semaphore::new(limits.connections));
     let server = Arc::new(Server {
-        base,
+        base: base.to_text(),
         limits,
         checks,
         work,
         store,
-        places: Places::new(REQUESTS),
+        places: Places::new(MAX_CONCURRENT_REQUESTS),
         downloads: Places::new(limits.others),
         others: Places::new(limits.others),
         uploads: Places::new(PER_ACCOUNT),
@@ -655,13 +651,13 @@ fn after_the_proof(
         Route::Api => (
             "application/json",
             Refusal::NotJson,
-            MOST_REQUEST,
+            MAX_SIZE_REQUEST,
             Refusal::RequestTooLong,
         ),
         Route::Upload { .. } => (
             "application/octet-stream",
             Refusal::NotRequest,
-            MOST_UPLOAD,
+            MAX_SIZE_UPLOAD,
             Refusal::UploadTooLong,
         ),
         Route::PasswordStart | Route::PasswordFinish => (

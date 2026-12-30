@@ -6,7 +6,7 @@
 - Spec sections changed: B5.5: "Commit protocol", as SCR-038 words it (item B), and how a member's own change reaches `system.db`, as SCR-072 words it (E). A, C, D and F change the text of requests and no text meant for the spec
 - Accepted requests changed: SCR-038 (decisions 1, 5 and 6, "Proposed text"), SCR-061 (1.5, sections 2 and 6), SCR-070 (decision 11), SCR-072 (change 3), and SCR-064 (decision 3: one more use of code 9)
 - Protected parts touched: **INV-11 and the account-data rule** (A: what one of the four calls may do; the words of both stay). In B0.9: **the commit ordering of B5.5** (B, and the expiry in A) and **the error model of B5.6** (C). So acceptance needs the CTO's read of the whole text and a Fable 5.2 check
-- Human review needed: none beyond the CTO for B to F. **For A the CEO may read his words more narrowly** ("What is the CEO's"). No cryptography is chosen
+- Human review needed: none beyond the CTO for B to F. **A stays open with the CEO:** asked about the CTO's reading of his words, he answered "not sure" ("What is the CEO's"). No cryptography is chosen
 - Sources: `plan/status/T16c1.md` and `plan/status/T32c4.md`, `plan/status/T22d6.md`, `plan/tasks/T16.md`, `T20.md`, `T32.md`, `T47.md`, `plan/status/T16c5.md`, the code; the reviews and the CTO's notes on pull requests 210, 212, 213 and 218; RFC 8620 in `vectors/third-party/jmap/rfc8620.txt`
 - Line numbers: `main` at `096d2eca`, which has pull request 213. `038:347` is line 347 of `scr/038-account-database-for-mail-from-the-edge.md`, and so on
 
@@ -28,6 +28,8 @@
 **Ruled on 2026-12-30** (`plan/status/T16c5.md`, "On the sweep and on a failed rollback"):
 
 > The sweep, a call without a user, may (a) delete `upload` rows that have expired and that no submission names, with their charge, in one transaction, and their files; (b) answer a sixth result, `Sweeping::Damaged`, which repairs nothing. It still returns outcome codes and counts only, never a row, an id or bytes. It is no fifth call.
+
+**It stands as the CTO's working reading and is open with the CEO.** Asked about it on 2026-12-30, he answered: "not sure". If he reads his words more narrowly, the expiry moves to a call with a user ("What is the CEO's").
 
 **Why it came up.** SCR-061, section 6, orders the expiry and names nobody who does it. The review of pull request 213 found the sweep "outside the letter of SCR-038 on what the sweep changes and on its list of results", and asked for this text.
 
@@ -97,7 +99,7 @@ After the sentence of `038:545`:
 > - **If the `COMMIT` itself fails, nobody knows whether the call took effect** (SCR-038, decision 5). The store says `CommitFailed`, and the whole call is answered `serverFail`. Here `serverFail` does not promise that nothing changed. So after a `serverFail` to a `/set` a client reads the state again before it repeats the call.
 
 - *The third and the fourth sentence are worked out from the ruling:* the client sees one name for both cases, so it has to read again after each `serverFail` to a `/set`.
-- **Cost: this departs from RFC 8620.** 3.6.2 says of `serverFail`: "The method call made no changes to the server's state" (`rfc8620.txt:1171-1172`). A client written for another server may repeat blindly. A repeated create of a mailbox can then make a second one, unless `ifInState` is sent: if the first call took effect, the repeat is `stateMismatch`. Another name is O2.
+- **This departs from RFC 8620, on purpose** (ruled again by the CTO on 2026-12-30). 3.6.2 says of `serverFail`: "The method call made no changes to the server's state" (`rfc8620.txt:1171-1172`). After a failed `COMMIT` that sentence may be untrue here. *Cost:* a client written for another server may repeat blindly. A repeated create of a mailbox can then make a second one, unless `ifInState` is sent: if the first call took effect, the repeat is `stateMismatch`. The other ways are under O2.
 - *Not covered:* an upload is no `/set`. What its HTTP answer says after `CommitFailed` is T20d3's.
 
 **Code and tests** on `main`: `crates/inkfold-store/src/database/set.rs`; `a_set_whose_commit_is_refused_is_not_done`, `an_error_at_every_step_leaves_the_whole_set_or_none` in `database/tests/insert/mailbox.rs`. **No handler puts it on the wire yet** (T19a), so no test shows `serverFail`.
@@ -132,7 +134,7 @@ After the sentence of `038:545`:
 
 **Code and tests** on `main` (pull request 213): `seconds` in `crates/inkfold-store/src/database.rs`; `a_submission_takes_over_the_file_and_the_charge` reads `created` back, `an_expired_upload_loses_its_row_its_charge_and_its_file` has `expires`.
 
-**Contract file: a sentence in the request is enough.** `spec/account.sql` names the unit of `email.received_hour`, `ingest_dedupe.at` and `device.created` in comments, and that of no column of `upload` or `submission`. A comment line there would help a reader and changes nothing that runs. It would change `contracts.lock`, so it is not part of this item: O1.
+**Contract file: a sentence in the request is enough.** `spec/account.sql` names the unit of `email.received_hour`, `ingest_dedupe.at` and `device.created` in comments, and that of no column of `upload` or `submission`. A comment line there would help a reader and changes nothing that runs. It would change `contracts.lock`, so it is not part of this item. The CTO places it with the next change of that file (O1).
 
 ## E. The member's calls on `system.db` (SCR-072, change 3)
 
@@ -194,10 +196,10 @@ The rest of `070:181`, on the lengths, stays. **The table of the frames stays** 
 
 - **The words of `CLAUDE.md` for this exception are the CEO's: "sweep leftover blobs".** The file gives them as his decision of 2026-12-29. The sentence quoted from him is "yes allow the INV-11 exception for the four store calls", his answer to a question that named the four; the decisions log (`docs/company/decisions.md:95`) has "sweep leftover files".
 - **The CTO's reading, not the CEO's words:** an upload that has expired and that nothing names is a leftover, its row and charge go with it, and saying that an account is damaged belongs to sweeping it.
-- *What he was told:* `plan/status/T16c5.md` says "told to the CEO". No answer of his and no row in the decisions log was found.
+- **Asked on 2026-12-30** about this reading, that the sweep, a call without a user, may also delete expired uploads that no submission names, with their charge, **the CEO answered, in his words: "not sure".** (Passed on by the CTO, who had the answer from him.) That is neither a yes nor a no. So the reading stands as the CTO's working reading, and the question stays open with the CEO. The question as passed on does not name *damaged*.
 - `CLAUDE.md` and INV-11 are not edited here, and their words are not widened.
 
-**If he reads them more narrowly,** the expiry moves to a call with a user:
+**If he reads the words more narrowly,** this is what happens: the expiry moves to a call with a user:
 1. `drop_expired` leaves the sweep and runs behind `MessageStore::account(auth)`, in a call of the member. Which one is not ruled.
 2. The sweep deletes only files that no row names. An expired upload keeps its row, so it keeps its file.
 3. *Cost:* the expired uploads of a member who stays away stay charged until the next such call, and a full quota stops incoming mail.
@@ -214,19 +216,19 @@ None of these files is changed here.
 - **T19a:** C1 and C2, with a test that a failed commit is `serverFail`.
 - **Two texts that promise more than C1 holds:** the documentation of `Handlers::handle` in `crates/inkfold-jmap/src/door.rs` ("`serverFail`, which says that the call changed nothing") and `T16.md:656`. The order that they ask for, the answer before the commit, stays right.
 - **SCR-103** and item F touch neighbouring lines of SCR-070, decision 11. Whichever is accepted second is read again against the other.
-- **At acceptance:** the row in `docs/company/decisions.md`, which for A names the CTO's reading and that the CEO was told; a pointer in the status lines of SCR-038, 061, 064, 070 and 072.
+- **At acceptance:** the row in `docs/company/decisions.md`, which for A names the CTO's reading and the CEO's answer, "not sure"; a pointer in the status lines of SCR-038, 061, 064, 070 and 072.
 
 ## Open, for the CTO
 
 | # | Point | Recommendation |
 |---|---|---|
-| **O1** | **A comment line for the units in `spec/account.sql`** (D). Only the CTO places it, and it changes `contracts.lock` | **Not now; with the next change of that file.** The line: `-- SCR-038 1: upload.expires, submission.hold_until, submission.created and submission.updated: whole seconds since 1970-01-01 00:00 UTC.` High confidence that nothing breaks without it |
-| **O2** | **`serverFail` for an outcome that is not known** (C1) is ruled and departs from RFC 8620. SCR-060 goes another way for the same doubt: when the work panics or passes its deadline, the vault closes the connection without an answer, "because it cannot say whether anything changed" (`060:227`) | **Keep the ruling.** Our clients are the only ones, and one rule for them is enough. RFC 8620 also has `serverPartialFail`, after which a client "MUST resynchronise", but it says "Some, but not all, expected changes", which is not true here, and its use is "strongly discouraged" (`rfc8620.txt:1183-1185`). Medium confidence. What would change it: a client that is not ours |
-| **O3** | **Which call with a user would carry the expiry,** if the CEO reads A narrowly | Rule it only then. *Judgment:* the member's next upload, because it needs the room; medium confidence |
+| **O1** | **A comment line for the units in `spec/account.sql`** (D). Only the CTO places it, and it changes `contracts.lock` | **Ruled by the CTO on 2026-12-30: not now; it is placed with the next change of that file.** The line: `-- SCR-038 1: upload.expires, submission.hold_until, submission.created and submission.updated: whole seconds since 1970-01-01 00:00 UTC.` High confidence that nothing breaks without it |
+| **O2** | **`serverFail` for an outcome that is not known** (C1) is ruled and departs from RFC 8620. SCR-060 goes another way for the same doubt: when the work panics or passes its deadline, the vault closes the connection without an answer, "because it cannot say whether anything changed" (`060:227`) | **Ruled by the CTO on 2026-12-30: the ruling stands,** and C1 states the departure. The grounds of the recommendation: our clients are the only ones, and one rule for them is enough. RFC 8620 also has `serverPartialFail`, after which a client "MUST resynchronise", but it says "Some, but not all, expected changes", which is not true here, and its use is "strongly discouraged" (`rfc8620.txt:1183-1185`). Medium confidence. What would change it: a client that is not ours |
+| **O3** | **Which call with a user would carry the expiry,** if the CEO reads A narrowly | **Stays open** (the CTO, 2026-12-30). Recommendation: rule it only then. *Judgment:* the member's next upload, because it needs the room; medium confidence |
 
 ## Not checked
 
 - No test, build or measurement was run. The names of tests and what they hold were read; what the reviews measured is theirs.
 - Pull request 213 was read in `sweep.rs`, `upload.rs`, parts of `doors.rs` and of the tests, and its review; the rest of it was not.
 - SCR-005, 060, 064, 071, 096 and 103 were read in the parts that touch these items. That no accepted text names the unit of `submission.created` rests on a search of SCR-005, 038, 061 and 096.
-- Whether the CEO has answered on item A: only the repository and pull request 213 were looked at.
+- The CEO's answer on item A is written as the CTO passed it on; it has no row in `docs/company/decisions.md` yet.

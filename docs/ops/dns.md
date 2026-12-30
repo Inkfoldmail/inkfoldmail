@@ -4,7 +4,9 @@ Part of the [deployment plan](README.md): read there first what a plan is worth 
 
 Two mail domains, `example.org` (the first, which also names the machines) and `example.net`. One mail server, `mx1.example.org`, at `192.0.2.10` and, only if the host has IPv6, `2001:db8::10`. Replace the names and addresses; keep the forms.
 
-**How far the source goes.** The record forms are SCR-086, decision 4. It is accepted, "for building with disposable test keys only". Its changes of 2026-12-30 (two domains in one install, the day in the DKIM names) are "proposed until the CTO has read the delta"; the text itself marks the two domains as the CEO's and the names as ruled by the CTO, both on that day. *General practice* marks what comes from how mail works and not from an accepted text.
+**How far the source goes.** The record forms are SCR-086, decision 4. It is accepted, "for building with disposable test keys only". Its status line still calls the changes of 2026-12-30 (two domains in one install, the day in the DKIM names) "proposed until the CTO has read the delta"; the CTO's note on pull request 125 accepts that delta. *General practice* marks what comes from how mail works and not from an accepted text.
+
+Every program behaviour on this page is what a text asks for. Most of it is not built; the [README](README.md) names the cards.
 
 ## 1. The records
 
@@ -15,7 +17,7 @@ The registrar's panel may want the name without the domain (`mx1`, `_dmarc`) or 
 | # | Name | Type | Value | Who produces the value |
 |---|---|---|---|---|
 | 1 | `mx1.example.org` | A | `192.0.2.10` | the edge's provider gives the address |
-| 2 | `mx1.example.org` | AAAA | `2001:db8::10` | the provider. **No IPv6 on the edge: no AAAA, and no `ip6:` in rows 5 and 8** (SCR-079, change 4, says it for the web name; for these rows *worked out*: `doctor` fails an MX host that has an AAAA when no IPv6 address is given, T44a) |
+| 2 | `mx1.example.org` | AAAA | `2001:db8::10` | the provider. **No IPv6 on the edge: no AAAA, and no `ip6:` in rows 5 and 8** (SCR-086, test 8) |
 | 3 | `mx1.example.org` | TXT | `v=spf1 a -all` | fixed; printed by `init` |
 | 4 | reverse name of each address | PTR | `mx1.example.org` | the owner, in the **provider's** panel, not in the zone |
 | 5 | `example.org` | TXT | `v=spf1 ip4:192.0.2.10 ip6:2001:db8::10 -all` | `init`, from the addresses |
@@ -25,7 +27,7 @@ The registrar's panel may want the name without the domain (`mx1`, `_dmarc`) or 
 | 9 | `_dmarc.example.net` | TXT | `v=DMARC1; p=none` | fixed; printed by `init` |
 | 10 | `example.net` | MX | `10 mx1.example.org.` | the same one host for every domain |
 
-Source: SCR-086, decision 4, for every value; it shows only the form with IPv6.
+Source: SCR-086, decision 4, for every value.
 
 **A domain that receives mail somewhere else today: leave its MX (row 7 or 10) and its SPF (row 5 or 8) alone and read section 4 first.**
 
@@ -77,7 +79,7 @@ Ask one of the zone's own name servers first, then the resolver of the edge. `NS
 | 7 | row 7 or 10, **by section 3 or 4** | `dig +short MX example.org @NS`, then `example.net` | one line: `10 mx1.example.org.` |
 | 8 | rows 15 to 17, if wanted | `dig +short CAA mail.example.org @NS` | the two lines |
 
-The MX comes last here, because that record moves the mail. SCR-086 lists it in round 1 and gives no order inside a round; this order is *general practice*.
+**The MX comes last here, which departs from SCR-086:** there it is in round 1, and `init` prints it there. The reason: that record moves the mail. For a domain that receives no mail it makes no difference. **Open, for the CTO:** round 1 or last.
 
 Time to live: 300 seconds until the domain is active, then 3,600 (SCR-086, decision 4).
 
@@ -116,7 +118,7 @@ The edge does not listen while it has no Directory (SCR-088, decision 8), and it
 | The domain with mail first | the edge does not listen yet: senders wait and try again | the first real test of the whole system is made with the domain that matters |
 | The quiet domain first; `edge-smtpd` is stopped from the new MX until the second is active and the edge has the new Directory | senders wait and try again; both domains are down for that time | a step that no text names |
 
-- **NOT SPECIFIED:** how a domain with live mail is moved. Owed by: the CTO, in SCR-086 or SCR-003. *Recommended* (*judgment*): the third order. **Do not move a domain with live mail before this is answered.** A quiet domain needs no answer.
+- **NOT SPECIFIED:** how a domain with live mail is moved. Owed by: the CTO, in a request. **Until that is ruled, a domain with live mail is not moved,** by none of the three orders. The rest of this section is preparation for that day. A quiet domain needs no answer.
 
 ### Before the move
 
@@ -133,7 +135,7 @@ The edge does not listen while it has no Directory (SCR-088, decision 8), and it
 - **DKIM: both sets side by side.** The names differ, so they do not disturb each other. Rows 11 to 14 can be entered long before the move.
 - **DMARC: one record.** If there is one, keep it. If it says `p=quarantine` or `p=reject`, the edge's mail must pass from the first day; do not weaken it without a reason.
 
-### The move
+### The move (not before the ruling)
 
 1. Enter everything but the MX, and check it.
 2. Replace **all** old MX records by the one of the edge. Two providers side by side are not allowed: mail that goes to the other is not sealed (SCR-086, decision 4), and nobody knows which of the two gets a message.

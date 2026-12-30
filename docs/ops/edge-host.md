@@ -1,6 +1,8 @@
 # The edge host
 
-Part of the [deployment plan](README.md). The edge is a rented VPS with Linux and one public IPv4 address. **Nothing here is set up yet. The real files (units, firewall, WireGuard) are card [T45b](../../plan/tasks/T45.md)'s and go under `deploy/`; this page says what they must achieve.** Example names and addresses are those of [dns.md](dns.md).
+Part of the [deployment plan](README.md). The edge is a rented VPS with Linux and a public IPv4 address. **Nothing here is set up yet. The real files (units, firewall, WireGuard) are card [T45b](../../plan/tasks/T45.md)'s and go under `deploy/`; this page says what they must achieve.** Example names and addresses are those of [dns.md](dns.md).
+
+Every program behaviour on this page is what a text asks for. Most of it is not built; the [README](README.md) names the cards.
 
 ## 1. The shape: services of the host, not containers
 
@@ -76,7 +78,7 @@ No login shell, no home, no password for any of them (*judgment*).
 | Port | For | Source |
 |---|---|---|
 | 25 TCP | mail | B5.1 |
-| 443 TCP | `edge-gate`; **only if** the owner has the web page or public mode, else closed | T39b; T45b |
+| 443 TCP | `edge-gate` | T45b, item 8 |
 | WireGuard's UDP port | the vault dials it | SCR-055; T45b |
 | SSH | the operator | T45b |
 
@@ -84,13 +86,15 @@ Everything else is closed, 465 and 587 too (B5.1). For IPv4 **and** IPv6. The pr
 
 ### Out
 
-| Program | May reach | Source |
-|---|---|---|
-| `edge-smtpd` (47101) | **the resolver's address and port 53, and nothing else.** UDP and TCP. Not the rest of loopback, not the tunnel, not over IPv6 either. Answers on accepted connections to port 25 pass | SCR-102, O4; T45b, item 8 |
-| `edge-keyd` (47104) | nothing | SCR-075 |
-| `edge-spool` (47105) | the vault's tunnel address, port 7443. **No other user may open that port** | SCR-055; SCR-075 |
-| `edge-out` (47102) | port 25 anywhere, and DNS | B3.1; SCR-005, section 2 |
-| `edge-gate` (47107) | only the configured ports of the vault, through the tunnel | SCR-075; T45b |
+Three different things hold these rows, as the third column says. Only the first and the last are firewall rules that T45b has.
+
+| Program | May reach | Held by | Source |
+|---|---|---|---|
+| `edge-smtpd` (47101) | **the resolver's address and port 53, and nothing else.** UDP and TCP. Not the rest of loopback, not the tunnel, not over IPv6 either. Answers on accepted connections to port 25 pass | firewall (T45b) | SCR-102, O4; T45b, item 8 |
+| `edge-keyd` (47104) | nothing | sandbox | SCR-075 |
+| `edge-spool` (47105) | the vault's tunnel address, port 7443. **No other user may open that port** | sandbox; the firewall rule for the other users is T44e's | SCR-055; SCR-075 |
+| `edge-out` (47102) | port 25 anywhere, and DNS | sandbox | B3.1; SCR-005, section 2 |
+| `edge-gate` (47107) | only the configured ports of the vault, through the tunnel | firewall (T28f's rule, T45b) | SCR-075; T45b |
 
 - **The first row is a condition before real mail** (SCR-102, O4). `edge-smtpd` is the program that reads what strangers send. The sandbox cannot limit where it sends UDP before Linux 7.2, and never limits an address, so only the firewall holds it (SCR-102).
 - The port of the resolver is the one in `edge.resolver` of the signed configuration (SCR-033); this plan takes 53.
@@ -116,7 +120,7 @@ Order (B3.2; SCR-074; T45b):
 3. `edge-keyd`;
 4. `edge-spool`;
 5. `edge-smtpd` and `edge-out`;
-6. `edge-gate`, only if port 443 is used.
+6. `edge-gate`.
 
 A program that comes too early tries again (SCR-059). `edge-smtpd` does not listen until it has a list of addresses from the vault that has not expired (B3.2; SCR-088). **So a silent port 25 on a new edge is no fault** until a domain is active.
 

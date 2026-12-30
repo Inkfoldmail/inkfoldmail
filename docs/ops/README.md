@@ -1,12 +1,12 @@
 # Deployment plan of the first install
 
-For the operator of the first install: one edge on a rented VPS, one vault on a home NAS, two mail domains.
+For the operator of the first install: one edge on a rented VPS, one vault on a NAS or a small server, two mail domains.
 
 | Page | What |
 |---|---|
 | [dns.md](dns.md) | every DNS record, the order, the checks, moving a domain that has mail elsewhere |
 | [edge-host.md](edge-host.md) | the VPS |
-| [vault-host.md](vault-host.md) | the NAS |
+| [vault-host.md](vault-host.md) | the NAS or small server |
 
 ## What this plan is worth today (2026-12-30)
 
@@ -28,7 +28,7 @@ No accepted text has this order as one list. It is *worked out* from B3.2, SCR-0
 | 1 | The owner's decisions (checklist below) | owner | here | the owner |
 | 2 | Look at both machines before paying or building: TPM, port 25, reverse DNS, kernel and Landlock, subfolder mounts, `fsync` | owner, with the operator | edge 2, vault 7 | – |
 | 3 | A whole rehearsal with disposable keys and without real domains | agents, on test machines | – | T45b, T45c, T45d |
-| 4 | Prepare the vault: folder, engine, clock, the NAS's snapshots off for it; `init vault`; the first owner | owner | vault 1 to 4 | T44e1, T44e3, T45c, SCR-104's cards |
+| 4 | Prepare the vault: folder, engine, clock, the machine's snapshots off for it; `init vault`; the first owner | owner | vault 1 to 4 | T44e1, T44e3, T45c, SCR-104's cards |
 | 5 | Prepare the edge: users, folders, firewall, clock, swap off | owner | edge 2 to 5 | T45b |
 | 6 | The tunnel between them | owner | edge 6 | the WireGuard gaps |
 | 7 | Keys on the edge; the owner signs the configuration; both hosts get it | owner | edge 4 | T13d2b, WB-09 |
@@ -38,19 +38,19 @@ No accepted text has this order as one list. It is *worked out* from B3.2, SCR-0
 | 11 | Accounts, addresses and devices of all members | owner, members | dns 4 | T44e1 and the invite cards |
 | 12 | A first backup, and one restore as a trial | owner | vault 6 | T30a, T30b |
 | 13 | **The approval for real mail** | owner | here | the conditions below |
-| 14 | Quiet domain: MX, `doctor` on both hosts, active, the two tests | owner | dns 3 | T44c3, T44d1 to T44d4 |
+| 14 | A domain that receives no mail: MX, `doctor` on both hosts, active, the two tests | owner | dns 3 | T44c3, T44d1 to T44d4 |
 | 15 | Some days of watching | owner | – | – |
-| 16 | The domain with live mail | owner | dns 4 | **the open answer on how to move it** |
+| 16 | A domain that receives mail elsewhere, if there is one | owner | dns 4 | **not moved until the CTO has ruled how** |
 | 17 | Time to live up; backups each night; after a month `p=quarantine` | owner | dns 3, vault 6 | – |
 
-Step 13 stands before the first real MX, because a domain that is active takes real mail and cannot be made inactive again (SCR-003, part a). Steps 14 and 16 take the quiet domain first; [dns.md, section 4](dns.md#4-moving-a-domain-that-already-receives-mail-elsewhere) says what that costs and what is unanswered.
+Step 13 stands before the first real MX, because a domain that is active takes real mail and cannot be made inactive again (SCR-003, part a). Why step 16 waits: [dns.md, section 4](dns.md#4-moving-a-domain-that-already-receives-mail-elsewhere).
 
 After that, an upgrade is: backup, new version, start, `doctor`; the vault first, then the edge (T45c, item 6, for the first part; the order of the hosts is *judgment*). It is held as a whole for the question on INV-15 (T45c, item 7).
 
 ## Only the owner can do this
 
 - [ ] **Choose and pay for the edge host** (H15). It needs a TPM or a qualified virtual TPM, port 25 open in both directions and reverse DNS. *Recommended:* ask the provider about all three in writing before paying.
-- [ ] **Confirm the vault's machine** (H7) after the checks of [vault-host.md, section 7](vault-host.md#7-what-to-measure-on-the-nas-before-real-mail).
+- [ ] **Confirm the vault's machine** (H7) after the checks of [vault-host.md, section 7](vault-host.md#7-what-to-measure-on-the-machine-before-real-mail).
 - [ ] **Choose how devices reach the vault** (H6). *Recommended:* the private network only (SCR-101, point 10).
 - [ ] **Choose the device that holds the owner key** (H21), and keep that key away from both hosts.
 - [ ] **Say who holds the key that signs releases** (H39).
@@ -59,7 +59,7 @@ After that, an upgrade is: backup, new version, start, `doctor`; the vault first
 - [ ] **Agree to the terms of a free certificate authority and name a contact,** then have the account made (SCR-079). Not before.
 - [ ] **Say whether the web page is wanted now.** *Recommended:* later. Mail works without it, and each part that is left out is one less to go wrong.
 - [ ] **Say whether anything else sends mail for either domain** (dns 4).
-- [ ] **Say which of the two domains receives mail today.**
+- [ ] **Say whether a domain receives mail elsewhere today,** to the CTO and not in this repository.
 - [ ] **Look at the terms of the block lists** if `doctor` is to ask them (T44).
 - [ ] Enter every DNS record and the reverse names.
 - [ ] Order the machine, and open port 25 with the provider.
@@ -80,6 +80,8 @@ After that, an upgrade is: backup, new version, start, `doctor`; the vault first
 | A restored vault can go on receiving for members who changed devices or keys | SCR-078, "Open" | a request of its own |
 | `doctor` treats unlimited ports as a failure | SCR-102, O5; SCR-086 | T44d4 |
 | The owner has been asked whether the key behind the list of addresses may lie in a file on the edge (P8) | SCR-088 | the CTO asks |
+| Who can restart `vault-auth` is ruled | SCR-103 | – |
+| The length of the envelope that the vault learns is ruled | SCR-004, part a (O6) | the CTO |
 | One real start of both hosts, with a power cut of each | T45d | T45d |
 | The review of the cryptography | B6.9; decisions log, 2026-12-30: no paid review, a second pass by Fable 5.2, and everything stays marked "not reviewed by a human cryptographer" | – |
 
@@ -92,6 +94,7 @@ Every gap that the three pages mark, and those that belong to no page.
 | Gap | Owed by | Page |
 |---|---|---|
 | **How a domain with live mail is moved without a time in which mail is refused for good** | the CTO; SCR-086 or SCR-003 | dns 4 |
+| Whether the MX is entered in round 1 or last | the CTO (SCR-086) | dns 2 |
 | The command that shows the DKIM public keys | a request (T13, D-9) | dns 1 |
 | The address record of `mail-api` | the CTO (SCR-086) | dns 1 |
 | Bringing in the old mail of an old provider | the CPO, then the CTO | dns 4 |
@@ -112,7 +115,7 @@ Every gap that the three pages mark, and those that belong to no page.
 | The vault's certificate for the apps, and port 443 without rights | a request (T20, OP-14; O-31) | vault 5 |
 | Who makes the key that signs the list of addresses | a request (SCR-003, O8) | – |
 | The members' private network | the owner (H6), then the CTO | vault 5 |
-| How to prove that the NAS's `fsync` tells the truth | the CTO; no card | vault 7 |
+| How to prove that the machine's `fsync` tells the truth | the CTO; no card | vault 7 |
 | The vault's keys at rest, and what unlocks the login secret | O-31, O-33 | vault 4 |
 | The size of the edge's spool | E-8; ADR-008 (proposed) | edge 2 |
 | Enrolment and recovery in public mode | a request (SCR-101, point 10) | vault 5 |

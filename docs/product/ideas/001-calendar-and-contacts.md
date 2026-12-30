@@ -72,6 +72,9 @@ CalDAV and CardDAV, which such apps use, are not "later": the spec says they "MU
 **The server keeps boxes it cannot open.** Titles, times, names, addresses, stars and repeat rules are locked on the device before they
 leave it. INV-3 keeps every key off the server, and B0.2 forbids "server-side search or decryption".
 
+One limit, the same as for mail: the web page's own code comes from the server. Whoever runs the server could send a page that takes a member's key
+(ADR-020, point 4). An installed app that somebody else built does not have this weakness towards the operator.
+
 ### What the server still sees (for the recommended option)
 
 | It sees | Why it must | What that tells a curious person with the server |

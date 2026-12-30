@@ -79,7 +79,8 @@ impl<L: Logins, M: Methods> Api<L, M> {
             role,
             device: DeviceStanding::Registered,
         };
-        let response = run_request(caller, request, &mut handlers)?;
+        let response = run_request(caller, request, &mut handlers);
+        let response = response.map_err(once_begun)?;
         response.finish(&state).map_err(|_| Refusal::Fault)
     }
 }
@@ -118,6 +119,17 @@ impl<L: Logins, M: Methods> Work for Api<L, M> {
             ) => Err(Refusal::Fault),
         };
         Some(done.map_or_else(Answer::Refused, Answer::Done))
+    }
+}
+
+/// Why [`run_request`] gave no response. Calls may have run by then, so nothing but the two refusals of the device, which
+/// stand before the first call, may say that the request was at fault.
+pub(super) fn once_begun(refusal: RequestRefusal) -> Refusal {
+    match refusal {
+        RequestRefusal::RevokedDevice | RequestRefusal::UnprovenDevice => refusal.into(),
+        RequestRefusal::Json(_)
+        | RequestRefusal::TooManyCalls
+        | RequestRefusal::UnknownCapability => Refusal::Fault,
     }
 }
 

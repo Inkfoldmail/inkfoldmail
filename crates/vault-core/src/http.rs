@@ -5,7 +5,7 @@
 mod answer;
 pub mod api;
 mod body;
-pub mod ceiling;
+mod ceiling;
 mod io;
 mod path;
 mod serve;

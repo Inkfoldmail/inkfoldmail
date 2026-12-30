@@ -17,7 +17,7 @@ use super::fakes::{Accepted, ME, World};
 use super::limits::logged;
 use super::*;
 use crate::http::answer::Refusal;
-use crate::http::api::{Api, Logins, Member, Methods, NoLogin};
+use crate::http::api::{Api, Logins, Member, Methods, NoLogin, once_begun};
 
 /// The caller of the examples in SCR-060, and the state of the Session that `alice` has there.
 const ACCOUNT: &str = "00010203-0405-0607-0809-0a0b0c0d0e0f";
@@ -361,6 +361,26 @@ fn every_refusal_of_a_request_has_an_answer() {
         ),
     ] {
         assert_eq!(Refusal::from(refusal), answer, "{refusal:?}");
+    }
+}
+
+/// Whatever the writer of a response may say one day: calls have run, so it is no `400`.
+#[test]
+fn once_a_call_may_have_run_only_the_device_is_refused() {
+    for (refusal, answer) in [
+        (RequestRefusal::RevokedDevice, Refusal::Revoked),
+        (RequestRefusal::UnprovenDevice, Refusal::ProofNotValid),
+        (RequestRefusal::Json(Error::BytesSpent), Refusal::Fault),
+        (RequestRefusal::Json(Error::ItemsSpent), Refusal::Fault),
+        (RequestRefusal::Json(Error::DepthSpent), Refusal::Fault),
+        (RequestRefusal::Json(Error::DuplicateKey), Refusal::Fault),
+        (RequestRefusal::Json(Error::Malformed), Refusal::Fault),
+        (RequestRefusal::Json(Error::WrongShape), Refusal::Fault),
+        (RequestRefusal::Json(Error::Unwritable), Refusal::Fault),
+        (RequestRefusal::TooManyCalls, Refusal::Fault),
+        (RequestRefusal::UnknownCapability, Refusal::Fault),
+    ] {
+        assert_eq!(once_begun(refusal), answer, "{refusal:?}");
     }
 }
 

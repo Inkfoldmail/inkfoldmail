@@ -2,6 +2,7 @@
 //! those of the worked example of SCR-084.
 
 use std::cell::Cell;
+use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 
 use inkfold_evp::SIGN_LINK_WAIT;
@@ -287,7 +288,7 @@ fn late(signer: &LinkSigner) {
     assert_eq!(reason(sign(signer, &text(32))), SignFailed::Late);
     let took = start.elapsed();
     println!("cut off after {took:?} with a limit of {LIMIT:?}");
-    // A socket counts its time in coarser steps than the clock.
+    // It never gives up early. The few milliseconds are for the difference of two clocks.
     assert!(took + Duration::from_millis(20) >= LIMIT, "{took:?}");
     assert!(took < LIMIT + ROOM, "{took:?}");
 }
@@ -344,9 +345,16 @@ fn full() -> (UnixStream, UnixStream, usize) {
 fn a_daemon_that_never_reads_is_cut_off_at_the_limit() {
     let signer = LinkSigner::new(LIMIT);
     let (ours, theirs, filled) = full();
+    let (over, wait) = mpsc::channel::<()>();
+    let stand_in = thread::spawn(move || {
+        // It reads in the end, so that a signer without a bound fails here and does not hang.
+        _ = wait.recv_timeout(LIMIT * 5);
+        to_the_end(&theirs)
+    });
     let _handed = signer.hand(ours);
     late(&signer);
-    assert_eq!(to_the_end(&theirs), vec![0xee; filled]);
+    drop(over);
+    assert_eq!(stand_in.join().unwrap(), vec![0xee; filled]);
 }
 
 /// The time that the write took is gone for the read.

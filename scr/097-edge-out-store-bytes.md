@@ -1,12 +1,12 @@
 # SCR-097: The store of `edge-out` on disk: its files, their bytes, and the order of its syncs
 
-- Status: proposed
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and two delta checks. O2 is not part of it and stays open. Not reviewed by a cryptographer.
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B3.1 (one cell); B4 (one cell); B5.3 (when `Accepted` and `Lost` are said, in the text of SCR-005); B5.4 ("Delivery", as SCR-005 leaves it); B7 (one sentence); B2.3 (the row that SCR-005 adds)
 - Accepted requests changed: SCR-005, section 1 (what `Lost` covers, and the "three times"), section 3 (code 8), section 4 ("Taking a message"), section 5 (the line before the final dot, and recipients inside the install), section 9 (two limits), rows E1 and E3 of its table, its test 15, and its changes 1, 5 and 6. Each is quoted under "Changes"
 - Protected parts touched (B0.9): "the spool write order and EVP semantics (B5.3)", because this request changes when `Accepted` and `Lost` are said; and "protocol compatibility rules (B7)", as SCR-044 touched them for the spool file. No frame, no invariant and nothing in `edge-spool` changes
-- Human review needed: the CTO. The Fable 5.2 check of head `75cb891` is on pull request 165; its delta check of head `39ef81e` too; the rulings of 2026-12-29 on both are worked in, and the CTO accepts. The CEO is told of O2 before it is ruled. The checksums are a hash without a key, to find damage only: **not reviewed by a cryptographer** (B6.9, owed before real mail)
+- Human review needed: the CTO's is given, on 2026-12-29; the Fable 5.2 check of head `75cb891` and the delta checks of heads `39ef81e` and `7c67b4e` are on pull request 165. The CEO is told of O2 before it is ruled. Still owed before real mail (B6.9): a cryptographer's review of the checksums, which are a hash without a key, to find damage only
 - Sources: `spec/SPEC.md` B0.9, B1.2, B2.3, B3.1, B4, B5.3, B5.4, B7; SCR-005 (accepted), sections 1, 4, 5, 8, 9; SCR-037, SCR-042, SCR-044, SCR-050 (accepted); card T23. **Not on `main`, and named so where used:** SCR-090 (accepted, branch `167-spool-sync-tmp` at `c8657e1`, pull request 141); card T23c as built (`queue.rs` and `plan/status/T23c.md`, pull request 151 at `e00a487`). Line numbers are those of `main` at `431bd9d`
 
 *Worked out* is a sum or a step of logic. *Judgment* has no source. *Not known* means that no text read here says it. *By script* means a short script outside the repository. It has a BLAKE3 of its own, which was first checked against the last 32 bytes of the spool's fuzz seed `list-of-2`.
@@ -194,7 +194,7 @@ In this order. **Until step 4 nothing is changed.**
 
 **An error in steps 4 to 7 keeps the store closed:** a deletion, a cut, a mark or a sync that fails, or a disk error while a journal or a mark is read. By then `tmp` can be cleaned, and nothing that was accepted is changed. The next start does the same again.
 
-A start does not read the parcels, which can be 2 GiB. A parcel is checked when it is read: its length first, then its hash as the pieces pass, and **the last piece comes out only if the hash is that of the head** (SCR-044, decision 5). A parcel that is missing or does not fit is *damaged*. The caller then records `Ended(Lost)`, unless `step` already knows the end.
+A start does not read the parcels, which together can be 2 GiB. A parcel is checked when it is read: its length first, then its hash as the pieces pass, and **the last piece comes out only if the hash is that of the head** (SCR-044, decision 5). A parcel that is missing or does not fit is *damaged*. The caller then records `Ended(Lost)`, unless `step` already knows the end.
 
 **The reader of a journal, in this order.** The first line that fits decides.
 

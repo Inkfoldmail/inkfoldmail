@@ -1,8 +1,14 @@
 #![forbid(unsafe_code)]
 //! The `edge-smtpd` binary (spec B4, B5.1). The SMTP session (card T12a) and its listener (card T12c1)
-//! are built and nothing starts them yet: the process refuses to run until it can verify a signed configuration (INV-8, card T12c).
+//! are built and nothing starts them yet: the process does the steps of its start (SCR-074) and ends at the Directory,
+//! which it cannot read. Without one it may not listen (B3.2).
 
 use std::process::ExitCode;
+use std::time::Duration;
+
+use inkfold_config::{Error, HostName, Program, TEST_MARKER, installed};
+use inkfold_obs::{error, info, log_to_stderr, log_written_within, refuse};
+use tokio::net::TcpSocket;
 
 #[cfg_attr(
     not(test),
@@ -35,6 +41,11 @@ mod handover;
 )]
 mod listener;
 #[cfg_attr(
+    not(any(test, target_os = "linux")),
+    expect(dead_code, reason = "only Linux can do the steps")
+)]
+mod memory;
+#[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T12c4 calls the guard in a session")
 )]
@@ -44,6 +55,7 @@ mod mime;
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod order;
+mod port;
 #[cfg_attr(
     not(test),
     expect(dead_code, reason = "card T12c starts the first session")
@@ -61,7 +73,48 @@ mod sandbox;
 )]
 mod session;
 
+/// The name of the binary, in the log and in a refusal.
+const NAME: &str = "edge-smtpd";
+
+/// How long the end waits for the last lines of the log.
+const LAST_LINES: Duration = Duration::from_secs(1);
+
+const MARKER: &str = match TEST_MARKER {
+    Some(marker) => marker,
+    None => "",
+};
+
+/// The steps of SCR-074, part 1, in their order. Up to the log there is one thread, and a refusal is one line.
 fn main() -> ExitCode {
-    eprintln!("edge-smtpd: refusing to start: this version cannot read a signed configuration");
+    // The name is for the sessions of card T12c5b, which also calls `listen` on the port.
+    let (_host_name, _port) = match start() {
+        Ok(started) => started,
+        Err(line) => return refuse(NAME, line),
+    };
+    // Step 4, the sandbox, has its place here (card T28c).
+    if log_to_stderr(NAME).is_err() {
+        return refuse(NAME, "the log did not start");
+    }
+    if TEST_MARKER.is_some() {
+        info!(MARKER);
+    }
+    // Card T12c5b reads the Directory in place of this line.
+    error!("no Directory, not listening");
+    // Nobody is left who could be told that the time was over.
+    let _in_time = log_written_within(LAST_LINES);
     ExitCode::FAILURE
+}
+
+/// Steps 1 to 3: the locks, the configuration, and the port, bound and not listening. An error is the line to end with.
+fn start() -> Result<(HostName, TcpSocket), &'static str> {
+    memory::lock().map_err(memory::Refused::line)?;
+    let (host_name, address) = installed(Program::EdgeSmtpd, |config| {
+        let edge = config.edge()?;
+        Ok((edge.host_name.clone(), edge.smtp_listen))
+    })
+    .map_err(Error::line)?;
+    let port = port::bind(address)?;
+    port::give_up_capabilities()?;
+    memory::no_dump_again().map_err(memory::Refused::line)?;
+    Ok((host_name, port))
 }

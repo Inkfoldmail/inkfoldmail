@@ -132,8 +132,8 @@ fn feature_faults(packages: &[Package]) -> Vec<String> {
     found
 }
 
-/// Refuses every line that names debug assertions, but the one of `profile.test-install`, and every profile that
-/// inherits from another one than `release`.
+/// Refuses every line that names debug assertions, but the one of `profile.test-install`, every `opt-level` that is
+/// not a key of a profile, and every profile that inherits from another one than `release`.
 // shortcut: reads lines, not TOML, so it refuses the spellings that it could misread. Use a TOML parser if xtask
 // gets one.
 fn profile_faults(text: &str) -> Vec<String> {
@@ -147,10 +147,18 @@ fn profile_faults(text: &str) -> Vec<String> {
             table = line;
         }
         let allowed = table == "[profile.test-install]" && line == "debug-assertions = true";
-        if line.replace('_', "-").contains("debug-assertions") && !allowed {
+        // As in a key, in a flag of rustc, or in a variable under `[env]`.
+        let words = line.to_lowercase().replace('_', "-");
+        if words.contains("debug-assertions") && !allowed {
             found.push(format!("line {number} sets debug assertions: {line}"));
         }
-        if line.contains("inherits") && line != "inherits = \"release\"" {
+        // rustc turns debug assertions on at level 0. In a profile, where the word starts the line, cargo does not.
+        if words.contains("opt-level") && !line.starts_with("opt-level") {
+            found.push(format!(
+                "line {number} sets opt-level outside a profile: {line}"
+            ));
+        }
+        if words.contains("inherits") && line != "inherits = \"release\"" {
             found.push(format!(
                 "line {number} inherits from another profile than release: {line}"
             ));
@@ -289,7 +297,7 @@ mod tests {
 
     #[test]
     fn only_the_profile_test_install_may_set_debug_assertions() {
-        let fine = format!("# debug-assertions\n[profile.release]\nstrip = true\n{PROFILE}[x]\n");
+        let fine = format!("# debug-assertions\n[profile.release]\nopt-level = 3\n{PROFILE}[x]\n");
         assert_eq!(profile_faults(&fine), [""; 0]);
         for wrong in [
             "[profile.release]\ndebug-assertions = true",
@@ -299,6 +307,11 @@ mod tests {
             "package.x.debug-assertions = true",
             "[profile]\nrelease = { debug-assertions = true }",
             "[profile.release]\n\"debug-assertions\" = true",
+            "[profile.release]\ndebug-assertions = true # x",
+            "[env]\nCARGO_PROFILE_RELEASE_DEBUG_ASSERTIONS = \"true\"",
+            "[env]\nCARGO_PROFILE_RELEASE_OPT_LEVEL = \"0\"",
+            "[build]\nrustflags = [\"-C\", \"opt-level=0\"]",
+            "[target.x86_64-unknown-linux-musl]\nrustflags = [\n\"-Copt-level=0\",\n]",
             "[build]\nrustflags = [\"-C\", \"debug-assertions\"]",
             "[build]\nrustflags = [\n\"-Cdebug_assertions=yes\",\n]",
             "[profile.other]\ninherits = \"test-install\"",
@@ -321,24 +334,32 @@ mod tests {
         }
     }
 
-    /// What the building step says of a package of its own with this source.
-    fn built(name: &str, source: &str) -> Option<String> {
+    /// A workspace of one package with this source, in a folder that no other test may name.
+    fn made(folder: &str, name: &str, source: &str) -> Folder {
         let target = Path::new(env!("CARGO_MANIFEST_DIR")).join("../target");
-        let folder = Folder(target.join(format!("xtask-{name}-{}", std::process::id())));
+        let folder = Folder(target.join(format!("xtask-{folder}-{}", std::process::id())));
         let manifest = format!(
             "[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2024\"\n\
              [features]\ntest-install = []\n[workspace]\n"
         );
         let lock = format!("version = 4\n\n[[package]]\nname = \"{name}\"\nversion = \"0.0.0\"\n");
-        std::fs::create_dir_all(folder.0.join("src")).unwrap();
+        for sub in ["src", ".cargo"] {
+            std::fs::create_dir_all(folder.0.join(sub)).unwrap();
+        }
         for (file, text) in [
             ("Cargo.toml", manifest.as_str()),
             ("Cargo.lock", &lock),
+            (".cargo/config.toml", ""),
             ("src/lib.rs", source),
         ] {
             std::fs::write(folder.0.join(file), text).unwrap();
         }
-        release_fault(&folder.0, name).unwrap()
+        folder
+    }
+
+    /// What the building step says of a package with this source.
+    fn built(name: &str, source: &str) -> Option<String> {
+        release_fault(&made(name, name, source).0, name).unwrap()
     }
 
     const GUARD: &str = "#[cfg(all(feature = \"test-install\", not(debug_assertions)))] \
@@ -368,6 +389,58 @@ mod tests {
         );
     }
 
+    /// The whole gate on an `inkfold-config` with this source and this `.cargo/config.toml`.
+    fn gate(folder: &str, source: &str, config: &str) -> String {
+        let folder = made(folder, CONFIG, source);
+        std::fs::write(folder.0.join(".cargo/config.toml"), config).unwrap();
+        test_install_guard(&folder.0).to_string()
+    }
+
+    const TEST: &str = "#[test] fn a() {}";
+
+    #[test]
+    fn the_gate_passes_a_guarded_workspace() {
+        assert_eq!(
+            gate("gate-fine", &format!("{GUARD}\n{TEST}\n"), ""),
+            "PASS: no release build with test-install: inkfold-config"
+        );
+    }
+
+    #[test]
+    fn the_gate_reads_the_configuration_of_cargo() {
+        let config = "[profile.release]\ndebug-assertions = true\n";
+        assert_eq!(
+            gate("gate-config", &format!("{GUARD}\n{TEST}\n"), config),
+            "FAIL: .cargo/config.toml line 2 sets debug assertions: debug-assertions = true"
+        );
+    }
+
+    #[test]
+    fn the_gate_fails_if_a_release_builds() {
+        assert_eq!(
+            gate("gate-comment", &format!("// {GUARD}\n{TEST}\n"), ""),
+            "FAIL: inkfold-config builds as a release with test-install"
+        );
+    }
+
+    /// Each fault is in the code without the feature, which the gates with every feature never see.
+    #[test]
+    fn the_gate_runs_clippy_and_the_tests_without_the_feature() {
+        let without = "#[cfg(not(feature = \"test-install\"))]";
+        for (folder, fault, command) in [
+            ("gate-clippy", "fn unused() {}", "cargo clippy"),
+            (
+                "gate-nextest",
+                "#[test] fn b() { assert_eq!(\"a\", \"b\"); }",
+                "cargo nextest run",
+            ),
+        ] {
+            let said = gate(folder, &format!("{GUARD}\n{TEST}\n{without} {fault}\n"), "");
+            let expected = format!("FAIL: {command} --package inkfold-config");
+            assert!(said.starts_with(&expected), "{said}");
+        }
+    }
+
     #[test]
     fn the_marker_is_found_wherever_it_stands() {
         let marker = MARKER.as_bytes();
@@ -392,5 +465,12 @@ mod tests {
     fn the_marker_is_the_one_of_inkfold_config() {
         let source = include_str!("../../crates/inkfold-config/src/lib.rs");
         assert_eq!(source.matches(MARKER).count(), 1);
+        // The constant, and not a comment.
+        assert!(source.contains(&format!("Some(\"{MARKER}\")")));
+        // SCR-074, rule 4.
+        assert_eq!(
+            MARKER,
+            "inkfoldmail test-install: disposable keys, never real mail"
+        );
     }
 }

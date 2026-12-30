@@ -18,7 +18,15 @@ mod tests {
 
     #[test]
     fn only_a_test_install_has_the_marker_of_58_bytes() {
-        let length = cfg!(feature = "test-install").then_some(58);
-        assert_eq!(TEST_MARKER.map(str::len), length);
+        // In two pieces: a test in xtask holds that this file has the whole text once.
+        let marker = concat!(
+            "inkfoldmail test-install: ",
+            "disposable keys, never real mail"
+        );
+        assert_eq!(marker.len(), 58);
+        assert_eq!(
+            TEST_MARKER,
+            cfg!(feature = "test-install").then_some(marker)
+        );
     }
 }

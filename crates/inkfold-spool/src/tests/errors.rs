@@ -11,6 +11,7 @@ const SYNC_FILE: usize = 0;
 const LOOK: usize = 1;
 const RENAME: usize = 2;
 const SYNC_READY: usize = 3;
+const SYNC_TMP: usize = 4;
 const LOOK_AFTER_A_FAILED_RENAME: usize = 3;
 
 fn fail_in(fs: &FakeFs, operation: usize) {
@@ -177,6 +178,25 @@ fn after_a_failed_directory_sync_every_call_fails_until_the_next_start() {
     let (spool, found) = open(&fs, PLENTY).unwrap();
     assert_eq!(found.removed, 2);
     assert_eq!(listed(&spool), ["a", "read", "taken"].map(name).into());
+}
+
+/// SCR-090: no `250`, and the record can be delivered all the same.
+#[test]
+fn fr_3_a_failed_sync_of_tmp_after_the_rename_is_no_success_and_stops_the_spool() {
+    for fault in [Fault::ErrorBefore, Fault::ErrorAfter] {
+        let (fs, spool) = empty_spool(PLENTY);
+        let writer = spool.create_raw(name("a")).unwrap().write(b"one").unwrap();
+        fs.fail(fs.operations() + SYNC_TMP, fault);
+        assert!(matches!(writer.commit(), Err(Error::Io(_))));
+        assert!(matches!(spool.used_bytes(), Err(Error::Stopped)));
+        // The sync of `ready` came first: no power cut takes the record away.
+        let place = (Dir::Ready, name("a").as_str().to_owned());
+        let left = fs.all_crashes();
+        assert!(left.iter().all(|disk| disk.contains_key(&place)));
+        drop(spool);
+        let (spool, _) = open(&fs, PLENTY).unwrap();
+        assert_eq!(listed(&spool), [name("a")].into());
+    }
 }
 
 #[test]

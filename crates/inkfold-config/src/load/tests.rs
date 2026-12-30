@@ -107,8 +107,6 @@ fn inv_8_a_key_of_another_length_is_refused() {
     }
 }
 
-/// `Signature` and not yet `Key`: `inkfold-signed` has one answer for a key that cannot be used and a signature that does
-/// not hold, and the only check of a key is there (SCR-033, decision 3). See `plan/status/T27c1.md`.
 #[test]
 fn inv_8_a_key_of_small_order_or_that_is_no_point_accepts_nothing() {
     // The neutral point as the key and as `R`, and 0 as `S`: the equation holds for every message.
@@ -118,13 +116,13 @@ fn inv_8_a_key_of_small_order_or_that_is_no_point_accepts_nothing() {
     let loose = ed25519_dalek::VerifyingKey::from_bytes(&small).unwrap();
     let signature = forged[..64].try_into().unwrap();
     assert!(loose.verify(b"any", &signature).is_ok());
-    assert_eq!(load_with(&forged, &small, &first()), Err(Error::Signature));
+    assert_eq!(load_with(&forged, &small, &first()), Err(Error::Key));
 
     let no_point = (0..=u8::MAX)
         .map(|byte| [byte; 32])
         .find(|key| ed25519_dalek::VerifyingKey::from_bytes(key).is_err());
     let refused = load_with(&file(TOML), &no_point.unwrap(), &first());
-    assert_eq!(refused, Err(Error::Signature));
+    assert_eq!(refused, Err(Error::Key));
 }
 
 #[test]
@@ -154,7 +152,10 @@ fn inv_8_one_changed_bit_anywhere_is_a_bad_signature() {
         let mut key = bytes(PUBLIC);
         key[bit / 8] ^= 1 << (bit % 8);
         let refused = load_with(&good, &key, &first());
-        assert_eq!(refused, Err(Error::Signature), "bit {bit} of the key");
+        // About half of all 32 bytes are no point.
+        let point = ed25519_dalek::VerifyingKey::from_bytes(&key[..].try_into().unwrap()).is_ok();
+        let kind = if point { Error::Signature } else { Error::Key };
+        assert_eq!(refused, Err(kind), "bit {bit} of the key");
     }
 }
 
@@ -334,9 +335,10 @@ fn inv_8_of_two_refusals_the_earlier_one_is_given() {
     let other = "\"100102030405060708090a0b0c0d0e0f\"";
     let equal = mark(7, &[0; 32]);
 
-    let cases: [Case; 11] = [
+    let cases: [Case; 12] = [
         (&good[..64], &key[1..], &first, Error::Size),
         (&good, &key[1..], &first[1..], Error::Key),
+        (&bad, &[0; 32], &first[1..], Error::Key),
         (&bad, &key, &first[1..], Error::Mark),
         (&not_utf8_and_not_signed, &key, &first, Error::Signature),
         (&file(&not_utf8), &key, &first, Error::Shape),
@@ -430,17 +432,17 @@ fn inv_8_this_crate_has_no_signing_key() {
 /// `check-layers` sees no features. `deny.toml` holds the ones of `toml` and `toml_parser`.
 #[test]
 fn no_crate_turns_on_the_feature_of_the_fuzz_target() {
-    let crates = concat!(env!("CARGO_MANIFEST_DIR"), "/..");
-    let mut seen = 0;
-    for folder in std::fs::read_dir(crates).unwrap() {
-        let folder = folder.unwrap();
-        let manifest = std::fs::read_to_string(folder.path().join("Cargo.toml")).unwrap();
-        let expected = usize::from(folder.file_name() == "inkfold-config");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let crates = std::fs::read_dir(root.join("crates")).unwrap();
+    let mut folders: Vec<_> = crates.map(|folder| folder.unwrap().path()).collect();
+    assert!(folders.len() > 30);
+    folders.extend([root.join("xtask"), root]);
+    for folder in folders {
+        let manifest = std::fs::read_to_string(folder.join("Cargo.toml")).unwrap();
+        let expected = usize::from(folder.ends_with("inkfold-config"));
         let found = manifest.lines().filter(|line| line.contains("fuzzing"));
-        assert_eq!(found.count(), expected, "{}", folder.path().display());
-        seen += 1;
+        assert_eq!(found.count(), expected, "{}", folder.display());
     }
-    assert!(seen > 30);
 }
 
 #[cfg(feature = "fuzzing")]

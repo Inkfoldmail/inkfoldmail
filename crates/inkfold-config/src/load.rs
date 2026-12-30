@@ -39,7 +39,7 @@ const LISTS: Lists = Lists {
 pub enum Error {
     /// The file has under 65 or over 65,536 bytes.
     Size,
-    /// The key has not 32 bytes. 32 bytes that are no usable key are [`Error::Signature`] for now.
+    /// The key has not 32 bytes, is no point, or is one of small order.
     Key,
     /// The mark has not 40 bytes, or no version from 1 to 2^63 − 1.
     Mark,
@@ -127,6 +127,9 @@ pub fn load(
     }
     let (signature, toml) = file.split_first_chunk().ok_or(Error::Size)?;
     let key = key.try_into().map_err(|_| Error::Key)?;
+    if !ed25519::usable(key) {
+        return Err(Error::Key);
+    }
     let old: &[u8; MARK_LEN] = mark.try_into().map_err(|_| Error::Mark)?;
     let least = u64::from_be_bytes(*old.first_chunk().ok_or(Error::Mark)?);
     if least == 0 || i64::try_from(least).is_err() {

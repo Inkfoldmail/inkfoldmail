@@ -183,12 +183,12 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   files only, never on stored mail. Begin and settle change the state of a submission. The four return ids,
   ciphertext, size, key id, hold time and state, and nothing else, and only `vault-core` makes their type;
   details in SCR-005 (accepted; in pull request 122, not yet on `main`). The third (CEO decision,
-  2026-12-29: "yes", to the question "When new mail arrives while a member is logged out, may the server
+  2026-12-29: "yes to all three questions", of which one was "When new mail arrives while a member is logged out, may the server
   itself read that member's stored phone-wake handle and hand it to the push relay, so the phone gets a "new
   mail" notification? I recommend yes. The handle is stored unencrypted in the account's file and its
   backups.") is that the insert call may give back the account's push handles with their device ids, whether
   or not the member is logged in, and nothing else of the account (the CTO's reading; SCR-077, decision
-  3(a)). The fourth (CEO decision, 2026-12-29: "yes", to the question "May the vault open every mailbox
+  3(a)). The fourth (the same answer, to the question "May the vault open every mailbox
   database before it starts serving? I recommend yes.") is that the vault may open, check, copy and upgrade
   every account database before it serves anyone; it reads no mail for anyone (the CTO's reading; SCR-072,
   changes 6 and 7). The CEO allowed these two lines on 2026-12-29 ("yes add the two lines to CLAUDE.md") and

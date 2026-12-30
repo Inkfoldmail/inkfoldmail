@@ -1,11 +1,11 @@
 # Idea: Calendar and contacts that the server cannot read
 
-Date: 2026-12-30 · drafted by an agent of the CTO at the CEO's direction of 2026-12-30, for the CPO's brainstorm
+Date: 2026-12-30 · drafted by an agent of the CTO at the CEO's direction of 2026-12-30, for the CPO's brainstorm. Revised the same day after the CEO's answers
 
 Nothing here is decided. It releases no card and changes no specification. "Proposed" marks a suggestion.
 
 **In short.** The app shows a calendar and an address book. The server keeps them as locked boxes, as it does with mail. We recommend one
-simple store for locked boxes, built after the first real mail works, contacts first. Reminders are set on the phone itself, because a
+simple store for locked boxes. Mail end to end comes first, because everything else rests on it; then contacts, calendar and invitations. Reminders are set on the phone itself, because a
 server that rings at the right minute must know when your appointments are.
 
 | Mark | Meaning |
@@ -26,8 +26,12 @@ name. Today they would keep both at another provider, which can then read who th
   (*observed*, in chat). The prototype shows both parts (*observed*). No other user has been asked.
 - **How they solve it today, and what it costs them:** not known. The CPO asks the first household.
 - **What they complain about:** not known.
-- **Does it move the goal?** The goal is one real install sending and receiving real mail by 2027-06-28 (`CLAUDE.md`). **Calendar and
-  contacts do not move it.** They compete for the same builders. ADR-020 (Proposed), point 7: "optional features are cut before the date moves".
+- **Is it in scope?** Yes, by the words above. The goal has no date: "Our goal is to built this end to end product as early as possible" (the CEO,
+  2026-12-30, *observed*, in chat). So the only question is the order. `CLAUDE.md` still has the older wording of the goal.
+- **What binds the screens:** the CEO wants everything from the prototype used, "including fonts, style colors, illustrations, animations everything
+  pixel to pixel as is" (2026-12-30, *observed*, in chat). **Where this text wants something that a prototype screen does not show, it is a question
+  in section 6 and not a change.**
+- **Platforms:** the screens are built in the browser first, and the Mac app follows directly. The installed apps stay (the CEO, 2026-12-30: "keep with your original spec for security").
 
 ## 1. What the user gets
 
@@ -60,8 +64,9 @@ Neighbours: the address field of a new letter completes from the contacts, and S
 - "My calendars" are the labels of the mail.
 - Its own Protocols screen says "Calendar & contacts · This device · Local". The prototype never promised that a server keeps them.
 
-**Proposed first version:** all 18 screens, plus five things a real calendar needs:
-time zones, all-day events, one reminder for each event, a repeat stored as a rule with exceptions, and an answer to the organiser.
+**First version:** all 18 screens as they are drawn. A real calendar also needs things that no screen shows: time zones, all-day events,
+a reminder for each event, a repeat that can be changed as a whole, and an answer to the organiser. **Whether and how they appear is asked in section 6.**
+What is stored inside the box has room for them from the start, so that a yes later moves no data (proposed).
 
 **Left for later** (*judgment*): a calendar shared by the household; seeing when another member is free; several guests; places and notes if
 they cost more than a field; importing a calendar file; calendars from other providers; sync with the phone's own calendar app.
@@ -109,7 +114,7 @@ lasts, whether it repeats, or with whom. It can guess sometimes: a thousand new 
 
 Two limits of A. A phone system may accept only a limited number of waiting alarms (*recalled*, so to be checked), and the app then hands over
 the nearest ones. The web page has no part that runs while it is closed, and push for browsers is put off to a later version (SCR-066, point h).
-So a member who uses only the web page gets reminders **only while the page is open**, and the screen must say so.
+So a member who uses only the web page gets reminders **only while the page is open**, and has to be told so. The Mac app, which follows the web page directly, closes that gap on a Mac.
 
 A new **invitation** arrives as ordinary mail, so once push is built it wakes the phone as any new letter in the Inbox does. The notice says "New message" and no more.
 While the app is closed, an invitation, a new time or a cancellation changes no event and no alarm. That needs the member to open the app and tap.
@@ -133,7 +138,7 @@ One new table in the member's own database: a number and the locked bytes. One t
 | The server learns | The table in section 2, and nothing else |
 | Crates, in outline | `inkfold-store`: table, `/set`, reading, recount of the quota. `inkfold-wire`: type, id form, `StateChange`. `inkfold-jmap` and `vault-core`: three methods and their rows in the authorisation table. `inkfold-crypto`: locking one item. `inkfold-client`: sync, merge, what is inside the box, invitations |
 | Reuses | The way a `/set` runs, merged with T16c1 (`plan/tasks/T16.md`, "How a `/set` runs"): one transaction, and each entry is done or refused by name. The change log. Deletions are its lines of kind 3, so no other marker is needed |
-| Two devices at once | Proposed: the existing `ifInState` becomes **required** for this type. The second writer is refused, fetches the changes and tries again by itself. If both changed the **same** item, the app keeps the one the server already has and shows its own as a "conflict copy"; it never drops one in silence. Cost: unrelated edits collide too, which one person rarely causes (*judgment*). It also makes a repeat after a lost answer safe: the second try is refused instead of adding a double |
+| Two devices at once | Proposed: the existing `ifInState` becomes **required** for this type. The second writer is refused, fetches the changes and tries again by itself. If both changed the **same** item, the app keeps the one the server already has and keeps its own as a "conflict copy"; it never drops one in silence. No prototype screen shows such a copy (section 6). Cost: unrelated edits collide too, which one person rarely causes (*judgment*). It also makes a repeat after a lost answer safe: the second try is refused instead of adding a double |
 | Changing the key after a theft | Proposed: the box starts with the number of its key. The app locks every item again under the new key, at most 256 in a call, and can stop and resume. The thief keeps what was already copied. **Not designed today, for mail either** (O-12 in `spec/crypto.md`) |
 | Backup and restore | It lies in the account's database, so the backup already covers it. After a restore, devices that hold newer items can put them back, but deleted items may reappear. The rules for a restored server are open (SCR-006 is not written) |
 | A dishonest server | It cannot read or forge an item, but it can hold one back or show an old one. Only a device that has seen the newer version can notice. The locked account keys have the same limit ("No rollback protection", `spec/crypto.md`, 4.1) |
@@ -219,13 +224,13 @@ An invitation is a letter with a small calendar file in it, in the common iCalen
 
 | Case | Who can read it |
 |---|---|
-| **To somebody outside** | Title, time and guest are readable by our edge for a moment, then by the guest and **by the guest's mail provider**, like any mail. The app must say so beside the tick box |
+| **To somebody outside** | Title, time and guest are readable by our edge for a moment, then by the guest and **by the guest's mail provider**, like any mail. The member should be told; the prototype's form has no such line (section 6) |
 | **To another member of the same install** | It takes the same road, through the edge, because no action may touch two members' databases at once (B5.5, cross-database rule 1). It is readable in the edge's memory for a moment and locked at rest. A road that skips the edge is described in ADR-011 (Proposed) and not planned for version 1 |
 | **The answer (Yes, Maybe, No)** | An ordinary letter to the organiser, with the same readers. It tells them that the address is in use |
 
 Only what the guest needs goes into the letter: never the member's own notes, reminder, calendar name or other events.
 
-**Rules for safety** (proposed):
+**Rules for safety** (proposed; the words and dialogs they need are not in the prototype, see section 6):
 
 1. The card, "Add to calendar" and "save as contact" appear only after the letter has passed its check. SCR-061, 3.1: "Nothing is done with an unchecked field: … no contact".
 2. **Nothing enters the calendar without a tap.** Otherwise any spammer can write in it.
@@ -243,38 +248,41 @@ Only what the guest needs goes into the letter: never the member's own notes, re
 | Change requests | 4: the store and its methods; the key and the locked bytes; what is inside an item, with merge, repeats and time zones; the subset of invitations. The product scope (B0.1, B1.1) also needs its line, with the first of them |
 | Server cards | 4 to 6 |
 | Cards for locking and the shared client library, on all platforms at once | 6 to 9, the invitation reader with its fuzz test included |
-| Screens | 18 catalogue entries, about 8 real screens and dialogs, for the web page and then for each native app |
+| Screens | 18 catalogue entries, about 8 real screens and dialogs, built for the web page first, then the Mac app, then the others |
 
 If a ready-made reader for calendar files or a time-zone table is wanted, that is a new dependency: a change request, and gate G3.
 
-**Does it wait for the mail path?** Building should wait; designing need not.
+**Does it wait for the mail path?** Building does; designing does not.
 
-- *Technical:* it needs the first real handlers (T19, which has no released card), sign-in and enrolment, and the open key question. Mail needs all of these too.
-  Invitations also need sending (T25) and reading a letter in the client.
-- *Priority:* contacts could be built before mail travels end to end, as they do not touch the edge. But each builder on it is not on the goal (*judgment*, high confidence).
-- *Worth settling early:* the key question (O-10), because mailbox names need it before the first real mailbox (SCR-061, section 2).
-- *Meanwhile:* the screens can be built in the client repository against sample data, clearly marked as such.
+- *Everything rests on mail:* calendar and contacts need the first real handlers (T19, which has no released card), sign-in and enrolment, and the open
+  key question. Mail needs the same, so building it first builds their ground. Invitations also need sending (T25) and reading a letter in the client.
+- *Settled now:* the design, and above all the key question (O-10). Mailbox names need it before the first real mailbox (SCR-061, section 2).
+- *Meanwhile:* the screens are built in the browser against sample data, clearly marked as such, so that they are ready when the store is.
+- *What could overlap:* contacts do not touch the edge. Once the handlers stand, they can start while the last parts of mail are finished (*judgment*).
 
 ## Recommendation
 
-**Option A, built after the first real mail works end to end, in three steps:** contacts, then calendar with reminders on the device, then
-invitations. Write the key request early, so that it covers these items too. *Judgment*: confidence high on A over B and C, medium on the order.
+**Option A, in this order:** mail end to end first, because everything else rests on it; then contacts, then the calendar with reminders in the installed
+app, then invitations. Settle the design and the key request now, so that nothing waits for them later. *Judgment*: confidence high on A over B and C, medium on the order.
 
 **What would change the call:**
 
-- The first household says it cannot switch without a calendar: then contacts and calendar move forward, and the date is discussed openly.
+- The first household says it cannot switch without a calendar: then contacts and calendar start as soon as the handlers stand, beside the rest of mail.
 - A test shows that a phone or the web page cannot hold a realistic calendar: then a coarse, readable time window (option B in small) is discussed with the CEO.
-- The CEO wants to show the screens sooner: then D, for one device, with a plain warning that a lost device loses it all.
+- The CEO wants to use the screens before the store exists: then D, for one device, with a plain warning that a lost device loses it all.
 - The CEO wants a shared family calendar in the first version: then sharing keys between members is designed first, and A alone is not enough.
 
 ## 6. Questions
 
 **For the CEO:**
 
-1. **May calendar and contacts wait until the first real mail works?** *Recommendation: yes.* We design them now and build them right after. They do not bring the first real mail closer.
-2. **Do you want a calendar that the whole household shares?** The prototype has none; each member sees only their own. *Recommendation: not in the first version, but tell us now if it matters,* because it is a larger design.
-3. **Is it acceptable that reminders ring from the app on the phone or computer, and that the web page reminds only while it is open?** *Recommendation: yes.* The other way tells the server when your appointments are.
+1. **Is this the right order: mail end to end, then contacts, then calendar, then invitations?** *Recommendation: yes.* All of it is built. The order only decides what is usable first, and each step stands on the one before.
+2. **Do you want a calendar that the whole household shares?** No screen of the prototype has one; each member sees only their own. *Recommendation: keep to the prototype, and tell us now if it matters,* because it is a larger design.
+3. **Is it acceptable that reminders ring from the installed app, and that the web page reminds only while it is open?** *Recommendation: yes.* The other way tells the server when your appointments are.
 4. **When you tap Yes, Maybe or No, should the organiser get an answer by mail?** In the prototype nobody is told. *Recommendation: yes, with a "don't send an answer" choice.* The organiser's mail provider can read it.
+5. **May the event form get a few things that the prototype does not show:** a reminder, "all day", a time zone, and "change the whole series"? *Recommendation: yes, drawn in the prototype's own style and shown to you first.* Without a yes the form stays exactly as drawn, and there are no reminders.
+6. **May three short messages be added:** that a guest's mail provider can read an invitation, that a sender is not confirmed, and that two devices changed the same event? *Recommendation: yes.* They keep people from being misled and from losing an edit.
+7. **Are "My calendars" the same list as your mail labels, as the prototype shows?** *Recommendation: keep it as drawn, one list.* The other way is a list of its own, so that deleting a label never touches an event.
 
 **For the CTO:**
 
@@ -285,9 +293,9 @@ invitations. Write the key request early, so that it covers these items too. *Ju
 5. Does a third type break an older app? *Worked out:* no, if the server names only the types an app asked for. But SCR-061, 1.3, says that a new value in a closed list needs its own request.
 6. Steps for rounding sizes, the largest item, and the largest number of items.
 7. What do devices do with newer items after a restore (SCR-006)?
-8. Is a calendar the same thing as a mail label, as in the prototype? Proposed: no, its name lies inside the item, so that deleting a label never touches an event.
+8. If calendars and mail labels stay one list (question 7 to the CEO): a label is a mailbox (SCR-061, section 3). What does an event keep when its label is deleted? Proposed: the mailbox number and the name, both inside the box, so that the event survives.
 
-**For the CPO:** does the first version need places, notes and more than one guest? They cost the server nothing.
+**For the CPO:** places, notes and more than one guest are not in the prototype either. Are they worth asking the CEO about? They cost the server nothing.
 
 ## Not checked
 

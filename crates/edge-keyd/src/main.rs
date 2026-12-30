@@ -254,7 +254,8 @@ mod tests {
         assert_eq!(String::from_utf8_lossy(&output.stderr), said);
     }
 
-    /// The memory was measured with these numbers (`plan/status/T13b2a.md`), and the times are SCR-084's.
+    /// The memory was measured with these connections (`plan/status/T13b2a.md`), and the deadlines are SCR-084's. The
+    /// limit of requests is a working value (OP-13).
     #[test]
     fn inv_1_the_settings_are_those_that_were_measured_and_ruled() {
         let none = SealKeys::new(&[]).ok().unwrap();
@@ -269,5 +270,13 @@ mod tests {
             settings.audit_deadline,
         ];
         assert_eq!(times.map(|time| time.as_secs()), [1, 1, 2]);
+        let requests = [
+            settings.sign_tls_requests,
+            settings.sign_seal_requests,
+            settings.sign_dkim_requests,
+        ];
+        assert_eq!(requests, [1_200; 3]);
+        assert_eq!(settings.window, Duration::from_secs(60));
+        assert_eq!(settings.accept_pause, Duration::from_millis(100));
     }
 }

@@ -207,10 +207,11 @@ fn pings_without_end_do_not_hold_a_record_open() {
         let begin = Instant::now();
         while edge.stream.write_all(&PING).await.is_ok() {
             assert!(begin.elapsed() < seconds(200), "it never ends");
-            // Its answers must not fill the pipe.
-            edge.stream.read_buf(&mut edge.unread).await.unwrap();
-            edge.unread.clear();
+            // The next `Ping` is there before the link gets its turn.
             advance(FLOOD).await;
+            // Its answers must not fill the pipe.
+            edge.stream.read_buf(&mut edge.unread).await.ok();
+            edge.unread.clear();
         }
         assert_eq!(end(link).await, End::Stalled);
         let took = begin.elapsed();
@@ -282,6 +283,9 @@ fn a_place_that_an_ended_link_gave_back_starts_the_hour_again() {
         sleep(seconds(3000)).await;
         four.remove(0).reads_and_says(Outcome::Stored);
         until(|| vault.work.taken() == 3).await;
+        // The hour of the first four is over, but three are taken.
+        sleep(seconds(1000)).await;
+        assert_eq!(vault.notices(), []);
         edge.say(&record(5, LENS).concat()).await;
         let _fifth = call(&calls, 5).await;
         edge.only_pong().await;

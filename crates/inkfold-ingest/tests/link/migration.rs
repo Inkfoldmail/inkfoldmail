@@ -96,16 +96,18 @@ fn during_a_migration_no_record_is_kept_or_answered() {
 fn a_migration_that_begins_between_two_frames_of_one_read_lets_no_call_begin() {
     let key = SubmissionKey { signed: &[1] };
     let key = bytes(&EdgeToVault::SubmissionKey(key));
-    let small = record(1, [3, 4, 5, 2]);
-    // In front of the `Deliver`, and of the piece with which the call would begin.
-    for at in 0..2 {
+    let (small, empty) = (record(1, [3, 4, 5, 2]), record(1, [0; 4]));
+    // In front of the frame with which the call would begin, and once in front of the one before.
+    for (frames, at) in [(&small, 0), (&small, 1), (&empty, 0)] {
         paused(async {
             let (vault, calls) = hangs();
             *vault.port.begins.lock().unwrap() = Some(vault.migration.clone());
             let (mut edge, link) = vault.link();
-            let mut frames = small.clone();
+            let mut frames = frames.clone();
             frames.insert(at, key.clone());
             edge.say(&frames.concat()).await;
+            edge.only_pong().await;
+            assert_eq!(vault.work.taken(), 0);
             closes_once(&vault, edge, link).await;
             assert!(calls.try_recv().is_err(), "a call has begun");
         });

@@ -130,6 +130,10 @@ async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice)>(
     // What is late, by its `owed_at`, and when that was first seen. What has already arrived is still read then.
     let mut late: Option<(Duration, Duration)> = None;
     loop {
+        if talk.withheld {
+            // Its call, if it runs, reads an error now and not only when the edge goes on.
+            parts = None;
+        }
         let now = talk.now();
         let owed_at = arriving
             .owed_since()
@@ -159,9 +163,6 @@ async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice)>(
             biased;
             looked = talk.run() => {
                 looked?;
-                if talk.withheld {
-                    parts = None;
-                }
                 continue;
             }
             read = read, if !stuck => read,
@@ -183,9 +184,6 @@ async fn listen<T: Take, W: AsyncWrite + Unpin, N: Fn(Notice)>(
             };
             // Before the frame does anything, so that no call begins during a migration.
             talk.look_at_migration()?;
-            if talk.withheld {
-                parts = None;
-            }
             match arrived.frame {
                 EdgeToVault::Hello(_) => return Err(End::SecondHello),
                 EdgeToVault::Ping => talk.pong_owed = true,

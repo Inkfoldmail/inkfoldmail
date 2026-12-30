@@ -195,7 +195,7 @@ card's own branch and arrives here when that card merges.
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | built, in review |
-| [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | none | none | waits for T27c1 and T01h |
+| [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | `293-t27c2` | 214 | built, in review |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | merged (183) |
 | [T28a2](../plan/tasks/T28.md) | the sandbox of `edge-spool`: no special bit at the making of a file, a panic without a backtrace, one entry | none | none | not released; waits for nothing, and comes before the others and T15g4 |
@@ -215,7 +215,7 @@ card's own branch and arrives here when that card merges.
 | [T32c1](../plan/tasks/T32.md) | `system.db`: who a device belongs to, and revoking it | `121-t32c1-system-db`, `142-system-db-open` | 93, 111 | merged (93), and the log settled at the opening (111) |
 | [T32c2](../plan/tasks/T32.md) | version 2 of `system.db`, intents, the audit chain | `213-t32c2-system-db-v2` | 178 | in review ([status](../plan/status/T32c2.md)) |
 | [T32c3](../plan/tasks/T32.md) | the administrator's functions on `system.db` | `241-t32c3` | 192 | in review ([status](../plan/status/T32c3.md)) |
-| [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | none | none | waits for T32c2 and for pull request 137 (`CLAUDE.md`) |
+| [T32c4](../plan/tasks/T32.md) | the member's functions on `system.db` | `288-t32c4` | 212 | in review ([status](../plan/status/T32c4.md)) |
 | [T32c5](../plan/tasks/T37.md) | install, invites and new devices in `system.db` | `256-t32c5` | 199 | in review ([status](../plan/status/T32c5.md)) |
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | none | none | released; waits for T16b5 and the first part of T22d3 |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |

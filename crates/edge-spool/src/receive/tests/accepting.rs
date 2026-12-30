@@ -113,8 +113,7 @@ fn inv_7_one_line_a_second_for_refused_connections() {
 async fn inv_5_one_connection_more_than_the_limit() {
     let socket = on_a_socket(|settings| settings.connections = 2);
     let mut first = connect(&socket.path).await;
-    let second = connect(&socket.path).await;
-    let mut second = second;
+    let mut second = connect(&socket.path).await;
     // A connection counts for its kind from its first frame on.
     let message = two_records(1);
     busy(first.write_all(&message[0])).await.unwrap();

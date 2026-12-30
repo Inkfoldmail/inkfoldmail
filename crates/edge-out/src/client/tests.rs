@@ -1,10 +1,17 @@
 mod fake;
 
 use std::cell::RefCell;
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
+use std::thread;
 
 use proptest::prelude::*;
 use tokio::io::{DuplexStream, duplex};
+use tokio::net::TcpStream;
+use tokio::runtime::Builder;
 use tokio::time::Instant;
 
 use self::fake::{Act, Fake, Wire, now, say};
@@ -518,6 +525,75 @@ async fn the_look_finds_what_arrived_also_after_much_work() {
     }
 }
 
+/// A server on loopback that has read the whole message, and then says something before the final dot. It says so on
+/// `spoke`, and gives back whether the dot came.
+fn stray_server(listener: &TcpListener, spoke: &Sender<()>) -> bool {
+    let (stream, _) = listener.accept().unwrap();
+    stream.set_nodelay(true).unwrap();
+    let mut lines = BufReader::new(&stream).lines();
+    (&stream).write_all(b"220 x\r\n").unwrap();
+    for answer in ["250 x\r\n", "250 x\r\n", "250 x\r\n", "354 x\r\n"] {
+        lines.next().unwrap().unwrap();
+        (&stream).write_all(answer.as_bytes()).unwrap();
+    }
+    for expected in BODY.lines() {
+        assert_eq!(lines.next().unwrap().unwrap(), expected);
+    }
+    (&stream).write_all(b"250 stray\r\n").unwrap();
+    spoke.send(()).unwrap();
+    let has_dot = matches!(lines.next(), Some(Ok(line)) if line == ".");
+    if has_dot {
+        // The client may have closed already.
+        drop((&stream).write_all(b"550 x\r\n"));
+    }
+    has_dot
+}
+
+async fn against_a_stray_reply() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap();
+    let (spoke, has_spoken) = channel();
+    let server = thread::spawn(move || stray_server(&listener, &spoke));
+    let stream = TcpStream::connect(address).await.unwrap();
+    // It holds the thread, as a synchronous sync of a file does, so the runtime cannot look at its sockets.
+    let step = async move |_| {
+        has_spoken.recv().unwrap();
+        thread::sleep(Duration::from_millis(20));
+        GO
+    };
+    let handshake = async |_| None::<TcpStream>;
+    let results = call(&one(), &limits(), stream, handshake, step).await;
+    assert_eq!(results.unwrap(), [later(Stage::Body)]);
+    assert!(!server.join().unwrap(), "the dot went out");
+}
+
+/// The fakes have no operating system behind them, so this one has real sockets. Tokio does not promise what the look
+/// rests on, and this test is what holds it: once for each way to run the call.
+#[test]
+fn the_look_finds_what_the_operating_system_has() {
+    let mut failed = Vec::new();
+    for (name, mut builder) in [
+        ("one thread", Builder::new_current_thread()),
+        ("many threads", Builder::new_multi_thread()),
+    ] {
+        for is_spawned in [false, true] {
+            let runtime = builder.enable_all().build().unwrap();
+            let run = || {
+                if is_spawned {
+                    let task = runtime.spawn(against_a_stray_reply());
+                    runtime.block_on(task).unwrap();
+                } else {
+                    runtime.block_on(against_a_stray_reply());
+                }
+            };
+            if catch_unwind(AssertUnwindSafe(run)).is_err() {
+                failed.push((name, is_spawned));
+            }
+        }
+    }
+    assert!(failed.is_empty(), "{failed:?}");
+}
+
 #[tokio::test(start_paused = true)]
 async fn without_tls_where_it_is_required_no_address_goes_out() {
     let required = Transaction {
@@ -751,7 +827,7 @@ proptest! {
     ) {
         let whole = lines.iter().fold(String::new(), |all, line| all + line + "\r\n");
         let pieces = whole.as_bytes().split_at(cut.index(whole.len() + 1));
-        let runtime = tokio::runtime::Builder::new_current_thread()
+        let runtime = Builder::new_current_thread()
             .enable_time()
             .start_paused(true)
             .build()
@@ -792,6 +868,29 @@ async fn each_wait_ends_when_it_says() {
             assert_eq!(run.results(), [fault], "{name}");
             assert_eq!(run.time, wait, "{name}");
         }
+    }
+}
+
+/// The wait covers the writing of a command too: here the stream takes the command and never lets it go.
+#[tokio::test(start_paused = true)]
+async fn a_command_that_is_not_taken_ends_with_its_wait() {
+    for ((name, stage, _, sent), wait) in stages()
+        .into_iter()
+        .zip([11, 12, 13, 12, 15, 16, 17, 600].map(seconds))
+    {
+        let mut wire = Wire {
+            stuck_at: Some(sent.concat().len()),
+            ..Wire::default()
+        };
+        wire.offers[0] = vec!["STARTTLS"];
+        let run = run(&one(), &limits(), wire).await;
+        let fault = match stage {
+            Stage::FinalDot => Sent::Unanswered,
+            _ => later(stage),
+        };
+        assert_eq!(run.results(), [fault], "{name}");
+        assert_eq!(run.time, wait, "{name}");
+        assert_eq!(run.sent(), sent, "{name}");
     }
 }
 

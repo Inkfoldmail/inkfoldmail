@@ -8,12 +8,12 @@ publish.workspace = true
 inkfold-evp = { path = "../inkfold-evp" }
 inkfold-smtp-codec = { path = "../inkfold-smtp-codec" }
 sha2 = { version = "0.11.3", default-features = false }
-tokio = { version = "1.55.1", default-features = false, features = ["io-util", "time"] }
+tokio = { version = "1.55.1", default-features = false, features = ["io-util", "rt", "time"] }
 
 [dev-dependencies]
 inkfold-authcheck = { path = "../inkfold-authcheck" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
-tokio = { version = "1.55.1", default-features = false, features = ["macros", "rt", "test-util"] }
+tokio = { version = "1.55.1", default-features = false, features = ["macros", "net", "rt-multi-thread", "test-util"] }
 
 [lints]
 workspace = true

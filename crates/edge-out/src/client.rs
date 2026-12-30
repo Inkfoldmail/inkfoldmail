@@ -14,6 +14,7 @@ use std::time::Duration;
 
 use inkfold_smtp_codec::{Budget, EnhancedCode, REPLY_LINE, ReplyReader};
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBuf};
+use tokio::task::yield_now;
 use tokio::time::timeout;
 
 /// The wait for the answer to the final dot (SCR-005, section 5; RFC 5321, 4.5.3.2.6).
@@ -68,7 +69,7 @@ pub struct Limits {
     /// For the writing of each block.
     pub block: Duration,
     pub quit: Duration,
-    /// How much of the message is written at once, without the doubled dots.
+    /// How much of the message is written at once, without the doubled dots: with them it can be twice as much.
     pub block_bytes: NonZeroUsize,
     pub reply_bytes: usize,
     pub reply_lines: usize,
@@ -514,15 +515,9 @@ fn final_dot(reply: Option<&Reply>) -> End {
 
 /// Whether the server spoke, closed or failed before it was asked: one poll of the stream, which does not wait.
 async fn spoke_or_left(stream: &mut impl Stream) -> bool {
-    let mut is_fresh = false;
+    // Not a plain wake: that runs the task again before the runtime has asked the system what arrived on its sockets.
+    yield_now().await;
     poll_fn(|context| {
-        if !is_fresh {
-            // Tokio's streams say "nothing yet" to a task that has done much in one go. So the task is woken at
-            // once and looks in its next turn.
-            is_fresh = true;
-            context.waker().wake_by_ref();
-            return Poll::Pending;
-        }
         let mut byte = [0];
         let read = Pin::new(&mut *stream).poll_read(context, &mut ReadBuf::new(&mut byte));
         Poll::Ready(read.is_ready())

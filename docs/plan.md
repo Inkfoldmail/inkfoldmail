@@ -134,7 +134,7 @@ card's own branch and arrives here when that card merges.
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |
 | [T18a3](../plan/tasks/T18.md) | the `/changes` calculation | `120-t18a3-changes` | 92 | merged (92) |
 | [T18b1](../plan/tasks/T18.md) | the Session object | `139-t18b1-session` | 109 | merged (109) |
-| [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | none | none | released, not started |
+| [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | in review (186) |
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | none | none | not released; waits for T18b2a |
 | [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | none | none | not released; waits for T18b2b, and for the CTO's sentence in an SCR on where the second look at a device stands in the order of the errors of one call (O-8 of its card) |
 | T19a | first part of T19 (`Mailbox`, `EncryptedEmail`, `Thread`): the first real handlers | none | none | no card yet. What lands on it: the first handlers in the shape that T18b2c fixes, widened if a method needs more than the account (T18, O-1); a change to SCR-060 with a measurement before `EncryptedEmail/get` is released (T18, O-5); the memory of `into_type` with a real handler (owed by SCR-092); the 4,096 of `/changes` and the adapter to the log (T18a3); the ruling on INV-4 for its own methods that change state (`plan/status/T18a2.md`, point 8; the look itself is T18b2c's) |

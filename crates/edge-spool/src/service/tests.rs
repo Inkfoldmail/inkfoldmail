@@ -579,7 +579,6 @@ impl Listening {
         });
         let (stream, _) = stream.unwrap();
         stream.set_nonblocking(false).unwrap();
-        stream.set_read_timeout(Some(GUARD)).unwrap();
         let mut edge = Edge(stream);
         let hello = edge.frame();
         let hello = EdgeToVault::read(&hello, &mut Budget::new(LARGEST_FRAME)).unwrap();
@@ -604,9 +603,13 @@ impl Edge {
         self.0.write_all(&bytes).unwrap();
     }
 
-    /// The bytes of the next frame that is no `Ping`.
+    /// The bytes of the next frame that is no `Ping`. It has to come within [`GUARD`], however many `Ping`s come.
     fn frame(&mut self) -> Vec<u8> {
+        let began = Instant::now();
         loop {
+            let left = GUARD.saturating_sub(began.elapsed());
+            assert!(!left.is_zero(), "no frame but `Ping` comes");
+            self.0.set_read_timeout(Some(left)).unwrap();
             let mut frame = vec![0; 4];
             self.0.read_exact(&mut frame).unwrap();
             let len = u32::from_be_bytes(frame[..].try_into().unwrap());
@@ -998,7 +1001,7 @@ fn a_stored_message_reaches_the_vault_and_its_file_goes() {
 fn a_message_stored_while_the_link_is_idle_goes_at_once() {
     let place = Place::new();
     let vault = Listening::new(&place);
-    let program = place.start("run");
+    let mut program = place.start("run");
     let mut edge = vault.link();
     // Two, because the first one could still be met by the first pass.
     for number in 1..=2 {
@@ -1010,6 +1013,8 @@ fn a_message_stored_while_the_link_is_idle_goes_at_once() {
         edge.ack(number);
         until("the end of the file", || place.files("ready").is_empty());
     }
+    assert_eq!(program.quit(), Some(0));
+    assert_eq!(program.log(), [OPENING, OPEN]);
 }
 
 #[test]
@@ -1144,6 +1149,24 @@ fn a_spool_that_stops_ends_the_link_and_the_process_with_one_line() {
     assert_eq!(place.files("ready").len(), 1);
 }
 
+/// The port has the `Stop` of the process: with another one there would be two lines.
+#[test]
+fn a_stop_that_the_link_finds_ends_the_process_with_one_line() {
+    let place = Place::new();
+    let vault = Listening::new(&place);
+    let mut program = place.start("run");
+    let mut edge = vault.link();
+    let (message, frames) = patterned(1, FIVE_PIECES);
+    assert_eq!(program.hand_over(&message), STORED);
+    edge.gets(&frames);
+    // Its deletion finds no file, and then nobody knows what the disk has.
+    place.remove(&format!("ready/{}", name(1).as_str()));
+    edge.ack(1);
+    assert_eq!(program.end(), Some(1));
+    assert_eq!(program.log(), [OPENING, OPEN, STOPPED]);
+    vault.nobody_asks();
+}
+
 #[test]
 fn an_end_of_the_link_code_is_a_stop() {
     for part in ["keep_up", "work"] {
@@ -1174,8 +1197,10 @@ fn a_blocking_step_that_hangs_does_not_hold_up_the_end() {
         if stops {
             program.stop_the_spool();
             assert_eq!(program.end(), Some(1));
+            assert_eq!(program.log(), [OPENING, OPEN, STOPPED]);
         } else {
             assert_eq!(program.quit(), Some(0));
+            assert_eq!(program.log(), [OPENING, OPEN]);
         }
     }
 }

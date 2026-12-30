@@ -1,0 +1,27 @@
+[package]
+name = "inkfold-mta-fuzz"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[package.metadata]
+cargo-fuzz = true
+
+# A workspace of its own: fuzzing needs a nightly toolchain, and the root workspace does not.
+[workspace]
+
+[dependencies]
+# For the right hashes, in the version and with the features of the crate itself.
+blake3 = { version = "1.8.9", default-features = false, features = ["std", "pure"] }
+inkfold-mta = { path = ".." }
+libfuzzer-sys = "0.4.13"
+
+[[bin]]
+name = "edge_out_journal"
+path = "fuzz_targets/edge_out_journal.rs"
+test = false
+doc = false
+bench = false
+
+[lints.rust]
+unsafe_code = "forbid"

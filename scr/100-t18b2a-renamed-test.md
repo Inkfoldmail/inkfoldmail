@@ -1,6 +1,6 @@
 # SCR-100: The test that card T18b2a renames
 
-- Status: accepted by the CTO under the CEO's delegation; changes no spec text
+- Status: accepted by the CTO under the CEO's delegation on 2026-12-30; changes no spec text
 - Date: 2026-12-30
 - Author: the engineer of card T18b2a (Opus 5.6), on the CTO's ruling
 - Spec sections changed: none
@@ -24,7 +24,7 @@ The old test held that row 15 stands before row 15a. SCR-092, decision 3, turns 
 
 | | Before | Now |
 |---|---|---|
-| No room for the share | `400` at once | `503` `serverUnavailable`, not before the wait is over, and the body was not read |
+| No room for the share | `400`, without the wait | `503` `serverUnavailable`, not before the wait is over, and the body was not read |
 | Room for the share | not asked | the same body gets `400` `notJSON`, and was read once |
 
 ## Open questions

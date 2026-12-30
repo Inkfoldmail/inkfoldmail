@@ -125,14 +125,11 @@ fn attempt(what: &str, place: &Place) -> Attempt {
 /// A new file with this mode. It then has the special bits that were asked for.
 fn make(directory: PathBuf, mode: u32) -> Attempt {
     did(move || {
-        let path = directory.join("made");
         let mut options = OpenOptions::new();
-        options
-            .write(true)
-            .create_new(true)
-            .mode(mode)
-            .open(&path)?;
-        assert_eq!(fs::metadata(path)?.mode() & 0o7000, mode & 0o7000);
+        let options = options.write(true).create_new(true).mode(mode);
+        // `fs::metadata` would make a call that is not on the list for x86-64, and end the process by itself.
+        let made = options.open(directory.join("made"))?.metadata()?;
+        assert_eq!(made.mode() & 0o7000, mode & 0o7000);
         Ok(())
     })
 }

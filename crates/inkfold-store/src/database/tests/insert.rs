@@ -32,6 +32,7 @@ mod create;
 mod doors;
 #[path = "insert/email.rs"]
 mod email;
+#[path = "insert/keys.rs"]
 mod keys;
 mod limit;
 #[path = "insert/mailbox.rs"]

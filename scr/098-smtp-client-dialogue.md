@@ -133,7 +133,7 @@ The table from result to `Outcome` is T24f's (O-3). What is fixed here for it: t
 - **The client never converts a body, a header or an address.** RFC 6152 allows a conversion to 7 bits. It would break the DKIM signature, which is made before (`plan/status/T24a.md`: "Every change of line ends or transfer encoding comes before `read`").
 - **The only byte it adds to a message is the doubled dot** at the start of a line (`rfc5321:3423`, 4.5.2).
 - **A message that does not end in CRLF, or holds a bare CR or LF, is refused before anything is sent** (O-8). RFC 5321, 4.1.1.4, allows this: "MUST either reject the message as invalid or add <CRLF>". A bare LF is how one message is smuggled inside another. The same pass over the message looks for 8-bit bytes.
-- **The signer does not promise the last CRLF.** The ruling supposed that T24a always ends in one. *Observed, not run:* T24a refuses a bare CR or LF (`crates/edge-out/src/dkim.rs:31`), but it accepts a body without a last CRLF, hashes it "as if it had one" (`plan/status/T24a.md:74`; `BodyHash::finish`), and `signed` gives "the message as it was read". So such a message can be signed and is then refused here. *Cost:* it never leaves. "Left to answer" says where it should be stopped
+- **The signer does not promise the last CRLF.** The ruling supposed that T24a always ends in one. *Observed, not run:* T24a refuses a bare CR or LF (`crates/edge-out/src/dkim.rs:31`), but it accepts a body without a last CRLF, hashes it "as if it had one" (`plan/status/T24a.md:74`; `BodyHash::finish`), and `signed` gives "the message as it was read". So such a message can be signed and is then refused here. **Until T24e exists, such a message would be accepted, signed and never sent.** T24e refuses it before it is accepted (O-15); the refusal here is the second line of defence.
 
 | Option for a message that the server cannot take | Judged |
 |---|---|
@@ -182,7 +182,7 @@ The table from result to `Outcome` is T24f's (O-3). What is fixed here for it: t
 - `REQUIRETLS` is not read and not sent (S6).
 - The name for `EHLO` is an argument. `MAIL FROM:<>` is allowed, for bounces.
 - **Refused before a byte is sent:** CR, LF, `<`, `>` or any other control byte in the given sender or a recipient; and an `EHLO` name with anything but printable ASCII without a space (O-10). Without it, an address could carry a command of its own.
-- The refusal names the place of the recipient, or the sender, or the name, and never the text (INV-7). It is an error of the call, and nobody gets a result, because nothing was tried. The first one found is told, in this order: the `EHLO` name, the sender, the recipients by their places, the message (O-8, O-10). For a recipient, the caller records `Failed(None)` (O-14) and calls again without it.
+- The refusal names the place of the recipient, or the sender, or the name, and never the text (INV-7). It is an error of the call, and nobody gets a result, because nothing was tried. The first one found is told, in this order: the `EHLO` name, the sender, the recipients by their places, the message (O-8, O-10). For a recipient, the caller records `Failed(None)` (O-14) and calls again without it. For the sender or the message it records `Failed(None)` for every recipient. For the `EHLO` name it records nothing and tells the operator (O-16).
 - No address, reply text or server name in a log or an error, and no `Debug` on what holds one.
 
 ### 8. Two points from the review of T08b (*ruled*; O-6)
@@ -258,6 +258,11 @@ What other mail servers do is *recalled*, not checked.
 
 "Bytes in front of the TLS handshake are refused" and "TLS is a function of the caller" stay.
 
+## What is replaced in T24a's rule for the client's author
+
+- **Now** (`plan/status/T24a.md`, "For the author of the client"): "Every line ends in CRLF, also in the body."
+- **Proposed:** "Every line ends in CRLF, also in the body and also the last one: a message that does not end in CRLF is refused."
+
 ## What is replaced in the spec, for version 1
 
 - **Now** (B5.4, `spec/SPEC.md:555`): "`REQUIRETLS` is honoured."
@@ -300,7 +305,8 @@ All over an in-memory stream with a fake server and a paused clock.
 - **T24b:** amended in this pull request, not released.
 - **T24f** owns the table from result to `Outcome`; its outline says so now. T23c's handoff still names T24c (`plan/status/T23c.md:46`); that file is a record and is not edited.
 - **T24f** is also the caller: it gives the nine waits, the TLS function and the step before the dot, and chooses the next MX.
-- **T24a** changes nothing: the client takes the two pieces that `signed` gives.
+- **T24e** refuses a message that does not end in CRLF before it is accepted, with a test (O-15). Its outline says so now.
+- **T24a:** no code changes; the client takes the two pieces that `signed` gives. Its rule for the client's author gets the words above.
 - **T24d:** a bounce can name stage, code and enhanced code only if the client's result is still at hand. After a restart the journal has the code alone.
 - **T23**, open point 4: still open, and now with a cost that is felt (decision 3). Open point 5 stays open, and 13 but for the final dot.
 
@@ -329,18 +335,18 @@ On the draft of this request. The three places where the draft left the letter o
 | O-12 | A 5yz after the final dot. RFC 5321, 4.2.5: "SHOULD not again attempt delivery to the same server" | "Failed for good" | The caller decides, since another server is left open |
 | O-13 | The number behind `SIZE` | Not read; the server refuses at `MAIL` | A check of our own (`rfc1870`, section 7) |
 | O-14 | An address that was refused before a byte was sent | `Failed(None)` | `Deferred(None)` |
+| O-15 | Who stops a message without a last CRLF early | T24e, before it is accepted. The client keeps its own refusal (O-8) | A refusal in `Question::read`, which is merged code |
+| O-16 | The message or the sender is refused before a byte is sent | `Failed(None)` for every recipient. A bad `EHLO` name is a fault of the install: nothing is recorded against the message, and the operator is told | |
 
 The rulings on S4 to S7, S9 and S10 are in the table at the top.
 
 ## Left to answer
 
-1. **For the CTO: who stops a message without a last CRLF early?** O-8 rests on the signer, and the signer does not check it (decision 4). Left so, the member's message is accepted, signed, and then fails in `edge-out` at each recipient. Recommendation (*judgment*, high): T24e refuses such a body before it is accepted, beside its other checks, and T24a's rule for the client's author gets one sentence: the last line ends in CRLF. *Another way:* `Question::read` refuses it, which changes a merged card.
-2. **For the CTO: what is recorded when the message or the sender is refused before a byte is sent?** O-14 speaks of an address. Recommendation (*judgment*, high): `Failed(None)` for every recipient, for the same reason. A bad `EHLO` name is a fault of the install and not of the message: nothing is recorded, and the operator is told.
-3. **For the CEO, through the CTO:** plain text after a refused `STARTTLS` or a failed handshake, when TLS is only "if offered" (decision 3).
+**For the CEO, through the CTO:** plain text after a refused `STARTTLS` or a failed handshake, when TLS is only "if offered" (decision 3).
 
 ## Draft row for the decisions log
 
-> | (date) | **SCR-098 accepted: one SMTP dialogue as a client.** One result for each recipient. A fault before the final dot is "for now", one from the final dot on is "no answer" and never "failed". A 5yz to the greeting, `EHLO`, `MAIL` or `DATA` goes to the caller with stage and code. A 552 to `RCPT` is "for now". After `STARTTLS` nothing but `QUIT` in plain text on that connection. No conversion of a message, no `HELO`, no pipelining, no `REQUIRETLS` in version 1. Every wait is the caller's but the final dot's, which is 10 minutes. A message without a last CRLF, or with a bare CR or LF, is refused before anything is sent. A step of the caller before the final dot, for SCR-097. O-1 to O-14 as in the table of the request. | CTO, under the CEO's delegation | Card T24b did not say what a reply means, and its builder stopped | `HELO` as a fallback; conversion to 7 bits; constants for the waits | The `HELO` fallback is a SHOULD of RFC 5321 that is not followed. Version 1 does not honour `REQUIRETLS`, against B5.4. 552 to `RCPT` departs from RFC 1870, 6.4, and closing without `QUIT` after a fault from RFC 5321, 4.1.1.10. An address with `<` or `>` in quotes cannot be mailed. Plain text after a failed handshake is open and the CEO's |
+> | (date) | **SCR-098 accepted: one SMTP dialogue as a client.** One result for each recipient. A fault before the final dot is "for now", one from the final dot on is "no answer" and never "failed". A 5yz to the greeting, `EHLO`, `MAIL` or `DATA` goes to the caller with stage and code. A 552 to `RCPT` is "for now". After `STARTTLS` nothing but `QUIT` in plain text on that connection. No conversion of a message, no `HELO`, no pipelining, no `REQUIRETLS` in version 1. Every wait is the caller's but the final dot's, which is 10 minutes. A message without a last CRLF, or with a bare CR or LF, is refused before anything is sent. A step of the caller before the final dot, for SCR-097. O-1 to O-16 as in the table of the request. | CTO, under the CEO's delegation | Card T24b did not say what a reply means, and its builder stopped | `HELO` as a fallback; conversion to 7 bits; constants for the waits | The `HELO` fallback is a SHOULD of RFC 5321 that is not followed. Version 1 does not honour `REQUIRETLS`, against B5.4. 552 to `RCPT` departs from RFC 1870, 6.4, and closing without `QUIT` after a fault from RFC 5321, 4.1.1.10. An address with `<` or `>` in quotes cannot be mailed. Plain text after a failed handshake is open and the CEO's |
 
 ## Not verified
 

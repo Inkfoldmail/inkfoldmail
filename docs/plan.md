@@ -155,7 +155,7 @@ card's own branch and arrives here when that card merges.
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
 | [T23b](../plan/tasks/T23.md) | the lookups, the MTA-STS policy and the TLS client | none | none | card on `main`, not started |
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
-| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released until SCR-097 (its byte layout, proposed) is accepted; waits for T23c and for pull request 141 (SCR-090) |
+| [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released; waits for pull request 141 (SCR-090). SCR-097 (its byte layout) is accepted and merged (165), T23c is merged (151) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | not released; waits for SCR-098 (proposed) |
 | [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15h, T15i, T23c and T23d |

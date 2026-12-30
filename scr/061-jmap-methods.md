@@ -1,6 +1,6 @@
 # SCR-061: The arguments and objects of the JMAP methods
 
-- Status: accepted by the CTO under the CEO's delegation, 2026-12-29; checked by Opus 5.6 agents under the CEO's interim rule, the Fable 5.2 read is owed; not reviewed by a cryptographer. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** with card T02c2 (pull request 100): the order in which a patch of a message is written (3.4), and that `holdUntil` is never negative (section 5)
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-29; checked by Opus 5.6 agents under the CEO's interim rule, the Fable 5.2 read is owed; not reviewed by a cryptographer. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** with card T02c2 (pull request 100): the order in which a patch of a message is written (3.4), and that `holdUntil` is never negative (section 5). **Read with [SCR-105](105-amendments-from-the-store-and-member-cards.md), 2026-12-30,** which adds a failed commit to 1.5 and who checks what to section 2; its item A, on section 6, is a working reading and open with the CEO
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.6 (the shape of each method; the example gains two members; `Feedback/set`), B5.5 and `spec/account.sql` (table `submission`; two new indexes on accepted tables; table `submission_key`; what the sweep and `fsck` ask), B5.4 (when `sending` begins, and the repeat after a deferral), B5.7 (what a client does when revoked)

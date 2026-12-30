@@ -395,7 +395,22 @@ fn administered(name: &str) -> String {
     format!(r#"["{name}",{{"by":"install"}},"c0"]"#)
 }
 
-/// One call, with these capabilities in `using`, on a server that shows the admin capability too.
+/// As `ask`, on a server that shows the admin capability too.
+#[cfg(test)]
+fn ask_admin(
+    caller: Caller<'_>,
+    body: &str,
+    handlers: &mut impl Handlers,
+) -> Result<String, RequestRefusal> {
+    let mut left = AMPLE;
+    let answer = serve(caller, body.as_bytes(), &mut left, &ADMIN_SERVED, handlers)?;
+    let body = String::from_utf8(answer.finish(&FixedBytes([0; 32])).unwrap()).unwrap();
+    let body = body.strip_prefix(r#"{"methodResponses":["#).unwrap();
+    let (entries, _) = body.rsplit_once(r#"],"sessionState":"#).unwrap();
+    Ok(entries.to_owned())
+}
+
+/// One call, with these capabilities in `using`.
 #[cfg(test)]
 fn ask_install(
     caller: Caller<'_>,
@@ -403,13 +418,7 @@ fn ask_install(
     call: String,
     handlers: &mut impl Handlers,
 ) -> String {
-    let body = request(using, &[call]);
-    let mut left = AMPLE;
-    let answer = serve(caller, body.as_bytes(), &mut left, &ADMIN_SERVED, handlers).unwrap();
-    let body = String::from_utf8(answer.finish(&FixedBytes([0; 32])).unwrap()).unwrap();
-    let body = body.strip_prefix(r#"{"methodResponses":["#).unwrap();
-    let (entries, _) = body.rsplit_once(r#"],"sessionState":"#).unwrap();
-    entries.to_owned()
+    ask_admin(caller, &request(using, &[call]), handlers).unwrap()
 }
 
 /// The account and the role are the caller's, also if the arguments name others.
@@ -579,6 +588,68 @@ fn administration_needs_the_capability_in_the_session() {
     let answer = ask(registered("o1", Role::Owner), &body, &mut install);
     assert_eq!(answer, Err(RequestRefusal::UnknownCapability));
     assert_eq!(install.administered, []);
+}
+
+#[test]
+fn administration_counts_towards_the_16_calls() {
+    let owner = registered("o1", Role::Owner);
+    let calls = |count| vec![call("Account/get", Some("install"), ""); count];
+    let mut install = Install::new(&ADMIN_METHODS);
+    let answer = ask_admin(owner, &request(&[ADMIN], &calls(16)), &mut install);
+    assert_eq!(answer, Ok(vec![administered("Account/get"); 16].join(",")));
+    assert_eq!(install.administered.len(), 16);
+
+    let mut install = Install::new(&ADMIN_METHODS);
+    let answer = ask_admin(owner, &request(&[ADMIN], &calls(17)), &mut install);
+    assert_eq!(answer, Err(RequestRefusal::TooManyCalls));
+    assert_eq!(install.administered, []);
+}
+
+/// Answers every call with half of the bytes that a request may have, and notes which kind of call ran.
+#[derive(Default)]
+struct Half(Vec<&'static str>);
+
+#[cfg(test)]
+fn half() -> Answer {
+    Answer::of(&BTreeMap::from([("a", "x".repeat(MAX_ANSWERED / 2))])).unwrap()
+}
+
+impl Handlers for Half {
+    fn handle(&mut self, _: AllowedCall<'_>, _: Arguments) -> Result<Answer, MethodErrorType> {
+        self.0.push("own");
+        Ok(half())
+    }
+
+    fn administers(&self, name: &str) -> bool {
+        ADMIN_METHODS.contains(&name)
+    }
+
+    fn administer(&mut self, _: AdminCall<'_>, _: Arguments) -> Result<Answer, MethodErrorType> {
+        self.0.push("install");
+        Ok(half())
+    }
+}
+
+/// SCR-060, decision 2: the answers of both kinds count together, and behind too many bytes neither kind runs.
+#[test]
+fn the_answers_of_administration_count_towards_the_bytes() {
+    let install = call("Account/get", Some("install"), "");
+    let own = call("Quota/get", Some("o1"), "");
+    let too_large = error("requestTooLarge");
+    for (first, second, expected) in [
+        (&install, &install, ["install", "install"]),
+        (&own, &install, ["own", "install"]),
+        (&install, &own, ["install", "own"]),
+        (&own, &own, ["own", "own"]),
+    ] {
+        let calls = [first, second, &install, &own].map(String::clone);
+        let mut handlers = Half::default();
+        let body = request(&ADMIN_SERVED, &calls);
+        let answer = ask_admin(registered("o1", Role::Owner), &body, &mut handlers).unwrap();
+        assert_eq!(handlers.0, expected);
+        let refused = answer.rsplit("x\"}").next().unwrap();
+        assert_eq!(refused, format!(r#","c0"],{too_large},{too_large}"#));
+    }
 }
 
 /// Handlers that say yes and bring no `administer`.

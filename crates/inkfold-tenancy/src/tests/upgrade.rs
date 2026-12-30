@@ -206,6 +206,9 @@ fn only_what_is_behind_is_migrated_and_a_data_directory_behind_a_link_works() {
     let report = upgrade_all(&link, &paths, &list(&FILES), NOW, &mut |_, _| {});
     assert_eq!(report, Ok(migrated(3, 0)));
     assert_eq!(data.version_of(1), 4);
+    // The set is of every database, also of one that is not behind.
+    let copy = path_in(&data.set(SET), 2);
+    assert_eq!(account_version(&open_database(&copy).unwrap()), Ok(4));
 }
 
 /// The set, the copies and every migration, and between the last migration and the last rename.
@@ -520,7 +523,7 @@ fn a_copy_that_is_damaged_stops_the_start_and_nothing_is_migrated() {
         let data = Data::three();
         let mut copies = 0;
         let error = data.run(NOW, &mut |step| {
-            if let Step::Copied(path) = step {
+            if let Step::Copied(path, _) = step {
                 if copies == nth {
                     damage(path);
                 }
@@ -556,7 +559,7 @@ fn a_copy_of_another_version_fails_its_check() {
         let data = Data::three();
         let mut copies = 0;
         let error = data.run(NOW, &mut |step| {
-            if let Step::Copied(path) = step {
+            if let Step::Copied(path, _) = step {
                 if copies == nth {
                     let sql = if nth == 0 {
                         "INSERT INTO migration VALUES('system',2,0)"
@@ -763,4 +766,115 @@ fn removing_old_sets_where_there_are_none_does_nothing() {
     let data = Data::new();
     assert_eq!(remove_old_sets(&data.path(), NOW), Ok(0));
     assert_eq!(remove_old_sets(Path::new("data"), NOW), Err(Error::Path));
+}
+
+/// 072, test 7: no room for the third copy. And what else the writing of a copy can answer.
+#[test]
+fn a_copy_that_cannot_be_written_stops_the_start_with_its_own_reason() {
+    let disk = |error| UpgradeError::System(SystemError::Database(error));
+    for (nth, answer, refusal) in [
+        (2, Error::NoSpace, disk(Error::NoSpace)),
+        // SQLITE_IOERR_WRITE and a failure of the file system: the disk, not the copy.
+        (
+            2,
+            Error::Sqlite { code: 778 },
+            disk(Error::Sqlite { code: 778 }),
+        ),
+        (
+            0,
+            Error::Io(std::io::ErrorKind::Other),
+            disk(Error::Io(std::io::ErrorKind::Other)),
+        ),
+        // SQLITE_CORRUPT and SQLITE_NOTADB, also in their extended forms.
+        (
+            2,
+            Error::Sqlite { code: 267 },
+            UpgradeError::BadCopy(Some(id(2))),
+        ),
+        (0, Error::Sqlite { code: 26 }, UpgradeError::BadCopy(None)),
+    ] {
+        let data = Data::three();
+        let mut copies = 0;
+        let error = data.run(NOW, &mut |step| {
+            if let Step::Copied(_, written) = step {
+                if copies == nth {
+                    *written = Err(answer);
+                }
+                copies += 1;
+            }
+        });
+        assert_eq!(error, Err(refusal), "{answer}");
+        assert_eq!(data.system_version(), 1);
+        assert_eq!([1, 2, 3].map(|n| data.version_of(n)), [1, 1, 1]);
+        assert_eq!(data.sets(), [format!("{SET}.partial")]);
+        data.start(NOW).unwrap();
+        assert_eq!(data.sets(), [SET]);
+        assert_old_set(&data, SET);
+    }
+}
+
+#[test]
+fn a_damaged_original_makes_a_bad_copy_and_nothing_is_migrated() {
+    let data = Data::three();
+    damage(&data.database(2));
+    let error = data.start(NOW);
+    assert_eq!(error, Err(UpgradeError::BadCopy(Some(id(2)))));
+    assert_eq!(data.system_version(), 1);
+    assert_eq!(data.version_of(1), 1);
+}
+
+/// It names no file, so there is nothing to migrate or to serve, and it stops nothing.
+#[test]
+fn a_row_with_a_damaged_id_is_counted() {
+    let data = Data::three();
+    data.system()
+        .execute(
+            "INSERT INTO account VALUES(x'01', 'odd', 'member', 'active', 0, 0, NULL, 0)",
+            [],
+        )
+        .unwrap();
+    assert_eq!(data.start(NOW), Ok(migrated(4, 1)));
+    assert_eq!(data.start(NOW + 1), Ok(migrated(0, 1)));
+}
+
+#[test]
+fn a_faulty_list_is_refused_before_anything_changes() {
+    let numbered = |versions: &[u32]| -> Vec<Migration<'static>> {
+        versions
+            .iter()
+            .map(|&version| Migration {
+                version,
+                sql: "SELECT 1",
+            })
+            .collect()
+    };
+    let mut nul = list(&FILES);
+    nul[3].sql = "SELECT 1\0";
+    for faulty in [numbered(&[1, 3, 4, 5]), numbered(&[2]), nul] {
+        let data = Data::three();
+        let before = fs::read(data.path().join("system.db")).unwrap();
+        let root = data.path();
+        let paths = |AccountId(id): &AccountId| path_in(&root, id[0]);
+        let error = upgrade_all(&root, &paths, &faulty, NOW, &mut |_, _| {});
+        assert_eq!(
+            error,
+            Err(UpgradeError::System(SystemError::Database(
+                Error::MigrationList
+            )))
+        );
+        assert_eq!(fs::read(data.path().join("system.db")).unwrap(), before);
+        assert_eq!(data.system_version(), 1);
+        assert_eq!(data.sets(), [""; 0]);
+    }
+}
+
+/// Deliverable 5: a link in the middle of the path, where the look at the file itself does not see it.
+#[test]
+fn a_file_behind_a_linked_folder_cannot_be_read() {
+    let data = Data::three();
+    let folder = data.database(2).parent().unwrap().to_owned();
+    let real = data.dir.file("real");
+    fs::rename(&folder, &real).unwrap();
+    symlink(&real, &folder).unwrap();
+    assert_eq!(data.start(NOW), Err(UpgradeError::Unreadable(id(2))));
 }

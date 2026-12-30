@@ -572,7 +572,7 @@ fn settle(conn: &Connection) -> Result<(), SystemError> {
 
 /// Whether a version of `system.db` is logged in the file. Without this check a file that a crash left
 /// without tables, or another database, would be given empty ones.
-pub(crate) fn was_made(conn: &Connection) -> Result<bool, SystemError> {
+fn was_made(conn: &Connection) -> Result<bool, SystemError> {
     let table: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='migration')",
         [],

@@ -123,6 +123,8 @@ names inkfold-tenancy migrate_account vault-core
 names inkfold-tenancy account_version vault-core
 # Card T32b2; SCR-072, changes 6 and 7: only the start of vault-core opens every database, copies and migrates it.
 names inkfold-tenancy upgrade_all vault-core
+# It deletes the kept sets of every account. The admin tool leaves them alone (SCR-078; card T30, S5).
+names inkfold-tenancy remove_old_sets vault-core
 # B4 has axum here too. SCR-060 takes it out: vault-core owns every path (card T18b1).
 allow inkfold-jmap inkfold-store inkfold-tenancy
 # SCR-037, part 1: the strict JSON of a request (card T18a2).

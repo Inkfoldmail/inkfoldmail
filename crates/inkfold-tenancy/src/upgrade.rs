@@ -33,7 +33,8 @@ const SYSTEM: &str = "system.db";
 pub struct Upgraded {
     /// The databases that were migrated, `system.db` included.
     pub migrated: u32,
-    /// The account databases that cannot be read. With anything to migrate, one of these stops the start.
+    /// The account databases that cannot be read, and the rows of `system.db` whose id names none. With
+    /// anything to migrate, a database that cannot be read stops the start; such a row does not.
     pub unreadable: u32,
 }
 
@@ -133,8 +134,8 @@ pub(crate) enum Step<'a> {
     Made,
     /// A step inside one copy.
     Copying,
-    /// A copy is written and synced, and not yet checked.
-    Copied(&'a Path),
+    /// A copy is written and not yet checked, with what the writing answered. A test can change both.
+    Copied(&'a Path, &'a mut Result<(), Error>),
     /// This folder is synced.
     Synced(&'a Path),
     /// A set has this name now.
@@ -223,8 +224,10 @@ fn stands(path: &Path) -> Stands {
 /// `account_list` their migrations, as [`crate::migrate_account`] takes them. `now` is the time in seconds
 /// since 1970. `progress` hears how many of the databases that are to be migrated are done.
 ///
-/// Call it before the listeners open, and so never while an enrolment runs. Run again after a crash, it goes
-/// on, and it makes no second set while one is not closed.
+/// **The caller holds the lock of the vault's directory** (step 7b of card T20d1) from before this call to its end: two
+/// processes in here at once would delete each other's sets. Call it before the listeners open, and so never
+/// while an enrolment runs. Run again after a crash, it goes on, and it makes no second set while one is not
+/// closed.
 ///
 /// # Errors
 ///
@@ -248,6 +251,11 @@ pub(crate) fn upgrade_in_steps(
     step: &mut Hook<'_>,
 ) -> Result<Upgraded, UpgradeError> {
     crate::open::absolute(data)?;
+    // As the runner refuses it, but before `system.db` or anything else has changed.
+    let numbered = (1..).zip(account_list).all(|(n, file)| file.version == n);
+    if !numbered || account_list.iter().any(|file| file.sql.contains('\0')) {
+        return Err(Error::MigrationList.into());
+    }
     let root = data.canonicalize()?;
     let snapshots = root.join(SNAPSHOTS);
     for name in folders(&snapshots, PARTIAL)? {
@@ -258,13 +266,11 @@ pub(crate) fn upgrade_in_steps(
     // Every version first: what is newer than this program stops the start before anything is done.
     let newest = u32::try_from(account_list.len()).map_err(|_| Error::MigrationList)?;
     let system = writer(&root.join(SYSTEM))?;
-    if !system::was_made(&system)? {
-        return Err(Error::NoDatabase.into());
-    }
     let system_pending = system::version(&system)? < system::NEWEST;
     let mut accounts = Vec::new();
     let mut unreadable = Vec::new();
-    for (id, state) in listed(&system)? {
+    let (listed, nameless) = listed(&system)?;
+    for (id, state) in listed {
         let path = account_path(&id);
         let path = below(&path, data).or_else(|| below(&path, &root));
         let path = path.ok_or(Error::Path)?;
@@ -279,7 +285,7 @@ pub(crate) fn upgrade_in_steps(
     let all = count(pending.clone().count() + usize::from(system_pending));
     let report = Upgraded {
         migrated: all,
-        unreadable: count(unreadable.len()),
+        unreadable: count(unreadable.len() + nameless),
     };
     if all == 0 {
         close(&snapshots, step)?;
@@ -323,21 +329,22 @@ fn below(path: &Path, data: &Path) -> Option<PathBuf> {
     plain.then(|| rest.to_owned())
 }
 
-/// Every account of `system.db`, of whatever version, with its state. These two columns are those of version 1.
-/// A row whose id is no BLOB of 16 bytes names no file: it is left out here, and
-/// [`system::SystemDb::damaged`] counts it.
-fn listed(system: &Connection) -> Result<Vec<(AccountId, String)>, Error> {
+/// Every account of `system.db`, of whatever version, with its state, and the number of rows whose id is no
+/// BLOB of 16 bytes. Such a row names no file, so nothing of it is migrated or served. These two columns are
+/// those of version 1.
+fn listed(system: &Connection) -> Result<(Vec<(AccountId, String)>, usize), Error> {
     let mut statement = system.prepare("SELECT uuid, state FROM main.account ORDER BY uuid")?;
     let mut rows = statement.query([])?;
-    let mut accounts = Vec::new();
+    let (mut accounts, mut nameless) = (Vec::new(), 0);
     while let Some(row) = rows.next()? {
         let Ok(Ok(id)) = row.get_ref(0)?.as_blob().map(<[u8; 16]>::try_from) else {
+            nameless += 1;
             continue;
         };
         let state = row.get_ref(1)?.as_str().unwrap_or_default().to_owned();
         accounts.push((AccountId(id), state));
     }
-    Ok(accounts)
+    Ok((accounts, nameless))
 }
 
 /// Copies `system.db` and the accounts into one new set, checks each copy, and names it `<time>.open`.
@@ -359,8 +366,12 @@ fn make_set(
     let version = system::version(system)?;
     let target = partial.join(SYSTEM);
     copy_one(system, &target, None, step)?;
-    check(&target, |copy| system::version(copy).ok() == Some(version))
-        .ok_or(UpgradeError::BadCopy(None))?;
+    let read = |copy: &Connection| match system::version(copy) {
+        Ok(version) => Ok(version),
+        Err(SystemError::Database(error)) => Err(error),
+        Err(_) => Err(Error::MigrationLog),
+    };
+    verdict(check(&target, read, version), None)?;
     let mut made = BTreeSet::from([partial.clone()]);
     for account in accounts {
         let target = partial.join(&account.path);
@@ -370,11 +381,10 @@ fn make_set(
             .ancestors()
             .take_while(|folder| folder.starts_with(&partial));
         made.extend(below_set.map(Path::to_owned));
-        let conn =
-            writer(&root.join(&account.path)).map_err(|_| UpgradeError::Unreadable(account.id))?;
+        let conn = writer(&root.join(&account.path))?;
         copy_one(&conn, &target, Some(account.id), step)?;
-        check(&target, |copy| account_version(copy) == Ok(account.version))
-            .ok_or(UpgradeError::BadCopy(Some(account.id)))?;
+        let checked = check(&target, account_version, account.version);
+        verdict(checked, Some(account.id))?;
     }
     // The deepest first: a folder comes after its parent in the order of a set.
     for folder in made.iter().rev() {
@@ -395,23 +405,45 @@ fn copy_one(
     id: Option<AccountId>,
     step: &mut Hook<'_>,
 ) -> Result<(), UpgradeError> {
-    copy_in_steps(conn, target, &mut || step(Step::Copying)).map_err(|error| match error {
-        Error::NoSpace => error.into(),
-        _ => UpgradeError::BadCopy(id),
-    })?;
-    step(Step::Copied(target));
-    Ok(())
+    let mut written = copy_in_steps(conn, target, &mut || step(Step::Copying));
+    step(Step::Copied(target, &mut written));
+    written.map_err(|error| failed_copy(error, id))
 }
 
-/// Whether the copy is whole in itself and `has_version`. It is opened for reading only, and stays as it was
-/// written: not in WAL mode.
-fn check(copy: &Path, has_version: impl Fn(&Connection) -> bool) -> Option<()> {
-    let conn = connect(copy, OpenFlags::SQLITE_OPEN_READ_ONLY).ok()?;
-    conn.execute_batch("PRAGMA trusted_schema=OFF").ok()?;
-    let answer: String = conn
-        .query_row("PRAGMA quick_check", [], |row| row.get(0))
-        .ok()?;
-    (answer == "ok" && has_version(&conn)).then_some(())
+/// A database that is damaged makes no whole copy. A full or failing disk stays what it is.
+fn failed_copy(error: Error, id: Option<AccountId>) -> UpgradeError {
+    match error {
+        Error::Sqlite { code }
+            if matches!(code & 0xff, ffi::SQLITE_CORRUPT | ffi::SQLITE_NOTADB) =>
+        {
+            UpgradeError::BadCopy(id)
+        }
+        error => error.into(),
+    }
+}
+
+/// Whether the copy is whole in itself and of the version `wanted`. It is opened for reading only, and stays
+/// as it was written: not in WAL mode.
+fn check(
+    copy: &Path,
+    version: impl Fn(&Connection) -> Result<u32, Error>,
+    wanted: u32,
+) -> Result<bool, Error> {
+    let conn = connect(copy, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+    conn.execute_batch("PRAGMA trusted_schema=OFF")?;
+    let answer: String = conn.query_row("PRAGMA quick_check", [], |row| row.get(0))?;
+    Ok(answer == "ok" && version(&conn)? == wanted)
+}
+
+fn verdict(checked: Result<bool, Error>, id: Option<AccountId>) -> Result<(), UpgradeError> {
+    match checked {
+        Ok(true) => Ok(()),
+        Ok(false)
+        | Err(
+            Error::NotCreated | Error::AccountVersion | Error::DatabaseNewer | Error::MigrationLog,
+        ) => Err(UpgradeError::BadCopy(id)),
+        Err(error) => Err(failed_copy(error, id)),
+    }
 }
 
 /// Takes the ending from every set that is still open.

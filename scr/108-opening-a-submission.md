@@ -238,7 +238,7 @@ It changes the source that SCR-098 names, not its client.
 - *Not written, with an alert, and the older pair stays:* if the pair file is whole and its bundle has a higher version than this one (then `keys` was lost), or if the list may not follow the one in it (SCR-069, decision 3).
 - **A damaged pair file counts as missing, with an alert,** unlike a damaged file in `keys`. The mark of the highest version is in `keys`, and an older bundle does not pass there, so nothing old comes in this way. *Cost:* the old list is gone, so a list that silently drops an id is not noticed that once. It would need the member's account key.
 - *A pin that is taken out:* at its start `edge-spool` deletes that account's file here too, and a left-over `new`, as in part b, K5.
-- **A `Submit` does not overtake a pair:** `edge-spool` holds it (68 bytes with its header, one at a time) while a bundle of that account waits or is being written.
+- **A `Submit` does not overtake a pair:** `edge-spool` holds it (at most 73 bytes, one at a time) while a bundle of that account waits or is being written.
 - *What `edge-out` does:* it reads the file for each submission and each attempt. It checks both signatures under the pin in its own signed configuration, the hash, `install_id`, the account, the versions against the highest since its start, and the dates. It trusts nothing that `edge-spool` says.
 
 **How old:** as old as the KeyBundle that covers it, so at most 90 days (part b, K7), and in fact until the next `Key/set` or the member's next request on a new link.

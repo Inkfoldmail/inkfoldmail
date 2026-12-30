@@ -67,11 +67,14 @@ impl Value<'_> {
     }
 }
 
-pub(crate) fn prefixed_len(fields: &[Value<'_>]) -> usize {
+/// The length of `fields` as [`write_prefixed`] writes them. For the key wraps of `inkfold-crypto` only.
+#[must_use]
+pub fn prefixed_len(fields: &[Value<'_>]) -> usize {
     fields.iter().map(|field| PREFIX + field.len()).sum()
 }
 
-pub(crate) fn write_prefixed(fields: &[Value<'_>], out: &mut Vec<u8>) {
+/// Appends `LP(field 1) ‖ LP(field 2) ‖ …` without a label. For the key wraps of `inkfold-crypto` only.
+pub fn write_prefixed(fields: &[Value<'_>], out: &mut Vec<u8>) {
     for field in fields {
         out.extend_from_slice(&(field.len() as u64).to_be_bytes());
         field.write(out);
@@ -159,8 +162,13 @@ pub fn read<'a, const N: usize>(
     exactly(rest, budget)
 }
 
-/// `N` prefixed fields and nothing behind them.
-pub(crate) fn exactly<'a, const N: usize>(
+/// `N` prefixed fields and nothing behind them. The caller has charged the bytes of `rest`. For the key wraps of
+/// `inkfold-crypto` only.
+///
+/// # Errors
+///
+/// [`Refusal::OverBudget`], [`Refusal::MissingField`], [`Refusal::PastEnd`] or [`Refusal::LeftOver`].
+pub fn exactly<'a, const N: usize>(
     mut rest: &'a [u8],
     budget: &mut Budget,
 ) -> Result<[Field<'a>; N], Refusal> {

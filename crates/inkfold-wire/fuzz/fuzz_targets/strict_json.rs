@@ -1,8 +1,8 @@
 #![forbid(unsafe_code)]
 #![no_main]
 //! Any bytes into a type with a struct, a map and a list, into one with the types of SCR-053, and into the
-//! common forms, errors and objects of SCR-061. What is read must come back the same after it is written, and
-//! no error may leave more budget than there was. As the arguments of a call, the bytes must give what they
+//! common forms, errors and objects of SCR-061 and SCR-073. What is read must come back the same after it is
+//! written, and no error may leave more budget than there was. As the arguments of a call, the bytes must give what they
 //! give alone. As a bare text, what one of the string types takes must be the text that it writes. The bytes
 //! are read as a whole request too, and its arguments into the types of SCR-061, and as the two objects of
 //! SCR-060.
@@ -10,16 +10,19 @@
 use std::collections::BTreeMap;
 
 use inkfold_wire::{
-    AccountId, AliasGet, AliasGetAnswer, AliasSet, AliasSetAnswer, AnyId, Arguments, BlobId,
-    Budget, Bytes, BytesBetween, Changes, ChangesArgs, CreationId, DeviceGet, DeviceGetAnswer,
-    DeviceId, DeviceRenewCert, DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer, DeviceSet,
-    DeviceSetAnswer, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
+    AccountGet, AccountGetAnswer, AccountId, AccountQuery, AccountQueryAnswer, AccountSet,
+    AccountSetAnswer, AliasGet, AliasGetAnswer, AliasSet, AliasSetAnswer, AnyId, Arguments,
+    AuditLogQuery, AuditLogQueryAnswer, BlobId, Budget, Bytes, BytesBetween, Changes, ChangesArgs,
+    CreationId, DeviceGet, DeviceGetAnswer, DeviceId, DeviceRenewCert, DeviceRenewCertAnswer,
+    DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, DomainGet, DomainGetAnswer,
+    DomainId, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
     EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer, GetAnswerWithState,
-    Given, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet, KeySetAnswer,
-    MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet, MailboxSetAnswer, MethodError, Problem,
-    PushGet, PushGetAnswer, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer, Request, Session,
-    SetError, Singleton, State, SubmissionGet, SubmissionGetAnswer, SubmissionId, SubmissionSet,
-    SubmissionSetAnswer, ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null, read, write,
+    Given, Install, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet,
+    KeySetAnswer, MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet, MailboxSetAnswer,
+    MethodError, Problem, PushGet, PushGetAnswer, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer,
+    Request, Session, SetError, Singleton, State, SubmissionGet, SubmissionGetAnswer, SubmissionId,
+    SubmissionSet, SubmissionSetAnswer, ThreadGet, ThreadGetAnswer, True, UnsignedInt, never_null,
+    read, write,
 };
 use libfuzzer_sys::fuzz_target;
 use serde::de::DeserializeOwned;
@@ -125,6 +128,16 @@ macro_rules! for_each_form {
         $function::<PushSetAnswer>($($argument),*);
         $function::<QuotaGet>($($argument),*);
         $function::<QuotaGetAnswer>($($argument),*);
+        $function::<AccountGet>($($argument),*);
+        $function::<AccountGetAnswer>($($argument),*);
+        $function::<AccountQuery>($($argument),*);
+        $function::<AccountQueryAnswer>($($argument),*);
+        $function::<AccountSet>($($argument),*);
+        $function::<AccountSetAnswer>($($argument),*);
+        $function::<AuditLogQuery>($($argument),*);
+        $function::<AuditLogQueryAnswer>($($argument),*);
+        $function::<DomainGet>($($argument),*);
+        $function::<DomainGetAnswer>($($argument),*);
     };
 }
 
@@ -207,6 +220,6 @@ fuzz_target!(|input: &[u8]| {
     }
     if let Ok(text) = str::from_utf8(input) {
         check_text!(text: AccountId BlobId DeviceId EmailId MailboxId State Bytes FixedBytes<3>);
-        check_text!(text: SubmissionId CreationId AnyId Singleton);
+        check_text!(text: SubmissionId CreationId AnyId Singleton Install DomainId);
     }
 });

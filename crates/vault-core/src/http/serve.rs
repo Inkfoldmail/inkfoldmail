@@ -24,12 +24,14 @@ use tokio::sync::Semaphore;
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
-use super::answer::{Answer, Nonce, Refusal, Whole, respond};
+use super::answer::{Answer, Content, Nonce, Refusal, respond};
 use super::body::{Failure, gather};
 use super::ceiling::{AnswerShare, Ceiling, MOST_ANSWER};
 use super::io::{Io, Timer};
 use super::path::{Route, route};
 use crate::places::Places;
+use crate::ports::{AccountId, Store};
+use crate::upload::PER_ACCOUNT;
 
 const DPOP: HeaderName = HeaderName::from_static("dpop");
 
@@ -73,6 +75,15 @@ pub struct Limits {
     pub work: Duration,
     /// For the share of an answer.
     pub share: Duration,
+    /// For a whole download, from its first byte to its last.
+    pub download: Duration,
+    /// At once for one account: so many downloads, and so many requests that are neither one, nor an upload, nor for
+    /// the API.
+    pub others: usize,
+    /// Uploads at once in the install. Each holds a thread.
+    pub uploads: usize,
+    /// Downloads at once in the install. Each holds a thread.
+    pub downloads: usize,
     /// Open at once.
     pub connections: usize,
     /// Bytes in all connections together, of bodies held in memory, of the values read from them and of unsent
@@ -81,7 +92,7 @@ pub struct Limits {
 }
 
 impl Limits {
-    /// Starting values (cards T20c1 and T20c2), to be measured again before real mail.
+    /// Starting values (cards T20c1 to T20c3), to be measured again before real mail.
     pub const START: Self = Self {
         head: 8_192,
         fields: 32,
@@ -94,6 +105,10 @@ impl Limits {
         check: Duration::from_secs(10),
         work: Duration::from_mins(1),
         share: Duration::from_secs(5),
+        download: Duration::from_mins(15),
+        others: 4,
+        uploads: 32,
+        downloads: 32,
         connections: 1_000,
         ceiling: 75_497_472,
     };
@@ -114,7 +129,10 @@ impl Settings {
         let fits = (8_192..=65_536).contains(&limits.buffer)
             && (1..=limits.buffer).contains(&limits.head)
             && (1..=limits.head).contains(&limits.fields)
-            && (1..=Semaphore::MAX_PERMITS).contains(&limits.connections)
+            && [limits.connections, limits.uploads, limits.downloads]
+                .iter()
+                .all(|places| (1..=Semaphore::MAX_PERMITS).contains(places))
+            && limits.others > 0
             && limits.ceiling >= MOST_OF_ONE
             && [
                 limits.read,
@@ -125,6 +143,7 @@ impl Settings {
                 limits.check,
                 limits.work,
                 limits.share,
+                limits.download,
             ]
             .iter()
             .all(|wait| !wait.is_zero() && *wait <= hour);
@@ -152,6 +171,8 @@ impl Listener for TcpListener {
 pub struct Caller<S> {
     /// The text of the account's id.
     pub account: String,
+    /// How long the access token is still good. An upload ends with it.
+    pub lives: Duration,
     /// What the second step needs of the first.
     pub step: S,
 }
@@ -243,14 +264,14 @@ pub trait Checks: Send + Sync + 'static {
     ) -> impl Future<Output = Result<Self::Accepted, Ended>> + Send;
 
     /// Row 15a, after a wait: the token, the device and the account looked up once more. No proof is checked and
-    /// nothing is stored.
+    /// nothing is stored. The caller as it is now runs the request, and not the one from before the wait.
     fn still_allowed(
         &self,
-        caller: &Self::Accepted,
-    ) -> impl Future<Output = Result<(), Ended>> + Send;
+        caller: Self::Accepted,
+    ) -> impl Future<Output = Result<Self::Accepted, Ended>> + Send;
 }
 
-/// What runs a request. `read` and `run` may block: each runs in a blocking thread, and once it has begun to its end,
+/// What runs a request, but for uploads and downloads, which go to the [`Store`]. `read` and `run` may block: each runs in a blocking thread, and once it has begun to its end,
 /// also when the client has left or the deadline has passed. One that has not begun by then never does.
 pub trait Work: Send + Sync + 'static {
     type Accepted;
@@ -265,17 +286,13 @@ pub trait Work: Send + Sync + 'static {
 
     /// Row 16. An answer of the API has at most [`MOST_ANSWER`] bytes. `None` closes the connection without an answer.
     fn run(&self, route: Route, caller: Self::Accepted, request: Self::Request) -> Option<Answer>;
-
-    /// An upload, with its body unread. **Provisional: no second step stands in front of it, so no real work may stand
-    /// here.** Card T20c3 replaces it.
-    fn upload(&self, account: &str, body: Incoming) -> impl Future<Output = Option<Answer>> + Send;
 }
 
 /// An error, and so for `hyper` the word to close the connection without an answer. Nobody reads the text.
 type Closed = &'static str;
 
 /// Why there is no answer from the work.
-enum Stop {
+pub enum Stop {
     Refused(Refusal),
     Closed,
 }
@@ -287,20 +304,29 @@ impl From<Refusal> for Stop {
 }
 
 /// What the fields of an answer say about the way to it.
-struct Way {
+pub struct Way {
     /// There once the first step has passed.
     nonce: Option<Nonce>,
     /// Nobody will read the rest of the request.
-    closes: bool,
+    pub closes: bool,
 }
 
-struct Server<C, W> {
+pub struct Server<C, W, S> {
     base: String,
-    limits: Limits,
+    pub limits: Limits,
     checks: C,
     work: W,
+    pub store: S,
     /// The requests of the API that run now.
     places: Places<String>,
+    /// The downloads, apart from the others so that slow ones do not keep an account from its logout.
+    downloads: Places<String>,
+    /// Those of every other route, uploads aside.
+    others: Places<String>,
+    pub uploads: Places<AccountId>,
+    /// The uploads and the downloads of the install.
+    pub uploading: Arc<Semaphore>,
+    downloading: Arc<Semaphore>,
     ceiling: Arc<Ceiling>,
 }
 
@@ -310,6 +336,7 @@ pub async fn listen<L: Listener, C: Checks>(
     settings: Settings,
     checks: C,
     work: impl Work<Accepted = C::Accepted>,
+    store: impl Store,
 ) -> ! {
     let Settings { base, limits } = settings;
     let mut builder = Builder::new();
@@ -325,7 +352,13 @@ pub async fn listen<L: Listener, C: Checks>(
         limits,
         checks,
         work,
+        store,
         places: Places::new(REQUESTS),
+        downloads: Places::new(limits.others),
+        others: Places::new(limits.others),
+        uploads: Places::new(PER_ACCOUNT),
+        uploading: Arc::new(Semaphore::new(limits.uploads)),
+        downloading: Arc::new(Semaphore::new(limits.downloads)),
         ceiling: Ceiling::new(limits.ceiling),
     });
     let mut said_full: Option<Instant> = None;
@@ -369,10 +402,10 @@ pub async fn listen<L: Listener, C: Checks>(
 }
 
 /// One request, and the answer to it.
-async fn serve<C: Checks, W: Work<Accepted = C::Accepted>>(
-    server: Arc<Server<C, W>>,
+async fn serve<C: Checks, W: Work<Accepted = C::Accepted>, S: Store>(
+    server: Arc<Server<C, W, S>>,
     request: Request<Incoming>,
-) -> Result<Response<Whole>, Closed> {
+) -> Result<Response<Content>, Closed> {
     let (head, body) = request.into_parts();
     let mut way = Way {
         nonce: None,
@@ -391,7 +424,7 @@ async fn serve<C: Checks, W: Work<Accepted = C::Accepted>>(
     Ok(response)
 }
 
-impl<C: Checks, W: Work<Accepted = C::Accepted>> Server<C, W> {
+impl<C: Checks, W: Work<Accepted = C::Accepted>, S: Store> Server<C, W, S> {
     /// The checks in their order, and then the work.
     async fn answer(
         self: &Arc<Self>,
@@ -457,21 +490,31 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>> Server<C, W> {
     ) -> Result<(Answer, Option<AnswerShare>), Stop> {
         let declared = length(&body);
         let (most, too_long) = after_the_proof(&route, &caller.account, &head.headers, declared)?;
-        if let Route::Upload { account } = &route {
-            let upload = timeout(self.limits.work, self.work.upload(account, body));
-            let answer = upload.await.ok().flatten().ok_or(Stop::Closed)?;
-            return Ok((answer, None));
-        }
-        let is_api = route == Route::Api;
-        let account = caller.account.clone();
-        // Of row 12 what is behind the length: a place, and the share for the body and the values read from it.
-        let place = if is_api {
-            let place = self.places.take(account.clone());
-            Some(place.ok_or(Refusal::TooManyRequests)?)
-        } else {
-            None
-        };
+        // Of row 12 what is behind the length: a place, and the share for the body and the values read from it. Work
+        // goes on without its client, so without places one account could hold every thread.
         let most = declared.unwrap_or(most);
+        let mut downloading = None;
+        let places = match &route {
+            Route::Upload { .. } => {
+                let answer = self.upload(caller, declared, most, body, way).await?;
+                return Ok((answer, None));
+            }
+            Route::Api => &self.places,
+            Route::Download { .. } => {
+                let place = Arc::clone(&self.downloading).try_acquire_owned();
+                downloading = Some(place.map_err(|_| Refusal::NotServing)?);
+                &self.downloads
+            }
+            Route::Session
+            | Route::WebSocket
+            | Route::Logout
+            | Route::PasswordStart
+            | Route::PasswordFinish => &self.others,
+        };
+        let account = caller.account.clone();
+        let place = places
+            .take(account.clone())
+            .ok_or(Refusal::TooManyRequests)?;
         let share = self.ceiling.take(2 * most).ok_or(Refusal::NotServing)?;
 
         let Limits {
@@ -484,8 +527,12 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>> Server<C, W> {
         };
         way.closes = false;
 
-        let second = self.checks.second_step(caller, body.sha256);
-        let accepted = self.in_time(second).await?.map_err(Refusal::from)?;
+        let mut accepted = self.second_step(caller, body.sha256).await?;
+        if let Route::Download { blob, .. } = &route {
+            let places = (place, downloading);
+            let answer = self.download(accepted, &account, blob, places).await?;
+            return Ok((answer, None));
+        }
 
         // The thread owns the place and the share while it runs, and gives them back only if it comes to an end.
         let owned = (place, share);
@@ -499,11 +546,12 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>> Server<C, W> {
             .ok_or(Refusal::Fault)?;
         let request = request?;
 
-        let mut share = if is_api {
-            Some(self.answers_share(&account, &accepted).await?)
-        } else {
-            None
-        };
+        let mut share = None;
+        if route == Route::Api {
+            let answers;
+            (answers, accepted) = self.answers_share(&account, accepted).await?;
+            share = Some(answers);
+        }
         self.blocking(move |server| {
             let mut answer = server.work.run(route, accepted, request)?;
             drop(owned);
@@ -527,20 +575,32 @@ impl<C: Checks, W: Work<Accepted = C::Accepted>> Server<C, W> {
         .ok_or(Stop::Closed)
     }
 
-    /// Row 15a.
+    /// Row 14.
+    pub async fn second_step(
+        &self,
+        caller: Caller<C::Step>,
+        sha256: [u8; 32],
+    ) -> Result<C::Accepted, Refusal> {
+        let accepted = self
+            .in_time(self.checks.second_step(caller, sha256))
+            .await?;
+        accepted.map_err(Refusal::from)
+    }
+
+    /// Row 15a, and the caller as it is after it.
     async fn answers_share(
         &self,
         account: &str,
-        caller: &C::Accepted,
-    ) -> Result<AnswerShare, Refusal> {
+        caller: C::Accepted,
+    ) -> Result<(AnswerShare, C::Accepted), Refusal> {
         let mut share = pin!(self.ceiling.answer(account));
         if let Poll::Ready(share) = poll_fn(|cx| Poll::Ready(share.as_mut().poll(cx))).await {
-            return Ok(share);
+            return Ok((share, caller));
         }
         let share = timeout(self.limits.share, share).await;
         let share = share.map_err(|_| Refusal::NotServing)?;
-        self.in_time(self.checks.still_allowed(caller)).await??;
-        Ok(share)
+        let caller = self.in_time(self.checks.still_allowed(caller)).await??;
+        Ok((share, caller))
     }
 
     /// The answer of a check. One that does not come in time is a fault of ours (SCR-064, decision 4).

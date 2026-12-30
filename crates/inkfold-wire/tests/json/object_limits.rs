@@ -15,7 +15,7 @@ use serde::de::DeserializeOwned;
 
 use crate::support::{assert_error_hides, assert_refused, assert_same_text, read_as};
 
-fn assert_names<T: Serialize + DeserializeOwned>(names: &[&str]) {
+pub fn assert_names<T: Serialize + DeserializeOwned>(names: &[&str]) {
     for name in names {
         assert_same_text::<T>(&format!(r#""{name}""#));
         // A derived enum would take this one.

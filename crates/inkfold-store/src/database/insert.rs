@@ -12,14 +12,14 @@ use crate::{AccountUuid, BlobId, Budget, StoreError};
 
 /// The two mailboxes that mail from the edge goes to.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Role {
+pub enum Role {
     Inbox,
     Junk,
 }
 
 impl Role {
     /// The value of `mailbox.role` (SCR-038, decision 9).
-    const fn name(self) -> &'static str {
+    pub(super) const fn name(self) -> &'static str {
         match self {
             Self::Inbox => "inbox",
             Self::Junk => "junk",
@@ -28,30 +28,30 @@ impl Role {
 }
 
 /// One message from the edge. Without `Debug`, because everything in it is somebody's mail (INV-7).
-pub(crate) struct Delivery<'a> {
+pub struct Delivery<'a> {
     /// The delivery id, by which a repeat is known.
-    pub(crate) id: [u8; 16],
+    pub id: [u8; 16],
     /// Stored as it came; the store does not decode it.
-    pub(crate) routing: &'a [u8],
-    pub(crate) pkesk: &'a [u8],
-    pub(crate) envelope: &'a [u8],
-    pub(crate) edge_sig: [u8; 64],
-    pub(crate) seal_epoch: u32,
+    pub routing: &'a [u8],
+    pub pkesk: &'a [u8],
+    pub envelope: &'a [u8],
+    pub edge_sig: [u8; 64],
+    pub seal_epoch: u32,
     /// Whole hours since 1970.
-    pub(crate) received_hour: u32,
-    pub(crate) size_bucket: u8,
-    pub(crate) mailbox: Role,
+    pub received_hour: u32,
+    pub size_bucket: u8,
+    pub mailbox: Role,
     /// The announced length of `body`. A body of another length is not stored.
-    pub(crate) body_length: u64,
-    pub(crate) body: &'a mut dyn Read,
+    pub body_length: u64,
+    pub body: &'a mut dyn Read,
     /// For the body, `pkesk`, `envelope` and `routing` together (INV-5).
-    pub(crate) budget: &'a mut Budget,
-    pub(crate) now: SystemTime,
+    pub budget: &'a mut Budget,
+    pub now: SystemTime,
 }
 
 /// Every result of an insert, in the order of SCR-038, decision 5. Only the first two may be acknowledged.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Inserted {
+pub enum Inserted {
     /// The message, its row, its log entry, its charge and its delivery id are on the disk.
     Committed,
     /// The delivery id is on the disk from an earlier delivery. Nothing was stored.

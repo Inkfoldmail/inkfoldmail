@@ -352,7 +352,7 @@ fn work_that_has_not_begun_does_not_begin_after_its_connection() {
             let calls = vault.world.calls();
             assert!(!calls.iter().any(is_work), "{leaves}: {calls:?}");
             drop(idle);
-            vault.until_all_is_free("mine").await;
+            vault.until_all_is_free(ME).await;
         });
     }
 }
@@ -419,6 +419,9 @@ fn a_body_is_taken_while_an_answer_waits() {
             .iter()
             .filter(|call| matches!(call, Call::StillAllowed(_)));
         assert_eq!(asked.collect::<Vec<_>>(), [&Call::StillAllowed("b".into())]);
+        // Of the first, of the password and of the second, which ran as what that question gave and not as before.
+        let again = vault.world.looked_up_again.lock().unwrap().clone();
+        assert_eq!(again, [false, false, true]);
     });
 }
 
@@ -579,6 +582,7 @@ fn the_bytes_of_an_answer_are_written_from_where_the_work_has_put_them() {
             tokio::spawn(listen(
                 Spying(bound, vectored, Arc::clone(&seen)),
                 Settings::new(String::new(), limits).unwrap(),
+                Arc::clone(&world),
                 Arc::clone(&world),
                 Arc::clone(&world),
             ));

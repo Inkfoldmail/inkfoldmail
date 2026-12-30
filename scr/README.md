@@ -46,6 +46,7 @@ The later requests have no list here; their files are in this folder. Two of the
 |---|---|---|---|
 | [088](088-directory-bytes.md) | B5.1, B5.3, B2.3, B3.1, B6.2 | The bytes of the Directory, the lookup of an address, versions, the file on the edge; no catch-all and no sender filter (O-27) | Accepted, 2026-12-29 |
 | [089](089-edge-seal-bytes.md) | B5.2, B4, B6.2, B5.5, B5.1 | The bytes under the edge seal, who checks it, and the crate `inkfold-signed` (O-13) | Accepted, 2026-12-29 |
+| [094](094-t03d-moved-tests.md) | none | The 44 tests that move from `inkfold-crypto` to `inkfold-signed` with card T03d, named for the gate `test-deletion` | Accepted, 2026-12-29 |
 
 Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 

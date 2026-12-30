@@ -17,6 +17,7 @@ use rusqlite::config::DbConfig;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, ffi};
 
+use crate::migrate::migrate_in_steps;
 use crate::open::{absolute, open_reader, remove};
 use crate::{Error, Migration, migrate};
 
@@ -63,7 +64,7 @@ const MIGRATIONS: [Migration<'static>; 4] = [
     },
 ];
 
-const NEWEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].version;
+pub(crate) const NEWEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].version;
 
 /// The id of a device. It has no `Debug`, so that no log line shows one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -378,12 +379,17 @@ impl SystemDb {
 
 /// Brings `system.db` up to the newest version. Only the start of `vault-core` may call it (card T32b2), once
 /// every database has been copied (SCR-072, change 6).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the start across all databases is card T32b2")
-)]
+pub(crate) fn migrate_system_in_steps(
+    conn: &Connection,
+    now: i64,
+    step: &mut dyn FnMut(),
+) -> Result<(), Error> {
+    migrate_in_steps(conn, DB, now, &MIGRATIONS, step)
+}
+
+#[cfg(test)]
 pub(crate) fn migrate_system(conn: &Connection, now: i64) -> Result<(), Error> {
-    migrate(conn, DB, now, &MIGRATIONS)
+    migrate_system_in_steps(conn, now, &mut || {})
 }
 
 /// What [`look`] found.
@@ -504,7 +510,7 @@ fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
 }
 
 /// The newest version that is logged. It only reads.
-fn version(conn: &Connection) -> Result<u32, SystemError> {
+pub(crate) fn version(conn: &Connection) -> Result<u32, SystemError> {
     let (version, whole): (u32, bool) = conn.query_row(
         "SELECT max(version), min(version)=1 AND max(version)=count(*) AND count(DISTINCT version)=count(*) \
          AND min(typeof(version)='integer') FROM main.migration WHERE db=?1",
@@ -566,7 +572,7 @@ fn settle(conn: &Connection) -> Result<(), SystemError> {
 
 /// Whether a version of `system.db` is logged in the file. Without this check a file that a crash left
 /// without tables, or another database, would be given empty ones.
-fn was_made(conn: &Connection) -> Result<bool, SystemError> {
+pub(crate) fn was_made(conn: &Connection) -> Result<bool, SystemError> {
     let table: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='migration')",
         [],

@@ -1,0 +1,766 @@
+//! The start across all databases (card T32b2). Three or so accounts, the version 1 `system.db` of an old
+//! install, and a list of four account migrations. A stopped process is not a power cut.
+
+use std::os::unix::fs::symlink;
+use std::path::Path;
+
+use super::account::{FILES, TABLES, at_version_1};
+use super::crash::{abort_at, child, stopped};
+use super::*;
+use crate::upgrade::{Found, Stands, Step, classify, set_name, set_time, upgrade_in_steps};
+use crate::{
+    Error, UpgradeError, Upgraded, account_version, remove_old_sets, system::AccountId,
+    system::SystemError, upgrade_all,
+};
+
+/// 2026-12-23T04:26:40Z, as `date -u` says.
+const NOW: i64 = 1_798_000_000;
+const SET: &str = "20261223T042640Z";
+const DAY: i64 = 86_400;
+
+const SYSTEM_1: &str = include_str!("../system/001.sql");
+
+fn id(number: u8) -> AccountId {
+    AccountId([number; 16])
+}
+
+/// As `account::text` writes the folder of account `number`.
+fn folder(number: u8) -> String {
+    let two = format!("{number:02x}");
+    let part = |count: usize| two.repeat(count);
+    format!(
+        "{}-{}-{}-{}-{}",
+        part(4),
+        part(2),
+        part(2),
+        part(2),
+        part(6)
+    )
+}
+
+fn path_in(data: &Path, number: u8) -> PathBuf {
+    data.join("accounts")
+        .join(folder(number))
+        .join("account.db")
+}
+
+/// A `/data` with an old `system.db`.
+struct Data {
+    dir: Dir,
+}
+
+impl Data {
+    fn new() -> Self {
+        let dir = Dir::new();
+        fs::create_dir_all(dir.file("data")).unwrap();
+        let data = Self { dir };
+        let conn = create_database(&data.path().join("system.db")).unwrap();
+        crate::migrate(&conn, "system", 5, &list(&[SYSTEM_1])).unwrap();
+        data
+    }
+
+    /// Accounts 1, 2 and 3, each active and with a file of version 1.
+    fn three() -> Self {
+        let data = Self::new();
+        for number in 1..=3 {
+            data.account(number, "active");
+            data.file(number);
+        }
+        data
+    }
+
+    fn path(&self) -> PathBuf {
+        self.dir.file("data")
+    }
+
+    fn system(&self) -> Connection {
+        open_database(&self.path().join("system.db")).unwrap()
+    }
+
+    fn account(&self, number: u8, state: &str) {
+        self.system()
+            .execute(
+                "INSERT INTO account VALUES(?1, ?2, 'member', ?3, 0, 0, NULL, 0)",
+                rusqlite::params![id(number).0, folder(number), state],
+            )
+            .unwrap();
+    }
+
+    fn database(&self, number: u8) -> PathBuf {
+        path_in(&self.path(), number)
+    }
+
+    fn file(&self, number: u8) {
+        let path = self.database(number);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        drop(at_version_1(&path));
+    }
+
+    fn run(&self, now: i64, hook: &mut dyn FnMut(Step<'_>)) -> Result<Upgraded, UpgradeError> {
+        let data = self.path();
+        let paths = |AccountId(id): &AccountId| path_in(&data, id[0]);
+        upgrade_in_steps(&data, &paths, &list(&FILES), now, &mut |_, _| {}, hook)
+    }
+
+    fn start(&self, now: i64) -> Result<Upgraded, UpgradeError> {
+        self.run(now, &mut |_| {})
+    }
+
+    fn sets(&self) -> Vec<String> {
+        let Ok(entries) = fs::read_dir(self.path().join("snapshots")) else {
+            return Vec::new();
+        };
+        let mut names: Vec<_> = entries
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        names
+    }
+
+    fn set(&self, name: &str) -> PathBuf {
+        self.path().join("snapshots").join(name)
+    }
+
+    fn folder_of_set(&self, name: &str) {
+        fs::create_dir_all(self.set(name).join("inside")).unwrap();
+    }
+
+    fn version_of(&self, number: u8) -> u32 {
+        account_version(&open_database(&self.database(number)).unwrap()).unwrap()
+    }
+
+    fn system_version(&self) -> i64 {
+        self.system()
+            .query_row("SELECT max(version) FROM migration", [], |row| row.get(0))
+            .unwrap()
+    }
+
+    /// Every table and row of the four databases, the time of a migration left out.
+    fn contents(&self) -> Vec<Vec<(String, Vec<Vec<Value>>)>> {
+        let mut system = content(&self.system());
+        system.retain(|(sql, _)| !sql.contains("TABLE migration"));
+        let mut all = vec![system];
+        all.extend((1..=3).map(|n| content(&open_database(&self.database(n)).unwrap())));
+        all
+    }
+}
+
+/// The one set of `name` holds every database, whole and of the old version.
+fn assert_old_set(data: &Data, name: &str) {
+    let set = data.set(name);
+    let system = open_database(&set.join("system.db")).unwrap();
+    assert_intact(&system);
+    let logged = count(&system, "migration");
+    assert_eq!(logged, 1, "system.db in the set is not the old one");
+    assert_eq!(count(&system, "account"), 3);
+    for number in 1..=3 {
+        let copy = open_database(&path_in(&set, number)).unwrap();
+        assert_intact(&copy);
+        assert_eq!(account_version(&copy), Ok(1), "account {number}");
+        assert_eq!(tables(&copy), TABLES[0]);
+        assert_eq!(count(&copy, "a"), 1);
+    }
+}
+
+fn migrated(migrated: u32, unreadable: u32) -> Upgraded {
+    Upgraded {
+        migrated,
+        unreadable,
+    }
+}
+
+#[test]
+fn an_old_install_is_copied_once_and_migrated() {
+    let data = Data::three();
+    let mut seen = Vec::new();
+    let root = data.path();
+    let paths = |AccountId(id): &AccountId| path_in(&root, id[0]);
+    let report = upgrade_all(&root, &paths, &list(&FILES), NOW, &mut |done, all| {
+        seen.push((done, all));
+    });
+    assert_eq!(report, Ok(migrated(4, 0)));
+    assert_eq!(seen, [(0, 4), (1, 4), (2, 4), (3, 4), (4, 4)]);
+    assert_eq!(data.sets(), [SET]);
+    assert_old_set(&data, SET);
+    assert_eq!(data.system_version(), 4);
+    for number in 1..=3 {
+        assert_eq!(data.version_of(number), 4);
+    }
+
+    // A second start changes nothing.
+    let before = data.contents();
+    assert_eq!(data.start(NOW + 1), Ok(migrated(0, 0)));
+    assert_eq!(data.contents(), before);
+    assert_eq!(data.sets(), [SET]);
+}
+
+#[test]
+fn only_what_is_behind_is_migrated_and_a_data_directory_behind_a_link_works() {
+    let data = Data::three();
+    let conn = open_database(&data.database(2)).unwrap();
+    crate::migrate_account(&conn, &list(&FILES)).unwrap();
+    drop(conn);
+    let link = data.dir.file("link");
+    symlink(data.path(), &link).unwrap();
+    let paths = |AccountId(id): &AccountId| path_in(&link, id[0]);
+    let report = upgrade_all(&link, &paths, &list(&FILES), NOW, &mut |_, _| {});
+    assert_eq!(report, Ok(migrated(3, 0)));
+    assert_eq!(data.version_of(1), 4);
+}
+
+/// The set, the copies and every migration, and between the last migration and the last rename.
+#[test]
+fn a_crash_at_any_step_ends_as_an_unbroken_start_with_one_old_set() {
+    if let Some((step, dir)) = child() {
+        let data = dir.join("data");
+        let paths = |AccountId(id): &AccountId| path_in(&data, id[0]);
+        let mut abort = abort_at(step);
+        upgrade_in_steps(
+            &data,
+            &paths,
+            &list(&FILES),
+            NOW,
+            &mut |_, _| {},
+            &mut |_| {
+                abort();
+            },
+        )
+        .unwrap();
+        return;
+    }
+    let whole = Data::three();
+    let mut steps = 0;
+    whole.run(NOW, &mut |_| steps += 1).unwrap();
+    // Cleared, made; four copies of five steps and one "copied"; ten folders and their entry synced; two
+    // renames with a sync each, and the one of `data`; three migrations of four steps for `system.db`, and
+    // three for each account.
+    assert!(steps > 60, "{steps}");
+
+    let test = "tests::upgrade::a_crash_at_any_step_ends_as_an_unbroken_start_with_one_old_set";
+    for step in 0..steps {
+        let data = Data::three();
+        assert!(stopped(test, step, &data.dir), "step {step}");
+        data.start(NOW)
+            .unwrap_or_else(|error| panic!("step {step}: {error}"));
+        assert_eq!(data.sets(), [SET], "step {step}");
+        assert_old_set(&data, SET);
+        assert_eq!(data.contents(), whole.contents(), "step {step}");
+        assert_eq!(data.system_version(), 4, "step {step}");
+    }
+    let data = Data::three();
+    assert!(!stopped(test, steps, &data.dir), "a step is not covered");
+}
+
+#[test]
+fn a_migration_that_fails_for_the_second_account_leaves_one_set_after_ten_starts() {
+    let data = Data::three();
+    // Entry 2 makes the table `b`.
+    open_database(&data.database(2))
+        .unwrap()
+        .execute_batch("CREATE TABLE b(y TEXT)")
+        .unwrap();
+    for start in 0..10 {
+        let error = data.start(NOW + start).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                UpgradeError::System(SystemError::Database(Error::Migration { version: 2, .. }))
+            ),
+            "{error}"
+        );
+    }
+    assert_eq!(data.sets(), [format!("{SET}.open")]);
+    let set = data.set(&format!("{SET}.open"));
+    for number in 1..=3 {
+        let copy = open_database(&path_in(&set, number)).unwrap();
+        assert_eq!(account_version(&copy), Ok(1), "account {number}");
+    }
+}
+
+/// 072, test 7: what an enrolment in the middle leaves is no fault.
+#[test]
+fn invited_and_deleted_accounts_without_a_finished_file_are_left_out_and_kept_as_they_are() {
+    let data = Data::new();
+    for (number, state) in [
+        (1, "invited"),
+        (2, "invited"),
+        (3, "invited"),
+        (4, "invited"),
+    ] {
+        data.account(number, state);
+    }
+    data.account(5, "deleted");
+    data.file(1);
+    for number in [2, 3] {
+        fs::create_dir_all(data.database(number).parent().unwrap()).unwrap();
+    }
+    fs::write(data.database(2), "").unwrap();
+    drop(create_database(&data.database(3)).unwrap());
+    let unfinished = [2, 3].map(|n| fs::read(data.database(n)).unwrap());
+
+    assert_eq!(data.start(NOW), Ok(migrated(2, 0)));
+    assert_eq!(data.version_of(1), 4);
+    assert_eq!(
+        [2, 3].map(|n| fs::read(data.database(n)).unwrap()),
+        unfinished
+    );
+    let accounts = data.set(SET).join("accounts");
+    let copied: Vec<_> = fs::read_dir(accounts)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    assert_eq!(copied, [folder(1)]);
+}
+
+#[test]
+fn the_rows_of_the_table_of_what_a_file_means() {
+    use Found::{LeftOut, Unreadable, Version};
+    for state in [
+        "invited",
+        "active",
+        "suspended",
+        "offboarding",
+        "deleted",
+        "?",
+    ] {
+        let got = [
+            Stands::Nothing,
+            Stands::Short,
+            Stands::NotCreated,
+            Stands::Unreadable,
+            Stands::Version(3),
+        ]
+        .map(|stands| classify(state, stands));
+        let wanted = match state {
+            "invited" => [LeftOut, LeftOut, LeftOut, Unreadable, Version(3)],
+            "deleted" => [LeftOut, Unreadable, Unreadable, Unreadable, Version(3)],
+            _ => [Unreadable, Unreadable, Unreadable, Unreadable, Version(3)],
+        };
+        assert_eq!(got, wanted, "{state}");
+    }
+}
+
+type Spoil<'a> = (&'static str, Box<dyn Fn() + 'a>);
+
+/// Every way in which the file of an active account cannot be read.
+fn unreadable_ones(data: &Data) -> [Spoil<'_>; 6] {
+    let path = data.database(2);
+    let sql = move |sql: &'static str| {
+        let path = data.database(2);
+        move || open_database(&path).unwrap().execute_batch(sql).unwrap()
+    };
+    let remove = {
+        let path = path.clone();
+        move || fs::remove_file(&path).unwrap()
+    };
+    let text = {
+        let path = path.clone();
+        move || fs::write(&path, "x".repeat(500)).unwrap()
+    };
+    let short = {
+        let path = path.clone();
+        move || fs::write(&path, "x").unwrap()
+    };
+    let link = move || {
+        let real = path.with_file_name("real.db");
+        fs::rename(&path, &real).unwrap();
+        symlink(real, &path).unwrap();
+    };
+    [
+        ("missing", Box::new(remove)),
+        ("no database", Box::new(text)),
+        ("short", Box::new(short)),
+        ("a link", Box::new(link)),
+        (
+            "version 0 and a table",
+            Box::new(sql("PRAGMA user_version=0")),
+        ),
+        ("version -1", Box::new(sql("PRAGMA user_version=-1"))),
+    ]
+}
+
+#[test]
+fn an_unreadable_file_stops_an_upgrade_by_its_id_and_otherwise_is_only_counted() {
+    for case in 0..6 {
+        let data = Data::three();
+        let (name, spoil) = &unreadable_ones(&data)[case];
+        spoil();
+
+        let error = data.start(NOW).unwrap_err();
+        assert_eq!(error, UpgradeError::Unreadable(id(2)), "{name}");
+        let message = "the database of account 02020202-0202-0202-0202-020202020202 cannot be read";
+        assert_eq!(error.to_string(), message);
+        assert_eq!(format!("{error:?}"), message);
+        // Nothing was changed, and there is no set.
+        assert_eq!(data.system_version(), 1, "{name}");
+        assert_eq!(data.version_of(1), 1, "{name}");
+        assert_eq!(data.sets(), [""; 0], "{name}");
+    }
+}
+
+#[test]
+fn an_unreadable_file_with_nothing_to_do_is_a_number() {
+    let data = Data::three();
+    data.start(NOW).unwrap();
+    fs::remove_file(data.database(2)).unwrap();
+    assert_eq!(data.start(NOW + 1), Ok(migrated(0, 1)));
+}
+
+#[test]
+fn a_newer_database_stops_the_start_before_anything() {
+    for system in [false, true] {
+        let data = Data::three();
+        if system {
+            data.system()
+                .execute_batch(
+                    "INSERT INTO migration VALUES('system',2,0),('system',3,0),('system',4,0),\
+                     ('system',5,0)",
+                )
+                .unwrap();
+        } else {
+            open_database(&data.database(3))
+                .unwrap()
+                .execute_batch("PRAGMA user_version=5")
+                .unwrap();
+        }
+        let error = data.start(NOW).unwrap_err();
+        assert_eq!(
+            error,
+            UpgradeError::System(SystemError::Database(Error::DatabaseNewer)),
+            "{system}"
+        );
+        assert_eq!(data.version_of(1), 1);
+        assert_eq!(data.sets(), [""; 0]);
+    }
+}
+
+#[test]
+fn a_version_whose_commit_stands_in_the_wal_only_is_read() {
+    let data = Data::three();
+    let other = open_database(&data.database(1)).unwrap();
+    other.execute_batch("PRAGMA user_version=5").unwrap();
+    assert!(
+        fs::metadata(data.database(1).with_extension("db-wal"))
+            .unwrap()
+            .len()
+            > 0
+    );
+    let error = data.start(NOW).unwrap_err();
+    assert_eq!(
+        error,
+        UpgradeError::System(SystemError::Database(Error::DatabaseNewer))
+    );
+}
+
+#[test]
+fn a_system_database_that_is_missing_or_was_never_made_is_an_error_and_stays_so() {
+    let data = Data::new();
+    let path = data.path().join("system.db");
+    for content in [None, Some("")] {
+        fs::remove_file(&path).unwrap();
+        for end in ["db-wal", "db-shm"] {
+            fs::remove_file(path.with_extension(end)).ok();
+        }
+        if let Some(content) = content {
+            fs::write(&path, content).unwrap();
+        }
+        let error = data.start(NOW).unwrap_err();
+        assert_eq!(
+            error,
+            UpgradeError::System(SystemError::Database(Error::NoDatabase))
+        );
+        assert_eq!(fs::read(&path).ok(), content.map(Into::into));
+        fs::write(&path, "").unwrap();
+    }
+    // A database of something else gets no tables of `system.db`.
+    fs::remove_file(&path).unwrap();
+    let conn = create_database(&path).unwrap();
+    conn.execute_batch("CREATE TABLE t(x)").unwrap();
+    drop(conn);
+    assert!(data.start(NOW).is_err());
+    assert_eq!(tables(&open_database(&path).unwrap()), ["t"]);
+}
+
+#[test]
+fn a_path_that_is_not_below_data_is_refused() {
+    let data = Data::three();
+    let root = data.path();
+    let elsewhere = data.dir.file("elsewhere.db");
+    let up = |_: &AccountId| root.join("accounts").join("..").join("system.db");
+    for paths in [
+        &(|_: &AccountId| elsewhere.clone()) as &dyn Fn(&AccountId) -> PathBuf,
+        &up,
+    ] {
+        let error = upgrade_all(&root, paths, &list(&FILES), NOW, &mut |_, _| {});
+        assert_eq!(
+            error,
+            Err(UpgradeError::System(SystemError::Database(Error::Path)))
+        );
+    }
+    let relative = upgrade_all(Path::new("data"), &up, &list(&FILES), NOW, &mut |_, _| {});
+    assert_eq!(
+        relative,
+        Err(UpgradeError::System(SystemError::Database(Error::Path)))
+    );
+}
+
+/// Fills the second page of the file, which holds rows and no schema, with rubbish.
+fn damage(path: &Path) {
+    let mut bytes = fs::read(path).unwrap();
+    bytes[4096..8192].fill(0x5a);
+    fs::write(path, bytes).unwrap();
+}
+
+#[test]
+fn a_copy_that_is_damaged_stops_the_start_and_nothing_is_migrated() {
+    for (nth, refusal) in [
+        (0, UpgradeError::BadCopy(None)),
+        (2, UpgradeError::BadCopy(Some(id(2)))),
+    ] {
+        let data = Data::three();
+        let mut copies = 0;
+        let error = data.run(NOW, &mut |step| {
+            if let Step::Copied(path) = step {
+                if copies == nth {
+                    damage(path);
+                }
+                copies += 1;
+            }
+        });
+        assert_eq!(error, Err(refusal), "{nth}");
+        assert_eq!(data.system_version(), 1);
+        assert_eq!(data.version_of(1), 1);
+        assert_eq!(data.sets(), [format!("{SET}.partial")]);
+        // The next start throws it away and makes a whole one.
+        data.start(NOW).unwrap();
+        assert_eq!(data.sets(), [SET]);
+        assert_old_set(&data, SET);
+    }
+    assert_eq!(
+        UpgradeError::BadCopy(Some(id(0xab))).to_string(),
+        "the copy of the database of account abababab-abab-abab-abab-abababababab failed its check"
+    );
+    assert_eq!(
+        UpgradeError::BadCopy(None).to_string(),
+        "the copy of the system database failed its check"
+    );
+}
+
+/// A copy that reads well and is of another version than the original had.
+#[test]
+fn a_copy_of_another_version_fails_its_check() {
+    for (nth, refusal) in [
+        (0, UpgradeError::BadCopy(None)),
+        (1, UpgradeError::BadCopy(Some(id(1)))),
+    ] {
+        let data = Data::three();
+        let mut copies = 0;
+        let error = data.run(NOW, &mut |step| {
+            if let Step::Copied(path) = step {
+                if copies == nth {
+                    let sql = if nth == 0 {
+                        "INSERT INTO migration VALUES('system',2,0)"
+                    } else {
+                        "PRAGMA user_version=2"
+                    };
+                    Connection::open(path).unwrap().execute_batch(sql).unwrap();
+                }
+                copies += 1;
+            }
+        });
+        assert_eq!(error, Err(refusal), "{nth}");
+    }
+}
+
+#[test]
+fn a_full_disk_in_a_migration_is_no_space() {
+    let data = Data::new();
+    data.account(1, "active");
+    data.file(1);
+    let full = "PRAGMA max_page_count=4; CREATE TABLE big(x); \
+                INSERT INTO big VALUES(zeroblob(100000))";
+    let root = data.path();
+    let paths = |_: &AccountId| path_in(&root, 1);
+    let error = upgrade_all(&root, &paths, &list(&[FILES[0], full]), NOW, &mut |_, _| {});
+    assert_eq!(
+        error,
+        Err(UpgradeError::System(SystemError::Database(Error::NoSpace)))
+    );
+}
+
+#[test]
+fn every_folder_is_synced_before_the_set_gets_its_name() {
+    let data = Data::three();
+    let root = data.path().canonicalize().unwrap();
+    let mut seen = Vec::new();
+    data.run(NOW, &mut |step| match step {
+        Step::Synced(path) => seen.push(("synced", path.to_owned())),
+        Step::Named(path) => seen.push(("named", path.to_owned())),
+        _ => {}
+    })
+    .unwrap();
+    let snapshots = root.join("snapshots");
+    let partial = snapshots.join(format!("{SET}.partial"));
+    let open = snapshots.join(format!("{SET}.open"));
+    let named = seen.iter().position(|(what, _)| *what == "named").unwrap();
+    let before: Vec<_> = seen[..named].iter().map(|(_, path)| path).collect();
+    let accounts = partial.join("accounts");
+    for folder in [
+        root.clone(),
+        accounts.join(folder(1)),
+        accounts.join(folder(2)),
+        accounts.join(folder(3)),
+        accounts.clone(),
+        partial.clone(),
+        snapshots.clone(),
+    ] {
+        assert!(before.contains(&&folder), "{folder:?} in {before:?}");
+    }
+    assert_eq!(before.len(), 7);
+    // Each rename is followed by the sync of the folder that holds the name.
+    assert_eq!(
+        seen[named..],
+        [
+            ("named", open),
+            ("synced", snapshots.clone()),
+            ("named", snapshots.join(SET)),
+            ("synced", snapshots),
+        ]
+    );
+}
+
+#[test]
+fn a_name_that_is_taken_gets_a_suffix_and_an_unfinished_set_is_thrown_away() {
+    let data = Data::three();
+    data.folder_of_set(SET);
+    data.folder_of_set(&format!("{SET}-1"));
+    data.folder_of_set("other.partial");
+    data.folder_of_set(&format!("{SET}.partial"));
+    data.start(NOW).unwrap();
+    let new = format!("{SET}-2");
+    assert_eq!(
+        data.sets(),
+        [SET.to_owned(), format!("{SET}-1"), new.clone()]
+    );
+    assert_old_set(&data, &new);
+}
+
+#[test]
+fn a_set_that_is_open_is_not_made_again_and_is_closed_by_the_start() {
+    for behind in [true, false] {
+        let data = Data::three();
+        if !behind {
+            data.start(NOW - DAY).unwrap();
+            fs::remove_dir_all(data.path().join("snapshots")).unwrap();
+        }
+        data.folder_of_set("20200101T000000Z.open");
+        data.start(NOW).unwrap();
+        assert_eq!(data.sets(), ["20200101T000000Z"], "{behind}");
+        assert_eq!(data.version_of(1), 4);
+    }
+}
+
+#[test]
+fn a_rename_that_fails_stops_the_start_and_the_next_one_goes_on() {
+    let data = Data::three();
+    data.start(NOW).unwrap();
+    data.folder_of_set("20200101T000000Z.open");
+    data.folder_of_set("20200101T000000Z");
+    let error = data.start(NOW).unwrap_err();
+    assert!(matches!(error, UpgradeError::Rename(_)), "{error}");
+    assert!(
+        error
+            .to_string()
+            .starts_with("a set of copies cannot be renamed: ")
+    );
+    assert!(data.set("20200101T000000Z.open").exists());
+    fs::remove_dir_all(data.set("20200101T000000Z")).unwrap();
+    data.start(NOW).unwrap();
+    assert_eq!(data.sets(), ["20200101T000000Z", SET]);
+}
+
+#[test]
+fn a_name_is_the_time_in_utc_and_reads_back() {
+    // Each as `date -u -r <seconds>` says.
+    for (seconds, name) in [
+        (0, "19700101T000000Z"),
+        (NOW, SET),
+        (951_782_399, "20000228T235959Z"),
+        (951_782_400, "20000229T000000Z"),
+        (4_107_542_399, "21000228T235959Z"),
+        (4_107_542_400, "21000301T000000Z"),
+        (1_704_067_199, "20231231T235959Z"),
+        (-1, "19691231T235959Z"),
+    ] {
+        assert_eq!(set_name(seconds), name);
+        assert_eq!(set_time(name), Some(seconds));
+        assert_eq!(set_time(&format!("{name}-12")), Some(seconds));
+    }
+    for name in [
+        "",
+        "keep",
+        "20261223",
+        "20261223T042640",
+        "20261223T042640Z.open",
+        "20261223T042640Z.partial",
+        "20261223T042640Z-0",
+        "20261223T042640Z-01",
+        "20261223T042640Z-",
+        "20261223T042640Z-a",
+        "20261223T042640Zx",
+        "20261323T042640Z",
+        "20260230T000000Z",
+        "20261223T246000Z",
+        "+0261223T042640Z",
+        "20261223 042640Z",
+    ] {
+        assert_eq!(set_time(name), None, "{name}");
+    }
+}
+
+#[test]
+fn sets_of_35_days_are_deleted_and_nothing_else() {
+    let data = Data::new();
+    let old = |days: i64| set_name(NOW - days * DAY);
+    let gone = [
+        old(35),
+        old(36),
+        format!("{}-1", old(36)),
+        format!("{}-2", old(400)),
+    ];
+    let kept = [
+        set_name(NOW - 35 * DAY + 1),
+        old(34),
+        format!("{}-1", old(34)),
+        old(0),
+        format!("{}.open", old(36)),
+        format!("{}.partial", old(36)),
+        "keep".to_owned(),
+    ];
+    let future = [
+        set_name(NOW + 1),
+        format!("{}-1", set_name(NOW + 400 * DAY)),
+    ];
+    for name in gone.iter().chain(&kept).chain(&future) {
+        data.folder_of_set(name);
+    }
+    // A file and a link with the name of an old set are not sets.
+    let file = data.set(&old(50));
+    fs::write(&file, "x").unwrap();
+    let link = data.set(&old(51));
+    symlink(data.set("keep"), &link).unwrap();
+
+    assert_eq!(remove_old_sets(&data.path(), NOW), Ok(2));
+    let mut left: Vec<String> = kept.into_iter().chain(future).collect();
+    left.extend([old(50), old(51)]);
+    left.sort();
+    assert_eq!(data.sets(), left);
+    assert!(data.set("keep").join("inside").exists());
+}
+
+#[test]
+fn removing_old_sets_where_there_are_none_does_nothing() {
+    let data = Data::new();
+    assert_eq!(remove_old_sets(&data.path(), NOW), Ok(0));
+    assert_eq!(remove_old_sets(Path::new("data"), NOW), Err(Error::Path));
+}

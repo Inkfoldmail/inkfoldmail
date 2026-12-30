@@ -39,7 +39,7 @@ pub enum Error {
     /// The input is JSON, but not of the type that was asked for: an unknown or missing field, a value of
     /// another type, an array for an object, or a number out of range.
     WrongShape,
-    /// [`write`] was given a value that JSON cannot hold.
+    /// [`write()`] was given a value that JSON cannot hold.
     Unwritable,
 }
 

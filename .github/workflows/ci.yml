@@ -234,6 +234,16 @@ jobs:
             if T27C1_STACK_KIB=$kib "$binary" --exact "$test" > /dev/null 2>&1; then echo "enough: $kib KiB"; break; fi
           done
 
+      # The program of the step before.
+      - name: Read the configuration with real owners (card T27c2)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package inkfold-config --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          test=files::tests::inv_8_only_files_of_the_real_owners_are_taken
+          sudo "$binary" --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+
   # Every program for release, built twice: by two machines, in two folders (card T45a). The programs stay on
   # the machine that built them. Only after a merge (CTO, 2026-12-29): five more jobs for each pull request would
   # double the queue. So a fault in the release build shows on `main`, not before.

@@ -134,6 +134,17 @@ fn make(directory: PathBuf, mode: u32) -> Attempt {
     })
 }
 
+/// A new file with this mode and no name.
+fn make_nameless(directory: PathBuf, mode: u32) -> Attempt {
+    did(move || {
+        let mut options = OpenOptions::new();
+        let options = options.write(true).custom_flags(libc::O_TMPFILE);
+        let file = options.mode(mode).open(directory)?;
+        assert_eq!(file.metadata()?.mode() & 0o7000, mode & 0o7000);
+        Ok(())
+    })
+}
+
 fn attempt_on_modes_and_threads(
     what: &str,
     place: &Place,
@@ -155,6 +166,8 @@ fn attempt_on_modes_and_threads(
         "make a set-group-id file in the routes" => make(routes, 0o2666),
         "make a sticky file in the spool" => make(tmp, 0o1666),
         "make a sticky file in the routes" => make(routes, 0o1666),
+        "make a nameless file with a plain mode" => make_nameless(tmp, 0o666),
+        "make a nameless set-user-id file" => make_nameless(tmp, 0o4666),
         "list the spool" => {
             let directory = place.spool();
             did(|| fs::read_dir(directory))
@@ -375,6 +388,7 @@ fn no_file_is_made_with_a_special_bit() {
         "make a set-group-id file in the routes",
         "make a sticky file in the spool",
         "make a sticky file in the routes",
+        "make a nameless set-user-id file",
     ] {
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
         println!("the file has the bit without the sandbox: {what}");
@@ -385,6 +399,7 @@ fn no_file_is_made_with_a_special_bit() {
 #[test]
 fn a_plain_file_is_made_and_a_directory_is_opened() {
     for what in [
+        "make a nameless file with a plain mode",
         "make a file with a plain mode in the spool",
         "make a file with a plain mode in the routes",
         "list the spool",

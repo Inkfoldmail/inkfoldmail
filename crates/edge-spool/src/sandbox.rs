@@ -1,5 +1,6 @@
 //! The sandbox of `edge-spool` (card T28a; SCR-075): Landlock limits what it reaches, seccomp what it asks of the
-//! kernel. The pattern for the other processes: `plan/status/T28a.md` says what each of them changes.
+//! kernel. The pattern for the other processes: `plan/status/T28a.md` and
+//! `plan/status/T28a2.md` say what each of them changes.
 #![cfg_attr(
     not(all(test, target_os = "linux")),
     expect(dead_code, reason = "card T15g4 calls it; off Linux it only refuses")
@@ -102,11 +103,13 @@ pub fn confine(_view: &View<'_>) -> Result<Abi, Refused> {
     Err(Refused::NoLandlock)
 }
 
-/// The place and the message, and never a backtrace, whatever `RUST_BACKTRACE` says: the filter ends a process that
-/// makes one. No mail has been read yet, so the message can have none in it (INV-7).
+/// The place alone. Not the message, as in the hook of `inkfold-obs`: the configuration has been read by now (INV-7).
+/// And never a backtrace, whatever `RUST_BACKTRACE` says: the filter ends a process that makes one.
 fn write_panic(panic: &PanicHookInfo<'_>) {
     // A panic in here would abort, so an error is dropped.
-    writeln!(stderr(), "{panic}").ok();
+    if let Some(place) = panic.location() {
+        writeln!(stderr(), "panicked at {place}").ok();
+    }
 }
 
 // `linux::confine` goes past the count of threads, so `main` must not reach it. The tests beside this module do.

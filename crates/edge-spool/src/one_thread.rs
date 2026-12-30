@@ -89,19 +89,20 @@ fn cases(place: &Path) -> Result<(), Box<dyn Error>> {
     println!("two threads: {said}");
     assert!(said.contains(sandbox::Refused::SecondThread.line()));
 
-    // It ends as it would without the sandbox, and with its message.
+    // It ends as it would without the sandbox. It says where, and not the message (INV-7).
     let panic = run("panic", "0")?;
     let said = String::from_utf8_lossy(&panic.stderr);
     println!("a panic: {}: {said}", panic.status);
     assert_eq!(panic.status.code(), Some(101));
-    assert!(said.contains("the panic that was asked for"));
+    assert!(said.contains("src/one_thread.rs:"), "no place: {said}");
+    assert!(!said.contains("the panic that was asked for"));
 
     // A backtrace would make calls that are not on the list, so `confine` has a hook that makes none.
     let panic = run("panic", "1")?;
     let said = String::from_utf8_lossy(&panic.stderr);
     println!("a panic with a backtrace: {}: {said}", panic.status);
-    assert!(said.contains("the panic that was asked for"));
     assert!(said.contains("src/one_thread.rs:"), "no place: {said}");
+    assert!(!said.contains("the panic that was asked for"));
     assert_eq!(panic.status.code(), Some(101));
 
     // It aborts, and the calls of an abort are not on the list. Printed and not held.

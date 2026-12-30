@@ -7,8 +7,8 @@
 - Accepted requests changed: SCR-038 (decisions 1, 5 and 6, "Proposed text"), SCR-061 (1.5, sections 2 and 6), SCR-070 (decision 11), SCR-072 (change 3), and SCR-064 (decision 3: one more use of code 9)
 - Protected parts touched: **INV-11 and the account-data rule** (A: what one of the four calls may do; the words of both stay). In B0.9: **the commit ordering of B5.5** (B, and the expiry in A) and **the error model of B5.6** (C). So acceptance needs the CTO's read of the whole text and a Fable 5.2 check
 - Human review needed: none beyond the CTO for B to F. **For A the CEO may read his words more narrowly** ("What is the CEO's"). No cryptography is chosen
-- Sources: `plan/status/T16c1.md` and `plan/status/T32c4.md`, `plan/status/T22d6.md`, `plan/tasks/T16.md`, `T20.md`, `T32.md`, `T47.md`, the code; `plan/status/T16c5.md` and the code of **pull request 213, open, at head `53be484a`**; the reviews and the CTO's notes on pull requests 210, 212, 213 and 218; RFC 8620 in `vectors/third-party/jmap/rfc8620.txt`
-- Line numbers: `main` at `90110685`. `038:347` is line 347 of `scr/038-account-database-for-mail-from-the-edge.md`, and so on
+- Sources: `plan/status/T16c1.md` and `plan/status/T32c4.md`, `plan/status/T22d6.md`, `plan/tasks/T16.md`, `T20.md`, `T32.md`, `T47.md`, `plan/status/T16c5.md`, the code; the reviews and the CTO's notes on pull requests 210, 212, 213 and 218; RFC 8620 in `vectors/third-party/jmap/rfc8620.txt`
+- Line numbers: `main` at `096d2eca`, which has pull request 213. `038:347` is line 347 of `scr/038-account-database-for-mail-from-the-edge.md`, and so on
 
 *Ruled* is a ruling of the CTO, with its place. *Worked out* is a step of logic by the author, for the reviewer to check. *Judgment* is an opinion. The code was read; no test was run for this request.
 
@@ -16,16 +16,16 @@
 
 | # | Changes | In one line | Built in | Contract file |
 |---|---|---|---|---|
-| **A** | SCR-038, decision 6; SCR-061, section 6 | The sweep takes expired uploads away with their charge, and has a sixth result, `Damaged` | pull request 213, open | no change |
-| **B** | SCR-038, decision 5 and "Proposed text" | After a refused upload the store settles, asks for the row and then deletes the file | pull request 213, open | no change |
+| **A** | SCR-038, decision 6; SCR-061, section 6 | The sweep takes expired uploads away with their charge, and has a sixth result, `Damaged` | `main` (213) | no change |
+| **B** | SCR-038, decision 5 and "Proposed text" | After a refused upload the store settles, asks for the row and then deletes the file | `main` (213) | no change |
 | **C** | SCR-061, 1.5 and section 2 | A failed `COMMIT` is `serverFail`, and the client reads the state again; what the store leaves to its caller for mailboxes | the store: `main`. The wire: nobody yet | no change |
-| **D** | SCR-038, decision 1 | `submission.created` is whole seconds too; the other two columns have that unit already | pull request 213, open | none needed; a comment line is O1 |
+| **D** | SCR-038, decision 1 | `submission.created` is whole seconds too; the other two columns have that unit already | `main` (213) | none needed; a comment line is O1 |
 | **E** | SCR-072, change 3 | `order_kill` takes no `answer`; at most 16 ids in a revocation; which ids the caller may pass | `main` (212). The caller T47b: not built | no change |
 | **F** | SCR-070, decision 11; SCR-064, decision 3 | A device that exists with other content is code 7; a start that is no enrolment, for an account without a record, is code 9 | `main` (218) | no change |
 
 ## A. What the sweep may do (SCR-038, decision 6)
 
-**Ruled on 2026-12-30** (`plan/status/T16c5.md` in pull request 213, "On the sweep and on a failed rollback"):
+**Ruled on 2026-12-30** (`plan/status/T16c5.md`, "On the sweep and on a failed rollback"):
 
 > The sweep, a call without a user, may (a) delete `upload` rows that have expired and that no submission names, with their charge, in one transaction, and their files; (b) answer a sixth result, `Sweeping::Damaged`, which repairs nothing. It still returns outcome codes and counts only, never a row, an id or bytes. It is no fifth call.
 
@@ -54,7 +54,7 @@ The boundary at `expires` itself and the case of a charge that is too low are re
 - **Whoever sets `now` decides what has expired.** A clock far ahead takes every unsent upload of the account at once. The documentation of the call says that `now` must be the real clock; nothing checks it.
 - Each sweep holds the id of every named blob in memory and opens every named file. Only the quota bounds that. **Not measured on a large account** (T30).
 
-**Code and tests** (pull request 213): `crates/inkfold-store/src/database/sweep.rs` and `upload.rs` (`drop_expired`, `any_expired`). In `database/tests/insert/submission.rs`: `an_expired_upload_loses_its_row_its_charge_and_its_file`, `an_upload_that_expires_right_now_is_taken_away`, `an_upload_that_is_sent_meanwhile_is_not_taken_away`, `a_charge_that_is_too_low_stops_no_sweep`, `a_failed_end_of_an_upload_deletes_nothing`, `a_sweep_tells_of_lost_files_and_a_wrong_charge`. `inv_11_each_call_for_a_leaves_b_byte_for_byte` in `doors.rs` beside it pins the six results. **On `main` the sweep still asks `email` only.**
+**Code and tests** on `main` (pull request 213): `crates/inkfold-store/src/database/sweep.rs` and `upload.rs` (`drop_expired`, `any_expired`). In `database/tests/insert/submission.rs`: `an_expired_upload_loses_its_row_its_charge_and_its_file`, `an_upload_that_expires_right_now_is_taken_away`, `an_upload_that_is_sent_meanwhile_is_not_taken_away`, `a_charge_that_is_too_low_stops_no_sweep`, `a_failed_end_of_an_upload_deletes_nothing`, `a_sweep_tells_of_lost_files_and_a_wrong_charge`. `inv_11_each_call_for_a_leaves_b_byte_for_byte` in `doors.rs` beside it pins the six results.
 
 **Contract file:** no change.
 
@@ -80,7 +80,7 @@ After the sentence of `038:545`:
 - *Why it is safe* (the review of pull request 213): it does what the sweep would do later, in the same order. The checkpoint comes before the question, so the answer cannot rest on a row that a crash takes back or brings back (*worked out*).
 - *Costs:* one more write transaction for each refused upload, and a checkpoint if the account is not settled. Two kinds of write now treat the file differently.
 
-**Code and tests** (pull request 213): `add_upload` in `crates/inkfold-store/src/database/upload.rs`, `drop_unnamed` in `sweep.rs`. `a_failed_rollback_keeps_the_file_of_an_upload` has both halves: the file stays while the account cannot be settled, and otherwise the checkpoint comes before the deletion. `an_upload_after_a_failed_commit_settles_first`; `an_upload_that_is_refused_leaves_nothing`. For a delivery, on `main` and unchanged: `a_failed_rollback_keeps_the_blob_and_the_next_call_settles`.
+**Code and tests** on `main` (pull request 213): `add_upload` in `crates/inkfold-store/src/database/upload.rs`, `drop_unnamed` in `sweep.rs`. `a_failed_rollback_keeps_the_file_of_an_upload` has both halves: the file stays while the account cannot be settled, and otherwise the checkpoint comes before the deletion. `an_upload_after_a_failed_commit_settles_first`; `an_upload_that_is_refused_leaves_nothing`. For a delivery, unchanged: `a_failed_rollback_keeps_the_blob_and_the_next_call_settles`.
 
 **Contract file:** no change.
 
@@ -120,7 +120,7 @@ After the sentence of `038:545`:
 
 ## D. Whole seconds (SCR-038, decision 1)
 
-**Ruled on 2026-12-30** (`plan/status/T16c5.md` in pull request 213): "`upload.expires`, `submission.hold_until` and `submission.created` are whole seconds since 1970-01-01 00:00 UTC."
+**Ruled on 2026-12-30** (`plan/status/T16c5.md`): "`upload.expires`, `submission.hold_until` and `submission.created` are whole seconds since 1970-01-01 00:00 UTC."
 
 **As it stands** (`038:114`): "`upload.expires`, `submission.hold_until`, `submission.updated`, `device.created`, `push_outbox.created` | whole seconds since 1970-01-01 00:00 UTC". **So two of the three have their unit already.** `submission.created` came later, with SCR-061, section 6, and no accepted text was found that names its unit and its start. SCR-005 implies seconds: "21 days (1,814,400 s) have passed since `created`" (`005:256`).
 
@@ -130,7 +130,7 @@ After the sentence of `038:545`:
 
 *Cost:* none found. `created` is the moment at which a member sends, as exact as `updated` beside it.
 
-**Code and tests** (pull request 213): `seconds` in `crates/inkfold-store/src/database.rs`; `a_submission_takes_over_the_file_and_the_charge` reads `created` back, `an_expired_upload_loses_its_row_its_charge_and_its_file` has `expires`.
+**Code and tests** on `main` (pull request 213): `seconds` in `crates/inkfold-store/src/database.rs`; `a_submission_takes_over_the_file_and_the_charge` reads `created` back, `an_expired_upload_loses_its_row_its_charge_and_its_file` has `expires`.
 
 **Contract file: a sentence in the request is enough.** `spec/account.sql` names the unit of `email.received_hour`, `ingest_dedupe.at` and `device.created` in comments, and that of no column of `upload` or `submission`. A comment line there would help a reader and changes nothing that runs. It would change `contracts.lock`, so it is not part of this item: O1.
 
@@ -194,7 +194,7 @@ The rest of `070:181`, on the lengths, stays. **The table of the frames stays** 
 
 - **The words of `CLAUDE.md` for this exception are the CEO's: "sweep leftover blobs".** The file gives them as his decision of 2026-12-29. The sentence quoted from him is "yes allow the INV-11 exception for the four store calls", his answer to a question that named the four; the decisions log (`docs/company/decisions.md:95`) has "sweep leftover files".
 - **The CTO's reading, not the CEO's words:** an upload that has expired and that nothing names is a leftover, its row and charge go with it, and saying that an account is damaged belongs to sweeping it.
-- *What he was told:* `plan/status/T16c5.md` in pull request 213 says "told to the CEO". No answer of his and no row in the decisions log was found.
+- *What he was told:* `plan/status/T16c5.md` says "told to the CEO". No answer of his and no row in the decisions log was found.
 - `CLAUDE.md` and INV-11 are not edited here, and their words are not widened.
 
 **If he reads them more narrowly,** the expiry moves to a call with a user:
@@ -215,7 +215,6 @@ None of these files is changed here.
 - **Two texts that promise more than C1 holds:** the documentation of `Handlers::handle` in `crates/inkfold-jmap/src/door.rs` ("`serverFail`, which says that the call changed nothing") and `T16.md:656`. The order that they ask for, the answer before the commit, stays right.
 - **SCR-103** and item F touch neighbouring lines of SCR-070, decision 11. Whichever is accepted second is read again against the other.
 - **At acceptance:** the row in `docs/company/decisions.md`, which for A names the CTO's reading and that the CEO was told; a pointer in the status lines of SCR-038, 061, 064, 070 and 072.
-- **A, B and D describe a pull request that is open.** If 213 changes before its merge, these items are read again against it.
 
 ## Open, for the CTO
 

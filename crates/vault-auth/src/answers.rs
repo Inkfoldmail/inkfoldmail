@@ -16,15 +16,18 @@ use std::path::Path;
 use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant};
 
-use inkfold_authsvc::database::{AuthDb, Error, PasswordChange, RefreshAnswer};
-use inkfold_authsvc::login::{self, password_finish};
+use inkfold_authsvc::database::{
+    AuthDb, DeviceKey, Enrolled, Error, PasswordChange, Recovered, RefreshAnswer,
+};
+use inkfold_authsvc::login::{self, Record, password_finish};
 use inkfold_authsvc::tokens::{InvalidToken, Judgment, Origin, Pair, Rules, TokenHash};
 use inkfold_evp::{
-    Access, AccessQuestion, AuthRefusal, AuthToCore, CoreToAuth, Device, FrameError, LoginFinish,
-    LoginStart, PasswordFinish, PasswordStart, RefreshQuestion, Uuid, Wait,
+    Access, AccessQuestion, AddDevice, AuthRefusal, AuthToCore, CoreToAuth, Device, Enrol,
+    FrameError, LoginFinish, LoginStart, PasswordFinish, PasswordStart, Recover, Recovery,
+    RefreshQuestion, RegisterStart, Uuid, Wait,
 };
 use inkfold_obs::{Counter, MetricRefused, Registry, error, metric};
-use inkfold_wire::DeviceId;
+use inkfold_wire::{AccountId, DeviceId};
 use tokio::sync::Mutex;
 use tokio::task::{JoinError, spawn_blocking};
 use zeroize::Zeroizing;
@@ -60,7 +63,7 @@ impl Counters {
             ))?,
             waits: registry.counter(metric!(
                 "inkfoldmail_vault_auth_refused_waits_total",
-                "Questions refused because the device must wait."
+                "Questions refused because the device or the account must wait."
             ))?,
         })
     }
@@ -209,12 +212,11 @@ impl Answers {
             CoreToAuth::LoginFinish(question) => self.login_finish(question).await,
             CoreToAuth::PasswordStart(question) => self.password_start(question).await,
             CoreToAuth::PasswordFinish(question) => self.password_finish(question).await,
-            // T22d6 answers these. Until then nothing runs and nothing is written.
-            CoreToAuth::RegisterStart(_)
-            | CoreToAuth::Enrol(_)
-            | CoreToAuth::AddDevice(_)
-            | CoreToAuth::FindRecovery(_)
-            | CoreToAuth::Recover(_) => Err(AuthRefusal::Failed.into()),
+            CoreToAuth::RegisterStart(question) => self.register_start(question).await,
+            CoreToAuth::Enrol(question) => self.enrol(question).await,
+            CoreToAuth::AddDevice(question) => self.add_device(question).await,
+            CoreToAuth::FindRecovery(pubkey) => self.find_recovery(pubkey).await,
+            CoreToAuth::Recover(question) => self.recover(question).await,
         }
     }
 
@@ -345,6 +347,113 @@ impl Answers {
         }
     }
 
+    /// An enrolment is for an account without a record, a recovery for one with a record. Any other start is refused
+    /// before the wait and before the password function, and moves neither.
+    async fn register_start(&self, question: RegisterStart) -> Result<Frame, No> {
+        let account = AccountId(question.account.0);
+        let record = on(&self.reader, move |db| db.record(account)).await??;
+        match (question.first, record.is_some()) {
+            (true, true) => return Err(AuthRefusal::AlreadyStored.into()),
+            // `vault-core` never asks this: a recovery key without a record cannot be stored.
+            (false, false) => return Err(AuthRefusal::Failed.into()),
+            _ => {}
+        }
+        let response = on(&self.guesses, move |guesses| {
+            guesses.register_start(account, &question.request)
+        });
+        frame(&AuthToCore::PasswordAnswer(split(&response.await??)?))
+    }
+
+    async fn enrol(&self, question: Enrol) -> Result<Frame, No> {
+        let Enrol {
+            account,
+            device,
+            pubkey,
+            upload,
+            recovery,
+        } = question;
+        let (device, key) = device_key(account, device, pubkey);
+        self.register(device, key, upload, move |db, key, record| {
+            match db.enrol(device, key, record, &recovery)? {
+                Enrolled::Done => Ok(()),
+                Enrolled::AlreadyStored => Err(AuthRefusal::AlreadyStored.into()),
+            }
+        })
+        .await
+    }
+
+    async fn recover(&self, question: Recover) -> Result<Frame, No> {
+        let Recover {
+            account,
+            device,
+            pubkey,
+            upload,
+            body,
+        } = question;
+        let (device, key) = device_key(account, device, pubkey);
+        self.register(device, key, upload, move |db, key, record| {
+            match db.recover(device, key, record, &body)? {
+                Recovered::Done => Ok(()),
+                Recovered::UnknownAccount => Err(AuthRefusal::NotKnown.into()),
+                Recovered::AlreadyStored => Err(AuthRefusal::AlreadyStored.into()),
+            }
+        })
+        .await
+    }
+
+    /// Stores a record with its new device by `store`, and sets the wait of [`Self::register_start`] back.
+    async fn register(
+        &self,
+        device: DeviceId,
+        key: DeviceKey,
+        upload: Zeroizing<[[u8; 32]; 6]>,
+        store: impl FnOnce(&mut AuthDb, &DeviceKey, &Record) -> Result<(), No> + Send + 'static,
+    ) -> Result<Frame, No> {
+        let account = key.account;
+        let last = on(&self.guesses, move |guesses| {
+            guesses.last_register_start(account)
+        })
+        .await?;
+        let stored = on(&self.writer, move |db| {
+            let record = password_finish(joined(&*upload)?)?;
+            let repeated = db.find_device(device)?.is_some();
+            store(db, &key, &record)?;
+            Ok::<_, No>(!repeated)
+        });
+        // A repeat stores nothing. If it set the wait back, whoever has an old question could guess without a wait.
+        if stored.await?? {
+            let set_back = on(&self.guesses, move |guesses| {
+                guesses.registered(account, last);
+            });
+            // The record is on disk, so the answer is `Done` whatever happens here.
+            set_back.await.ok();
+        }
+        frame(&AuthToCore::Done)
+    }
+
+    async fn add_device(&self, question: AddDevice) -> Result<Frame, No> {
+        let (device, key) = device_key(question.account, question.device, question.pubkey);
+        match on(&self.writer, move |db| db.add_device(device, &key)).await? {
+            Ok(()) => frame(&AuthToCore::Done),
+            Err(Error::DeviceExists) => Err(AuthRefusal::AlreadyStored.into()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    async fn find_recovery(&self, pubkey: [u8; 32]) -> Result<Frame, No> {
+        let found = on(&self.reader, move |db| db.find_recovery(&pubkey)).await??;
+        let found = found.ok_or(AuthRefusal::NotKnown)?;
+        // All zero: there was none yet.
+        let (device, body) = found.latest.map_or(([0; 16], [0; 32]), |latest| {
+            (latest.device.0, latest.body_sha256)
+        });
+        frame(&AuthToCore::Recovery(Recovery {
+            account: Uuid(found.account.0),
+            device: Uuid(device),
+            body,
+        }))
+    }
+
     fn log(&self, fault: Fault) {
         let mut faults = self.faults.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some(left_out) = faults.line(Instant::now()) {
@@ -423,6 +532,11 @@ fn pair_frame(pair: &Pair) -> Result<Frame, No> {
         refresh: text(&pair.refresh_token)?,
         expires_in: whole_seconds(pair.expires_in)?,
     }))
+}
+
+fn device_key(account: Uuid, device: Uuid, pubkey: [u8; 32]) -> (DeviceId, DeviceKey) {
+    let account = AccountId(account.0);
+    (DeviceId(device.0), DeviceKey { account, pubkey })
 }
 
 fn text(text: &str) -> Result<&[u8; 43], No> {

@@ -5,6 +5,7 @@
 mod callers;
 mod client;
 mod crash;
+mod enrolment;
 mod guessing;
 mod measured;
 mod process;
@@ -64,6 +65,7 @@ const REUSED: Got = Got::Refused(3);
 const MALFORMED: Got = Got::Refused(4);
 const LOGIN_FAILED: Got = Got::Refused(5);
 const NOT_FROM_LOGIN: Got = Got::Refused(6);
+const ALREADY_STORED: Got = Got::Refused(7);
 const FAILED: Got = Got::Refused(9);
 
 fn until(what: &str, mut met: impl FnMut() -> bool) {
@@ -134,10 +136,11 @@ impl Place {
         conn.query_row(&sql, [], |row| row.get(0)).unwrap()
     }
 
-    /// No call of `inkfold-authsvc` stores a first record yet (T37).
+    /// A record without words, or another one in its place. Never `REPLACE`, which deletes the recovery key.
     fn store_record(&self, account: AccountId, record: &[u8]) {
         let conn = inkfold_tenancy::open_database(&self.database()).unwrap();
-        let sql = "INSERT OR REPLACE INTO credential(account_uuid, record) VALUES(?1, ?2)";
+        let sql = "INSERT INTO credential(account_uuid, record) VALUES(?1, ?2) \
+             ON CONFLICT(account_uuid) DO UPDATE SET record=excluded.record";
         conn.execute(sql, (account.0, record)).unwrap();
     }
 
@@ -277,6 +280,11 @@ enum Got {
     Pair(Tokens),
     LoginAnswer(Box<[u8; 320]>),
     PasswordAnswer(Box<[u8; 64]>),
+    Recovery {
+        account: [u8; 16],
+        device: [u8; 16],
+        body: [u8; 32],
+    },
     Wait(u16),
     Refused(u8),
     /// The connection was closed without another byte.
@@ -292,6 +300,7 @@ impl std::fmt::Debug for Got {
             Self::Pair(_) => "Pair",
             Self::LoginAnswer(_) => "LoginAnswer",
             Self::PasswordAnswer(_) => "PasswordAnswer",
+            Self::Recovery { .. } => "Recovery",
             Self::Wait(seconds) => return write!(f, "Wait({seconds})"),
             Self::Refused(code) => return write!(f, "Refused({code})"),
             Self::Closed => "Closed",
@@ -420,7 +429,11 @@ fn got(bytes: &[u8]) -> Got {
         AuthToCore::PasswordAnswer(response) => {
             Got::PasswordAnswer(Box::new(response.as_flattened().try_into().unwrap()))
         }
-        AuthToCore::Recovery(_) => panic!("no question is answered with it before T22d6"),
+        AuthToCore::Recovery(recovery) => Got::Recovery {
+            account: recovery.account.0,
+            device: recovery.device.0,
+            body: recovery.body,
+        },
         AuthToCore::Wait(wait) => Got::Wait(wait.seconds),
         AuthToCore::Refused(code) => Got::Refused(code.into()),
     }
@@ -441,7 +454,11 @@ fn fits(got: &Got, question: &CoreToAuth) -> bool {
             CoreToAuth::Refresh(_) | CoreToAuth::LoginFinish(_)
         ),
         Got::LoginAnswer(_) => matches!(question, CoreToAuth::LoginStart(_)),
-        Got::PasswordAnswer(_) => matches!(question, CoreToAuth::PasswordStart(_)),
+        Got::PasswordAnswer(_) => matches!(
+            question,
+            CoreToAuth::PasswordStart(_) | CoreToAuth::RegisterStart(_)
+        ),
+        Got::Recovery { .. } => matches!(question, CoreToAuth::FindRecovery(_)),
         Got::Closed => false,
     }
 }

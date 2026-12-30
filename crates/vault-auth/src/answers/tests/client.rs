@@ -106,7 +106,7 @@ impl<K: Stretching> Change<K> {
     }
 }
 
-/// The record of an account, made without the socket: its first one has no question.
+/// The record of an account, made without the socket.
 pub fn record<K: Stretching>(
     setup: &ServerSetup,
     account: AccountId,

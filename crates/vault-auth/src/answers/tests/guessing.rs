@@ -5,12 +5,12 @@ use super::*;
 
 impl Vault {
     /// Holds every call that writes until the guard is dropped, as a slow disk would.
-    fn slow_disk(&self) -> tokio::sync::MutexGuard<'_, AuthDb> {
+    pub(super) fn slow_disk(&self) -> tokio::sync::MutexGuard<'_, AuthDb> {
         self.answers.writer.blocking_lock()
     }
 
     /// Until this many calls wait for the writer. Each has a share in it, and it takes them in the order of their coming.
-    fn until_waiting(&self, calls: usize) {
+    pub(super) fn until_waiting(&self, calls: usize) {
         until("the calls that write", || {
             Arc::strong_count(&self.answers.writer) == 1 + calls
         });

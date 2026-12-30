@@ -213,7 +213,7 @@ impl Keyd {
 }
 
 fn serve_one(mut stream: BlockingUnix, answers: Answers, send: &mpsc::Sender<Event>) {
-    // macOS refuses this on a stream whose other side has closed already, and then the reads end at once.
+    // The other side may have closed already, and then the reads end at once.
     stream.set_read_timeout(Some(GUARD)).ok();
     let mut got = Vec::new();
     let mut part = [0; 256];

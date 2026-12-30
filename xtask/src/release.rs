@@ -580,7 +580,15 @@ mod tests {
             let program = std::fs::read(folder.join("target").join(profile).join("prints"));
             (out, program)
         });
+        // What `inkfold-config` depends on: one package on each line, its name first.
+        let tree = Command::new("cargo")
+            .args(["tree", "--offline", "--package", "inkfold-config"])
+            .args(["--edges", "normal,build", "--prefix", "none"])
+            .current_dir(&folder)
+            .output()
+            .unwrap();
         std::fs::remove_dir_all(&folder).unwrap();
+        let below = targets_below_config(&builds[1].0.stdout, &tree.stdout);
         let [release, test] = builds.map(|(out, program)| {
             let errors = String::from_utf8_lossy(&out.stderr);
             assert!(out.status.success(), "{errors}");
@@ -594,7 +602,42 @@ mod tests {
             "inkfold_config is built with debug assertions",
             "prints is built with debug assertions",
         ];
-        assert_eq!(test, (true, units.map(String::from).to_vec()));
+        let (marker, mut found) = test;
+        assert!(marker);
+        for unit in units {
+            let at = found.iter().position(|line| line == unit);
+            found.remove(at.expect(unit));
+        }
+        // The packages below `inkfold-config` have debug assertions too, and nothing else has.
+        for line in found {
+            let name = line.strip_suffix(" is built with debug assertions");
+            assert!(below.iter().any(|b| Some(&b[..]) == name), "{line}");
+        }
+    }
+
+    /// The names of the targets in cargo's `output` that belong to a package of `tree`, without `inkfold-config` itself.
+    /// Every other target is of `inkfold-config` or of the program `prints`.
+    fn targets_below_config(output: &[u8], tree: &[u8]) -> Vec<String> {
+        let tree = std::str::from_utf8(tree).unwrap().lines();
+        let packages: Vec<_> = tree.filter_map(|line| line.split(' ').next()).collect();
+        let mut names = Vec::new();
+        for message in serde_json::Deserializer::from_slice(output).into_iter() {
+            let message: serde_json::Value = message.unwrap();
+            if message["reason"] != "compiler-artifact" {
+                continue;
+            }
+            // `…#name@version`, or `…/name#version` for a folder of that name.
+            let id = message["package_id"].as_str().unwrap();
+            let (place, end) = id.rsplit_once('#').unwrap();
+            let folder = place.rsplit('/').next().unwrap();
+            let package = end.split_once('@').map_or(folder, |(name, _)| name);
+            if ["prints", "inkfold-config"].contains(&package) {
+                continue;
+            }
+            assert!(packages.contains(&package), "{package}");
+            names.push(message["target"]["name"].as_str().unwrap().to_owned());
+        }
+        names
     }
 
     /// The C compiler would get such a path as two arguments.

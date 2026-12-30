@@ -150,6 +150,9 @@ fn a_list_stands_only_where_the_schema_has_one() {
         "edge_certificates = [[]]",
         "edge_certificates = ['a', []]",
         "edge_certificates = [{x = 1}, []]",
+        // The element before ends with the listed key, and the array is still an element.
+        "edge_certificates = [{edge_certificates = 1}, []]",
+        "edge_certificates = [{edge_certificates = {}}, []]",
         "edge_certificates = {x = []}",
         "dkim = []",
         "dkim = [{x = 1}]",

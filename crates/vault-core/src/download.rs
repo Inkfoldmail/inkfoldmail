@@ -1,21 +1,21 @@
 //! The one way to read a blob.
 
-use std::io::Read;
+use crate::ports::{AccountId, BlobId, Door, Opened, Refusal, Store};
 
-use crate::ports::{AccountId, BlobId, Door, Refusal, Store};
-
-/// Opens a blob in the account that the door gives. It takes no place among the uploads.
+/// Opens a blob in the account that the door gives. The places of the downloads are taken before.
 pub fn download(
     door: &impl Door,
     store: &impl Store,
     named: AccountId,
     blob: BlobId,
-) -> Result<Box<dyn Read>, Refusal> {
+) -> Result<Opened, Refusal> {
     store.open(door.enter(named)?, blob)
 }
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read;
+
     use super::*;
     use crate::fakes::{Call, FakeDoor, FakeStore, MINE, OTHER, named};
 
@@ -33,7 +33,8 @@ mod tests {
     #[test]
     fn a_blob_of_the_caller_is_opened() {
         let (door, store) = (FakeDoor::of(MINE), store());
-        let mut body = download(&door, &store, named(MINE), MY_BLOB).unwrap();
+        let (length, mut body) = download(&door, &store, named(MINE), MY_BLOB).unwrap();
+        assert_eq!(length, 4);
         let mut bytes = Vec::new();
         body.read_to_end(&mut bytes).unwrap();
         assert_eq!(bytes, b"mine");

@@ -1076,6 +1076,7 @@ version = "0.0.0"
 dependencies = [
  "inkfold-authcheck",
  "inkfold-classify",
+ "inkfold-evp",
  "inkfold-mime-guard",
  "inkfold-obs",
  "inkfold-smtp-codec",
@@ -3908,6 +3909,17 @@ dependencies = [
 [[package]]
 name = "vault-auth"
 version = "0.0.0"
+dependencies = [
+ "inkfold-authsvc",
+ "inkfold-evp",
+ "inkfold-obs",
+ "inkfold-tenancy",
+ "inkfold-wire",
+ "opaque-ke",
+ "sha2 0.10.9",
+ "tokio",
+ "zeroize",
+]
 
 [[package]]
 name = "vault-core"
@@ -3915,6 +3927,7 @@ version = "0.0.0"
 dependencies = [
  "hyper",
  "inkfold-obs",
+ "inkfold-wire",
  "sha2 0.11.3",
  "tokio",
 ]

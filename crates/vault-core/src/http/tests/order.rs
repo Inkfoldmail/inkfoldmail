@@ -1,7 +1,9 @@
 //! The table of refusals (SCR-060, decision 3): each row by itself, and every two rows together.
 
-use super::fakes::{Call, NONCE, Step, World};
+use super::fakes::{Call, ME, NONCE, Step, World};
+use super::transfers::{DOWNLOAD, blob, stored};
 use super::*;
+use crate::fakes::MINE;
 
 const NOT_REQUEST: &str = r#"{"type":"urn:ietf:params:jmap:error:notRequest","status":400}"#;
 const FORBIDDEN: &str = r#"{"type":"urn:ietf:params:jmap:error:forbidden","status":403}"#;
@@ -34,6 +36,7 @@ fn done() -> Reply {
 
 /// What `reached` says of a request that ran.
 const WORK: usize = 6;
+const PUT: usize = 7;
 
 /// How far a request has come, by the calls that it caused.
 fn reached(calls: &[Call]) -> usize {
@@ -44,13 +47,16 @@ fn reached(calls: &[Call]) -> usize {
         Call::SecondStep(..) => 4,
         Call::Read(_) => 5,
         Call::StillAllowed(_) => panic!("nothing has waited: {calls:?}"),
-        Call::Work(..) => WORK,
+        Call::Put(_) => PUT,
+        Call::Open(..) | Call::Work(..) => WORK,
     });
     let order: Vec<_> = order.collect();
-    // An upload goes from the first step to the work, until card T20c3.
-    if order != [1, 2, 3, WORK] {
-        assert_eq!(order, (1..=calls.len()).collect::<Vec<_>>(), "{calls:?}");
+    // The store takes an upload while it arrives, and ends it only after the second step. A download has no body to
+    // read.
+    if order == [1, 2, 3, PUT, 4] || order == [1, 2, 3, 4, WORK] {
+        return WORK;
     }
+    assert_eq!(order, (1..=calls.len()).collect::<Vec<_>>(), "{calls:?}");
     order.last().copied().unwrap_or(0)
 }
 
@@ -169,7 +175,7 @@ fn rows_from_the_first_step() -> Vec<Row> {
         },
         Row {
             name: "10, the account",
-            spoil: |request, _| request.target = request.target.replace("mine", "other"),
+            spoil: |request, _| request.target = request.target.replace("a1a1a1a1-", "a1a1a1a2-"),
             answer: forbidden(),
             reached: 3,
         },
@@ -231,8 +237,14 @@ fn each_row_and_every_two_rows_together_give_the_earlier_answer() {
 fn a_request_that_passes_every_check_reaches_the_work() {
     on_loopback(async {
         let vault = Vault::start(World::default()).await;
-        assert_eq!(vault.ask(&upload().body("abc")).await, done());
-        let url = "https://vault.example.org/jmap/upload/mine";
+        assert_eq!(vault.ask(&upload().body("abc")).await, stored(3));
+        let url = "https://vault.example.org/jmap/upload/a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1";
+        // FIPS 180-2, B.1.
+        let hash = [
+            0xba, 0x78, 0x16, 0xbf, 0x8f, 0x01, 0xcf, 0xea, 0x41, 0x41, 0x40, 0xde, 0x5d, 0xae,
+            0x22, 0x23, 0xb0, 0x03, 0x61, 0xa3, 0x96, 0x17, 0x7a, 0x9c, 0xb4, 0x10, 0xff, 0x61,
+            0xf2, 0x00, 0x15, 0xad,
+        ];
         assert_eq!(
             vault.world.calls(),
             [
@@ -244,11 +256,8 @@ fn a_request_that_passes_every_check_reaches_the_work() {
                     "POST".into(),
                     url.into()
                 ),
-                Call::Work(
-                    r#"Upload { account: "mine" }"#.into(),
-                    "mine".into(),
-                    Some(3)
-                ),
+                Call::Put(MINE),
+                Call::SecondStep(ME.into(), "example.proof.1".into(), hash),
             ]
         );
     });
@@ -419,10 +428,10 @@ fn every_account_but_the_callers_gets_equal_bytes() {
             "00010203-0405-0607-0809-0a0b0c0d0e0f",
             "nobody",
             "install",
-            "min",
-            "mine2",
-            "MINE",
-            "%6dine",
+            "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a",
+            "a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1a",
+            "A1A1A1A1-A1A1-A1A1-A1A1-A1A1A1A1A1A1",
+            "%611a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1",
             "%",
         ] {
             for request in [
@@ -448,15 +457,15 @@ fn a_route_with_a_body_wants_its_one_type_and_no_coding() {
     let (json, octets) = ("application/json", "application/octet-stream");
     on_loopback(async {
         let vault = Vault::start(World::default()).await;
-        for (path, right, other, refusal) in [
-            ("/jmap", json, octets, &not_json),
-            ("/auth/password/start", json, octets, &not_request),
-            ("/auth/password/finish", json, octets, &not_request),
-            ("/jmap/upload/mine", octets, json, &not_request),
+        for (path, right, other, refusal, answer) in [
+            ("/jmap", json, octets, &not_json, done()),
+            ("/auth/password/start", json, octets, &not_request, done()),
+            ("/auth/password/finish", json, octets, &not_request, done()),
+            (&upload().target, octets, json, &not_request, stored(0)),
         ] {
             let bare = Request::new("POST", path);
             let good = bare.clone().with("Content-Type", right);
-            assert_eq!(vault.ask(&good).await, done(), "{path}");
+            assert_eq!(vault.ask(&good).await, answer, "{path}");
             assert_eq!(vault.ask(&bare).await, *refusal, "{path}");
             let twice = good.clone().with("Content-Type", right);
             assert_eq!(vault.ask(&twice).await, *refusal, "{path}");
@@ -488,16 +497,14 @@ fn a_route_without_a_body_refuses_one() {
         let vault = Vault::start(World::default()).await;
         for (method, path) in [
             ("GET", "/.well-known/jmap"),
-            (
-                "GET",
-                "/jmap/download/mine/b/application%2Foctet-stream/blob",
-            ),
+            ("GET", DOWNLOAD),
             ("GET", "/jmap/ws"),
             ("POST", "/auth/logout"),
         ] {
             let bare = Request::new(method, path);
-            assert_eq!(vault.ask(&bare).await, done(), "{path}");
-            assert_eq!(vault.ask(&bare.clone().body("")).await, done(), "{path}");
+            let answer = if path == DOWNLOAD { blob() } else { done() };
+            assert_eq!(vault.ask(&bare).await, answer, "{path}");
+            assert_eq!(vault.ask(&bare.clone().body("")).await, answer, "{path}");
             assert_eq!(vault.ask(&bare.clone().body("a")).await, closes, "{path}");
             let mut chunked = bare.clone().with("Transfer-Encoding", "chunked");
             chunked.body = "0\r\n\r\n";
@@ -539,17 +546,15 @@ fn a_declared_length_is_judged_at_the_limit_of_its_route_before_any_byte() {
                 assert_eq!(reached(&vault.world.calls()), 3);
                 let mut client = vault.connect().await;
                 client.send(declare(most).bytes()).await;
-                // Card T20c3 reads an upload, and nothing here does.
-                if !request.target.contains("upload") {
-                    if request.fields.iter().any(|(name, _)| *name == "Expect") {
-                        let mut hundred = [0; 25];
-                        client.0.read_exact(&mut hundred).await.unwrap();
-                        assert_eq!(&hundred, b"HTTP/1.1 100 Continue\r\n\r\n");
-                    }
-                    client.send(vec![b'a'; most]).await;
+                if request.fields.iter().any(|(name, _)| *name == "Expect") {
+                    let mut hundred = [0; 25];
+                    client.0.read_exact(&mut hundred).await.unwrap();
+                    assert_eq!(&hundred, b"HTTP/1.1 100 Continue\r\n\r\n");
                 }
-                let reply = client.reply().await;
-                assert_eq!(reply, done());
+                client.send_many(most).await;
+                let is_upload = request.target.contains("upload");
+                let answer = if is_upload { stored(most) } else { done() };
+                assert_eq!(client.reply().await, answer);
                 assert_eq!(reached(&vault.world.calls()), WORK);
             }
         }

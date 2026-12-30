@@ -168,7 +168,7 @@ card's own branch and arrives here when that card merges.
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
 | [T22d3](../plan/tasks/T22.md) | the process `vault-auth`, part one | `143-t22d3-vault-auth` | 140 | merged (140) |
-| [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | none | none | waits for a release, also by the CEO (O-33) |
+| [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | none | none | waits for a release, also by the CEO (O-33). Its database is `/auth/auth.db` (SCR-104) |
 | T22d4 | a part of the rest of SCR-064, with the three calls without a token | none | none | not started; no card on `main` |
 | [T22d5](../plan/tasks/T22.md) | five frames for enrolment, links and recovery | `255-t22d5` | 198 | merged (198) |
 | [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | `301-t22d6` | 218 | in review |
@@ -202,12 +202,13 @@ card's own branch and arrives here when that card merges.
 | [T28a2](../plan/tasks/T28.md) | the sandbox of `edge-spool`: no special bit at the making of a file, a panic without a backtrace, one entry | `264-t28a2` | 200 | merged (200) |
 | [T28b](../plan/tasks/T28.md) | the sandbox of `edge-keyd` | `298-t28b` | 216 | in review (216) |
 | [T28c](../plan/tasks/T28.md) | the sandbox of `edge-smtpd` | none | none | not released; waits for T12c5a. SCR-102, which corrects SCR-075, is accepted |
-| [T28d](../plan/tasks/T28.md) | the sandbox of `vault-auth` | none | none | not released; waits for T22d3b |
-| [T28e1](../plan/tasks/T28.md) | the sandbox of `vault-core`: the data and the health socket | none | none | not released; waits for T20d1a. SCR-102, which corrects SCR-075, is accepted |
+| [T28d](../plan/tasks/T28.md) | the sandbox of `vault-auth` | none | none | not released; waits for T22d3b. Its view is `/auth` (SCR-104) |
+| [T28e1](../plan/tasks/T28.md) | the sandbox of `vault-core`: the data and the health socket | none | none | waits for no decision any more: SCR-102 and SCR-104 are accepted. Released by the CTO when SCR-104 is on `main`; waits for T20d1a |
 | [T28e2](../plan/tasks/T28.md) | the same for the link and the migration (outline) | none | none | waits for T28e1 and T20d2 |
 | [T28e3](../plan/tasks/T28.md) | the same for the clients (outline) | none | none | waits for T28e1 and T20d3 |
 | [T28f](../plan/tasks/T28.md) | the sandbox of `edge-gate` | none | none | not released; waits for T39b |
 | [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1 | none | none | waits for the first start card |
+| [T31a1, follow-up](../plan/tasks/T31.md) | the harness of a test install makes `/auth` and not `/data/auth` (SCR-104) | none | none | not released, card to be written |
 | [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | none | none | waits for T15g4, T13b2b, T17 and T20d2 |
 | [T31a3](../plan/tasks/T31.md) | stage 3: a message from SMTP to the stored mail | none | none | waits for T31a2 and T12c5b (the Directory and the seal: SCR-088 and SCR-089, accepted) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
@@ -246,8 +247,10 @@ card's own branch and arrives here when that card merges.
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |
 | [T44c](../plan/tasks/T44.md) | the DNS records whose right value only the edge knows (outline) | none | none | card on `main`, not started |
 | [T44d](../plan/tasks/T44.md) | the facts of running hosts (outline) | none | none | card on `main`, not started |
+| [T44d1, follow-up](../plan/tasks/T44.md) | `doctor --vault` in place of `--data`, and the new checks of the three folders (SCR-104) | none | none | not released, card to be written |
 | [T44e](../plan/tasks/T44.md) | `init` (outline) | none | none | card on `main`, not started |
 | [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | waits for SCR-070 |
+| [T45f](../plan/tasks/T45.md) | measured: subfolders of one folder as mounts, and a lock seen through two of them (SCR-104) | none | none | not released, card to be written |
 | [T47a](../plan/tasks/T47.md) | `Quota/get` | none | none | waits for T19a and T18b2 |
 | [T47b](../plan/tasks/T47.md) | `Key` and `Device` | none | none | waits for T47a and T16c4 |
 | [T47c](../plan/tasks/T47.md) | `Alias` | none | none | waits for T47b and T16c4 |

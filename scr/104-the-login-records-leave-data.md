@@ -1,6 +1,6 @@
 # SCR-104: The login records leave `/data`
 
-- Status: **proposed**, 2026-12-30. Nothing here is in force. For building with disposable test keys only. Not reviewed by a human. `spec/SPEC.md`, the other requests, the cards and the contract files are not edited here
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, after reading the text whole and after an independent Fable 5.2 check and its delta check (pull request 226). For building with disposable test keys only. Not reviewed by a human cryptographer. Nothing is built; as a condition before real mail it is met only when the cards of change 6 are merged with it.
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B3.1 (rows `vault-core` and `vault-auth`, one sentence under the table), B5.5 (the layout), B4 (the feature `test-install`, as SCR-102 words it)
@@ -10,7 +10,7 @@
 - Human review needed: none beyond the CTO. The CEO is told one product fact and gets one condition more on the choice of the vault's machine (section 6)
 - Sources: `spec/SPEC.md` B0.4, B1.3, B3.1 to B3.3, B4, B5.5, B10.5; SCR-059, 062, 064, 072, 074, 075, 099, 102; SCR-078, SCR-086 and the cards T30, T44 and T45 in pull request 125; `plan/tasks/T20.md`, `T22.md`, `T28.md`, `T32.md`, `T44.md`; `crates/inkfoldmail/src/vault_files.rs`, `crates/inkfold-authsvc/src/database.rs`. Outside: the kernel's documentation of Landlock (docs.kernel.org, "Landlock: unprivileged access control"), landlock(7), rename(2), mount(2) and systemd.exec(5) (man7.org), read in part on 2026-12-30
 
-*Documented* is in one of the outside texts. *Read* is in a file of this repository. *Worked out* is a step of logic. *To be measured* has no source here and nothing rests on it unsaid. *Judgment* is an opinion. **Nothing was run.** The new paths and the option `--vault` are as the CTO ruled on 2026-12-30; the request as a whole is still proposed.
+*Documented* is in one of the outside texts. *Read* is in a file of this repository. *Worked out* is a step of logic. *To be measured* has no source here and nothing rests on it unsaid. *Judgment* is an opinion. **Nothing was run.** The new paths and the option `--vault` are as the CTO ruled on 2026-12-30.
 
 ## Summary
 
@@ -239,7 +239,7 @@ SCR-102 therefore lets owner and mode alone hold, in test installs only, and acc
 | T30c | the place of the mark. `found(directory)` takes the directory as a value already |
 | T32, OP-11 | the path, and that `vault-auth` may write its copy below `/auth` |
 | **The follow-up of T44d1,** a small card before T44e3 | `--data` becomes `--vault` in `crates/inkfoldmail/src/options.rs` (with the usage text), `src/main.rs`, `src/vault_files.rs`, `src/tests/arguments.rs` and `tests/binary.rs`, and in the card's objective (`plan/tasks/T44.md:626`). `vault_files.rs` looks at `data/…` and `auth/auth.db`; its merged tests change with it. **New lines, each a FAIL:** `data/auth` is there; `auth` is not 0700 and 47202's; `backup` is not 0700 and root's; the vault's folder is not root's, or somebody else may write in it; `replaced-*`, `incoming-*` or `snapshots/backup-*` lies below `data`; something directly in `data` belongs to `vault-auth`'s user, which is the login folder under another name |
-| **T31a1** (pull request 227, open, read at `939ae212`), by a follow-up of that card, together with the one above | the harness of a test install makes `/data/auth`, 0700, and `auth/auth.db`. It makes `/auth` instead. Its `/data` has 0711 so that `vault-auth` can go through; that reason ends |
+| **T31a1** (pull request 227, open, read at `939ae212`; the lines named are unchanged at `34f81d00`), by a follow-up of that card, together with the one above | the harness of a test install makes `/data/auth`, 0700, and `auth/auth.db`. It makes `/auth` instead. Its `/data` has 0711 so that `vault-auth` can go through; that reason ends |
 | T44e3, T44e1 | `init vault --vault <dir>` makes `data`, `auth` and `backup`. The half-made files lie in `<vault>/.init`, root's, 0700, and `.init-done` in `<vault>`, where T44e1 looks for it |
 | T45c, 2, 5 and 6 | the mounts of (a2), in place of "**`/data` is one volume,**". `vault-core` gets no mount of `auth` or `backup`. `backup.sh` reads `backup/backup-<time>`, and the password file lies outside the vault's folder. `doctor` has the whole folder read-only, and its command is that of change 8. The README says that no tool of the NAS may copy the folder off the machine: `backup` holds password records in plain files (SCR-078, S6) |
 | T44d4 | the command lines of change 8 |
@@ -296,7 +296,7 @@ On a real kernel, in the `musl` job on both processors, with the real UIDs 47201
 - T28e1 waits for this decision. In exchange its temporary form is never built.
 
 **Not solved**
-- **What `vault-core` may ask.** It reaches `vault-auth` through the socket. If it is taken over it can still set a password for a member with a live token, use the devices' guesses (SCR-064, decision 1; SCR-103, proposed), and set `revoked` back in `system.db`. This request closes the file and not the conversation.
+- **What `vault-core` may ask.** It reaches `vault-auth` through the socket. If it is taken over it can still set a password for a member with a live token, use the devices' guesses (SCR-064, decision 1; SCR-103, accepted), and set `revoked` back in `system.db`. This request closes the file and not the conversation.
 - **Root,** and whoever holds the disk.
 - **A folder that is put back by hand,** or from a snapshot of the NAS, whole or in part. Old passwords and tokens then work again, or records and devices do not match, and nothing notices. **It is not a supported restore:** the decisions log has, on 2026-12-30, "The vault is restored only with the project's tool. A NAS snapshot of the data folder is not a supported restore." (in pull request 230, not on `main`). SCR-078, decision 5, which becomes SCR-087, is what would notice it.
 - **Files opened before `confine()`** are not under the rules (*documented*: "Files or directories opened before the sandboxing are not subject to these restrictions."). And descriptors can be passed "between processes, keeping their Landlock properties" (*documented*). So two things rest on our code and the service files, and not on the kernel: **`vault-auth` never sends a descriptor over `auth-core`, and `vault-core` is started with no descriptor of anything below `/auth`.** `vault-core` itself opens nothing there, and the check of change 6 is an `lstat`.
@@ -310,14 +310,16 @@ On a real kernel, in the `musl` job on both processors, with the real UIDs 47201
 
 ## Effects elsewhere
 
-At acceptance, and not in this pull request:
+**In this pull request:** a pointer in the status lines of SCR-062, 064, 074, 075 and 102, the entry in `scr/README.md`, and the rows of `docs/plan.md`: T28e1 no longer waits for a decision, T28d and T22d3b take the new path, and rows for T45f and the follow-ups of T44d1 and T31a1.
 
-- **Pointers in the status lines** of SCR-062, 064, 074, 075 and 102; the entry in `scr/README.md`.
+Elsewhere:
+
+- **`spec/auth.sql` and `contracts.lock`** (change 3): a commit of the CTO's own.
 - **`docs/company/decisions.md`:** a row, which says that the first condition of SCR-102's row is decided and when it is met (change 6), and carries the condition on the machine (section 6).
-- **`docs/plan.md`:** T28e1 no longer waits for a decision, and T28d and T22d3b take the new path; rows for T45f and the follow-ups of T44d1 and T31a1. The rows and cards that name this request in pull request 125 (T44e3, T45c, T45d, and SCR-078, "Effects elsewhere", 5 and 7) follow in the pull request after it.
+- **The rows and cards that name this request in pull request 125 (T44e3, T45c, T45d, and SCR-078, "Effects elsewhere", 5 and 7)** follow in the pull request after it.
 - **T44's follow-up part of T44d1** (pull request 125): its line "backup" "counts only `backup-<time>` below `snapshots`". It counts below `backup` instead.
 - **The status files** of T44d1 and T22b5 are records of their day and stay.
-- **SCR-103** (proposed, pull request 224) is about what `vault-core` may ask, and shares no line with this request.
+- **SCR-103** (accepted, pull request 224, not yet on `main`) is about what `vault-core` may ask, and shares no line with this request.
 
 ## What this does not change
 

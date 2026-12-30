@@ -142,8 +142,8 @@ fn a_damaged_journal_a_link_and_an_unknown_version_on_real_files() {
     let journal = files(&root, "ready").remove(0);
     let whole = fs::read(&journal).unwrap();
 
-    // A link is never followed.
-    let link = root.join("ready").join("link");
+    // A link is never followed, also under a name of the store.
+    let link = journal.with_extension("vol");
     symlink(&journal, &link).unwrap();
     assert!(matches!(
         Store::open(&root, LIMITS, NOW),

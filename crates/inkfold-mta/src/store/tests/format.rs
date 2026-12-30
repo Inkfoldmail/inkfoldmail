@@ -2,7 +2,7 @@
 
 use std::time::Duration;
 
-use super::super::journal::{encode_mark, encode_store, read_mark, read_store};
+use super::super::journal::{self, encode_mark, encode_store};
 use super::super::name::Kind;
 use super::super::*;
 use super::{NOW, STORE_NAME, attempted};
@@ -131,6 +131,15 @@ pub(crate) fn example() -> Vec<u8> {
     bytes
 }
 
+/// With a budget of the length of the file, as the store makes it.
+fn read_mark(bytes: &[u8]) -> Result<u64, Unread> {
+    journal::read_mark(bytes, bytes.len() as u64, &mut Budget::new(bytes.len()))
+}
+
+fn read_store(bytes: &[u8]) -> Result<[u8; 16], Unread> {
+    journal::read_store(bytes, bytes.len() as u64, &mut Budget::new(bytes.len()))
+}
+
 pub(crate) fn read(bytes: &[u8]) -> Result<Stored, Unread> {
     let mut budget = Budget::new(bytes.len());
     let name = example_head().name;
@@ -179,12 +188,12 @@ fn the_names_the_mark_and_the_store_file_of_the_example() {
          194016e1204c89d728d873ce0779297414f00b35b1b7520422500d5eabe4356b");
     let found = example_head().accepted + 86_400;
     assert_eq!(encode_mark(found), mark);
-    assert!(matches!(read_mark(&mark[..], 45), Ok(time) if time == found));
+    assert!(matches!(read_mark(&mark[..]), Ok(time) if time == found));
 
     let store = hex("56 4f 53 31 01 e0e1e2e3e4e5e6e7e8e9eaebecedeeef
          2d966ccab2691c98334e5de49dbdcdf2f4fed5e3dc0f270d83e68eefff561f4f");
     assert_eq!(encode_store(run_of(0xe0)), store);
-    assert!(matches!(read_store(&store[..], 53), Ok(name) if name == run_of(0xe0)));
+    assert!(matches!(read_store(&store[..]), Ok(name) if name == run_of(0xe0)));
 }
 
 /// Puts the right hashes in: that of the head, and that of each whole line.
@@ -489,6 +498,25 @@ fn inv_5_the_budget_of_a_journal_is_charged_to_the_byte() {
     // A torn line is not read, and a length that no journal has costs nothing.
     assert_eq!(with(&example[..1_703], 2_000).1, 2_000 - 1_447);
     assert_eq!(with(&example[..161], 2_000).1, 2_000);
+    // A mark and a store file, of the right length and one byte longer: only the first five bytes of that are read.
+    for budget in 0..=54 {
+        for len in [45, 46] {
+            let bytes = [&encode_mark(NOW)[..], &[0]].concat();
+            let mut left = Budget::new(budget);
+            let read = journal::read_mark(&bytes[..len], len as u64, &mut left);
+            assert_eq!(read.is_ok(), len == 45 && budget >= 45);
+            let taken = match budget {
+                0..5 => 0,
+                45.. if len == 45 => 45,
+                _ => 5,
+            };
+            assert_eq!(budget - left.remaining(), taken);
+        }
+        let mut left = Budget::new(budget);
+        let read = journal::read_store(&encode_store(STORE_NAME)[..], 53, &mut left);
+        assert_eq!(read.is_ok(), budget >= 53);
+        assert_eq!(matches!(read, Err(Unread::OverBudget)), budget < 53);
+    }
     // The budget of a file is its length, and never more than the largest.
     assert_eq!(Budget::of_file(44, 45), Budget::new(44));
     assert_eq!(Budget::of_file(u64::MAX, 45), Budget::new(45));
@@ -514,20 +542,20 @@ fn a_mark_or_store_file_of_another_length_or_with_a_changed_byte_is_refused() {
     let longer = |bytes: &[u8]| [bytes, &[0]].concat();
     for len in 0..=46 {
         let bytes = longer(&mark);
-        let read = read_mark(&bytes[..len], len as u64);
+        let read = read_mark(&bytes[..len]);
         assert_eq!(read.is_ok(), len == 45, "{len}");
         assert!(len == 45 || matches!(read, Err(Unread::Damaged)));
     }
     for len in 0..=54 {
         let bytes = longer(&store);
-        let read = read_store(&bytes[..len], len as u64);
+        let read = read_store(&bytes[..len]);
         assert_eq!(read.is_ok(), len == 53, "{len}");
         assert!(len == 53 || matches!(read, Err(Unread::Damaged)));
     }
     for at in 0..45 {
         let mut bytes = mark.clone();
         bytes[at] ^= 1;
-        let read = read_mark(&bytes[..], 45);
+        let read = read_mark(&bytes[..]);
         assert_eq!(
             matches!(read, Err(Unread::NewerVersion)),
             at == 4,
@@ -538,7 +566,7 @@ fn a_mark_or_store_file_of_another_length_or_with_a_changed_byte_is_refused() {
     for at in 0..53 {
         let mut bytes = store.clone();
         bytes[at] ^= 1;
-        let read = read_store(&bytes[..], 53);
+        let read = read_store(&bytes[..]);
         assert_eq!(
             matches!(read, Err(Unread::NewerVersion)),
             at == 4,

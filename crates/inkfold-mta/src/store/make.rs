@@ -3,8 +3,8 @@
 use std::path::Path;
 
 use super::fs::{Dir, Entry, Fs, StdFs};
-use super::journal::{encode_store, read_store};
-use super::{Error, Unread, write_new};
+use super::journal::{STORE_FILE, encode_store, read_store};
+use super::{Budget, Error, Unread, write_new};
 
 /// The store file has one name in `tmp` and in the root.
 const STORE: &str = "store";
@@ -71,7 +71,10 @@ pub(super) fn check_store(fs: &dyn Fs) -> Result<[u8; 16], Error> {
     let name = match fs.stat(Dir::Root, STORE.as_ref())? {
         None => return Err(Error::NoStore),
         Some(Entry::Other) => return Err(Error::DamagedStore),
-        Some(Entry::File(len)) => read_store(fs.open(Dir::Root, STORE)?, len),
+        Some(Entry::File(len)) => {
+            let mut budget = Budget::of_file(len, STORE_FILE);
+            read_store(fs.open(Dir::Root, STORE)?, len, &mut budget)
+        }
     };
     let name = name.map_err(|unread| match unread {
         Unread::Damaged | Unread::BadLastLine => Error::DamagedStore,

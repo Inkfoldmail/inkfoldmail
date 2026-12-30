@@ -9,7 +9,8 @@ use std::sync::atomic::AtomicBool;
 
 use super::fs::{Dir, Entry, Fs, StdFs};
 use super::journal::{
-    HEAD, JOURNAL_MAGIC, MARK_MAGIC, MAX_JOURNAL, Progress, encode_mark, read_mark, read_start,
+    HEAD, JOURNAL_MAGIC, MARK, MARK_MAGIC, MAX_JOURNAL, Progress, START, encode_mark, read_mark,
+    read_start,
 };
 use super::make::check_store;
 use super::{
@@ -193,10 +194,12 @@ fn look_at_versions(fs: &dyn Fs, listed: &Listed) -> Result<(), Error> {
         let look = fs
             .open(Dir::Ready, &name.file(kind))
             .map_err(Unread::Io)
-            .and_then(|mut file| read_start(&mut file, len, magic));
+            .and_then(|mut file| {
+                read_start(&mut file, len, magic, &mut Budget::of_file(len, START))
+            });
         match look {
             // Damage is for step 5.
-            Ok(()) | Err(Unread::Damaged | Unread::BadLastLine) => {}
+            Ok(_) | Err(Unread::Damaged | Unread::BadLastLine) => {}
             Err(unread) => return Err(closed_by(name, kind, unread)),
         }
     }
@@ -259,7 +262,7 @@ fn read_record(
         let read = fs
             .open(Dir::Ready, &name.file(Kind::Mark))
             .map_err(Unread::Io)
-            .and_then(|file| read_mark(file, len));
+            .and_then(|file| read_mark(file, len, &mut Budget::of_file(len, MARK)));
         return Ok(Some(marked(match read {
             Ok(time) => time,
             Err(Unread::Damaged | Unread::BadLastLine) => {
@@ -424,7 +427,7 @@ pub(super) fn mark_by_hand(fs: &dyn Fs, name: &FileName, now: u64) -> Result<(),
     let reads_well = match (stat(Kind::Mark), stat(Kind::Journal)) {
         (Ok(Some(Entry::File(len))), _) => fs
             .open(Dir::Ready, &name.file(Kind::Mark))
-            .is_ok_and(|file| read_mark(file, len).is_ok()),
+            .is_ok_and(|file| read_mark(file, len, &mut Budget::of_file(len, MARK)).is_ok()),
         (Ok(None), Ok(Some(Entry::File(len)))) => {
             is_in_tmp(fs, name, Kind::Journal)? || open_journal(fs, name, len).is_ok()
         }

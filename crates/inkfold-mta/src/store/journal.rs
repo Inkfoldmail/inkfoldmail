@@ -435,23 +435,23 @@ pub(super) fn encode_store(name: [u8; 16]) -> Vec<u8> {
 }
 
 /// The time in a mark.
-pub(super) fn read_mark(file: impl Read, len: u64) -> Result<u64, Unread> {
-    let bytes = read_small::<MARK>(file, len, MARK_MAGIC)?;
+pub(super) fn read_mark(file: impl Read, len: u64, budget: &mut Budget) -> Result<u64, Unread> {
+    let bytes = read_small::<MARK>(file, len, MARK_MAGIC, budget)?;
     Ok(u64::from_be_bytes(array(&bytes, START)))
 }
 
 /// The name in a store file.
-pub(super) fn read_store(file: impl Read, len: u64) -> Result<[u8; 16], Unread> {
-    let bytes = read_small::<STORE_FILE>(file, len, STORE_MAGIC)?;
+pub(super) fn read_store(
+    file: impl Read,
+    len: u64,
+    budget: &mut Budget,
+) -> Result<[u8; 16], Unread> {
+    let bytes = read_small::<STORE_FILE>(file, len, STORE_MAGIC, budget)?;
     Ok(array(&bytes, START))
 }
 
-/// Looks at the magic and `ver` only.
-pub(super) fn read_start(file: &mut impl Read, len: u64, magic: [u8; 4]) -> Result<(), Unread> {
-    take_start(file, len, magic, &mut Budget::of_file(len, START)).map(|_| ())
-}
-
-fn take_start(
+/// The magic and `ver`, and nothing behind them.
+pub(super) fn read_start(
     file: &mut impl Read,
     len: u64,
     magic: [u8; 4],
@@ -472,9 +472,9 @@ fn read_small<const N: usize>(
     mut file: impl Read,
     len: u64,
     magic: [u8; 4],
+    budget: &mut Budget,
 ) -> Result<[u8; N], Unread> {
-    let mut budget = Budget::of_file(len, N);
-    let start = take_start(&mut file, len, magic, &mut budget)?;
+    let start = read_start(&mut file, len, magic, budget)?;
     if len != N as u64 {
         return Err(Unread::Damaged);
     }

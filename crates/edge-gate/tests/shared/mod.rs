@@ -10,9 +10,12 @@ pub const OWNER_KEY: [u8; 32] = [
 /// The version of every file.
 pub const VERSION: u64 = 7;
 
-/// The id that this build accepts: a test install's or another one (SCR-074, rule 5).
-pub fn install_id() -> [u8; 16] {
-    if inkfold_config::TEST_MARKER.is_some() {
+/// Whether this build accepts the id of a test install, and no other, or the other way round (SCR-074, rule 5).
+pub const TEST_BUILD: bool = inkfold_config::TEST_MARKER.is_some();
+
+/// The id of a test install, or another one.
+pub fn install_id(test: bool) -> [u8; 16] {
+    if test {
         1_u128.to_be_bytes()
     } else {
         std::array::from_fn(|at| u8::try_from(at).unwrap())
@@ -20,7 +23,7 @@ pub fn install_id() -> [u8; 16] {
 }
 
 /// `data/config/<name>.toml` for [`install_id`], with its signature in front.
-pub fn config(name: &str) -> Vec<u8> {
+pub fn config(name: &str, test: bool) -> Vec<u8> {
     let toml = match name {
         "public" => include_str!("../data/config/public.toml"),
         "public-web" => include_str!("../data/config/public-web.toml"),
@@ -32,12 +35,8 @@ pub fn config(name: &str) -> Vec<u8> {
         "web-without-edge" => include_str!("../data/config/web-without-edge.toml"),
         _ => panic!("no such file: {name}"),
     };
-    let id = format!("{:032x}", u128::from_be_bytes(install_id()));
-    let kind = if inkfold_config::TEST_MARKER.is_some() {
-        "test"
-    } else {
-        "other"
-    };
+    let id = format!("{:032x}", u128::from_be_bytes(install_id(test)));
+    let kind = if test { "test" } else { "other" };
     let signature = include_str!("../data/config/signatures")
         .lines()
         .find_map(|line| line.strip_prefix(&format!("{name} {kind} ")))

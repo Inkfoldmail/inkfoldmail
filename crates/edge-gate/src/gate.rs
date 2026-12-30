@@ -17,7 +17,7 @@ use crate::splice::{Hello, hello, join};
 /// The wait after an `accept` that failed, unless the error is about one connection only. As in `edge-smtpd`.
 const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
 
-/// As many connections wait for the first `accept` as with the listener of `std`.
+/// How many connections may wait to be accepted. A number of card T39b, confirmed by the CTO.
 const BACKLOG: u32 = 128;
 
 /// Listens on `socket`, which is bound, and serves until it is dropped. It returns only if it cannot listen.

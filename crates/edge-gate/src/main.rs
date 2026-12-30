@@ -75,7 +75,7 @@ fn prepare() -> Result<(TcpSocket, Settings), &'static str> {
     Ok((socket, settings))
 }
 
-/// Binds as the listener of tokio does, but does not listen.
+/// Binds and does not listen. The address may be used again at once, so that a restart is not held up.
 fn bind(at: SocketAddr) -> io::Result<TcpSocket> {
     let socket = if at.is_ipv4() {
         TcpSocket::new_v4()
@@ -96,7 +96,6 @@ fn give_up_capabilities() -> io::Result<()> {
         permitted: CapabilitySet::empty(),
         inheritable: CapabilitySet::empty(),
     };
-    // `rustix` converts its error only with its feature `std`.
     set_capabilities(None, none).map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
 }
 

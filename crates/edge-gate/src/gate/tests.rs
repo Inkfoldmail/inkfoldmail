@@ -289,6 +289,12 @@ fn run_binds_the_address_of_the_settings() {
 }
 
 #[test]
+fn the_port_may_be_bound_again_at_once() {
+    let socket = crate::bind("127.0.0.1:0".parse().unwrap()).unwrap();
+    assert!(socket.reuseaddr().unwrap());
+}
+
+#[test]
 fn inv_5_a_far_side_that_does_not_accept_is_given_up_after_the_connect_deadline() {
     paused(async {
         let vault: SocketAddr = "192.0.2.1:8443".parse().unwrap();

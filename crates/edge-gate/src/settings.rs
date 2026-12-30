@@ -168,7 +168,7 @@ fn is_host_name(name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::testing::shared::{OWNER_KEY, VERSION, config, install_id, mark};
+    use crate::testing::shared::{OWNER_KEY, TEST_BUILD, VERSION, config, install_id, mark};
 
     const API: &str = "mail-api.example.org";
     const WEB: &str = "webmail1.example.org";
@@ -318,10 +318,30 @@ mod tests {
         assert_eq!(refused(&four, WEB), Some(NamesError::Count));
     }
 
-    /// What the gate makes of a file of `tests/data/config`. Only a test calls `load` by itself.
-    fn from_file(name: &str) -> Result<Settings, Refusal> {
+    /// The CTO's ruling 1 on card T39, and his number of extensions and names (`plan/status/T39.md`).
+    #[test]
+    fn the_numbers_are_those_that_the_cto_set() {
+        let names = names(&[API]).ok().unwrap();
+        let settings = Settings::new(at(1), names, at(2));
+        let numbers = settings.numbers;
+        assert_eq!(settings.hello_bytes, 16_384);
+        assert_eq!(numbers.hello_deadline, Duration::from_secs(10));
+        assert_eq!(settings.connect_deadline, Duration::from_secs(10));
+        assert_eq!(settings.copy_buffer, 8_192);
+        assert_eq!(settings.idle, Duration::from_mins(30));
+        assert_eq!(numbers.open, 2_000);
+        assert_eq!(numbers.open_per_network, 1_000);
+        assert_eq!(numbers.failures, 10);
+        assert_eq!(numbers.window, Duration::from_mins(15));
+        assert_eq!(settings.hello_items, 128);
+    }
+
+    /// What the gate makes of a file of `tests/data/config`, signed for a test install or for another one. Only a test
+    /// calls `load` by itself, and `load` takes both in every build.
+    fn from_file(name: &str, test: bool) -> Result<Settings, Refusal> {
         let old = mark(VERSION - 1);
-        let verified = inkfold_config::load(&config(name), &OWNER_KEY, &install_id(), &old);
+        let verified =
+            inkfold_config::load(&config(name, test), &OWNER_KEY, &install_id(test), &old);
         Settings::from_config(&verified.unwrap())
     }
 
@@ -334,7 +354,7 @@ mod tests {
             ("public-web", Some(vault), Some(web)),
             ("tailnet-web", None, Some(web)),
         ] {
-            let settings = from_file(file).ok().unwrap();
+            let settings = from_file(file, TEST_BUILD).ok().unwrap();
             assert_eq!(settings.listen, "127.0.0.1:443".parse().unwrap());
             assert_eq!(settings.public, pages);
             let names = settings.vault_names;
@@ -355,7 +375,9 @@ mod tests {
             // Nobody can tell whether the name is the host's.
             ("web-without-edge", Refusal::Config(Error::Value)),
         ] {
-            assert_eq!(from_file(file).err(), Some(refusal), "{file}");
+            for test in [true, false] {
+                assert_eq!(from_file(file, test).err(), Some(refusal), "{file}");
+            }
         }
     }
 }

@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 mod shared;
 
-use shared::{OWNER_KEY, VERSION, config, hello_for, install_id, mark};
+use shared::{OWNER_KEY, TEST_BUILD, VERSION, config, hello_for, install_id, mark};
 
 const SHARED: &str = "/etc/inkfoldmail";
 const MARKS: &str = "/var/lib/inkfoldmail";
@@ -193,6 +193,19 @@ fn accepted(listener: &TcpListener) -> TcpStream {
     }
 }
 
+/// How many connections may wait at the port of the gate, as `ss` prints it before the address.
+fn backlog() -> String {
+    let output = Command::new("ss").arg("-Hltn").output().unwrap();
+    let list = String::from_utf8(output.stdout).unwrap();
+    let words = list
+        .lines()
+        .map(|line| line.split_whitespace().collect::<Vec<_>>())
+        .find(|words| words.contains(&GATE))
+        .unwrap();
+    let at = words.iter().position(|word| *word == GATE).unwrap();
+    words[at - 1].to_owned()
+}
+
 /// A client that asks for `name` talks with `to`, byte for byte in both directions.
 fn passes(name: &str, to: &TcpListener) {
     let up = [&hello_for(name)[..], &[0xa5; 5_000]].concat();
@@ -218,7 +231,7 @@ fn inv_8_a_refused_configuration_binds_nothing_and_leaves_the_mark() {
     allow_low_ports();
     // The port is taken, so a program that tried to bind it would say that instead.
     let _taken = TcpListener::bind(GATE).unwrap();
-    let id = install_id();
+    let id = install_id(TEST_BUILD);
     let old = mark(VERSION - 1);
     let refuses = |file: &[u8], id: &[u8], mark: &[u8], line| {
         write_files(file, id, mark);
@@ -226,24 +239,19 @@ fn inv_8_a_refused_configuration_binds_nothing_and_leaves_the_mark() {
         assert_eq!(fs::read(MARK).unwrap(), mark, "{line}");
     };
 
-    let mut unsigned = config("public");
+    let mut unsigned = config("public", TEST_BUILD);
     unsigned[0] ^= 1;
     let line = "the configuration has no good signature";
     refuses(&unsigned, &id, &old, line);
     let line = "the configuration is older than the last one";
-    refuses(&config("public"), &id, &mark(VERSION + 1), line);
+    refuses(&config("public", TEST_BUILD), &id, &mark(VERSION + 1), line);
     let mut another = id;
     another[15] ^= 0x80;
-    // And the form that only the other kind of build takes.
-    let mut other_kind = id;
-    other_kind[0] = 0xff;
-    if id[1] != 0 {
-        other_kind = 1_u128.to_be_bytes();
-    }
     let line = "the configuration is for another install";
-    for id in [another, other_kind] {
-        refuses(&config("public"), &id, &old, line);
-    }
+    refuses(&config("public", TEST_BUILD), &another, &old, line);
+    // Here the file and the host agree. Only the kind of build is wrong (SCR-074, rule 2).
+    let kind = !TEST_BUILD;
+    refuses(&config("public", kind), &install_id(kind), &old, line);
     let value = "the configuration has a wrong value or lacks a table";
     let web_name = "the web name is one that the gate cannot send to the web app";
     for (file, line) in [
@@ -254,12 +262,13 @@ fn inv_8_a_refused_configuration_binds_nothing_and_leaves_the_mark() {
         ("web-is-api", value),
         ("web-is-host", web_name),
         ("web-is-mail-api", web_name),
+        ("web-without-edge", value),
     ] {
-        refuses(&config(file), &id, &old, line);
+        refuses(&config(file, TEST_BUILD), &id, &old, line);
     }
 
     // With a good file it is the port that stops it, so a file that is good reaches the bind.
-    write_files(&config("public"), &id, &old);
+    write_files(&config("public", TEST_BUILD), &id, &old);
     expect_refusal("the port cannot be bound");
 }
 
@@ -267,7 +276,11 @@ fn inv_8_a_refused_configuration_binds_nothing_and_leaves_the_mark() {
 #[ignore = "needs Linux, root and a host without an install; the musl job runs it"]
 fn without_the_right_to_bind_a_low_port_it_does_not_start() {
     let _host = Host::new();
-    write_files(&config("public"), &install_id(), &mark(VERSION - 1));
+    write_files(
+        &config("public", TEST_BUILD),
+        &install_id(TEST_BUILD),
+        &mark(VERSION - 1),
+    );
     expect_refusal("the port cannot be bound");
 }
 
@@ -282,7 +295,11 @@ fn inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability() {
         ("public-web", &vault, &web, 2),
         ("tailnet-web", &pages, &web, 1),
     ] {
-        write_files(&config(file), &install_id(), &mark(VERSION - 1));
+        write_files(
+            &config(file, TEST_BUILD),
+            &install_id(TEST_BUILD),
+            &mark(VERSION - 1),
+        );
         let gate = Gate(command().stderr(Stdio::piped()).spawn().unwrap());
         for (name, to) in [
             (API_NAME, api_goes_to),
@@ -293,10 +310,23 @@ fn inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability() {
             assert!([&pages, &vault, &web].into_iter().all(nobody_came));
         }
 
-        let status = fs::read_to_string(format!("/proc/{}/status", gate.0.id())).unwrap();
-        assert!(status.contains(&format!("\nUid:\t{USER}\t{USER}\t{USER}\t{USER}\n")));
-        for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
-            assert!(status.contains(&format!("\n{set}:\t0000000000000000\n")));
+        let backlog = backlog();
+        println!("{file}: backlog {backlog}");
+        assert_eq!(backlog, "128");
+        let threads: Vec<_> = fs::read_dir(format!("/proc/{}/task", gate.0.id()))
+            .unwrap()
+            .map(|thread| fs::read_to_string(thread.unwrap().path().join("status")).unwrap())
+            .collect();
+        println!("{file}: {} threads", threads.len());
+        // The main one, and the one of the log.
+        assert_eq!(threads.len(), 2);
+        for status in threads {
+            assert!(status.contains(&format!("\nUid:\t{USER}\t{USER}\t{USER}\t{USER}\n")));
+            for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
+                let line = format!("{set}:\t0000000000000000");
+                assert!(status.lines().any(|has| has == line), "{status}");
+                println!("{line}");
+            }
         }
         assert_eq!(fs::read(MARK).unwrap()[..8], VERSION.to_be_bytes());
 
@@ -304,9 +334,11 @@ fn inv_13_a_started_gate_passes_each_name_to_its_place_without_a_capability() {
         let line = format!("message=\"starting to listen\" vault_names=\"{names}\"\n");
         assert!(log.ends_with(&line), "{log}");
         let first = log.lines().next().unwrap();
-        let is_test = inkfold_config::TEST_MARKER.is_some();
-        assert_eq!(first.contains("disposable keys, never real mail"), is_test);
-        assert_eq!(log.lines().count(), 1 + usize::from(is_test));
+        assert_eq!(
+            first.contains("disposable keys, never real mail"),
+            TEST_BUILD
+        );
+        assert_eq!(log.lines().count(), 1 + usize::from(TEST_BUILD));
         // Neither a name nor an address (INV-7).
         assert!(
             !log.contains("example") && !log.contains("127.0.0."),

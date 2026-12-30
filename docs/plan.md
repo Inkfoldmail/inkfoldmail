@@ -52,7 +52,7 @@ card's own branch and arrives here when that card merges.
 | [T07](../plan/tasks/T07.md) (the rest) | `FakeFs`, the EVP fakes, the contract suite (T07a2, T07b, T07d) | none | none | card on `main`, not started |
 | [T07c](../plan/tasks/T40.md) | `FakeRelay` | none | none | waits for T40a |
 | [T08](../plan/tasks/T08.md) | SMTP framer and bounded proofs | `04-t08-smtp-codec` | 9 | merged (9) |
-| [T08b](../plan/tasks/T08.md) | the reader of SMTP replies | none | none | released, not started |
+| [T08b](../plan/tasks/T08.md) | the reader of SMTP replies | `196-t08b-reply-reader` | 162 | open (162) |
 | [T09](../plan/tasks/T09.md) | MIME guard | `05-t09-mime-guard` | 7 | merged (7) |
 | [T10](../plan/tasks/T10.md) | sender authentication and the RFC 9989 tree walk | `16-t10-authcheck` | 17 | merged (17) |
 | [T10b](../plan/tasks/T10.md) | header counts | `88-t10b-header-counts` | 58 | merged (58) |

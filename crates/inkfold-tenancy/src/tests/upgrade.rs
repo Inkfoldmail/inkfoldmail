@@ -7,7 +7,9 @@ use std::path::Path;
 use super::account::{FILES, TABLES, at_version_1};
 use super::crash::{abort_at, child, stopped};
 use super::*;
-use crate::upgrade::{Found, Stands, Step, classify, set_name, set_time, upgrade_in_steps};
+use crate::upgrade::{
+    Found, Stands, Step, classify, free_name, set_name, set_time, upgrade_in_steps, writer,
+};
 use crate::{
     Error, UpgradeError, Upgraded, account_version, remove_old_sets, system::AccountId,
     system::SystemError, upgrade_all,
@@ -877,4 +879,35 @@ fn a_file_behind_a_linked_folder_cannot_be_read() {
     fs::rename(&folder, &real).unwrap();
     symlink(&real, &folder).unwrap();
     assert_eq!(data.start(NOW), Err(UpgradeError::Unreadable(id(2))));
+}
+
+/// "Shorter than 100 bytes" is unfinished (072, change 6, step 2): a file of 100 is not.
+#[test]
+fn a_file_of_100_bytes_is_not_an_unfinished_one() {
+    let data = Data::three();
+    data.account(4, "invited");
+    fs::create_dir_all(data.database(4).parent().unwrap()).unwrap();
+    fs::write(data.database(4), "x".repeat(100)).unwrap();
+    assert_eq!(data.start(NOW), Err(UpgradeError::Unreadable(id(4))));
+    fs::write(data.database(4), "x".repeat(99)).unwrap();
+    assert_eq!(data.start(NOW), Ok(migrated(4, 0)));
+    assert!(matches!(writer(&data.database(4)), Err(Error::NoDatabase)));
+    fs::write(data.database(4), "x".repeat(100)).unwrap();
+    assert!(!matches!(writer(&data.database(4)), Err(Error::NoDatabase)));
+}
+
+/// A path through a file fails, and not as "nothing there": that would leave a file out or take a name.
+#[test]
+fn a_failure_that_is_not_a_missing_file_is_not_taken_for_one() {
+    let data = Data::new();
+    data.account(1, "invited");
+    let folder = data.database(1).parent().unwrap().to_owned();
+    fs::create_dir_all(folder.parent().unwrap()).unwrap();
+    fs::write(&folder, "x").unwrap();
+    assert_eq!(data.start(NOW), Err(UpgradeError::Unreadable(id(1))));
+
+    let io = Error::Io(std::io::ErrorKind::NotADirectory);
+    assert_eq!(writer(&data.database(1)).err(), Some(io));
+    assert_eq!(free_name(&folder, NOW), Err(io));
+    assert_eq!(remove_old_sets(&folder, NOW), Err(io));
 }

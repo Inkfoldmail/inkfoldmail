@@ -192,7 +192,7 @@ fn connect(path: &Path, access: OpenFlags) -> Result<Connection, Error> {
 }
 
 /// As [`crate::open_database`], without following a link.
-fn writer(path: &Path) -> Result<Connection, Error> {
+pub(crate) fn writer(path: &Path) -> Result<Connection, Error> {
     match fs::symlink_metadata(path) {
         Ok(file) if file.len() < HEADER => return Err(Error::NoDatabase),
         Err(error) if error.kind() == ErrorKind::NotFound => return Err(Error::NoDatabase),
@@ -499,7 +499,7 @@ fn folders(snapshots: &Path, ending: &str) -> Result<Vec<String>, Error> {
 }
 
 /// The time as the name of a set, or with `-1`, `-2` and so on if that is taken.
-fn free_name(snapshots: &Path, now: i64) -> Result<String, Error> {
+pub(crate) fn free_name(snapshots: &Path, now: i64) -> Result<String, Error> {
     let time = set_name(now);
     let mut name = time.clone();
     let mut suffix = 0_u32;

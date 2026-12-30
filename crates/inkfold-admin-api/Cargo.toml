@@ -6,6 +6,11 @@ publish.workspace = true
 
 [dependencies]
 inkfold-tenancy = { path = "../inkfold-tenancy" }
+# SCR-037, part 1: the objects and errors of the administration methods (card T34b).
+inkfold-wire = { path = "../inkfold-wire" }
+
+[dev-dependencies]
+proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [lints]
 workspace = true

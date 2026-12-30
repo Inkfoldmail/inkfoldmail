@@ -8,12 +8,14 @@ publish.workspace = true
 hyper = { version = "1.13.1", default-features = false, features = ["http1", "server"] }
 inkfold-jmap = { path = "../inkfold-jmap" }
 inkfold-obs = { path = "../inkfold-obs" }
+inkfold-store = { path = "../inkfold-store" }
 inkfold-wire = { path = "../inkfold-wire" }
 sha2 = { version = "0.11.3", default-features = false }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "net", "rt", "sync", "time"] }
 zeroize = "1"
 
 [dev-dependencies]
+inkfold-tenancy = { path = "../inkfold-tenancy" }
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 
 [lints]

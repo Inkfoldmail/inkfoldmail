@@ -9,6 +9,7 @@ mod library;
 mod limits;
 mod order;
 mod paths;
+mod store;
 mod transfers;
 
 use std::net::{Ipv4Addr, SocketAddr};

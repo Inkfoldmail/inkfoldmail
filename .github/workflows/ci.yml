@@ -218,6 +218,8 @@ jobs:
               /tmp/edge-keyd-tests --ignored --exact --show-output "start_tests::$test" | tee root.txt
             grep --quiet "^test start_tests::$test \.\.\. ok\$" root.txt
           done
+          # Of the last test: without the lock there is a core. Where nothing leaves one, the test proves nothing.
+          grep --quiet --line-regexp --fixed-strings 'locks its memory: no: signal: 31 (SIGSYS) (core dumped)' root.txt
 
       # The marker has to be in the finished program (SCR-074, part 2, rule 4). Never `--release`: the feature does not
       # build there.
@@ -234,14 +236,18 @@ jobs:
           install --mode 0755 "$binary" /tmp/edge-keyd-test-install-tests
           for test in test_install::inv_2_a_test_install_signs_for_each_role_and_starts_again_after_a_kill \
             test_install::inv_1_the_program_is_locked_and_confined_and_a_full_load_stays_inside_the_limit \
-            test_install::inv_1_the_program_leaves_no_core \
             test_install::a_standard_input_that_is_not_closed_holds_the_start_up \
             test_install::a_configuration_with_seal_keys_does_not_start \
             inv_8_a_configuration_that_is_refused_touches_no_directory \
-            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration; do
+            inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration \
+            test_install::inv_1_the_program_leaves_no_core; do
             sudo env T13B2B_PROGRAM=/tmp/edge-keyd-test-install bash -c 'ulimit -l unlimited -c unlimited && exec "$0" "$@"' \
               /tmp/edge-keyd-test-install-tests --ignored --exact --show-output "start_tests::$test" | tee root.txt
             grep --quiet "^test start_tests::$test \.\.\. ok\$" root.txt
+          done
+          # Of the last test, as above.
+          for signal in ABRT SYS; do
+            grep --quiet --line-regexp --fixed-strings "$signal: another program leaves a core: true" root.txt
           done
 
       - name: Run the socket of edge-spool with real UIDs

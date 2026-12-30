@@ -1,0 +1,31 @@
+version = 7
+install_id = "000102030405060708090a0b0c0d0e0f"
+accounts = 25
+access = "tailnet"
+[edge]
+host_name = "mx.example.org"
+smtp_listen = "0.0.0.0:25"
+resolver = "127.0.0.1:53"
+spool_bytes = 8000000000
+postmaster = "anna@example.org"
+[vault]
+directory_key = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+[link]
+vault = "10.0.0.1:7443"
+vault_certificate = "30"
+edge_certificates = ["30", "31"]
+[client]
+listen = "10.0.0.1:8443"
+api_name = "mail-api.example.org"
+web_name = "mail.example.org"
+web_listen = "[fd00::1]:8444"
+[public]
+gate_listen = "[::]:443"
+pages_listen = "127.0.0.1:8080"
+[[dkim]]
+domain = "example.org"
+ed25519_selector = "e1"
+rsa_selector = "r1"
+[[edge.seal_keys]]
+epoch = 1
+key = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"

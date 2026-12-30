@@ -1,7 +1,7 @@
 use std::pin::Pin;
 use std::task::{Context, Poll};
 
-use inkfold_evp::{FrameError, Hello, SubmissionKey};
+use inkfold_evp::{FrameError, Hello, OutCode, OutStatus, OutStore, SubmissionKey};
 use tokio::io::{self, ReadBuf};
 use tokio::time::Instant;
 
@@ -154,7 +154,7 @@ fn inv_5_ten_thousand_pings_of_a_peer_that_does_not_read_are_not_counted() {
 fn what_came_whole_before_a_refused_frame_is_answered_and_nothing_behind_it_is_read() {
     let hello = bytes(&EdgeToVault::Hello(Hello { proto: 1 }));
     let unknown = End::Refused(FrameError::UnknownType);
-    for (bad, why) in [(vec![0, 0, 0, 1, 3], unknown), (hello, End::SecondHello)] {
+    for (bad, why) in [(vec![0, 0, 0, 1, 0x0a], unknown), (hello, End::SecondHello)] {
         paused(async {
             let (vault, calls) = hangs();
             let (mut edge, link) = vault.link();
@@ -173,6 +173,29 @@ fn what_came_whole_before_a_refused_frame_is_answered_and_nothing_behind_it_is_r
             assert_eq!(end(link).await, why);
             assert!(calls.try_recv().is_err(), "the store was called");
             vault.idle().await;
+        });
+    }
+}
+
+/// Until card T25c takes them.
+#[test]
+fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
+    let store = EdgeToVault::OutStore(OutStore {
+        store: [1; 16],
+        accepted: 1,
+    });
+    let status = EdgeToVault::OutStatus(OutStatus {
+        submission_id: [1; 16],
+        account: Uuid([2; 16]),
+        code: OutCode::Send,
+    });
+    for frame in [store, status] {
+        paused(async {
+            let vault = Vault::new(Arc::new(Shelf::default()));
+            let (mut edge, link) = vault.link();
+            edge.say(&bytes(&frame)).await;
+            let refused = End::Refused(FrameError::UnknownType);
+            assert_eq!(end(link).await, refused);
         });
     }
 }

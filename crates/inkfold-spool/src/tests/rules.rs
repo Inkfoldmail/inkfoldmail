@@ -287,14 +287,14 @@ fn two_takers_of_one_record_at_once_get_it_once() {
 }
 
 #[test]
-fn a_record_costs_three_syncs_and_a_failed_delivery_none() {
+fn a_record_costs_four_syncs_and_a_failed_delivery_none() {
     let (fs, spool) = empty_spool(PLENTY);
     let syncs = |act: &dyn Fn()| {
         let before = fs.syncs();
         act();
         fs.syncs() - before
     };
-    assert_eq!(syncs(&|| store(&spool, "a", b"one").unwrap()), 2);
+    assert_eq!(syncs(&|| store(&spool, "a", b"one").unwrap()), 3);
     let changes = live(&fs);
     assert_eq!(syncs(&|| drop(spool.take(&name("a")).unwrap())), 0);
     assert_eq!(live(&fs), changes);

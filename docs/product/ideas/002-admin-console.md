@@ -7,17 +7,17 @@ Revised the same day after the CEO's answers. What he decided is marked so; ever
 
 - **Scope:** "I want full fledged UI and supporting functionalities in the backend". The whole console, with several domains, is in scope. What follows
   is an order of work, not a choice of what to leave out.
-- **Security:** "keep with your original spec for security". No administration from a browser login, so the console lives in the installed app.
+- **Security:** "keep with your original spec for security". The CTO's reading: no administration from a browser login, so the console lives in the installed app (question 1 asks him to confirm it).
   The browser screens of the mail app come first, and the Mac app is built directly after them.
 - **Look:** "we wont to use everything from prototype including fonts, style colors, illustrations, animations everything pixel to pixel as is".
 - **Time:** "Our goal is to built this end to end product as early as possible."
 
 **In five lines, for the CEO**
 
-1. One install can serve two domains. The parts that create a domain and an address are not accepted yet; the first drafts are open (SCR-003 in pull request 241, SCR-004 in 240).
+1. One install can serve two domains. The parts that create a domain and an address are not accepted yet; the first drafts are open (SCR-003, part a, in pull request 241 and SCR-004, part a, in 240; both proposed, open).
 2. A first console can list accounts, invite, set a limit, suspend, give a role, show the domains and show the activity log.
 3. Eight groups of screens have nothing accepted behind them today. SCR-003 is to bring two; the other six each get a proposed request (part 4).
-4. Eight groups cannot work as they are drawn, because the security rules you kept forbid what they show. Six more would look different. Each one is your decision (question 3).
+4. Eight groups cannot work as they are drawn, because the security rules you kept forbid what they show. Six more, and two buttons, would look different. Each one is your decision (question 3).
 5. Putting a new domain to work, renaming the server or pairing the hosts can never be one button: the owner's key signs a part of it, on a device of its own.
 
 *Marks:* **measured** (our data), **observed** (read in the named text), **judgment** (an opinion, with a confidence).
@@ -53,7 +53,7 @@ and the server's start (T20d) are missing.
 | 3 | Pair the hosts, change the server's name (C, E) | a form and a button that "signs" | **Forbidden as shown** | "The configuration is signed by the owners' key (B5.9), so a method cannot change it" (SCR-073, change 1). Instead: the console prepares the change, the owner signs it on the owner's device (part 3) |
 | 4 | Backup, test a restore (C, E) | run a backup, check it | Designed, not merged | Commands, not a button: question 3. Making and checking a backup is T30a, restoring T30b ([SCR-078](../../../scr/078-restore-and-rollback.md), accepted); the restore drill is T30e, an outline. None is released. C says so too: "Use the operator CLI" |
 | 5 | Domains: the list and its state (C, E) | name, verified or not | Merged | `AdminScope::domains` (T32c3), the row `Domain/get` (T34a). The number of accounts for each domain is not there: question 3 |
-| 6 | Domains: add, verify, remove (C, E); make primary (E) | a form, then "verified" | Nothing | B5.10 only names `Domain/set`. SCR-003, part a (pull request 241, proposed) says how an owner adds a domain and sets it active. An owner's signature is proposed too ([ADR-013](../../../adr/013-rerouting-by-compromised-vault.md), point 4). There is no "primary domain" in the design |
+| 6 | Domains: add, verify, remove (C, E); make primary (E) | a form, then "verified" | Nothing | B5.10 only names `Domain/set`. SCR-003, part a (pull request 241; proposed, open) says how an owner adds a domain and sets it active. An owner's signature is proposed too ([ADR-013](../../../adr/013-rerouting-by-compromised-vault.md), point 4). There is no "primary domain" in the design |
 | 7 | DNS review (C, E) | MX, SPF, DKIM, DMARC: pass, unknown | Merged in part, as a command | `inkfoldmail doctor` checks MX, SPF, DMARC, reverse names and block lists for one domain a run (T44a): a command to run, not a mark beside each record (question 3). DKIM waits for T44c3. Editing records at the DNS provider (E) is not planned: "a separate ADR" (B5.12) |
 | 8 | Accounts: list, limit, suspend, restore (C, E) | name, address, state, limit | Merged | `AdminScope` (T32c3), `Account/get`, `/query`, `/set` (T34a). The server knows a **login**, not a full name: question 3 |
 | 9 | Invitations: make, withdraw, accept (C, E) | name, address, limit, then a link | Merged in part | `InviteScope::set_invites` (T32c5) and the wire form (T02h). The handler is in T37's card; `Invite/set` has no row in the table yet. The link is made in the inviter's app and never seen by the server ([SCR-070](../../../scr/070-invites-and-enrolment.md), decision 1). E's "Resend" becomes "withdraw and make a new one" |
@@ -106,11 +106,11 @@ What is missing, in the order in which it blocks:
 
 | Missing | Why it matters for two domains | Where it stands |
 |---|---|---|
-| Anything that writes a domain or an address | "Until SCR-003 says how a route is made, no product code inserts a row in `domain` or `address`" (SCR-072, change 1) | **SCR-003. The largest gap.** Part a is proposed in pull request 241: the first domains and the first owner, a further domain, and an address with every invite. One person with an address in both domains waits for its part c |
+| Anything that writes a domain or an address | "Until SCR-003 says how a route is made, no product code inserts a row in `domain` or `address`" (SCR-072, change 1) | **SCR-003. The largest gap.** Part a is pull request 241 (proposed, open): the first domains and the first owner, a further domain, and an address with every invite. One person with an address in both domains waits for its part c |
 | The Directory sent to the edge | Without it the edge accepts no recipient | T17d, T15k, T12c3a: outlines |
 | The DKIM keys of each domain | One pair for each, then a new signed configuration | T13d2a, card written, not released. Until then a test install can be given its keys on standard input (T13d1, merged) |
-| The state "active" for a domain | A domain stays `pending` until then | An owner sets it, by an audited call, after both runs of `doctor` and two steps done by hand (SCR-086, decision 3). The call itself is `Domain/set`, proposed in pull request 241 |
-| The edge's half of a new account | The edge must learn the first key of each member. "no real account before that half is built" (SCR-070, decision 10) | SCR-004. Its part a (pull request 240, proposed) is on the content of the envelope; this point is left to its part b, not written |
+| The state "active" for a domain | A domain stays `pending` until then | An owner sets it, by an audited call, after both runs of `doctor` and two steps done by hand (SCR-086, decision 3). The call itself is `Domain/set`, in SCR-003, part a (pull request 241; proposed, open) |
+| The edge's half of a new account | The edge must learn the first key of each member. "no real account before that half is built" (SCR-070, decision 10) | SCR-004. Its part a (pull request 240; proposed, open) is on the content of the envelope; this point is left to its part b, not written |
 | How a login is spelled | A login is unique in the whole install. `anna@` in both domains cannot both log in as `anna` | Proposed in SCR-003, part a: the login is the full address |
 | Which domain carries the server's names | There is one edge host, one `mail-api.` name, one web name and one postmaster for the install (SCR-033) | Settled for the edge: `mx1.<first domain>` (the decisions log, 2026-12-30; SCR-086, decision 4) |
 
@@ -135,7 +135,7 @@ the list of settled design (B0.9), so B0.9 is not reopened. It does need a chang
 B5.10 and the tables of B5.5.
 
 **INV-11 is not widened** (*judgment*, high). SCR-073, change 5, says that an administrator "may list the accounts with their login, role, state and
-limit", and the CEO said yes to what it opened. A grant for one domain only takes away from that: fewer accounts, nothing new about any. The sentence
+limit"; that rests on B5.10. A grant for one domain only takes away from that: fewer accounts, nothing new about any. The sentence
 gains a few words, "of the domains granted to them". So there is no new question to the CEO, only a note to him when the request is accepted.
 
 ### 3. The console as a web page
@@ -148,7 +148,7 @@ gains a few words, "of the domains granted to them". So there is no new question
 **A browser login is neither.** [SCR-082](../../../scr/082-web-login-and-public-access.md), 1.2, lists what the web page's port never serves, "the
 methods of administration" among them: "An owner who uses the page is a plain member there." [SCR-066](../../../scr/066-browser-client.md) says the
 same, and a web session may not make an invite (SCR-070, decision 9). SCR-073 had recommended to allow reading from the web; SCR-082 decided
-against it. **The CEO keeps it so** (2026-12-30).
+against it. **It stays so:** this is the CTO's reading of the CEO's words "keep with your original spec for security" (2026-12-30).
 
 **What a taken-over administrator login could do and not do,** wherever the console runs (with T34b, T35a and T37e built):
 
@@ -169,7 +169,7 @@ the edge's seal keys (SCR-033). Proposed in ADR-013 for the same key: new accoun
 
 | Way | What it is | Cost |
 |---|---|---|
-| **W1. In the installed app. Taken** | The same screens, shown only to an owner or administrator, over calls the design already has | No change to an accepted decision |
+| **W1. In the installed app. Taken, on that reading** | The same screens, shown only to an owner or administrator, over calls the design already has | No change to an accepted decision |
 | W2. Read-only in the browser. Not taken | Accounts, domains and log; changes only in the app | One change request on SCR-082. New risk: the list of members |
 | W3. A page on the private network. Not taken | A console of its own on the vault | A new listener and a new kind of login, both to design and to check |
 | **P. "Prepare and sign"** (joins any way) | The console writes a file with the change in plain words. The owner's device shows it, signs it, and the file goes back | Waits for the CEO's answers on the owner's device (H21) and on files placed on a host (WB-09) |
@@ -207,7 +207,7 @@ All *proposed*. None has a number, and none is written.
 - **In two weeks we'll know it works if:** a person who is not a programmer does the tasks of A on the mock without asking.
 
 ### C. B, and reading in the browser (W2)
-- **Not taken:** the CEO keeps administration out of the browser (2026-12-30). Kept here for the record.
+- **Not taken:** no administration in the browser is the CTO's reading of the CEO's words "keep with your original spec for security" (2026-12-30; question 1). Kept here for the record.
 - **Serves:** an owner away from the own devices.
 - **Riskiest assumption:** that anybody looks at a household's account list from a strange computer.
 - **Smallest version that tests it:** ask after the first month how often it was missed.
@@ -227,8 +227,8 @@ All *proposed*. None has a number, and none is written.
 
 | Phase | What | New change requests | Waits for |
 |---|---|---|---|
-| **0, two domains work** | Part 2a and option A | SCR-003 and SCR-004; first drafts in pull requests 241 and 240 | those two; T34b, T37e, T20d; the Directory and DKIM cards; T51 |
-| **1, the first console** | Option B, and the replacement screens for 2, 4, 5, 7, 8, 12, 15; if E counts (question 2), also 22, 24, 25, 27 | none | phase 0; the Mac app, directly after the browser screens; T35a for "revoke a device" and "end an account"; T47c for a member's own aliases (12); T47a for the own use (27) |
+| **0, two domains work** | Part 2a and option A | SCR-003 and SCR-004; part a of each is proposed, open (pull requests 241 and 240) | those two; T34b, T37e, T20d; the Directory and DKIM cards; T51 |
+| **1, the first console** | Option B, and the replacement screens for 2, 4, 5, 7, 8, 12, 15, 22, 24, 25, 27. The last four are only in the earlier console: they are in, unless the CEO says no to question 2 | none | phase 0; the Mac app, directly after the browser screens; T35a for "revoke a device" and "end an account"; T47c for a member's own aliases (12); T47a for the own use (27) |
 | **2, see and prepare** | Create an address (13); "prepare and sign" (3); facts from the edge (17, 18, 26, 28, with 20 and 21) | one for the facts from the edge, which touches a protocol that B0.9 protects; one for alerts and readings | SCR-003, part c; H21; WB-09 |
 | **3, the rest** | Domain administrators (11); alias requests (14); forwarding inside the install (23) | one each | phase 2 for the screens; the requests can be written earlier |
 
@@ -242,10 +242,11 @@ All *proposed*. None has a number, and none is written.
 ## Questions for the CEO
 
 1. **Only to confirm:** the console lives in the installed app, not in the browser, and the Mac app comes directly after the browser screens. Until then the owner uses commands. This is how we read "keep with your original spec for security".
-2. **Does "everything from the prototype" include the earlier console?** The prototype has two consoles. Its README says that the earlier one, in `admin/`, remains "available for comparison".
-   Only there: the outgoing queue, delivery log, quarantine, forwarding, administrators' sessions, policy switches, processor readings, space by member, and settings with alerts and export
-   (groups 20 to 28), and the buttons "Resend" and "Make primary". Recommendation: **no**, the current console is the one to build. Then the rows marked E below fall away, and so do groups 23 and 26.
-   Alerts (28) stay, because the spec asks for them.
+2. **Does "everything from the prototype" include the earlier console?** You said "everything", so it is in scope until you say no. We ask because the prototype has two consoles, and its README says that
+   the earlier one, in `admin/`, remains "available for comparison".
+   **A "no" is a cut, and it is yours to make.** It takes out nine groups that exist only there: the outgoing queue (20), delivery log (21), quarantine (22), forwarding (23), administrators' sessions (24),
+   policy switches (25), processor, memory and disk readings (26), space by member with the trash cleanup (27), and settings with alerts and export (28); and the buttons "Resend" (9) and "Make primary" (6).
+   Of group 28 the alerts would stay, because the spec asks for them. Recommendation: **no**, build the current console.
 3. **These screens cannot be built as drawn, or not at first, although you want the prototype exactly as it is. May we build the replacement for each, in the same look?**
    Recommendation: yes to all. You can answer one by one. C is the current console, E the earlier one.
 
@@ -272,6 +273,7 @@ All *proposed*. None has a number, and none is written.
 | 7 | C, E | "Pass" or "Unknown" beside each DNS record | The check is a command on the edge | The records to publish, and the command that checks them |
 | 8 | C, E | The full name of each person | The server stores only the login | The login in place of the name |
 | 15 | C | Sums of the limits by domain | As for 5 | The limit of each mailbox, without the sum. Later as for 5 |
+| 6, 9 | E | The buttons "Make primary" and "Resend" | The design has no primary domain, and an invitation's link is never stored on the server | No "Make primary". "Withdraw and invite again" in place of "Resend" |
 
 4. **May a member's own request for an extra address be written to the server's shared database, where it can be read until the owner answers?**
    - **The cost:** the server, and whoever holds a backup of it, can read the address you asked for, and who asked, until the owner answers. A backup made in that time keeps it for as long as the backup is kept.
@@ -279,14 +281,14 @@ All *proposed*. None has a number, and none is written.
    - **It would be a sixth case** of a member writing there. You said "yes to the shared database" to a question that named five. That there is no sixth is the CTO's limit, not your words.
    - **The other way** (ADR-013, proposed): the member takes a free address alone, without asking. Nothing readable is kept, but the prototype's approval screen goes, and it is a member's own write too.
    - Recommendation: yes, for this one request, with the readable text deleted at the answer, because the approval screen cannot work without it.
-   - *One question for two ideas:* question 5 of idea 003 (pull request 235) is the same one. The wording here counts, and 003 refers to it.
+   - *One question for two ideas:* idea 003 (pull request 235, open) does not ask it again and refers to this page.
 5. **May forwarding to an outside mailbox stay out?** Recommendation: yes. The server cannot do it, because it cannot read the mail. A member's app could, at this cost:
    each forwarded mail counts against the daily sending limit that everybody shares (90 a day with two accounts); the edge handles the text once more; the server can tell from the
    timing that somebody forwards; and the app would send by itself, while idea 003 lets a rule only move, star and label.
 
 ## Questions for the CTO
 
-SCR-003, part a (pull request 241, proposed) takes up four earlier questions: its smallest part first, the login as the full address, the limit of 7 DKIM
+SCR-003, part a (pull request 241; proposed, open) takes up four earlier questions: its smallest part first, the login as the full address, the limit of 7 DKIM
 entries (`MAX_DKIM`) against 20 domains, and log entries for a domain.
 
 1. **For SCR-003, part c:** which addresses may an administrator see with `Address/get`, for example those they made themselves? SCR-073, change 5, settled INV-11 against B5.10 for accounts only, and its change 1 leaves the address methods to SCR-003.
@@ -299,13 +301,13 @@ entries (`MAX_DKIM`) against 20 domains, and log entries for a domain.
 
 - No screen was run or looked at. The prototype was read as text: `console.js`, `build.py` and the notes whole or nearly so, `admin/` in the parts that make the screens and roles, `access.js` for the sign-in screens.
 - No one was asked whether they want a console. There is no user evidence here beyond the CEO's words.
-- SCR-003 (241) and SCR-004 (240) were read in part, as proposed drafts of today. SCR-003's part c, SCR-004's part b, SCR-093 and the owner's tool do not exist. Every size that rests on them is a guess.
+- SCR-003, part a (241) and SCR-004, part a (240) were read in part; both are proposed, open. SCR-003's part c, SCR-004's part b, SCR-093 and the owner's tool do not exist. Every size that rests on them is a guess.
 - The six requests of part 4 and the replacement screens were not drawn, tested or checked by a security review. The 30 days in part 4 are a suggestion.
 - H21 (the owner's device) and WB-09 (a signed file placed on a host) are open in `adr/`; no answer was found in the decisions log.
-- Whether idea 003 already points to question 4 here: at the time of writing it has its own wording.
+- Idea 003 (pull request 235, open) still gives old numbers: its "question 3" is question 4 here, its "question 4" is question 5.
 - No other mail server's console was compared.
 - Whether an app framework can take the prototype's screens as they are.
 
 ## CEO's pick
 
-Decided: the scope, the installed app, the look (top of this page). Open: questions 2 to 5 above; question 1 only confirms.
+Decided: the scope and the look (top of this page). The installed app is the CTO's reading of the CEO's words "keep with your original spec for security"; question 1 asks him to confirm it. Open: questions 2 to 5.

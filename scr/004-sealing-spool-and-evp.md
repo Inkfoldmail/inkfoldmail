@@ -524,7 +524,7 @@ A forged frame with a high number can keep a good one out of the waiting place u
 
 A refusal never closes the link.
 
-**The held one has expired and the member has not logged in.** Mail for that member gets `451 4.7.0`, at `RCPT`. Senders try again for some days and then return the message; the member never gets it (K2). Nothing older or other is used (INV-6). The way out is the member's app, which signs a higher version as soon as it is used.
+**The held one has expired and the member's app has made no request with a token since the link started.** Mail for that member gets `451 4.7.0`, at `RCPT`. Senders try again for some days and then return the message; the member never gets it (K2). Nothing older or other is used (INV-6). The way out is the member's app, which signs a higher version as soon as it is used.
 
 **Who notices:** the operator, by the alert of K9, from 14 days before.
 
@@ -681,7 +681,7 @@ Until he answers, it stays "no" (K-O2).
 1. **Each new member costs an owner's action:** meet the member, read one long number from the member's own device, enter it in the settings file, sign the file, and restart the mail programs on the VPS. Then the member's app has to be opened once, and only then does mail arrive. A later part can remove the restart.
 2. **That number must not come from the home server.** If it did, someone who controls that server could put in a key of their own and read the new member's future mail.
 3. **Mail can be lost to a member while the VPS has no valid key for them:** before the steps in 1 are done, after the VPS's disk is lost, or if the app is not opened for about three months. The sender's server tries again for some days, not forever. Then the sender gets the message back and the member gets nothing. After a lost disk, opening the app once is enough. **The app does not warn the member yet.**
-4. **How we read "nobody's mailbox is opened without them" here** (the CTO's reading; no new exception). The home server sends a member's public key to the VPS only while that member is signed in, as part of or right beside something the member's app does. It reads only that member's own stored key, with that member's sign-in. If the member signs out first, it is not sent. Sending everybody's keys by itself would close the gap in 3 sooner, but it would need a new exception from him. It is not proposed.
+4. **How we read the rule that nobody's mailbox is opened without them here** (the CTO's reading; no new exception). The home server sends a member's public key to the VPS only while that member is signed in, as part of or right beside something the member's app does. It reads only that member's own stored key, with that member's sign-in. If the member signs out first, it is not sent. Sending everybody's keys by itself would close the gap in 3 sooner, but it would need a new exception from him. It is not proposed.
 
 *Already waiting for him, and not answered here:* WB-09, whether a file signed by an owner and placed by an operator may change a real server. **Part b cannot be used with real mail before that answer.**
 

@@ -448,6 +448,8 @@ fn an_unknown_version_or_a_disk_error_keeps_the_store_closed_until_the_operator_
             let mut expected = disk(others().into_iter().chain([entry]));
             expected.extend([ready_mark(A, NOW)]);
             assert_eq!(fs.live(), expected);
+            // And it is on the disk, in one place, before any start.
+            assert_eq!(fs.all_crashes(), BTreeSet::from([expected]));
             let (store, found) = open(&fs).unwrap();
             assert_eq!(store.answer(&A.id).unwrap(), Answer::Final(End::Lost));
             assert_eq!(found.waiting.len(), 1);
@@ -582,6 +584,20 @@ fn a_line_whose_sync_failed_is_said_only_after_the_journals_own_sync() {
         Answer::Final(End::Delivered)
     );
     assert!(fs.all_crashes().iter().all(|left| lines(left) == 3));
+
+    // The start removes the parcel only behind that sync, or the message could be neither sent nor ended.
+    let operations = failed_at_the_end().operations_of_a_start();
+    for operation in failed_at_the_end().operations()..operations {
+        let fs = failed_at_the_end();
+        fs.fail(operation, Fault::CrashAfter);
+        assert!(open(&fs).is_err());
+        for left in fs.all_crashes() {
+            assert!(
+                lines(&left) == 3 || left.contains_key(&parcel(A).0),
+                "{operation}"
+            );
+        }
+    }
 
     // Without a parcel the start itself syncs no ended journal: the answer does. If that fails, nothing is said.
     let ended = journal(A, &life[..3]);

@@ -154,7 +154,7 @@ card's own branch and arrives here when that card merges.
 | [T22d1](../plan/tasks/T22.md) | the open login, the password change and the backoff | `119-t22d1-open-login` | 90 | merged (90) |
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
 | T22d3 | the process `vault-auth` | `143-t22d3-vault-auth` | none | being built; its card is on that branch |
-| [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | none | none | waits for T22d3 (part one), T01h2 and T27c2; a release also for the CEO (O-33) |
+| [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | none | none | waits for T01h2 and T27c2; a release also for the CEO (O-33) |
 | T22d4 | a part of the rest of SCR-064, with the three calls without a token | none | none | not started; no card on `main` |
 | [T22e](../plan/tasks/T22.md) | the fuzz target `opaque_messages` | `112-t22e-opaque-fuzz` | 83 | merged (83) |
 | [T23a](../plan/tasks/T23.md) | the TLS decision and the retry schedule | `64-t23a-tls-schedule` | 37 | merged (37) |
@@ -178,14 +178,14 @@ card's own branch and arrives here when that card merges.
 | [T26c2](../plan/tasks/T26.md) | push: the vault around it (outline) | none | none | waits for T26a, T26b, T26c1, T17, T18b2 and T20d |
 | [T27a](../plan/tasks/T27a.md) | logs and metrics that cannot carry mail data | `07-t27a-obs` | 4 | merged (4) |
 | [T27b](../plan/tasks/T27b.md) | the audit hash chain | `77-t27b-audit-chain` | 49 | merged (49) |
-| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; waits for T01h and T03d (SCR-089, 133) |
+| [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | none | none | not released; waits for T01h and T03d |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | none | none | waits for T27c1 and T01h |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | none | none | not released; waits for nothing else |
 | [T28b to T28f](../plan/tasks/T28.md) | the sandboxes of the other processes that start | none | none | each waits for T28a and the start of its process |
 | [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1 | none | none | waits for T01h2, T27c2 and the first start card |
 | [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | none | none | waits for T15g4, T13b2b, T17 and T20d2 |
-| [T31a3](../plan/tasks/T31.md) | stage 3: a message from SMTP to the stored mail | none | none | waits for T31a2 and T12c5b (the Directory and the seal: SCR-088 and SCR-089, accepted, 133) |
+| [T31a3](../plan/tasks/T31.md) | stage 3: a message from SMTP to the stored mail | none | none | waits for T31a2 and T12c5b (the Directory and the seal: SCR-088 and SCR-089, accepted) |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | none | none | released, not started |
 | [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | none | none | waits for T32b1, T32c2 and the CEO's answer to question A (asked, not answered) |
@@ -203,7 +203,7 @@ card's own branch and arrives here when that card merges.
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b and the CEO's answer to question B (asked, not answered) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |
 | [T39](../plan/tasks/T39.md) | TCP gate | `147-t39-gate` | none | being built |
-| [T39b](../plan/tasks/T39.md) | `edge-gate` starts | none | none | waits for T39 and T27c2 |
+| [T39b](../plan/tasks/T39.md) | `edge-gate` starts | none | none | waits for T27c2 |
 | [T40a](../plan/tasks/T40.md) | the relay's types, signed bytes and puzzle | none | none | not released: it comes after sending and receiving mail; its puzzle waits for H11 (the CEO) |
 | [T40b](../plan/tasks/T40.md) | the relay's rules and its table | none | none | waits for T40a |
 | [T40c](../plan/tasks/T40.md) | the relay's HTTP server | none | none | waits for T40b |

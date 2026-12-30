@@ -29,7 +29,7 @@ No program can make a domain or an address, so the edge has nothing to accept ma
 
 `postmaster@` works in both domains at once, because "`postmaster@` one of our domains without a row go to `edge.postmaster`" (`088:81`).
 
-**What it does not give:** one person with an address in both domains. That is part c. If the first install needs it, part c is needed too.
+**What it does not give:** one person with an address in both domains. That is part c. If the first install needs it, part c is needed too. And mail for an address is accepted only once the edge holds that account's KeyBundle (`451` until then, `088:85`): how it gets there is SCR-004's. Sending is part b.
 
 ## Decisions (proposed)
 
@@ -130,7 +130,7 @@ CREATE TABLE directory(id INTEGER PRIMARY KEY CHECK(id=1), dir_key BLOB NOT NULL
 - *Run:* a second row, 31 bytes, a text of 32 characters and −1 are refused.
 - `init` draws the 32 bytes from the operating system's random source and writes the row once; the same call again leaves it. `last_version` is raised and on disk **before** a Directory with that version is sent (T17d).
 - **The content of the Directory does not change.** `domains` are the names in state `active`; `entries` are the rows that `088:85` names. With no active domain, or none with an address, nothing is issued. After a restore nothing is issued until an owner has confirmed the addresses (`078:113`); how he does that is not in part a.
-- In our memory `dir_key` is `Zeroizing`. SQLite's own pages are not wiped. **The key lies in clear beside the HMACs,** in the file and in every backup set. How the vault's keys rest is O-31, open; until it is answered this holds for test installs only.
+- Our own copies of `dir_key` are `Zeroizing`, and nothing more is promised for memory. **The key lies in clear beside the HMACs,** in the file and in every backup set. How the vault's keys rest is O-31, open; until it is answered this holds for test installs only.
 - *Alternative:* a file of its own below `/data`. It parts the key from the rows on paper only, since both lie on one disk, and a restore could bring back one without the other.
 
 ### 6. How many domains: 7 or 20
@@ -184,7 +184,7 @@ Entry 8, `inviteMade`, already tells of a primary address, since the account's l
 | 12 | `088:268`: "`inkfold-signed` for `edge-smtpd`, `edge-spool`, `vault-core`" | "`inkfold-signed` for `edge-smtpd`, `edge-spool`, `vault-core`, `inkfold-tenancy`" |
 | 13 | `033:28`: "56 for 7 `dkim` entries" | "160 for 20 `dkim` entries", with the sums of decision 6 |
 
-**The spec:** B5.5 gains the SQL of decision 5 and the paragraph of decision 1. B5.9 gains decision 7. **B5.10**, the row `Domain/get\|set` (`SPEC:790`): "✔ \| ✔ \| get" becomes "✔ \| get \| get". **B4**, the row of `inkfold-tenancy`, gains `inkfold-signed` and `zeroize`. **B2.3**, the row "Recipient address table", gains: "On the vault the primary address of each account stands in clear text as its login."
+**The spec:** B5.5 gains the SQL of decision 5 and the paragraph of decision 1. B5.9 gains decision 7. **B5.10**, the row `Domain/get\|set` (`SPEC:790`): "✔ \| ✔ \| get" becomes "✔ \| get \| get". `SPEC:826`: "once `doctor` passes" becomes "when an owner sets it, after `doctor` has passed (SCR-086)". **B4**, the row of `inkfold-tenancy`, gains `inkfold-signed` and `zeroize`. **B2.3**, the row "Recipient address table", gains: "On the vault the primary address of each account stands in clear text as its login."
 
 ## Tests that the build cards must carry
 
@@ -219,9 +219,10 @@ T47c (`create`), T24e, T12c4, T14c2 and T35's successor go on waiting: appendix.
 |---|---|---|
 | **O1** | **The first domain can never become `active` as SCR-086 has it.** `086:95`: "**A domain may become `active`** when both runs, the edge's for that domain, ended with 0 and the two steps below are done." The steps: connect to port 25 "and see its `220`", and "send one message to a mailbox outside the install, and one back". But an address counts only "in an active domain" (`088:85`), a Directory without a row is refused (`088:46`), and without one the edge does not listen (`088:163`). So there is no `220`, and no message back, before a domain is active | The two steps come **after** `active`, before the domain is used in earnest: "**A domain may become `active`** when both runs, the edge's for that domain, ended with 0. The two steps below come next; one that fails is repeated after the repair." None of `doctor`'s own checks connects to our port 25 (*read*, decision 1 there), so its runs can pass before that Not taken: rows of `pending` domains in the Directory. That changes SCR-088, and `pending` would then mean nothing to the edge. *Judgment*, high. **Part a does not work without a ruling here** |
 | **O2** | SCR-106 (proposed), decision 6: "An account with a row in `address` is refused whole: nothing of it is removed." With part a **every** invited account has such a row, so SCR-106 could end none. Its O2 leaves the removal to "the card that first writes an address" | The address goes with the account there too, by decision 3 here. If SCR-106 is accepted first, part a changes that sentence. *Judgment*, high |
-| **O3** | Who sets `active`. B5.10 (`SPEC:826`): "**Domains** go from `pending` to `active` once `doctor` passes", and `SPEC:790` lets an administrator set a domain. SCR-086: "An owner sets it, by an audited call" | SCR-086, the later text and accepted. Decision 2 follows it, and the two sentences of B5.10 are brought into line with it. *Judgment*, high |
-| **O4** | The web login. `082:122` shows `"login":"alice"`, and a login is "Compared byte by byte" (`joining.rs`). A member who types a capital letter is unknown | The page lowers `A-Z` before it sends the login. One sentence in the card of the web login. *Judgment*, high |
-| **O5** | `T12c4` is held "only when SCR-003 and SCR-004 are accepted" (`plan/tasks/T12.md`, OP-28). Without T12c4 no message is stored, so this holds the whole path. SCR-050 (accepted) has since answered the commit over several recipients | The CTO reads T12c4's list again and says which single point of part f it really needs. *Judgment*, medium |
+| **O3** | Who adds a domain, and who sets it `active`. B5.10 (`SPEC:826`): "**Domains** go from `pending` to `active` once `doctor` passes", and `SPEC:790` lets an administrator do both. SCR-086: "An owner sets it, by an audited call". **On adding a domain no later accepted text narrows B5.10** | An owner for both. For `active` that is SCR-086. For adding it is this request's own proposal: whoever may add names fills the 20 places, and part a cannot take one away. If the CTO keeps B5.10 here, one row of the authorisation table changes and nothing else. *Judgment*, high |
+| **O4** | 7 `dkim` entries (`074:72`, for a test install; the code, for all) against 20 domains (`SPEC:62`, `088:38`) | 20 for the product, and the test keys' input keeps its own bound (decision 6). *Judgment*, high |
+| **O5** | The web login. `082:122` shows `"login":"alice"`, and a login is "Compared byte by byte" (`joining.rs`). A member who types a capital letter is unknown | The page lowers `A-Z` before it sends the login. One sentence in the card of the web login. *Judgment*, high |
+| **O6** | `T12c4` is held "only when SCR-003 and SCR-004 are accepted" (`plan/tasks/T12.md`, OP-28). Without T12c4 no message is stored, so this holds the whole path. SCR-050 (accepted) has since answered the commit over several recipients | The CTO reads T12c4's list again and says which single point of part f it really needs. *Judgment*, medium |
 
 ## Not decided here: the CEO's, or another request's
 
@@ -233,7 +234,7 @@ T47c (`create`), T24e, T12c4, T14c2 and T35's successor go on waiting: appendix.
 
 ## Not checked
 
-No Rust was built or run. The `INSERT`s of decision 3 were tried only as far as the foreign keys. That `Founding` and `AdminScope` can take the new functions is *read* in their code. How the web login treats a login of 254 bytes was not looked at. The size of a configuration with 20 `dkim` entries was not computed against its 65,536 bytes.
+No Rust was built or run. The SQL ran in the system's `sqlite3` tool and not in the library that rusqlite bundles, and the `INSERT`s of decision 3 only as far as the foreign keys. That no other open pull request claims version 5 of `system.db` was looked up on 2026-12-30, by a search for that version and for new tables. That `Founding` and `AdminScope` can take the new functions is *read* in their code. How the web login treats a login of 254 bytes was not looked at. The size of a configuration with 20 `dkim` entries was not computed against its 65,536 bytes.
 
 ---
 
@@ -252,7 +253,7 @@ No Rust was built or run. The `INSERT`s of decision 3 were tried only as far as 
 | `Address/get`, `Address/set`; an address for an account that exists; a domain that ends | `073:27`; SPEC B5.10 | an administrator's call | only if one person needs both domains | c |
 | A member makes or revives an alias | `061:34`, `061:573`; T32 (T32c4), T47 (T47c), `plan/status/T32c3.md` | T47c `create` | no | d |
 | Successor and auto-reply at an offboarding; what the edge is told | `073:113`; T35a; `098:358` | T35's rest | no | e |
-| The caps: a message against its network's share; how a recipient is counted | T14 OP-11; X-43, X-61; ADR-008, ADR-019 | T14c2 | no; but see O5 | f |
+| The caps: a message against its network's share; how a recipient is counted | T14 OP-11; X-43, X-61; ADR-008, ADR-019 | T14c2 | no; but see O6 | f |
 | "Mailbox full" and the 14 days while the vault is away | X-44, X-62; ADR-016; `030:74` | T14c2 | no | f |
 | The table of answers at `RCPT` | X-53; T12 OP-6; ADR-016, point 11 | T12c | no | f |
 | Ten minutes for `DATA`: whole or for each wait; a lowest rate | X-66; T12 OP-3; `029:404` | nothing: T12a is built | no | f |
@@ -262,6 +263,8 @@ No Rust was built or run. The `INSERT`s of decision 3 were tried only as far as 
 | 16 days and 5 minutes for a Directory | `088:108`; X-63 | real mail | no: in force for test installs | g |
 | The release inside a grant | X-55; ADR-013, "Open", point 1 | grants | no | g, with SCR-004 |
 | `init`: spool limits, a TPM and more | T44 OP-23 | parts of T44e2 | no | stays with SCR-001 and SCR-009 |
+| The console's "Domains: add, verify, remove", "Create an alias for a member", and log entries for a domain | the idea of pull request 234, its table of screens and its questions to the CTO | the console | adding a domain: **yes**. The rest: no | a; c |
+| An address that delivers to another member or to several; a member's wish for an address, answered by the owner | the same, part 4, groups 23 and 14 | the console | no | c; d |
 
 SCR-089 leaves nothing to SCR-003. It gives the seal; a domain appears in it nowhere that matters here.
 
@@ -270,10 +273,10 @@ SCR-089 leaves nothing to SCR-003. It gives the seal; a domain appears in it now
 | Part | Content | Before it can be written | For the first install |
 |---|---|---|---|
 | **b** | Who may send from an address: what `edge-out` compares a submission with. It "cannot read from this folder" (`088:254`) which address belongs to whom | The sealed submission and its signature (O-23, SCR-004). The question to settle first: is the Directory's row enough for a test install, or are grants needed? | **next: nobody can send before it** |
-| **c** | An owner gives an existing account a further address, in either domain; `Address/get`; `disabled` and the removal of a domain without addresses | Which addresses an administrator may see (INV-11) | wanted if one person uses both domains |
+| **c** | An owner gives an existing account a further address, in either domain; an address for several members; `Address/get`; `disabled` and the removal of a domain without addresses | Which addresses an administrator may see (INV-11) | wanted if one person uses both domains |
 | **d** | A member's own aliases: make and revive | **The CEO:** it would be a sixth case of a member's own write to `system.db`. ADR-013 (proposed) or a smaller rule | no |
 | **e** | Offboarding: a successor, an auto-reply, what the edge hears | c; SCR-004's frames for a stop | no |
-| **f** | The receive path of B5.1, for which `scr/README.md` reserved the number | X-43, X-44, X-53, X-61, X-62; O5 | only what O5 finds |
+| **f** | The receive path of B5.1, for which `scr/README.md` reserved the number | X-43, X-44, X-53, X-61, X-62; O6 | only what O6 finds |
 | **g** | Before real mail: the Directory's life, a new `dir_key`, catch-all and sender filters | The CEO on P8 and the catch-all; ADR-013; SCR-004 | before real mail, not before the test |
 
 `b` and `c` do not depend on each other.

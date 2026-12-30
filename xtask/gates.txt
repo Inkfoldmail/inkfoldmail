@@ -19,5 +19,6 @@ live fuzz-smoke: cargo fuzz run, 28 s each: inkfold-smtp-codec/smtp_command inkf
 live mutation-tests: cargo mutants, 85%: inkfold-smtp-codec inkfold-jmap inkfold-admin-api
 live codeowners-paths: cargo xtask codeowners-paths
 live test-deletion: cargo xtask test-deletion
+live test-install-guard: cargo xtask test-install-guard
 pending sbom (T45)
 live reproducible-builds: cargo xtask reproducible-builds

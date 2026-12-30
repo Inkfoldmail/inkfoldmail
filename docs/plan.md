@@ -26,8 +26,8 @@ card's own branch and arrives here when that card merges.
 | [T01](../plan/tasks/T01.md) | workspace skeleton, CI and xtask | `03-t01-skeleton` | 2 | merged (2) |
 | [T01b](../plan/tasks/T01b.md) | three pending gates, and the follow-ups from the review of T01 | `06-t01b-gates` | 12 | merged (12) |
 | [T01c](../plan/tasks/T01.md) | the fuzz gate in a job of its own | `108-t01c-fuzz-job` | 78 | merged (78) |
-| [T01g](../plan/tasks/T01.md) | four programs that start nothing say so and fail | `224-t01g` | 179 | open (179) |
-| [T01h](../plan/tasks/T01.md) | the guard on the feature `test-install`: the compile error, the marker, a gate | none | none | released, not started |
+| [T01g](../plan/tasks/T01.md) | four programs that start nothing say so and fail | `224-t01g` | 179 | merged (179) |
+| [T01h](../plan/tasks/T01.md) | the guard on the feature `test-install`: the compile error, the marker, a gate | `225-t01h` | 181 | open (181) |
 | [T01h2](../plan/tasks/T01.md) | the release build refuses a test build and searches every program for the marker | none | none | waits for T01h; before T13d1, T22d3b, T20d1 and T31a1 |
 | [T01h3](../plan/tasks/T01.md) | the same search in every image (outline) | none | none | waits for T01h2; merges with the first card that builds an image (T45b or T45c) |
 | [T02a](../plan/tasks/T02.md) | the strict JSON reader and the seven error names | `23-t02a-strict-json` | 19 | merged (19) |

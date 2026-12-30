@@ -178,10 +178,6 @@ jobs:
             /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
 
-      - name: Faults (temporary, card T28b)
-        shell: bash
-        run: bash crates/edge-keyd/faults.sh
-
       - name: Run the socket of edge-spool with real UIDs
         shell: bash
         run: |

@@ -51,6 +51,9 @@ allow inkfold-evp postcard
 allow inkfold-evp serde
 # SCR-064, decision 4: the codec wipes the copies that it makes (card T22d2).
 allow inkfold-evp zeroize
+# SCR-083: the pins of the link (card T15b1), behind the feature `tls`. This file does not see features: a test in
+# xtask/src/repository.rs holds that only edge-spool and vault-core turn it on.
+allow inkfold-evp rustls
 # Card T15a, for its tests.
 dev-allow inkfold-evp proptest
 # B4 says "core only", so nothing but this (task card T08).
@@ -88,6 +91,9 @@ allow inkfold-tenancy rusqlite
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
+# Card T32b1: only the start of vault-core migrates an account database or asks for its version.
+names inkfold-tenancy migrate_account vault-core
+names inkfold-tenancy account_version vault-core
 # B4 has axum here too. SCR-060 takes it out: vault-core owns every path (card T18b1).
 allow inkfold-jmap inkfold-store inkfold-tenancy
 # SCR-037, part 1: the strict JSON of a request (card T18a2).
@@ -113,6 +119,9 @@ allow inkfold-devca rcgen p256
 # B4 says "hickory", which is a family of crates; this is the member B4 names for inkfold-authcheck.
 allow inkfold-mta hickory-resolver rustls
 allow inkfold-pushsvc hyper p256
+# Card T26a: a handle is wiped when dropped and compared in constant time; proptest for the tests.
+allow inkfold-pushsvc zeroize subtle
+dev-allow inkfold-pushsvc proptest
 allow inkfold-config ed25519-dalek
 allow inkfold-audit sha2
 allow inkfold-obs tracing
@@ -147,6 +156,8 @@ dev-allow vault-auth opaque-ke sha2
 allow vault-core hyper inkfold-obs sha2 tokio
 # Card T20c3: the text forms of an account id and a blob id.
 allow vault-core inkfold-wire
+# Card T20b, for its tests.
+dev-allow vault-core proptest
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json

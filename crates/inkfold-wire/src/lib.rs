@@ -2,8 +2,8 @@
 //! Strict JSON, the error names and the text forms of the JMAP API (spec B4, B5.6), and the [`RoutingRecord`]
 //! of B5.2; the envelope of a request and a response, and what the JMAP methods have in common (SCR-060,
 //! SCR-061), with the objects of `Mailbox`, `EncryptedEmail`, `Thread`, `EmailSubmission`, `Key`, `Quota`,
-//! `Device`, `PushSubscription`, `Alias` and `KeyLookup`. Those of the administration (SCR-073) are
-//! `Account…`, `Audit…` and `Domain…`.
+//! `Device`, `PushSubscription`, `Alias` and `KeyLookup`; and the messages of the WebSocket. The objects of the
+//! administration (SCR-073) are `Account…`, `Audit…` and `Domain…`.
 //!
 //! An object in an answer is called `…Object`, because the [`Mailbox`] of this crate is that of the routing
 //! record. A type cannot say which members were asked for: whoever answers a `/get` gives exactly those.
@@ -118,6 +118,7 @@ mod objects;
 mod problem;
 mod routing;
 mod session;
+mod socket;
 mod text;
 
 pub use bytes::{Bytes, BytesBetween, FixedBytes};
@@ -157,3 +158,4 @@ pub use session::{
     Account, AccountCapabilities, Capabilities, CoreCapability, Empty, Session,
     SubmissionCapability, WebSocketCapability,
 };
+pub use socket::{ClientMessage, PushDisable, PushEnable, StateChange};

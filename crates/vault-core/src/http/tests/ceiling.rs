@@ -142,8 +142,13 @@ impl Vault {
         }
         let one_byte = announced(of("one-more", api()), 1);
         let closes = unavailable().with("connection", "close");
-        let reply = self.ask_bytes(&one_byte).await;
-        assert_eq!(reply, closes, "expected {bytes} bytes free, saw more");
+        // With room for it the vault would wait 30 s for that byte.
+        let reply = timeout(WAIT, self.ask_bytes(&one_byte)).await;
+        assert_eq!(
+            reply.ok(),
+            Some(closes),
+            "expected {bytes} bytes free, saw more"
+        );
     }
 
     /// Goes on only when the account has its four places, and nothing is taken of the smallest ceiling.
@@ -934,7 +939,7 @@ fn the_bytes_of_an_answer_are_written_from_where_the_work_has_put_them() {
             let limits = limits(ONE_REQUEST, SHORT);
             tokio::spawn(listen(
                 Spying(bound, vectored, Arc::clone(&seen)),
-                Settings::new(String::new(), limits).unwrap(),
+                Settings::new(base(), limits).unwrap(),
                 Arc::clone(&world),
                 Arc::clone(&world),
                 Arc::clone(&world),

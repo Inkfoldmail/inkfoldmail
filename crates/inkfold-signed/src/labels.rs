@@ -13,7 +13,8 @@
 pub struct Label(&'static str);
 
 impl Label {
-    pub(crate) fn as_bytes(self) -> &'static [u8] {
+    #[must_use]
+    pub fn as_bytes(self) -> &'static [u8] {
         self.0.as_bytes()
     }
 }

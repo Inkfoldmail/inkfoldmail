@@ -4,7 +4,7 @@ use inkfold_wire::{
     Answer, Arguments, Budget, Call, Error, MethodError, MethodErrorType, Request, Response, read,
 };
 
-use crate::method::Method;
+use crate::method::{ADMIN, Method};
 
 #[cfg(test)]
 mod tests;
@@ -15,6 +15,9 @@ pub(crate) const MAX_CALLS: usize = 16;
 pub(crate) const MAX_OBJECTS: usize = 256;
 /// Once the answers of a request have more bytes than this, no later call is run (SCR-060, decision 2).
 const MAX_ANSWERED: usize = 8_388_608;
+
+/// The `accountId` of an administration call (SCR-073, change 2).
+const INSTALL: &str = "install";
 
 /// The roles of B5.10, the lowest first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -82,7 +85,7 @@ pub enum DeviceStanding {
 ///
 /// The account id and the role come from the checked token only, after the second step, and never from the
 /// request. Whoever builds a `Caller` must never give `""` or `"install"` as its account: the door has no rule
-/// for them, and would let a call that names the same id through.
+/// against them, and would let a call that names the same id through.
 // No `Debug`: the account id must not reach a log (INV-7).
 #[derive(Clone, Copy)]
 pub struct Caller<'a> {
@@ -110,6 +113,44 @@ impl<'a> AllowedCall<'a> {
     }
 }
 
+/// A call to `"install"` for the administration methods. Only the door makes one, for a registered device.
+///
+/// **Nothing about the role or the number of objects is judged yet:** [`Handlers::administer`] does that. It is
+/// no [`AllowedCall`], so it opens no account's data.
+// No `Debug`: the account id must not reach a log (INV-7).
+pub struct AdminCall<'a> {
+    name: &'a str,
+    account: &'a str,
+    role: Role,
+    objects: usize,
+}
+
+impl<'a> AdminCall<'a> {
+    /// A name for which [`Handlers::administers`] said yes.
+    #[must_use]
+    pub fn name(&self) -> &'a str {
+        self.name
+    }
+
+    /// The account of the caller, from the [`Caller`] and never from the arguments.
+    #[must_use]
+    pub fn account(&self) -> &'a str {
+        self.account
+    }
+
+    /// The role of the caller, from the [`Caller`].
+    #[must_use]
+    pub fn role(&self) -> Role {
+        self.role
+    }
+
+    /// How many objects the call names, as the door counts them. It can be more than 256.
+    #[must_use]
+    pub fn objects(&self) -> usize {
+        self.objects
+    }
+}
+
 /// What runs the calls that the door lets through.
 pub trait Handlers {
     /// Runs one call. The arguments are strict JSON and nothing more: their type is still to be asked for, with
@@ -125,6 +166,27 @@ pub trait Handlers {
         call: AllowedCall<'_>,
         arguments: Arguments,
     ) -> Result<Answer, MethodErrorType>;
+
+    /// Whether `name` is an administration method. It decides only for a call with `accountId` `"install"` and
+    /// the admin capability in `using`. After a no the call is judged like any other.
+    #[must_use]
+    fn administers(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// Judges and runs one administration call: the role first (`forbidden`), then more than 256 objects
+    /// (`requestTooLarge`), then the arguments (SCR-061, 1.7). The door has judged neither of the first two.
+    ///
+    /// # Errors
+    ///
+    /// As for [`Handlers::handle`].
+    fn administer(
+        &mut self,
+        _call: AdminCall<'_>,
+        _arguments: Arguments,
+    ) -> Result<Answer, MethodErrorType> {
+        Err(MethodErrorType::UnknownMethod)
+    }
 }
 
 /// Why a whole request was refused. No call of it ran. It carries nothing of the input (INV-7).
@@ -233,8 +295,22 @@ fn run<H: Handlers>(
     arguments: Arguments,
     handlers: &mut H,
 ) -> Result<Answer, MethodErrorType> {
-    let allowed = judge(TABLE, caller, using, name, arguments.text("accountId"))?;
-    if objects(name, &arguments) > MAX_OBJECTS {
+    let account = arguments.text("accountId");
+    let objects = objects(name, &arguments);
+    if account == Some(INSTALL)
+        && using.iter().any(|asked| asked == ADMIN)
+        && handlers.administers(name)
+    {
+        let call = AdminCall {
+            name,
+            account: caller.account,
+            role: caller.role,
+            objects,
+        };
+        return handlers.administer(call, arguments);
+    }
+    let allowed = judge(TABLE, caller, using, name, account)?;
+    if objects > MAX_OBJECTS {
         return Err(MethodErrorType::RequestTooLarge);
     }
     if allowed.method.is_deferred() {

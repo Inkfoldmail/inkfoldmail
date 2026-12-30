@@ -1,11 +1,11 @@
 # SCR-072: `system.db` version 2, orders between databases, the audit chain, and migrations across databases
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check.** In force: changes 1 to 5, and change 6 for `system.db`. **Not accepted: change 6 for account databases, and change 7. They are asked of the CEO (question A), not answered.** Change 3 has the CEO's yes (question C, 2026-12-29). Not reviewed by a cryptographer
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check.** In force: changes 1 to 7. **Change 6 for account databases, and change 7 (question A), are accepted: the CEO's answer of 2026-12-29** (the row "The vault may open every mailbox database before it starts serving" in `docs/company/decisions.md`). The start reads no mail. No card is released by it. Change 3 has the CEO's yes (question C, 2026-12-29). Not reviewed by a cryptographer
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
-- Spec sections changed: B5.5 (values beside the SQL, rules 2 and 3, "Migrations"), B5.9 (the bytes of an entry), B3.2 (step 3), B1.3 (the start), B10.1 (only with the yes on A), `spec/system.sql` (version 2) and its line in `contracts.lock`
-- Protected parts touched: none in B0.9. **INV-11 is touched by change 7, and `CLAUDE.md` by change 3; both are the CEO's**
-- Human review needed: the CEO for question A (change 7, and change 6 for account databases); change 3 has the CEO's yes. SHA-256 is used as B5.9 has it. **Not reviewed by a cryptographer**
+- Spec sections changed: B5.5 (values beside the SQL, rules 2 and 3, "Migrations"), B5.9 (the bytes of an entry), B3.2 (step 3), B1.3 (the start), B10.1 (change 7), `spec/system.sql` (version 2) and its line in `contracts.lock`
+- Protected parts touched: none in B0.9. **INV-11 is touched by change 7, and `CLAUDE.md` by change 3; both have the CEO's yes of 2026-12-29**
+- Human review needed: the CEO for question A (change 7, and change 6 for account databases) and for change 3: both answered yes on 2026-12-29. SHA-256 is used as B5.9 has it. **Not reviewed by a cryptographer**
 - Sources: B3.1, B3.2, B5.5, B5.9, B5.10; T32 OP-6 to OP-17; T27b, "What waits: the audit record"; SCR-037 part 1, 038 (decisions 1, 2, 6), 061 (sections 6 and 12), 063 (all accepted). ADR-007, 013 and 019 are **Proposed** and are followed nowhere as authority. Texts read at `783eb9e`
 
 *Observed*: read in the named file. *Run*: tried by a throwaway script in SQLite 3.50.4 (our build has 3.55.0). *Judgment*, *worked out*, *recalled*: what they say.
@@ -81,7 +81,7 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 - **Question C, decided by the CEO on 2026-12-29.** The CTO asked: "may a member's own actions (stop an alias, block a device, set up a first device, approve another, recover) write to the server's shared database? I recommend yes." The CEO's answer to this and to another question, whole: "stay signed in like gmail, and yes to the shared database". The first half answers the other question, which is about the web page.
   - *What it covers:* these five actions of a member, and no sixth. "Block a device" is `Device/revoke` of an own device; the "shared database" is `system.db`. This change builds the first two. The other three are SCR-070's and SCR-071's (both proposed), which say what they write.
   - *What is the CTO's and not the CEO's words:* that the writes go through narrow, named functions that only `vault-core` makes, and reach the member's own account only.
-  - *What it does not touch:* questions A (change 7) and B (SCR-073, change 5): asked, not answered.
+  - *What it does not touch:* questions A (change 7) and B (SCR-073, change 5). They were asked apart and have an answer of their own, of the same day.
 - **A device that is not in `device_index`** is one whose link stopped before its last step. `vault-core` asks the store for the account's device ids, under the lock for that account (SCR-071, decision 5), and gives them to the call. An id that neither place has is not found.
 - **The last device.** SCR-061, section 10, refuses a revocation that leaves no device. **The web device does not count** (SCR-071): what has to be left is a device that is not revoked and is not the web device. `vault-core` gives its id, from `web_access.web_device` (SCR-082, proposed); before SCR-082 is built there is none. The question and the write are one transaction, which also reads again that the calling device is not revoked (INV-4). So two devices that revoke each other at the same moment leave one.
 
@@ -110,9 +110,9 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 > | 2 | `accountReactivated` | none |
 > | 3 | `roleChanged` | the new role: `01` member, `02` admin, `03` owner |
 > | 4 | `quotaChanged` | the new limit, 8 bytes |
-> | 5 | `deviceRevoked` | the device, 16 bytes. Written only with a yes on question B |
+> | 5 | `deviceRevoked` | the device, 16 bytes |
 > | 6 | `reuseRevoked` | the device, 16 bytes; no actor |
-> | 7 | `offboardingStarted` | none. Written only with a yes on question B |
+> | 7 | `offboardingStarted` | none |
 > | 8 | `inviteMade` | reserved for SCR-070 (proposed): the role, 1 byte, as in 3; no actor for the first owner's invite |
 > | 9 | `inviteWithdrawn` | reserved for SCR-070 (proposed): none |
 >
@@ -146,7 +146,7 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 >
 > If an account file cannot be read and something is to be migrated, or if a copy fails its check, the start stops, and the error names the account by its id. No other output of the start names one: an unreadable file that stops nothing is only counted.
 
-- **That one id waits for question A too.** Question A says "giving out numbers only". *The CTO's reading, not the CEO's words:* numbers only, and besides them the id of the account in the error that stops the start, because a person has to find that file. It is not accepted before the CEO's answer, like the rest of this change for account databases.
+- **That one id is the CTO's reading of question A, not the CEO's words.** The question as he answered it (change 7) speaks neither of "numbers only" nor of an id. The reading: numbers only, and besides them the id of the account in the error that stops the start, because a person has to find that file.
 - **B3.2, step 3, becomes:** "Vault: `vault-core` checks, copies and migrates `system.db` and the account databases, and shows it in `/healthz`; `vault-auth` does so for `auth.db` → `vault-auth` → `vault-core` listens. No account is served until it has been migrated."
 - **B1.3 becomes:** "Start-up < 5 s if nothing is to be migrated. The start opens every account database once to read its version, and closes it; after that, databases are opened lazily." Whether 250 files fit is not measured (T32b2).
 - **Why opening must not migrate.** *Observed:* `SystemDb::open` on `main` runs the migrations itself. With a version 2 it would change `system.db` before any copy exists, in whichever process opens it, and the set would hold a new `system.db` beside old account files. Card T32c2 changes it. The sequence reads the version and the accounts of an old `system.db` by itself; the columns it needs, `uuid` and `state`, are those of version 1.
@@ -164,11 +164,12 @@ CREATE TABLE submission_key(seq INTEGER PRIMARY KEY, signed BLOB NOT NULL);
 - **Blobs are not copied.** What `rollback` does with blobs that came later is T30's.
 - **Space:** the copies need about as much room as the databases. Too little: the start stops before step 5, and nothing was changed. `.partial` stays until the next start deletes it.
 
-### Change 7 (question A: asked of the CEO, not answered): INV-11, maintenance at the start
+### Change 7 (question A, accepted: the CEO's answer of 2026-12-29): INV-11, maintenance at the start
 
 - **Now:** the CEO's exception covers "four calls of `inkfold-store` that take no user", and the pool (`docs/company/decisions.md`, 2026-12-29). SCR-038: "A fifth call without a user needs a new answer."
-- **Proposed,** in B10.1 after that exception: "Before it serves anybody, `vault-core` may open every account database to read its version, copy it and migrate it. These calls return numbers and never a row. One exception: the error that stops the start names, by its id, the account whose file cannot be read or whose copy fails its check." The exception is the CTO's reading of question A (change 6), and waits for the answer with the rest.
-- **Nothing that rests on A is built before the answer.** That is T32b2 and its wiring. T32b1 and the change of `SystemDb::open` do not rest on it: they open no account.
+- **Proposed,** in B10.1 after that exception: "Before it serves anybody, `vault-core` may open every account database to read its version, copy it and migrate it. These calls return numbers and never a row. One exception: the error that stops the start names, by its id, the account whose file cannot be read or whose copy fails its check." The exception is the CTO's reading of question A (change 6).
+- **Question A, decided by the CEO on 2026-12-29.** The CTO asked: "May the vault open every mailbox database before it starts serving? I recommend yes." The CEO's answer, whole, to this and two other questions: "yes to all three questions". *The CTO's reading, not the CEO's words:* the start may open, check, copy and migrate every account database with no user behind it. **It reads no mail for anyone.**
+- **What rests on A** is T32b2 and its wiring. It waits for pull request 155 (the account-data rule in `CLAUDE.md`). T32b1 and the change of `SystemDb::open` do not rest on it: they open no account.
 - *What A covers:* every start, and not only an upgrade, since step 2 opens each file to read its version. *What it does not cover:* another program. So `doctor` opens no account file for this, and the error of the start names the account instead.
 
 ## Tests that the build cards must carry

@@ -170,3 +170,23 @@ fn a_name() {
     }
     assert_eq!(domain("Home.EXAMPLE").as_str(), "home.example");
 }
+
+#[test]
+fn the_vault_form_takes_one_absolute_directory_and_nothing_else() {
+    let words = |line: &str| parse(line.split(' ').map(Into::into));
+    let Ok(Command::Vault(data)) = words("doctor --data /data") else {
+        panic!("refused");
+    };
+    assert_eq!(data, std::path::Path::new("/data"));
+    for line in [
+        "doctor --data",
+        "doctor --data data",
+        "doctor --data ",
+        "doctor --data /data --data /data",
+        "doctor --data /data --domain home.example",
+        "doctor --date /data",
+        "init --data /data",
+    ] {
+        assert!(is_wrong(line), "{line}");
+    }
+}

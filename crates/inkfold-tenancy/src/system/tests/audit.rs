@@ -2,7 +2,8 @@
 
 use inkfold_audit::Head;
 
-use super::super::audit::append;
+use super::super::audit::{append, repeated};
+use super::super::budget::Budget;
 use super::*;
 
 pub fn entries(db: &SystemDb) -> i64 {
@@ -192,19 +193,31 @@ fn a_changed_missing_or_exchanged_row_is_found() {
 /// An entry that no call writes, in a chain whose hashes are right.
 #[test]
 fn an_entry_of_another_form_is_found() {
-    let ids = [[0; 16], ANNA.0].concat();
-    let entry = |form: u8, number: u8, acted: u8, length: u8, detail: &[u8]| {
+    let by = |actor: [u8; 16], form: u8, number: u8, acted: u8, length: u8, detail: &[u8]| {
         [
             &[form],
             &[0; 8][..],
             &[number, acted],
-            &ids,
+            &actor,
+            &ANNA.0,
             &[length],
             detail,
         ]
         .concat()
     };
+    let entry = |form, number, acted, length, detail: &[u8]| {
+        by([0; 16], form, number, acted, length, detail)
+    };
     for (entry, action, good) in [
+        // Without an actor its 16 bytes are zero.
+        (by(BEN.0, 1, 1, 1, 0, &[]), "accountSuspended", true),
+        (by(BEN.0, 1, 1, 0, 0, &[]), "accountSuspended", false),
+        // The length is that of the detail, also where the detail alone would do.
+        (entry(1, 3, 0, 0, &[3]), "roleChanged", false),
+        (entry(1, 3, 0, 2, &[3]), "roleChanged", false),
+        // SCR-072, change 5: number 6 has no actor.
+        (entry(1, 6, 0, 16, &[1; 16]), "reuseRevoked", true),
+        (by(BEN.0, 1, 6, 1, 16, &[1; 16]), "reuseRevoked", false),
         (entry(1, 1, 0, 0, &[]), "accountSuspended", true),
         (entry(2, 1, 0, 0, &[]), "accountSuspended", false),
         (entry(1, 1, 2, 0, &[]), "accountSuspended", false),
@@ -225,10 +238,12 @@ fn an_entry_of_another_form_is_found() {
             hash: start,
         };
         let next = head.next(&entry).unwrap();
+        // The columns agree with the entry, so only its form can be at fault.
+        let actor = (entry.get(10) == Some(&1)).then(|| entry[11..27].to_vec());
         lock(&db.writer)
             .execute(
-                "INSERT INTO audit VALUES(1, ?1, NULL, ?2, ?3, ?4, ?5)",
-                (start, action, ANNA.0, &entry, next.hash),
+                "INSERT INTO audit VALUES(1, ?1, ?6, ?2, ?3, ?4, ?5)",
+                (start, action, ANNA.0, &entry, next.hash, actor),
             )
             .unwrap();
         let expected = if good {
@@ -238,6 +253,19 @@ fn an_entry_of_another_form_is_found() {
         };
         assert_eq!(db.check_chain(), Ok(expected), "{entry:?}");
     }
+}
+
+#[test]
+fn inv_5_an_entry_longer_than_the_budget_is_not_read() {
+    let entry = [&[1], &[0; 8][..], &[1, 0], &[0; 16], &ANNA.0, &[0]].concat();
+    assert_eq!(entry.len(), 44);
+    let mut budget = Budget::new(43);
+    assert!(repeated(&entry, &mut budget).is_none());
+    // A refused charge takes nothing, and one that fits is taken.
+    assert!(budget.charge(43).is_some() && budget.charge(1).is_none());
+    let mut budget = Budget::new(45);
+    assert!(repeated(&entry, &mut budget).is_some());
+    assert!(budget.charge(2).is_none() && budget.charge(1).is_some());
 }
 
 /// The limit of the chain, and no fault: whoever holds the file can write a whole one.

@@ -49,6 +49,49 @@ fn an_older_file_with_a_log_is_refused_and_the_log_stays() {
     assert_eq!(dump(&conn, "device_index").len(), 3);
 }
 
+/// As above for a newer version, a log of versions with a hole, and the database of another program.
+#[test]
+fn any_refused_file_keeps_its_bytes_and_those_of_its_log() {
+    for (sql, expected) in [
+        (
+            "INSERT INTO migration VALUES('system',3,5)",
+            Error::DatabaseNewer,
+        ),
+        ("DELETE FROM migration WHERE version=1", Error::MigrationLog),
+        ("UPDATE migration SET db='auth'", Error::NoDatabase),
+    ] {
+        let dir = Dir::new();
+        let db = dir.with_devices();
+        damage(&db, sql);
+        let killed = Dir::new();
+        for end in ["", "-wal"] {
+            let name = format!("system.db{end}");
+            fs::copy(dir.0.join(&name), killed.0.join(&name)).unwrap();
+        }
+        let before = contents(&killed);
+        assert!(log_length(&killed) > 0);
+        for _ in 0..2 {
+            let refused = SystemDb::open(&killed.file()).err();
+            assert_eq!(refused, Some(SystemError::Database(expected)));
+            let mut after = contents(&killed);
+            // The index of the log is made anew from it.
+            after.retain(|(path, _)| !path.ends_with("system.db-shm"));
+            assert!(after == before, "{sql}");
+        }
+    }
+}
+
+#[test]
+fn an_accepted_file_is_closed_without_a_log() {
+    let dir = Dir::new();
+    drop(dir.with_devices());
+    let db = SystemDb::open(&dir.file()).unwrap();
+    assert_eq!(revoke(&db, ANNAS), Revoked::Now);
+    assert!(log_length(&dir) > 0);
+    drop(db);
+    assert_eq!(log_length(&dir), 0);
+}
+
 #[test]
 fn migrating_an_older_file_keeps_every_row_and_running_it_again_changes_nothing() {
     let dir = Dir::new();

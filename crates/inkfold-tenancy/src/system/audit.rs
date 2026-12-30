@@ -4,6 +4,7 @@ use inkfold_audit::{Head, StoredLink};
 use rusqlite::types::ValueRef;
 use rusqlite::{OptionalExtension, Transaction, params};
 
+use super::budget::Budget;
 use super::{AccountId, DeviceId, QuotaLimit, Role, SystemDb, SystemError, lock};
 
 /// Before the first entry, which has `seq` 1 and 32 zero bytes as its `prev_hash`.
@@ -11,6 +12,9 @@ const START: Head = Head {
     seq: 0,
     hash: [0; 32],
 };
+
+/// The longest entry that the layout allows: 44 bytes and a detail of 255.
+const LONGEST: usize = 299;
 
 /// What [`SystemDb::check_chain`] found.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -145,7 +149,7 @@ impl SystemDb {
                     entry,
                     hash: blob(row.get_ref(6).ok()?)?,
                 };
-                (Some(columns) == repeated(entry)).then_some(())?;
+                (Some(columns) == repeated(entry, &mut Budget::new(LONGEST))).then_some(())?;
                 head.check(&link).ok()
             })();
             let Some(next) = next else {
@@ -157,8 +161,10 @@ impl SystemDb {
     }
 }
 
-/// The columns `actor`, `action` and `target` that belong to an entry. None if it has not the form of one.
-fn repeated(entry: &[u8]) -> Option<[ValueRef<'_>; 3]> {
+/// The columns `actor`, `action` and `target` that belong to an entry. None if it has not the form of one, or is
+/// longer than the budget.
+pub(super) fn repeated<'a>(entry: &'a [u8], budget: &mut Budget) -> Option<[ValueRef<'a>; 3]> {
+    budget.charge(entry.len())?;
     let (&[1, _, _, _, _, _, _, _, _, number, acted], rest) = entry.split_first_chunk()? else {
         return None;
     };
@@ -167,7 +173,8 @@ fn repeated(entry: &[u8]) -> Option<[ValueRef<'_>; 3]> {
     let (&length, detail) = rest.split_first()?;
     let actor = match acted {
         0 if *actor == [0; 16] => ValueRef::Null,
-        1 => ValueRef::Blob(actor),
+        // Nobody but the vault finds a reused token (SCR-072, change 5).
+        1 if number != 6 => ValueRef::Blob(actor),
         _ => return None,
     };
     if usize::from(length) != detail.len() {

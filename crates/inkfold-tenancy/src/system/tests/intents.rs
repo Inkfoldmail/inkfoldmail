@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
+use super::super::budget::Budget;
 use super::super::intent::Held;
 use super::*;
 
@@ -282,6 +283,97 @@ fn a_damaged_intent_is_counted_never_applied_and_stops_its_account() {
         let annas = if stops { "pending" } else { "applied" };
         assert_eq!(states(&db), ["pending", annas, "applied"], "{kind}");
         assert_eq!(db.damaged(), Ok(Damaged { ids: 0, intents: 1 }), "{kind}");
+    }
+}
+
+/// Damage is damage in every state, not only while the row waits.
+#[test]
+fn a_damaged_intent_is_counted_also_when_it_has_ended() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    for (count, state) in (1..).zip(["pending", "applied", "failed"]) {
+        lock(&db.writer)
+            .execute(
+                "INSERT INTO intent(kind, account_uuid, payload, state) VALUES('other', ?1, x'', ?2)",
+                (ANNA.0, state),
+            )
+            .unwrap();
+        let expected = Damaged {
+            ids: 0,
+            intents: count,
+        };
+        assert_eq!(db.damaged(), Ok(expected), "{state}");
+    }
+}
+
+#[test]
+fn inv_5_a_payload_longer_than_the_budget_is_not_read() {
+    let kill = |budget: &mut Budget| {
+        let kind = ValueRef::Text(b"aliasKill");
+        Order::decode(kind, ValueRef::Blob(&ALIAS), budget)
+    };
+    let mut budget = Budget::new(31);
+    assert!(kill(&mut budget).is_none());
+    assert!(budget.charge(31).is_some());
+    let mut budget = Budget::new(33);
+    assert!(kill(&mut budget) == Some(Order::AliasKill(ALIAS)));
+    assert!(budget.charge(2).is_none() && budget.charge(1).is_some());
+}
+
+/// The last guard for what the holds cannot see: a second connection, or a change from outside.
+#[test]
+fn an_intent_that_is_not_pending_any_more_cannot_be_ended_again() {
+    for state in ["applied", "failed"] {
+        for answer in [Applied::Done, Applied::Refused] {
+            let dir = Dir::new();
+            let db = dir.with_devices();
+            let held = order(&db, ANNA, limit(7), &mut || {});
+            lock(&db.writer)
+                .execute("UPDATE intent SET state=?1", [state])
+                .unwrap();
+            let before = rows(&db);
+            let ended = held.end(8, answer, &mut || {});
+            assert_eq!(ended, Err(SystemError::DamagedRow), "{state}");
+            assert_eq!(states(&db), [state]);
+            assert_eq!(rows(&db), before);
+            assert_eq!(audit::entries(&db), 0);
+        }
+    }
+}
+
+/// An insert that is rolled back gives its id to the next one.
+#[test]
+fn a_hold_kept_over_a_rolled_back_order_ends_no_other_order() {
+    for (account, next) in [
+        (BEN, limit(7)),
+        (ANNA, limit(9)),
+        (ANNA, Order::AliasKill(ALIAS)),
+    ] {
+        let dir = Dir::new();
+        let db = dir.with_devices();
+        with_alias(&db);
+        let kept = {
+            let mut writer = lock(&db.writer);
+            let transaction = writer.transaction().unwrap();
+            // Kept without a commit, against what `write_intent` says.
+            db.write_intent(&transaction, ANNA, limit(7)).unwrap()
+        };
+        leave(&db, account, next);
+        let before = rows(&db);
+        let ended = kept.end(8, Applied::Done, &mut || {});
+        assert_eq!(ended, Err(SystemError::DamagedRow));
+        assert_eq!(states(&db), ["pending"]);
+        assert_eq!((rows(&db), audit::entries(&db)), (before, 0));
+        // The other order is still there for the replay.
+        let mut asked = 0;
+        db.run_intents(8, |of, what| {
+            assert!(of == account && *what == next);
+            asked += 1;
+            Applied::Done
+        })
+        .unwrap();
+        assert_eq!(asked, 1);
+        assert_eq!(states(&db), ["applied"]);
     }
 }
 

@@ -6,6 +6,7 @@ use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, TransactionBehavior};
 
 use super::audit::{self, Action};
+use super::budget::Budget;
 use super::{AccountId, SystemDb, SystemError, account, lock};
 
 /// A limit of an account in bytes, 0 to 2^53 - 1.
@@ -34,11 +35,10 @@ pub enum Order {
     AliasKill([u8; 32]),
 }
 
+/// The longest payload of the two kinds, which is that of `aliasKill`.
+const LONGEST: usize = 32;
+
 impl Order {
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "orders are given by cards T32c3 and T32c4")
-    )]
     fn encode(self) -> (&'static str, Vec<u8>) {
         match self {
             Self::QuotaLimit {
@@ -49,19 +49,26 @@ impl Order {
         }
     }
 
-    /// None if the kind is unknown or the payload is not one of that kind: a damaged row.
-    fn decode(kind: ValueRef<'_>, payload: ValueRef<'_>) -> Option<Self> {
-        match (kind, payload) {
-            (ValueRef::Text(b"quotaLimit"), ValueRef::Blob(payload)) => {
+    /// None if the kind is unknown or the payload is not one of that kind, or is longer than the budget: a
+    /// damaged row.
+    pub(super) fn decode(
+        kind: ValueRef<'_>,
+        payload: ValueRef<'_>,
+        budget: &mut Budget,
+    ) -> Option<Self> {
+        let ValueRef::Blob(payload) = payload else {
+            return None;
+        };
+        budget.charge(payload.len())?;
+        match kind {
+            ValueRef::Text(b"quotaLimit") => {
                 let (limit, by) = payload.split_first_chunk()?;
                 Some(Self::QuotaLimit {
                     limit: QuotaLimit::new(i64::from_be_bytes(*limit))?,
                     by: AccountId(by.try_into().ok()?),
                 })
             }
-            (ValueRef::Text(b"aliasKill"), ValueRef::Blob(payload)) => {
-                Some(Self::AliasKill(payload.try_into().ok()?))
-            }
+            ValueRef::Text(b"aliasKill") => Some(Self::AliasKill(payload.try_into().ok()?)),
             _ => None,
         }
     }
@@ -127,6 +134,8 @@ impl Held<'_> {
     /// Ends the intent in one transaction with its change and gives back what became of it: an order of an account
     /// that is deleted by now is [`Applied::Refused`]. After an error the intent waits for the replay.
     ///
+    /// [`SystemError::DamagedRow`] if the row is not pending any more or not the order of this hold. Nothing changes.
+    ///
     /// `step` is called between the steps, for the crash test.
     pub(super) fn end(
         self,
@@ -141,9 +150,18 @@ impl Held<'_> {
         let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
         step();
         let done = answer == Applied::Done && alive(&transaction, self.account)?;
+        let (kind, payload) = self.order.encode();
+        // The whole order and not the id alone: the id of one that was rolled back goes to the next one.
         let marked = transaction.execute(
-            "UPDATE main.intent SET state=?2 WHERE id=?1 AND state='pending'",
-            (self.id, if done { "applied" } else { "failed" }),
+            "UPDATE main.intent SET state=?2 WHERE id=?1 AND state='pending' \
+             AND account_uuid=?3 AND kind=?4 AND payload=?5",
+            (
+                self.id,
+                if done { "applied" } else { "failed" },
+                self.account.0,
+                kind,
+                payload,
+            ),
         )?;
         if marked == 0 {
             return Err(SystemError::DamagedRow);
@@ -301,10 +319,11 @@ impl SystemDb {
 
 /// Columns 1 to 3 are the account, the kind and the payload. None if one of them is damaged.
 fn decode(row: &Row<'_>) -> rusqlite::Result<Option<(AccountId, Order)>> {
-    let order = Order::decode(row.get_ref(2)?, row.get_ref(3)?);
+    let order = Order::decode(row.get_ref(2)?, row.get_ref(3)?, &mut Budget::new(LONGEST));
     Ok(account(row.get_ref(1)?).ok().zip(order))
 }
 
+/// In every state: an ended row that is damaged is damage too.
 pub(super) fn count_damaged(conn: &Connection) -> Result<u32, SystemError> {
     let mut statement = conn.prepare("SELECT id, account_uuid, kind, payload FROM main.intent")?;
     let mut rows = statement.query([])?;

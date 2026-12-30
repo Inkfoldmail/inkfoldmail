@@ -19,6 +19,7 @@ use crate::open::{absolute, open_reader, remove};
 use crate::{Error, Migration, migrate};
 
 mod audit;
+mod budget;
 mod intent;
 mod submission_key;
 #[cfg(test)]
@@ -161,7 +162,8 @@ pub struct Damaged {
     /// Stored ids of devices and accounts that are no BLOB of 16 bytes.
     pub ids: u32,
     /// Intents with an unknown kind, a payload that is not one of their kind, or an account id that is no BLOB
-    /// of 16 bytes. They are never applied, and the later ones of the same account wait until a person acts.
+    /// of 16 bytes. Every such row counts, whatever its state: also one that has ended. None is ever applied, and
+    /// while one is pending, the later ones of its account wait until a person acts.
     pub intents: u32,
 }
 
@@ -188,6 +190,8 @@ impl SystemDb {
     /// [`crate::open_database`].
     pub fn open(path: &Path) -> Result<Self, SystemError> {
         let writer = crate::open_database(path)?;
+        // A refused file stays as it is: closing the last connection would move a log that a crash left into it.
+        writer.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
         // SQLite falls back to reading if it may not write, and reports nothing.
         if writer.is_readonly("main")? {
             return Err(SystemError::ReadOnly);
@@ -196,12 +200,11 @@ impl SystemDb {
             return Err(Error::NoDatabase.into());
         }
         if version(&writer)? < NEWEST {
-            // Closing the last connection would move a log that a crash left into the file.
-            writer.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, true)?;
             return Err(SystemError::NotMigrated);
         }
         check_writable(&writer)?;
         settle(&writer)?;
+        writer.set_db_config(DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE, false)?;
         Self::with_reader(writer, path)
     }
 

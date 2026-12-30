@@ -13,14 +13,14 @@ use crate::frames::IpcFrames;
 use crate::key::tests::{P256, signed_bytes};
 use crate::memory;
 use crate::serve::tests::{
-    Client, HASH, Reply, SCHEME, dkim_example, largest_dkim, read_answer, runtime, seal_key,
-    serve_all, settings,
+    Client, HASH, Reply, SCHEME, dkim_example, largest_dkim, link_key, read_answer, runtime,
+    seal_key, serve_all, settings, signs_link,
 };
 use crate::serve::{Audit, AuditFailed, Daemon, Entry};
-use crate::socket::tests::{FROM_OUT, FROM_SMTPD, Load, in_shell};
+use crate::socket::tests::{FROM_OUT, FROM_SMTPD, FROM_SPOOL, Load, in_shell};
 use crate::socket::{EDGE_KEYD, EDGE_OUT, EDGE_SMTPD, EDGE_SPOOL, bind};
 
-/// Owner and groups of the directories, then the UIDs of `edge-smtpd` and `edge-out`.
+/// Owner and groups of the directories, then the UIDs of `edge-smtpd`, `edge-out` and `edge-spool`.
 const IDS: &str = "T28B_IDS";
 /// The daemon locks its memory first.
 const LOCKS: &str = "T28B_LOCKS";
@@ -52,6 +52,8 @@ pub fn daemon(root: &Path) {
     settings.edge_out.uid = ids[5];
     settings.edge_smtpd.connections = FROM_SMTPD;
     settings.edge_out.connections = FROM_OUT;
+    settings.edge_spool.uid = ids[6];
+    settings.edge_spool.connections = FROM_SPOOL;
     // As many domains as a configuration may have (card T13d1).
     let domains = (0..7).map(|number| match number {
         0 => example_domain(DOMAIN),
@@ -59,7 +61,16 @@ pub fn daemon(root: &Path) {
     });
     let domains = Domains::new(domains.collect()).unwrap();
     let key = P256.load(7);
-    let daemon = Daemon::new(settings, key, seal_key(), domains, IpcFrames, NoAudit).unwrap();
+    let daemon = Daemon::new(
+        settings,
+        key,
+        link_key(),
+        seal_key(),
+        domains,
+        IpcFrames,
+        NoAudit,
+    )
+    .unwrap();
     let daemon = Arc::new(daemon);
     let mut places = PLACES;
     for (place, group) in places.iter_mut().zip(&ids[1..4]) {
@@ -81,16 +92,18 @@ pub fn daemon(root: &Path) {
 enum Mine {
     EdgeSmtpd,
     EdgeOut,
+    EdgeSpool,
 }
 
 fn command(place: &Place, mine: Mine) -> Command {
     let (uid, gid) = place.ids();
-    let (smtpd, out) = match mine {
-        Mine::EdgeSmtpd => (uid, uid + 1),
-        Mine::EdgeOut => (uid + 1, uid),
+    let (smtpd, out, spool) = match mine {
+        Mine::EdgeSmtpd => (uid, uid + 1, uid + 2),
+        Mine::EdgeOut => (uid + 1, uid, uid + 2),
+        Mine::EdgeSpool => (uid + 1, uid + 2, uid),
     };
     let mut command = place.program("the daemon");
-    let ids = format!("{uid} {gid} {gid} {gid} {smtpd} {out}");
+    let ids = format!("{uid} {gid} {gid} {gid} {smtpd} {out} {spool}");
     command.env(IDS, ids).stdout(Stdio::null());
     command
 }
@@ -175,6 +188,17 @@ fn a_confined_daemon_signs_for_dkim() {
     let mut client = Client::connect(&place.sockets()[1]);
     signs_dkim(&mut client, &dkim_example());
     signs_dkim(&mut client, &largest_dkim());
+    still_runs(&mut daemon);
+}
+
+/// The trace of card T13f is taken here (`T28B_TRACE=1`).
+#[test]
+fn a_confined_daemon_signs_for_the_link() {
+    let place = Place::new();
+    let mut daemon = start(&place, Mine::EdgeSpool);
+    let mut client = Client::connect(&place.sockets()[2]);
+    assert!(signs_link(&mut client, &[11; 32]));
+    assert!(signs_link(&mut client, &[11; 32]));
     still_runs(&mut daemon);
 }
 
@@ -270,7 +294,9 @@ fn inv_1_a_full_load_is_signed_and_new_memory_is_still_locked() {
     let place = Place::new();
     place.0.give_away();
     let mut wanted = place.program("the daemon");
-    let ids = format!("{EDGE_KEYD} {EDGE_SMTPD} {EDGE_OUT} {EDGE_SPOOL} {EDGE_SMTPD} {EDGE_OUT}");
+    let ids = format!(
+        "{EDGE_KEYD} {EDGE_SMTPD} {EDGE_OUT} {EDGE_SPOOL} {EDGE_SMTPD} {EDGE_OUT} {EDGE_SPOOL}"
+    );
     wanted.env(IDS, ids).env(LOCKS, "");
     let limit = format!("ulimit -l {}", memory::NEEDED / 1024);
     let mut command = in_shell(&limit, &wanted);

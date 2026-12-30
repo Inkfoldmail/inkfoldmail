@@ -427,6 +427,7 @@ fn inv_5_a_request_that_is_not_allowed_uses_up_no_dkim_limit() {
     let daemon = Daemon::new(
         settings,
         P256.load(7),
+        link_key(),
         seal_key(),
         example_keys(),
         IpcFrames,
@@ -475,6 +476,7 @@ fn inv_5_dkim_has_a_counter_of_its_own() {
         Daemon::new(
             settings,
             P256.load(7),
+            link_key(),
             seal_key(),
             example_keys(),
             IpcFrames,

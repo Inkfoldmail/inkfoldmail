@@ -23,13 +23,13 @@ use zeroize::Zeroizing;
 #[cfg(feature = "test-install")]
 use crate::dkim::Domain;
 use crate::dkim::Domains;
-use crate::key::TlsKey;
+use crate::key::{LinkKey, TlsKey};
 
 /// Every private key of a start but the seal key, which has no way in yet: SCR-074 has no item for it.
 pub struct Keys {
     pub port_25: TlsKey,
     /// Ed25519, and the key of the first certificate in `link.edge_certificates`.
-    pub link: TlsKey,
+    pub link: LinkKey,
     pub domains: Domains,
 }
 
@@ -132,7 +132,8 @@ pub fn unlock(input: File, dkim: &[Dkim], link: &Link) -> Result<Keys, Locked> {
     // Each copy has the right size at once and goes to the library, which wipes it.
     let load = |item: &[u8]| TlsKey::load(item.to_vec()).map_err(|_| Locked::KeyRefused);
     let port_25 = load(port_25)?;
-    let (link_key, link_public) = (load(link_key)?, certified(link_key, link)?);
+    let link_public = certified(link_key, link)?;
+    let link_key = LinkKey::load(link_key.to_vec()).map_err(|_| Locked::KeyRefused)?;
     let domain = |(entry, [ed25519, rsa]): (&Dkim, &[&[u8]; 2])| {
         Domain::load(
             entry.domain.as_str().to_owned(),

@@ -50,6 +50,15 @@ fn finds(id: u32, directory: &str, what: &str) {
     );
 }
 
+/// Another UID in the group of `edge-spool` passes its directory and finds nothing.
+fn another_uid_finds_nothing_on_the_link() {
+    let ids = (47_103, EDGE_SPOOL);
+    let output = caller(Path::new(RUN), ids, "keyd-spool", "nothing")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+}
+
 /// Sends a signal by its name.
 fn send(signal: &str, daemon: &Running) {
     let kill = format!("kill -{signal} {}", daemon.child.id());
@@ -82,7 +91,8 @@ fn inv_2_a_test_install_signs_for_each_role_and_starts_again_after_a_kill() {
     // The request of another role, the directory of another role, and a socket that serves nobody.
     finds(EDGE_OUT, "keyd-out", "a refusal");
     finds(EDGE_OUT, "keyd-smtpd", "a wall");
-    finds(EDGE_SPOOL, "keyd-spool", "nothing");
+    finds(EDGE_SPOOL, "keyd-spool", "a signature of the test install");
+    another_uid_finds_nothing_on_the_link();
     for (kind, count) in [
         (
             "role=\"EdgeSmtpd\" operation=\"SignTls\" outcome=\"Signed\"",
@@ -97,7 +107,11 @@ fn inv_2_a_test_install_signs_for_each_role_and_starts_again_after_a_kill() {
             1,
         ),
         (
-            "uid=\"47105\" operation=\"none\" outcome=\"UnknownCaller\"",
+            "role=\"EdgeSpool\" operation=\"SignLink\" outcome=\"Signed\"",
+            1,
+        ),
+        (
+            "uid=\"47103\" operation=\"none\" outcome=\"UnknownCaller\"",
             2,
         ),
     ] {
@@ -119,6 +133,7 @@ fn inv_2_a_test_install_signs_for_each_role_and_starts_again_after_a_kill() {
     let mut again = serving(&host);
     finds(EDGE_SMTPD, "keyd-smtpd", "a handshake");
     finds(EDGE_OUT, "keyd-out", "a signature");
+    finds(EDGE_SPOOL, "keyd-spool", "a signature of the test install");
     // Nobody catches it, so the end is that of a crash and no success.
     send("TERM", &again);
     assert_eq!(again.end(), None);
@@ -246,7 +261,7 @@ fn inv_1_the_program_is_locked_and_confined_and_a_full_load_stays_inside_the_lim
     );
     assert!(peak <= NEEDED / 1024);
 
-    // 300 and 64 requests, three times.
+    // 300, 64 and 2 requests, three times.
     for (kind, count) in [
         (
             "role=\"EdgeSmtpd\" operation=\"SignTls\" outcome=\"Signed\"",
@@ -255,6 +270,10 @@ fn inv_1_the_program_is_locked_and_confined_and_a_full_load_stays_inside_the_lim
         (
             "role=\"EdgeOut\" operation=\"SignDkim\" outcome=\"Signed\"",
             192,
+        ),
+        (
+            "role=\"EdgeSpool\" operation=\"SignLink\" outcome=\"Signed\"",
+            6,
         ),
     ] {
         until(kind, || counted(&daemon, kind) >= count);

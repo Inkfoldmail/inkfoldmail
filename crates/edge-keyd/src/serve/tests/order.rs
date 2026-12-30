@@ -86,6 +86,7 @@ fn a_peer_without_a_uid_is_refused() {
     let daemon = Daemon::new(
         settings(71),
         P256.load(7),
+        link_key(),
         seal_key(),
         no_domains(),
         IpcFrames,
@@ -117,6 +118,7 @@ fn refusal(settings: Settings) -> Option<SettingsRefused> {
     Daemon::new(
         settings,
         P256.load(7),
+        link_key(),
         seal_key(),
         no_domains(),
         IpcFrames,

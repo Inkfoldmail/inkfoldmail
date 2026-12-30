@@ -1,6 +1,6 @@
 # SCR-102: Corrections of SCR-075: opening files, UDP ports, `/data/auth`, the health socket, calls no test can make
 
-- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, after an independent Fable 5.2 check of head `e60beb5` ("accept after changes", its nine changes worked in with the CTO's rulings) and its delta check of head `07012b5` ("accept"), both on pull request 201, and the CTO's read of the whole text at `07012b5`. For building with disposable test keys only. Not reviewed by a human. No card is released by it. `spec/SPEC.md` and `scr/075-sandbox.md` are not edited here
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-30, after an independent Fable 5.2 check of head `e60beb5` ("accept after changes", its nine changes worked in with the CTO's rulings) and its delta check of head `07012b5` ("accept"), both on pull request 201, and the CTO's read of the whole text at `07012b5`. For building with disposable test keys only. Not reviewed by a human. No card is released by it. `spec/SPEC.md` and `scr/075-sandbox.md` are not edited here. **Changed by [SCR-104](104-the-login-records-leave-data.md), 2026-12-30:** decision 3 and what follows from it (changes 1, 4, 5 and 9, tests 3, 4 and 6), and O3 is answered
 - Date: 2026-12-30
 - Author: drafter for the CTO (Opus 5.6)
 - Spec sections changed: B3.1, the paragraph under the table and the row of `vault-core`, both as SCR-075 words them, and one half-sentence on the feature `test-install` in B4, as SCR-074 words it (none is in the file yet)

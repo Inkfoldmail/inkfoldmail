@@ -1,6 +1,14 @@
 # SCR-003: Domains and addresses. Part a: a domain, a first address, a second domain
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for building with disposable test keys and for test installs only. Not reviewed by a cryptographer.** The CTO read the whole text at `57211028`, after an independent Fable 5.2 check and its delta check (pull request 241), whose points are worked in. **The sentence for INV-11 is the CEO's and open; T32c7 waits for it.** `spec/SPEC.md`, `spec/system.sql`, `contracts.lock`, the other requests and the cards are not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for building with disposable test keys and for test installs only. Not reviewed by a cryptographer.** The CTO read the whole text at `57211028`, after an independent Fable 5.2 check and its delta check (pull request 241), whose points are worked in. **Six places are changed since:**
+  - decision 1, the sentence on dots in a local part: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - decision 3, the names and the order of the refusals of `Founding`: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - decision 4, the point "Refusals": amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - decision 4, the two answers in the examples, now with four maps: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - "Part a changes SCR-106 as follows", what the first statement would delete without `used_at`: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check;
+  - the same part, the SQL for an unused invite and the words for `remove_owner`: amended by the CTO on 2026-12-30 after the review of the cards; needs a delta check.
+
+  **The sentence for INV-11 is the CEO's and open; T32c7 waits for it.** `spec/SPEC.md`, `spec/system.sql`, `contracts.lock`, the other requests and the cards are not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.5 (`system.db` version 5; what `login` is), B5.9 (two actions), B5.10 (`Domain/set`), B2.3 (one sentence), B4 (one row)
@@ -59,7 +67,7 @@ What the sources say: `login TEXT UNIQUE NOT NULL` (`SPEC:595`), so one login ex
 
 **No account column is added.** `login` is in B5.5 already, and `directory` holds no field of an account. The Directory's form on the edge, HMACs only, stays.
 
-**The check needs no new function.** The login is split at its one `@`. A login without `A-Z`, for which `row_key` of `inkfold-signed` gives an HMAC, is in the normal form (*read* in `crates/inkfold-signed/src/directory.rs`: it lowers letters, refuses a `+`, and changes nothing else).
+**The check needs no new function.** The login is split at its one `@`. A login without `A-Z`, for which `row_key` of `inkfold-signed` gives an HMAC, is in the normal form (*read* in `crates/inkfold-signed/src/directory.rs`: it lowers letters, refuses a `+`, and changes nothing else). **One condition is added to it:** a local part that begins or ends with a dot, or has two dots in a row, is refused like any other wrong form, because other servers may refuse such an address. `row_key` takes it, so the caller looks for it first.
 
 ### 2. Who may make what, and through which door
 
@@ -98,6 +106,7 @@ One transaction of `system.db` each. Nothing in an account's database, so no `in
 - **Why the address goes with the invite.** The reference from `address` to `account` stops the removal (*run*: `FOREIGN KEY constraint failed`; with the address deleted first it works). `plan/status/T32c5.md` says so: "until then the reference stops the removal, and with it every new invite". No mail is lost: an account that was never active has sent no KeyBundle, so its mail got `451`.
 - **An address never passes to another account from one that was ever active.** After an offboarding its row stays `killed` (`073:113`) and its login taken, so a new invite for it is refused. **From an account that was never active it can:** the same login may be invited again under a new id. That is safe on the vault: only after the activation the device "makes the mailboxes and sends its first KeyBundle" (`070:104`), and until then the address's mail "gets `451`" (`088:85`), so there is no mail that could reach the wrong one. What the edge may still hold for the old id is SCR-004's.
 - **`init` run again is refused whole** as soon as the row of `directory`, a domain or an account is there, whatever its list says: the same names, others, more, or another owner. Nothing is added and nothing is silently ignored. A run that was stopped before that transaction left none of these rows, so it can be made again. `--new-owner-invite` (SCR-070, decision 9) takes a login in a domain that is there and makes none.
+- **`Founding` refuses in this order, and writes nothing:** `Again`, the row of `directory`, a domain or an account is there; `Domains`, the list has no name or more than 20, a name of a wrong form, or a name twice; `Owner`, what a new invite is refused for, in SCR-101's order.
 - **One primary address for each account** is held by the database too: a partial unique index (decision 5).
 - **A row of `domain` is never deleted,** in part c neither: a domain that ends becomes `disabled`. The log names a domain by its number alone, and the number of a deleted last row could be given out again.
 - **Who computes the HMAC:** `inkfold-tenancy`, inside the transaction that reads the domains, with `row_key`. It passes **every** name in `domain`, whatever its state: the list only says which domains exist, so the HMAC is the same before and after `active` (*read*). The comment on `row_key` says that the names are "those that go into the Directory" and that the caller "neither stores nor logs" the text; the card corrects both. So a login and an HMAC that do not belong together cannot be stored. This needs `allow inkfold-tenancy inkfold-signed zeroize` in `xtask/layers.txt`, which puts the signature and hash crates under every crate that uses `inkfold-tenancy`. That is **the CTO's decision at G3**. *Alternative:* `vault-core` and `init` each compute it and hand over 32 bytes: no new line, but two callers must get it right, and `dir_key` leaves the crate more often.
@@ -105,7 +114,7 @@ One transaction of `system.db` each. Nothing in an account's database, so no `in
 ### 4. `Domain/set`
 
 - `create`: `{"name":"example.net"}`; the answer has `id` (the text of the number, as `Domain/get`) and `state`. `update`: the patch `{"state":"active"}` and nothing else. `destroy` is an unknown argument. The answer has the common form of SCR-061, 1.5, without a state. The call is refused from a web session like every administration call (SCR-082).
-- **Set errors,** the first that holds. `create`: `forbidden`; `overQuota` (20 domains are there); `invalidProperties` `["name"]` (its form, or it is taken). `update`: `forbidden`; `notFound`; `invalidProperties` `["state"]` (another word than `active`, or the domain is `disabled`). A domain that is `active` already is `updated`, without an entry.
+- **Refusals.** Who may not make the call gets `forbidden` for the whole call, and never as a set error. **Set errors,** the first that holds. `create`: `overQuota` (20 domains are there); `invalidProperties` `["name"]` (its form, or it is taken). `update`: `notFound`; `invalidProperties` `["state"]` (`pending` or `disabled` as the new state, or the domain is `disabled`). A word that is no state at all is `invalidArguments` for the whole call (SCR-061, 1.2). A domain that is `active` already is `updated`, without an entry.
 - **The form of a name** is the stricter of two rules, so that no domain is taken that the configuration refuses later: 1 to 253 bytes; at least two labels; each label 1 to 63 of `a-z 0-9 -`, not starting or ending with `-` and not starting with `xn--`; the last one not of digits only. (*Read:* `host_name` in `crates/inkfold-config/src/fields.rs`; `088:38`.) Capital letters are refused and not lowered.
 - **`active` is the owner's word.** The call checks neither `doctor` nor the DNS nor the configuration. SCR-086: "No program believes another program's word for it."
 - **Three rows more in the table** of SCR-073, change 2: owner *all*, admin *none*, member *none*.
@@ -114,13 +123,13 @@ One transaction of `system.db` each. Nothing in an account's database, so no `in
 ["Domain/set",{"accountId":"install","create":{"d":{"name":"example.net"}}},"a4"]
 ```
 ```json
-["Domain/set",{"accountId":"install","created":{"d":{"id":"2","state":"pending"}},"notCreated":{}},"a4"]
+["Domain/set",{"accountId":"install","created":{"d":{"id":"2","state":"pending"}},"notCreated":{},"updated":{},"notUpdated":{}},"a4"]
 ```
 ```json
 ["Domain/set",{"accountId":"install","update":{"2":{"state":"active"}}},"a5"]
 ```
 ```json
-["Domain/set",{"accountId":"install","updated":{"2":null},"notUpdated":{}},"a5"]
+["Domain/set",{"accountId":"install","created":{},"notCreated":{},"updated":{"2":null},"notUpdated":{}},"a5"]
 ```
 
 **Left out, on purpose:** removing a domain and `disabled`. *The cost:* a name typed wrongly stays in the list as `pending` and takes one of the 20 places until part c. It reaches neither the edge nor the DNS. The same holds for a wrong name given to `init`; if it was the only one, the owner's own login has it too, and the operator does better to begin again with an empty data directory (*worked out*).
@@ -239,7 +248,7 @@ DELETE FROM account WHERE uuid=?1 AND state='invited'
   AND NOT EXISTS(SELECT 1 FROM address AS d WHERE d.account_uuid=?1);
 ```
 
-**The guard is the conditions, and each of the first three statements has all three:** the account is `invited`, its invite is used, and it has no address of another kind. Without `invited` or `used_at` in the first one, an active member's address would be deleted.
+**The guard is the conditions, and each of the first three statements has all three:** the account is `invited`, its invite is used, and it has no address of another kind. Without `invited` in the first one, an active member's address would be deleted. Without `used_at` it would take the address of an invited account whose invite is unused, not an active member's.
 
 *Run,* each case without any rollback; the counts are those of `address`, `device_index`, `invite`, `account`:
 
@@ -254,6 +263,23 @@ DELETE FROM account WHERE uuid=?1 AND state='invited'
 **The second line** is the count of the rows and the savepoint: if not exactly one row of `address`, of `invite` and of `account` went, the id is refused and its savepoint undoes the rest. **So an invited account that has no address, made before version 5, cannot be ended by this path;** with O7 no such account exists outside tests.
 
 **For an unused invite** the statement on `address` comes first in `remove_unused`. It and the one on `invite` ask that `used_at` is empty, that the account is `invited`, that no device has joined and that there is no address of another kind (*run* for the clean-up: an account with an alias stays whole and holds up nothing). When `destroy` calls it, the same counts are asked for. No `invited` account has another address in any case; part c keeps that.
+
+The two statements (*run*; `{which}` is `expires<=?1` for the clean-up and `account_uuid=?1` for the withdrawal; table names shortened), then `DELETE FROM account WHERE uuid=?1` for each id that the second one returns:
+
+```sql
+DELETE FROM address WHERE kind='primary' AND account_uuid IN(
+  SELECT i.account_uuid FROM invite AS i WHERE i.{which} AND i.used_at IS NULL
+    AND EXISTS(SELECT 1 FROM account AS a WHERE a.uuid=i.account_uuid AND a.state='invited')
+    AND NOT EXISTS(SELECT 1 FROM device_index AS d WHERE d.account_uuid=i.account_uuid)
+    AND NOT EXISTS(SELECT 1 FROM address AS x WHERE x.account_uuid=i.account_uuid AND x.kind<>'primary'));
+DELETE FROM invite AS i WHERE i.{which} AND i.used_at IS NULL
+    AND EXISTS(SELECT 1 FROM account AS a WHERE a.uuid=i.account_uuid AND a.state='invited')
+    AND NOT EXISTS(SELECT 1 FROM device_index AS d WHERE d.account_uuid=i.account_uuid)
+    AND NOT EXISTS(SELECT 1 FROM address AS x WHERE x.account_uuid=i.account_uuid AND x.kind<>'primary')
+  RETURNING account_uuid;
+```
+
+The clean-up asks for no count, so an invited account without an address goes as before; the withdrawal asks for exactly one row of each. `remove_owner` deletes `address` where `kind='primary'`, then `device_index`, `invite`, `account`, without these conditions: its guard is the check, in the same transaction, that no account is anything but `invited`.
 
 **Card T32c7** (pull request 228, read at `0771d336`) changes with it, there and not here:
 

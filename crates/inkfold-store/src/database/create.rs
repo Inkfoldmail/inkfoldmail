@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 
 use rusqlite::{Connection, OpenFlags};
 
-use super::{AccountStore, Step, check_connection};
+use super::{AccountStore, Step};
 use crate::names::{AccountPaths, database_path};
 use crate::{AccountUuid, StoreError};
 
@@ -22,7 +22,7 @@ static CREATING: Mutex<()> = Mutex::new(());
 /// Every result of a creation. After [`NoSpace`](Self::NoSpace) and [`Failed`](Self::Failed) it can be tried
 /// again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum Created {
+pub enum Created {
     /// The tables and the limit are on the disk.
     Made,
     /// There is a database, or there are blobs, which may belong to a database that was lost. No table, no row
@@ -46,8 +46,11 @@ impl From<StoreError> for Created {
 }
 
 impl AccountStore {
-    /// `limit` is the quota of the account in bytes. A negative one is a failure.
+    /// `limit` is the quota of the account in bytes. A negative one is a failure, and nothing is written.
     pub(crate) fn create(&self, a: AccountUuid, limit: i64) -> Created {
+        if limit < 0 {
+            return Created::Failed;
+        }
         self.try_create(a, limit)
             .map_or_else(Created::from, |()| Created::Made)
     }
@@ -59,8 +62,7 @@ impl AccountStore {
         let is_database = is_database(&path)?;
         if holds_a_blob {
             if is_database {
-                let lease = self.databases.writer(a)?;
-                check_connection(&lease.0)?;
+                let lease = self.checked_writer(a)?;
                 self.settle(a, &lease.0)?;
             }
             return Err(StoreError::DatabaseInUse);

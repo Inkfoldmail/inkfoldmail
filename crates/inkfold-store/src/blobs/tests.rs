@@ -328,8 +328,8 @@ fn a_failed_write_keeps_no_temporary_file() {
             .put_tmp(ACCOUNT, id(0), &mut Slowly(&contents[0]), budget);
         if result.is_ok() {
             assert_eq!(
-                at, 8,
-                "1 look at the account, 2 directories, 1 file, 3 writes and 1 sync"
+                at, 9,
+                "2 looks, at the account and at `blobs`, 2 directories, 1 file, 3 writes and 1 sync"
             );
             break;
         }

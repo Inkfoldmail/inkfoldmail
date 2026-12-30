@@ -334,10 +334,11 @@ fn a_failure_at_every_step_can_be_repeated() {
                 }
             }
         }
-        // A quota that cannot be: the file is left empty, and a good one goes in.
+        // A quota that cannot be: nothing is written, and a good one goes in.
         let data = Data::new();
         let store = data.on(source);
         assert_eq!(store.create(ALICE, -1), Created::Failed);
+        assert_eq!(everything(&data, ALICE), []);
         assert_eq!(store.create(ALICE, 0), Created::Made);
         // The file of an account that counts as settled is lost, without any blob: the new one is settled anew.
         let data = Data::new();

@@ -238,7 +238,7 @@ fn a_release_does_not_read_a_good_secret_and_does_not_open_the_database() {
     let host = Host::new();
     let secret = host.secret();
     let (log, left) = host.ends(&secret);
-    let line = "\"ERROR\" message=\"refusing to start: no way to unlock the login secret\"";
+    let line = "level=\"ERROR\" program=\"vault-auth\" message=\"refusing to start: no way to unlock the login secret\"";
     assert!(log.contains(line) && !log.contains("test-install"), "{log}");
     assert!(left == secret, "standard input was read");
     assert_eq!(in_auth(), ["auth.db"]);
@@ -342,7 +342,10 @@ mod test_install {
             drop(program);
             let log = fs::read_to_string(host.log()).unwrap();
             println!("{log}");
-            let marker = format!("\"WARN\" message=\"{}\"", TEST_MARKER.unwrap());
+            let marker = format!(
+                "level=\"WARN\" program=\"vault-auth\" message=\"{}\"",
+                TEST_MARKER.unwrap()
+            );
             assert_eq!(
                 log.lines().next().map(|line| line.ends_with(&marker)),
                 Some(true)

@@ -1,5 +1,8 @@
 //! Card T32e: the ids of all accounts, and one login.
 
+use std::fmt::{Debug, Display};
+use std::sync::mpsc;
+
 use super::*;
 
 /// An account beside those of [`Dir::with_devices`], in any state.
@@ -39,6 +42,38 @@ fn the_ids_of_accounts_in_every_state_come_out_ascending() {
         add(&db, [n; 16], state, state);
     }
     assert_eq!(ids(&db), [1, 2, 3, 4, 5].map(|n| [n; 16]));
+}
+
+#[test]
+fn the_ids_are_ordered_by_the_query_and_not_by_the_storage() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    // The real table has an index on `uuid` that sorts even without an `ORDER BY`. This one has none, so without
+    // the clause the rows come out as they went in.
+    damage(
+        &db,
+        "DROP TABLE account; CREATE TABLE account(uuid, login); \
+         INSERT INTO account VALUES(x'03030303030303030303030303030303', 'c'); \
+         INSERT INTO account VALUES(x'02020202020202020202020202020202', 'b'); \
+         INSERT INTO account VALUES(x'01010101010101010101010101010101', 'a');",
+    );
+    assert_eq!(ids(&db), [1, 2, 3].map(|n| [n; 16]));
+}
+
+#[test]
+fn the_ids_are_read_while_the_writer_is_taken() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let writer = lock(&db.writer);
+    let (send, receive) = mpsc::channel();
+    let found = std::thread::scope(|scope| {
+        scope.spawn(|| send.send(ids(&db)));
+        let found = receive.recv_timeout(Duration::from_secs(10));
+        // Before the scope ends, so that a call that waits for the writer fails the test and does not hang it.
+        drop(writer);
+        found
+    });
+    assert_eq!(found, Ok(vec![ANNA.0, BEN.0]));
 }
 
 #[test]
@@ -105,6 +140,36 @@ fn a_login_changed_by_another_connection_is_seen_by_the_next_call() {
         .execute("UPDATE account SET login='anne' WHERE uuid=?1", [ANNA.0])
         .unwrap();
     assert_eq!(login(&db, ANNA), Ok(Some("anne".into())));
+}
+
+#[test]
+fn after_an_error_no_login_from_before_is_given() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    assert_eq!(login(&db, ANNA), Ok(Some("anna".into())));
+    damage(&db, "UPDATE account SET login='' WHERE login='anna'");
+    assert_eq!(login(&db, ANNA), Err(SystemError::DamagedRow));
+    damage(&db, "UPDATE account SET login='anne' WHERE login=''");
+    assert_eq!(login(&db, ANNA), Ok(Some("anne".into())));
+}
+
+/// The doctests of [`Login`] say the same, but CI runs none of this crate.
+#[test]
+fn inv_7_a_login_has_no_debug_and_no_display() {
+    /// Has `has_none` for a type without `Debug` only: with it, two impls fit and this does not compile.
+    trait NoDebug<A> {
+        fn has_none() {}
+    }
+    impl<T> NoDebug<()> for T {}
+    impl<T: Debug> NoDebug<u8> for T {}
+    /// The same for `Display`.
+    trait NoDisplay<A> {
+        fn has_none() {}
+    }
+    impl<T> NoDisplay<()> for T {}
+    impl<T: Display> NoDisplay<u8> for T {}
+    <Login as NoDebug<_>>::has_none();
+    <Login as NoDisplay<_>>::has_none();
 }
 
 #[test]

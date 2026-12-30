@@ -341,19 +341,19 @@ Confidence: high on B, on the repeat and on the owner; medium on previews. What 
 
 This is INV-11. Every way in that is not `MessageStore::account(auth)` is a second door.
 
-- **A (recommended).** `inkfold-store` has four calls for the vault itself, each a separate type with no method that reads an account:
+- **A (recommended).** `inkfold-store` has four calls for the vault itself, each a separate type with no method that reads an account, except that *insert a delivery* reads the push handles of the account it writes to (amended on 2026-12-29: SCR-077, decision 3(a)):
   - *create*: makes a new `account.db` with its first rows. Refused if one exists;
   - *insert a delivery*: the call of decision 5;
   - *sweep*: removes leftover blobs of one account;
   - *set the limit*: gives one account a new quota limit (decision 2).
 
-  **Allowed by the CEO** on 2026-12-29 for these four calls. A fifth call without a user needs a new answer.
+  **Allowed by the CEO** on 2026-12-29 for these four calls. A fifth call without a user needs a new answer. For the start of the vault there is one (the CEO, 2026-12-29): SCR-072, change 7.
 
-  **What they return.** Outcome codes, and for the sweep counts: never a row, an id or bytes of an account.
+  **What they return.** Outcome codes, and for the sweep counts: never a row, an id or bytes of an account. One exception (SCR-077, decision 3(a)): with *committed*, for a new message in the Inbox, *insert a delivery* gives back the account's push handles, each with its device's id.
 
   | Call | Results |
   |---|---|
-  | *insert a delivery* | the 13 of decision 5 |
+  | *insert a delivery* | the 13 of decision 5; the one for *committed* carries the push handles, 16 at most (SCR-077) |
   | *create* | made; exists already; no such account (no directory); no space left; any other failure |
   | *sweep* | done, with the number of files deleted and of files with a strange name; not migrated; no such account; busy; any other failure |
   | *set the limit* | set; the limit is below the use; not migrated; no such account; busy; no space left; any other failure |
@@ -362,7 +362,7 @@ This is INV-11. Every way in that is not `MessageStore::account(auth)` is a seco
   them without the account's id (INV-7).
 
   **What a holder can learn.** Insert: whether the account exists, is migrated and has the mailbox; whether a given delivery id was ever stored; and, by repeating it with other sizes, the free space. *Set the limit*: by repeating it, how much is used. An
-  administrator who changes a limit again and again can learn that too. Each try leaves an intent, and each that succeeds changes the limit. *Create*: whether the account has a database. *Sweep*: how many leftover and strange files it has. No call gives a row, a body, an envelope or a count of messages.
+  administrator who changes a limit again and again can learn that too. Each try leaves an intent, and each that succeeds changes the limit. *Create*: whether the account has a database. *Sweep*: how many leftover and strange files it has. No call gives a row, a body, an envelope or a count of messages. *Insert a delivery* also tells how many devices of the account have a handle, and the handles, but only after it has stored a new message there (SCR-077).
 
   **What they can change.** Each changes an account without a user: insert adds mail and uses quota, create makes a file, sweep deletes files, *set the limit* changes what the account may hold. The safety rests on who holds the types.
 
@@ -396,9 +396,9 @@ Version 0 and no table, and no blob file: it makes the tables in that file, in o
 With a blob file there, the answer is "exists already", also when the database file is missing: a real account whose file was lost and came back empty looks the same. A database with a table or another version is "exists already" too, and nothing in it is changed; settling may move rows from the log into the file. A file that cannot be opened or settled is "any other failure", and is not changed.
 
 **The test.** These calls have no caller with a role, so "every method × own, other and admin ids" does not fit them. The cross-account matrix gains instead: each call for account A leaves every file of account B
-byte for byte the same, and no result type can carry bytes, ids or rows of an account.
+byte for byte the same, and no result type can carry bytes, ids or rows of an account, but the push handles of the account that was written to (SCR-077).
 
-**The words that change.** The exception, in the same words in both places:
+**The words that change.** The exception, in the same words in both places. *These are the words of this request's own time. For the push handles (SCR-077) and the start of the vault (SCR-072, change 7) the CEO allowed two more exceptions on 2026-12-29; their words for `CLAUDE.md` are in pull request 155:*
 
 > The only exception (CEO decision, 2026-12-29: "yes allow the INV-11 exception for the four store calls") is four calls of `inkfold-store` that take no user: create an account's database, insert a delivery from the edge, sweep leftover blobs, and set the quota limit.
 > The account database pool underneath may open a file without checking who asks (CEO decision, 2026-12-29); the check is made in the code above it. By SCR-038 the four calls return outcome codes and counts, never a row, an id or bytes of an account; only `vault-core` makes their types, and `inkfold-ingest` may name the insert type and may not make it.

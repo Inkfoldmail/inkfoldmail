@@ -259,8 +259,8 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 - **A web client that is an installed extension.** Recommended by the CTO, because whoever serves a page can take a member's
   key (RC-19). Not taken: the CTO reads the CEO's words of 2026-12-29 (ADR-020, point 8) as a page. CTO decision H40 had rejected every web
   client in V1. A page that the edge serves stays rejected.
-- **The password alone opens mail on the web page.** Not decided. It would reverse this record. The CEO was asked on
-  2026-12-29 and has not answered, so points 1 and 2 stand for the page too (SCR-082, part 3).
+- **The password alone opens mail on the web page.** Rejected. It would reverse this record. The CEO was asked on
+  2026-12-29 and chose the password and a confirmation, so points 1 and 2 stand for the page too (SCR-082, part 3).
 
 ## Consequences
 
@@ -278,7 +278,7 @@ onboarding; organisation recovery is out of V1; an administrator may suspend an 
 - **The web page never has the account key** (*proposed*, SCR-066 and SCR-082; ADR-020, point 8). The vault serves it. It
   needs, at the first login on a browser, the password and more. The directive of 2026-12-28 has "an existing trusted device or
   the member’s independently held recovery secret"; a confirmation on a device of the member is the first of the two. Twelve
-  *web words* on paper are a proposal, and whether they count as the second is not settled. The page is handed the keys that
+  *web words* on paper count as the second (the CEO, 2026-12-29). The page is handed the keys that
   read and send mail, never the ARK, the AIK's secret half or the 24 words. The browser then stays signed in (the CEO, 2026-12-29:
   "stay signed in like gmail"). It is a device of its own kind in the signed list, confirmed by a device of the member and one of
   the 16, so it opens mail as an "existing trusted device" (*the CTO's reading*). It keeps those keys encrypted, and they open

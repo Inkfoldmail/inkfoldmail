@@ -1089,11 +1089,13 @@ version = "0.0.0"
 dependencies = [
  "inkfold-authcheck",
  "inkfold-classify",
+ "inkfold-config",
  "inkfold-evp",
  "inkfold-mime-guard",
  "inkfold-obs",
  "inkfold-smtp-codec",
  "proptest",
+ "rustix",
  "tokio",
 ]
 

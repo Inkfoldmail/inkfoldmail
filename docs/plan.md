@@ -2,7 +2,7 @@
 
 Kept by the CTO. One row per task card or card part, in the order of the card numbers, and one pull
 request per card or part. Each row links its card in `plan/tasks/` (spec B11.6) if the card is on
-`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-30 at 18:14 UTC, not
+`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-30 at 19:02 UTC, not
 the status line inside the card on `main`; a row that an open pull request changes follows when that one merges. It is one of:
 
 - `merged`, with the pull request's number;
@@ -114,7 +114,7 @@ card's own branch and arrives here when that card merges.
 | [T15g1](../plan/tasks/T15.md) | the service `edge-spool`: `run`, the life of the process | `126-t15g1-spool-service` | 96 | merged (96) |
 | [T15g2](../plan/tasks/T15.md) | its socket | `138-t15g2-spool-socket` | 107 | merged (107) |
 | [T15g3a](../plan/tasks/T15.md) | the link in the service: beside the listener, the seed, the notices | `323-t15g3a` | 231 | merged (231) |
-| [T15g3b](../plan/tasks/T15.md) | the connector: TCP, the send buffer, TLS, its calls in the sandbox | none | none | card written; released by the CTO when pull request 255 merges; what it waited for is merged (231, 249) or ruled (`tokio-rustls`) |
+| [T15g3b](../plan/tasks/T15.md) | the connector: TCP, the send buffer, TLS, its calls in the sandbox | `400-t15g3b` | none | released (255), being built |
 | [T15g4](../plan/tasks/T15.md) | its `main` (outline) | none | none | waits for T15g3b; T27c2 is merged (214) |
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | merged (174) |
 | [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15g3b; T15g3a is merged (231) |
@@ -139,7 +139,7 @@ card's own branch and arrives here when that card merges.
 | [T17a](../plan/tasks/T17.md) | the call into the store, and the answer | `194-t17a-store-call` | 166 | merged (166) |
 | [T17b3](../plan/tasks/T17.md) | the loop of one link | `195-t17b3-link-loop` | 171 | merged (171) |
 | [T17b4](../plan/tasks/T17.md) | the start of a link, and the newest link | `236-t17b4` | 187 | merged (187) |
-| [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | none | none | not released; T17a (166) and T17b4 (187), which it waited for, are merged |
+| [T17c](../plan/tasks/T17.md) | the acceptance: real store, kills, a full disk | `401-t17c` | none | released by the CTO on 2026-12-30, being built; T17a (166) and T17b4 (187), which it waited for, are merged |
 | [T17d](../plan/tasks/T15.md) | `vault-core` issues the Directory (outline; stands in T15's card until T17's is on `main`) | none | none | not released; waits for T15j, T17, SCR-072 and the ruling on a clock that once stood far ahead |
 | [T18a1](../plan/tasks/T18.md) | the method list, the authorisation table and the door's checks | `81-t18a1-jmap-door` | 52 | merged (52) |
 | [T18a2](../plan/tasks/T18.md) | the envelope through the door: the limits, `#` arguments, the fuzz target | `123-t18a2-envelope-door` | 98 | merged (98) |
@@ -159,7 +159,7 @@ card's own branch and arrives here when that card merges.
 | [T20c3](../plan/tasks/T20.md) | upload and download over HTTP | `140-t20c3-transfers` | 110 | merged (110) |
 | [T20c4](../plan/tasks/T20.md) | the WebSocket over HTTP | none | none | waits for `tokio-tungstenite` at G3; its piece for the web page also for SCR-066 and SCR-082 |
 | [T20c5](../plan/tasks/T20.md) | TLS and where it listens (outline) | none | none | waits for T38; T27c, which it waited for, is merged (204, 214) |
-| [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | `392-t20d1a` | none | released by the CTO on 2026-12-30, being built; he ruled the number of the operator's group: 47205 |
+| [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | none | none | not released; waits for the number of the operator's group (T44 or T45) |
 | [T20d1b](../plan/tasks/T20.md) | the sweep and the reserve file in `vault-core` | none | none | not released; waits for T20d1a, a call that lists the accounts (a small card of T32, not written) and the source of random bytes (T20, OP-28) |
 | [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | none | none | not released; waits for T20d1b, T32b2, the pool's check of a returned connection (a small card of T32, not written) and T20, OP-28 |
 | [T20d3](../plan/tasks/T20.md) | the clients in `vault-core` (outline) | none | none | not released; waits for T20d1b, T16c, T20c5, T22d4, T18b2 and T32b2 |
@@ -242,7 +242,7 @@ card's own branch and arrives here when that card merges.
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd` | none | none | card on `main`, not started |
 | [T34a](../plan/tasks/T34.md) | the authorisation table of administration | `178-t34a-admin-table` | 145 | merged (145) |
-| [T34b](../plan/tasks/T34.md) | the handlers of administration | none | none | T34a (145), T02g (146) and T32c3 (192), which it waited for, are merged |
+| [T34b](../plan/tasks/T34.md) | the handlers of administration | `402-t34b` | none | released by the CTO on 2026-12-30, being built; T34a (145), T02g (146) and T32c3 (192), which it waited for, are merged |
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | `179-t34c-install-door` | 144 | merged (144) |
 | [T35a](../plan/tasks/T35.md) | revoking another's devices, beginning an offboarding | none | none | waits for T34b (the CEO said yes to question B on 2026-12-29) |
 | [T35b](../plan/tasks/T35.md) | deleting an account (outline) | none | none | card on `main`, not started; not to be released yet |

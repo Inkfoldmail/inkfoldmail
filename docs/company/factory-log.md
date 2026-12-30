@@ -181,7 +181,7 @@ pull request.
 
 ## 2026-12-30 · Pull requests merged and the reviews on them · CTO
 
-78 pull requests merged on 2026-12-30 up to 18:07 UTC, from GitHub's merge times, in the order of their merge. The day is counted in
+81 pull requests merged on 2026-12-30 up to 18:58 UTC, from GitHub's merge times, in the order of their merge. The day is counted in
 the time zone of the commits (UTC-5), as above, and was not over. The last column counts the Fable 5.2 reviews, checks and delta
 checks posted as comments on the pull request.
 
@@ -265,11 +265,15 @@ checks posted as comments on the pull request.
 | 246 | fix(testkit): T31a1 a program that ended alone is always noticed | 1 |
 | 253 | docs(scr): SCR-004 part b, an account's keys at the edge (accepted) | 2 |
 | 254 | docs(plan): two cards for domains and addresses (SCR-003, part a) | 2 |
+| 252 | feat(smtp-codec): T12d the address parser | 1 |
+| 257 | docs(vectors): pin RFC 9580, RFC 6698, RFC 7671 and RFC 7672 | 1 |
+| 255 | docs(plan): T15g3b ready for release | 2 |
 
-- **Reviews.** 147 on 77 of the 78, the CTO's own notes and reads not counted. 87 of them begin with the words "Fable 5.2", letter for letter; the others name it after a heading mark or further on.
+- **Reviews.** 151 on 80 of the 81; the CTO's own notes and reads, and the Opus 5.6 reviews on 252 and 257, are not counted. 91 of them begin with the words "Fable 5.2", letter for letter; the others name it after a heading mark or further on.
   **Pull request 230 has none posted,** only a CTO note: it brought rows of `decisions.md` and `docs/plan.md`.
 - **Not in this log.** The 55 pull requests merged between the last entry of 2026-12-29 (20:58 UTC) and the start of this day (05:00 UTC).
-- **Released by the CTO on 2026-12-30, and being built or in review:** T20d1a, T22d3b, T32b2 and T51e.
+- **Released by the CTO on 2026-12-30, and being built or in review:** T15g3b (by the merge of pull request 255), T17c,
+  T20d1a (the operator's group is 47205), T32b2, T34b, T51e, and T22d3b, released for test installs only (O-33 is the CEO's).
 - **Spend.** No paid API was used. The reviews are Claude usage, which is outside the money cap (`CLAUDE.md`, "Money"). Tokens and
   wall-clock time: not measured.
 - **Escalations.** Open with the CEO: a sentence for INV-11 (SCR-106), the reading of INV-2 (SCR-107), and what the sweep may delete

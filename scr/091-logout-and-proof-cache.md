@@ -135,8 +135,8 @@ So the client's rule has to change. 200,000 random histories of 22 events of an 
 - *Proposed:* "After a login the *spent* tokens of the device must be gone. After a logout they must stay (SCR-091)."
 
 **`docs/api/ui-endpoints.md`, 6.3**
-- `:265`, *now* "In all these cases keep the tokens, say so and try again."; *proposed* "In all these cases keep the tokens (after no answer or `500` only the newest pair), say so and try again."
-- A new point after `:266`:
+- *Now* "In all these cases keep the tokens, say so and try again."; *proposed* "In all these cases keep the tokens (after no answer or `500` only the newest pair), say so and try again."
+- A new point after the one that has this sentence:
 
 > - **After no answer or `500`, delete the kept older token at once, and keep none until the next login** (this goes before step 4 of 6.2). Otherwise the next try can get this device revoked. Store that a logout is under way before you send it; if the app was stopped meanwhile, treat it as no answer.
 
@@ -264,7 +264,7 @@ Nobody gets in by it. The member's other devices are shut out for as long as it 
 11. After a restart no old proof passes, for a device that had a cache and for one that had none.
 12. No cache is made for a device that the store does not know, nor for one that is revoked. After a revocation the drop has freed the device's cache, full or not; a used proof sent again is refused as `RevokedDevice` before its `jti` is looked at; the account's nonces and the caches of its other devices are as before.
 
-**The client** (T51c and T51d, not on `main`): a logout with no answer and with `500`, that did happen and that did not, tried again after 121 s: never revoked. The app stopped between the note and the answer. An app that goes on and refreshes after such a logout, with a late copy of it. A first logout that gets *`invalid_token`* still sends the kept token.
+**The client** (T51c and T51d: the card is on `main`, no code of it is): a logout with no answer and with `500`, that did happen and that did not, tried again after 121 s: never revoked. The app stopped between the note and the answer. An app that goes on and refreshes after such a logout, with a late copy of it. A first logout that gets *`invalid_token`* still sends the kept token.
 
 ## Build card
 T22b6, an outline in [`plan/tasks/T22.md`](../plan/tasks/T22.md), **not released**. The texts above are a pull request of documents, before or with it. The client's rule belongs in T51c and T51d **before any client meets this vault**. No client crate is on `main`, so the vault can go first.
@@ -274,14 +274,14 @@ The 120 s, the 30 days, the limit of 32, the login, the password change, the lif
 
 ## Effects elsewhere
 - **SCR-064, SCR-065:** hold. `LogOut` has the same answers.
-- **T51c and T51d.** The card T51 is not on `main` (pull request 119), so the note for them stands here. Once both are on `main`, it takes this over: rule R8 gets the exception for a logout without an answer or with `500`; the stored record gets one more mark, "a logout is under way or its outcome is not known, until the next login"; rule R4 keeps no older token while the mark stands; and the logout test, which expects "tokens still there" after no answer and `500`, expects the newest pair only.
-- **SCR-082 (accepted by the CTO on 2026-12-29; on the branch of pull request 117, not on `main`).**
+- **T51c and T51d: owed work.** The card [T51](../plan/tasks/T51.md) is on `main` and does not mention this request yet. **The hand-over is due and not done.** It has to be made before T51c or T51d is built, and until then this note holds for them: rule R8 gets the exception for a logout without an answer or with `500`; the stored record gets one more mark, "a logout is under way or its outcome is not known, until the next login"; rule R4 keeps no older token while the mark stands; and the logout test, which expects "tokens still there" after no answer and `500`, expects the newest pair only.
+- **[SCR-082](082-web-login-and-public-access.md) (accepted by the CTO on 2026-12-29; on `main`, and not yet corrected for this request).**
   - *The cache:* a web session that sends proofs uses the cache of its own registered device: a remembered browser that of its own entry, and a session that forgets, on a shared computer, one of its own.
   - *When a session that forgets ends, its cache is dropped.* Otherwise each reload, which is a new session with a new id, would leave one in memory until the next start, against the memory budget of B1.3. T22b6 makes the drop; the card of SCR-082 that ends the session calls it, and so does whatever revokes a browser. A remembered browser keeps its cache while it rests, because its id comes back.
   - ***This amends SCR-082.*** Of a remembered browser every end after which its entry **rests** ends the live tokens only, by the rule of part 1: a logout, "end" in an app or on another page (`/web/end`), a new password, a suspension, a restore, 30 days without a visit. **The spent rows stay** until their own end or the next confirmed login, which is a login and forgets them.
     *Why:* 1.10 rests on the reuse ("A clone is noticed"), and a clone can log out or call `/web/end`. *What it costs* is in part 1, "What it costs".
   - ***The reuse is judged first,*** before the vault refuses a resting entry "everywhere", as SCR-060 puts it before the account's state. A spent token that comes back after more than 120 s revokes the browser while its entry rests too. The entry made ahead for web words keeps its own rule: only its login ends.
-  - *The sentences of SCR-082 that must follow,* by line at `b49065b`. **They are not edited here.** A correction of SCR-082 makes them once the text of pull request 117 is on `main`. Until then this request is the later one, and its rules hold.
+  - *The sentences of SCR-082 that must follow,* by line at `b49065b`. **They are not edited here.** A correction of SCR-082 makes them; it is owed now. **Until that correction is merged, the rules of this request hold** where the two differ.
 
     | Where | Now | Has to say |
     |---|---|---|

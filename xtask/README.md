@@ -182,8 +182,8 @@ It reads text and does not compile it. It cannot see:
   `AuthContext` and `AccountDbPool`, nor in `vault-core` and `inkfold-ingest`;
 - a build that sets `test` itself: a build script that prints `cargo:rustc-cfg=test`, or `rustflags`. Then the code of
   `#[cfg(test)]` items ships. *Measured* on 2026-12-29: Cargo builds that without a word;
-- three functions. It does not see `open`, `create` and `copy` of `inkfold-tenancy`. They reach a database
-  file without the pool. Who may call them is in card T16;
+- one function. It does not see `copy` of `inkfold-tenancy`, which writes a copy of a database to a new file. It
+  needs a connection. Who may call it is in card T16;
 - a target of a fuzz crate whose `path` leaves the `fuzz/` folder: `cargo metadata` does not list fuzz crates;
 - a file that git does not track, unless a `mod` line of product code names it, and a crate that is neither in
   the workspace nor below one that is;

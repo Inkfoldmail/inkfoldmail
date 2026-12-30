@@ -12,7 +12,8 @@
 //! backup or `fsck`; and `inkfold-authsvc`, which owns `auth.db` (SCR-062). No account-scoped code calls them,
 //! and nothing in `inkfold-store`, `inkfold-ingest` or `inkfold-jmap`. A later owner of a file is added by its
 //! own card. `xtask/layers.txt` names the crates that may use the first two and [`migrate()`], and holds
-//! [`system::SystemDb`] to `vault-core`. [`copy()`] needs a connection, and only the first two give one to a crate without the pool.
+//! [`system::SystemDb`] to `vault-core`. [`copy()`] needs a connection, and only the first two give one to a
+//! crate without the pool.
 
 mod copy;
 mod error;

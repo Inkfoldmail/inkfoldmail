@@ -229,15 +229,12 @@ impl Model {
             assert!(known.marked.is_none() && known.under_way.is_none());
             assert!(push.handle == handle(known.handle), "a replaced handle");
             assert!(known.pushed.is_none_or(|at| self.age(at) >= GAP));
-            match news {
-                Some(at) => {
-                    assert_eq!(push.ttl, DAY.checked_sub(self.age(at)).unwrap().as_secs());
-                    assert!(push.ttl > 0);
-                }
-                None => {
-                    assert!(push.ttl == 0 && bind.is_some());
-                    assert_eq!(known.set, Some(known.handle), "a handle from the store");
-                }
+            if let Some(at) = news {
+                assert_eq!(push.ttl, DAY.checked_sub(self.age(at)).unwrap().as_secs());
+                assert!(push.ttl > 0);
+            } else {
+                assert!(push.ttl == 0 && bind.is_some());
+                assert_eq!(known.set, Some(known.handle), "a handle from the store");
             }
             self.pushes += 1;
             let id = self.pushes;

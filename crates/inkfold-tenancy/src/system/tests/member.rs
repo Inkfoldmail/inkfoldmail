@@ -372,10 +372,10 @@ fn a_web_device_is_revoked_also_with_no_app_left() {
 }
 
 #[test]
-fn a_call_revokes_at_most_256_ids() {
+fn a_call_revokes_at_most_16_ids() {
     let dir = Dir::new();
     let db = people(&dir);
-    let mut ids = vec![UNKNOWN; 255];
+    let mut ids = vec![UNKNOWN; 15];
     ids.push(ANNAS_OTHER);
     let mut more = ids.clone();
     more.push(ANNAS_OTHER);
@@ -383,7 +383,7 @@ fn a_call_revokes_at_most_256_ids() {
         anna(&db).revoke(&more, &[], &[], |_| unreachable!("no answer is written"))
     });
     assert_eq!(refused, Ok(Err(JoinRefusal::Shape)));
-    let mut expected = vec![Revocation::NotFound; 255];
+    let mut expected = vec![Revocation::NotFound; 15];
     expected.push(Revocation::Revoked);
     assert_eq!(stop(&anna(&db), &ids, &[], &[]), Ok(expected));
 }

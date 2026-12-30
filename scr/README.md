@@ -60,6 +60,8 @@ Both examples come from [088-directory-bytes.py](088-directory-bytes.py).
 
 [SCR-090](090-spool-sync-tmp-for-one-record.md) (B5.3: a message with one record syncs `tmp` too before `250`) is accepted by the CTO under the CEO's delegation on 2026-12-29.
 
+[SCR-091](091-logout-and-proof-cache.md) (B5.7: a logout keeps the spent refresh tokens, and each device has its own `jti` cache) is accepted by the CTO under the CEO's delegation on 2026-12-29, for building with disposable test keys only; not reviewed by a cryptographer.
+
 A request may say "no change needed here" for a section, so that the reader knows the section was
 checked.
 

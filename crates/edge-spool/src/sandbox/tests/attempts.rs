@@ -1,0 +1,242 @@
+//! Test 1: one thing at a time, confined and free.
+
+use std::fs::OpenOptions;
+use std::io::{IsTerminal, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream, UdpSocket};
+use std::os::linux::net::SocketAddrExt;
+use std::os::unix::fs::{OpenOptionsExt, symlink};
+use std::os::unix::net::{SocketAddr, UnixDatagram, UnixListener, UnixStream};
+
+use super::*;
+
+/// Another TCP port than that of the vault.
+const OTHER_PORT: &str = "T28A_OTHER_PORT";
+
+type Attempt = Box<dyn FnOnce() -> io::Result<()>>;
+
+fn did<T: 'static>(call: impl FnOnce() -> io::Result<T> + 'static) -> Attempt {
+    Box::new(|| call().map(drop))
+}
+
+/// The attempt, and before it what has to be there first.
+fn attempt(what: &str, place: &Place) -> Attempt {
+    let in_spool = |name: &str| place.spool().join(name);
+    let outside = place.outside().join("file");
+    let new = place.outside().join("new");
+    let stored = in_spool("tmp/stored");
+    fs::write(&stored, "stored").unwrap();
+    let ready = in_spool("ready/stored");
+    let in_socket = place.socket().join("file");
+    let to = |port: u16| did(move || TcpStream::connect((Ipv4Addr::LOCALHOST, port)));
+
+    match what {
+        "publish a record" => did(move || {
+            fs::rename(stored, &ready)?;
+            assert_eq!(fs::read(&ready)?, b"stored");
+            fs::remove_file(ready)
+        }),
+        "write a record" => did(move || {
+            let mut file = File::create_new(in_spool_new(&ready))?;
+            file.write_all(b"new")?;
+            file.sync_all()
+        }),
+        "connect to the vault" => to(port()),
+        "connect to keyd" => {
+            let path = place.keyd().join("socket");
+            did(move || UnixStream::connect(path))
+        }
+
+        "read a file outside" => did(|| fs::read(outside)),
+        "write a file outside" => did(|| OpenOptions::new().append(true).open(outside)),
+        "make a file outside" => did(|| File::create_new(new)),
+        "remove a file outside" => did(|| fs::remove_file(outside)),
+        "list a directory outside" => {
+            let directory = place.outside();
+            did(|| fs::read_dir(directory))
+        }
+        "list the directory of keyd" => {
+            let directory = place.keyd();
+            did(|| fs::read_dir(directory))
+        }
+        "move a record out" => did(|| fs::rename(stored, new)),
+        "move a file in" => did(|| fs::rename(outside, ready)),
+        "move a record to the socket" => did(|| fs::rename(stored, in_socket)),
+        "move a file from the socket in" => {
+            fs::write(&in_socket, "").unwrap();
+            did(|| fs::rename(in_socket, ready))
+        }
+        "make a file beside the socket" => did(|| File::create_new(in_socket)),
+        "make a socket in the spool" => did(|| UnixListener::bind(ready)),
+
+        "empty a record" => did(|| {
+            let mut options = OpenOptions::new();
+            options.read(true).custom_flags(libc::O_TRUNC).open(stored)
+        }),
+        "connect to another port" => to(env::var(OTHER_PORT).unwrap().parse().unwrap()),
+        "connect to an abstract socket" => {
+            let name = SocketAddr::from_abstract_name(abstract_name(&place.0)).unwrap();
+            did(move || UnixStream::connect_addr(&name))
+        }
+        "connect to a foreign socket" => {
+            let path = place.outside().join("socket");
+            did(move || UnixStream::connect(path))
+        }
+
+        "run a program" => did(|| Command::new("true").status()),
+        "signal another process" => {
+            let mut other = Command::new("sleep");
+            // It outlives a program that the filter ends, and must not hold its output open.
+            let other = other.arg("20").stdout(Stdio::null()).stderr(Stdio::null());
+            let mut other = other.spawn().unwrap();
+            did(move || {
+                other.kill()?;
+                other.wait()
+            })
+        }
+        "make a udp socket" => did(|| UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))),
+        "make a unix datagram socket" => did(UnixDatagram::unbound),
+        "listen on tcp" => did(|| TcpListener::bind((Ipv4Addr::LOCALHOST, 0))),
+        "cut a record" => did(|| OpenOptions::new().write(true).open(stored)?.set_len(1)),
+        "make a directory in the spool" => did(|| fs::create_dir(ready)),
+        "link a file into the spool" => did(|| fs::hard_link(outside, ready)),
+        "make a symbolic link" => did(|| symlink("nothing", ready)),
+        "command a device" => did(|| {
+            // It answers by `ioctl`.
+            let _is_one = io::stdin().is_terminal();
+            Ok(())
+        }),
+        other => panic!("{other}"),
+    }
+}
+
+fn in_spool_new(ready: &Path) -> PathBuf {
+    ready.with_file_name("new")
+}
+
+fn abstract_name(root: &Path) -> Vec<u8> {
+    root.file_name().unwrap().as_encoded_bytes().to_vec()
+}
+
+/// The program's side.
+pub fn try_it(what: &str, place: &Place) {
+    let attempt = attempt(what, place);
+    confine(place);
+    match attempt() {
+        Ok(()) => println!("\nresult: done"),
+        Err(error) => println!("\nresult: {}", error.raw_os_error().unwrap()),
+    }
+}
+
+/// Tries it with everything there that it could reach.
+fn outcome(what: &str, with: &[&str]) -> String {
+    let place = Place::new();
+    let vault = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let other = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    let _keyd = UnixListener::bind(place.keyd().join("socket")).unwrap();
+    let _foreign = UnixListener::bind(place.outside().join("socket")).unwrap();
+    let name = SocketAddr::from_abstract_name(abstract_name(&place.0)).unwrap();
+    let _abstract = UnixListener::bind_addr(&name).unwrap();
+    let port = |of: &TcpListener| of.local_addr().unwrap().port().to_string();
+    let output = place
+        .program(what)
+        .env(PORT, port(&vault))
+        .env(OTHER_PORT, port(&other))
+        .envs(with.iter().map(|name| (name, "1")))
+        .output()
+        .unwrap();
+    if was_ended_by_the_filter(output.status) {
+        // It ended in the attempt, not before or after it.
+        assert!(!String::from_utf8_lossy(&output.stdout).contains("result: "));
+        return "ended".to_owned();
+    }
+    result(&output)
+}
+
+const EPERM: &str = "1";
+const EACCES: &str = "13";
+/// Landlock's answer to a move for which a right to move is missing.
+const EXDEV: &str = "18";
+
+#[test]
+fn what_the_work_needs_is_done() {
+    for what in ["publish a record", "write a record", "connect to the vault"] {
+        assert_eq!(outcome(what, &[]), "done", "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+    assert_eq!(outcome("connect to keyd", &[KEYD]), "done");
+}
+
+#[test]
+fn a_path_outside_the_view_is_refused() {
+    for what in [
+        "read a file outside",
+        "write a file outside",
+        "make a file outside",
+        "remove a file outside",
+        "list a directory outside",
+        "list the directory of keyd",
+        "make a file beside the socket",
+        "make a socket in the spool",
+    ] {
+        assert_eq!(outcome(what, &[KEYD]), EACCES, "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+}
+
+/// The right to move is on the spool alone (SCR-099, proposed).
+#[test]
+fn no_file_moves_out_of_the_spool_or_into_it() {
+    for what in [
+        "move a record out",
+        "move a file in",
+        "move a record to the socket",
+        "move a file from the socket in",
+    ] {
+        let refused = outcome(what, &[]);
+        assert!([EACCES, EXDEV].contains(&&*refused), "{what}: {refused}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+}
+
+/// The table of SCR-075, decision 7: the kernel's version decides.
+#[test]
+fn what_a_later_landlock_refuses() {
+    let abi = abi();
+    for (what, since, refused) in [
+        ("empty a record", 3, EACCES),
+        ("connect to another port", 4, EACCES),
+        ("connect to an abstract socket", 6, EPERM),
+        ("connect to a foreign socket", 9, EACCES),
+        // No rule for it in this view.
+        ("connect to keyd", 9, EACCES),
+    ] {
+        let expected = if abi >= since {
+            refused
+        } else {
+            println!("Landlock {abi} is below {since}: not shown to be refused: {what}");
+            "done"
+        };
+        assert_eq!(outcome(what, &[]), expected, "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+}
+
+/// `ptrace` cannot be tried without `unsafe`: `the_list_has_no_call_twice_and_no_way_out` looks for it in the list.
+#[test]
+fn a_call_that_is_not_on_the_list_ends_the_process() {
+    for what in [
+        "run a program",
+        "signal another process",
+        "make a udp socket",
+        "make a unix datagram socket",
+        "listen on tcp",
+        "cut a record",
+        "make a directory in the spool",
+        "link a file into the spool",
+        "make a symbolic link",
+        "command a device",
+    ] {
+        assert_eq!(outcome(what, &[]), "ended", "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+}

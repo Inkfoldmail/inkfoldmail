@@ -5,6 +5,7 @@ use super::*;
 use crate::labels::KEYBUNDLE;
 
 // The example of SCR-089, copied from its text. The key is disposable.
+// These constants are SCR-089's: never regenerate them from the code.
 const SEED: [u8; 32] = [5; 32];
 const PUBLIC: &str = "6e7a1cdd29b0b78fd13af4c5598feff4ef2a97166e3ca6f2e4fbfccd80505bf1";
 const INSTALL: &str = "000102030405060708090a0b0c0d0e0f";
@@ -267,6 +268,10 @@ fn a_wrong_length_gives_no_digest() {
     assert_eq!(hash.seipd(&[]), Err(Refusal::WrongLength));
     assert_eq!(hash.finish(parts.after(), EPOCH), wrong);
 
+    // Too short, with a budget that does not cover the envelope: the length is named first.
+    let short = [&parts.seipd[..4]];
+    assert_eq!(parts.digest_of(5, &short, &mut budget(5 + 5)), wrong);
+
     // Too much at once, and then a piece that would have fitted.
     let pieces = [&[0; 6][..], &parts.seipd];
     assert_eq!(parts.digest_of(5, &pieces, &mut budget(1 << 20)), wrong);
@@ -362,6 +367,9 @@ fn the_list_of_keys_has_its_rules() {
     for pairs in [&[(1, a), (2, a)][..], &[(1, a), (2, b), (3, a)]] {
         assert_eq!(SealKeys::new(pairs), Err(Refusal::KeyTwice));
     }
+    // One pair that breaks both rules: the order is named first.
+    let both = SealKeys::new(&[(1, a), (1, a)]);
+    assert_eq!(both, Err(Refusal::NotAscending));
 }
 
 #[test]

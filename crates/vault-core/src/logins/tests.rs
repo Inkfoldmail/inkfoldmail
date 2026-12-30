@@ -56,6 +56,17 @@ fn token(byte: u8) -> TokenHash {
     TokenHash([byte; 32])
 }
 
+/// Waits for what the fake's threads do, and fails rather than hangs.
+async fn until(done: impl Fn() -> bool) {
+    let waited = async {
+        while !done() {
+            sleep(Duration::from_millis(5)).await;
+        }
+    };
+    let in_time = timeout(Duration::from_secs(10), waited).await;
+    assert!(in_time.is_ok(), "the fake saw nothing of the kind");
+}
+
 /// An `Access` for the account whose id is 16 times `whose`.
 fn access(whose: u8, jkt: &'static [u8; 43]) -> A<'static> {
     A::Access(evp::Access {
@@ -423,9 +434,8 @@ fn another_uid_gets_no_byte() {
     let (logins, registry) = client(fake.socket.clone(), me() + 1, LONG);
     run(async {
         assert_eq!(whose(&logins, 1).await, Err(Failure::Away));
-        while fake.seen.connections.load(SeqCst) == 0 || fake.seen.open.load(SeqCst) != 0 {
-            sleep(Duration::from_millis(5)).await;
-        }
+        let gone = || fake.seen.connections.load(SeqCst) != 0 && fake.seen.open.load(SeqCst) == 0;
+        until(gone).await;
     });
     assert_eq!(fake.seen.bytes.load(SeqCst), 0);
     counted(&registry, "wrong_peer", 1);
@@ -458,9 +468,7 @@ fn all_connections_busy_is_away_and_nothing_is_asked() {
         let logins = Arc::new(logins);
         let held = Arc::clone(&logins);
         let held = tokio::spawn(async move { whose(&held, 1).await });
-        while fake.seen.questions.load(SeqCst) == 0 {
-            sleep(Duration::from_millis(5)).await;
-        }
+        until(|| fake.seen.questions.load(SeqCst) != 0).await;
         assert_eq!(whose(&logins, 2).await, Err(Failure::Away));
         counted(&registry, "busy", 1);
         assert_eq!(fake.seen.questions.load(SeqCst), 1);
@@ -510,9 +518,7 @@ fn an_idle_connection_that_was_closed_is_not_our_fault() {
     run(async {
         let (logins, _registry) = logins(&fake, LONG);
         assert_eq!(whose(&logins, 1).await, Ok(1));
-        while fake.seen.open.load(SeqCst) != 0 {
-            sleep(Duration::from_millis(5)).await;
-        }
+        until(|| fake.seen.open.load(SeqCst) == 0).await;
         assert_eq!(whose(&logins, 2).await, Ok(2));
         assert_eq!(fake.seen.connections.load(SeqCst), 2);
     });
@@ -560,9 +566,7 @@ fn inv_11_two_questions_of_an_account_and_a_third_waits() {
                 tokio::spawn(async move { logins.use_access(ALICE, &token(HELD), NOW).await })
             })
             .collect();
-        while fake.seen.questions.load(SeqCst) < 2 {
-            sleep(Duration::from_millis(5)).await;
-        }
+        until(|| fake.seen.questions.load(SeqCst) >= 2).await;
         let third = logins.use_access(ALICE, &token(1), NOW).await;
         assert!(
             matches!(third, Err(Failure::Away)),
@@ -580,9 +584,7 @@ fn inv_11_two_questions_of_an_account_and_a_third_waits() {
         let busy = Arc::clone(&logins);
         let busy = tokio::spawn(async move { whose(&busy, 1).await });
         let asked = fake.seen.questions.load(SeqCst);
-        while fake.seen.questions.load(SeqCst) == asked {
-            sleep(Duration::from_millis(5)).await;
-        }
+        until(|| fake.seen.questions.load(SeqCst) != asked).await;
         let proven = logins.use_access(BOB, &token(1), NOW).await;
         assert!(matches!(proven, Ok(Ok(()))));
         assert_eq!(whose(&logins, 2).await, Err(Failure::Away));

@@ -671,3 +671,42 @@ fn a_crash_at_any_step_leaves_a_whole_call_or_none() {
         }
     }
 }
+
+/// Not a check: prints what the calls cost with 250 accounts, 1,000 devices and 1,000 aliases.
+/// `cargo test -p inkfold-tenancy --release -- --ignored --nocapture the_cost_of_a_member`
+#[test]
+#[ignore = "a measurement"]
+fn the_cost_of_a_member() {
+    let time = |what: &str, call: &mut dyn FnMut()| {
+        let start = std::time::Instant::now();
+        call();
+        println!("{what}: {:?}", start.elapsed());
+    };
+    let dir = Dir::new();
+    let db = people(&dir);
+    run(
+        &db,
+        "WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<247) \
+         INSERT INTO account SELECT randomblob(16),'m'||i,'member','active',1,1,NULL,1 FROM n; \
+         INSERT INTO device_index SELECT randomblob(16),uuid,NULL,0 FROM account, (VALUES(1),(2),(3),(4)) WHERE login LIKE 'm%'; \
+         INSERT INTO address SELECT randomblob(32),1,uuid,'alias','active',NULL FROM account, (VALUES(1),(2),(3),(4))",
+    );
+    for n in 0..14 {
+        add(&db, device(n), ANNA, false);
+    }
+    let scope = anna(&db);
+    time("aliases", &mut || drop(scope.aliases().unwrap()));
+    time("devices", &mut || drop(scope.devices().unwrap()));
+    time("a kill, ordered and finished", &mut || {
+        ordered(&scope, ANNAS_ALIAS).finish().unwrap();
+    });
+    let most: Vec<_> = (0..14).map(device).collect();
+    time("14 devices revoked in one call", &mut || {
+        stop(&scope, &most, &[], &[]).unwrap();
+    });
+    time("the same again", &mut || {
+        stop(&scope, &most, &[], &[]).unwrap();
+    });
+    drop(db);
+    println!("{} bytes", fs::metadata(dir.file()).unwrap().len());
+}

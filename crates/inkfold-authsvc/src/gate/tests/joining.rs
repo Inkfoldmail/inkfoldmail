@@ -808,7 +808,33 @@ fn the_key_of_the_header_is_read_within_a_budget() {
     }
 }
 
+fn encoded(bytes: Vec<u8>) -> String {
+    let json = inkfold_wire::write(&inkfold_wire::Bytes(bytes)).unwrap();
+    String::from_utf8(json)
+        .unwrap()
+        .trim_matches('"')
+        .to_owned()
+}
+
 proptest! {
+    #[test]
+    fn inv_5_a_readable_header_gives_a_key_of_32_bytes_and_none_of_another_length(
+        x in vec(any::<u8>(), 0..80),
+    ) {
+        let good = Vault::new().proof(None, "/link/device", NOW).text();
+        let rest = good.split_once('.').unwrap().1;
+        let key: Vec<u8> = x.iter().copied().chain([7; 32]).take(32).collect();
+        for x in [&x[..], &key, &key[..31], &[]] {
+            let header = format!(
+                r#"{{"typ":"dpop+jwt","alg":"EdDSA","jwk":{{"kty":"OKP","crv":"Ed25519","x":"{}"}}}}"#,
+                encoded(x.to_vec())
+            );
+            let proof = format!("{}.{rest}", encoded(header.into_bytes()));
+            let named = key_to_look_up(proof.as_bytes(), &mut { WITHOUT_TOKEN });
+            prop_assert_eq!(named, <[u8; 32]>::try_from(x).ok());
+        }
+    }
+
     #[test]
     fn inv_5_any_bytes_give_a_key_within_the_budget_or_none(
         bytes in vec(any::<u8>(), 0..600),
@@ -825,8 +851,7 @@ proptest! {
         }
         // Any bytes as the header, in the form that the reader decodes.
         let rest = good.split_once('.').unwrap().1;
-        let header = String::from_utf8(inkfold_wire::write(&inkfold_wire::Bytes(header)).unwrap());
-        let framed = format!("{}.{rest}", header.unwrap().trim_matches('"')).into_bytes();
+        let framed = format!("{}.{rest}", encoded(header)).into_bytes();
         let own = public(&key_of(PHONE));
         for proof in [bytes, edited, framed] {
             let given = Budget { bytes: most, items, depth };

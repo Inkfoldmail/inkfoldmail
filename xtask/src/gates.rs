@@ -13,6 +13,7 @@ use crate::contract;
 use crate::deletion;
 use crate::error::{Error, Result};
 use crate::git;
+use crate::guard;
 use crate::layers::{self, Layers};
 use crate::owners::{self, Owners};
 use crate::release;
@@ -113,7 +114,7 @@ pub enum Gate {
     Pending(&'static str),
 }
 
-pub const GATES: [(&str, Gate); 19] = [
+pub const GATES: [(&str, Gate); 20] = [
     ("fmt", Gate::Format),
     (
         "clippy",
@@ -156,6 +157,7 @@ pub const GATES: [(&str, Gate); 19] = [
     ("mutation-tests", Gate::Mutants),
     ("codeowners-paths", Gate::Check(codeowners_paths)),
     ("test-deletion", Gate::Check(test_deletion)),
+    ("test-install-guard", Gate::Check(guard::test_install_guard)),
     ("sbom", Gate::Pending("T45")),
     (
         "reproducible-builds",
@@ -446,7 +448,7 @@ fn missing(mode: Mode, what: &str) -> Outcome {
     }
 }
 
-fn cargo_gate(root: &Path, args: &[&str]) -> Outcome {
+pub fn cargo_gate(root: &Path, args: &[&str]) -> Outcome {
     command_gate(root, "cargo", args)
 }
 
@@ -459,7 +461,7 @@ fn command_gate(root: &Path, program: &str, args: &[&str]) -> Outcome {
     }
 }
 
-fn succeeds_quietly(root: &Path, program: &str, args: &[&str]) -> bool {
+pub fn succeeds_quietly(root: &Path, program: &str, args: &[&str]) -> bool {
     let mut command = Command::new(program);
     command
         .args(args)

@@ -70,10 +70,22 @@ fn which_methods_change_state() {
     assert_eq!(METHODS.len(), 24);
 }
 
+/// The first method that has a second row.
+fn twice(table: &[(Method, Handler)]) -> Option<Method> {
+    let mut seen = BTreeSet::new();
+    let mut methods = table.iter().map(|row| row.0);
+    methods.find(|method| !seen.insert(format!("{method:?}")))
+}
+
 #[test]
 fn no_method_stands_twice_in_the_table() {
-    let mut seen = BTreeSet::new();
-    for (method, _) in HANDLERS {
-        assert!(seen.insert(format!("{method:?}")), "{method:?}");
-    }
+    assert_eq!(twice(HANDLERS), None);
+    // `HANDLERS` may be empty, so the check is also run where it has something to find.
+    let none: Handler = |_| Err(T::ServerFail);
+    let table = [
+        (Method::QuotaGet, none),
+        (Method::KeyGet, none),
+        (Method::QuotaGet, none),
+    ];
+    assert_eq!(twice(&table), Some(Method::QuotaGet));
 }

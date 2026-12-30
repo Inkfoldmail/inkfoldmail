@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 use inkfold_jmap::{Capability, Handler, Method, Ready, Role, Served, store_failed};
 use inkfold_store::{
     AccountStore, AccountUuid, AuthContext, BlobId, Budget, CreateAccount, Created, Databases,
-    Lease, LeaseError, MessageStore, database_path,
+    Lease, LeaseError, MessageStore, StoreError, database_path,
 };
 use inkfold_tenancy::{AccountDbPool, Error};
 use inkfold_wire::{AccountId, Answer, Arguments, DeviceId, MethodErrorType};
@@ -184,6 +184,23 @@ static TABLE: [(Method, Handler); 22] = {
     }
     table
 };
+
+/// Good arguments, and then the method itself fails.
+fn fails(arguments: Arguments, error: StoreError) -> Result<Ready, MethodErrorType> {
+    let account = judged(arguments)?;
+    Ok(Box::new(move |_| {
+        DONE_BY.lock().unwrap().push(("ran", account));
+        Err(store_failed(error))
+    }))
+}
+
+static FAILING: [(Method, Handler); 3] = [
+    (Method::MailboxSet, |a| fails(a, StoreError::StateMismatch)),
+    (Method::MailboxChanges, |a| {
+        fails(a, StoreError::CannotCalculateChanges)
+    }),
+    (Method::QuotaGet, take),
+];
 
 #[derive(Default)]
 struct Devices {
@@ -358,6 +375,8 @@ impl Real {
         let next = NEXT.fetch_add(1, Ordering::Relaxed);
         let name = format!("inkfold-methods-{}-{next}", std::process::id());
         let data = std::env::temp_dir().join(name);
+        // A killed run with the same process id may have left it.
+        fs::remove_dir_all(&data).ok();
         fs::create_dir(&data).unwrap();
         let (root, started) = (data.clone(), Instant::now());
         let path = move |a: &AccountUuid| database_path(&root, *a);
@@ -563,6 +582,28 @@ fn a_look_up_that_fails_is_a_fault() {
 }
 
 #[test]
+fn a_method_that_fails_on_the_open_account_is_answered_with_its_error() {
+    on_loopback(async {
+        let vault = Real::with(&FAILING, &[111]).await;
+        let calls = [
+            mine("Mailbox/set", 111),
+            mine("Mailbox/changes", 111),
+            mine("Quota/get", 111),
+        ];
+        let reply = vault.ask(111, "1.m", &calls).await;
+        let expected = [
+            error("stateMismatch"),
+            error("cannotCalculateChanges"),
+            used("Quota/get", 111),
+        ];
+        assert_eq!(entries(&reply), expected.join(","));
+        assert_eq!(did(&id(111)), ["judged", "ran"].repeat(3));
+        // One connection to open the account, and one for `Quota/get`: the failures did not drop the handle.
+        assert_eq!(vault.asked(), vec![id(111); 2]);
+    });
+}
+
+#[test]
 fn a_method_that_is_not_built_is_unknown() {
     on_loopback(async {
         let vault = Real::with(inkfold_jmap::HANDLERS, &[51]).await;
@@ -646,28 +687,52 @@ fn inv_7_no_failure_names_the_account_the_device_or_a_path() {
     on_loopback(async {
         logged("");
         let vault = Real::new(&[101]).await;
-        let secrets = [
-            id(101),
-            id(102),
-            device(1).to_text(),
-            vault.data.to_str().unwrap().to_owned(),
+        let failing = Real::with(&FAILING, &[103]).await;
+        let unbuilt = Real::with(inkfold_jmap::HANDLERS, &[104]).await;
+        let mut secrets = vec![device(1).to_text()];
+        for account in 101..=104 {
+            secrets.push(id(account));
             // The directory of an account.
-            "65".repeat(16),
-        ];
+            secrets.push(format!("{account:02x}").repeat(16));
+        }
+        for data in [&vault.data, &failing.data, &unbuilt.data] {
+            secrets.push(data.to_str().unwrap().to_owned());
+        }
         let calls = [mine("Mailbox/set", 101)];
         let mut answers = Vec::new();
         *vault.asked.fails.lock().unwrap() = Some(LeaseError::Failed);
-        answers.push(vault.ask(101, "1.m", &calls).await);
+        answers.push((vault.ask(101, "1.m", &calls).await, "serverFail"));
+        vault.asked.busy.store(true, Ordering::SeqCst);
+        answers.push((vault.ask(101, "1.m", &calls).await, "serverUnavailable"));
+        let bad = [call("Mailbox/set", &id(101), r#","unknown":"x""#)];
+        answers.push((vault.ask(101, "1.m", &bad).await, "invalidArguments"));
+        vault.asked.busy.store(false, Ordering::SeqCst);
+        // The door's own refusal of another account.
+        let other = [mine("Quota/get", 102)];
+        answers.push((vault.ask(101, "1.m", &other).await, "forbidden"));
         vault.devices.fails.store(true, Ordering::SeqCst);
-        answers.push(vault.ask(101, "1.m", &calls).await);
+        answers.push((vault.ask(101, "1.m", &calls).await, "serverFail"));
         vault.devices.fails.store(false, Ordering::SeqCst);
         let gone = (device(1), AccountId([101; 16]));
         vault.devices.revoked.lock().unwrap().insert(gone);
-        answers.push(vault.ask(101, "1.m", &calls).await);
-        answers.push(vault.ask(102, "1.m", &[mine("Quota/get", 102)]).await);
+        answers.push((vault.ask(101, "1.m", &calls).await, "forbidden"));
+        // Nobody has made the account 102.
+        answers.push((vault.ask(102, "1.m", &other).await, "serverFail"));
+        for (name, kind) in [
+            ("Mailbox/set", "stateMismatch"),
+            ("Mailbox/changes", "cannotCalculateChanges"),
+        ] {
+            let reply = failing.ask(103, "1.m", &[mine(name, 103)]).await;
+            answers.push((reply, kind));
+        }
+        let reply = unbuilt.ask(104, "1.m", &[mine("Quota/get", 104)]).await;
+        answers.push((reply, "unknownMethod"));
+        for (reply, kind) in &answers {
+            assert_eq!(entries(reply), error(kind));
+        }
         for secret in secrets {
             assert_eq!(logged(&secret), 0, "{secret}");
-            for reply in &answers {
+            for (reply, _) in &answers {
                 assert!(!entries(reply).contains(&secret), "{secret}");
             }
         }

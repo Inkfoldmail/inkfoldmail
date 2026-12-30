@@ -358,12 +358,12 @@ O-14 (re-wrapping): nothing re-wraps an envelope before it is ruled (SCR-089, de
 # Part b: an account's keys at the edge
 
 - Status: **proposed, 2026-12-30.** For test installs and disposable test keys only. **Not reviewed by a cryptographer**
-- Author: drafter for the CTO (Opus 5.6), on the CTO's rulings of 2026-12-30, which are working readings until he accepts this part
+- Author: drafter for the CTO (Opus 5.6), on the CTO's rulings of 2026-12-30, which are working readings until he accepts this part. Changed the same day after a Fable 5.2 check ("accept after changes", on pull request 253) and his rulings on it
 - Spec sections changed: B3.1 (two rows), B5.1 "KeyBundle" (rules), B5.9 (one field)
 - Protected parts touched: B0.9, "the spool write order and EVP semantics (B5.3)": when the vault sends a `KeyBundle`, and that nothing answers it. No frame changes. How a pin arrives is B5.1 and E-1, which B0.9 does not list; it decides whom the edge trusts, so it is treated as protected. The bytes and the checks of SCR-049 stay
 - Invariants: INV-2, 5, 6, 7, 11 and 16 are applied. None is changed
 - Sources, accepted: SCR-029, 033, 036, 049, 061, 069, 070, 071, 075, 078, 088, 099. Sources, no authority: ADR-001, 002 and 014 (proposed); findings in T12, T15, T33 and T47
-- Line numbers of part b: `main` at `910469ae`
+- Line numbers of part b: `main` at `f65e2787`
 
 ## Summary of part b
 
@@ -371,20 +371,20 @@ Today a `KeyBundle` that reaches the edge is dropped (`plan/status/T15d2b.md:31`
 
 **The pin** (account id and AIK) stands in the signed configuration. **The bundle** comes from the vault, is checked by `edge-spool` under that pin and lies in one file per account. `edge-smtpd` reads the file and checks it again for each recipient.
 
-**The cost: each new member needs an owner's signature on a new configuration, a restart of the edge, and after it a further login.** The app's first `Key/set` always comes before the pin, so that first bundle is always refused (`NoPin`). Pins without a restart, a pin that changes, and an answer to the vault are part c.
+**The cost: each new member needs an owner's signature on a new configuration, a restart of the edge, and after it one request by the member's app.** The app's first `Key/set` always comes before the pin, so that first bundle is always refused (`NoPin`). Pins without a restart, a pin that changes, and an answer to the vault are part c.
 
-**Two points stay open and block use in the real programs:** how the owner gets the AIK without trusting the vault (K-O1), and that nobody can enrol there yet (K-O2). A test harness can go round both.
+**Two things block use in the real programs:** no program shows the AIK to the owner yet (K-O1, ruled, not built), and nobody can enrol there (K-O2, a question for the CEO). A test harness can go round both.
 
 ## Decisions
 
 ### K1. The pin stands in the signed configuration
 
-**A new list `[[pins]]`. Each entry has `account`, 32 lower-case hex digits, and `aik`, 64 lower-case hex digits. At most 250 entries. No `account` and no `aik` stands twice. The list may be absent, and then nothing is pinned. `edge-spool` and `edge-smtpd` use it.** Neither value is a secret.
+**A new list `[[pins]]`. Each entry has `account`, 32 lower-case hex digits, and `aik`, 64 lower-case hex digits. At most 250 entries. No `account` and no `aik` stands twice. The list may be absent, and then nothing is pinned. `edge-spool` and `edge-smtpd` use it.** Neither value is a secret. **An `aik` that is no usable Ed25519 key is refused at the start,** by the check `usable` that `vault.directory_key` and the seal keys get (`crates/inkfold-config/src/fields.rs`), and not later as `NotSigned` for every bundle.
 
-- **A new member:** the member enrols; the owner gets the AIK (K-O1), adds the entry, raises `version`, signs, and places the file; `edge-spool` and `edge-smtpd` are restarted; the member logs in again, and the bundle comes with that login (K2). **This is the normal way for every member:** the bundle of the first `Key/set` came before the pin and was refused. Until all that is done, mail for the member gets `451 4.7.0`.
+- **A new member:** the member enrols; the owner gets the AIK (K-O1), adds the entry, raises `version`, signs, and places the file; `edge-spool` and `edge-smtpd` are restarted; the restart makes a new link, and the bundle comes with the first request that the member's app makes after it (K2). **This is the normal way for every member:** the bundle of the first `Key/set` came before the pin and was refused. Until all that is done, mail for the member gets `451 4.7.0`.
 - **A restart** cuts the sessions that are open. Their senders try again.
 - **A pin never changes in this part.** B5.1 lets the edge accept a new AIK "only when the old AIK signs the rotation" (`spec/SPEC.md:426`), and nothing here can show that signature. An owner who does change an `aik` gets no mail for that account: the stored bundle fails under the new key and counts as damaged (K5). This fails closed.
-- **A pin that is taken out:** `NoPin`, so `451 4.7.0`. The bundle's file stays and is not used.
+- **A pin that is taken out:** `NoPin`, so `451 4.7.0`. `edge-spool` deletes the account's file at the start that reads the new configuration (K5).
 - **A build that does not know the field refuses the whole file** (SCR-033, decision 1). So the new programs come first, on both hosts, then the first file with pins.
 - Whether an owner-signed file may change a **real** host is WB-09, which awaits the CEO. A test install accepts a higher version (`scr/033-signed-configuration.md:60`).
 
@@ -400,37 +400,47 @@ Within 512 items, **30** tables fit beside the largest rest, and 74 beside one d
 
 | Option | For an engineer | For the operator |
 |---|---|---|
-| **(a) Tables, and the item limit goes from 512 to 2,048 (recommended, medium)** | One constant of SCR-033, decision 1, and its tests. The limits on bytes, parts and nesting stay | 250 members in every configuration |
+| **(a) Tables, and the item limit goes from 512 to 2,048 (ruled)** | One number of SCR-033, decision 1, and its tests. The limits on bytes, parts and nesting stay | 250 members in every configuration |
 | (b) One text each, 512 stays | A small parser of our own inside a signed field | 180 pins beside the largest rest; 250 only with fewer seal keys, and those only grow in number |
 | (c) Tables, 512 stays | Nothing | At least 30 members |
 | (d) A second signed file for pins | A new label, a new mark, a new reader | A second file to sign |
 
-2,048 is *judgment*: the 1,830 and some room.
+2,048 is *judgment*: the 1,830 and 218 of room.
+
+**This changes the contract of the configuration's reader, and a card of its own carries it.** The accepted text is SCR-033, decision 1: "at most **512 items**" (`scr/033-signed-configuration.md:28`). In the code it is `items: 512` in the constant `BUDGET` (`crates/inkfold-config/src/reader.rs:27`), the test `the_budget_has_512_items` beside it, and the entry `pins` in `LISTS.tables` (`crates/inkfold-config/src/fields.rs`). The largest configuration of that decision grows from 330 items to 1,830.
 
 ### K2. When the vault sends a bundle
 
-**`vault-core` sends a `KeyBundle` frame on two occasions, both inside something the member does:**
+**A `KeyBundle` leaves the vault only while that member has a live session.** There are two occasions:
 
 1. **`Key/set` with a `keyBundle`:** after the commit, the bytes that were just written.
-2. **A login of that member:** the stored bytes, read with that member's authentication through `MessageStore::account(auth)`.
+2. **The member's first request with a token after each start of the link** (each `Welcome`): the stored bytes, read inside that request through `MessageStore::account(auth)`. "First" is counted for each account. The account counts as served once the frame is written, or if there is no bundle yet; else the next request tries again. A refresh of a token is not such a request.
 
-**The bytes wait in memory until the link is up.** One place for each account, and a newer bundle takes the place of the older: at most 250 × 16,384 = 4,096,000 bytes. They leave the place when they are written to the link. There is no answer.
+**If the link is down,** the bytes of a `Key/set` wait in memory, together with the `Caller` of the request that brought them. **Right before every write to the link, a waiting one included, `vault-core` asks once more whether that `Caller` still stands.** The question exists: `Gate::still_allowed` (`crates/inkfold-authsvc/src/gate.rs:584`) looks up the token, the device and the account again. If the answer is no, or cannot be had, the bytes are dropped and nothing is sent. At a sign-out and at the end of the token they are dropped as well, without waiting for the link.
 
-**No call without a user.** Sending all bundles after each `Welcome` would close every gap in the table below. It would read each account's file with nobody logged in, a further exception to INV-11, which only the CEO can give. It is not taken. *Reading:* sending later what a member's own request put into memory is no such call, because no account file is opened for it.
+*What "live" means here:* the access token of the request that brought the bytes is still good, so at most 15 minutes. A member who stays signed in gets a new token by a refresh; the bytes held under the old one may be dropped, and occasion 2 then sends the stored ones. This is the strict reading.
+
+**One waiting place for each account, and the higher version keeps it.** The vault takes the version from bytes 60 to 67 of the container, where SCR-049 puts it, as a hint: it can check no signature. A lower version never replaces a higher one, whichever came later. The same version with other bytes is refused, and the first is kept. The same bytes again only bring the newer `Caller` with them. A container of fewer than 68 bytes is not sent. At most 250 × 16,384 = 4,096,000 bytes. There is no answer from the edge.
+
+**A login is no occasion.** In the merged code `Gate::login_finish` answers with a pair of tokens (`crates/inkfold-authsvc/src/gate.rs:705`) and with no `Caller` and no account id, so nothing there could open the store. Occasion 2 covers it: the app's first request after the login has both.
+
+**How INV-11 reads here** (*the CTO's reading, and the CEO is told*): **no new exception.** Every send happens inside or beside a live session of that member, and reads only that member's own stored bundle through `MessageStore::account(auth)`. Between the last question and the write a sign-out can still slip in; what then leaves is a public object that the member had asked to publish. The other way, all bundles after each `Welcome` with nobody signed in, would be a further exception, which only the CEO can give. It is not taken.
 
 | What happens | At the edge | When it is whole again |
 |---|---|---|
-| The vault restarts before the frame is sent | keeps the older bundle and seals to it | at that member's next login |
-| The vault restarts after the frame is sent | has the new one | no gap |
-| The link is down at `Key/set` | keeps the older one | when the link is up, if the vault did not restart meanwhile; else at the next login |
-| The link drops after the frame was written and before the edge has it | keeps the older one | at the next login: nothing tells the vault |
-| `edge-spool` stops between the frame and the rename | keeps the older one | at the next login |
+| The vault restarts before the frame is sent | keeps the older bundle and seals to it | at that member's next request: a restart makes a new link |
+| The vault restarts after the edge stored it | has the new one | no gap |
+| The link is down at `Key/set`, and the session is live when it comes up | keeps the older one | when the link is up |
+| The same, and the session has ended | keeps the older one | at that member's next request after the link is up |
+| The link drops after the frame was written and before the edge has it | keeps the older one | at that member's next request on the new link |
+| `edge-spool` stops between the frame and the rename | keeps the older one | the same |
 | `edge-spool` or `edge-smtpd` restarts | the files are there | **no gap** (K5) |
-| The pin is added after the bundle was sent | refused it (`NoPin`), holds none: `451` | at the next login after the edge's restart |
-| The edge's disk is lost or made new | holds none for anybody: `451` | **for each member at that member's own next login** |
+| The edge refuses the frame or cannot write it, and the link stays up | keeps the older one, or none | at that member's next request after the **next** start of the link, or at the next `Key/set` |
+| The pin is added after the bundle was sent | refused it (`NoPin`), holds none: `451` | at that member's next request after the edge's restart |
+| The edge's disk is lost or made new | holds none for anybody: `451` | **for each member at that member's own next request** |
 | The vault is restored from an older backup | keeps the higher version and refuses the older | the app must sign above it: part c (`scr/078-restore-and-rollback.md`, "Open: owed before real mail") |
 
-**What it costs:** a member who does not log in gets no mail after the edge's disk was lost, until senders give up (*recalled*: four or five days). For an *older* bundle the harm is smaller, but it can be a bundle from before a device was revoked. An app that stays signed in may not log in for weeks: K-O3 proposes to widen occasion 2.
+**What it costs.** One read and at most 16,384 bytes for each member and start of the link. **And mail: while the edge has no usable bundle for a member, each message is answered `451 4.7.0`. The sender's server tries again for as long as it is set to, which is days and not forever (about 5, `spec/SPEC.md:327`), and then returns the message to its sender. The member never gets it.** So a member whose app stays shut for longer than that after the edge's disk was lost loses mail. An *older* bundle loses none, but it can be from before a device was revoked.
 
 ### K3. How `edge-spool` finds the pin
 
@@ -456,16 +466,20 @@ The size and the 52 bytes are looked at before a pin is chosen, so an oversize f
 |---|---|---|
 | 1 | the container has at most 16,384 bytes; checked before it is copied | `OverBudget` |
 | 2 | the hint matches a pin (K3) | `Malformed`, `NoPin` |
-| 3 | it is put in the one waiting place of that pin; a newer one replaces it. At most 4,096,000 bytes in all | |
+| 3 | it is put in the one waiting place of that pin. **The higher version keeps the place, whichever came first,** by bytes 60 to 67 as a hint. The same version with other bytes: the first stays. At most 4,096,000 bytes in all | fewer than 68 bytes: `Malformed`; else dropped and counted |
 | 4 | the held file is read: missing means no highest version; whole means its version, expired or not; anything else is *damaged* (K5) | damaged: refused |
 | 5 | `check` of SCR-049 with the pin, the edge's `install_id`, that highest version and the clock | its nine names |
-| 6 | `expires` is at most now + 7,776,300 seconds (K7) | `TooFarAhead` |
+| 6 | `expires` is at most now + 7,776,000 seconds (K7) | `TooFarAhead` |
 | 7 | the version is higher than the held one (K6) | equal: nothing is written |
 | 8 | it is written (K5) | the held one stays |
 
-A vault that sends a forged frame can push a good one out of the waiting place. It could as well not have sent it.
+**Steps 4 to 8 run as one unit for an account:** nothing else reads or writes its file in between.
 
-**`edge-smtpd`, for each recipient at `RCPT` and again before sealing.** It opens the account's file by the pinned id, reads at most 16,385 bytes, and runs `check` and step 6 itself. As highest version it uses the highest that it has seen for the account since its start. So it never trusts `edge-spool`. There is no cache: one small file and one signature check for each recipient.
+A forged frame with a high number can keep a good one out of the waiting place until it is refused, a moment later. Only the vault can send one, and it could as well not have sent the good one.
+
+**`edge-smtpd`, for each recipient at `RCPT` and again before sealing.** It opens the account's file by the pinned id, reads at most 16,385 bytes, and runs `check` and step 6 itself. As highest version it uses the highest that it has seen for the account since its start. There is no cache: one small file and one signature check for each recipient.
+
+**What that second check does not catch.** After its own restart `edge-smtpd` remembers no version. An older bundle that the AIK did sign, put back behind it, is then accepted until it expires. A forged or a foreign one never is.
 
 **A certificate that cannot be used** (it does not parse, is revoked, or has no suitable subkey) counts as no valid key, at `RCPT` already (T33, OP-17). `edge-spool` does not look into the certificate and stores such a bundle.
 
@@ -479,13 +493,17 @@ A vault that sends a forged frame can push a good one out of the waiting place. 
 
 **Writing:** a temporary file `new` in the same folder (SCR-099, O2), sync, rename, sync of the folder. One write at a time. A left-over `new` is removed at the start.
 
+**Files of pins that were taken out:** at its start, after the configuration is accepted and its mark is raised (SCR-033, decision 6), `edge-spool` deletes each file whose name is an account id without a pin. Any other name is left alone and gives an alert. So the id of an ended account does not stay on the edge. *Cost:* the mark goes too. If the pin comes back later, the account starts as after a lost disk; and a configuration that leaves out all pins by mistake deletes every file, which each member's next request repairs once the pins are back.
+
 **A torn write** leaves `new` and never the account's file. If a disk still gives back a file that is cut or altered, its signature fails.
 
-**A damaged file is not a missing one.** If the held file cannot be read, or fails any check of SCR-049 before the version is compared (its lines 1 to 13), `edge-spool` takes **no** bundle for that account and raises an alert. Otherwise an old bundle could come in by way of a broken disk. *Remedy:* the operator removes the file, and the next login brings a bundle. That gives up the mark, as a lost disk does.
+**A damaged file is not a missing one.** If the held file cannot be read, or fails any check of SCR-049 before the version is compared (its lines 1 to 13), `edge-spool` takes **no** bundle for that account and raises an alert. Otherwise an old bundle could come in by way of a broken disk. **It stays refused until the operator acts** (ruled). *Remedy:* the operator stops both daemons, removes the file and starts them again. `edge-smtpd` must restart too, because it remembers the highest version and would refuse a lower one that `edge-spool` now takes. The new link then lets the member's next request bring a bundle. That gives up the mark, as a lost disk does.
 
 **After a lost mark** a vault that was taken over could bring back an older bundle that the AIK did sign, for example one from before a device was revoked. It works only until that bundle expires, so for at most 90 days (K7).
 
-**The sandbox** (SCR-075, decision 4): `edge-spool` gets the folder read-write with the rights that it has on `routes`, and `edge-smtpd` gets it read-only. The rename stays in one folder, so no floor changes. With mode 0710 `edge-smtpd` cannot list the folder and does not need to: it knows the names from the pins.
+**What somebody who holds the edge gains from the files:** the public keys, which accounts exist, when each bundle changed, and what the certificate carries, which can be a user id (SCR-049 measured one that has it). They can also put back an older signed bundle, as above. No private key and no mail lies there. *Worked out:* a live edge sees more than this already, since each message passes through it before it is sealed; a copy of the disk alone gains the list of accounts and keys.
+
+**The sandbox** (SCR-075, decision 4): `edge-spool` gets the folder with the rights that it has on `routes` (make, read, list, remove a file), and `edge-smtpd` gets it read-only. The rename stays in one folder, so no floor changes. With mode 0710 `edge-smtpd` cannot list the folder and does not need to: it knows the names from the pins.
 
 | Option | Cost |
 |---|---|
@@ -506,19 +524,35 @@ A vault that sends a forged frame can push a good one out of the waiting place. 
 
 A refusal never closes the link.
 
-**The held one has expired and the member has not logged in.** Mail for that member gets `451 4.7.0`, at `RCPT`. Senders try again and then give the message back (*recalled*: after four or five days). Nothing older or other is used (INV-6). The way out is a login of the member, whose app signs a higher version.
+**The held one has expired and the member has not logged in.** Mail for that member gets `451 4.7.0`, at `RCPT`. Senders try again for some days and then return the message; the member never gets it (K2). Nothing older or other is used (INV-6). The way out is the member's app, which signs a higher version as soon as it is used.
 
-**Who notices:** the operator, by the alert of K9, from 14 days before. **The member is not told by anything in this part.** The vault could read `expires` only with the member logged in, and warnings are ADR-002, point 4 (proposed).
+**Who notices:** the operator, by the alert of K9, from 14 days before.
+
+**The member is told nothing by this part, in none of these cases:**
+
+- the first bundle was refused because the pin was not there yet (`NoPin`): **this happens to every new member**;
+- the bundle expires too far ahead (`TooFarAhead`), or has expired;
+- it has the version of the held one and other bytes, or a lower version;
+- its certificate cannot be used;
+- the held file is damaged, or the edge could not write;
+- the pin is wrong or was taken out;
+- mail for the member was answered `451` and has gone back to its sender.
+
+To the app a `Key/set` looks done in each case. Warnings are ADR-002, point 4 (proposed), and the way back to the vault is part c.
+
+**The highest number.** A bundle with version 2^64 − 1 that the AIK signed shuts the account: nothing is higher, and only a new pin helps. ADR-002's limit on the jump would prevent it and is not taken. Only a holder of the AIK can do this, by a fault or on purpose.
 
 ### K7. How far ahead a bundle may expire
 
-**A bundle whose `expires` is more than 90 days ahead is refused: more than now + 7,776,000 seconds, and 300 more for a client whose clock is ahead.** The name is `TooFarAhead`. Both daemons compare it after `check`, which must hand `expires` out for that.
+**A client signs a bundle for 83 days: 7,171,200 seconds. The edge refuses one that expires more than 90 days ahead: more than now + 7,776,000 seconds.** The name is `TooFarAhead`. Both daemons compare it after `check`, which must hand `expires` out for that. **The ceiling lies 7 days above the signing lifetime,** so a client whose clock is up to a week ahead loses nothing.
 
-It is a **working value for test installs.** B5.1 leaves the lifetime to an ADR; ADR-002 has 90 days and is **only proposed**. Its other rules (a configured lifetime, a jump of at most 1,000 versions, a floor) are not taken. *Why have it now:* expiry is the only bound on a vault that withholds a newer bundle, and on a lost mark.
+Both are **working values for test installs.** B5.1 leaves the lifetime to an ADR; ADR-002 has 90 days for both and is **only proposed**. Its other rules (a configured lifetime, a jump of at most 1,000 versions, a floor) are not taken. *Why have a ceiling now:* expiry is the only bound on a vault that withholds a newer bundle, and on a lost mark. The 7 days are *judgment*.
 
-E-2 asks for "At least 90 days" (`spec/SPEC.md:1533`). So a client signs with 90 days, not less, and signs again while it is used; ADR-002 proposes after a third.
+*E-2 says "At least 90 days"* (`spec/SPEC.md:1533`). That is a recommendation of the spec (‡) and not a rule; 83 is below it. *Alternative:* sign for 90 days and refuse above 97, which follows E-2 and lets an old bundle live a week longer. The ruling keeps the ceiling at 90.
 
-*Cost:* a client whose clock is more than five minutes ahead makes bundles that the edge refuses, and it is not told.
+When a client signs again is not set here; ADR-002 proposes after a third.
+
+*Cost:* a client whose clock is more than 7 days ahead makes bundles that the edge refuses, and it is not told. **If the edge's own clock steps back by more than 7 days,** the bundles that were signed most recently become `TooFarAhead` in `edge-smtpd`, and mail for those members gets `451` until the clock is right. It fails closed, and nothing is deleted.
 
 ### K8. Devices, and the reply
 
@@ -530,11 +564,11 @@ E-2 asks for "At least 90 days" (`spec/SPEC.md:1533`). So a client signs with 90
 
 **At the edge only: one error line and a metric.** B5.1 asks for "a vault alert"; no frame can carry it. That is part c, and until then this sentence of B5.1 is not met.
 
-- `edge-spool` at each refused bundle, damaged file and failed write, at most once an hour for each pin and cause.
+- `edge-spool` at each refused bundle, damaged file and failed write, at most once an hour for each pin and cause. **A frame without a pin (`NoPin`) has a limit of its own: once an hour for all of them together.** Every enrolment raises it once.
 - `edge-spool` at its start and once a day, for each pin whose bundle is missing, damaged, expired, or expires within 14 days.
 - `edge-smtpd` when a recipient is refused for want of a key, once for each pin and cause until the cause changes. A sender cannot flood the log this way.
 
-**The line has the cause and the position of the entry in `[[pins]]`,** never an account id, a key or a version (INV-7; T33 has "never with an account or a key"). The operator finds the member by the position. Whether a position is allowed is K-O6. For a frame without a pin there is none. The numbers are *judgment*.
+**The line has the cause, the position of the entry in `[[pins]]` and the `version` of the configuration,** never an account id, a key or the version of a bundle (ruled, K-O6; INV-7; T33 has "never with an account or a key"). The operator finds the member with the two numbers. The second is needed because positions move when an entry is added or taken out. For a frame without a pin there is no position. The numbers are *judgment*.
 
 ## Text the spec gains from part b
 
@@ -546,11 +580,11 @@ E-2 asks for "At least 90 days" (`spec/SPEC.md:1533`). So a client signs with 90
 
 *After* the sentences on the highest versions (`spec/SPEC.md:427`), which stay, *new:*
 
-> The vault sends a KeyBundle after the member's `Key/set` and at the member's login, and never without the member. `edge-spool` checks it under the pin and stores the signed bytes in one file for each account; that file is also the record of the highest version. A lower version is refused, and at an equal version the edge keeps the one it has. A file that cannot be read or verified is not treated as a missing one. `edge-smtpd` checks the bundle again at `RCPT` and before sealing. A KeyBundle that expires more than 90 days and 5 minutes ahead is refused (a working value; the lifetime is E-2's).
+> The vault sends a KeyBundle after the member's `Key/set` and at the member's first request with a token after each start of the link, and only while that member has a live session. One that waits for the link is dropped when the session ends. `edge-spool` checks it under the pin and stores the signed bytes in one file for each account; that file is also the record of the highest version. A lower version is refused, and at an equal version the edge keeps the one it has. A file that cannot be read or verified is not treated as a missing one, and is refused until the operator acts. The file of an account without a pin is deleted at the next start. `edge-smtpd` checks the bundle again at `RCPT` and before sealing. A client signs a KeyBundle for 83 days, and the edge refuses one that expires more than 90 days ahead (working values; the lifetime is E-2's).
 
 "and a vault alert" (`spec/SPEC.md:428`) stays as a duty that part c meets.
 
-**B5.9, the list of fields:** `pins[]`: `account`, `aik`; at most 250, neither twice. **The `Budget` of SCR-033, decision 1:** 2,048 items for 512.
+**B5.9, the list of fields:** `pins[]`: `account`, `aik`; at most 250, neither twice. **The `Budget` of SCR-033, decision 1:** 2,048 items for 512, a change to the contract of the reader (K1).
 
 ## Invariants under part b
 
@@ -559,34 +593,34 @@ E-2 asks for "At least 90 days" (`spec/SPEC.md:1533`). So a client signs with 90
 | INV-2, INV-3 | The pin and the bundle hold public keys only |
 | INV-5 | The container is bounded before it is copied; the waiting places, the file and the configuration have limits |
 | INV-6, INV-16 | Every doubt is `451`: no pin, no file, damaged, expired, clock unreadable. Sealing needs a `ValidBundle` |
-| INV-7 | The position in the list, no id |
+| INV-7 | The position in the list and the configuration's version, no id |
 | INV-8 | The pin has the protection of the signed configuration |
-| INV-11 | No account file is opened without that member's authentication. No new exception |
+| INV-11 | *The CTO's reading:* no new exception. Every send happens inside or beside a live session of that member, and reads only that member's own stored bundle through `MessageStore::account(auth)` (K2) |
 
 ## Tests the cards must carry
 
-1. *Configuration:* 250 pins beside the largest rest are read; 251 refused; an account twice, an AIK twice, a wrong length and a capital letter refused; 2,048 items pass and 2,049 do not.
+1. *Configuration:* 250 pins beside the largest rest are read; 251 refused; an account twice, an AIK twice, an AIK that is not usable, a wrong length and a capital letter refused; 2,048 items pass and 2,049 do not.
 2. *The hint:* a good container whose bytes 36 to 51 are changed to another pinned account, to an unknown one, and a container of 51 bytes: `NotSigned`, `NoPin`, `Malformed`. The held file is unchanged each time.
-3. *Each row of K4 and K6*, with the held file compared byte for byte. The version of an expired held bundle still counts.
-4. *A crash at each step of the write:* the old file or the new one, never none and never a third. A held file cut at every length, and one with each byte changed: a lower **and** a higher version are refused, and an alert is raised.
-5. *Expiry* at 7,776,300 seconds ahead and one more. A held bundle that expires while the process runs: `451` at the next `RCPT`.
+3. *Each row of K4 and K6*, with the held file compared byte for byte. The version of an expired held bundle still counts. In the waiting place: version 6 and then 5, 5 and then 6, and 6 twice with other bytes: the first 6 is stored each time.
+4. *A crash at each step of the write:* the old file or the new one, never none and never a third. A held file cut at every length, and one with each byte changed: a lower **and** a higher version are refused, and an alert is raised. After the remedy of K5 a bundle is taken again. A pin that is taken out: its file is gone after the start, the others are untouched, and so is a file with another name.
+5. *Expiry* at 7,776,000 seconds ahead and one more. A clock that steps back by 8 days: `451`, and the file stays. A held bundle that expires while the process runs: `451` at the next `RCPT`.
 6. *Over a real session:* `inv_16_…`, a bundle signed by another AIK gives `451 4.7.0`; `inv_6_…`, an expired and a missing one do too; a bundle that expires between `RCPT` and the end of the message. Nothing is left on the disk.
-7. *`edge-smtpd` does not trust the file:* a forged, a foreign and an older file are put in place behind its back.
-8. *The vault:* `Key/set` with the link down, then up: one frame, the newest. Each row of K2's table. `inv_11_…`: after a `Welcome` with nobody logged in, no account file is opened and no `KeyBundle` is sent.
-9. `inv_7_…`: no account id, key or version in a log line or a metric.
+7. *`edge-smtpd` does not trust the file:* a forged and a foreign file, put in place behind its back, are refused always; an older one that the AIK signed is refused while it runs, and accepted after its restart (K4).
+8. *The vault:* each row of K2's table. `Key/set` with the link down, then up with the session live: one frame. **The same after a sign-out, after the token's end, and with the device revoked: no frame, and the place is empty.** The first request after a `Welcome` sends one frame, the second none, and a refresh none. Version 5 read by a request and version 6 by a `Key/set`, in both orders, with the link down: 6 is sent. `inv_11_…`: after a `Welcome` with nobody signed in, no account file is opened and no `KeyBundle` is sent; and a request of one member never sends another's.
+9. `inv_7_…`: no account id, no key and no version of a bundle in a log line or a metric.
 10. *The sandbox:* `edge-smtpd` can read the folder's files and make none; `edge-spool` can rename in it.
 
 ## Effects elsewhere of part b (nothing is edited here)
 
 | Text | After acceptance |
 |---|---|
-| SCR-033, decision 1 and the working list | the item limit; the field `pins`, and its header among the lists that the reader allows |
+| SCR-033, decision 1 and the working list; `plan/tasks/T27c.md:45` | the item limit, 2,048 for 512; the field `pins`, and its header among the lists that the reader allows |
 | SCR-075, decision 4; `plan/tasks/T28.md:162` (C-2) | the KeyBundles' folder has a path |
 | SCR-099, O2 | who writes the KeyBundles' files, and in which folder, is said |
 | T33, OP-8, OP-9 and OP-17 | closed. OP-10: the first pin only. OP-11: at the edge only, the frame is part c |
 | T12, OP-29 | closed for the KeyBundle, but for the frame of the alert |
-| T37, deliverable 3 | the port stays; its answer in a test install is K-O2 |
-| ADR-002 (proposed) | 90 days as a working value; nothing else of it |
+| T37, deliverable 3 | unchanged: the only real answer stays "no" |
+| ADR-002 (proposed) | 90 days as the ceiling, 83 for the signer, as working values; nothing else of it |
 
 ## Cards of part b
 
@@ -594,45 +628,60 @@ Numbers are the CTO's to give. None is released by this text while it is propose
 
 | Card | What |
 |---|---|
-| new, in `inkfold-config` 🟡 (S) | the field `pins`, the item limit |
+| new, in `inkfold-config` 🔴 (S) | **the reader's contract:** the item limit and its tests, the field `pins` with `usable`. A card of its own |
 | new, in `inkfold-keybundle` 🔴 (S) | `expires` of a `ValidBundle`; the version of a held bundle that may be expired. `check` stays as it is |
-| new, in `edge-spool` 🔴 (M) | K3 to K6, K9. Needs the line `allow edge-spool inkfold-keybundle` in `xtask/layers.txt`. After T15g4 |
-| new, in `vault-core` 🔴 (M) | K2: the way for the vault's own frames in T17b3's loop, which `plan/tasks/T17.md:331` leaves to the first card that needs it. After T47b and T20d |
+| new, in `edge-spool` 🔴 (M) | K3 to K6, K9. After T15g4. **Conditions, before it is released:** the line `allow edge-spool inkfold-keybundle` in `xtask/layers.txt`, which brings `inkfold-crypto` into this program; and shown under the sandbox, with its list of calls, that the check runs there |
+| new, in the command-line client 🟡 (S) | shows the member's account id and AIK (K-O1) |
+| new, in `vault-core` 🔴 (M) | K2, with `still_allowed` before each write: the way for the vault's own frames in T17b3's loop, which `plan/tasks/T17.md:331` leaves to the first card that needs it. After T47b and T20d |
 | T33c 🔴 | can be written out: the reading half in `edge-smtpd`, with `allow edge-smtpd inkfold-keybundle`. Its "alert to the vault" goes to part c |
 | T12c3 | its deliverables 11 and 13 have their contract for the KeyBundle. 15 waits for part c |
 | T28, T45 | the folder in both views; the folder in the deployment |
 | T31a3 | a harness can place a pin and send the frame itself, before the vault's card is built |
 
-## Open in part b, for the CTO
+## The points of part b, as ruled by the CTO on 2026-12-30
+
+K-O2 is open and is the CEO's.
 
 **K-O1. How the owner gets the AIK without the vault's word. No accepted text gives a way.** If the bytes come from the vault, a vault that is taken over at that moment enters its own key and reads all new mail for the member. B0.6 names this limit (E-1); the pin in a signed file only helps if the bytes come another way.
 
 | Option | What it rests on | Missing today |
 |---|---|---|
-| **(a) The member's own app or command-line client shows account id and AIK, and the owner takes them from that screen, in person or by a channel that does not pass through the vault (recommended, high)** | The member's device and that channel | A command or a screen that shows the two values, as text of 32 and 64 hex digits, and the sentence that says what they are for |
+| **(a) The member's own app or command-line client shows account id and AIK, and the owner takes them from that screen, in person (ruled)** | The member's device, and that the two meet | A command or a screen that shows the two values, as text of 32 and 64 hex digits, and the sentence that says what they are for |
 | (b) The owner's app checks the enrolment binding (`scr/070-invites-and-enrolment.md:100`), which the invite key signed over `account_uuid` and `aik_pub` | The secret `s` of the invite. Whoever saw the invite can sign one too | A method that returns the binding to the inviter; the invite's public half kept by the inviter's app. The first owner's `s` is drawn on the vault's own host (`scr/070-invites-and-enrolment.md`, decision 9), so it is no help for that account |
 | (c) `account.aik_pub` from the vault's database | The vault | Nothing. **Rejected** |
 
-*Recommendation:* (a), for test installs, on a small card of the command-line client. (b) could later be a second check. **The code of a device link must not be reused for this:** it holds the AIK, but also the link's secret. Until it is ruled, only a harness that makes the AIK itself can set a pin.
+*Ruled:* (a). A small card of the command-line client comes first. (b) could later be a second check. **The code of a device link must not be reused for this:** it holds the AIK, but also the link's secret. Until that card is built, only a harness that makes the AIK itself can set a pin.
 
-**K-O2. Nobody can enrol in the real program yet.** The vault answers `x:edgeUnreachable` to an enrolment, a link and a recovery until the edge's authority is known, and today nothing can say so (SCR-070, decision 7; `plan/tasks/T37.md:41`). Part b has no answer from the edge, so it changes nothing there. *Options:* (a) leave it to part c, and only tests with a fake go through; (b) in a build with `test-install`, the vault takes a link that is up as "known". *Recommendation:* (b), so that the first test install can have members (*judgment*, medium). It loosens for test installs the reading of a directive of the CEO, so he is told. For a real install nothing changes.
+**K-O2. Nobody can enrol in the real program yet.** The vault answers `x:edgeUnreachable` to an enrolment, a link and a recovery until the edge's authority is known, and today nothing can say so (SCR-070, decision 7; `plan/tasks/T37.md:41`). Part b has no answer from the edge, so it changes nothing there. *Ruled:* **that stays so until the CEO has answered.** Only tests with a fake go through. The other way changes how a directive of his is read, so it is a question under "For the CEO". Nothing in this text and no card of it rests on the answer.
 
-**K-O3. The repeat only at a login.** An app that stays signed in refreshes its token and may not log in for weeks. *Recommendation:* also at the first request with a valid token that a member makes after each start of the link. It is still that member's own request with that member's authentication. After an edge's restart for a new pin, or after its disk was lost, each member's bundle then arrives as soon as any of the member's apps asks for something. *Cost:* one read and at most 16,384 bytes for each member and link start. High confidence. *Against it:* the store is read for a purpose that the request did not name.
+**K-O3. When the bundle is sent again.** *Ruled:* at the member's first request with a token after each start of the link. It is now occasion 2 of K2, and the login is no occasion.
 
-**K-O4. The item limit of 2,048** changes a number of SCR-033 that the CTO confirmed. *Recommendation:* yes, with option (a) of K1.
+**K-O4. The item limit of 2,048.** *Ruled:* yes, with option (a) of K1, on a card of its own.
 
-**K-O5. Damaged stays refused until an operator acts.** *Alternative:* accept any valid bundle and raise the alert. Mail flows again by itself, but an older bundle may have come in by then. *Recommendation:* as proposed, because the case is rare and the safe side is `451`. Medium.
+**K-O5. A damaged file.** *Ruled:* refused until the operator acts, and `edge-smtpd` is restarted too (K5). *Alternative:* accept any valid bundle and raise the alert. Mail flows again by itself, but an older bundle may have come in by then.
 
-**K-O6. The position of a pin in a log line.** With the configuration beside it, the position does tell which account it is. *Alternative:* counts only; the operator then knows that somebody gets no mail and not who. *Recommendation:* the position (*judgment*, medium): the line alone names nobody, and INV-7's list has no account ids in it. T33's words are stricter, so this needs a ruling.
+**K-O6. What a log line names.** *Ruled:* the position of the pin and the configuration's version, never an id (K9). With the configuration beside it that does tell which account it is; the line alone names nobody. *Alternative:* counts only; the operator then knows that somebody gets no mail and not who.
 
 ## For the CEO
 
-*Nothing is asked now. Four things to be told, none of them agreed by him yet:*
+### One question
 
-1. **Each new member costs an owner's action:** to compare and enter one long number from the member's own device, sign the settings file, and restart the mail programs on the VPS. After that the member logs in once more, and only then does mail arrive. A later part can remove the restart.
+> **On your test servers only: may a new person join as soon as your home server and your VPS are connected?**
+>
+> Your directive of 28 December says to suspend adding devices "when current authority cannot be established": when the home server cannot be sure that the VPS is up to date with who may do what. The part that would make it sure is not built. Until it is, the real program lets nobody join, link a device or recover an account, on test servers too.
+>
+> If you say yes, a test version of the program would take "the two servers are connected" as good enough. The risk: a change that has not reached the VPS, such as a blocked device, would not stop somebody from joining. Test servers carry no real mail. The program you will use for real mail keeps your rule as it is.
+>
+> I recommend yes, because otherwise no test with real people joining can start before that part is built. If you say no, only automatic tests go on.
+
+Until he answers, it stays "no" (K-O2).
+
+### Told, and not agreed by him yet
+
+1. **Each new member costs an owner's action:** meet the member, read one long number from the member's own device, enter it in the settings file, sign the file, and restart the mail programs on the VPS. Then the member's app has to be opened once, and only then does mail arrive. A later part can remove the restart.
 2. **That number must not come from the home server.** If it did, someone who controls that server could put in a key of their own and read the new member's future mail.
-3. **After the VPS's disk is lost, a member gets mail again only once that member's app has contacted the server.** Until then the mail waits at the senders, usually for some days. The other way would need another exception to the rule that nobody's mailbox file is opened without them. It is not proposed.
-4. **In test installs a new member could join as soon as the two servers are connected** (K-O2), although his directive of 2026-12-28 suspends joining "when current authority cannot be established". For a real install this stays as he said.
+3. **Mail can be lost to a member while the VPS has no valid key for them:** before the steps in 1 are done, after the VPS's disk is lost, or if the app is not opened for about three months. The sender's server tries again for some days, not forever. Then the sender gets the message back and the member gets nothing. After a lost disk, opening the app once is enough. **The app does not warn the member yet.**
+4. **How we read "nobody's mailbox is opened without them" here** (the CTO's reading; no new exception). The home server sends a member's public key to the VPS only while that member is signed in, as part of or right beside something the member's app does. It reads only that member's own stored key, with that member's sign-in. If the member signs out first, it is not sent. Sending everybody's keys by itself would close the gap in 3 sooner, but it would need a new exception from him. It is not proposed.
 
 *Already waiting for him, and not answered here:* WB-09, whether a file signed by an owner and placed by an operator may change a real server. **Part b cannot be used with real mail before that answer.**
 
@@ -642,8 +691,8 @@ Part c: an alert and a receipt to the vault, a changed or reset AIK, a restored 
 
 ## Not checked in part b
 
-- That a login gives `vault-core` the authentication with which it may open the store: no request with a token exists yet at that moment. If it does not, K-O3's wider rule is the way.
-- What `edge-spool` gains through `inkfold-keybundle`, which brings `inkfold-crypto`: size, and the calls its filter must allow.
+- That the `Caller` of a request can be kept beside the waiting bytes in the real program: `still_allowed` takes one and gives one back (*read*), and nothing in `vault-core` calls it for this yet. How a sign-out reaches the waiting place at once is for the card.
+- The size that `edge-spool` gains through `inkfold-keybundle`. The calls are a condition of its card.
 - **No code of part b was written or run.** Measured were only the sizes of K1, with a copy of the reader and invented values.
 - That Landlock and the filters allow both daemons what K5 needs, on a kernel.
 - The time of one file and one signature check for each recipient, on a small VPS.
@@ -656,7 +705,7 @@ Part c: an alert and a receipt to the vault, a changed or reset AIK, a restored 
 
 | Date | Decision | Who | Why | Rejected alternative | Dissent |
 |---|---|---|---|---|---|
-| | SCR-004, part b, accepted, for test installs and disposable test keys only: the edge takes each account's AIK from `pins` in the signed configuration; the vault sends a KeyBundle at the member's `Key/set` and login only; `edge-spool` checks and stores it, one file for each account, which is also the mark; `edge-smtpd` checks again; more than 90 days ahead is refused; a damaged file is not a missing one. | CTO, under the CEO's delegation | Without a pin and a bundle every message gets `451`. | All bundles after each `Welcome` (a new exception to INV-11); the AIK from the vault. | Each new member needs a signature and a restart. The alert stays at the edge. 90 days rests on a proposed ADR. Not reviewed by a cryptographer. |
+| | SCR-004, part b, accepted, for test installs and disposable test keys only: the edge takes each account's AIK from `pins` in the signed configuration; the vault sends a KeyBundle only while that member has a live session, at the member's `Key/set` and at the first request with a token after each start of the link. **INV-11, the CTO's reading, told to the CEO:** no new exception; every send happens inside or beside a live session of that member and reads only that member's own stored bundle through `MessageStore::account(auth)`; `edge-spool` checks and stores it, one file for each account, which is also the mark; `edge-smtpd` checks again; a client signs for 83 days and more than 90 days ahead is refused; a damaged file is refused until the operator acts; the configuration's item limit goes from 512 to 2,048. | CTO, under the CEO's delegation | Without a pin and a bundle every message gets `451`. | All bundles after each `Welcome` (a new exception to INV-11); the AIK from the vault. | Each new member needs a signature and a restart. Without a usable bundle mail is answered `451` and goes back to its sender after some days, and nothing tells the member. Enrolment in test installs is the CEO's question (K-O2). The alert stays at the edge. 90 days rests on a proposed ADR. Not reviewed by a cryptographer. |
 
 ---
 

@@ -31,7 +31,7 @@ const SYSTEM: &str = "system.db";
 /// What a start that goes on did. Numbers only.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Upgraded {
-    /// The databases that were migrated, `system.db` included.
+    /// The databases that were to be migrated at this start, `system.db` included: after a crash, the rest.
     pub migrated: u32,
     /// The account databases that cannot be read, and the rows of `system.db` whose id names none. With
     /// anything to migrate, a database that cannot be read stops the start; such a row does not.
@@ -258,6 +258,7 @@ pub(crate) fn upgrade_in_steps(
     }
     let root = data.canonicalize()?;
     let snapshots = root.join(SNAPSHOTS);
+    real_folder(&snapshots)?;
     for name in folders(&snapshots, PARTIAL)? {
         fs::remove_dir_all(snapshots.join(name))?;
     }
@@ -424,7 +425,7 @@ fn failed_copy(error: Error, id: Option<AccountId>) -> UpgradeError {
 
 /// Whether the copy is whole in itself and of the version `wanted`. It is opened for reading only, and stays
 /// as it was written: not in WAL mode.
-fn check(
+pub(crate) fn check(
     copy: &Path,
     version: impl Fn(&Connection) -> Result<u32, Error>,
     wanted: u32,
@@ -473,6 +474,17 @@ fn sync(folder: &Path, step: &mut Hook<'_>) -> Result<(), UpgradeError> {
     Ok(())
 }
 
+/// Refuses a `snapshots` that is there and is no folder of its own: through a link, sets would be written and
+/// deleted outside `/data`.
+fn real_folder(snapshots: &Path) -> Result<(), Error> {
+    match fs::symlink_metadata(snapshots) {
+        Ok(found) if found.is_dir() => Ok(()),
+        Ok(_) => Err(Error::Io(ErrorKind::NotADirectory)),
+        Err(error) if error.kind() == ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error.into()),
+    }
+}
+
 /// Makes the folder and those above it that are missing, for the owner alone.
 fn make_folder(folder: &Path) -> io::Result<()> {
     DirBuilder::new().recursive(true).mode(0o700).create(folder)
@@ -510,7 +522,8 @@ pub(crate) fn free_name(snapshots: &Path, now: i64) -> Result<String, Error> {
                 other?;
             }
         }
-        suffix += 1;
+        // Not reached: it needs 2^32 sets of one second.
+        suffix = suffix.checked_add(1).ok_or(Error::TargetExists)?;
         name = format!("{time}-{suffix}");
     }
 }
@@ -524,6 +537,7 @@ pub(crate) fn free_name(snapshots: &Path, now: i64) -> Result<String, Error> {
 pub fn remove_old_sets(data: &Path, now: i64) -> Result<u32, Error> {
     crate::open::absolute(data)?;
     let snapshots = data.join(SNAPSHOTS);
+    real_folder(&snapshots)?;
     let mut future = 0;
     for name in folders(&snapshots, "")? {
         match set_time(&name) {

@@ -8,7 +8,7 @@ use super::account::{FILES, TABLES, at_version_1};
 use super::crash::{abort_at, child, stopped};
 use super::*;
 use crate::upgrade::{
-    Found, Stands, Step, classify, free_name, set_name, set_time, upgrade_in_steps, writer,
+    Found, Stands, Step, check, classify, free_name, set_name, set_time, upgrade_in_steps, writer,
 };
 use crate::{
     Error, UpgradeError, Upgraded, account_version, remove_old_sets, system::AccountId,
@@ -910,4 +910,51 @@ fn a_failure_that_is_not_a_missing_file_is_not_taken_for_one() {
     assert_eq!(writer(&data.database(1)).err(), Some(io));
     assert_eq!(free_name(&folder, NOW), Err(io));
     assert_eq!(remove_old_sets(&folder, NOW), Err(io));
+}
+
+#[test]
+fn a_snapshots_that_is_no_folder_of_its_own_is_refused_and_nothing_outside_is_touched() {
+    for linked in [true, false] {
+        let data = Data::three();
+        let outside = data.dir.file("outside");
+        let old = set_name(NOW - 36 * DAY);
+        for name in ["other.partial", old.as_str()] {
+            fs::create_dir_all(outside.join(name)).unwrap();
+        }
+        let snapshots = data.path().join("snapshots");
+        if linked {
+            symlink(&outside, &snapshots).unwrap();
+        } else {
+            fs::write(&snapshots, "x").unwrap();
+        }
+        let system = fs::read(data.path().join("system.db")).unwrap();
+        let refusal = Error::Io(std::io::ErrorKind::NotADirectory);
+        assert_eq!(
+            data.start(NOW),
+            Err(UpgradeError::System(SystemError::Database(refusal))),
+            "{linked}"
+        );
+        assert_eq!(remove_old_sets(&data.path(), NOW), Err(refusal), "{linked}");
+        let mut left: Vec<_> = fs::read_dir(&outside)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        left.sort();
+        assert_eq!(left, [old.as_str(), "other.partial"], "{linked}");
+        assert_eq!(fs::read(data.path().join("system.db")).unwrap(), system);
+        assert_eq!([1, 2, 3].map(|n| data.version_of(n)), [1, 1, 1]);
+    }
+}
+
+/// The card: a copy is opened for reading only. A file that only a reader opened shows no trace of it, so
+/// the connection is asked to write.
+#[test]
+fn a_copy_is_checked_through_a_connection_that_cannot_write() {
+    let data = Data::three();
+    let copy = data.database(1);
+    let cannot_write = |conn: &Connection| {
+        assert!(conn.execute_batch("CREATE TABLE written(x)").is_err());
+        Ok(1)
+    };
+    assert_eq!(check(&copy, cannot_write, 1), Ok(true));
 }

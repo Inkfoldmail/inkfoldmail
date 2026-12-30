@@ -118,4 +118,6 @@ Anything the author could not settle, each with a recommendation.
 
 [SCR-098](098-smtp-client-dialogue.md) (B5.4, B4, Appendix A: one SMTP dialogue as a client, what each reply means and what the client never does) is accepted by the CTO under the CEO's delegation on 2026-12-29. Plain text after a refused `STARTTLS` or a failed handshake is the CEO's question, is not part of that and stays open. Not reviewed by a human.
 
+[SCR-099](099-landlock-floor-for-renames.md) (B3.1; corrects SCR-075, decision 7: `edge-spool`, `edge-out` and `vault-core` rename files across directories, so they need Landlock ABI 2, Linux 5.19, or do not start) is accepted by the CTO under the CEO's delegation on 2026-12-30, for building with disposable test keys only. How `doctor` learns the ABI stays open, for a ruling with T44. Not reviewed by a human.
+
 [SCR-100](100-t18b2a-renamed-test.md) (no spec text: the test that card T18b2a renames, for the gate `test-deletion`) is accepted by the CTO under the CEO's delegation on 2026-12-30.

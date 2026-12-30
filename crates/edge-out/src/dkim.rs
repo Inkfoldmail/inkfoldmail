@@ -131,21 +131,28 @@ impl<'m> Question<'m> {
     }
 }
 
-/// Whether an answer is the two fields of SCR-057, decision 4, and nothing else. An empty line would end the header, and
-/// a third field would be one that nobody asked for.
+/// Whether an answer is the two fields of SCR-057, decision 4, in their order, and nothing else. An empty line would end
+/// the header, and a third field would be one that nobody asked for.
 fn are_two_signatures(answer: &[u8]) -> bool {
-    let mut signatures = 0;
-    let mut lines = answer.split_inclusive(|byte| *byte == b'\n');
-    let whole = lines.all(|line| {
-        let Some(line) = line.strip_suffix(b"\r\n") else {
-            return false;
-        };
-        let begins = line.starts_with(b"DKIM-Signature: ");
-        signatures += usize::from(begins);
-        let folded = signatures > 0 && line.starts_with(b" ") && !line.trim_ascii().is_empty();
-        (begins || folded) && !line.contains(&b'\r')
-    });
-    whole && signatures == 2
+    let end = answer
+        .strip_prefix(b"DKIM-Signature: v=1;\r\n a=ed25519-sha256;\r\n")
+        .and_then(after_folded)
+        .and_then(|rest| rest.strip_prefix(b"DKIM-Signature: v=1;\r\n a=rsa-sha256;\r\n"))
+        .and_then(after_folded);
+    end.is_some_and(<[u8]>::is_empty)
+}
+
+/// What follows the folded lines at the start. `None` if one of them is blank or does not end in CRLF.
+fn after_folded(mut input: &[u8]) -> Option<&[u8]> {
+    while input.starts_with(b" ") {
+        let (line, rest) = input.split_at(input.iter().position(|byte| *byte == b'\n')? + 1);
+        let text = line.strip_suffix(b"\r\n")?;
+        if text.contains(&b'\r') || text.trim_ascii().is_empty() {
+            return None;
+        }
+        input = rest;
+    }
+    Some(input)
 }
 
 /// The length of the first header field with its folded lines, or of the empty line that ends the header.

@@ -235,33 +235,38 @@ fn without_signatures_there_is_no_message() {
         result == Err(NotSigned::BadAnswer)
     };
     assert!(!is_bad(ANSWER));
-    let one = "DKIM-Signature: v=1;\r\n b=x\r\n";
-    assert!(!is_bad(&one.repeat(2)));
+    let ed = "DKIM-Signature: v=1;\r\n a=ed25519-sha256;\r\n b=x\r\n";
+    let rsa = "DKIM-Signature: v=1;\r\n a=rsa-sha256;\r\n b=x\r\n";
+    let from = "From: x@y.example\r\n";
+    assert!(!is_bad(&format!("{ed}{rsa}")));
     for (what, fields) in [
         ("nothing", String::new()),
-        ("one signature", one.into()),
-        ("three signatures", one.repeat(3)),
-        ("no CRLF at the end", format!("{one}DKIM-Signature: v=1")),
-        ("an empty line at the end", format!("{one}{one}\r\n")),
-        ("an empty line between", format!("{one}\r\n{one}")),
-        ("an empty line in front", format!("\r\n{one}{one}")),
-        ("a line of spaces", format!("{one}  \r\n{one}")),
-        ("a bare LF", format!("{one}DKIM-Signature: v=1;\n b=x\r\n")),
-        ("a bare CR", format!("{one}DKIM-Signature: v=1;\r b=x\r\n")),
-        ("a CR more", format!("{one}DKIM-Signature: v=1\r\r\n")),
+        ("the first only", ed.into()),
+        ("the second only", rsa.into()),
+        ("RSA first", format!("{rsa}{ed}")),
+        ("Ed25519 twice", format!("{ed}{ed}")),
+        ("RSA twice", format!("{rsa}{rsa}")),
+        ("three signatures", format!("{ed}{rsa}{rsa}")),
         (
-            "another field behind",
-            format!("{one}{one}From: x@y.example\r\n"),
+            "another algorithm",
+            format!("{ed}{rsa}").replace("rsa-sha256", "rsa-sha1"),
         ),
         (
-            "another field between",
-            format!("{one}From: x@y.example\r\n{one}"),
+            "no algorithm",
+            format!("{ed}{rsa}").replace(" a=rsa-sha256;\r\n", ""),
         ),
-        (
-            "another field in front",
-            format!("From: x@y.example\r\n{one}{one}"),
-        ),
-        ("a folded line in front", format!(" x\r\n{one}{one}")),
+        ("no CRLF at the end", format!("{ed}{rsa} c=x")),
+        ("an empty line at the end", format!("{ed}{rsa}\r\n")),
+        ("an empty line between", format!("{ed}\r\n{rsa}")),
+        ("an empty line in front", format!("\r\n{ed}{rsa}")),
+        ("a line of spaces", format!("{ed}  \r\n{rsa}")),
+        ("a bare LF", format!("{ed}{rsa} c=x;\n d=x\r\n")),
+        ("a bare CR", format!("{ed}{rsa} c=x;\r d=x\r\n")),
+        ("a CR more", format!("{ed}{rsa} c=x\r\r\n")),
+        ("another field behind", format!("{ed}{rsa}{from}")),
+        ("another field between", format!("{ed}{from}{rsa}")),
+        ("another field in front", format!("{from}{ed}{rsa}")),
+        ("a folded line in front", format!(" x\r\n{ed}{rsa}")),
     ] {
         assert!(is_bad(&fields), "{what}");
     }

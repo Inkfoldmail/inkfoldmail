@@ -25,7 +25,7 @@ use crate::attempts::{self, Connect, keep_up};
 use crate::link::{self, Link, Times};
 use crate::port::{self, OFFERED, SpoolPort};
 use crate::receive::{self, Ended, listen};
-use crate::staging::{self, Disk, Real, START, Space, Stages, Staging, Start, Unnamed};
+use crate::staging::{self, Disk, START, Space, Stages, Staging, Start, Unnamed};
 use crate::stop::{Stop, end_process, exit};
 use crate::store::{Files, Store};
 
@@ -123,9 +123,10 @@ fn run_with<S: Store>(
     let mut link = Link::new(OFFERED, seed(), pace.link);
     let link =
         async move { keep_up(&mut link, &connect, &*port, pace.handshake, &log_attempts).await };
+    let staging = staging_in(&settings, (pace.start.disk)(), Arc::clone(&store.calls));
     end(serve(
         settings,
-        store,
+        (store, staging),
         pace.look,
         &stop,
         (link, work),
@@ -277,7 +278,7 @@ fn os_error(error: &io::Error) -> i32 {
 /// `link` is [`keep_up`] and [`SpoolPort::work`]. They start once the listener stands.
 fn serve<S: Store, F: Fn() + Send + Sync + 'static>(
     settings: Settings,
-    store: Timed<S, F>,
+    (store, staging): (Timed<S, F>, Staging),
     look: Duration,
     stop: &Stop,
     link: (
@@ -293,7 +294,6 @@ fn serve<S: Store, F: Fn() + Send + Sync + 'static>(
     // One thread: it only moves frames, since every message has its own, and so has every call of the link.
     let runtime = Builder::new_current_thread().enable_all().build()?;
     let calls = Arc::clone(&store.calls);
-    let staging = staging_in(&settings.root, settings.limit_bytes, Arc::clone(&calls));
     let store = Served(store, staging);
     let ended = runtime.block_on(async {
         let listener = UnixListener::from_std(socket)?;
@@ -311,12 +311,12 @@ fn serve<S: Store, F: Fn() + Send + Sync + 'static>(
 }
 
 /// What staging needs, with its calls timed beside those into the spool.
-fn staging_in(root: &Path, limit_bytes: u64, calls: Arc<Calls>) -> Staging {
-    let disk = TimedDisk { disk: Real, calls };
+fn staging_in(settings: &Settings, disk: Arc<dyn Disk>, calls: Arc<Calls>) -> Staging {
+    let disk = TimedDisk { disk, calls };
     Staging {
         disk: Arc::new(disk),
-        directory: root.join("staging"),
-        space: Arc::new(Space::new(staging::space_limit(limit_bytes))),
+        directory: settings.root.join("staging"),
+        space: Arc::new(Space::new(staging::space_limit(settings.limit_bytes))),
     }
 }
 
@@ -466,12 +466,12 @@ impl<S: Store> Store for Served<S> {
 }
 
 /// A disk whose calls are timed beside those into the spool.
-struct TimedDisk<D> {
-    disk: D,
+struct TimedDisk {
+    disk: Arc<dyn Disk>,
     calls: Arc<Calls>,
 }
 
-impl<D: Disk> Disk for TimedDisk<D> {
+impl Disk for TimedDisk {
     fn name(&self) -> String {
         // No call on the disk.
         self.disk.name()

@@ -329,7 +329,7 @@ async fn next_frame(
 
 /// The header of a `Staged` of `length` bytes. It is written here because the codec copies the bytes into a second
 /// buffer, and a connection has one (R2.9; card T15l, deliverable 8). A test holds it against the codec.
-fn staged_header(length: usize) -> Vec<u8> {
+pub(crate) fn staged_header(length: usize) -> Vec<u8> {
     let mut header = vec![0, 0, 0, 0, STAGED];
     let mut rest = length;
     while rest >= 0x80 {
@@ -380,7 +380,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Connection<'_, S> {
             buffer = self.ask(Step::Fill(length), buffer).await?;
             let header = staged_header(length);
             let stream = &mut self.stream;
-            let send = timeout(self.settings.frame, async {
+            let sending = timeout(self.settings.frame, async {
                 stream.write_all(&header).await?;
                 stream.write_all(&buffer).await?;
                 stream.flush().await
@@ -388,7 +388,7 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Connection<'_, S> {
             select! {
                 biased;
                 _ = self.quitting.wait_for(|quitting| *quitting) => return Err(None),
-                sent = send => if !matches!(sent, Ok(Ok(()))) {
+                sent = sending => if !matches!(sent, Ok(Ok(()))) {
                     return Err(None);
                 },
             }
@@ -440,7 +440,10 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send> Connection<'_, S> {
 
 /// Serves a staging connection, whose first bytes are `buffer`, and says what is left to answer. The file is gone when
 /// this returns, unless the spool has stopped.
-#[allow(clippy::too_many_arguments)]
+#[expect(
+    clippy::too_many_arguments,
+    reason = "all of it is what one connection needs"
+)]
 pub async fn converse(
     staging: &Staging,
     settings: &Settings,
@@ -476,12 +479,15 @@ pub async fn converse(
 /// What the start needs of the disk, so that a test can let it see another one.
 #[derive(Clone, Copy)]
 pub struct Start {
+    /// The disk of the staged files.
+    pub disk: fn() -> Arc<dyn Disk>,
     /// The number of the file system on which a path lies.
     pub device: fn(&Path) -> io::Result<u64>,
     pub remove: fn(&Path) -> io::Result<()>,
 }
 
 pub const START: Start = Start {
+    disk: || Arc::new(Real),
     device: |path| fs::symlink_metadata(path).map(|found| found.dev()),
     remove: |path| fs::remove_file(path),
 };
@@ -519,6 +525,3 @@ pub fn sweep(root: &Path, start: Start) -> Option<Swept> {
     }
     Some(swept)
 }
-
-#[cfg(test)]
-mod tests;

@@ -26,6 +26,9 @@ mod accepting;
 mod bytes;
 mod deadlines;
 mod failures;
+// The tests of `crate::staging` are on the listener, with the helpers of this file.
+#[path = "../staging/tests.rs"]
+mod staging;
 mod stops;
 mod stress;
 
@@ -54,7 +57,7 @@ const MESSAGE: Duration = Duration::from_secs(100);
 const ANSWER: Duration = Duration::from_secs(10);
 const CLOSE: Duration = Duration::from_secs(20);
 const UID: u32 = 71;
-const BETWEEN: Duration = Duration::from_secs(1140);
+const BETWEEN: Duration = Duration::from_mins(19);
 
 /// The last millisecond before a deadline.
 fn before(deadline: Duration) -> Duration {

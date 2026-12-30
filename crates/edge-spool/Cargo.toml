@@ -10,6 +10,12 @@ inkfold-obs = { path = "../inkfold-obs" }
 inkfold-spool = { path = "../inkfold-spool" }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "net", "rt", "sync", "time"] }
 
+# Card T28a (SCR-075, decision 1): the sandbox.
+[target.'cfg(target_os = "linux")'.dependencies]
+landlock = { version = "0.4.8", default-features = false }
+libc = { version = "0.2.192", default-features = false }
+seccompiler = { version = "0.5.0", default-features = false }
+
 [dev-dependencies]
 tokio = { version = "1.55.1", default-features = false, features = ["rt-multi-thread", "test-util"] }
 

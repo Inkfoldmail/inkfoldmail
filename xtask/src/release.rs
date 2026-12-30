@@ -61,17 +61,14 @@ fn build(root: &Path, target: &str, out: &Path) -> Result<Outcome> {
         .ok_or_else(|| Error::Input("neither CARGO_HOME nor a home folder is known".into()))?;
     let places = [(text(root)?, "/build"), (text(&cargo_home)?, "/cargo")];
     let variables = std::env::vars_os().map(|(name, _)| name);
-    let built = command(root, target, &places, variables)?
+    let run = command(root, target, &places, variables)?
         .stderr(Stdio::inherit())
         .output()
         .map_err(|error| Error::Command("cargo build".into(), error.to_string()))?;
-    if !built.status.success() {
-        return Err(Error::Command(
-            "cargo build".into(),
-            built.status.to_string(),
-        ));
+    if !run.status.success() {
+        return Err(Error::Command("cargo build".into(), run.status.to_string()));
     }
-    let mut found = unit_faults(&built.stdout)?;
+    let mut found = unit_faults(&run.stdout)?;
 
     let built = root.join("target").join(target).join("release");
     let secret = places.map(|(place, _)| place);

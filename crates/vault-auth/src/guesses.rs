@@ -12,6 +12,10 @@
 //! another number, because numbers are never used twice, so a login cannot act for another one. A login that finds no
 //! number gives its tokens all the same and leaves the count as it is: a wait gets longer by this, never shorter.
 //!
+//! **The start of a first or a recovered record** has a wait of its own for each account, with the same steps (SCR-070,
+//! decision 11). It lies in a second [`Logins`], so no login ever waits for it. An enrolment and a recovery set it back,
+//! and the same gap is closed the same way: only if no such start has counted since before the write.
+//!
 //! **Not reviewed by a cryptographer** (spec B6.9).
 
 use std::collections::BTreeMap;
@@ -34,6 +38,11 @@ pub struct Guesses {
     /// the most: a login whose tokens were not stored leaves its own here, and nobody asks for that number again.
     storing: BTreeMap<DeviceId, u64>,
     finishes: u64,
+    /// The waits of [`Self::register_start`], under the id of the account. No device and no open login is in here.
+    registers: Logins,
+    /// The number of the last such start of an account, until its wait is set back. Numbers are never used twice.
+    last_registers: BTreeMap<AccountId, u64>,
+    register_starts: u64,
 }
 
 impl Guesses {
@@ -44,6 +53,9 @@ impl Guesses {
             clock,
             storing: BTreeMap::new(),
             finishes: 0,
+            registers: Logins::new(open_seconds),
+            last_registers: BTreeMap::new(),
+            register_starts: 0,
         }
     }
 
@@ -74,6 +86,35 @@ impl Guesses {
             .password_start(&self.setup, account, device, request, now)?;
         self.storing.remove(&device);
         Ok(response)
+    }
+
+    /// The first half of an enrolment or a recovery. It evaluates the password, so it is a guess.
+    pub fn register_start(
+        &mut self,
+        account: AccountId,
+        request: &[u8; REGISTRATION_REQUEST_LEN],
+    ) -> Result<[u8; REGISTRATION_RESPONSE_LEN], Refusal> {
+        let now = (self.clock)();
+        let waits_as = DeviceId(account.0);
+        let response =
+            self.registers
+                .password_start(&self.setup, account, waits_as, request, now)?;
+        self.register_starts += 1;
+        self.last_registers.insert(account, self.register_starts);
+        Ok(response)
+    }
+
+    /// For [`Self::registered`]. Ask before the record is written.
+    pub fn last_register_start(&self, account: AccountId) -> Option<u64> {
+        self.last_registers.get(&account).copied()
+    }
+
+    /// A new record of this account is on disk. Its next start is free, unless one has counted since `last`.
+    pub fn registered(&mut self, account: AccountId, last: Option<u64>) {
+        if self.last_register_start(account) == last {
+            self.last_registers.remove(&account);
+            self.registers.forget(DeviceId(account.0));
+        }
     }
 
     /// The number is for [`Self::tokens_stored`].

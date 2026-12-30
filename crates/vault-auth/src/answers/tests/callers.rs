@@ -255,11 +255,12 @@ fn at_the_end_a_question_that_was_read_is_answered_and_idle_connections_are_clos
     vault.ended();
 }
 
-/// Until T22d6 answers them. The database has not changed and no wait has moved.
+/// Each has something wrong in it. The database has not changed and no wait has moved.
 #[test]
 fn a_question_for_enrolment_a_link_or_recovery_fails_and_writes_nothing() {
     use inkfold_evp::{AddDevice, Enrol, Recover, RegisterStart};
     let (account, device, pubkey) = (Uuid([0xa3; 16]), Uuid(NOBODY.0), KEY);
+    // 32 bytes of 1 are no point of the group.
     let upload = || Zeroizing::new([[1; 32]; 6]);
     let start = |first| {
         CoreToAuth::RegisterStart(RegisterStart {
@@ -269,28 +270,38 @@ fn a_question_for_enrolment_a_link_or_recovery_fails_and_writes_nothing() {
         })
     };
     let questions = [
-        start(true),
-        start(false),
-        CoreToAuth::Enrol(Enrol {
-            account,
-            device,
-            pubkey,
-            upload: upload(),
-            recovery: [2; 32],
-        }),
-        CoreToAuth::AddDevice(AddDevice {
-            account: Uuid(ACCOUNT.0),
-            device,
-            pubkey,
-        }),
-        CoreToAuth::FindRecovery([2; 32]),
-        CoreToAuth::Recover(Recover {
-            account: Uuid(ACCOUNT.0),
-            device,
-            pubkey,
-            upload: upload(),
-            body: [3; 32],
-        }),
+        (start(true), ALREADY_STORED),
+        (start(false), MALFORMED),
+        (
+            CoreToAuth::Enrol(Enrol {
+                account,
+                device,
+                pubkey,
+                upload: upload(),
+                recovery: [2; 32],
+            }),
+            MALFORMED,
+        ),
+        (
+            // The device has another key.
+            CoreToAuth::AddDevice(AddDevice {
+                account: Uuid(ACCOUNT.0),
+                device: Uuid(PHONE.0),
+                pubkey: [4; 32],
+            }),
+            ALREADY_STORED,
+        ),
+        (CoreToAuth::FindRecovery([2; 32]), NOT_KNOWN),
+        (
+            CoreToAuth::Recover(Recover {
+                account: Uuid(ACCOUNT.0),
+                device,
+                pubkey,
+                upload: upload(),
+                body: [3; 32],
+            }),
+            MALFORMED,
+        ),
     ];
     let place = Place::new();
     let vault = place.serve();
@@ -302,8 +313,8 @@ fn a_question_for_enrolment_a_link_or_recovery_fails_and_writes_nothing() {
     };
     let before = version();
     let mut core = vault.connect();
-    for question in questions.iter().chain(&questions) {
-        assert_eq!(core.ask(question), FAILED);
+    for (question, refused) in questions.iter().chain(&questions) {
+        assert_eq!(core.ask(question), *refused);
     }
     assert_eq!(version(), before);
     assert_eq!(vault.counted("refused_waits"), 0);

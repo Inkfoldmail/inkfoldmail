@@ -16,7 +16,7 @@ fn log_row(version: i64) -> (String, i64, i64) {
 #[test]
 fn a_new_database_gets_every_migration_and_a_second_run_changes_nothing() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     migrate(&conn, DB, 5, &list(&FILES)).unwrap();
     assert_eq!(tables(&conn), TABLES[3]);
     assert_eq!(log(&conn), [log_row(1), log_row(2), log_row(3)]);
@@ -29,7 +29,7 @@ fn a_new_database_gets_every_migration_and_a_second_run_changes_nothing() {
 #[test]
 fn a_longer_list_adds_only_what_is_new() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     migrate(&conn, DB, 5, &list(&FILES[..1])).unwrap();
     assert_eq!(tables(&conn), TABLES[1]);
     migrate(&conn, DB, 5, &list(&FILES)).unwrap();
@@ -39,7 +39,7 @@ fn a_longer_list_adds_only_what_is_new() {
 #[test]
 fn the_log_of_another_database_does_not_count() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     conn.execute_batch(MIGRATION_TABLE).unwrap();
     conn.execute_batch("INSERT INTO migration VALUES('other', 1, 0), ('other', 9, 0)")
         .unwrap();
@@ -50,7 +50,7 @@ fn the_log_of_another_database_does_not_count() {
 #[test]
 fn a_faulty_list_is_refused_before_the_database_is_touched() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     for versions in [&[1, 3][..], &[1, 1], &[1, 2, 2], &[2], &[0, 1], &[2, 1]] {
         let faulty: Vec<_> = versions
             .iter()
@@ -69,7 +69,7 @@ fn a_faulty_list_is_refused_before_the_database_is_touched() {
 #[test]
 fn a_hole_in_the_log_and_a_newer_database_are_refused() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     conn.execute_batch(MIGRATION_TABLE).unwrap();
     for (versions, refusal) in [
         ("('system', 2, 0)", Error::MigrationLog),
@@ -96,7 +96,7 @@ fn a_failure_at_any_statement_leaves_the_version_before() {
         let statements: Vec<_> = FILES[broken].trim_end_matches(';').split(';').collect();
         for at in 0..=statements.len() {
             let dir = Dir::new();
-            let conn = create(&dir.file("a.db")).unwrap();
+            let conn = create_database(&dir.file("a.db")).unwrap();
             let mut faulty = statements.clone();
             faulty.insert(at, WRONG);
             let sql = faulty.join(";");
@@ -123,7 +123,7 @@ fn a_failure_at_any_statement_leaves_the_version_before() {
 #[test]
 fn a_first_file_without_the_log_table_is_rolled_back() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     assert_eq!(
         migrate(&conn, DB, 5, &list(&["CREATE TABLE a(x)"])),
         Err(Error::Migration {
@@ -137,7 +137,7 @@ fn a_first_file_without_the_log_table_is_rolled_back() {
 #[test]
 fn a_failure_at_the_commit_is_rolled_back() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     // The reference is checked at the commit only. 787 is SQLITE_CONSTRAINT_FOREIGNKEY.
     let late = "CREATE TABLE p(x PRIMARY KEY);
                 CREATE TABLE q(x REFERENCES p DEFERRABLE INITIALLY DEFERRED);
@@ -156,7 +156,7 @@ fn a_failure_at_the_commit_is_rolled_back() {
 #[test]
 fn a_full_database_is_rolled_back_and_says_so() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     migrate(&conn, DB, 5, &list(&FILES[..1])).unwrap();
     conn.execute_batch("PRAGMA max_page_count=10").unwrap();
     let large = "CREATE TABLE b(y); INSERT INTO b VALUES(zeroblob(100000))";
@@ -175,7 +175,7 @@ fn a_full_database_is_rolled_back_and_says_so() {
 fn a_file_that_ends_its_transaction_is_an_error_and_stops_there() {
     for end in ["COMMIT", "END", "ROLLBACK", "COMMIT; BEGIN"] {
         let dir = Dir::new();
-        let conn = create(&dir.file("a.db")).unwrap();
+        let conn = create_database(&dir.file("a.db")).unwrap();
         let sql = format!("CREATE TABLE b(y); {end}; CREATE TABLE after(x)");
         assert_eq!(
             migrate(&conn, DB, 5, &list(&[FILES[0], &sql])),
@@ -190,7 +190,7 @@ fn a_file_that_ends_its_transaction_is_an_error_and_stops_there() {
 #[test]
 fn a_statement_that_gives_rows_runs_to_its_end() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     let sql =
         "INSERT INTO a VALUES(1),(2),(3) RETURNING x; SELECT x FROM a; DELETE FROM a WHERE x=2";
     migrate(&conn, DB, 5, &list(&[FILES[0], sql])).unwrap();
@@ -202,7 +202,7 @@ fn a_statement_that_gives_rows_runs_to_its_end() {
 fn a_migration_that_another_connection_ran_first_does_not_run_twice() {
     let dir = Dir::new();
     let path = dir.file("a.db");
-    let conn = create(&path).unwrap();
+    let conn = create_database(&path).unwrap();
     let mut steps = 0;
     let mut faster = || {
         steps += 1;
@@ -218,7 +218,7 @@ fn a_migration_that_another_connection_ran_first_does_not_run_twice() {
 fn a_migration_holds_the_write_lock_from_its_start() {
     let dir = Dir::new();
     let path = dir.file("a.db");
-    let conn = create(&path).unwrap();
+    let conn = create_database(&path).unwrap();
     migrate(&conn, DB, 5, &list(&FILES[..1])).unwrap();
     let other = open_database(&path).unwrap();
     other.busy_timeout(std::time::Duration::ZERO).unwrap();
@@ -237,7 +237,7 @@ fn a_migration_that_changes_a_setting_is_told_whether_it_fails_or_not() {
     let failing = format!("{changed}; INSERT INTO nowhere VALUES(1)");
     for (sql, rows) in [(changed, 1), (&failing, 0)] {
         let dir = Dir::new();
-        let conn = create(&dir.file("a.db")).unwrap();
+        let conn = create_database(&dir.file("a.db")).unwrap();
         assert_eq!(
             migrate(&conn, DB, 5, &list(&[FILES[0], sql])),
             Err(Error::Setting(Setting::SecureDelete))
@@ -261,7 +261,7 @@ fn a_migration_that_changes_a_setting_is_told_whether_it_fails_or_not() {
 #[test]
 fn an_ended_transaction_is_told_before_a_changed_setting() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     assert_eq!(
         migrate(
             &conn,
@@ -290,7 +290,7 @@ fn an_ended_transaction_is_told_also_when_the_settings_cannot_be_put_back() {
 #[test]
 fn a_changed_setting_that_cannot_be_put_back_gives_the_failure_of_that() {
     let dir = Dir::new();
-    let conn = create(&dir.file("a.db")).unwrap();
+    let conn = create_database(&dir.file("a.db")).unwrap();
     conn.execute_batch("PRAGMA secure_delete=OFF; BEGIN")
         .unwrap();
     assert_eq!(

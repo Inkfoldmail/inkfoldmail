@@ -1952,6 +1952,8 @@ name = "inkfold-ingest"
 version = "0.0.0"
 dependencies = [
  "inkfold-evp",
+ "inkfold-store",
+ "inkfold-tenancy",
  "inkfold-wire",
  "proptest",
  "tokio",

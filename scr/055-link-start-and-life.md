@@ -2,6 +2,7 @@
 
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-29**, after an independent check (Opus 5.6), a delta read by the same checker, and the CTO's own read of the whole text. Not reviewed by a cryptographer. Where it names the frames `DeliverPiece` and `DeliverStop` it relies on SCR-054, accepted the same day. `spec/SPEC.md` is not edited here
 - Date: 2026-12-29
+- **Amended on 2026-12-30** by the CTO's ruling on card T15g3b (L-8): three figures of section 5. The accepted text stays as written; [Amendment 1](#amendment-1-ruled-by-the-cto-on-2026-12-30) holds where they differ
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.3, "EVP" and "Semantics"; B7, the first bullet; B3.1, two rows
 - Protected parts touched: EVP semantics (B5.3) and the protocol compatibility rules (B7), both in B0.9. B3.1 is not in that list.
@@ -280,6 +281,7 @@ A vault that lies is not covered and need not be: it could as well send `Ack` an
 
 - **The edge limits the send buffer of the socket to 256 KiB.** The card that writes the connector does it, because T15d4 works over any stream and cannot set a socket option. `rustls` holds up to 64 KiB more (`common_state.rs:1152`), and what lies there counts as written: 320 KiB in 90 s need 0.029 Mbit/s. At 1 Mbit/s the 256 KiB empty in 2.1 s. Linux may let the buffer grow to about 4 MiB by itself (*recalled*). That takes 33.6 s at 1 Mbit/s, and below 0.37 Mbit/s a
   good link would end after every long body, so that body would never be delivered. The limit costs speed on fast, distant links: about 42 Mbit/s at 50 ms.
+  *Amended 2026-12-30:* the figures of 320 KiB, 2.1 s and 42 Mbit/s are replaced, see [Amendment 1](#amendment-1-ruled-by-the-cto-on-2026-12-30).
 - *Outage.* The longest wait after the vault is back is 600 s, plus at most one attempt of 30 s. Three days are 438 attempts if each fails at once and 418 if each takes 30 s.
 - *B1.3.* A quiet link holds no frame and wakes each side about once in 30 s. The idle CPU was not measured.
 
@@ -492,3 +494,15 @@ The recommended answers are the CTO's rulings of 2026-12-29, accepted with this 
 - TLS 1.3, TCP, the Linux buffer sizes, WireGuard's keepalive and NAT times are *recalled*. No RFC or manual was opened.
 - `rustls` 0.23.49 was read and not run. It is not in `Cargo.lock`, so T15b must look again at the version it adds.
 - `ADR-001` and `ADR-013` were searched for the link, not read whole. SCR-054 was read in part, as a draft; it was accepted later the same day.
+
+## Amendment 1 (ruled by the CTO on 2026-12-30)
+
+From the measurement of card T15g3b (L-8). Section 5 stays as written above; these figures replace its own. The edge still asks the socket for 262,144 bytes.
+
+| Section 5 says | It is | The sum |
+|---|---|---|
+| 320 KiB in flight, 0.029 Mbit/s in 90 s | at most 610,304 bytes, 0.054 Mbit/s | 544,768 (measured; it holds what the peer's kernel took, so it is an upper bound) + 65,536 (`rustls`) = 610,304; × 8 / 90 s = 54,249 bit/s |
+| At 1 Mbit/s the 256 KiB empty in 2.1 s | at most 4.4 s | 544,768 × 8 / 1,000,000 bit/s = 4.36 s |
+| About 42 Mbit/s at 50 ms | at most about 87 Mbit/s | 544,768 × 8 / 0.05 s = 87.2 Mbit/s |
+
+0.054 Mbit/s is below the 0.14 Mbit/s of the `FRAME` row, the slowest link that works, so **`SILENT` stays 120 s.** A host whose documented limit on a socket's send buffer is lower gives a lower bound. Nothing else of this request changes.

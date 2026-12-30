@@ -10,8 +10,9 @@ use super::set::{Edit, Op, SetDone, last_change};
 use super::{AccountStore, Step};
 use crate::{AccountUuid, StoreError};
 
-/// The most bytes of `enc_name` (SCR-061, section 2).
-const LONGEST_NAME: usize = 1_024;
+/// The most bytes of `enc_name` (SCR-061, section 2), and of the name of a device and the label of an alias (sections
+/// 10 and 12).
+pub(super) const LONGEST_NAME: usize = 1_024;
 
 // No `Debug` for what holds data of an account (INV-7).
 #[derive(Clone, PartialEq, Eq)]
@@ -280,7 +281,7 @@ impl AccountStore {
     }
 }
 
-fn check_name(enc_name: &[u8]) -> Result<(), StoreError> {
+pub(super) fn check_name(enc_name: &[u8]) -> Result<(), StoreError> {
     if (1..=LONGEST_NAME).contains(&enc_name.len()) {
         Ok(())
     } else {
@@ -288,7 +289,7 @@ fn check_name(enc_name: &[u8]) -> Result<(), StoreError> {
     }
 }
 
-fn role_taken(conn: &Connection, role: &str) -> Result<bool, StoreError> {
+pub(super) fn role_taken(conn: &Connection, role: &str) -> Result<bool, StoreError> {
     exists(conn, "SELECT 1 FROM mailbox WHERE role = ?1", [role])
 }
 

@@ -41,8 +41,15 @@ pub enum StoreError {
     TooManyKeys,
     /// A keyword is empty or too long.
     KeywordLength,
-    /// The name of a mailbox is empty or too long.
+    /// The name of a mailbox or a device is empty or too long.
     NameLength,
+    /// The label of an alias is empty or too long.
+    LabelLength,
+    /// A `KeyBundle`, a device list or a wrapped `OpenPGP` key is shorter or longer than one can be.
+    KeyLength,
+    /// The account has no keys yet: its enrolment has not come this far.
+    NotEnrolled,
+    NoSuchDevice,
     /// The account has a mailbox with this role.
     MailboxExists,
     /// No connection, or no lock on the database, in time.
@@ -115,6 +122,10 @@ impl fmt::Display for StoreError {
             Self::TooManyKeys => f.write_str("too many keys in one patch"),
             Self::KeywordLength => f.write_str("a keyword is empty or too long"),
             Self::NameLength => f.write_str("the name is empty or too long"),
+            Self::LabelLength => f.write_str("the label is empty or too long"),
+            Self::KeyLength => f.write_str("a key or the device list is too short or too long"),
+            Self::NotEnrolled => f.write_str("the account is not enrolled"),
+            Self::NoSuchDevice => f.write_str("no such device"),
             Self::MailboxExists => f.write_str("there is a mailbox with this role"),
             Self::Busy => f.write_str("the account is busy"),
             Self::NoConnection => f.write_str("the account database could not be opened"),

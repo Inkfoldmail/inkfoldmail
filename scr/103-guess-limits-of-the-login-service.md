@@ -159,13 +159,13 @@ The wait for each device stays word for word, with its set-back. `RegisterStart`
 
 **Why this one**
 
-1. It is the only option that closes all three alone, because it is the only one that gives nothing back for an event that `vault-core` can cause.
+1. Of the options as listed it is the only one that closes all three alone, because it gives nothing back for an event that `vault-core` can cause.
 2. No frame, no code, no table and no contract file changes: `Wait` is an answer of all three questions already, and 450 fits its range.
 3. It takes code away: the second `Logins` of T22d6, its two fields and the set-back in `Enrol` and `Recover`. With them goes the map that grows by one entry for each invented account id (the review, should-fix 2). A budget that is full again needs no entry.
 
 **The numbers (proposed, for the CTO).** They are what two devices get from the present wait: 2 × 11 starts, the 11 being those before the wait reaches 900 s for good (at 0, 1, 3 … 1,023 s), and 2 for each 900 s. That is the level that SCR-070 accepted for a member with one device: his device, and "one device more".
 
-| *Run* | First day | Each later day |
+| *Run*; the two middle rows *worked out* from the first | First day | Each later day |
 |---|---|---|
 | One device under the present wait | 105 | 96 |
 | Accepted in `070:182`, member with one device | 210 | 192 |
@@ -182,8 +182,9 @@ The wait for each device stays word for word, with its set-back. `RegisterStart`
 | 2 | 2 | none |
 | 3 | 0 | 679 of 2,043 |
 
-- **One stolen device cannot keep the member out.** That is the case for which the ruling was made.
-- **From two on it gets tight, and with three the thief can keep the budget empty.** New logins and new passwords of the member then wait, for as long as the thief goes on. His tokens live on, and with one of them he revokes the stolen devices: `Device/revoke` needs no fresh login (`061:493`). An honest `vault-core` then refuses their starts, before it asks `vault-auth` (`060:707`, a revoked device at a login), and the budget fills. If he has no live token, an administrator can revoke them. A recovery has to win a start against the thief.
+- **One stolen device cannot keep the member out, if the thief does not know the password.** That is the case for which the ruling was made.
+- *With the password too* he succeeds at each login, his device never waits, and he can empty the budget with one device (*worked out*). He can then also set a new password and revoke the member's devices, so the budget gives him little that he does not have.
+- **From two on it gets tight, and with three the thief can keep the budget empty.** New logins and new passwords of the member then wait, for as long as the thief goes on. His tokens live on, and with one of them he revokes the stolen devices: `Device/revoke` needs no fresh login (`061:493`). An honest `vault-core` then refuses their starts, before it asks `vault-auth` (`060:374`: the standing of the device, row 7, comes before the rate limit), and the budget fills. If he has no live token, an administrator can revoke them. A recovery has to win a start against the thief.
 - *The other end of the scale:* 187 starts and one back each 53 s, which is 17 waits. Then even 16 stolen devices do not empty it (*run*: the lowest is 30), and a taken-over `vault-core` gets 1,817 on the first day and 1,630 on each later one.
 
 **What is not restored, honestly**
@@ -224,7 +225,7 @@ Test 6 (`070:221`) stays: "no wait has moved" now means the budget.
 
 - **Now:** "… A successful login sets n of its own device to 0 and of no other; a finished change sets no n back. A device has at most 32 live access tokens; …"
 - **Proposed:** between these two sentences: "Beside it `vault-auth` keeps for each account a budget of 22 starts, in memory. Each login, password change, enrolment and recovery that is started takes one; one comes back every 450 s, up to 22; nothing else gives any back. When it is empty, a start waits for the next one."
-- **`062:91`, "Known cost", added:** "Whoever has taken over `vault-core` has the budget of every account: 22 guesses and one more each 450 s. A thief with three or more devices of the member can keep the budget empty until they are revoked."
+- **`062:91`, "Known cost", added:** "Whoever has taken over `vault-core` has the budget of every account: 22 guesses and one more each 450 s. A thief with three or more devices of the member, or with one and the password, can keep the budget empty until they are revoked."
 
 ### Change 6: B2.4, `vault-auth` (`spec/SPEC.md:273`)
 
@@ -233,7 +234,7 @@ Test 6 (`070:221`) stays: "no wait has moved" now means the budget.
 
 ### Change 7: two sentences that become incomplete
 
-- **SCR-060, decision 5 (`060:388`), now:** "a thief with one device has no more guesses, and cannot make the member's other devices wait." **Added:** "With three or more he can, until they are revoked (SCR-103)."
+- **SCR-060, decision 5 (`060:388`), now:** "a thief with one device has no more guesses, and cannot make the member's other devices wait." **Added:** "With three or more, or with one and the password, he can, until they are revoked (SCR-103)."
 - **SCR-071, decision 1 (`071:27`), now:** "A link, however many are made, gives no try." **Added:** "Against a `vault-core` that was taken over, the budget of the account holds, and not this rule (SCR-103)."
 
 **INV-4 does not change.** Its new words, "change nothing but the wait before the next try" (`070:229`), cover the budget. **`spec/auth.sql`, `contracts.lock` and the frames do not change.**

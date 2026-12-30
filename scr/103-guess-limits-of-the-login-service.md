@@ -5,7 +5,7 @@
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.7 ("Rate limiting", as SCR-062 words it), B2.4 (`vault-auth`, one sentence more), B3.4 (one sentence, as SCR-064 words it)
 - Accepted requests changed: SCR-070 (decision 11, test 10), SCR-064 (decisions 1 and 3), SCR-062 (change 5), SCR-060 (decision 5, one sentence), SCR-071 (decision 1, one sentence)
-- Protected parts touched: none in B0.9 by the recommendation. **It touches a ruling of 2026-12-29:** the wait is counted for each device and not for each account (SCR-062, change 5; SCR-060, decision 5). The ruling stays; a second limit comes on top, and section 3 says when it brings back a part of what the ruling avoided. No invariant changes
+- Protected parts touched: none in B0.9 by the recommendation: a count of starts is no part of the cryptographic design in B6.1 to B6.8, and no parameter of OPAQUE changes. Options E and F would touch it. **It touches a ruling of 2026-12-29:** the wait is counted for each device and not for each account (SCR-062, change 5; SCR-060, decision 5). The ruling stays; a second limit comes on top, and section 3 says when it brings back a part of what the ruling avoided. No invariant changes
 - Human review needed: the CTO's. The CEO's: none, because no money, no account and no approval to carry real mail is touched. The cryptographer's review of B6.9 stays owed before real mail
 - Sources: the Fable 5.2 review on pull request 218 (head `d4015f81`); card T22d6 at `b05b48b2`; `crates/inkfold-authsvc/src/login.rs`, `opaque.rs` and `database/enrolment.rs`, and `spec/auth.sql`, on `main` at `b0ea2104`; B2.1, B2.4, B5.7; SCR-007, 045, 060, 061, 062, 064, 070, 071, 082; RFC 9807 in `vectors/third-party/opaque/rfc9807.txt`
 - Line numbers: `main` at `b0ea2104`. `070:182` is line 182 of `scr/070-invites-and-enrolment.md`, and so on
@@ -101,7 +101,9 @@ Every answered start of the account takes one from the budget: `LoginStart` of a
 
 ### B. One wait for the whole account
 
-This is the text of B5.7 before SCR-062. As it stands a success sets it back, so (c) stays open.
+This is the text of B5.7 before SCR-062. As it stands a success sets it back, so (c) stays open: *a taken-over `vault-core`* gets about one guess a second for each account.
+
+- *Honest members:* one device with a wrong password makes all the others wait, up to 15 minutes.
 
 - *Somebody else:* the ruling against it holds: "Counted for the account, that thief could take every free start and keep the member from logging in" (`062:89`). One stolen device is enough.
 - Without any set-back it closes all three, but then a member who logs in often waits 15 minutes for every login, for ever.
@@ -117,7 +119,7 @@ This is the text of B5.7 before SCR-062. As it stands a success sets it back, so
 
 ### D. No set-back by `Recover` and `Enrol`
 
-The smallest change of all. *Honest members:* a second recovery soon after the first may wait up to 15 minutes. It closes (a) alone. **"Only a proof that `vault-auth` can check sets it back"** is option E for this one frame.
+The smallest change of all. *Honest members:* a second recovery soon after the first may wait up to 15 minutes. *A taken-over `vault-core`* keeps (b) and (c). *Somebody else* gains nothing: only the holder of the invite or of the words can start, and no login shares that wait. It closes (a) alone. **"Only a proof that `vault-auth` can check sets it back"** is option E for this one frame.
 
 ### E. A proof that `vault-auth` checks itself
 
@@ -147,7 +149,7 @@ The smallest change of all. *Honest members:* a second recovery soon after the f
 
 ### G. Accept the cost
 
-"No more guesses than the wait allows" becomes "as many as the disk allows": the reviewer gives about 9 million a day for (a). The separate process would then protect the stored records and the tokens, and no longer the password against guessing. A common password falls quickly at that rate (*judgment*).
+*Honest members* wait no longer than today, and lose the protection of their password against the process that serves them. *Somebody else* gains nothing. For *a taken-over `vault-core`* "no more guesses than the wait allows" becomes "as many as the disk allows": the reviewer gives about 9 million a day for (a). The separate process would then protect the stored records and the tokens, and no longer the password against guessing. A common password falls quickly at that rate (*judgment*).
 
 ## 3. Recommendation
 
@@ -160,7 +162,7 @@ The wait for each device stays word for word, with its set-back. `RegisterStart`
 **Why this one**
 
 1. Of the options as listed it is the only one that closes all three alone, because it gives nothing back for an event that `vault-core` can cause.
-2. No frame, no code, no table and no contract file changes: `Wait` is an answer of all three questions already, and 450 fits its range.
+2. No frame, no code of an answer, no table and no contract file changes: `Wait` is an answer of all three questions already, and 450 fits its range.
 3. It takes code away: the second `Logins` of T22d6, its two fields and the set-back in `Enrol` and `Recover`. With them goes the map that grows by one entry for each invented account id (the review, should-fix 2). A budget that is full again needs no entry.
 
 **The numbers (proposed, for the CTO).** They are what two devices get from the present wait: 2 × 11 starts, the 11 being those before the wait reaches 900 s for good (at 0, 1, 3 … 1,023 s), and 2 for each 900 s. That is the level that SCR-070 accepted for a member with one device: his device, and "one device more".
@@ -180,11 +182,11 @@ The wait for each device stays word for word, with its set-back. `RegisterStart`
 |---|---|---|
 | 1 | 13 | none |
 | 2 | 2 | none |
-| 3 | 0 | 679 of 2,043 |
+| 3 | 0 | yes: he can keep it empty |
 
 - **One stolen device cannot keep the member out, if the thief does not know the password.** That is the case for which the ruling was made.
 - *With the password too* he succeeds at each login, his device never waits, and he can empty the budget with one device (*worked out*). He can then also set a new password and revoke the member's devices, so the budget gives him little that he does not have.
-- **From two on it gets tight, and with three the thief can keep the budget empty.** New logins and new passwords of the member then wait, for as long as the thief goes on. His tokens live on, and with one of them he revokes the stolen devices: `Device/revoke` needs no fresh login (`061:493`). An honest `vault-core` then refuses their starts, before it asks `vault-auth` (`060:374`: the standing of the device, row 7, comes before the rate limit), and the budget fills. If he has no live token, an administrator can revoke them. A recovery has to win a start against the thief.
+- **From two on it gets tight, and with three the thief can keep the budget empty.** New logins and new passwords of the member then wait, for as long as the thief goes on. His tokens live on, and with one of them he revokes the stolen devices: `Device/revoke` asks for no fresh login (*read*: `061:493` names no such condition, as it does for `wrappedArks` at `061:468`). An honest `vault-core` then refuses their starts, before it asks `vault-auth` (`060:374`: the proof, which refuses a revoked device, comes before the rate limit), and the budget fills. If he has no live token, an administrator can revoke them. A recovery has to win a start against the thief.
 - *The other end of the scale:* 187 starts and one back each 53 s, which is 17 waits. Then even 16 stolen devices do not empty it (*run*: the lowest is 30), and a taken-over `vault-core` gets 1,817 on the first day and 1,630 on each later one.
 
 **What is not restored, honestly**
@@ -210,32 +212,45 @@ The wait for each device stays word for word, with its set-back. `RegisterStart`
 
 Test 6 (`070:221`) stays: "no wait has moved" now means the budget.
 
+- **Why:** path (a), and one rule for all three questions.
+- **Invariants and tests:** none changes; T22d7, tests 1, 2, 4, 5 and 7.
+
 ### Change 3: SCR-064, decision 1 (`064:22`)
 
 - **Now:** "It cannot end a wait of the backoff, because `vault-auth` measures that by itself (decision 3); but it checks the proofs, so it can use the guesses of every registered device of a member."
 - **Proposed:** "It can get around the wait of a device: it can name new devices, and it can store a password that it knows and log in with it. What it cannot get around is the budget of the account, which `vault-auth` keeps by itself and only time gives back (SCR-103)."
+- **Why:** paths (b) and (c). The sentence promises what does not hold.
+- **Invariants and tests:** none changes; T22d7, test 1.
 
 ### Change 4: SCR-064, decision 3 (`064:64`), and B3.4 as SCR-064, change 4, words it (`064:141`)
 
 - **`064:64`, added at the end:** "Both also take one from the budget of the account (SCR-103). If both limits refuse, `Wait` carries the longer time. A start that is refused or malformed counts in neither."
 - **`064:64`, now:** "The member's other devices do not wait." **Proposed:** "The member's other devices do not wait for this one, unless the budget of the account is empty."
 - **`064:141`, now:** "A `LoginStart` counts in the backoff of the device it names, and a `PasswordStart` in that of the device whose token it carries." **Proposed, added after it:** "These two and `RegisterStart` also take one from the budget of the account, which only time gives back."
+- **Why:** the text of the contract has to name both limits, and which time `Wait` carries.
+- **Invariants and tests:** none changes; T22d7, tests 2, 3 and 5.
 
 ### Change 5: B5.7, "Rate limiting", as SCR-062, change 5, words it (`062:86`)
 
 - **Now:** "… A successful login sets n of its own device to 0 and of no other; a finished change sets no n back. A device has at most 32 live access tokens; …"
 - **Proposed:** between these two sentences: "Beside it `vault-auth` keeps for each account a budget of 22 starts, in memory. Each login, password change, enrolment and recovery that is started takes one; one comes back every 450 s, up to 22; nothing else gives any back. When it is empty, a start waits for the next one."
 - **`062:91`, "Known cost", added:** "Whoever has taken over `vault-core` has the budget of every account: 22 guesses and one more each 450 s. A thief with three or more devices of the member, or with one and the password, can keep the budget empty until they are revoked."
+- **Why:** section 3.
+- **Invariants and tests:** none changes; T22d7, tests 1 to 4 and 6.
 
 ### Change 6: B2.4, `vault-auth` (`spec/SPEC.md:273`)
 
 - **Now:** "guessing → OPAQUE, backoff, Argon2id."
 - **Proposed:** "guessing → OPAQUE, backoff for each device, a budget for each account, Argon2id. A `vault-core` that was taken over can get around the backoff and not around the budget; it can also set a new password for a member without guessing any." The rest stays as SCR-062, change 6, has it.
+- **Why:** the threat model says against whom the limit holds, and what it does not stop.
+- **Invariants and tests:** none; T22d7, test 1.
 
 ### Change 7: two sentences that become incomplete
 
 - **SCR-060, decision 5 (`060:388`), now:** "a thief with one device has no more guesses, and cannot make the member's other devices wait." **Added:** "With three or more, or with one and the password, he can, until they are revoked (SCR-103)."
 - **SCR-071, decision 1 (`071:27`), now:** "A link, however many are made, gives no try." **Added:** "Against a `vault-core` that was taken over, the budget of the account holds, and not this rule (SCR-103)."
+- **Why:** both are true against an honest `vault-core` only, or up to a number of devices.
+- **Invariants and tests:** none changes; T22d7, test 6.
 
 **INV-4 does not change.** Its new words, "change nothing but the wait before the next try" (`070:229`), cover the budget. **`spec/auth.sql`, `contracts.lock` and the frames do not change.**
 
@@ -244,7 +259,7 @@ Test 6 (`070:221`) stays: "no wait has moved" now means the budget.
 | Card | What changes |
 |---|---|
 | **T22d7**, new, S, 🔴 (number **proposed**) | The follow-up of T22d6, in `crates/inkfold-authsvc/src/login.rs` and `crates/vault-auth/src/guesses.rs` and `answers.rs`: the budget; the wait of `RegisterStart` and its set-back go. **Condition: merged before T37e, and before T22d4 connects a caller,** because (c) needs only the frames of SCR-064 |
-| T22d6 | Nothing. Its two open points about guesses and the one about the growing map close with T22d7 |
+| T22d6 | It merges as it is. **T22d7 supersedes one deliverable and its test in the card** (`plan/tasks/T22.md:822`): "A wait of its own for `RegisterStart`, for each account: the steps of B5.7, set back by `Enrol` and `Recover`, and no login ever waits for it". In "What stays open" of `plan/status/T22d6.md` (on its branch) the first point, the two ways to a guess, and the third, the entries for any 16 bytes, close with T22d7. The second, an `Enrol` between the look at the record and the password function, stays |
 | T22d3 | Merged. Its code for a start during a finish stays; the budget needs none, because nothing sets it back |
 | T37d | Nothing: it asks none of these questions |
 | T37e | Nothing in its code: `Wait` is an answer that it handles already. It waits for T22d7, and its test 10 of SCR-070 is the new one. T37f and T37g follow it |
@@ -267,6 +282,7 @@ Test 6 (`070:221`) stays: "no wait has moved" now means the budget.
 - **A taken-over `vault-core` can replace a member's record and add devices by itself.** Only E changes that.
 - A restart fills the budgets. `inkfoldmail-admin unlock` (B5.7) is not built; its request has to say whether it fills one, and it must then be checked in `vault-auth` and not in `vault-core`.
 - The numbers are worked out from accepted ones and were tried on no real member.
+- **For the CEO there is nothing to decide here:** no money, no account and no approval to carry real mail is touched. That approval stays his.
 
 ## Open questions, for the CTO
 
@@ -279,6 +295,7 @@ Test 6 (`070:221`) stays: "no wait has moved" now means the budget.
 
 ## Not checked
 
+- In the run of (c) with `PasswordFinish` the test compared with a record that `vault-core` does not have; only the run with `Recover` used what `vault-core` has and no more. The comparison is the same (*worked out*).
 - Path (c) and the guess ahead of a record were run once each in a debug build, on macOS, and the tests were removed. The rates of (a) and (b) are the reviewer's and were not run again. No rate in a release build is known.
 - The budget itself was not built. Its figures come from a script that models it.
 - Options E and F were worked out from the texts and not tried.

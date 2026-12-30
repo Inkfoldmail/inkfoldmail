@@ -1,6 +1,6 @@
 # DNS for the first install
 
-Part of the [deployment plan](README.md): read there first what a plan is worth today. **Nothing here is entered yet, and only the owner enters it** (G5; [SCR-086](../../scr/086-doctor-sets-and-first-records.md), "Human review needed").
+Part of the [deployment plan](README.md): read there first what a plan is worth today. **Nothing here is entered yet, and only the owner enters it** (G5; [SCR-086](../../scr/086-doctor-sets-and-first-dns-records.md), "Human review needed").
 
 Two mail domains, `example.org` (the first, which also names the machines) and `example.net`. One mail server, `mx1.example.org`, at `192.0.2.10` and, only if the host has IPv6, `2001:db8::10`. Replace the names and addresses; keep the forms.
 

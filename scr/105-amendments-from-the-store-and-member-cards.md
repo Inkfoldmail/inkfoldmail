@@ -1,16 +1,16 @@
 # SCR-105: Amendments from the store and member cards
 
-- Status: **proposed**, 2026-12-30. Nothing here is in force as a text. **Item A stands as the CTO's working reading and is open with the CEO: it is not in force as the CEO's, and accepting items B to F does not change that.** Each item writes down a ruling that the CTO has made already, as a working reading, while a card was built. Not reviewed by a cryptographer or any other human. `spec/SPEC.md`, the contract files and the accepted requests are not edited here
+- Status: **B to F accepted by the CTO under the CEO's delegation**, 2026-12-30, after reading the text whole and after an independent Fable 5.2 check and its delta check (pull request 225). Item A stands as the CTO's working reading and is open with the CEO: it is not in force as the CEO's. Each item writes down a ruling that the CTO had made already, as a working reading, while a card was built. Not reviewed by a cryptographer or any other human. `spec/SPEC.md`, the contract files and the text of the accepted requests are not edited here; five of them gain a pointer in the status line
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B5.5: "Commit protocol", as SCR-038 words it (item B), and how a member's own change reaches `system.db`, as SCR-072 words it (E). A, C, D and F change the text of requests and no text meant for the spec
 - Accepted requests changed: SCR-038 (decisions 1, 5 and 6, "Proposed text"), SCR-061 (1.5, sections 2 and 6), SCR-070 (decision 11, on top of change 1 of SCR-103), SCR-072 (change 3), and SCR-064 (decision 3: one more use of code 9)
-- Protected parts touched: **INV-11 and the account-data rule** (A: what one of the four calls may do; the words of both stay). In B0.9: **the commit ordering of B5.5** (B, and the expiry in A) and **the error model of B5.6** (C). So acceptance needs the CTO's read of the whole text and a Fable 5.2 check
+- Protected parts touched: **INV-11 and the account-data rule** (A: what one of the four calls may do; the words of both stay). In B0.9: **the commit ordering of B5.5** (B, and the expiry in A) and **the error model of B5.6** (C). So acceptance needed the CTO's read of the whole text and a Fable 5.2 check; both are done
 - Human review needed: none beyond the CTO for B to F. **A stays open with the CEO:** asked about the CTO's reading of his words, he answered "not sure" ("What is the CEO's"). No cryptography is chosen
 - Sources: `plan/status/T16c1.md` and `plan/status/T32c4.md`, `plan/status/T22d6.md`, `plan/tasks/T16.md`, `T20.md`, `T32.md`, `T47.md`, `plan/status/T16c5.md`, the code; the reviews and the CTO's notes on pull requests 210, 212, 213 and 218; RFC 8620 in `vectors/third-party/jmap/rfc8620.txt`
 - Line numbers: `main` at `096d2eca`, which has pull request 213. `038:347` is line 347 of `scr/038-account-database-for-mail-from-the-edge.md`, and so on
 
-*Ruled* is a ruling of the CTO, with its place. *Worked out* is a step of logic by the author, for the reviewer to check. *Judgment* is an opinion. The author read the code and ran no test; the independent check ran those of the three crates (pull request 225).
+*Ruled* is a ruling of the CTO, with its place. *Worked out* is a step of logic by the author, for the reviewer to check. *Judgment* is an opinion. The author read the code and ran no test; the independent check ran all tests of `inkfold-store`, those of the member's calls in `inkfold-tenancy` and those of enrolment in `vault-auth` (pull request 225).
 
 ## The items
 
@@ -39,7 +39,7 @@
 | `038:358` | "done, with the number of files deleted and of files with a strange name; not migrated; no such account; busy; any other failure" | "done, with the number of files deleted and of files with a strange name; **damaged, with the same two numbers, the number of blobs that a row names and that have no file (`lost`), and whether the charge differs from the sum of what the account holds (`wrong_charge`)**; not migrated; no such account; busy; any other failure" |
 | `038:365` | "*Sweep*: how many leftover and strange files it has. No call gives a row, a body, an envelope or a count of messages." | "*Sweep*: how many leftover and strange files it has, the files of its expired uploads among them; how many named blobs are lost, and whether the charge is wrong. No call gives a row, a body, an envelope or a count of messages; `lost` counts the messages, uploads and open submissions whose file is gone, never more than there are, and all of them if every file is gone." |
 | `038:367` | "sweep deletes files" | "sweep deletes files and the rows of expired uploads, and lowers the use by what these were charged" |
-| `061:405` | "An expired upload loses its row and its charge in one transaction, and then its file." | "The sweep takes an expired upload away: the row and the charge in one transaction, and then the file. An upload has expired from `expires` itself on. If the charge is too low to give back what the expired uploads hold, they all stay, the sweep goes on with the files, and its answer is *damaged*. If the expiry fails in another way, its commit included, the sweep ends as *any other failure* and takes no file in that round." |
+| `061:405` | "An expired upload loses its row and its charge in one transaction, and then its file." | "The sweep takes an expired upload away: the row and the charge in one transaction, and then the file. An upload has expired from `expires` itself on. If the charge is too low to give back what the expired uploads hold, they all stay, the sweep goes on with the files, and its answer is *damaged*. If the expiry fails in another way, its commit included, the sweep ends with the answer that fits: *busy* if the writer of the account is taken at that moment, otherwise *any other failure*. Either way it takes no file in that round." |
 
 The boundary at `expires` itself and the case of a charge that is too low are readings of the card, accepted by the CTO on the same day (`plan/status/T16c5.md`, "Readings").
 
@@ -235,7 +235,7 @@ None of these files is changed here.
 - **T37e:** the two points on code 9 under F: no repeat without a bound, and where an operator sees it.
 - **Three texts that promise more than C1 holds:** the documentation of `Handlers::handle` in `crates/inkfold-jmap/src/door.rs` ("`serverFail`, which says that the call changed nothing"), `T16.md:656` and `plan/status/T18a2.md:28`. The order that they ask for, the answer before the commit, stays right.
 - **SCR-103** (accepted, pull request 224) comes first: item F adds to its wording of `070:181` and takes nothing back.
-- **At acceptance:** the row in `docs/company/decisions.md`, which for A names the CTO's reading and the CEO's answer, "not sure", and keeps A apart: a working reading, open with the CEO, not in force as his; the same in the status line here and in `scr/README.md`; a pointer in the status lines of SCR-038, 061, 064, 070 and 072.
+- **At acceptance:** the pointers in the status lines of SCR-038, 061, 064, 070 and 072 came with it. Owed, in the next pull request of the records: the row in `docs/company/decisions.md`, which for A names the CTO's reading and the CEO's answer, "not sure", and keeps A apart: a working reading, open with the CEO, not in force as his.
 
 ## Open, for the CTO
 

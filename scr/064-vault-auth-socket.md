@@ -1,6 +1,6 @@
 # SCR-064: The frames and the socket between `vault-core` and `vault-auth`
 
-- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-29, after an independent check (Opus 5.6), whose findings are in the text as the CTO ruled on them. The Fable 5.2 read is owed. `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the review of card T22b3: the tokens of `Pair` travel as their text of 43 bytes, not as 32 raw bytes (decision 3 with its table, tests and example, and change 4)
+- Status: **accepted by the CTO under the CEO's delegation**, 2026-12-29, after an independent check (Opus 5.6), whose findings are in the text as the CTO ruled on them. The Fable 5.2 read is owed. `spec/SPEC.md` is not edited here. **Corrected on 2026-12-29, accepted by the CTO under the CEO's delegation,** after the review of card T22b3: the tokens of `Pair` travel as their text of 43 bytes, not as 32 raw bytes (decision 3 with its table, tests and example, and change 4). **Read with [SCR-105](105-amendments-from-the-store-and-member-cards.md), 2026-12-30,** which gives code 9 one more use (decision 3)
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B3.1 (two rows and the sentence under the table), B3.4 (of SCR-051: its title, and one more pair); S1's table in SCR-059, one row

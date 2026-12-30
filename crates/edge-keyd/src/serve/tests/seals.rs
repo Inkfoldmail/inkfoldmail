@@ -158,12 +158,13 @@ fn a_seal_without_an_audit_entry_is_not_given() {
 
 #[test]
 fn inv_7_no_log_line_and_no_debug_text_holds_a_digest_a_seal_or_the_key() {
+    type Change = fn(&mut Settings);
     capture();
     let request = example_request();
     let mut wrong_epoch = request.clone();
     wrong_epoch[8] += 1;
     let ok = FakeAudit::default;
-    let runs: [(FakeAudit, fn(&mut Settings), Reply); 5] = [
+    let runs: [(FakeAudit, Change, Reply); 5] = [
         (ok(), |_| {}, Reply::Seal(EDGE_SIG)),
         (ok(), as_edge_out, Reply::Closed),
         (ok(), |settings| settings.sign_seal_requests = 0, OVER_LIMIT),

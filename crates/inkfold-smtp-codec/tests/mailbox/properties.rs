@@ -57,8 +57,11 @@ proptest! {
     ) {
         let (local, domain) = (local.as_bytes(), domain.as_bytes());
         let halves = Ok((local.to_vec(), domain.to_vec()));
-        prop_assert_eq!(&run(&quoted(local, domain, must_escape)), &halves);
-        prop_assert_eq!(&run(&quoted(local, domain, |_| true)), &halves);
+        for path in [quoted(local, domain, must_escape), quoted(local, domain, |_| true)] {
+            prop_assert_eq!(&run(&path), &halves);
+            // The framer finds the same end of the path.
+            prop_assert_eq!(framed(&path), Some(path));
+        }
     }
 
     /// Never stricter than whoever makes a row in the Directory (SCR-088, decision 2).

@@ -211,5 +211,12 @@ command, each from every state that agrees with some bytes received. They do not
 (`src/command.rs`), the loop in `next`, or which bytes a message piece holds: the tests and the fuzz targets
 do. Of the reader of replies they cover the step of one byte (`LineBuffer::take`), from every state; what a
 complete line means is left to the tests and to the fuzz target `smtp_reply`. Of the parser of
-addresses two proofs cover the split into two halves, for up to 16 bytes behind a first quote and for an
-unquoted path of up to 4; the rest is left to the tests and to the fuzz target `mailbox_addr`.
+addresses two proofs cover the split into two halves:
+
+- Quoted, for up to 16 bytes behind the first quote: no index leaves the input or `room`, the lengths of the
+  halves fit, and every byte of the local part is printable and was written by this call.
+- Unquoted, for a path of up to 4 bytes: no index leaves it, an `@` stands behind the local part, and the
+  lengths of the halves and the `@` add up to the path.
+
+Neither proves that the halves hold the right bytes. That, and the rest of the parser, is left to the tests and
+to the fuzz target `mailbox_addr`.

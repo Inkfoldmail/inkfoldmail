@@ -3,8 +3,8 @@
 //! refusal are read by the exchange ([`Name`](crate::Name)).
 
 use inkfold_wire::{MethodErrorType, SetError, SetErrorName, SubmissionId};
-use serde::de::IntoDeserializer;
 use serde::de::value::Error as TextError;
+use serde::de::{IgnoredAny, IntoDeserializer};
 use serde::{Deserialize, Deserializer};
 
 /// The server broke the protocol: an answer that cannot be read, or a call id that is missing, doubled or not asked
@@ -20,6 +20,14 @@ pub enum EntryError {
     ServerFail,
 }
 
+/// Under an unknown name a member may have any form, and must not fault the whole answer.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Maybe<T> {
+    Is(T),
+    Other(IgnoredAny),
+}
+
 impl<'de> Deserialize<'de> for EntryError {
     fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
         #[derive(Deserialize)]
@@ -27,17 +35,19 @@ impl<'de> Deserialize<'de> for EntryError {
         struct Seen {
             #[serde(rename = "type")]
             kind: String,
-            properties: Option<Vec<String>>,
-            existing_id: Option<SubmissionId>,
+            properties: Option<Maybe<Vec<String>>>,
+            existing_id: Option<Maybe<SubmissionId>>,
         }
         let seen = Seen::deserialize(input)?;
         let known = match seen.kind.as_str() {
-            "invalidProperties" => seen
-                .properties
-                .map(|properties| SetError::InvalidProperties { properties }),
-            "alreadyExists" => seen
-                .existing_id
-                .map(|existing_id| SetError::AlreadyExists { existing_id }),
+            "invalidProperties" => match seen.properties {
+                Some(Maybe::Is(properties)) => Some(SetError::InvalidProperties { properties }),
+                _ => None,
+            },
+            "alreadyExists" => match seen.existing_id {
+                Some(Maybe::Is(existing_id)) => Some(SetError::AlreadyExists { existing_id }),
+                _ => None,
+            },
             name => SetErrorName::deserialize(name.into_deserializer())
                 .map(SetError::Only)
                 .map_err(|_: TextError| ())

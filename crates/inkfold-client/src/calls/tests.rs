@@ -369,6 +369,38 @@ fn an_unknown_set_error_is_server_fail_and_the_known_ones_are_read() {
     );
 }
 
+/// What belongs to another name may have any form under an unknown one.
+#[test]
+fn an_unknown_set_error_with_members_of_another_form_is_server_fail() {
+    for text in [
+        r#"{"type":"later","properties":{"a":1}}"#,
+        r#"{"type":"later","existingId":7}"#,
+        r#"{"type":"invalidProperties","properties":"sort"}"#,
+    ] {
+        assert_eq!(parsed::<EntryError>(text), EntryError::ServerFail, "{text}");
+    }
+}
+
+#[test]
+fn a_set_has_at_most_256_entries_in_all() {
+    let with = |destroyed: usize| {
+        // One create, and the rest destroyed.
+        let mut set = mailbox_set("s2");
+        set.set.destroy = Some(vec![parsed("\"m1\""); destroyed]);
+        ApiRequest::default().add(set).map(drop)
+    };
+    assert_eq!(with(255), Ok(()));
+    assert_eq!(with(256), Err(Unfit::TooManyEntries));
+}
+
+/// The fuzz target `client_answer` builds its request from these.
+#[test]
+fn the_arguments_of_the_fuzz_target_are_read() {
+    let account = format!(r#"{{"accountId":"{ACCOUNT}"}}"#);
+    parsed::<EmailSet>(&account);
+    parsed::<ChangesArgs>(&format!(r#"{{"accountId":"{ACCOUNT}","sinceState":"s0"}}"#));
+}
+
 /// The objects inside are strict: a member that was not asked for is a fault.
 #[test]
 fn an_unknown_member_of_an_object_is_a_fault() {

@@ -224,6 +224,16 @@ fn news_never_replaces_a_handle_whose_bind_was_not_accepted() {
 }
 
 #[test]
+fn a_bind_keeps_its_handle_for_24_hours_and_no_longer() {
+    for (at, expected) in [(just_before(START + DAY), 2), (START + DAY, 1)] {
+        let mut queue = queue();
+        queue.bind(device(1), handle(2), START).unwrap();
+        queue.news(device(1), handle(1), at).unwrap();
+        assert!(one(&mut queue, at).handle == handle(expected));
+    }
+}
+
+#[test]
 fn retry_after_is_kept_when_the_life_is_shorter() {
     let settings = Settings {
         life: secs(60),

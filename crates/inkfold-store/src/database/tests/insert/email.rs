@@ -850,6 +850,8 @@ fn a_message_without_its_key_is_not_there() {
         assert_eq!((message.pkesk, message.envelope), (None, ENVELOPE.to_vec()));
         assert_eq!((message.size_bytes, message.mailboxes), (76, vec![1]));
         assert_eq!(list(&store, &ALL), [2, 1]);
+        data.sql("DELETE FROM email_mailbox WHERE email_id=1");
+        assert_eq!(list(&store, &ALL), [2]);
     });
 }
 
@@ -1195,7 +1197,7 @@ fn act() -> impl Strategy<Value = Act> {
         any::<bool>().prop_map(|junk| Act::Deliver(if junk { Role::Junk } else { Role::Inbox })),
         Just(Act::AddMailbox),
         (1..6_i64).prop_map(Act::DestroyMailbox),
-        (1..5_i64, keywords, mailboxes, any::<Option<bool>>())
+        (1..9_i64, keywords, mailboxes, any::<Option<bool>>())
             .prop_map(|(id, keywords, mailboxes, hint)| Act::Update(id, keywords, mailboxes, hint)),
     ]
 }
@@ -1229,17 +1231,19 @@ proptest! {
                             Some(false) => Edit::Clear,
                             Some(true) => Edit::Set(HINT),
                         };
+                        let sql = format!("SELECT count(*) FROM email WHERE id={id}");
+                        let there = text(&data.connection(), &sql) == "1";
                         let before = marks(data);
                         let done = set(&store, &[(*id, patch(keywords, mailboxes, hint))], &[]);
                         let changed = marks(data) != before;
                         // One change if something is another now, and none otherwise.
                         assert_eq!(done.states[1] - done.states[0], i64::from(changed));
                         assert!(done.updated[0].is_ok() || !changed);
-                        assert_eq!(done.updated[0] == Err(NotFound), *id > messages.into());
+                        assert_eq!(done.updated[0] == Err(NotFound), !there);
                     }
                 }
-                assert_eq!(check(data), messages.into());
             }
+            assert_eq!(check(data), messages.into());
         });
     }
 }

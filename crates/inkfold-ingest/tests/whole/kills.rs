@@ -6,15 +6,17 @@ use std::time::{Duration, Instant, SystemTime};
 
 use proptest::collection::vec;
 use proptest::prelude::*;
-use proptest::test_runner::{Config, TestRunner};
+use proptest::test_runner::{Config, RngAlgorithm, TestRng, TestRunner};
 
 use crate::child::Running;
 use crate::edge::{Edge, Record, Said};
 use crate::vault::{Dir, create, open};
 
 const ROOM: i64 = 1 << 40;
-/// Four accounts, and sizes from nothing to several pieces.
-const SIZES: [usize; 8] = [0, 1, 700, 4_096, 65_500, 65_536, 131_100, 200_000];
+/// Sizes from nothing to several pieces. Every tenth record is a large one: each restart reads all of them again,
+/// so their bytes are what a slow machine pays for.
+const SMALL: [usize; 4] = [0, 1, 700, 4_096];
+const LARGE: [usize; 4] = [65_500, 65_536, 131_100, 200_000];
 
 fn account(number: u32) -> [u8; 16] {
     [0xa0 + u8::try_from(number % 4).unwrap(); 16]
@@ -23,7 +25,12 @@ fn account(number: u32) -> [u8; 16] {
 fn records(count: u32) -> Vec<Record> {
     (1..=count)
         .map(|number| {
-            let size = SIZES[usize::try_from(number).unwrap() % 7 + usize::from(number % 23 == 0)];
+            let at = usize::try_from(number).unwrap();
+            let size = if at.is_multiple_of(10) {
+                LARGE[at / 10 % 4]
+            } else {
+                SMALL[at % 4]
+            };
             let mut record = Record::new(number, account(number), size);
             record.previews = if number % 5 == 0 { 90_000 } else { 0 };
             record
@@ -43,7 +50,8 @@ fn vault() -> Dir {
 /// A number that nobody chose, below `below`.
 fn chance(below: u64) -> u64 {
     let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
-    u64::from(now.unwrap().subsec_nanos()) % below
+    // Microseconds: the clock of macOS has no finer step, so nanoseconds are always a multiple of 1,000.
+    u64::try_from(now.unwrap().as_micros()).unwrap() % below
 }
 
 /// The vault gets `SIGKILL` again and again while 200 records go in. After each, a new store finds every record that
@@ -58,13 +66,20 @@ fn nfr_no_acknowledged_mail_is_lost_when_the_vault_is_killed() {
         assert!(started.elapsed() < Duration::from_secs(300), "no progress");
         let vault = Running::start(&dir);
         let mut link = edge.connect(vault.port);
-        // Every eighth life is long, so that the large ones get through.
-        let life = Duration::from_micros(chance(if kills % 8 == 7 { 2_000_000 } else { 250_000 }));
-        // And after some `Ack`s, so that a fast machine gets as many kills.
+        let life = Duration::from_micros(chance(250_000));
+        // But not before `least` `Ack`s, so that a slow machine needs few restarts, and at `most` at the latest, so
+        // that a fast one has many: 200 records are ten lives or more.
+        let least = edge.acked.len() + usize::try_from(chance(8)).unwrap();
         let most = 200.min(edge.acked.len() + 1 + usize::try_from(chance(20)).unwrap());
+        // Shown when the test fails.
+        println!(
+            "kill {kills}: after {life:?}, at {least} `Ack`s or later, at {most} at the latest"
+        );
         let born = Instant::now();
-        while born.elapsed() < life && edge.acked.len() < most {
-            let sent = edge.send(&mut link, &mut || born.elapsed() < life);
+        while edge.acked.len() < most && (born.elapsed() < life || edge.acked.len() < least) {
+            assert!(born.elapsed() < Duration::from_secs(60), "no `Ack` comes");
+            let due = edge.acked.len() < least;
+            let sent = edge.send(&mut link, &mut || due || born.elapsed() < life);
             let Ok(said) = sent.and_then(|()| edge.hear(&mut link)) else {
                 break;
             };
@@ -81,10 +96,7 @@ fn nfr_no_acknowledged_mail_is_lost_when_the_vault_is_killed() {
         edge.check(&dir.copy(), &edge.acked);
     }
     println!("{kills} kills, {in_work} with records unanswered");
-    assert!(
-        kills >= 5 && in_work >= 3,
-        "{kills} kills, {in_work} in work"
-    );
+    assert!(in_work >= 3, "{kills} kills, {in_work} in work");
     edge.check(&dir, &(1..=200).collect::<BTreeSet<_>>());
 }
 
@@ -97,11 +109,21 @@ fn fr_2_lost_acks_and_cut_links_store_each_record_once() {
     let all = RefCell::new(BTreeSet::new());
     let next = Cell::new(1);
     let (cuts, lost_acks) = (Cell::new(0), Cell::new(0));
-    let mut runner = TestRunner::new(Config {
+    // `INKFOLD_SEED` runs the same choices again. When an answer comes is not in them.
+    let seed: u64 = match std::env::var("INKFOLD_SEED") {
+        Ok(seed) => seed.parse().unwrap(),
+        Err(_) => chance(u64::MAX),
+    };
+    let config = Config {
         cases: 12,
         failure_persistence: None,
+        // A shrunk case is another run, and a failing one can take a minute.
+        max_shrink_iters: 0,
         ..Config::default()
-    });
+    };
+    let bytes = seed.to_le_bytes().repeat(4);
+    let mut runner =
+        TestRunner::new_with_rng(config, TestRng::from_seed(RngAlgorithm::ChaCha, &bytes));
     // Below 3 of 10 an `Ack` is thrown away or a frame is where the link is cut; past the end all goes well.
     let choices = vec(0_u8..10, 0..60);
     runner
@@ -146,7 +168,8 @@ fn fr_2_lost_acks_and_cut_links_store_each_record_once() {
             Edge::new(records(next.get() - 1)).check(&dir.copy(), &all.borrow());
             Ok(())
         })
-        .unwrap();
+        // The message has the choices of the case that failed.
+        .unwrap_or_else(|failed| panic!("seed {seed}: {failed}"));
     vault_runs.kill();
     println!(
         "{} links cut, {} `Ack`s thrown away",

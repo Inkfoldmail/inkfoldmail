@@ -7,11 +7,11 @@ use std::num::NonZeroUsize;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 use inkfold_store::{
     AccountHandle, AccountStore, AccountUuid, AuthContext, CreateAccount, Created, Databases,
-    ItemType, Lease, LeaseError, MessageStore, Role, database_path,
+    ItemType, Lease, LeaseError, Message, MessageStore, Role, database_path,
 };
 use inkfold_tenancy::{AccountDbPool, Error};
 
@@ -26,9 +26,14 @@ impl Dir {
     pub fn new() -> Self {
         static NEXT: AtomicUsize = AtomicUsize::new(0);
         let number = NEXT.fetch_add(1, Ordering::Relaxed);
-        let name = format!("inkfold-whole-{}-{number}", std::process::id());
+        // A killed run leaves its folders, and a later process can have its id. The time keeps the names apart,
+        // and `create_dir` fails on a folder that is there.
+        let now = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+        let nanos = now.unwrap().as_nanos();
+        let name = format!("inkfold-whole-{}-{nanos}-{number}", std::process::id());
         let dir = std::env::temp_dir().join(name);
-        fs::create_dir_all(dir.join("data")).unwrap();
+        fs::create_dir(&dir).unwrap();
+        fs::create_dir(dir.join("data")).unwrap();
         Self(dir)
     }
 
@@ -128,9 +133,8 @@ fn handle(store: &Arc<AccountStore>, a: [u8; 16]) -> AccountHandle {
 
 /// What an account holds of one message.
 pub struct Held {
-    pub routing: Vec<u8>,
+    pub message: Message,
     pub body: Vec<u8>,
-    pub charged: usize,
 }
 
 /// Every message of an account, and `used_bytes`.
@@ -144,13 +148,7 @@ pub fn messages(store: &Arc<AccountStore>, a: [u8; 16]) -> (Vec<Held>, i64) {
         let mut body = Vec::new();
         let mut file = handle.body(row.item_id).ok().unwrap();
         file.read_to_end(&mut body).unwrap();
-        let small = message.pkesk.map_or(0, |pkesk| pkesk.len()) + message.envelope.len();
-        let charged = small + message.routing.len() + body.len();
-        Held {
-            routing: message.routing,
-            body,
-            charged,
-        }
+        Held { message, body }
     });
     let held = held.collect();
     (held, handle.usage().ok().unwrap().used)

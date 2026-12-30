@@ -15,8 +15,15 @@ use inkfold_store::{AccountUuid, database_path};
 
 pub const PKESK: &[u8] = b"pkesk";
 pub const ENVELOPE: &[u8] = b"envelope";
-/// How long a test waits for one answer, in real time.
+/// How long a test waits for a `Welcome` or for one write, in real time.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// How long one `until` may take as a whole. A refused record is sent again at once, so answers never stop.
+const WITHIN: Duration = Duration::from_secs(30);
+/// What every record carries. The hour and the bucket are also the bytes of `routing`.
+const SIG: [[u8; 32]; 2] = [[0x55; 32], [0x66; 32]];
+const EPOCH: u32 = 1;
+const HOUR: u32 = 0x0007_8a20;
+const BUCKET: u8 = 2;
 
 /// One record of the list. Its number makes its delivery id and its body.
 #[derive(Clone)]
@@ -52,16 +59,23 @@ impl Record {
         [
             &[1][..],
             &self.inner_account,
-            &[0, 0x00, 0x07, 0x8a, 0x20, 2],
+            &[0],
+            &HOUR.to_be_bytes(),
+            &[BUCKET],
             &self.delivery_id(),
         ]
         .concat()
     }
 
     pub fn body(&self) -> Vec<u8> {
-        let number = self.number.to_le_bytes()[0];
-        let byte = |at: usize| at.to_le_bytes()[0] ^ at.to_le_bytes()[1] ^ number;
-        (0..self.seipd).map(byte).collect()
+        // No period: two pieces of a body, or the bodies of two records, do not look alike.
+        let first = u64::from(self.number) << 32;
+        let byte = |at: u64| {
+            (first + at)
+                .wrapping_mul(0x9e37_79b9_7f4a_7c15)
+                .to_le_bytes()[7]
+        };
+        (0..).map(byte).take(self.seipd).collect()
     }
 
     pub fn key(&self) -> Key {
@@ -80,9 +94,9 @@ impl Record {
             delivery_id: self.delivery_id(),
             account: Uuid(self.account),
             routing: &routing,
-            seal_epoch: 1,
+            seal_epoch: EPOCH,
             lens: lens.map(len),
-            edge_sig: [[0x55; 32], [0x66; 32]],
+            edge_sig: SIG,
         });
         let previews = vec![0x77; self.previews];
         let parts = [PKESK, &self.envelope, &self.body(), &previews].concat();
@@ -172,6 +186,8 @@ pub struct Edge {
     started: Instant,
     /// The edge's clock runs ahead by this: no test waits for a backoff of seconds.
     ahead: Duration,
+    /// The limit of one `until`.
+    pub within: Duration,
 }
 
 impl Edge {
@@ -190,6 +206,7 @@ impl Edge {
             acked: BTreeSet::new(),
             started: Instant::now(),
             ahead: Duration::ZERO,
+            within: WITHIN,
         }
     }
 
@@ -293,24 +310,35 @@ impl Edge {
         self.out.len()
     }
 
-    /// Delivers until `done` says so of the answers so far, and gives them.
-    pub fn until(&mut self, link: &mut Link, done: impl Fn(&Self, &[Said]) -> bool) -> Vec<Said> {
+    /// Delivers until `done` says so of the answers so far, and gives them. `awaited` says what `done` waits for.
+    #[track_caller]
+    pub fn until(
+        &mut self,
+        link: &mut Link,
+        awaited: &str,
+        done: impl Fn(&Self, &[Said]) -> bool,
+    ) -> Vec<Said> {
         let mut answers = Vec::new();
-        let mut last = Instant::now();
+        let since = Instant::now();
         while !done(self, &answers) {
             self.send(link, &mut || true).unwrap();
             for said in self.hear(link).unwrap() {
                 self.apply(said);
                 answers.push(said);
-                last = Instant::now();
             }
-            assert!(last.elapsed() < PATIENCE, "no answer comes");
+            assert!(
+                since.elapsed() < self.within,
+                "awaited {awaited}: not after {:?}, with {} acknowledged and {} answers",
+                self.within,
+                self.acked.len(),
+                answers.len()
+            );
         }
         answers
     }
 
-    /// What the disk holds, read by a new store: every record of `present` once with its own body, nothing twice,
-    /// nothing that was not sent, and `used_bytes` the sum. It works on `dir`, so give it a copy of a vault that runs
+    /// What the disk holds, read by a new store: every record of `present` once with all that it carries, in the
+    /// Inbox, nothing twice, nothing that was not sent, and `used_bytes` the sum. It works on `dir`, so give it a copy of a vault that runs
     /// again.
     #[track_caller]
     pub fn check(&self, dir: &Dir, present: &BTreeSet<u32>) {
@@ -325,21 +353,40 @@ impl Edge {
         for account in accounts {
             let (held, used) = messages(&store, account);
             let mut sum = 0;
-            for Held {
-                routing,
-                body,
-                charged,
-            } in held
-            {
+            for Held { message, body } in held {
+                let routing = &message.routing;
                 let number =
                     u32::from_be_bytes(*routing[routing.len() - 16..].first_chunk().unwrap());
                 let record = &self.records[&number];
-                assert!(record.account == account && routing == record.routing());
+                assert!(record.account == account && *routing == record.routing());
                 assert!(body == record.body(), "record {number} has another body");
+                assert!(
+                    message.pkesk.as_deref() == Some(PKESK),
+                    "record {number} has another pkesk"
+                );
+                assert!(
+                    message.envelope == record.envelope,
+                    "record {number} has another envelope"
+                );
+                assert!(
+                    message.edge_sig == SIG.concat(),
+                    "record {number}: edge_sig"
+                );
+                assert_eq!(message.seal_epoch, EPOCH, "record {number}: seal_epoch");
+                assert_eq!(message.received_hour, HOUR, "record {number}: hour");
+                assert_eq!(message.size_bucket, BUCKET, "record {number}: bucket");
+                // `create` makes the Inbox first, so its id is 1.
+                assert_eq!(
+                    message.mailboxes,
+                    [1],
+                    "record {number} is not in the Inbox"
+                );
+                let carried = PKESK.len() + record.envelope.len() + routing.len() + body.len();
+                assert_eq!(message.size_bytes, i64::try_from(carried).unwrap());
                 assert!(found.insert(number), "record {number} is there twice");
-                sum += charged;
+                sum += message.size_bytes;
             }
-            assert_eq!(used, i64::try_from(sum).unwrap());
+            assert_eq!(used, sum);
         }
         let missing: Vec<_> = present.difference(&found).collect();
         assert!(
@@ -347,4 +394,12 @@ impl Edge {
             "acknowledged and not there: {missing:?}"
         );
     }
+}
+
+#[test]
+fn the_bodies_tell_pieces_and_records_apart() {
+    let body = Record::new(1, [0; 16], 2 * LARGEST_PIECE).body();
+    let (first, second) = body.split_at(LARGEST_PIECE);
+    assert!(first != second);
+    assert!(Record::new(257, [0; 16], 700).body() != body[..700]);
 }

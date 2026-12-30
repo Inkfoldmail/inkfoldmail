@@ -49,12 +49,12 @@ fn set(numbers: std::ops::RangeInclusive<u32>) -> BTreeSet<u32> {
 fn a_full_disk_refuses_with_1_keeps_the_link_and_stores_all_after() {
     let dir = vault(&[(A, ROOM)]);
     fs::write(dir.0.join(FULL), b"").unwrap();
-    let vault = Running::start(&dir);
+    let mut vault = Running::start(&dir);
     let mut edge = Edge::new(records(A, 1..=6));
     let mut link = edge.connect(vault.port);
 
     // Three rounds of refusals on one link.
-    let refused = edge.until(&mut link, |_, answers| answers.len() >= 18);
+    let refused = edge.until(&mut link, "18 refusals", |_, answers| answers.len() >= 18);
     assert!(edge.acked.is_empty());
     assert!(
         nacks(&refused).keys().all(|&(_, code)| code == 1),
@@ -70,11 +70,19 @@ fn a_full_disk_refuses_with_1_keeps_the_link_and_stores_all_after() {
     for frame in [head, key, EdgeToVault::Ping] {
         link.say(&written(&frame)).unwrap();
     }
-    edge.until(&mut link, |_, answers| answers.contains(&Said::Pong));
+    edge.until(&mut link, "a Pong", |_, answers| {
+        answers.contains(&Said::Pong)
+    });
+    assert_eq!(
+        vault.hear("GOT audit "),
+        format!("1 {:?}", [2; 32]),
+        "the port's audit head"
+    );
+    assert_eq!(vault.hear("GOT key "), "signed");
 
     fs::remove_file(dir.0.join(FULL)).unwrap();
     // `until` panics if the link ends.
-    edge.until(&mut link, |edge, _| edge.acked.len() == 6);
+    edge.until(&mut link, "6 Acks", |edge, _| edge.acked.len() == 6);
     vault.kill();
     edge.check(&dir, &set(1..=6));
 }
@@ -87,7 +95,7 @@ fn an_unknown_account_is_refused_with_3_and_holds_up_no_other_mail() {
     list.extend(records(A, 5..=12));
     let mut edge = Edge::new(list);
     let mut link = edge.connect(vault.port);
-    let answers = edge.until(&mut link, |edge, _| edge.acked.len() == 8);
+    let answers = edge.until(&mut link, "8 Acks", |edge, _| edge.acked.len() == 8);
     let nacks = nacks(&answers);
     assert_eq!(
         nacks.keys().copied().collect::<Vec<_>>(),
@@ -110,7 +118,7 @@ fn a_full_quota_is_refused_with_2_until_the_limit_is_raised() {
     list.extend(records(B, 5..=8));
     let mut edge = Edge::new(list);
     let mut link = edge.connect(vault.port);
-    let answers = edge.until(&mut link, |edge, _| edge.acked.len() == 4);
+    let answers = edge.until(&mut link, "4 Acks", |edge, _| edge.acked.len() == 4);
     assert_eq!(edge.acked, set(5..=8));
     assert_eq!(
         nacks(&answers).keys().copied().collect::<Vec<_>>(),
@@ -118,7 +126,7 @@ fn a_full_quota_is_refused_with_2_until_the_limit_is_raised() {
     );
 
     vault.raise(A, ROOM);
-    edge.until(&mut link, |edge, _| edge.acked.len() == 8);
+    edge.until(&mut link, "8 Acks", |edge, _| edge.acked.len() == 8);
     vault.kill();
     edge.check(&dir, &set(1..=8));
 }
@@ -139,9 +147,11 @@ fn the_answers_are_the_same_beside_a_system_db_that_is_no_database() {
         list[4].inner_account = B;
         let mut edge = Edge::new(list);
         let mut link = edge.connect(vault.port);
-        let answers = edge.until(&mut link, |edge, answers| {
-            edge.acked.len() == 2 && nacks(answers).len() == 3
-        });
+        let answers = edge.until(
+            &mut link,
+            "2 Acks and 3 refused records",
+            |edge, answers| edge.acked.len() == 2 && nacks(answers).len() == 3,
+        );
         vault.kill();
         edge.check(&dir.copy(), &set(1..=2));
         let first: BTreeSet<_> = nacks(&answers).into_keys().collect();
@@ -163,7 +173,7 @@ fn a_record_with_another_account_inside_is_refused_with_6_and_changes_no_file() 
     let mut edge = Edge::new(list);
     let mut link = edge.connect(vault.port);
     let before = tree(&dir.data());
-    let answers = edge.until(&mut link, |_, answers| answers.len() >= 3);
+    let answers = edge.until(&mut link, "3 refusals", |_, answers| answers.len() >= 3);
     assert_eq!(answers[..3], [Said::Nack(1, 6); 3]);
     assert!(tree(&dir.data()) == before, "a file changed");
     vault.kill();

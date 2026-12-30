@@ -3,10 +3,11 @@
 
 use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
-use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
+use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::time::SystemTime;
+use std::sync::mpsc::{self, Receiver};
+use std::time::{Duration, SystemTime};
 
 use inkfold_evp::{AuditHead, FRAME, HANDSHAKE, PING_EVERY, SILENT};
 use inkfold_ingest::{Ingest, Links, Listen, Port, Terms, Times};
@@ -18,6 +19,8 @@ use tokio::sync::watch;
 use crate::vault::{self, Dir};
 
 const DIRECTORY: &str = "INKFOLD_INGEST_CHILD";
+/// How long a test waits for a line of the vault, in real time.
+const HEAR: Duration = Duration::from_secs(30);
 
 struct Socket(TcpListener);
 
@@ -38,11 +41,16 @@ impl Listen for Socket {
     }
 }
 
-struct Nobody;
+/// Says on the pipe what the port got.
+struct Heard;
 
-impl Port for Nobody {
-    fn submission_key(&self, _: &[u8]) {}
-    fn audit_head(&self, _: AuditHead) {}
+impl Port for Heard {
+    fn submission_key(&self, signed: &[u8]) {
+        println!("GOT key {}", String::from_utf8_lossy(signed));
+    }
+    fn audit_head(&self, head: AuditHead) {
+        println!("GOT audit {} {:?}", head.seq, head.hash);
+    }
 }
 
 /// The child's end of the two pipes: `raise` sets the quota limit. When the parent is gone, so is the child.
@@ -98,7 +106,7 @@ fn the_vault_process() {
         let runs = migration.subscribe();
         let mut links = Links::new(1);
         match links
-            .serve(&socket, &take, &Nobody, &|_| {}, &runs, terms)
+            .serve(&socket, &take, &Heard, &|_| {}, &runs, terms)
             .await {}
     });
 }
@@ -107,7 +115,7 @@ fn the_vault_process() {
 pub struct Running {
     pub process: Child,
     commands: ChildStdin,
-    said: BufReader<ChildStdout>,
+    said: Receiver<String>,
     pub port: u16,
 }
 
@@ -126,7 +134,16 @@ impl Running {
             .spawn()
             .unwrap();
         let commands = process.stdin.take().unwrap();
-        let said = BufReader::new(process.stdout.take().unwrap());
+        // A thread reads, so that `hear` can give up.
+        let output = BufReader::new(process.stdout.take().unwrap());
+        let (lines, said) = mpsc::channel();
+        std::thread::spawn(move || {
+            for line in output.lines().map_while(Result::ok) {
+                if lines.send(line).is_err() {
+                    break;
+                }
+            }
+        });
         let mut running = Self {
             process,
             commands,
@@ -139,11 +156,13 @@ impl Running {
     }
 
     /// What follows `word` in the next line that has it. The test harness writes on the same pipe.
-    fn hear(&mut self, word: &str) -> String {
+    #[track_caller]
+    pub fn hear(&mut self, word: &str) -> String {
         loop {
-            let mut line = String::new();
-            let read = self.said.read_line(&mut line).unwrap();
-            assert!(read > 0, "the vault's process ended");
+            let line = match self.said.recv_timeout(HEAR) {
+                Ok(line) => line,
+                Err(error) => panic!("awaited {word:?} from the vault's process: {error}"),
+            };
             if let Some((_, rest)) = line.split_once(word) {
                 return rest.to_owned();
             }

@@ -55,7 +55,9 @@ fn inv_5_four_of_the_largest_records_are_stored_and_the_memory_is_printed() {
                 thread::sleep(Duration::from_millis(2));
             }
         });
-        edge.until(&mut link, |edge, _| edge.acked.len() == 4);
+        // 300 MB in a debug build on a busy machine.
+        edge.within = Duration::from_secs(240);
+        edge.until(&mut link, "4 Acks", |edge, _| edge.acked.len() == 4);
         done.store(true, Ordering::Relaxed);
     });
     let peak = peak.load(Ordering::Relaxed);

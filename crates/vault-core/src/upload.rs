@@ -2,13 +2,14 @@
 
 use std::io::Read;
 
+/// For each account (card T20, OP-3).
+pub use inkfold_jmap::MAX_CONCURRENT_UPLOAD as PER_ACCOUNT;
+
 use crate::places::Places;
 use crate::ports::{AccountId, Door, Refusal, Store, Stored};
 
 /// `maxSizeUpload`: 72 MiB.
 const MOST_BYTES: u64 = 72 * 1024 * 1024;
-/// `maxConcurrentUpload`, for each account (card T20, OP-3).
-pub const PER_ACCOUNT: usize = 4;
 
 /// Stores `body` in the account that the door gives. No byte of it is read before the store has it.
 ///

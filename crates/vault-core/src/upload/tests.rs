@@ -317,3 +317,12 @@ fn inv_7_a_refusal_shows_nothing_of_the_reader_s_error() {
     assert_eq!(refusal.to_string(), "the body failed");
     assert_eq!(format!("{refusal:?}"), "BodyFailed");
 }
+
+/// What the Session says and what the store is told are one number.
+#[test]
+fn the_most_bytes_are_those_of_the_session() {
+    assert_eq!(
+        usize::try_from(MOST_BYTES),
+        Ok(inkfold_jmap::MAX_SIZE_UPLOAD)
+    );
+}

@@ -241,8 +241,12 @@ impl From<Refusal> for MethodErrorType {
     }
 }
 
-/// Reads the body of a request, judges each call and runs the allowed ones in their order. A refused call does
-/// not stop the next (RFC 8620, 3.6.2). `served` has the names of the capabilities that the Session shows.
+/// A request that has passed every check that needs no caller. Only [`read_request`] makes one.
+// No `Debug`: it has the whole input (INV-7).
+pub struct ReadRequest(Request);
+
+/// Reads the body of a request and runs its calls: [`read_request`] and [`run_request`], for a caller that is known
+/// before the body is read. `served` has the names of the capabilities that the Session shows.
 ///
 /// # Errors
 ///
@@ -255,21 +259,47 @@ pub fn serve<H: Handlers>(
     served: &[&str],
     handlers: &mut H,
 ) -> Result<Response, RequestRefusal> {
-    match caller.device {
-        DeviceStanding::Registered => {}
-        DeviceStanding::Revoked => return Err(RequestRefusal::RevokedDevice),
-        DeviceStanding::NotProven => return Err(RequestRefusal::UnprovenDevice),
-    }
-    let Request {
-        using,
-        method_calls,
-    } = read(body, budget).map_err(RequestRefusal::Json)?;
-    if method_calls.len() > MAX_CALLS {
+    must_stand(caller.device)?;
+    run_request(caller, read_request(body, budget, served)?, handlers)
+}
+
+/// The first half of [`serve`]: the JSON, the number of calls, and `using`. It runs nothing.
+///
+/// # Errors
+///
+/// The first of these checks that fails.
+pub fn read_request(
+    body: &[u8],
+    budget: &mut Budget,
+    served: &[&str],
+) -> Result<ReadRequest, RequestRefusal> {
+    let request: Request = read(body, budget).map_err(RequestRefusal::Json)?;
+    if request.method_calls.len() > MAX_CALLS {
         return Err(RequestRefusal::TooManyCalls);
     }
-    if !using.iter().all(|name| served.contains(&name.as_str())) {
+    let known = |name: &String| served.contains(&name.as_str());
+    if !request.using.iter().all(known) {
         return Err(RequestRefusal::UnknownCapability);
     }
+    Ok(ReadRequest(request))
+}
+
+/// The second half of [`serve`]: judges each call and runs the allowed ones in their order. A refused call does not
+/// stop the next (RFC 8620, 3.6.2).
+///
+/// # Errors
+///
+/// A device that is not registered, before any call has run (INV-4). Or a response that cannot be written.
+pub fn run_request<H: Handlers>(
+    caller: Caller<'_>,
+    request: ReadRequest,
+    handlers: &mut H,
+) -> Result<Response, RequestRefusal> {
+    must_stand(caller.device)?;
+    let ReadRequest(Request {
+        using,
+        method_calls,
+    }) = request;
     let mut response = Response::default();
     for Call(name, arguments, id) in method_calls {
         // First, so that it says nothing about the method or the account (SCR-060, decision 3).
@@ -286,6 +316,14 @@ pub fn serve<H: Handlers>(
         pushed.map_err(RequestRefusal::Json)?;
     }
     Ok(response)
+}
+
+fn must_stand(device: DeviceStanding) -> Result<(), RequestRefusal> {
+    match device {
+        DeviceStanding::Registered => Ok(()),
+        DeviceStanding::Revoked => Err(RequestRefusal::RevokedDevice),
+        DeviceStanding::NotProven => Err(RequestRefusal::UnprovenDevice),
+    }
 }
 
 fn run<H: Handlers>(

@@ -4074,6 +4074,7 @@ name = "vault-core"
 version = "0.0.0"
 dependencies = [
  "hyper",
+ "inkfold-jmap",
  "inkfold-obs",
  "inkfold-wire",
  "proptest",

@@ -1,6 +1,6 @@
 # SCR-112: The key of `vault-core`'s listener for clients, in a test install
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for test installs only.** The CTO read it whole; the Fable 5.2 check of its text is on pull requests 277 and 282. Nothing is built. **Disposable keys only, never real mail. Not reviewed by a human cryptographer.** `spec/SPEC.md` is not edited here
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30, for test installs only.** The CTO read it whole; the Fable 5.2 check of its text is on pull requests 277 and 282, and on 296 for the acceptance. The mapping of 443 on a real host (decision 5) is not accepted here: T45c and G5. Nothing is built. **Disposable keys only, never real mail. Not reviewed by a human cryptographer.** `spec/SPEC.md` is not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Sonnet 5.6)
 - Spec sections changed: B3.1, one sentence under the table (decision 5); B5.11, one paragraph on tailnet mode
@@ -8,7 +8,7 @@
 - Contract files: none
 - Protected parts touched: the cryptographic design (B0.9) is taken as touched: this request names the key, its type and the TLS of one listener. INV-13 is kept: `edge-gate` still only splices. INV-3 is read as SCR-088, decision 5, reads it: a server key of the vault's own opens no member's mail. No invariant changes, and none is read in a new way
 - Human review needed: the CTO. The CEO: nothing new. It rests on two readings that are marked as not the CEO's word: that a test-only build with throwaway keys is no plain-key fallback (SCR-074, header), and the reading of INV-3 in SCR-088, decision 5
-- Sources: OP-36 of card T20 (on the branch `378-cards-vault-intake` at `e43f742e`, not on `main`); SCR-003 (part a), 004 (part b), 033, 045, 055, 058, 059, 060, 070, 074, 079, 082, 083, 084, 088, 101 (on `main`); ADR-020 (proposed); cards T20, T28 (E-4), T31, T45, T51; `spec/SPEC.md` B1.2, B3, B3.1, B5.11, Appendix A; `spec/crypto.md`, K-43 and O-31; `crates/edge-keyd/src/unlock.rs` and `key.rs`, `crates/inkfold-config/src/fields.rs`, `crates/inkfold-evp/src/pinned.rs`, `crates/inkfold-testkit/src/install.rs` and `certificate.rs`
+- Sources: OP-36 of card T20 (on the branch `378-cards-vault-intake` at `e43f742e`, not on `main`) (on `main` since); SCR-003 (part a), 004 (part b), 033, 045, 055, 058, 059, 060, 070, 074, 079, 082, 083, 084, 088, 101 (on `main`); ADR-020 (proposed); cards T20, T28 (E-4), T31, T45, T51; `spec/SPEC.md` B1.2, B3, B3.1, B5.11, Appendix A; `spec/crypto.md`, K-43 and O-31; `crates/edge-keyd/src/unlock.rs` and `key.rs`, `crates/inkfold-config/src/fields.rs`, `crates/inkfold-evp/src/pinned.rs`, `crates/inkfold-testkit/src/install.rs` and `certificate.rs`
 
 *Read* is in a file of this repository. *Worked out* is a step of logic. *Judgment* is an opinion. *Recalled* was not looked up. Nothing was run.
 
@@ -165,23 +165,23 @@ The handshake runs in the connection's own task and has a deadline (card T20, "T
 | T51j | it offers ALPN `http/1.1`; and a test dials a loopback address while the base address stays `https://mail-api.example.org`: its file or its test needs the address to connect to |
 | T45c | the mapping of decision 5, if (a) |
 
-**SCR-111** (proposed, on the branch `383-card-t12c2`, not on `main`) adds sentences on the certificate file of **port 25** to the same passage of SCR-033. It leaves that certificate outside the signed file and says nothing of the vault's, so the two do not reword each other (*read*).
+**SCR-111** (proposed; on `main`) adds sentences on the certificate file of **port 25** to the same passage of SCR-033. It leaves that certificate outside the signed file and says nothing of the vault's, so the two do not reword each other (*read*).
 
 ## For the CTO
 
-**Ruled by the CTO, 2026-12-30, and written in above:** the key is ECDSA P-256 only; ALPN `http/1.1` only and SNI not looked at; no session resumption and no early data; dates not looked at; the port (a); no client listener in public mode before T38; `spki` over the DER `SubjectPublicKeyInfo`; T20c5 brings the second item; the tests use a fixed key; the upper bound of `client.certificate`, 2,048 bytes (a judgment of size, ruled). **One question is open:**
+**Ruled by the CTO, 2026-12-30, and written in above:** the key is ECDSA P-256 only; ALPN `http/1.1` only and SNI not looked at; no session resumption and no early data; dates not looked at; the port (a); no client listener in public mode before T38; `spki` over the DER `SubjectPublicKeyInfo`; T20c5 brings the second item; the tests use a fixed key; the upper bound of `client.certificate`, 2,048 bytes (a judgment of size, ruled). **One question was open; it is ruled under it:**
 
-1. **The TLS adapter for `vault-core`, at G3; nothing is granted here.** T20c5 needs `rustls` 0.23.49 (in `Cargo.lock`) and its lines in `xtask/layers.txt`. *a)* Grant `rustls` and `tokio-rustls` 0.26.6 (not in the lock file; T26 and T40 wait for it too) with T20c5. *b)* No new package: T20c5 writes the glue between `rustls` and `tokio` itself, which is more code of our own on the path of every client byte. **Recommendation: a**, high.
+1. **The TLS adapter for `vault-core`, at G3 (as it was asked; the ruling is below).** T20c5 needs `rustls` 0.23.49 (in `Cargo.lock`) and its lines in `xtask/layers.txt`. *a)* Grant `rustls` and `tokio-rustls` 0.26.6 (not in the lock file; T26 and T40 wait for it too) with T20c5. *b)* No new package: T20c5 writes the glue between `rustls` and `tokio` itself, which is more code of our own on the path of every client byte. **Recommendation: a**, high.
 
-**Ruled by the CTO, 2026-12-30: a.** `tokio-rustls`, exactly `=0.26.6`, default features off, as ruled for `edge-smtpd` (card T12c2a). T20c5 uses it once it is in `Cargo.lock` through the pull request that brings it with the checks of B11.8 (cargo vet; that the crate is on crates.io, its age and its owner); if that pull request is not merged when T20c5 is built, T20c5 stops and asks: an engineer adds no dependency.
+**Ruled by the CTO, 2026-12-30: a.** `tokio-rustls`, exactly `=0.26.6`, default features off, as ruled for `edge-smtpd` (card T12c2a) and for `edge-spool` (the decisions log, 2026-12-30, T15g3b). T20c5 uses it once it is in `Cargo.lock` through the pull request that brings it with the checks of B11.8 (cargo vet; that the crate is on crates.io, its age and its owner); if that pull request is not merged when T20c5 is built, T20c5 stops and asks: an engineer adds no dependency.
 
 ## What this does not decide
 
 Where the key lies in a release, and who makes it (O-31); the public mode's device certificates (T38); the web certificate (SCR-079); the real login of a client (T22d4). Nothing here is for real mail.
 
-Before ADR-020 is accepted, the fixed key's public half goes on its list of test keys under `vectors/`.
+With the change that accepts ADR-020, and not before, the fixed key's public half goes on its list of test keys under `vectors/`. This request writes nothing under `vectors/`: that path is human-owned, and the file there is written then, by whoever the decision that accepts ADR-020 names.
 
-**Open, and not decided here (ruled by the CTO, 2026-12-30, as a thing to settle when ADR-020 is accepted, not before):** once the key is on that list, a client that follows ADR-020 refuses to pin it, and the pin test of this request could not pass as written. ADR-020 writes down rules of the CEO, so this request does not read it in a new way. Until ADR-020 is accepted the fixed key is on no list and the pin test stands as written; the change that accepts ADR-020 must say which build pins a listed key in a test and show that a release build refuses it.
+**Open, and not decided here (ruled by the CTO, 2026-12-30, as a thing to settle when ADR-020 is accepted, not before):** once the key is on that list, a client that follows ADR-020 refuses to pin it, and the pin test of this request could not pass as written. ADR-020 writes down rules of the CEO, so this request does not read it in a new way. Until ADR-020 is accepted the fixed key is on no list and the pin test stands as written; the change that accepts ADR-020 must say which build pins a listed key in a test and show that a release build refuses it. ADR-020, point 6, also derives every fixture key from a public seed; this key is written as bytes. That is settled with the same change, which names the card that owes the refusal in a released client.
 
 ## Not checked
 

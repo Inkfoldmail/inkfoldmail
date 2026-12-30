@@ -505,6 +505,8 @@ impl Tokens for Logins {
             .await
     }
 
+    /// Encodes and sends the `LoginStart` frame, no more: nothing here holds a password or an OPAQUE state, or calls
+    /// the password function. `vault-auth` evaluates and counts.
     async fn login_start(
         &self,
         account: AccountId,

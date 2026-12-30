@@ -5,8 +5,10 @@
 
 mod body;
 mod check;
+mod link;
 mod work;
 
 pub use body::Parts;
 pub use check::Checked;
+pub use link::{End, Notice, Port, Times, serve};
 pub use work::{Begun, Ending, Outcome, Take, Why, Work};

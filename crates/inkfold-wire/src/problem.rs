@@ -1,4 +1,5 @@
-//! The body of a refused request, `application/problem+json` (SCR-060, decision 3; RFC 7807). It has no
+//! The body of a refused request, `application/problem+json` (SCR-060, decision 3; RFC 7807; the
+//! names of joining: SCR-070, decision 6, and SCR-071, decision 3). It has no
 //! `detail`, so no input comes back in one (INV-7).
 
 use serde::{Deserialize, Serialize};
@@ -21,6 +22,11 @@ pub enum ProblemName {
     AccountSuspended,
     LoginFailed,
     PasswordLoginNeeded,
+    InviteUsed,
+    LinkUsed,
+    DeviceExists,
+    TooManyDevices,
+    EdgeUnreachable,
 }
 
 /// Which limit of the [`Session`](crate::Session) the request is above.
@@ -55,7 +61,7 @@ pub struct Problem {
 const LIMIT: &str = "urn:ietf:params:jmap:error:limit";
 
 impl ProblemName {
-    const ALL: [Self; 13] = [
+    const ALL: [Self; 18] = [
         Self::UnknownCapability,
         Self::NotJson,
         Self::NotRequest,
@@ -69,6 +75,11 @@ impl ProblemName {
         Self::AccountSuspended,
         Self::LoginFailed,
         Self::PasswordLoginNeeded,
+        Self::InviteUsed,
+        Self::LinkUsed,
+        Self::DeviceExists,
+        Self::TooManyDevices,
+        Self::EdgeUnreachable,
     ];
 
     const fn as_str(self) -> &'static str {
@@ -86,6 +97,11 @@ impl ProblemName {
             Self::AccountSuspended => "urn:x-inkfoldmail:error:accountSuspended",
             Self::LoginFailed => "urn:x-inkfoldmail:error:loginFailed",
             Self::PasswordLoginNeeded => "urn:x-inkfoldmail:error:passwordLoginNeeded",
+            Self::InviteUsed => "urn:x-inkfoldmail:error:inviteUsed",
+            Self::LinkUsed => "urn:x-inkfoldmail:error:linkUsed",
+            Self::DeviceExists => "urn:x-inkfoldmail:error:deviceExists",
+            Self::TooManyDevices => "urn:x-inkfoldmail:error:tooManyDevices",
+            Self::EdgeUnreachable => "urn:x-inkfoldmail:error:edgeUnreachable",
         }
     }
 }

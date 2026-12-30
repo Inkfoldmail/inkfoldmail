@@ -266,6 +266,16 @@ fn a_query_of_the_log() {
     ]);
 }
 
+/// SCR-070, decision 10: the detail of the first is the role, the second has none.
+#[test]
+fn an_entry_tells_of_an_invite() {
+    for (action, role) in [("inviteMade", r#""member""#), ("inviteWithdrawn", "null")] {
+        assert_same_text::<AuditEntry>(&format!(
+            r#"{{"seq":1,"at":1,"actor":{ID},"action":"{action}","account":{ID},"role":{role},"quotaBytes":null}}"#
+        ));
+    }
+}
+
 /// "The id of a device is not shown."
 #[test]
 fn an_entry_has_no_place_for_a_device() {
@@ -309,9 +319,9 @@ fn a_closed_list_has_its_names_and_no_other() {
     assert_list!(AuditAction: AccountSuspended = "accountSuspended"
         AccountReactivated = "accountReactivated" RoleChanged = "roleChanged"
         QuotaChanged = "quotaChanged" DeviceRevoked = "deviceRevoked"
-        ReuseRevoked = "reuseRevoked" OffboardingStarted = "offboardingStarted");
-    // Reserved for SCR-070, which is proposed only.
-    assert_refused::<AuditAction>(&[r#""inviteMade""#, r#""inviteWithdrawn""#]);
+        ReuseRevoked = "reuseRevoked" OffboardingStarted = "offboardingStarted"
+        InviteMade = "inviteMade" InviteWithdrawn = "inviteWithdrawn");
+    assert_refused::<AuditAction>(&[r#""inviteUsed""#]);
 }
 
 #[test]

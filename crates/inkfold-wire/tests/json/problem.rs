@@ -7,7 +7,7 @@ use proptest::prelude::*;
 
 use crate::support::{assert_object_only, assert_refused, assert_same_text, read_as};
 
-const NAMES: [(ProblemName, &str); 13] = [
+const NAMES: [(ProblemName, &str); 18] = [
     (
         ProblemName::UnknownCapability,
         "urn:ietf:params:jmap:error:unknownCapability",
@@ -53,6 +53,23 @@ const NAMES: [(ProblemName, &str); 13] = [
     (
         ProblemName::PasswordLoginNeeded,
         "urn:x-inkfoldmail:error:passwordLoginNeeded",
+    ),
+    (
+        ProblemName::InviteUsed,
+        "urn:x-inkfoldmail:error:inviteUsed",
+    ),
+    (ProblemName::LinkUsed, "urn:x-inkfoldmail:error:linkUsed"),
+    (
+        ProblemName::DeviceExists,
+        "urn:x-inkfoldmail:error:deviceExists",
+    ),
+    (
+        ProblemName::TooManyDevices,
+        "urn:x-inkfoldmail:error:tooManyDevices",
+    ),
+    (
+        ProblemName::EdgeUnreachable,
+        "urn:x-inkfoldmail:error:edgeUnreachable",
     ),
 ];
 
@@ -200,7 +217,7 @@ proptest! {
     }
 
     #[test]
-    fn a_problem_written_and_read_again_is_the_same(at in 0..18_usize, status in 400..=599_i64) {
+    fn a_problem_written_and_read_again_is_the_same(at in 0..23_usize, status in 400..=599_i64) {
         let kind = NAMES.get(at).map_or_else(
             || ProblemKind::Limit(LIMITS[at - NAMES.len()].0),
             |(name, _)| ProblemKind::Only(*name),

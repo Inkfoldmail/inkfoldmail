@@ -1,0 +1,1 @@
+{"accountId":"install","create":{"k1":{"accountUuid":"00010203-0405-0607-0809-0a0b0c0d0e0f","inviteKey":"AQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQE","login":"b","role":"member","quotaBytes":10737418240,"outboundPerDay":500,"expiresIn":86400}},"destroy":["00010203-0405-0607-0809-0a0b0c0d0e0f"]}

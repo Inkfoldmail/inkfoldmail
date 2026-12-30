@@ -3,7 +3,9 @@
 //! of B5.2; the envelope of a request and a response, and what the JMAP methods have in common (SCR-060,
 //! SCR-061), with the objects of `Mailbox`, `EncryptedEmail`, `Thread`, `EmailSubmission`, `Key`, `Quota`,
 //! `Device`, `PushSubscription`, `Alias` and `KeyLookup`; and the messages of the WebSocket. The objects of the
-//! administration (SCR-073) are `Account…`, `Audit…` and `Domain…`.
+//! administration (SCR-073) are `Account…`, `Audit…` and `Domain…`. The bodies of `/enrol/*`, `/link/*` and
+//! `/recovery/*`, `Invite/set` and the texts of the two QR codes are those of SCR-070 and SCR-071. The secret in such a
+//! text is held by the caller, as `Zeroizing`, and by no type of this crate.
 //!
 //! An object in an answer is called `…Object`, because the [`Mailbox`] of this crate is that of the routing
 //! record. A type cannot say which members were asked for: whoever answers a `/get` gives exactly those.
@@ -113,6 +115,7 @@ mod error_name;
 mod ids;
 mod integers;
 mod jmap;
+mod joining;
 mod json;
 mod objects;
 mod problem;
@@ -148,8 +151,14 @@ pub use jmap::{
     QuotaObject, QuotaProperty, RecipientCount, SetError, SetErrorName, SignedDeviceList,
     SubmissionCreate, SubmissionFailure, SubmissionGet, SubmissionGetAnswer, SubmissionObject,
     SubmissionPatch, SubmissionProperty, SubmissionSet, SubmissionSetAnswer, SubmissionState,
-    ThreadGet, ThreadGetAnswer, ThreadId, ThreadObject, ThreadProperty, True, Updated, WrappedArks,
-    never_null,
+    ThreadGet, ThreadGetAnswer, ThreadId, ThreadObject, ThreadProperty, True, Updated, WrappedAik,
+    WrappedArks, WrappedMek, WrappedOpenpgp, WrappedThreadHmac, never_null,
+};
+pub use joining::{
+    EnrolAccount, EnrolmentBinding, Handover, Host, InviteCreate, InviteCreated, InviteSet,
+    InviteSetAnswer, InviteText, LinkApprove, LinkApproved, LinkCollected, LinkCreate,
+    LinkCreateAnswer, LinkDevice, LinkPending, LinkPendingAnswer, LinkReveal, LinkText,
+    RecoveryDevice, RecoveryHashes, RecoveryWrapAnswer, RegistrationStart, RegistrationStartAnswer,
 };
 pub use json::{Budget, Error, read, write};
 pub use problem::{LimitName, Problem, ProblemKind, ProblemName};

@@ -13,7 +13,7 @@ use inkfold_wire::{
     State, SubmissionCreate, SubmissionFailure, SubmissionGet, SubmissionGetAnswer, SubmissionId,
     SubmissionObject, SubmissionPatch, SubmissionProperty, SubmissionSet, SubmissionSetAnswer,
     SubmissionState, ThreadGet, ThreadGetAnswer, ThreadObject, ThreadProperty, True, UnsignedInt,
-    Updated, WrappedArks, write,
+    Updated, WrappedAik, WrappedArks, WrappedMek, WrappedOpenpgp, WrappedThreadHmac, write,
 };
 use proptest::array::uniform32;
 use proptest::collection::{btree_map, vec};
@@ -237,26 +237,47 @@ type Keys = (
     Given<KeyBundle>,
     Given<SignedDeviceList>,
     Given<WrappedArks>,
+    (
+        Given<WrappedOpenpgp>,
+        Given<WrappedMek>,
+        Given<WrappedThreadHmac>,
+        Given<WrappedAik>,
+    ),
 );
 type SubmissionKey = BytesBetween<1, 1_048_572>;
 
 fn keys() -> impl Strategy<Value = Keys> {
-    let arks = vec(any::<u8>(), 213).prop_filter_map("213", |b| b.try_into().ok().map(FixedBytes));
+    fn fixed<const N: usize>() -> impl Strategy<Value = FixedBytes<N>> {
+        vec(any::<u8>(), N).prop_filter_map("N", |b| b.try_into().ok().map(FixedBytes))
+    }
+    let openpgp = of(vec(any::<u8>(), 97..200).prop_map(Bytes));
     (
         given(of(bytes())),
         given(of(bytes())),
         given(of(bytes())),
-        given(arks),
+        given(fixed()),
+        (
+            given(openpgp),
+            given(fixed()),
+            given(fixed()),
+            given(fixed()),
+        ),
     )
 }
 
-fn key_object((submission_key, key_bundle, signed_device_list, wrapped_arks): Keys) -> KeyObject {
+fn key_object(keys: Keys) -> KeyObject {
+    let (submission_key, key_bundle, signed_device_list, wrapped_arks, further) = keys;
+    let (wrapped_openpgp, wrapped_mek, wrapped_thread_hmac, wrapped_aik) = further;
     KeyObject {
         id: Singleton,
         submission_key,
         key_bundle,
         signed_device_list,
         wrapped_arks,
+        wrapped_openpgp,
+        wrapped_mek,
+        wrapped_thread_hmac,
+        wrapped_aik,
     }
 }
 

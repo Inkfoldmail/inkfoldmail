@@ -1,0 +1,8 @@
+version = 7
+install_id = "000102030405060708090a0b0c0d0e0f"
+[[pins]]
+account = "000102030405060708090a0b0c0d0e0f"
+aik = "ea4a6c63e29c520abef5507b132ec5f9954776aebebe7b92421eea691446d22c"
+[[pins]]
+account = "ffffffffffffffffffffffffffffffff"
+aik = "8139770ea87d175f56a35466c34c7ecccb8d8a91b4ee37a25df60f5b8fc9b394"

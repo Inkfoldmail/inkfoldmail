@@ -313,7 +313,7 @@ fn inv_8_a_text_that_is_not_the_schema_is_refused() {
 /// One fault more than the budget has, in items, behind a good text.
 fn over_budget(before: &str) -> String {
     let mut toml = String::from(before);
-    for number in 0..257 {
+    for number in 0..1_025 {
         writeln!(toml, "k{number} = 0").unwrap();
     }
     toml

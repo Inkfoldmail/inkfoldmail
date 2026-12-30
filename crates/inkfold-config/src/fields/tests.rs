@@ -140,6 +140,7 @@ fn an_absent_table_or_field_is_a_wrong_value_for_the_program_that_asks() {
     assert_eq!(empty.link().err(), Some(Error::Value));
     assert_eq!(empty.client().err(), Some(Error::Value));
     assert_eq!(empty.public().err(), Some(Error::Value));
+    assert!(empty.pins().is_ok_and(<[Pin]>::is_empty));
 }
 
 #[test]
@@ -153,6 +154,7 @@ fn a_bad_value_is_told_to_every_program_that_asks() {
     assert_eq!(bad.link().err(), Some(Error::Value));
     assert_eq!(bad.client().err(), Some(Error::Value));
     assert_eq!(bad.public().err(), Some(Error::Value));
+    assert_eq!(bad.pins().err(), Some(Error::Value));
 }
 
 #[test]
@@ -474,7 +476,7 @@ fn the_list_of_seal_keys() {
     }
 }
 
-/// SCR-033, decision 1: "330 items at its largest". 182 more fit, and with 183 the file is refused.
+/// SCR-033, decision 1: "330 items at its largest". 1,718 more fit, and with 1,719 the file is refused.
 #[test]
 fn inv_5_the_largest_working_list_is_330_items() {
     let names: Vec<String> = (0..7).map(|n| format!("d{n}.example")).collect();
@@ -489,11 +491,187 @@ fn inv_5_the_largest_working_list_is_330_items() {
     assert_eq!(judged(&largest), Ok(()));
     // One header of two items, and pairs of a key and a value. Not in the schema, so the budget is all that differs.
     let mut full = largest + "[more]\n";
-    for number in 0..90 {
+    for number in 0..858 {
         writeln!(full, "k{number} = 0").unwrap();
     }
     assert_eq!(judged(&full), Err(Error::Shape));
     assert_eq!(judged(&(full + "[x]\n")), Err(Error::Budget));
+}
+
+/// Entries of a pair of an account and a key, as they stand in the file.
+fn pins(entries: &[(&str, &str)]) -> String {
+    entries.iter().fold(String::new(), |list, (account, aik)| {
+        list + &format!("[[pins]]\naccount = \"{account}\"\naik = \"{aik}\"\n")
+    })
+}
+
+/// `count` entries with accounts and keys that all differ. The first account is all zeros.
+fn many_pins(count: u8) -> String {
+    (0..count).fold(String::new(), |list, n| {
+        list + &pins(&[(&format!("{n:032x}"), &public(n))])
+    })
+}
+
+/// The largest working list without the pins: 7 `dkim` entries, 32 seal keys and 2 certificates.
+fn largest() -> String {
+    let names: Vec<String> = (0..7).map(|n| format!("d{n}.example")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    (1..=32_u8).fold(whole() + &dkim(&names), |list, epoch| {
+        list + &seal_keys(&[(&epoch.to_string(), &public(epoch + 9))])
+    })
+}
+
+/// SCR-004, part b, K1: 1,830 items, so 218 more fit and 219 do not.
+#[test]
+fn inv_5_the_largest_working_list_with_250_pins_is_1830_items() {
+    let full = largest() + &many_pins(250);
+    assert_eq!(judged(&full), Ok(()));
+    // As above: a header of two items, and pairs. Not in the schema, so the budget is all that differs.
+    let filler = |pairs| {
+        (0..pairs).fold(full.clone() + "[more]\n", |text, n| {
+            text + &format!("k{n} = 0\n")
+        })
+    };
+    assert_eq!(judged(&filler(108)), Err(Error::Shape));
+    // A key of two parts in the place of a pair is one item more.
+    assert_eq!(judged(&(filler(107) + "a.b = 0\n")), Err(Error::Budget));
+}
+
+#[test]
+fn inv_5_250_pins_and_two_long_certificates_fit_in_the_bytes() {
+    let long = "30".repeat(2_048);
+    let certificates = format!("[\"{long}\", \"{long}\"]");
+    let full = largest() + &many_pins(250);
+    let full = full.replace("[\"30bb\", \"30cc\"]", &certificates);
+    println!("{} bytes", full.len());
+    assert_eq!(full.len(), 44_362);
+    assert!(signed(&full).len() <= 65_536);
+    assert_eq!(judged(&full), Ok(()));
+}
+
+#[test]
+fn inv_5_251_pins_are_too_many() {
+    assert_eq!(judged(&(largest() + &many_pins(251))), Err(Error::Value));
+}
+
+#[test]
+fn inv_8_no_account_and_no_key_is_pinned_twice() {
+    let (a, b) = (&*"0a".repeat(16), &*"0b".repeat(16));
+    let (k, l) = (&*public(1), &*public(2));
+    let taken = |entries: &[(&str, &str)]| judged(&(whole() + &pins(entries)));
+    assert_eq!(taken(&[(a, k), (b, l)]), Ok(()));
+    assert_eq!(taken(&[(a, l), (b, k)]), Ok(()));
+    assert_eq!(taken(&[(a, k), (a, l)]), Err(Error::Value));
+    assert_eq!(taken(&[(a, k), (b, k)]), Err(Error::Value));
+}
+
+#[test]
+fn inv_8_a_pinned_key_that_can_check_no_signature_is_refused() {
+    for key in wrong_keys() {
+        let toml = whole() + &pins(&[(&"0a".repeat(16), &key)]);
+        assert_eq!(judged(&toml), Err(Error::Value), "{key}");
+    }
+}
+
+#[test]
+fn inv_8_a_pin_has_one_text() {
+    // Not the seed of the directory key, so that each text stands once.
+    let (account, key) = ("0a".repeat(16), public(2));
+    let good = whole() + &pins(&[(&account, &key)]);
+    assert_eq!(judged(&good), Ok(()));
+    let of_account = [
+        account[2..].to_owned(),
+        account[1..].to_owned(),
+        format!("{account}0"),
+        format!("{account}00"),
+        account.to_uppercase(),
+        format!(" {}", &account[1..]),
+        String::new(),
+    ];
+    for wrong in of_account {
+        let toml = whole() + &pins(&[(&wrong, &key)]);
+        assert_eq!(judged(&toml), Err(Error::Value), "{wrong}");
+    }
+    // The lengths and the capital letters of a key are among the wrong keys.
+    let spaced = whole() + &pins(&[(&account, &format!(" {}", &key[1..]))]);
+    assert_eq!(judged(&spaced), Err(Error::Value));
+    for (old, new) in [
+        (format!("\"{account}\""), "1".to_owned()),
+        (format!("\"{key}\""), "1".to_owned()),
+        ("aik = ".into(), "more = 1\naik = ".into()),
+        (format!("account = \"{account}\"\n"), String::new()),
+        (format!("aik = \"{key}\"\n"), String::new()),
+    ] {
+        assert_eq!(good.matches(&old).count(), 1, "{old}");
+        let toml = good.replace(&old, &new);
+        assert_eq!(judged(&toml), Err(Error::Shape), "{new}");
+    }
+}
+
+#[test]
+fn the_pins_come_out_in_the_order_of_the_file() {
+    // Neither the accounts nor the keys are sorted, up or down.
+    let mut keys = [public(1), public(2), public(3)];
+    keys.sort();
+    keys.swap(0, 1);
+    let entries = [
+        ([2; 16], &keys[0]),
+        ([0; 16], &keys[1]),
+        ([1; 16], &keys[2]),
+    ];
+    for count in [0, 1, 3] {
+        let toml = entries[..count]
+            .iter()
+            .fold(whole(), |text, (account, key)| {
+                text + &pins(&[(&digits(account), key)])
+            });
+        let verified = load_text(&toml).ok().unwrap();
+        let got: Vec<([u8; 16], String)> = verified
+            .pins()
+            .ok()
+            .unwrap()
+            .iter()
+            .map(|pin| (pin.account, digits(&pin.aik)))
+            .collect();
+        let want: Vec<([u8; 16], String)> = entries[..count]
+            .iter()
+            .map(|(account, key)| (*account, (*key).clone()))
+            .collect();
+        assert_eq!(got, want);
+    }
+}
+
+#[test]
+fn pins_that_are_no_list_of_tables_are_the_wrong_shape() {
+    let (account, key) = ("0a".repeat(16), public(1));
+    let entry = format!("account = \"{account}\"\naik = \"{key}\"\n");
+    let head = head(9, INSTALL);
+    for text in [
+        format!("{head}[pins]\n{entry}"),
+        format!("{head}pins = [{{account = \"{account}\", aik = \"{key}\"}}]\n"),
+        format!("{head}pins = []\n"),
+    ] {
+        assert_eq!(judged(&text), Err(Error::Shape), "{text}");
+    }
+}
+
+#[test]
+fn inv_7_no_output_has_an_account_or_a_key_of_a_pin() {
+    let (account, key) = ("5e".repeat(16), public(1));
+    let one = pins(&[(&account, &key)]);
+    for toml in [
+        // Twice, then an unknown key, then a header that is no list.
+        whole() + &one + &one,
+        whole() + &one + "more = 1\n",
+        whole() + &one.replace("[[pins]]", "[pins]"),
+    ] {
+        let error = judged(&toml).err().unwrap();
+        let output = format!("{error:?} {error:#?} {error}");
+        assert!(
+            !output.contains(&account) && !output.contains(&key),
+            "{output}"
+        );
+    }
 }
 
 /// Rows 14 and 15: an old file is called old, whatever its values are.

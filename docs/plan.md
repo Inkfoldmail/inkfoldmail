@@ -75,7 +75,7 @@ card's own branch and arrives here when that card merges.
 | [T12c3a](../plan/tasks/T12.md) | recipients from the file of the Directory (outline) | none | none | not released; waits for the address parser (T12d) and OP-24 |
 | [T12c4](../plan/tasks/T12.md) | staging, the guard, sealing, one commit, then `250` | `150-t12c4a-handover` | 135 | its first part, the hand-over to the spool (T12c4a), is merged (135); the rest not started |
 | [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | `309-t12c5a` | 222 | merged (222) |
-| [T12c5b](../plan/tasks/T12.md) | `edge-smtpd` listens; the planned stop; the swaks list (outline) | none | none | waits for T12c2, T12c3, T12c4, T13b2b, T13c and T15g4 |
+| [T12c5b](../plan/tasks/T12.md) | `edge-smtpd` listens; the planned stop; the swaks list (outline) | none | none | waits for T12c2, T12c3, T12c4, T13c and T15g4; T13b2b is merged (239) |
 | [T12d](../plan/tasks/T12.md) | the address parser: the path of `RCPT TO` in two halves | none | none | released, not started. Owed beside it (the table "Owed elsewhere" in the card): no odd dots in a new address (SCR-003, part a); `501 5.1.3` in row 19 of SCR-029; the comparison with `smtp-proto`, before real mail; a cap on unknown recipients, before port 25 is open to the Internet |
 | [T13a](../plan/tasks/T13.md) | the key daemon's core: TLS 1.3 signatures over a Unix socket | `95-t13a-keyd` | 63 | merged (63) |
 | [T13b1](../plan/tasks/T13.md) | the frames of SCR-051 and an audit that holds nobody up | `105-t13b1-keyd-frames` | 75 | merged (75) |
@@ -290,7 +290,7 @@ card's own branch and arrives here when that card merges.
 | [T51f](../plan/tasks/T51.md) | mailboxes, the message list, `/changes` | none | none | waits for T51e |
 | [T51g](../plan/tasks/T51.md) | upload and download | none | none | T51a (150) and T20c3 (110), which it waited for, are merged |
 | [T51h](../plan/tasks/T51.md) | reading a message in three stages | none | none | T51a, which the first half waited for, is merged (150); the rest waits for T05d to be built and for O-24; O-13 and O-15 are answered (SCR-004, part a) |
-| [T51i](../plan/tasks/T51.md) | the outbox | none | none | waits for T51e and T51g; SCR-005 (part 1) is accepted; sealing for O-23 |
+| [T51i](../plan/tasks/T51.md) | the outbox | none | none | waits for T51e, T51g and SCR-005 accepted; sealing for O-23 |
 | [T51j](../plan/tasks/T51.md) | the command-line client: TLS with the pin, the file, the session | none | none | waits for T51d and G3; keys that last for O-08 |
 | [T51k](../plan/tasks/T51.md) | its mail commands | none | none | waits for T51j and T51e, then T51f to T51i |
 | [T51l](../plan/tasks/T51.md) | the library against the vault's own listener | none | none | waits for T51d and T51e; login over HTTP for T22d4 |

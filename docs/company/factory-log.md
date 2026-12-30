@@ -181,7 +181,7 @@ pull request.
 
 ## 2026-12-30 · Pull requests merged and the reviews on them · CTO
 
-71 pull requests merged on 2026-12-30 up to 17:27 UTC, from GitHub's merge times, in the order of their merge. The day is counted in
+74 pull requests merged on 2026-12-30 up to 17:27 UTC, from GitHub's merge times, in the order of their merge. The day is counted in
 the time zone of the commits (UTC-5), as above, and was not over. The last column counts the Fable 5.2 reviews, checks and delta
 checks posted as comments on the pull request.
 
@@ -189,6 +189,7 @@ checks posted as comments on the pull request.
 |---|---|---|
 | 175 | docs(scr): SCR-098 one SMTP dialogue as a client, and card T24b (accepted) | 2 |
 | 180 | docs(plan): T18b2 written out | 2 |
+| 128 | docs(plan): T37 enrolment, links and recovery, with SCR-069 to SCR-071 | 7 |
 | 178 | feat(tenancy): T32c2 version 2 of system.db, intents and the audit chain | 2 |
 | 182 | docs(scr): SCR-099 the Landlock floor where a view renames across directories (proposed) | 2 |
 | 181 | feat(xtask): T01h the guard on the feature test-install | 2 |
@@ -197,6 +198,7 @@ checks posted as comments on the pull request.
 | 183 | feat(edge-spool): T28a the sandbox | 2 |
 | 189 | feat(edge-out): T24b one SMTP dialogue as a client | 2 |
 | 187 | feat(ingest): T17b4 the start of a link, and the newest link | 2 |
+| 126 | docs(plan): T16c1, T16c2 and T16c4 the cards, with SCR-081 | 5 |
 | 192 | feat(tenancy): T32c3 the administrator's functions on system.db | 2 |
 | 190 | feat(keybundle): T22c1 the bytes of the device list | 1 |
 | 186 | feat(vault-core): T18b2a room for the values before the JSON is read | 2 |
@@ -232,6 +234,7 @@ checks posted as comments on the pull request.
 | 219 | feat(store): T16c2 reading, listing and changing mail | 2 |
 | 222 | feat(edge-smtpd): T12c5a the start up to the missing Directory | 2 |
 | 229 | feat(edge-keyd): T13d1 the keys of a test install, on standard input | 1 |
+| 125 | docs(plan): the cards for operating an install, and SCR-078, 079 and 086 (accepted) | 10 |
 | 230 | docs(company): the CEO's answers of 2026-12-30, and rows after today's merges | 0 |
 | 223 | feat(edge-gate): T39b the gate starts from a verified configuration | 2 |
 | 225 | docs(scr): SCR-105 amendments from the store and member cards (B to F accepted) | 2 |
@@ -259,8 +262,9 @@ checks posted as comments on the pull request.
 | 251 | docs(scr): SCR-106 follows SCR-003 part a (proposed) | 1 |
 | 248 | docs(plan): the card T05d, the envelope's plaintext | 2 |
 
-- **Reviews.** 118 on 70 of the 71. **Pull request 230 has none posted,** only a CTO note: it brought rows of `decisions.md` and
+- **Reviews.** 140 on 73 of the 74, the CTO's own notes and reads not counted; 100 of them begin with the words "Fable 5.2". **Pull request 230 has none posted,** only a CTO note: it brought rows of `decisions.md` and
   `docs/plan.md`.
+- **Not in this log.** The 55 pull requests merged between the last entry of 2026-12-29 (20:58 UTC) and the start of this day (05:00 UTC).
 - **Spend.** No paid API was used. The reviews are Claude usage, which is outside the money cap (`CLAUDE.md`, "Money"). Tokens and
   wall-clock time: not measured.
 - **Escalations.** Open with the CEO: a sentence for INV-11 (SCR-106), the reading of INV-2 (SCR-107), and what the sweep may delete

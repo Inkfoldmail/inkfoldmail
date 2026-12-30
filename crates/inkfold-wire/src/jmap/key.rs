@@ -1,6 +1,6 @@
-//! `Key/get` and `/set` (SCR-061, sections 5 and 9). The vault keeps the bytes and checks none of them.
+//! `Key/get` and `/set` (SCR-061, sections 5 and 9; the four further wraps: SCR-070, decision 4). The vault keeps the bytes and checks none of them.
 //!
-//! What holds `wrappedArks` has no `Debug`, so that no wrapped key comes into a log (INV-7).
+//! What holds a wrapped key has no `Debug`, so that no wrapped key comes into a log (INV-7).
 
 use std::collections::BTreeMap;
 
@@ -18,6 +18,10 @@ closed_list! {
         KeyBundle = "keyBundle",
         SignedDeviceList = "signedDeviceList",
         WrappedArks = "wrappedArks",
+        WrappedOpenpgp = "wrappedOpenpgp",
+        WrappedMek = "wrappedMek",
+        WrappedThreadHmac = "wrappedThreadHmac",
+        WrappedAik = "wrappedAik",
     }
 }
 
@@ -30,6 +34,18 @@ pub type SignedDeviceList = BytesBetween<1, 16_384>;
 /// One recovery `WrappedArk` (SCR-007, part 1).
 pub type WrappedArks = FixedBytes<213>;
 
+/// The wrapped `OpenPGP` key (SCR-070, decision 4). The lengths of all four are those of SCR-007, Change 10.
+pub type WrappedOpenpgp = BytesBetween<97, 65_632>;
+
+/// The wrapped MEK.
+pub type WrappedMek = FixedBytes<126>;
+
+/// The wrapped key of the thread hints.
+pub type WrappedThreadHmac = FixedBytes<132>;
+
+/// The wrapped AIK.
+pub type WrappedAik = FixedBytes<124>;
+
 /// The arguments of `Key/get`. Another id than `singleton` is `notFound`.
 pub type KeyGet = Get<Option<Vec<AnyId>>, KeyProperty>;
 
@@ -37,7 +53,7 @@ pub type KeyGet = Get<Option<Vec<AnyId>>, KeyProperty>;
 pub type KeyGetAnswer = GetAnswer<KeyObject, AnyId>;
 
 /// The keys of an account. A member that was not asked for is left out, and one that the vault does not have is
-/// `null`.
+/// `null`. The last four are never `null`: the vault has them for every account that exists (SCR-081).
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct KeyObject {
@@ -52,6 +68,30 @@ pub struct KeyObject {
     pub signed_device_list: Given<SignedDeviceList>,
     #[serde(default, skip_serializing_if = "Given::is_absent")]
     pub wrapped_arks: Given<WrappedArks>,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_openpgp: Option<WrappedOpenpgp>,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_mek: Option<WrappedMek>,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_thread_hmac: Option<WrappedThreadHmac>,
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_aik: Option<WrappedAik>,
 }
 
 /// The arguments of `Key/set`. They are read only if `ifUnchanged` has exactly the members of the patch, or none
@@ -88,11 +128,19 @@ impl TryFrom<KeySetParts> for KeySet {
             !named.key_bundle.is_absent(),
             !named.signed_device_list.is_absent(),
             !named.wrapped_arks.is_absent(),
+            !named.wrapped_openpgp.is_absent(),
+            !named.wrapped_mek.is_absent(),
+            !named.wrapped_thread_hmac.is_absent(),
+            !named.wrapped_aik.is_absent(),
         ];
         let replaced = [
             patch.is_some_and(|patch| patch.key_bundle.is_some()),
             patch.is_some_and(|patch| patch.signed_device_list.is_some()),
             patch.is_some_and(|patch| patch.wrapped_arks.is_some()),
+            patch.is_some_and(|patch| patch.wrapped_openpgp.is_some()),
+            patch.is_some_and(|patch| patch.wrapped_mek.is_some()),
+            patch.is_some_and(|patch| patch.wrapped_thread_hmac.is_some()),
+            patch.is_some_and(|patch| patch.wrapped_aik.is_some()),
         ];
         if named != replaced {
             return Err(Error::WrongShape);
@@ -115,9 +163,20 @@ pub struct KeyHashes {
     pub signed_device_list: Given<FixedBytes<32>>,
     #[serde(default, skip_serializing_if = "Given::is_absent")]
     pub wrapped_arks: Given<FixedBytes<32>>,
+    #[serde(default, skip_serializing_if = "Given::is_absent")]
+    pub wrapped_openpgp: Given<FixedBytes<32>>,
+    #[serde(default, skip_serializing_if = "Given::is_absent")]
+    pub wrapped_mek: Given<FixedBytes<32>>,
+    #[serde(default, skip_serializing_if = "Given::is_absent")]
+    pub wrapped_thread_hmac: Given<FixedBytes<32>>,
+    #[serde(default, skip_serializing_if = "Given::is_absent")]
+    pub wrapped_aik: Given<FixedBytes<32>>,
 }
 
 /// The keys that a client replaces, all in one transaction. None can be taken away.
+///
+/// Of the five wraps only `wrappedOpenpgp` can be replaced. The other four are read so that the handler can answer
+/// `forbidden`, always (SCR-070, decision 4), and not `invalidArguments`.
 #[derive(Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields, rename_all = "camelCase")]
 pub struct KeyPatch {
@@ -133,13 +192,41 @@ pub struct KeyPatch {
         skip_serializing_if = "Option::is_none"
     )]
     pub signed_device_list: Option<SignedDeviceList>,
-    /// Only with an access token that came from a login, else `forbidden`. The type does not know the token.
+    /// Always `forbidden`.
     #[serde(
         default,
         deserialize_with = "never_null",
         skip_serializing_if = "Option::is_none"
     )]
     pub wrapped_arks: Option<WrappedArks>,
+    /// Only with an access token that came from a login, else `forbidden`. The type does not know the token.
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_openpgp: Option<WrappedOpenpgp>,
+    /// Always `forbidden`.
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_mek: Option<WrappedMek>,
+    /// Always `forbidden`.
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_thread_hmac: Option<WrappedThreadHmac>,
+    /// Always `forbidden`.
+    #[serde(
+        default,
+        deserialize_with = "never_null",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub wrapped_aik: Option<WrappedAik>,
 }
 
 /// The answer to `Key/set`. Every member is there, empty when there is nothing to say.

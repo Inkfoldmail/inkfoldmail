@@ -11,7 +11,7 @@ use inkfold_wire::{
     KeyHashes, KeyLookupAnswer, KeyLookupQuery, KeyPatch, KeySet, KeySetAnswer, Kill,
     LookupAddress, PushCreate, PushGet, PushGetAnswer, PushObject, PushProperty, PushSet,
     PushSetAnswer, QuotaGet, QuotaGetAnswer, QuotaObject, QuotaProperty, SetError, SetErrorName,
-    Singleton, UnsignedInt, Updated, WrappedArks, write,
+    Singleton, UnsignedInt, Updated, WrappedOpenpgp, write,
 };
 use proptest::array::uniform32;
 use proptest::collection::{btree_map, vec};
@@ -58,8 +58,12 @@ fn bytes() -> impl Strategy<Value = Bytes> {
     vec(any::<u8>(), 1..40).prop_map(Bytes)
 }
 
-fn arks() -> impl Strategy<Value = WrappedArks> {
-    vec(any::<u8>(), 213).prop_filter_map("213", |b| b.try_into().ok().map(FixedBytes))
+fn fixed<const N: usize>() -> impl Strategy<Value = FixedBytes<N>> {
+    vec(any::<u8>(), N).prop_filter_map("N", |b| b.try_into().ok().map(FixedBytes))
+}
+
+fn openpgp() -> impl Strategy<Value = WrappedOpenpgp> {
+    of(vec(any::<u8>(), 97..200).prop_map(Bytes))
 }
 
 fn creation() -> impl Strategy<Value = CreationId> {
@@ -125,8 +129,20 @@ prop_compose! {
         key_bundle in given(hash()),
         signed_device_list in given(hash()),
         wrapped_arks in given(hash()),
+        wrapped_openpgp in given(hash()),
+        wrapped_mek in given(hash()),
+        wrapped_thread_hmac in given(hash()),
+        wrapped_aik in given(hash()),
     ) -> KeyHashes {
-        KeyHashes { key_bundle, signed_device_list, wrapped_arks }
+        KeyHashes {
+            key_bundle,
+            signed_device_list,
+            wrapped_arks,
+            wrapped_openpgp,
+            wrapped_mek,
+            wrapped_thread_hmac,
+            wrapped_aik,
+        }
     }
 }
 
@@ -189,16 +205,27 @@ proptest! {
     fn a_set_of_keys_and_its_answer_come_back(
         account_id in account(),
         if_unchanged in key_hashes(),
-        read_hash in vec(option::of(hash()), 3),
+        read_hash in vec(option::of(hash()), 7),
         patch in option::of((
             any_id(),
-            (option::of(of(bytes())), option::of(of(bytes())), option::of(arks())),
+            (option::of(of(bytes())), option::of(of(bytes())), option::of(fixed::<213>())),
+            (option::of(openpgp()), option::of(fixed()), option::of(fixed()), option::of(fixed())),
         )),
         updated in btree_map(Just(Singleton), done(), 0..2),
         not_updated in btree_map(any_id(), set_error(), 0..4),
     ) {
-        let update = patch.into_iter().map(|(id, (key_bundle, signed_device_list, wrapped_arks))| {
-            (id, KeyPatch { key_bundle, signed_device_list, wrapped_arks })
+        let update = patch.into_iter().map(|(id, first, rest)| {
+            let (key_bundle, signed_device_list, wrapped_arks) = first;
+            let (wrapped_openpgp, wrapped_mek, wrapped_thread_hmac, wrapped_aik) = rest;
+            (id, KeyPatch {
+                key_bundle,
+                signed_device_list,
+                wrapped_arks,
+                wrapped_openpgp,
+                wrapped_mek,
+                wrapped_thread_hmac,
+                wrapped_aik,
+            })
         });
         let mut set = KeySet { account_id, if_unchanged, update: update.collect() };
         // As it was made, the hashes mostly name something else than the patch.
@@ -207,19 +234,47 @@ proptest! {
             patch.is_some_and(|patch| patch.key_bundle.is_some()),
             patch.is_some_and(|patch| patch.signed_device_list.is_some()),
             patch.is_some_and(|patch| patch.wrapped_arks.is_some()),
+            patch.is_some_and(|patch| patch.wrapped_openpgp.is_some()),
+            patch.is_some_and(|patch| patch.wrapped_mek.is_some()),
+            patch.is_some_and(|patch| patch.wrapped_thread_hmac.is_some()),
+            patch.is_some_and(|patch| patch.wrapped_aik.is_some()),
         ];
         let named = &set.if_unchanged;
-        let named = [&named.key_bundle, &named.signed_device_list, &named.wrapped_arks];
+        let named = [
+            &named.key_bundle,
+            &named.signed_device_list,
+            &named.wrapped_arks,
+            &named.wrapped_openpgp,
+            &named.wrapped_mek,
+            &named.wrapped_thread_hmac,
+            &named.wrapped_aik,
+        ];
         if named.map(|hash| !hash.is_absent()) == replaced {
             assert_same(&set)?;
         } else {
             let read = write(&set).and_then(read_as::<KeySet>);
             prop_assert_eq!(read.err(), Some(Error::WrongShape));
         }
-        let [key_bundle, signed_device_list, wrapped_arks] = [0, 1, 2].map(|place| {
+        let [
+            key_bundle,
+            signed_device_list,
+            wrapped_arks,
+            wrapped_openpgp,
+            wrapped_mek,
+            wrapped_thread_hmac,
+            wrapped_aik,
+        ] = [0, 1, 2, 3, 4, 5, 6].map(|place| {
             if replaced[place] { read_hash[place].clone().map_or(Given::Null, Given::Value) } else { Given::Absent }
         });
-        set.if_unchanged = KeyHashes { key_bundle, signed_device_list, wrapped_arks };
+        set.if_unchanged = KeyHashes {
+            key_bundle,
+            signed_device_list,
+            wrapped_arks,
+            wrapped_openpgp,
+            wrapped_mek,
+            wrapped_thread_hmac,
+            wrapped_aik,
+        };
         assert_same(&set)?;
         assert_same(&KeySetAnswer { account_id, updated, not_updated })?;
     }

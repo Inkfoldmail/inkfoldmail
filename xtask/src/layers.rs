@@ -1260,7 +1260,7 @@ mod tests {
             text: text.into(),
         };
         let found = |package: &str, text: &str| {
-            real.name_violations(&[
+            let mut sources = vec![
                 source(
                     "inkfold-store",
                     include_str!("../../crates/inkfold-store/src/doors.rs"),
@@ -1269,12 +1269,15 @@ mod tests {
                     "inkfold-store",
                     include_str!("../../crates/inkfold-store/src/lib.rs"),
                 ),
-                source(
-                    "inkfold-tenancy",
-                    "pub struct AccountDbPool {} pub struct ReusedDevice {}",
-                ),
                 source(package, text),
-            ])
+            ];
+            // Every other owner defines its words, so that a new `names` line of another crate cannot break this test.
+            let others = real
+                .names
+                .keys()
+                .filter(|(owner, _)| *owner != "inkfold-store");
+            sources.extend(others.map(|(owner, word)| source(owner, &format!("fn {word}() {{}}"))));
+            real.name_violations(&sources)
         };
         for (word, allowed, refused) in [
             ("made_by_vault_core", "vault-core", "inkfold-ingest"),

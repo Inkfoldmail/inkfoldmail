@@ -140,7 +140,7 @@ fn with_link(
     quit: impl Future<Output = ()>,
 ) -> End {
     let store = Timed {
-        store: Files(open(&settings).unwrap()),
+        store: Files(open(&settings, PACE.start).unwrap()),
         calls: Arc::default(),
         committed: || {},
     };
@@ -204,6 +204,7 @@ fn settings(root: &Path) -> Settings {
             message: GUARD,
             answer: 200 * MS,
             close: GUARD,
+            between: GUARD,
         },
         // So that a slow disk writes no line into the log of a test that is not about it.
         slow_call: GUARD,
@@ -286,7 +287,7 @@ impl Place {
                 }
             }
         };
-        for dir in ["tmp", "ready"] {
+        for dir in ["tmp", "ready", "staging"] {
             fs::create_dir(root.join(dir)).unwrap();
         }
         let started = AtomicUsize::new(0);
@@ -639,8 +640,7 @@ impl Edge {
 }
 
 const OPENING: &str = r#""INFO" "opening the spool""#;
-const OPEN: &str =
-    r#""INFO" "the spool is open" removed="0" foreign="0" taken_back="0" broken_lists="0""#;
+const OPEN: &str = r#""INFO" "the spool is open" removed="0" foreign="0" taken_back="0" broken_lists="0" staging_removed="0" staging_left="0""#;
 const STOPPED: &str = r#""ERROR" "spool stopped""#;
 
 // The tests.
@@ -835,7 +835,7 @@ fn inv_7_what_the_start_found_is_in_the_log() {
         assert_eq!(program.hand_over(&message(1)), STORED);
         assert_eq!(program.quit(), Some(0));
         let found = format!(
-            r#""{level}" "the spool is open" removed="3" foreign="{foreign}" taken_back="0" broken_lists="{broken}""#
+            r#""{level}" "the spool is open" removed="3" foreign="{foreign}" taken_back="0" broken_lists="{broken}" staging_removed="0" staging_left="0""#
         );
         assert_eq!(program.log(), [OPENING, &found]);
     }

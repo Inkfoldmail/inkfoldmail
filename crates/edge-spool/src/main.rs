@@ -28,6 +28,8 @@ mod signer;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod socket;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
+mod staging;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod stop;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod store;

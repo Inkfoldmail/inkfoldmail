@@ -203,6 +203,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_ioctl, &[&[(1, WHOLE, FIONBIO)]]),
     // `socket`.
     (libc::SYS_listen, ANY),
+    // `staging`: back to the start of a staged file. It reaches only files that are open already.
+    (libc::SYS_lseek, ANY),
     // `inkfold-spool` and `socket`: what lies at a path.
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_lstat, ANY),

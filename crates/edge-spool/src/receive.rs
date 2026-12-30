@@ -1,5 +1,6 @@
-//! The listener for `edge-smtpd` (SCR-051, Part 3): one message for each connection. It says `Stored` for one reason
-//! only, that the commit has succeeded. It does not bind the socket, choose the runtime or end the process.
+//! The listener for `edge-smtpd` (SCR-051, Part 3; SCR-107, R2): one message for each connection, handed over here or
+//! staged in [`staging`]. The first frame says which. It says `Stored` for one reason only, that the commit has
+//! succeeded. It does not bind the socket, choose the runtime or end the process.
 //!
 //! Every call into the spool blocks, so each message lives and dies on a thread of its own, and the task of the
 //! connection waits for one result before it reads the next frame.
@@ -7,12 +8,13 @@
 use std::io::{self, ErrorKind};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::pin::pin;
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, PoisonError, mpsc};
 use std::thread;
 use std::time::Duration;
 
 use inkfold_evp::{
     Budget, CONNECTION_BUDGET, Order, SessionToSpool, SpoolRefusal, SpoolToSession, Verdict,
+    begins_staging,
 };
 use inkfold_obs::warn;
 use inkfold_spool::{Error, VspHeader};
@@ -23,6 +25,7 @@ use tokio::sync::{OwnedSemaphorePermit, Semaphore, oneshot, watch};
 use tokio::task::JoinSet;
 use tokio::time::{Instant, sleep, timeout};
 
+use crate::staging::{self, Stages, Staging};
 use crate::stop::Stop;
 use crate::store::{Store, header};
 
@@ -33,9 +36,11 @@ const ACCEPT_PAUSE: Duration = Duration::from_secs(1);
 pub struct Settings {
     /// The UID of `edge-smtpd`, the only one that may connect.
     pub uid: u32,
-    /// The most open connections. Not below the sessions of B5.1, min(300, 20 + N).
+    /// The most open connections of each kind, hand-over and staging, so twice as many in all (SCR-107, R2.8). Not
+    /// below the sessions of B5.1, min(300, 20 + N).
     pub connections: u32,
-    /// For each next whole frame, the first one included. It runs only while the listener waits for bytes.
+    /// For each next whole frame, the first one included. It runs only while the listener waits for bytes. On a
+    /// staging connection, for a frame that has begun, in either direction.
     pub frame: Duration,
     /// From the first `Record` to `Commit`. It runs also while the spool works.
     pub message: Duration,
@@ -43,6 +48,8 @@ pub struct Settings {
     pub answer: Duration,
     /// For the session to close after its answer.
     pub close: Duration,
+    /// On a staging connection, for the next frame to begin (SCR-107, R2.7).
+    pub between: Duration,
 }
 
 /// Why [`listen`] ended.
@@ -72,7 +79,26 @@ impl Listener for UnixListener {
     }
 }
 
-type Work = Box<dyn FnOnce() + Send>;
+pub type Work = Box<dyn FnOnce() + Send>;
+
+/// What one connection counts for: a place of its kind and one of the sum, given back in this order.
+pub type Place = (OwnedSemaphorePermit, OwnedSemaphorePermit);
+
+/// What the listener needs to keep the two kinds of connection apart, and to serve the staging ones.
+struct Kinds {
+    staging: Staging,
+    /// The places of each kind.
+    handing_over: Arc<Semaphore>,
+    staging_places: Arc<Semaphore>,
+    refused: Mutex<Refused>,
+}
+
+impl Kinds {
+    fn refuse(&self, uid: Option<u32>, reason: &'static str) {
+        let mut refused = self.refused.lock().unwrap_or_else(PoisonError::into_inner);
+        refused.log(uid, reason);
+    }
+}
 
 /// What all connections share.
 struct Shared<S> {
@@ -91,15 +117,22 @@ fn on_a_thread(work: Work) -> io::Result<()> {
 /// Takes messages until the spool stops or `quit` ends. After a planned stop it waits for the commits that run,
 /// however long they take. After a stop of the spool it returns at the latest one `answer` later, and drops every
 /// connection that is left. If this is dropped, every message without its `Commit` is undone.
-pub async fn listen<L: Listener, S: Store>(
+pub async fn listen<L: Listener, S: Store + Stages>(
     mut listener: L,
     store: Arc<S>,
     settings: Settings,
     stop: Stop,
     quit: impl Future<Output = ()>,
 ) -> Ended {
-    let limit = settings.connections;
+    let kind = settings.connections as usize;
+    let limit = settings.connections.saturating_mul(2);
     let answer = settings.answer;
+    let kinds = Arc::new(Kinds {
+        staging: store.staging(),
+        handing_over: Arc::new(Semaphore::new(kind)),
+        staging_places: Arc::new(Semaphore::new(kind)),
+        refused: Mutex::default(),
+    });
     let shared = Arc::new(Shared {
         store,
         settings,
@@ -109,7 +142,6 @@ pub async fn listen<L: Listener, S: Store>(
     let open = Arc::new(Semaphore::new(limit as usize));
     let quitting = watch::Sender::new(false);
     let mut connections = JoinSet::new();
-    let mut refused = Refused::default();
     let mut quit = pin!(quit);
     loop {
         let (stream, uid) = select! {
@@ -123,18 +155,20 @@ pub async fn listen<L: Listener, S: Store>(
         };
         while connections.try_join_next().is_some() {}
         if uid != Some(shared.settings.uid) {
-            refused.log(uid, "unknown caller");
+            kinds.refuse(uid, "unknown caller");
             continue;
         }
         let Ok(place) = Arc::clone(&open).try_acquire_owned() else {
-            refused.log(uid, "too many connections");
+            kinds.refuse(uid, "too many connections");
             continue;
         };
         connections.spawn(converse(
             Arc::clone(&shared),
+            Arc::clone(&kinds),
             stream,
             quitting.subscribe(),
-            Arc::new(place),
+            place,
+            uid,
         ));
     }
     drop(listener);
@@ -204,18 +238,88 @@ impl Refused {
     }
 }
 
-/// Serves one connection. `place` is what it counts for: the thread of its message has a copy.
+/// Serves one connection. `sum` is its place among all, `uid` that of its peer. The stream is closed before a place is
+/// given back.
 async fn converse<S: Store>(
     shared: Arc<Shared<S>>,
+    kinds: Arc<Kinds>,
     mut stream: impl AsyncRead + AsyncWrite + Unpin + Send,
-    quitting: watch::Receiver<bool>,
-    place: Arc<OwnedSemaphorePermit>,
+    mut quitting: watch::Receiver<bool>,
+    sum: OwnedSemaphorePermit,
+    uid: Option<u32>,
 ) {
-    if let Some(answer) = receive(&shared, &mut stream, Reader::new(), quitting, &place).await {
-        reply(&shared, &mut stream, answer).await;
+    // The first frame has one time for all of it.
+    let by = Instant::now() + shared.settings.frame;
+    let header = select! {
+        biased;
+        () = shared.stop.raised() => None,
+        _ = quitting.wait_for(|quitting| *quitting) => None,
+        header = timeout(shared.settings.frame, first_header(&mut stream)) => header.ok().flatten(),
+    };
+    let Some(header) = header else {
+        drop(stream);
+        return;
+    };
+    let staged = <[u8; 5]>::try_from(&*header).is_ok_and(begins_staging);
+    let kind = if staged {
+        &kinds.staging_places
+    } else {
+        &kinds.handing_over
+    };
+    // Four bytes have a `len` that no frame may have: no kind, and the reader closes.
+    let kind = (header.len() == 5).then(|| Arc::clone(kind).try_acquire_owned());
+    let Ok(kind) = kind.transpose() else {
+        kinds.refuse(uid, "too many connections");
+        drop(stream);
+        return;
+    };
+    match kind {
+        Some(kind) if staged => {
+            let place = Arc::new((kind, sum));
+            let code = staging::converse(
+                &kinds.staging,
+                &shared.settings,
+                shared.spawn,
+                &shared.stop,
+                quitting,
+                &mut stream,
+                &place,
+                (header, by),
+            )
+            .await;
+            if let Some(code) = code {
+                // The bytes of this `Refused` are those of the hand-over (SCR-107, R2).
+                reply(&shared, &mut stream, SpoolToSession::Refused(code)).await;
+            }
+            drop(stream);
+            drop(place);
+        }
+        kind => {
+            // Without a kind the reader closes at once.
+            let place = Arc::new((kind, sum));
+            let mut reader = Reader::new();
+            reader.first_by = Some(by);
+            // The reader gets the header again, so it judges every byte of the frame.
+            let mut all = AsyncReadExt::chain(&header[..], &mut stream);
+            let answer = receive(&shared, &mut all, reader, quitting, &place).await;
+            if let Some(answer) = answer {
+                reply(&shared, &mut stream, answer).await;
+            }
+            drop(stream);
+            drop(place);
+        }
     }
-    drop(stream);
-    drop(place);
+}
+
+/// The first bytes of a connection: five, which say its kind, or four if their `len` is one that no frame may have.
+async fn first_header(stream: &mut (impl AsyncRead + Unpin + Send)) -> Option<Vec<u8>> {
+    let mut header = vec![0; 4];
+    stream.read_exact(&mut header).await.ok()?;
+    if SessionToSpool::read(&header, &mut Budget::new(CONNECTION_BUDGET)).is_ok() {
+        header.push(0);
+        stream.read_exact(&mut header[4..]).await.ok()?;
+    }
+    Some(header)
 }
 
 /// Sends the one answer, and waits for the session to close.
@@ -246,12 +350,12 @@ async fn reply<S: Store>(
 
 /// Takes one message. `None` closes without an answer. The message is stored, undone or in the hands of a stopped
 /// spool when this returns.
-async fn receive<S: Store>(
+async fn receive<S: Store, P: Send + Sync + 'static>(
     shared: &Shared<S>,
     stream: &mut (impl AsyncRead + Unpin + Send),
     mut reader: Reader,
     mut quitting: watch::Receiver<bool>,
-    place: &Arc<OwnedSemaphorePermit>,
+    place: &Arc<P>,
 ) -> Option<SpoolToSession> {
     let failed = Some(SpoolToSession::Refused(SpoolRefusal::Failed));
     // The thread of the message, and when its first `Record` was there.
@@ -265,7 +369,12 @@ async fn receive<S: Store>(
             if left.is_zero() {
                 return Read::Close;
             }
-            let read = timeout(left.min(shared.settings.frame), reader.next(stream));
+            // The first frame's time began with the connection.
+            let frame = match (&message, reader.first_by) {
+                (None, Some(by)) => by.saturating_duration_since(Instant::now()),
+                _ => shared.settings.frame,
+            };
+            let read = timeout(left.min(frame), reader.next(stream));
             read.await.unwrap_or(Read::Close)
         };
         let read = select! {
@@ -323,6 +432,8 @@ struct Reader {
     order: Order,
     /// The frame that is being read. It comes back from the thread, so that a piece is there once.
     frame: Vec<u8>,
+    /// When the first frame has to be whole, if its time began before the reader.
+    first_by: Option<Instant>,
 }
 
 impl Reader {
@@ -331,6 +442,7 @@ impl Reader {
             budget: Budget::new(CONNECTION_BUDGET),
             order: Order::new(),
             frame: Vec::new(),
+            first_by: None,
         }
     }
 
@@ -396,7 +508,10 @@ struct Keeper {
 }
 
 impl Keeper {
-    fn start<S: Store>(shared: &Shared<S>, place: &Arc<OwnedSemaphorePermit>) -> io::Result<Self> {
+    fn start<S: Store, P: Send + Sync + 'static>(
+        shared: &Shared<S>,
+        place: &Arc<P>,
+    ) -> io::Result<Self> {
         let (jobs, work) = mpsc::channel();
         let (ending, ended) = oneshot::channel();
         let store = Arc::clone(&shared.store);
@@ -504,4 +619,4 @@ fn code(error: &Error) -> SpoolRefusal {
 }
 
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;

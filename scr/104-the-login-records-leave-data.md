@@ -8,9 +8,9 @@
 - Contract files: the first line of `spec/auth.sql`, a comment, and so `contracts.lock` (change 3). Only the CTO places that line
 - Protected parts touched: none found (B3.1 and B5.5 are not in B0.9). No invariant changes. INV-11 is not touched
 - Human review needed: none beyond the CTO. The CEO is told one product fact (section 6)
-- Sources: `spec/SPEC.md` B0.4, B1.3, B3.1 to B3.3, B4, B5.5, B10.5; SCR-059, 062, 064, 072, 074, 075, 099, 102; SCR-078, SCR-086 and the cards T30, T44 and T45 in pull request 125; `plan/tasks/T20.md`, `T22.md`, `T28.md`, `T32.md`, `T44.md`; `crates/inkfoldmail/src/vault_files.rs`, `crates/inkfold-authsvc/src/database.rs`. Outside: the kernel's documentation of Landlock (docs.kernel.org, "Landlock: unprivileged access control"), landlock(7) and rename(2) (man7.org), all read on 2026-12-30
+- Sources: `spec/SPEC.md` B0.4, B1.3, B3.1 to B3.3, B4, B5.5, B10.5; SCR-059, 062, 064, 072, 074, 075, 099, 102; SCR-078, SCR-086 and the cards T30, T44 and T45 in pull request 125; `plan/tasks/T20.md`, `T22.md`, `T28.md`, `T32.md`, `T44.md`; `crates/inkfoldmail/src/vault_files.rs`, `crates/inkfold-authsvc/src/database.rs`. Outside: the kernel's documentation of Landlock (docs.kernel.org, "Landlock: unprivileged access control"), landlock(7), rename(2), mount(2) and systemd.exec(5) (man7.org), read in part on 2026-12-30
 
-*Documented* is in one of the three outside texts. *Read* is in a file of this repository. *Worked out* is a step of logic. *Recalled* has no source here. *Judgment* is an opinion. **Nothing was run.** Every path and option that is new here is **proposed, for the CTO**.
+*Documented* is in one of the outside texts. *Read* is in a file of this repository. *Worked out* is a step of logic. *To be measured* has no source here and nothing rests on it unsaid. *Judgment* is an opinion. **Nothing was run.** Every path and option that is new here is **proposed, for the CTO**.
 
 ## Summary
 
@@ -31,20 +31,33 @@ SCR-102 therefore lets owner and mode alone hold, in test installs only, and acc
 | `spec/SPEC.md:314` (B3.1) | "\| `vault-auth` \| `/data/auth/auth.db` \| Unix socket to `vault-core` \|" |
 | `spec/SPEC.md:583` (B5.5) | "/data/auth/auth.db" |
 | `spec/auth.sql:1`, **a contract file** | "-- auth.db, version 1. SQLite 3, one file: /data/auth/auth.db." |
-| SCR-062, lines 15, 21 and 25 | the path, and that first line of the contract |
+| SCR-062, line 21 | "the layout names `/data/auth/auth.db` (`spec/SPEC.md:583`)." Line 15 says the same, and line 25 is that first line of the contract |
 | SCR-062, line 50 | "`vault-auth` can write only in `/data/auth`" |
 | SCR-064, lines 27 and 120 | "`/data/auth` belongs to `vault-auth`, mode 0700." |
 | SCR-064, line 29 | "until T28 nothing else keeps `vault-core` out of `auth.db`" |
 | SCR-064, lines 113 and 115 | "read-write `/data/auth`; make and remove its socket in `/run/inkfoldmail/auth-core`" |
 | SCR-075, line 47 | "read-write `/data` without `/data/auth`", replaced by SCR-102, change 1 |
 | SCR-075, line 48 | "\| `vault-auth` \| read-write `/data/auth`; its socket \|" |
-| SCR-102 | decision 3; changes 1, 4, 5 and 9; tests 3, 4 and 6; O3 |
+| SCR-074, status line; SCR-102, line 143 | "`vault-core` has its rule on `/data` only with it, while `/data/auth` lies inside" |
+| SCR-102, line 43 (decision 3) | "**`vault-core` gets a rule on `/data`, for test installs only. What keeps it out of `/data/auth` is owner and mode alone:**" |
+| SCR-102, line 92 (change 1) | "**The rule on `/data` covers `/data/auth`: only its owner and mode keep `vault-core` out." |
+| SCR-102, line 111 (change 4) | "those of `vault-core` say that Landlock does not keep it out of `/data/auth` and that owner and mode do;" |
+| SCR-102, line 117 (change 5) | "in `vault-core` without the feature `test-install`, always, while `/data/auth` lies inside `/data`;" |
+| SCR-102, lines 153, 154, 156, 193 | tests 3, 4 and 6, and "The refused rename of the folder `auth` in `/data`" |
 | SCR-078, S1 | "`vault-core` holds an exclusive lock (`File::try_lock`, as SCR-059, S3) on the directory `/data` for its whole life, `vault-auth` on `/data/auth`." |
 | SCR-078, S2, the set | "is `/data/snapshots/backup-<YYYYMMDDThhmmssZ>/`, UTC, with the layout of `/data` below it and the file `manifest`." So `auth/auth.db` is in it |
 | SCR-078, decision 3 | the mark `/data/auth/closing`; `incoming-<time>` and `replaced-<time>` in `/data`; "**Nothing is deleted:**" |
 | SCR-078, "Text for the spec" and "Effects elsewhere", 7 | B3.1; "these places have to be read again" |
-| Cards on `main` | T22d3b, 5; T28d, 1 and its tests; T28e1, 5, tests 3 and 4, E-1; T32, OP-11; T44d1, "Owners and modes" |
-| Cards in pull request 125 | T30a to T30c; T44e3, 1, 2 and 4; T45c, 2, 5 and 6 |
+| T22d3b, 5 (`plan/tasks/T22.md:751`) | "`/data/auth/auth.db` missing: refuse." |
+| T28d (`plan/tasks/T28.md:170, 178`) | "The process with the logins reaches `/data/auth` and its socket, and no network." and "`/data/auth`: read, list, write, make and remove files" |
+| T28e1 (`plan/tasks/T28.md:206` to `220`, `228` to `230`) | "**`/data/auth` at each start** (SCR-102, decision 3)."; tests 3 and 4; E-1: "**Before the first real mail `/data/auth` moves out of `/data`** (SCR-102, O3)" |
+| T32, OP-11 (`plan/tasks/T32.md:604`) | "includes `/data/auth/auth.db`, which `vault-core` may not open" |
+| T44d1 (`plan/tasks/T44.md:640`) | "`/data/auth` is not 0700 and `vault-auth`'s (SCR-064)" |
+| T30a, 1 and 3 (pull request 125) | "`backup --data <dir> [--keep <n>]`"; "**by name and only directly under `/data`**" |
+| T44e3, 2 and 4 (pull request 125) | "`auth` 0700 `vault-auth`"; "Everything is made in `/data/.init` and moved into place last" |
+| T45c, 2 and 6 (pull request 125) | "**`/data` is one volume,** and `vault-auth` mounts its subdirectory `auth`: `restore` moves `/data/auth` by a rename, which does not work between two volumes."; "restic from the newest `snapshots/backup-<time>`" |
+| `plan/status/T44d1.md:38`; `plan/status/T22b5.md:49` | "`/data/auth` missing is a FAIL, so `init vault` has to make it."; "SCR-064 wants `/data/auth` with mode 0700" |
+| `docs/company/decisions.md:157`; `scr/README.md:133` | the records of SCR-102: "`/data/auth` moves out of `/data`" |
 | `crates/inkfoldmail/src/vault_files.rs` | `data.join("auth/auth.db")`, `data.join("auth")`, and the texts beside them: the only code on `main` that builds the path |
 
 **The second half of the problem** (*worked out*; SCR-102 lists it under "Not checked"). A set under `/data/snapshots` lies below `vault-core`'s rule, and so does `replaced-<time>`, which holds the old `auth.db` until somebody removes it by hand. Only owner and mode (root, 0700) would keep `vault-core` out. An old login record is still a login record.
@@ -55,13 +68,13 @@ SCR-102 therefore lets owner and mode alone hold, in test installs only, and acc
 
 **What the floor gives.** The rights to read, write, list, make and remove are there from ABI 1 (*documented*), so "cannot open" holds on every supported kernel. Two limits:
 - Truncating by path is governed from ABI 3, Linux 6.2 (*documented*). Below it, owner and mode refuse it.
-- `chdir`, `stat`, `flock`, `chmod`, `chown`, `setxattr`, `utime`, `fcntl` and `access` cannot be restricted by any version (*documented*). Owner and mode hold there too. So the claim is "cannot open or list", and not "cannot learn that it is there".
+- `chdir`, `stat`, `flock`, `chmod`, `chown`, `setxattr`, `utime`, `fcntl` and `access`: "It is currently not possible to restrict" (*documented*; landlock(7) and the kernel's text name the same calls). Owner and mode hold there too. So the claim is "cannot open or list", and not "cannot learn that it is there".
 
 ### (a) A folder beside `/data`, mounted at a path of its own
 
 `vault-auth` gets `/auth`. `vault-core` keeps `/data` and every path in it. There are two ways to lay it out on the host.
 
-**(a1) Two independent volumes.** `restore` moves things by renaming. *Documented* for `EXDEV`: "rename() does not work across different mount points, even if the same filesystem is mounted on both." So each volume needs its own `incoming`, `replaced` and half of each set. A set can then be half there, and each step of `restore` has a state in which one volume is done and the other is not. A NAS that takes snapshots of each volume takes them at two moments.
+**(a1) Two independent volumes.** `restore` moves things by renaming. *Documented* for `EXDEV`: "rename() does not work across different mount points, even if the same filesystem is mounted on both." So each volume needs its own `incoming`, `replaced` and half of each set. A set can then be half there, and each step of `restore` has a state in which one volume is done and the other is not. A NAS that takes snapshots of each volume may take them at two moments.
 
 **(a2) One folder on the host with three in it (recommended).**
 
@@ -88,7 +101,7 @@ SCR-102 therefore lets owner and mode alone hold, in test installs only, and acc
 |---|---|---|---|---|
 | **Rule of `vault-core`** | `/data`, as SCR-102 words it. Nothing of `vault-auth` is below it | the same | `/data/core` | `/data`, and it still covers the folder |
 | **Rule of `vault-auth`** | `/auth` | `/auth` | `/data/auth` | `/data/auth` |
-| **Who enforces it** | the kernel, by the program's own act, in every shape of B0.4 | the same | the same | the operator's Compose file. The program cannot do it: mounting needs a privilege, and T45c drops all of them (*recalled*). SCR-075, decision 1, calls Compose "a second wall and not this one". Without containers (shape B) there is no wall |
+| **Who enforces it** | the kernel, by the program's own act, in every shape of B0.4 | the same | the same | the operator's Compose file. The program cannot do it: "Appropriate privilege (Linux: the CAP_SYS_ADMIN capability) is required to mount filesystems" (*documented*), and T45c gives both services `cap_drop: ALL`. SCR-075, decision 1, calls Compose "a second wall and not this one". Without containers (shape B) there is no wall |
 | **Copies in sets, and what a restore puts aside** | covered only if each set is cut in two | outside both views | outside both views, if they move to a third folder | below the rule |
 | **Compose** | one volume for each service, two for `admin` and `doctor` | one mount for each service. `admin` and `doctor` mount the whole folder | as (a2) | one volume and an empty mount over a part of it |
 | **Backup: records and mail of one moment** | yes, both processes are stopped. But a set has two halves | yes, one set, one rename at the end | yes | as today |
@@ -111,7 +124,7 @@ SCR-102 therefore lets owner and mode alone hold, in test installs only, and acc
 4. `restore` keeps its marks and its five steps, and the bytes of the manifest and its worked example do not change.
 5. T28e1 is not built. Built after this, it never needs the view that depends on a feature, nor its two builds.
 
-**Against it:** the root tools call the folder of the data `/vault/data`, and `vault-core` calls it `/data`. That can confuse in a runbook. Without containers something has to give the folders these names; systemd's `BindPaths=` is one way (*recalled*). That shape comes later (T45).
+**Against it:** the root tools call the folder of the data `/vault/data`, and `vault-core` calls it `/data`. That can confuse in a runbook. Without containers something has to give the folders these names; systemd's `BindPaths=` "makes a particular file or directory available at an additional place in the unit's view of the file system" (*documented*). That shape comes later (T45).
 
 **What would change it:**
 - An engine on the chosen NAS that cannot mount a subfolder of a shared folder. Then (a1), with a `restore` written for two volumes.
@@ -190,7 +203,7 @@ SCR-102 therefore lets owner and mode alone hold, in test installs only, and acc
 | S4, S5 | "sync of `snapshots`"; old sets removed there | the same in `<vault>/backup`. `vault-core`'s own copies stay in `/data/snapshots` |
 | S6 | "`/data/snapshots` is mode 0700 and `vault-core`'s … each `backup-<time>` in it is root's, 0700" | `<vault>/backup` is root's, 0700. The care about "a directory of a lesser id" stays for `rollback` to a `.open` folder |
 | Decision 3, the marks | "`/data/auth/closing`" | "`/auth/closing`". The other marks stay in `/data` |
-| Decision 3, steps 1, 3 and 5 | `incoming-<time>` and `replaced-<time>` in `/data` | both in `<vault>`. What is moved is the content of `data` and of `auth`, never the two folders themselves, because a container's mount hangs on the folder (*recalled*) |
+| Decision 3, steps 1, 3 and 5 | `incoming-<time>` and `replaced-<time>` in `/data` | both in `<vault>`. What is moved is the content of `data` and of `auth`, never the two folders themselves. *Why:* if a container's mount follows the folder and not its name, a replaced folder would leave the container with the old one. That is to be measured (T45c). If it is not so, the folder `auth` can move by one rename, as SCR-078 has it, and the rule below is only a safeguard |
 | Decision 4, 1 | the same two folders | the same. `rollback` to a `.open` folder does not touch `auth` |
 | Decision 4, 2 | "`vault-core` can rename a folder in `snapshots`, so the name proves nothing" | that reason ends. The hash is still asked for: the operator can pick the wrong set, and a set can come from elsewhere |
 | "Text for the spec", B3.1 and B5.5 | `/data/auth`, `/data/snapshots/backup-<time>` | the paths above |
@@ -237,7 +250,7 @@ If step 2 is forgotten, `vault-core` refuses with its line and `vault-auth` find
 
 On a real kernel, in the `musl` job on both processors, with the real UIDs 47201 and 47202. Each prints the ABI that it found.
 
-1. **`the_login_folder_cannot_be_opened` (T28e1).** A child of the test calls `vault-core`'s `confine()` and then tries, on a folder outside its view: list it; open `auth.db` for reading and for writing; make a file; remove one; rename `auth.db` into `/data`; open it through a symbolic link that lies in `/data`. Each is refused.
+1. **`the_login_folder_cannot_be_opened` (T28e1).** A child of the test calls `vault-core`'s `confine()` and then tries, on `auth` as (a2) lays it out, a sibling of its data folder under one parent: list it; open `auth.db` for reading and for writing; make a file; remove one; rename `auth.db` into `/data`; open it through a symbolic link that lies in `/data`. Each is refused. The rename may answer `EXDEV` and not `EACCES` (SCR-099, test 3), so the test takes both there.
    - **The folder and the file are open to everybody in this test (0777, 0666),** and the same calls without `confine()` succeed first. Otherwise owner and mode would answer, with the same `EACCES`, and the test would show nothing about Landlock.
    - A second round with the right owner and 0700.
    - Truncating by path: refused from ABI 3 on. Below it the first round prints that Landlock does not refuse it, and the second shows that owner and mode do.
@@ -267,7 +280,21 @@ On a real kernel, in the `musl` job on both processors, with the real UIDs 47201
 
 **The CEO's.** Nothing here is money, an account or public. He should be told one plain sentence: **"The vault keeps its files in one folder with three parts, mail, logins and backups, and whoever backs it up or puts it back must take the whole folder, never one part."**
 
+## Effects elsewhere
+
+At acceptance, and not in this pull request:
+
+- **Pointers in the status lines** of SCR-062, 064, 074, 075 and 102; the entry in `scr/README.md`.
+- **`docs/company/decisions.md`:** a row, which says that the first condition of SCR-102's row is decided and when it is met (change 6).
+- **`docs/plan.md`:** T28e1 no longer waits for a decision, and T28d and T22d3b take the new path. In pull request 125 the rows of T45c and T45d, the cards T44e3, T45c and T45d and SCR-078 say "SCR-104, being drafted".
+- **T44's follow-up part of T44d1** (pull request 125): its line "backup" "counts only `backup-<time>` below `snapshots`". It counts below `backup` instead.
+- **The status files** of T44d1 and T22b5 are records of their day and stay.
+- **SCR-103** (proposed, pull request 224) is about what `vault-core` may ask, and shares no line with this request.
+
 ## What this does not change
+
+**B1.3:** "x86-64 and aarch64 OCI images, non-root, read-only root filesystem, `cap_drop: ALL`". It names no volume and no path. That the service `admin` runs as root is T45c's and SCR-078's, and is not changed here.
+
 
 The tables of `auth.db`, `system.db` and the accounts. The manifest's bytes and example. SCR-072's copies and their folder. SCR-099's floors and its right on `/data/accounts`. The health socket and the calls of `edge-smtpd` (SCR-102, decisions 1, 2, 4 and 5). Each socket, frame, UID and the order of the start. The edge.
 
@@ -285,6 +312,8 @@ The tables of `auth.db`, `system.db` and the accounts. The manifest's bytes and 
 ## Not checked
 
 - Nothing ran: no refused opening, no mount, no lock on one directory seen through two mounts, no container.
-- *Recalled, to be measured by T45c:* that Compose mounts a subfolder of a folder on the host as (a2) needs, on the engines of the usual NAS systems, and how a named volume would do it; that a mount follows the folder and not its name; `BindPaths=` of systemd.
+- *To be measured by T45c:* that Compose mounts a subfolder of a folder on the host as (a2) needs, on the engines of the usual NAS systems, and how a named volume would do it; that a mount follows the folder and not its name.
+- SCR-086 was read in part: its head, decision 1 and a search for the folders. Of B10.5 only the lines on deployment.
+- **SCR-099 names a published kernel fault** about "disconnected directories under bind mounts", and leaves open whether it can happen here. Under (a2) a restore moves folders out of the part that `vault-core` has mounted. It does so only while `vault-core` is stopped and its lock is held, so no confined process is there (*worked out*). The question of SCR-099 stays open.
 - Which NAS has which kernel (SCR-075). This request needs no newer one than SCR-099 does.
 - The places in section 1 were found by searching `main` and pull request 125 for `/data/auth`, `auth.db`, `--data`, `snapshots` and `replaced-`. The texts of the other open pull requests were not read whole.

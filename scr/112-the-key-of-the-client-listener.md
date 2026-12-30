@@ -40,7 +40,7 @@ The form is that of SCR-074, part 2, rule 6: each item is 4 bytes of length, big
 - **What `inkfold-config` checks:** the hex and the two bounds, else `Value`. The DER is not looked into, as for the two certificates of the link (*read*, `fields.rs`). `ed25519::usable` checks a raw Ed25519 public key and nothing about a certificate, so it is not used here. The crate gets no certificate parser and no TLS library: `edge-gate` links it.
 - **The upper bound is new** (*judgment*): the link's certificates have none but the file's. It is the certificate size that SCR-004 measures with.
 - **Absent:** `load` accepts the file, with the field or the table `client` missing. The function of `vault-core` that takes its fields (step 2) returns `Value` in a test install. `edge-gate`, which reads the table `client` too, does nothing with the field. A release reads no certificate and refuses at step 6 as before, so a real install needs no certificate that nobody can make yet.
-- **The card that adds the field is owed:** a small card for `inkfold-config`, being written in pull request 276.
+- **The card that adds the field is T27c4** ([T27c](../plan/tasks/T27c.md)).
 - **The limits, recounted.** SCR-004, part b (accepted), measures the largest list with 7 `dkim` entries: 330 items and 250 pins of 6 each, **1,830**, in 52,459 bytes. This field adds a key and a value: **1,832 of 2,048**. SCR-003, part a (accepted, not built), raises `dkim` to 20 entries, 8 items each: 13 more are 104, so **1,936 of 2,048** (all *worked out*). Bytes: at 2,048 the field adds about 4,110, so about 56,600 of 65,536 with 7 entries. With 20 entries of the longest names, about 440 bytes each, it is about 62,300 (*estimate*, not measured). The reader on `main` still says 512 and 7 (*read*); the cards of SCR-004 and SCR-003 change them, not this request's.
 - **This changes a ruling of SCR-033:** "Two certificates are left out: those of port 25 and of the vault's HTTPS, which a public authority renews." The certificate here is renewed by no authority: a client pins its key (decision 4; SCR-079, change 1). The sentence stays true for port 25 and for the web certificate of `web_name` (SCR-079).
 - **The certificate of a test install** has the form of SCR-084, decision 4: version 3, no extension, a filler in the place of its signature, which no client of ours checks. What the harness's `certificate()` writes today names Ed25519 as the signature's algorithm whatever key it holds (*read*).
@@ -115,7 +115,7 @@ The handshake runs in the connection's own task and has a deadline (card T20, "T
 | (b) `vault-core` binds 443 itself | `NET_BIND` and step 3 of SCR-074 for `vault-core`, against B3.1's "no capabilities" |
 | (c) Clients dial 8443 | The base address, the invite and `htu` carry `:8443`; `client.api_name` no longer gives the base address alone, and public mode dials 443 all the same |
 
-**Ruled by the CTO, 2026-12-30: (a).** It answers T28's E-4 here and not in T20d3's card. A test install has no mapping: its client dials `client.listen` itself, `127.0.0.1:8443`.
+**Ruled by the CTO, 2026-12-30: (a).** It answers T28's E-4 here and not in T20d3's card. A test install has no mapping: its client dials `client.listen` itself, `127.0.0.1:8444` in the harness.
 
 ## Text the spec gains
 
@@ -155,12 +155,12 @@ The handshake runs in the connection's own task and has a deadline (card T20, "T
 
 | Card | What |
 |---|---|
-| the small card for `inkfold-config` (owed, being written in pull request 276) | the field `client.certificate` |
-| **T20c5** (outline on `main`; being brought in step with this request in pull request 276) | the TLS listener, the second item, the use of the field, and the harness's part, **in one pull request**. So no test that starts `vault-core` needs a key for clients before T20c5 brings both. Its wait for T38 then holds for the public part only |
+| **T27c4** | the field `client.certificate` |
+| **T20c5** (its card is in T20) | the TLS listener, the second item, the use of the field, and the harness's part, **in one pull request**. So no test that starts `vault-core` needs a key for clients before T20c5 brings both. Its wait for T38 then holds for the public part only |
 | T17d | the Directory's key is the third item |
 | T20d1a, and card T20, step 6 | stay at "one item on standard input"; T20c5 makes it two |
 | T31a2 | has a client of `vault-core` only after T20c5. Its stage, a sealed record from the spool to a row in the vault, needs none |
-| **The harness** (`install.rs`, of the merged T31a1; T20c5 is granted it) | its configuration opens the listener: `access = "tailnet"`, `client.listen = "127.0.0.1:8443"`, `client.certificate` of the fixed test key; `gate_listen` moves to `127.0.0.1:8442` so that no port is named twice. The table `public` stays, for the programs that take it. It gives the key as the second item, and plants for its search the 32 bytes of the private number, their hex and the whole item. A test that needs a real `edge-gate` in public mode writes a configuration of its own: what `access = "public"` means does not change |
+| **The harness** (`install.rs`, of the merged T31a1; T20c5 is granted it) | its configuration opens the listener: `access = "tailnet"`, `client.certificate` of the fixed test key; the ports stay as they are on `main` (`[client] listen = 127.0.0.1:8444`, `gate_listen = 127.0.0.1:8443`). The table `public` stays, for the programs that take it. It gives the key as the second item, and plants for its search the 32 bytes of the private number, their hex and the whole item. A test that needs a real `edge-gate` in public mode writes a configuration of its own: what `access = "public"` means does not change |
 | T28e3 | the filter lets `vault-core` bind, listen and accept on `client.listen` |
 | T51j | it offers ALPN `http/1.1`; and a test dials a loopback address while the base address stays `https://mail-api.example.org`: its file or its test needs the address to connect to |
 | T45c | the mapping of decision 5, if (a) |
@@ -174,6 +174,8 @@ The handshake runs in the connection's own task and has a deadline (card T20, "T
 1. **The TLS adapter for `vault-core`, at G3; nothing is granted here.** T20c5 needs `rustls` 0.23.49 (in `Cargo.lock`) and its lines in `xtask/layers.txt`. *a)* Grant `rustls` and `tokio-rustls` 0.26.6 (not in the lock file; T26 and T40 wait for it too) with T20c5. *b)* No new package: T20c5 writes the glue between `rustls` and `tokio` itself, which is more code of our own on the path of every client byte. **Recommendation: a**, high.
 
 ## What this does not decide
+
+Before ADR-020 is accepted, the fixed key's public half goes on its list of test keys under `vectors/`.
 
 Where the key lies in a release, and who makes it (O-31); the public mode's device certificates (T38); the web certificate (SCR-079); the real login of a client (T22d4). Nothing here is for real mail.
 

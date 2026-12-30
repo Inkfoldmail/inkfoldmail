@@ -1,6 +1,6 @@
 # SCR-110: The source of the random bytes of `vault-core`
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a human cryptographer**, effective when pull request 268 merges, after a Fable 5.2 review. Nothing is built
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a human cryptographer**, effective when the pull request that carries it merges, after a Fable 5.2 review. Nothing is built
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Sonnet 5.6)
 - Spec sections changed: none. The spec says "random" where bytes are needed here (B5.5: the `blob_id` is 128 random bits) and names no source

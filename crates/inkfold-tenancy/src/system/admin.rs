@@ -135,7 +135,7 @@ pub struct Entry {
     /// The name of SCR-072, change 5.
     pub action: &'static str,
     pub account: AccountId,
-    /// Only of `roleChanged`.
+    /// Only of `roleChanged` and `inviteMade`.
     pub role: Option<Role>,
     /// Only of `quotaChanged`.
     pub quota: Option<QuotaLimit>,
@@ -430,7 +430,7 @@ impl<'a> AdminScope<'a> {
     }
 
     /// As [`Self::caller`], for a call that changes something: a member makes none.
-    fn administrator(&self, transaction: &Transaction<'_>) -> Result<Role, AdminError> {
+    pub(super) fn administrator(&self, transaction: &Transaction<'_>) -> Result<Role, AdminError> {
         match self.caller(transaction)? {
             Role::Member => Err(AdminError::Forbidden),
             role => Ok(role),
@@ -602,9 +602,9 @@ fn entry(row: &Row<'_>) -> rusqlite::Result<Option<Entry>> {
             action: audit::name(number, detail)?,
             account: account(target).ok()?,
             role: match (number, detail) {
-                (3, [1]) => Some(Role::Member),
-                (3, [2]) => Some(Role::Admin),
-                (3, [3]) => Some(Role::Owner),
+                (3 | 8, [1]) => Some(Role::Member),
+                (3 | 8, [2]) => Some(Role::Admin),
+                (3 | 8, [3]) => Some(Role::Owner),
                 _ => None,
             },
             quota,

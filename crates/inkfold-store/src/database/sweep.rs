@@ -96,6 +96,7 @@ impl AccountStore {
                 Ok(_) => {}
                 // Not lost if its row went first, as after a cancel.
                 Err(StoreError::NoSuchBlob) => {
+                    self.step(Step::Ask, None)?;
                     lost += u64::from(is_named(&self.reader(a)?.0, blob)?);
                 }
                 Err(why) => return Err(why),

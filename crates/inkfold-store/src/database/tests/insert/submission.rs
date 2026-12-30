@@ -56,8 +56,8 @@ fn a_sweep_keeps_the_files_of_uploads_and_submissions() {
     });
 }
 
-/// In seconds since 1970, and as the clock of the calls says it.
-const NOW: i64 = 1_800_000_000;
+/// In seconds since 1970. It is in 2096, so that by the real clock no upload here has expired and no file is new.
+const NOW: i64 = 4_000_000_000;
 const DAY: i64 = 86_400;
 
 fn at(seconds: i64) -> SystemTime {
@@ -118,7 +118,7 @@ fn used(data: &Data) -> String {
 fn rows(data: &Data) -> String {
     text(
         &data.connection(),
-        "SELECT concat_ws(' ', (SELECT group_concat(concat_ws(':', substr(hex(blob_id),1,2), size, expires-1800000000), ' ')
+        "SELECT concat_ws(' ', (SELECT group_concat(concat_ws(':', substr(hex(blob_id),1,2), size, expires-4000000000), ' ')
                                 FROM (SELECT * FROM upload ORDER BY blob_id)),
                           '/', (SELECT group_concat(concat_ws(':', substr(hex(id),1,2), state, size_bytes,
                                        iif(blob_id IS NULL,'-',substr(hex(blob_id),1,2))), ' ')
@@ -341,7 +341,7 @@ fn a_submission_takes_over_the_file_and_the_charge() {
         );
         assert_eq!(used(data), "20");
         let stored =
-            "SELECT count(*) FROM submission WHERE created=1800000000 AND edge_store IS NULL
+            "SELECT count(*) FROM submission WHERE created=4000000000 AND edge_store IS NULL
                       AND key_id=unhex(replace(hex(zeroblob(32)),'00','ab'))";
         assert_eq!(text(&data.connection(), stored), "5");
         // The end of the upload is not the end of the submission.
@@ -625,6 +625,35 @@ fn a_failure_at_every_step_changes_nothing_or_all() {
     });
 }
 
+/// So nobody can commit between a look at a row and its change.
+#[test]
+fn each_change_holds_the_write_lock_from_its_start() {
+    on_both(|data, source| {
+        let mut store = data.on(source);
+        let path = data.0.clone();
+        let found = Arc::new(Mutex::new(Vec::new()));
+        let looks = Arc::clone(&found);
+        hook(&mut store, move |step, _| {
+            let other = open(&path, ALICE, Access::Writer).unwrap();
+            other.execute_batch("PRAGMA busy_timeout=0").unwrap();
+            let locked = other.execute_batch("BEGIN IMMEDIATE; ROLLBACK").is_err();
+            looks.lock().unwrap().push((step, locked));
+            Ok(())
+        });
+        whole_life(&store).unwrap();
+        assert_eq!(upload(&store, 2, b"body"), Ok(4));
+        assert_eq!(sweep(&store), done(0)); // by the real clock it has not expired
+        assert_eq!(store.sweep(ALICE, at(NOW + 2 * DAY)), done(1));
+        let mut inside = false;
+        for (step, locked) in found.lock().unwrap().iter() {
+            inside |= *step == Step::Begun;
+            inside &= *step != Step::Committed;
+            assert_eq!(*locked, inside, "{step:?}");
+            inside &= *step != Step::RollBack;
+        }
+    });
+}
+
 /// Stops a process at every step. This shows nothing about a power cut.
 #[test]
 fn a_crash_at_every_step_leaves_the_charge_right() {
@@ -776,6 +805,22 @@ fn a_sweep_tells_of_lost_files_and_a_wrong_charge() {
             fs::remove_file(AccountPaths::new(&data.0, ALICE).blob(BlobId([n; 16])).file).unwrap();
             assert_eq!(store.sweep(ALICE, at(NOW)), damaged(lost, false));
         }
+    });
+}
+
+/// A cancel commits without the row, and then deletes the file.
+#[test]
+fn a_file_whose_row_went_meanwhile_is_not_lost() {
+    on_both(|data, source| {
+        let mut store = data.on(source);
+        assert_eq!(upload(&store, 1, b"body"), Ok(4));
+        fs::remove_file(AccountPaths::new(&data.0, ALICE).blob(BlobId([1; 16])).file).unwrap();
+        let other = Mutex::new(data.connection());
+        meanwhile(&mut store, Step::Ask, move || {
+            let gone = "DELETE FROM upload; UPDATE quota SET used_bytes=0";
+            other.lock().unwrap().execute_batch(gone).unwrap();
+        });
+        assert_eq!(store.sweep(ALICE, at(NOW)), done(0));
     });
 }
 

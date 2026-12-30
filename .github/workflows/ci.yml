@@ -155,19 +155,21 @@ jobs:
             grep --quiet "^test socket::tests::$test \.\.\. ok\$" root.txt
           done
 
-      # TEMPORARY, not for main: every call that is not on the list, by number.
+      # TEMPORARY, not for main: which calls of the list are used.
       - name: Trace
         shell: bash
         run: |
           sudo sysctl -w kernel.printk_ratelimit=0
-          cargo test --locked --package edge-spool --no-run --message-format=json \
-            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable' > gnu.txt
-          for binary in /tmp/edge-spool-tests "$(cat gnu.txt)"; do
+          : > used.txt
+          for test in work::the_link work::a_start work::every attempts::what_the_work starts:: work::the_service; do
             sudo dmesg --clear
-            T28A_TRACE=1 "$binary" sandbox::tests::work sandbox::tests::attempts::what_the_work_needs_is_done 2>&1 | tail -30 || true
-            echo "== $binary"
-            sudo dmesg | grep type=1326 | grep -o 'arch=.*syscall=[0-9]*' | sort | uniq -c || true
+            sudo dmesg --follow > follow.txt 2>/dev/null &
+            T28A_USED=1 timeout 200 /tmp/edge-spool-tests "sandbox::tests::$test" 2>&1 | grep '^test ' || true
+            sleep 2
+            sudo pkill dmesg || true
+            grep -o 'syscall=[0-9]*' follow.txt | sort -u >> used.txt || true
           done
+          echo "used: $(sort -u used.txt | cut -d= -f2 | sort -n | tr '\n' ' ')"
 
       # The program of the step before. No root: the sandbox needs none, and only the small disk is made by it.
       - name: Run edge-spool in its sandbox (card T28a)

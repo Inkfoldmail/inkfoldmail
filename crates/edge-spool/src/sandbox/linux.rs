@@ -237,7 +237,9 @@ fn filter(unlisted: SeccompAction) -> Option<BpfProgram> {
         })
         .collect::<Option<_>>()?;
     let processor = TargetArch::try_from(std::env::consts::ARCH).ok()?;
-    let filter = SeccompFilter::new(rules, unlisted, SeccompAction::Allow, processor).ok()?;
+    // TEMPORARY, not for main: logs the calls that are used.
+    let listed = std::env::var_os("T28A_USED").map_or(SeccompAction::Allow, |_| SeccompAction::Log);
+    let filter = SeccompFilter::new(rules, unlisted, listed, processor).ok()?;
     filter.try_into().ok()
 }
 

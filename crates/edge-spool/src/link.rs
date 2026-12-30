@@ -373,6 +373,11 @@ impl Link {
             }
             VaultToEdge::Pong => return Ok(()),
             VaultToEdge::Welcome(_) => return Err(End::SecondWelcome),
+            // Their way to `edge-out` is card T15i. Until then the link takes none, as before it knew them.
+            VaultToEdge::Submit(_)
+            | VaultToEdge::SubmitPiece(_)
+            | VaultToEdge::SubmitStop
+            | VaultToEdge::OutDone(_) => return Err(End::Refused(FrameError::UnknownType)),
         };
         let key = Key {
             delivery_id,

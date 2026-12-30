@@ -157,7 +157,7 @@ card's own branch and arrives here when that card merges.
 | [T23c](../plan/tasks/T23.md) | the queue of one message, pure | `180-t23c-outbound-queue` | 151 | merged (151) |
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | none | none | not released; waits for pull request 141 (SCR-090). SCR-097 (its byte layout) is accepted and merged (165), T23c is merged (151) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
-| [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | not released; waits for SCR-098 (proposed) |
+| [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | none | none | released by the CTO on acceptance of SCR-098; SCR-097 is merged (165) |
 | [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15h, T15i, T23c and T23d |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (outline) | none | none | waits for the text of RFC 3464, a request for the seal, T12c4 and T13c |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (outline) | none | none | waits for O-23, SCR-003 and SCR-004 |

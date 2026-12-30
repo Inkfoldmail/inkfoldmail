@@ -91,11 +91,8 @@ impl Host {
         take: impl FnOnce(&Verified) -> Result<T, Error>,
         sync: impl FnMut(&File) -> io::Result<()>,
     ) -> Result<T, Error> {
-        let (_, shared) =
-            open(&self.shared, self.root, OpenOptions::new().read(true)).ok_or(Error::Files)?;
-        if !shared.is_dir() {
-            return Err(Error::Files);
-        }
+        // In what is no directory no file is found.
+        open(&self.shared, self.root, |path| File::open(path)).ok_or(Error::Files)?;
         let own = self.open_own().ok_or(Error::Files)?;
         let shared =
             |name, most| read(&self.shared.join(name), self.root, most).ok_or(Error::Files);
@@ -118,8 +115,8 @@ impl Host {
     }
 
     fn open_own(&self) -> Option<File> {
-        let (own, found) = open(&self.own, self.user, OpenOptions::new().read(true))?;
-        (found.is_dir() && found.mode() & 0o7777 == 0o700).then_some(own)
+        let (own, found) = open(&self.own, self.user, |path| File::open(path))?;
+        (found.mode() & 0o7777 == 0o700).then_some(own)
     }
 
     fn mark(&self) -> Option<Vec<u8>> {
@@ -151,7 +148,7 @@ impl Host {
             }
             // A crash left it. It is emptied only when it is known to be that file and no other name of the mark.
             _ => {
-                let (left, found) = open(&path, self.user, &options)?;
+                let (left, found) = open(&path, self.user, |path| options.open(path))?;
                 if !found.is_file() || found.nlink() != 1 {
                     return None;
                 }
@@ -180,14 +177,18 @@ fn is_of_this_build(install_id: &[u8; 16]) -> Result<(), Error> {
 }
 
 /// Opens a file or a directory that belongs to `owner` and that nobody else may write. Follows no link at the end of
-/// `path`.
-fn open(path: &Path, owner: u32, options: &OpenOptions) -> Option<(File, Metadata)> {
+/// `path`. `how` opens it, and is a value so that a test can come between the look and the open.
+fn open(
+    path: &Path,
+    owner: u32,
+    how: impl FnOnce(&Path) -> io::Result<File>,
+) -> Option<(File, Metadata)> {
     let seen = fs::symlink_metadata(path).ok()?;
     // Before it is opened, because that waits if it is a pipe.
     if !seen.is_file() && !seen.is_dir() {
         return None;
     }
-    let file = options.open(path).ok()?;
+    let file = how(path).ok()?;
     let found = file.metadata().ok()?;
     let good = is_same(&seen, &found) && found.uid() == owner && found.mode() & 0o022 == 0;
     good.then_some((file, found))
@@ -199,7 +200,7 @@ fn is_same(a: &Metadata, b: &Metadata) -> bool {
 
 /// A whole regular file, or `most` bytes and one of a longer one.
 fn read(path: &Path, owner: u32, most: usize) -> Option<Vec<u8>> {
-    let (file, found) = open(path, owner, OpenOptions::new().read(true))?;
+    let (file, found) = open(path, owner, |path| File::open(path))?;
     let mut bytes = Vec::new();
     let limit = u64::try_from(most).ok()? + 1;
     file.take(limit).read_to_end(&mut bytes).ok()?;

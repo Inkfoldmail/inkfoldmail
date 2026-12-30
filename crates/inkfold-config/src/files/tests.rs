@@ -610,6 +610,22 @@ fn inv_8_of_two_refusals_of_the_files_the_earlier_one_is_given() {
     place.refuses(Error::Value, "15 and 16");
 }
 
+/// Between the look and the open a link takes the place of the file.
+#[test]
+fn inv_8_a_file_that_is_exchanged_while_it_is_opened_is_refused() {
+    let place = Place::new();
+    let path = place.0.join("etc/config");
+    place.write("other", b"other");
+    let user = place.host().user;
+    assert!(open(&path, user, |path| File::open(path)).is_some());
+    let exchanged = open(&path, user, |path| {
+        fs::rename(path, place.0.join("kept"))?;
+        symlink(place.0.join("other"), path)?;
+        File::open(path)
+    });
+    assert!(exchanged.is_none());
+}
+
 /// Half a terabyte without a byte on the disk: whoever read it whole would not come back.
 #[test]
 fn inv_5_a_file_that_is_too_long_is_not_read_whole() {

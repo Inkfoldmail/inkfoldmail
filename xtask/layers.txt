@@ -88,6 +88,9 @@ allow inkfold-tenancy rusqlite
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
+# Card T32b1: only the start of vault-core migrates an account database or asks for its version.
+names inkfold-tenancy migrate_account vault-core
+names inkfold-tenancy account_version vault-core
 # B4 has axum here too. SCR-060 takes it out: vault-core owns every path (card T18b1).
 allow inkfold-jmap inkfold-store inkfold-tenancy
 # SCR-037, part 1: the strict JSON of a request (card T18a2).

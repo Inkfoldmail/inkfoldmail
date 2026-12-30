@@ -51,7 +51,110 @@ pub(crate) fn migrate_in_steps(
     list: &[Migration<'_>],
     step: &mut dyn FnMut(),
 ) -> Result<(), Error> {
-    let ran = run_list(conn, db, applied, list, step);
+    run_and_check(conn, &Kept::InLog { db, applied }, list, step)
+}
+
+/// Brings the database of one account up to the last migration of the list.
+///
+/// Its version is `user_version` (SCR-038, decision 1). Each migration runs in one transaction with the
+/// change of that number, so a crash leaves the database at one version. Entry 1 of the list is never run:
+/// *create* of the store makes version 1. Run again, the call goes on where it stopped.
+///
+/// # Errors
+///
+/// [`Error::MigrationList`], [`Error::NotCreated`], [`Error::AccountVersion`] and [`Error::DatabaseNewer`]
+/// before anything is changed; [`Error::MigrationSetVersion`] for a file that changed `user_version`, which
+/// is rolled back; and as [`migrate`] does, [`Error::Migration`], [`Error::MigrationEndedTransaction`],
+/// [`Error::Setting`] or another failure of `SQLite`. What [`migrate`] says of the settings holds here too.
+pub fn migrate_account(conn: &Connection, list: &[Migration<'_>]) -> Result<(), Error> {
+    migrate_account_in_steps(conn, list, &mut || {})
+}
+
+/// `step` is called between the steps, for the crash test.
+pub(crate) fn migrate_account_in_steps(
+    conn: &Connection,
+    list: &[Migration<'_>],
+    step: &mut dyn FnMut(),
+) -> Result<(), Error> {
+    run_and_check(conn, &Kept::InFile, list, step)
+}
+
+/// The version of the database of one account, 1 or more. It only reads.
+///
+/// # Errors
+///
+/// [`Error::NotCreated`], [`Error::AccountVersion`], or a failure of `SQLite`.
+pub fn account_version(conn: &Connection) -> Result<u32, Error> {
+    // One statement: between two, a *create* could commit, and the number would not fit the tables.
+    let (version, table): (i64, bool) = conn.query_row(
+        "SELECT user_version, EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table')
+         FROM pragma_user_version",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?)),
+    )?;
+    match u32::try_from(version) {
+        Ok(0) if !table => Err(Error::NotCreated),
+        Ok(version) if version > 0 && table => Ok(version),
+        _ => Err(Error::AccountVersion),
+    }
+}
+
+/// Where a database keeps its version.
+enum Kept<'a> {
+    /// In the rows of its table `migration`.
+    InLog { db: &'a str, applied: i64 },
+    /// In `user_version`: the database of an account.
+    InFile,
+}
+
+impl Kept<'_> {
+    /// The number of migrations that the database has, of the `known` ones.
+    fn read(&self, conn: &Connection, known: usize) -> Result<usize, Error> {
+        let done = match self {
+            Self::InLog { db, .. } => logged(conn, db)?,
+            Self::InFile => {
+                usize::try_from(account_version(conn)?).map_err(|_| Error::DatabaseNewer)?
+            }
+        };
+        if done > known {
+            return Err(Error::DatabaseNewer);
+        }
+        Ok(done)
+    }
+
+    /// Writes the version of `file`, whose SQL has run in this transaction.
+    fn write(&self, transaction: &Transaction<'_>, file: &Migration<'_>) -> Result<(), Error> {
+        let failed = |error| failure(file, &error);
+        let version = file.version;
+        match self {
+            Self::InLog { db, applied } => {
+                transaction
+                    .execute(
+                        "INSERT INTO main.migration(db, version, applied) VALUES(?1, ?2, ?3)",
+                        params![db, version, applied],
+                    )
+                    .map_err(failed)?;
+            }
+            Self::InFile => {
+                if user_version(transaction).map_err(failed)? + 1 != i64::from(version) {
+                    return Err(Error::MigrationSetVersion { version });
+                }
+                transaction
+                    .pragma_update(None, "user_version", version)
+                    .map_err(failed)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+fn run_and_check(
+    conn: &Connection,
+    kept: &Kept<'_>,
+    list: &[Migration<'_>],
+    step: &mut dyn FnMut(),
+) -> Result<(), Error> {
+    let ran = run_list(conn, kept, list, step);
     // The settings are put back for a caller that goes on with the connection all the same.
     match (ran, in_force(conn)) {
         (Err(ended @ Error::MigrationEndedTransaction { .. }), _) => {
@@ -66,8 +169,7 @@ pub(crate) fn migrate_in_steps(
 
 fn run_list(
     conn: &Connection,
-    db: &str,
-    applied: i64,
+    kept: &Kept<'_>,
     list: &[Migration<'_>],
     step: &mut dyn FnMut(),
 ) -> Result<(), Error> {
@@ -76,23 +178,19 @@ fn run_list(
     if !numbered || list.iter().any(|file| file.sql.contains('\0')) {
         return Err(Error::MigrationList);
     }
-    while version(conn, db, list.len())? < list.len() {
+    while kept.read(conn, list.len())? < list.len() {
         step();
         let transaction = Transaction::new_unchecked(conn, TransactionBehavior::Immediate)?;
         // Again under the write lock: another connection may have been faster.
-        let done = version(conn, db, list.len())?;
+        let done = kept.read(conn, list.len())?;
         if let Some(file) = list.get(done) {
             run(&transaction, file)?;
             step();
-            let failed = |error| failure(file, &error);
-            transaction
-                .execute(
-                    "INSERT INTO main.migration(db, version, applied) VALUES(?1, ?2, ?3)",
-                    params![db, file.version, applied],
-                )
-                .map_err(failed)?;
+            kept.write(&transaction, file)?;
             step();
-            transaction.commit().map_err(failed)?;
+            transaction
+                .commit()
+                .map_err(|error| failure(file, &error))?;
             step();
         }
     }
@@ -123,8 +221,12 @@ fn failure(file: &Migration<'_>, error: &rusqlite::Error) -> Error {
     }
 }
 
-/// The number of migrations that the database has, of the `known` ones.
-fn version(conn: &Connection, db: &str, known: usize) -> Result<usize, Error> {
+fn user_version(conn: &Connection) -> rusqlite::Result<i64> {
+    conn.pragma_query_value(None, "user_version", |row| row.get(0))
+}
+
+/// The number of migrations in the log of the database.
+fn logged(conn: &Connection, db: &str) -> Result<usize, Error> {
     let table: bool = conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM main.sqlite_schema WHERE type='table' AND name='migration')",
         [],
@@ -143,9 +245,6 @@ fn version(conn: &Connection, db: &str, known: usize) -> Result<usize, Error> {
             return Err(Error::MigrationLog);
         }
         done += 1;
-    }
-    if done > known {
-        return Err(Error::DatabaseNewer);
     }
     Ok(done)
 }

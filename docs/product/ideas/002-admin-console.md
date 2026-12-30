@@ -87,7 +87,7 @@ What is there (*observed*):
 - "One organisation per install, tested to 250 accounts and 20 domains" (spec, "Scope"; B0.3). Two domains of one household are one organisation.
 - `domain` is a table, and each `address` belongs to a domain and to an account (B5.5). So one person can have addresses in both domains.
 - The edge signs for several domains, each with its own keys (`edge-keyd`, T13e; SCR-057), and the signed configuration has a list
-  of them (T27c2). *The brief for this text named T13c1 for this. That card is the edge seal; DKIM is T13e.*
+  of them (T27c2).
 - The Directory, which tells the edge what to accept, lists 1 to 20 domains ([SCR-088](../../../scr/088-directory-bytes.md); its example has two).
 
 What is missing, in the order in which it blocks:
@@ -143,8 +143,10 @@ against it. So a console in the browser needs a change to an accepted request.
 | end an account, which **cannot be undone** in V1 (SCR-073, change 4) | change the signed configuration |
 | invite new members; an owner's login could also make administrators and owners | send as another member (by design; that check at the edge is not built, SCR-005) |
 
-In a browser the risk is greater for two reasons: a password typed on a strange computer may be enough, and the page comes from the server, so
-whoever controls the server can change the page. The product's promise about reading mail would hold. Its availability would not.
+**A stolen web password alone is not enough:** "A right password alone gets no token" (SCR-082, 1.6); a trusted device confirms, or the
+web words on paper. The risk of a browser is another one: its port faces the Internet and asks for no device certificate; a browser stays signed in
+as long as it is used once in 30 days; and a bad extension or a shared computer can act in an open session (SCR-066). For the household, the
+promise that nobody else reads the mail would hold. Being able to use the mail would not.
 
 **What needs the owner's key and so cannot be a button:** the host names, the access mode, the DKIM entry of each domain, the pins of the link,
 the edge's seal keys (SCR-033). Proposed in ADR-013 for the same key: new accounts, a domain, a catch-all, moving an address to another account.
@@ -205,7 +207,7 @@ the edge's seal keys (SCR-033). Proposed in ADR-013 for the same key: new accoun
 
 ## Questions for the CEO
 
-1. **May the console live in the installed app and not on the web page?** Recommendation: yes. A stolen web password then cannot lock people out.
+1. **May the console live in the installed app and not on the web page?** Recommendation: yes. An open browser session, on a shared or infected computer, then cannot lock people out. The cost: no console until there is an installed app; until then, commands only.
 2. **Is one owner for both domains enough for the first install?** Recommendation: yes. Administrators limited to one domain come later.
 3. **Your earlier prototype has a message trace, a quarantine and space used by each person. May we drop them for administrators?** Recommendation: yes. They would show one household member what another receives.
 4. **May a member make an own extra address without your approval?** Your prototype asks the owner each time. Recommendation: no approval, as long as the domain has no "catch every address" mailbox.

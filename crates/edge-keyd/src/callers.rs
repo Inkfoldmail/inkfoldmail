@@ -29,7 +29,7 @@ impl Role {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Caller {
     Known(Role),
-    /// A UID without a role.
+    /// A UID without a role, or one whose role is not that of the socket.
     Uid(u32),
     /// Other or no UID: callers without a place of their own in the counts, and peers without a UID.
     OtherUid,

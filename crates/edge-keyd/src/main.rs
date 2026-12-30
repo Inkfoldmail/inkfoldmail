@@ -18,10 +18,14 @@ mod key;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod limits;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
+mod memory;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod refusals;
 mod sandbox;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
 mod serve;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T13b2 starts the daemon"))]
+mod socket;
 
 fn main() -> ExitCode {
     eprintln!("edge-keyd: refusing to start: this version cannot read a signed configuration");

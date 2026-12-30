@@ -72,7 +72,7 @@ fn inv_7_a_line_for_each_kind_of_refusal_and_no_secret() {
     };
     refuse(fails, |_| {}, &good);
     let daemon = Daemon::new(settings(71), P256.load(7), no_domains(), IpcFrames, ok()).unwrap();
-    daemon.admit(None);
+    daemon.admit(Some(Role::EdgeSmtpd), None);
     // A signature is given, and then a line is written.
     let key = TlsKey::with(Box::new(FakeSigner::default()));
     let running = start_with(IpcFrames, key, ok(), |_| {});
@@ -190,7 +190,7 @@ fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
         let daemon =
             Arc::new(Daemon::new(settings, P256.load(7), no_domains(), IpcFrames, audit).unwrap());
         for _ in 0..refusals {
-            assert!(daemon.admit(Some(1)).is_none());
+            assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(1)).is_none());
         }
         runtime().block_on(async {
             let mut writer = JoinSet::new();
@@ -204,7 +204,7 @@ fn a_flood_of_refusals_does_not_hide_that_they_are_not_recorded() {
                 // Another caller, so that the first count stays as it is. Its entry comes when that of the first has
                 // ended.
                 while !(kept(1) && kept(2)) {
-                    daemon.admit(Some(2));
+                    daemon.admit(Some(Role::EdgeSmtpd), Some(2));
                     sleep(Duration::from_millis(1)).await;
                 }
             };
@@ -234,12 +234,14 @@ fn the_end_of_the_writing_task_is_logged_behind_another_line() {
         audit,
     );
     let daemon = Arc::new(daemon.unwrap());
-    assert!(daemon.admit(Some(1)).is_none() && daemon.admit(Some(2)).is_none());
+    for uid in [1, 2] {
+        assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(uid)).is_none());
+    }
     let path = new_path();
     runtime().block_on(async {
         let listener = UnixListener::bind(&path).unwrap();
         let mut serving = JoinSet::new();
-        serving.spawn(async move { serve(listener, daemon).await });
+        serving.spawn(async move { serve(listener, Some(Role::EdgeSmtpd), daemon).await });
         let logged = async {
             while output().matches(LINE).count() == before {
                 UnixStream::connect(&path).await.unwrap();
@@ -280,7 +282,7 @@ fn polls_with(accept_pause: Duration, time: Duration) -> usize {
     let mut polls = 0;
     runtime().block_on(async {
         let listener = UnixListener::from_std(broken_listener()).unwrap();
-        let mut serving = pin!(serve(listener, daemon));
+        let mut serving = pin!(serve(listener, Some(Role::EdgeSmtpd), daemon));
         let counted = poll_fn(|context| {
             polls += 1;
             if polls == ENOUGH {

@@ -1058,6 +1058,7 @@ dependencies = [
  "inkfold-evp",
  "inkfold-obs",
  "proptest",
+ "rustix",
  "rustls",
  "tokio",
 ]

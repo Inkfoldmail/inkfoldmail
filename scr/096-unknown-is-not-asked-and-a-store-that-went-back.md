@@ -1,12 +1,12 @@
 # SCR-096: The vault never asks about an `unknown` submission, and it stores that the edge's store went back
 
-- Status: proposed. It has the CTO's rulings of 2026-12-29 on the first text (head `5e4bc6d`) and on the Fable 5.2 check of that head. The delta check of head `8780c6f` says "accept after these changes"; they are worked in here, and **the reviewer has still to confirm them**. It has to be accepted before card T16c5 writes the tables and before T25b2 and T25c are released
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-29, after a Fable 5.2 check and its delta check. Not reviewed by a cryptographer.**
 - Date: 2026-12-29
 - Author: drafted by an agent (Opus 5.6) for the CTO
 - Spec sections changed: B5.4 ("Submission states") and B5.5 (`outbound_store` in `system.db`), both as SCR-005 leaves them
 - Accepted requests changed: SCR-005, the summary, sections 6 and 8, the tables "Twice, or not at all" and "The model", ruling R3, changes 2, 3 and 4, tests 3 and 12
 - Protected parts touched (B0.9): the EVP semantics (B5.3), as SCR-005 sets them between the edge and the vault: when a `Submit` is repeated (1m, the sentence in "Semantics" itself), which answers count, and when a `SubmitStop` goes out. No byte of a frame changes
-- Human review needed: none beyond the CTO, after that confirmation. Nothing here is cryptographic
+- Human review needed: none beyond the CTO, after the delta check. Nothing here is cryptographic
 - Sources: SCR-005; SCR-061; cards T16c5 and T25; `docs/company/decisions.md:117`. **Not merged, and named so where used:** pull request 158 (card T25b1) at `94af1a8`
 - Line numbers: `row.rs` is `crates/vault-core/src/outbox/row.rs` at `94af1a8`; `:n` alone is `scr/005-outbound.md`; all but `row.rs` are `main` at `431bd9d`
 
@@ -45,7 +45,7 @@ A row cannot carry this, because "unresolved" is "asked of each row each time an
 - The 21 days count from `created` and not from `sending`. A message that was `queued` for 20 days, became `sending` and lost one answer is in this case after one more day. A deferral or a suspended account can end the same way.
 - A message that never became `sending` is not touched. It stays `queued`, and ends as `keyExpired`, truthfully (`:228`).
 - A message that the edge did take is not touched either. The edge reports `Delivered` and `Undelivered` by itself until `OutDone` (`:220`), and both still end an `unknown` row.
-- For a row that the edge had confirmed, a contradiction after the 21 days is not told to the operator.
+- For a row that the edge had confirmed, a contradiction found after the 21 days is not told to the operator.
 
 **What it gains.** No stored value has a wrong side that is a false "safe to send again". No `unknown` row can become `keyExpired` or `refused`, whatever is lost or put back. The header of a row without a blob is never needed.
 
@@ -127,7 +127,7 @@ The other two cells of that line, `SubmitStop` for a final row and for no row, s
 **1n. The summary, sentence 2** (`:18`)
 
 - **Now:** "**After a lost answer or a restart the vault asks again with the same id.**"
-- **Proposed:** "**After a lost answer or a restart the vault asks again with the same id, until 21 days after the message was made.**"
+- **Proposed:** "**After a lost answer or a restart the vault asks again with the same id, until the row is unresolved: 21 days after the message was made, another store, or a store that went back.**"
 
 **1o. The summary, sentence 4** (`:20`)
 
@@ -242,7 +242,9 @@ A `SubmitStop` never touches a journal, so it cannot undo an accepted message. T
 
 Its file is not edited here. On acceptance the texts of changes 1 and 2 replace those quoted.
 
-### Pull request 158 (T25b1), before it merges
+### The code of T25b1 (pull request 158)
+
+Ruled by the CTO: pull request 158 merges as reviewed, and card T25b2 makes these changes before anything reads the column. No database with `asks` exists outside tests.
 
 - **`row.rs`:** `asks` is removed: `State::Unknown` has no field (35-40, 214-217, 266-268, 297, 301, 316, 342). `begin` has no arm for it (247). `Accepted` only gives up the blob (334-338). The texts at 110-112 and 222-223 no longer speak of a row that "still asks".
 - **`row.rs:320`, one line: it follows the cell.** Each `Send` in time is answered: pieces if the row counts and has its blob, else `SubmitStop`.
@@ -253,7 +255,7 @@ Its file is not edited here. On acceptance the texts of changes 1 and 2 replace 
 ### Cards
 
 - **T16c5:** the line of `outbound_store` above, and `submission` as SCR-005 has it. The CTO places the lines.
-- **T25b2:** nothing about `asks`. Its calls return `edge_store` and `created` too ("Ruled by the CTO", 1).
+- **T25b2:** it removes `asks`, as listed above. Its calls return `edge_store` and `created` too ("Ruled by the CTO", 1).
 - **T25c:** it reads the row first and the store after it, and never repeats a `Submit` for an `unknown` row. It judges "in time" by the id of its last `Submit`.
 - **T25: the card is amended on acceptance.** This pull request does not edit it. The text for "T25d: what it has to answer":
 
@@ -284,7 +286,7 @@ Nothing is open.
 
 ## Draft row for the decisions log
 
-> | (date) | **SCR-096 accepted: the vault never asks the edge about an `unknown` submission, and `outbound_store` gets `went_back`.** Only `Delivered` and `Undelivered` still change an `unknown` row. A `Send` in time for a row that is final or `unknown` gets `SubmitStop`. `went_back` says that the edge's store came back with a lower number, and stays 1 until another store appears. Card T25 gets four cases for T25d. | CTO, under the CEO's delegation | No stored value has a wrong side that tells the member a false "safe to send again"; a store that caught up would look well after a restart | A column `asks`; `went_back` in memory only | None known. The cost: a row that is still `sending` and unsettled 21 days after it was made, and that the edge never took, stays `unknown`, with the warning, for good |
+> | 2026-12-29 | **SCR-096 accepted: the vault never asks the edge about an `unknown` submission, and `outbound_store` gets `went_back`.** Only `Delivered` and `Undelivered` still change an `unknown` row. A `Send` in time for a row that is final or `unknown` gets `SubmitStop`. `went_back` says that the edge's store came back with a lower number, and stays 1 until another store appears. Card T25 gets four cases for T25d. | CTO, under the CEO's delegation | No stored value has a wrong side that tells the member a false "safe to send again"; a store that caught up would look well after a restart | A column `asks`; `went_back` in memory only | None known. The cost: a row that is still `sending` and unsettled 21 days after it was made, and that the edge never took, stays `unknown`, with the warning, for good |
 
 ## Not checked
 

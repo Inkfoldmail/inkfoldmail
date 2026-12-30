@@ -121,10 +121,10 @@ fn contradiction() -> Heard {
 }
 
 /// What each of [`STATUSES`] does to `before`.
-fn table(before: Row, store: &Store, expected: [Heard; 10]) {
+fn table(before: Row, store: &Store, expected: &[Heard; 10]) {
     for (status, expected) in STATUSES.into_iter().zip(expected) {
         let heard = hear(Some(before), status, NOW, store);
-        assert_eq!(heard, expected, "{before:?} {status:?}");
+        assert_eq!(heard, *expected, "{before:?} {status:?}");
     }
 }
 
@@ -133,7 +133,7 @@ fn a_sending_row_hears_every_status() {
     table(
         SENDING,
         &STORE,
-        [
+        &[
             reply(SENDING, Reply::Pieces),
             row(SENDING),
             wait(SENDING, Wait::Account(NOW + 60)),
@@ -153,7 +153,7 @@ fn a_confirmed_row_takes_a_refusal_for_a_contradiction() {
     table(
         CONFIRMED,
         &STORE,
-        [
+        &[
             reply(CONFIRMED, Reply::SubmitStop),
             row(CONFIRMED),
             wait(CONFIRMED, Wait::Account(NOW + 60)),
@@ -173,7 +173,7 @@ fn a_row_that_is_unknown_by_its_age_only_hears_every_status_and_sends_no_pieces(
     table(
         ASKS,
         &STORE,
-        [
+        &[
             reply(ASKS, Reply::SubmitStop),
             row(ASKS),
             wait(ASKS, Wait::Account(NOW + 60)),
@@ -208,7 +208,7 @@ fn only_results(store: Option<u64>) -> [Heard; 10] {
 
 #[test]
 fn an_unresolved_row_hears_only_the_results() {
-    table(UNKNOWN, &STORE, only_results(Some(2)));
+    table(UNKNOWN, &STORE, &only_results(Some(2)));
     // Of another store: also one that is `sending` until this moment, with and without its blob.
     let old = Some(1);
     for before in [SENDING, CONFIRMED, UNKNOWN] {
@@ -216,10 +216,10 @@ fn an_unresolved_row_hears_only_the_results() {
             store: old,
             ..before
         };
-        table(before, &STORE, only_results(old));
+        table(before, &STORE, &only_results(old));
     }
     for before in [SENDING, CONFIRMED, UNKNOWN] {
-        table(before, &WENT_BACK, only_results(Some(2)));
+        table(before, &WENT_BACK, &only_results(Some(2)));
     }
     let asked = Row { store: old, ..ASKS };
     let mut expected = only_results(old);
@@ -228,7 +228,7 @@ fn an_unresolved_row_hears_only_the_results() {
             expected.row = Some(asked);
         }
     }
-    table(asked, &STORE, expected);
+    table(asked, &STORE, &expected);
 }
 
 #[test]
@@ -248,9 +248,9 @@ fn a_final_row_keeps_its_first_result() {
             done,
             nothing,
         ];
-        table(before, &STORE, expected);
+        table(before, &STORE, &expected);
         expected[0] = nothing;
-        table(before, &WENT_BACK, expected);
+        table(before, &WENT_BACK, &expected);
     }
     // It was never relayed.
     let nothing = row(CANCELED);
@@ -258,7 +258,7 @@ fn a_final_row_keeps_its_first_result() {
     table(
         CANCELED,
         &STORE,
-        [
+        &[
             nothing, nothing, nothing, nothing, nothing, done, done, nothing, done, nothing,
         ],
     );
@@ -267,7 +267,7 @@ fn a_final_row_keeps_its_first_result() {
 #[test]
 fn a_waiting_row_hears_nothing() {
     for before in [HELD, QUEUED] {
-        table(before, &STORE, [row(before); 10]);
+        table(before, &STORE, &[row(before); 10]);
     }
 }
 
@@ -368,6 +368,8 @@ fn a_sending_row_of_another_store_is_unknown_at_once() {
                 assert_eq!(row.begin(NOW, &gate), (UNKNOWN, false));
             }
         }
+        // Its age does not let it ask.
+        assert_eq!(SENDING.at(SENDING.created + 1_814_400, store), UNKNOWN);
         assert_eq!(QUEUED.at(NOW, store), QUEUED);
     }
 }

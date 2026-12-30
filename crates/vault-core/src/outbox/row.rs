@@ -107,10 +107,12 @@ pub enum Reply {
     OutDone,
 }
 
-/// Until when to wait.
+/// Until when to wait. **[`Row::begin`] knows the wait of the account only,** and only for a row that is not `sending` yet.
+/// To a row that is `sending` or still asks it says yes at once. So the caller (card T25c) keeps the wait of the row that
+/// heard this, and its backoff after no answer, or it sends a `Submit` each time round.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Wait {
-    /// This submission, and every one of its account that is not `sending` yet: [`Gate::account_from`].
+    /// This submission, by the caller; and every one of its account that is not `sending` yet, by [`Gate::account_from`].
     Account(u64),
     /// This submission only.
     Submission(u64),
@@ -316,8 +318,8 @@ pub fn hear(row: Option<Row>, status: Status, now: u64, store: &Store) -> Heard 
             heard.reply = Some(Reply::OutDone);
         }
         Status::Send { in_time } if counts && in_time => {
-            let pieces = row.state == State::Sending && row.blob;
-            heard.reply = Some(if pieces {
+            // An unknown row has no blob.
+            heard.reply = Some(if row.blob {
                 Reply::Pieces
             } else {
                 Reply::SubmitStop
@@ -372,8 +374,8 @@ fn hear_without_row(status: Status) -> Heard {
 /// Which submission goes next: the accounts take turns in the order of their ids, behind the one that was `last`. Within an
 /// account the oldest hold time goes first, then the oldest `created`.
 ///
-/// `due` has only submissions that [`Row::begin`] lets go now and whose own wait is over. One that cannot go would hold up
-/// its account and all others.
+/// `due` has only submissions that [`Row::begin`] lets go now and whose own [`Wait`] and backoff are over, which `begin`
+/// does not check. One that cannot go would hold up its account and all others.
 pub fn next(due: impl IntoIterator<Item = Due>, last: Option<AccountId>) -> Option<Due> {
     due.into_iter().min_by_key(|due| {
         let had_its_turn = Some(due.account) <= last;

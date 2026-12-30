@@ -23,6 +23,8 @@ enum Broken {
     StoreUnnoticed,
     /// The vault forgets that an unknown row may not ask any more.
     RowForgets,
+    /// The edge refuses the bytes, and takes the same bytes when they come again.
+    VerdictChanges,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Hash)]
@@ -48,6 +50,10 @@ struct Journal {
 }
 
 #[derive(Clone, PartialEq, Eq, Hash)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each is one independent fact of the model"
+)]
 struct World {
     row: Row,
     store: Store,
@@ -64,6 +70,8 @@ struct World {
     /// A `Submit` was answered `Send`.
     body: bool,
     edge_has_key: bool,
+    /// Whether the edge takes these bytes, once it has said so.
+    verdict: Option<bool>,
     time: usize,
     copies: u8,
     /// The edge stopped between a server's answer and its sync.
@@ -95,6 +103,7 @@ impl World {
             journal: None,
             body: false,
             edge_has_key: true,
+            verdict: None,
             time: 0,
             copies: 0,
             stops: 0,
@@ -244,9 +253,22 @@ impl World {
             ToEdge::Pieces if !self.body => steps.push(next),
             ToEdge::Pieces => {
                 let next = next.with(|next| next.body = false);
-                steps.push(next.with(|next| next.say(Status::Refused)));
-                if self.edge_has_key {
+                let may_say = |verdict: bool| {
+                    self.verdict != Some(!verdict) || broken == Broken::VerdictChanges
+                };
+                if !self.edge_has_key {
+                    steps.push(next.with(|next| next.say(Status::Refused)));
+                    return;
+                }
+                if may_say(false) {
                     steps.push(next.with(|next| {
+                        next.verdict = Some(false);
+                        next.say(Status::Refused);
+                    }));
+                }
+                if may_say(true) {
+                    steps.push(next.with(|next| {
+                        next.verdict = Some(true);
                         next.number += 1;
                         next.journal = Some(Journal {
                             number: next.number,
@@ -287,8 +309,14 @@ impl World {
         if !journal.done && self.edge_may_write() {
             steps.push(self.with(|next| next.say(end)));
         }
-        if (journal.done && !self.edge_has_key) || broken == Broken::EdgeForgets {
+        if journal.done && !self.edge_has_key {
             steps.push(self.with(|next| next.journal = None));
+        }
+        if broken == Broken::EdgeForgets && self.faults < 2 {
+            steps.push(self.with(|next| {
+                next.journal = None;
+                next.faults += 1;
+            }));
         }
     }
 
@@ -416,14 +444,16 @@ fn with_its_store_every_row_ends_and_no_answer_is_false() {
         ..Found::default()
     };
     assert_eq!(found, expected);
-    // The model of the request, with one frame under way, has 115.
-    assert!(found.states > 115, "{found:?}");
+    // Measured: 4,211. Far fewer mean that the walk does not get everywhere any more.
+    assert!(found.states >= 4_000, "{found:?}");
 }
 
 #[test]
 fn no_answer_is_false_when_the_store_is_lost_or_goes_back() {
     let found = walk(Broken::Nothing, true);
     assert_eq!((found.false_no, found.too_many_copies), (0, 0), "{found:?}");
+    // Measured: 40,755.
+    assert!(found.states >= 40_000, "{found:?}");
     // After a lost store nobody will ever know.
     assert!(found.never_final > 0, "{found:?}");
 }
@@ -436,4 +466,14 @@ fn the_walk_finds_a_broken_rule() {
     assert!(found.false_no > 0, "{found:?}");
     let found = walk(Broken::RowForgets, true);
     assert!(found.false_no > 0, "{found:?}");
+}
+
+/// **A limit of SCR-005, and not of the row** (`plan/status/T25b1.md`, question 1). A status names its submission and not
+/// its `Submit`, so a late `Send` passes for the answer to the repeat. Then two bodies are under way, and the row is
+/// final after the refusal of the first. If a rule closes this, the walk above can let the verdict change.
+#[test]
+fn a_refusal_that_the_edge_takes_back_can_be_false() {
+    let found = walk(Broken::VerdictChanges, false);
+    assert!(found.false_no > 0, "{found:?}");
+    assert_eq!(found.too_many_copies, 0, "{found:?}");
 }

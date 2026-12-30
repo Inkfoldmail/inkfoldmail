@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+#![cfg(unix)]
 //! The test install (card T31a1). What is ignored runs in the `musl` job of CI only, each test by its name in a run of its
 //! own, as root on a machine that is thrown away: it makes and removes `/etc/inkfoldmail`, `/data` and three more.
 //! **Never run the ignored tests on a machine that is kept.** Without the variable of the step they refuse.
@@ -12,12 +13,14 @@ mod tests {
     use std::collections::BTreeMap;
     use std::io::{self, ErrorKind, Read, Write};
     use std::net::TcpStream;
+    use std::ops::Deref;
     use std::os::unix::fs::{MetadataExt, PermissionsExt};
     use std::os::unix::net::{UnixListener, UnixStream};
     use std::os::unix::process::ExitStatusExt;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Output};
-    use std::time::{Duration, SystemTime, UNIX_EPOCH};
+    use std::sync::mpsc;
+    use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
     use std::{env, fs, net, process, thread};
 
     use ed25519_dalek::SigningKey;
@@ -26,13 +29,15 @@ mod tests {
     use inkfold_config::{Error, Program, TEST_MARKER, Verified, installed, load};
     use inkfold_tenancy::system::SystemDb;
     use inkfold_testkit::install::{
-        DATA, Install, Keys, PLACES, PROGRAMS, RUN, THROWAWAY, contains, in_an_install, items,
-        mark, mark_of, pkcs8, signed,
+        DATA, DisposableKeys, Install, LOGS, PLACES, PROGRAMS, RUN, THROWAWAY, contains,
+        in_an_install, items, mark, mark_of, pkcs8, signed,
     };
 
     /// The folder of the programs that the step of CI has built.
     const BUILT: &str = "T31A1_PROGRAMS";
     const LIMIT: Duration = Duration::from_secs(20);
+    /// How the folders of the stand-ins begin, in the system's folder for temporary files.
+    const STAND_INS: &str = "inkfold-stand-ins-";
 
     // ---- Without an install: these run everywhere.
 
@@ -56,7 +61,7 @@ mod tests {
 
     #[test]
     fn the_configuration_has_what_each_program_takes() {
-        let keys = Keys::random().unwrap();
+        let keys = DisposableKeys::random().unwrap();
         let mut id = [0; 16];
         id[12..].copy_from_slice(&[1, 2, 3, 4]);
         let file = keys.configuration(2, id);
@@ -81,10 +86,14 @@ mod tests {
 
     #[test]
     fn two_installs_share_no_key() {
-        let all = |keys: Keys| {
+        let all = |keys: DisposableKeys| {
             [keys.owner, keys.directory, keys.edge_link, keys.vault_link].map(|key| key.to_bytes())
         };
-        let mut seen = [all(Keys::random().unwrap()), all(Keys::random().unwrap())].concat();
+        let mut seen = [
+            all(DisposableKeys::random().unwrap()),
+            all(DisposableKeys::random().unwrap()),
+        ]
+        .concat();
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), 8);
@@ -130,7 +139,7 @@ mod tests {
             marker.as_bytes()
         ));
 
-        let folder = stand_ins("configuration");
+        let folder = StandIns::new("configuration");
         in_an_install(|install| {
             let id = install.id;
             assert_eq!(id[..12], [0; 12]);
@@ -167,13 +176,46 @@ mod tests {
             Ok(())
         })
         .unwrap();
+        drop(folder);
+        nothing_is_left();
+    }
+
+    /// Written from SCR-059 (S1 and S2), SCR-064, SCR-102 and the rulings in `plan/status/T31a1.md`, and not from the code.
+    #[test]
+    #[ignore = "root, on a machine that is thrown away"]
+    fn each_folder_has_the_owner_the_group_and_the_mode_of_the_texts() {
+        in_an_install(|_| {
+            for (path, owner, group, mode) in [
+                ("/etc/inkfoldmail", 0, 0, 0o755),
+                ("/var/lib/inkfoldmail", 0, 0, 0o755),
+                ("/run/inkfoldmail", 0, 0, 0o755),
+                ("/run/inkfoldmail/spool-smtpd", 47_105, 47_101, 0o710),
+                ("/run/inkfoldmail/keyd-smtpd", 47_104, 47_101, 0o710),
+                ("/run/inkfoldmail/keyd-out", 47_104, 47_102, 0o710),
+                ("/run/inkfoldmail/keyd-spool", 47_104, 47_105, 0o710),
+                ("/run/inkfoldmail/auth-core", 47_202, 47_201, 0o710),
+                ("/run/inkfoldmail/vault-health", 47_201, 47_201, 0o710),
+                ("/var/spool/inkfoldmail", 47_105, 47_105, 0o700),
+                ("/data", 47_201, 47_201, 0o711),
+                ("/data/auth", 47_202, 47_202, 0o700),
+                ("/data/accounts", 47_201, 47_201, 0o700),
+                ("/data/snapshots", 47_201, 47_201, 0o700),
+            ] {
+                let found = fs::symlink_metadata(path)?;
+                assert!(found.is_dir(), "{path}");
+                let seen = (found.uid(), found.gid(), found.mode() & 0o7777);
+                assert_eq!(seen, (owner, group, mode), "{path}");
+            }
+            Ok(())
+        })
+        .unwrap();
         nothing_is_left();
     }
 
     #[test]
     #[ignore = "root, on a machine that is thrown away"]
     fn programs_start_in_order_and_answer_and_nothing_is_left() {
-        let folder = stand_ins("serve");
+        let folder = StandIns::new("serve");
         let mut processes = Vec::new();
         in_an_install(|install| {
             let key = pkcs8(&install.keys.vault_link);
@@ -225,13 +267,14 @@ mod tests {
         })
         .unwrap();
         assert!(!processes.iter().any(|process| lives(*process)));
+        drop(folder);
         nothing_is_left();
     }
 
     #[test]
     #[ignore = "root, on a machine that is thrown away"]
     fn a_program_that_is_not_ready_or_ends_alone_is_a_failure() {
-        let folder = stand_ins("configuration");
+        let folder = StandIns::new("configuration");
         in_an_install(|install| {
             install.start(&folder, "edge-gate", &[])?;
             let ended = install.ready("edge-gate", || false, LIMIT).unwrap_err();
@@ -243,7 +286,7 @@ mod tests {
         })
         .unwrap();
 
-        let folder = stand_ins("serve");
+        let folder = StandIns::new("serve");
         in_an_install(|install| {
             install.start(&folder, "edge-gate", &[])?;
             let short = Duration::from_millis(50);
@@ -262,12 +305,15 @@ mod tests {
             assert!(killed.success());
             // Its state is Z as soon as it has ended, and nobody has asked for its end yet.
             let stat = format!("/proc/{process}/stat");
+            let since = Instant::now();
             while !fs::read_to_string(&stat)?.contains(") Z ") {
+                assert!(since.elapsed() < LIMIT, "it does not end");
                 thread::sleep(Duration::from_millis(1));
             }
             Ok(())
         });
         assert!(alone.unwrap_err().to_string().contains("ended alone"));
+        drop(folder);
         nothing_is_left();
     }
 
@@ -289,7 +335,7 @@ mod tests {
     #[test]
     #[ignore = "started by the test above and the one below"]
     fn a_harness_that_panics() {
-        let folder = stand_ins("serve");
+        let folder = StandIns::new("serve");
         in_an_install(|install| {
             install.start(&folder, "edge-gate", &[])?;
             install.ready("edge-gate", || answers("edge-gate"), LIMIT)?;
@@ -332,7 +378,7 @@ mod tests {
     #[test]
     #[ignore = "root, on a machine that is thrown away"]
     fn inv_7_a_planted_text_in_a_log_fails_the_test() {
-        let folder = stand_ins("leak");
+        let folder = StandIns::new("leak");
         let leaked = in_an_install(|install| {
             install.start(&folder, "edge-smtpd", &[])?;
             assert!(install.ended("edge-smtpd", LIMIT)?.success());
@@ -342,7 +388,7 @@ mod tests {
         assert_eq!(why, "INV-7: the postmaster is in the log of edge-smtpd");
 
         // One that the test plants itself. The stand-in writes this line in every install.
-        let folder = stand_ins("serve");
+        let folder = StandIns::new("serve");
         let leaked = in_an_install(|install| {
             assert!(install.plant("nothing", b"").is_err());
             install.plant("the subject", b"stand-in, process")?;
@@ -351,6 +397,7 @@ mod tests {
         });
         let why = leaked.unwrap_err().to_string();
         assert_eq!(why, "INV-7: the subject is in the log of edge-gate");
+        drop(folder);
         nothing_is_left();
     }
 
@@ -358,7 +405,7 @@ mod tests {
     #[test]
     #[ignore = "root, on a machine that is thrown away"]
     fn the_databases_are_made_and_opened_by_their_owners() {
-        let folder = stand_ins("databases");
+        let folder = StandIns::new("databases");
         in_an_install(|install| {
             for name in ["vault-auth", "vault-core"] {
                 install.start(&folder, name, &[])?;
@@ -374,6 +421,7 @@ mod tests {
             Ok(())
         })
         .unwrap();
+        drop(folder);
         nothing_is_left();
     }
 
@@ -399,23 +447,44 @@ mod tests {
 
     // ---- The stand-ins.
 
-    /// A folder with a program for each name. Each is this test program again, and does what `role` says.
-    fn stand_ins(role: &str) -> PathBuf {
-        let folder = env::temp_dir().join(format!("t31a1-{role}"));
-        fs::create_dir_all(&folder).unwrap();
-        let exe = env::current_exe().unwrap();
-        for (name, _) in PROGRAMS {
-            let path = folder.join(name);
-            // The two last words are for `stand_in`: no test has such a name.
-            let text = format!(
-                "#!/bin/sh\nexec {} --ignored --exact tests::stand_in --nocapture {role} {name}\n",
-                exe.display()
-            );
-            fs::write(&path, text).unwrap();
-            fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+    /// A folder with a program for each name. Each is this test program again, and does what `role` says. It goes with
+    /// this value.
+    struct StandIns(PathBuf);
+
+    impl StandIns {
+        fn new(role: &str) -> Self {
+            let name = format!("{STAND_INS}{role}-{}", process::id());
+            let folder = Self(env::temp_dir().join(name));
+            fs::create_dir(&folder.0).unwrap();
+            let exe = env::current_exe().unwrap();
+            for (name, _) in PROGRAMS {
+                let path = folder.join(name);
+                // The two last words are for `stand_in`: no test has such a name.
+                let text = format!(
+                    "#!/bin/sh\nexec {} --ignored --exact tests::stand_in --nocapture {role} {name}\n",
+                    exe.display()
+                );
+                fs::write(&path, text).unwrap();
+                fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).unwrap();
+            }
+            fs::set_permissions(&folder.0, fs::Permissions::from_mode(0o755)).unwrap();
+            folder
         }
-        fs::set_permissions(&folder, fs::Permissions::from_mode(0o755)).unwrap();
-        folder
+    }
+
+    impl Deref for StandIns {
+        type Target = Path;
+
+        fn deref(&self) -> &Path {
+            &self.0
+        }
+    }
+
+    impl Drop for StandIns {
+        fn drop(&mut self) {
+            // `nothing_is_left` sees a folder that stayed.
+            fs::remove_dir_all(&self.0).ok();
+        }
     }
 
     #[test]
@@ -580,8 +649,15 @@ mod tests {
             .collect()
     }
 
-    /// Whether every socket of the stand-in answers.
+    /// Whether every socket of the stand-in answers, and within a second: the harness puts no limit on a question.
     fn answers(name: &str) -> bool {
+        let (say, answer) = mpsc::channel();
+        let name = name.to_owned();
+        thread::spawn(move || say.send(all_answer(&name)).ok());
+        answer.recv_timeout(Duration::from_secs(1)) == Ok(true)
+    }
+
+    fn all_answer(name: &str) -> bool {
         fn greeted(stream: io::Result<impl Read>) -> bool {
             let mut said = Vec::new();
             stream.is_ok_and(|mut stream| stream.read_to_end(&mut said).is_ok()) && said == b"ready"
@@ -645,18 +721,29 @@ mod tests {
         seen
     }
 
+    /// None of the five places, and neither logs nor stand-ins among the temporary files.
     fn nothing_is_left() {
         assert_eq!(touched(), BTreeMap::new());
+        for entry in fs::read_dir(env::temp_dir()).unwrap() {
+            let name = entry.unwrap().file_name();
+            let name = name.to_string_lossy();
+            assert!(
+                !name.starts_with(STAND_INS) && !name.starts_with(LOGS),
+                "{name}"
+            );
+        }
     }
 
     fn lives(process: u32) -> bool {
         Path::new("/proc").join(process.to_string()).exists()
     }
 
-    /// This program again, for one ignored test.
+    /// This program again, for one ignored test, and killed after a minute (`timeout` of coreutils).
     fn again(test: &str) -> Command {
-        let mut command = Command::new(env::current_exe().unwrap());
+        let mut command = Command::new("timeout");
         command
+            .args(["--signal=KILL", "60"])
+            .arg(env::current_exe().unwrap())
             .args(["--ignored", "--exact", "--nocapture"])
             .arg(format!("tests::{test}"));
         command

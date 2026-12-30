@@ -9,6 +9,7 @@
 mod certificate;
 mod clock;
 mod dns;
+#[cfg(unix)]
 pub mod install;
 
 pub use certificate::certificate;

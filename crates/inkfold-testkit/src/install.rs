@@ -13,6 +13,7 @@ use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt, chown};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc;
 use std::time::{Duration, Instant};
 use std::{env, mem, process, thread};
 
@@ -23,6 +24,9 @@ use crate::certificate;
 
 /// The variable that the step of CI sets to `yes` for the test program. No program of the install gets it.
 pub const THROWAWAY: &str = "T31A1_THROWAWAY_MACHINE";
+
+/// How the folder of the logs begins, in the system's folder for temporary files.
+pub const LOGS: &str = "inkfold-install-";
 
 pub const ETC: &str = "/etc/inkfoldmail";
 pub const MARKS: &str = "/var/lib/inkfoldmail";
@@ -71,8 +75,13 @@ const FOLDERS: [(&str, u32, u32, u32); 9] = [
 /// How often a program is asked whether it is ready or has ended.
 const AGAIN: Duration = Duration::from_millis(10);
 
-/// The private keys of an install that its configuration has the public halves of.
-pub struct Keys {
+/// How long a program may take to read its keys, and to be gone after it was killed.
+const AT_MOST: Duration = Duration::from_secs(10);
+
+/// The private keys of an install that its configuration has the public halves of. **They are disposable:** made anew in
+/// each run, in no file, and gone with the test. So they are outside the rule that a secret is wiped (the CTO,
+/// 2026-12-30). A key that is kept for longer than one test has no place here.
+pub struct DisposableKeys {
     /// Signs the configuration.
     pub owner: SigningKey,
     /// Signs the Directory (SCR-088).
@@ -81,9 +90,11 @@ pub struct Keys {
     pub vault_link: SigningKey,
 }
 
-impl Keys {
+impl DisposableKeys {
+    /// New ones, for one test, from the system's random source.
+    ///
     /// # Errors
-    /// When the system's random source cannot be read.
+    /// When that cannot be read.
     pub fn random() -> io::Result<Self> {
         let key = || Ok::<_, io::Error>(SigningKey::from_bytes(&random()?));
         Ok(Self {
@@ -201,7 +212,7 @@ pub fn in_an_install(test: impl FnOnce(&mut Install) -> io::Result<()>) -> io::R
 pub struct Install {
     /// 12 zero bytes, which make it a test install's (SCR-033), and 4 random ones.
     pub id: [u8; 16],
-    pub keys: Keys,
+    pub keys: DisposableKeys,
     made: Made,
     logs: PathBuf,
     running: BTreeMap<&'static str, Child>,
@@ -218,27 +229,17 @@ impl Install {
 
         let mut id = [0; 16];
         id[12..].copy_from_slice(&random::<4>()?);
-        let logs = env::temp_dir().join(format!("inkfold-install-{}", process::id()));
+        let logs = env::temp_dir().join(format!("{LOGS}{}", process::id()));
+        let keys = DisposableKeys::random()?;
         // From here on a failure takes down what was made.
         let mut install = Self {
             id,
-            keys: Keys::random()?,
+            planted: planted(&keys, id),
+            keys,
             made: Made::default(),
             logs,
             running: BTreeMap::new(),
-            planted: vec![("the postmaster", postmaster(id).into_bytes())],
         };
-        let keys = &install.keys;
-        for (what, key) in [
-            ("the owner's key", &keys.owner),
-            ("the Directory's key", &keys.directory),
-            ("the edge's key of the link", &keys.edge_link),
-            ("the vault's key of the link", &keys.vault_link),
-        ] {
-            install.planted.push((what, key.as_bytes().to_vec()));
-            install.planted.push((what, hex(key.as_bytes()).into()));
-        }
-
         install.made.folder(&install.logs, 0, 0, 0o700)?;
         for (place, owner, mode) in [
             (ETC, 0, 0o755),
@@ -298,7 +299,7 @@ impl Install {
     /// which is then closed. Gives the id of the process.
     ///
     /// # Errors
-    /// When it does not start, runs already, or takes no keys though it has not ended.
+    /// When it does not start, runs already, or does not read its keys within 10 seconds.
     pub fn start(&mut self, folder: &Path, name: &str, keys: &[Vec<u8>]) -> io::Result<u32> {
         let (name, user) = find(name)?;
         if self.running.contains_key(name) {
@@ -324,10 +325,8 @@ impl Install {
         let process = child.id();
         // Before anything else can fail, so that it is ended.
         self.running.insert(name, child);
-        match stdin.map_or(Ok(()), |mut stdin| stdin.write_all(&input)) {
-            // It refused before it read its keys. Its end says so.
-            Err(error) if error.kind() == ErrorKind::BrokenPipe => {}
-            written => written?,
+        if let Some(stdin) = stdin {
+            give(name, stdin, input, AT_MOST)?;
         }
         Ok(process)
     }
@@ -358,6 +357,9 @@ impl Install {
     }
 
     /// Asks again and again until `answers` says yes: its socket answers.
+    ///
+    /// `limit` is looked at between two questions, so **`answers` needs a limit of its own:** a program may take a
+    /// connection and say nothing.
     ///
     /// # Errors
     /// When the program ends first, or `limit` is over.
@@ -401,7 +403,7 @@ impl Install {
     /// # Errors
     /// When it does not run or cannot be ended.
     pub fn kill(&mut self, name: &str) -> io::Result<ExitStatus> {
-        let status = end(self.child(name)?)?;
+        let status = end(name, self.child(name)?)?;
         self.running.remove(name);
         Ok(status)
     }
@@ -431,8 +433,8 @@ impl Install {
 
     /// The first failure is the answer, and every step is done whatever failed before it.
     fn take_down(&mut self, mut result: io::Result<()>) -> io::Result<()> {
-        for child in mem::take(&mut self.running).values_mut() {
-            result = result.and(end(child).map(drop));
+        for (name, child) in &mut mem::take(&mut self.running) {
+            result = result.and(end(name, child).map(drop));
         }
         if result.is_ok() {
             result = self.searched();
@@ -573,10 +575,57 @@ fn again(name: &str, since: Instant, limit: Duration) -> io::Result<()> {
     Ok(())
 }
 
-/// By its process id. One that has ended already gives how it did.
-fn end(child: &mut Child) -> io::Result<ExitStatus> {
+/// By its process id, and no process that it started itself. One that has ended already gives how it did.
+fn end(name: &str, child: &mut Child) -> io::Result<ExitStatus> {
     child.kill()?;
-    child.wait()
+    let since = Instant::now();
+    loop {
+        if let Some(status) = child.try_wait()? {
+            return Ok(status);
+        }
+        again(name, since, AT_MOST)?;
+    }
+}
+
+/// Writes `input` and closes it. In a thread, because a program that does not read holds up whoever writes more than the
+/// pipe has room for. Over the limit the thread stays, until the program is ended.
+fn give(
+    name: &str,
+    mut stdin: impl Write + Send + 'static,
+    input: Vec<u8>,
+    limit: Duration,
+) -> io::Result<()> {
+    let (done, written) = mpsc::channel();
+    thread::spawn(move || {
+        let result = stdin.write_all(&input);
+        drop(stdin);
+        // Nobody listens any more when the time was over.
+        done.send(result).ok();
+    });
+    match written.recv_timeout(limit) {
+        // It refused before it read its keys. Its end says so.
+        Ok(Err(error)) if error.kind() == ErrorKind::BrokenPipe => Ok(()),
+        Ok(result) => result,
+        Err(_) => {
+            let why = format!("{name} did not read its keys in {limit:?}");
+            Err(io::Error::new(ErrorKind::TimedOut, why))
+        }
+    }
+}
+
+/// What no log of an install may have: what it is, and its bytes.
+fn planted(keys: &DisposableKeys, install_id: [u8; 16]) -> Vec<(&'static str, Vec<u8>)> {
+    let mut all = vec![("the postmaster", postmaster(install_id).into_bytes())];
+    for (what, key) in [
+        ("the owner's key", &keys.owner),
+        ("the Directory's key", &keys.directory),
+        ("the edge's key of the link", &keys.edge_link),
+        ("the vault's key of the link", &keys.vault_link),
+    ] {
+        all.push((what, key.as_bytes().to_vec()));
+        all.push((what, hex(key.as_bytes()).into()));
+    }
+    all
 }
 
 /// The name before the `@`. Each install has its own, so a log that has it had it from the configuration.
@@ -659,5 +708,150 @@ mod tests {
         assert_eq!(fs::read(old.join("mail")).unwrap(), b"kept");
         assert!(link.is_symlink());
         fs::remove_dir_all(own).unwrap();
+    }
+
+    // ---- The way down, without root: an install made by hand over a folder of the test, with other programs in it.
+
+    fn by_hand(name: &str) -> (Install, PathBuf) {
+        let own = own_folder(name);
+        let me = fs::metadata(&own).unwrap();
+        let keys = DisposableKeys::random().unwrap();
+        let mut install = Install {
+            id: [0; 16],
+            planted: planted(&keys, [0; 16]),
+            keys,
+            made: Made::default(),
+            logs: own.join("logs"),
+            running: BTreeMap::new(),
+        };
+        let logs = install.logs.clone();
+        install
+            .made
+            .folder(&logs, me.uid(), me.gid(), 0o700)
+            .unwrap();
+        (install, own)
+    }
+
+    fn runs(install: &mut Install, name: &'static str, command: &[&str]) -> u32 {
+        let child = Command::new(command[0])
+            .args(&command[1..])
+            .stdin(Stdio::piped())
+            .spawn();
+        let child = child.unwrap();
+        let process = child.id();
+        install.running.insert(name, child);
+        process
+    }
+
+    /// Also true of one that has ended and that nobody has waited for.
+    fn is_there(process: u32) -> bool {
+        let mut ask = Command::new("kill");
+        ask.args(["-0", &process.to_string()]).stderr(Stdio::null());
+        ask.status().unwrap().success()
+    }
+
+    #[test]
+    fn what_is_dropped_ends_its_programs_and_removes_its_folders() {
+        let (mut install, own) = by_hand("dropped");
+        let processes =
+            ["edge-gate", "vault-core"].map(|n| runs(&mut install, n, &["sleep", "60"]));
+        assert!(processes.iter().all(|process| is_there(*process)));
+        drop(install);
+        assert!(!processes.iter().any(|process| is_there(*process)));
+        // Empty, or this fails.
+        fs::remove_dir(own).unwrap();
+    }
+
+    #[test]
+    fn an_install_that_is_taken_down_ends_its_programs_and_keeps_the_first_failure() {
+        let (mut install, own) = by_hand("down");
+        let process = runs(&mut install, "edge-gate", &["sleep", "60"]);
+        install.take_down(Ok(())).unwrap();
+        assert!(!is_there(process));
+        fs::remove_dir(own).unwrap();
+
+        let (mut install, own) = by_hand("failed");
+        let process = runs(&mut install, "edge-gate", &["sleep", "60"]);
+        let result = install.take_down(Err(io::Error::other("the first")));
+        assert_eq!(result.unwrap_err().to_string(), "the first");
+        assert!(!is_there(process));
+        fs::remove_dir(own).unwrap();
+    }
+
+    #[test]
+    fn a_program_that_is_killed_is_gone_and_gives_how_it_ended() {
+        use std::os::unix::process::ExitStatusExt;
+        let (mut install, own) = by_hand("killed");
+        let process = runs(&mut install, "edge-gate", &["sleep", "60"]);
+        assert_eq!(install.kill("edge-gate").unwrap().signal(), Some(9));
+        assert!(!is_there(process));
+        assert!(install.kill("edge-gate").is_err());
+        drop(install);
+        fs::remove_dir(own).unwrap();
+    }
+
+    #[test]
+    fn no_wait_goes_on_after_its_limit() {
+        let (mut install, own) = by_hand("limits");
+        runs(&mut install, "edge-gate", &["sleep", "60"]);
+        let limit = Duration::from_millis(50);
+        let since = Instant::now();
+        let late = [
+            install.ready("edge-gate", || false, limit),
+            install.ended("edge-gate", limit).map(drop),
+            // More than a pipe has room for. `sleep` reads nothing.
+            give(
+                "edge-gate",
+                install.child("edge-gate").unwrap().stdin.take().unwrap(),
+                vec![0; 1 << 20],
+                limit,
+            ),
+        ];
+        assert!(since.elapsed() < Duration::from_secs(3));
+        for result in late {
+            assert_eq!(result.unwrap_err().kind(), ErrorKind::TimedOut);
+        }
+        drop(install);
+        fs::remove_dir(own).unwrap();
+    }
+
+    #[test]
+    fn a_program_that_ends_alone_is_noticed_and_need_not_have_read_its_keys() {
+        let (mut install, own) = by_hand("alone");
+        runs(&mut install, "edge-gate", &["true"]);
+        let child = install.child("edge-gate").unwrap();
+        let stdin = child.stdin.take().unwrap();
+        // The status is kept, so the harness still finds it.
+        child.wait().unwrap();
+        give("edge-gate", stdin, vec![0; 1 << 20], AT_MOST).unwrap();
+        let ended = install.ready("edge-gate", || true, AT_MOST).unwrap_err();
+        assert!(ended.to_string().contains("ended and was not ready"));
+        let alone = install.all_still_run().unwrap_err();
+        assert!(alone.to_string().contains("ended alone"));
+        drop(install);
+        fs::remove_dir(own).unwrap();
+    }
+
+    #[test]
+    fn inv_7_each_key_is_found_in_a_log_raw_and_in_hex() {
+        let (install, own) = by_hand("searched");
+        let log = install.logs.join("edge-keyd");
+        fs::write(&log, "a line\n").unwrap();
+        install.searched().unwrap();
+        let keys = &install.keys;
+        for (what, key) in [
+            ("the owner's key", &keys.owner),
+            ("the Directory's key", &keys.directory),
+            ("the edge's key of the link", &keys.edge_link),
+            ("the vault's key of the link", &keys.vault_link),
+        ] {
+            for leaked in [key.to_bytes().to_vec(), hex(key.as_bytes()).into_bytes()] {
+                fs::write(&log, [b"a line ", &leaked[..], b"\n"].concat()).unwrap();
+                let why = install.searched().unwrap_err().to_string();
+                assert_eq!(why, format!("INV-7: {what} is in the log of edge-keyd"));
+            }
+        }
+        drop(install);
+        fs::remove_dir(own).unwrap();
     }
 }

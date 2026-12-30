@@ -276,6 +276,7 @@ jobs:
           install --mode 0755 "target/$MUSL_TARGET/test-install/edge-public" /tmp/t31a1-programs/
           for test in without_the_variable_or_on_a_used_machine_nothing_is_touched \
             inv_8_each_program_takes_the_right_files_and_refuses_the_five_others \
+            each_folder_has_the_owner_the_group_and_the_mode_of_the_texts \
             programs_start_in_order_and_answer_and_nothing_is_left \
             a_program_that_is_not_ready_or_ends_alone_is_a_failure \
             a_test_that_panics_ends_its_programs_and_shows_their_logs \

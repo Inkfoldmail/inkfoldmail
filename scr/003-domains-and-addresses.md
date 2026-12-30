@@ -12,7 +12,7 @@
 
 *Read* is in a file. *Run* was tried in SQLite (3.54.0, and 3.50.4 for the index and the ending of an account) with a throwaway script. *Worked out* is a step of logic, *judgment* an opinion.
 
-**The number.** `scr/README.md` reserved 003 for B5.1, the receive path. Later requests also left to it how a domain and an address are made. This file has part a, for the second, and part b, who may send from which address (**proposed**; it stands before the appendix); the receive path is a later part (appendix). Part a also takes `Domain/set` over from SCR-009, not written.
+**The number.** `scr/README.md` reserved 003 for B5.1, the receive path. Later requests also left to it how a domain and an address are made. This file is part a, for the second; the receive path is a later part (appendix). Part a also takes `Domain/set` over from SCR-009, not written.
 
 ## Summary
 
@@ -352,7 +352,7 @@ No Rust was built or run. The SQL ran in the system's `sqlite3` tool and in Pyth
 
 - Status: **proposed**, 2026-12-30. Nothing in part b is in force. For building with disposable test keys and for test installs only, once accepted. Not reviewed by a cryptographer. `spec/SPEC.md`, the contracts, the other requests and the cards are not edited here
 - Author: drafted for the CTO by an agent (Opus 5.6)
-- Spec sections changed: B5.4 ("Submission", "Delivery"), B5.1 ("Directory"), B2.3 (one row), B3.1 (rows `edge-spool` and `edge-out`)
+- Spec sections changed: B5.4 ("Submission", "Delivery"), B5.3 ("Semantics"), B5.1 ("Directory"), B2.3 (one row), B3.1 (rows `edge-spool` and `edge-out`)
 - Accepted requests changed: SCR-005 (sections 2, 4, 5 and 7), SCR-088 (decision 7), SCR-033 (who reads two fields), SCR-075 (decision 4, two views)
 - Protected parts touched (B0.9): the EVP semantics (B5.3), in the order of two frames; no byte of a frame changes. INV-2 is read more widely (question 2 for the CEO). No invariant's words change
 - Human review needed: the CTO; the CEO for the two questions at the end. No cryptography is chosen: the keyed hash and the signature are SCR-088's
@@ -402,7 +402,7 @@ A member may send from an address if, and only if, the Directory gives that exac
 | **(a) The row is the right (recommended, high)** | A row has an HMAC and an account and nothing else, so the edge cannot know "may receive, may not send" (B7). A taken-over vault can move a row to another account ("What an attacker can do") |
 | (b) Primary addresses only | The edge cannot tell a primary address from an alias: SCR-088 left `kind` out. It needs new signed bytes, for nothing that exists |
 | (c) Any address in an active domain | Any member sends as any other. That is finding AF-05 |
-| (d) Grants signed by a device or an owner (ADR-013, ADR-018, both proposed) | The strongest: it holds against a taken-over vault. It needs bytes, holder records, and the CEO's open answers (WA-10, WB-09). **Owed before real mail, as SCR-088 has it (`088:183`);** not needed for a test install |
+| (d) Grants signed by a device or an owner (ADR-013, ADR-018, both proposed) | The strongest: it holds against a taken-over vault. It needs bytes, holder records, and answers that are open with the CEO (WA-10 and WB-09, in `a18`, "Open in this record"). **Owed before real mail, as SCR-088 has it (`088:183`);** not needed for a test install |
 
 **How this meets "explicit permission".** Today every address is a primary one, and only an invite or `init` makes it. *The reading:* that invite, with the address in it, is the permission. It is a reading of the CEO's words, so it is question 1.
 
@@ -414,7 +414,8 @@ A member may send from an address if, and only if, the Directory gives that exac
 - *Narrower than ADR-018 (proposed),* which asks for the right to each of the two and not that they are equal. *Alternative:* that. It allows bounces to go to another own address, which nobody has asked for. *Judgment*, medium-high.
 - *Why no empty one.* `MAIL FROM:<>` is for notices of the install itself, which `edge-out` makes and which do not come as a submission. *Cost:* no read receipts and no automatic answers from a member's app in the correct form.
 - **One reader for `From`.** T24a's reader takes the domain for DKIM from `From`. The check uses the two halves that the *same* reading gives. With two readers a message could be checked as one address and signed for another. It gives a domain only today; T24e lets it give the local part too.
-- **A local part in quotes is refused.** T24a accepts one. `normal_form` takes only `atext` and dots, so the quotes themselves make it unknown (*read*). Nothing is unquoted. No address of the install needs quotes.
+- **The envelope sender** is a byte string in the opened message; its place there is SCR-004's. It is `local@domain`, split at its last `@`, without angle brackets, comments or white space; anything else cannot be read. Nothing is unquoted there either.
+- **A local part in quotes is refused, in both.** T24a accepts one. `normal_form` takes only `atext` and dots, so the quotes themselves make it unknown (*read*). The comment on `find` expects halves "without quotes and comments", as the parser for `RCPT` gives them; this caller hands them over as they stand, and the card says so. No address of the install needs quotes.
 
 ### B3. Names and other fields
 
@@ -466,11 +467,13 @@ A member may send from an address if, and only if, the Directory gives that exac
 **The order.** Without these two rules a new address could be refused for good, and a stopped one used, only because a message overtook the Directory:
 
 1. **The vault** writes no `Submit` on a link before it has written a Directory on that link, and none while a change of the addresses still waits for its Directory.
-2. **`edge-spool`** passes no `Submit` on while a Directory that came before it is neither stored in both folders nor refused. It reads nothing more from the link for that time, as it does already for a slow `edge-out` (`005:78`).
+2. **`edge-spool`** passes no `Submit` on while a Directory that came before it is neither stored in both folders nor refused. It reads nothing more from the link for that time, as it does already for a slow `edge-out` (`005:78`). **If the newest Directory of this link was refused, or could not be written to both folders, it answers each new `Submit` itself with `Later`, 600 s,** until one is stored. It answers `Later` itself already while no `edge-out` is connected (`005:81`).
 
 *Cost:* a vault that may issue no Directory sends no mail: after a restore, until an owner has confirmed the addresses (`078:113`), or while its clock stands behind the last version. That is the directive's rule: "Suspend new user submissions, device enrollment and route changes when current authority cannot be established." (`dir:25`).
 
-*What stays open:* if the edge **refuses** the new Directory (a clock that is wrong by more than 5 minutes), it goes on with the old one, and an alert is raised at the edge. A stopped address can then send for up to 16 days, the life of a Directory.
+*Why `Later` after a refused Directory* (for example, a vault whose clock is more than 5 minutes ahead). The edge then knows that what it holds is not the newest. With the old one the first message of a new member would be refused for good, for a fault of the install, and a stopped address could go on sending. *Cost:* nobody sends new mail until the fault is repaired; the alert at the edge is the only sign (`088:112`). Incoming mail goes on with the old one.
+
+*What stays open:* messages that the edge accepted before are tried with the old Directory, so one from an address that was stopped meanwhile can still go out, within the 5 days of its queue. And a vault that sends no new Directory at all is not noticed on a link that stays up: the old one holds until it expires, up to 16 days.
 
 ### B6. What the edge answers, and what happens to a message that waits
 
@@ -511,7 +514,7 @@ A member may send from an address if, and only if, the Directory gives that exac
 
 No program can make an alias: `create` waits (`T47:85`), and part a makes primary addresses only. So "the row is the right" and "explicit permission for each address" give the same result today, and part b asks for no new signed bytes.
 
-> **The first request that lets anybody make an address of another kind also brings the permission to send, on the vault and in what the edge reads, in the same release.** Until then no such door is built. The caller must say yes or no for each address; there is no default. A stopped alias neither receives nor sends. An address that another account once held may receive and not send (H32), until grants exist.
+> **The first request that lets anybody make an address of another kind also brings the permission to send, on the vault and in what the edge reads, in the same release.** Until then no such door is built. The caller must say yes or no for each address; there is no default. A stopped alias neither receives nor sends. An address that another account once held may receive and not send, until grants exist (H32, a decision of the CTO in `adr/000-decisions.md`; ADR-018, point 4, proposed).
 
 | Option for the permission | What it costs |
 |---|---|
@@ -528,7 +531,7 @@ No program can make an alias: `create` waits (`T47:85`), and part a makes primar
 | A member, with a changed app | Sends as themselves only | Any display name; any `Reply-To` |
 | An owner or administrator, by the server's calls | Not as another member. An invite makes a **new** address, never one that an active account had | An owner can make a new address that looks like another |
 | A taken-over vault | Not alone: it has no device's key | With the help of one member's device it moves another's row to that account and sends as them. Grants close this: **owed before real mail** (`088:183`) |
-| A taken-over `edge-spool` | Cannot forge a Directory; can put back an older one | A stopped address sends again, for up to 16 days |
+| A taken-over `edge-spool` | Cannot forge a Directory; can put back an older one, or hold a new one back | A stopped address sends again, for up to 16 days |
 | A taken-over `edge-out` | **Nothing here holds it** | Any message under any domain, as SCR-057 says (`057:41`). New: it can test guessed addresses, and learns which belong together |
 | A reader of the edge's disk | Learns nothing more: the same file lies there already | |
 
@@ -556,7 +559,7 @@ The rule of `CLAUDE.md` on `system.db`: nothing here writes it. No sixth case.
 
 **B5.3, "Semantics", added:**
 
-> - the vault sends no `Submit` on a link before a Directory, and none while a change of addresses waits for its Directory. `edge-spool` hands no `Submit` on before it has stored or refused each Directory that came earlier.
+> - the vault sends no `Submit` on a link before a Directory, and none while a change of addresses waits for its Directory. `edge-spool` hands no `Submit` on before it has stored or refused each Directory that came earlier. While the newest one is refused or not stored, it answers `Later`.
 
 **B5.1, "Directory", added:** "`edge-spool` keeps a second copy for `edge-out`, which checks it in the same way."
 
@@ -567,12 +570,12 @@ The rule of `CLAUDE.md` on `system.db`: nothing here writes it. No sixth case.
 Each names the fault that it must notice.
 
 1. **The right.** Two accounts, `anna@example.org` and `ben@example.net`. Anna as herself, with capitals, with a `+tag`: accepted. Refused: Ben's address in the envelope (19); her own envelope and Ben's address in `From` (20); `anna@example.net`; an unknown address; `mailer-daemon` with a row and with a `+tag`; an empty envelope sender. *Faults:* only one of the two is looked up; the row is found and its account is not compared.
-2. **One reader.** For every `From` that is accepted, the domain in the question to `edge-keyd` is that of the row that was found (proptest). A quoted local part, also `"anna"@example.org` and `"ben@example.net"@example.org`: refused. *Fault:* a second reader for `From`.
+2. **One reader.** For every `From` that is accepted, the domain in the question to `edge-keyd` is that of the row that was found (proptest). A quoted local part, also `"anna"@example.org` and `"ben@example.net"@example.org`, in `From` and in the envelope: refused. *Fault:* a second reader for `From`.
 3. **Two own addresses** (rows put in by the test): envelope with one and `From` with the other: 20. *Fault:* each is checked alone.
 4. **Fields.** `Sender`, also equal to `From` and in odd capitals; each `Resent-` field; two `From`; two addresses in one: 20. `Reply-To` with a foreign address and a display name with another member's name and address: accepted.
 5. **No usable Directory:** missing, cut off, wrong signature, another install, expired, more than 5 minutes ahead, no clock: `Later` before any piece is sent; one that expires while the body comes: `Later` and not `Refused`, and nothing is stored. *Fault:* a doubt becomes a refusal or a pass.
 6. **A domain without a `dkim[]` entry:** `Later`, one alert; after the repair and a restart the message goes out.
-7. **Order.** A Directory with a new address and at once a `Submit` from it: accepted, 1,000 times. One that stops an address and at once a `Submit` from it: refused, 1,000 times. The vault with a change that waits: no `Submit` leaves. *Fault:* either rule of B5 left out.
+7. **Order.** A Directory with a new address and at once a `Submit` from it: accepted, 1,000 times. One that stops an address and at once a `Submit` from it: refused, 1,000 times. The vault with a change that waits: no `Submit` leaves. **A Directory that is refused** (vault clock 6 minutes ahead) with a new address in it, then a `Submit` from that address: `Later` and never 19; after the repair it is accepted. The same with a second write that fails. *Fault:* either rule of B5 left out.
 8. **The two files.** `edge-spool` stopped after each step of both writes, then started: both files are equal. The second write fails: an alert, and it is mended by the next one. Folder with another mode, owner or group: `edge-out` does not start. `edge-smtpd` cannot open `routes-out`, and `edge-out` cannot open `routes`.
 9. **Before each attempt.** Three recipients, one has the message, two wait; the address is stopped: no connection is made, the two fail without a code, one bounce, `Undelivered`. The same with an offboarded account. The Directory expires instead: the attempts go on. A suspended account's row stays: they go on. *Fault:* "expired" is taken for "not yours".
 10. **Demonstration 3,** as far as it is possible: an administrator and an owner submit with a member's address, from their own devices: refused.
@@ -582,7 +585,7 @@ Each names the fault that it must notice.
 
 | Text | Effect |
 |---|---|
-| SCR-005, section 2 (`005:77`) | "`edge-spool` checks the form, the order and the size of the pieces, and nothing else." It also holds a `Submit` back behind a Directory |
+| SCR-005, section 2 (`005:77`) | "`edge-spool` checks the form, the order and the size of the pieces, and nothing else." It also holds a `Submit` back behind a Directory, and answers `Later` while the newest one is refused or not stored |
 | SCR-005, section 4 | Line 1 of B6 comes after its line 3; its line 7 gets the content of checks 3 and 4 |
 | SCR-005, section 5 | "No authority" stays; the check before each attempt is added |
 | SCR-005, section 7, the step to `sending` | One more question: has a Directory gone out on this link, and does no change wait? |
@@ -601,7 +604,7 @@ The CTO gives the new ids. **None is released by this text.**
 | Card | What part b gives it | Size (*judgment*) |
 |---|---|---|
 | *New,* in `inkfold-signed` 🔴 | One function beside `find`: from the account, the two addresses in halves and the time it answers "may", "not the envelope sender", "not the author" or "expired". So the normal form stays in one place | S |
-| T15k (outline) | The second folder, its repair, and a `Submit` that waits for a Directory. It waits for T15i too, then | M, as before |
+| T15k (outline) | The second folder, its repair, and rule 2 of the order. It waits for T15i too, then | M, as before |
 | T17d and T25c (outlines) | Rule 1 of the order | S each |
 | T24c | Line 1 of B6, before `Send` | S |
 | T24e (outline) | Lines 1 to 4 with the opened message; the local part from T24a's reader; the lines `allow edge-out inkfold-signed` and `allow edge-out inkfold-config` in `xtask/layers.txt`, if they are not there (the CTO's at G3; no new package) | part of its M |
@@ -617,7 +620,7 @@ The CTO gives the new ids. **None is released by this text.**
 | S2 | Must the envelope sender and `From` be one address? | Yes | medium-high | Somebody needs bounces at another own address |
 | S3 | `Sender` and `Resent-*` refused, `Reply-To` and names free? | Yes | medium-high; `Resent-*` medium | A member needs "redirect" |
 | S4 | A second folder for `edge-out`? | Yes | medium-high | The CEO's answer to question 2; or a lookup key in `edge-keyd` (ADR-013) comes first |
-| S5 | Both rules of the order? | Yes | medium | A `Submit` that waits measurably delays incoming mail |
+| S5 | Both rules of the order, and `Later` while the newest Directory is refused? | Yes | medium | A `Submit` that waits measurably delays incoming mail |
 | S6 | Check again before each attempt? | Yes | medium-high | |
 | S7 | `Later` for a domain without `dkim[]`? | Yes, 3,600 s | medium | The repeated transfer costs too much on a slow home line: then `Refused` |
 | S8 | The permission for aliases with the first alias, and not now? | Yes, as a condition on parts c and d | medium-high | Part c is built at once: then its bytes are settled together with T24e |

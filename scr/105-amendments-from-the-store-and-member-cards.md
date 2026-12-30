@@ -3,7 +3,7 @@
 - Status: **proposed**, 2026-12-30. Nothing here is in force as a text. Each item writes down a ruling that the CTO has made already, as a working reading, while a card was built. Not reviewed by a cryptographer or any other human. `spec/SPEC.md`, the contract files and the accepted requests are not edited here
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent (Opus 5.6)
-- Spec sections changed: B5.5, "Commit protocol", as SCR-038 words it (item B). The others change requests only
+- Spec sections changed: B5.5: "Commit protocol", as SCR-038 words it (item B), and how a member's own change reaches `system.db`, as SCR-072 words it (E). A, C, D and F change the text of requests and no text meant for the spec
 - Accepted requests changed: SCR-038 (decisions 1, 5 and 6, "Proposed text"), SCR-061 (1.5, sections 2 and 6), SCR-070 (decision 11), SCR-072 (change 3), and SCR-064 (decision 3: one more use of code 9)
 - Protected parts touched: **INV-11 and the account-data rule** (A: what one of the four calls may do; the words of both stay). In B0.9: **the commit ordering of B5.5** (B, and the expiry in A) and **the error model of B5.6** (C). So acceptance needs the CTO's read of the whole text and a Fable 5.2 check
 - Human review needed: none beyond the CTO for B to F. **For A the CEO may read his words more narrowly** ("What is the CEO's"). No cryptography is chosen
@@ -34,7 +34,6 @@
 | Place | As it stands | As it should read |
 |---|---|---|
 | `038:347` | "*sweep*: removes leftover blobs of one account;" | "*sweep*: removes leftover blobs of one account, and its uploads that have expired and that no submission names, with their charge; it says whether the account is damaged, and repairs nothing;" |
-| `038:352` | "Outcome codes, and for the sweep counts: never a row, an id or bytes of an account." | "Outcome codes, and for the sweep counts and one yes or no (whether the charge is wrong): never a row, an id or bytes of an account." |
 | `038:358` | "done, with the number of files deleted and of files with a strange name; not migrated; no such account; busy; any other failure" | "done, with the number of files deleted and of files with a strange name; **damaged, with the same two numbers, the number of blobs that a row names and that have no file (`lost`), and whether the charge differs from the sum of what the account holds (`wrong_charge`)**; not migrated; no such account; busy; any other failure" |
 | `038:365` | "*Sweep*: how many leftover and strange files it has. No call gives a row, a body, an envelope or a count of messages." | "*Sweep*: how many leftover and strange files it has, the files of its expired uploads among them; how many named blobs are lost, and whether the charge is wrong. No call gives a row, a body, an envelope or a count of messages; only if every file of an account is gone is `lost` the number of its messages, uploads and open submissions together." |
 | `038:367` | "sweep deletes files" | "sweep deletes files and the rows of expired uploads, and lowers the use by what these were charged" |
@@ -42,7 +41,7 @@
 
 The boundary at `expires` itself and the case of a charge that is too low are readings of the card, accepted by the CTO on the same day (`plan/status/T16c5.md`, "Readings").
 
-**What it reveals, exactly.** Two numbers in *done*, four values in *damaged*, to whoever holds `SweepAccount`; only `vault-core` makes it. No code reaches a member (`038:361`). The last half-sentence for `038:365` is *worked out*: `lost` counts named blobs, so in that one case it is a total.
+**What it reveals, exactly.** Two numbers in *done*, three numbers and one yes or no in *damaged*, to whoever holds `SweepAccount`; only `vault-core` makes it. `038:352` ("Outcome codes, and for the sweep counts: never a row, an id or bytes of an account.") stays as it is: the ruling counts `wrong_charge` as part of the outcome. No code reaches a member (`038:361`). The last half-sentence for `038:365` is *worked out*: `lost` counts named blobs, so in that one case it is a total.
 
 **What it destroys, exactly.**
 - Rows of `upload` with `expires` at or before the `now` that the caller gives, all of one account in one transaction, and their charge in `used_bytes`.
@@ -55,7 +54,7 @@ The boundary at `expires` itself and the case of a charge that is too low are re
 - **Whoever sets `now` decides what has expired.** A clock far ahead takes every unsent upload of the account at once. The documentation of the call says that `now` must be the real clock; nothing checks it.
 - Each sweep holds the id of every named blob in memory and opens every named file. Only the quota bounds that. **Not measured on a large account** (T30).
 
-**Code and tests** (pull request 213): `crates/inkfold-store/src/database/sweep.rs` and `upload.rs` (`drop_expired`, `any_expired`). In `database/tests/insert/submission.rs`: `an_expired_upload_loses_its_row_its_charge_and_its_file`, `an_upload_that_expires_right_now_is_taken_away`, `an_upload_that_is_sent_meanwhile_is_not_taken_away`, `a_charge_that_is_too_low_stops_no_sweep`, `a_failed_end_of_an_upload_deletes_nothing`, `a_sweep_tells_of_lost_files_and_a_wrong_charge`. The results of each call and their number are pinned in `doors.rs` beside it. **On `main` the sweep still asks `email` only.**
+**Code and tests** (pull request 213): `crates/inkfold-store/src/database/sweep.rs` and `upload.rs` (`drop_expired`, `any_expired`). In `database/tests/insert/submission.rs`: `an_expired_upload_loses_its_row_its_charge_and_its_file`, `an_upload_that_expires_right_now_is_taken_away`, `an_upload_that_is_sent_meanwhile_is_not_taken_away`, `a_charge_that_is_too_low_stops_no_sweep`, `a_failed_end_of_an_upload_deletes_nothing`, `a_sweep_tells_of_lost_files_and_a_wrong_charge`. `inv_11_each_call_for_a_leaves_b_byte_for_byte` in `doors.rs` beside it pins the six results. **On `main` the sweep still asks `email` only.**
 
 **Contract file:** no change.
 
@@ -78,7 +77,7 @@ After the sentence of `038:545`:
 > For an upload of a member the store then settles the account, asks whether a row names the blob, and deletes it if none does; if it cannot settle, the blob stays.
 
 - *Wider than the words of the ruling:* the code asks after **every** such refusal and not only after a failed rollback, because it cannot tell them apart. That is a reading of the card, accepted by the CTO on the same day ("After a refused or failed upload the store asks before it deletes the file").
-- *Why it is safe* (the review of pull request 213): it does what the sweep would do later, in the same order. The checkpoint comes before the question, so the answer cannot come from a row that a crash takes back or brings back.
+- *Why it is safe* (the review of pull request 213): it does what the sweep would do later, in the same order. The checkpoint comes before the question, so the answer cannot rest on a row that a crash takes back or brings back (*worked out*).
 - *Costs:* one more write transaction for each refused upload, and a checkpoint if the account is not settled. Two kinds of write now treat the file differently.
 
 **Code and tests** (pull request 213): `add_upload` in `crates/inkfold-store/src/database/upload.rs`, `drop_unnamed` in `sweep.rs`. `a_failed_rollback_keeps_the_file_of_an_upload` has both halves: the file stays while the account cannot be settled, and otherwise the checkpoint comes before the deletion. `an_upload_after_a_failed_commit_settles_first`; `an_upload_that_is_refused_leaves_nothing`. For a delivery, on `main` and unchanged: `a_failed_rollback_keeps_the_blob_and_the_next_call_settles`.
@@ -123,7 +122,7 @@ After the sentence of `038:545`:
 
 **Ruled on 2026-12-30** (`plan/status/T16c5.md` in pull request 213): "`upload.expires`, `submission.hold_until` and `submission.created` are whole seconds since 1970-01-01 00:00 UTC."
 
-**As it stands** (`038:114`): "`upload.expires`, `submission.hold_until`, `submission.updated`, `device.created`, `push_outbox.created` | whole seconds since 1970-01-01 00:00 UTC". **So two of the three have their unit already.** `submission.created` came later, with SCR-061, section 6, and no accepted text was found that gives its unit.
+**As it stands** (`038:114`): "`upload.expires`, `submission.hold_until`, `submission.updated`, `device.created`, `push_outbox.created` | whole seconds since 1970-01-01 00:00 UTC". **So two of the three have their unit already.** `submission.created` came later, with SCR-061, section 6, and no accepted text was found that names its unit and its start. SCR-005 implies seconds: "21 days (1,814,400 s) have passed since `created`" (`005:256`).
 
 **As it should read:**
 - `038:114`: "`upload.expires`, `submission.hold_until`, **`submission.created`**, `submission.updated`, `device.created`, `push_outbox.created`", with the same unit.
@@ -143,8 +142,9 @@ After the sentence of `038:545`:
 
 **As it should read,** added at the end of the paragraph of `072:74`:
 
-> Ordering a kill takes no function `answer`: its caller has written the answer before it orders (change 2, "The alias", steps 1 and 2). It is the second exception to that rule, beside the limit. One call revokes at most 16 devices. More ids are refused before anything is read, and nothing changes.
+> A revocation takes a function `answer`, which gets the outcomes before the commit; if it fails, nothing is changed. Ordering a kill takes none: its caller has written the answer before it orders (change 2, "The alias", steps 1 and 2). One call revokes at most 16 devices. More ids are refused before anything is read, and nothing changes.
 
+- *In the words of the card* (`T32.md:321`) `order_kill` is a second exception, beside the limit. That line is under "Effects elsewhere".
 - *Why 16:* `Device/revoke` has "`ids` (1 to 16)" (`061:493`), and the reader of the wire refuses more first. This is the wall behind it. **No ids at all is not refused here;** only the wire has the 1.
 - *Cost:* if the caller of `order_kill` has not written its answer first, nothing in the call notices.
 
@@ -192,7 +192,7 @@ The rest of `070:181`, on the lengths, stays. **The table of the frames stays** 
 
 **Item A rests on a reading of his words.**
 
-- *His words.* `CLAUDE.md` gives the exception as his decision ("yes allow the INV-11 exception for the four store calls", 2026-12-29) and names this call "sweep leftover blobs"; the decisions log (`docs/company/decisions.md:95`) says "sweep leftover files".
+- **The words of `CLAUDE.md` for this exception are the CEO's: "sweep leftover blobs".** The file gives them as his decision of 2026-12-29. The sentence quoted from him is "yes allow the INV-11 exception for the four store calls", his answer to a question that named the four; the decisions log (`docs/company/decisions.md:95`) has "sweep leftover files".
 - **The CTO's reading, not the CEO's words:** an upload that has expired and that nothing names is a leftover, its row and charge go with it, and saying that an account is damaged belongs to sweeping it.
 - *What he was told:* `plan/status/T16c5.md` in pull request 213 says "told to the CEO". No answer of his and no row in the decisions log was found.
 - `CLAUDE.md` and INV-11 are not edited here, and their words are not widened.
@@ -229,5 +229,5 @@ None of these files is changed here.
 
 - No test, build or measurement was run. The names of tests and what they hold were read; what the reviews measured is theirs.
 - Pull request 213 was read in `sweep.rs`, `upload.rs`, parts of `doors.rs` and of the tests, and its review; the rest of it was not.
-- SCR-005, 060, 064, 071, 096 and 103 were read in the parts that touch these items. That no accepted text gives the unit of `submission.created` rests on a search of SCR-005, 038, 061 and 096.
+- SCR-005, 060, 064, 071, 096 and 103 were read in the parts that touch these items. That no accepted text names the unit of `submission.created` rests on a search of SCR-005, 038, 061 and 096.
 - Whether the CEO has answered on item A: only the repository and pull request 213 were looked at.

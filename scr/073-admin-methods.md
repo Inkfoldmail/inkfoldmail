@@ -75,6 +75,7 @@ There is **no member for the storage used**, for device ids, for aliases or for 
   - Set errors, in order: `notFound` → `forbidden` (reach; an administrator who grants `admin` or `owner`) → `invalidProperties` `["state"]` (only `active` ↔ `suspended`) → `invalidProperties` `["role"]` (the account is `invited`, `offboarding` or `deleted`) → `invalidProperties` `["quotaBytes"]` (the same three states, since an invited account may have no mailbox yet and gets its limit with the invitation; or the mailbox holds more than that).
   - `updated` with `null` for a limit means that the order is taken. If the account's database was busy, `quotaPending` shows it and the vault goes on trying. The call tries each limit once and stops trying after 10 s (*judgment*).
   - `role` and `state` of a whole call are one transaction in `system.db`, with their audit entries.
+  - Ruled by the CTO, 2026-12-30, corrected the same day: if a later part of the call fails after limits were ordered, the call is the method error (`forbidden` or `serverFail`); the orders stand; one that took effect is in the log, one that waits shows as `quotaPending` and is logged (`quotaChanged`) when it takes effect; whoever may still read the accounts sees it through `Account/get` or the log (after `forbidden` that is usually not the caller, but another owner).
 - **`Device/revoke`**: the shape of SCR-061, section 10. An unknown id, and one outside the caller's reach, are both `notRevoked` `notFound`. **It may take the last device**, unlike a member's own call. The administrator gets the id from the member; no method lists it.
 - **`Account/offboard`**: `accountId`, `ids` (1 to 16 accounts). Answer: `offboarded` (ids), `notOffboarded` (id → set error: `notFound`; `forbidden`; `invalidProperties` `["state"]` unless `active` or `suspended`).
 - **`AuditLog/query`**: `before` (a `seq`, or `null` or absent for the newest), `limit` (1 to 256, optional). Answer: `accountId`, `list`, `hasMore`. An entry has `seq`, `at`, `actor` (account id or `null`), `action` (SCR-072, change 5), `account`, `role`, `quotaBytes`; the last two are `null` unless the action has them. The id of a device is not shown. The entry `reuseRevoked` is given only to the account it is about (SCR-072, change 5).
@@ -90,8 +91,9 @@ There is **no member for the storage used**, for device ids, for aliases or for 
 ["Account/get",{"accountId":"install","ids":null,"properties":["login","role","state","quotaBytes","quotaPending"]},"a1"]
 ```
 ```json
-["Account/get",{"accountId":"install","list":[{"id":"10111213-1415-1617-1819-1a1b1c1d1e1f","login":"b","role":"member","state":"suspended","quotaBytes":10737418240,"quotaPending":null}],"notFound":[]},"a1"]
+["Account/get",{"accountId":"install","list":[{"id":"00010203-0405-0607-0809-0a0b0c0d0e0f","login":"a","role":"owner","state":"active","quotaBytes":10737418240,"quotaPending":null},{"id":"10111213-1415-1617-1819-1a1b1c1d1e1f","login":"b","role":"member","state":"suspended","quotaBytes":10737418240,"quotaPending":null}],"notFound":[]},"a1"]
 ```
+Amended, ruled by the CTO, 2026-12-30: the answer above shows the owner's own account too, as the table of change 2 says.
 ```json
 ["Account/offboard",{"accountId":"install","ids":["10111213-1415-1617-1819-1a1b1c1d1e1f"]},"a2"]
 ```
@@ -102,8 +104,9 @@ There is **no member for the storage used**, for device ids, for aliases or for 
 ["AuditLog/query",{"accountId":"install","before":null,"limit":1},"a3"]
 ```
 ```json
-["AuditLog/query",{"accountId":"install","list":[{"seq":1,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null}],"hasMore":false},"a3"]
+["AuditLog/query",{"accountId":"install","list":[{"seq":3,"at":1798000000,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"accountSuspended","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null}],"hasMore":true},"a3"]
 ```
+Amended, ruled by the CTO, 2026-12-30: the answer above has `seq` 3 and `hasMore` true, since the two invites are logged before the suspension.
 
 ## Change 4: what the two states do
 

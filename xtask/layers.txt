@@ -116,6 +116,8 @@ names inkfold-tenancy InviteScope vault-core
 names inkfold-tenancy Joining vault-core
 # Card T32c5; SCR-070, decision 9: `init` makes the install and its first owner, with the vault stopped.
 names inkfold-tenancy Founding inkfoldmail
+# Card T32c4; SCR-072, change 3: a member stops an own alias and revokes an own device. To make one takes a SystemDb.
+names inkfold-tenancy MemberScope vault-core inkfold-jmap
 # Card T32b1: only the start of vault-core migrates an account database or asks for its version.
 names inkfold-tenancy migrate_account vault-core
 names inkfold-tenancy account_version vault-core
@@ -232,6 +234,8 @@ allow edge-keyd inkfold-evp
 allow edge-keyd aws-lc-rs
 # Card T13b2a: locked memory, no core file (SCR-058).
 allow edge-keyd rustix
+# Card T28b (SCR-075, decision 1): the sandbox.
+allow edge-keyd landlock seccompiler libc
 # Card T13c1: the edge seal (SCR-089, decision 5).
 allow edge-keyd inkfold-signed
 # Card T13e: a second opinion on our signatures.

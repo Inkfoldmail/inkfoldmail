@@ -98,7 +98,8 @@ jobs:
 
   # The static binaries of B1.3: builds `edge-keyd`'s tests for musl, each on its own processor, and runs
   # the TLS handshake in them (card T13a). Then the tests with real UIDs of `edge-keyd` (card T13b2a), of
-  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` in its sandbox (card T28a).
+  # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` (card T28a) and `edge-keyd` (card
+  # T28b) in their sandboxes.
   musl:
     strategy:
       fail-fast: false
@@ -129,7 +130,7 @@ jobs:
         shell: bash
         run: |
           binary=$(cargo test --release --locked --package edge-keyd --target "$MUSL_TARGET" --no-run --message-format=json \
-            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "edge-keyd") | .executable')
           readelf --file-header --program-headers "$binary" | tee headers.txt
           if grep --quiet INTERP headers.txt; then echo "not static"; exit 1; fi
           "$binary" handshake | tee run.txt
@@ -160,6 +161,22 @@ jobs:
               /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
             grep --quiet "^test $test \.\.\. ok\$" root.txt
           done
+
+      # With the program of the first step. Root starts only the full load, whose callers have the UIDs of the edge.
+      - name: Run edge-keyd in its sandbox (card T28b)
+        shell: bash
+        run: |
+          uname --kernel-release
+          binary=$(cargo test --release --locked --package edge-keyd --test one_thread --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == "one_thread") | .executable')
+          "$binary" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          /tmp/edge-keyd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 20 passed; 0 failed; 1 ignored;' sandbox.txt
+          test=sandbox_tests::work::inv_1_a_full_load_is_signed_and_new_memory_is_still_locked
+          sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
+            /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
 
       - name: Run the socket of edge-spool with real UIDs
         shell: bash
@@ -216,6 +233,16 @@ jobs:
           for kib in 8 16 24 32 48 64 128 256 512; do
             if T27C1_STACK_KIB=$kib "$binary" --exact "$test" > /dev/null 2>&1; then echo "enough: $kib KiB"; break; fi
           done
+
+      # The program of the step before.
+      - name: Read the configuration with real owners (card T27c2)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package inkfold-config --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          test=files::tests::inv_8_only_files_of_the_real_owners_are_taken
+          sudo "$binary" --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
 
   # Every program for release, built twice: by two machines, in two folders (card T45a). The programs stay on
   # the machine that built them. Only after a merge (CTO, 2026-12-29): five more jobs for each pull request would

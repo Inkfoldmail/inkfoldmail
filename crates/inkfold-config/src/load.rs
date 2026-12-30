@@ -1,42 +1,30 @@
 //! The check of one configuration file: size, key, mark, signature, and only then the text (SCR-033, "Order of refusals",
-//! rows 5 to 14).
+//! rows 5 to 14). The values of the fields are judged here too, and [`Verified`] says so when it is asked for one (row 15).
 
 use core::fmt;
 
 use inkfold_signed::fields::{self, Value};
 use inkfold_signed::{ed25519, labels};
-use serde::Deserialize;
 use sha2::{Digest, Sha256};
 
-use crate::reader::{Lists, parse};
+use crate::fields::{Access, Client, Dkim, Edge, Fields, LISTS, Link, Public, Schema, Vault};
+use crate::reader::parse;
 
 #[cfg(test)]
 mod tests;
 
 /// The whole file, signature included. One byte of TOML is the least.
-const SIZES: core::ops::RangeInclusive<usize> = ed25519::SIGNATURE_LEN + 1..=65_536;
+const SIZES: core::ops::RangeInclusive<usize> = ed25519::SIGNATURE_LEN + 1..=MAX_LEN;
+pub(crate) const MAX_LEN: usize = 65_536;
 
 /// The version, 8 bytes, and the SHA-256 of the file.
-const MARK_LEN: usize = 40;
-
-/// The one schema. Card T27c2 adds the other fields.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Schema {
-    /// Signed, so that 0 and what is below it are read, and then refused as a version.
-    version: i64,
-    install_id: String,
-}
-
-/// The lists that [`Schema`] has: none yet.
-const LISTS: Lists = Lists {
-    arrays: &[],
-    tables: &[],
-};
+pub(crate) const MARK_LEN: usize = 40;
 
 /// Why a configuration is refused, in the order in which it is looked at. None carries data (INV-7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error {
+    /// A directory or a file is missing, is not of the kind, the owner or the mode that it must be, or cannot be read.
+    Files,
     /// The file has under 65 or over 65,536 bytes.
     Size,
     /// The key has not 32 bytes, is no point, or is one of small order.
@@ -57,11 +45,19 @@ pub enum Error {
     Older,
     /// It is the mark's version, and another file.
     Replaced,
+    /// A value is out of its range, or the program needs a table that is absent.
+    Value,
+    /// The mark could not be raised.
+    MarkWrite,
 }
 
-impl fmt::Display for Error {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
+impl Error {
+    /// What the program prints behind its name before it ends, and nothing else (SCR-033, decision 7): one constant text for each kind.
+    /// `inkfold_obs::refuse` writes it.
+    #[must_use]
+    pub fn line(self) -> &'static str {
+        match self {
+            Self::Files => "a file of the configuration is missing or is not as it must be",
             Self::Size => "the configuration is too short or too long",
             Self::Key => "the key of the configuration is no key",
             Self::Mark => "the mark of the configuration is no mark",
@@ -72,7 +68,15 @@ impl fmt::Display for Error {
             Self::Install => "the configuration is for another install",
             Self::Older => "the configuration is older than the last one",
             Self::Replaced => "the configuration has the version of another one",
-        })
+            Self::Value => "the configuration has a wrong value or lacks a table",
+            Self::MarkWrite => "the mark of the configuration cannot be raised",
+        }
+    }
+}
+
+impl fmt::Display for Error {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.line())
     }
 }
 
@@ -87,6 +91,7 @@ pub struct Verified {
     version: u64,
     install_id: [u8; 16],
     mark: [u8; MARK_LEN],
+    fields: Result<Fields, Error>,
 }
 
 impl Verified {
@@ -106,6 +111,75 @@ impl Verified {
     pub fn mark(&self) -> &[u8; MARK_LEN] {
         &self.mark
     }
+
+    /// Every value of the file is in its range, also those that this program does not read. Each accessor below asks it.
+    pub(crate) fn fields(&self) -> Result<&Fields, Error> {
+        self.fields.as_ref().map_err(|error| *error)
+    }
+
+    /// How many accounts the install is for, from 1 to 250.
+    ///
+    /// # Errors
+    ///
+    /// [`Error::Value`], here and below, if it is absent, or if any value of the file is out of its range.
+    pub fn accounts(&self) -> Result<u8, Error> {
+        self.fields()?.accounts.ok_or(Error::Value)
+    }
+
+    /// # Errors
+    ///
+    /// As [`Verified::accounts`].
+    pub fn access(&self) -> Result<Access, Error> {
+        self.fields()?.access.ok_or(Error::Value)
+    }
+
+    /// # Errors
+    ///
+    /// As [`Verified::accounts`].
+    pub fn edge(&self) -> Result<&Edge, Error> {
+        self.fields()?.edge.as_ref().ok_or(Error::Value)
+    }
+
+    /// # Errors
+    ///
+    /// As [`Verified::accounts`].
+    pub fn vault(&self) -> Result<&Vault, Error> {
+        self.fields()?.vault.as_ref().ok_or(Error::Value)
+    }
+
+    /// From 1 to 7 entries.
+    ///
+    /// # Errors
+    ///
+    /// As [`Verified::accounts`].
+    pub fn dkim(&self) -> Result<&[Dkim], Error> {
+        let list = &self.fields()?.dkim;
+        if list.is_empty() {
+            return Err(Error::Value);
+        }
+        Ok(list)
+    }
+
+    /// # Errors
+    ///
+    /// As [`Verified::accounts`].
+    pub fn link(&self) -> Result<&Link, Error> {
+        self.fields()?.link.as_ref().ok_or(Error::Value)
+    }
+
+    /// # Errors
+    ///
+    /// As [`Verified::accounts`].
+    pub fn client(&self) -> Result<&Client, Error> {
+        self.fields()?.client.as_ref().ok_or(Error::Value)
+    }
+
+    /// # Errors
+    ///
+    /// As [`Verified::accounts`].
+    pub fn public(&self) -> Result<&Public, Error> {
+        self.fields()?.public.as_ref().ok_or(Error::Value)
+    }
 }
 
 /// Checks `file` with the owner's public `key`, for the install `install_id`, against the program's `mark`.
@@ -115,7 +189,8 @@ impl Verified {
 /// # Errors
 ///
 /// The first [`Error`] that applies, in the order of its variants; `Shape` for a text that is not UTF-8 comes before
-/// `Budget`.
+/// `Budget`. Never `Files` or `MarkWrite`, which are [`installed`](crate::installed)'s, and never `Value`: that is what the
+/// accessors of [`Verified`] give, because an old file is called old first (rows 14 and 15).
 pub fn load(
     file: &[u8],
     key: &[u8],
@@ -164,6 +239,7 @@ pub fn load(
         version,
         install_id: *install_id,
         mark: new,
+        fields: schema.fields(),
     })
 }
 
@@ -171,8 +247,9 @@ pub fn load(
 ///
 /// # Errors
 ///
-/// [`Error::Shape`] or [`Error::Budget`].
+/// [`Error::Shape`], [`Error::Budget`] or [`Error::Value`].
 #[cfg(feature = "fuzzing")]
 pub fn parse_unsigned(toml: &[u8]) -> Result<(), Error> {
-    parse::<Schema>(toml, &LISTS).map(|_| ())
+    let schema: Schema = parse(toml, &LISTS)?;
+    schema.fields().map(|_| ())
 }

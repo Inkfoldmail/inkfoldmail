@@ -8,7 +8,7 @@ use crate::{AccountUuid, StoreError};
 /// Every result of setting a limit. After [`Failed`](Self::Failed) and [`NoSpace`](Self::NoSpace) it is not
 /// known which limit is in force. The same limit can be set again.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum LimitSet {
+pub enum LimitSet {
     Set,
     /// The account holds more than that. Its limit stays.
     BelowUse,

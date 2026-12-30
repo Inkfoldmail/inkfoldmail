@@ -1,22 +1,26 @@
 //! The closed list of answers (SCR-060, decisions 3 and 4), and the one function that writes them.
 
-use std::convert::Infallible;
 use std::fmt;
 use std::pin::Pin;
-use std::task::{Context, Poll};
+use std::task::{Context, Poll, ready};
+use std::time::Duration;
 
 use hyper::body::{Body, Bytes, Frame, SizeHint};
 use hyper::header::{
-    ALLOW, CACHE_CONTROL, CONNECTION, CONTENT_TYPE, HeaderName, HeaderValue, WWW_AUTHENTICATE,
-    X_CONTENT_TYPE_OPTIONS,
+    ALLOW, CACHE_CONTROL, CONNECTION, CONTENT_DISPOSITION, CONTENT_TYPE, HeaderName, HeaderValue,
+    WWW_AUTHENTICATE, X_CONTENT_TYPE_OPTIONS,
 };
 use hyper::{Response, StatusCode};
+use tokio::sync::mpsc::Receiver;
+use tokio::time::{Sleep, sleep};
 
 use super::ceiling::AnswerShare;
 
 const DPOP_NONCE: HeaderName = HeaderName::from_static("dpop-nonce");
 const PROBLEM: HeaderValue = HeaderValue::from_static("application/problem+json");
 const JSON: HeaderValue = HeaderValue::from_static("application/json");
+const OCTETS: HeaderValue = HeaderValue::from_static("application/octet-stream");
+const BLOB: HeaderValue = HeaderValue::from_static(r#"attachment; filename="blob""#);
 
 /// Why a request is refused. It carries no text of the input (INV-7).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +43,9 @@ pub enum Refusal {
     UploadTooLong,
     /// `maxConcurrentRequests`.
     TooManyRequests,
+    /// `maxConcurrentUpload`.
+    TooManyUploads,
+    OverQuota,
     Fault,
 }
 
@@ -94,6 +101,14 @@ impl Refusal {
                 StatusCode::TOO_MANY_REQUESTS,
                 r#"{"type":"urn:ietf:params:jmap:error:limit","status":429,"limit":"maxConcurrentRequests"}"#,
             ),
+            Self::TooManyUploads => (
+                StatusCode::TOO_MANY_REQUESTS,
+                r#"{"type":"urn:ietf:params:jmap:error:limit","status":429,"limit":"maxConcurrentUpload"}"#,
+            ),
+            Self::OverQuota => (
+                StatusCode::FORBIDDEN,
+                r#"{"type":"urn:ietf:params:jmap:error:overQuota","status":403}"#,
+            ),
             Self::Fault => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 r#"{"type":"urn:ietf:params:jmap:error:serverFail","status":500}"#,
@@ -115,11 +130,12 @@ impl Refusal {
 }
 
 /// What a request gets.
-#[derive(Clone, PartialEq, Eq)]
 pub enum Answer {
     Refused(Refusal),
     /// `200` with these bytes, which are JSON.
     Done(Vec<u8>),
+    /// `200` with a blob.
+    Blob(Pieces),
     /// `204`.
     Nothing,
 }
@@ -130,6 +146,7 @@ impl fmt::Debug for Answer {
         match self {
             Self::Refused(refusal) => refusal.fmt(f),
             Self::Done(bytes) => write!(f, "Done({} bytes)", bytes.len()),
+            Self::Blob(blob) => write!(f, "Blob({} bytes)", blob.left),
             Self::Nothing => f.write_str("Nothing"),
         }
     }
@@ -165,22 +182,29 @@ pub fn respond(
     share: Option<AnswerShare>,
     nonce: Option<Nonce>,
     closes: bool,
-) -> Response<Whole> {
+) -> Response<Content> {
     let refusal = match answer {
         Answer::Done(bytes) => {
             let body = Bytes::from_owner(Held {
                 bytes,
-                _share: share,
+                _holds: share,
             });
-            let mut response = finish(StatusCode::OK, Whole(Some(body)), nonce);
+            let mut response = finish(StatusCode::OK, Content::Whole(Some(body)), nonce);
             response.headers_mut().insert(CONTENT_TYPE, JSON);
             return response;
         }
-        Answer::Nothing => return finish(StatusCode::NO_CONTENT, Whole(None), nonce),
+        Answer::Blob(blob) => {
+            let mut response = finish(StatusCode::OK, Content::Blob(blob), nonce);
+            let fields = response.headers_mut();
+            fields.insert(CONTENT_TYPE, OCTETS);
+            fields.insert(CONTENT_DISPOSITION, BLOB);
+            return response;
+        }
+        Answer::Nothing => return finish(StatusCode::NO_CONTENT, Content::Whole(None), nonce),
         Answer::Refused(refusal) => refusal,
     };
     let (status, body) = refusal.status_and_body();
-    let mut response = finish(status, Whole(body.map(Bytes::from)), nonce);
+    let mut response = finish(status, Content::Whole(body.map(Bytes::from)), nonce);
     let fields = response.headers_mut();
     if body.is_some() {
         fields.insert(CONTENT_TYPE, PROBLEM);
@@ -198,7 +222,7 @@ pub fn respond(
 }
 
 /// The fields that every answer of ours has.
-fn finish(status: StatusCode, body: Whole, nonce: Option<Nonce>) -> Response<Whole> {
+fn finish(status: StatusCode, body: Content, nonce: Option<Nonce>) -> Response<Content> {
     let mut response = Response::new(body);
     *response.status_mut() = status;
     let fields = response.headers_mut();
@@ -210,35 +234,79 @@ fn finish(status: StatusCode, body: Whole, nonce: Option<Nonce>) -> Response<Who
     response
 }
 
-/// The bytes of an answer with their share. `hyper` drops a body once it has taken its bytes and long before it has
-/// sent them, so the share goes with the bytes.
-struct Held {
-    bytes: Vec<u8>,
-    _share: Option<AnswerShare>,
+/// Bytes of an answer with the share or the places that end when they are sent. `hyper` drops a body once it has taken
+/// its bytes and long before it has sent them, so these go with the bytes.
+pub struct Held<H> {
+    pub bytes: Vec<u8>,
+    pub _holds: H,
 }
 
-impl AsRef<[u8]> for Held {
+impl<H> AsRef<[u8]> for Held<H> {
     fn as_ref(&self) -> &[u8] {
         &self.bytes
     }
 }
 
-/// A body that is in memory, or none.
-pub struct Whole(Option<Bytes>);
+/// The bytes of a blob, as its reader gives them.
+pub struct Pieces {
+    left: u64,
+    from: Receiver<Bytes>,
+    /// For the whole blob. The deadline of an answer in `Io` starts again whenever everything so far is sent.
+    end: Pin<Box<Sleep>>,
+}
 
-impl Body for Whole {
+impl Pieces {
+    /// `left` is the length of the blob.
+    pub fn new(left: u64, from: Receiver<Bytes>, longest: Duration) -> Self {
+        let end = Box::pin(sleep(longest));
+        Self { left, from, end }
+    }
+}
+
+/// The body of an answer.
+pub enum Content {
+    /// One that is in memory, or none.
+    Whole(Option<Bytes>),
+    Blob(Pieces),
+}
+
+impl Body for Content {
     type Data = Bytes;
-    type Error = Infallible;
+    /// For `hyper` the word to close the connection. Nobody reads the text.
+    type Error = &'static str;
 
     fn poll_frame(
         mut self: Pin<&mut Self>,
-        _: &mut Context<'_>,
-    ) -> Poll<Option<Result<Frame<Bytes>, Infallible>>> {
-        Poll::Ready(self.0.take().map(|bytes| Ok(Frame::data(bytes))))
+        cx: &mut Context<'_>,
+    ) -> Poll<Option<Result<Frame<Bytes>, &'static str>>> {
+        let blob = match &mut *self {
+            Self::Whole(bytes) => return Poll::Ready(bytes.take().map(|all| Ok(Frame::data(all)))),
+            Self::Blob(blob) => blob,
+        };
+        if blob.left == 0 {
+            return Poll::Ready(None);
+        }
+        if blob.end.as_mut().poll(cx).is_ready() {
+            return Poll::Ready(Some(Err("too slow")));
+        }
+        let piece = ready!(blob.from.poll_recv(cx));
+        // The connection ends before the length that is said, so the client knows that it has not got everything.
+        let left = piece.as_ref().and_then(|piece| {
+            let bytes = u64::try_from(piece.len()).ok()?;
+            blob.left.checked_sub(bytes)
+        });
+        let Some((piece, left)) = piece.zip(left) else {
+            return Poll::Ready(Some(Err("the store failed")));
+        };
+        blob.left = left;
+        Poll::Ready(Some(Ok(Frame::data(piece))))
     }
 
     fn size_hint(&self) -> SizeHint {
-        let bytes = self.0.as_ref().map_or(0, Bytes::len);
-        u64::try_from(bytes).map_or_else(|_| SizeHint::default(), SizeHint::with_exact)
+        let bytes = match self {
+            Self::Whole(bytes) => u64::try_from(bytes.as_ref().map_or(0, Bytes::len)),
+            Self::Blob(blob) => Ok(blob.left),
+        };
+        bytes.map_or_else(|_| SizeHint::default(), SizeHint::with_exact)
     }
 }

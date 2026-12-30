@@ -105,7 +105,7 @@ card's own branch and arrives here when that card merges.
 | [T15d3](../plan/tasks/T15.md) | the codec of a record on the link | `107-t15d3-deliver-codec` | 81 | merged (81) |
 | [T15d4](../plan/tasks/T15.md), first half | the first frames, the times and the version | `96-t15d4-first-frames` | 68 | merged (68) |
 | [T15d4](../plan/tasks/T15.md), second half | the start and the life of a link at the edge | `103-t15d4b-link-life` | 74 | merged (74) |
-| [T15d](../plan/tasks/T15.md) (the rest) | the frames that wait for SCR-004, and the turmoil tests (outline) | none | none | card on `main`, not started |
+| [T15d](../plan/tasks/T15.md) (the rest) | the turmoil tests (outline). No frame waits for SCR-004 any more (its part a, accepted) | none | none | card on `main`, not started; waits for the rest of the link (T15g3b) and for the crate at gate G3 |
 | [T15e](../plan/tasks/T15.md), first part | the frames between `edge-smtpd` and `edge-keyd` | `92-t15e1-ipc-frames` | 65 | merged (65) |
 | [T15e](../plan/tasks/T15.md), second part | the frames between `edge-smtpd` and `edge-spool` | `101-t15e2-spool-frames` | 77 | merged (77) |
 | [T15f](../plan/tasks/T15.md) | the listener in `edge-spool` | `111-t15f-spool-listener` | 82 | merged (82) |
@@ -289,7 +289,7 @@ card's own branch and arrives here when that card merges.
 | [T51e](../plan/tasks/T51.md) | calls, the tolerant reader, lost answers | none | none | T51a, which it waited for, is merged (150) |
 | [T51f](../plan/tasks/T51.md) | mailboxes, the message list, `/changes` | none | none | waits for T51e |
 | [T51g](../plan/tasks/T51.md) | upload and download | none | none | T51a (150) and T20c3 (110), which it waited for, are merged |
-| [T51h](../plan/tasks/T51.md) | reading a message in three stages | none | none | T51a, which the first half waited for, is merged (150); the rest waits for T05d, O-13, O-15 and O-24 |
+| [T51h](../plan/tasks/T51.md) | reading a message in three stages | none | none | T51a, which the first half waited for, is merged (150); the rest waits for T05d to be built and for O-24; O-13 and O-15 are answered (SCR-004, part a) |
 | [T51i](../plan/tasks/T51.md) | the outbox | none | none | waits for T51e, T51g and SCR-005 accepted; sealing for O-23 |
 | [T51j](../plan/tasks/T51.md) | the command-line client: TLS with the pin, the file, the session | none | none | waits for T51d and G3; keys that last for O-08 |
 | [T51k](../plan/tasks/T51.md) | its mail commands | none | none | waits for T51j and T51e, then T51f to T51i |

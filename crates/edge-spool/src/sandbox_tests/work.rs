@@ -3,7 +3,8 @@
 use std::io::{Read, Write};
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream};
 use std::os::unix::net::UnixStream;
-use std::sync::{Arc, Barrier, OnceLock};
+use std::sync::{Arc, Barrier, Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use inkfold_evp::{
     Ack, Budget, Deliver, EdgeSig, EdgeToVault, HANDSHAKE, LARGEST_FRAME, LARGEST_PIECE,
@@ -12,12 +13,15 @@ use inkfold_evp::{
 };
 use inkfold_spool::Spool;
 use tokio::select;
+use zeroize::Zeroizing;
 
 use super::*;
 use crate::attempts::{Connect, keep_up};
 use crate::link::Link;
 use crate::link::tests::fakes::REAL;
 use crate::port::{OFFERED, SpoolPort};
+use crate::routes::tests::{INSTALL, container, says, signer};
+use crate::routes::{HOST, Routes};
 use crate::service::{self, Calls};
 use crate::stop::Stop;
 use crate::vault::Vault;
@@ -35,7 +39,12 @@ pub fn service(place: &Place) {
     if let Some(abi) = abi {
         abi.log();
     }
+    let made = fs::metadata(place.routes()).unwrap();
     let settings = service::Settings {
+        routes: place.routes(),
+        routes_owner: (made.uid(), made.gid()),
+        directory_key: [0; 32],
+        install_id: [0; 16],
         root: place.spool(),
         limit_bytes: 1 << 30,
         listener: receive::Settings {
@@ -51,7 +60,14 @@ pub fn service(place: &Place) {
     };
     let directory = place.socket();
     let socket = || socket::bind(&directory, uid, gid);
-    service::finish(service::run(settings, socket, Tcp, std::future::pending()));
+    let registry = inkfold_obs::Registry::default();
+    service::finish(service::run(
+        settings,
+        &registry,
+        socket,
+        Tcp,
+        std::future::pending(),
+    ));
 }
 
 struct Tcp;
@@ -98,6 +114,55 @@ fn keep_up_on_the_spool(place: &Place, vault: &impl Connect) {
         }
     });
     panic!("the spool has stopped");
+}
+
+/// The check of a Directory and the replacement of its file (card T15k), with the real clock and disk.
+pub fn directory(place: &Place) {
+    // What the vault sent, which the test lays beside the file.
+    let sent = fs::read(place.routes().join("sent")).unwrap();
+    confine(place);
+    let notices = Arc::new(Mutex::new(Vec::new()));
+    let heard = Arc::clone(&notices);
+    let routes = Routes::new(
+        place.routes(),
+        signer().public_half(),
+        INSTALL,
+        HOST,
+        &inkfold_obs::Registry::default(),
+        move |notice| heard.lock().unwrap().push(notice),
+    );
+    let routes = routes.unwrap();
+    routes.take(Zeroizing::new(sent));
+    routes.take(Zeroizing::new(b"rubbish".to_vec()));
+    println!("\nresult: {:?}", notices.lock().unwrap());
+}
+
+/// Card T15k, test 14: over an old file and what a crash left, under the filter that ends the process.
+#[test]
+fn a_directory_is_replaced_under_the_filter() {
+    let place = Place::new();
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let routes = place.routes();
+    fs::write(routes.join("directory"), container(says(now - 10))).unwrap();
+    fs::write(routes.join("directory.new"), "left").unwrap();
+    fs::write(routes.join("sent"), container(says(now))).unwrap();
+    let output = place.program("the directory").output().unwrap();
+    assert_eq!(
+        result(&output),
+        format!(
+            "[Taken {{ version: {now} }}, Refused {{ why: WrongLabel, version: None, left_out: 0 }}]"
+        )
+    );
+    assert_eq!(
+        fs::read(routes.join("directory")).unwrap(),
+        container(says(now))
+    );
+    let made = fs::metadata(routes.join("directory")).unwrap();
+    assert_eq!(made.mode() & 0o7777, 0o644);
+    assert!(!routes.join("directory.new").exists());
 }
 
 // The session's side.

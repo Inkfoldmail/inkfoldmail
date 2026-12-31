@@ -36,7 +36,7 @@ card's own branch and arrives here when that card merges.
 | [T02c2](../plan/tasks/T02.md) | the objects of mailboxes, messages, threads, submissions and the submission key | `122-t02c2-objects` | 100 | merged (100) |
 | [T02d1](../plan/tasks/T02.md) | the other objects of the API | `134-t02d1-objects` | 106 | merged (106) |
 | [T02d2](../plan/tasks/T02.md) | the Session object and the problem details object | `125-t02d2-session` | 95 | merged (95) |
-| [T02d3](../plan/tasks/T02.md) | the bodies of `/auth` | none | none | card written, not released; waits for the CTO's read |
+| [T02d3](../plan/tasks/T02.md) | the bodies of `/auth` | `471-t02d3` | 338 | released by the CTO on 2026-12-31, in review (pull request 338) |
 | [T02e](../plan/tasks/T02e.md) | an array in place of an object is refused | `74-t02e-objects` | 45 | merged (45) |
 | [T02f](../plan/tasks/T02.md) | the rest of the error registry | none | none | closed: the names came with the cards that use them |
 | [T02g](../plan/tasks/T02.md) | the administration objects | `177-t02g-admin-objects` | 146 | merged (146) |

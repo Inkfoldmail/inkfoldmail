@@ -9,6 +9,8 @@ inkfold-evp = { path = "../inkfold-evp" }
 inkfold-store = { path = "../inkfold-store" }
 inkfold-wire = { path = "../inkfold-wire" }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "macros", "sync", "time"] }
+# It wipes the frame of a `Directory`, which holds `dir_key` (card T17d1).
+zeroize = { version = "1.9.2", default-features = false, features = ["alloc"] }
 
 [dev-dependencies]
 inkfold-tenancy = { path = "../inkfold-tenancy" }

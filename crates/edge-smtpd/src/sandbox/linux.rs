@@ -201,6 +201,9 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // The same with musl on x86-64.
     #[cfg(all(target_env = "musl", target_arch = "x86_64"))]
     (libc::SYS_stat, ANY),
+    // The folder and the file of the Directory are looked at without following a link (card T12c3a).
+    #[cfg(all(target_env = "musl", target_arch = "x86_64"))]
+    (libc::SYS_lstat, ANY),
     // The files of the view, for reading only. No opening makes a file or cuts one (INV-1).
     #[cfg(target_arch = "x86_64")]
     (libc::SYS_open, &[&[(1, MORE_THAN_READS, 0)]]),

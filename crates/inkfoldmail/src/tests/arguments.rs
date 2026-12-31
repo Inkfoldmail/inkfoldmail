@@ -174,18 +174,21 @@ fn a_name() {
 #[test]
 fn the_vault_form_takes_one_absolute_directory_and_nothing_else() {
     let words = |line: &str| parse(line.split(' ').map(Into::into));
-    let Ok(Command::Vault(data, None)) = words("doctor --data /data") else {
+    let Ok(Command::Vault(data, None)) = words("doctor --vault /vault") else {
         panic!("refused");
     };
-    assert_eq!(data, std::path::Path::new("/data"));
+    assert_eq!(data, std::path::Path::new("/vault"));
     for line in [
-        "doctor --data",
-        "doctor --data data",
-        "doctor --data ",
-        "doctor --data /data --data /data",
-        "doctor --data /data --domain home.example",
-        "doctor --date /data",
+        "doctor --vault",
+        "doctor --vault vault",
+        "doctor --vault ",
+        "doctor --vault /vault --vault /vault",
+        "doctor --vault /vault --domain home.example",
+        "doctor --vaul /vault",
         "init --data /data",
+        "init --vault /vault",
+        "doctor --data /data",
+        "doctor --vault /vault --data /data",
     ] {
         assert!(is_wrong(line), "{line}");
     }
@@ -194,7 +197,7 @@ fn the_vault_form_takes_one_absolute_directory_and_nothing_else() {
 #[test]
 fn the_vault_form_takes_the_web_options_all_together() {
     let words = |line: &str| parse(line.split(' ').map(Into::into));
-    let all = "doctor --resolver 192.0.2.53 --web-name Mail.Example.ORG --data /data --ca-account \
+    let all = "doctor --resolver 192.0.2.53 --web-name Mail.Example.ORG --vault /vault --ca-account \
                https://ca.example.net/acct/1 --edge-ipv4 192.0.2.10";
     for (line, ipv6) in [
         (all.to_owned(), None),
@@ -206,7 +209,7 @@ fn the_vault_form_takes_the_web_options_all_together() {
         let Ok(Command::Vault(data, Some(web))) = words(&line) else {
             panic!("refused: {line}");
         };
-        assert_eq!(data, std::path::Path::new("/data"));
+        assert_eq!(data, std::path::Path::new("/vault"));
         assert_eq!(web.name.as_str(), "mail.example.org");
         assert_eq!(web.ca_account, "https://ca.example.net/acct/1");
         assert_eq!(web.edge_ipv4, std::net::Ipv4Addr::new(192, 0, 2, 10));
@@ -218,7 +221,7 @@ fn the_vault_form_takes_the_web_options_all_together() {
         "--ca-account",
         "--edge-ipv4",
         "--resolver",
-        "--data",
+        "--vault",
     ] {
         let mut kept: Vec<&str> = all.split(' ').collect();
         let at = kept.iter().position(|word| *word == left_out).unwrap();
@@ -226,8 +229,8 @@ fn the_vault_form_takes_the_web_options_all_together() {
         assert!(is_wrong(&kept.join(" ")), "without {left_out}");
     }
     for line in [
-        "doctor --data /data --edge-ipv6 2001:db8::10",
-        "doctor --data /data --resolver 192.0.2.53",
+        "doctor --vault /vault --edge-ipv6 2001:db8::10",
+        "doctor --vault /vault --resolver 192.0.2.53",
         &format!("{all} --web-name mail.example.org"),
         &format!("{all} --domain example.org"),
         &all.replace("Mail.Example.ORG", "mail"),

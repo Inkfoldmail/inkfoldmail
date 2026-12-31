@@ -559,3 +559,18 @@ fn inv_5_every_byte_is_charged_as_work() {
         Ok(5 * 28 + 13 + 99 * 26)
     );
 }
+
+#[test]
+fn given_is_what_the_budget_was_made_with() {
+    let given = Amounts {
+        bytes: 1,
+        items: 2,
+        depth: 3,
+        steps: 4,
+    };
+    let mut budget = Budget::new(given);
+    assert_eq!(budget.given(), given);
+    // A check charges `used` and leaves `given` as it was.
+    let _refused = check(b"a: b\r\n\r\n", &Limits::default(), &mut budget);
+    assert_eq!(budget.given(), given);
+}

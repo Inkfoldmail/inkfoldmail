@@ -60,7 +60,7 @@ impl Drop for Place<'_> {
 }
 
 /// The first address of the /24 or the /64. An IPv4 address written as IPv6 counts as IPv4.
-fn network(peer: IpAddr) -> IpAddr {
+pub(crate) fn network(peer: IpAddr) -> IpAddr {
     match peer.to_canonical() {
         IpAddr::V4(ip) => Ipv4Addr::from_bits(ip.to_bits() & (!0 << 8)).into(),
         IpAddr::V6(ip) => Ipv6Addr::from_bits(ip.to_bits() & (!0 << 64)).into(),

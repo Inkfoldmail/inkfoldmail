@@ -1,6 +1,6 @@
 //! The tests of SCR-075, 1 and 5, and of SCR-099, 1, for this process. What confines itself cannot go back, so
 //! [`the_program`] is this test program once more, started by a test for one thing. The real work, confined, is in
-//! `sandbox_tests/work.rs`, which is a module of `answers::tests`.
+//! `sandbox_tests/tests.rs`, which is a module of `answers::tests`.
 //!
 //! **A call that is not on the list ends that program with `SIGSYS`,** and every test here fails then, unless it is
 //! about that end.

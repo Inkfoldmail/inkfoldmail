@@ -158,8 +158,11 @@ fn look(stream: &UnixStream) -> rustix::io::Result<usize> {
     rustix::io::read(stream, &mut [0_u8; 1])
 }
 
-/// One for the process.
-pub struct Logins {
+/// One for the process. A clone is another handle to the same pool.
+#[derive(Clone)]
+pub struct Logins(Arc<Inner>);
+
+struct Inner {
     socket: PathBuf,
     uid: u32,
     pool: Pool,
@@ -174,7 +177,7 @@ pub struct Logins {
 
 impl Logins {
     pub fn new(settings: Settings, registry: &Registry) -> Result<Self, MetricRefused> {
-        Ok(Self {
+        Ok(Self(Arc::new(Inner {
             socket: settings.socket,
             uid: settings.uid,
             pool: settings.pool,
@@ -183,7 +186,7 @@ impl Logins {
             accounts: Mutex::default(),
             counters: Counters::new(registry)?,
             warned: Mutex::default(),
-        })
+        })))
     }
 
     /// The account and the key of a device, as `vault-auth` has them. `None` if it does not know the device.
@@ -215,7 +218,11 @@ impl Logins {
     }
 
     fn places_of(&self, account: AccountId) -> Arc<Semaphore> {
-        let mut accounts = self.accounts.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut accounts = self
+            .0
+            .accounts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let places = accounts
             .entry(account)
             .or_insert_with(|| Arc::new(Semaphore::new(AT_ONCE_OF_AN_ACCOUNT)));
@@ -232,13 +239,13 @@ impl Logins {
         let mut out = Zeroizing::new(Vec::with_capacity(Q::LARGEST_FRAME));
         question
             .write(&mut out)
-            .map_err(|_| fault(&self.counters.broken))?;
+            .map_err(|_| fault(&self.0.counters.broken))?;
         let connections = match account {
-            Some(_) => &self.proven,
-            None => &self.before,
+            Some(_) => &self.0.proven,
+            None => &self.0.before,
         };
         // Both are held until the answer is in, and freed after the connection is back or gone.
-        let deadline = Deadline::now() + self.pool.wait;
+        let deadline = Deadline::now() + self.0.pool.wait;
         let places = timeout_at(deadline, async {
             let of_account = match account {
                 Some(account) => Some(self.places_of(account).acquire_owned().await.ok()?),
@@ -247,42 +254,42 @@ impl Logins {
             Some((of_account, connections.places.acquire().await.ok()?))
         });
         let Ok(Some(_places)) = places.await else {
-            self.counters.busy.add([], 1);
+            self.0.counters.busy.add([], 1);
             return Err(Failure::Away);
         };
-        let mut stream = match connections.take(self.pool.idle) {
+        let mut stream = match connections.take(self.0.pool.idle) {
             Some(stream) => stream,
             None => self.connect(deadline).await?,
         };
         let mut bytes = Zeroizing::new([0; A::LARGEST_FRAME]);
-        let length = timeout(self.pool.answer, exchange(&mut stream, &out, &mut bytes))
+        let length = timeout(self.0.pool.answer, exchange(&mut stream, &out, &mut bytes))
             .await
-            .map_err(|_| fault(&self.counters.deadline))?
-            .ok_or_else(|| fault(&self.counters.broken))?;
+            .map_err(|_| fault(&self.0.counters.deadline))?
+            .ok_or_else(|| fault(&self.0.counters.broken))?;
         let mut budget = Budget::new(A::LARGEST_FRAME);
         let (answer, _) = A::read(&bytes[..length], &mut budget)
             .ok()
             .flatten()
             // The end behind a whole answer takes nothing from it; `take` sees the end later.
             .filter(|(answer, _)| answer.fits(&question) && !matches!(look(&stream), Ok(1..)))
-            .ok_or_else(|| fault(&self.counters.broken))?;
+            .ok_or_else(|| fault(&self.0.counters.broken))?;
         connections.give_back(stream);
         if matches!(answer, A::Refused(Code::Failed)) {
-            return Err(fault(&self.counters.failed));
+            return Err(fault(&self.0.counters.failed));
         }
-        value(answer).ok_or_else(|| fault(&self.counters.broken))
+        value(answer).ok_or_else(|| fault(&self.0.counters.broken))
     }
 
     /// A new connection whose peer is `vault-auth`. Nothing is written yet.
     async fn connect(&self, deadline: Deadline) -> Result<UnixStream, Failure> {
-        let connected = timeout_at(deadline, UnixStream::connect(&self.socket)).await;
+        let connected = timeout_at(deadline, UnixStream::connect(&self.0.socket)).await;
         let Ok(Ok(stream)) = connected else {
-            self.counters.away.add([], 1);
+            self.0.counters.away.add([], 1);
             return Err(Failure::Away);
         };
-        if stream.peer_cred().ok().map(|peer| peer.uid()) != Some(self.uid) {
+        if stream.peer_cred().ok().map(|peer| peer.uid()) != Some(self.0.uid) {
             self.warn_of_the_peer();
-            self.counters.wrong_peer.add([], 1);
+            self.0.counters.wrong_peer.add([], 1);
             return Err(Failure::Away);
         }
         Ok(stream)
@@ -290,7 +297,7 @@ impl Logins {
 
     /// At most one line a second, as `vault-auth` thins its own; the counter counts every one.
     fn warn_of_the_peer(&self) {
-        let mut last = self.warned.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut last = self.0.warned.lock().unwrap_or_else(PoisonError::into_inner);
         if last.is_none_or(|at| at.elapsed() >= Duration::from_secs(1)) {
             *last = Some(Instant::now());
             warn!("the peer on the socket of vault-auth has another UID");

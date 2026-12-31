@@ -11,6 +11,8 @@ inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp" }
 inkfold-mime-guard = { path = "../inkfold-mime-guard" }
 inkfold-obs = { path = "../inkfold-obs" }
+# Card T12c4b: staging (SCR-107). Its reader takes a buffer of `zeroize`.
+inkfold-pgp = { path = "../inkfold-pgp" }
 inkfold-signed = { path = "../inkfold-signed" }
 inkfold-smtp-codec = { path = "../inkfold-smtp-codec" }
 # Card T12c2a: STARTTLS. TLS 1.3 only is the configuration's word, not a feature that is absent.

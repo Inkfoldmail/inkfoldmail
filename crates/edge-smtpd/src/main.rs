@@ -92,6 +92,11 @@ mod session;
 mod signer;
 #[cfg_attr(
     not(test),
+    expect(dead_code, reason = "card T12c4e joins staging to the session")
+)]
+mod staging;
+#[cfg_attr(
+    not(test),
     expect(dead_code, reason = "card T12c5b makes a `Tls` for each session")
 )]
 mod tls;

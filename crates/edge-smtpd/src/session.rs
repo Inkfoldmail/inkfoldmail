@@ -123,6 +123,7 @@ pub async fn serve<R: Recipients, M: Messages, U: Upgrade>(
         state: State::default(),
         envelope: Envelope::default(),
         message: None,
+        no_byte: true,
         incoming: None,
         counted: 0,
         dropped: 0,
@@ -147,6 +148,8 @@ struct Session<'a, R, M: Messages, U> {
     envelope: Envelope,
     /// The message that has begun. `None` again as soon as it is refused.
     message: Option<M::Message>,
+    /// No byte of the message has been handed on, in any of its chunks.
+    no_byte: bool,
     /// Set while the client sends the bytes of a message or of a chunk.
     incoming: Option<Incoming>,
     /// Messages that count toward the three.
@@ -315,6 +318,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
             Event::Message(bytes) => {
                 if let (Some(message), Some(incoming)) = (&mut self.message, &mut self.incoming) {
                     message.piece(bytes).await;
+                    self.no_byte &= bytes.is_empty();
                     incoming.handed_on += bytes.len();
                 }
             }
@@ -359,6 +363,10 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
         let Some(message) = self.message.take() else {
             return Err(defect);
         };
+        // SCR-107, R8: dropped without `end`. Nothing was handed on, so nothing counts as dropped.
+        if self.no_byte {
+            return Ok(reply::EMPTY_MESSAGE);
+        }
         let refusal = match message.end().await {
             Outcome::Stored => {
                 self.record.stored += 1;
@@ -523,6 +531,7 @@ impl<R: Recipients, M: Messages, U: Upgrade> Session<'_, R, M, U> {
 
     async fn begin(&mut self) {
         self.counted += 1;
+        self.no_byte = true;
         let envelope = std::mem::take(&mut self.envelope);
         self.message = Some(self.messages.begin(envelope).await);
     }

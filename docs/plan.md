@@ -48,7 +48,7 @@ card's own branch and arrives here when that card merges.
 | [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there | `181-t03d-signed` | 149 | merged (149) |
 | [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | `210-t03e-edge-seal` | 173 | merged (173) |
 | [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup | `231-t03f` | 185 | merged (185) |
-| [T03g](../plan/tasks/T03.md) | the table of addresses as `vectors/address/mailbox.txt`, its line of `contracts.lock`, and T03f's table test reading it | `472-t03g-address-vectors` | 334 | released by the CTO on 2026-12-31, in review (pull request 334) |
+| [T03g](../plan/tasks/T03.md) | the table of addresses as `vectors/address/mailbox.txt`, its line of `contracts.lock`, and T03f's table test reading it | `472-t03g-address-vectors` | 334 | merged (334, in train 10); released by the CTO on 2026-12-31 ([status](../plan/status/T03g.md)) |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
 | [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | merged (54) |
@@ -77,7 +77,7 @@ card's own branch and arrives here when that card merges.
 | [T12c2a](../plan/tasks/T12.md) | `STARTTLS`: TLS and the signer, the key in `edge-keyd`; the certificate is handed in | `408-t12c2a` | 287 | merged (287, squashed into train 5) |
 | [T12c2b](../plan/tasks/T12.md) | the certificate file of port 25 (outline) | none | none | card written, not released; waits for SCR-111 (proposed); T12c2a is merged (287, in train 5) |
 | [T12c3](../plan/tasks/T12.md) | recipients from the Directory: what is left is the alert to the vault (deliverable 15, outline); the deadline on a lookup is T12c3a's. The KeyBundle check is T33c's | none | none | no card to build; 15 waits for part c of SCR-004 (not written) |
-| [T12c3a](../plan/tasks/T12.md) | recipients from the file of the Directory: `550`, `451`, reload, the account handed on; the deadline on a lookup | none | none | card written, not released: waits for the CTO's read, SCR-118 (proposed) and T03g; not built at the same time as T02i or T32c8 |
+| [T12c3a](../plan/tasks/T12.md) | recipients from the file of the Directory: `550`, `451`, reload, the account handed on; the deadline on a lookup | none | none | card written, not released: waits for the CTO's read and SCR-118 (proposed); T03g is merged (334, in train 10); not built at the same time as T02i or T32c8 |
 | [T12c4](../plan/tasks/T12.md) | staging, the guard, sealing, one commit, then `250` | `150-t12c4a-handover` | 135 | its first part, the hand-over to the spool (T12c4a), is merged (135); the rest not started |
 | [T12c4b](../plan/tasks/T12.md) | encrypted staging, the session's half; the reply to a message of 0 bytes (SCR-107) | none | none | card written, not released: waits for the CTO's read; T15l2, which it waited for, is merged (303) |
 | [T12c4c](../plan/tasks/T12.md) | the check on a staged message: one slot, the guard, the classifier (SCR-107) | none | none | card written, not released: waits for the CTO's read and for T12c4b |

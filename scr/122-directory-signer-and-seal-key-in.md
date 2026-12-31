@@ -8,6 +8,7 @@
 - Human review needed: none beyond the CTO. **Not reviewed by a human cryptographer** (B6.9); that review stays owed before real mail
 - Contract files: the `directory` line of `spec/system.sql`, and `contracts.lock` (only through `cargo xtask contract-hash --update`): a commit of the CTO's, merged through a merge train together with card T32c8's migration
 - Sources, accepted: SCR-003, part a; SCR-074; SCR-078; SCR-088; SCR-089; SCR-112. The CTO's ruling "a vault's clock that once stood far ahead" of 2026-12-30 (`plan/tasks/T15.md`)
+- Line numbers: at `99cd894a`, before the pointer lines and card changes that came with this request's acceptance
 
 ## Why
 
@@ -104,7 +105,7 @@ Too many or too long items, and a cut item, stand as they are. Then, in this ord
 
 > a wrong count; a key that its own `load` refuses or that is of another kind for its place, a seed that is not 32 bytes included, all items before any is matched (SCR-112, decision 3); the link's key is not that of the configured certificate; the key for clients is not that of its certificate (SCR-112); the seed's public half is not `vault.directory_key`; the public half of the Directory key is that of the link's key (SCR-088, decision 5, turned that reuse down).
 
-The lines of the last two, constant and with no byte of the input:
+The lines of the last two, constant and with no byte of the input (the second is the writer's wording):
 
 > "refusing to start: the key of the Directory is not vault.directory_key of the configuration"
 > "refusing to start: the key of the Directory is the key of the link"
@@ -168,7 +169,7 @@ With SCR-003's version 5 in B5.5: the column `signer`. In B5.1, "Directory", the
 
 ## Not checked
 
-No Rust code was written or run. Whether any other accepted text speaks of the last version outside `scr/` and `plan/tasks/T32.md` was not searched. `plan/tasks/T32.md` lines `:957` and `:991` were read in the search only and are left; R8 (`:961` at `fbb69678`) has its row in the table above.
+No Rust code was written or run. Whether any other accepted text speaks of the last version outside `scr/` and `plan/tasks/T32.md` was not searched. `plan/tasks/T32.md` lines `:957` and `:991` were read in the search only and are left; R8 (`:961`) has its row in the table above.
 
 ## Open questions
 

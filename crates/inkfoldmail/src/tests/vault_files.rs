@@ -1026,6 +1026,12 @@ fn the_walk_of_what_was_put_aside_stops_at_its_budget() {
     let said = more(&vault);
     vault.mode("backup/replaced-x/closed", 0o700);
     assert_eq!(said, !is_root);
+    // Nor what can be listed and not looked at.
+    fs::write(vault.path("backup/replaced-x/closed/mail"), "").unwrap();
+    vault.mode("backup/replaced-x/closed", 0o400);
+    let said = more(&vault);
+    vault.mode("backup/replaced-x/closed", 0o700);
+    assert_eq!(said, !is_root);
 }
 
 #[test]

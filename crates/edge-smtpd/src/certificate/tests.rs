@@ -23,12 +23,10 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 fn block(label: &str, content: &[u8]) -> String {
-    let lines: String = base64(content)
-        .as_bytes()
-        .chunks(64)
-        .map(|line| format!("{}\n", str::from_utf8(line).unwrap()))
-        .collect();
-    format!("-----BEGIN {label}-----\n{lines}-----END {label}-----\n")
+    let text = base64(content);
+    let lines = text.as_bytes().chunks(64).map(str::from_utf8);
+    let lines = lines.collect::<Result<Vec<_>, _>>().unwrap().join("\n");
+    format!("-----BEGIN {label}-----\n{lines}\n-----END {label}-----\n")
 }
 
 fn certificate(content: &[u8]) -> String {

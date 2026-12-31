@@ -227,18 +227,19 @@ fn a_configuration_with_seal_keys_does_not_start() {
 /// Set for the process of `edge-smtpd` that the next test starts.
 const SEAL_CALLER: &str = "T13C2_SEAL_CALLER";
 
-/// The seed of SCR-089's example. The seal is asked for by a process of `edge-smtpd`, which is this test once more.
+/// The seed of SCR-089's example, as the only entry and behind an older one. The seal is asked for by a process of
+/// `edge-smtpd`, which is this test once more, with the epoch of the last entry.
 #[test]
 #[ignore = "needs root and Linux"]
 fn a_test_install_gives_a_seal_that_checks_for_this_install() {
-    const EPOCH: u32 = 7;
     const DIGEST: [u8; 32] = [9; 32];
     let seed = [5; 32];
-    if env::var_os(SEAL_CALLER).is_some() {
+    if let Ok(epoch) = env::var(SEAL_CALLER) {
+        let seal_epoch = epoch.parse().unwrap();
         let mut client = Client::connect(&Path::new(RUN).join("keyd-smtpd/socket"));
         let mut request = Vec::new();
         let frame = SignSeal {
-            seal_epoch: EPOCH,
+            seal_epoch,
             digest: DIGEST,
         };
         SessionToKeyd::SignSeal(frame).write(&mut request).unwrap();
@@ -247,25 +248,28 @@ fn a_test_install_gives_a_seal_that_checks_for_this_install() {
             panic!("no seal");
         };
         let public = SigningKey::from_seed(&seed).public_half();
-        let keys = SealKeys::new(&[(EPOCH, public)]).ok().unwrap();
+        let keys = SealKeys::new(&[(seal_epoch, public)]).ok().unwrap();
         let install = install_id(TEST_INSTALL);
-        seal::check(&keys, &install, EPOCH, &DIGEST, &signature).unwrap();
+        seal::check(&keys, &install, seal_epoch, &DIGEST, &signature).unwrap();
         return;
     }
-    let host = Host::new();
-    write_seal_keys(&[seed]);
-    let mut daemon = serving_with(&host, &input_with_seed(&seed));
     let name =
         "start_tests::test_install::a_test_install_gives_a_seal_that_checks_for_this_install";
-    let output = Command::new(env::current_exe().unwrap())
-        .args([name, "--exact", "--ignored", "--nocapture"])
-        .env(SEAL_CALLER, "")
-        .uid(EDGE_SMTPD)
-        .gid(EDGE_SMTPD)
-        .output()
-        .unwrap();
-    assert!(output.status.success(), "{output:?} {}", daemon.log());
-    assert!(!daemon.has_ended());
+    // The epochs that `write_seal_keys` gives: the last of one entry is 7, of two is 8.
+    for (seeds, epoch) in [(&[seed][..], "7"), (&[[4; 32], seed][..], "8")] {
+        let host = Host::new();
+        write_seal_keys(seeds);
+        let mut daemon = serving_with(&host, &input_with_seed(&seed));
+        let output = Command::new(env::current_exe().unwrap())
+            .args([name, "--exact", "--ignored", "--nocapture"])
+            .env(SEAL_CALLER, epoch)
+            .uid(EDGE_SMTPD)
+            .gid(EDGE_SMTPD)
+            .output()
+            .unwrap();
+        assert!(output.status.success(), "{output:?} {}", daemon.log());
+        assert!(!daemon.has_ended());
+    }
 }
 
 #[test]

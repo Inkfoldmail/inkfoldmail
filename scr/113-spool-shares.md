@@ -31,7 +31,7 @@ B5.1 caps what one sender network holds in the spool at 5%. At the default limit
 - No frame is named or changed here. No new data at rest.
 
 ## Effects elsewhere
-- Card T14c2. SCR-107, R4: its bullet on the 5% is answered for the size and the unit, not for who counts, so card T12c4e still waits.
+- Card T14c2. SCR-107, R4: its bullet on the 5% is answered for the size and the unit, not for who counts. Card T12c4e no longer waits for it for test installs (SCR-107, amendment of 2026-12-30); the cap is owed before real mail.
 - The threat model, if the count starts at zero: a network can hold more than its share across a restart.
 
 ## Open questions

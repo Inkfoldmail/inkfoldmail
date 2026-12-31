@@ -1,6 +1,6 @@
 # SCR-127: A 5yz at `RCPT` waits for a better host that failed for now
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30**, to take effect when this file is on `main`. Read whole by the CTO; its Fable 5.2 check is back. Not reviewed by a cryptographer (nothing here is cryptographic) or any other human
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30**, to take effect when this file is on `main`. Read whole by the CTO; its Fable 5.2 check is back (of the draft, off the repository, before pull request 319; the review posted on pull request 319 is the second). Not reviewed by a cryptographer (nothing here is cryptographic) or any other human
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent
 - Spec sections changed: none. `spec/SPEC.md` B5.4 says nothing on the choice of a host

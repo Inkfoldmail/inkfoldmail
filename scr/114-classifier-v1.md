@@ -43,6 +43,7 @@ No corpus is named for "precision ≥ 0.95", and V1 has no key for the model and
 ## What this does not change
 - B5.1's line 437, "Feedback changes only the member's own table. The global prior changes only from the owner's curated corpus.", and the score formula of line 436, which with no feedback is the prior alone (*reading* of the card writer: "prior" is the text part).
 - `model_key` in the configuration frame stays as it is (SCR-088 says of it: "No spam model exists").
+- Line 439 stays: `Feedback/set` is not in version 1 (SCR-061).
 
 ## Effects elsewhere
 Cards T11b1 and T11b2. Card T43 (per-account counts) has to bring its own key if it counts anything private. SCR-037, row 18, on HMAC and B4.

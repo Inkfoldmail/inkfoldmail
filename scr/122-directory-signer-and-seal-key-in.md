@@ -3,7 +3,7 @@
 - Status: proposed; working reading of the CTO, 2026-12-30
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent
-- Spec sections changed: B5.5 (`system.db` version 5, the table `directory`)
+- Spec sections changed: B5.5 (`system.db` version 5, the table `directory`); B5.1 ("Directory")
 - Protected parts touched: B0.9, "EVP semantics (B5.3)" (which version the vault may issue) and the cryptographic design in B6.1 to B6.8 (which key signs, and how it reaches a daemon in a test install)
 - Human review needed: the CTO accepts it under the CEO's delegation, after reading it whole and after a Fable 5.2 check of it. **Not reviewed by a human cryptographer** (B6.9); that review stays owed before real mail
 - Contract files: `spec/system.sql`, `contracts.lock` (only through `cargo xtask contract-hash --update`, in the CTO's pull request for version 5)
@@ -59,11 +59,11 @@ New:
 
 Now:
 
-> **`version` is the vault's clock at the issue, in whole seconds since 1970, and always higher than the last one issued.**
+> **`version` is the vault's clock at the issue, in whole seconds since 1970, and always higher than the last one issued. The vault never issues a version above its own clock.** If the clock has not passed the last version, the vault waits.
 
 New:
 
-> **`version` is the vault's clock at the issue, in whole seconds since 1970, and always higher than the last one issued under the same Directory key.** If the configured key is another one than `signer`, `last_version` counts as 0, and the vault writes `signer` and the new `last_version` in one transaction, before it issues.
+> **`version` is the vault's clock at the issue, in whole seconds since 1970, and always higher than the last one issued under the same Directory key. The vault never issues a version above its own clock.** If the configured key is another one than `signer`, `last_version` counts as 0, and the vault writes `signer` and the new `last_version` in one transaction, before it issues. If the clock has not passed the last version under the configured key, the vault waits.
 
 *The ruled wording was* "sets `signer` to it and `last_version` to 0 in one transaction, before it issues". The one call gives the same states: the floor is 0 because the key differs, and a stop before the write leaves both as they were.
 
@@ -123,6 +123,8 @@ Behind "a public key that is not the one in the configured certificate (link)" (
 
 > a seal key whose public half is not that of the last entry of `edge.seal_keys`; two keys with the same public half.
 
+Rule 7 then reads: … a key that its own `load` refuses (a seed that is not 32 bytes included); a public key that is not the one in the configured certificate (link); a seal key whose public half is not that of the last entry of `edge.seal_keys`; two keys with the same public half; a seed whose public half is not `vault.directory_key` (Directory). Each one constant line; no byte of the input in any output.
+
 ### Left as they are
 
 `003:147`, `:323` and `:353` speak of what T17d waited for; this request and the CTO's ruling answer `:353`. `003:511` (part b, proposed) and `088:94`, `:95`, `:262` stay true as written.
@@ -132,10 +134,11 @@ Behind "a public key that is not the one in the configured certificate (link)" (
 | Place | New |
 |---|---|
 | "The contract file", the three lines | the `CREATE TABLE` line with `signer`, as above |
-| Deliverable 9, "It raises `last_version`, never to the same number or a lower one" | "`raise(version, signer)` writes both in one transaction. It takes a version that is higher than `last_version`, and any version if `signer` is another than the stored one." It also gives `signer` |
+| Deliverable 9, "It raises `last_version`, never to the same number or a lower one" | "`raise(version, signer)` writes both in one transaction. It takes a version that is higher than `last_version`, and, if `signer` is another than the stored one, any version that the column can hold." It also gives `signer` |
 | "Types and signatures" | `pub fn raise(&self, version: u64, signer: &[u8; 32]) -> Result<bool, SystemError>;` and `Routing` gains `signer: Option<[u8; 32]>` (a proposed name) |
 | Test 7, the words on `raise` | "`raise`: under the stored signer a higher version is taken, the same and a lower one are not; under another one a lower version is taken too, and both columns change together; after the file is closed and opened they are there; a stop before the commit leaves both as they were; a version above the largest `i64` is not taken." |
 | Test 8, what the table refuses | add: a `signer` of 31 and of 33 bytes, and a text; a row written without `signer` has an empty one |
+| R8, "`raise` refuses an equal number too" | "under the stored signer" behind those words |
 
 ## Text the spec gains
 
@@ -161,8 +164,8 @@ With SCR-003's version 5 in B5.5: the column `signer`. In B5.1, "Directory", the
 
 ## Not checked
 
-No Rust code was written or run. Whether any other accepted text speaks of the last version outside `scr/` and `plan/tasks/T32.md` was not searched. `plan/tasks/T32.md` lines `:893`, `:896` and `:927` were read in the search only and are left.
+No Rust code was written or run. Whether any other accepted text speaks of the last version outside `scr/` and `plan/tasks/T32.md` was not searched. `plan/tasks/T32.md` lines `:957` and `:991` were read in the search only and are left; R8 (`:960`) has its row in the table above.
 
 ## Open questions
 
-None.
+A Directory key never comes back: held by the operator's guide only. Accepted for test installs.

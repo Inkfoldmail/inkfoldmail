@@ -2,17 +2,17 @@
 
 - Status: **proposed**, 2026-12-30. Nothing here is in force. Ruled by the CTO, 2026-12-30: option (b), its line texts and its card; the request as a whole is still proposed
 - Author: drafted by an agent for the CTO
-- Amends: SCR-079, changes 4 and 6 (and a clause of change 5); SCR-086, decisions 1 and 2 and test 4 (test 4 is a change of 2026-12-30, which is itself proposed, `086:6`)
+- Amends: SCR-079, changes 4 and 6 (and a clause of change 5); SCR-086, decisions 1 and 2 and test 4 (test 4 is a change of 2026-12-30, accepted on that day, `086:3`)
 - Spec sections changed: B5.12 (`init` and `doctor`), through those requests
 - Protected parts touched: none in B0.9
-- Sources: RFC 8659, 8657 and 8555, **read** in `vectors/third-party/web-certificate/`; SCR-079, 082, 086; card T44c1; `crates/inkfoldmail/src/web.rs` at `69dc01e5` (`origin/432-t44c1`, pull request 309, open, **not merged**); other lines are `main` at `59e41196`
+- Sources: RFC 8659, 8657 and 8555, **read** in `vectors/third-party/web-certificate/`; SCR-079, 082, 086; card T44c1; `crates/inkfoldmail/src/web.rs` at `69dc01e5` (`origin/432-t44c1`, merged (309, in train 6)); other lines are `main` at `59e41196`
 - Who decides what: the request and `doctor` are the CTO's. **The records of the real domain are the owner's** (DNS, G5)
 
 *Read*, *worked out*, *judgment*, and *from memory, not verified* are what they say. Nothing was run.
 
 ## The gap
 
-`doctor` climbs from the web name and judges the first non-empty CAA set (*read*: `rfc8659.txt`, section 3; `T44.md:707`). With the records of SCR-079, change 4, that set is at the web name, so nothing above it is read.
+`doctor` climbs from the web name and judges the first non-empty CAA set (*read*: `rfc8659.txt`, section 3; `T44.md:889`). With the records of SCR-079, change 4, that set is at the web name, so nothing above it is read.
 
 A wildcard certificate `*.example.org` also covers `mail.example.org` (a wildcard stands for one label only; *from memory, not pinned*: no file under `vectors/` says it, and the whole line rests on it). Which records govern it (*read*):
 
@@ -38,17 +38,17 @@ Two things the operator must be told:
 
 | | What `doctor` does | Cost |
 |---|---|---|
-| **a** | The `CAA` line FAILs if the parent's wildcard may be issued | An install with its own wildcard elsewhere on the domain can never pass: no `active` (`086:29`), no first web certificate (`079:45`). `doctor` cannot know the accounts of those other services. It overturns `079:65` |
+| **a** | The `CAA` line FAILs if the parent's wildcard may be issued | An install with its own wildcard elsewhere on the domain can never pass: no `active` (`086:30`), no first web certificate (`079:45`). `doctor` cannot know the accounts of those other services. It overturns `079:65` |
 | **b** | **A line of its own, WARN only, in the advice set** | A new row in SCR-086; a line that some operators will keep seeing |
 | **c** | Nothing; a sentence in the operator's guide | A missing record is never noticed; `doctor`'s PASS on `CAA` is read as more than it says |
 
-**Ruled by the CTO, 2026-12-30: (b), the WARN-only advice line `CAA wildcard`, card T44c5 after T44c1 and T44d4, with the PASS and WARN texts below.** Drafted on *judgment*, medium confidence. What would change it: the owner's domain serves nothing else that needs a wildcard and the CTO wants it enforced (then (a)); or a way to know that no authority the install cares about gives a wildcard on any proof the edge can make (then (c)).
+**Ruled by the CTO, 2026-12-30: (b), the WARN-only advice line `CAA wildcard`, card T44c5 after T44c1 and T44d4a, with the PASS and WARN texts below.** Drafted on *judgment*, medium confidence. What would change it: the owner's domain serves nothing else that needs a wildcard and the CTO wants it enforced (then (a)); or a way to know that no authority the install cares about gives a wildcard on any proof the edge can make (then (c)).
 
-The **active** web lines stay four (`086`, decision 1; `086:69`); the new one is a fifth and advice. As every advice check, it prints `WARN` where its part is missing or gets no answer (`086:87`).
+The **active** web lines stay four (`086`, decision 1; `086:70`); the new one is a fifth and advice. As every advice check, it prints `WARN` where its part is missing or gets no answer (`086:88`).
 
-**Before real mail:** the port report is advice and becomes a FAIL before real mail (`086:72`, one of the changes of 2026-12-30 that are proposed until the CTO has read them, `086:6`). This line should **not** follow that pattern: as a FAIL it carries the cost of (a). Before real mail the owner reads it once and decides (*judgment*).
+**Before real mail:** the port report is advice and becomes a FAIL before real mail (`086:73`, one of the changes of 2026-12-30, accepted on that day, `086:3`). This line should **not** follow that pattern: as a FAIL it carries the cost of (a). Before real mail the owner reads it once and decides (*judgment*).
 
-A WARN cannot be a second outcome of the `CAA` line: that line is in the active set (`086:59`) and `WARN` is "for the advice set only" (`086:85`; test `086:182`, proposed, `086:6`). Hence a line of its own.
+A WARN cannot be a second outcome of the `CAA` line: that line is in the active set (`086:60`) and `WARN` is "for the advice set only" (`086:86`; test `086:183`). Hence a line of its own.
 
 ### (b): the line
 
@@ -83,9 +83,9 @@ In the card's status file under "For the operator's guide" (no guide file exists
 | SCR-079, change 4, after "other names of the domain keep their rules ..." (`079:65`) | "A wildcard certificate for the name above covers the web name and is governed by the records that count for that name (RFC 8659, 3), not by these. `init` also prints, as advised and not required, `<parent>. CAA 0 issuewild ";"`, and with it: this record alone can loosen ordinary certificate issuance for the parent and the names below it, unless the `issue` records of a higher name are copied down to the parent; and it forbids every wildcard there." |
 | SCR-079, change 5, "The CAA record with `accounturi` forbids it to an authority that honours RFC 8657." | add: "for a certificate of the web name itself; for a wildcard above it, see change 4." |
 | SCR-079, change 6 ("`doctor` gains four checks", `079:78`) | five, with the row "CAA wildcard: nobody may issue a wildcard above the web name; advice" |
-| SCR-086, decision 1, table (`086:59`) | new row: "CAA wildcard (SCR-116) / edge – / vault yes / advice / T44c5" |
-| SCR-086, decision 2 (`086:89`: "for the four web checks") | "for the five web checks" |
-| SCR-086, test 4 (`086:182`, itself proposed) | add: "the line `CAA wildcard` is an advice check, so it can say WARN, and without a web name it says NOT CHECKED, as the third case" |
+| SCR-086, decision 1, table (`086:60`) | new row: "CAA wildcard (SCR-116) / edge – / vault yes / advice / T44c5" |
+| SCR-086, decision 2 (`086:90`: "for the four web checks") | "for the five web checks" |
+| SCR-086, test 4 (`086:183`) | add: "the line `CAA wildcard` is an advice check, so it can say WARN, and without a web name it says NOT CHECKED, as the third case" |
 | `082:82`, "forbids certificates for `*`" (not edited; a reading beside it) | "`*` means here the wildcards below the web name. A wildcard above it, which covers the web name, is governed by the records that count for the name above (SCR-116)." |
 
 `079:45` (the first order needs the two lines to PASS) and the sentence "**`doctor` fails without them**" of `082:82` stay: they speak of the records at the web name. `docs/company/decisions.md:137` is not edited; at acceptance the log gets a new row that says which wildcards the record of the web name forbids.
@@ -106,7 +106,7 @@ In the card's status file under "For the operator's guide" (no guide file exists
 
 **T44c5** (ruled by the CTO; T44c4 is taken), a follow-up of T44c1. S, 🟡.
 
-- **Depends on:** this request accepted; T44c1 merged; T44d4, which brings `WARN` and the sets (`086:172`; the three rows that the same line names are changes of 2026-12-30 and proposed, `086:6`, and this card needs none of them).
-- **Owns:** `crates/inkfoldmail/src/web.rs`, `facts.rs` (a second climb; `caa`, line 195, takes `&DomainName` today and must take `&str`, because the parent of a two-label web name is one label, which `DomainName::parse` refuses), `tests/web.rs`, and the report's list of checks as T44d4 leaves it; `plan/status/T44c5.md`. No new crate, no change to `inkfold-authcheck`.
-- **Elsewhere:** T44e2 (`init`) prints the record and, with it, that it can loosen ordinary issuance unless the higher `issue` records are copied down.
+- **Depends on:** this request accepted; T44c1 merged; T44d4a, which brings `WARN` and the sets (`086:173`; this card needs none of the three rows that the same line names).
+- **Owns:** `crates/inkfoldmail/src/web.rs`, `facts.rs` (a second climb; `caa`, line 195, takes `&DomainName` today and must take `&str`, because the parent of a two-label web name is one label, which `DomainName::parse` refuses), `tests/web.rs`, and the report's list of checks as T44d4a leaves it; `plan/status/T44c5.md`. No new crate, no change to `inkfold-authcheck`.
+- **Elsewhere:** T44e2b (`init`, the rest) prints the record and, with it, that it can loosen ordinary issuance unless the higher `issue` records are copied down.
 - **The owner's, not this card's:** whether the real domain gets the record. Looking at that domain's records first is part of it (G5).

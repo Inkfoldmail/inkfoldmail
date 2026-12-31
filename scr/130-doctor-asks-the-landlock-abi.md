@@ -18,8 +18,8 @@ SCR-099, decision 4 (`scr/099-landlock-floor-for-renames.md:66`): "`doctor` name
 `doctor` asks through `landlock` 0.4.8, and restricts nothing: for each ABI it needs to know (1, 2, 4 for TCP ports, 10 for UDP ports) it asks for a right of that ABI as a hard requirement. No ruleset is made in the kernel and nothing is restricted. An error means "below that ABI". The hard requirement is the wall that SCR-099, decision 1, already rests on.
 
 - `inkfoldmail` links `landlock` under `cfg(target_os = "linux")` only, with default features off.
-- On another system, or when the question fails for any reason (no Landlock, or a container that blocks the call): **FAIL**. Closed, not open.
-- `doctor` has its own table of the floors (ABI 2 for `edge-spool`, `edge-out`, `vault-core`; ABI 1 for the other five), and a test holds it equal to the constants in the eight programs.
+- On another system, or when the question fails for any reason (no Landlock, or a container that blocks the call): **FAIL**. Closed, not open. The port report, which is advice, says `WARN` then.
+- `doctor` has its own table of the floors (ABI 2 for `edge-spool`, `edge-out`, `vault-core`; ABI 1 for the other five), and a test holds it equal to the constants that the programs have (test 4).
 - `doctor` builds no view and confines nothing.
 
 ## Changes
@@ -57,7 +57,7 @@ SCR-099, decision 4 (`scr/099-landlock-floor-for-renames.md:66`): "`doctor` name
 1. In the `musl` job, on both processors: the answer of the question equals the ABI that a confined test child gets back.
 2. After the question nothing is restricted: a file that no rule names is still opened.
 3. A fake answer below each floor gives FAIL with the program's name; below 4 and below 10 give the `WARN` of the port report.
-4. The table equals the eight programs' constants.
+4. The table equals the constant `FLOOR` of each program that has one, read from that program's `src/sandbox/linux.rs` as text (`inkfoldmail` cannot link a program); a program without the file is named in the status file.
 5. On a system that is not Linux: FAIL.
 
 **Read, not run:** `landlock` 0.4.8 has a right of ABI 10 (`AccessNet::ConnectSendUdp`, `src/net.rs`). That the question behaves as described for each of the four was not run.

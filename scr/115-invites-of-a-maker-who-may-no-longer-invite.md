@@ -7,7 +7,7 @@
 - Invariants: **INV-11** (its words do not change; see the known cost under "INV-11")
 - Ruled by the CTO, 2026-12-30: rule (c), all four pieces. The request as a whole is still proposed
 - Amends: SCR-070. Stands beside SCR-106 (proposed) and does not build on it
-- Line numbers: `main` at `59e41196`. `joining.rs` and `admin.rs` are those of `origin/420-t35a` at `b7ef0411` (pull request 299, open, **not merged**), in `crates/inkfold-tenancy/src/system/`
+- Line numbers: `main` at `59e41196`. `joining.rs` and `admin.rs` are those of `origin/420-t35a` at `b7ef0411` (pull request 299, merged, in train 5), in `crates/inkfold-tenancy/src/system/`
 
 *Read* is in a file. *Worked out* is a step of logic. *Judgment* has no source. Nothing was run.
 
@@ -97,8 +97,8 @@ A sentence in the card's status file under "For the operator's guide" (there is 
 
 - **`system.db`:** (c) adds no write, no column and no new case of the rule of `CLAUDE.md` "no account-scoped code writes `system.db`, except in the five cases". (a) and (b), not taken, would have written through `AdminScope` (`xtask/layers.txt:119`), which is administration and not account-scoped code.
 - **INV-11.** The check sits in `Joining`, the type for a member's own calls (`xtask/layers.txt:122`), and in the look-up. **The server looks at another account's role and state and returns none of it.** The precedent is SCR-106 (proposed, `106:134`): a call that "looks at the role and the state of the account, at `used_at` and at whether it has an address, and returns none of them" is not counted there as reading; what that request put to the CEO is its deletion (`106:163`, its O1).
-- **Known cost, accepted by the CTO: a channel.** The holder of a used invite gets `204` at `/enrol/account` (the same body) and then `forbidden` at `/enrol/activate`. A used invite cannot be withdrawn, so that `forbidden` means that the maker's state or role changed; asked again later, it shows when a suspension starts and ends. So a person who is no administrator can follow that much of one account's state, which SCR-073 gives to administrators.
-- **The CEO:** nothing here is reserved for him (ruled by the CTO). No money, account, DNS or key, no deletion, no new right and no new words for INV-11; an invite only gives less.
+- **Known cost: a channel (open with the CEO; see "Open questions").** The holder of a used invite gets `204` at `/enrol/account` (the same body) and then `forbidden` at `/enrol/activate`. A used invite cannot be withdrawn, so that `forbidden` means that the maker's state or role changed; asked again later, it shows when a suspension starts and ends. So a person who is no administrator can follow that much of one account's state, which SCR-073 gives to administrators.
+- **The CEO:** see "Open questions". No money, account, DNS or key, no deletion, no new right and no new words for INV-11; an invite only gives less.
 
 ## Costs of (c)
 
@@ -111,6 +111,10 @@ A sentence in the card's status file under "For the operator's guide" (there is 
 ## Owed
 
 - A way for another owner to end an `invited` account. That is SCR-106 (proposed; with the CEO for its deletion). This request does not decide it.
+
+## Open questions
+
+1. A person who is no administrator learns from `204` and then `forbidden` that the maker of their invite is no longer active. SCR-073 gives an account's state to administrators. Whether that is allowed is the CEO's (the account-data rule); this request is not accepted before his answer. Nothing is built on rule (c) for that channel until then.
 
 ## Tests (c)
 
@@ -133,6 +137,6 @@ For (a), if ruled: offboarding removes the invite, its account and writes one en
 **T35c**, a follow-up of T35a. S, 🔴 (authorisation). It covers the unused case that `plan/status/T35a.md:58-59` owes and the used, not activated case, which that line does not name.
 
 - **Depends on:** this request accepted. (c) needs no line of pull request 299; the offboarded state can be set by the test. T32c7 (SCR-106) and the cards of SCR-003, part a, change the same file, so one goes after the other.
-- **Owns:** in `joining.rs`: `SystemDb::invite`, `first_device_in_steps`, `activate_in_steps`; `tests/joining.rs`; `plan/status/T35c.md`.
+- **Owns:** in `joining.rs`: `SystemDb::invite`, `first_device_in_steps`, `activate_in_steps`; `crates/inkfold-tenancy/src/system/tests/joining.rs`; `plan/status/T35c.md`.
 - **Merged tests, read in part and not run:** none is expected to change. In `inkfold-tenancy/src/system/tests/joining.rs` (`b7ef0411`) the tests that suspend `anna`, the maker, call only making, withdrawing, `further_device` and `recovered_device` (lines 253-282, 750-760), and the loop over states at activation (lines 701-711) changes the invitee. `first_device` or `activate` are also called in `inkfold-admin-api/src/handlers/tests.rs` (lines 94-128, 551) and in `inkfold-authsvc/src/gate/tests/offboarded.rs` (lines 31-67, new in pull request 299): at each join the maker's own `set_invites` had just succeeded, which asks for an active caller (`joining.rs:129`), or the invite is the first owner's. `tests/admin/offboard.rs` calls neither by name. Only the fixtures of these files outside `tests/joining.rs` were read (by the check).
 - **Acceptance:** the tests above; `cargo mutants` on the three functions.

@@ -7,6 +7,7 @@
 - Spec sections changed: B5.1 (the SMTP replies at `RCPT`)
 - Protected parts touched (B0.9): "the SMTP state machine, extensions and smuggling rules (B5.1)"
 - Cards: T12c3a; T12c5b1 and T12c5b2
+- **Overlap:** this is the first point that SCR-003's appendix gives to a part f; that part keeps the rest.
 
 It amends two accepted requests, SCR-029 and SCR-088. Their files are not edited by this one: the two parts below are the text
 that they gain once this request is accepted.
@@ -23,7 +24,7 @@ At the end of the file, add:
 
 ### Amendment 2 (proposed; working reading of the CTO, 2026-12-30)
 
-Status: **proposed; working reading of the CTO, 2026-12-30.** Cards may be drafted and built on it; nothing of it is accepted until it has been read whole and checked. Four rows are added to the table "`MAIL` and `RCPT`", for card T12c3a, which answers `RCPT` from the file of the Directory (SCR-088). Each gets the bytes of row 21, `451 4.7.0`, so no new reply text comes in. None of them applies to bare `<Postmaster>`, which stays `250 2.1.5` (rule 11).
+Status: **proposed; working reading of the CTO, 2026-12-30.** Cards may be drafted and built on it; nothing of it is accepted until it has been read whole and checked. Four rows are added to the table "`MAIL` and `RCPT`", for card T12c3a, which answers `RCPT` from the file of the Directory (SCR-088). Each gets the bytes of row 21, `451 4.7.0`, so no new reply text comes in. None of them applies to bare `<Postmaster>`, which stays `250 2.1.5` (rule 11). The checks of rule 17 that come before the lookup still apply to rows 42 to 45.
 
 | Row | Case | Reply | Session | Source |
 |---|---|---|---|---|
@@ -47,7 +48,7 @@ Status: **proposed; working reading of the CTO, 2026-12-30.** Cards may be draft
 
 In the header, after the "Status" bullet, add:
 
-> - **Amended on 2026-12-30** (proposed; working reading of the CTO, 2026-12-30): in decision 8, the parenthesis on `4.7.0` now names SCR-029, Amendment 2, row 42. Before, it said that the code was not ruled, while test 8 of this request already asked for `451 4.7.0`
+> - **Amended on 2026-12-30** (proposed; working reading of the CTO, 2026-12-30): in decision 8, the parenthesis on `4.7.0` now names SCR-029, Amendment 2, row 42. Before, it said that the code was not ruled, while test 8 of this request already asked for `451 4.7.0`; in decision 2, the case of an `edge.postmaster` without a row
 
 In decision 8, the table, the row "Expires while it runs" (line 164 on `main`), replace
 
@@ -56,5 +57,7 @@ In decision 8, the table, the row "Expires while it runs" (line 164 on `main`), 
 with
 
 > (SCR-029, Amendment 2, row 42; the CTO's working reading of 2026-12-30)
+
+In decision 2, the bullet on `<Postmaster>` (line 81 on `main`) gets at its end: 'If `edge.postmaster` has no row, `postmaster@` one of our domains, with or without a `+tag`, gets `451 4.7.0` and not `550` (SCR-029, Amendment 2, row 45; the CTO's working reading of 2026-12-30).'
 
 No other sentence of SCR-088 changes; test 8 (line 221) stands.

@@ -1,6 +1,6 @@
 # SCR-126: A `Send` names the `Submit` that it answers
 
-- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30**, to take effect when this file is on `main`. It changes a protected part (B5.3): read whole by the CTO; its Fable 5.2 check is back
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-30**, to take effect when this file is on `main`. It changes a protected part (B5.3): read whole by the CTO; its Fable 5.2 check is back (of the draft, off the repository, before pull request 319; the review posted on pull request 319 is the second); change 5 was rewritten after the first check, as that check asked, and is covered by the review of pull request 319. Not reviewed by a cryptographer (nothing here is cryptographic) or any other human
 - Date: 2026-12-30
 - Author: drafted for the CTO by an agent
 - Spec sections changed: **B5.3** (the fields of `Submit`, the value of `Send`, one sentence of "Semantics", all as SCR-005 leaves it). B5.4 and B5.5 are not changed

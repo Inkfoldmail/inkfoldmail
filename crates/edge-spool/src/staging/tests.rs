@@ -26,6 +26,8 @@ struct Planned {
     name: Mutex<Option<String>>,
     /// The mode of the file when its name was removed.
     mode: Mutex<Option<u32>>,
+    /// Every read finds the end of the file.
+    ends_early: AtomicBool,
 }
 
 enum Doing {
@@ -46,6 +48,11 @@ impl Planned {
     }
 
     fn call(&self, call: &str) -> io::Result<()> {
+        // A planned hang on that thread would stop the clock and the guard of the test with it.
+        assert!(
+            tokio::runtime::Handle::try_current().is_err(),
+            "a call on the disk on the runtime's thread"
+        );
         let doing = {
             let mut plan = self.plan.lock().unwrap();
             let found = plan.iter().position(|(name, _)| *name == call);
@@ -153,6 +160,9 @@ impl Disk for Seam {
     fn read(&self, file: &mut dyn Unnamed, into: &mut [u8]) -> io::Result<usize> {
         self.planned.record("read");
         self.planned.call("read")?;
+        if self.planned.ends_early.load(SeqCst) {
+            return Ok(0);
+        }
         Real.read(file, into)
     }
 }
@@ -508,6 +518,20 @@ async fn a_stop_gives_code_3_and_a_planned_end_only_closes() {
     assert_eq!(running.quit().await, Ended::Quit);
     closes(&mut client).await;
     world.is_clean();
+
+    // A planned end while a `Staged` is on its way to a session that does not take it.
+    let world = World::new(u64::MAX);
+    let running = world.run();
+    let mut client = running.connect_with(100, Some(UID));
+    client.send_and_wait(&stage(&data(1000))).await;
+    client.send(&READ_BACK).await;
+    until(|| client.seen.stuck.load(SeqCst)).await;
+    running.quit.send(()).unwrap();
+    // At once, and not only when the frame's time is over.
+    until(|| world.space.used() == 0).await;
+    settle().await;
+    assert!(client.is_closed());
+    assert_eq!(busy(running.listening).await.unwrap(), Ended::Quit);
 }
 
 /// 10: it touched no record.
@@ -552,6 +576,41 @@ async fn a_staging_thread_that_cannot_start_is_code_3() {
     );
     assert!(busy(over).await == Some(SpoolRefusal::Failed));
     assert_eq!(world.planned.calls(), Vec::<String>::new());
+}
+
+/// Deliverable 10: a file that gives fewer bytes than were counted is code 3.
+#[tokio::test(start_paused = true)]
+async fn a_file_with_fewer_bytes_than_counted_is_code_3() {
+    let world = World::new(u64::MAX);
+    let running = world.run();
+    let mut client = staged_on(&running, &data(10)).await;
+    world.planned.ends_early.store(true, SeqCst);
+    client.send(&READ_BACK).await;
+    assert_eq!(client.answer().await, FAILED);
+    client.end().await;
+    world.is_clean();
+}
+
+/// 11: the first frame has one time for all of it, from `accept`, also when its kind is known late.
+#[tokio::test(start_paused = true)]
+async fn inv_5_the_first_frame_has_one_time_from_accept() {
+    const LAST: Duration = Duration::from_secs(1);
+    for frame in [stage(&data(10)), two_records(1)[0].clone()] {
+        let world = World::new(u64::MAX);
+        let running = world.run();
+        let mut client = running.connect();
+        client.send_and_wait(&frame[..4]).await;
+        advance(FRAME.saturating_sub(LAST)).await;
+        client.send_and_wait(&frame[4..5]).await;
+        advance(before(LAST)).await;
+        settle().await;
+        assert!(!client.is_closed());
+        past(MS).await;
+        settle().await;
+        assert!(client.is_closed());
+        closes(&mut client).await;
+        world.is_clean();
+    }
 }
 
 /// 11.
@@ -684,6 +743,42 @@ async fn listen_ends_only_after_the_last_file_is_gone() {
     assert_eq!(busy(running.listening).await.unwrap(), Ended::Quit);
     drop(client);
     world.is_clean();
+}
+
+/// 12: a silent connection counts for the sum. When that is full, either kind is refused at `accept`.
+#[tokio::test(start_paused = true)]
+async fn inv_5_a_full_sum_refuses_either_kind_at_accept() {
+    let world = World::new(u64::MAX);
+    let running = world.with_places(2);
+    let silent = [running.connect(), running.connect()];
+    for client in &silent {
+        client.waited_for().await;
+    }
+    let staging = [
+        staged_on(&running, &data(10)).await,
+        staged_on(&running, &data(10)).await,
+    ];
+    for frame in [two_records(1)[0].clone(), stage(&data(10))] {
+        let mut more = running.connect();
+        more.send(&frame).await;
+        closes(&mut more).await;
+        assert_eq!(more.seen.read.load(SeqCst), 0);
+    }
+    drop((silent, staging));
+}
+
+/// Two files at once, each read back on its own connection.
+#[tokio::test(start_paused = true)]
+async fn two_files_at_once_stay_apart() {
+    let world = World::new(u64::MAX);
+    let running = world.run();
+    let first = data(FULL + 1);
+    let second: Vec<u8> = first.iter().map(|byte| !byte).collect();
+    let mut one = staged_on(&running, &first).await;
+    let mut two = staged_on(&running, &second).await;
+    read_back(&mut one, &first).await;
+    read_back(&mut two, &second).await;
+    read_back(&mut one, &first).await;
 }
 
 /// 12: a connection that is closing still counts for its kind.

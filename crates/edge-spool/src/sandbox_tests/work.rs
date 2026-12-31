@@ -149,6 +149,7 @@ fn staging_frame(frame: &StagingToSpool<'_>) -> Vec<u8> {
 fn staging(place: &Place) -> UnixStream {
     let stream = UnixStream::connect(place.socket().join("socket")).unwrap();
     stream.set_read_timeout(Some(GUARD)).unwrap();
+    stream.set_write_timeout(Some(GUARD)).unwrap();
     stream
 }
 

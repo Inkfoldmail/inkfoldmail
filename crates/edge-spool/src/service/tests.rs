@@ -97,6 +97,14 @@ fn the_program() {
             let pace = Pace { start, ..PACE };
             run_with(settings, Files, pace, socket, vault, quit)
         }
+        "marked" => {
+            let start = Start {
+                disk: || Arc::new(Marked(AtomicUsize::new(0))),
+                ..START
+            };
+            let pace = Pace { start, ..PACE };
+            run_with(settings, Files, pace, socket, vault, quit)
+        }
         "other disk" => {
             let start = Start {
                 device: |path| Ok(u64::from(path.ends_with("staging"))),
@@ -182,6 +190,33 @@ impl Disk for Unremoved {
     }
     fn write(&self, file: &mut dyn Unnamed, bytes: &[u8]) -> io::Result<()> {
         Real.write(file, bytes)
+    }
+    fn rewind(&self, file: &mut dyn Unnamed) -> io::Result<()> {
+        Real.rewind(file)
+    }
+    fn read(&self, file: &mut dyn Unnamed, into: &mut [u8]) -> io::Result<usize> {
+        Real.read(file, into)
+    }
+}
+
+/// The real disk, which leaves a file `written-N` beside the spool's directories after its Nth write.
+struct Marked(AtomicUsize);
+
+impl Disk for Marked {
+    fn name(&self) -> String {
+        Real.name()
+    }
+    fn create(&self, path: &Path) -> io::Result<Box<dyn Unnamed>> {
+        Real.create(path)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        Real.remove(path)
+    }
+    fn write(&self, file: &mut dyn Unnamed, bytes: &[u8]) -> io::Result<()> {
+        Real.write(file, bytes)?;
+        let number = self.0.fetch_add(1, SeqCst) + 1;
+        let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+        File::create(root.join(format!("written-{number}"))).map(drop)
     }
     fn rewind(&self, file: &mut dyn Unnamed) -> io::Result<()> {
         Real.rewind(file)
@@ -445,6 +480,7 @@ impl Program<'_> {
         });
         let stream = stream.unwrap();
         stream.set_read_timeout(Some(GUARD)).unwrap();
+        stream.set_write_timeout(Some(GUARD)).unwrap();
         stream
     }
 
@@ -1446,14 +1482,19 @@ fn a_killed_process_leaves_no_name() {
     .enumerate()
     {
         let place = Place::new();
-        let mut program = place.start("run");
+        let mut program = place.start("marked");
         let mut stream = program.connect();
         stream.write_all(&sent.concat()).unwrap();
         // The first byte of an answer: the sending has begun.
         if sent.last() == Some(&&*read_back) {
             stream.read_exact(&mut [0]).unwrap();
         } else {
-            thread::sleep(100 * MS);
+            // Each whole `Stage` has been written.
+            let writes = sent
+                .iter()
+                .filter(|frame| frame.len() == stage.len() || **frame == short);
+            let mark = format!("written-{}", writes.count());
+            until("the write", || place.is_there(&mark));
         }
         program.kill();
         assert_eq!(place.files("staging").len(), 0, "{at}");

@@ -738,3 +738,87 @@ fn inv_8_an_old_file_with_a_bad_value_is_old() {
     assert_eq!(after(9), Some(Error::Replaced));
     assert_eq!(after(8), None);
 }
+
+/// `toml` with `line` as the first line of its table `client`.
+fn with_client_certificate(toml: &str, line: &str) -> String {
+    assert_eq!(toml.matches("[client]\n").count(), 1);
+    toml.replace("[client]\n", &format!("[client]\n{line}\n"))
+}
+
+/// `certificate = "<hex>"`.
+fn certificate_line(hex_digits: &str) -> String {
+    quoted("certificate", hex_digits)
+}
+
+/// Bytes that differ from their neighbours and from their mirror, so that a change of order shows.
+fn certificate_der(length: usize) -> Vec<u8> {
+    (0..=250_u8).cycle().skip(0x30).take(length).collect()
+}
+
+#[test]
+fn inv_8_a_file_without_a_client_certificate_is_good() {
+    let verified = load_text(&whole()).ok().unwrap();
+    assert!(verified.client().ok().unwrap().certificate.is_none());
+}
+
+/// SCR-112, decision 2.
+#[test]
+fn inv_8_a_client_certificate_of_1_and_of_2048_bytes_is_taken_as_written() {
+    for length in [1, 2, 2_048] {
+        let der = certificate_der(length);
+        let toml = with_client_certificate(&whole(), &certificate_line(&digits(&der)));
+        let verified = load_text(&toml).ok().unwrap();
+        let client = verified.client().ok().unwrap();
+        assert_eq!(client.certificate.as_deref(), Some(&*der), "{length}");
+    }
+    // A table `client` without the page: the file of a tailnet install with no web name.
+    let page = "web_name = \"mail.example.org\"\nweb_listen = \"[fd00::1]:8444\"\n";
+    let toml = with_client_certificate(&whole(), &certificate_line("30aa"));
+    assert_eq!(toml.matches(page).count(), 1);
+    let verified = load_text(&toml.replace(page, "")).ok().unwrap();
+    let client = verified.client().ok().unwrap();
+    assert!(client.web.is_none());
+    assert_eq!(client.certificate.as_deref(), Some(&[0x30, 0xaa][..]));
+}
+
+#[test]
+fn inv_8_a_client_certificate_in_another_form_is_a_wrong_value() {
+    let too_long = digits(&certificate_der(2_049));
+    for wrong in [
+        "", "3", "30a", "30AA", "30Aa", "3g", " 30", "30 ", "0x30", &too_long,
+    ] {
+        let toml = with_client_certificate(&whole(), &certificate_line(wrong));
+        assert_eq!(judged(&toml), Err(Error::Value), "{wrong}");
+    }
+    for line in ["certificate = 30", "certificate = [\"30\"]"] {
+        let toml = with_client_certificate(&whole(), line);
+        assert_eq!(judged(&toml), Err(Error::Shape), "{line}");
+    }
+}
+
+/// SCR-112 counts 1,832 of 2,048 items. By the reader's rule (each part of a key, each header, each value and each
+/// element): `whole()` is 50, 7 `dkim` entries are 8 each, 32 seal keys are 7 each, 250 pins are 6 each, and the
+/// field is a key and a value. 50 + 56 + 224 + 1,500 + 2 = 1,832, so 216 more fit and 217 do not.
+#[test]
+fn inv_8_the_largest_working_list_with_a_client_certificate_is_1832_items() {
+    let names: Vec<String> = (0..7).map(|n| format!("d{n}.example")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let line = certificate_line(&digits(&certificate_der(2_048)));
+    let list = with_client_certificate(&whole(), &line) + &dkim(&names);
+    let list = (1..=32_u8).fold(list, |list, epoch| {
+        list + &seal_keys(&[(&epoch.to_string(), &public(epoch + 9))])
+    });
+    let full = list + &many_pins(250);
+    assert!(signed(&full).len() <= 65_536);
+    assert_eq!(judged(&full), Ok(()));
+    // A header of two items, and pairs. Not in the schema, so the budget is all that differs.
+    let filler = |pairs| {
+        (0..pairs).fold(full.clone() + "[more]\n", |text, n| {
+            text + &format!("k{n} = 0\n")
+        })
+    };
+    // 1,832 + 2 + 2 * 107 = 2,048.
+    assert_eq!(judged(&filler(107)), Err(Error::Shape));
+    // A key of two parts in the place of a pair is one item more: 2,049.
+    assert_eq!(judged(&(filler(106) + "a.b = 0\n")), Err(Error::Budget));
+}

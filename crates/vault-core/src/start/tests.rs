@@ -5,7 +5,7 @@
 use std::any::Any;
 use std::collections::BTreeMap;
 use std::env;
-use std::io::{self, Write};
+use std::io::{self, BufRead, BufReader, Write};
 use std::os::fd::AsFd;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::process::{Child, ChildStdin, Command, Stdio};
@@ -33,12 +33,18 @@ const CHILD: &str = "T20D_CHILD";
 const AT: &str = "T20D_AT";
 /// The step at which it panics.
 const PANIC: &str = "T20D_PANIC";
+/// Set to have a line each time the databases are opened.
+const COUNT: &str = "T20D_COUNT";
 /// The group that the socket's directory must have, if not the one that it has.
 const GROUP: &str = "T20D_GROUP";
 /// The two accounts of a start.
 const ACCOUNTS: [u8; 2] = [0xa1, 0xb2];
 
 pub fn step(name: &str) {
+    // So that a test can count how often the databases are opened.
+    if name == "system" && env::var_os(COUNT).is_some() {
+        eprintln!("opening");
+    }
     let is = |variable| env::var(variable).is_ok_and(|step| step == name);
     if is(AT) {
         #[cfg(target_os = "linux")]
@@ -64,9 +70,57 @@ fn link() -> Link {
     }
 }
 
+/// Runs one test of this program as a process of its own, waits until it says that it is at `at`, and kills it.
+pub fn kill_at(test: &str, (name, value): (&str, &Path), at: &str) {
+    let mut child = Command::new(env::current_exe().unwrap())
+        .args([test, "--exact", "--nocapture"])
+        .env(name, value)
+        .env(AT, at)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut lines = BufReader::new(child.stderr.take().unwrap()).lines();
+    let line = format!("at {at}");
+    let reached = lines.any(|read| read.unwrap() == line);
+    child.kill().ok();
+    child.wait().ok();
+    assert!(reached, "{test} did not come to {at}");
+}
+
 fn since_the_start() -> Duration {
     static SINCE: OnceLock<Instant> = OnceLock::new();
     SINCE.get_or_init(Instant::now).elapsed()
+}
+
+/// Set to have a clock that runs an hour in a second, so that databases are closed soon.
+const FAST: &str = "T20D_FAST";
+
+fn hours_in_seconds() -> Duration {
+    since_the_start() * 3600
+}
+
+/// Set to have a source of bytes that fails after the first piece.
+const HALF: &str = "T20D_HALF";
+
+/// The real source on Linux. No other system has one (SCR-110, decision 5), so a test brings its own there.
+fn source() -> Fill {
+    fn half(_: &mut [u8]) -> bool {
+        static PIECES: AtomicUsize = AtomicUsize::new(0);
+        PIECES.fetch_add(1, SeqCst) == 0
+    }
+    #[cfg(target_os = "linux")]
+    let real: Fill = reserve::random;
+    #[cfg(not(target_os = "linux"))]
+    let real: Fill = |buffer| {
+        buffer.fill(7);
+        true
+    };
+    if env::var_os(HALF).is_some() {
+        half
+    } else {
+        real
+    }
 }
 
 /// Not a test of its own: the program that the others start. It does nothing without [`CHILD`].
@@ -88,10 +142,17 @@ fn the_start_that_a_test_runs() {
         health,
         operator_group,
         link: link(),
-        clock: since_the_start,
+        clock: if env::var_os(FAST).is_some() {
+            hours_in_seconds
+        } else {
+            since_the_start
+        },
         idle_every: Duration::from_millis(10),
         look: Duration::from_secs(1),
         busy_pause: Duration::from_millis(10),
+        wall: SystemTime::now,
+        sweep_every: Duration::from_hours(24),
+        random: source(),
     };
     let keys = File::from(io::stdin().as_fd().try_clone_to_owned().unwrap());
     let code = run(&setup, keys);
@@ -268,9 +329,15 @@ fn a_program_without_the_feature_refuses_at_step_6_and_reads_no_key() {
 /// What needs a key, and so the feature.
 #[cfg(feature = "test-install")]
 mod with_keys {
+    use std::fmt::Write as _;
     use std::os::unix::fs::symlink;
+    use std::os::unix::net::UnixListener;
+
+    use inkfold_store::{AccountStore, CreateAccount, Created};
 
     use super::*;
+    use crate::databases::PoolDatabases;
+    use crate::upkeep::tests::sweeping::{fill_disk, small_disk};
 
     const SERVING: &str = "{\"state\":\"serving\"}";
     const STARTING: &str = "{\"state\":\"starting\"}";
@@ -622,6 +689,8 @@ mod with_keys {
         let home = Home::new();
         let mut first = start(&home, &[]);
         serves(&home, &mut first);
+        // The first start writes the reserve after it serves (T20d1b).
+        until("the reserve", || reserved(&home));
         let before = home.data();
         let socket = fs::symlink_metadata(home.path("run/socket")).unwrap().ino();
         // Its log in another place, so that the first one's stays.
@@ -643,9 +712,27 @@ mod with_keys {
     fn a_kill_at_each_step_and_the_next_start_serves() {
         let home = Home::new();
         for name in [
-            "sandbox", "log", "unlock", "files", "lock", "marks", "health", "system", "damaged",
-            "open", "serving", "idle",
+            "sandbox",
+            "log",
+            "unlock",
+            "files",
+            "lock",
+            "marks",
+            "health",
+            "system",
+            "damaged",
+            "open",
+            "serving",
+            "idle",
+            "sweep",
+            "reserve-new",
+            "reserve-piece",
+            "reserve-written",
+            "reserve-synced",
+            "reserve-renamed",
         ] {
+            // So that it is written again, and the steps of that are reached.
+            fs::remove_file(home.path("data/reserve")).ok();
             let started = start(&home, &[(AT, name)]);
             let at = format!("at {name}\n");
             until(name, || started.log().contains(&at));
@@ -662,12 +749,14 @@ mod with_keys {
             drop(started);
             let mut again = start(&home, &[]);
             serves(&home, &mut again);
+            until("the reserve", || reserved(&home));
+            assert!(!home.path("data/reserve.new").exists(), "{name}");
         }
     }
 
     #[test]
     fn a_task_that_ends_ends_the_process_with_code_1() {
-        for name in ["health-task", "idle"] {
+        for name in ["health-task", "idle", "sweep"] {
             let home = Home::new();
             let mut started = start(&home, &[(PANIC, name)]);
             // The task of health panics when somebody asks.
@@ -704,6 +793,316 @@ mod with_keys {
         let mut refused = start(&home, &[]);
         assert_eq!(refused.end(), Some(1));
         refused.log();
+    }
+
+    fn reserved(home: &Home) -> bool {
+        fs::metadata(home.path("data/reserve")).is_ok_and(|found| found.len() == reserve::LEN)
+    }
+
+    #[test]
+    fn a_reserve_that_is_no_plain_file_is_a_refusal_and_stays() {
+        for name in ["reserve", "reserve.new"] {
+            for kind in 0..3 {
+                refused("the reserve is not a plain file", 8192, &keys(), |home| {
+                    let path = home.path("data").join(name);
+                    fs::write(home.path("target"), "kept").unwrap();
+                    match kind {
+                        0 => symlink(home.path("target"), &path).unwrap(),
+                        1 => fs::create_dir(&path).unwrap(),
+                        // Bound beside and moved: the path of a socket may not be long.
+                        _ => {
+                            drop(UnixListener::bind(home.path("s")).unwrap());
+                            fs::rename(home.path("s"), &path).unwrap();
+                        }
+                    }
+                    let ino = fs::symlink_metadata(&path).unwrap().ino();
+                    let target = home.path("target");
+                    vec![Box::new(Stays(path, ino, target))]
+                });
+            }
+        }
+    }
+
+    /// Looked at when the refusal has been checked: the name is what it was, and the target of the link too.
+    struct Stays(PathBuf, u64, PathBuf);
+
+    impl Drop for Stays {
+        fn drop(&mut self) {
+            assert_eq!(fs::symlink_metadata(&self.0).unwrap().ino(), self.1);
+            assert_eq!(fs::read(&self.2).unwrap(), b"kept");
+        }
+    }
+
+    /// A step of the opening that fails on a disk with room keeps the reserve.
+    #[test]
+    fn a_refusal_with_room_left_keeps_the_reserve() {
+        refused(
+            "a database is older than this version",
+            8192,
+            &keys(),
+            |home| {
+                fs::write(home.path("data/reserve"), "reserve").unwrap();
+                home.sql(
+                    "DELETE FROM migration WHERE version = (SELECT max(version) FROM migration)",
+                );
+                Vec::new()
+            },
+        );
+    }
+
+    /// SCR-110, test 4: the source fails half way.
+    #[test]
+    fn a_reserve_that_cannot_be_written_is_degraded_and_the_process_lives() {
+        let home = Home::new();
+        let mut started = start(&home, &[(HALF, "1")]);
+        until("degraded", || {
+            let health = home.health("GET /healthz").unwrap_or_default();
+            health.ends_with("{\"state\":\"degraded\"}")
+        });
+        assert!(started.child.try_wait().unwrap().is_none());
+        assert!(!home.path("data/reserve").exists());
+        assert!(!home.path("data/reserve.new").exists());
+    }
+
+    /// The accounts of `home` as the store makes them, with their rows, and a leftover of this age in each.
+    fn real_accounts(home: &Home, age: Duration) -> Vec<PathBuf> {
+        let data = fs::canonicalize(home.path("data")).unwrap();
+        let databases = PoolDatabases::open(8192, &data, since_the_start).unwrap();
+        let store = AccountStore::new(&data, databases).unwrap();
+        let create = CreateAccount::made_by_vault_core(store);
+        let mut leftovers = Vec::new();
+        for account in ACCOUNTS {
+            let a = inkfold_store::AccountUuid([account; 16]);
+            let database = database_path(&data, a);
+            fs::remove_file(&database).unwrap();
+            assert_eq!(create.create(a, 1_000_000), Created::Made);
+            let hex = format!("{account:02x}").repeat(16);
+            home.sql(&format!(
+                "INSERT INTO account VALUES (x'{hex}', 'planted-marker-{account}', 'member', 'active', 0, 0, \
+                 NULL, 0)"
+            ));
+            let name = "5e".repeat(16);
+            let blob = database.with_file_name("blobs").join("5e/5e");
+            fs::create_dir_all(&blob).unwrap();
+            fs::write(blob.join(&name), "left").unwrap();
+            let file = File::options().write(true).open(blob.join(&name)).unwrap();
+            file.set_modified(SystemTime::now() - age).unwrap();
+            leftovers.push(blob.join(name));
+        }
+        leftovers
+    }
+
+    /// Each line of a start whole but for its time, once the sweep has said its one: so that no line holds anything
+    /// but these words and these numbers (INV-7). An id would be a field that is not here, in any form.
+    fn lines_of_a_sweep(started: &Started, deleted: u32) {
+        let numbers = format!("done=\"2\" deleted=\"{deleted}\" strange=\"0\" busy=\"0\"");
+        until("the line", || started.log().contains(&numbers));
+        let log = started.log();
+        let lines: Vec<_> = log
+            .lines()
+            .map(|line| line.split_once(' ').unwrap().1)
+            .collect();
+        let expected = [
+            format!(
+                "level=\"WARN\" program=\"vault-core\" message=\"{}\"",
+                inkfold_config::TEST_MARKER.unwrap()
+            ),
+            "level=\"WARN\" program=\"vault-core\" message=\"vault-core runs without a sandbox\""
+                .to_owned(),
+            format!(
+                "level=\"INFO\" program=\"vault-core\" message=\"a sweep of all accounts has ended\" {numbers}"
+            ),
+        ];
+        assert_eq!(lines, expected, "{log}");
+    }
+
+    /// Through `start::run`: the accounts come from `system.db`. A second start finds nothing to do and keeps the
+    /// reserve that is there.
+    #[test]
+    fn the_running_vault_sweeps() {
+        let home = Home::new();
+        let old = real_accounts(&home, Duration::from_hours(2));
+        let mut started = start(&home, &[]);
+        serves(&home, &mut started);
+        until("the reserve", || reserved(&home));
+        assert!(old.iter().all(|path| !path.exists()));
+        lines_of_a_sweep(&started, 2);
+        drop(started);
+        let written = fs::metadata(home.path("data/reserve")).unwrap().ino();
+        let mut again = start(&home, &[]);
+        serves(&home, &mut again);
+        lines_of_a_sweep(&again, 0);
+        assert_eq!(
+            fs::metadata(home.path("data/reserve")).unwrap().ino(),
+            written
+        );
+    }
+
+    /// A directory on the small disk, which goes also when a test fails: the next test needs the room.
+    struct OnDisk(PathBuf);
+
+    impl Drop for OnDisk {
+        fn drop(&mut self) {
+            fs::remove_dir_all(&self.0).ok();
+        }
+    }
+
+    /// A vault whose `data` lies on the small disk; the log and the socket stay outside, where there is room.
+    fn on_small_disk() -> (Home, OnDisk) {
+        let home = Home::new();
+        let disk = small_disk().join(home.0.file_name().unwrap());
+        let status = Command::new("cp")
+            .arg("-R")
+            .args([&home.path("data"), &disk])
+            .status()
+            .unwrap();
+        assert!(status.success());
+        fs::remove_dir_all(home.path("data")).unwrap();
+        symlink(&disk, home.path("data")).unwrap();
+        (home, OnDisk(disk))
+    }
+
+    /// "A start on a full disk": the reserve goes and the start succeeds; without one it is a refusal.
+    #[test]
+    #[ignore = "needs a small file system: the job musl"]
+    fn a_start_on_a_full_disk_gives_up_the_reserve_or_refuses() {
+        let (home, on_disk) = on_small_disk();
+        let disk = &on_disk.0;
+        // No start before the disk is full: the files of an open database, which a kill leaves, have their room.
+        assert!(reserve::keep(disk, source()));
+        fill_disk(disk, 0);
+        let mut started = start(&home, &[]);
+        serves(&home, &mut started);
+        assert_eq!(given_up(&started), [GIVEN_UP]);
+        drop(started);
+        // Without a reserve, and with the files of the open database gone as a clean stop takes them.
+        let settle = || {
+            for name in ["system.db-wal", "system.db-shm"] {
+                fs::remove_file(disk.join(name)).ok();
+            }
+        };
+        settle();
+        fs::remove_file(disk.join("reserve")).ok();
+        fill_disk(disk, 0);
+        let mut refused = start(&home, &[]);
+        assert_eq!(refused.end(), Some(1), "{}", refused.log());
+        assert!(last_line(&refused).contains("refusing to start: "));
+        drop(refused);
+        // A failure that stays: the steps run once more, and once only.
+        fs::remove_file(disk.join("filler")).unwrap();
+        settle();
+        home.sql("DELETE FROM migration WHERE version = (SELECT max(version) FROM migration)");
+        settle();
+        assert!(reserve::keep(disk, source()));
+        fill_disk(disk, 0);
+        let mut older = start(&home, &[(COUNT, "1")]);
+        assert_eq!(older.end(), Some(1), "{}", older.log());
+        assert!(last_line(&older).contains("a database is older than this version"));
+        assert_eq!(older.log().lines().filter(|l| *l == "opening").count(), 2);
+        assert_eq!(given_up(&older), [GIVEN_UP]);
+        drop(older);
+        // A missing database is not the disk's doing: the reserve stays.
+        fs::remove_file(disk.join("filler")).unwrap();
+        settle();
+        fs::remove_file(disk.join("system.db")).unwrap();
+        assert!(reserve::keep(disk, source()));
+        fill_disk(disk, 0);
+        let mut missing = start(&home, &[(COUNT, "1")]);
+        assert_eq!(missing.end(), Some(1), "{}", missing.log());
+        assert!(last_line(&missing).contains("the system database is missing"));
+        assert_eq!(missing.log().lines().filter(|l| *l == "opening").count(), 1);
+        assert_eq!(given_up(&missing), Vec::<String>::new());
+        assert_eq!(
+            fs::metadata(disk.join("reserve")).unwrap().len(),
+            reserve::LEN
+        );
+    }
+
+    /// The line of a start that gives the reserve up, whole but for its time (INV-7).
+    const GIVEN_UP: &str = "level=\"WARN\" program=\"vault-core\" \
+                            message=\"the disk is full: the reserve is given up to open the databases\"";
+
+    fn given_up(started: &Started) -> Vec<String> {
+        let log = started.log();
+        let lines = log
+            .lines()
+            .filter(|line| line.contains("the disk is full: "));
+        let lines = lines.filter(|line| line.contains("to open the databases"));
+        lines
+            .map(|line| line.split_once(' ').unwrap().1.to_owned())
+            .collect()
+    }
+
+    /// Room for the databases and none for the reserve: `degraded`, and the process lives.
+    #[test]
+    #[ignore = "needs a small file system: the job musl"]
+    fn without_room_for_the_reserve_the_vault_is_degraded_and_lives() {
+        let (home, on_disk) = on_small_disk();
+        let disk = &on_disk.0;
+        fill_disk(disk, 4 * 1024 * 1024);
+        let mut started = start(&home, &[]);
+        until("degraded", || {
+            let health = home.health("GET /healthz").unwrap_or_default();
+            health.ends_with("{\"state\":\"degraded\"}")
+        });
+        thread::sleep(Duration::from_millis(500));
+        assert!(started.child.try_wait().unwrap().is_none());
+        assert!(!disk.join("reserve").exists() && !disk.join("reserve.new").exists());
+        drop(started);
+    }
+
+    /// Test 8, measured and reported, no gate: 250 accounts, the start and the memory of the idle process. The process
+    /// is this test program, which holds the tests too.
+    #[test]
+    #[ignore = "a measurement, run by hand"]
+    fn measure_250_accounts() {
+        let home = Home::new();
+        let data = fs::canonicalize(home.path("data")).unwrap();
+        let databases = PoolDatabases::open(8192, &data, since_the_start).unwrap();
+        let store = AccountStore::new(&data, databases).unwrap();
+        let create = CreateAccount::made_by_vault_core(store);
+        let mut rows = String::from("BEGIN;");
+        for number in 0..250_u32 {
+            let mut id = [0x11; 16];
+            id[..4].copy_from_slice(&number.wrapping_mul(0x9e37_79b9).to_be_bytes());
+            let a = inkfold_store::AccountUuid(id);
+            fs::create_dir_all(database_path(&data, a).parent().unwrap()).unwrap();
+            assert_eq!(create.create(a, 1_000_000), Created::Made);
+            let hex = format!("{:032x}", u128::from_be_bytes(id));
+            write!(
+                rows,
+                "INSERT INTO account VALUES (x'{hex}', 'm{number}', 'member', 'active', 0, 0, NULL, 0);"
+            )
+            .unwrap();
+        }
+        rows.push_str("COMMIT");
+        home.sql(&rows);
+        drop(create);
+        // Linux has no `ps` everywhere; macOS has no `/proc`.
+        let memory = |started: &Started| {
+            let id = started.child.id().to_string();
+            if let Ok(status) = fs::read_to_string(format!("/proc/{id}/status")) {
+                let line = status.lines().find_map(|line| line.strip_prefix("VmRSS:"));
+                return line.unwrap().trim().trim_end_matches(" kB").to_owned();
+            }
+            let ps = Command::new("ps")
+                .args(["-o", "rss=", "-p", &id])
+                .output()
+                .unwrap();
+            String::from_utf8(ps.stdout).unwrap().trim().to_owned()
+        };
+        let began = Instant::now();
+        let mut started = start(&home, &[(FAST, "1")]);
+        serves(&home, &mut started);
+        let serving = began.elapsed();
+        until("the sweep", || reserved(&home));
+        let swept = began.elapsed();
+        let open = memory(&started);
+        // Ten minutes of the fast clock are a sixth of a second.
+        thread::sleep(Duration::from_secs(2));
+        let idle = memory(&started);
+        println!("serving after {serving:?}; first sweep and reserve after {swept:?}");
+        println!("resident: {open} KiB after the sweep, {idle} KiB with the databases closed");
     }
 
     #[test]

@@ -29,6 +29,7 @@ mod intent;
 mod joining;
 mod lookup;
 mod member;
+mod outbound;
 mod submission_key;
 #[cfg(test)]
 mod tests;
@@ -45,6 +46,7 @@ pub use joining::{
 };
 pub use lookup::Login;
 pub use member::{Alias, AliasId, Kill, KillOrder, MemberScope, OwnDevice, Revocation};
+pub use outbound::{EdgeStore, StoreNamed};
 
 /// `migration.db` of this file (SCR-063, Change 1).
 const DB: &str = "system";
@@ -143,6 +145,8 @@ pub enum SystemError {
     DamagedRow,
     /// [`look`] found tables, and no version of `system.db` logged: the file is another database.
     OtherDatabase,
+    /// A number that the database cannot hold (above `i64::MAX`). Nothing was written.
+    OutOfRange,
 }
 
 impl fmt::Display for SystemError {
@@ -153,6 +157,7 @@ impl fmt::Display for SystemError {
             Self::NotMigrated => f.write_str("the system database has not been migrated"),
             Self::DamagedRow => f.write_str("a row of the system database is damaged"),
             Self::OtherDatabase => f.write_str("the file is not a system database"),
+            Self::OutOfRange => f.write_str("a number is too large for the system database"),
         }
     }
 }

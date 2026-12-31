@@ -41,32 +41,58 @@ pub enum State {
     Degraded,
 }
 
-pub struct Health(AtomicU8);
+/// Why a process that serves is degraded. Each comes and goes by itself.
+#[derive(Clone, Copy, Debug)]
+pub enum Trouble {
+    /// The idle call does not return.
+    Idle = 1,
+    /// A sweep does not return.
+    Sweep = 2,
+    /// The reserve file is not as it should be.
+    Reserve = 4,
+}
+
+pub struct Health {
+    state: AtomicU8,
+    troubles: AtomicU8,
+}
 
 impl Health {
     pub fn new() -> Self {
-        Self(AtomicU8::new(State::Starting as u8))
+        Self {
+            state: AtomicU8::new(State::Starting as u8),
+            troubles: AtomicU8::new(0),
+        }
     }
 
     pub fn set(&self, state: State) {
-        self.0.store(state as u8, SeqCst);
+        self.state.store(state as u8, SeqCst);
     }
 
-    #[cfg(test)]
+    pub fn trouble(&self, cause: Trouble, on: bool) {
+        if on {
+            self.troubles.fetch_or(cause as u8, SeqCst);
+        } else {
+            self.troubles.fetch_and(!(cause as u8), SeqCst);
+        }
+    }
+
     pub fn state(&self) -> State {
-        let state = self.0.load(SeqCst);
-        let states = [State::Starting, State::Serving, State::Degraded];
-        states
-            .into_iter()
-            .find(|s| *s as u8 == state)
-            .unwrap_or(State::Starting)
+        let state = self.state.load(SeqCst);
+        if state != State::Serving as u8 && state != State::Degraded as u8 {
+            State::Starting
+        } else if state == State::Degraded as u8 || self.troubles.load(SeqCst) != 0 {
+            State::Degraded
+        } else {
+            State::Serving
+        }
     }
 
     fn answer(&self) -> (StatusCode, &'static str) {
-        match self.0.load(SeqCst) {
-            state if state == State::Serving as u8 => (StatusCode::OK, r#"{"state":"serving"}"#),
-            state if state == State::Degraded as u8 => (StatusCode::OK, r#"{"state":"degraded"}"#),
-            _ => (StatusCode::SERVICE_UNAVAILABLE, r#"{"state":"starting"}"#),
+        match self.state() {
+            State::Serving => (StatusCode::OK, r#"{"state":"serving"}"#),
+            State::Degraded => (StatusCode::OK, r#"{"state":"degraded"}"#),
+            State::Starting => (StatusCode::SERVICE_UNAVAILABLE, r#"{"state":"starting"}"#),
         }
     }
 }

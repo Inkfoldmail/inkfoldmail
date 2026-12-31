@@ -632,10 +632,9 @@ fn an_expired_certificate_still_starts() {
     });
 }
 
-/// More than the sockets hold, so the end of it leaves only when the stream is flushed.
+/// Written until the sockets and `rustls` hold all they take, while nobody reads: only a flush sends the rest.
 #[test]
 fn what_is_written_reaches_a_client_that_reads_late() {
-    const MUCH: usize = 8 << 20;
     on_loopback(async {
         let certificate = certificate(CLIENT_KEY, VALID);
         let config = config(private(CLIENT_KEY), certificate.clone().into()).unwrap();
@@ -647,17 +646,26 @@ fn what_is_written_reaches_a_client_that_reads_late() {
             failed: tls.failed(),
             certificate,
         };
+        let (full, wait) = tokio::sync::oneshot::channel();
         let server = tokio::spawn(async move {
             let mut stream = tls.accept().await.unwrap();
-            stream.write_all(&vec![7; MUCH]).await.unwrap();
+            // The handshake runs here.
+            stream.read_u8().await.unwrap();
+            let chunk = [7; 32 * 1024];
+            let mut written = 0;
+            while let Ok(taken) = timeout(Duration::from_millis(200), stream.write(&chunk)).await {
+                written += taken.unwrap();
+            }
+            full.send(written).unwrap();
             stream.flush().await.unwrap();
             // Kept open, so that nothing else pushes the rest out.
             stream.read_u8().await.ok();
         });
         let client = vault.client(&[b"http/1.1"]);
         let mut stream = vault.connect(&client).await.unwrap();
-        tokio::time::sleep(Duration::from_millis(100)).await;
-        let mut got = vec![0; MUCH];
+        stream.write_all(b"x").await.unwrap();
+        stream.flush().await.unwrap();
+        let mut got = vec![0; wait.await.unwrap()];
         timeout(Duration::from_secs(5), stream.read_exact(&mut got))
             .await
             .expect("the end of it did not come")

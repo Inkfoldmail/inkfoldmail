@@ -111,7 +111,7 @@ fn no_connection_is_held_while_the_blob_is_read() {
 }
 
 /// A source that counts the leases that are out.
-struct Leased<S>(S, Arc<AtomicUsize>);
+pub(super) struct Leased<S>(pub(super) S, pub(super) Arc<AtomicUsize>);
 
 struct Out<'a>(Lease<'a>, &'a AtomicUsize);
 
@@ -144,9 +144,9 @@ impl Drop for Out<'_> {
 }
 
 /// The real disk, which notes how many leases are out each time a file is opened.
-struct Looks {
-    out: Arc<AtomicUsize>,
-    seen: Arc<Mutex<Vec<usize>>>,
+pub(super) struct Looks {
+    pub(super) out: Arc<AtomicUsize>,
+    pub(super) seen: Arc<Mutex<Vec<usize>>>,
 }
 
 impl Disk for Looks {

@@ -317,7 +317,8 @@ fn the_end_of_the_writing_task_is_logged_behind_another_line() {
     for uid in [1, 2] {
         assert!(daemon.admit(Some(Role::EdgeSmtpd), Some(uid)).is_none());
     }
-    let path = new_path();
+    let dir = Dir::new();
+    let path = dir.socket();
     runtime().block_on(async {
         let listener = UnixListener::bind(&path).unwrap();
         let mut serving = JoinSet::new();
@@ -330,12 +331,12 @@ fn the_end_of_the_writing_task_is_logged_behind_another_line() {
         };
         timeout(LONG, logged).await.unwrap();
     });
-    fs::remove_file(&path).unwrap();
 }
 
 /// A socket that takes datagrams: it looks ready and cannot accept.
 fn broken_listener() -> std::os::unix::net::UnixListener {
-    let path = new_path();
+    let dir = Dir::new();
+    let path = dir.socket();
     let socket = UnixDatagram::bind(&path).unwrap();
     socket.set_nonblocking(true).unwrap();
     let sender = UnixDatagram::unbound().unwrap();

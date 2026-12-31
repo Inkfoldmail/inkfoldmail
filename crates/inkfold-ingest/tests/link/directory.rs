@@ -2,7 +2,7 @@
 
 use std::pin::Pin;
 
-use inkfold_evp::{Directory, LARGEST_DIRECTORY};
+use inkfold_evp::{Ack, Directory, LARGEST_DIRECTORY};
 use tokio::time::{Instant, timeout};
 
 use super::*;
@@ -308,5 +308,40 @@ fn t8_a_directory_that_the_held_loop_takes_late_goes_out_once() {
         let _link = tokio::spawn(link);
         assert_eq!(next(&mut edge, frame(&SIGNED).len()).await, frame(&SIGNED));
         until(|| vault.own.written() == 1).await;
+    });
+}
+
+/// A `Directory` counts as no answer: a migration that withdraws it gives no record back to the count, also when the
+/// frame before it was an `Ack`.
+#[test]
+fn a_directory_that_a_migration_withdraws_after_an_ack_leaves_the_count_alone() {
+    paused(async {
+        let vault = quiet();
+        let mut ack = Vec::new();
+        let (delivery_id, account) = ids(1);
+        VaultToEdge::Ack(Ack {
+            delivery_id,
+            account: Uuid(account),
+        })
+        .write(&mut ack)
+        .unwrap();
+        // Room for the `Ack` and no byte more.
+        let (mut edge, link) = vault.link_over(ack.len(), REAL);
+        edge.say(&record(1, LENS).concat()).await;
+        until(|| !vault.take.stored().is_empty()).await;
+        vault.idle().await;
+        sleep(NOTHING).await;
+        vault.own.has_directory(&SIGNED);
+        sleep(seconds(1)).await;
+        assert_eq!(vault.own.asked(), 1);
+        vault.migration.send_replace(true);
+        sleep(seconds(1)).await;
+        assert_eq!(edge.hear().await, Said::Ack(1));
+        // Four records may be without an answer.
+        for id in 2..=5 {
+            edge.say(&deliver(ids(id), &[], [0; 4])).await;
+        }
+        edge.only_pong().await;
+        assert!(!link.is_finished());
     });
 }

@@ -13,7 +13,7 @@ use std::time::Duration;
 use inkfold_config::Link;
 use inkfold_evp::{AuditHead, FRAME, HANDSHAKE, PING_EVERY, SILENT};
 use inkfold_ingest::{
-    Ingest, Links, LinksNotice, Listen, Notice, Own, OwnLink, Port, Terms, Times,
+    Ingest, Links, LinksNotice, Listen, Notice, OutSaid, Own, OwnFrame, OwnLink, Port, Terms, Times,
 };
 use inkfold_obs::warn;
 use inkfold_store::InsertDelivery;
@@ -212,11 +212,15 @@ impl OwnLink for Quiet {
         std::future::pending()
     }
 
-    fn ask(&self) -> impl Future<Output = Option<Vec<u8>>> + Send {
+    fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send {
         std::future::ready(None)
     }
 
     fn written(&self) {}
+
+    fn heard(&self, _: OutSaid) -> bool {
+        true
+    }
 }
 
 /// What a line is about. A `Nack` of each code is a kind of its own.

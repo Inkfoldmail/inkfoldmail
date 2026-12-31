@@ -1,9 +1,10 @@
 //! What the nonce and `jti` caches of a full vault cost in resident memory (card T22b7; SCR-091, "Owed
 //! before real mail").
 //!
-//! **It asserts nothing about bytes:** no accepted text gives a bound for these caches. It asserts only that
-//! the caches it has measured are full, and it prints the figures. Run it alone, so that the process holds
-//! nothing of another test.
+//! It asserts that each fill of a `jti` is stored, that every cache is then full, that the first, the middle
+//! and the last know a `jti` they stored, that there is one state for each account, and that the two nonces
+//! of an account differ. **It holds no bound in bytes** (the CTO's ruling): it prints the figures. Run it
+//! alone, so that the process holds nothing of another test.
 
 #![cfg(target_os = "linux")]
 
@@ -56,9 +57,22 @@ fn full_proof_caches_cost_this_much() {
 
     let start = kib("VmRSS");
     caches.extend((0..accounts * DEVICES_AND_SESSIONS).map(|number| full(limits, number)));
-    print("jti caches, 20 for each account (5,000)", start);
+    print(
+        &format!(
+            "jti caches of {ENTRIES} entries, {DEVICES_AND_SESSIONS} for each account ({})",
+            caches.len()
+        ),
+        start,
+    );
     caches.extend((caches.len()..total).map(|number| full(limits, number)));
-    print("jti caches, 21 for each account (5,250)", start);
+    print(
+        &format!(
+            "jti caches of {ENTRIES} entries, {} for each account ({})",
+            DEVICES_AND_SESSIONS + 1,
+            caches.len()
+        ),
+        start,
+    );
 
     let before_states = kib("VmRSS");
     let proofs = Proofs::new(Settings {
@@ -72,13 +86,20 @@ fn full_proof_caches_cost_this_much() {
         let [first, second] = [0, 301].map(|now| state.nonce(now).unwrap());
         assert_ne!(first.as_str(), second.as_str());
     }
-    print("250 account states with two nonces each", before_states);
+    print(
+        &format!("{accounts} account states with two nonces each"),
+        before_states,
+    );
     print("all of the above", start);
     println!("swapped out: {} KiB", kib("VmSwap"));
 
     assert_eq!(proofs.states(), accounts);
-    for index in [0, total / 2, total - 1] {
-        let refused = caches[index].remember("one more");
+    for (index, cache) in caches.iter_mut().enumerate() {
+        let refused = cache.remember("one more");
         assert_eq!(refused, Err(Refusal::CacheFull), "cache {index}");
+    }
+    for index in [0, total / 2, total - 1] {
+        let refused = caches[index].remember(&format!("{index}-0"));
+        assert_eq!(refused, Err(Refusal::Replay), "cache {index}");
     }
 }

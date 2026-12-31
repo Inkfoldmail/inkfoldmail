@@ -97,6 +97,7 @@ pub struct FakePort {
     begun: Mutex<VecDeque<(u8, usize)>>,
     delivered: Mutex<Vec<u8>>,
     bundles: Mutex<Vec<Vec<u8>>>,
+    directories: Mutex<Vec<Vec<u8>>>,
     reads: Mutex<BTreeMap<u8, Reading>>,
     /// Which records were read, and when each read began.
     tries: Mutex<Vec<(u8, Instant)>>,
@@ -144,6 +145,10 @@ impl FakePort {
 
     pub fn bundles(&self) -> Vec<Vec<u8>> {
         self.bundles.lock().unwrap().clone()
+    }
+
+    pub fn directories(&self) -> Vec<Vec<u8>> {
+        self.directories.lock().unwrap().clone()
     }
 
     pub fn reading(&self, record: u8, reading: Reading) {
@@ -252,6 +257,10 @@ impl Port for FakePort {
 
     fn key_bundle(&self, signed: &[u8]) {
         self.bundles.lock().unwrap().push(signed.to_vec());
+    }
+
+    fn directory(&self, signed: &[u8]) {
+        self.directories.lock().unwrap().push(signed.to_vec());
     }
 }
 

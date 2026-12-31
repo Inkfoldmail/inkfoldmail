@@ -859,7 +859,15 @@ fn a_daemon_that_never_answers_holds_up_the_listener_for_s_and_no_longer() {
     DirBuilder::new().create(&socket).unwrap();
     fs::set_permissions(&socket, Permissions::from_mode(0o710)).unwrap();
     let (uid, gid) = (dir.uid(), fs::metadata(&socket).unwrap().gid());
+    let routes = dir.0.join("routes");
+    DirBuilder::new().create(&routes).unwrap();
+    fs::set_permissions(&routes, Permissions::from_mode(0o710)).unwrap();
+    let made = fs::metadata(&routes).unwrap();
     let settings = service::Settings {
+        routes,
+        routes_owner: (made.uid(), made.gid()),
+        directory_key: [0; 32],
+        install_id: [0; 16],
         root: spool,
         limit_bytes: 1 << 30,
         listener: receive::Settings {
@@ -878,7 +886,13 @@ fn a_daemon_that_never_answers_holds_up_the_listener_for_s_and_no_longer() {
     let at = socket.clone();
     let service = thread::spawn(move || {
         let bind = || socket::bind(&at, uid, gid);
-        service::run(settings, bind, connector, async { drop(told.await) })
+        service::run(
+            settings,
+            &inkfold_obs::Registry::default(),
+            bind,
+            connector,
+            async { drop(told.await) },
+        )
     });
     let asked = keyd.asked();
     let mut stream = BlockingUnix::connect(socket.join("socket")).unwrap();

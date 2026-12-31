@@ -1,7 +1,7 @@
 //! Every directory here is real, and so is each database that has to be whole.
 
 use crate::report::Outcome::{self, Fail, NotCheckedYet, Pass};
-use crate::vault_files::{IDS, Ids, Line, inspect, report, strangers};
+use crate::vault_files::{IDS, Ids, Line, doctor, inspect, report, strangers};
 use inkfold_tenancy::system::SystemDb;
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
@@ -220,6 +220,11 @@ fn a_database_that_is_missing_half_made_or_cut_off() {
         vault.fails(check, &format!("{name} cannot be read"));
         fs::remove_dir(&file).unwrap();
         symlink("/dev/null", &file).unwrap();
+        vault.fails(check, &format!("{name} cannot be read"));
+        // A link to a file that is long enough: followed, it would pass for the database.
+        fs::remove_file(&file).unwrap();
+        fs::write(vault.path("long"), [7; 100]).unwrap();
+        symlink(vault.path("long"), &file).unwrap();
         vault.fails(check, &format!("{name} cannot be read"));
     }
 }
@@ -459,6 +464,11 @@ fn the_folder_of_the_vault_is_roots_and_only_root_may_write_in_it() {
         .map(|(at, _)| at)
         .collect();
     assert_eq!(passing, [FOLDER]);
+    // Nor is a file, even one that only its owner may write.
+    let file = vault.path("file");
+    fs::write(&file, "").unwrap();
+    vault.mode("file", 0o644);
+    assert_eq!(inspect(&file, &vault.ids())[FOLDER].outcome, Fail);
     // A link to the folder is not the folder.
     let link = vault.path("link");
     symlink(&vault.0, &link).unwrap();
@@ -494,6 +504,10 @@ fn auth_and_backup_are_directories_of_their_owners_with_the_mode_0700() {
         other.auth_owner += 1;
         other.root += 1;
         assert_eq!(text(&other), owner_text);
+        for mode in [0o1700, 0o2700] {
+            vault.mode(name, mode);
+            assert_eq!(text(&vault.ids()), mode_text, "{mode:o}");
+        }
         vault.mode(name, 0o750);
         assert_eq!(text(&vault.ids()), mode_text);
         // The mode is judged before the owner.
@@ -667,4 +681,51 @@ fn everything_but(vault: &Vault) -> Vec<(PathBuf, u32, u32, i64, i64, Vec<u8>)> 
     let found = everything(&vault.0);
     vault.mode(BEN, 0);
     found
+}
+
+/// The ids of the product, without root: nothing here is `vault-auth`'s or `vault-core`'s. A wrong
+/// `logins_of` inside `doctor` needs a run as root to be seen.
+#[test]
+fn doctor_looks_at_the_given_folder_with_the_ids_of_the_product() {
+    let vault = Vault::healthy();
+    let mut out = Vec::new();
+    doctor(&vault.0, crate::web::not_checked(), &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    for line in [
+        "PASS  system database: ",
+        "FAIL  rights of auth: the directory auth must belong to vault-auth\n",
+        " files or directories do not belong to vault-core, ",
+    ] {
+        assert!(text.contains(line), "{line}: {text}");
+    }
+}
+
+/// With the folder lines failing, a tool that repaired what it looks at would change something.
+#[test]
+fn a_vault_that_is_wrong_is_not_repaired() {
+    let vault = Vault::healthy();
+    for name in ["data/auth", "data/replaced-1"] {
+        fs::create_dir(vault.path(name)).unwrap();
+    }
+    for (name, mode) in [("", 0o777), ("auth", 0o750), ("backup", 0o750)] {
+        vault.mode(name, mode);
+    }
+    let state = || (fs::metadata(&vault.0).unwrap().mode(), everything(&vault.0));
+    let before = state();
+    let lines = vault.lines();
+    for check in [FOLDER, RIGHTS, BACKUP, OLD_LOGIN, COPIES] {
+        assert_eq!(lines[check].outcome, Fail, "{}", lines[check].name);
+    }
+    assert_eq!(state(), before);
+}
+
+#[test]
+fn a_link_in_the_place_of_accounts_is_not_looked_through() {
+    let vault = Vault::healthy();
+    fs::rename(vault.path("data/accounts"), vault.path("good")).unwrap();
+    symlink(vault.path("good"), vault.path("data/accounts")).unwrap();
+    let lines = vault.lines();
+    for check in [ACCOUNTS, BLOBS, OWNERS] {
+        assert_eq!(lines[check].outcome, Fail, "{}", lines[check].name);
+    }
 }

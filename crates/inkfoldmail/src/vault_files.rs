@@ -178,7 +178,7 @@ fn login(file: Database) -> Verdict {
     }
 }
 
-/// Why a database that is not whole fails. `name` is its path below the data directory.
+/// Why a database that is not whole fails. `name` is what its line calls it.
 fn absent(name: &str, file: Database) -> Verdict {
     fail(match file {
         Database::Missing => {
@@ -355,10 +355,13 @@ fn owners(strangers: Option<usize>) -> Verdict {
 }
 
 /// How many of the entries that must belong to `owner` do not: `system.db` with its two side files, `accounts`
-/// and everything in it. `None` if `accounts` is missing or an entry cannot be looked at. Links are not followed.
+/// and everything in it. `None` if `accounts` is no directory or an entry cannot be looked at. Links are not followed.
 /// What is root's by design (SCR-078) lies elsewhere, so an entry of root's counts here too.
 pub(crate) fn strangers(data: &Path, owner: u32) -> Option<usize> {
-    fs::symlink_metadata(data.join("accounts")).ok()?;
+    // A link in its place is not looked through, so nothing in it would be counted.
+    fs::symlink_metadata(data.join("accounts"))
+        .ok()
+        .filter(Metadata::is_dir)?;
     let mut open = ["accounts", "system.db", "system.db-wal", "system.db-shm"]
         .map(|name| data.join(name))
         .to_vec();

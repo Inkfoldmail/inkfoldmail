@@ -57,3 +57,29 @@ fn a_wrong_command_line_prints_the_usage() {
         assert_eq!(output.stderr, USAGE.as_bytes());
     }
 }
+
+#[test]
+fn the_old_option_data_is_a_wrong_command_line() {
+    let output = run(&[
+        "doctor".as_ref(),
+        "--data".as_ref(),
+        "/nonexistent".as_ref(),
+    ])
+    .unwrap();
+    assert_eq!(output.status.code(), Some(2));
+    assert_eq!(output.stdout, b"");
+    assert_eq!(output.stderr, USAGE.as_bytes());
+}
+
+/// The folder that `--vault` names is the one looked at, and not one below it.
+#[test]
+fn the_vault_form_finds_auth_in_the_given_folder() {
+    let vault = std::path::Path::new(env!("CARGO_TARGET_TMPDIR"))
+        .join(format!("vault-{}", std::process::id()));
+    std::fs::create_dir_all(vault.join("auth")).unwrap();
+    let output = run(&["doctor".as_ref(), "--vault".as_ref(), vault.as_ref()]).unwrap();
+    std::fs::remove_dir_all(&vault).unwrap();
+    let text = String::from_utf8(output.stdout).unwrap();
+    assert!(text.contains("  rights of auth: "), "{text}");
+    assert!(!text.contains("the directory auth is missing"), "{text}");
+}

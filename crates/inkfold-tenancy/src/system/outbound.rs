@@ -100,13 +100,19 @@ impl SystemDb {
     ///
     /// # Errors
     ///
-    /// [`SystemError::OutOfRange`], or a failure of `SQLite`. Nothing is written then.
+    /// [`SystemError::OutOfRange`], [`SystemError::DamagedRow`], or a failure of `SQLite`. Nothing is written then.
     pub fn edge_store_accepted(&self, accepted: u64) -> Result<(), SystemError> {
         let accepted = number(accepted)?;
-        lock(&self.writer).execute(
-            "UPDATE main.outbound_store SET accepted = max(accepted, ?1)",
-            [accepted],
-        )?;
+        let mut writer = lock(&self.writer);
+        let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
+        // Read first: `max` would make a damaged number look good.
+        if read(&transaction)?.is_some() {
+            transaction.execute(
+                "UPDATE main.outbound_store SET accepted = max(accepted, ?1)",
+                [accepted],
+            )?;
+            transaction.commit()?;
+        }
         Ok(())
     }
 }
@@ -129,7 +135,10 @@ fn read(conn: &Connection) -> Result<Option<EdgeStore>, SystemError> {
         _ => Err(SystemError::DamagedRow),
     };
     let store = EdgeStore {
-        seq: count(row.get_ref(0)?)?,
+        seq: match count(row.get_ref(0)?)? {
+            0 => return Err(SystemError::DamagedRow),
+            seq => seq,
+        },
         name: match row.get_ref(1)? {
             ValueRef::Blob(name) => name.try_into().map_err(|_| SystemError::DamagedRow)?,
             _ => return Err(SystemError::DamagedRow),

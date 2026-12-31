@@ -115,6 +115,7 @@ fn a_column_of_a_wrong_type_or_value_is_a_damaged_row() {
         "went_back = 2",
         "went_back = 'no'",
         "seq = -1",
+        "seq = 0",
     ] {
         let dir = Dir::new();
         let db = dir.with_devices();
@@ -164,6 +165,49 @@ fn an_accepted_raises_the_number_and_makes_no_row() {
     assert_eq!(row(&db), Some((1, ONE, 5, false)));
     db.edge_store_accepted(9).unwrap();
     assert_eq!(row(&db), Some((1, ONE, 9, false)));
+}
+
+#[test]
+fn an_accepted_leaves_went_back_alone() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    name(&db, ONE, 5);
+    name(&db, ONE, 4);
+    db.edge_store_accepted(3).unwrap();
+    db.edge_store_accepted(12).unwrap();
+    assert_eq!(row(&db), Some((1, ONE, 12, true)));
+}
+
+#[test]
+fn a_name_that_differs_in_one_byte_is_another_store() {
+    for at in [0, 15] {
+        let dir = Dir::new();
+        let db = dir.with_devices();
+        let mut other = ONE;
+        other[at] ^= 1;
+        name(&db, ONE, 5);
+        assert_eq!(
+            name(&db, other, 5),
+            ((2, other, 5, false), StoreNamed::Another)
+        );
+    }
+}
+
+#[test]
+fn an_accepted_writes_nothing_to_a_damaged_table() {
+    for damage_it in [
+        "UPDATE outbound_store SET accepted = -1",
+        "UPDATE outbound_store SET accepted = 'many'",
+        "INSERT INTO outbound_store(store, accepted, went_back) VALUES(zeroblob(16), 1, 0)",
+    ] {
+        let dir = Dir::new();
+        let db = dir.with_devices();
+        name(&db, ONE, 5);
+        damage(&db, damage_it);
+        let before = stored(&db);
+        assert_eq!(db.edge_store_accepted(9), Err(SystemError::DamagedRow));
+        assert_eq!(stored(&db), before, "{damage_it}");
+    }
 }
 
 #[test]

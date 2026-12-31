@@ -253,6 +253,49 @@ fn inv_9_only_the_two_ends_of_the_link_turn_the_pins_on() {
     assert!(evp.features.contains_key("tls") && !evp.features.contains_key("default"));
 }
 
+/// The packages but `vault-core` that turn on the feature `rand` of `rustix`.
+fn wrongly_with_random(packages: &[Package]) -> Vec<&str> {
+    let turns_on = |package: &&Package| {
+        let mut own = package.features.values().flatten();
+        let mut rustix = package.dependencies.iter();
+        rustix.any(|d| d.name == "rustix" && d.features.iter().any(|f| f == "rand"))
+            || own.any(|value| value.starts_with("rustix") && value.ends_with("/rand"))
+    };
+    let names = packages.iter().filter(turns_on).map(|p| p.name.as_str());
+    names.filter(|name| *name != "vault-core").collect()
+}
+
+/// `check-layers` sees no features, and cargo builds one `rustix` with every feature that any crate asks for
+/// (SCR-110, decision 2).
+#[test]
+fn only_vault_core_has_the_source_of_random_bytes() {
+    let named = |name: &str, on: &str, own: &str| -> Package {
+        let text = format!(
+            r#"{{"name": "{name}", "manifest_path": "", "publish": [], "targets": [],
+                "features": {{"own": [{own}]}}, "dependencies": [
+                {{"name": "rustix", "source": null, "path": "", "kind": null, "features": [{on}]}}]}}"#
+        );
+        serde_json::from_str(&text).unwrap()
+    };
+    for bad in [
+        named("edge-keyd", r#""rand""#, ""),
+        named("edge-keyd", "", r#""rustix/rand""#),
+    ] {
+        assert_eq!(wrongly_with_random(&[bad]), ["edge-keyd"]);
+    }
+    let fine = named("vault-core", r#""rand""#, "");
+    assert_eq!(wrongly_with_random(&[fine]), [""; 0]);
+    assert_eq!(wrongly_with_random(&packages()), [""; 0]);
+    // The one file that draws them.
+    let name = concat!("rustix::", "rand");
+    let naming = sources().into_iter();
+    let naming: Vec<_> = naming
+        .filter(|(_, text)| text.contains(name))
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(naming, ["crates/vault-core/src/reserve.rs"]);
+}
+
 /// The source files under `crates/`, the fuzz crates included, with the ones not yet in git.
 fn sources() -> Vec<(String, String)> {
     let args = [

@@ -736,7 +736,10 @@ fn inv_7_no_failure_names_the_account_the_device_or_a_path() {
             let reply = failing.ask(103, "1.m", &[mine(name, 103)]).await;
             answers.push((reply, kind));
         }
-        let reply = unbuilt.ask(104, "1.m", &[mine("Quota/get", 104)]).await;
+        // A method that is not built. The card that builds it picks another one.
+        let reply = unbuilt
+            .ask(104, "1.m", &[mine("Device/renewCert", 104)])
+            .await;
         answers.push((reply, "unknownMethod"));
         for (reply, kind) in &answers {
             assert_eq!(entries(reply), error(kind));

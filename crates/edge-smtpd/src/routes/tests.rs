@@ -486,6 +486,11 @@ fn inv_1_a_folder_or_a_file_that_is_not_as_it_must_be_is_refused() {
         refused(Refused::Folder);
     }
     chmod(&place.path, 0o710);
+    // A plain file with the owner, the group and the mode of the folder is no folder.
+    chmod(&place.file(), 0o710);
+    let plain = Folder { path: &place.file(), ..place.folder() };
+    assert_eq!(read_file(&plain).err(), Some(Refused::Folder));
+    chmod(&place.file(), 0o644);
     let (owner, group) = (place.owner, place.group);
     for (owner, group) in [(owner + 1, group), (owner, group + 1)] {
         let folder = Folder {
@@ -518,6 +523,12 @@ fn inv_1_a_folder_or_a_file_that_is_not_as_it_must_be_is_refused() {
             .success()
     );
     chmod(&place.file(), 0o644);
+    // On a thread of its own, so that an opened pipe fails the test and does not hang it.
+    let (send, got) = std::sync::mpsc::channel();
+    let pipe = place.file();
+    thread::spawn(move || send.send(open_file(&pipe, owner).err()));
+    let got = got.recv_timeout(Duration::from_secs(10));
+    assert_eq!(got, Ok(Some(Refused::File)));
     refused(Refused::File);
     fs::remove_file(place.file()).unwrap();
     fs::create_dir(place.file()).unwrap();

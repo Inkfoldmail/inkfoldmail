@@ -369,5 +369,15 @@ fn inv_11_the_row_has_these_fields_and_no_other() {
     assert_eq!((id, size, key_id), ([3; 16], 6, [4; 32]));
     assert_eq!((hold_until, edge_store, created), (None, None, 5));
     assert!(state == OutboundState::Queued);
+    // Each without `_` and without a payload: a failed row's reason is not given (OP-1).
+    match state {
+        OutboundState::Held
+        | OutboundState::Queued
+        | OutboundState::Sending
+        | OutboundState::Delivered
+        | OutboundState::Failed
+        | OutboundState::Canceled
+        | OutboundState::Unknown => {}
+    }
     fs::remove_dir_all(data).unwrap();
 }

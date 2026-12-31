@@ -614,3 +614,68 @@ fn a_crash_at_every_step_of_a_call_leaves_the_charge_right() {
         }
     });
 }
+
+/// Card test 7: the connection is back before the file is opened.
+#[test]
+fn read_gives_the_lease_back_before_the_file_is_opened() {
+    use super::super::super::sources::{KeepsOpen, OneAtATime};
+    use super::blob::{Leased, Looks};
+    on_both(|data, source| {
+        let (plain, queue) = open_queue(data.on(source));
+        reach(&plain, &queue, 1, "sending");
+        drop((plain, queue));
+        let out = Arc::<AtomicUsize>::default();
+        let seen = Arc::<Mutex<Vec<usize>>>::default();
+        let path = data.0.clone();
+        let mut store = match source {
+            0 => data.store(Leased(OneAtATime { data: path }, Arc::clone(&out))),
+            _ => data.store(Leased(KeepsOpen::new(path), Arc::clone(&out))),
+        };
+        let seen_by_disk = Arc::clone(&seen);
+        store.blobs = FsBlobStore::on(
+            data.0.clone(),
+            Looks {
+                out,
+                seen: seen_by_disk,
+            },
+        );
+        let (_store, queue) = open_queue(store);
+        assert_eq!(bytes(queue.read(ALICE, [1; 16])).unwrap(), b"body");
+        assert_eq!(*seen.lock().unwrap(), [0]);
+    });
+}
+
+/// The sender answers a final row and "no such row" differently.
+#[test]
+fn decide_sees_the_state_of_a_row_in_each_of_the_seven() {
+    on_both(|data, source| {
+        let (store, queue) = open_queue(data.on(source));
+        let states = [
+            "held",
+            "queued",
+            "sending",
+            "delivered",
+            "failed",
+            "canceled",
+            "unknown",
+        ];
+        for (n, state) in (1..).zip(states) {
+            reach(&store, &queue, n, state);
+            let mut seen = None;
+            let written = queue.settle(ALICE, [n; 16], at(NOW), |row| {
+                seen = row.map(|row| match row.state {
+                    OutboundState::Held => "held",
+                    OutboundState::Queued => "queued",
+                    OutboundState::Sending => "sending",
+                    OutboundState::Delivered => "delivered",
+                    OutboundState::Failed => "failed",
+                    OutboundState::Canceled => "canceled",
+                    OutboundState::Unknown => "unknown",
+                });
+                None
+            });
+            assert_eq!(written, Ok(false), "{state}");
+            assert_eq!(seen, Some(state));
+        }
+    });
+}

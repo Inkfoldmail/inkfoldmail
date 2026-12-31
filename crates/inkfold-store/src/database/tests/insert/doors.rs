@@ -866,7 +866,7 @@ proptest! {
     /// INV-11: "fuzzing with swapped ids".
     #[test]
     fn inv_11_swapped_ids_never_reach_another_account(
-        calls in prop::collection::vec((0..8_u8, 0..3_usize, 0..3_usize, 1..6_u8), 1..24),
+        calls in prop::collection::vec((0..8_u8, 0..3_usize, 0..3_usize, 1..6_u8), 1..32),
     ) {
         on_both(|_, source| {
             let (_data, doors, next) = three(source);

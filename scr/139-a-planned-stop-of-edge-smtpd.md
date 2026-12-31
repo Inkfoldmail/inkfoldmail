@@ -21,7 +21,7 @@ learns that it should stop. This request gives options for the three. Its recomm
 **The merged daemons hear no signal.** A signal ends the process as a crash does (card T13; card T15g; `vault-auth`,
 `plan/status/T22d3b.md`). `edge-spool`'s listener takes a future `quit` and has no product caller.
 
-**What `edge-smtpd` has:** `tokio` with `io-util`, `macros`, `net`, `rt`, `time`, and on Linux `libc` and `rustix`. tokio
+**What `edge-smtpd` has:** `tokio` with `io-util`, `macros`, `net`, `rt`, `sync`, `time`, and on Linux `libc` and `rustix`. tokio
 1.55.1's feature `signal` needs `signal-hook-registry`, which is not in `Cargo.lock` (*read*). The signal calls of `libc` and of
 `rustix` 1.1.6 that were looked at are `unsafe fn`, which our crates forbid, and no safe `signalfd` was seen there (*read*, not
 an exhaustive search). So, as far as that search went, a signal cannot be heard without a new package (*worked out*).

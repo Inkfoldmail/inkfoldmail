@@ -12,7 +12,7 @@
 
 ## The gap
 
-`doctor` climbs from the web name and judges the first non-empty CAA set (*read*: `rfc8659.txt`, section 3; `T44.md:889`). With the records of SCR-079, change 4, that set is at the web name, so nothing above it is read.
+`doctor` climbs from the web name and judges the first non-empty CAA set (*read*: `rfc8659.txt`, section 3; `T44.md:893`). With the records of SCR-079, change 4, that set is at the web name, so nothing above it is read.
 
 A wildcard certificate `*.example.org` also covers `mail.example.org` (a wildcard stands for one label only; *from memory, not pinned*: no file under `vectors/` says it, and the whole line rests on it). Which records govern it (*read*):
 

@@ -288,3 +288,5 @@ checks posted as comments on the pull request.
      in for it.
 
 2026-12-30: Fable 5.2 checks of the drafts of SCR-126 and SCR-127, off the repository; cost not recorded separately.
+
+2026-12-30: Fable 5.2 check of the draft of SCR-138 (accept after fixes; the fixes are in the text), off the repository; cost not recorded separately.

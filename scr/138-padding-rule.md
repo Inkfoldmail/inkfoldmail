@@ -25,7 +25,7 @@ B5.2 step 5 asks for a Padding packet and names eight sizes. Accepted requests h
 | The pad is a packet of its own beside `M`, random, drawn while the body is written; `content_sha256` does not cover it | `scr/004-sealing-spool-and-evp.md:220`, `:221`; `scr/056-spool-file-order.md:51` |
 | The caller has the whole `pkesk` before the first byte of `seipd`; what is held between the two steps holds the session key, is used up by the second, shows nothing in `Debug`, gives the key to nobody and is wiped on drop | `scr/056-spool-file-order.md:59` to `:67` |
 | The content is padded here. The envelope is not: O6 | `scr/004-sealing-spool-and-evp.md:227`, `:328` |
-| The reader on `main` skips a Padding packet before or after the literal one | `plan/tasks/T05.md:252` to `:253` |
+| The reader on `main` skips a Padding packet before or after the literal one | `crates/inkfold-pgp/src/message.rs:220`; the test `the_contents_are_one_literal_packet`, `crates/inkfold-pgp/tests/pgp/refusals.rs:293` |
 
 Where SCR-051, SCR-054 and SCR-056 take a size, a length or a bucket from a padding rule, they take it from this request.
 
@@ -222,7 +222,7 @@ A test cannot see a sealer that draws the whole pad first and then streams it. T
 | Text | Change |
 |---|---|
 | SCR-051, SCR-054, SCR-056 | No byte and no decision changes. Their references to a padding rule read as this request |
-| `plan/tasks/T05.md` | OP-10 (`:704`) is closed by this request. The row T05c (`:29`) waits for this request in place of OP-10. The card of T05c replaces the outline at `:249` |
+| `plan/tasks/T05.md` | OP-10 is closed by this request. The row T05c (`:29`) waits for this request in place of OP-10. The card of T05c replaces the outline |
 | `docs/plan.md`, row T05c | Follows the card |
 | SCR-047 | None. Test 15 pays what it owes |
 | SCR-004, `:315` | None. T12c4d still waits for the card that builds this |

@@ -5,7 +5,7 @@
 - Spec sections changed: B5.7 and B5.10 through SCR-070 (decisions 5, 6, 7 and 10, and its test 6). No byte of a form changes
 - Protected parts touched (B0.9): "JSON strictness and the error model (B5.6)": two answers that exist are given in one more case. INV-4's words do not change; what an invite opens is only narrowed
 - Invariants: **INV-11** (its words do not change; see the known cost under "INV-11")
-- Ruled by the CTO, 2026-12-30: rule (c), all four pieces. The request as a whole is still proposed
+- Ruled by the CTO, 2026-12-30: rule (c), all four pieces. The request as a whole is still proposed; the channel that the check in `activate` opens is with the CEO (see "Open questions")
 - Amends: SCR-070. Stands beside SCR-106 (proposed) and does not build on it
 - Line numbers: `main` at `59e41196`. `joining.rs` and `admin.rs` are those of `origin/420-t35a` at `b7ef0411` (pull request 299, merged, in train 5), in `crates/inkfold-tenancy/src/system/`
 
@@ -98,7 +98,7 @@ A sentence in the card's status file under "For the operator's guide" (there is 
 - **`system.db`:** (c) adds no write, no column and no new case of the rule of `CLAUDE.md` "no account-scoped code writes `system.db`, except in the five cases". (a) and (b), not taken, would have written through `AdminScope` (`xtask/layers.txt:119`), which is administration and not account-scoped code.
 - **INV-11.** The check sits in `Joining`, the type for a member's own calls (`xtask/layers.txt:122`), and in the look-up. **The server looks at another account's role and state and returns none of it.** The precedent is SCR-106 (proposed, `106:134`): a call that "looks at the role and the state of the account, at `used_at` and at whether it has an address, and returns none of them" is not counted there as reading; what that request put to the CEO is its deletion (`106:163`, its O1).
 - **Known cost: a channel (open with the CEO; see "Open questions").** The holder of a used invite gets `204` at `/enrol/account` (the same body) and then `forbidden` at `/enrol/activate`. A used invite cannot be withdrawn, so that `forbidden` means that the maker's state or role changed; asked again later, it shows when a suspension starts and ends. So a person who is no administrator can follow that much of one account's state, which SCR-073 gives to administrators.
-- **The CEO:** see "Open questions". No money, account, DNS or key, no deletion, no new right and no new words for INV-11; an invite only gives less.
+- **The CEO:** see "Open questions": whether the channel above is allowed is his (the account-data rule). Apart from it: no money, account, DNS or key, no deletion and no new right; an invite only gives less.
 
 ## Costs of (c)
 

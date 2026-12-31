@@ -126,7 +126,7 @@ Anything the author could not settle, each with a recommendation.
 
 [SCR-137](137-t25b3-renamed-test.md) (no spec text: the test that card T25b3 renames, for the gate `test-deletion`) is accepted by the CTO under the CEO's delegation on 2026-12-30.
 
-[SCR-069](069-device-list-bytes.md) (B5.7, B6.2, B6.10, B5.1: the bytes of the signed device list) is accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer. Amended on 2026-12-30, the CTO's reading: of 256 and 16, 16 is ruled.
+[SCR-069](069-device-list-bytes.md) (B5.7, B6.2, B6.10, B5.1: the bytes of the signed device list) is accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer. Amended on 2026-12-30, proposed; working reading of the CTO: of 256 and 16, 16 is ruled.
 
 [SCR-070](070-invites-and-enrolment.md) (B1.2, B5.5, B5.7, B5.10, B6.2, B6.10: invites, the first owner, and the call that makes an account) is accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer. Read with [SCR-101](101-enrolment-wire-forms.md), 2026-12-30, which adds the wire forms and withdraws one sentence of decision 8.
 
@@ -150,7 +150,7 @@ Anything the author could not settle, each with a recommendation.
 
 [SCR-110](110-the-source-of-random-bytes.md) (no spec section; the source of the random bytes of `vault-core`: the kernel's `getrandom` through the feature `rand` of `rustix`, for blob names and the reserve file, all the bytes or none, and no source for keys) is **accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a human cryptographer**, effective when the pull request that carries it merges. It answers OP-28 of card T20.
 
-[SCR-111](111-the-certificate-file-of-port-25.md) (B5.1; adds to SCR-033 and amends SCR-029, row 3: where the certificate chain of port 25 lies, its form, owner and mode, when it is read, and that without a good file `edge-smtpd` does not start) is **proposed**, 2026-12-30. Card T12c2b waits for it.
+[SCR-111](111-the-certificate-file-of-port-25.md) (B5.1; adds to SCR-033: where the certificate chain of port 25 lies, its form, owner and mode, when it is read, and that without a good file `edge-smtpd` does not start) is **proposed**, 2026-12-30. Card T12c2b waits for it.
 
 [SCR-112](112-the-key-of-the-client-listener.md) (B3.1, B5.11; changes SCR-033, SCR-074 and SCR-088: the key of the listener of `vault-core` for clients in a test install, a second item on standard input with its certificate in the signed configuration, TLS 1.3 only, and the port) is **accepted by the CTO under the CEO's delegation, 2026-12-30, for test installs only; not reviewed by a human cryptographer**. For disposable test keys only. One thing is left open, to be settled when ADR-020 is accepted: once the fixed test key is on ADR-020's list of keys that clients refuse to pin, the pin test of this request cannot pass as written.
 
@@ -162,7 +162,7 @@ The requests that came with the combined card text of 2026-12-30:
 | 093 | — | The admin socket of `vault-core` (reserved by the CTO, 2026-12-29) | Not written |
 | [113](113-spool-shares.md) | B5.1 | The share of a sender network in the spool: its size, its unit and when the count begins | Proposed; the count after a restart is open with the CEO |
 | [114](114-classifier-v1.md) | B11.6, B5.1, B2.3 | The classifier in V1: the precision line on the project's own messages, and plain tokens | Proposed (working reading of the CTO, 2026-12-30) |
-| [115](115-invites-of-a-maker-who-may-no-longer-invite.md) | B5.7, B5.10 (through SCR-070) | What happens to the invites of an account that is offboarded or suspended | Proposed |
+| [115](115-invites-of-a-maker-who-may-no-longer-invite.md) | B5.7, B5.10 (through SCR-070) | What happens to the invites of an account that is offboarded or suspended | Proposed; waits for the CEO's answer on one question |
 | [116](116-doctor-and-the-caa-set-above-the-web-name.md) | B5.12 (through SCR-079 and SCR-086) | `doctor` and the CAA set that governs a wildcard above the web name | Proposed |
 | [118](118-smtp-replies-for-the-directory.md) | B5.1 | Amends SCR-029 (rows 42 to 45) and one parenthesis of SCR-088: `451 4.7.0` for an expired Directory, an unreadable clock, a lookup past its deadline and `postmaster@` our domain when nothing has a row | Proposed (working reading of the CTO, 2026-12-30) |
 | [122](122-directory-signer-and-seal-key-in.md) | B5.5 | `system.db` version 5 gains `signer`; how the Directory key and the seal key of `edge-keyd` come in, in a test install | Proposed (working reading of the CTO, 2026-12-30) |

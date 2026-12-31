@@ -17,6 +17,7 @@ mod admin;
 mod audit;
 mod intents;
 mod joining;
+mod lookup;
 mod member;
 mod submission_keys;
 mod version;

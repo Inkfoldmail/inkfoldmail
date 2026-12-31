@@ -135,10 +135,10 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // The end of a thread, and of the process.
     (libc::SYS_exit, ANY),
     (libc::SYS_exit_group, ANY),
-    // tokio's driver, which copies a descriptor. The second is seen in the trace of the musl builds, after the copy.
+    // tokio's driver: the copy of a descriptor, and the flag of the copy.
     (libc::SYS_fcntl, &[
         &[(1, WHOLE, libc::F_DUPFD_CLOEXEC)],
-        &[(1, WHOLE, libc::F_SETFD)],
+        &[(1, WHOLE, libc::F_SETFD), (2, WHOLE, libc::FD_CLOEXEC)],
         // `std` and tokio look at their descriptors in a debug build only.
         #[cfg(debug_assertions)]
         &[(1, WHOLE, libc::F_GETFD)],

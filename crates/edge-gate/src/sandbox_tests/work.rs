@@ -248,6 +248,12 @@ fn inv_5_the_limits_hold_at_their_full_numbers() {
     // The one that waited for the gate counts as well.
     held.pop();
     assert_eq!(held.len(), 1_999);
+    // A slow run stops here, before a deadline closes a held one and lets the next one in.
+    let opened = start.elapsed();
+    assert!(
+        opened < Duration::from_secs(9),
+        "too slow to open the 2,000: {opened:?}"
+    );
     // The 2,001st in all.
     closed(&from(11, 1));
     let opening = start.elapsed();

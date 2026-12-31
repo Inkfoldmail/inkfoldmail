@@ -198,12 +198,12 @@ fn the_list_has_no_call_twice_and_no_way_out() {
     assert_eq!(linux::UNKNOWN, unknown);
 }
 
-/// The card's "no call that opens a file", and no `bind`: by numbers that are written out for each processor and not
+/// The card's "no call that opens a file", none that makes one, and no `bind`: by numbers that are written out for each processor and not
 /// taken from `libc`.
 #[test]
 fn no_call_that_opens_a_file_is_on_the_list() {
     #[cfg(target_arch = "x86_64")]
-    const NEVER: [(&str, libc::c_long); 7] = [
+    const NEVER: [(&str, libc::c_long); 10] = [
         ("open", 2),
         ("openat", 257),
         ("openat2", 437),
@@ -211,15 +211,20 @@ fn no_call_that_opens_a_file_is_on_the_list() {
         ("open_by_handle_at", 304),
         ("io_uring_setup", 425),
         ("bind", 49),
+        ("memfd_create", 319),
+        ("mknodat", 259),
+        ("mknod", 133),
     ];
-    // It has neither `open` nor `creat`.
+    // It has neither `open`, `creat` nor `mknod`.
     #[cfg(target_arch = "aarch64")]
-    const NEVER: [(&str, libc::c_long); 5] = [
+    const NEVER: [(&str, libc::c_long); 7] = [
         ("openat", 56),
         ("openat2", 437),
         ("open_by_handle_at", 265),
         ("io_uring_setup", 425),
         ("bind", 200),
+        ("memfd_create", 279),
+        ("mknodat", 33),
     ];
     for (name, number) in NEVER {
         let listed = linux::CALLS.iter().any(|(call, _)| *call == number);
@@ -236,7 +241,7 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         .filter(|(_, ways)| !ways.is_empty())
         .map(|(call, ways)| (*call, ways.iter().map(|way| way.to_vec()).collect()))
         .collect();
-    // F_DUPFD_CLOEXEC, F_SETFD, and in a debug build F_GETFD and F_GETFL.
+    // F_DUPFD_CLOEXEC, F_SETFD with FD_CLOEXEC, and in a debug build F_GETFD and F_GETFL.
     let commands: &[i32] = if cfg!(debug_assertions) {
         &[1030, 2, 1, 3]
     } else {
@@ -247,7 +252,13 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         (libc::SYS_clone, vec![vec![(0, 0x1_0000, 0x1_0000)]]),
         (
             libc::SYS_fcntl,
-            commands.iter().map(|way| vec![(1, -1, *way)]).collect(),
+            commands
+                .iter()
+                .map(|command| match command {
+                    2 => vec![(1, -1, 2), (2, -1, 1)],
+                    other => vec![(1, -1, *other)],
+                })
+                .collect(),
         ),
         // PROT_EXEC
         (libc::SYS_mmap, vec![vec![(2, 4, 0)]]),

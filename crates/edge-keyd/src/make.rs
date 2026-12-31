@@ -26,10 +26,20 @@ const AFTER_THE_KEY: &[u8; 10] = b"\x30\x05\x06\x03\x2b\x65\x70\x03\x41\x00";
 /// The last second of the year 9999.
 const LAST_TIME: u64 = 253_402_300_799;
 
+/// A private half in PKCS #8, wiped when it is dropped. No `Debug`, `Clone` or `Display`.
+pub struct Private(Zeroizing<Vec<u8>>);
+
+impl Private {
+    /// A copy of its full size at once, for a loader, which wipes it.
+    pub fn for_a_loader(&self) -> Vec<u8> {
+        self.0.to_vec()
+    }
+}
+
 /// One DKIM key: its selector, the private half in PKCS #8, and the public half as the DNS record needs it.
 pub struct DkimKey<P> {
     pub selector: String,
-    pub private: Zeroizing<Vec<u8>>,
+    pub private: Private,
     pub public: P,
 }
 
@@ -41,7 +51,7 @@ pub struct DkimPair {
 
 /// The link's key: the private half in PKCS #8, the public half, and the certificate that shows it.
 pub struct LinkMade {
-    pub private: Zeroizing<Vec<u8>>,
+    pub private: Private,
     pub public: [u8; 32],
     pub certificate: [u8; 231],
 }
@@ -80,7 +90,7 @@ pub fn link_key() -> Result<LinkMade, MakeRefused> {
 }
 
 /// What the making of a key gives: the private half in PKCS #8, and the public half.
-type Made<P> = Result<(Zeroizing<Vec<u8>>, P), MakeRefused>;
+type Made<P> = Result<(Private, P), MakeRefused>;
 
 /// [`dkim_pair`] with the making of the two keys handed in, so that a test can let it fail.
 fn pair_from(
@@ -109,11 +119,10 @@ fn pair_from(
         private,
         public,
     })?;
-    // Each copy has its full size at once, and the loader wipes it.
     Domain::load(
         domain.into(),
-        (ed25519.selector.clone(), ed25519.private.to_vec()),
-        (rsa.selector.clone(), rsa.private.to_vec()),
+        (ed25519.selector.clone(), ed25519.private.for_a_loader()),
+        (rsa.selector.clone(), rsa.private.for_a_loader()),
     )
     .map_err(MakeRefused::Dkim)?;
     Ok(DkimPair { ed25519, rsa })
@@ -121,7 +130,7 @@ fn pair_from(
 
 fn link_from(ed25519: impl FnOnce() -> Made<[u8; 32]>) -> Result<LinkMade, MakeRefused> {
     let (private, public) = ed25519()?;
-    LinkKey::load(private.to_vec()).map_err(|_| MakeRefused::Link)?;
+    LinkKey::load(private.for_a_loader()).map_err(|_| MakeRefused::Link)?;
     Ok(LinkMade {
         private,
         public,
@@ -135,7 +144,7 @@ fn ed25519() -> Made<[u8; 32]> {
     let public = pair.public_key().as_ref().try_into();
     let public = public.map_err(|_| MakeRefused::Library)?;
     let private = pair.to_pkcs8v1().map_err(|_| MakeRefused::Library)?;
-    Ok((Zeroizing::new(private.as_ref().to_vec()), public))
+    Ok((Private(Zeroizing::new(private.as_ref().to_vec())), public))
 }
 
 /// A new RSA key of 2,048 bits; the library sets the exponent 65,537. The library wipes its document too.
@@ -146,7 +155,7 @@ fn rsa() -> Made<Vec<u8>> {
         .public_key()
         .as_der()
         .map_err(|_| MakeRefused::Library)?;
-    let private = Zeroizing::new(private.as_ref().to_vec());
+    let private = Private(Zeroizing::new(private.as_ref().to_vec()));
     Ok((private, public.as_ref().to_vec()))
 }
 

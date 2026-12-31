@@ -35,8 +35,8 @@ const ED25519_SPKI: &[u8] = b"\x30\x2a\x30\x05\x06\x03\x2b\x65\x70\x03\x21\x00";
 /// 2026-12-31 23:59:59 UTC.
 const LAST_OF_2026: u64 = 1_798_761_599;
 
-fn secret(key: Vec<u8>) -> Zeroizing<Vec<u8>> {
-    Zeroizing::new(key)
+fn secret(key: Vec<u8>) -> Private {
+    Private(Zeroizing::new(key))
 }
 
 fn test_1() -> [u8; 32] {
@@ -88,21 +88,24 @@ fn each_made_key_is_taken_by_its_own_loader() {
     let pair = dkim_pair(DOMAIN, LAST_OF_2026, &[]).ok().unwrap();
     let domain = Domain::load(
         DOMAIN.into(),
-        (pair.ed25519.selector.clone(), pair.ed25519.private.to_vec()),
-        (pair.rsa.selector.clone(), pair.rsa.private.to_vec()),
+        (
+            pair.ed25519.selector.clone(),
+            pair.ed25519.private.for_a_loader(),
+        ),
+        (pair.rsa.selector.clone(), pair.rsa.private.for_a_loader()),
     );
     let domains = Domains::new(vec![domain.ok().unwrap()]).unwrap();
     let loaded: Vec<_> = domains.public_halves().collect();
     assert_eq!(loaded, [[ED25519_SPKI, &pair.ed25519.public].concat()]);
-    let rsa = KeyPair::from_pkcs8(&pair.rsa.private).unwrap();
+    let rsa = KeyPair::from_pkcs8(&pair.rsa.private.0).unwrap();
     let public = rsa.public_key().as_der().unwrap();
     assert_eq!(pair.rsa.public, public.as_ref());
     assert_eq!(pair.rsa.public.len(), 294);
 
     let link = link_key().ok().unwrap();
-    let ed25519 = Ed25519KeyPair::from_pkcs8(&link.private).unwrap();
+    let ed25519 = Ed25519KeyPair::from_pkcs8(&link.private.0).unwrap();
     assert_eq!(ed25519.public_key().as_ref(), link.public);
-    let loaded = LinkKey::load(link.private.to_vec()).unwrap();
+    let loaded = LinkKey::load(link.private.for_a_loader()).unwrap();
     assert_eq!(loaded.public_half(), [ED25519_SPKI, &link.public].concat());
     // The certificate is of this key and of no other.
     let der = CertificateDer::from(&link.certificate[..]);
@@ -214,9 +217,9 @@ macro_rules! has_no {
 
 #[test]
 fn inv_7_no_debug_text_and_no_error_holds_a_private_key() {
-    has_no!(fmt::Debug: DkimPair, DkimKey<[u8; 32]>, DkimKey<Vec<u8>>, LinkMade);
-    has_no!(fmt::Display: DkimPair, DkimKey<[u8; 32]>, DkimKey<Vec<u8>>, LinkMade);
-    has_no!(Clone: DkimPair, DkimKey<[u8; 32]>, DkimKey<Vec<u8>>, LinkMade);
+    has_no!(fmt::Debug: DkimPair, DkimKey<[u8; 32]>, DkimKey<Vec<u8>>, LinkMade, Private);
+    has_no!(fmt::Display: DkimPair, DkimKey<[u8; 32]>, DkimKey<Vec<u8>>, LinkMade, Private);
+    has_no!(Clone: DkimPair, DkimKey<[u8; 32]>, DkimKey<Vec<u8>>, LinkMade, Private);
     // No error has room for a byte of a key.
     for (error, text) in [
         (MakeRefused::Time, "Time"),
@@ -233,11 +236,11 @@ fn inv_7_no_debug_text_and_no_error_holds_a_private_key() {
 #[test]
 fn two_made_keys_are_never_the_same() {
     let [first, second] = [0, 1].map(|_| link_key().ok().unwrap());
-    assert_ne!(*first.private, *second.private);
+    assert_ne!(*first.private.0, *second.private.0);
     assert_ne!(first.public, second.public);
     let [first, second] = [0, 1].map(|_| dkim_pair(DOMAIN, 0, &[]).ok().unwrap());
-    assert_ne!(*first.ed25519.private, *second.ed25519.private);
+    assert_ne!(*first.ed25519.private.0, *second.ed25519.private.0);
     assert_ne!(first.ed25519.public, second.ed25519.public);
-    assert_ne!(*first.rsa.private, *second.rsa.private);
+    assert_ne!(*first.rsa.private.0, *second.rsa.private.0);
     assert_ne!(first.rsa.public, second.rsa.public);
 }

@@ -564,7 +564,7 @@ fn a_silent_peer_holds_up_nobody() {
         }
         let took = since.elapsed();
         assert!(
-            took >= READ - Duration::from_millis(100) && took < 3 * READ,
+            took + Duration::from_millis(100) >= READ && took < 3 * READ,
             "{took:?}"
         );
         vault.failures(2).await;

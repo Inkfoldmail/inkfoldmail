@@ -17,7 +17,8 @@ jobs:
     # A standard Linux runner: the free tier covers it. The iOS build needs no Mac, because a library
     # is compiled but not linked.
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    # 60 since train 16: a run took 44 of the 45 minutes before it.
+    timeout-minutes: 60
     env:
       # The key of the cache holds this text, so a new version here builds the tools again.
       TOOLS: cargo-nextest@0.9.152 cargo-deny@0.22.3 cargo-vet@0.10.5 cargo-mutants@27.1.0

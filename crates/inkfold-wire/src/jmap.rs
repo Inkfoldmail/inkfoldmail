@@ -20,8 +20,9 @@ pub use admin::{
     AccountGet, AccountGetAnswer, AccountObject, AccountOffboard, AccountOffboardAnswer,
     AccountPatch, AccountProperty, AccountQuery, AccountQueryAnswer, AccountRole, AccountSet,
     AccountSetAnswer, AccountState, AccountStateOrder, AdminDeviceRevoke, AdminDeviceRevokeAnswer,
-    AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, DomainGet, DomainGetAnswer,
-    DomainId, DomainObject, DomainProperty, DomainState, Install,
+    AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, DomainCreate, DomainCreated,
+    DomainGet, DomainGetAnswer, DomainId, DomainObject, DomainPatch, DomainProperty, DomainSet,
+    DomainSetAnswer, DomainState, Install,
 };
 pub use alias::{
     AliasGet, AliasGetAnswer, AliasId, AliasObject, AliasPatch, AliasProperty, AliasSet,

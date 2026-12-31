@@ -17,7 +17,7 @@ use inkfold_wire::{
     AuditLogQueryAnswer, BlobId, Budget, Bytes, BytesBetween, Changes, ChangesArgs, ClientMessage,
     CreationId, DeviceGet, DeviceGetAnswer, DeviceId, DeviceRenewCert, DeviceRenewCertAnswer,
     DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, DomainGet, DomainGetAnswer,
-    DomainId, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
+    DomainId, DomainSet, DomainSetAnswer, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
     EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer, GetAnswerWithState,
     Given, Install, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet,
     KeySetAnswer, LoginFinish, LoginStart, LoginStartAnswer, MailboxGet, MailboxGetAnswer,
@@ -145,6 +145,8 @@ macro_rules! for_each_form {
         $function::<AuditLogQueryAnswer>($($argument),*);
         $function::<DomainGet>($($argument),*);
         $function::<DomainGetAnswer>($($argument),*);
+        $function::<DomainSet>($($argument),*);
+        $function::<DomainSetAnswer>($($argument),*);
     };
 }
 

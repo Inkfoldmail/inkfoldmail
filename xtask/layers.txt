@@ -304,3 +304,7 @@ allow edge-out inkfold-smtp-codec tokio
 allow edge-out inkfold-mta
 # Card T12c2a: STARTTLS on port 25.
 allow edge-smtpd rustls tokio-rustls
+# Card T12c4b (SCR-107): a message is encrypted while it arrives.
+allow edge-smtpd inkfold-pgp
+# Card T12c4b: the reader of staging appends to a `Zeroizing` buffer.
+allow edge-smtpd zeroize

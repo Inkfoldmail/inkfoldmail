@@ -153,6 +153,9 @@ fn protect() -> Result<(), &'static str> {
     if dumpable.is_err() || dumpable_behavior().ok() != Some(DumpableBehavior::NotDumpable) {
         return Err("step 1: this process cannot be made not dumpable");
     }
+    // What the kernel tells every process at its start (the page size among it) is read here, before the sandbox of
+    // step 4, and kept for the life of the process.
+    let _ = rustix::param::page_size();
     Ok(())
 }
 

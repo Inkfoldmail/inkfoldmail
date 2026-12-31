@@ -231,11 +231,8 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         (libc::SYS_mmap, vec![vec![(2, 4, 0)]]),
         (libc::SYS_mprotect, vec![vec![(2, 4, 0)]]),
         (libc::SYS_openat, opened(2)),
-        // PR_SET_NAME and PR_GET_AUXV
-        (
-            libc::SYS_prctl,
-            vec![vec![(0, -1, 15)], vec![(0, -1, 0x4155_5856)]],
-        ),
+        // PR_SET_NAME
+        (libc::SYS_prctl, vec![vec![(0, -1, 15)]]),
         // Of this process, and nothing set.
         (libc::SYS_prlimit64, vec![vec![(0, -1, 0), (2, -1, 0)]]),
         // SOL_SOCKET, SO_REUSEADDR

@@ -139,9 +139,6 @@ pub const UNKNOWN: &[c_long] = &[
     libc::SYS_clone3,
 ];
 
-/// `PR_GET_AUXV`, which `libc` does not name on every target.
-const PR_GET_AUXV: i32 = 0x4155_5856;
-
 /// The calls that the process makes once it is confined, by name, and who needs each. Any other ends it.
 ///
 /// Worked out from our code, the documented behaviour of the crates and of `std`, and the lists of the other processes,
@@ -251,11 +248,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_open, &[&[(1, MAKES, 0)], &[(2, SPECIAL, 0)]]),
     // On x86-64 the removal of a folder's content opens with it, and glibc everywhere.
     (libc::SYS_openat, &[&[(2, MAKES, 0)], &[(3, SPECIAL, 0)]]),
-    // The name of a thread, and a read of the process's own auxiliary vector.
-    (
-        libc::SYS_prctl,
-        &[&[(0, WHOLE, libc::PR_SET_NAME)], &[(0, WHOLE, PR_GET_AUXV)]],
-    ),
+    // The name of a thread.
+    (libc::SYS_prctl, &[&[(0, WHOLE, libc::PR_SET_NAME)]]),
     // The databases.
     (libc::SYS_pread64, ANY),
     (libc::SYS_pwrite64, ANY),

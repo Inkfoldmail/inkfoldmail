@@ -5,7 +5,8 @@
 //! `Device`, `PushSubscription`, `Alias` and `KeyLookup`; and the messages of the WebSocket. The objects of the
 //! administration (SCR-073) are `Account…`, `Audit…` and `Domain…`. The bodies of `/enrol/*`, `/link/*` and
 //! `/recovery/*`, `Invite/set` and the texts of the two QR codes are those of SCR-070, SCR-071 and SCR-101. The
-//! secret in such a text is held by the caller, as `Zeroizing`, and by no type of this crate.
+//! secret in such a text is held by the caller, as `Zeroizing`, and by no type of this crate. `TokenText` holds a
+//! token and wipes it on drop. The bodies of `/auth/*` are those of SCR-060.
 //!
 //! An object in an answer is called `…Object`, because the [`Mailbox`] of this crate is that of the routing
 //! record. A type cannot say which members were asked for: whoever answers a `/get` gives exactly those.
@@ -117,6 +118,7 @@ mod integers;
 mod jmap;
 mod joining;
 mod json;
+mod login;
 mod objects;
 mod problem;
 mod routing;
@@ -164,6 +166,10 @@ pub use joining::{
     RegistrationStartAnswer, SMALL_BODY,
 };
 pub use json::{Budget, Error, read, write};
+pub use login::{
+    Dpop, LoginFinish, LoginStart, LoginStartAnswer, PasswordFinish, RefreshRequest, TokenPair,
+    TokenText,
+};
 pub use problem::{LimitName, Problem, ProblemKind, ProblemName};
 pub use routing::{Mailbox, RoutingError, RoutingRecord, SizeBucket};
 pub use session::{

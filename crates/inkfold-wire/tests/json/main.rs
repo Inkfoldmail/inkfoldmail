@@ -15,6 +15,7 @@ mod fields;
 mod jmap_errors;
 mod known_limit_stored;
 mod limits;
+mod login;
 mod malformed;
 mod members;
 mod object_limits;

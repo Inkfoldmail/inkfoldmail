@@ -1123,6 +1123,7 @@ dependencies = [
  "inkfold-config",
  "inkfold-evp",
  "inkfold-obs",
+ "inkfold-signed",
  "inkfold-spool",
  "inkfold-testkit",
  "landlock",
@@ -1131,6 +1132,7 @@ dependencies = [
  "seccompiler",
  "tokio",
  "tokio-rustls",
+ "zeroize",
 ]
 
 [[package]]

@@ -219,6 +219,25 @@ fn is_domain(name: &str) -> bool {
             .all(|part| !part.is_empty() && !part.starts_with("xn--"))
 }
 
+/// Whether a new domain may have this name (SCR-003, part a, decision 4). It is stricter than [`is_domain`], which
+/// reads a Directory, and takes no name that the configuration refuses. A capital letter is refused and not lowered.
+#[must_use]
+pub fn is_new_domain(name: &str) -> bool {
+    let allowed = |byte| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'-');
+    // The length first (INV-5).
+    name.len() <= MAX_DOMAIN_LEN
+        && name
+            .rsplit_once('.')
+            .is_some_and(|(_, last)| !last.bytes().all(|byte| byte.is_ascii_digit()))
+        && name.split('.').all(|label| {
+            (1..=63).contains(&label.len())
+                && label.bytes().all(allowed)
+                && !label.starts_with('-')
+                && !label.ends_with('-')
+                && !label.starts_with("xn--")
+        })
+}
+
 /// A Directory whose signature and form hold. Whether the edge takes it says [`decide`], and only what that gives can be
 /// asked for an address.
 pub struct Directory {

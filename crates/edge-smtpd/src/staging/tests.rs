@@ -972,7 +972,7 @@ fn a_short_answer_fails_at_once() {
 }
 
 /// Fault 7: a write that the spool closed still waits for the answer that says why.
-// Linux only: there a stand-in that shuts down its reading end makes the next write fail.
+// Runs on Linux only.
 #[cfg(target_os = "linux")]
 #[test]
 fn the_answer_after_a_closed_write_is_waited_for() {

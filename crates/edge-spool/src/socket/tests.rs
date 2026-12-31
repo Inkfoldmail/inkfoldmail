@@ -62,8 +62,16 @@ fn the_program() {
     let ids = std::env::var(IDS).unwrap();
     let ids: Vec<u32> = ids.split(' ').map(|id| id.parse().unwrap()).collect();
     inkfold_obs::log_to_stderr("edge-spool").unwrap();
+    let spool = PathBuf::from(std::env::var_os(SPOOL).unwrap());
+    // Beside the spool, as `Place` made it. Its owner is what `run` is told to ask for.
+    let routes = spool.with_file_name("routes");
+    let made = fs::metadata(&routes).unwrap();
     let settings = service::Settings {
-        root: std::env::var_os(SPOOL).unwrap().into(),
+        routes,
+        routes_owner: (made.uid(), made.gid()),
+        directory_key: [0; 32],
+        install_id: [0; 16],
+        root: spool,
         limit_bytes: 1 << 30,
         listener: receive::Settings {
             uid: ids[2],
@@ -79,6 +87,7 @@ fn the_program() {
     let socket = || bind(&directory, ids[0], ids[1]);
     service::finish(service::run(
         settings,
+        &inkfold_obs::Registry::default(),
         socket,
         service::tests::NoVault,
         std::future::pending(),
@@ -154,6 +163,7 @@ impl Place {
         };
         set_mode(&root, 0o755);
         make_directory(&root.join("d"));
+        make_directory(&root.join("routes"));
         let started = AtomicUsize::new(0);
         Self { root, started }
     }

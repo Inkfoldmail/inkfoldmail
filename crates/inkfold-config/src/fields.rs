@@ -24,8 +24,10 @@ pub(crate) const LISTS: Lists = Lists {
 /// The spec's 8 GB (B5.3).
 const SPOOL_BYTES: u64 = 8_000_000_000;
 
-/// The most a test install has keys for (SCR-074, part 2, rule 6), and the number in the sum of SCR-033, decision 1.
-const MAX_DKIM: usize = 7;
+/// The number of `domains` of the Directory (SCR-088), for every install (SCR-003, part a, decision 6). In the sum of
+/// SCR-033, decision 1, it is 160 items for 20 `dkim` entries: 434 without the list `pins`, and 1,934 with its 250
+/// entries, below the 2,048 of the budget (SCR-004, part b, K1).
+const MAX_DKIM: usize = 20;
 
 /// One for each account that an install can have (SCR-004, part b, K1).
 const MAX_PINS: usize = 250;

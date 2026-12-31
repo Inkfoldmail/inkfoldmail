@@ -1,6 +1,7 @@
 //! Task card T22b5. Every database here is a real file below `target`, opened by the calls that the product uses.
 
 mod client;
+mod close;
 mod crash;
 mod enrolment;
 mod events;

@@ -48,6 +48,7 @@ mod links;
 mod logins;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T20d3 joins it"))]
 mod methods;
+mod names;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T25c has the sender"))]
 mod outbox;
 #[cfg_attr(

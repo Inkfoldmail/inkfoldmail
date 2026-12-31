@@ -296,6 +296,30 @@ jobs:
           T28A_SMALL_DISK=/tmp/small-disk /tmp/edge-spool-tests --ignored --exact "$test" | tee disk.txt
           grep --quiet "^test $test \.\.\. ok\$" disk.txt
 
+      # The program itself, at its real paths under its real UIDs. Root writes the files of a host; one run for each
+      # test, because they share these files. A release first, then a test install (never `--release` with the feature).
+      - name: Start edge-spool with real UIDs (card T15g4)
+        shell: bash
+        run: |
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          start() {
+            local binary
+            binary=$(cargo test "$@" --quiet --locked --package edge-spool --test start --target "$MUSL_TARGET" --no-run --message-format=json \
+              | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+            for test in inv_8_a_refused_configuration_starts_nothing a_path_that_is_missing_is_a_refusal \
+              a_started_spool_has_one_thread_at_confine_and_answers a_small_spool_bytes_is_the_limit_of_the_spool \
+              a_spool_that_does_not_open_ends_with_1_and_no_socket; do
+              sudo timeout 180 "$binary" --ignored --exact "tests::$test" | tee root.txt
+              grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+            done
+          }
+          start --release
+          if grep --quiet --text --fixed-strings "$marker" "target/$MUSL_TARGET/release/edge-spool"; then echo "a test build"; exit 1; fi
+          # B1.3, under 25 MB.
+          stat --format '%s bytes' "target/$MUSL_TARGET/release/edge-spool"
+          start --profile test-install --features inkfold-config/test-install
+          grep --quiet --text --fixed-strings "$marker" "target/$MUSL_TARGET/test-install/edge-spool"
+
       # The tests put a vault on this machine, start the program at its real paths under its own UID, and remove the vault
       # again. A release first, which has no way to its keys, then a test install (never `--release` with the feature).
       - name: Run vault-core as it starts on a host (card T20d1a)

@@ -6,14 +6,16 @@
 use std::io::{Read, Write};
 use std::marker::PhantomData;
 use std::net::{Ipv4Addr, Shutdown, TcpListener, TcpStream, UdpSocket};
-use std::os::unix::fs::MetadataExt;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::process::Child;
 use std::sync::{Arc, OnceLock};
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use inkfold_authcheck::{Checker, HickoryResolver, MonotonicClock};
 use inkfold_evp::{EdgeSig, Record, Uuid};
+use inkfold_signed::directory::{Contents, Row, write};
+use inkfold_signed::ed25519::SigningKey;
 use tokio::io::{AsyncRead, AsyncReadExt, Repeat, Take, repeat};
 use zeroize::Zeroizing;
 
@@ -30,6 +32,7 @@ use crate::handover::{Deadlines, HandedOver, Part, Sealed, Spool, hand_over};
 use crate::listener::listen;
 use crate::port;
 use crate::ports::Outcome;
+use crate::routes::{Folder, Routes};
 use crate::session::Settings;
 use crate::session::tests::fakes::{FakeRecipients, NoTls, World};
 use crate::tls::Tls;
@@ -41,9 +44,44 @@ const SPOOL_UID: &str = "T28C_SPOOL_UID";
 const WITH_TLS: &str = "T12C2A_TLS";
 /// The program keeps each message and gives it to the check's thread (card T12c4c).
 const JUDGES: &str = "T12C4C_JUDGE";
+/// The program opens the routes folder and looks at its file once, confined (card T12c3a).
+const WITH_ROUTES: &str = "T12C3A_ROUTES";
 const MINUTE: Duration = Duration::from_mins(1);
 
 // The program's side.
+
+fn read_routes(path: &Path, owner: u32, group: u32) {
+    let folder = Folder { path, owner, group };
+    let public = SigningKey::from_seed(&[0x0b; 32]).public_half();
+    let routes = Routes::open(folder, public, [0; 16], "a@example.com", SystemTime::now).unwrap();
+    routes.look().unwrap();
+    println!("routes read");
+}
+
+/// A Directory that is good now, where `edge-spool` puts it.
+fn write_routes(root: &Path) {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let contents = Contents {
+        version: now,
+        expires_at: now + 60,
+        domains: &["example.com"],
+        rows: &[Row {
+            hmac_addr: [1; 32],
+            account: [2; 16],
+        }],
+        dir_key: &[0x0d; 32],
+        install_id: &[0; 16],
+    };
+    let directory = write(&contents, &SigningKey::from_seed(&[0x0b; 32])).unwrap();
+    let routes = root.join(ROUTES);
+    fs::write(routes.join("directory"), &directory[..]).unwrap();
+    for (path, mode) in [(routes.join("directory"), 0o644), (routes, 0o710)] {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+}
 
 /// In the order of SCR-074: the port, the sandbox, the log. Then what cards T12c5b and later do: the port listens, and
 /// each message is checked with the DNS and handed over to the spool.
@@ -62,7 +100,12 @@ pub fn daemon(root: &Path) {
         env::var_os(WITH_TLS).map(|_| Arc::new(setup(root.join(KEYD).join("socket"), store.uid)));
     // Before the sandbox: the program itself never asks for this, so the call is not on the list.
     println!("\nport {}", socket.local_addr().unwrap().port());
+    let routes = root.join(ROUTES);
+    let found = env::var_os(WITH_ROUTES).map(|_| fs::metadata(&routes).unwrap());
     let abi = confine(root, dns);
+    if let Some(found) = found {
+        read_routes(&routes, found.uid(), found.gid());
+    }
     inkfold_obs::log_to_stderr("edge-smtpd").unwrap();
     if let Some(abi) = abi {
         abi.log();
@@ -626,11 +669,14 @@ fn a_confined_edge_has_the_sessions_of_the_list() {
     let (udp, tcp, dns) = both();
     let _asked = serve_dns(udp, Some(tcp));
     serve_spool(&place);
-    let mut edge = Daemon::start(&place, &dns);
+    write_routes(place.root());
+    let mut edge = Daemon::start_with(&place, &dns, &[WITH_ROUTES]);
     for (number, exchanges) in CASES {
         println!("case {number}");
         edge.talk(exchanges);
     }
+    // The program has answered, so it is past what it reads before it listens.
+    assert!(edge.read("said").contains("routes read"));
 
     println!("case 6");
     let line = |number| format!("RCPT TO:<r{number}@example.com>\r\n");

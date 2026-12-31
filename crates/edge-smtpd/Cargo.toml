@@ -13,6 +13,7 @@ inkfold-mime-guard = { path = "../inkfold-mime-guard" }
 inkfold-obs = { path = "../inkfold-obs" }
 # Card T12c4b: staging (SCR-107). Its reader takes a buffer of `zeroize`.
 inkfold-pgp = { path = "../inkfold-pgp" }
+inkfold-signed = { path = "../inkfold-signed" }
 inkfold-smtp-codec = { path = "../inkfold-smtp-codec" }
 # Card T12c4c: the hash of the whole message.
 sha2 = { version = "0.11.3", default-features = false }

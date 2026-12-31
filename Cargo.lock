@@ -1102,6 +1102,7 @@ dependencies = [
  "inkfold-mime-guard",
  "inkfold-obs",
  "inkfold-pgp",
+ "inkfold-signed",
  "inkfold-smtp-codec",
  "inkfold-testkit",
  "landlock",

@@ -323,3 +323,5 @@ allow edge-smtpd inkfold-pgp
 allow edge-smtpd zeroize
 # Card T12c4c: sha2, for the hash of the whole message (SCR-004, P7).
 allow edge-smtpd sha2
+# Card T12c3a: the Directory is read and looked up here; its bytes hold `dir_key` and are wiped.
+allow edge-smtpd inkfold-signed zeroize

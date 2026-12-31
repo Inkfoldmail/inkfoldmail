@@ -1,9 +1,10 @@
 # SCR-111: The certificate file of port 25
 
-- Status: **proposed**, 2026-12-30; **amended on 2026-12-31 after a Fable 5.2 check; not reviewed by a human cryptographer.**
-  Nothing here is in force. The CTO answered yes to all six sentences as recommended on 2026-12-30, and later that day changed
-  sentence 5: without a certificate the edge takes no incoming mail. On 2026-12-31 he took all nine amendments of the check.
-  Accepting the request is a later step
+- Status: **accepted by the CTO under the CEO's delegation, 2026-12-31**, after the CTO read it whole and a Fable 5.2 check of it,
+  with the nine amendments of that check, which are in the text below. **Not reviewed by a human cryptographer** (B6.9); that
+  review stays owed before real mail. **Owed before real mail:** `doctor`'s handshake check of the certificate (T44d4e).
+  History: proposed on 2026-12-30; the CTO answered yes to all six sentences that day and changed sentence 5 (without a
+  certificate the edge takes no incoming mail)
 - Date: 2026-12-30
 - Author: agent for the CTO (Sonnet 5.6)
 - Spec sections changed: B5.1 (when port 25 is listened on); B3.2, by one step in SCR-074, part 1 (the read of the file)
@@ -88,8 +89,9 @@ the edge start and offer `STARTTLS`. Every handshake then fails (SCR-029, row 15
 may then deliver in plain text; a strict one defers, and in the end returns the mail. The edge shows it only by its line for
 failed handshakes (card T12c5b1, not built).
 
-- **Ruled by the CTO, 2026-12-31: (a).** The debt before real mail is `doctor`'s handshake check in the edge's start set
-  (T44d4e, not built).
+- **Ruled by the CTO, 2026-12-31: (a).** The debt before real mail is `doctor`'s handshake check, in the active set, where
+  SCR-086 (decision 1) has the certificate line (T44d4e, not built): no domain becomes `active` with a chain that cannot work.
+  The active set does not stop the port from listening.
 - **(b), recorded and not taken now:** `edge-smtpd` asks the daemon for one signature at its start and refuses to listen if the
   leaf's key does not verify it. It is the stronger way. It needs a request of its own: it spends one of the daemon's
   signatures and an audit entry at each start, and a daemon that is down at the start must be told apart.
@@ -124,9 +126,8 @@ The signed configuration; the frames of SCR-051; row 14 for a daemon that cannot
 
 ## Open questions
 
-- **Which of `doctor`'s sets holds the handshake check.** The ruling of 2026-12-31 says the edge's start set. SCR-086 (decision
-  1) puts "Certificate of port 25, more than 14 days" in the **active** set, and its start set is run before the services
-  start, when no port listens. To be settled before this request is accepted (card T12c2b, open point 1).
-- **The directory's owner and mode.** No accepted text gives them (card T12c2b, open point 2).
+None left. The handshake check stands in `doctor`'s active set (ruled on 2026-12-31; the words "start set" of the first
+ruling were wrong, because no port listens when that set runs). The directory is root's, 0755 (card T12c2b, ruling 2); T45b
+and the harness make it.
 
 Who asks a certificate authority for the chain stays T13's (D-5).

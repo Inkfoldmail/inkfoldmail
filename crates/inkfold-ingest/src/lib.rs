@@ -13,7 +13,7 @@ mod work;
 
 pub use body::Parts;
 pub use check::Checked;
-pub use link::{End, Notice, Port, Times, serve};
-pub use links::{Links, LinksNotice, Listen, Terms};
+pub use link::{End, Notice, OwnLink, Port, Times, serve};
+pub use links::{Links, LinksNotice, Listen, Own, Terms};
 pub use store::Ingest;
 pub use work::{Begun, Ending, Outcome, Take, Why, Work};

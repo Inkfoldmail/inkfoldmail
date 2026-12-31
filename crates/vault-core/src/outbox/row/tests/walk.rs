@@ -21,8 +21,8 @@ enum Broken {
     EdgeForgets,
     /// The vault does not notice another store, or one that went back.
     StoreUnnoticed,
-    /// The vault forgets that an unknown row may not ask any more.
-    RowForgets,
+    /// The vault asks about an unknown row, and believes the answer.
+    AsksUnknown,
     /// The edge refuses the bytes, and takes the same bytes when they come again.
     VerdictChanges,
 }
@@ -163,6 +163,16 @@ impl World {
         if !self.vault_may_write() {
             return;
         }
+        if broken == Broken::AsksUnknown
+            && self.link
+            && !self.asked
+            && matches!(self.row.state, State::Unknown)
+        {
+            steps.push(self.with(|next| {
+                next.to_edge.push(ToEdge::Submit);
+                next.asked = true;
+            }));
+        }
         steps.push(self.with(|next| {
             let gate = Gate {
                 store: Some(&self.store),
@@ -206,10 +216,15 @@ impl World {
             _ => status,
         };
         self.asked = false;
+        let was = self.row.at(self.now(), Some(&self.store)).state;
         let heard = hear(Some(self.row), status, self.now(), &self.store);
         self.row = heard.row.unwrap();
-        if broken == Broken::RowForgets && self.row.state == (State::Unknown { asks: false }) {
-            self.row.state = State::Unknown { asks: true };
+        if broken == Broken::AsksUnknown && matches!(was, State::Unknown) {
+            match status {
+                Status::KeyExpired => self.row.state = State::Failed(Failure::KeyExpired),
+                Status::Refused => self.row.state = State::Failed(Failure::Refused),
+                _ => {}
+            }
         }
         self.to_edge.extend(heard.reply.map(|reply| match reply {
             Reply::Pieces => ToEdge::Pieces,
@@ -365,6 +380,15 @@ impl World {
         self.copies > 1 + self.stops + u8::from(self.put_back)
     }
 
+    /// Unknown when it is next looked at, past its 21 days, with no journal and no copy out.
+    fn is_left_open_by_its_age(&self) -> bool {
+        let row = self.row.at(self.now(), Some(&self.store));
+        matches!(row.state, State::Unknown)
+            && self.now() - row.created >= 1_814_400
+            && self.journal.is_none()
+            && self.copies == 0
+    }
+
     /// The checks of the table `submission` (SCR-005, change 4).
     fn fits_the_table(&self) -> bool {
         let row = &self.row;
@@ -387,6 +411,8 @@ struct Found {
     too_many_copies: usize,
     /// States from which no order of steps leads to a final row.
     never_final: usize,
+    /// Those of them that stay open for another reason than their age.
+    open_otherwise: usize,
 }
 
 /// Every state that some order of steps reaches.
@@ -433,18 +459,25 @@ fn walk(broken: Broken, faults: bool) -> Found {
         false_no: count(World::is_false_no),
         too_many_copies: count(World::has_too_many_copies),
         never_final: ends.iter().filter(|&&ends| !ends).count(),
+        open_otherwise: worlds
+            .iter()
+            .zip(&ends)
+            .filter(|&(world, &ends)| !ends && !world.is_left_open_by_its_age())
+            .count(),
     }
 }
 
 #[test]
 fn with_its_store_every_row_ends_and_no_answer_is_false() {
     let found = walk(Broken::Nothing, false);
+    // Never final are only those whose 21 days passed before the edge took them.
     let expected = Found {
         states: found.states,
+        never_final: found.never_final,
         ..Found::default()
     };
-    assert_eq!(found, expected);
-    // Measured: 4,211. Far fewer mean that the walk does not get everywhere any more.
+    assert_eq!(found, expected, "{found:?}");
+    // Measured: 4,014. Far fewer mean that the walk does not get everywhere any more.
     assert!(found.states >= 4_000, "{found:?}");
 }
 
@@ -452,8 +485,8 @@ fn with_its_store_every_row_ends_and_no_answer_is_false() {
 fn no_answer_is_false_when_the_store_is_lost_or_goes_back() {
     let found = walk(Broken::Nothing, true);
     assert_eq!((found.false_no, found.too_many_copies), (0, 0), "{found:?}");
-    // Measured: 40,755.
-    assert!(found.states >= 40_000, "{found:?}");
+    // Measured: 39,156.
+    assert!(found.states >= 39_000, "{found:?}");
     // After a lost store nobody will ever know.
     assert!(found.never_final > 0, "{found:?}");
 }
@@ -464,7 +497,7 @@ fn the_walk_finds_a_broken_rule() {
     assert!(found.false_no > 0 && found.too_many_copies > 0, "{found:?}");
     let found = walk(Broken::StoreUnnoticed, true);
     assert!(found.false_no > 0, "{found:?}");
-    let found = walk(Broken::RowForgets, true);
+    let found = walk(Broken::AsksUnknown, true);
     assert!(found.false_no > 0, "{found:?}");
 }
 

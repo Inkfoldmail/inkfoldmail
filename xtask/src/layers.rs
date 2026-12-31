@@ -1271,6 +1271,11 @@ mod tests {
                     "inkfold-store",
                     include_str!("../../crates/inkfold-store/src/lib.rs"),
                 ),
+                // Card T26c1: `PushHandles` is defined here.
+                source(
+                    "inkfold-store",
+                    include_str!("../../crates/inkfold-store/src/database/push.rs"),
+                ),
                 source(package, text),
             ];
             // Every other owner defines its words, so that a new `names` line of another crate cannot break this test.

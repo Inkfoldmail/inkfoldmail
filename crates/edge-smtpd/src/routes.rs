@@ -1,5 +1,5 @@
 //! The Directory of this edge: the file that `edge-spool` writes, read here every 10 seconds, and the lookup of a
-//! recipient in it (SCR-088, decisions 2, 4, 5, 7 and 8; SCR-118, proposed). Test installs only.
+//! recipient in it (SCR-088, decisions 2, 4, 5, 7 and 8; SCR-118). Test installs only.
 //!
 //! Not reviewed by a human cryptographer.
 

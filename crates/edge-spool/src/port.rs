@@ -23,6 +23,7 @@ use tokio::task::spawn_blocking;
 use tokio::time::{Instant, sleep_until};
 
 use crate::link::{NotRead, NotWhole, Port, SpoolStopped, unless_stopped};
+use crate::routes::Inbox;
 use crate::service::Calls;
 use crate::stop::Stop;
 
@@ -65,6 +66,8 @@ pub struct SpoolPort {
     shared: Arc<Shared>,
     /// For the first read of a record until its body is over, also across connections.
     one_reading: Arc<Semaphore>,
+    /// The Directory that waits to be checked and stored.
+    directories: Arc<Inbox>,
 }
 
 struct Shared {
@@ -378,7 +381,13 @@ impl SpoolPort {
                 to_work: Notify::new(),
             }),
             one_reading: Arc::new(Semaphore::new(1)),
+            directories: Arc::default(),
         }
+    }
+
+    /// Where [`Port::directory`] puts what [`crate::routes::work`] takes.
+    pub fn directories(&self) -> Arc<Inbox> {
+        Arc::clone(&self.directories)
     }
 
     /// A commit has ended, also one that failed. Any thread may call this.
@@ -565,6 +574,10 @@ impl Port for SpoolPort {
 
     /// Nobody takes one yet.
     fn key_bundle(&self, _signed: &[u8]) {}
+
+    fn directory(&self, signed: &[u8]) {
+        self.directories.put(signed);
+    }
 }
 
 #[cfg(test)]

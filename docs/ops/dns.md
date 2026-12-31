@@ -52,7 +52,7 @@ It is off by default (SCR-079; SCR-082), and mail works without it.
 | # | Round | Name | Type | Value | Who produces the value |
 |---|---|---|---|---|---|
 | 15 | 1 | `mail.example.org` | A, AAAA | the edge's addresses | the provider |
-| 16 | 2 | `mail.example.org` | CAA | `0 issue "authority.example.com; validationmethods=tls-alpn-01; accounturi=https://authority.example.com/acct/1"` | the vault, when it makes its account at the authority; `init` prints the line |
+| 16 | 2 | `mail.example.org` | CAA | `0 issue "authority.example; validationmethods=tls-alpn-01; accounturi=https://authority.example/acct/1"` | the vault, when it makes its account at the authority; `init` prints the line |
 | 17 | 2 | `mail.example.org` | CAA | `0 issuewild ";"` | fixed |
 
 Source: SCR-079, change 4. The web name must differ from the mail server's name (T39b). The order is: the owner agrees to the authority's terms and names a contact; the vault makes the account; rows 16 and 17; `doctor` reads PASS for the web address and the CAA; only then the first certificate is ordered (SCR-079).
@@ -131,7 +131,7 @@ The edge does not listen while it has no Directory (SCR-088, decision 8), and it
 
 ### SPF, DKIM and DMARC while both exist
 
-- **SPF: one record, never two.** As long as anything else sends for the domain, keep the record that is there and add the edge's addresses in front of its last word: `v=spf1 ip4:192.0.2.10 ip6:2001:db8::10 include:_spf.provider.example.com -all`. `init` asks about this for each domain and then prints no SPF record (SCR-086, decision 4). Keep the ending that the record has. It may need at most ten DNS lookups in all (RFC 7208, 4.6.4).
+- **SPF: one record, never two.** As long as anything else sends for the domain, keep the record that is there and add the edge's addresses in front of its last word: `v=spf1 ip4:192.0.2.10 ip6:2001:db8::10 include:_spf.provider.example -all`. `init` asks about this for each domain and then prints no SPF record (SCR-086, decision 4). Keep the ending that the record has. It may need at most ten DNS lookups in all (RFC 7208, 4.6.4).
 - **DKIM: both sets side by side.** The names differ, so they do not disturb each other. Rows 11 to 14 can be entered long before the move.
 - **DMARC: one record.** If there is one, keep it. If it says `p=quarantine` or `p=reject`, the edge's mail must pass from the first day; do not weaken it without a reason.
 

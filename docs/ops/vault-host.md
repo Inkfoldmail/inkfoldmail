@@ -4,7 +4,7 @@ Part of the [deployment plan](README.md). The vault runs in containers on a NAS 
 
 Every program behaviour on this page is what a text asks for. Most of it is not built; the [README](README.md) names the cards.
 
-**T45c is older than one change.** It still describes one volume `/data` with the logins inside. [SCR-104](../../scr/104-the-login-records-leave-data.md) (accepted, partly built) moves them out. This page follows SCR-104.
+**T45c is older than one change.** It still describes one volume `/data` with the logins inside. [SCR-104](../../scr/104-the-login-records-leave-data.md) moves them out. It is accepted; `vault-auth` uses the new path (pull request 271); the test-install harness and the `--data` option still have the old form (cards T31a1's follow-up and T44d1a, the latter named in pull request 306). This page follows SCR-104.
 
 ## 1. What the machine must have
 
@@ -92,7 +92,8 @@ Out: 443, to the certificate authority and the push relay (B3.1).
 The ports are published on the tunnel's address, never on "all addresses" (T45c, item 4).
 
 - B3.1 also names port 443 on the private network ("tailnet 443") for the apps. T45c does not publish it, and this page follows T45c.
-- The certificate and key that the vault shows to the apps, **in a test install only** ([SCR-112](../../scr/112-the-key-of-the-client-listener.md), accepted, not built): the key comes on standard input and the certificate stands in the signed configuration. `vault-core` binds no port below 1024: it listens on 8443, and the deployment maps the private network's 443 to it. That mapping on a real host is not accepted there (T45c, G5).
+- The certificate and key that the vault shows to the apps, **in a test install only** ([SCR-112](../../scr/112-the-key-of-the-client-listener.md), accepted, not built): the key comes on standard input and the certificate stands in the signed configuration. Port 443: SCR-112, decision 5, has the deployment map it to 8443; on a real host that is not accepted yet (T45c, G5).
+- **NOT SPECIFIED:** the mapping of port 443 to 8443 on a real host. Owed by: T45c (G5).
 - **NOT SPECIFIED:** that certificate and key in a release, who makes them and where they rest. Owed by: a request (O-31).
 - **The access mode is the owner's choice** (H6, open). *Recommended* (*judgment*): the private network, because in public mode nobody can enrol, link a device or recover for now (SCR-101, point 10).
 - **NOT SPECIFIED:** which private network the members' devices use, and how it is set up. Owed by: the owner (H6), then the CTO.

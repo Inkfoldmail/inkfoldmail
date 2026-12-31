@@ -72,9 +72,9 @@ After that, an upgrade is: backup, new version, start, `doctor`; the vault first
 
 | Condition | Source | Card |
 |---|---|---|
-| The logins are out of the mail program's reach | SCR-102, O3; SCR-104 | T22d3b, T28d, T28e1, T30a, T30b, T44e3, T45c |
+| The logins are out of the mail program's reach | SCR-102, O3; SCR-104 | T22d3b (merged, 271), T28d, T28e1, T30a, T30b, T44e3, T45c; the follow-up of T44d1 |
 | The firewall holds `edge-smtpd` to the resolver | SCR-102, O4 | T45b |
-| Receiving works at all: KeyBundles at the edge, the address parser, the replies, staging, the clock that once stood far ahead | SCR-003, "Is part a enough to receive?" | SCR-004 part b; T12d; SCR-107; T17d |
+| Receiving works at all: KeyBundles at the edge, the address parser, the replies, staging, the clock that once stood far ahead | SCR-003, "Is part a enough to receive?" | SCR-004 part b; T12d (merged, 252); SCR-107; T17d |
 | Sending works at all | SCR-003 | SCR-003 part b; T24 |
 | Domains and addresses are accepted for more than test installs | SCR-003, status | the CTO |
 | The rules for outgoing mail, and for mail after a restore | SCR-005 | T24e, T25d |
@@ -112,6 +112,7 @@ Every gap that the three pages mark, and those that belong to no page.
 | The base image and its digest | the CTO at G3 | vault 4 |
 | A new image by hand while there is no signed update | a request on INV-15 and FR-18 (T45c) | vault 4 |
 | The vault's certificate for the apps in a release | a request (O-31) | vault 5 |
+| The mapping of port 443 to 8443 on a real host | T45c; the owner (G5) | vault 5 |
 | Who makes the key that signs the list of addresses | a request (SCR-003, O8) | – |
 | The members' private network | the owner (H6), then the CTO | vault 5 |
 | How to prove that the machine's `fsync` tells the truth | the CTO; no card | vault 7 |

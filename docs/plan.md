@@ -2,7 +2,7 @@
 
 Kept by the CTO. One row per task card or card part, in the order of the card numbers, and one pull
 request per card or part. Each row links its card in `plan/tasks/` (spec B11.6) if the card is on
-`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-31 at 08:00 UTC, not
+`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-31 at 15:00 UTC, not
 the status line inside the card on `main`; a row that an open pull request changes follows when that one merges. It is one of:
 
 - `merged`, with the pull request's number;
@@ -36,7 +36,7 @@ card's own branch and arrives here when that card merges.
 | [T02c2](../plan/tasks/T02.md) | the objects of mailboxes, messages, threads, submissions and the submission key | `122-t02c2-objects` | 100 | merged (100) |
 | [T02d1](../plan/tasks/T02.md) | the other objects of the API | `134-t02d1-objects` | 106 | merged (106) |
 | [T02d2](../plan/tasks/T02.md) | the Session object and the problem details object | `125-t02d2-session` | 95 | merged (95) |
-| [T02d3](../plan/tasks/T02.md) | the bodies of `/auth` | `471-t02d3` | 338 | released by the CTO on 2026-12-31, in review (pull request 338) |
+| [T02d3](../plan/tasks/T02.md) | the bodies of `/auth` | `471-t02d3` | 338 | merged (338, in train 11); released by the CTO on 2026-12-31 ([status](../plan/status/T02d3.md)) |
 | [T02e](../plan/tasks/T02e.md) | an array in place of an object is refused | `74-t02e-objects` | 45 | merged (45) |
 | [T02f](../plan/tasks/T02.md) | the rest of the error registry | none | none | closed: the names came with the cards that use them |
 | [T02g](../plan/tasks/T02.md) | the administration objects | `177-t02g-admin-objects` | 146 | merged (146) |
@@ -180,8 +180,8 @@ card's own branch and arrives here when that card merges.
 | [T20d1a](../plan/tasks/T20.md) | `vault-core` starts: databases, health, the idle call; serves no account | `392-t20d1a` | 278 | merged (278); the operator's group is 47205 (T20, OP-33) |
 | [T20d1b](../plan/tasks/T20.md) | the sweep and the reserve file in `vault-core` | `461-t20d1b` | 330 | merged (330, in train 10); released by the CTO on 2026-12-30 ([status](../plan/status/T20d1b.md)) |
 | [T20d2](../plan/tasks/T20.md) | the link in `vault-core` | `474-t20d2` | none | released by the CTO on 2026-12-31, being built; T20d1b is merged (330, in train 10); T32b2 (merged, 273) and T32f (merged, 297) are done; SCR-110 is accepted (T20, OP-34) |
-| [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | none | none | written, not released; waits for T20d1b (merged, 330, in train 10), T20d2, T32b2 (merged, 273), T20d3a, T22d4a to T22d4d (T22d4a, 300, and T22d4b, 318, are merged), T18b2c (merged, 293), T20c5 and T27c4; SCR-110 and SCR-112 are accepted |
-| [T20d3a](../plan/tasks/T20.md) | the real store behind an upload and a download, and the login name | `470-t20d3a` | 336 | released by the CTO on 2026-12-31, in review (pull request 336) ([status](../plan/status/T20d3a.md)) |
+| [T20d3](../plan/tasks/T20.md) | the clients joined in `vault-core` | none | none | written, not released; waits for T20d1b (merged, 330, in train 10), T20d2, T32b2 (merged, 273), T20d3a (merged, 336, in train 11), T22d4a to T22d4d (T22d4a, 300, and T22d4b, 318, are merged), T18b2c (merged, 293), T20c5 and T27c4; SCR-110 and SCR-112 are accepted |
+| [T20d3a](../plan/tasks/T20.md) | the real store behind an upload and a download, and the login name | `470-t20d3a` | 336 | merged (336, in train 11); released by the CTO on 2026-12-31 ([status](../plan/status/T20d3a.md)) |
 | [T21](../plan/tasks/T21.md) | OPAQUE, the server side | `10-t21-opaque` | 8 | merged (8) |
 | [T22a](../plan/tasks/T22.md) | the check of a DPoP proof, and the replay cache | `72-t22a-dpop` | 42 | merged (42) |
 | [T22b1](../plan/tasks/T22.md) | a proof without a token | `113-t22b1-proof-without-token` | 86 | merged (86) |
@@ -199,7 +199,7 @@ card's own branch and arrives here when that card merges.
 | [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | `394-t22d3b` | 271 | merged (271). A test install only: a release refuses until the CEO answers O-33. Its database is `/auth/auth.db` (SCR-104) |
 | [T22d4a](../plan/tasks/T22.md) | the client of `vault-auth` in `vault-core` | `412-t22d4a` | 300 | merged (300) ([status](../plan/status/T22d4a.md)). Never run against a real `vault-auth` |
 | [T22d4b](../plan/tasks/T22.md) | a device out of two stores, and the revocation after a reuse | `451-t22d4b` | 318 | merged (318, in train 6) ([status](../plan/status/T22d4b.md)) |
-| [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | none | none | written, not released; waits for the CTO's release, T02d3 and the CTO's ruling on the two rows of T22d4b's table that answer `500` only for a device that exists; T22d4b is merged (318, in train 6). D4-9 is ruled (a) by the CTO, 2026-12-30 (where the key is compared, the `500`/`503` answers, `Caller::key` in `gate.rs`); the ruling owes two sentences: the restore card (T30) says how a device added after the restored copy is repaired, and the card that brings web tokens says what they are compared with |
+| [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | none | none | written, not released; waits for the CTO's release, T02d3 (merged, 338, in train 11) and the CTO's ruling on the two rows of T22d4b's table that answer `500` only for a device that exists; T22d4b is merged (318, in train 6). D4-9 is ruled (a) by the CTO, 2026-12-30 (where the key is compared, the `500`/`503` answers, `Caller::key` in `gate.rs`); the ruling owes two sentences: the restore card (T30) says how a device added after the restored copy is repaired, and the card that brings web tokens says what they are compared with |
 | [T22d4d](../plan/tasks/T22.md) | login and refresh over HTTP | none | none | written, not released; waits for T22d4c |
 | [T22d5](../plan/tasks/T22.md) | five frames for enrolment, links and recovery | `255-t22d5` | 198 | merged (198) |
 | [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | `301-t22d6` | 218 | merged (218) |

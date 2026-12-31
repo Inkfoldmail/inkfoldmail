@@ -488,7 +488,10 @@ fn inv_1_a_folder_or_a_file_that_is_not_as_it_must_be_is_refused() {
     chmod(&place.path, 0o710);
     // A plain file with the owner, the group and the mode of the folder is no folder.
     chmod(&place.file(), 0o710);
-    let plain = Folder { path: &place.file(), ..place.folder() };
+    let plain = Folder {
+        path: &place.file(),
+        ..place.folder()
+    };
     assert_eq!(read_file(&plain).err(), Some(Refused::Folder));
     chmod(&place.file(), 0o644);
     let (owner, group) = (place.owner, place.group);

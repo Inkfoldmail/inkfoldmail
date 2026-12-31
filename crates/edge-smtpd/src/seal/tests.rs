@@ -132,7 +132,7 @@ fn drain(mut stream: &StdStream) -> (Vec<u8>, bool) {
     let mut seen = Vec::new();
     let closed = match stream.read_to_end(&mut seen) {
         Ok(_) => true,
-        // A close with bytes left unread can show as a reset.
+        // A reset is a close too.
         Err(error) if error.kind() == ErrorKind::ConnectionReset => true,
         Err(error) => {
             assert_eq!(error.kind(), ErrorKind::WouldBlock);
@@ -293,6 +293,19 @@ fn a_byte_behind_the_answer() {
 }
 
 #[test]
+fn a_close_behind_the_answer() {
+    paused(async {
+        let place = Place::new();
+        let (keyd, mut stream) = place.connected().await;
+        let mut asking = pin!(keyd.seal(EPOCH, DIGEST, LIMIT));
+        until_asked(asking.as_mut(), &stream).await;
+        stream.write_all(&answer(EDGE_SIG)).unwrap();
+        drop(stream);
+        assert!(why(asking.await) == NoSeal::Broken);
+    });
+}
+
+#[test]
 fn a_tls_signature_of_64_bytes_is_not_a_seal() {
     let mut bytes = Vec::new();
     let tls = TlsSignature {
@@ -382,8 +395,9 @@ fn an_answer_that_is_cut_or_broken() {
             assert!(why(result) == NoSeal::Broken, "{cut}");
         });
     }
-    // A `len` of 516 is refused before its body: the stand-in stays and sends none. And code 5.
-    for bytes in [&[0, 0, 2, 4][..], &refused(5)] {
+    // A `len` of 516 and a type of another link are refused before the body: the stand-in stays and sends none. And
+    // code 5.
+    for bytes in [&[0, 0, 2, 4][..], &[0, 0, 0, 0x41, 0xa1], &refused(5)] {
         paused(async {
             let (result, stream) = served(bytes).await;
             assert!(why(result) == NoSeal::Broken, "{bytes:?}");

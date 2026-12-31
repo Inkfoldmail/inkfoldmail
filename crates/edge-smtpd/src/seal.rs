@@ -76,16 +76,19 @@ impl Keyd {
         // Never a byte more than the frame: what comes behind it stays in the socket, for the look below.
         let mut bytes = [0; KeydToSession::LARGEST_FRAME];
         let mut budget = Budget::new(KeydToSession::LARGEST_FRAME);
-        let (head, body) = bytes.split_at_mut(4);
-        self.0.read_exact(head).await.map_err(|_| NoSeal::Broken)?;
-        // Refuses a `len` above the largest, which therefore fits `body`.
-        KeydToSession::read(head, &mut budget).map_err(|_| NoSeal::Broken)?;
-        let len = head.first_chunk().map(|len| u32::from_be_bytes(*len));
-        let len = len.and_then(|len| usize::try_from(len).ok());
-        let body = len.and_then(|len| body.get_mut(..len));
-        let body = body.ok_or(NoSeal::Broken)?;
-        self.0.read_exact(body).await.map_err(|_| NoSeal::Broken)?;
-        let end = 4 + body.len();
+        // Its `len` is looked at with 4 bytes and its type with 5, before the body is waited for (section 5).
+        let mut have = 0;
+        for end in [4, 5] {
+            let next = self.0.read_exact(&mut bytes[have..end]).await;
+            next.map_err(|_| NoSeal::Broken)?;
+            KeydToSession::read(&bytes[..end], &mut budget).map_err(|_| NoSeal::Broken)?;
+            have = end;
+        }
+        let len = bytes.first_chunk().map(|len| u32::from_be_bytes(*len));
+        let end = len.and_then(|len| usize::try_from(len).ok());
+        let end = 4 + end.ok_or(NoSeal::Broken)?;
+        let rest = bytes.get_mut(have..end).ok_or(NoSeal::Broken)?;
+        self.0.read_exact(rest).await.map_err(|_| NoSeal::Broken)?;
         let edge_sig = match KeydToSession::read(&bytes[..end], &mut budget) {
             Ok(Some((KeydToSession::SealSignature(SealSignature { edge_sig }), _))) => edge_sig,
             Ok(Some((KeydToSession::Refused(code), _))) => return Err(NoSeal::Refused(code)),

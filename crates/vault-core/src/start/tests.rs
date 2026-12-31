@@ -150,6 +150,7 @@ pub fn step(name: &str) {
         eprintln!("opening");
     }
     let is = |variable| env::var(variable).is_ok_and(|step| step == name);
+    #[cfg(feature = "test-install")]
     if is(BUSY) {
         hold_system_db();
     }
@@ -215,9 +216,11 @@ fn spoiled(mut edges: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
     edges
 }
 
+#[cfg(feature = "test-install")]
 /// Set to a step, to have `system.db` busy from there on for longer than one try waits.
 const BUSY: &str = "T20D_BUSY";
 
+#[cfg(feature = "test-install")]
 /// Past four of the 5 s that `SQLite` waits, so that the fifth try of the start is the first that can get through.
 fn hold_system_db() {
     let data = PathBuf::from(env::var_os(CHILD).unwrap()).join("data");
@@ -278,13 +281,13 @@ fn source() -> Fill {
     // Each call other bytes, also after a kill: a blob is named by them.
     #[cfg(not(target_os = "linux"))]
     let real: Fill = |buffer| {
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
         // Only the 16 bytes of a name have to differ. The reserve's 16 MiB are filled at once, or a sweep takes so long
         // that the upkeep's watch says it does not return.
         if buffer.len() != 16 {
             buffer.fill(7);
             return true;
         }
-        static CALLS: AtomicUsize = AtomicUsize::new(0);
         let now = SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap();

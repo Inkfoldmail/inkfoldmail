@@ -354,7 +354,7 @@ async fn closed_after(
 fn about(elapsed: Duration, deadline: Duration) {
     let second = Duration::from_secs(1);
     assert!(
-        elapsed > deadline - second && elapsed < deadline + second,
+        elapsed.abs_diff(deadline) < second,
         "{elapsed:?} for {deadline:?}"
     );
 }

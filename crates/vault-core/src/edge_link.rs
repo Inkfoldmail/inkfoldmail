@@ -333,7 +333,8 @@ pub async fn serve(socket: Socket, insert: InsertDelivery) {
 }
 
 // Once more, as `tests/main.rs` has it: the fixtures of the start are private to it.
-#[cfg(all(test, feature = "test-install"))]
+#[cfg(test)]
+#[cfg(feature = "test-install")]
 #[path = "start/fixtures.rs"]
 #[allow(dead_code, clippy::duplicate_mod)]
 mod fixtures;

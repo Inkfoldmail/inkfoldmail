@@ -230,7 +230,7 @@ card's own branch and arrives here when that card merges.
 | [T25c2](../plan/tasks/T25.md) | the sender's conversation, pure | none | none | written, not released; waits for the CTO's read and T25e |
 | [T25c3](../plan/tasks/T25.md) | the sender's loop over the stores | none | none | not ready: T25b2, T25c0 to T25c2, T25c0b, T25e, T32e (merged, 290), T20d2, T25a's wake |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms (ruling sheet) | none | none | needed before real mail; needs a request; D4 |
-| [T25e](../plan/tasks/T25.md) | the number in `Submit` and `Send` (wire) | none | none | written; released by the CTO when this text is on `main` (SCR-126) |
+| [T25e](../plan/tasks/T25.md) | the number in `Submit` and `Send` (wire) | `457-t25e` | 324 | released by the CTO on 2026-12-30; in review (pull request 324) |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | `184-t26a-push-queue` | 154 | merged (154) |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
 | [T26c1](../plan/tasks/T26.md) | push: the handles in the store | none | none | written, not released; waits for the CTO's contract commit on `spec/account.sql` (SCR-077, decision 4) |

@@ -172,6 +172,7 @@ fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
     let piece = vec![4; 65_536];
     for frame in [
         VaultToEdge::Submit(Submit {
+            ask: 1,
             submission_id,
             account,
             key_id: [3; 32],

@@ -1819,7 +1819,7 @@ fn the_service_stores_after_a_refused_line_and_a_hang_line() {
 /// Card T15k, tests 1 and 13: the real `run`, from the frame on the link to the file, and every line that this
 /// writes (INV-7). The log check of [`Program::log`] is that of every test here.
 #[test]
-fn a_directory_of_the_vault_is_stored_and_its_lines_hold_names_and_versions_only() {
+fn inv_7_a_directory_of_the_vault_is_stored_and_its_lines_hold_names_and_versions_only() {
     let place = Place::new();
     let vault = Listening::new(&place);
     let mut program = place.start("run");
@@ -1875,7 +1875,7 @@ fn a_directory_of_the_vault_is_stored_and_its_lines_hold_names_and_versions_only
     assert_eq!(lines(&program), expected);
     let log = fs::read_to_string(&program.log).unwrap().to_lowercase();
     // `dir_key`, the row, the account and the domain of the test's Directory.
-    for marked in ["0d0d0d", "13, 13", "010101", "a0a0a0", "example.org"] {
+    for marked in ["0d0d0d", "13, 13", "b1b1b1", "a0a0a0", "example.org"] {
         assert!(!log.contains(marked), "{marked}");
     }
 }

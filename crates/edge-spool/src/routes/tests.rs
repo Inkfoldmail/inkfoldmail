@@ -39,7 +39,7 @@ pub(crate) fn says(version: u64) -> Says {
         version,
         expires: version + VALID_SECONDS,
         install: INSTALL,
-        row: 1,
+        row: 0xb1,
     }
 }
 

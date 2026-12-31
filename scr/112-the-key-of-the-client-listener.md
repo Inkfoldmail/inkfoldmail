@@ -28,6 +28,7 @@ The form is that of SCR-074, part 2, rule 6: each item is 4 bytes of length, big
 | 2 | **the key for clients,** ECDSA P-256 (decision 4) | PKCS#8 (RFC 5958), DER, the curve named in the key's algorithm field (*recalled*) | not fixed; at most 4,096 |
 
 - **Exactly two,** in this order, in both access modes, from the merge of card T20c5 on. Fewer or more is a wrong count. **Until T20c5 is merged `vault-core` takes one item, as today** (card T20, step 6). T20c5 brings the second (*ruled by the CTO, 2026-12-30*).
+  - *2026-12-31, the CTO:* card T20c5 (pull request 348) builds the reading of two items (`unlock_both`) and does not wire it; the program takes one item until the joining card T20d3 calls it. So "from the merge of card T20c5 on" reads "from the merge of card T20d3 on".
 - **The key that signs the Directory** (SCR-088), when T17d adds it, is the **third** item. SCR-088, decision 5, calls it "a second item"; that changes here.
 - *Why before the Directory's:* this one is likely built first (*judgment*), and no program reads either yet.
 

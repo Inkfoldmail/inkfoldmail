@@ -369,7 +369,8 @@ jobs:
           # Root starts the test, and UIDs without a home folder run the same program again.
           install --mode 0755 "$binary" /tmp/edge-smtpd-tests
           for test in handover::tests::uids::only_the_real_uid_of_edge_spool_is_trusted \
-            seal::tests::only_the_real_uid_of_edge_keyd_is_trusted; do
+            seal::tests::only_the_real_uid_of_edge_keyd_is_trusted \
+            staging::tests::uids::a_stranger_at_the_socket_gets_nothing; do
             sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
             grep --quiet "^test $test \.\.\. ok\$" root.txt
           done

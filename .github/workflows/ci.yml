@@ -617,3 +617,188 @@ jobs:
           XTASK_SUMS_AARCH64_UNKNOWN_LINUX_MUSL_A: ${{ needs.release.outputs.aarch64-a }}
           XTASK_SUMS_AARCH64_UNKNOWN_LINUX_MUSL_B: ${{ needs.release.outputs.aarch64-b }}
         run: cargo xtask ci reproducible-builds
+
+  # Card T45f (SCR-104, change 9): five questions about the container engine, before the vault's Compose
+  # file is built (card T45c). It runs none of our programs and stays until T45c's tests replace it.
+  engine-mounts:
+    strategy:
+      fail-fast: false
+      matrix:
+        runner: [ubuntu-24.04, ubuntu-24.04-arm]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 10
+    steps:
+      - name: Ask the engine about one folder and its parts
+        shell: bash
+        run: |
+          export IMAGE=busybox:1.37.0@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028
+          work=$(mktemp -d)
+          export VAULT="$work/vault"
+          compose="$work/compose.yaml"
+
+          # One service for each part of T45c that mounts the vault's folder, with its user and capabilities.
+          cat > "$compose" <<'EOF'
+          name: t45f
+          x-part: &part
+            image: ${IMAGE}
+            network_mode: none
+            read_only: true
+            cap_drop: [ALL]
+            security_opt: ["no-new-privileges:true"]
+          services:
+            vault-core:
+              <<: *part
+              user: "47201:47201"
+              volumes:
+                - {type: bind, source: "${VAULT}/data", target: /data, bind: {create_host_path: false}}
+            vault-auth:
+              <<: *part
+              user: "47202:47202"
+              volumes:
+                - {type: bind, source: "${VAULT}/auth", target: /auth, bind: {create_host_path: false}}
+            admin:
+              <<: *part
+              user: "0:0"
+              cap_add: [DAC_OVERRIDE, FOWNER, CHOWN]
+              volumes:
+                - {type: bind, source: "${VAULT}", target: /vault, bind: {create_host_path: false}}
+            doctor:
+              <<: *part
+              user: "0:0"
+              cap_add: [DAC_READ_SEARCH]
+              volumes:
+                - {type: bind, source: "${VAULT}", target: /vault, read_only: true, bind: {create_host_path: false}}
+          EOF
+
+          # A command in a new container of one service. What the engine says goes to a file, not to the log.
+          part() {
+            docker compose --file "$compose" run --rm --no-TTY --no-deps "$1" sh -c "$2" 2> "$work/engine.txt"
+          }
+          # Work on the host's side of the folder, as root.
+          host() {
+            docker run --rm --network none --volume "$work:/work" "$IMAGE" sh -ec "cd /work; $1"
+          }
+          cleanup() {
+            docker rm --force t45f-held > /dev/null 2>&1 || true
+            host 'rm -rf vault' || true
+            rm -rf "$work"
+          }
+          trap cleanup EXIT
+
+          failed=0
+          answer() { # label, what was seen, what a yes is
+            if [ "$2" = "$3" ]; then echo "$1: yes"; else echo "$1: no"; failed=1; fi
+          }
+
+          docker pull --quiet "$IMAGE" > /dev/null
+          echo "engine $(docker version --format '{{.Server.Version}}'), compose $(docker compose version --short), $(uname -m)"
+
+          # The owners and modes that T45c and T44e3 give.
+          host 'umask 077
+            mkdir vault
+            cd vault
+            mkdir data data/accounts data/snapshots data/tls auth backup
+            touch data/in-data auth/in-auth backup/in-backup
+            chmod 755 . data
+            chown -R 47201:47201 data
+            chown -R 47202:47202 auth'
+
+          # Question 1. Each container prints its user, its capabilities and what it sees.
+          seen() { # service, mounted path, paths that must not be there
+            part "$1" "echo \$(id -u):\$(id -g) \$(grep CapEff /proc/self/status | cut -f2)
+              for path in $3; do [ ! -e \$path ] || echo also \$path; done
+              echo \$(ls -A $2)" | tr '\n' ' ' || true
+          }
+          answer '1 vault-core (47201:47201, no capability) mounts data alone' \
+            "$(seen vault-core /data '/auth /vault')" '47201:47201 0000000000000000 accounts in-data snapshots tls '
+          answer '1 vault-auth (47202:47202, no capability) mounts auth alone' \
+            "$(seen vault-auth /auth '/data /vault')" '47202:47202 0000000000000000 in-auth '
+          answer '1 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) mounts the whole' \
+            "$(seen admin /vault '/data /auth')" '0:0 000000000000000b auth backup data '
+          answer '1 doctor (0:0, DAC_READ_SEARCH) mounts the whole, read-only' \
+            "$(seen doctor /vault '/data /auth')" '0:0 0000000000000004 auth backup data '
+
+          # The two faults. Each must be refused for the folder's sake, and must not make the folder.
+          fault() { # label, service, subfolder
+            if part "$2" true; then
+              echo "1 control, $1: started"; failed=1
+            elif grep --quiet --fixed-strings "vault/$3" "$work/engine.txt" && host "[ ! -e vault/$3 ]"; then
+              echo "1 control, $1: refused, no folder made"
+            else
+              echo "1 control, $1: failed otherwise"; failed=1
+            fi
+          }
+          host 'mv vault/auth vault/away'
+          fault 'subfolder missing' vault-auth auth
+          host 'mv vault/away vault/auth'
+          sed 's|{VAULT}/data"|{VAULT}/dtaa"|' "$compose" > "$work/misspelt.yaml"
+          compose="$work/misspelt.yaml"
+          fault 'subfolder misspelt' vault-core dtaa
+          compose="$work/compose.yaml"
+
+          # Question 2. File::try_lock is flock(2) on the opened directory, exclusive and without waiting.
+          ask() { # service, directory
+            part "$1" "exec 9< $2 || exit 0
+              if said=\$(flock -n 9 2>&1); then echo granted
+              elif [ \$? = 1 ] && [ -z \"\$said\" ]; then echo refused
+              fi" || true
+          }
+          through() { # holder, its path, asker, its path
+            local label="2 $3 asks $4" got
+            got=$(ask "$3" "$4")
+            echo "$label, no holder (control): ${got:-no answer}"
+            [ "$got" = granted ] || failed=1
+            docker compose --file "$compose" run --detach --no-deps --name t45f-held "$1" \
+              sh -c "exec 9< $2 && flock -n 9 && echo held && sleep 300" > /dev/null 2> "$work/engine.txt"
+            for _ in $(seq 60); do
+              if docker logs t45f-held 2> /dev/null | grep --quiet --line-regexp held; then break; fi
+              sleep 0.5
+            done
+            if docker logs t45f-held 2> /dev/null | grep --quiet --line-regexp held; then
+              answer "$label, while $1 holds $2, is refused" "$(ask "$3" "$4")" refused
+            else
+              echo "$label: the holder did not get the lock"; failed=1
+            fi
+            docker rm --force t45f-held > /dev/null
+          }
+          through vault-auth /auth admin /vault/auth
+          through admin /vault/auth vault-auth /auth
+          through vault-core /data admin /vault/data
+          through admin /vault/data vault-core /data
+
+          # Question 3. The same device and inode afterwards: mv would copy where rename(2) refuses.
+          part vault-core 'umask 077; echo mail > /data/blob; echo mail > /data/move-me' || failed=1
+          part vault-auth 'umask 077; echo record > /auth/move-me-too' || failed=1
+          renamed() { # from, to
+            part admin "was=\$(stat -c %d:%i $1) && mv $1 $2 && [ ! -e $1 ] && [ \$(stat -c %d:%i $2) = \$was ] && echo done" || true
+          }
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) renames from data to backup' \
+            "$(renamed /vault/data/move-me /vault/backup/moved)" 'done'
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) hard-links from data to backup' \
+            "$(part admin 'ln /vault/data/blob /vault/backup/blob &&
+              [ "$(stat -c %d:%i:%h /vault/data/blob)" = "$(stat -c %d:%i:%h /vault/backup/blob)" ] &&
+              stat -c %h /vault/backup/blob' || true)" 2
+          answer '3 admin (0:0, DAC_OVERRIDE FOWNER CHOWN) renames from auth to backup' \
+            "$(renamed /vault/auth/move-me-too /vault/backup/moved-too)" 'done'
+
+          # Question 5, before question 4 replaces a folder. The write is tried where the owner and mode would
+          # let it through, so only the mount can refuse it.
+          files=$(host 'find vault -type f | wc -l')
+          answer "5 doctor (0:0, DAC_READ_SEARCH) reads all $files files through the read-only mount" \
+            "$(part doctor 'list=$(find /vault -type f) && cat $list > /dev/null && echo "$list" | wc -l' || true)" "$files"
+          answer '5 doctor (0:0, DAC_READ_SEARCH) is refused a write by the read-only mount' \
+            "$(part doctor 'said=$(touch /vault/backup/written 2>&1) || echo "$said"' | grep --only-matching 'Read-only file system' || true)" \
+            'Read-only file system'
+
+          # Question 4. An answer of either kind passes: the design does not rest on it.
+          docker compose --file "$compose" run --detach --no-deps --name t45f-held vault-core sleep 300 \
+            > /dev/null 2> "$work/engine.txt"
+          host 'mv vault/data vault/replaced; mkdir vault/data; touch vault/data/in-new; chmod 755 vault/data'
+          case "$(docker exec t45f-held ls /data 2> /dev/null | tr '\n' ' ' || true)" in
+            *in-data*) shows='the old folder' ;;
+            *in-new*) shows='the new folder' ;;
+            *) shows='neither folder' ;;
+          esac
+          echo "4 vault-core (47201:47201, no capability), running while data is replaced, shows: $shows"
+
+          exit "$failed"

@@ -366,7 +366,10 @@ fn no_connection_is_held_while_an_upload_is_read() {
     impl Read for Sends<'_> {
         fn read(&mut self, _: &mut [u8]) -> io::Result<usize> {
             self.1 += 1;
-            assert_eq!(send(self.0, self.1, b"mail"), Inserted::Committed);
+            assert_eq!(
+                send(self.0, self.1, b"mail"),
+                Inserted::Committed(Default::default())
+            );
             Ok(0)
         }
     }
@@ -534,7 +537,7 @@ fn only_an_upload_that_is_there_can_be_sent() {
         assert_eq!(upload(&store, 2, b""), Ok(0));
         refused(2);
         let mail = mail(3, b"body").send_as(&store, &mut &b"body"[..], &|| Some([3; 16]));
-        assert_eq!(mail, Inserted::Committed);
+        assert_eq!(mail, Inserted::Committed(Default::default()));
         refused(3);
         assert_eq!(upload(&store, 4, b"body"), Ok(4));
         fs::remove_file(AccountPaths::new(&data.0, ALICE).blob(BlobId([4; 16])).file).unwrap();
@@ -882,7 +885,10 @@ fn an_expired_upload_loses_its_row_its_charge_and_its_file() {
             );
             file_age(&AccountPaths::new(&data.0, ALICE).blob(blob).file, 2 * HOUR);
         }
-        assert_eq!(send(&store, 1, b"mail"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"mail"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(store.sweep(ALICE, at(NOW)), done(2));
         assert_eq!(rows(data), "03:5:1 /");
         data.check(true);
@@ -979,7 +985,7 @@ fn a_sweep_tells_of_lost_files_and_a_wrong_charge() {
         }
         assert_eq!(create(&store, new(2)), Ok("queued"));
         let mail = mail(3, b"body").send_as(&store, &mut &b"body"[..], &|| Some([4; 16]));
-        assert_eq!(mail, Inserted::Committed);
+        assert_eq!(mail, Inserted::Committed(Default::default()));
         assert_eq!(cancel(&store, 9), "[Err(NotFound)]");
         assert_eq!(store.sweep(ALICE, at(NOW)), done(0));
         let damaged = |lost, wrong_charge| Sweeping::Damaged {

@@ -56,9 +56,10 @@ impl Take for Ingest {
 
 /// The answer rule. **Only the first two are durable, and a wrong [`Outcome::Stored`] loses mail:** the edge then deletes
 /// its copy. Without a wildcard, so that a new result is decided here.
-const fn outcome(inserted: Inserted) -> Outcome {
+fn outcome(inserted: Inserted) -> Outcome {
     match inserted {
-        Inserted::Committed | Inserted::StoredAlready => Outcome::Stored,
+        // The push handles are dropped here, and so wiped. Card T26c2a gives them to a sink.
+        Inserted::Committed(_) | Inserted::StoredAlready => Outcome::Stored,
         Inserted::NoSpace => Outcome::Refused(Why::VaultFull),
         Inserted::NotMigrated => Outcome::NotMigrated,
         Inserted::OverQuota => Outcome::Refused(Why::MailboxFull),
@@ -81,7 +82,11 @@ mod tests {
     fn each_of_the_13_results_has_its_answer() {
         // SCR-085, decision 2, by code. `None` is no `Nack` of its own: `Stored` or `NotMigrated`.
         let table = [
-            (Inserted::Committed, Outcome::Stored, None),
+            (
+                Inserted::Committed(Default::default()),
+                Outcome::Stored,
+                None,
+            ),
             (Inserted::StoredAlready, Outcome::Stored, None),
             (Inserted::NoSpace, Outcome::Refused(Why::VaultFull), Some(1)),
             (Inserted::NotMigrated, Outcome::NotMigrated, None),
@@ -120,13 +125,14 @@ mod tests {
             (Inserted::Failed, Outcome::Refused(Why::Failure), Some(7)),
         ];
         for (inserted, expected, code) in table {
+            let case = format!("{inserted:?}");
             let answer = outcome(inserted);
-            assert_eq!(answer, expected, "{inserted:?}");
+            assert_eq!(answer, expected, "{case}");
             let sent = match answer {
                 Outcome::Refused(why) => Some(why.code()),
                 Outcome::Stored | Outcome::NotMigrated => None,
             };
-            assert_eq!(sent, code, "{inserted:?}");
+            assert_eq!(sent, code, "{case}");
         }
     }
 }

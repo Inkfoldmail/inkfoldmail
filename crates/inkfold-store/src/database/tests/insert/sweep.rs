@@ -43,7 +43,10 @@ fn a_sweep_deletes_what_no_row_names() {
     on_both(|data, source| {
         let store = data.on(source);
         assert_eq!(sweep(&store), done(0)); // no directory for the blobs yet
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         leave_blobs(data, source, 2..4);
         let paths = AccountPaths::new(&data.0, ALICE);
         fs::write(paths.blob(BlobId([5; 16])).tmp, b"half").unwrap();
@@ -76,7 +79,10 @@ fn a_sweep_deletes_nothing_without_the_rows() {
         assert_eq!(sweep(&store), Sweeping::Failed);
         assert!(half.exists());
 
-        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&data.on(source), 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         let untouched = data.files();
         let refused = |store: AccountStore, expected| {
             assert_eq!(sweep(&store), expected);
@@ -152,7 +158,11 @@ fn a_sweep_beside_an_insert_never_takes_its_body() {
             meanwhile(&mut store, step, move || {
                 assert_eq!(sweep(&other), Sweeping::Busy);
             });
-            assert_eq!(send(&store, id, b"body"), Inserted::Committed, "{step:?}");
+            assert_eq!(
+                send(&store, id, b"body"),
+                Inserted::Committed(Default::default()),
+                "{step:?}"
+            );
             assert_eq!(data.check(true), usize::from(id));
         }
         // The commit has happened, and nobody was told yet.
@@ -161,7 +171,10 @@ fn a_sweep_beside_an_insert_never_takes_its_body() {
         meanwhile(&mut store, Step::Committed, move || {
             assert_eq!(sweep(&other), done(0));
         });
-        assert_eq!(send(&store, 4, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 4, b"body"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(data.check(true), 4);
     });
 }
@@ -233,7 +246,10 @@ fn a_delivery_goes_in_while_a_sweep_walks() {
             if step == Step::Ask && conn.is_none() && count.load(Ordering::Relaxed) < 3 {
                 let n = count.fetch_add(1, Ordering::Relaxed);
                 let id = 1 + u8::try_from(n).unwrap();
-                assert_eq!(send(same.get().unwrap(), id, b"new"), Inserted::Committed);
+                assert_eq!(
+                    send(same.get().unwrap(), id, b"new"),
+                    Inserted::Committed(Default::default())
+                );
             }
             Ok(())
         });
@@ -386,7 +402,7 @@ fn deliver_and_sweep(data: &Data, source: usize, first: u32) {
                             ..mail(0, &body)
                         };
                         let sent = message.send(&store, &mut &body[..]);
-                        if matches!(sent, Inserted::Committed | Inserted::StoredAlready) {
+                        if matches!(sent, Inserted::Committed(_) | Inserted::StoredAlready) {
                             notes.write_all(&n.to_be_bytes()).unwrap();
                         }
                     }

@@ -22,6 +22,7 @@ mod label;
 mod limit;
 mod mailbox;
 mod outbound;
+mod push;
 mod read;
 mod set;
 #[cfg(test)]
@@ -40,6 +41,7 @@ pub use label::AliasLabel;
 pub use limit::LimitSet;
 pub use mailbox::{Mailbox, MailboxPatch, MailboxRefused, MailboxSet, Mailboxes, NewMailbox};
 pub use outbound::{Begin, OutboundRow, OutboundState, Settle};
+pub use push::{PushHandle, PushHandles, PushSink};
 pub use read::{Change, Changes, ItemType, Message, Usage};
 pub use set::{Edit, SetDone};
 pub use submission::{

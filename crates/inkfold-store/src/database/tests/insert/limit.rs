@@ -31,7 +31,10 @@ fn the_same_limit_twice() {
 fn a_limit_below_the_use_changes_nothing() {
     on_both(|data, source| {
         let store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         for (new, expected) in [
             (75, LimitSet::BelowUse),
             (0, LimitSet::BelowUse),
@@ -118,7 +121,7 @@ fn a_limit_beside_deliveries() {
                 scope.spawn(move || {
                     for n in 0..5 {
                         let sent = patiently(store, 1 + thread * 5 + n);
-                        assert!(matches!(sent, Inserted::Committed | Inserted::OverQuota));
+                        assert!(matches!(sent, Inserted::Committed(_) | Inserted::OverQuota));
                     }
                 });
             }

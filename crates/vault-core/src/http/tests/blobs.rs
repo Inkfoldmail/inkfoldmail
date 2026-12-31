@@ -190,7 +190,7 @@ impl Real {
             now: SystemTime::now(),
         };
         let inserted = self.delivery.insert(AccountUuid(account), delivery);
-        assert_eq!(inserted, Inserted::Committed);
+        assert_eq!(inserted, Inserted::Committed(Default::default()));
         BlobId(distinct(number))
     }
 

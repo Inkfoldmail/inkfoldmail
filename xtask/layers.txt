@@ -94,12 +94,16 @@ dev-allow inkfold-ingest proptest
 # Card T17a, for its tests: they join the real pool to the store.
 dev-allow inkfold-ingest inkfold-tenancy
 allow inkfold-store rusqlite
+# SCR-077, card T26c1: a push handle is wiped on drop and compared in constant time.
+allow inkfold-store subtle zeroize
 # Card T16a, for its tests.
 dev-allow inkfold-store proptest
 # Card T16b5; SCR-038, decision 6: the four calls that take no user. Only vault-core makes their types, and
 # inkfold-ingest may use the one that inserts. AuthContext, who is signed in, is ruling R2 of card T16.
 names inkfold-store made_by_vault_core vault-core
 names inkfold-store InsertDelivery vault-core inkfold-ingest
+# SCR-077, decision 3; card T26c1: inkfold-ingest passes the handles on and cannot open them.
+names inkfold-store PushHandles vault-core
 names inkfold-store CreateAccount vault-core
 names inkfold-store SweepAccount vault-core
 names inkfold-store SetQuotaLimit vault-core

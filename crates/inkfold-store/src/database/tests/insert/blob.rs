@@ -25,7 +25,7 @@ fn deliver(store: &AccountStore, to: AccountUuid, n: u8, mut body: &[u8]) -> Blo
         ..mail(n, body)
     };
     let sent = mail.send_as(store, &mut body, &|| Some([n; 16]));
-    assert_eq!(sent, Inserted::Committed);
+    assert_eq!(sent, Inserted::Committed(Default::default()));
     BlobId([n; 16])
 }
 

@@ -183,7 +183,10 @@ fn blob_files(data: &Data) -> Vec<(PathBuf, Vec<u8>)> {
 fn inv_11_no_call_touches_stored_mail() {
     on_both(|data, source| {
         let (store, queue) = open_queue(data.on(source));
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         store.enrol(ALICE, &super::keys::FIRST, at(NOW)).unwrap();
         let mut budget = Budget::new(9);
         let upload = BlobId([0x20; 16]);
@@ -289,7 +292,10 @@ fn read_opens_only_what_is_sending() {
         }
         // No connection is held while the bytes are read: the account takes a delivery and another call.
         let mut reader = queue.read(ALICE, [8; 16]).ok().unwrap();
-        assert_eq!(send(&store, 1, b"mail"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"mail"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(queue.due(ALICE).ok().unwrap().len(), 4);
         let mut body = Vec::new();
         reader.read_to_end(&mut body).unwrap();

@@ -77,7 +77,10 @@ fn a_delivery_reaches_its_reader_through_the_doors() {
         budget: &mut Budget::new(100),
         now: SystemTime::now(),
     };
-    assert_eq!(insert.insert(alice, delivery), Inserted::Committed);
+    assert_eq!(
+        insert.insert(alice, delivery),
+        Inserted::Committed(Default::default())
+    );
 
     let limit = SetQuotaLimit::made_by_vault_core(Arc::clone(&store));
     assert_eq!(limit.set(alice, 23), LimitSet::BelowUse);

@@ -2127,6 +2127,8 @@ version = "0.0.0"
 dependencies = [
  "proptest",
  "rusqlite",
+ "subtle",
+ "zeroize",
 ]
 
 [[package]]

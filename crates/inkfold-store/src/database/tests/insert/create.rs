@@ -62,7 +62,10 @@ fn an_account_is_made_once() {
             assert_eq!(store.create(ALICE, 7), Created::ExistsAlready);
         }
         add_mailbox(&data);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         let before = rows(&data);
         assert_eq!(store.create(ALICE, 7), Created::ExistsAlready);
         assert_eq!(rows(&data), before);
@@ -131,7 +134,10 @@ fn create_finishes_what_a_crash_left() {
                 assert_eq!(rows(&data).last().unwrap(), "0", "step {step}");
                 assert_eq!(limit_of(&data), "1000", "step {step}");
                 add_mailbox(&data);
-                assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+                assert_eq!(
+                    send(&store, 1, b"body"),
+                    Inserted::Committed(Default::default())
+                );
                 assert_eq!(data.check(true), 1, "step {step}");
             }
         }
@@ -146,7 +152,10 @@ fn limit_of(data: &Data) -> String {
 fn old_log() -> (Vec<u8>, Vec<u8>) {
     let data = account(5_000);
     let open = data.connection(); // or the last one would empty the log
-    assert_eq!(send(&data.on(0), 1, b"old"), Inserted::Committed);
+    assert_eq!(
+        send(&data.on(0), 1, b"old"),
+        Inserted::Committed(Default::default())
+    );
     let read = |name| fs::read(data.file().with_file_name(name)).unwrap();
     let files = (read("account.db-wal"), read("account.db-shm"));
     assert!(files.0.len() > 32);
@@ -159,7 +168,7 @@ fn create_never_replaces_an_account() {
     on_both(|data, source| {
         let sent =
             mail(1, b"body").send_as(&data.on(source), &mut &b"body"[..], &|| Some([0xcc; 16]));
-        assert_eq!(sent, Inserted::Committed);
+        assert_eq!(sent, Inserted::Committed(Default::default()));
         let directory = data.file().parent().unwrap().to_owned();
         let files = || everything(data, ALICE);
         // The version of another program, and the message is there.
@@ -380,7 +389,7 @@ fn an_insert_beside_create_loses_nothing() {
                     let (store, stored) = (&store, &stored);
                     scope.spawn(move || {
                         let start = Instant::now();
-                        while send(store, id, b"body") != Inserted::Committed {
+                        while send(store, id, b"body") != Inserted::Committed(Default::default()) {
                             assert!(start.elapsed() < Duration::from_secs(60));
                         }
                         stored.fetch_add(1, Ordering::Relaxed);
@@ -399,7 +408,10 @@ fn an_insert_beside_create_loses_nothing() {
 #[test]
 fn inv_11_no_call_reaches_another_account() {
     on_both(|data, source| {
-        assert_eq!(send(&data.on(source), 1, b"for alice"), Inserted::Committed);
+        assert_eq!(
+            send(&data.on(source), 1, b"for alice"),
+            Inserted::Committed(Default::default())
+        );
         let before = everything(data, ALICE);
         fs::create_dir(database_path(&data.0, BOB).parent().unwrap()).unwrap();
         let store = data.on(source);
@@ -412,7 +424,7 @@ fn inv_11_no_call_reaches_another_account() {
             ..mail(1, b"for bob")
         };
         let sent = to_bob.send(&store, &mut &b"for bob"[..]);
-        assert_eq!(sent, Inserted::Committed);
+        assert_eq!(sent, Inserted::Committed(Default::default()));
         assert_eq!(store.set_limit(BOB, 500), LimitSet::Set);
         assert_eq!(store.sweep(BOB, later()), done(0));
         assert_eq!(text(&conn, "SELECT count(*) FROM email"), "1");

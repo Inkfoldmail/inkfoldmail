@@ -41,6 +41,8 @@ mod limit;
 mod mailbox;
 #[path = "insert/outbound.rs"]
 mod outbound;
+#[path = "insert/push.rs"]
+mod push;
 mod submission;
 mod sweep;
 
@@ -405,14 +407,20 @@ fn a_delivery_is_stored_as_the_contract_says() {
             now: SystemTime::UNIX_EPOCH + 494_113 * HOUR - Duration::from_nanos(1),
             ..mail(0xd1, b"body")
         };
-        assert_eq!(first.send(&store, &mut &b"body"[..]), Inserted::Committed);
+        assert_eq!(
+            first.send(&store, &mut &b"body"[..]),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(take(&seen)[0], Step::Checkpoint);
         let second = Mail {
             role: Role::Junk,
             now: SystemTime::UNIX_EPOCH - HOUR,
             ..mail(0xd2, b"")
         };
-        assert_eq!(second.send(&store, &mut io::empty()), Inserted::Committed);
+        assert_eq!(
+            second.send(&store, &mut io::empty()),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(take(&seen), STEPS);
         assert_eq!(data.check(true), 2);
 
@@ -464,7 +472,7 @@ fn empty_fields_are_empty_and_not_null() {
         now: SystemTime::now(),
     };
     let stored = data.on(0).insert(ALICE, delivery, &random);
-    assert_eq!(stored, Inserted::Committed);
+    assert_eq!(stored, Inserted::Committed(Default::default()));
     let sql = "SELECT concat_ws('|', typeof(pkesk), typeof(envelope), typeof(routing), received_hour, size_bucket, size_bytes, seal_epoch) FROM email";
     assert_eq!(
         text(&data.connection(), sql),
@@ -476,7 +484,10 @@ fn empty_fields_are_empty_and_not_null() {
 fn fr_2_the_same_delivery_is_stored_once() {
     on_both(|data, source| {
         let store = data.on(source);
-        assert_eq!(send(&store, 1, b"first"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"first"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(send(&store, 1, b"first"), Inserted::StoredAlready);
         assert_eq!(send(&store, 1, b"second"), Inserted::StoredAlready);
         // After a restart, on a full quota, without a mailbox and with a full disk for the blobs.
@@ -583,7 +594,10 @@ fn the_lowest_mailbox_id_wins() {
              UPDATE mailbox SET id=9 WHERE role='inbox';
              INSERT INTO mailbox(id,role,enc_name) VALUES(5,'inbox',x''),(7,'inbox',x'')",
         );
-        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&data.on(source), 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         let conn = data.connection();
         assert_eq!(text(&conn, "SELECT mailbox_id FROM email_mailbox"), "5");
     });
@@ -596,7 +610,10 @@ fn the_file_refuses_a_second_inbox() {
         let refused = data.connection().execute_batch(sql);
         let unique = StoreError::Database(2067); // SQLITE_CONSTRAINT_UNIQUE
         assert_eq!(refused.map_err(StoreError::from), Err(unique));
-        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&data.on(source), 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         let conn = data.connection();
         assert_eq!(text(&conn, "SELECT mailbox_id FROM email_mailbox"), "1");
     });
@@ -615,7 +632,10 @@ fn a_missing_quota_row_is_a_failure() {
         assert_eq!(mail(1, b"").send_unread(&store), Inserted::Failed);
         data.sql("INSERT INTO quota VALUES(1,1000,0)");
         assert_eq!(data.check(true), 0);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
     });
 }
 
@@ -624,7 +644,10 @@ fn at_the_limit_it_fits_and_one_byte_more_does_not() {
     on_both(|data, source| {
         data.sql("UPDATE quota SET limit_bytes=2*76");
         let mut store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(mail(2, b"body+").send_unread(&store), Inserted::OverQuota);
         // The use rises by one byte while the body arrives: only the CHECK sees it.
         let path = data.0.clone();
@@ -640,7 +663,10 @@ fn at_the_limit_it_fits_and_one_byte_more_does_not() {
         set("UPDATE quota SET used_bytes=used_bytes-1");
         assert_eq!(data.check(true), 1);
         assert!(store.is_settled(ALICE));
-        assert_eq!(send(&store, 2, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 2, b"body"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(data.check(true), 2);
     });
 }
@@ -679,7 +705,10 @@ fn the_rows_are_written_in_the_order_of_the_request() {
             }
             Ok(())
         });
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         let expected = [
             "000000", "000000", "100000", "110000", "111000", "111100", "111110", "111111",
             "111111", "111111",
@@ -698,7 +727,10 @@ fn a_repeat_that_is_stored_meanwhile_is_found_in_the_transaction() {
             let once = AtomicBool::new(false);
             hook(&mut store, move |step, _| match step {
                 Step::Begin if !once.swap(true, Ordering::Relaxed) => {
-                    assert_eq!(send(&other, id, b"first"), Inserted::Committed);
+                    assert_eq!(
+                        send(&other, id, b"first"),
+                        Inserted::Committed(Default::default())
+                    );
                     // The id is asked for before the mailbox.
                     let lease = other.writer(ALICE).unwrap();
                     lease.0.execute_batch("UPDATE mailbox SET role=NULL")?;
@@ -725,7 +757,10 @@ fn a_repeat_that_is_stored_meanwhile_is_found_in_the_transaction() {
 #[test]
 fn a_repeat_is_not_acknowledged_when_the_account_became_unsettled() {
     on_both(|data, source| {
-        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&data.on(source), 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         let mut store = data.on(source);
         let itself: Arc<OnceLock<Arc<AccountStore>>> = Arc::default();
         let same = Arc::clone(&itself);
@@ -752,7 +787,10 @@ fn a_crash_at_every_step_leaves_the_whole_message_or_none() {
             }
             Ok(())
         });
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         return;
     }
     let test = "a_crash_at_every_step_leaves_the_whole_message_or_none";
@@ -773,7 +811,7 @@ fn a_crash_at_every_step_leaves_the_whole_message_or_none() {
             let again = if stored == 1 {
                 Inserted::StoredAlready
             } else {
-                Inserted::Committed
+                Inserted::Committed(Default::default())
             };
             let store = data.on(source);
             assert_eq!(send(&store, 1, b"body"), again, "step {step}");
@@ -812,7 +850,13 @@ fn a_failure_at_every_step_leaves_nothing_but_leftovers() {
             let settled = !sent && step != Step::Checkpoint;
             assert_eq!(store.is_settled(ALICE), settled, "{step:?}");
 
-            let again = [Inserted::Committed, Inserted::StoredAlready][stored];
+            let again = [
+                Inserted::Committed(Default::default()),
+                Inserted::StoredAlready,
+            ]
+            .into_iter()
+            .nth(stored)
+            .unwrap();
             assert_eq!(send(&store, 1, b"body"), again, "{step:?}");
             assert_eq!(sweep(&store), done(u64::from(step == Step::Commit)));
             assert_eq!(data.check(true), 1, "{step:?}");
@@ -832,7 +876,10 @@ fn a_failed_rollback_keeps_the_blob_and_the_next_call_settles() {
         assert!(!take(&seen).contains(&Step::DropBlob));
         assert_eq!(data.check(false), 0);
         assert_eq!(data.files().0.len(), 1);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(take(&seen)[0], Step::Checkpoint);
     });
 }
@@ -964,7 +1011,10 @@ fn a_commit_that_sqlite_refuses_is_rolled_back() {
         assert_eq!(data.check(false), 0);
         assert_eq!(data.files().0.len(), 1);
         take(&seen);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(take(&seen)[0], Step::Checkpoint);
     });
 }
@@ -1128,7 +1178,10 @@ fn after_a_failed_commit_every_call_settles_first() {
         let prepare = || {
             let data = account(1_000);
             let mut store = data.hasty(source);
-            assert_eq!(send(&store, 1, b"before"), Inserted::Committed);
+            assert_eq!(
+                send(&store, 1, b"before"),
+                Inserted::Committed(Default::default())
+            );
             let seen = fail_at(&mut store, &[Step::Commit], BROKEN);
             assert_eq!(send(&store, 2, b"body"), Inserted::CommitFailed);
             assert!(!take(&seen).contains(&Step::Checkpoint));
@@ -1160,7 +1213,10 @@ fn after_a_failed_commit_every_call_settles_first() {
         }
         assert_eq!(data.files().0.len(), 2, "nothing is deleted");
         blocker.execute_batch("ROLLBACK").unwrap();
-        assert_eq!(send(&store, 2, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 2, b"body"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(take(&seen)[..2], [Step::Checkpoint, Step::Ask]);
         assert_eq!(sweep(&store), done(1));
         assert_eq!(data.check(true), 2);
@@ -1260,7 +1316,10 @@ fn the_commit_checks_that_the_blob_is_there() {
             assert_eq!(data.files(), (vec![], 0));
             assert_eq!(data.check(true), 0);
         }
-        assert_eq!(send(&data.on(source), 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&data.on(source), 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
     });
 }
 
@@ -1280,7 +1339,10 @@ fn remove_files(directory: &Path) {
 fn the_transaction_holds_the_write_lock_from_its_start() {
     on_both(|data, source| {
         let mut store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         let path = data.0.clone();
         let locked = Arc::new(Mutex::new(Vec::new()));
         let found = Arc::clone(&locked);
@@ -1292,7 +1354,10 @@ fn the_transaction_holds_the_write_lock_from_its_start() {
             }
             Ok(())
         });
-        assert_eq!(send(&store, 2, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 2, b"body"),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(std::mem::take(&mut *locked.lock().unwrap()), STEPS[4..13]);
         let again = store.add_mailbox(ALICE, Role::Inbox, b"x");
         assert_eq!(again, Err(StoreError::MailboxExists));
@@ -1316,7 +1381,7 @@ fn no_connection_is_held_while_the_body_is_read() {
     on_both(|data, source| {
         let store = data.on(source);
         let sent = mail(1, b"four").send(&store, &mut Asks(&store, 4));
-        assert_eq!(sent, Inserted::Committed);
+        assert_eq!(sent, Inserted::Committed(Default::default()));
     });
 }
 
@@ -1325,7 +1390,10 @@ fn no_connection_is_held_while_the_body_is_read() {
 fn a_busy_writer_is_waited_for_and_then_reported() {
     on_both(|data, source| {
         let store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
         let holder = data.connection();
         holder.execute_batch("BEGIN IMMEDIATE").unwrap();
         thread::scope(|scope| {
@@ -1333,7 +1401,10 @@ fn a_busy_writer_is_waited_for_and_then_reported() {
             thread::sleep(Duration::from_millis(300));
             assert!(!waits.is_finished());
             holder.execute_batch("ROLLBACK").unwrap();
-            assert_eq!(waits.join().unwrap(), Inserted::Committed);
+            assert_eq!(
+                waits.join().unwrap(),
+                Inserted::Committed(Default::default())
+            );
         });
         holder.execute_batch("BEGIN IMMEDIATE").unwrap();
         let start = Instant::now();
@@ -1355,7 +1426,7 @@ fn no_space_from_the_blob_from_a_statement_and_from_the_commit() {
             store.blobs = FsBlobStore::on(data.0.clone(), disk.clone());
             let sent = send(&store, 1, b"body");
             if disk.steps().len() <= at {
-                assert_eq!(sent, Inserted::Committed);
+                assert_eq!(sent, Inserted::Committed(Default::default()));
                 assert!(at > 10, "too few steps");
                 break;
             }
@@ -1403,7 +1474,10 @@ fn no_space_from_the_blob_from_a_statement_and_from_the_commit() {
             assert_eq!(data.check(false), 0);
             assert_eq!(data.files().0.len(), 1);
         }
-        assert_eq!(large(&data.on(source)), Inserted::Committed);
+        assert_eq!(
+            large(&data.on(source)),
+            Inserted::Committed(Default::default())
+        );
     });
 }
 
@@ -1417,7 +1491,7 @@ fn the_body_of_another_message_is_never_deleted() {
         let mut store = data.on(source);
         store.blobs = FsBlobStore::on(data.0.clone(), disk.clone());
         let first = mail(1, b"first").send_as(&store, &mut &b"first"[..], &same);
-        assert_eq!(first, Inserted::Committed);
+        assert_eq!(first, Inserted::Committed(Default::default()));
         for at in 0.. {
             let disk = disk.copy();
             disk.restart(Trouble::FailAt(at));
@@ -1451,7 +1525,7 @@ fn the_temporary_file_of_another_delivery_is_never_deleted() {
             assert_eq!(second, Inserted::Failed);
         });
         let first = mail(1, b"first").send_as(&store, &mut &b"first"[..], &same);
-        assert_eq!(first, Inserted::Committed);
+        assert_eq!(first, Inserted::Committed(Default::default()));
         assert_eq!(data.check(true), 1);
         assert_eq!(data.files().1, 0);
         assert_eq!(data.body(), b"first");
@@ -1471,7 +1545,7 @@ fn quota_under_concurrent_ingest() {
                 scope.spawn(move || {
                     for n in 0..4 {
                         match patiently(store, 1 + thread * 4 + n) {
-                            Inserted::Committed => stored.fetch_add(1, Ordering::Relaxed),
+                            Inserted::Committed(_) => stored.fetch_add(1, Ordering::Relaxed),
                             other => {
                                 assert_eq!(other, Inserted::OverQuota);
                                 0
@@ -1511,7 +1585,11 @@ fn the_same_delivery_from_many_threads() {
         });
         let answers = answers.into_inner().unwrap();
         let count = |wanted| answers.iter().filter(|sent| **sent == wanted).count();
-        assert_eq!(count(Inserted::Committed), 1, "{answers:?}");
+        assert_eq!(
+            count(Inserted::Committed(Default::default())),
+            1,
+            "{answers:?}"
+        );
         assert_eq!(count(Inserted::StoredAlready), 7, "{answers:?}");
         assert_eq!(data.check(true), 1);
     });
@@ -1527,14 +1605,17 @@ fn one_id_in_two_accounts() {
         let conn = open(&data.0, BOB, Access::Writer).unwrap();
         conn.execute_batch("INSERT INTO mailbox(id,role,enc_name) VALUES(1,'inbox',x'')")
             .unwrap();
-        assert_eq!(send(&store, 1, b"for alice"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"for alice"),
+            Inserted::Committed(Default::default())
+        );
         let to_bob = Mail {
             to: BOB,
             ..mail(1, b"for bob")
         };
         assert_eq!(
             to_bob.send(&store, &mut &b"for bob"[..]),
-            Inserted::Committed
+            Inserted::Committed(Default::default())
         );
         assert_eq!(text(&conn, "SELECT count(*) FROM email"), "1");
         assert_eq!(data.check(true), 1);
@@ -1550,10 +1631,19 @@ fn one_id_in_two_accounts() {
 fn a_deleted_id_is_not_given_again() {
     on_both(|data, source| {
         let store = data.on(source);
-        assert_eq!(send(&store, 1, b"body"), Inserted::Committed);
-        assert_eq!(send(&store, 2, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, b"body"),
+            Inserted::Committed(Default::default())
+        );
+        assert_eq!(
+            send(&store, 2, b"body"),
+            Inserted::Committed(Default::default())
+        );
         data.sql("DELETE FROM email WHERE id=2");
-        assert_eq!(send(&store, 3, b"body"), Inserted::Committed);
+        assert_eq!(
+            send(&store, 3, b"body"),
+            Inserted::Committed(Default::default())
+        );
         let ids = "SELECT group_concat(id) FROM (SELECT id FROM email ORDER BY id)";
         assert_eq!(text(&data.connection(), ids), "1,3");
     });
@@ -1578,7 +1668,7 @@ proptest! {
                 if sent == Inserted::StoredAlready {
                     assert!(stored.contains(id));
                 }
-                if sent == Inserted::Committed || step == Some(Step::Committed) {
+                if sent == Inserted::Committed(Default::default()) || step == Some(Step::Committed) {
                     stored.insert(*id);
                 }
                 assert_eq!(data.check(false), stored.len());
@@ -1614,7 +1704,10 @@ fn a_body_of_another_length_is_not_stored() {
         );
         assert_eq!(data.files(), (vec![], 0));
         assert_eq!(data.check(true), 0);
-        assert_eq!(send(&store, 1, &vec![b'x'; 65_536]), Inserted::Committed);
+        assert_eq!(
+            send(&store, 1, &vec![b'x'; 65_536]),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(data.check(true), 1);
     });
 }
@@ -1645,7 +1738,7 @@ fn inv_5_the_budget_covers_the_whole_record() {
         assert_eq!(data.files(), (vec![], 0));
         assert_eq!(
             with(1, SMALL + 4).send(&store, &mut &b"body"[..]),
-            Inserted::Committed
+            Inserted::Committed(Default::default())
         );
 
         data.sql(&format!("UPDATE quota SET limit_bytes={}", i64::MAX));
@@ -1706,7 +1799,10 @@ fn a_large_body_is_not_held_in_memory() {
             announced: LENGTH,
             ..mail(1, b"")
         };
-        assert_eq!(large.send(&data.on(source), &mut body), Inserted::Committed);
+        assert_eq!(
+            large.send(&data.on(source), &mut body),
+            Inserted::Committed(Default::default())
+        );
         assert_eq!(data.check(true), 1);
     });
 }

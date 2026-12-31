@@ -46,7 +46,7 @@ fn stored(data: &Data) -> String {
         quote(wrapped_openpgp), quote(wrapped_mek), quote(wrapped_thread_hmac), quote(wrapped_aik),
         quote(enrolment_binding))) FROM keyset";
     let device = "SELECT group_concat(concat_ws('|', quote(id), quote(pubkey), quote(push_pub), quote(cert_der),
-        quote(name_enc), quote(push_handle_enc), quote(created)) ORDER BY id) FROM device";
+        quote(name_enc), quote(created)) ORDER BY id) FROM device";
     let label = "SELECT group_concat(concat_ws('|', quote(hmac_addr), quote(enc_label)) ORDER BY hmac_addr) FROM alias_meta";
     let sql = format!("SELECT concat_ws(' ; ', ({keyset}), ({device}), ({label}))");
     text(&data.connection(), &sql)

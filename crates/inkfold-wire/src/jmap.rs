@@ -17,8 +17,9 @@ mod submission;
 mod thread;
 
 pub use admin::{
-    AccountGet, AccountGetAnswer, AccountObject, AccountPatch, AccountProperty, AccountQuery,
-    AccountQueryAnswer, AccountRole, AccountSet, AccountSetAnswer, AccountState, AccountStateOrder,
+    AccountGet, AccountGetAnswer, AccountObject, AccountOffboard, AccountOffboardAnswer,
+    AccountPatch, AccountProperty, AccountQuery, AccountQueryAnswer, AccountRole, AccountSet,
+    AccountSetAnswer, AccountState, AccountStateOrder, AdminDeviceRevoke, AdminDeviceRevokeAnswer,
     AuditAction, AuditEntry, AuditLogQuery, AuditLogQueryAnswer, DomainGet, DomainGetAnswer,
     DomainId, DomainObject, DomainProperty, DomainState, Install,
 };

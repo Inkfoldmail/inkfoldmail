@@ -14,12 +14,14 @@ use wire::{
     Answer, Arguments, Budget, Call, FixedBytes, MethodError, MethodErrorType, Response, read,
 };
 
-const METHODS: [&str; 5] = [
+const METHODS: [&str; 7] = [
     "Account/get",
     "Account/query",
     "Account/set",
     "AuditLog/query",
     "Domain/get",
+    "Device/revoke",
+    "Account/offboard",
 ];
 const ROLES: [Role; 3] = [Role::Owner, Role::Admin, Role::Member];
 
@@ -38,6 +40,8 @@ fn taken(method: &str, arguments: Arguments) -> bool {
         "Account/query" => arguments.into_type::<wire::AccountQuery>().is_ok(),
         "Account/set" => arguments.into_type::<wire::AccountSet>().is_ok(),
         "AuditLog/query" => arguments.into_type::<wire::AuditLogQuery>().is_ok(),
+        "Device/revoke" => arguments.into_type::<wire::AdminDeviceRevoke>().is_ok(),
+        "Account/offboard" => arguments.into_type::<wire::AccountOffboard>().is_ok(),
         _ => arguments.into_type::<wire::DomainGet>().is_ok(),
     }
 }

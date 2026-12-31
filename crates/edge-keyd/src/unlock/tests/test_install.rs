@@ -9,7 +9,7 @@ use proptest::prelude::*;
 use super::*;
 use crate::dkim::tests::{BODY_HASH, FIELDS, T};
 use crate::frames::IpcFrames;
-use crate::key::tests::{Kind, signed_bytes};
+use crate::key::tests::{Kind, client_bytes, signed_bytes};
 use crate::serve::tests::settings;
 use crate::serve::{Audit, AuditFailed, Daemon, Entry, SettingsRefused};
 
@@ -48,7 +48,10 @@ fn each_key_goes_to_its_place() {
 
         let keys = unlock(piped(input(&items)), &dkim, &link).ok().unwrap();
         assert!(is_key(&keys.port_25, P256, PORT_25_SEED));
-        assert!(is_key(&keys.link, ED25519, 8));
+        let signature = keys.link.sign(&[9; 32]).unwrap();
+        let signature = signature.expose_redacted();
+        assert!(ED25519.verifies(8, &client_bytes(&[9; 32]), signature));
+        assert!(!ED25519.verifies(8, &signed_bytes(&[9; 32]), signature));
         for number in 0..count {
             let name = format!("d{number}.example");
             // Both algorithms give the same signature each time.
@@ -241,7 +244,7 @@ fn a_configuration_with_seal_keys_cannot_start_yet() {
         let mut settings = settings(1000);
         settings.seal_keys = verified.edge().ok().unwrap().seal_keys.clone();
         let (key, domains) = (keys.port_25, keys.domains);
-        let daemon = Daemon::new(settings, key, None, domains, IpcFrames, NoAudit);
+        let daemon = Daemon::new(settings, key, keys.link, None, domains, IpcFrames, NoAudit);
         assert_eq!(daemon.err(), refused);
     }
 }

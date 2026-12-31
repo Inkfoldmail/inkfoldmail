@@ -78,6 +78,16 @@ mod sandbox_tests;
     expect(dead_code, reason = "card T12c starts the first session")
 )]
 mod session;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "card T12c5b makes a `Tls` for each session")
+)]
+mod signer;
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "card T12c5b makes a `Tls` for each session")
+)]
+mod tls;
 
 /// The name of the binary, in the log and in a refusal.
 const NAME: &str = "edge-smtpd";

@@ -91,7 +91,15 @@ fn a_seal_key_that_is_not_the_last_entry_does_not_start() {
         settings.seal_keys = seal_keys(seeds);
         let key = seed.map(|seed| Box::new(SigningKey::from_seed(&seed)));
         let audit = FakeAudit::default();
-        let daemon = Daemon::new(settings, P256.load(7), key, no_domains(), IpcFrames, audit);
+        let daemon = Daemon::new(
+            settings,
+            P256.load(7),
+            link_key(),
+            key,
+            no_domains(),
+            IpcFrames,
+            audit,
+        );
         daemon.err().map(|refused| refused.to_string())
     };
     let list = [(4, [4; 32]), (EPOCH, SEAL_SEED)];
@@ -210,6 +218,7 @@ fn inv_7_no_log_line_and_no_debug_text_holds_a_digest_a_seal_or_the_key() {
     let keyd = Daemon::new(
         settings,
         P256.load(7),
+        link_key(),
         seal_key(),
         no_domains(),
         IpcFrames,

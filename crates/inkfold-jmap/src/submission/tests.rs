@@ -1,6 +1,5 @@
 //! Submissions on the real store and the real pool, as whole requests. The expected bytes are typed from SCR-061.
 
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -50,7 +49,11 @@ fn hex(byte: u8) -> String {
     format!("{byte:02x}").repeat(16)
 }
 
-struct Joined(AccountDbPool<AccountUuid>);
+struct Joined {
+    pool: AccountDbPool<AccountUuid>,
+    /// How many connections were asked for.
+    asked: Arc<AtomicUsize>,
+}
 
 fn lease_error(error: PoolError) -> LeaseError {
     match error {
@@ -63,12 +66,14 @@ fn lease_error(error: PoolError) -> LeaseError {
 
 impl Databases for Joined {
     fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        let lease = self.0.writer(&a, Duration::from_secs(30));
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        let lease = self.pool.writer(&a, Duration::from_secs(30));
         Ok(Lease::new(lease.map_err(lease_error)?))
     }
 
     fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        let lease = self.0.reader(&a, Duration::from_secs(30));
+        self.asked.fetch_add(1, Ordering::Relaxed);
+        let lease = self.pool.reader(&a, Duration::from_secs(30));
         Ok(Lease::new(lease.map_err(lease_error)?))
     }
 }
@@ -76,6 +81,7 @@ impl Databases for Joined {
 struct Vault {
     data: PathBuf,
     store: Arc<AccountStore>,
+    asked: Arc<AtomicUsize>,
 }
 
 impl Drop for Vault {
@@ -95,14 +101,19 @@ impl Vault {
         let (root, started): (PathBuf, _) = (data.clone(), Instant::now());
         let path = move |a: &AccountUuid| database_path(Path::new(&root), *a);
         let pool = AccountDbPool::new(8_192, path, move || started.elapsed()).unwrap();
-        let store = AccountStore::new(&data, Joined(pool)).unwrap();
+        let asked = Arc::default();
+        let joined = Joined {
+            pool,
+            asked: Arc::clone(&asked),
+        };
+        let store = AccountStore::new(&data, joined).unwrap();
         for &account in accounts {
             let a = AccountUuid(account_bytes(account));
             fs::create_dir_all(database_path(&data, a).parent().unwrap()).unwrap();
             let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
             assert_eq!(create.create(a, 100_000_000), Created::Made);
         }
-        Self { data, store }
+        Self { data, store, asked }
     }
 
     fn handle(&self, account: u8) -> AccountHandle {
@@ -131,7 +142,7 @@ impl Vault {
     fn call(&self, account: u8, method: &str, more: &str, now: Option<u64>) -> String {
         let id = text_of(account);
         let body = format!(
-            r#"{{"using":["urn:x-inkfoldmail:crypto"],"methodCalls":[["{method}",{{"accountId":"{id}"{more}}},"c0"]]}}"#
+            r#"{{"using":["urn:ietf:params:jmap:submission"],"methodCalls":[["{method}",{{"accountId":"{id}"{more}}},"c0"]]}}"#
         );
         let caller = Caller {
             account: &id,
@@ -143,7 +154,11 @@ impl Vault {
             items: 65_536,
             depth: 16,
         };
-        let request = read_request(body.as_bytes(), &mut budget, &["urn:x-inkfoldmail:crypto"]);
+        let request = read_request(
+            body.as_bytes(),
+            &mut budget,
+            &["urn:ietf:params:jmap:submission"],
+        );
         let mut own = Own {
             vault: self,
             account,
@@ -180,14 +195,15 @@ impl Handlers for Own<'_> {
         call: AllowedCall<'_>,
         arguments: Arguments,
     ) -> Result<Answer, MethodErrorType> {
-        let handle = self.vault.handle(self.account);
         if let (Method::EmailSubmissionSet, Some(now)) = (call.method(), self.now) {
             let set = arguments.into_type().map_err(invalid)?;
             let now = UNIX_EPOCH + Duration::from_secs(now);
-            return apply(&handle, set, now, &|_| {});
+            return apply(&self.vault.handle(self.account), set, now, &|_| {});
         }
         let row = HANDLERS.iter().find(|row| row.0 == call.method()).unwrap();
-        row.1(arguments)?(&handle)
+        // The arguments are judged before the account is opened, as `vault-core` does it.
+        let ready = row.1(arguments)?;
+        ready(&self.vault.handle(self.account))
     }
 }
 
@@ -571,5 +587,63 @@ fn each_refusal_has_its_name() {
         (Refused::CannotUnsend, only(SetErrorName::CannotUnsend)),
     ] {
         assert_eq!(refused(why, id), error);
+    }
+}
+
+fn error(kind: &str) -> String {
+    format!(r#"["error",{{"type":"{kind}"}},"c0"]"#)
+}
+
+#[test]
+fn bad_arguments_come_first() {
+    let vault = Vault::new(&[ME]);
+    let reference = r##","#ids":{"resultOf":"c0","name":"Mailbox/get","path":"/ids"}"##;
+    let recipients = |count: &str| {
+        let entry = entry("k", SUB, BLOB, "");
+        create(&[entry.replace(":2", &format!(":{count}"))])
+    };
+    let bad = [
+        (
+            "EmailSubmission/get",
+            r#","ids":null,"unknown":1"#.to_owned(),
+        ),
+        ("EmailSubmission/get", format!(r#","ids":null{reference}"#)),
+        ("EmailSubmission/get", String::new()),
+        ("EmailSubmission/set", r#","unknown":1"#.to_owned()),
+        ("EmailSubmission/set", reference.to_owned()),
+        ("EmailSubmission/set", r#","destroy":[]"#.to_owned()),
+        ("EmailSubmission/set", recipients("0")),
+        ("EmailSubmission/set", recipients("101")),
+        (
+            "EmailSubmission/set",
+            cancel(SUB).replace("canceled", "queued"),
+        ),
+    ];
+    for (method, more) in bad {
+        let before = vault.asked.load(Ordering::Relaxed);
+        assert_eq!(
+            vault.call(ME, method, &more, None),
+            error("invalidArguments"),
+            "{method} {more}"
+        );
+        let after = vault.asked.load(Ordering::Relaxed);
+        assert_eq!(after, before, "the store was asked: {method}");
+    }
+    // 1 and 100 recipients pass: there is no such upload.
+    for count in ["1", "100"] {
+        let answer = vault.answer(ME, "EmailSubmission/set", &recipients(count), None);
+        assert!(answer.contains("blobNotFound"), "{answer}");
+    }
+}
+
+#[test]
+fn inv_7_a_failure_shows_nothing() {
+    let vault = Vault::new(&[ME]);
+    for (method, more) in [
+        ("EmailSubmission/get", r#","ids":["secret"]"#),
+        ("EmailSubmission/set", r#","create":{"secret":{}}"#),
+    ] {
+        let answer = vault.call(ME, method, more, None);
+        assert_eq!(answer, error("invalidArguments"), "{method}");
     }
 }

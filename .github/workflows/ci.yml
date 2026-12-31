@@ -691,7 +691,7 @@ jobs:
           }
 
           docker pull --quiet "$IMAGE" > /dev/null
-          echo "engine $(docker version --format '{{.Server.Version}}'), compose $(docker compose version --short), $(uname -m)"
+          echo "engine $(docker version --format '{{.Server.Version}}'), compose $(docker compose version --short)"
 
           # The owners and modes that T45c and T44e3 give.
           host 'umask 077

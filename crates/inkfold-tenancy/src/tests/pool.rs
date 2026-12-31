@@ -392,12 +392,85 @@ fn what_a_lease_did_to_its_connection_does_not_reach_the_next() {
     assert_eq!(count(&open_database(&other).unwrap(), "t"), 0);
 }
 
-/// A temporary table is no reason to close the connection: it opens no other database.
+/// Whether the writer, or a reader, that runs `sql` in one lease is another connection in the next.
+///
+/// The mark is a `cache_size`: it lives with a connection, and the pool does not look at it.
+fn is_closed_after(f: &Fixture, reader: bool, sql: &str) -> bool {
+    let take = || {
+        if reader {
+            f.pool.reader(&0, NOW)
+        } else {
+            f.pool.writer(&0, NOW)
+        }
+    };
+    let size = || -> i64 {
+        let lease = take().unwrap();
+        let read = lease.query_row("PRAGMA cache_size", [], |row| row.get(0));
+        read.unwrap()
+    };
+    take()
+        .unwrap()
+        .execute_batch("PRAGMA cache_size=-77")
+        .unwrap();
+    assert_eq!(size(), -77, "a clean lease keeps the mark");
+    take().unwrap().execute_batch(sql).unwrap();
+    size() != -77
+}
+
 #[test]
-fn a_connection_with_a_temporary_table_is_used_again() {
+fn a_clean_connection_is_used_again() {
     let f = Fixture::new(1);
-    for sql in ["CREATE TEMP TABLE kept(x)", "INSERT INTO kept VALUES(1)"] {
-        f.pool.writer(&0, NOW).unwrap().execute_batch(sql).unwrap();
+    for reader in [false, true] {
+        assert!(
+            !is_closed_after(&f, reader, "SELECT count(*) FROM t"),
+            "{reader}"
+        );
+    }
+}
+
+#[test]
+fn a_connection_with_a_temporary_table_is_closed() {
+    let f = Fixture::new(1);
+    for reader in [false, true] {
+        for sql in [
+            "CREATE TEMP TABLE kept(x)",
+            "CREATE TEMP TABLE kept(x); INSERT INTO kept VALUES(1)",
+        ] {
+            assert!(is_closed_after(&f, reader, sql), "{reader} {sql}");
+        }
+    }
+}
+
+#[test]
+fn a_connection_with_another_temporary_object_is_closed() {
+    let f = Fixture::new(1);
+    for reader in [false, true] {
+        for sql in [
+            // An index can be temporary only on a temporary table.
+            "CREATE TEMP TABLE kept(x); CREATE INDEX temp.kept_x ON kept(x)",
+            "CREATE TEMP VIEW seen AS SELECT x FROM t",
+            "CREATE TEMP TRIGGER fired AFTER INSERT ON t BEGIN SELECT 1; END",
+        ] {
+            assert!(is_closed_after(&f, reader, sql), "{reader} {sql}");
+        }
+    }
+}
+
+#[test]
+fn a_connection_that_ignores_check_constraints_is_closed() {
+    let f = Fixture::new(1);
+    for reader in [false, true] {
+        let sql = "PRAGMA ignore_check_constraints=ON";
+        assert!(is_closed_after(&f, reader, sql), "{reader}");
+    }
+}
+
+#[test]
+fn a_temporary_table_in_a_transaction_left_open_is_rolled_back_and_the_connection_used_again() {
+    let f = Fixture::new(1);
+    for reader in [false, true] {
+        let sql = "BEGIN; CREATE TEMP TABLE kept(x)";
+        assert!(!is_closed_after(&f, reader, sql), "{reader}");
     }
 }
 

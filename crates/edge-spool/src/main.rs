@@ -20,10 +20,7 @@ mod sandbox;
 mod sandbox_tests;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod service;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "card T15g3b makes the connector with it")
-)]
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod signer;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod socket;
@@ -33,6 +30,8 @@ mod staging;
 mod stop;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
 mod store;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T15g4 starts the service"))]
+mod vault;
 
 fn main() -> ExitCode {
     eprintln!("edge-spool: refusing to start: this version cannot read a signed configuration");

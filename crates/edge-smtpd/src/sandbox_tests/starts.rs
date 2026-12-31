@@ -276,8 +276,15 @@ fn these_calls_are_allowed_with_these_arguments_only() {
         (libc::SYS_mprotect, vec![vec![(2, 4, 0)]]),
         // PR_SET_NAME
         (libc::SYS_prctl, vec![vec![(0, -1, 15)]]),
-        // IPPROTO_TCP and TCP_NODELAY
-        (libc::SYS_setsockopt, vec![vec![(1, -1, 6), (2, -1, 1)]]),
+        // FIONBIO
+        (libc::SYS_ioctl, vec![vec![(1, -1, 0x5421)]]),
+        // IPPROTO_TCP and TCP_NODELAY; SOL_SOCKET with SO_RCVTIMEO and with SO_SNDTIMEO
+        (
+            libc::SYS_setsockopt,
+            [(6, 1), (1, 20), (1, 21)]
+                .map(|(level, name)| vec![(1, -1, level), (2, -1, name)])
+                .to_vec(),
+        ),
         (
             libc::SYS_socket,
             // AF_UNIX, AF_INET and AF_INET6; SOCK_STREAM and SOCK_DGRAM; no protocol and IPPROTO_TCP

@@ -111,7 +111,9 @@ jobs:
           - runner: ubuntu-24.04-arm
             target: aarch64-unknown-linux-musl
     runs-on: ${{ matrix.runner }}
-    timeout-minutes: 15
+    # 30, not 15: at 2026-12-30 the x86-64 job took 13 min 35 s (pull request 283), and each card that starts a
+    # program here adds a step. A limit only ends a stuck job; it is no gate.
+    timeout-minutes: 30
     env:
       MUSL_TARGET: ${{ matrix.target }}
       TARGET_CC: musl-gcc
@@ -137,6 +139,7 @@ jobs:
           "$binary" handshake | tee run.txt
           grep --quiet --extended-regexp 'ok\. [1-9][0-9]* passed' run.txt
           grep --quiet 'handshake_with_the_key_in_the_daemon \.\.\. ok$' run.txt
+          grep --quiet 'handshake_of_the_link_with_the_key_in_the_daemon \.\.\. ok$' run.txt
           strip "$binary"
           stat --format '%s bytes, stripped, tests included' "$binary"
 
@@ -173,7 +176,7 @@ jobs:
           "$binary" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-keyd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 20 passed; 0 failed; 1 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 23 passed; 0 failed; 1 ignored;' sandbox.txt
           test=sandbox_tests::work::inv_1_a_full_load_is_signed_and_new_memory_is_still_locked
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             /tmp/edge-keyd-tests --ignored --exact --show-output "$test" | tee root.txt
@@ -267,6 +270,13 @@ jobs:
             sudo /tmp/edge-spool-tests --ignored --exact "socket::tests::$test" | tee root.txt
             grep --quiet "^test socket::tests::$test \.\.\. ok\$" root.txt
           done
+          test=vault::tests::the_daemon_with_a_real_other_uid_gets_no_byte
+          sudo /tmp/edge-spool-tests --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
+          # Shows one number: the bytes that a write gets rid of to a vault that reads nothing (card T15g3b).
+          test=vault::tests::a_write_to_a_vault_that_reads_nothing_stops
+          /tmp/edge-spool-tests --exact --show-output "$test" | tee bound.txt
+          grep --quiet "^test $test \.\.\. ok\$" bound.txt
 
       # The program of the step before. No root: the sandbox needs none, and only the small disk is made by it.
       - name: Run edge-spool in its sandbox (card T28a)
@@ -276,7 +286,7 @@ jobs:
           /tmp/edge-spool-one-thread | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-spool-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 23 passed; 0 failed; 2 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 25 passed; 0 failed; 2 ignored;' sandbox.txt
           mkdir /tmp/small-disk
           sudo mount -t tmpfs -o "size=2m,uid=$(id --user),gid=$(id --group)" tmpfs /tmp/small-disk
           test=sandbox_tests::work::a_full_disk_refuses_mail_and_the_service_goes_on
@@ -360,7 +370,7 @@ jobs:
           "$(program one_thread)" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 20 passed; 0 failed; 0 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 22 passed; 0 failed; 0 ignored;' sandbox.txt
           test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             "$(program start)" --ignored --exact --show-output "$test" | tee root.txt
@@ -434,10 +444,20 @@ jobs:
             --test install --target "$MUSL_TARGET" --no-run --message-format=json \
             | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
           cargo build --profile test-install --locked --package edge-public --target "$MUSL_TARGET"
+          install --directory --mode 0755 /tmp/t31a1-programs
+          # The real daemons (card T31a1b), each copied as soon as it is built, with the marker of a test install in it.
+          marker='inkfoldmail test-install: disposable keys, never real mail'
+          cargo build --profile test-install --features test-install --locked --package edge-keyd --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-keyd" /tmp/t31a1-programs/
+          cargo build --profile test-install --features inkfold-config/test-install --locked --package edge-smtpd --target "$MUSL_TARGET"
+          install --mode 0755 "target/$MUSL_TARGET/test-install/edge-smtpd" /tmp/t31a1-programs/
+          for program in edge-keyd edge-smtpd; do
+            grep --quiet --text --fixed-strings "$marker" "/tmp/t31a1-programs/$program"
+          done
           # Outside the home folder, so that every user of the install can run them.
           install --mode 0755 "$binary" /tmp/inkfold-testkit-install
-          install --directory --mode 0755 /tmp/t31a1-programs
           install --mode 0755 "target/$MUSL_TARGET/test-install/edge-public" /tmp/t31a1-programs/
+          echo 'Private keys printed below are disposable: made in this run for the INV-7 test of card T31a1b.'
           for test in without_the_variable_or_on_a_used_machine_nothing_is_touched \
             inv_8_each_program_takes_the_right_files_and_refuses_the_five_others \
             each_folder_has_the_owner_the_group_and_the_mode_of_the_texts \
@@ -446,7 +466,13 @@ jobs:
             a_test_that_panics_ends_its_programs_and_shows_their_logs \
             inv_7_a_planted_text_in_a_log_fails_the_test \
             the_databases_are_made_and_opened_by_their_owners \
-            a_built_program_runs_from_the_folder_of_the_step; do
+            a_built_program_runs_from_the_folder_of_the_step \
+            inv_8_edge_keyd_takes_the_right_files_and_refuses_the_five_others \
+            inv_8_edge_smtpd_takes_the_right_files_and_refuses_the_five_others \
+            edge_keyd_signs_in_the_install \
+            edge_keyd_refuses_keys_that_are_not_the_installs \
+            a_program_that_ends_when_its_peer_is_gone_does_not_fail_the_way_down \
+            inv_7_no_key_of_edge_keyd_is_in_a_log; do
             sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
               env T31A1_THROWAWAY_MACHINE=yes T31A1_PROGRAMS=/tmp/t31a1-programs \
               /tmp/inkfold-testkit-install --ignored --exact --show-output "tests::$test" | tee root.txt

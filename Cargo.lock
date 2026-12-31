@@ -1098,12 +1098,15 @@ dependencies = [
  "inkfold-mime-guard",
  "inkfold-obs",
  "inkfold-smtp-codec",
+ "inkfold-testkit",
  "landlock",
  "libc",
  "proptest",
  "rustix",
+ "rustls",
  "seccompiler",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]
@@ -1113,11 +1116,13 @@ dependencies = [
  "inkfold-evp",
  "inkfold-obs",
  "inkfold-spool",
+ "inkfold-testkit",
  "landlock",
  "libc",
  "rustls",
  "seccompiler",
  "tokio",
+ "tokio-rustls",
 ]
 
 [[package]]
@@ -2016,6 +2021,7 @@ dependencies = [
 name = "inkfold-jmap"
 version = "0.0.0"
 dependencies = [
+ "inkfold-store",
  "inkfold-wire",
  "proptest",
  "sha2 0.11.3",
@@ -2061,6 +2067,8 @@ dependencies = [
  "pgp",
  "proptest",
  "rand 0.10.5",
+ "sha2 0.11.3",
+ "zeroize",
 ]
 
 [[package]]
@@ -3938,6 +3946,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-rustls"
+version = "0.26.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
+dependencies = [
+ "rustls",
+ "tokio",
+]
+
+[[package]]
 name = "toml"
 version = "1.2.3+spec-1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4099,7 +4117,9 @@ name = "vault-core"
 version = "0.0.0"
 dependencies = [
  "hyper",
+ "inkfold-authsvc",
  "inkfold-config",
+ "inkfold-evp",
  "inkfold-jmap",
  "inkfold-obs",
  "inkfold-store",

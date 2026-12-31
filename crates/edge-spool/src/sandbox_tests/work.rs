@@ -20,6 +20,10 @@ use crate::link::tests::fakes::REAL;
 use crate::port::{OFFERED, SpoolPort};
 use crate::service::{self, Calls};
 use crate::stop::Stop;
+use crate::vault::Vault;
+use crate::vault::tests::{
+    Answers, EDGE, Keyd, VAULT, accept, cert, good_vault, greet, handshake, listen, take,
+};
 use crate::{receive, socket};
 
 // The programs.
@@ -60,10 +64,26 @@ impl Connect for Tcp {
     }
 }
 
-/// The link over plain TCP. The real connection, with TLS, is another card's.
+/// The link over plain TCP.
 pub fn link(place: &Place) {
-    static SPOOL: OnceLock<Spool> = OnceLock::new();
     confine(place);
+    keep_up_on_the_spool(place, &Tcp);
+}
+
+/// The link with the real connector.
+pub fn real_link(place: &Place) {
+    // What is the test's alone is made before the program confines itself, and the connector after it.
+    let (vault, edge) = (cert(VAULT), cert(EDGE));
+    let (uid, _) = place.ids();
+    let daemon = place.keyd().join("socket");
+    confine(place);
+    let address = (Ipv4Addr::LOCALHOST, port()).into();
+    let connector = Vault::new(address, &vault, edge, daemon, uid).unwrap();
+    keep_up_on_the_spool(place, &connector);
+}
+
+fn keep_up_on_the_spool(place: &Place, vault: &impl Connect) {
+    static SPOOL: OnceLock<Spool> = OnceLock::new();
     inkfold_obs::log_to_stderr("edge-spool").unwrap();
     let (spool, _) = Spool::open(&place.spool(), 1 << 30).unwrap();
     let spool = SPOOL.get_or_init(|| spool);
@@ -74,7 +94,7 @@ pub fn link(place: &Place) {
     runtime.block_on(async {
         select! {
             _ = port.work() => {}
-            _ = keep_up(&mut link, &Tcp, &port, HANDSHAKE, &|_| {}) => {}
+            _ = keep_up(&mut link, vault, &port, HANDSHAKE, &|_| {}) => {}
         }
     });
     panic!("the spool has stopped");
@@ -419,6 +439,43 @@ fn the_link_delivers_and_deletes() {
         place.count("ready") == 0
     });
     link.kill();
+}
+
+/// Card T15g3b, test 13: TLS, the signature through a socket in the directory of `edge-keyd`, and the records.
+#[test]
+fn the_real_link_delivers_and_deletes_in_the_sandbox() {
+    let sizes = [12, 5 * LARGEST_PIECE, 1];
+    let place = Place::new();
+    let mut service = start(&place);
+    for size in sizes {
+        stores(&mut service, &place, size);
+    }
+    service.kill();
+
+    // The first attempt gets no signature, so the error paths run under the filter too.
+    let keyd = Keyd::start(&place.keyd().join("socket"), Answers::SignsAfterOneRefusal);
+    let (listener, port) = listen();
+    let vault = thread::spawn(move || {
+        assert!(handshake(accept(&listener), good_vault()).is_err());
+        let mut tls = handshake(accept(&listener), good_vault()).unwrap();
+        greet(&mut tls);
+        let taken = take(&mut tls, 3, Duration::ZERO);
+        // The stream stays open until the files are gone.
+        (tls, taken)
+    });
+    let mut command = place.program("the real link");
+    command.env(PORT, port.to_string()).env(KEYD, "1");
+    let mut link = place.start(&mut command);
+    until("the end of the files", || {
+        link.still_runs();
+        place.count("ready") == 0
+    });
+    link.kill();
+    let (_, taken) = vault.join().unwrap();
+    let mut taken: Vec<_> = taken.iter().map(|(_, parts)| parts.len()).collect();
+    taken.sort_unstable();
+    assert_eq!(taken, [1, 12, 5 * LARGEST_PIECE]);
+    assert_eq!(keyd.connections(), 2);
 }
 
 /// The `musl` job makes a small file system for it.

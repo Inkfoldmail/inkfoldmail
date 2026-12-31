@@ -84,6 +84,15 @@ fn attempt_on_processes_and_sockets(what: &str, root: &Path) -> Attempt {
             let dns = port(PORT);
             did(move || TcpStream::connect(dns))
         }
+        // Neighbours of what `STARTTLS` needs: another `ioctl`, and another option of `SOL_SOCKET`.
+        "ask how much a file has to read" => {
+            let file = root.join(ROUTES).join("file");
+            did(move || {
+                let asked = rustix::io::ioctl_fionread(File::open(file)?);
+                asked.map_err(|error| io::Error::from_raw_os_error(error.raw_os_error()))
+            })
+        }
+        "reuse an address" => did(|| TcpSocket::new_v4()?.set_reuseaddr(true)),
         "make a unix datagram socket" => did(UnixDatagram::unbound),
         "make a unix datagram socket on an earlier thread" => earlier(UnixDatagram::unbound),
         "run a program" => did(|| Command::new("true").status()),
@@ -313,6 +322,8 @@ fn a_call_that_is_not_on_the_list_ends_the_process() {
         "run a program",
         "signal another process",
         "command a device",
+        "ask how much a file has to read",
+        "reuse an address",
     ] {
         assert_eq!(outcome(what, OUTSIDE, &[]), "ended", "{what}");
         assert_eq!(outcome(what, OUTSIDE, &[FREE]), "done", "{what}");

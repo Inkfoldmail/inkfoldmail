@@ -96,7 +96,7 @@ fn read(handle: &AccountHandle, id: i64) -> Result<Vec<u8>, StoreError> {
 type Method = fn(&AccountHandle) -> Vec<i64>;
 
 /// Every method of the handle, with what it says of the account that is asked, as numbers.
-const METHODS: [(&str, Method); 23] = [
+const METHODS: [(&str, Method); 24] = [
     ("changes", |handle| {
         let changes = handle
             .changes(ItemType::EncryptedEmail, 0, most(9))
@@ -117,6 +117,16 @@ const METHODS: [(&str, Method); 23] = [
             .into_iter()
             .map(i64::from)
             .collect()
+    }),
+    ("blob", |handle| {
+        let unknown = handle.blob(BlobId([9; 16])).err();
+        assert_eq!(unknown, Some(StoreError::NoSuchBlob));
+        // Message 1 has this blob in every account.
+        let (length, mut body) = handle.blob(BlobId([1; 16])).ok().unwrap();
+        let mut bytes = Vec::new();
+        body.read_to_end(&mut bytes).unwrap();
+        assert_eq!(length, bytes.len() as u64);
+        bytes.into_iter().map(i64::from).collect()
     }),
     ("usage", |handle| {
         let Usage { used, limit } = handle.usage().ok().unwrap();
@@ -294,7 +304,7 @@ fn inv_11_every_method_with_own_other_and_admin_auth() {
                 let expected = match name {
                     "changes" | "emails" => vec![1, 1],
                     "message" => vec![size],
-                    "body" => body(a, 1).into_iter().map(i64::from).collect(),
+                    "body" | "blob" => body(a, 1).into_iter().map(i64::from).collect(),
                     "usage" => vec![size, 1_000],
                     "mailboxes" => [2, 1, 2].into_iter().chain(a.0.map(i64::from)).collect(),
                     "query" => vec![1, 1, 1],

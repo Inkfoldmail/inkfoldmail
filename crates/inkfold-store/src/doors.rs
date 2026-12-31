@@ -129,6 +129,18 @@ impl AccountHandle {
         self.store.body(self.account, id)
     }
 
+    /// The length of a blob that a message of this account has, and its bytes.
+    ///
+    /// The bytes are ciphertext. A reader that was given out is not cut off when the user is signed out, and a
+    /// sweep or a deletion meanwhile does not take the open file away.
+    ///
+    /// # Errors
+    /// [`StoreError::NoSuchBlob`] if no message of this account has it, whatever else it is. [`StoreError::Disk`]
+    /// with `NotFound` if a message has it and its file is lost.
+    pub fn blob(&self, id: BlobId) -> Result<(u64, Box<dyn Read + Send>), StoreError> {
+        self.store.blob(self.account, id)
+    }
+
     /// # Errors
     /// Only those of every call.
     pub fn usage(&self) -> Result<Usage, StoreError> {

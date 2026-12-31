@@ -491,13 +491,12 @@ fn a_path_that_is_too_long_fails_the_start_and_changes_nothing() {
 #[test]
 fn no_two_processes_of_the_edge_share_a_uid_or_a_gid() {
     let edge_out = 47_102;
-    let edge_keyd = 47_104;
     let edge_public = 47_106;
     let edge_gate = 47_107;
     let ids = [
         EDGE_SMTPD,
         edge_out,
-        edge_keyd,
+        EDGE_KEYD,
         EDGE_SPOOL,
         edge_public,
         edge_gate,

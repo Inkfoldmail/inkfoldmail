@@ -210,6 +210,10 @@ The dropped bytes count towards SCR-029, rule 7. A full disk ends only this mess
 
 **Measurements owed:** T12c4c measures one check on Linux, and T12c5b the peak of the process (test 11). They are no condition of this text. They are a condition of the first test message on a real host.
 
+**Amendment (ruled by the CTO, 2026-12-30; not reviewed by a cryptographer):** the reader of staging may hold up to two chunks of staged input with their tags (2 × 65,552 bytes) and the 16-byte final tag between two calls, because a reader has to see whether a chunk is the last before it gives it out; the writer's limit stays one chunk.
+
+**Amended on 2026-12-30 (ruled by the CTO; not reviewed by a cryptographer):** the reader holds up to two chunks with their tags, 131,104 bytes, and one call may give up to three chunks of text, 196,608 bytes, when it is fed a whole frame of 65,536 bytes; fed so that no piece passed to `read` crosses a multiple of 65,552 it gives at most two. So "196,648 here" becomes 393,256 (frame 65,544, reader 131,104, text 196,608), or 327,720 when no piece passed to `read` crosses a multiple of 65,552 of the staged bytes, which `Staged::read_back` (card T12c4b, `crates/edge-smtpd/src/staging.rs`) must see to (ruled). The row "All sessions sealing at once" becomes 1,835,072 a session: 45,876,800 for 25 sessions and 495,469,440 for 270; with whole frames it would be 1,900,608 a session and 513,164,160 for 270, above B1.3's 501,000,000. "All sessions sealing" in MB becomes about 829 and 1,295 with whole frames, and about 827 and 1,277 with the pieces cut by that rule. The row of `DATA` stays the larger, so the formula for the limit on locked memory does not change. These are worked out, not measured; memory that a library holds beside our buffers is in none of these rows, and T12c5b measures the process (test 11) before any real host.
+
 ### R7. Deadlines
 
 All *judgment*, starting values.

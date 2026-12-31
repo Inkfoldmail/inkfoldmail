@@ -4,7 +4,8 @@
 //! (SCR-070, card T32c5); a member's own aliases and devices (SCR-072, card T32c4).
 //!
 //! No caller gets a connection, and no function takes SQL. Only [`AdminScope`], [`MemberScope`], [`InviteScope`],
-//! [`Joining`] and [`Founding`] take an account id, and only a [`NewInvite`] has a login.
+//! [`Joining`], [`Founding`] and [`SystemDb::login`] take an account id. [`SystemDb::account_ids`] gives the id of
+//! every account, and only a [`NewInvite`], an [`Account`] and a [`Login`] have a login.
 
 use std::fmt::{self, Write as _};
 use std::fs;
@@ -17,6 +18,7 @@ use rusqlite::config::DbConfig;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags, OptionalExtension, Transaction, TransactionBehavior, ffi};
 
+use crate::migrate::migrate_in_steps;
 use crate::open::{absolute, open_reader, remove};
 use crate::{Error, Migration, migrate};
 
@@ -25,6 +27,7 @@ mod audit;
 mod budget;
 mod intent;
 mod joining;
+mod lookup;
 mod member;
 mod submission_key;
 #[cfg(test)]
@@ -40,6 +43,7 @@ pub use joining::{
     AccessMode, Founding, Install, InstallRefusal, Invite, InviteRefusal, InviteScope, JoinRefusal,
     Joining, Lifetime, NewInvite, OwnerRemoved,
 };
+pub use lookup::Login;
 pub use member::{Alias, AliasId, Kill, KillOrder, MemberScope, OwnDevice, Revocation};
 
 /// `migration.db` of this file (SCR-063, Change 1).
@@ -63,7 +67,7 @@ const MIGRATIONS: [Migration<'static>; 4] = [
     },
 ];
 
-const NEWEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].version;
+pub(crate) const NEWEST: u32 = MIGRATIONS[MIGRATIONS.len() - 1].version;
 
 /// The id of a device. It has no `Debug`, so that no log line shows one.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -378,12 +382,17 @@ impl SystemDb {
 
 /// Brings `system.db` up to the newest version. Only the start of `vault-core` may call it (card T32b2), once
 /// every database has been copied (SCR-072, change 6).
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the start across all databases is card T32b2")
-)]
+pub(crate) fn migrate_system_in_steps(
+    conn: &Connection,
+    now: i64,
+    step: &mut dyn FnMut(),
+) -> Result<(), Error> {
+    migrate_in_steps(conn, DB, now, &MIGRATIONS, step)
+}
+
+#[cfg(test)]
 pub(crate) fn migrate_system(conn: &Connection, now: i64) -> Result<(), Error> {
-    migrate(conn, DB, now, &MIGRATIONS)
+    migrate_system_in_steps(conn, now, &mut || {})
 }
 
 /// What [`look`] found.
@@ -504,7 +513,7 @@ fn look_once(path: &Path, how: &str) -> Result<Look, SystemError> {
 }
 
 /// The newest version that is logged. It only reads.
-fn version(conn: &Connection) -> Result<u32, SystemError> {
+pub(crate) fn version(conn: &Connection) -> Result<u32, SystemError> {
     let (version, whole): (u32, bool) = conn.query_row(
         "SELECT max(version), min(version)=1 AND max(version)=count(*) AND count(DISTINCT version)=count(*) \
          AND min(typeof(version)='integer') FROM main.migration WHERE db=?1",

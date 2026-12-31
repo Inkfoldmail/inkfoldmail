@@ -8,6 +8,7 @@ mod error;
 mod migrate;
 mod open;
 mod pool;
+mod upgrade;
 
 use std::fs;
 use std::path::PathBuf;

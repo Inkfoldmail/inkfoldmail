@@ -215,8 +215,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // `lstat`, which this processor has not.
-    #[cfg(target_arch = "aarch64")]
+    // `lstat`, which aarch64 has not. Needed by the build for this target.
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_newfstatat, ANY),
     // `inkfold-spool` and `socket`. It makes no file, or one without a special bit, as with `chmod`.
     #[cfg(target_arch = "x86_64")]
@@ -251,15 +251,27 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
     (libc::SYS_set_robust_list, ANY),
+    // `vault`: the send buffer. `signer`: the two time limits of its stream. No other option.
+    (libc::SYS_setsockopt, &[
+        &[(1, WHOLE, libc::SOL_SOCKET), (2, WHOLE, libc::SO_SNDBUF)],
+        &[(1, WHOLE, libc::SOL_SOCKET), (2, WHOLE, libc::SO_SNDTIMEO)],
+        &[(1, WHOLE, libc::SOL_SOCKET), (2, WHOLE, libc::SO_RCVTIMEO)],
+    ]),
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
-    // `socket` and `attempts`: streams only, and of the protocol that each family has by itself. Landlock's rule on
-    // ports does not hold for another, such as MPTCP.
+    // `socket`, `attempts` and `vault`: streams only, and of the protocol that each family has by itself, by the number
+    // 0 or, for TCP, 6, which is needed by the build for this target. Landlock's rule on ports does not hold for another,
+    // such as MPTCP.
     (libc::SYS_socket, &[
         &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
         &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
+        &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, libc::IPPROTO_TCP)],
         &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
+        &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, libc::IPPROTO_TCP)],
     ]),
+    // Needed by the build for this target.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_stat, ANY),
     // `std` looks at a file with it if the C library is glibc.
     #[cfg(target_env = "gnu")]
     (libc::SYS_statx, ANY),
@@ -269,6 +281,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     #[cfg(target_arch = "aarch64")]
     (libc::SYS_unlinkat, ANY),
     (libc::SYS_write, ANY),
+    // `vault`: a write of several buffers. Needed by the build for this target.
+    (libc::SYS_writev, ANY),
 ];
 
 type Rules = BTreeMap<c_long, Vec<SeccompRule>>;

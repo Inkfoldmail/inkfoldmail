@@ -61,6 +61,7 @@ fn the_program() {
         "the version" => println!("\nresult: {}", kernel()),
         "the service" => work::service(&place),
         "the link" => work::link(&place),
+        "the real link" => work::real_link(&place),
         "a start behind a wall" => starts::behind_a_wall(&place),
         attempt => attempts::try_it(attempt, &place),
     }

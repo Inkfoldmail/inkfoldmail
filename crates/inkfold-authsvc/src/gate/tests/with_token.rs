@@ -374,3 +374,22 @@ fn inv_11_a_device_that_changed_its_account_gives_no_caller() {
     let again = run(vault.gate.still_allowed(caller, NOW));
     assert_eq!(refusal(again), Some((Refusal::OurFault, true)));
 }
+
+#[test]
+fn a_caller_knows_the_end_of_its_token() {
+    let (vault, pair) = Vault::logged_in();
+    let proof = vault.proof(Some(&pair.access_token), "/jmap", NOW + 1);
+    let token = good(run(vault.gate.token(&pair.access_token, NOW + 1)));
+    assert_eq!(token.ends(), NOW + 900);
+    let (text, url) = (proof.text(), url(proof.path));
+    let step = vault
+        .gate
+        .first_step(token, text.as_bytes(), "POST", &url, Purpose::Any, NOW + 1);
+    let caller = good(vault.step_2(good(run(step)).value, NOW + 5));
+    assert_eq!(caller.ends(), NOW + 900);
+    // Another end is stored by the time the gate looks again.
+    let later = vault.state().log_in(PHONE, NOW + 6).access_token;
+    vault.state().mixes_up = Some(TokenHash::of(&later));
+    let again = good(run(vault.gate.still_allowed(caller, NOW + 7))).value;
+    assert_eq!(again.ends(), NOW + 906);
+}

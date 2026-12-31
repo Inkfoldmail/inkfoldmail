@@ -10,15 +10,16 @@
 use std::collections::BTreeMap;
 
 use inkfold_wire::{
-    AccountGet, AccountGetAnswer, AccountId, AccountQuery, AccountQueryAnswer, AccountSet,
-    AccountSetAnswer, AliasGet, AliasGetAnswer, AliasSet, AliasSetAnswer, AnyId, Arguments,
-    AuditLogQuery, AuditLogQueryAnswer, BlobId, Budget, Bytes, BytesBetween, Changes, ChangesArgs,
-    ClientMessage, CreationId, DeviceGet, DeviceGetAnswer, DeviceId, DeviceRenewCert,
-    DeviceRenewCertAnswer, DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, DomainGet,
-    DomainGetAnswer, DomainId, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery,
-    EmailQueryAnswer, EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer,
-    GetAnswerWithState, Given, Install, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery,
-    KeySet, KeySetAnswer, MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet, MailboxSetAnswer,
+    AccountGet, AccountGetAnswer, AccountId, AccountOffboard, AccountOffboardAnswer, AccountQuery,
+    AccountQueryAnswer, AccountSet, AccountSetAnswer, AdminDeviceRevoke, AdminDeviceRevokeAnswer,
+    AliasGet, AliasGetAnswer, AliasSet, AliasSetAnswer, AnyId, Arguments, AuditLogQuery,
+    AuditLogQueryAnswer, BlobId, Budget, Bytes, BytesBetween, Changes, ChangesArgs, ClientMessage,
+    CreationId, DeviceGet, DeviceGetAnswer, DeviceId, DeviceRenewCert, DeviceRenewCertAnswer,
+    DeviceRevoke, DeviceRevokeAnswer, DeviceSet, DeviceSetAnswer, DomainGet, DomainGetAnswer,
+    DomainId, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
+    EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer, GetAnswerWithState,
+    Given, Install, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet,
+    KeySetAnswer, MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet, MailboxSetAnswer,
     MethodError, Problem, PushGet, PushGetAnswer, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer,
     Request, Session, SetError, Singleton, State, StateChange, SubmissionGet, SubmissionGetAnswer,
     SubmissionId, SubmissionSet, SubmissionSetAnswer, ThreadGet, ThreadGetAnswer, True,
@@ -129,6 +130,10 @@ macro_rules! for_each_form {
         $function::<QuotaGet>($($argument),*);
         $function::<QuotaGetAnswer>($($argument),*);
         $function::<AccountGet>($($argument),*);
+        $function::<AccountOffboard>($($argument),*);
+        $function::<AccountOffboardAnswer>($($argument),*);
+        $function::<AdminDeviceRevoke>($($argument),*);
+        $function::<AdminDeviceRevokeAnswer>($($argument),*);
         $function::<AccountGetAnswer>($($argument),*);
         $function::<AccountQuery>($($argument),*);
         $function::<AccountQueryAnswer>($($argument),*);

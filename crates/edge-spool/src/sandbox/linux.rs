@@ -213,7 +213,7 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
-    // `lstat`, which aarch64 has not. glibc asks with it for `stat` too.
+    // `lstat`, which aarch64 has not. Needed by the build for this target.
     #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
     (libc::SYS_newfstatat, ANY),
     // `inkfold-spool` and `socket`. It makes no file, or one without a special bit, as with `chmod`.
@@ -258,7 +258,8 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
     // `socket`, `attempts` and `vault`: streams only, and of the protocol that each family has by itself, by the number
-    // 0 or, for TCP, which tokio's `TcpSocket` names, 6. Landlock's rule on ports does not hold for another, such as MPTCP.
+    // 0 or, for TCP, 6, which is needed by the build for this target. Landlock's rule on ports does not hold for another,
+    // such as MPTCP.
     (libc::SYS_socket, &[
         &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
         &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
@@ -278,7 +279,7 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     #[cfg(target_arch = "aarch64")]
     (libc::SYS_unlinkat, ANY),
     (libc::SYS_write, ANY),
-    // `vault`: TLS gathers its records into one write to the vault.
+    // `vault`: a write of several buffers. Needed by the build for this target.
     (libc::SYS_writev, ANY),
 ];
 

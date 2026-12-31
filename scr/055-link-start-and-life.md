@@ -505,7 +505,7 @@ From the measurement of card T15g3b (L-8). Section 5 stays as written above; the
 | At 1 Mbit/s the 256 KiB empty in 2.1 s | about 4.2 s, worked out | 524,288 × 8 / 1,000,000 bit/s = 4.19 s |
 | About 42 Mbit/s at 50 ms | about 84 Mbit/s, worked out | 524,288 × 8 / 0.05 s = 83.9 Mbit/s |
 
-The test measures what `write` took before it stopped, which counts the buffers of both ends. Measured in CI on Linux, both processors: 653,128 bytes. The sender's side alone is worked out as at most 589,824 (524,288 + 65,536) and was not measured. The test's bound of 2,097,152 is what is held. At 653,128 bytes in 90 s the rate is 0.058 Mbit/s, below 0.14, so `SILENT` 120 s stands (ruled by the CTO, 2026-12-30).
+The test measures what `write` took before it stopped, which counts the buffers of both ends. Measured in CI on Linux, both processors: 653,128 bytes. The sender's side alone is worked out as at most 589,824 (524,288 + 65,536) and was not measured. The test holds 1,048,576: 1,048,576 bytes in 90 s is 0.093 Mbit/s, below 0.14. At 653,128 bytes in 90 s the rate is 0.058 Mbit/s, below 0.14, so `SILENT` 120 s stands (ruled by the CTO, 2026-12-30).
 
 A host whose documented limit on a socket's send buffer is lower gives a lower bound. Nothing else of this request changes.
 

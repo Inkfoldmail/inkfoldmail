@@ -1106,9 +1106,10 @@ async fn the_send_buffer_has_its_limit() {
 /// stops a write, on the real connector's stream, after a bounded number of bytes.
 #[tokio::test]
 async fn a_write_to_a_vault_that_reads_nothing_stops() {
-    /// Measured: 742,762 on a development machine that is not Linux; on Linux CI prints it. A writer of 16 MiB
-    /// in between takes 16,777,216, a send buffer of 4 MiB over 4 MiB.
-    const BOUND: usize = 2 << 20;
+    /// Holds SCR-055's `SILENT`: 1,048,576 bytes in 90 s are 0.093 Mbit/s, below 0.14. Measured: 742,762 on a
+    /// development machine that is not Linux, 653,128 on Linux. A writer of 16 MiB in between takes 16,777,216, a
+    /// send buffer of 4 MiB over 4 MiB.
+    const BOUND: usize = 1 << 20;
     let dir = Dir::new();
     let _keyd = Keyd::start(&dir.daemon(), Answers::Signs);
     let (listener, port) = listen();

@@ -123,7 +123,7 @@ card's own branch and arrives here when that card merges.
 | [T15g4](../plan/tasks/T15.md) | its `main`: the start, the sandbox, the log, the service | none | none | card written, not released: waits for T15g3b (284, in review) and for the CTO's release; T27c2 is merged (214) |
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | merged (174) |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory | none | none | card written; released by the CTO when its pull request merges |
-| [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory | none | none | card written, not released: waits for T15g3b (284, in review) and who brings the registry of metrics; T15g4 only for a real start |
+| [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory | none | none | card written, not released: waits for T15j (merged, 286), T15g3b (284, in review) and who brings the registry of metrics; T15g4 only for a real start |
 | [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | waits for T15g3b (284, in review); T15g3a is merged (231) |
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | none | none | card released when pull request 274 merges |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | none | none | card released when pull request 274 merges: waits for T15l1 |

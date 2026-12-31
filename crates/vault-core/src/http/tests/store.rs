@@ -60,8 +60,8 @@ fn inv_11_one_file_opens_accounts() {
             "{name}"
         );
     }
-    // Each type that is made, by the file that makes it. `start.rs` makes the sweep's type once, at the start, and no
-    // type with which an account is opened or written (card T20d1a).
+    // Each type that is made, by the file that makes it. `start.rs` makes the sweep's type and the insert's once, at the
+    // start, and no type with which an account is opened or read (cards T20d1a and T20d2).
     let mut made = Vec::new();
     for file in files_with("made_by_vault_core") {
         let path = Path::new(env!("CARGO_MANIFEST_DIR"))
@@ -79,10 +79,20 @@ fn inv_11_one_file_opens_accounts() {
         [
             "methods.rs AuthContext",
             "start.rs SweepAccount",
+            "start.rs InsertDelivery",
             "upload_store.rs AuthContext"
         ]
     );
     assert!(!files_with("AccountDbPool").contains(&"start.rs".to_owned()));
+    // The link gets the insert's value, and never the store or the pool.
+    for name in ["AccountStore", "AccountDbPool", "PoolDatabases"] {
+        assert!(
+            !files_with(name)
+                .iter()
+                .any(|file| file.starts_with("edge_link")),
+            "{name}"
+        );
+    }
 }
 
 /// `UploadStore` takes a bare account id, so whoever can call it can write into any account.

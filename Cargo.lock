@@ -1101,6 +1101,7 @@ dependencies = [
  "inkfold-evp",
  "inkfold-mime-guard",
  "inkfold-obs",
+ "inkfold-pgp",
  "inkfold-smtp-codec",
  "inkfold-testkit",
  "landlock",
@@ -1111,6 +1112,7 @@ dependencies = [
  "seccompiler",
  "tokio",
  "tokio-rustls",
+ "zeroize",
 ]
 
 [[package]]
@@ -1120,6 +1122,7 @@ dependencies = [
  "inkfold-config",
  "inkfold-evp",
  "inkfold-obs",
+ "inkfold-signed",
  "inkfold-spool",
  "inkfold-testkit",
  "landlock",
@@ -1128,6 +1131,7 @@ dependencies = [
  "seccompiler",
  "tokio",
  "tokio-rustls",
+ "zeroize",
 ]
 
 [[package]]
@@ -4128,6 +4132,7 @@ dependencies = [
  "inkfold-authsvc",
  "inkfold-config",
  "inkfold-evp",
+ "inkfold-ingest",
  "inkfold-jmap",
  "inkfold-obs",
  "inkfold-store",
@@ -4138,6 +4143,7 @@ dependencies = [
  "rustls",
  "sha2 0.11.3",
  "tokio",
+ "tokio-rustls",
  "zeroize",
 ]
 

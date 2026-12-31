@@ -13,7 +13,7 @@ use crate::load::Error;
 #[cfg(test)]
 mod tests;
 
-/// What one file may use (INV-5). The numbers are SCR-033's.
+/// What one file may use (INV-5). The numbers are SCR-033's, but the items are SCR-004's, part b, K1.
 struct Budget {
     /// Each part of a key, each table header, each value and each element of an array.
     items: usize,
@@ -24,7 +24,7 @@ struct Budget {
 }
 
 const BUDGET: Budget = Budget {
-    items: 512,
+    items: 2_048,
     parts: 4,
     open: 4,
 };

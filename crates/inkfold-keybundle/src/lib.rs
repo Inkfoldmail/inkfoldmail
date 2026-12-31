@@ -17,6 +17,11 @@ mod tests;
 
 pub use format::{BUDGET, Keys, MekPub, Reader, WriteError, write};
 
+/// The furthest ahead that a bundle may expire: 90 days, a working value (SCR-004, part b, K7). [`check`] does not
+/// compare it. Each daemon does, after `check`, and takes a bundle for too far ahead if
+/// `expires.saturating_sub(now) > MOST_AHEAD`.
+pub const MOST_AHEAD: Duration = Duration::from_hours(90 * 24);
+
 /// An account's public identity key: an Ed25519 public key.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub struct AikPublic(pub [u8; 32]);
@@ -171,6 +176,12 @@ impl<K> ValidBundle<K> {
         self.0.version
     }
 
+    /// The signed expiry, since the Unix epoch. For the caller to compare with [`MOST_AHEAD`].
+    #[must_use]
+    pub fn expires(&self) -> Duration {
+        self.0.expires
+    }
+
     #[must_use]
     pub fn keys(&self) -> &K {
         &self.0.keys
@@ -199,16 +210,7 @@ pub fn check<'a, R: ReadBundle>(
 ) -> Result<ValidBundle<R::Keys<'a>>, Refusal> {
     let pinned = pinned.ok_or(Refusal::NoPin)?;
     let signed = signed.ok_or(Refusal::NoBundle)?;
-    if signed.len() > budget.bytes {
-        return Err(Refusal::OverBudget);
-    }
-    let contents = reader.read(&pinned.aik, signed, budget)?;
-    if contents.account != pinned.account {
-        return Err(Refusal::WrongAccount);
-    }
-    if contents.install != pinned.install {
-        return Err(Refusal::WrongInstall);
-    }
+    let contents = signed_for(reader, pinned, signed, budget)?;
     if pinned
         .highest_version
         .is_some_and(|highest| contents.version < highest)
@@ -219,4 +221,43 @@ pub fn check<'a, R: ReadBundle>(
         return Err(Refusal::Expired);
     }
     Ok(ValidBundle(contents))
+}
+
+/// The version of a bundle that the edge holds, although it may have expired. It compares neither the version with
+/// [`Pinned::highest_version`] nor the expiry, and takes no clock.
+///
+/// The number is a mark, so that no lower version replaces it. It is **never** leave to seal (INV-6): that comes from
+/// [`check`] only.
+///
+/// # Errors
+///
+/// [`Refusal::NotSigned`], [`Refusal::Malformed`], [`Refusal::OverBudget`], [`Refusal::WrongAccount`] or
+/// [`Refusal::WrongInstall`], as [`check`] would give it. To the caller each means that the held bundle is damaged.
+pub fn held_version<R: ReadBundle>(
+    reader: &R,
+    pinned: &Pinned,
+    signed: &[u8],
+    budget: &mut Budget,
+) -> Result<u64, Refusal> {
+    Ok(signed_for(reader, pinned, signed, budget)?.version)
+}
+
+/// Lines 1 to 13 of SCR-049: the budget, the reader with the pinned key, the account and the install.
+fn signed_for<'a, R: ReadBundle>(
+    reader: &R,
+    pinned: &Pinned,
+    signed: &'a [u8],
+    budget: &mut Budget,
+) -> Result<Contents<R::Keys<'a>>, Refusal> {
+    if signed.len() > budget.bytes {
+        return Err(Refusal::OverBudget);
+    }
+    let contents = reader.read(&pinned.aik, signed, budget)?;
+    if contents.account != pinned.account {
+        return Err(Refusal::WrongAccount);
+    }
+    if contents.install != pinned.install {
+        return Err(Refusal::WrongInstall);
+    }
+    Ok(contents)
 }

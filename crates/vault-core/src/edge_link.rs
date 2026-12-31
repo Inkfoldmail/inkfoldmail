@@ -332,6 +332,12 @@ pub async fn serve(socket: Socket, insert: InsertDelivery) {
         .await {}
 }
 
+// Once more, as `tests/main.rs` has it: the fixtures of the start are private to it.
+#[cfg(all(test, feature = "test-install"))]
+#[path = "start/fixtures.rs"]
+#[allow(dead_code, clippy::duplicate_mod)]
+mod fixtures;
+
 #[cfg(test)]
 mod tests {
     use std::sync::atomic::AtomicU64;
@@ -339,6 +345,56 @@ mod tests {
     use inkfold_ingest::Why;
 
     use super::*;
+
+    #[cfg(feature = "test-install")]
+    #[test]
+    fn a_failed_accept_is_followed_by_a_pause() {
+        use std::io::Write;
+        use std::net::TcpStream as Connected;
+        use std::os::fd::OwnedFd;
+
+        use rustls::crypto::aws_lc_rs::sign::any_eddsa_type;
+        use rustls::pki_types::{CertificateDer, PrivatePkcs8KeyDer};
+
+        use super::fixtures::{SEED, certificate, pkcs8, unhex};
+
+        let own = unhex(&certificate());
+        let key = any_eddsa_type(&PrivatePkcs8KeyDer::from(pkcs8(SEED))).unwrap();
+        let key = Arc::new(rustls::sign::CertifiedKey::new(
+            vec![CertificateDer::from(own.clone())],
+            key,
+        ));
+        // Another key in the same certificate, for the edge.
+        let mut edge = own.clone();
+        let public = edge.len() - 64 - 10 - 32;
+        edge[public] ^= 1;
+        let link = Link {
+            vault: ([127, 0, 0, 1], 0).into(),
+            vault_certificate: own,
+            edge_certificates: vec![edge],
+        };
+        // A connected socket in the place of the listener: every `accept` on it fails, once it has something to read.
+        let other = Bound::bind("127.0.0.1:0").unwrap();
+        let broken = Connected::connect(other.local_addr().unwrap()).unwrap();
+        other.accept().unwrap().0.write_all(b"x").unwrap();
+        broken.set_nonblocking(true).unwrap();
+
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        runtime.block_on(async {
+            let lines = Lines::new(|| Duration::ZERO);
+            let mut socket = Socket::bind(&link, key, Arc::clone(&lines)).unwrap();
+            socket.tcp = TcpListener::from_std(Bound::from(OwnedFd::from(broken))).unwrap();
+            let waited = tokio::time::timeout(PAUSE * 5 / 2, socket.accept()).await;
+            assert!(waited.is_err());
+            // The line of the first failure is out; the next one says how many came after it.
+            let seen = lines.seen.lock().unwrap();
+            let (_, more) = seen[&Kind::Accept];
+            assert!((1..=3).contains(&more), "{more}");
+        });
+    }
 
     #[test]
     fn what_the_vault_does_not_use_yet_is_counted() {

@@ -168,7 +168,8 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup, key: Key) {
             sweep,
             insert,
         } = opened;
-        // Step 8: only here, after every account is migrated, does the link listen.
+        // Step 8: only here, after every account is migrated, does the link listen. After a restore the order stays:
+        // migrate, close (card T30g, which goes into `Opening::open` after `system.db`), then listen.
         let socket = match Socket::bind(&setup.link, key, Lines::new(setup.clock)) {
             Ok(socket) => socket,
             Err(Unbound::Refused) => return Refusal::LinkRefused.log(),

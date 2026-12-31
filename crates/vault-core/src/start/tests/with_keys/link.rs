@@ -5,8 +5,8 @@ use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 
 use inkfold_evp::{
-    Budget as Frames, Deliver, DeliverPiece, EdgeToVault, Hello, LARGEST_FRAME, LARGEST_PIECE, Pin,
-    Uuid, VaultToEdge, edge_side,
+    Budget as Frames, Deliver, DeliverPiece, EdgeToVault, FRAME, HANDSHAKE, Hello, LARGEST_FRAME,
+    LARGEST_PIECE, Pin, SILENT, Uuid, VaultToEdge, edge_side,
 };
 use inkfold_store::{AuthContext, ItemType, MessageStore, Role};
 use inkfold_tenancy::system::{
@@ -19,6 +19,7 @@ use rustls::sign::CertifiedKey;
 use rustls::{ClientConnection, StreamOwned};
 
 use super::*;
+use crate::edge_link::{self, Lines, Socket};
 use crate::upkeep::tests::sweeping::{fill_disk, small_disk};
 
 /// The seed of the edge's key: disposable, and only here.
@@ -102,7 +103,10 @@ impl Edge {
 
     /// The next frame, or what there is instead within `wait`.
     fn hear(&mut self, wait: Duration) -> Said {
-        self.stream.sock.set_read_timeout(Some(wait)).unwrap();
+        // It can fail on a connection that the other side has closed.
+        if self.stream.sock.set_read_timeout(Some(wait)).is_err() {
+            return Said::Over;
+        }
         loop {
             let mut budget = Frames::new(LARGEST_FRAME);
             if let Some((frame, taken)) = VaultToEdge::read(&self.unread, &mut budget).unwrap() {
@@ -318,6 +322,100 @@ fn a_wrong_certificate_either_way_gets_no_link() {
     assert!(Edge::open(port, EDGE, &other).is_none());
     let mut edge = Edge::up(port);
     assert_eq!(edge.deliver(&Record::new(1, ACCOUNTS[0])), Said::Ack(1));
+}
+
+#[test]
+fn a_certificate_or_key_that_cannot_be_used_is_a_refusal() {
+    for spoiled in ["unreadable", "own", "none"] {
+        let home = Home::new();
+        let mut started = start(&home, &[(super::super::CERTS, spoiled)]);
+        assert_eq!(started.end(), Some(1), "{spoiled}: {}", started.log());
+        let line = "message=\"refusing to start: the certificates of the link cannot be used\"";
+        assert!(
+            last_line(&started).ends_with(line),
+            "{spoiled}: {}",
+            started.log()
+        );
+    }
+}
+
+/// What a test waits for, with the clock of the runtime paused.
+async fn closed_after(
+    edge: &mut tokio_rustls::client::TlsStream<tokio::net::TcpStream>,
+) -> Duration {
+    use tokio::io::AsyncReadExt as _;
+    let from = tokio::time::Instant::now();
+    let mut bytes = [0; 4096];
+    while edge.read(&mut bytes).await.is_ok_and(|read| read > 0) {}
+    from.elapsed()
+}
+
+#[track_caller]
+fn about(elapsed: Duration, deadline: Duration) {
+    let second = Duration::from_secs(1);
+    assert!(
+        elapsed > deadline - second && elapsed < deadline + second,
+        "{elapsed:?} for {deadline:?}"
+    );
+}
+
+/// The three deadlines that `edge_link` gives to `Links` (T17b4), with the clock of `tokio` paused. What was just
+/// written is given real time to arrive before the clock may move.
+#[test]
+fn each_deadline_of_the_link_is_that_of_inkfold_evp() {
+    use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+    use tokio::time::{pause, resume};
+
+    let home = Home::new();
+    let port = free_port();
+    let (store, _) = store(&home);
+    let insert = InsertDelivery::made_by_vault_core(store, || None);
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let arrive = || std::thread::sleep(Duration::from_millis(100));
+    runtime.block_on(async {
+        let link = Link {
+            vault: ([127, 0, 0, 1], port).into(),
+            ..link()
+        };
+        let lines = Lines::new(since_the_start);
+        let socket = Socket::bind(&link, Arc::new(own_key(SEED)), lines).unwrap();
+        tokio::spawn(edge_link::serve(socket, insert));
+        let connect = || tokio::net::TcpStream::connect(("127.0.0.1", port));
+
+        // A connection that says nothing.
+        let mut silent = connect().await.unwrap();
+        arrive();
+        pause();
+        let from = tokio::time::Instant::now();
+        assert_eq!(silent.read(&mut [0; 1]).await.unwrap_or(0), 0);
+        about(from.elapsed(), HANDSHAKE);
+
+        // A link that says nothing more, and one that stops in the middle of a frame.
+        let vault = Pin::of(&CertificateDer::from(unhex(&certificate()))).unwrap();
+        let config = edge_side(vault, Arc::new(own_key(EDGE))).unwrap();
+        let tls = tokio_rustls::TlsConnector::from(Arc::new(config));
+        let mut hello = Vec::new();
+        EdgeToVault::Hello(Hello { proto: 1 })
+            .write(&mut hello)
+            .unwrap();
+        for (sent, deadline) in [(0, SILENT), (3, FRAME)] {
+            resume();
+            let name = ServerName::try_from("vault").unwrap();
+            let mut edge = tls.connect(name, connect().await.unwrap()).await.unwrap();
+            edge.write_all(&hello).await.unwrap();
+            edge.flush().await.unwrap();
+            // The `Welcome`.
+            assert!(edge.read(&mut [0; 4096]).await.unwrap() > 0);
+            edge.write_all(&hello[..sent]).await.unwrap();
+            edge.flush().await.unwrap();
+            arrive();
+            pause();
+            about(closed_after(&mut edge).await, deadline);
+        }
+    });
 }
 
 #[test]

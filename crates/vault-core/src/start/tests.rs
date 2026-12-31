@@ -150,6 +150,9 @@ pub fn step(name: &str) {
         eprintln!("opening");
     }
     let is = |variable| env::var(variable).is_ok_and(|step| step == name);
+    if is(BUSY) {
+        hold_system_db();
+    }
     if is(AT) {
         #[cfg(target_os = "linux")]
         eprintln!("at-step-threads {}", threads());
@@ -178,6 +181,10 @@ const TWO_EDGES: &str = "T20D_TWO_EDGES";
 /// Set to have a source of bytes that has none.
 const NO_RANDOM: &str = "T20D_NO_RANDOM";
 
+/// The certificates of the edges, spoiled in one way.
+#[cfg(feature = "test-install")]
+const CERTS: &str = "T20D_CERTS";
+
 fn link() -> Link {
     let port = env::var(PORT).map_or(0, |port| port.parse().unwrap());
     // The vault refuses a pin of an edge that is its own.
@@ -188,11 +195,38 @@ fn link() -> Link {
     let edge_certificates = vec![edge];
     #[cfg(feature = "test-install")]
     let edge_certificates = with_keys::link::and_a_second(edge_certificates);
+    #[cfg(feature = "test-install")]
+    let edge_certificates = spoiled(edge_certificates);
     Link {
         vault: ([127, 0, 0, 1], port).into(),
         vault_certificate: unhex(&certificate()),
         edge_certificates,
     }
+}
+
+#[cfg(feature = "test-install")]
+fn spoiled(mut edges: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    match env::var(CERTS).as_deref() {
+        Ok("unreadable") => edges.push(b"no certificate".to_vec()),
+        Ok("own") => edges.push(unhex(&certificate())),
+        Ok("none") => edges.clear(),
+        _ => {}
+    }
+    edges
+}
+
+/// Set to a step, to have `system.db` busy from there on for longer than one try waits.
+const BUSY: &str = "T20D_BUSY";
+
+/// Longer than the 5 s that `SQLite` waits, shorter than two such waits.
+fn hold_system_db() {
+    let data = PathBuf::from(env::var_os(CHILD).unwrap()).join("data");
+    let holder = open_database(&fs::canonicalize(data.join("system.db")).unwrap()).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(6));
+        drop(holder);
+    });
 }
 
 fn wall() -> SystemTime {
@@ -244,15 +278,19 @@ fn source() -> Fill {
     // Each call other bytes, also after a kill: a blob is named by them.
     #[cfg(not(target_os = "linux"))]
     let real: Fill = |buffer| {
+        // Only the 16 bytes of a name have to differ. The reserve's 16 MiB are filled at once, or a sweep takes so long
+        // that the upkeep's watch says it does not return.
+        if buffer.len() != 16 {
+            buffer.fill(7);
+            return true;
+        }
         static CALLS: AtomicUsize = AtomicUsize::new(0);
         let now = SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .unwrap();
         let call = CALLS.fetch_add(1, SeqCst) as u128;
         let bytes = (now.as_nanos() << 20 | call).to_le_bytes();
-        for (to, from) in buffer.iter_mut().zip(bytes.iter().cycle()) {
-            *to = *from;
-        }
+        buffer.copy_from_slice(&bytes);
         true
     };
     if env::var_os(NO_RANDOM).is_some() {
@@ -479,6 +517,95 @@ mod with_keys {
     use inkfold_store::{AccountStore, CreateAccount, Created};
 
     pub mod link;
+
+    #[test]
+    fn a_busy_system_db_is_tried_again_at_each_of_the_two_waits() {
+        // In the upgrade, which has something to write; and in the `open` that follows it.
+        for (step, older) in [("upgrade", true), ("system", false)] {
+            let home = Home::new();
+            if older {
+                link::older(&home);
+            }
+            let mut started = start(&home, &[(BUSY, step)]);
+            serves(&home, &mut started);
+        }
+    }
+
+    /// Set to have the child say the line of one of the errors.
+    const SAY: &str = "T20D_SAY";
+
+    #[test]
+    fn each_error_of_step_7g_has_its_line() {
+        use inkfold_tenancy::Error;
+        use inkfold_tenancy::system::SystemError;
+
+        let id = AccountId([0xe5; 16]);
+        let account = "e5".repeat(16);
+        let named = |line| format!("{line}\" account=\"{account}\"");
+        let plain = |line| format!("{line}\"");
+        let errors = [
+            (
+                UpgradeError::Unreadable(id),
+                named("the database of an account cannot be read"),
+            ),
+            (
+                UpgradeError::BadCopy(Some(id)),
+                named("the copy of the database of an account failed its check"),
+            ),
+            (
+                UpgradeError::BadCopy(None),
+                plain("the copy of the system database failed its check"),
+            ),
+            (
+                UpgradeError::Rename(io::ErrorKind::Other),
+                plain("a set of copies cannot be renamed"),
+            ),
+            (
+                UpgradeError::System(SystemError::Database(Error::DatabaseNewer)),
+                plain("the database of an account is newer than this version"),
+            ),
+        ];
+        let home = Home::new();
+        if let Ok(say) = env::var(SAY) {
+            let (number, system) = say.split_once(' ').unwrap();
+            inkfold_obs::log_to_stderr(NAME).unwrap();
+            upgrade_refusal(
+                &errors[number.parse::<usize>().unwrap()].0,
+                Path::new(system),
+            )
+            .log();
+            // The log has a thread of its own.
+            thread::sleep(Duration::from_millis(500));
+            return;
+        }
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let test = format!("{module}::each_error_of_step_7g_has_its_line");
+        let system = home.path("data/system.db");
+        for (number, (_, line)) in errors.iter().enumerate() {
+            let child = Command::new(env::current_exe().unwrap())
+                .args([&test, "--exact", "--nocapture"])
+                .env(SAY, format!("{number} {}", system.display()))
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&child.stderr);
+            let expected = format!("message=\"refusing to start: {line}");
+            assert!(said.contains(&expected), "{expected}: {said}");
+        }
+    }
+
+    /// A test of the text, not of what happens: nothing runs between the bind and `serving` that could ask health, so a
+    /// vault that said `serving` first behaves the same until something is put there.
+    #[test]
+    fn health_says_serving_only_after_the_link_is_bound() {
+        let start = include_str!("../start.rs");
+        let at = |text| {
+            let mut found = start.match_indices(text).map(|(at, _)| at);
+            let first = found.next().unwrap();
+            assert_eq!(found.next(), None, "{text}");
+            first
+        };
+        assert!(at("Socket::bind(") < at("health.set(State::Serving)"));
+    }
 
     use super::*;
     use crate::databases::PoolDatabases;
@@ -787,7 +914,7 @@ mod with_keys {
     }
 
     #[test]
-    fn an_older_system_db_is_refused_and_not_migrated() {
+    fn an_unreadable_account_is_refused_and_nothing_is_migrated() {
         // Refused only when the upgrade cannot be made (card T20d2): here an account has no file.
         refused(UNREADABLE, 8192, &keys(), |home| {
             older_with_an_account_without_a_file(home);

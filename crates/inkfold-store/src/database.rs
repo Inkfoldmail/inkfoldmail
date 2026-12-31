@@ -185,8 +185,9 @@ pub struct AccountStore {
     data: PathBuf,
     databases: Box<dyn Databases>,
     blobs: FsBlobStore,
-    /// The accounts in which every row that can be seen is on the disk. A process starts with none: the one
-    /// before it may have died between the write and the sync of a commit (SCR-038, decision 5).
+    /// The accounts in which every row that can be seen is on the disk, and no destroyed message waits for a
+    /// checkpoint. A process starts with none: the one before it may have died between the write and the sync of a
+    /// commit (SCR-038, decision 5), or before that checkpoint.
     settled: Mutex<HashSet<AccountUuid>>,
     /// `None` outside the tests of this module.
     hook: Option<Hook>,

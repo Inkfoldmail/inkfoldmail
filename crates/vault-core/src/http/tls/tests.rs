@@ -187,6 +187,27 @@ fn certificate(pkcs8: &[u8], validity: [&str; 2]) -> Vec<u8> {
     )
 }
 
+/// The certificate of [`CLIENT_KEY`] as every test install has it, written out; `inkfold-testkit` holds the same
+/// bytes. Test key, never used elsewhere.
+const CLIENT_CERTIFICATE: &str = concat!(
+    "3081fb3081aea003020102020101300506032b6570300f310d300b06035504030c04746573743020170d323030",
+    "3130313030303030305a180f32303939303130313030303030305a300f310d300b06035504030c047465737430",
+    "59301306072a8648ce3d020106082a8648ce3d0301070342000437e766da2f6ae15595814adfe13a673d3945fd",
+    "3793c96462492526acbd0a5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8",
+    "300506032b65700341000000000000000000000000000000000000000000000000000000000000000000000000",
+    "0000000000000000000000000000000000000000000000000000000000",
+);
+
+#[test]
+fn the_certificate_of_these_tests_is_that_of_a_test_install() {
+    let made = certificate(CLIENT_KEY, VALID);
+    let hex = made
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<Vec<_>>();
+    assert_eq!(hex.concat(), CLIENT_CERTIFICATE);
+}
+
 // ---- The server: the accept loop of T20c1 over `Tls`, with nothing behind it that a `404` does not reach.
 
 struct Nothing;

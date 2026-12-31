@@ -771,6 +771,17 @@ mod tests {
         path
     }
 
+    /// The certificate of [`CLIENT_KEY`], whose `SubjectPublicKeyInfo` stands in it, written out; `vault-core`'s tests
+    /// hold the same bytes. Test key, never used elsewhere.
+    const CLIENT_CERTIFICATE: &str = concat!(
+        "3081fb3081aea003020102020101300506032b6570300f310d300b06035504030c04746573743020170d323030",
+        "3130313030303030305a180f32303939303130313030303030305a300f310d300b06035504030c047465737430",
+        "59301306072a8648ce3d020106082a8648ce3d0301070342000437e766da2f6ae15595814adfe13a673d3945fd",
+        "3793c96462492526acbd0a5778cd704a7f55f15c8627ca380e215fee158722533cc2b02deb40a0a9e9931f33c8",
+        "300506032b65700341000000000000000000000000000000000000000000000000000000000000000000000000",
+        "0000000000000000000000000000000000000000000000000000000000",
+    );
+
     #[test]
     fn the_listener_for_clients_is_tailnet_with_a_certificate_of_its_key_which_no_log_may_have() {
         let keys = DisposableKeys::random().unwrap();
@@ -782,6 +793,7 @@ mod tests {
         let verified = inkfold_config::load(&file, &owner, &id, &first).unwrap();
         assert_eq!(verified.access(), Ok(inkfold_config::Access::Tailnet));
         let shown = verified.client().unwrap().certificate.clone().unwrap();
+        assert_eq!(hex(&shown), CLIENT_CERTIFICATE);
         assert!(contains(&shown, &CLIENT_KEY[73..]));
         assert!(!contains(&shown, &CLIENT_KEY[36..68]));
         let planted = planted(&keys, id);

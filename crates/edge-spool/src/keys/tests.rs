@@ -67,6 +67,8 @@ pub(crate) struct Says {
     pub(crate) expires: u64,
     /// Makes other bytes of the same version.
     pub(crate) mark: u8,
+    /// The bytes of the certificate.
+    pub(crate) cert: usize,
 }
 
 pub(crate) fn says(member: Member, version: u64) -> Says {
@@ -77,6 +79,7 @@ pub(crate) fn says(member: Member, version: u64) -> Says {
         version,
         expires: LATER,
         mark: 0,
+        cert: 11,
     }
 }
 
@@ -88,10 +91,11 @@ pub(crate) fn bundle(says: Says) -> Vec<u8> {
 
 pub(crate) fn bundle_by(says: Says, key: &SigningKey) -> Vec<u8> {
     let (suite, mek) = (1_u16.to_be_bytes(), [7; 32]);
+    let cert = vec![0x63; says.cert];
     let by_hand = [
         Value::Id(&says.account),
         Value::U64(says.version),
-        Value::Bytes(b"certificate"),
+        Value::Bytes(&cert),
         Value::Structure(&[Value::Bytes(&suite), Value::Bytes(&mek)]),
         Value::Bytes(&[]),
         Value::Bytes(&[says.mark; 32]),
@@ -111,7 +115,7 @@ pub(crate) fn bundle_by(says: Says, key: &SigningKey) -> Vec<u8> {
         version: says.version,
         expires: Duration::from_secs(says.expires),
         keys: BundleKeys {
-            cert: b"certificate",
+            cert: &cert,
             mek_pub: MekPub {
                 suite: read.keys.mek_pub.suite,
                 key: &mek,
@@ -602,6 +606,26 @@ fn a_held_file_that_is_too_long_a_link_or_unreadable_refuses_every_version() {
     send(&folder.keys(FIXED), &bundle(says(ANN, 6)));
     assert_eq!(folder.told(), []);
     assert_eq!(folder.stored(ANN), Some(bundle(says(ANN, 6))));
+}
+
+/// A file that begins with a bundle of the largest size and goes on is not that bundle.
+#[test]
+fn the_largest_bundle_is_held_and_one_byte_behind_it_is_damage() {
+    let small = bundle(says(ANN, 7)).len();
+    let largest = bundle(Says {
+        cert: 11 + BUDGET.bytes - small,
+        ..says(ANN, 7)
+    });
+    assert_eq!(largest.len(), BUDGET.bytes);
+    let folder = Folder::new();
+    send(&folder.keys(FIXED), &largest);
+    assert_eq!(folder.stored(ANN), Some(largest.clone()));
+    send(&folder.keys(FIXED), &bundle(says(ANN, 8)));
+    assert_eq!(folder.told(), []);
+    let longer = [&largest[..], &[0]].concat();
+    fs::write(folder.file(ANN), &longer).unwrap();
+    refused_as_damaged(&folder, "the largest and one more");
+    assert_eq!(folder.stored(ANN), Some(longer));
 }
 
 #[test]

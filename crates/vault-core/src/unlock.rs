@@ -163,7 +163,7 @@ pub fn unlock_both(
     };
     let link_key =
         any_eddsa_type(&PrivatePkcs8KeyDer::from(*link_key)).map_err(|_| Locked::KeyRefused)?;
-    // Each copy has its final size and goes to the library.
+    // The copy has its final size and goes to the library.
     let copy = || PrivateKeyDer::from(PrivatePkcs8KeyDer::from(client_item.to_vec()));
     let client = p256(copy()).ok_or(Locked::KeyRefused)?;
     let certified = vec![link.vault_certificate.clone().into()];

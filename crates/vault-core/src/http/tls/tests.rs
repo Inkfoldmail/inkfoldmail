@@ -535,9 +535,11 @@ fn the_group_is_the_hybrid_one() {
 
 #[test]
 fn a_silent_peer_holds_up_nobody() {
+    // Long enough that the third client is answered and the fourth turned away inside it on a loaded machine.
+    const READ: Duration = Duration::from_secs(4);
     on_loopback(async {
         let limits = Limits {
-            read: Duration::from_millis(500),
+            read: READ,
             connections: 3,
             ..Limits::START
         };
@@ -562,7 +564,7 @@ fn a_silent_peer_holds_up_nobody() {
         }
         let took = since.elapsed();
         assert!(
-            took >= Duration::from_millis(400) && took < Duration::from_secs(5),
+            took >= READ - Duration::from_millis(100) && took < 3 * READ,
             "{took:?}"
         );
         vault.failures(2).await;

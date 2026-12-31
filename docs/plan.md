@@ -89,7 +89,7 @@ card's own branch and arrives here when that card merges.
 | [T13c](../plan/tasks/T13.md) | the edge seal signature and the submission key | none | none | split into T13c1, T13c2, T13c3 and T13g; nothing is left in it |
 | [T13c1](../plan/tasks/T13.md) | the edge seal signature | `277-t13c1` | 206 | merged (206) |
 | [T13c2](../plan/tasks/T13.md) | the seal key's way in, in a test install | none | none | card written, not released; its sentences for SCR-074 are ruled and not in that request yet |
-| [T13c3](../plan/tasks/T13.md) | `edge-smtpd` asks `edge-keyd` for a seal | none | none | card written; released by the CTO (condition met on 2026-12-30): pull request 263, which carried the card, is merged; no pull request yet |
+| [T13c3](../plan/tasks/T13.md) | `edge-smtpd` asks `edge-keyd` for a seal | `444-t13c3-ask-for-a-seal` | 314 | merged (314) |
 | [T13d1](../plan/tasks/T13.md) | the keys of a test install, on standard input | `322-t13d1` | 229 | merged (229); a configuration with `edge.seal_keys` cannot start before T13c2 |
 | [T13d2a](../plan/tasks/T13.md) | `edge-keyd` makes the DKIM keys, and the link's key with its certificate | none | none | card written, not released; T15b1, which its test in `inkfold-evp` waited for, is merged (129) |
 | [T13d2b](../plan/tasks/T13.md) | the sealed key file of `edge-keyd` | none | none | not released; waits for the request on the key file (owed, with the cryptographer) and the CEO (H15, H39) |
@@ -287,7 +287,7 @@ card's own branch and arrives here when that card merges.
 | [T40f](../plan/tasks/T40.md) | the relay's Windows adapter (outline) | none | none | waits for the CEO |
 | [T40g](../plan/tasks/T40.md) | the relay's process (outline) | none | none | waits for T40c, T28 and G5 |
 | [T44a](../plan/tasks/T44.md) | `doctor`, the DNS checks | `58-t44a-doctor` | 30 | merged (30) |
-| [T44c1](../plan/tasks/T44.md) | the web address and the CAA records in DNS | `432-t44c1` | 309 | released by the CTO on 2026-12-30; built, in review (pull request 309) |
+| [T44c1](../plan/tasks/T44.md) | the web address and the CAA records in DNS | `432-t44c1` | 309 | merged (309) |
 | [T44c2](../plan/tasks/T44.md) | the web certificate and port 443 (outline) | none | none | waits for T48a2 |
 | [T44c3](../plan/tasks/T44.md) | the DKIM records against the edge's keys (outline) | none | none | T13e, which it waited for, is merged (89); waits for T13d2a, which makes the keys |
 | [T44c4](../plan/tasks/T44.md) | MTA-STS, TLS-RPT and TLSA (outline) | none | none | waits for T48b; after the first install |

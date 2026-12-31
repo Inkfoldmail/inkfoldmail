@@ -24,7 +24,9 @@ CREATE TABLE ingest_dedupe(delivery_id BLOB PRIMARY KEY, at INTEGER NOT NULL) WI
 CREATE TABLE keyset(id INTEGER PRIMARY KEY CHECK(id=1), key_bundle BLOB, signed_device_list BLOB NOT NULL, wrapped_arks BLOB NOT NULL CHECK(length(wrapped_arks)=213), wrapped_openpgp BLOB NOT NULL, wrapped_mek BLOB NOT NULL CHECK(length(wrapped_mek)=126), wrapped_thread_hmac BLOB NOT NULL CHECK(length(wrapped_thread_hmac)=132), wrapped_aik BLOB NOT NULL CHECK(length(wrapped_aik)=124), enrolment_binding BLOB NOT NULL CHECK(length(enrolment_binding)=244));
 -- SCR-081 2: CHANGED LINE. B5.5 also has revoked INTEGER NOT NULL DEFAULT 0, and no CHECK. Only system.db says whether a device is revoked.
 -- SCR-038 1: device.created: whole seconds since 1970-01-01 00:00 UTC.
-CREATE TABLE device(id BLOB PRIMARY KEY CHECK(length(id)=16), pubkey BLOB NOT NULL CHECK(length(pubkey)=32), push_pub BLOB, cert_der BLOB, name_enc BLOB, push_handle_enc BLOB, created INTEGER NOT NULL);
+CREATE TABLE device(id BLOB PRIMARY KEY CHECK(length(id)=16), pubkey BLOB NOT NULL CHECK(length(pubkey)=32), push_pub BLOB, cert_der BLOB, name_enc BLOB, created INTEGER NOT NULL);
+-- SCR-077 4: CHANGED LINE above and NEW TABLE. B5.5 has device.push_handle_enc; this table replaces it. form 0 is the plain 32 bytes, and no other form has a meaning yet. Not encrypted at rest until O-31 is answered. created: whole seconds since 1970-01-01 00:00 UTC.
+CREATE TABLE push_handle(device_id BLOB PRIMARY KEY CHECK(length(device_id)=16), form INTEGER NOT NULL CHECK(form BETWEEN 0 AND 255), handle BLOB NOT NULL, created INTEGER NOT NULL) WITHOUT ROWID;
 -- SCR-081 3: CHANGED LINE. B5.5 has enc_label without NOT NULL. A label of null has no row.
 CREATE TABLE alias_meta(hmac_addr BLOB PRIMARY KEY, enc_label BLOB NOT NULL) WITHOUT ROWID;
 CREATE TABLE upload(blob_id BLOB PRIMARY KEY, size INTEGER NOT NULL, expires INTEGER NOT NULL);

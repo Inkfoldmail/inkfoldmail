@@ -270,6 +270,9 @@ jobs:
             sudo /tmp/edge-spool-tests --ignored --exact "socket::tests::$test" | tee root.txt
             grep --quiet "^test socket::tests::$test \.\.\. ok\$" root.txt
           done
+          test=keys::tests::a_folder_of_the_keys_that_really_has_another_owner_or_group_is_no_start
+          sudo /tmp/edge-spool-tests --ignored --exact "$test" | tee root.txt
+          grep --quiet "^test $test \.\.\. ok\$" root.txt
           test=vault::tests::the_daemon_with_a_real_other_uid_gets_no_byte
           sudo /tmp/edge-spool-tests --ignored --exact "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
@@ -286,7 +289,7 @@ jobs:
           /tmp/edge-spool-one-thread | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-spool-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 26 passed; 0 failed; 2 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 27 passed; 0 failed; 2 ignored;' sandbox.txt
           mkdir /tmp/small-disk
           sudo mount -t tmpfs -o "size=2m,uid=$(id --user),gid=$(id --group)" tmpfs /tmp/small-disk
           test=sandbox_tests::work::a_full_disk_refuses_mail_and_the_service_goes_on

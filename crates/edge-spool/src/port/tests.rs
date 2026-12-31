@@ -8,6 +8,7 @@ mod bytes;
 mod directory;
 mod early;
 mod errors;
+mod keys;
 mod listing;
 mod losing;
 mod stops;
@@ -279,6 +280,11 @@ impl Edge {
     }
 
     /// Runs `work` beside this, as the process does.
+    fn sealing_to(mut self, keys: Arc<crate::keys::Keys>) -> Self {
+        self.port = self.port.with_keys(keys);
+        self
+    }
+
     async fn beside_work<T>(&self, run: impl Future<Output = T>) -> T {
         let mut work = std::pin::pin!(self.port.work());
         let mut ended = false;

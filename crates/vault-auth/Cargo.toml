@@ -7,6 +7,9 @@ publish.workspace = true
 [features]
 # For a test install only, never for a release: the login secret comes on standard input (SCR-074, part 2).
 test-install = ["inkfold-config/test-install"]
+# Builds the test `one_thread`. `gates` turns it on with `--all-features`. Without it `cargo test --no-run` gives one test
+# program, which the start step of `ci.yml` relies on.
+one-thread-test = []
 
 [dependencies]
 inkfold-authsvc = { path = "../inkfold-authsvc" }
@@ -32,6 +35,7 @@ seccompiler = { version = "0.5.0", default-features = false }
 name = "one_thread"
 path = "src/one_thread.rs"
 harness = false
+required-features = ["one-thread-test"]
 
 [dev-dependencies]
 # The client's side of a login, at the versions and features of `inkfold-authsvc`.

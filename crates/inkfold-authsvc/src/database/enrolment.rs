@@ -5,7 +5,7 @@ use inkfold_wire::{AccountId, DeviceId};
 use rusqlite::{Connection, OptionalExtension, ToSql, params};
 use subtle::ConstantTimeEq;
 
-use super::{AuthDb, DeviceKey, Error, Write, device_key, record, sql};
+use super::{AuthDb, DeviceKey, Error, Write, device_key, sql, stored_record};
 use crate::login::Record;
 
 /// The answer to an enrolment.
@@ -61,7 +61,8 @@ impl AuthDb {
     ) -> Result<Enrolled, Error> {
         let account = key.account;
         let write = self.begin()?;
-        if let Some(stored) = record(&write.transaction, account)? {
+        // A closed record is a row too: the answer for it is `AlreadyStored`, not a failed insert.
+        if let Some(stored) = stored_record(&write.transaction, account)? {
             let same_record: bool = stored.ct_eq(new.as_bytes().as_slice()).into();
             let same_device = device_key(&write.transaction, device)?.as_ref() == Some(key);
             let same_recovery = find(&write.transaction, sql::FIND_RECOVERY, recovery)?

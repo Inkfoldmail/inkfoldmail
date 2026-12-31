@@ -129,14 +129,14 @@ fn the_examples_of_the_administration() {
     assert_example!(
         AuditEntry,
         AMPLE,
-        177,
-        r#"{"seq":1,"at":1798502400,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"inviteMade","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":"member","quotaBytes":null}"#
+        191,
+        r#"{"seq":1,"at":1798502400,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"inviteMade","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":"member","quotaBytes":null,"domain":null}"#
     );
     assert_example!(
         AuditEntry,
         AMPLE,
-        178,
-        r#"{"seq":2,"at":1798502460,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"inviteWithdrawn","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null}"#
+        192,
+        r#"{"seq":2,"at":1798502460,"actor":"00010203-0405-0607-0809-0a0b0c0d0e0f","action":"inviteWithdrawn","account":"10111213-1415-1617-1819-1a1b1c1d1e1f","role":null,"quotaBytes":null,"domain":null}"#
     );
 }
 

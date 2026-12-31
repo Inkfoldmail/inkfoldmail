@@ -16,7 +16,7 @@ use tokio::runtime::Builder;
 use tokio::time::sleep;
 
 use crate::databases::PoolDatabases;
-use crate::health::{Health, State};
+use crate::health::{Health, State, Trouble};
 use crate::reserve;
 use crate::upkeep::{Round, Sweeper, sweeps};
 
@@ -27,6 +27,8 @@ const TICK: Duration = Duration::from_millis(10);
 #[derive(Default)]
 pub struct Seam {
     pub fails: AtomicBool,
+    /// The one account whose calls fail, while the others' go on.
+    fails_for: Mutex<Option<AccountUuid>>,
     /// Holds each writer back while it is locked by the test.
     held: Mutex<()>,
     writers: AtomicUsize,
@@ -37,9 +39,15 @@ pub struct Seam {
 #[derive(Clone)]
 pub struct Wrapped(PoolDatabases, Arc<Seam>);
 
+impl Wrapped {
+    fn fails(&self, a: AccountUuid) -> bool {
+        self.1.fails.load(SeqCst) || *self.1.fails_for.lock().unwrap() == Some(a)
+    }
+}
+
 impl Databases for Wrapped {
     fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        if self.1.fails.load(SeqCst) {
+        if self.fails(a) {
             return Err(LeaseError::Failed);
         }
         drop(self.1.held.lock().unwrap());
@@ -53,7 +61,7 @@ impl Databases for Wrapped {
     }
 
     fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
-        if self.1.fails.load(SeqCst) {
+        if self.fails(a) {
             return Err(LeaseError::Failed);
         }
         self.0.reader(a)
@@ -409,6 +417,135 @@ fn a_reserve_that_cannot_be_written_is_degraded() {
         tokio::spawn(sweeps(sweeper, DAY, Duration::from_secs(20), health));
         until("degraded", || seen.state() == State::Degraded).await;
     });
+}
+
+#[test]
+fn an_account_that_fails_does_not_stop_the_others() {
+    let vault = Vault::new();
+    let second = vault.leftover(ACCOUNTS[1], 0x11, false, TWO_HOURS);
+    *vault.seam.fails_for.lock().unwrap() = Some(ACCOUNTS[0]);
+    vault.sweeper(zero).run();
+    assert!(!second.exists());
+}
+
+#[test]
+fn degraded_for_the_reserve_ends_when_it_is_written_again() {
+    static NOW: AtomicU64 = AtomicU64::new(0);
+    static WRITES: AtomicBool = AtomicBool::new(false);
+    fn clock() -> Duration {
+        Duration::from_secs(NOW.load(SeqCst))
+    }
+    let vault = Vault::new();
+    let mut sweeper = vault.sweeper(clock);
+    sweeper.random = |buffer| {
+        buffer.fill(7);
+        WRITES.load(SeqCst)
+    };
+    let health = Arc::new(Health::new());
+    health.set(State::Serving);
+    let seen = Arc::clone(&health);
+    runtime().block_on(async {
+        tokio::spawn(sweeps(sweeper, DAY, Duration::from_secs(20), health));
+        until("degraded", || seen.state() == State::Degraded).await;
+        WRITES.store(true, SeqCst);
+        until("serving again", || {
+            NOW.fetch_add(DAY.as_secs(), SeqCst);
+            seen.state() == State::Serving
+        })
+        .await;
+    });
+}
+
+/// The idle call returns every minute, and that must not clear a missing reserve.
+#[test]
+fn a_reason_that_ends_leaves_the_others() {
+    let health = Health::new();
+    health.set(State::Serving);
+    health.trouble(Trouble::Reserve, true);
+    health.trouble(Trouble::Idle, true);
+    health.trouble(Trouble::Idle, false);
+    assert_eq!(health.state(), State::Degraded);
+    health.trouble(Trouble::Reserve, false);
+    assert_eq!(health.state(), State::Serving);
+}
+
+/// Set for the process that the test below reads.
+const LINES: &str = "T20D_LINES";
+
+/// Not a test of its own: rounds that write each line of the sweep and of the reserve but the one of the start.
+#[test]
+fn the_rounds_whose_lines_a_test_reads() {
+    let Some(data) = std::env::var_os(LINES) else {
+        return;
+    };
+    inkfold_obs::log_to_stderr("vault-core").unwrap();
+    let vault = Vault::below(Path::new(&data));
+    let mut sweeper = vault.sweeper(zero);
+    sweeper.free = |_| Some(0);
+    assert!(sweeper.run());
+    vault.seam.fails.store(true, SeqCst);
+    assert!(sweeper.run());
+    fs::remove_file(vault.data.join("reserve")).unwrap();
+    sweeper.accounts = Box::new(|| None);
+    sweeper.random = |_| false;
+    assert!(!sweeper.run());
+    assert!(inkfold_obs::log_written_within(Duration::from_secs(10)));
+}
+
+/// INV-7: each line whole but for its time, so that none holds anything but its words and its counts.
+#[test]
+fn each_line_of_the_sweep_and_the_reserve_holds_its_words_and_counts_only() {
+    let vault = Vault::new();
+    let output = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "upkeep::tests::sweeping::the_rounds_whose_lines_a_test_reads",
+            "--exact",
+            "--nocapture",
+        ])
+        .env(LINES, &vault.data)
+        .output()
+        .unwrap();
+    let log = String::from_utf8(output.stderr).unwrap();
+    assert!(output.status.success(), "{log}");
+    let lines: Vec<_> = log
+        .lines()
+        .map(|line| line.split_once(' ').unwrap().1)
+        .collect();
+    let line = |level: &str, rest: &str| {
+        format!("level=\"{level}\" program=\"vault-core\" message={rest}")
+    };
+    let ended = |done: u8| {
+        let counts = format!("done=\"{done}\" deleted=\"0\" strange=\"0\" busy=\"0\"");
+        line(
+            "INFO",
+            &format!("\"a sweep of all accounts has ended\" {counts}"),
+        )
+    };
+    let not_swept = line(
+        "WARN",
+        "\"accounts were not swept or are damaged\" damaged=\"0\" lost=\"0\" wrong_charge=\"0\" \
+         not_migrated=\"0\" failed=\"2\"",
+    );
+    let expected = [
+        ended(2),
+        ended(0),
+        not_swept.clone(),
+        line(
+            "WARN",
+            "\"the disk is full: the reserve is given up for a sweep\"",
+        ),
+        ended(0),
+        not_swept,
+        line(
+            "WARN",
+            "\"the accounts cannot be listed, so none was swept\"",
+        ),
+        line(
+            "WARN",
+            "\"the reserve cannot be written, or its name is no plain file\"",
+        ),
+    ];
+    assert_eq!(lines, expected, "{log}");
 }
 
 /// Set for the process that the test below starts and kills.

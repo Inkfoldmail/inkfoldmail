@@ -33,12 +33,18 @@ const CHILD: &str = "T20D_CHILD";
 const AT: &str = "T20D_AT";
 /// The step at which it panics.
 const PANIC: &str = "T20D_PANIC";
+/// Set to have a line each time the databases are opened.
+const COUNT: &str = "T20D_COUNT";
 /// The group that the socket's directory must have, if not the one that it has.
 const GROUP: &str = "T20D_GROUP";
 /// The two accounts of a start.
 const ACCOUNTS: [u8; 2] = [0xa1, 0xb2];
 
 pub fn step(name: &str) {
+    // So that a test can count how often the databases are opened.
+    if name == "system" && env::var_os(COUNT).is_some() {
+        eprintln!("opening");
+    }
     let is = |variable| env::var(variable).is_ok_and(|step| step == name);
     if is(AT) {
         #[cfg(target_os = "linux")]
@@ -967,17 +973,64 @@ mod with_keys {
         fill_disk(disk, 0);
         let mut started = start(&home, &[]);
         serves(&home, &mut started);
-        let line = "message=\"the disk is full: the reserve is given up to open the databases\"";
-        assert_eq!(started.log().matches(line).count(), 1, "{}", started.log());
+        assert_eq!(given_up(&started), [GIVEN_UP]);
         drop(started);
         // Without a reserve, and with the files of the open database gone as a clean stop takes them.
-        for name in ["system.db-wal", "system.db-shm", "reserve"] {
-            fs::remove_file(disk.join(name)).ok();
-        }
+        let settle = || {
+            for name in ["system.db-wal", "system.db-shm"] {
+                fs::remove_file(disk.join(name)).ok();
+            }
+        };
+        settle();
+        fs::remove_file(disk.join("reserve")).ok();
         fill_disk(disk, 0);
         let mut refused = start(&home, &[]);
         assert_eq!(refused.end(), Some(1), "{}", refused.log());
         assert!(last_line(&refused).contains("refusing to start: "));
+        drop(refused);
+        // A failure that stays: the steps run once more, and once only.
+        fs::remove_file(disk.join("filler")).unwrap();
+        settle();
+        home.sql("DELETE FROM migration WHERE version = (SELECT max(version) FROM migration)");
+        settle();
+        assert!(reserve::keep(disk, source()));
+        fill_disk(disk, 0);
+        let mut older = start(&home, &[(COUNT, "1")]);
+        assert_eq!(older.end(), Some(1), "{}", older.log());
+        assert!(last_line(&older).contains("a database is older than this version"));
+        assert_eq!(older.log().lines().filter(|l| *l == "opening").count(), 2);
+        assert_eq!(given_up(&older), [GIVEN_UP]);
+        drop(older);
+        // A missing database is not the disk's doing: the reserve stays.
+        fs::remove_file(disk.join("filler")).unwrap();
+        settle();
+        fs::remove_file(disk.join("system.db")).unwrap();
+        assert!(reserve::keep(disk, source()));
+        fill_disk(disk, 0);
+        let mut missing = start(&home, &[(COUNT, "1")]);
+        assert_eq!(missing.end(), Some(1), "{}", missing.log());
+        assert!(last_line(&missing).contains("the system database is missing"));
+        assert_eq!(missing.log().lines().filter(|l| *l == "opening").count(), 1);
+        assert!(given_up(&missing).is_empty());
+        assert_eq!(
+            fs::metadata(disk.join("reserve")).unwrap().len(),
+            reserve::LEN
+        );
+    }
+
+    /// The line of a start that gives the reserve up, whole but for its time (INV-7).
+    const GIVEN_UP: &str = "level=\"WARN\" program=\"vault-core\" \
+                            message=\"the disk is full: the reserve is given up to open the databases\"";
+
+    fn given_up(started: &Started) -> Vec<String> {
+        let log = started.log();
+        let lines = log
+            .lines()
+            .filter(|line| line.contains("the disk is full: "));
+        let lines = lines.filter(|line| line.contains("to open the databases"));
+        lines
+            .map(|line| line.split_once(' ').unwrap().1.to_owned())
+            .collect()
     }
 
     /// Room for the databases and none for the reserve: `degraded`, and the process lives.

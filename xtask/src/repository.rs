@@ -265,6 +265,25 @@ fn wrongly_with_random(packages: &[Package]) -> Vec<&str> {
     names.filter(|name| *name != "vault-core").collect()
 }
 
+/// Whether a source names the module, also inside a group: `use rustix::{process, rand as _};`.
+fn names_random(text: &str) -> bool {
+    let grouped = text.split(concat!("rustix::", "{")).skip(1).any(|rest| {
+        let mut depth = 1;
+        let end = rest.find(|c| {
+            depth += match c {
+                '{' => 1,
+                '}' => -1,
+                _ => 0,
+            };
+            depth == 0
+        });
+        rest[..end.unwrap_or(rest.len())]
+            .split(|c: char| !c.is_alphanumeric() && c != '_')
+            .any(|word| word == "rand")
+    });
+    grouped || text.contains(concat!("rustix::", "rand"))
+}
+
 /// `check-layers` sees no features, and cargo builds one `rustix` with every feature that any crate asks for
 /// (SCR-110, decision 2).
 #[test]
@@ -287,10 +306,19 @@ fn only_vault_core_has_the_source_of_random_bytes() {
     assert_eq!(wrongly_with_random(&[fine]), [""; 0]);
     assert_eq!(wrongly_with_random(&packages()), [""; 0]);
     // The one file that draws them.
-    let name = concat!("rustix::", "rand");
+    for text in [
+        "use rustix::rand::getrandom;",
+        "use rustix::{process, rand as _};",
+        "use rustix::{\n    fs::{self, File},\n    rand::getrandom,\n};",
+    ] {
+        assert!(names_random(text), "{text}");
+    }
+    assert!(!names_random(
+        "use rustix::{process, fs::{random}}; let rand = 1;"
+    ));
     let naming = sources().into_iter();
     let naming: Vec<_> = naming
-        .filter(|(_, text)| text.contains(name))
+        .filter(|(_, text)| names_random(text))
         .map(|(path, _)| path)
         .collect();
     assert_eq!(naming, ["crates/vault-core/src/reserve.rs"]);

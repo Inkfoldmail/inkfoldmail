@@ -247,11 +247,13 @@ dev-allow vault-core proptest
 # Card T19b3, for its tests, granted with the line above: the pool of the account databases.
 dev-allow vault-core inkfold-tenancy
 # Card T20d1a: the start of the process; rustls for the two checks of the link's key (SCR-074, part 2, rule 7).
-allow vault-core inkfold-config inkfold-tenancy rustix rustls
+allow vault-core inkfold-config inkfold-tenancy rustix rustls tokio-rustls
 # Card T22d4a (D4-1, ruled 2026-12-30): the client of vault-auth. Only its two ends name the frames.
 allow vault-core inkfold-authsvc inkfold-evp
 names inkfold-evp CoreToAuth vault-auth vault-core
 names inkfold-evp AuthToCore vault-auth vault-core
+# Card T20d2: the link from the edge. inkfold-evp is allowed above; here for its pins, its times and `AuditHead`.
+allow vault-core inkfold-ingest
 
 # Not in B4: the two crates task card T01 allows here.
 allow xtask serde serde_json
@@ -276,6 +278,8 @@ allow edge-spool tokio-rustls
 allow edge-spool landlock seccompiler libc
 # Card T15g4: its `main` reads the signed configuration of its host.
 allow edge-spool inkfold-config
+# Card T15k: the Directory (SCR-088); zeroize, because its buffers hold `dir_key`.
+allow edge-spool inkfold-signed zeroize
 # Not in B4: dev-dependencies of task card T10.
 dev-allow inkfold-authcheck proptest serde_json
 # Not in B4: a dev-dependency of task card T11.
@@ -306,3 +310,7 @@ allow edge-out inkfold-smtp-codec tokio
 allow edge-out inkfold-mta
 # Card T12c2a: STARTTLS on port 25.
 allow edge-smtpd rustls tokio-rustls
+# Card T12c4b (SCR-107): a message is encrypted while it arrives.
+allow edge-smtpd inkfold-pgp
+# Card T12c4b: the reader of staging appends to a `Zeroizing` buffer.
+allow edge-smtpd zeroize

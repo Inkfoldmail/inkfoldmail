@@ -8,7 +8,7 @@ use std::os::unix::fs::{FileTypeExt, PermissionsExt};
 use std::os::unix::net::UnixListener as Bound;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU8, Ordering::SeqCst};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering::SeqCst};
 use std::time::Duration;
 
 use hyper::body::Incoming;
@@ -33,10 +33,12 @@ const PAUSE: Duration = Duration::from_secs(1);
 /// The name of the socket in its directory (SCR-059, S1).
 pub const SOCKET: &str = "socket";
 
-/// How the process is. `migrating` comes with card T20d2.
+/// How the process is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum State {
     Starting,
+    /// With the progress (card T20d2).
+    Migrating,
     Serving,
     Degraded,
 }
@@ -55,6 +57,8 @@ pub enum Trouble {
 pub struct Health {
     state: AtomicU8,
     troubles: AtomicU8,
+    /// The databases migrated in the high half, and all that are to be in the low one.
+    progress: AtomicU64,
 }
 
 impl Health {
@@ -62,11 +66,19 @@ impl Health {
         Self {
             state: AtomicU8::new(State::Starting as u8),
             troubles: AtomicU8::new(0),
+            progress: AtomicU64::new(0),
         }
     }
 
     pub fn set(&self, state: State) {
         self.state.store(state as u8, SeqCst);
+    }
+
+    /// `done` of `all` databases are migrated.
+    pub fn migrating(&self, done: u32, all: u32) {
+        let progress = u64::from(done) << 32 | u64::from(all);
+        self.progress.store(progress, SeqCst);
+        self.set(State::Migrating);
     }
 
     pub fn trouble(&self, cause: Trouble, on: bool) {
@@ -79,7 +91,9 @@ impl Health {
 
     pub fn state(&self) -> State {
         let state = self.state.load(SeqCst);
-        if state != State::Serving as u8 && state != State::Degraded as u8 {
+        if state == State::Migrating as u8 {
+            State::Migrating
+        } else if state != State::Serving as u8 && state != State::Degraded as u8 {
             State::Starting
         } else if state == State::Degraded as u8 || self.troubles.load(SeqCst) != 0 {
             State::Degraded
@@ -88,11 +102,18 @@ impl Health {
         }
     }
 
-    fn answer(&self) -> (StatusCode, &'static str) {
+    fn answer(&self) -> (StatusCode, String) {
+        let not_yet = StatusCode::SERVICE_UNAVAILABLE;
         match self.state() {
-            State::Serving => (StatusCode::OK, r#"{"state":"serving"}"#),
-            State::Degraded => (StatusCode::OK, r#"{"state":"degraded"}"#),
-            State::Starting => (StatusCode::SERVICE_UNAVAILABLE, r#"{"state":"starting"}"#),
+            State::Serving => (StatusCode::OK, r#"{"state":"serving"}"#.into()),
+            State::Degraded => (StatusCode::OK, r#"{"state":"degraded"}"#.into()),
+            State::Starting => (not_yet, r#"{"state":"starting"}"#.into()),
+            State::Migrating => {
+                let progress = self.progress.load(SeqCst);
+                let (done, all) = (progress >> 32, progress & u64::from(u32::MAX));
+                let body = format!(r#"{{"state":"migrating","done":{done},"all":{all}}}"#);
+                (not_yet, body)
+            }
         }
     }
 }
@@ -150,11 +171,12 @@ fn respond(health: &Health, request: &Request<Incoming>) -> Response<String> {
     let (status, body) = if request.method() == Method::GET && request.uri().path() == "/healthz" {
         health.answer()
     } else {
-        (StatusCode::NOT_FOUND, "")
+        (StatusCode::NOT_FOUND, String::new())
     };
-    let mut response = Response::new(body.to_owned());
+    let json = !body.is_empty();
+    let mut response = Response::new(body);
     *response.status_mut() = status;
-    if !body.is_empty() {
+    if json {
         let json = HeaderValue::from_static("application/json");
         response.headers_mut().insert(CONTENT_TYPE, json);
     }

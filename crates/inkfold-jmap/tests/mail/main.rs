@@ -1,4 +1,4 @@
-//! The member's calls that read mail (card T19a1), as whole requests on the real store and the real pool.
+//! The member's calls on mail (cards T19a1 and T19b1), as whole requests on the real store and the real pool.
 //! The expected bytes are typed from SCR-061.
 
 // `cfg(test)` is always on here. Clippy allows `unwrap` in a helper only where it sees that.
@@ -8,6 +8,10 @@ mod changes;
 mod mailbox;
 #[cfg(test)]
 mod query;
+#[cfg(test)]
+mod set_email;
+#[cfg(test)]
+mod set_mailbox;
 #[cfg(test)]
 mod thread;
 #[cfg(test)]
@@ -28,7 +32,7 @@ fn inv_11_no_handler_opens_an_account() {
             .unwrap()
             .map(|entry| entry.unwrap().path()),
     );
-    assert_eq!(files.len(), 4, "a new file of this part is read here too");
+    assert_eq!(files.len(), 6, "a new file of this part is read here too");
     for file in files {
         let source = fs::read_to_string(&file).unwrap();
         for name in [

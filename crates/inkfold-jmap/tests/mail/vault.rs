@@ -38,6 +38,19 @@ pub fn error(kind: &str) -> String {
     format!(r#"["error",{{"type":"{kind}"}},"c0"]"#)
 }
 
+/// A number of an id or a state as it stands in a request.
+pub fn number(prefix: char, number: i64) -> String {
+    const DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
+    let digit = |n: i64| char::from(DIGITS[usize::try_from(n % 32).unwrap()]);
+    let mut text = digit(number).to_string();
+    let mut rest = number / 32;
+    while rest > 0 {
+        text.insert(0, digit(rest));
+        rest /= 32;
+    }
+    format!("{prefix}{text}")
+}
+
 /// The id of an account.
 pub fn id(account: u8) -> String {
     text(inkfold_wire::write(&AccountId([account; 16])))
@@ -126,6 +139,11 @@ impl Vault {
         let a = AccountUuid([account; 16]);
         let auth = AuthContext::made_by_vault_core(a);
         self.store.account(a, &auth).ok().unwrap()
+    }
+
+    /// What is charged to an account.
+    pub fn used(&self, account: u8) -> i64 {
+        self.handle(account).usage().ok().unwrap().used
     }
 
     /// Every connection that was asked for, by account.

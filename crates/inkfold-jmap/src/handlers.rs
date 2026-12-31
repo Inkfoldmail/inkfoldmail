@@ -24,6 +24,8 @@ pub static HANDLERS: &[(Method, Handler)] = &[
     (Method::EncryptedEmailChanges, |a| mail::changes::email(a)),
     (Method::EncryptedEmailQuery, mail::list::query),
     (Method::ThreadGet, mail::list::threads),
+    (Method::MailboxSet, mail::set_mailbox::set),
+    (Method::EncryptedEmailSet, mail::set_email::set),
 ];
 
 /// What the client hears when the store fails (SCR-060, decision 3).

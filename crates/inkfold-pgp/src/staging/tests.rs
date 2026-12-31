@@ -370,14 +370,23 @@ fn hmac(key: &[u8], message: &[u8]) -> [u8; 32] {
         .into()
 }
 
-/// The tag over nothing with the number `index`: R1's key, nonce and associated data, written out by
-/// hand for this test only. **Not reviewed by a cryptographer.**
-fn tag_over_nothing(index: u64, length: Option<u64>) -> Vec<u8> {
+/// The five bytes of R1's `info`.
+const INFO: [u8; 5] = [0xd2, 2, 9, 2, 10];
+
+/// R1's sealing written out by hand, for tests only: `plaintext` and its tag, with the key derived from
+/// `derived_from`, the number `index` in the nonce and `info`, then `length` if there is one, as the
+/// associated data. **Not reviewed by a cryptographer.**
+fn seal(
+    derived_from: [u8; 5],
+    info: [u8; 5],
+    index: u64,
+    length: Option<u64>,
+    plaintext: &[u8],
+) -> Vec<u8> {
     let (key, salt) = secrets();
-    let info = [0xd2, 2, 9, 2, 10];
     let prk = hmac(salt.as_slice(), key.as_slice());
-    let first = hmac(&prk, &[&info[..], &[1]].concat());
-    let second = hmac(&prk, &[&first[..], &info, &[2]].concat());
+    let first = hmac(&prk, &[&derived_from[..], &[1]].concat());
+    let second = hmac(&prk, &[&first[..], &derived_from, &[2]].concat());
     let derived = [first, second].concat();
     let nonce = [&derived[32..39], &index.to_be_bytes()].concat();
     let mut data = info.to_vec();
@@ -387,9 +396,95 @@ fn tag_over_nothing(index: u64, length: Option<u64>) -> Vec<u8> {
     // The buffer is of the type of a crate that this one does not name.
     #[allow(clippy::default_trait_access)]
     let mut buffer = Default::default();
+    Extend::extend(&mut buffer, plaintext.iter().copied());
     MODE.encrypt_in_place(&CIPHER, &derived[..32], &nonce, &data, &mut buffer)
         .unwrap();
     buffer.to_vec()
+}
+
+/// The tag over nothing with the number `index`, as the final tag is made if `length` is there.
+fn tag_over_nothing(index: u64, length: Option<u64>) -> Vec<u8> {
+    seal(INFO, INFO, index, length, b"")
+}
+
+/// A message of one chunk, so that nothing of it may be given if it is refused. The hand-written
+/// sealing makes the writer's own bytes for it: a forgery differs in the one thing that it names.
+fn one_chunk() -> (Vec<u8>, StagedMessage, Vec<u8>) {
+    let text = varied(300);
+    let (staged, message) = stage(&text);
+    let length = text.len() as u64;
+    let by_hand = [
+        seal(INFO, INFO, 0, None, &text),
+        tag_over_nothing(1, Some(length)),
+    ]
+    .concat();
+    assert_eq!(by_hand, staged);
+    (staged, message, text)
+}
+
+fn assert_refused(message: &StagedMessage, forged: &[u8], what: &str) {
+    for size in [1, 100, forged.len()] {
+        let (given, end) = read(message, forged, size);
+        assert_eq!(end, Err(Error::Damaged), "{what}, pieces of {size}");
+        assert!(given.is_empty(), "{what}, pieces of {size}");
+    }
+}
+
+#[test]
+fn inv_1_a_chunk_under_another_number_is_refused() {
+    let (staged, message, text) = one_chunk();
+    let tag = &staged[staged.len() - TAG..];
+    for index in [1, 2, u64::MAX] {
+        let chunk = seal(INFO, INFO, index, None, &text);
+        assert_refused(
+            &message,
+            &[&chunk, tag].concat(),
+            &format!("number {index}"),
+        );
+    }
+}
+
+#[test]
+fn inv_1_a_changed_info_is_refused() {
+    let (staged, message, text) = one_chunk();
+    let length = text.len() as u64;
+    let (chunk, tag) = staged.split_at(staged.len() - TAG);
+    for byte in 0..INFO.len() {
+        let mut info = INFO;
+        info[byte] ^= 1;
+        let other_chunk = seal(INFO, info, 0, None, &text);
+        let other_tag = seal(INFO, info, 1, Some(length), b"");
+        let all_other = [
+            seal(info, info, 0, None, &text),
+            seal(info, info, 1, Some(length), b""),
+        ]
+        .concat();
+        for (what, forged) in [
+            ("the chunk", [&other_chunk, tag].concat()),
+            ("the final tag", [chunk, &other_tag].concat()),
+            ("the key and both", all_other),
+        ] {
+            assert_refused(&message, &forged, &format!("byte {byte}, {what}"));
+        }
+    }
+}
+
+#[test]
+fn inv_1_a_wrong_final_tag_is_refused() {
+    let (staged, message, text) = one_chunk();
+    let length = text.len() as u64;
+    let chunk = &staged[..staged.len() - TAG];
+    for (what, index, counted) in [
+        ("the number of the last chunk", 0, Some(length)),
+        ("a number too high", 2, Some(length)),
+        ("a length one less", 1, Some(length - 1)),
+        ("a length one more", 1, Some(length + 1)),
+        ("the staged length", 1, Some(staged.len() as u64)),
+        ("no length", 1, None),
+    ] {
+        let tag = tag_over_nothing(index, counted);
+        assert_refused(&message, &[chunk, &tag].concat(), what);
+    }
 }
 
 #[test]

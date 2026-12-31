@@ -1115,3 +1115,11 @@ fn a_recovery_key_is_found_after_the_first_write() {
         assert_eq!(found.unwrap().account.0, ANNA);
     });
 }
+
+/// Test 7: a busy store is `503`, and every other failure of it `500` (OP-10). No test can make one busy.
+#[test]
+fn a_busy_store_is_unavailable_and_any_other_failure_is_ours() {
+    use inkfold_store::StoreError;
+    assert_eq!(store::not_stored(StoreError::Busy), Refused::Unavailable);
+    assert_eq!(store::not_stored(StoreError::NoSpace), Refused::Failed);
+}

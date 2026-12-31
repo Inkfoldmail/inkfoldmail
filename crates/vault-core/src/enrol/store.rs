@@ -80,7 +80,7 @@ fn folder(database: &Path) -> io::Result<()> {
     Ok(())
 }
 
-fn not_stored(error: StoreError) -> Refused {
+pub(super) fn not_stored(error: StoreError) -> Refused {
     match error {
         StoreError::Busy => Refused::Unavailable,
         _ => Refused::Failed,

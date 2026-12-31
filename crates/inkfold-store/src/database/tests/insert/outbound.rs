@@ -329,7 +329,6 @@ fn asks() -> [(&'static str, Ask); 9] {
 
 /// The two tables of the card: what each pair of a row and a value makes of the row, 50 seconds later. `None`: the
 /// call says `false` and writes nothing.
-#[expect(clippy::too_many_lines, reason = "one table, and it reads as one")]
 fn after(row: &str, ask: &str) -> Option<&'static str> {
     match (row, ask) {
         ("due" | "no hold", "Queued") => Some("queued|-|-|50|4|blob"),

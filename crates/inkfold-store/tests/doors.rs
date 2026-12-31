@@ -12,8 +12,9 @@ use inkfold_store::{
     AccountStore, AccountUuid, AuthContext, BlobId, Budget, CreateAccount, Created, Databases,
     Delivery, Edit, Email, EmailPatch, EmailRefused, EmailSet, Emails, Filter, FirstKeys,
     InsertDelivery, Inserted, ItemType, Joined, KeysPatch, Lease, LeaseError, LimitSet, Listed,
-    MessageStore, NewDevice, NewSubmission, Role, SetQuotaLimit, StoreError, SubmissionRefused,
-    SubmissionSet, SweepAccount, Sweeping, Thread, database_path,
+    MessageStore, NewDevice, NewSubmission, OutboundQueue, OutboundRow, OutboundState, Role,
+    SetQuotaLimit, StoreError, SubmissionRefused, SubmissionSet, SweepAccount, Sweeping, Thread,
+    database_path,
 };
 use rusqlite::{Connection, OpenFlags};
 
@@ -272,5 +273,101 @@ fn a_member_enrols_and_links_a_device_through_the_doors() {
     let devices = handle.devices().ok().unwrap();
     assert_eq!(devices[1].name_enc.as_deref(), Some(&b"phone"[..]));
     assert_eq!(handle.alias_labels().ok().unwrap()[0].enc_label, b"label");
+    fs::remove_dir_all(data).unwrap();
+}
+
+/// INV-11: what the calls without a user give out. A field more in the row, more than a reader from *read*, or a
+/// variant of the error with something else in it does not compile here.
+#[test]
+fn inv_11_the_row_has_these_fields_and_no_other() {
+    // *Read* returns a reader and nothing else: no id and no row.
+    type ReadCall =
+        fn(&OutboundQueue, AccountUuid, [u8; 16]) -> Result<Box<dyn Read + Send>, StoreError>;
+    let _: ReadCall = OutboundQueue::read;
+
+    // Each payload has its type written, so an id cannot take its place.
+    let kinds_and_codes = |error: StoreError| match error {
+        StoreError::Reader(kind) | StoreError::Disk(kind) => {
+            let _: std::io::ErrorKind = kind;
+        }
+        StoreError::Setting(name) => {
+            let _: &'static str = name;
+        }
+        StoreError::Database(code) => {
+            let _: i32 = code;
+        }
+        StoreError::OverBudget
+        | StoreError::OverQuota
+        | StoreError::NoSpace
+        | StoreError::NoSuchAccount
+        | StoreError::NoSuchBlob
+        | StoreError::BlobExists
+        | StoreError::RelativePath
+        | StoreError::SecondStore
+        | StoreError::NotYourAccount
+        | StoreError::NoSuchMessage
+        | StoreError::CannotCalculateChanges
+        | StoreError::StateMismatch
+        | StoreError::CommitFailed
+        | StoreError::TooLarge
+        | StoreError::TooManyKeys
+        | StoreError::KeywordLength
+        | StoreError::NameLength
+        | StoreError::LabelLength
+        | StoreError::KeyLength
+        | StoreError::NotEnrolled
+        | StoreError::NoSuchDevice
+        | StoreError::MailboxExists
+        | StoreError::Busy
+        | StoreError::NoConnection
+        | StoreError::WrongDatabase
+        | StoreError::TemporaryObjects
+        | StoreError::NotMigrated
+        | StoreError::DatabaseNewer
+        | StoreError::DatabaseInUse => {}
+    };
+    kinds_and_codes(StoreError::Busy);
+
+    let data = std::env::temp_dir().join(format!("inkfold-doors-queue-{}", std::process::id()));
+    let alice = AccountUuid([1; 16]);
+    fs::create_dir_all(database_path(&data, alice).parent().unwrap()).unwrap();
+    let store = AccountStore::new(&data, Files(data.clone())).unwrap();
+    let create = CreateAccount::made_by_vault_core(Arc::clone(&store));
+    assert_eq!(create.create(alice, 100), Created::Made);
+    let auth = AuthContext::made_by_vault_core(alice);
+    let handle = store.account(alice, &auth).ok().unwrap();
+    let mut budget = Budget::new(10);
+    let added = handle.add_upload(BlobId([2; 16]), &mut &b"sealed"[..], &mut budget, i64::MAX);
+    assert_eq!(added, Ok(6));
+    let new = NewSubmission {
+        id: [3; 16],
+        blob: BlobId([2; 16]),
+        key_id: [4; 32],
+        key_is_valid: true,
+        recipients: 1,
+        hold_until: None,
+    };
+    let set = SubmissionSet {
+        create: &[new],
+        cancel: &[],
+        now: SystemTime::UNIX_EPOCH + Duration::from_secs(5),
+    };
+    handle.set_submissions(&set, |_| Some(())).unwrap().unwrap();
+
+    let queue = OutboundQueue::made_by_vault_core(Arc::clone(&store));
+    let mut rows = queue.due(alice).ok().unwrap();
+    // Without `..`.
+    let OutboundRow {
+        id,
+        size,
+        key_id,
+        hold_until,
+        state,
+        edge_store,
+        created,
+    } = rows.pop().unwrap();
+    assert_eq!((id, size, key_id), ([3; 16], 6, [4; 32]));
+    assert_eq!((hold_until, edge_store, created), (None, None, 5));
+    assert!(state == OutboundState::Queued);
     fs::remove_dir_all(data).unwrap();
 }

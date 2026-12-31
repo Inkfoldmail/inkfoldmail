@@ -779,8 +779,11 @@ fn input(items: &[&[u8]]) -> Vec<u8> {
     input
 }
 
+/// What `unlock_both` gives.
+type Unlocked = Result<Zeroizing<Vec<u8>>, Locked>;
+
 /// `unlock_both` on a file with these bytes, which is gone when it returns.
-fn read_bytes(bytes: &[u8], certificate: &[u8]) -> Result<Zeroizing<Vec<u8>>, Locked> {
+fn read_bytes(bytes: &[u8], certificate: &[u8]) -> Unlocked {
     static NEXT: AtomicUsize = AtomicUsize::new(0);
     let next = NEXT.fetch_add(1, Ordering::Relaxed);
     let path = env::temp_dir().join(format!("t20c5-{}-{next}", std::process::id()));
@@ -790,7 +793,7 @@ fn read_bytes(bytes: &[u8], certificate: &[u8]) -> Result<Zeroizing<Vec<u8>>, Lo
     unlock_both(file, &link(), certificate)
 }
 
-fn read(items: &[&[u8]], certificate: &[u8]) -> Result<Zeroizing<Vec<u8>>, Locked> {
+fn read(items: &[&[u8]], certificate: &[u8]) -> Unlocked {
     read_bytes(&input(items), certificate)
 }
 
@@ -813,7 +816,7 @@ fn an_input_that_cannot_be_read_to_its_end_gives_no_key() {
 }
 
 /// Each row of SCR-112, decision 3, that is found at step 6.
-fn refusals() -> Vec<(Result<Zeroizing<Vec<u8>>, Locked>, Locked, &'static str)> {
+fn refusals() -> Vec<(Unlocked, Locked, &'static str)> {
     const OVER: &str = "too many keys on standard input, or one that is too long";
     const CUT: &str = "the keys on standard input are cut off";
     const COUNT: &str = "not as many keys on standard input as the configuration needs";

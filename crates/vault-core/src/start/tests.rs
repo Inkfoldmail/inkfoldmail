@@ -155,8 +155,11 @@ pub fn step(name: &str) {
         hold_system_db();
     }
     if is(AT) {
+        // Only here: from step 4 on the child is confined, and cannot read the folder that lists its threads.
         #[cfg(target_os = "linux")]
-        eprintln!("at-step-threads {}", threads());
+        if name == "sandbox" {
+            eprintln!("at-step-threads {}", threads());
+        }
         eprintln!("at {name}");
         loop {
             thread::park();

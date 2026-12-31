@@ -13,8 +13,8 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Instant;
 
-use inkfold_store::database_path;
-use inkfold_tenancy::create_database;
+use inkfold_store::{AccountUuid, Databases, Lease, LeaseError, database_path};
+use inkfold_tenancy::{AccountDbPool, create_database};
 
 use super::fixtures::{SEED, certificate, input, pkcs8, unhex};
 use super::*;
@@ -40,12 +40,120 @@ const GROUP: &str = "T20D_GROUP";
 /// The two accounts of a start.
 const ACCOUNTS: [u8; 2] = [0xa1, 0xb2];
 
+/// Where the test's source of connections stops, set for the started process.
+const HOLD: &str = "T20D_HOLD";
+
+/// The real pool, with a stop in it that a test can ask for (seam S-b).
+pub fn seam(databases: PoolDatabases, data: &Path) -> impl Databases + 'static {
+    let hold = env::var(HOLD).ok();
+    // A lease of `PoolDatabases` cannot be wrapped, so to hear one given back the seam has a pool of its own.
+    let heard = (hold.as_deref() == Some("commit")).then(|| {
+        let data = data.to_path_buf();
+        let path = move |a: &AccountUuid| database_path(&data, *a);
+        AccountDbPool::new(8192, path, || Duration::ZERO).unwrap()
+    });
+    Seam {
+        databases,
+        data: data.to_path_buf(),
+        hold,
+        heard,
+    }
+}
+
+struct Seam {
+    databases: PoolDatabases,
+    data: PathBuf,
+    hold: Option<String>,
+    heard: Option<AccountDbPool<AccountUuid>>,
+}
+
+/// The files below every account's directory `of`: `tmp`, where a body lies until it has its name, or `blobs`.
+pub fn files_of(data: &Path, of: &str) -> Vec<PathBuf> {
+    let mut left = vec![data.join("accounts")];
+    let mut files = Vec::new();
+    while let Some(directory) = left.pop() {
+        // Only below `data`: the path to `data` may itself have a directory of this name.
+        let below = directory.strip_prefix(data).unwrap_or(&directory);
+        let inside = below.components().any(|part| part.as_os_str() == of);
+        for entry in fs::read_dir(&directory).into_iter().flatten().flatten() {
+            if entry.path().is_dir() {
+                left.push(entry.path());
+            } else if inside {
+                files.push(entry.path());
+            }
+        }
+    }
+    files
+}
+
+/// The blobs that have their names. `blobs/tmp` holds the bodies that have none yet.
+pub fn named_blobs(data: &Path) -> Vec<PathBuf> {
+    let mut files = files_of(data, "blobs");
+    files.retain(|file| {
+        let below = file.strip_prefix(data).unwrap_or(file);
+        !below.components().any(|part| part.as_os_str() == "tmp")
+    });
+    files
+}
+
+impl Databases for Seam {
+    fn writer(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        let named = || !named_blobs(&self.data).is_empty();
+        // After the rename and before the transaction.
+        if self.hold.as_deref() == Some("row") && named() {
+            eprintln!("at row");
+            loop {
+                thread::park();
+            }
+        }
+        let Some(pool) = &self.heard else {
+            return self.databases.writer(a);
+        };
+        let lease = pool.writer(&a, Duration::from_secs(5));
+        let lease = lease.map_err(|_| LeaseError::Failed)?;
+        let commit = named();
+        Ok(Lease::new(Heard { lease, commit }))
+    }
+
+    fn reader(&self, a: AccountUuid) -> Result<Lease<'_>, LeaseError> {
+        self.databases.reader(a)
+    }
+}
+
+/// A lease that says when it is given back, which for the writer of a row is after the commit.
+struct Heard<L> {
+    lease: L,
+    commit: bool,
+}
+
+impl<L: std::ops::Deref> std::ops::Deref for Heard<L> {
+    type Target = L::Target;
+
+    fn deref(&self) -> &Self::Target {
+        &self.lease
+    }
+}
+
+impl<L> Drop for Heard<L> {
+    fn drop(&mut self) {
+        if self.commit {
+            crate::edge_link::seam::hold_writes();
+            eprintln!("at commit");
+        }
+    }
+}
+
 pub fn step(name: &str) {
     // So that a test can count how often the databases are opened.
-    if name == "system" && env::var_os(COUNT).is_some() {
+    // The first step of an opening, which may end it.
+    if name == "upgrade" && env::var_os(COUNT).is_some() {
         eprintln!("opening");
     }
     let is = |variable| env::var(variable).is_ok_and(|step| step == name);
+    #[cfg(feature = "test-install")]
+    if is(BUSY) {
+        hold_system_db();
+    }
     if is(AT) {
         #[cfg(target_os = "linux")]
         eprintln!("at-step-threads {}", threads());
@@ -62,12 +170,71 @@ fn threads() -> usize {
     fs::read_dir("/proc/self/task").unwrap().count()
 }
 
+/// The port of the link, set for the process that a test starts; any free one without it.
+const PORT: &str = "T20D_PORT";
+/// Between two sweeps, in milliseconds, instead of a day.
+const SWEEP_MS: &str = "T20D_SWEEP_MS";
+/// The wall clock is two hours on while this file is there (seam S-c).
+const LATER: &str = "T20D_LATER";
+/// Set to have a second edge pinned.
+#[cfg(feature = "test-install")]
+const TWO_EDGES: &str = "T20D_TWO_EDGES";
+/// Set to have a source of bytes that has none.
+const NO_RANDOM: &str = "T20D_NO_RANDOM";
+
+/// The certificates of the edges, spoiled in one way.
+#[cfg(feature = "test-install")]
+const CERTS: &str = "T20D_CERTS";
+
 fn link() -> Link {
+    let port = env::var(PORT).map_or(0, |port| port.parse().unwrap());
+    // The vault refuses a pin of an edge that is its own.
+    #[cfg(feature = "test-install")]
+    let edge = with_keys::link::edge_certificate();
+    #[cfg(not(feature = "test-install"))]
+    let edge = unhex(&certificate());
+    let edge_certificates = vec![edge];
+    #[cfg(feature = "test-install")]
+    let edge_certificates = with_keys::link::and_a_second(edge_certificates);
+    #[cfg(feature = "test-install")]
+    let edge_certificates = spoiled(edge_certificates);
     Link {
-        vault: "127.0.0.1:7443".parse().unwrap(),
+        vault: ([127, 0, 0, 1], port).into(),
         vault_certificate: unhex(&certificate()),
-        edge_certificates: vec![unhex(&certificate())],
+        edge_certificates,
     }
+}
+
+#[cfg(feature = "test-install")]
+fn spoiled(mut edges: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
+    match env::var(CERTS).as_deref() {
+        Ok("unreadable") => edges.push(b"no certificate".to_vec()),
+        Ok("own") => edges.push(unhex(&certificate())),
+        Ok("none") => edges.clear(),
+        _ => {}
+    }
+    edges
+}
+
+#[cfg(feature = "test-install")]
+/// Set to a step, to have `system.db` busy from there on for longer than one try waits.
+const BUSY: &str = "T20D_BUSY";
+
+#[cfg(feature = "test-install")]
+/// Past four of the 5 s that `SQLite` waits, so that the fifth try of the start is the first that can get through.
+fn hold_system_db() {
+    let data = PathBuf::from(env::var_os(CHILD).unwrap()).join("data");
+    let holder = open_database(&fs::canonicalize(data.join("system.db")).unwrap()).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_secs(22));
+        drop(holder);
+    });
+}
+
+fn wall() -> SystemTime {
+    let later = env::var_os(LATER).is_some_and(|flag| Path::new(&flag).exists());
+    SystemTime::now() + Duration::from_secs(if later { 7200 } else { 0 })
 }
 
 /// Runs one test of this program as a process of its own, waits until it says that it is at `at`, and kills it.
@@ -111,12 +278,27 @@ fn source() -> Fill {
     }
     #[cfg(target_os = "linux")]
     let real: Fill = reserve::random;
+    // Each call other bytes, also after a kill: a blob is named by them.
     #[cfg(not(target_os = "linux"))]
     let real: Fill = |buffer| {
-        buffer.fill(7);
+        static CALLS: AtomicUsize = AtomicUsize::new(0);
+        // Only the 16 bytes of a name have to differ. The reserve's 16 MiB are filled at once, or a sweep takes so long
+        // that the upkeep's watch says it does not return.
+        if buffer.len() != 16 {
+            buffer.fill(7);
+            return true;
+        }
+        let now = SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap();
+        let call = CALLS.fetch_add(1, SeqCst) as u128;
+        let bytes = (now.as_nanos() << 20 | call).to_le_bytes();
+        buffer.copy_from_slice(&bytes);
         true
     };
-    if env::var_os(HALF).is_some() {
+    if env::var_os(NO_RANDOM).is_some() {
+        |_| false
+    } else if env::var_os(HALF).is_some() {
         half
     } else {
         real
@@ -150,8 +332,10 @@ fn the_start_that_a_test_runs() {
         idle_every: Duration::from_millis(10),
         look: Duration::from_secs(1),
         busy_pause: Duration::from_millis(10),
-        wall: SystemTime::now,
-        sweep_every: Duration::from_hours(24),
+        wall,
+        sweep_every: env::var(SWEEP_MS).map_or(Duration::from_hours(24), |ms| {
+            Duration::from_millis(ms.parse().unwrap())
+        }),
         random: source(),
     };
     let keys = File::from(io::stdin().as_fd().try_clone_to_owned().unwrap());
@@ -249,9 +433,10 @@ impl Home {
     #[cfg(feature = "test-install")]
     fn health(&self, request: &str) -> Option<String> {
         let mut socket = UnixStream::connect(self.path("run").join(SOCKET)).ok()?;
+        // It can fail on a connection that the other side has closed: there is no answer then.
         socket
             .set_read_timeout(Some(Duration::from_secs(20)))
-            .unwrap();
+            .ok()?;
         write!(socket, "{request} HTTP/1.1\r\nHost: vault\r\n\r\n").ok()?;
         let mut answer = String::new();
         socket.read_to_string(&mut answer).ok()?;
@@ -334,6 +519,113 @@ mod with_keys {
     use std::os::unix::net::UnixListener;
 
     use inkfold_store::{AccountStore, CreateAccount, Created};
+
+    pub mod link;
+
+    #[test]
+    fn a_busy_system_db_is_tried_again_at_each_of_the_two_waits() {
+        // In the upgrade, which has something to write; and in the `open` that follows it.
+        // Side by side: each takes more than 20 s.
+        thread::scope(|scope| {
+            for (step, older) in [("upgrade", true), ("system", false)] {
+                scope.spawn(move || {
+                    let home = Home::new();
+                    if older {
+                        link::older(&home);
+                    }
+                    let mut started = start(&home, &[(BUSY, step)]);
+                    serves(&home, &mut started);
+                });
+            }
+        });
+    }
+
+    /// Set to have the child say the line of one of the errors.
+    const SAY: &str = "T20D_SAY";
+
+    #[test]
+    fn each_error_of_step_7g_has_its_line() {
+        use inkfold_tenancy::Error;
+        use inkfold_tenancy::system::SystemError;
+
+        let id = AccountId([0xe5; 16]);
+        let account = "e5".repeat(16);
+        let named = |line| format!("{line}\" account=\"{account}\"");
+        let plain = |line| format!("{line}\"");
+        let errors = [
+            (
+                UpgradeError::Unreadable(id),
+                named("the database of an account cannot be read"),
+            ),
+            (
+                UpgradeError::BadCopy(Some(id)),
+                named("the copy of the database of an account failed its check"),
+            ),
+            (
+                UpgradeError::BadCopy(None),
+                plain("the copy of the system database failed its check"),
+            ),
+            (
+                UpgradeError::Rename(io::ErrorKind::Other),
+                plain("a set of copies cannot be renamed"),
+            ),
+            (
+                UpgradeError::System(SystemError::Database(Error::DatabaseNewer)),
+                plain("the database of an account is newer than this version"),
+            ),
+            (
+                UpgradeError::System(SystemError::Database(Error::Sqlite { code: 5 })),
+                plain("the system database is busy"),
+            ),
+            (
+                UpgradeError::System(SystemError::Database(Error::Sqlite { code: 1 })),
+                "the databases cannot be brought to this version\" code=\"1\"".to_owned(),
+            ),
+        ];
+        let home = Home::new();
+        if let Ok(say) = env::var(SAY) {
+            let (number, system) = say.split_once(' ').unwrap();
+            inkfold_obs::log_to_stderr(NAME).unwrap();
+            upgrade_refusal(
+                &errors[number.parse::<usize>().unwrap()].0,
+                Path::new(system),
+            )
+            .log();
+            // The log has a thread of its own.
+            thread::sleep(Duration::from_millis(500));
+            return;
+        }
+        // What a full disk can bring about gives up the reserve; a database that is too new does not.
+        assert!(Refusal::Upgrade(None).may_be_the_disk());
+        assert!(!Refusal::AccountNewer.may_be_the_disk());
+        let (_, module) = module_path!().split_once("::").unwrap();
+        let test = format!("{module}::each_error_of_step_7g_has_its_line");
+        let system = home.path("data/system.db");
+        for (number, (_, line)) in errors.iter().enumerate() {
+            let child = Command::new(env::current_exe().unwrap())
+                .args([&test, "--exact", "--nocapture"])
+                .env(SAY, format!("{number} {}", system.display()))
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&child.stderr);
+            let expected = format!("message=\"refusing to start: {line}");
+            assert!(said.contains(&expected), "{expected}: {said}");
+        }
+    }
+
+    /// A test of the text, not of what happens: nothing runs between the bind and `serving` that could ask health, so a
+    /// vault that said `serving` first behaves the same until something is put there.
+    #[test]
+    fn health_says_serving_only_after_the_link_is_bound() {
+        let start = include_str!("../start.rs");
+        let at = |text| {
+            let mut found = start.match_indices(text).map(|(at, _)| at);
+            let first = found.next().unwrap();
+            assert_eq!(found.next(), None, "{text}");
+            first
+        };
+        assert!(at("Socket::bind(") < at("health.set(State::Serving)"));
+    }
 
     use super::*;
     use crate::databases::PoolDatabases;
@@ -642,17 +934,24 @@ mod with_keys {
     }
 
     #[test]
-    fn an_older_system_db_is_refused_and_not_migrated() {
-        refused(
-            "a database is older than this version",
-            8192,
-            &keys(),
-            |home| {
-                home.sql(
-                    "DELETE FROM migration WHERE version = (SELECT max(version) FROM migration)",
-                );
-                Vec::new()
-            },
+    fn an_unreadable_account_is_refused_and_nothing_is_migrated() {
+        // Refused only when the upgrade cannot be made (card T20d2): here an account has no file.
+        refused(UNREADABLE, 8192, &keys(), |home| {
+            older_with_an_account_without_a_file(home);
+            Vec::new()
+        });
+    }
+
+    /// The one account that a line of the log may name, and its line (card T32b2).
+    const UNREADABLE: &str = "the database of an account cannot be read\" \
+                              account=\"e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5";
+
+    /// `system.db` of version 3, and an active account whose database is not there.
+    fn older_with_an_account_without_a_file(home: &Home) {
+        link::older(home);
+        home.sql(
+            "INSERT INTO account VALUES (x'e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5', 'planted-marker-login', 'member', \
+             'active', 0, 0, NULL, 0)",
         );
     }
 
@@ -723,6 +1022,7 @@ mod with_keys {
             "damaged",
             "open",
             "serving",
+            "link",
             "idle",
             "sweep",
             "reserve-new",
@@ -756,7 +1056,7 @@ mod with_keys {
 
     #[test]
     fn a_task_that_ends_ends_the_process_with_code_1() {
-        for name in ["health-task", "idle", "sweep"] {
+        for name in ["health-task", "link", "idle", "sweep"] {
             let home = Home::new();
             let mut started = start(&home, &[(PANIC, name)]);
             // The task of health panics when somebody asks.
@@ -836,18 +1136,11 @@ mod with_keys {
     /// A step of the opening that fails on a disk with room keeps the reserve.
     #[test]
     fn a_refusal_with_room_left_keeps_the_reserve() {
-        refused(
-            "a database is older than this version",
-            8192,
-            &keys(),
-            |home| {
-                fs::write(home.path("data/reserve"), "reserve").unwrap();
-                home.sql(
-                    "DELETE FROM migration WHERE version = (SELECT max(version) FROM migration)",
-                );
-                Vec::new()
-            },
-        );
+        refused(UNREADABLE, 8192, &keys(), |home| {
+            fs::write(home.path("data/reserve"), "reserve").unwrap();
+            older_with_an_account_without_a_file(home);
+            Vec::new()
+        });
     }
 
     /// SCR-110, test 4: the source fails half way.
@@ -997,7 +1290,8 @@ mod with_keys {
         fill_disk(disk, 0);
         let mut older = start(&home, &[(COUNT, "1")]);
         assert_eq!(older.end(), Some(1), "{}", older.log());
-        assert!(last_line(&older).contains("a database is older than this version"));
+        let stays = "the databases cannot be brought to this version";
+        assert!(last_line(&older).contains(stays), "{}", older.log());
         assert_eq!(older.log().lines().filter(|l| *l == "opening").count(), 2);
         assert_eq!(given_up(&older), [GIVEN_UP]);
         drop(older);

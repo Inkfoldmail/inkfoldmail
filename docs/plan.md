@@ -188,8 +188,8 @@ card's own branch and arrives here when that card merges.
 | [T22d3](../plan/tasks/T22.md) | the process `vault-auth`, part one | `143-t22d3-vault-auth` | 140 | merged (140) |
 | [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | `394-t22d3b` | 271 | merged (271). A test install only: a release refuses until the CEO answers O-33. Its database is `/auth/auth.db` (SCR-104) |
 | [T22d4a](../plan/tasks/T22.md) | the client of `vault-auth` in `vault-core` | `412-t22d4a` | 300 | merged (300) ([status](../plan/status/T22d4a.md)). Never run against a real `vault-auth` |
-| [T22d4b](../plan/tasks/T22.md) | a device out of two stores, and the revocation after a reuse | `451-t22d4b` | 318 | released by the CTO, 2026-12-30; built, not reviewed; on the train branch with T22d4a ([status](../plan/status/T22d4b.md)) |
-| [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | none | none | written, not released; waits for T22d4b. D4-9 is ruled (a) by the CTO, 2026-12-30 (where the key is compared, the `500`/`503` answers, `Caller::key` in `gate.rs`); the ruling owes two sentences: the restore card (T30) says how a device added after the restored copy is repaired, and the card that brings web tokens says what they are compared with |
+| [T22d4b](../plan/tasks/T22.md) | a device out of two stores, and the revocation after a reuse | `451-t22d4b` | 318 | merged (318) ([status](../plan/status/T22d4b.md)) |
+| [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | none | none | written, not released; waits for the CTO's release; T22d4b is merged (318). D4-9 is ruled (a) by the CTO, 2026-12-30 (where the key is compared, the `500`/`503` answers, `Caller::key` in `gate.rs`); the ruling owes two sentences: the restore card (T30) says how a device added after the restored copy is repaired, and the card that brings web tokens says what they are compared with |
 | [T22d4d](../plan/tasks/T22.md) | login and refresh over HTTP | none | none | written, not released; waits for T22d4c |
 | [T22d5](../plan/tasks/T22.md) | five frames for enrolment, links and recovery | `255-t22d5` | 198 | merged (198) |
 | [T22d6](../plan/tasks/T22.md) | `vault-auth` answers them | `301-t22d6` | 218 | merged (218) |
@@ -212,7 +212,7 @@ card's own branch and arrives here when that card merges.
 | [T25a](../plan/tasks/T19.md) | `EmailSubmission/get` and `/set` | none | none | not released; waits for T19a1. T16c5, which it waited for, is merged (213). Its text is in T19's card |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | `186-t25b1-submission-row` | 158 | merged (158) |
 | [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | written on 2026-12-30, not released: waits for the CTO's rulings on OP-9 to OP-11 to be on `main` (ruled on 2026-12-30, in the cards pull request); the words of `CLAUDE.md` (311) and pull request 291 are merged |
-| [T25b3](../plan/tasks/T25.md) | the row follows SCR-096 | `450-t25b3` | 317 | built, in review ([status](../plan/status/T25b3.md)) |
+| [T25b3](../plan/tasks/T25.md) | the row follows SCR-096 | `450-t25b3` | 317 | merged (317) ([status](../plan/status/T25b3.md)) |
 | [T25c](../plan/tasks/T25.md) | the sender in `vault-core` | none | none | waits for T25b2, T25b3, T17 and the card that writes `outbound_store` (owed); T32c6 is merged (247) |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms | none | none | needed before real mail; not drafted |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | `184-t26a-push-queue` | 154 | merged (154) |

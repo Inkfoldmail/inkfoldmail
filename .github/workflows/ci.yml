@@ -242,6 +242,8 @@ jobs:
             test_install::inv_1_the_program_is_locked_and_confined_and_a_full_load_stays_inside_the_limit \
             test_install::a_standard_input_that_is_not_closed_holds_the_start_up \
             test_install::a_configuration_with_seal_keys_does_not_start \
+            test_install::a_test_install_gives_a_seal_that_checks_for_this_install \
+            test_install::inv_2_a_seal_key_that_is_not_the_last_entry_does_not_start \
             inv_8_a_configuration_that_is_refused_touches_no_directory \
             inv_1_a_limit_that_is_too_low_ends_the_start_before_the_configuration \
             test_install::inv_1_the_program_leaves_no_core; do

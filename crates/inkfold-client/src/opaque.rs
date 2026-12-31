@@ -53,7 +53,8 @@ impl CipherSuite for Suite {
 /// Why a step of a login or of a new password gave no message.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum OpaqueError {
-    /// Of a login: the password is wrong, or the account has no usable record. Nothing is then sent.
+    /// Of a login: the password is wrong, the account has no usable record, or KE2 was changed on the
+    /// way. Nothing is then sent.
     WrongPassword,
     /// A message from the server has the wrong length or is malformed.
     InvalidMessage,
@@ -94,7 +95,8 @@ impl Login {
         Ok((Self(started.state), array(&started.message.serialize())?))
     }
 
-    /// Reads KE2 and gives KE3 to send. It runs Argon2id over 64 MiB.
+    /// Reads KE2 and gives KE3 to send. It runs Argon2id over 64 MiB. `password` is the one that
+    /// `start` got.
     ///
     /// # Errors
     /// `WrongPassword`: send nothing. `InvalidMessage` if KE2 is not one. `Internal` if the system
@@ -156,6 +158,7 @@ impl NewPassword {
     }
 
     /// Reads the registration response and gives the upload to send. It runs Argon2id over 64 MiB.
+    /// `password` is the one that `start` got.
     ///
     /// # Errors
     /// `InvalidMessage` if the response is not one. `Internal` if the system gives no randomness or
@@ -198,7 +201,8 @@ fn key_stretching() -> Result<Argon2<'static>, OpaqueError> {
     Ok(Argon2::new(Algorithm::Argon2id, Version::V0x13, params))
 }
 
-/// The library panics when the system gives no randomness, so ask first.
+/// The library panics when the system gives no randomness, so ask first. The panic remains the backstop
+/// for a failure that starts in the middle of a call.
 fn check_randomness(rng: &mut impl RngCore) -> Result<(), OpaqueError> {
     rng.try_fill_bytes(&mut [0; 1])
         .map_err(|_| OpaqueError::Internal)

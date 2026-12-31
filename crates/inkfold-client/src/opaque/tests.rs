@@ -107,10 +107,12 @@ impl CipherSuite for Other {
 fn a_record_of_this_client_and_of_another_with_the_settings_are_the_same_kind() {
     let setup = server::ServerSetup::generate().unwrap();
     let stretching = server::key_stretching().unwrap();
-    let text = b"throwaway-1";
+    // Trimming, a change of case or a Unicode normalisation (NFC or NFD) would change this one.
+    let typed = " Throwaway-\u{e9}e\u{301} ";
+    let text = typed.as_bytes();
 
     // Made here, used by the other.
-    let record = new_password(&setup, "throwaway-1");
+    let record = new_password(&setup, typed);
     let other = ClientLogin::<Other>::start(&mut OsRng, text).unwrap();
     let (state, ke2) = setup
         .login_start(USER, Some(&record), &other.message.serialize())
@@ -140,7 +142,7 @@ fn a_record_of_this_client_and_of_another_with_the_settings_are_the_same_kind() 
         .finish(&mut OsRng, text, response, parameters)
         .unwrap();
     let record = server::registration_finish(&done.message.serialize()).unwrap();
-    assert_eq!(login(&setup, Some(&record), "throwaway-1"), Ok(()));
+    assert_eq!(login(&setup, Some(&record), typed), Ok(()));
 }
 
 #[test]
@@ -158,16 +160,12 @@ fn ke2_short_long_or_with_a_changed_bit_gives_no_ke3() {
     assert_eq!(answer(&|ke2| ke2.truncate(319)), invalid);
     assert_eq!(answer(&|ke2| ke2.push(0)), invalid);
     assert_eq!(answer(&|ke2| ke2[..32].fill(0xff)), invalid);
-    // The evaluated point, the masked response, the server's MAC.
-    for at in [0, 100, 319] {
-        let refused = answer(&|ke2| ke2[at] ^= 1);
-        assert!(
-            matches!(
-                refused,
-                Some(OpaqueError::WrongPassword | OpaqueError::InvalidMessage)
-            ),
-            "byte {at}: {refused:?}"
-        );
+    // A change in the evaluated point that leaves no point of the group (RFC 9496: its lowest bit).
+    assert_eq!(answer(&|ke2| ke2[0] ^= 1), invalid);
+    // The masked response and the server's MAC: it reads as a wrong password, with the right one.
+    let wrong = Some(OpaqueError::WrongPassword);
+    for at in [100, 319] {
+        assert_eq!(answer(&|ke2| ke2[at] ^= 1), wrong, "byte {at}");
     }
 }
 
@@ -246,7 +244,7 @@ fn rfc_9807_registration_request_and_ke1_of_the_real_vectors() {
         let vector = vector(section);
         let get = |name: &str| vector[name].clone();
         let text = password(std::str::from_utf8(&get("password")).unwrap());
-        // The library draws a blind as 64 bytes and reduces it.
+        // The source has to give as many bytes as are asked for, so a blind is filled up with zeros.
         let blind = |name: &str| [get(name), vec![0; 32]].concat();
 
         let mut rng = Script([blind("blind_registration")].into());
@@ -318,11 +316,21 @@ impl<T: Debug> Probe<T> {
     const HAS_DEBUG: bool = true;
 }
 
-trait WithoutDebug {
-    const HAS_DEBUG: bool = false;
+/// The same for `Clone`, on a type of its own: one `impl` for each bound.
+struct CloneProbe<T>(PhantomData<T>);
+
+impl<T: Clone> CloneProbe<T> {
+    const HAS_CLONE: bool = true;
 }
 
-impl<T> WithoutDebug for Probe<T> {}
+trait Without {
+    const HAS_DEBUG: bool = false;
+    const HAS_CLONE: bool = false;
+}
+
+impl<T> Without for Probe<T> {}
+
+impl<T> Without for CloneProbe<T> {}
 
 #[test]
 fn a_state_cannot_be_printed_and_an_error_says_no_more_than_what_failed() {
@@ -332,6 +340,13 @@ fn a_state_cannot_be_printed_and_an_error_says_no_more_than_what_failed() {
         Probe::<OpaqueError>::HAS_DEBUG,
     ];
     assert_eq!(printable, [false, false, true]);
+    // A state is used once, so one `start` gives one try.
+    let copyable = [
+        CloneProbe::<Login>::HAS_CLONE,
+        CloneProbe::<NewPassword>::HAS_CLONE,
+        CloneProbe::<OpaqueError>::HAS_CLONE,
+    ];
+    assert_eq!(copyable, [false, false, true]);
     let text = [
         OpaqueError::WrongPassword,
         OpaqueError::InvalidMessage,

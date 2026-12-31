@@ -143,6 +143,8 @@ Who may add a device and how (SCR-070, SCR-071); the reset, after which the list
 
 Not ruled one by one, and written here as recommended: the words that the member sees when the list is full; the numbers 256 and 16 under the label (*medium*); a fork as a warning to the member (*high*).
 
+Amended, the CTO's reading, 2026-12-30: of the numbers of the sentence above, 16 is ruled (SCR-071, decision 5, `scr/071-device-link-and-recovery.md:88`, "ruled") and is the ruled number of devices that SCR-091's ruling 10 asks for; 256 stays as recommended.
+
 Nothing here waits for the CEO.
 
 ## Not checked

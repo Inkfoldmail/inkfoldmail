@@ -89,6 +89,7 @@ allow inkfold-ingest inkfold-store inkfold-evp
 allow inkfold-ingest inkfold-wire
 # Card T17, ruling Q1: the server side of EVP.
 allow inkfold-ingest tokio
+# Card T17d1: the writer of a link wipes its buffer, which holds `dir_key` with a `Directory`.
 allow inkfold-ingest zeroize
 # Card T17b2, for its tests.
 dev-allow inkfold-ingest proptest

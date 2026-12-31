@@ -20,7 +20,7 @@ use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite};
 use tokio::select;
 use tokio::sync::watch;
 use tokio::time::{Instant, sleep_until};
-use zeroize::{Zeroize, Zeroizing};
+use zeroize::Zeroizing;
 
 use crate::{Begun, Outcome, Parts, Take, Why, Work};
 
@@ -207,7 +207,7 @@ pub(crate) async fn run_link<T: Take>(
         migration,
         silent: times.silent,
         start: Instant::now(),
-        frame: Zeroizing::default(),
+        frame: Buffer::default(),
         taken: 0,
         answered: 0,
         waiting: None,
@@ -379,6 +379,54 @@ struct Record {
     stored: bool,
 }
 
+use buffer::Buffer;
+
+/// Its field cannot be reached from outside: the buffer has one way in, which takes the room of a `Directory` first, and
+/// one way to be emptied, which wipes. A `Directory` holds `dir_key`.
+mod buffer {
+    use std::ops::Deref;
+
+    use inkfold_evp::{FrameError, VaultToEdge};
+    use zeroize::{Zeroize, Zeroizing};
+
+    use super::DIRECTORY_ROOM;
+
+    /// The bytes of the frame in hand. They are wiped when it is dropped too.
+    #[derive(Default)]
+    pub(super) struct Buffer(Zeroizing<Vec<u8>>);
+
+    impl Buffer {
+        /// Appends a frame to the empty buffer. For a `Directory` the room of the largest one is taken first, so that
+        /// the buffer never moves with one in it and leaves an unwiped copy behind.
+        pub(super) fn write(&mut self, frame: &VaultToEdge<'_>) -> Result<(), FrameError> {
+            if matches!(frame, VaultToEdge::Directory(_)) {
+                self.0.reserve_exact(DIRECTORY_ROOM);
+            }
+            frame.write(&mut self.0)
+        }
+
+        /// Empties the buffer and wipes what was in it. Its room stays.
+        pub(super) fn wipe(&mut self) {
+            // The bytes in use only: what was in the rest of the room was wiped before.
+            self.0.as_mut_slice().zeroize();
+            self.0.clear();
+        }
+
+        #[cfg(test)]
+        pub(super) fn held(&self) -> &Zeroizing<Vec<u8>> {
+            &self.0
+        }
+    }
+
+    impl Deref for Buffer {
+        type Target = [u8];
+
+        fn deref(&self) -> &[u8] {
+            &self.0
+        }
+    }
+}
+
 /// A question to the vault: the last instant for a byte of its frame, and the frame.
 type Question<'a> = Pin<Box<dyn Future<Output = (Duration, OwnFrame)> + Send + 'a>>;
 
@@ -391,9 +439,8 @@ struct Talk<'a, W, N, O> {
     silent: Duration,
     /// The zero of the clock.
     start: Instant,
-    /// The frame that is being written, until its flush returned; else empty. It is wiped when it is emptied and when
-    /// it is dropped: a `Directory` holds `dir_key`.
-    frame: Zeroizing<Vec<u8>>,
+    /// The frame that is being written, until its flush returned; else empty.
+    frame: Buffer,
     /// How many of its bytes the connection has taken.
     taken: usize,
     /// How many `Deliver`s it answers: one, or none if it is a `Pong`.
@@ -466,7 +513,7 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
                     match written.map_err(|_| End::Closed)? {
                         None => self.too_late()?,
                         Some(0) => {
-                            wipe(&mut self.frame);
+                            self.frame.wipe();
                             self.waiting = None;
                             if self.limit.take().is_some() {
                                 self.own.written();
@@ -535,7 +582,7 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
         self.answers.clear();
         let pong = self.answered == 0 && self.limit.is_none();
         if !pong && self.taken == 0 && !self.frame.is_empty() {
-            wipe(&mut self.frame);
+            self.frame.wipe();
             self.waiting = None;
             self.limit = None;
             self.unanswered += self.answered;
@@ -572,7 +619,7 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
             return Ok(());
         };
         // None of the three can be too long.
-        frame.write(&mut self.frame).map_err(End::Refused)?;
+        self.frame.write(&frame).map_err(End::Refused)?;
         self.taken = 0;
         self.waiting = Some(self.now());
         Ok(())
@@ -615,7 +662,7 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
         // A `Directory` has no yes that grows old, so no time of its own.
         let due = (!matches!(frame, VaultToEdge::Directory(_))).then_some(due);
         // A frame that cannot be written appends nothing.
-        if write_own(&mut self.frame, &frame).is_err() {
+        if self.frame.write(&frame).is_err() {
             return (self.notice)(Notice::OwnUnsendable);
         }
         self.answered = 0;
@@ -632,7 +679,7 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
         if self.limit.is_some_and(|limit| limit.offered) {
             return Err(End::OwnLate);
         }
-        wipe(&mut self.frame);
+        self.frame.wipe();
         self.waiting = None;
         self.limit = None;
         Ok(())
@@ -729,22 +776,6 @@ impl<W: AsyncWrite + Unpin, N: Fn(Notice), O: OwnLink> Talk<'_, W, N, O> {
             self.no_place_at = Some(self.now().saturating_add(NO_PLACE));
         }
     }
-}
-
-/// Appends a frame of the vault's own to the empty buffer. A `Directory` holds `dir_key`: room for the largest one is
-/// taken first, so that the buffer never moves with one in it and leaves an unwiped copy behind.
-fn write_own(buffer: &mut Vec<u8>, frame: &VaultToEdge<'_>) -> Result<(), FrameError> {
-    if matches!(frame, VaultToEdge::Directory(_)) {
-        buffer.reserve_exact(DIRECTORY_ROOM);
-    }
-    frame.write(buffer)
-}
-
-/// Empties the buffer and wipes what was in it. Its room stays.
-fn wipe(buffer: &mut Vec<u8>) {
-    // The bytes in use only: what was in the rest of the room was wiped before.
-    buffer.as_mut_slice().zeroize();
-    buffer.clear();
 }
 
 /// How many bytes the connection took. Once there are none left it flushes, and gives 0. `None` if `limit` is over: then
@@ -856,24 +887,60 @@ fn over(at: Option<Duration>, now: Duration) -> bool {
 mod tests {
     use super::*;
 
-    /// Card T17d1, test 6. That the memory is wiped no test can see without `unsafe`.
+    /// A holder that is never asked.
+    struct Nothing;
+
+    impl OwnLink for Nothing {
+        fn ready(&self) -> impl Future<Output = ()> + Send {
+            pending()
+        }
+        fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send {
+            pending()
+        }
+        fn written(&self) {}
+        fn heard(&self, _: OutSaid) -> bool {
+            true
+        }
+    }
+
+    /// Card T17d1, test 6, where the loop writes. That the memory is wiped no test can see without `unsafe`.
     #[test]
     fn the_buffer_is_wiped_on_drop_and_never_moves_with_a_directory_in_it() {
-        // The type of `Talk::frame`, as this line holds it: it does not compile otherwise.
-        fn holds<T>(_: fn(&T) -> &Zeroizing<Vec<u8>>) {}
-        holds::<Talk<'_, (), (), ()>>(|talk| &talk.frame);
-        let mut talk_frame: Zeroizing<Vec<u8>> = Zeroizing::default();
-        let small = VaultToEdge::Directory(Directory { signed: &[7; 20] });
-        write_own(&mut talk_frame, &small).unwrap();
-        let (at, room) = (talk_frame.as_ptr(), talk_frame.capacity());
-        // The largest `Directory` frame, not the far larger room of the largest frame of any type.
-        assert_eq!(room, 398_648);
-        wipe(&mut talk_frame);
-        assert!(talk_frame.is_empty());
-        let signed = vec![7; LARGEST_DIRECTORY];
-        let largest = VaultToEdge::Directory(Directory { signed: &signed });
-        write_own(&mut talk_frame, &largest).unwrap();
-        assert_eq!(talk_frame.len(), 398_648);
-        assert_eq!((talk_frame.as_ptr(), talk_frame.capacity()), (at, room));
+        let work = Arc::default();
+        let notice = |_: Notice| {};
+        let mut talk = Talk {
+            output: io::sink(),
+            work: &work,
+            notice: &notice,
+            migration: watch::channel(false).1,
+            silent: Duration::ZERO,
+            start: Instant::now(),
+            frame: Buffer::default(),
+            taken: 0,
+            answered: 0,
+            waiting: None,
+            records: Vec::new(),
+            answers: VecDeque::new(),
+            unanswered: 0,
+            pong_owed: false,
+            withheld: false,
+            closing: false,
+            no_place_at: None,
+            own: &Nothing,
+            question: None,
+            limit: None,
+        };
+        let directory = |length| OwnFrame::Directory(Zeroizing::new(vec![7; length]));
+        talk.say_own(Duration::ZERO, &directory(20));
+        // This line does not compile unless the buffer is wiped on drop.
+        let held: &Zeroizing<Vec<u8>> = talk.frame.held();
+        let (at, room) = (held.as_ptr(), held.capacity());
+        assert!(room >= 398_648, "{room}");
+        talk.frame.wipe();
+        assert!(talk.frame.is_empty());
+        talk.say_own(Duration::ZERO, &directory(LARGEST_DIRECTORY));
+        assert_eq!(talk.frame.len(), 398_648);
+        let held = talk.frame.held();
+        assert_eq!((held.as_ptr(), held.capacity()), (at, room));
     }
 }

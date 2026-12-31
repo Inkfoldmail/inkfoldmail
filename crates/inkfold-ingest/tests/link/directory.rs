@@ -129,6 +129,33 @@ fn t3_the_largest_directory_on_a_slow_connection_is_written_whole() {
     });
 }
 
+/// No limit in all: only the time without progress counts.
+#[test]
+fn a_directory_that_takes_longer_than_the_silent_time_is_written_whole() {
+    paused(async {
+        let vault = quiet();
+        let (mut edge, link) = vault.link_over(2_048, REAL);
+        let signed = vec![7; LARGEST_DIRECTORY];
+        vault.own.has_directory(&signed);
+        let begin = Instant::now();
+        let mut read = Vec::new();
+        let mut turns = 0;
+        while read.len() < LARGEST {
+            sleep(seconds(1)).await;
+            read.extend(next(&mut edge, 2_048.min(LARGEST - read.len())).await);
+            turns += 1;
+            // Or the link ends as silent.
+            if turns % 30 == 0 {
+                edge.say(&PING).await;
+            }
+        }
+        assert_eq!(read, frame(&signed));
+        assert!(begin.elapsed() > SILENT);
+        until(|| vault.own.written() == 1).await;
+        assert!(!link.is_finished());
+    });
+}
+
 #[test]
 fn t4_a_directory_that_the_connection_stops_taking_ends_the_link_as_stuck() {
     paused(async {

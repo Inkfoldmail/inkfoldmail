@@ -193,6 +193,9 @@
 "\"address\":"
 "\"keys\":"
 # SCR-073: the administration.
+"\"domain\":"
+"\"domainAdded\""
+"\"domainActivated\""
 "\"install\""
 "\"login\":"
 "\"quotaBytes\":"

@@ -296,6 +296,19 @@ jobs:
           T28A_SMALL_DISK=/tmp/small-disk /tmp/edge-spool-tests --ignored --exact "$test" | tee disk.txt
           grep --quiet "^test $test \.\.\. ok\$" disk.txt
 
+      # The program itself, at its real paths under its real UIDs. Root writes the files of a host; one run for each
+      # test, because they share these files.
+      - name: Start edge-spool with real UIDs (card T15g4)
+        shell: bash
+        run: |
+          binary=$(cargo test --release --locked --package edge-spool --test start --target "$MUSL_TARGET" --no-run --message-format=json \
+            | jq --raw-output 'select(.reason == "compiler-artifact" and .profile.test and .executable != null) | .executable')
+          for test in inv_8_a_refused_configuration_starts_nothing a_path_that_is_missing_is_a_refusal \
+            a_started_spool_has_one_thread_at_confine_and_answers; do
+            sudo timeout 180 "$binary" --ignored --exact --show-output "tests::$test" | tee root.txt
+            grep --quiet "^test tests::$test \.\.\. ok\$" root.txt
+          done
+
       # The tests put a vault on this machine, start the program at its real paths under its own UID, and remove the vault
       # again. A release first, which has no way to its keys, then a test install (never `--release` with the feature).
       - name: Run vault-core as it starts on a host (card T20d1a)

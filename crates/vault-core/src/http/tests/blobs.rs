@@ -12,8 +12,8 @@ use std::time::{Duration, Instant, SystemTime};
 use inkfold_jmap::{AdminCall, AllowedCall, Capability, Handlers, Served};
 use inkfold_store::{
     AccountHandle, AccountStore, AccountUuid, AuthContext, Budget, CreateAccount, Created,
-    Databases, Delivery, InsertDelivery, Inserted, Lease, LeaseError, NewSubmission, Role,
-    SubmissionSet, database_path,
+    Databases, Delivery, InsertDelivery, Inserted, Lease, LeaseError, NewSubmission, PushHandles,
+    Role, SubmissionSet, database_path,
 };
 use inkfold_tenancy::system::SystemDb;
 use inkfold_tenancy::{AccountDbPool, open_database};
@@ -190,7 +190,7 @@ impl Real {
             now: SystemTime::now(),
         };
         let inserted = self.delivery.insert(AccountUuid(account), delivery);
-        assert_eq!(inserted, Inserted::Committed(Default::default()));
+        assert_eq!(inserted, Inserted::Committed(PushHandles::default()));
         BlobId(distinct(number))
     }
 

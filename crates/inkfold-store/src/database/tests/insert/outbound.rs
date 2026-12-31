@@ -185,7 +185,7 @@ fn inv_11_no_call_touches_stored_mail() {
         let (store, queue) = open_queue(data.on(source));
         assert_eq!(
             send(&store, 1, b"body"),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
         store.enrol(ALICE, &super::keys::FIRST, at(NOW)).unwrap();
         let mut budget = Budget::new(9);
@@ -294,7 +294,7 @@ fn read_opens_only_what_is_sending() {
         let mut reader = queue.read(ALICE, [8; 16]).ok().unwrap();
         assert_eq!(
             send(&store, 1, b"mail"),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
         assert_eq!(queue.due(ALICE).ok().unwrap().len(), 4);
         let mut body = Vec::new();

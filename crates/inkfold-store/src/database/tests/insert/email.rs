@@ -37,7 +37,7 @@ fn deliver(store: &AccountStore, count: u8) {
     for id in 1..=count {
         assert_eq!(
             send(store, id, b"body"),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
     }
 }
@@ -306,7 +306,7 @@ fn mail_and_its_state_are_read_together() {
             meanwhile(&mut store, Step::Ask, move || {
                 assert_eq!(
                     send(&other, id, b"body"),
-                    Inserted::Committed(Default::default())
+                    Inserted::Committed(PushHandles::default())
                 );
             });
             for there in [id - 1, id] {
@@ -1193,7 +1193,7 @@ fn no_delivery_beside_a_set_is_missed() {
                 for id in 3..=22 {
                     assert_eq!(
                         send(&store, id, b"body"),
-                        Inserted::Committed(Default::default())
+                        Inserted::Committed(PushHandles::default())
                     );
                 }
             });
@@ -1259,7 +1259,7 @@ proptest! {
                     Act::Deliver(role) => {
                         messages += 1;
                         let mail = Mail { role: *role, ..mail(messages, b"body") };
-                        assert_eq!(mail.send(&store, &mut &b"body"[..]), Inserted::Committed(Default::default()));
+                        assert_eq!(mail.send(&store, &mut &b"body"[..]), Inserted::Committed(PushHandles::default()));
                     }
                     Act::AddMailbox => {
                         let set = MailboxSet { create: &[named(b"x")], ..NOTHING };

@@ -59,7 +59,11 @@ impl Take for Ingest {
 fn outcome(inserted: Inserted) -> Outcome {
     match inserted {
         // The push handles are dropped here, and so wiped. Card T26c2a gives them to a sink.
-        Inserted::Committed(_) | Inserted::StoredAlready => Outcome::Stored,
+        Inserted::Committed(handles) => {
+            drop(handles);
+            Outcome::Stored
+        }
+        Inserted::StoredAlready => Outcome::Stored,
         Inserted::NoSpace => Outcome::Refused(Why::VaultFull),
         Inserted::NotMigrated => Outcome::NotMigrated,
         Inserted::OverQuota => Outcome::Refused(Why::MailboxFull),
@@ -77,13 +81,14 @@ fn outcome(inserted: Inserted) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use inkfold_store::PushHandles;
 
     #[test]
     fn each_of_the_13_results_has_its_answer() {
         // SCR-085, decision 2, by code. `None` is no `Nack` of its own: `Stored` or `NotMigrated`.
         let table = [
             (
-                Inserted::Committed(Default::default()),
+                Inserted::Committed(PushHandles::default()),
                 Outcome::Stored,
                 None,
             ),

@@ -3,7 +3,7 @@
 use std::fmt::Write as _;
 
 use super::*;
-use crate::{PushHandle, PushHandles};
+use crate::PushHandle;
 
 /// A handle as a marker: 32 bytes that stand nowhere else.
 const SECRET: [u8; 32] = *b"xyzzy-push-handle-of-32-bytes-!!";
@@ -185,7 +185,7 @@ fn set_replaces_and_clears() {
         let mut store = data.on(source);
         let at = [Step::Commit, Step::Committed][at];
         meanwhile(&mut store, at, || std::process::abort());
-        let _ = replace(&store, &[1, 2]);
+        replace(&store, &[1, 2]).ok();
         return;
     }
     on_both(|data, source| {
@@ -196,7 +196,7 @@ fn set_replaces_and_clears() {
 
         let file = everything_of(data);
         assert_eq!(replace(&store, &[1, 3]), Err(StoreError::NoSuchDevice));
-        assert!(everything_of(data) == file);
+        assert_eq!(everything_of(data), file);
 
         // Fails when the rows are written and not committed: none of it stays.
         fail_at(&mut store, &[Step::Answer], BROKEN);
@@ -242,7 +242,7 @@ fn reading_writes_nothing() {
         for device in [1, 2, 9] {
             store.push_handle(ALICE, [device; 16]).ok().unwrap();
         }
-        assert!(fs::read(data.file()).unwrap() == before);
+        assert_eq!(fs::read(data.file()).unwrap(), before);
     });
 }
 
@@ -281,8 +281,9 @@ fn two_lists_are_the_same_when_devices_and_handles_are() {
             put(data, device, 0, &[byte; 32]);
             given.push(send(&store, id, b"body"));
         }
-        assert!(given[0] == given[1]);
-        assert!(given[0] != given[2] && given[0] != given[3]);
-        assert!(given[0] != Inserted::Committed(PushHandles::default()));
+        assert_eq!(given[0], given[1]);
+        assert_ne!(given[0], given[2]);
+        assert_ne!(given[0], given[3]);
+        assert_ne!(given[0], Inserted::Committed(PushHandles::default()));
     });
 }

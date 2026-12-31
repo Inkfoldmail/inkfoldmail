@@ -33,7 +33,7 @@ fn a_limit_below_the_use_changes_nothing() {
         let store = data.on(source);
         assert_eq!(
             send(&store, 1, b"body"),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
         for (new, expected) in [
             (75, LimitSet::BelowUse),

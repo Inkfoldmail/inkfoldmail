@@ -88,7 +88,7 @@ fn three(source: usize) -> (Data, Doors, Arc<AtomicU8>) {
         assert_eq!(inbox, Ok(1));
         assert_eq!(
             deliver(&doors, &next, a, 1),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
     }
     (data, doors, next)
@@ -317,7 +317,7 @@ const METHODS: [(&str, Method); 27] = [
     }),
     ("push_handle", |handle| {
         let found = handle.push_handle([9; 16]).ok().flatten().unwrap();
-        assert!(*found.bytes() == own_handle(handle));
+        assert_eq!(*found.bytes(), own_handle(handle));
         found.bytes().iter().copied().map(i64::from).collect()
     }),
     ("delete_push_handle", |handle| {
@@ -679,7 +679,10 @@ fn name_of_error(error: StoreError) -> &'static str {
 // in one, does not compile, and whoever adds it has to think of INV-11 here.
 fn name_of_insert(result: Inserted) -> &'static str {
     match result {
-        Inserted::Committed(_) => "Committed",
+        Inserted::Committed(handles) => {
+            drop(handles);
+            "Committed"
+        }
         Inserted::StoredAlready => "StoredAlready",
         Inserted::NoSpace => "NoSpace",
         Inserted::NotMigrated => "NotMigrated",
@@ -914,7 +917,7 @@ proptest! {
                     2 => assert_eq!(doors.create.create(a, 1), Created::ExistsAlready),
                     3 => {
                         let known = stored[*target].contains(id);
-                        let expected = if known { Inserted::StoredAlready } else { Inserted::Committed(Default::default()) };
+                        let expected = if known { Inserted::StoredAlready } else { Inserted::Committed(PushHandles::default()) };
                         assert_eq!(deliver(&doors, &next, a, *id), expected);
                         if !known {
                             stored[*target].push(*id);
@@ -1005,7 +1008,7 @@ fn a_message_has_its_own_mailboxes() {
             };
             assert_eq!(
                 mail.send(&store, &mut &b"body"[..]),
-                Inserted::Committed(Default::default())
+                Inserted::Committed(PushHandles::default())
             );
             let message = store.message(ALICE, id.into()).ok().unwrap();
             assert_eq!(message.mailboxes, [i64::from(id)]);
@@ -1037,7 +1040,7 @@ fn changes_loses_nothing_at_any_page_size() {
         for id in 1..8 {
             assert_eq!(
                 send(&store, id, b"body"),
-                Inserted::Committed(Default::default())
+                Inserted::Committed(PushHandles::default())
             );
         }
         // Message 3 is changed, and then message 1 destroyed.
@@ -1082,7 +1085,7 @@ fn changes_and_state_are_read_together() {
         let mut store = data.on(source);
         assert_eq!(
             send(&store, 1, b"body"),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
         let other = data.on(source);
         // Settled now: it could not empty the log beside the reader below.
@@ -1090,7 +1093,7 @@ fn changes_and_state_are_read_together() {
         meanwhile(&mut store, Step::Ask, move || {
             assert_eq!(
                 send(&other, 2, b"body"),
-                Inserted::Committed(Default::default())
+                Inserted::Committed(PushHandles::default())
             );
         });
         for expected in [1, 2] {
@@ -1109,7 +1112,7 @@ fn an_id_ahead_is_refused() {
         for id in 1..4 {
             assert_eq!(
                 send(&store, id, b"body"),
-                Inserted::Committed(Default::default())
+                Inserted::Committed(PushHandles::default())
             );
         }
         let rows = |since| {
@@ -1258,7 +1261,7 @@ fn inv_11_mail_of_another_account_is_not_there() {
         assert_eq!(bob.add_mailbox(Role::Junk, b"x"), Ok(2));
         assert_eq!(
             deliver(&doors, &next, BOB, 2),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
         let to = |mailbox, thread_hint| EmailPatch {
             keywords: [("$seen", true)].into(),

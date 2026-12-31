@@ -45,7 +45,7 @@ fn a_sweep_deletes_what_no_row_names() {
         assert_eq!(sweep(&store), done(0)); // no directory for the blobs yet
         assert_eq!(
             send(&store, 1, b"body"),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
         leave_blobs(data, source, 2..4);
         let paths = AccountPaths::new(&data.0, ALICE);
@@ -81,7 +81,7 @@ fn a_sweep_deletes_nothing_without_the_rows() {
 
         assert_eq!(
             send(&data.on(source), 1, b"body"),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
         let untouched = data.files();
         let refused = |store: AccountStore, expected| {
@@ -160,7 +160,7 @@ fn a_sweep_beside_an_insert_never_takes_its_body() {
             });
             assert_eq!(
                 send(&store, id, b"body"),
-                Inserted::Committed(Default::default()),
+                Inserted::Committed(PushHandles::default()),
                 "{step:?}"
             );
             assert_eq!(data.check(true), usize::from(id));
@@ -173,7 +173,7 @@ fn a_sweep_beside_an_insert_never_takes_its_body() {
         });
         assert_eq!(
             send(&store, 4, b"body"),
-            Inserted::Committed(Default::default())
+            Inserted::Committed(PushHandles::default())
         );
         assert_eq!(data.check(true), 4);
     });
@@ -248,7 +248,7 @@ fn a_delivery_goes_in_while_a_sweep_walks() {
                 let id = 1 + u8::try_from(n).unwrap();
                 assert_eq!(
                     send(same.get().unwrap(), id, b"new"),
-                    Inserted::Committed(Default::default())
+                    Inserted::Committed(PushHandles::default())
                 );
             }
             Ok(())

@@ -20,12 +20,6 @@ mod attempts;
 mod link;
 mod port;
 mod receive;
-// `sandbox.rs` expects dead code in every build but its own tests on Linux. With `confine` called there is none on
-// Linux, and that file is not card T15g4's: its line is owed `not(target_os = "linux")`.
-#[cfg_attr(
-    all(target_os = "linux", not(test)),
-    allow(unfulfilled_lint_expectations, reason = "see above")
-)]
 mod sandbox;
 // Here and not in `sandbox`, which `one_thread.rs` has too.
 #[cfg(test)]
@@ -191,6 +185,36 @@ mod tests {
             listener(Duration::new(9, 999_999_999)).err(),
             Some("the listener's deadline is below twice the signer's limit")
         );
+    }
+
+    /// The card's numbers, written out. SCR-107 makes 600 and 1,140 s ceilings, which nothing else holds.
+    #[test]
+    fn every_limit_of_the_start_is_as_written() {
+        let service::Settings {
+            root,
+            limit_bytes,
+            listener,
+            slow_call,
+        } = settings(123, listener(ANSWER).unwrap());
+        assert_eq!(root, Path::new("/var/spool/inkfoldmail"));
+        assert_eq!(limit_bytes, 123);
+        assert_eq!(slow_call, Duration::from_secs(60));
+        let receive::Settings {
+            uid,
+            connections,
+            frame,
+            message,
+            answer,
+            close,
+            between,
+        } = listener;
+        assert_eq!(uid, 47_101);
+        assert_eq!(connections, 600);
+        assert_eq!(frame, Duration::from_secs(30));
+        assert_eq!(message, Duration::from_secs(300));
+        assert_eq!(answer, Duration::from_secs(10));
+        assert_eq!(close, Duration::from_secs(10));
+        assert_eq!(between, Duration::new(1140, 0));
     }
 
     /// In a process of its own, because the log belongs to the whole process.

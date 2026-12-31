@@ -50,6 +50,8 @@ mod tests {
     const ROLE: &str = "T15G4_ROLE";
     const GUARD: Duration = Duration::from_secs(60);
     const STORED: [u8; 5] = [0, 0, 0, 1, 0xa1];
+    /// `Refused`, with the reason that the spool has no room.
+    const NO_ROOM: [u8; 6] = [0, 0, 0, 2, 0xa2, 1];
     const DELIVERY: [u8; 16] = [0xd0; 16];
 
     fn install_id() -> [u8; 16] {
@@ -376,8 +378,8 @@ mod tests {
         }
     }
 
-    /// `edge-smtpd`: hands over one message (the Part 3 example of SCR-051) and must hear `Stored`.
-    fn caller() {
+    /// `edge-smtpd`: hands over one message (the Part 3 example of SCR-051) and must hear `wanted`.
+    fn caller(wanted: &[u8]) {
         let message = [
             &[0, 0, 0, 0x2f, 0x21][..],
             &DELIVERY,
@@ -399,11 +401,12 @@ mod tests {
         });
         let mut stream = stream.unwrap();
         stream.set_read_timeout(Some(GUARD)).unwrap();
-        stream.write_all(&message).unwrap();
-        stream.shutdown(Shutdown::Write).unwrap();
-        let mut heard = Vec::new();
-        stream.read_to_end(&mut heard).unwrap();
-        assert_eq!(heard, STORED);
+        // A refusal can come, and the other side close, before all of it is sent.
+        stream.write_all(&message).ok();
+        stream.shutdown(Shutdown::Write).ok();
+        let mut heard = vec![0; wanted.len()];
+        stream.read_exact(&mut heard).unwrap();
+        assert_eq!(heard, wanted);
     }
 
     /// What [`other`] starts. In any other run it does nothing.
@@ -411,7 +414,8 @@ mod tests {
     fn the_other_side() {
         match std::env::var(ROLE).as_deref() {
             Ok("keyd") => keyd(),
-            Ok("caller") => caller(),
+            Ok("caller") => caller(&STORED),
+            Ok("caller of a full spool") => caller(&NO_ROOM),
             _ => {}
         }
     }
@@ -421,6 +425,19 @@ mod tests {
     fn a_started_spool_has_one_thread_at_confine_and_answers() {
         let host = Host::new();
         let delivered = vault(&host);
+        // A second certificate of the edge behind its own, which is not the one to show.
+        let second = DisposableKeys::random()
+            .unwrap()
+            .configuration(7, install_id());
+        let second = String::from_utf8(second[64..].to_vec()).unwrap();
+        let second = certificate_of(&second, "edge_certificates = [\"");
+        let second = second.iter().map(|byte| format!("{byte:02x}"));
+        let second = second.collect::<Vec<_>>().concat();
+        let two = host
+            .text()
+            .replace("\"]\n[client]", &format!("\", \"{second}\"]\n[client]"));
+        assert_ne!(two, host.text());
+        Host::configure(&signed(&host.keys.owner, &two));
         let mut keyd = Running(other("keyd", KEYD).stdin(Stdio::piped()).spawn().unwrap());
         let edge = pkcs8(&host.keys.edge_link);
         keyd.0.stdin.take().unwrap().write_all(&edge).unwrap();
@@ -442,7 +459,8 @@ mod tests {
         let socket = fs::metadata(format!("{SOCKETS}/socket")).unwrap();
         // Its group is the daemon's, as `socket::bind` leaves it; who may reach it is the directory's matter.
         assert_eq!((socket.uid(), socket.mode() & 0o777), (SPOOLER, 0o666));
-        // Through the sandbox: TCP to the vault, and the signature from `edge-keyd`.
+        // Through the sandbox: TCP to the vault, and the signature from `edge-keyd`. The edge's first certificate is
+        // the one that the vault pins.
         assert_eq!(delivered.recv_timeout(GUARD), Ok(DELIVERY), "{}", said());
         assert!(started.0.try_wait().unwrap().is_none(), "{}", said());
 
@@ -456,6 +474,39 @@ mod tests {
         for part in ["127.0.0", "/run/", "/var/", "/etc/", "example.org"] {
             assert!(!said.contains(part), "{part} is in {said}");
         }
-        println!("{said}");
+    }
+
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn a_small_spool_bytes_is_the_limit_of_the_spool() {
+        let host = Host::new();
+        let text = host.text().replace("[edge]\n", "[edge]\nspool_bytes = 1\n");
+        assert_ne!(text, host.text());
+        Host::configure(&signed(&host.keys.owner, &text));
+        let log = format!("{ETC}/log");
+        let _started = Running(
+            program()
+                .stderr(File::create(&log).unwrap())
+                .spawn()
+                .unwrap(),
+        );
+        let called = other("caller of a full spool", SMTPD).status().unwrap();
+        assert!(called.success(), "{}", fs::read_to_string(&log).unwrap());
+        assert_eq!(entries(&format!("{DATA}/ready")), 0);
+    }
+
+    /// The start fails behind the sandbox: the spool has no `ready`.
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn a_spool_that_does_not_open_ends_with_1_and_no_socket() {
+        let _host = Host::new();
+        fs::remove_dir(format!("{DATA}/ready")).unwrap();
+        let (code, said) = ended();
+        assert_eq!(code, Some(1), "{said}");
+        assert!(
+            said.contains("the directories of the spool are not as they must be"),
+            "{said}"
+        );
+        assert_eq!(entries(SOCKETS), 0, "{said}");
     }
 }

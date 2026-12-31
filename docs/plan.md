@@ -48,7 +48,7 @@ card's own branch and arrives here when that card merges.
 | [T03d](../plan/tasks/T03.md) | the crate `inkfold-signed`: labels, field codec and signatures move there | `181-t03d-signed` | 149 | merged (149) |
 | [T03e](../plan/tasks/T03.md) | the edge seal: its hash, its signed bytes, the check | `210-t03e-edge-seal` | 173 | merged (173) |
 | [T03f](../plan/tasks/T03.md) | the Directory: writer, reader, normal form, lookup | `231-t03f` | 185 | merged (185) |
-| [T03g](../plan/tasks/T03.md) | the table of addresses as `vectors/address/mailbox.txt`, its line of `contracts.lock`, and T03f's table test reading it | none | none | card written, not released: waits for the CTO's read |
+| [T03g](../plan/tasks/T03.md) | the table of addresses as `vectors/address/mailbox.txt`, its line of `contracts.lock`, and T03f's table test reading it | `472-t03g-address-vectors` | 334 | released by the CTO on 2026-12-31, in review (pull request 334) |
 | [T04](../plan/tasks/T04.md) | HPKE suites 1 and 2 | `08-t04-hpke` | 6 | merged (6) |
 | [T05a](../plan/tasks/T05.md) | the sealed envelope as a container | `69-t05a-envelope` | 40 | merged (40) |
 | [T05b](../plan/tasks/T05.md) | the routing record | `82-t05b-routing-record` | 54 | merged (54) |

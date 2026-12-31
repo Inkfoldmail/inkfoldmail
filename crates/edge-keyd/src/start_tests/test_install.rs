@@ -5,9 +5,12 @@ use std::os::unix::process::ExitStatusExt;
 use std::thread;
 use std::time::Duration;
 
+use inkfold_evp::{SessionToKeyd, SignSeal};
 use inkfold_signed::ed25519::SigningKey;
+use inkfold_signed::seal::{self, SealKeys};
 
 use super::*;
+use crate::serve::tests::{Client, Reply};
 use crate::socket::tests::{FROM_OUT, Load, caller, full_load, until};
 use crate::socket::{EDGE_OUT, EDGE_SMTPD, EDGE_SPOOL};
 
@@ -20,13 +23,17 @@ fn marker() -> String {
 
 /// The daemon of `host` when it serves. The dead sockets of the start before are gone then.
 fn serving(host: &Host) -> Running {
+    serving_with(host, &good_input())
+}
+
+fn serving_with(host: &Host, keys: &[u8]) -> Running {
     let sockets = directories().map(|path| path.join("socket"));
     let changed = |path: &PathBuf| {
         let found = fs::metadata(path).unwrap();
         (found.ctime(), found.ctime_nsec())
     };
     let dead = sockets.each_ref().map(changed);
-    let mut daemon = host.start(&needed(), &good_input()).daemon;
+    let mut daemon = host.start(&needed(), keys).daemon;
     until("the sockets", || {
         assert!(!daemon.has_ended(), "{}", daemon.log());
         sockets.iter().zip(dead).all(|(path, dead)| {
@@ -173,7 +180,38 @@ fn a_standard_input_that_is_not_closed_holds_the_start_up() {
     assert_eq!(host_state().0, dead);
 }
 
-/// The gap of card T13d1: the seal key has no way in.
+/// A configuration whose `edge.seal_keys` has the public halves of these seeds, one for each epoch from 7 on.
+fn write_seal_keys(seeds: &[[u8; 32]]) {
+    let entry = |(epoch, seed)| {
+        let public = hex(&SigningKey::from_seed(seed).public_half());
+        format!("[[edge.seal_keys]]\nepoch = {epoch}\nkey = \"{public}\"\n")
+    };
+    let seal_keys: String = (7..).zip(seeds).map(entry).collect();
+    write_file(
+        "config",
+        &config(install_id(TEST_INSTALL), SEALED_DOMAINS, &seal_keys),
+    );
+}
+
+/// The keys of [`good_input`] with a seed behind the link's.
+fn input_with_seed(seed: &[u8; 32]) -> Vec<u8> {
+    let mut items = keys(SEALED_DOMAINS);
+    items.insert(2, seed.to_vec());
+    input(&items)
+}
+
+/// The finished program, which has to refuse with this line and make no socket.
+fn refuses_to_serve(host: &Host, keys: &[u8], line: &str) -> String {
+    let (dead, _) = host_state();
+    let mut daemon = host.start(&needed(), keys).daemon;
+    assert_eq!(daemon.end(), Some(1), "{}", daemon.log());
+    let line = format!("\"ERROR\" message=\"{line}\"");
+    assert_eq!(lines(&daemon.log())[2..], [line]);
+    assert_eq!(host_state().0, dead);
+    daemon.log()
+}
+
+/// Without the seed an install with `edge.seal_keys` has one item too few.
 #[test]
 #[ignore = "needs root and Linux"]
 fn a_configuration_with_seal_keys_does_not_start() {
@@ -182,13 +220,67 @@ fn a_configuration_with_seal_keys_does_not_start() {
     let seal_keys = format!("[[edge.seal_keys]]\nepoch = 1\nkey = \"{public}\"\n");
     let file = config(install_id(TEST_INSTALL), DOMAINS, &seal_keys);
     write_file("config", &file);
-    let (dead, _) = host_state();
-    let mut daemon = host.start(&needed(), &good_input()).daemon;
-    assert_eq!(daemon.end(), Some(1));
-    let line = "\"ERROR\" message=\"refusing to start: the configuration has edge.seal_keys, and this version has no way to \
-                their private key\"";
-    assert_eq!(lines(&daemon.log())[2..], [line]);
-    assert_eq!(host_state().0, dead);
+    let line = "refusing to start: not as many keys on standard input as the configuration needs";
+    refuses_to_serve(&host, &good_input(), line);
+}
+
+/// Set for the process of `edge-smtpd` that the next test starts.
+const SEAL_CALLER: &str = "T13C2_SEAL_CALLER";
+
+/// The seed of SCR-089's example. The seal is asked for by a process of `edge-smtpd`, which is this test once more.
+#[test]
+#[ignore = "needs root and Linux"]
+fn a_test_install_gives_a_seal_that_checks_for_this_install() {
+    const EPOCH: u32 = 7;
+    const DIGEST: [u8; 32] = [9; 32];
+    let seed = [5; 32];
+    if env::var_os(SEAL_CALLER).is_some() {
+        let mut client = Client::connect(&Path::new(RUN).join("keyd-smtpd/socket"));
+        let mut request = Vec::new();
+        let frame = SignSeal {
+            seal_epoch: EPOCH,
+            digest: DIGEST,
+        };
+        SessionToKeyd::SignSeal(frame).write(&mut request).unwrap();
+        client.send(&request);
+        let Reply::Seal(signature) = client.reply() else {
+            panic!("no seal");
+        };
+        let public = SigningKey::from_seed(&seed).public_half();
+        let keys = SealKeys::new(&[(EPOCH, public)]).ok().unwrap();
+        let install = install_id(TEST_INSTALL);
+        seal::check(&keys, &install, EPOCH, &DIGEST, &signature).unwrap();
+        return;
+    }
+    let host = Host::new();
+    write_seal_keys(&[seed]);
+    let mut daemon = serving_with(&host, &input_with_seed(&seed));
+    let name =
+        "start_tests::test_install::a_test_install_gives_a_seal_that_checks_for_this_install";
+    let output = Command::new(env::current_exe().unwrap())
+        .args([name, "--exact", "--ignored", "--nocapture"])
+        .env(SEAL_CALLER, "")
+        .uid(EDGE_SMTPD)
+        .gid(EDGE_SMTPD)
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?} {}", daemon.log());
+    assert!(!daemon.has_ended());
+}
+
+#[test]
+#[ignore = "needs root and Linux"]
+fn inv_2_a_seal_key_that_is_not_the_last_entry_does_not_start() {
+    let host = Host::new();
+    let older = *b"T13c2-planted-marker-of-old-seal";
+    let stranger = *b"T13c2-planted-marker-of-stranger";
+    write_seal_keys(&[older, [6; 32]]);
+    let line = "refusing to start: the seal key is not that of the last entry in edge.seal_keys";
+    for seed in [older, stranger] {
+        let log = refuses_to_serve(&host, &input_with_seed(&seed), line);
+        assert!(!log.contains("T13c2-plant"), "{log}");
+        assert!(!log.to_lowercase().contains(&hex(&seed[..8])), "{log}");
+    }
 }
 
 /// Lines of `/proc/<pid>/status`, all from one look.

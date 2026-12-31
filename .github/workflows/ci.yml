@@ -782,13 +782,16 @@ jobs:
             "$(renamed /vault/auth/move-me-too /vault/backup/moved-too)" 'done'
 
           # Question 5, before question 4 replaces a folder. The write is tried where the owner and mode would
-          # let it through, so only the mount can refuse it.
+          # let it through, so only the mount can refuse it. The job does not fail on this answer: the card
+          # stops T45c on a no to 1, 2 or 3.
+          decided=$failed
           files=$(host 'find vault -type f | wc -l')
           answer "5 doctor (0:0, DAC_READ_SEARCH) reads all $files files through the read-only mount" \
             "$(part doctor 'list=$(find /vault -type f) && cat $list > /dev/null && echo "$list" | wc -l' || true)" "$files"
           answer '5 doctor (0:0, DAC_READ_SEARCH) is refused a write by the read-only mount' \
             "$(part doctor 'said=$(touch /vault/backup/written 2>&1) || echo "$said"' | grep --only-matching 'Read-only file system' || true)" \
             'Read-only file system'
+          failed=$decided
 
           # Question 4. An answer of either kind passes: the design does not rest on it.
           docker compose --file "$compose" run --detach --no-deps --name t45f-held vault-core sleep 300 \

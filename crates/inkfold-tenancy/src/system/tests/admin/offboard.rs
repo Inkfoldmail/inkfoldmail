@@ -68,8 +68,9 @@ fn revoke_one(scope: &AdminScope<'_>, id: DeviceId) -> Result<Outcome, AdminErro
 
 fn offboard(scope: &AdminScope<'_>, account: AccountId) -> Result<Outcome, AdminError> {
     let mut found = None;
-    scope.offboard(account, 8, |outcome| {
-        found = Some(outcome);
+    scope.offboard(&[account], 8, |outcomes| {
+        assert_eq!(outcomes.len(), 1);
+        found = Some(outcomes[0]);
         true
     })?;
     Ok(found.unwrap())
@@ -125,12 +126,21 @@ fn inv_11_who_may_offboard_whom_from_which_state() {
             Err(Refusal::State)
         };
         let expected = case.reached.and(state);
+        let devices: i64 = lock(&case.db.writer)
+            .query_row(
+                "SELECT count(*) FROM device_index WHERE account_uuid=?1",
+                [case.target.0],
+                |row| row.get(0),
+            )
+            .unwrap();
         case.check(expected, |scope| offboard(scope, case.target).unwrap());
         if expected.is_ok() {
             assert_eq!(stored(case.db, case.target).1, "offboarding");
             let entry = told(case.actor, "offboardingStarted", case.target, &[]);
             assert_eq!(log(case.db), [entry]);
-            assert!(revoked(case.db).iter().all(|id| *id == case.target.0));
+            assert!(devices > 0, "the target has no device to revoke");
+            let rows = usize::try_from(devices).unwrap();
+            assert_eq!(revoked(case.db), vec![case.target.0; rows]);
         }
     });
 }
@@ -225,7 +235,7 @@ fn a_revocation_or_offboarding_without_its_answer_or_its_entry_is_not_done() {
     let before = bytes(&dir);
     let failed = scope.revoke_devices(&[BENS], 8, |_| false);
     assert_eq!(failed, Err(AdminError::NoAnswer));
-    let failed = scope.offboard(BEN, 8, |_| false);
+    let failed = scope.offboard(&[BEN], 8, |_| false);
     assert_eq!(failed, Err(AdminError::NoAnswer));
     unchanged(&dir, &before);
 
@@ -235,6 +245,26 @@ fn a_revocation_or_offboarding_without_its_answer_or_its_entry_is_not_done() {
     assert_eq!(revoke_one(&scope, BENS), damaged);
     assert_eq!(offboard(&scope, BEN), damaged);
     unchanged(&dir, &before);
+}
+
+/// A failure on a later account of the list takes back what was done to the earlier ones.
+#[test]
+fn a_failure_on_a_later_account_offboards_nobody() {
+    let dir = Dir::new();
+    let db = everyone(&dir);
+    lock(&db.writer)
+        .execute_batch(
+            "CREATE TEMP TRIGGER later BEFORE UPDATE ON main.account WHEN old.login='canary-cara' \
+             BEGIN SELECT RAISE(ABORT, 'later'); END",
+        )
+        .unwrap();
+    let scope = AdminScope::new(&db, ANNA, ANNAS);
+    let failed = scope.offboard(&[BEN, CARA], 8, |_| true);
+    assert!(matches!(failed, Err(AdminError::System(_))), "{failed:?}");
+    assert_eq!(stored(&db, BEN).1, "active");
+    assert_eq!(revoked(&db), [[0; 16]; 0]);
+    assert_eq!(addresses(&db), UNTOUCHED);
+    assert_eq!(log(&db), []);
 }
 
 /// An end of the audit chain that no entry can follow.
@@ -287,8 +317,9 @@ fn one_owner_can_still_log_in() {
 
 const CRASH: &str = "SYSTEM_OFFBOARD_CRASH";
 
-/// Stops a process after every step: the caller checked, the state, the devices, the addresses, the entry, the
-/// answer, the commit. Everything or nothing is there. A stopped process is not a power cut.
+/// Stops a process after every step of a call for two accounts: the caller checked; of each the state, the devices,
+/// the addresses and the entry; then the answer and the commit. Everything or nothing is there, of both. A stopped
+/// process is not a power cut.
 #[test]
 fn a_crash_at_any_step_offboards_wholly_or_not_at_all() {
     if let Ok(value) = std::env::var(CRASH) {
@@ -296,7 +327,7 @@ fn a_crash_at_any_step_offboards_wholly_or_not_at_all() {
         let mut left: usize = left.parse().unwrap();
         let db = SystemDb::open(Path::new(path)).unwrap();
         AdminScope::new(&db, ANNA, ANNAS)
-            .offboard_in_steps(BEN, 8, |_| true, &mut || {
+            .offboard_in_steps(&[BEN, CARA], 8, |_| true, &mut || {
                 if left == 0 {
                     std::process::abort();
                 }
@@ -305,7 +336,7 @@ fn a_crash_at_any_step_offboards_wholly_or_not_at_all() {
             .unwrap();
         return;
     }
-    for step in 0..=7 {
+    for step in 0..=11 {
         let dir = Dir::new();
         drop(everyone(&dir));
         let output = Command::new(std::env::current_exe().unwrap())
@@ -316,22 +347,25 @@ fn a_crash_at_any_step_offboards_wholly_or_not_at_all() {
             .env(CRASH, format!("{step}:{}", dir.file().to_str().unwrap()))
             .output()
             .unwrap();
-        let signal = (step < 7).then_some(6);
+        let signal = (step < 11).then_some(6);
         assert_eq!(output.status.signal(), signal, "{step}: {output:?}");
-        assert_eq!(output.status.success(), step == 7, "{step}");
+        assert_eq!(output.status.success(), step == 11, "{step}");
 
         let db = SystemDb::open(&dir.file()).unwrap();
         // Only the last step is after the commit.
-        let done = step >= 6;
+        let done = step >= 10;
         let found = (&*stored(&db, BEN).1, revoked(&db), addresses(&db), log(&db));
         let expected = if done {
-            let entry = told(ANNA, "offboardingStarted", BEN, &[]);
-            ("offboarding", vec![BEN.0], BEN_KILLED, vec![entry])
+            let entries = [BEN, CARA].map(|who| told(ANNA, "offboardingStarted", who, &[]));
+            let devices = vec![BEN.0, CARA.0];
+            ("offboarding", devices, ["killed"; 3], entries.to_vec())
         } else {
             ("active", vec![], UNTOUCHED, vec![])
         };
         assert_eq!((found.0, found.1), (expected.0, expected.1), "{step}");
         assert_eq!(found.2, expected.2, "{step}");
         assert_eq!(found.3, expected.3, "{step}");
+        let cara = if done { "offboarding" } else { "active" };
+        assert_eq!(stored(&db, CARA).1, cara, "{step}");
     }
 }

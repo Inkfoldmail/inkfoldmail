@@ -39,8 +39,8 @@ pub trait Limits {
 
 /// Runs one call that [`judge`](crate::judge) let through. `now` is the time in seconds since 1970.
 ///
-/// `Account/offboard` is one transaction for each account: if one fails, the call is the method error and those
-/// before it stay offboarded and logged.
+/// `Account/offboard` is one transaction for the call (ruled by the CTO, 2026-12-30): after a method error nothing
+/// is changed and nothing is logged.
 ///
 /// # Errors
 ///
@@ -337,30 +337,22 @@ fn account_offboard(
         not_offboarded: BTreeMap::new(),
     };
     let ids = unique(request.ids);
-    // Each account is a commit of its own, so the longest answer, every one refused, is written before the first.
-    let refused = set_error(Refusal::State);
-    let longest = wire::AccountOffboardAnswer {
-        account_id: Install,
-        offboarded: Vec::new(),
-        not_offboarded: ids.iter().map(|id| (*id, refused.clone())).collect(),
-    };
-    Answer::of(&longest).map_err(unwritable)?;
+    let asked: Vec<_> = ids.iter().map(|id| tenancy::AccountId(id.0)).collect();
     let mut written = None;
-    // The wire type has at least one id.
-    for id in ids {
-        scope
-            .offboard(tenancy::AccountId(id.0), now, |outcome| {
+    scope
+        .offboard(&asked, now, |outcomes| {
+            for (id, outcome) in ids.iter().zip(outcomes) {
                 match outcome {
-                    Ok(()) => done.offboarded.push(id),
+                    Ok(()) => done.offboarded.push(*id),
                     Err(refusal) => {
-                        done.not_offboarded.insert(id, set_error(refusal));
+                        done.not_offboarded.insert(*id, set_error(*refusal));
                     }
                 }
-                written = Answer::of(&done).ok();
-                written.is_some()
-            })
-            .map_err(failed)?;
-    }
+            }
+            written = Answer::of(&done).ok();
+            written.is_some()
+        })
+        .map_err(failed)?;
     written.ok_or(MethodErrorType::ServerFail)
 }
 

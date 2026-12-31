@@ -70,7 +70,7 @@ fn inv_4_a_token_made_before_an_offboarding_is_refused() {
     let _caller = good(vault.request(&pair.access_token, Purpose::Any, NOW));
 
     AdminScope::new(&db, OWNER, OWNERS)
-        .offboard(alice, AT, |outcome| outcome.is_ok())
+        .offboard(&[alice], AT, |outcomes| outcomes[0].is_ok())
         .unwrap();
     let stored = db.device(phone).unwrap().unwrap();
     assert_eq!(stored.state, tenancy::AccountState::Offboarding);

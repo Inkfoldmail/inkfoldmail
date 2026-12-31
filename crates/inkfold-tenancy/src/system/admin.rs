@@ -370,64 +370,69 @@ impl<'a> AdminScope<'a> {
         Ok(())
     }
 
-    /// Begins to offboard one account, in one transaction: `active` or `suspended` becomes `offboarding`, every
-    /// device is revoked, every address is `killed`, and one entry tells of it. The mailbox is not touched, a limit
-    /// that waits stays ordered, and there is no way back.
+    /// Begins to offboard accounts, all in one transaction: of each, `active` or `suspended` becomes `offboarding`,
+    /// every device is revoked, every address is `killed`, and one entry tells of it. The mailbox is not touched, a
+    /// limit that waits stays ordered, and there is no way back. An account that is refused stays whole as it is and
+    /// holds up no other.
     ///
-    /// `answer` gets what became of it before the commit, as in [`Self::set_accounts`].
+    /// `answer` is as that of [`Self::set_accounts`].
     ///
     /// # Errors
     ///
     /// As [`Self::set_accounts`].
     pub fn offboard(
         &self,
-        target: AccountId,
+        targets: &[AccountId],
         now: i64,
-        answer: impl FnOnce(Result<(), Refusal>) -> bool,
+        answer: impl FnOnce(&[Result<(), Refusal>]) -> bool,
     ) -> Result<(), AdminError> {
-        self.offboard_in_steps(target, now, answer, &mut || {})
+        self.offboard_in_steps(targets, now, answer, &mut || {})
     }
 
     /// `step` is called between the steps, for the crash test.
     pub(super) fn offboard_in_steps(
         &self,
-        target: AccountId,
+        targets: &[AccountId],
         now: i64,
-        answer: impl FnOnce(Result<(), Refusal>) -> bool,
+        answer: impl FnOnce(&[Result<(), Refusal>]) -> bool,
         step: &mut dyn FnMut(),
     ) -> Result<(), AdminError> {
         let mut writer = lock(&self.db.writer);
         let transaction = Transaction::new(&mut writer, TransactionBehavior::Immediate)?;
         let caller = self.administrator(&transaction)?;
         step();
-        let outcome = match find(&transaction, target)? {
-            None => Err(Refusal::NotFound),
-            Some(account) if !self.in_reach(caller, &account) => Err(Refusal::Forbidden),
-            Some(account) if !open(account.state) => Err(Refusal::State),
-            Some(_) => Ok(()),
-        };
-        if outcome.is_ok() {
-            let AccountId(id) = target;
-            transaction.execute(
-                "UPDATE main.account SET state='offboarding', updated=?2 WHERE uuid=?1",
-                (id, now),
-            )?;
-            step();
-            transaction.execute(
-                "UPDATE main.device_index SET revoked=1 WHERE account_uuid=?1",
-                [id],
-            )?;
-            step();
-            transaction.execute(
-                "UPDATE main.address SET state='killed' WHERE account_uuid=?1",
-                [id],
-            )?;
-            step();
-            let action = Action::OffboardingStarted;
-            audit::append(&transaction, now, Some(self.actor), target, action)?;
-            step();
+        let mut outcomes = Vec::with_capacity(targets.len());
+        for target in targets {
+            let outcome = match find(&transaction, *target)? {
+                None => Err(Refusal::NotFound),
+                Some(account) if !self.in_reach(caller, &account) => Err(Refusal::Forbidden),
+                Some(account) if !open(account.state) => Err(Refusal::State),
+                Some(_) => Ok(()),
+            };
+            if outcome.is_ok() {
+                let AccountId(id) = *target;
+                transaction.execute(
+                    "UPDATE main.account SET state='offboarding', updated=?2 WHERE uuid=?1",
+                    (id, now),
+                )?;
+                step();
+                transaction.execute(
+                    "UPDATE main.device_index SET revoked=1 WHERE account_uuid=?1",
+                    [id],
+                )?;
+                step();
+                transaction.execute(
+                    "UPDATE main.address SET state='killed' WHERE account_uuid=?1",
+                    [id],
+                )?;
+                step();
+                let action = Action::OffboardingStarted;
+                audit::append(&transaction, now, Some(self.actor), *target, action)?;
+                step();
+            }
+            outcomes.push(outcome);
         }
-        if !answer(outcome) {
+        if !answer(&outcomes) {
             return Err(AdminError::NoAnswer);
         }
         step();

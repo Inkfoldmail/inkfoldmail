@@ -4,10 +4,11 @@
 
 use std::fs;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU32, Ordering};
+use std::sync::Barrier;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 
 use inkfold_tenancy::system::{
-    Account, AccountId, AccountState, DeviceId, Domain, DomainState, Founding, InviteScope,
+    Account, AccountId, AccountState, Chain, DeviceId, Domain, DomainState, Founding, InviteScope,
     Joining, Lifetime, NewInvite, ReusedDevice, Role, SystemDb,
 };
 use inkfold_wire::{Budget, Call, FixedBytes, MethodError, Response, read, write};
@@ -362,6 +363,108 @@ fn an_offboarded_account_is_out_and_stays_out() {
     assert_eq!(back, invalid(BEN, "state"));
     let log = call(&vault, ANNA, &request("AuditLog/query", r#","limit":1"#));
     assert!(log.contains(r#""action":"offboardingStarted""#), "{log}");
+}
+
+/// SCR-061, section 10, and SCR-073, change 3: an id that is named twice is answered once.
+#[test]
+fn a_device_named_twice_is_revoked_once() {
+    let vault = everybody();
+    let ben = device_text(BEN);
+    let ids = format!(r#","ids":["{ben}","{ben}"]"#);
+    let answered = call(&vault, ANNA, &request("Device/revoke", &ids));
+    assert_eq!(answered, one_of("Device/revoke", &ben, None));
+}
+
+/// SCR-073, change 3: an account that is offboarded already has its own set error and holds up no other.
+#[test]
+fn an_account_offboarded_already_does_not_hold_up_the_others() {
+    let vault = everybody();
+    let ids = format!(r#","ids":["{}"]"#, BEN.text());
+    call(&vault, ANNA, &request("Account/offboard", &ids));
+    let ids = format!(
+        r#","ids":["{}","{}","{}"]"#,
+        CARA.text(),
+        BEN.text(),
+        FRED.text()
+    );
+    let expected = format!(
+        r#"["Account/offboard",{{"accountId":"install","offboarded":["{}","{}"],"notOffboarded":{{"{}":{{"type":"invalidProperties","properties":["state"]}}}}}},"c"]"#,
+        CARA.text(),
+        FRED.text(),
+        BEN.text()
+    );
+    assert_eq!(
+        call(&vault, ANNA, &request("Account/offboard", &ids)),
+        expected
+    );
+}
+
+/// Ruled by the CTO, 2026-12-30: `Account/offboard` is one transaction, so an error answer means that nothing was
+/// done. Another owner revokes the caller's device while the call runs: the call is done whole or not at all. In
+/// every other round the revocation waits until the first account is seen to be offboarded.
+#[test]
+fn a_call_to_offboard_is_done_whole_or_not_at_all() {
+    const LOGINS: [&str; 14] = [
+        "m0", "m1", "m2", "m3", "m4", "m5", "m6", "m7", "m8", "m9", "m10", "m11", "m12", "m13",
+    ];
+    let mut first = 0x9e;
+    let members = LOGINS.map(|login| {
+        first += 2;
+        person(first, login, Role::Member)
+    });
+    let people: Vec<_> = [ANNA, DORA].into_iter().chain(members).collect();
+    let ids: Vec<_> = members
+        .iter()
+        .map(|who| format!(r#""{}""#, who.text()))
+        .collect();
+    let ids = format!(r#","ids":[{}]"#, ids.join(","));
+    for round in 0..40 {
+        let vault = vault(&people, &[]);
+        let other = SystemDb::open(&vault.dir.join("system.db")).unwrap();
+        let start = Barrier::new(2);
+        let over = AtomicBool::new(false);
+        let answered = std::thread::scope(|threads| {
+            threads.spawn(|| {
+                start.wait();
+                let seen = || other.device(members[0].device()).unwrap().unwrap().revoked;
+                while round % 2 == 1 && !seen() && !over.load(Ordering::Relaxed) {
+                    std::hint::spin_loop();
+                }
+                AdminScope::new(&other, DORA.id(), DORA.device())
+                    .revoke_devices(&[ANNA.device()], NOW, |found| found[0].is_ok())
+                    .unwrap();
+            });
+            start.wait();
+            let answered = call(&vault, ANNA, &request("Account/offboard", &ids));
+            over.store(true, Ordering::Relaxed);
+            answered
+        });
+        let scope = AdminScope::new(&vault.db, DORA.id(), DORA.device());
+        let offboarded = scope
+            .accounts(&members.map(Person::id))
+            .unwrap()
+            .iter()
+            .filter(|account| account.state == AccountState::Offboarding)
+            .count();
+        let log = scope.log(None, 256, None).unwrap();
+        let entries = log
+            .list
+            .iter()
+            .filter(|entry| entry.action == "offboardingStarted")
+            .count();
+        let done = if answered == error("forbidden") {
+            0
+        } else {
+            assert!(answered.contains(r#""notOffboarded":{}"#), "{answered}");
+            members.len()
+        };
+        assert_eq!(
+            (offboarded, entries),
+            (done, done),
+            "round {round}: {answered}"
+        );
+        assert!(matches!(vault.db.check_chain(), Ok(Chain::Whole(_))));
+    }
 }
 
 #[test]

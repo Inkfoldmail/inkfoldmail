@@ -18,6 +18,9 @@ const MOST: u32 = 16;
 /// The handle of one device: 32 bytes, wiped when dropped. Without `Debug` (INV-7).
 pub struct PushHandle(Zeroizing<[u8; 32]>);
 
+// Compiles only while the field is a wiped type.
+const _: fn(PushHandle) -> Zeroizing<[u8; 32]> = |handle| handle.0;
+
 impl PushHandle {
     #[must_use]
     pub fn new(bytes: &[u8; 32]) -> Self {
@@ -79,7 +82,7 @@ pub trait PushSink: Send + Sync {
 /// whose handle is not 32 bytes, has none.
 fn read(row: &Row<'_>, at: usize) -> rusqlite::Result<Option<PushHandle>> {
     let form: i64 = row.get(at)?;
-    // Borrowed from `SQLite`, so that no copy is left that is not wiped.
+    // Borrowed from `SQLite`: no owned buffer is made of the bytes on the way.
     let ValueRef::Blob(bytes) = row.get_ref(at + 1)? else {
         return Ok(None);
     };
@@ -91,7 +94,7 @@ fn read(row: &Row<'_>, at: usize) -> rusqlite::Result<Option<PushHandle>> {
 
 /// For *insert a delivery*, inside its transaction.
 pub(super) fn of_a_new_message(conn: &Connection) -> Result<PushHandles, StoreError> {
-    // At its full size at once: a list that grows leaves copies behind.
+    // At its full size at once: the list does not move its handles to grow. A move can still leave a copy.
     let mut list = Vec::with_capacity(MOST as usize);
     let sql = "SELECT device_id, form, handle FROM push_handle ORDER BY device_id LIMIT ?1";
     let mut statement = conn.prepare(sql)?;

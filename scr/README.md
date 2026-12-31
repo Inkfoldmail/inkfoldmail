@@ -126,6 +126,8 @@ Anything the author could not settle, each with a recommendation.
 
 [SCR-137](137-t25b3-renamed-test.md) (no spec text: the test that card T25b3 renames, for the gate `test-deletion`) is accepted by the CTO under the CEO's delegation on 2026-12-30.
 
+[SCR-140](140-t25c1-turned-test.md) (no spec text: the test that card T25c1 renames, for the gate `test-deletion`) is accepted by the CTO under the CEO's delegation on 2026-12-31.
+
 [SCR-069](069-device-list-bytes.md) (B5.7, B6.2, B6.10, B5.1: the bytes of the signed device list) is accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer. Amended on 2026-12-30, proposed; working reading of the CTO: of 256 and 16, 16 is ruled.
 
 [SCR-070](070-invites-and-enrolment.md) (B1.2, B5.5, B5.7, B5.10, B6.2, B6.10: invites, the first owner, and the call that makes an account) is accepted by the CTO under the CEO's delegation on 2026-12-29, after a Fable 5.2 check and two delta reads (the last of 849fb84) and the CTO's whole read of 849fb84; for building with disposable test keys only. Not reviewed by a cryptographer. Read with [SCR-101](101-enrolment-wire-forms.md), 2026-12-30, which adds the wire forms and withdraws one sentence of decision 8.

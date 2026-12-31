@@ -10,7 +10,7 @@ use std::sync::mpsc::{self, Receiver};
 use std::time::{Duration, SystemTime};
 
 use inkfold_evp::{AuditHead, FRAME, HANDSHAKE, PING_EVERY, SILENT};
-use inkfold_ingest::{Ingest, Links, Listen, Own, OwnLink, Port, Terms, Times};
+use inkfold_ingest::{Ingest, Links, Listen, OutSaid, Own, OwnFrame, OwnLink, Port, Terms, Times};
 use inkfold_store::{AccountUuid, InsertDelivery, LimitSet, SetQuotaLimit};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::runtime::Builder;
@@ -67,8 +67,11 @@ impl OwnLink for Quiet {
     fn ready(&self) -> impl Future<Output = ()> + Send {
         std::future::pending()
     }
-    fn ask(&self) -> impl Future<Output = Option<Vec<u8>>> + Send {
+    fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send {
         std::future::ready(None)
+    }
+    fn heard(&self, _: OutSaid) -> bool {
+        true
     }
     fn written(&self) {}
 }

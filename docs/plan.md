@@ -224,7 +224,7 @@ card's own branch and arrives here when that card merges.
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | `186-t25b1-submission-row` | 158 | merged (158) |
 | [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | written on 2026-12-30; released by the CTO when this card's text, with the CTO's rulings on OP-9 to OP-11, is on `main`; the words of `CLAUDE.md` (311) and pull request 291 are merged |
 | [T25b3](../plan/tasks/T25.md) | the row follows SCR-096 | `450-t25b3` | 317 | merged (317, in train 6) ([status](../plan/status/T25b3.md)) |
-| [T25c0](../plan/tasks/T25.md) | the vault's record of the edge's store | none | none | written, not released; waits for the CTO's read |
+| [T25c0](../plan/tasks/T25.md) | the vault's record of the edge's store | `464-t25c0` | NNN | in review (pull request NNN) ([status](../plan/status/T25c0.md)) |
 | [T25c0b](../plan/tasks/T25.md) | the state of one account by its id | none | none | written, not released; waits for the CTO's read; pull request 290, which it also waited for, is merged |
 | [T25c1](../plan/tasks/T25.md) | the frames of outgoing mail through a link | none | none | written, not released; waits for the CTO's read and T25e; T17e1 is merged (302, in train 6) |
 | [T25c2](../plan/tasks/T25.md) | the sender's conversation, pure | none | none | written, not released; waits for the CTO's read and T25e |

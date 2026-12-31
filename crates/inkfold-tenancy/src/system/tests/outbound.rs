@@ -242,8 +242,16 @@ fn a_crash_names_another_store_and_deletes_the_keys_or_does_neither() {
     }
 }
 
+/// Does not compile if `EdgeStore` gets `Debug`: the two impls make the call ambiguous.
+trait NoDebug<A> {
+    fn holds() {}
+}
+impl<T> NoDebug<()> for T {}
+impl<T: std::fmt::Debug> NoDebug<u8> for T {}
+
 #[test]
 fn inv_7_the_store_s_name_is_in_no_error() {
+    <EdgeStore as NoDebug<_>>::holds();
     let dir = Dir::new();
     let db = dir.with_devices();
     name(&db, ONE, 5);

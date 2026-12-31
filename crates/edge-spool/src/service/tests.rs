@@ -1640,3 +1640,130 @@ fn inv_7_a_second_start_sweeps_nothing() {
     assert_eq!(place.files("staging").len(), 1);
     assert_eq!(first.quit(), Some(0));
 }
+
+// Owed since card T15g1, and built with card T15g4.
+
+/// The real store, whose `commit` panics.
+struct Panicking(Files);
+
+impl Store for Panicking {
+    type Message = <Files as Store>::Message;
+    type Writer = <Files as Store>::Writer;
+
+    fn message(&self) -> Self::Message {
+        self.0.message()
+    }
+    fn create(&self, message: Self::Message, header: &VspHeader) -> Result<Self::Writer, Error> {
+        self.0.create(message, header)
+    }
+    fn write(&self, writer: Self::Writer, bytes: &[u8]) -> Result<Self::Writer, Error> {
+        self.0.write(writer, bytes)
+    }
+    fn finish(&self, writer: Self::Writer, edge_sig: &[u8; 64]) -> Result<Self::Message, Error> {
+        self.0.finish(writer, edge_sig)
+    }
+    fn commit(&self, _: Self::Message) -> Result<(), Error> {
+        panic!("planned by the test")
+    }
+    fn has_stopped(&self) -> bool {
+        self.0.has_stopped()
+    }
+}
+
+const PANICS: &str = "T15G4_PANICS";
+
+/// The program of the next test. In any other run it does nothing.
+#[test]
+fn the_program_that_panics() {
+    let Some(root) = std::env::var_os(PANICS) else {
+        return;
+    };
+    let root = PathBuf::from(root);
+    inkfold_obs::log_to_stderr("edge-spool").unwrap();
+    let socket = || Socket::bind(root.join("s"));
+    let store = |spool| Panicking(Files(spool));
+    let settings = settings(&root);
+    finish(run_with(settings, store, PACE, socket, NoVault, pending()));
+}
+
+#[test]
+fn a_panic_in_a_call_stops_the_spool_and_ends_the_process() {
+    let place = Place::new();
+    let log = place.root.join("log");
+    let (_, module) = module_path!().split_once("::").unwrap();
+    let child = Command::new(std::env::current_exe().unwrap())
+        .args([
+            &*format!("{module}::the_program_that_panics"),
+            "--exact",
+            "--nocapture",
+        ])
+        .env(PANICS, &place.root)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(File::create(&log).unwrap())
+        .spawn()
+        .unwrap();
+    let mut program = Program {
+        place: &place,
+        child,
+        log,
+    };
+    assert_ne!(program.hand_over(&message(1)), STORED);
+    assert_eq!(program.end(), Some(1));
+    let log = program.log();
+    assert!(
+        log.iter()
+            .any(|line| line.starts_with("\"ERROR\" \"panic\"")),
+        "{log:?}"
+    );
+    assert_eq!(
+        log.last().unwrap(),
+        "\"ERROR\" \"spool stopped\"",
+        "{log:?}"
+    );
+    assert_eq!(place.files("ready").len(), 0);
+}
+
+/// Makes the program `held` log a `refused` line and a line about a call that hangs, has it store, and ends it.
+fn refused_and_hung(place: &Place, program: &mut Program<'_>) {
+    // One connection more than `settings` allows, both kinds together: the last is refused, with a line.
+    let mut open: Vec<_> = (0..=2 * 64).map(|_| program.connect()).collect();
+    assert_eq!(open.last_mut().unwrap().read(&mut [0]).unwrap(), 0);
+    drop(open);
+    // The places come back one by one.
+    until("a place", || {
+        try_hand_over(program.connect(), &message(1), GUARD).0 == STORED
+    });
+    place.put("hold", b"commit");
+    let held = program.connect();
+    let held = thread::spawn(move || hand_over(held, &message(2)));
+    until("the held call", || place.is_there("held"));
+    // Longer than `SLOW`, after which the line about a call that hangs is logged.
+    thread::sleep(SLOW + SLOW / 2);
+    place.remove("hold");
+    assert_eq!(held.join().unwrap(), STORED);
+    assert_eq!(program.hand_over(&message(3)), STORED);
+    assert_eq!(program.quit(), Some(0));
+}
+
+#[test]
+fn the_service_stores_after_a_refused_line_and_a_hang_line() {
+    // First with a log that is read: both lines are there.
+    let place = Place::new();
+    let mut program = place.start("held");
+    refused_and_hung(&place, &mut program);
+    let log = program.log();
+    for start in [
+        "\"WARN\" \"refused\"",
+        "\"ERROR\" \"calls into the spool hang\"",
+    ] {
+        assert!(log.iter().any(|line| line.starts_with(start)), "{log:?}");
+    }
+
+    // Then the same with a standard error that nobody reads.
+    let place = Place::new();
+    let (pipe, full) = full_pipe();
+    let mut program = place.start_into("held", PathBuf::new(), full);
+    refused_and_hung(&place, &mut program);
+    is_still_full(pipe);
+}

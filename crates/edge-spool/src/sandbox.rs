@@ -2,7 +2,7 @@
 //! kernel. The pattern for the other processes: `plan/status/T28a.md` and
 //! `plan/status/T28a2.md` say what each of them changes.
 #![cfg_attr(
-    not(all(test, target_os = "linux")),
+    not(target_os = "linux"),
     expect(dead_code, reason = "card T15g4 calls it; off Linux it only refuses")
 )]
 

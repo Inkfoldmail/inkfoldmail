@@ -5,7 +5,8 @@
 //! written, and no error may leave more budget than there was. As the arguments of a call, the bytes must give what they
 //! give alone. As a bare text, what one of the string types takes must be the text that it writes. The bytes
 //! are read as a whole request too, and its arguments into the types of SCR-061, as the two objects of
-//! SCR-060, and as the messages of the WebSocket.
+//! SCR-060, as the messages of the WebSocket, and as the bodies of `/auth`; those with a token have no `==`, so
+//! the two texts written for them are compared.
 
 use std::collections::BTreeMap;
 
@@ -19,10 +20,11 @@ use inkfold_wire::{
     DomainId, EmailGet, EmailGetAnswer, EmailId, EmailPatch, EmailQuery, EmailQueryAnswer,
     EmailSet, EmailSetAnswer, Error, ErrorName, FixedBytes, Get, GetAnswer, GetAnswerWithState,
     Given, Install, Int, KeyGet, KeyGetAnswer, KeyLookupAnswer, KeyLookupQuery, KeySet,
-    KeySetAnswer, MailboxGet, MailboxGetAnswer, MailboxId, MailboxSet, MailboxSetAnswer,
-    MethodError, Problem, PushGet, PushGetAnswer, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer,
-    Request, Session, SetError, Singleton, State, StateChange, SubmissionGet, SubmissionGetAnswer,
-    SubmissionId, SubmissionSet, SubmissionSetAnswer, ThreadGet, ThreadGetAnswer, True,
+    KeySetAnswer, LoginFinish, LoginStart, LoginStartAnswer, MailboxGet, MailboxGetAnswer,
+    MailboxId, MailboxSet, MailboxSetAnswer, MethodError, PasswordFinish, Problem, PushGet,
+    PushGetAnswer, PushSet, PushSetAnswer, QuotaGet, QuotaGetAnswer, RefreshRequest, Request,
+    Session, SetError, Singleton, State, StateChange, SubmissionGet, SubmissionGetAnswer,
+    SubmissionId, SubmissionSet, SubmissionSetAnswer, ThreadGet, ThreadGetAnswer, TokenPair, True,
     UnsignedInt, never_null, read, write,
 };
 use libfuzzer_sys::fuzz_target;
@@ -174,6 +176,15 @@ const AMPLE: Budget = Budget {
     depth: 100,
 };
 
+/// For a type with no `==`: what is read, written and read again is written as the same text.
+fn check_written<T: Serialize + DeserializeOwned>(input: &[u8]) {
+    if let Ok(value) = read::<T>(input, &mut BUDGET.clone()) {
+        let first = write(&value).unwrap();
+        let again = read::<T>(&first, &mut AMPLE.clone()).unwrap();
+        assert!(write(&again).unwrap() == first);
+    }
+}
+
 /// The arguments of the only call of a request around `input`.
 fn stored(input: &[u8]) -> Result<Arguments, Error> {
     let request = [
@@ -218,6 +229,12 @@ fuzz_target!(|input: &[u8]| {
     check::<Session>(input);
     check::<ClientMessage>(input);
     check::<StateChange>(input);
+    check::<LoginStart>(input);
+    check::<LoginStartAnswer>(input);
+    check::<LoginFinish>(input);
+    check::<PasswordFinish>(input);
+    check_written::<RefreshRequest>(input);
+    check_written::<TokenPair>(input);
     for_each_form!(check_both_ways(input));
     if let Ok(request) = read::<Request>(input, &mut BUDGET.clone()) {
         // The first few: each is read anew for each type.

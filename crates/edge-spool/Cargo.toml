@@ -5,6 +5,7 @@ edition.workspace = true
 publish.workspace = true
 
 [dependencies]
+inkfold-config = { path = "../inkfold-config" }
 inkfold-evp = { path = "../inkfold-evp", features = ["tls"] }
 inkfold-obs = { path = "../inkfold-obs" }
 inkfold-spool = { path = "../inkfold-spool" }

@@ -257,6 +257,8 @@ allow edge-smtpd landlock seccompiler libc
 allow edge-spool inkfold-evp inkfold-spool inkfold-obs tokio
 # Card T15b3 (SCR-084): the signer that asks edge-keyd for the link's signature.
 allow edge-spool rustls
+# Card T15g3b (P1): the connector to the vault.
+allow edge-spool tokio-rustls
 # Card T28a (SCR-075, decision 1): the sandbox.
 allow edge-spool landlock seccompiler libc
 # Not in B4: dev-dependencies of task card T10.

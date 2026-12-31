@@ -511,6 +511,41 @@ fn a_program_without_the_feature_refuses_at_step_6_and_reads_no_key() {
     assert!(!home.path("run/socket").exists());
 }
 
+/// Each of the two marks is said as it is, and stays as it is.
+#[test]
+fn the_marks_of_a_restore_are_read_and_left() {
+    for (restored, routes) in [(false, false), (true, false), (false, true), (true, true)] {
+        let home = Home::new();
+        let marks = [
+            ("data/restored", restored),
+            ("data/routes-unconfirmed", routes),
+        ];
+        for (mark, _) in marks.iter().filter(|(_, there)| *there) {
+            fs::write(home.path(mark), "kept").unwrap();
+        }
+        let opening = Opening {
+            data: home.path("data"),
+            limit: 8192,
+            clock: since_the_start,
+            pause: Duration::from_millis(10),
+            wall,
+            random: source(),
+            health: Arc::new(Health::new()),
+        };
+        let opened = opening.open().ok().unwrap();
+        assert_eq!(
+            (opened.restored, opened.routes_unconfirmed),
+            (restored, routes)
+        );
+        for (mark, there) in marks {
+            assert_eq!(
+                fs::read(home.path(mark)).ok(),
+                there.then(|| b"kept".to_vec())
+            );
+        }
+    }
+}
+
 /// What needs a key, and so the feature.
 #[cfg(feature = "test-install")]
 mod with_keys {
@@ -1093,6 +1128,115 @@ mod with_keys {
         let mut refused = start(&home, &[]);
         assert_eq!(refused.end(), Some(1));
         refused.log();
+    }
+
+    /// The id of the one device that a test of the closing plants.
+    const DEVICE: &str = "x'd4d4d4d4d4d4d4d4d4d4d4d4d4d4d4d4'";
+
+    fn plant_device(home: &Home) {
+        home.sql(&format!(
+            "INSERT INTO account VALUES (x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', 'planted-marker-login', 'member', \
+             'active', 0, 0, NULL, 0); \
+             INSERT INTO device_index VALUES ({DEVICE}, x'c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3c3', NULL, 0)"
+        ));
+    }
+
+    fn revoked(home: &Home) -> i64 {
+        let database =
+            open_database(&fs::canonicalize(home.path("data/system.db")).unwrap()).unwrap();
+        let sql = format!("SELECT revoked FROM device_index WHERE device_id = {DEVICE}");
+        database.query_row(&sql, [], |row| row.get(0)).unwrap()
+    }
+
+    const NOT_CLOSED: &str = "message=\"refusing to start: a restore is not closed\"";
+
+    #[test]
+    fn a_start_after_a_restore_revokes_every_device() {
+        let home = Home::new();
+        plant_device(&home);
+        assert_eq!(revoked(&home), 0);
+        fs::write(home.path("data/closing"), "").unwrap();
+        let mut started = start(&home, &[]);
+        serves(&home, &mut started);
+        assert_eq!(revoked(&home), 1);
+        assert!(!home.path("data/closing").exists());
+    }
+
+    /// SCR-078, test 5: the mark goes only after the closing is on disk.
+    #[test]
+    fn a_kill_between_the_closing_and_the_removal_and_the_next_start_serves() {
+        let home = Home::new();
+        plant_device(&home);
+        fs::write(home.path("data/closing"), "").unwrap();
+        let started = start(&home, &[(AT, "closed")]);
+        until("closed", || started.log().contains("at closed\n"));
+        drop(started);
+        assert_eq!(revoked(&home), 1);
+        assert!(home.path("data/closing").exists());
+        let mut again = start(&home, &[]);
+        serves(&home, &mut again);
+        assert_eq!(revoked(&home), 1);
+        assert!(!home.path("data/closing").exists());
+    }
+
+    #[test]
+    fn a_closing_that_fails_ends_the_start_and_keeps_the_mark() {
+        let home = Home::new();
+        plant_device(&home);
+        home.sql(
+            "CREATE TRIGGER no BEFORE UPDATE ON device_index BEGIN SELECT RAISE(ABORT, 'no'); END",
+        );
+        fs::write(home.path("data/closing"), "").unwrap();
+        let mut started = start(&home, &[]);
+        assert_eq!(started.end(), Some(1), "{}", started.log());
+        assert!(
+            last_line(&started).ends_with(NOT_CLOSED),
+            "{}",
+            started.log()
+        );
+        assert!(!started.log().contains("serving"));
+        assert_eq!(revoked(&home), 0);
+        assert!(home.path("data/closing").exists());
+    }
+
+    /// `system.db` is gone in each case, so a line from a later step would say that.
+    #[test]
+    fn a_mark_that_is_no_plain_file_is_refused() {
+        let keys = keys();
+        let refused_with = |line: &str, mark: &str, make: &dyn Fn(&Home, PathBuf)| {
+            refused(line, 8192, &keys, |home| {
+                fs::remove_file(home.path("data/system.db")).unwrap();
+                make(home, home.path("data").join(mark));
+                Vec::new()
+            });
+        };
+        let folder = |_: &Home, mark: PathBuf| fs::create_dir(mark).unwrap();
+        let link_to_a_file = |home: &Home, mark: PathBuf| {
+            fs::write(home.path("data/plain"), "").unwrap();
+            symlink("plain", mark).unwrap();
+        };
+        let dangling = |_: &Home, mark: PathBuf| symlink("nowhere", mark).unwrap();
+        refused_with("a restore is not closed", "closing", &folder);
+        refused_with("a restore is not closed", "closing", &link_to_a_file);
+        for mark in ["restored", "routes-unconfirmed"] {
+            let line = "a mark of a restore is not a plain file";
+            refused_with(line, mark, &folder);
+            refused_with(line, mark, &dangling);
+        }
+    }
+
+    #[test]
+    fn a_restore_that_is_not_finished_wins_over_closing() {
+        let home = Home::new();
+        plant_device(&home);
+        fs::write(home.path("data/restoring"), "").unwrap();
+        fs::write(home.path("data/closing"), "").unwrap();
+        let mut started = start(&home, &[]);
+        assert_eq!(started.end(), Some(1), "{}", started.log());
+        let line = "message=\"refusing to start: a restore is not finished\"";
+        assert!(last_line(&started).ends_with(line), "{}", started.log());
+        assert_eq!(revoked(&home), 0);
+        assert!(home.path("data/closing").exists());
     }
 
     fn reserved(home: &Home) -> bool {

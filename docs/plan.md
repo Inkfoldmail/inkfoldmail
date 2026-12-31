@@ -128,7 +128,7 @@ card's own branch and arrives here when that card merges.
 | [T15g2](../plan/tasks/T15.md) | its socket | `138-t15g2-spool-socket` | 107 | merged (107) |
 | [T15g3a](../plan/tasks/T15.md) | the link in the service: beside the listener, the seed, the notices | `323-t15g3a` | 231 | merged (231) |
 | [T15g3b](../plan/tasks/T15.md) | the connector: TCP, the send buffer, TLS, its calls in the sandbox | `400-t15g3b` | 284 | merged (284, squashed into train 5); SCR-055 amended with it |
-| [T15g4](../plan/tasks/T15.md) | its `main`: the start, the sandbox, the log, the service | none | none | card written, not released: waits for the CTO's release; T15g3b (merged, 284) and T27c2 (merged, 214) are done |
+| [T15g4](../plan/tasks/T15.md) | its `main`: the start, the sandbox, the log, the service | `463-t15g4` | #329 | in review (pull request 329); test installs only |
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | merged (174) |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory | `410-t15j` | 286 | merged (286) |
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory | none | none | card written, not released: waits for the CTO's release; T15j (merged, 286) and T15g3b (merged, 284, in train 5) are done; merges before T17d2; T15g4 only for a real start |

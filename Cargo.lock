@@ -4124,6 +4124,7 @@ dependencies = [
  "inkfold-authsvc",
  "inkfold-config",
  "inkfold-evp",
+ "inkfold-ingest",
  "inkfold-jmap",
  "inkfold-obs",
  "inkfold-store",

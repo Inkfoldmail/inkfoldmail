@@ -8,17 +8,18 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use inkfold_config::Link;
 use inkfold_obs::{error, log_to_stderr, refuse, warn};
-use inkfold_store::{AccountStore, AccountUuid, SweepAccount};
-use inkfold_tenancy::Error;
-use inkfold_tenancy::system::{SystemDb, SystemError};
+use inkfold_store::{AccountStore, AccountUuid, InsertDelivery, SweepAccount, database_path};
+use inkfold_tenancy::system::{AccountId, SystemDb, SystemError};
+use inkfold_tenancy::{Error, Migration, UpgradeError, remove_old_sets, upgrade_all};
 use tokio::runtime::{Builder, Runtime};
 use tokio::task::JoinSet;
 
 use crate::databases::PoolDatabases;
+use crate::edge_link::{self, Key, Lines, Socket, Unbound};
 use crate::health::{self, Health, State};
 use crate::reserve::{self, Fill};
 use crate::unlock;
@@ -37,6 +38,12 @@ const OPEN_FILES: u64 = 8192;
 const HEADER: u64 = 100;
 /// How often `system.db` is opened while it is busy (T20, OP-30).
 const TRIES: u32 = 5;
+/// The migrations of an account database. There is version 1 alone, which *create* of the store makes, so this file is
+/// never run (SCR-038, decision 1).
+const ACCOUNT: [Migration<'_>; 1] = [Migration {
+    version: 1,
+    sql: include_str!("../../../spec/account.sql"),
+}];
 
 /// Everything after step 2, as values with the input for keys, so that a test can start in a temporary directory.
 pub struct Setup {
@@ -81,10 +88,19 @@ pub fn run(setup: &Setup, keys: File) -> ExitCode {
     unlock::log_marker();
     warn!("vault-core runs without a sandbox");
     step("log");
-    if let Err(locked) = unlock::unlock(keys, &setup.link) {
-        locked.log();
-        return ExitCode::FAILURE;
-    }
+    // Step 6 hands the link's key on to step 8.
+    let key = match unlock::unlock(keys, &setup.link) {
+        Ok(key) => key,
+        Err(locked) => {
+            locked.log();
+            return ExitCode::FAILURE;
+        }
+    };
+    after_the_keys(setup, key)
+}
+
+/// From step 7 on.
+fn after_the_keys(setup: &Setup, key: Key) -> ExitCode {
     step("unlock");
     let limit = open_files();
     if limit < OPEN_FILES {
@@ -112,14 +128,14 @@ pub fn run(setup: &Setup, keys: File) -> ExitCode {
     let Ok(runtime) = Builder::new_current_thread().enable_all().build() else {
         return Refusal::Runtime.end();
     };
-    serve(&runtime, limit, setup);
+    serve(&runtime, limit, setup, key);
     // Dropped in the usual way it would wait for a blocking call that may never return.
     runtime.shutdown_background();
     ExitCode::FAILURE
 }
 
 /// Steps 7d to 9, and the life of the process. It returns when the process has to end.
-fn serve(runtime: &Runtime, limit: u64, setup: &Setup) {
+fn serve(runtime: &Runtime, limit: u64, setup: &Setup, key: Key) {
     runtime.block_on(async {
         let health = Arc::new(Health::new());
         let Some(listener) = health::bind(&setup.health) else {
@@ -128,23 +144,42 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup) {
         let mut tasks = JoinSet::new();
         tasks.spawn(health::serve(listener, Arc::clone(&health)));
         step("health");
-        let (data, clock, pause) = (setup.data.clone(), setup.clock, setup.busy_pause);
+        let opening = Opening {
+            data: setup.data.clone(),
+            limit,
+            clock: setup.clock,
+            pause: setup.busy_pause,
+            wall: setup.wall,
+            random: setup.random,
+            health: Arc::clone(&health),
+        };
         // On a thread of its own, so that health answers meanwhile.
-        let opened =
-            tokio::task::spawn_blocking(move || open_or_make_room(&data, limit, clock, pause));
+        let opened = tokio::task::spawn_blocking(move || opening.open_or_make_room());
         let opened = match opened.await {
             Ok(Ok(opened)) => opened,
             Ok(Err(refusal)) => return refusal.log(),
             Err(_) => return Refusal::Opening.log(),
         };
-        health.set(State::Serving);
-        step("serving");
         let Opened {
+            data,
             system,
             databases,
             store,
             sweep,
+            insert,
         } = opened;
+        // Step 8: only here, after every account is migrated, does the link listen.
+        let socket = match Socket::bind(&setup.link, key, Lines::new(setup.clock)) {
+            Ok(socket) => socket,
+            Err(Unbound::Refused) => return Refusal::LinkRefused.log(),
+            Err(Unbound::NoSocket) => return Refusal::LinkSocket.log(),
+        };
+        health.set(State::Serving);
+        step("serving");
+        tasks.spawn(async move {
+            step("link");
+            edge_link::serve(socket, insert).await;
+        });
         // The end of the process closes the databases: nothing here waits for a call into them.
         std::mem::forget((Arc::clone(&system), databases.clone(), store));
         tasks.spawn(upkeep::idle(
@@ -154,10 +189,13 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup) {
             setup.look,
             Arc::clone(&health),
         ));
+        let wall = setup.wall;
         let sweeper = Sweeper {
             data: setup.data.clone(),
             sweep,
+            // Once after the start and once a day, "with the old sets" (T20, OP-30).
             accounts: Box::new(move || {
+                remove_old(&data, wall);
                 let ids = system.account_ids().ok()?;
                 Some(ids.into_iter().map(|id| AccountUuid(id.0)).collect())
             }),
@@ -180,8 +218,26 @@ fn serve(runtime: &Runtime, limit: u64, setup: &Setup) {
     });
 }
 
-/// What steps 7e to 7h have opened. Card T20d2 takes them from here.
+/// Seconds since 1970. A clock before that gives 0, at which nothing is old.
+fn seconds(wall: fn() -> SystemTime) -> i64 {
+    let since = wall().duration_since(UNIX_EPOCH).unwrap_or_default();
+    i64::try_from(since.as_secs()).unwrap_or(i64::MAX)
+}
+
+/// Deletes the sets of an upgrade that are 35 days old (B5.5). `data` is the path without links.
+fn remove_old(data: &Path, wall: fn() -> SystemTime) {
+    match remove_old_sets(data, seconds(wall)) {
+        Ok(0) => {}
+        Ok(future) => warn!("copies of the databases have a time to come", sets = future),
+        Err(_) => warn!("the old copies of the databases cannot be removed"),
+    }
+}
+
+/// What steps 7e to 7h have opened.
 struct Opened {
+    /// Without links.
+    data: PathBuf,
+    insert: InsertDelivery,
     system: Arc<SystemDb>,
     databases: PoolDatabases,
     store: Arc<AccountStore>,
@@ -189,7 +245,7 @@ struct Opened {
 }
 
 /// Why a start ends, from step 7 on. Each has its own line, which is a constant.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy)]
 enum Refusal {
     FilesLimit(u64),
     DataHeld,
@@ -214,6 +270,21 @@ enum Refusal {
     Pool,
     Store,
     Opening,
+    /// This and the next are the only lines of this program that name an account, by its id (card T32b2).
+    AccountUnreadable(Named),
+    AccountCopy(Named),
+    SystemCopy,
+    SetRename,
+    AccountNewer,
+    /// With the code of `SQLite`, if there is one.
+    Upgrade(Option<i32>),
+    LinkRefused,
+    LinkSocket,
+}
+
+inkfold_obs::claim_carries_no_mail_data! {
+    #[derive(Clone, Copy)]
+    pub struct Named([u8; 16]);
 }
 
 /// One `error!` for each arm, whose message the log takes as a literal only.
@@ -251,6 +322,15 @@ impl Refusal {
             Self::Pool => "the pool of the account databases cannot be made";
             Self::Store => "the store of the accounts cannot be made";
             Self::Opening => "the opening of the databases ended";
+            Self::AccountUnreadable(id) => "the database of an account cannot be read", account = id;
+            Self::AccountCopy(id) => "the copy of the database of an account failed its check", account = id;
+            Self::SystemCopy => "the copy of the system database failed its check";
+            Self::SetRename => "a set of copies cannot be renamed";
+            Self::AccountNewer => "the database of an account is newer than this version";
+            Self::Upgrade(Some(code)) => "the databases cannot be brought to this version", code = code;
+            Self::Upgrade(None) => "the databases cannot be brought to this version";
+            Self::LinkRefused => "the certificates of the link cannot be used";
+            Self::LinkSocket => "the link cannot listen";
         );
     }
 
@@ -258,7 +338,7 @@ impl Refusal {
     fn may_be_the_disk(self) -> bool {
         !matches!(
             self,
-            Self::SystemMissing | Self::SystemNewer | Self::SystemOther
+            Self::SystemMissing | Self::SystemNewer | Self::SystemOther | Self::AccountNewer
         )
     }
 
@@ -268,59 +348,137 @@ impl Refusal {
     }
 }
 
-/// Steps 7e to 7h. Blocks.
-fn open(
-    data: &Path,
+/// What steps 7e to 7h take.
+struct Opening {
+    data: PathBuf,
     limit: u64,
     clock: fn() -> Duration,
     pause: Duration,
-) -> Result<Opened, Refusal> {
-    let data = fs::canonicalize(data).map_err(|_| Refusal::DataResolve)?;
-    step("system");
-    let system = system_database(&data.join("system.db"), pause)?;
-    step("damaged");
-    let damaged = system.damaged().map_err(|error| system_refusal(&error))?;
-    if damaged.ids > 0 || damaged.intents > 0 {
-        warn!(
-            "rows of the system database are damaged",
-            ids = damaged.ids,
-            intents = damaged.intents
-        );
-    }
-    // Step 7g for the account databases waits for a call that lists the accounts (T20, OP-23): one that is not
-    // migrated is found at its first lease.
-    step("open");
-    let databases = PoolDatabases::open(limit, &data, clock).ok_or(Refusal::Pool)?;
-    let store = AccountStore::new(&data, databases.clone()).map_err(|_| Refusal::Store)?;
-    let sweep = SweepAccount::made_by_vault_core(Arc::clone(&store));
-    Ok(Opened {
-        system: Arc::new(system),
-        databases,
-        store,
-        sweep,
-    })
+    wall: fn() -> SystemTime,
+    random: Fill,
+    health: Arc<Health>,
 }
 
-/// A start on a full disk (T20d1, "A start on a full disk"): a step that fails for another reason than a missing, newer
-/// or foreign database gives the reserve up, if the disk is short of room, and steps 7e to 7h run once more.
-fn open_or_make_room(
-    data: &Path,
-    limit: u64,
-    clock: fn() -> Duration,
-    pause: Duration,
-) -> Result<Opened, Refusal> {
-    open(data, limit, clock, pause).or_else(|refusal| {
-        if refusal.may_be_the_disk()
-            && reserve::short_of_room(reserve::free(data))
-            && reserve::delete(data)
-        {
-            warn!("the disk is full: the reserve is given up to open the databases");
-            open(data, limit, clock, pause)
-        } else {
-            Err(refusal)
+impl Opening {
+    /// Steps 7e to 7h. Blocks. The caller holds the lock of `/data` (step 7b), as `upgrade_all` requires.
+    fn open(&self) -> Result<Opened, Refusal> {
+        let data = fs::canonicalize(&self.data).map_err(|_| Refusal::DataResolve)?;
+        step("upgrade");
+        self.upgrade(&data)?;
+        step("system");
+        let system = system_database(&data.join("system.db"), self.pause)?;
+        step("damaged");
+        let damaged = system.damaged().map_err(|error| system_refusal(&error))?;
+        if damaged.ids > 0 || damaged.intents > 0 {
+            warn!(
+                "rows of the system database are damaged",
+                ids = damaged.ids,
+                intents = damaged.intents
+            );
         }
-    })
+        step("open");
+        let databases = PoolDatabases::open(self.limit, &data, self.clock).ok_or(Refusal::Pool)?;
+        let store =
+            AccountStore::new(&data, seam(databases.clone(), &data)).map_err(|_| Refusal::Store)?;
+        let sweep = SweepAccount::made_by_vault_core(Arc::clone(&store));
+        // Made here alone, with the one source of random bytes (SCR-110, decision 3).
+        let random = self.random;
+        let insert = InsertDelivery::made_by_vault_core(Arc::clone(&store), move || {
+            let mut name = [0; 16];
+            random(&mut name).then_some(name)
+        });
+        Ok(Opened {
+            data,
+            system: Arc::new(system),
+            databases,
+            store,
+            sweep,
+            insert,
+        })
+    }
+
+    /// Step 7g: the five steps of SCR-072, change 6. A busy database is tried again (T20, OP-30).
+    fn upgrade(&self, data: &Path) -> Result<(), Refusal> {
+        let account = |id: &AccountId| database_path(data, AccountUuid(id.0));
+        let mut progress = |done, all| {
+            self.health.migrating(done, all);
+            step(if done == 0 { "migrating" } else { "migrated" });
+        };
+        let mut tries = 1;
+        let report = loop {
+            let now = seconds(self.wall);
+            match upgrade_all(data, &account, &ACCOUNT, now, &mut progress) {
+                Ok(report) => break report,
+                Err(UpgradeError::System(error)) if is_busy(&error) && tries < TRIES => {
+                    tries += 1;
+                    thread::sleep(self.pause);
+                }
+                Err(error) => return Err(upgrade_refusal(&error, &data.join("system.db"))),
+            }
+        };
+        if report.migrated > 0 || report.unreadable > 0 {
+            warn!(
+                "the databases were checked",
+                migrated = report.migrated,
+                unreadable = report.unreadable
+            );
+        }
+        Ok(())
+    }
+
+    /// A start on a full disk (T20d1, "A start on a full disk"): a step that fails for another reason than a missing,
+    /// newer or foreign database gives the reserve up, if the disk is short of room, and steps 7e to 7h run once more.
+    fn open_or_make_room(&self) -> Result<Opened, Refusal> {
+        self.open().or_else(|refusal| {
+            if refusal.may_be_the_disk()
+                && reserve::short_of_room(reserve::free(&self.data))
+                && reserve::delete(&self.data)
+            {
+                warn!("the disk is full: the reserve is given up to open the databases");
+                self.open()
+            } else {
+                Err(refusal)
+            }
+        })
+    }
 }
+
+fn upgrade_refusal(error: &UpgradeError, system: &Path) -> Refusal {
+    match error {
+        UpgradeError::Unreadable(id) => Refusal::AccountUnreadable(Named(id.0)),
+        UpgradeError::BadCopy(Some(id)) => Refusal::AccountCopy(Named(id.0)),
+        UpgradeError::BadCopy(None) => Refusal::SystemCopy,
+        UpgradeError::Rename(_) => Refusal::SetRename,
+        UpgradeError::System(error) if is_busy(error) => Refusal::SystemBusy,
+        // The call does not say which database failed. `open` changes nothing, and says what is wrong with `system.db`.
+        UpgradeError::System(error) => match SystemDb::open(system) {
+            Ok(_) | Err(SystemError::NotMigrated) => match error {
+                SystemError::Database(Error::DatabaseNewer) => Refusal::AccountNewer,
+                SystemError::Database(Error::Sqlite { code }) => Refusal::Upgrade(Some(*code)),
+                _ => Refusal::Upgrade(None),
+            },
+            Err(found) => open_refusal(&found, system),
+        },
+    }
+}
+
+/// What `open` of `system.db` said.
+fn open_refusal(error: &SystemError, path: &Path) -> Refusal {
+    // `open` calls a file without a version of `system.db` missing, also one that holds something.
+    let holds = fs::metadata(path).is_ok_and(|found| found.len() >= HEADER);
+    match system_refusal(error) {
+        Refusal::SystemMissing if holds => Refusal::SystemOther,
+        refusal => refusal,
+    }
+}
+
+/// The store's way to the account databases. A test can hold a lease back, and hear when one is dropped.
+#[cfg(not(test))]
+fn seam(databases: PoolDatabases, _: &Path) -> impl inkfold_store::Databases + 'static {
+    databases
+}
+#[cfg(test)]
+use tests::seam;
 
 /// Opens `system.db`, which must be there, and tries again while it is busy (T32c1's handoff).
 fn system_database(path: &Path, pause: Duration) -> Result<SystemDb, Refusal> {
@@ -333,12 +491,7 @@ fn system_database(path: &Path, pause: Duration) -> Result<SystemDb, Refusal> {
                 thread::sleep(pause);
             }
             Err(error) => {
-                // `open` calls a file without a version of `system.db` missing, also one that holds something.
-                let holds = fs::metadata(path).is_ok_and(|found| found.len() >= HEADER);
-                return Err(match system_refusal(&error) {
-                    Refusal::SystemMissing if holds => Refusal::SystemOther,
-                    refusal => refusal,
-                });
+                return Err(open_refusal(&error, path));
             }
         }
     }

@@ -1,17 +1,23 @@
-//! Test 1: one thing at a time, confined and free.
+//! SCR-075, test 1: one thing at a time, confined and free. And the tests of cards T28e1 and T28e2 that need no other
+//! user: SCR-099, tests 2 and 3, the health socket, the accounts of the pool, the ports.
 
-use std::io::IsTerminal;
 use std::net::{Ipv4Addr, SocketAddr as IpSocketAddr, TcpListener, TcpStream, UdpSocket};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt, symlink};
 use std::os::unix::net::{UnixDatagram, UnixListener, UnixStream};
 use std::sync::mpsc;
 
-use tokio::net::TcpSocket;
+use inkfold_store::{AccountUuid, Databases, database_path};
+use inkfold_tenancy::create_database;
 
 use super::*;
+use crate::databases::PoolDatabases;
+use crate::health::{self, SOCKET};
 
-/// The port of a place that the gate sends to, and of another.
-const PORT: &str = "T28F_PORT";
-const OTHER_PORT: &str = "T28F_OTHER_PORT";
+/// The port that the view has, and another one.
+const PORT: &str = "T28E_PORT";
+const OTHER_PORT: &str = "T28E_OTHER_PORT";
+/// Without the move between folders in `data/accounts`.
+const NO_REFER: &str = "T28E_NO_REFER";
 
 type Attempt = Box<dyn FnOnce() -> io::Result<()>>;
 
@@ -19,63 +25,99 @@ fn did<T: 'static>(call: impl FnOnce() -> io::Result<T> + 'static) -> Attempt {
     Box::new(|| call().map(drop))
 }
 
-fn port(name: &str) -> IpSocketAddr {
-    let port: u16 = env::var(name).unwrap().parse().unwrap();
-    (Ipv4Addr::LOCALHOST, port).into()
+fn port(name: &str) -> u16 {
+    env::var(name).map_or(0, |port| port.parse().unwrap())
+}
+
+fn local(name: &str) -> IpSocketAddr {
+    (Ipv4Addr::LOCALHOST, port(name)).into()
+}
+
+fn special(path: PathBuf) -> Attempt {
+    did(move || {
+        File::options()
+            .write(true)
+            .create_new(true)
+            .mode(0o4600)
+            .open(path)
+    })
 }
 
 /// The attempt, and before it what has to be there first.
 fn attempt(what: &str, root: &Path) -> Attempt {
-    let (file, new, socket) = (root.join("file"), root.join("new"), root.join("socket"));
-    let directory = root.to_owned();
+    let data = root.join("data");
+    let (blobs, snapshots) = (data.join("accounts/a/blobs"), data.join("snapshots"));
+    let (tmp, placed) = (blobs.join("tmp"), blobs.join("aa"));
+    let (outside, system) = (root.join("outside"), data.join("system.db"));
     match what {
-        "read a file" => did(|| fs::read(file)),
+        "read the login database in the data" => did(move || fs::read(data.join("auth/auth.db"))),
+        "read a file of the data" => {
+            fs::write(&system, "a row").unwrap();
+            did(move || fs::read(system))
+        }
+        "write a new file of the data" => did(move || fs::write(system, "a row")),
+        "read a file outside" => did(move || fs::read(outside)),
+        "write a file outside" => did(move || fs::write(outside, "x")),
         "read what the count of threads reads" => did(|| fs::read("/proc/self/status")),
-        "open a directory" => did(|| File::open(directory)),
-        "make a file" => did(|| File::create_new(new)),
-        "look at a file" => did(|| fs::metadata(file)),
-        "make a directory" => did(|| fs::create_dir(new)),
-        "move a file" => did(|| fs::rename(file, new)),
-        "remove a file" => did(|| fs::remove_file(file)),
 
-        "make a unix socket" => did(UnixDatagram::unbound),
-        "make a unix socket on an earlier thread" => earlier(UnixDatagram::unbound),
-        "connect to a unix socket" => did(|| UnixStream::connect(socket)),
-        "bind a unix socket" => did(|| UnixListener::bind(new)),
-        "make a udp socket" => did(|| UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))),
-        "listen on a new port" => did(|| TcpListener::bind((Ipv4Addr::LOCALHOST, 0))),
-        // tokio's `TcpSocket` names the protocol, and the gate's `TcpStream::connect` does not.
-        "make a tcp socket with its protocol" => did(TcpSocket::new_v4),
-
-        "connect to a configured port" => connects(port(PORT)),
-        "connect to another port" => connects(port(OTHER_PORT)),
-        "connect to another port on an earlier thread" => {
-            let to = port(OTHER_PORT);
-            earlier(move || TcpStream::connect(to))
+        // SCR-099, tests 2 and 3: a blob from its account's `tmp` to its place, and no move to the sets of copies.
+        "move a blob to its place" => {
+            fs::create_dir_all(&tmp).unwrap();
+            fs::create_dir(&placed).unwrap();
+            fs::write(tmp.join("blob"), "a body").unwrap();
+            did(move || fs::rename(tmp.join("blob"), placed.join("blob")))
+        }
+        "move a file of the accounts to the sets" => {
+            fs::create_dir(data.join("accounts/a")).unwrap();
+            fs::write(data.join("accounts/a/file"), "a row").unwrap();
+            did(move || fs::rename(data.join("accounts/a/file"), snapshots.join("file")))
+        }
+        "move a file of the sets to the accounts" => {
+            fs::write(snapshots.join("file"), "a row").unwrap();
+            did(move || fs::rename(snapshots.join("file"), data.join("accounts/file")))
         }
 
-        "run a program" => did(|| Command::new("true").status()),
-        "signal another process" => {
-            let mut other = Command::new("sleep");
-            // It outlives a program that the filter ends, and must not hold its output open.
-            let other = other.arg("20").stdout(Stdio::null()).stderr(Stdio::null());
-            let mut other = other.spawn().unwrap();
-            did(move || {
-                other.kill()?;
-                other.wait()
-            })
-        }
-        "command a device" => did(|| {
-            // It answers by `ioctl`.
-            let _is_one = io::stdin().is_terminal();
-            Ok(())
+        "make a folder of an account" => did(move || fs::create_dir_all(data.join("accounts/a"))),
+        // SCR-072, change 6: a set of copies is made, renamed in its folder and removed.
+        "make, rename and remove a set of copies" => did(move || {
+            let (partial, open) = (snapshots.join("1.partial"), snapshots.join("1.open"));
+            fs::DirBuilder::new().mode(0o700).create(&partial)?;
+            fs::write(partial.join("system.db"), "a copy")?;
+            fs::rename(&partial, &open)?;
+            fs::remove_dir_all(open)
         }),
+        "make a folder in the data" => did(move || fs::create_dir(data.join("auth"))),
+        "rename a folder in the data" => {
+            fs::create_dir(data.join("accounts/a")).unwrap();
+            did(move || fs::rename(data.join("accounts"), data.join("kept")))
+        }
+        "remove a folder of the data" => did(move || fs::remove_dir(data.join("snapshots"))),
+        "make a file with a special bit" => special(data.join("special")),
+        "make a folder with a special bit" => did(move || {
+            fs::DirBuilder::new()
+                .mode(0o1700)
+                .create(data.join("accounts/special"))
+        }),
+
+        "bind the port of the link" => did(|| TcpListener::bind(local(PORT))),
+        "bind another port" => did(|| TcpListener::bind(local(OTHER_PORT))),
+        "connect over tcp" => did(|| TcpStream::connect(local(OTHER_PORT))),
+        "connect over tcp to the port of the link" => did(|| TcpStream::connect(local(PORT))),
+        "connect to a unix socket" => {
+            let socket = root.join("run/other");
+            did(move || UnixStream::connect(socket))
+        }
+        "make a udp socket" => did(|| UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))),
+        "make a unix datagram socket" => did(UnixDatagram::unbound),
+        "make a unix datagram socket on an earlier thread" => earlier(UnixDatagram::unbound),
+        "run a program" => did(|| Command::new("true").status()),
+        "make a hard link" => {
+            fs::write(&system, "a row").unwrap();
+            did(move || fs::hard_link(system, data.join("accounts/link")))
+        }
+        "make a symbolic link" => did(move || symlink(outside, data.join("link"))),
         other => panic!("{other}"),
     }
-}
-
-fn connects(to: IpSocketAddr) -> Attempt {
-    did(move || TcpStream::connect(to))
 }
 
 /// The attempt is made on a thread that runs before the program confines itself.
@@ -91,30 +133,100 @@ fn earlier<T: 'static>(call: impl FnOnce() -> io::Result<T> + Send + 'static) ->
     })
 }
 
-/// The program's side.
-pub fn try_it(what: &str, root: &Path) {
-    let attempt = attempt(what, root);
-    confine(&[port(PORT).port()]);
-    match attempt() {
+fn view<'a>(data: &'a Path, health: &'a Path) -> View<'a> {
+    View {
+        data,
+        health,
+        link_port: port(PORT),
+    }
+}
+
+fn say(result: io::Result<()>) {
+    match result {
         Ok(()) => println!("\nresult: done"),
         Err(error) => println!("\nresult: {}", error.raw_os_error().unwrap()),
     }
 }
 
+/// The program's side.
+pub fn try_it(what: &str, root: &Path) {
+    let attempt = attempt(what, root);
+    let (data, health) = (root.join("data"), root.join("run"));
+    let accounts = if env::var_os(NO_REFER).is_some() {
+        linux::ACCOUNTS & !BitFlags::from(AccessFs::Refer)
+    } else {
+        linux::ACCOUNTS
+    };
+    confine_with(&view(&data, &health), accounts);
+    say(attempt());
+}
+
+/// The program's side: 250 accounts, one after the other, each written and checkpointed, under the pool's limit.
+pub fn every_account(root: &Path) {
+    let (data, health) = (root.join("data"), root.join("run"));
+    let data = fs::canonicalize(data).unwrap();
+    let ids: Vec<_> = (0..250_u32)
+        .map(|number| {
+            let mut id = [0; 16];
+            id[..4].copy_from_slice(&number.to_be_bytes());
+            AccountUuid(id)
+        })
+        .collect();
+    for &id in &ids {
+        let path = database_path(&data, id);
+        fs::create_dir(path.parent().unwrap()).unwrap();
+        drop(create_database(&path).unwrap());
+    }
+    confine(&view(&data, &health));
+    let databases = PoolDatabases::open(8192, &data, || std::time::Duration::ZERO).unwrap();
+    for &id in &ids {
+        let writer = databases.writer(id).unwrap();
+        writer
+            .execute_batch("CREATE TABLE t(x); INSERT INTO t VALUES (randomblob(9000));")
+            .unwrap();
+        writer
+            .query_row("PRAGMA wal_checkpoint(TRUNCATE)", (), |_| Ok(()))
+            .unwrap();
+    }
+    println!("\nresult: done");
+}
+
+/// The program's side: the health socket is made where a killed process left one.
+pub fn health_socket(root: &Path) {
+    let (data, health) = (root.join("data"), root.join("run"));
+    drop(UnixListener::bind(health.join(SOCKET)).unwrap());
+    confine(&view(&data, &health));
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .unwrap();
+    let bound = runtime.block_on(async { health::bind(&health).is_some() });
+    say(if bound {
+        Ok(())
+    } else {
+        Err(io::Error::from_raw_os_error(0))
+    });
+}
+
 /// Tries it, with everything there that it could reach.
 fn outcome(what: &str, with: &[&str]) -> String {
     let place = Place::new();
+    // Both are free when the program binds them.
     let listen = || TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
-    let (configured, other) = (listen(), listen());
-    let port = |listener: &TcpListener| listener.local_addr().unwrap().port().to_string();
-    let _socket = UnixListener::bind(place.root().join("socket")).unwrap();
+    let number = |listener: &TcpListener| listener.local_addr().unwrap().port().to_string();
+    let (link, other) = (listen(), listen());
+    let (link_port, other_port) = (number(&link), number(&other));
+    let connects = what.starts_with("connect over");
+    let held = connects.then_some((link, other));
+    let _socket = UnixListener::bind(place.root().join("run/other")).unwrap();
     let output = place
         .program(what)
-        .env(PORT, port(&configured))
-        .env(OTHER_PORT, port(&other))
+        .env(PORT, link_port)
+        .env(OTHER_PORT, other_port)
         .envs(with.iter().map(|name| (name, "1")))
         .output()
         .unwrap();
+    drop(held);
     if was_ended_by_the_filter(output.status) {
         // It ended in the attempt, not before or after it.
         assert!(!String::from_utf8_lossy(&output.stdout).contains("result: "));
@@ -124,20 +236,52 @@ fn outcome(what: &str, with: &[&str]) -> String {
 }
 
 const EACCES: &str = "13";
+const EXDEV: &str = "18";
 
-/// Two walls: the filter ends the process, and with the filter only logging Landlock still refuses.
+/// What the process does with its data is done, and was done before the sandbox too.
 #[test]
-fn no_file_is_opened_or_made() {
+fn the_work_on_the_data_is_done() {
     for what in [
-        "read a file",
-        "read what the count of threads reads",
-        "open a directory",
-        "make a file",
+        "read a file of the data",
+        "write a new file of the data",
+        "move a blob to its place",
+        "make a folder of an account",
+        "make, rename and remove a set of copies",
+        "bind the port of the link",
     ] {
-        assert_eq!(outcome(what, &[]), "ended", "{what}");
-        assert_eq!(outcome(what, &[TRACE]), EACCES, "Landlock alone: {what}");
+        assert_eq!(outcome(what, &[]), "done", "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
-        println!("{what}: ended by the filter; by Landlock alone: {EACCES}");
+    }
+}
+
+/// SCR-099, tests 2 and 3.
+#[test]
+fn a_file_moves_between_folders_below_the_accounts_only() {
+    assert_eq!(outcome("move a blob to its place", &[NO_REFER]), EXDEV);
+    for what in [
+        "move a file of the accounts to the sets",
+        "move a file of the sets to the accounts",
+    ] {
+        let found = outcome(what, &[]);
+        assert!(found == EXDEV || found == EACCES, "{what}: {found}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+    }
+}
+
+/// Landlock refuses, with the list's own calls (card T28e1, test 7; SCR-102, test 3).
+#[test]
+fn no_folder_is_made_renamed_or_removed_in_the_data_and_nothing_outside_is_reached() {
+    for what in [
+        "make a folder in the data",
+        "rename a folder in the data",
+        "remove a folder of the data",
+        "read a file outside",
+        "write a file outside",
+        "read what the count of threads reads",
+    ] {
+        assert_eq!(outcome(what, &[]), EACCES, "{what}");
+        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
+        println!("{what}: refused");
     }
 }
 
@@ -145,43 +289,77 @@ fn no_file_is_opened_or_made() {
 #[test]
 fn a_call_that_is_not_on_the_list_ends_the_process() {
     for what in [
-        "look at a file",
-        "make a directory",
-        "move a file",
-        "remove a file",
-        "make a unix socket",
-        "make a unix socket on an earlier thread",
+        "make a file with a special bit",
+        "make a folder with a special bit",
+        "connect over tcp",
+        "connect over tcp to the port of the link",
         "connect to a unix socket",
-        "bind a unix socket",
         "make a udp socket",
-        "listen on a new port",
-        "make a tcp socket with its protocol",
+        "make a unix datagram socket",
+        "make a unix datagram socket on an earlier thread",
         "run a program",
-        "signal another process",
-        "command a device",
+        "make a hard link",
+        "make a symbolic link",
     ] {
         assert_eq!(outcome(what, &[]), "ended", "{what}");
         assert_eq!(outcome(what, &[FREE]), "done", "{what}");
     }
 }
 
-/// `connect` is on the list, and its address lies in memory: only Landlock limits the port.
+/// `bind` is on the list, and its address lies in memory: only Landlock limits the port, from ABI 4 on. So it does
+/// `connect`, which the filter ends before (card T28e2).
 #[test]
-fn only_the_configured_ports_are_connected_to() {
-    assert_eq!(outcome("connect to a configured port", &[]), "done");
+fn only_the_port_of_the_link_is_bound() {
     let abi = abi();
-    for (what, since) in [
-        ("connect to another port", 4),
-        ("connect to another port on an earlier thread", 8),
-    ] {
-        let expected = if abi >= since {
-            EACCES
-        } else {
-            println!("Landlock {abi} is below {since}: nothing in the process refuses it: {what}");
-            "done"
-        };
-        assert_eq!(outcome(what, &[]), expected, "{what}");
-        assert_eq!(outcome(what, &[FREE]), "done", "{what}");
-        println!("Landlock {abi}: {what}: {expected}");
+    println!("Landlock ABI {abi}");
+    let expected = if abi >= 4 {
+        EACCES
+    } else {
+        println!("below ABI 4 the rule on the port is not there");
+        "done"
+    };
+    assert_eq!(outcome("bind another port", &[]), expected);
+    assert_eq!(outcome("bind another port", &[FREE]), "done");
+    if abi >= 4 {
+        assert_eq!(outcome("connect over tcp", &[TRACE]), EACCES, "Landlock alone");
+    }
+}
+
+/// Card T28e1, test 2: 250 accounts opened one after the other with the pool's limit.
+#[test]
+fn every_account_of_a_full_install_is_opened_written_and_checkpointed() {
+    let place = Place::new();
+    let program = env::current_exe().unwrap();
+    let mut command = Command::new("sh");
+    command.args(["-c", "ulimit -n 8192 && exec \"$0\" \"$@\""]);
+    let inner = place.copy(&program, "the accounts of the pool");
+    command
+        .arg(inner.get_program())
+        .args(inner.get_args())
+        .envs(inner.get_envs().filter_map(|(key, value)| Some((key, value?))))
+        .current_dir(place.root());
+    assert_eq!(result(&command.output().unwrap()), "done");
+}
+
+/// Card T28e1, test 6 (SCR-102, test 5).
+#[test]
+fn the_health_socket_is_made_where_a_dead_one_lies_and_a_missing_folder_is_no_start() {
+    let place = Place::new();
+    let output = place.program("the health socket").output().unwrap();
+    assert_eq!(result(&output), "done");
+    fs::remove_dir_all(place.root().join("run")).unwrap();
+    let output = place.program("the health socket").output().unwrap();
+    // The dead socket cannot be made, so this case ends before `confine`.
+    assert!(!output.status.success());
+}
+
+/// Every path of the view has to be there.
+#[test]
+fn a_missing_folder_is_no_start() {
+    for missing in ["data", "data/accounts", "data/snapshots", "run"] {
+        let place = Place::new();
+        fs::remove_dir_all(place.root().join(missing)).unwrap();
+        let output = place.program("a start behind a wall").output().unwrap();
+        assert_eq!(result(&output), "a path of the sandbox is missing", "{missing}");
     }
 }

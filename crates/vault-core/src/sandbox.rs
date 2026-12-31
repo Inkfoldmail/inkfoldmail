@@ -1,6 +1,6 @@
-//! The sandbox of `edge-gate` (card T28f; SCR-075): seccomp limits what it asks of the kernel, and no call that is left
-//! opens a file; Landlock keeps it from every path too, and limits the ports that it connects to. A copy of that of
-//! `edge-smtpd`, as SCR-075, decision 3, has it; `plan/status/T28f.md` says what differs.
+//! The sandbox of `vault-core` (cards T28e1 and T28e2; SCR-075, SCR-099, SCR-102, SCR-104): Landlock keeps it to the
+//! data directory, the directory of its health socket and the port of the link, and seccomp limits what it asks of the
+//! kernel. A copy of that of `edge-gate`, as SCR-075, decision 3, has it; `plan/status/T28e1.md` says what differs.
 #![cfg_attr(
     not(target_os = "linux"),
     expect(dead_code, reason = "off Linux it only refuses")
@@ -8,14 +8,21 @@
 
 use std::io::{Write, stderr};
 use std::panic::PanicHookInfo;
+use std::path::Path;
+use std::sync::OnceLock;
 
 use inkfold_obs::{info, warn};
 
-/// What the process may reach: no path at all, and these ports.
+/// What the process may reach. Every path has to exist, or [`confine`] refuses; the two below `data` too.
 #[derive(Clone, Copy)]
 pub struct View<'a> {
-    /// The ports of the places that it sends to. No rule limits an address.
-    pub connect: &'a [u16],
+    /// The vault's `/data`: files are read, written, made and removed everywhere below it. Folders are made and removed
+    /// below `accounts` and `snapshots` only, and files move between folders below `accounts` only.
+    pub data: &'a Path,
+    /// The directory of the health socket.
+    pub health: &'a Path,
+    /// The port of `link.vault`, which alone may be bound. Nothing is connected to.
+    pub link_port: u16,
 }
 
 /// The version of Landlock that the kernel has.
@@ -23,9 +30,8 @@ pub struct View<'a> {
 pub struct Abi(pub i32);
 
 impl Abi {
-    /// Logs the version and what is open to this process below a later one, for the first lines of the log, which starts
-    /// after [`confine`]. Every other right that a version lacks is closed by the filter: it has no call that opens a
-    /// file, makes a Unix socket or sends a signal. The address of a `connect` it cannot read.
+    /// Logs the version and what is open to this process below a later one. Every other right that a version lacks is
+    /// covered by the filter: it has no call that truncates by a path, signals or connects.
     pub fn log(self) {
         let abi = self.0;
         match abi {
@@ -39,12 +45,24 @@ impl Abi {
     }
 }
 
+static IN_FORCE: OnceLock<Abi> = OnceLock::new();
+
+/// The line of [`Abi::log`] for the sandbox that is in force, for the first lines of the log, which starts after
+/// [`confine`]. Says nothing if none is.
+pub fn log_in_force() {
+    if let Some(abi) = IN_FORCE.get() {
+        abi.log();
+    }
+}
+
 /// Why the process must not start.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
     SecondThread,
+    LoginFolder,
     NoLandlock,
     NotInForce,
+    PathMissing,
     NoFilter,
 }
 
@@ -53,15 +71,20 @@ impl Refused {
     pub const fn line(self) -> &'static str {
         match self {
             Self::SecondThread => "/proc does not show a process with one thread",
-            Self::NoLandlock => "this needs Landlock ABI 1 (Linux 5.13)",
+            Self::LoginFolder => {
+                "there is something at /data/auth: the login records belong in /auth, outside /data"
+            }
+            Self::NoLandlock => "this needs Landlock ABI 2 (Linux 5.19)",
             Self::NotInForce => "Landlock is not in force",
+            Self::PathMissing => "a path of the sandbox is missing",
             Self::NoFilter => "the kernel refuses the filter of system calls",
         }
     }
 }
 
 /// Confines the process for ever. With more than one thread it refuses, because Landlock takes in the others only from
-/// ABI 8 on. After a refusal the process has to end: it can be confined in part.
+/// ABI 8 on; and with anything at `data/auth`, which the rule on `data` would reach (SCR-104, change 6). After a refusal
+/// the process has to end: it can be confined in part.
 ///
 /// It also changes the panic hook, for the time until the log starts and brings its own.
 #[cfg(target_os = "linux")]
@@ -69,13 +92,25 @@ pub fn confine(view: &View<'_>) -> Result<Abi, Refused> {
     if !linux::one_thread(std::fs::read_to_string("/proc/self/status")) {
         return Err(Refused::SecondThread);
     }
+    // A link is not followed, and nothing is opened.
+    let found = std::fs::symlink_metadata(view.data.join("auth"));
+    if !login_folder_absent(found.err().and_then(|error| error.raw_os_error())) {
+        return Err(Refused::LoginFolder);
+    }
     std::panic::set_hook(Box::new(write_panic));
-    linux::confine(view, seccompiler::SeccompAction::KillProcess)
+    linux::confine(view, linux::ACCOUNTS, seccompiler::SeccompAction::KillProcess)
 }
 
 #[cfg(not(target_os = "linux"))]
 pub fn confine(_view: &View<'_>) -> Result<Abi, Refused> {
     Err(Refused::NoLandlock)
+}
+
+/// Whether the answer to the `lstat` of the login folder says that it is not there, by the number of its error. `None`
+/// is no error: something is there.
+#[cfg(target_os = "linux")]
+pub fn login_folder_absent(error: Option<i32>) -> bool {
+    error == Some(libc::ENOENT)
 }
 
 /// The place alone. Not the message, as in the hook of `inkfold-obs`: the configuration has been read by now (INV-7).
@@ -87,7 +122,8 @@ fn write_panic(panic: &PanicHookInfo<'_>) {
     }
 }
 
-// `linux::confine` goes past the count of threads, so `main` must not reach it. The tests beside this module do.
+// `linux::confine` goes past the count of threads and the check of the login folder, so `main` must not reach it. The
+// tests beside this module do.
 #[cfg(all(target_os = "linux", not(test)))]
 mod linux;
 #[cfg(all(target_os = "linux", test))]
@@ -96,6 +132,11 @@ pub mod linux;
 #[cfg(all(test, not(target_os = "linux")))]
 #[test]
 fn without_linux_nothing_starts() {
-    let view = View { connect: &[443] };
+    let here = Path::new("/");
+    let view = View {
+        data: here,
+        health: here,
+        link_port: 1,
+    };
     assert_eq!(confine(&view), Err(Refused::NoLandlock));
 }

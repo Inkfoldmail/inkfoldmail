@@ -4,8 +4,9 @@ use std::collections::BTreeMap;
 use std::io;
 
 use landlock::{
-    ABI, Access, AccessFs, AccessNet, CompatLevel, Compatible, LandlockStatus, NetPort,
-    RestrictSelfAttr, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError, RulesetStatus, Scope,
+    ABI, Access, AccessFs, AccessNet, BitFlags, CompatLevel, Compatible, LandlockStatus, NetPort,
+    PathBeneath, PathFd, RestrictSelfAttr, Ruleset, RulesetAttr, RulesetCreatedAttr, RulesetError,
+    RulesetStatus, Scope, make_bitflags,
 };
 use libc::{c_int, c_long};
 use seccompiler::{
@@ -15,10 +16,22 @@ use seccompiler::{
 
 use super::{Abi, Refused, View};
 
-/// Below this the process does not start. It moves no file, so the first version is enough (SCR-099).
-pub const FLOOR: ABI = ABI::V1;
+/// Below this the process does not start: blobs move from one folder into another, which Landlock 1 refuses (SCR-099).
+pub const FLOOR: ABI = ABI::V2;
 /// The newest version that the crate knows.
 const NEWEST: ABI = ABI::V10;
+
+/// Below all of `data`: files only. Truncation is asked for from ABI 3 on.
+const DATA: BitFlags<AccessFs> = make_bitflags!(AccessFs::{
+    ReadFile | ReadDir | WriteFile | MakeReg | RemoveFile | Truncate
+});
+/// Below `data/accounts`, on top of that: folders, and the move between them. No other path has `Refer`.
+pub const ACCOUNTS: BitFlags<AccessFs> =
+    make_bitflags!(AccessFs::{MakeDir | RemoveDir | Refer});
+/// Below `data/snapshots`, on top of that: folders. A set is renamed in the one directory, so it needs no move.
+const SNAPSHOTS: BitFlags<AccessFs> = make_bitflags!(AccessFs::{MakeDir | RemoveDir});
+/// The lock on the directory, a dead socket that goes, and the new one.
+const HEALTH: BitFlags<AccessFs> = make_bitflags!(AccessFs::{ReadDir | RemoveFile | MakeSock});
 
 /// Whether this `/proc/self/status` shows one thread. One that cannot be read does not.
 pub fn one_thread(status: io::Result<String>) -> bool {
@@ -29,10 +42,14 @@ pub fn one_thread(status: io::Result<String>) -> bool {
     })
 }
 
-/// `unlisted` is what a call that is not in [`CALLS`] meets. Only a test chooses it. Only a test comes here with a
-/// second thread too: its harness has one.
-pub fn confine(view: &View<'_>, unlisted: SeccompAction) -> Result<Abi, Refused> {
-    let abi = restrict(view)?;
+/// `accounts` is the rights below `data/accounts`, and `unlisted` what a call that is not in [`CALLS`] meets. Only a
+/// test chooses them. Only a test comes here with a second thread too: its harness has one.
+pub fn confine(
+    view: &View<'_>,
+    accounts: BitFlags<AccessFs>,
+    unlisted: SeccompAction,
+) -> Result<Abi, Refused> {
+    let abi = restrict(view, accounts)?;
     // Of two filters the stricter answer counts. The second lets these calls pass, so the first decides them.
     for call in UNKNOWN {
         let answer = SeccompAction::Errno(libc::ENOSYS.cast_unsigned());
@@ -41,16 +58,28 @@ pub fn confine(view: &View<'_>, unlisted: SeccompAction) -> Result<Abi, Refused>
     }
     let calls = calls().ok_or(Refused::NoFilter)?;
     apply(calls, unlisted, SeccompAction::Allow).ok_or(Refused::NoFilter)?;
+    super::IN_FORCE.set(abi).ok();
     Ok(abi)
 }
 
-fn restrict(view: &View<'_>) -> Result<Abi, Refused> {
+fn restrict(view: &View<'_>, accounts_rights: BitFlags<AccessFs>) -> Result<Abi, Refused> {
     let ruleset = handled().map_err(|_| Refused::NoLandlock)?;
-    // No rule for a path, so none can be opened. A rule for a port is left out by a kernel that has no ports.
-    let status = ruleset.create().and_then(|mut rules| {
-        for &port in view.connect {
-            rules = rules.add_rule(NetPort::new(port, AccessNet::ConnectTcp))?;
-        }
+    let open = |path: &std::path::Path| PathFd::new(path).map_err(|_| Refused::PathMissing);
+    let data = open(view.data)?;
+    let accounts = open(&view.data.join("accounts"))?;
+    let snapshots = open(&view.data.join("snapshots"))?;
+    let health = open(view.health)?;
+
+    let hard = CompatLevel::HardRequirement;
+    let status = ruleset.create().and_then(|rules| {
+        // The rule on `data` asks for what the kernel has, so that truncation does not need ABI 3.
+        let rules = rules
+            .add_rule(PathBeneath::new(data, DATA))?
+            .add_rule(PathBeneath::new(accounts, accounts_rights).set_compatibility(hard))?
+            .add_rule(PathBeneath::new(snapshots, SNAPSHOTS).set_compatibility(hard))?
+            .add_rule(PathBeneath::new(health, HEALTH).set_compatibility(hard))?
+            // Left out by a kernel that has no ports.
+            .add_rule(NetPort::new(view.link_port, AccessNet::BindTcp))?;
         // A second wall for a second thread, where the kernel has it (ABI 8).
         rules
             .set_compatibility(CompatLevel::BestEffort)
@@ -96,6 +125,13 @@ const ANY: &[Way] = &[];
 const WHOLE: c_int = -1;
 /// The lower bits of a socket's type. Above them are its flags.
 const KIND: c_int = 0xf;
+/// `libc` gives it another type for each C library.
+const FIONBIO: c_int = 0x5421;
+/// The bits of a mode that lend a file's user or group to who runs it, and the sticky one.
+const SPECIAL: c_int = 0o7000;
+/// The flags with which an opening makes a file, and only then has a mode. `O_TMPFILE` has `O_DIRECTORY` in it, which
+/// every opening of a directory has.
+const MAKES: c_int = libc::O_CREAT | (libc::O_TMPFILE & !libc::O_DIRECTORY);
 
 /// The calls that are answered as by a kernel that has not got them. glibc then starts a thread with `clone`, whose
 /// flags the filter can read (SCR-075, decision 5).
@@ -104,26 +140,36 @@ pub const UNKNOWN: &[c_long] = &[
     libc::SYS_clone3,
 ];
 
-/// The calls that the process makes once it is confined, by name, and who needs each. Any other ends it, so also every
-/// call that opens a file (card T28f): `/proc/self/status` is read before the filter.
+/// The calls that the process makes once it is confined, by name, and who needs each. Any other ends it.
 ///
-/// Worked out from the sources of the crates and of `std`, and run under the filter by the tests.
-/// The configuration and the bound port come before the filter, so their calls are not here.
+/// Worked out from our code, the documented behaviour of the crates and of `std`, and the lists of the other processes,
+/// and run under the filter by the tests. The configuration is read before the filter.
 ///
 /// `target_env = "gnu"` marks what glibc asks for in the development builds. The program that ships is musl.
 #[rustfmt::skip]
 pub const CALLS: &[(c_long, &[Way])] = &[
-    // `gate`: a new connection.
+    // The health socket and the link: a new connection.
     (libc::SYS_accept4, ANY),
+    // The databases: whether a file is there.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_access, ANY),
+    // The same, which aarch64 has only so.
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
+    (libc::SYS_faccessat, ANY),
+    // The health socket and the link. Landlock limits the port of the link, from ABI 4 on.
+    (libc::SYS_bind, ANY),
     // The allocator.
     (libc::SYS_brk, ANY),
-    // The clocks of the limits and of the deadlines, where the kernel cannot answer without a call.
+    // The health socket: `0666` for the new socket. Landlock does not look at modes.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_chmod, &[&[(1, SPECIAL, 0)]]),
+    // The clocks, where the kernel cannot answer without a call.
     (libc::SYS_clock_gettime, ANY),
-    // The log: a thread, and never a process.
+    // A pause while a database or `system.db` is busy, and the pauses of the timers' threads.
+    (libc::SYS_clock_nanosleep, ANY),
+    // The log, the disk work and the commits of mail: threads, and never a process.
     (libc::SYS_clone, &[&[(0, libc::CLONE_THREAD, libc::CLONE_THREAD)]]),
     (libc::SYS_close, ANY),
-    // `gate`: the far side.
-    (libc::SYS_connect, ANY),
     // tokio's driver.
     (libc::SYS_epoll_create1, ANY),
     (libc::SYS_epoll_ctl, ANY),
@@ -135,39 +181,97 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // The end of a thread, and of the process.
     (libc::SYS_exit, ANY),
     (libc::SYS_exit_group, ANY),
-    // tokio's driver: the copy of a descriptor, and the flag of the copy.
+    // The databases and the blob store: modes of a new file, never with a special bit.
+    (libc::SYS_fchmod, &[&[(1, SPECIAL, 0)]]),
+    // The health socket: `chmod`, which aarch64 has only so.
+    #[cfg(target_arch = "aarch64")]
+    (libc::SYS_fchmodat, &[&[(2, SPECIAL, 0)]]),
+    // tokio's driver copies its descriptor; `SQLite` takes and asks for its locks.
     (libc::SYS_fcntl, &[
         &[(1, WHOLE, libc::F_DUPFD_CLOEXEC)],
         &[(1, WHOLE, libc::F_SETFD), (2, WHOLE, libc::FD_CLOEXEC)],
-        // `std` and tokio look at their descriptors in a debug build only.
-        #[cfg(debug_assertions)]
         &[(1, WHOLE, libc::F_GETFD)],
+        &[(1, WHOLE, libc::F_GETLK)],
+        &[(1, WHOLE, libc::F_SETLK)],
+        // `std` and tokio look at their descriptors in a debug build only.
         #[cfg(debug_assertions)]
         &[(1, WHOLE, libc::F_GETFL)],
     ]),
+    // The databases and the blob store: before anything is answered.
+    (libc::SYS_fdatasync, ANY),
+    // The locks of the data directory and of the health socket's.
+    (libc::SYS_flock, ANY),
+    (libc::SYS_fstat, ANY),
+    (libc::SYS_fsync, ANY),
+    (libc::SYS_ftruncate, ANY),
     // Every lock and channel.
     (libc::SYS_futex, ANY),
-    // The seed of the hash maps of `limits`.
+    // The blob store, the sets of copies and the sweep.
+    (libc::SYS_getcwd, ANY),
+    (libc::SYS_getdents64, ANY),
+    // The check of the health socket's directory, and `SQLite`.
+    (libc::SYS_geteuid, ANY),
+    // `SQLite`.
+    (libc::SYS_getpid, ANY),
+    // The names of blobs, the reserve, and TLS.
     (libc::SYS_getrandom, ANY),
-    // `gate`: whether the connection to the far side came up.
+    // The link: whether a connection came up.
     (libc::SYS_getsockopt, ANY),
     // The start of a thread.
     (libc::SYS_gettid, ANY),
-    // `gate`: the port, which is bound before.
+    // The listeners do not block.
+    (libc::SYS_ioctl, &[&[(1, WHOLE, FIONBIO)]]),
+    // The health socket and the link.
     (libc::SYS_listen, ANY),
+    // The databases and the blob store.
+    (libc::SYS_lseek, ANY),
+    // What lies at a path.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_lstat, ANY),
     // The allocator, and the stack of a thread.
     (libc::SYS_madvise, ANY),
+    // The blob store and the sets of copies. No special bit, as with `chmod`.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_mkdir, &[&[(1, SPECIAL, 0)]]),
+    #[cfg(target_arch = "aarch64")]
+    (libc::SYS_mkdirat, &[&[(2, SPECIAL, 0)]]),
     // Never memory that can be run.
     (libc::SYS_mmap, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mprotect, &[&[(2, libc::PROT_EXEC, 0)]]),
     (libc::SYS_mremap, ANY),
     (libc::SYS_munmap, ANY),
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
+    (libc::SYS_newfstatat, ANY),
+    // The databases, the blob store and the copies. It makes no file, or one without a special bit.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_open, &[&[(1, MAKES, 0)], &[(2, SPECIAL, 0)]]),
+    // On x86-64 the removal of a folder's content opens with it, and glibc everywhere.
+    (libc::SYS_openat, &[&[(2, MAKES, 0)], &[(3, SPECIAL, 0)]]),
     // The name of a thread.
     (libc::SYS_prctl, &[&[(0, WHOLE, libc::PR_SET_NAME)]]),
+    // The databases.
+    (libc::SYS_pread64, ANY),
+    (libc::SYS_pwrite64, ANY),
+    // The limit of open files (step 7a): of this process only, and nothing is set.
+    (libc::SYS_prlimit64, &[&[(0, WHOLE, 0), (2, WHOLE, 0)]]),
+    (libc::SYS_read, ANY),
+    // Resolving the data directory without links.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_readlink, ANY),
+    #[cfg(any(target_arch = "aarch64", target_env = "gnu"))]
+    (libc::SYS_readlinkat, ANY),
     // Every socket.
     (libc::SYS_recvfrom, ANY),
+    // The blob store, the reserve and the sets of copies.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_rename, ANY),
+    #[cfg(target_arch = "aarch64")]
+    (libc::SYS_renameat, ANY),
     // The kernel makes it itself when a wait goes on after the process was halted.
     (libc::SYS_restart_syscall, ANY),
+    // The sweep and the old copies.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_rmdir, ANY),
     // glibc registers each thread with the scheduler.
     #[cfg(target_env = "gnu")]
     (libc::SYS_rseq, ANY),
@@ -183,18 +287,32 @@ pub const CALLS: &[(c_long, &[Way])] = &[
     // glibc names the locks of each thread to the kernel.
     #[cfg(target_env = "gnu")]
     (libc::SYS_set_robust_list, ANY),
-    // `splice`: the end of one direction.
+    // The link: the listener takes its port again after a stop (`std`). No other option.
+    (libc::SYS_setsockopt, &[&[(1, WHOLE, libc::SOL_SOCKET), (2, WHOLE, libc::SO_REUSEADDR)]]),
+    // The end of a connection.
     (libc::SYS_shutdown, ANY),
     // The start and the end of a thread.
     (libc::SYS_sigaltstack, ANY),
-    // `gate`: the far side, TCP over IPv4 and IPv6 with the protocol 0, as tokio's `TcpStream::connect` asks. No Unix
-    // socket and no UDP.
+    // The health socket (a Unix stream) and the link (TCP over IPv4 and IPv6). No UDP, and Unix sockets are never
+    // connected to, because `connect` is not on the list.
     (libc::SYS_socket, &[
+        &[(0, WHOLE, libc::AF_UNIX), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
         &[(0, WHOLE, libc::AF_INET), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
         &[(0, WHOLE, libc::AF_INET6), (1, KIND, libc::SOCK_STREAM), (2, WHOLE, 0)],
     ]),
-    // The log.
+    // `std` looks at a file with it.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_stat, ANY),
+    // The free room of the disk (the reserve).
+    (libc::SYS_statfs, ANY),
+    (libc::SYS_statx, ANY),
+    // The sweep, the reserve and the sets of copies.
+    #[cfg(target_arch = "x86_64")]
+    (libc::SYS_unlink, ANY),
+    (libc::SYS_unlinkat, ANY),
     (libc::SYS_write, ANY),
+    // TLS: a write of several buffers.
+    (libc::SYS_writev, ANY),
 ];
 
 type Rules = BTreeMap<c_long, Vec<SeccompRule>>;

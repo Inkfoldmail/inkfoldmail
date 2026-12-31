@@ -143,6 +143,12 @@ mod as_root {
             }
             set(&own, USER, USER, 0o700);
             set(DATA, USER, USER, 0o700);
+            // The deployment makes them, and the sandbox has a rule on each.
+            for folder in ["accounts", "snapshots"] {
+                let folder = format!("{DATA}/{folder}");
+                fs::create_dir(&folder).unwrap();
+                set(&folder, USER, USER, 0o700);
+            }
             set(HEALTH, USER, OPERATOR, 0o710);
             file(&format!("{ETC}/config"), &config(), 0, 0o644);
             file(&format!("{ETC}/owner-key"), &unhex(OWNER), 0, 0o644);
@@ -297,7 +303,7 @@ mod as_root {
         let host = Host::new();
         {
             let started = host.start(&[]);
-            until("step 6", || log().contains("without a sandbox"));
+            until("step 6", || log().contains("message=\"landlock "));
             sleep(Duration::from_secs(1));
             let tasks = format!("/proc/{}/task", started.child.id());
             // The main thread and the log's.
@@ -338,6 +344,15 @@ mod as_root {
     #[ignore = "needs root and Linux"]
     fn a_program_without_the_feature_refuses_at_step_6() {
         let host = Host::new();
+        // Card T28e1: anything at `/data/auth` refuses at step 4, in every build (SCR-104, change 6).
+        let auth = format!("{DATA}/auth");
+        fs::create_dir(&auth).unwrap();
+        let mut refused = host.start(&input(&[&pkcs8(SEED)]));
+        until("the end", || refused.child.try_wait().unwrap().is_some());
+        assert_eq!(refused.child.wait().unwrap().code(), Some(1));
+        let line = "vault-core: refusing to start: there is something at /data/auth: the login records belong in /auth, outside /data\n";
+        assert_eq!(log(), line);
+        fs::remove_dir(auth).unwrap();
         let mut started = host.start(&input(&[&pkcs8(SEED)]));
         until("the end", || started.child.try_wait().unwrap().is_some());
         assert_eq!(started.child.wait().unwrap().code(), Some(1));

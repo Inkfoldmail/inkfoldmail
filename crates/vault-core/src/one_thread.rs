@@ -1,18 +1,23 @@
 #![forbid(unsafe_code)]
-//! The tests of the sandbox that need a process with one thread (card T28f). The harness of every other test has a
+//! The tests of the sandbox that need a process with one thread (cards T28e1 and T28e2). The harness of every other test has a
 //! second one, so this has no harness: it starts itself for each case, and that program calls `confine` on its first
-//! thread, as `edge-gate` does.
+//! thread, as `vault-core` does.
 
 use std::error::Error;
 use std::os::unix::net::UnixDatagram;
 use std::os::unix::process::ExitStatusExt;
+use std::os::unix::fs::symlink;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
-use std::{env, thread};
+use std::{env, fs, thread};
 
 mod sandbox;
 
 /// What the program that this starts does.
-const DOES: &str = "T28F_DOES";
+const DOES: &str = "T28E_DOES";
+
+/// The folder of the vault of a case.
+const PLACE: &str = "T28E_PLACE";
 
 /// The signal of the filter, on both processors.
 const SIGSYS: i32 = 31;
@@ -46,7 +51,12 @@ fn program(does: &str) -> Result<(), Box<dyn Error>> {
             }
         });
     }
-    let view = sandbox::View { connect: &[443] };
+    let place = PathBuf::from(env::var_os(PLACE).ok_or("no place")?);
+    let view = sandbox::View {
+        data: &place.join("data"),
+        health: &place.join("run"),
+        link_port: 0,
+    };
     let abi = sandbox::confine(&view).map_err(sandbox::Refused::line)?;
     abi.log();
     if does == "make a unix datagram socket" {
@@ -66,9 +76,10 @@ impl Drop for PanicsAgain {
 }
 
 fn cases() -> Result<(), Box<dyn Error>> {
+    let place = Vault::new("one")?;
     let run = |does: &str, backtrace: &str| -> Result<Output, Box<dyn Error>> {
         let mut command = Command::new(env::current_exe()?);
-        let command = command.env(DOES, does);
+        let command = command.env(DOES, does).env(PLACE, &place.0);
         Ok(command.env("RUST_BACKTRACE", backtrace).output()?)
     };
 
@@ -112,6 +123,48 @@ fn cases() -> Result<(), Box<dyn Error>> {
     let said = String::from_utf8_lossy(&panic.stderr);
     println!("a panic in a panic: {}: {said}", panic.status);
 
+    login_folder()?;
     println!("test one_thread ... ok");
     Ok(())
+}
+
+/// Card T28e1, test 5: anything of that name is a refusal with its line, and nothing is opened.
+fn login_folder() -> Result<(), Box<dyn Error>> {
+    for what in ["a folder", "a file", "a link", "a dead link"] {
+        let place = Vault::new(what)?;
+        let auth = place.0.join("data/auth");
+        match what {
+            "a folder" => fs::create_dir(&auth)?,
+            "a file" => fs::write(&auth, "")?,
+            "a link" => symlink(&place.0, &auth)?,
+            _ => symlink(place.0.join("nothing"), &auth)?,
+        }
+        let mut command = Command::new(env::current_exe()?);
+        let output = command.env(DOES, "nothing").env(PLACE, &place.0).output()?;
+        let said = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(output.status.code(), Some(1), "{what}: {said}");
+        assert!(said.contains(sandbox::Refused::LoginFolder.line()), "{what}: {said}");
+        println!("{what} at data/auth: no start");
+    }
+    Ok(())
+}
+
+/// `data` with `accounts` and `snapshots`, and `run`, in a folder of its own.
+struct Vault(PathBuf);
+
+impl Vault {
+    fn new(name: &str) -> Result<Self, Box<dyn Error>> {
+        let name = format!("t28e-one-{}-{}", std::process::id(), name.replace(' ', "-"));
+        let vault = Self(Path::new("/tmp").join(name));
+        for folder in ["data/accounts", "data/snapshots", "run"] {
+            fs::create_dir_all(vault.0.join(folder))?;
+        }
+        Ok(vault)
+    }
+}
+
+impl Drop for Vault {
+    fn drop(&mut self) {
+        fs::remove_dir_all(&self.0).ok();
+    }
 }

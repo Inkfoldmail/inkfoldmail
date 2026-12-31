@@ -163,6 +163,17 @@ pub fn step(name: &str) {
         }
     }
     assert!(!is(PANIC), "planted at {name}");
+    // Step 4, where `main` confines the program: the child of a test is confined as it is, so that every test of the
+    // start runs in the sandbox (card T28e1).
+    #[cfg(target_os = "linux")]
+    if name == "sandbox" && env::var_os(CHILD).is_some() {
+        let dir = PathBuf::from(env::var_os(CHILD).unwrap());
+        crate::sandbox_tests::confine(&crate::sandbox::View {
+            data: &dir.join("data"),
+            health: &dir.join("run"),
+            link_port: link().vault.port(),
+        });
+    }
 }
 
 #[cfg(target_os = "linux")]
@@ -354,6 +365,8 @@ impl Home {
         let name = format!("t20d-{}-{}", std::process::id(), NEXT.fetch_add(1, SeqCst));
         let home = Self(env::temp_dir().join(name));
         fs::create_dir_all(home.0.join("data/accounts")).unwrap();
+        // The deployment makes it, and the sandbox has a rule on it.
+        fs::create_dir(home.0.join("data/snapshots")).unwrap();
         fs::create_dir(home.0.join("run")).unwrap();
         home.mode("run", 0o710);
         // The store and the pool need the path without links.
@@ -678,7 +691,6 @@ mod with_keys {
         let log = started.log();
         let first = log.lines().next().unwrap();
         assert!(first.contains("disposable keys, never real mail"), "{log}");
-        assert!(log.contains("vault-core runs without a sandbox"), "{log}");
     }
 
     /// One fault at a time: the exit code, the line, and `data` as it was.
@@ -1191,8 +1203,10 @@ mod with_keys {
         let numbers = format!("done=\"2\" deleted=\"{deleted}\" strange=\"0\" busy=\"0\"");
         until("the line", || started.log().contains(&numbers));
         let log = started.log();
+        // The line of the sandbox, on Linux, has the version of the kernel. The tests of the sandbox hold it.
         let lines: Vec<_> = log
             .lines()
+            .filter(|line| !line.contains("message=\"landlock "))
             .map(|line| line.split_once(' ').unwrap().1)
             .collect();
         let expected = [
@@ -1200,8 +1214,6 @@ mod with_keys {
                 "level=\"WARN\" program=\"vault-core\" message=\"{}\"",
                 inkfold_config::TEST_MARKER.unwrap()
             ),
-            "level=\"WARN\" program=\"vault-core\" message=\"vault-core runs without a sandbox\""
-                .to_owned(),
             format!(
                 "level=\"INFO\" program=\"vault-core\" message=\"a sweep of all accounts has ended\" {numbers}"
             ),

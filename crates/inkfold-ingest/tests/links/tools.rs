@@ -11,7 +11,8 @@ use inkfold_evp::{
     PING_EVERY, SILENT, Uuid, VaultToEdge,
 };
 use inkfold_ingest::{
-    Checked, Links, LinksNotice, Listen, Outcome, Own, OwnLink, Port, Take, Times, Why,
+    Checked, Links, LinksNotice, Listen, OutSaid, Outcome, Own, OwnFrame, OwnLink, Port, Take,
+    Times, Why,
 };
 use tokio::io::{self, DuplexStream, ReadBuf, duplex};
 use tokio::runtime::Builder;
@@ -351,6 +352,8 @@ pub struct Holding {
     /// The number of the object that was asked, and of the one whose bytes were written.
     pub asked: Vec<usize>,
     pub written: Vec<usize>,
+    /// The link of each frame of outgoing mail that was heard.
+    pub heard: Vec<usize>,
 }
 
 impl Mine {
@@ -405,16 +408,21 @@ impl OwnLink for Object {
         }
     }
 
-    fn ask(&self) -> impl Future<Output = Option<Vec<u8>>> + Send {
+    fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send {
         let mut state = self.mine.state.lock().unwrap();
         state.asked.push(self.number);
         let answer = (!state.ask_hangs).then(|| state.bytes.clone());
         async {
             match answer {
-                Some(answer) => answer,
+                Some(answer) => answer.map(OwnFrame::KeyBundle),
                 None => std::future::pending().await,
             }
         }
+    }
+
+    fn heard(&self, _: OutSaid) -> bool {
+        self.mine.state.lock().unwrap().heard.push(self.number);
+        true
     }
 
     fn written(&self) {

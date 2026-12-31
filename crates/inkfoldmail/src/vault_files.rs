@@ -11,8 +11,17 @@ use inkfold_tenancy::Error;
 use inkfold_tenancy::system::{Look, SystemError, look};
 use std::fs::{self, DirEntry, Metadata};
 use std::io::{self, ErrorKind, Write};
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
+
+/// A set as old as this is not young (card T44d1).
+const YOUNG_SECONDS: u64 = 48 * 60 * 60;
+
+/// What the walk below the `replaced-*` folders may look at, and how deep.
+const ASIDE_ENTRIES: usize = 10_000;
+const ASIDE_DEPTH: u8 = 8;
 
 /// The length of the header that every `SQLite` database starts with.
 const HEADER: u64 = 100;
@@ -69,7 +78,9 @@ pub(crate) const IDS: Ids = Ids {
 ///
 /// When the writer fails.
 pub(crate) fn doctor(vault: &Path, web: [Line; 2], out: &mut impl Write) -> io::Result<u8> {
-    report(inspect(vault, &IDS), web, out)
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).ok();
+    let now = now.map(|since| since.as_secs());
+    report(inspect(vault, &IDS, now, free(vault)), web, out)
 }
 
 /// Writes the lines, then the two web lines.
@@ -86,8 +97,14 @@ pub(crate) fn report(lines: Vec<Line>, web: [Line; 2], out: &mut impl Write) -> 
     Ok(1)
 }
 
-/// One line for each check.
-pub(crate) fn inspect(vault: &Path, ids: &Ids) -> Vec<Line> {
+/// One line for each check. `now` is in seconds since 1970 UTC, `None` if the clock is before 1970; `space` is
+/// what [`free`] gave. Both are values, so that no test depends on the machine.
+pub(crate) fn inspect(
+    vault: &Path,
+    ids: &Ids,
+    now: Option<u64>,
+    space: Option<(u64, u64)>,
+) -> Vec<Line> {
     let (data, auth) = (vault.join("data"), vault.join("auth"));
     // A link in the place of a folder is not the folder.
     let data_is_dir = fs::symlink_metadata(&data).is_ok_and(|found| found.is_dir());
@@ -102,11 +119,8 @@ pub(crate) fn inspect(vault: &Path, ids: &Ids) -> Vec<Line> {
             "owners",
             owners(data_is_dir.then(|| strangers(&data, ids.core)).flatten()),
         ),
-        ("backup", not_yet("the vault makes no backups yet")),
-        (
-            "space",
-            not_yet("this version cannot measure the free space"),
-        ),
+        ("backup", backup(vault, now)),
+        ("space", room(space)),
         ("vault's folder", vault_folder(vault, ids.root)),
         (
             "rights of backup",
@@ -133,10 +147,6 @@ fn pass(text: impl Into<String>) -> Verdict {
 
 fn fail(text: impl Into<String>) -> Verdict {
     (Outcome::Fail, text.into())
-}
-
-fn not_yet(text: &str) -> Verdict {
-    (Outcome::NotCheckedYet, text.into())
 }
 
 fn system(path: &Path) -> Verdict {
@@ -235,6 +245,163 @@ fn blob_directories(found: Option<Accounts>) -> Verdict {
 }
 
 const NO_ACCOUNTS: &str = "the directory accounts is missing or cannot be read; run doctor as root";
+
+/// (blocks free to a user, blocks) of the disk that holds `vault`, `None` if the call failed.
+pub(crate) fn free(vault: &Path) -> Option<(u64, u64)> {
+    let found = rustix::fs::statvfs(vault.as_os_str().as_bytes()).ok()?;
+    Some((found.f_bavail, found.f_blocks))
+}
+
+fn room(space: Option<(u64, u64)>) -> Verdict {
+    match space {
+        Some((free, blocks)) if blocks != 0 => {
+            if u128::from(free) * 10 < u128::from(blocks) {
+                fail("less than a tenth of the disk of the vault's folder is free")
+            } else {
+                pass("at least a tenth of the disk of the vault's folder is free")
+            }
+        }
+        _ => fail("the free space cannot be read"),
+    }
+}
+
+/// The first cause that applies, and after it what a finished restore still means (SCR-078, decision 3).
+fn backup(vault: &Path, now: Option<u64>) -> Verdict {
+    let (outcome, mut text) = sets(vault, now);
+    let closing = |folder: &str| fs::symlink_metadata(vault.join(folder).join("closing")).is_ok();
+    if closing("data") || closing("auth") {
+        text.push_str("; a restore has finished, and the next start of the vault ends every login");
+    }
+    (outcome, text)
+}
+
+fn sets(vault: &Path, now: Option<u64>) -> Verdict {
+    match fs::symlink_metadata(vault.join("data/restoring")) {
+        Err(error) if error.kind() == ErrorKind::NotFound => {}
+        _ => return fail("a restore did not finish; run the restore again"),
+    }
+    let Some(now) = now else {
+        return fail("this machine's clock is before 1970");
+    };
+    let Some(found) = entries(&vault.join("backup")) else {
+        return fail("the directory backup is missing or cannot be read; run doctor as root");
+    };
+    let aside: Vec<_> = found
+        .iter()
+        .filter(|entry| {
+            let name = entry.file_name();
+            name.as_encoded_bytes().starts_with(b"replaced-")
+        })
+        .collect();
+    if !aside.is_empty() {
+        return put_aside(&aside);
+    }
+    // By the name, not by a time of the file. A link is no set.
+    let newest = found
+        .iter()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .filter_map(|entry| set_time(entry.file_name().to_str()?))
+        .max();
+    match newest {
+        Some(made) if made > now => fail("the set's date is after this host's clock"),
+        Some(made) if now - made < YOUNG_SECONDS => pass("a backup set is younger than 48 hours"),
+        _ => fail("there is no backup set younger than 48 hours; make a backup"),
+    }
+}
+
+/// The time that the name `backup-<YYYYMMDDThhmmssZ>` gives (SCR-078, S2), in seconds since 1970 UTC.
+pub(crate) fn set_time(name: &str) -> Option<u64> {
+    let stamp = name.strip_prefix("backup-")?.as_bytes();
+    if stamp.len() != 16 || stamp[8] != b'T' || stamp[15] != b'Z' {
+        return None;
+    }
+    let number = |from: usize, to: usize| {
+        stamp[from..to].iter().try_fold(0, |sum: u64, digit| {
+            digit
+                .is_ascii_digit()
+                .then(|| sum * 10 + u64::from(digit - b'0'))
+        })
+    };
+    let (year, month, day) = (number(0, 4)?, number(4, 6)?, number(6, 8)?);
+    let (hour, minute, second) = (number(9, 11)?, number(11, 13)?, number(13, 15)?);
+    let leap = |year: u64| {
+        u64::from(year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)))
+    };
+    let months = [31, 28 + leap(year), 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    let before = usize::try_from(month.checked_sub(1)?).ok()?;
+    let in_month = *months.get(before)?;
+    if year < 1970 || !(1..=in_month).contains(&day) || hour > 23 || minute > 59 || second > 59 {
+        return None;
+    }
+    let days = (1970..year).map(|year| 365 + leap(year)).sum::<u64>()
+        + months.iter().take(before).sum::<u64>()
+        + day
+        - 1;
+    Some(((days * 24 + hour) * 60 + minute) * 60 + second)
+}
+
+/// What a walk below the `replaced-*` folders may still do, and what it added up.
+struct Walk {
+    entries: usize,
+    bytes: u64,
+    /// Something was not looked at, so there is more than `bytes`.
+    partly: bool,
+}
+
+impl Walk {
+    /// Adds the lengths of the files at and below `path`. Links are not followed.
+    fn add(&mut self, path: &Path, depth: u8) {
+        let found = match fs::symlink_metadata(path) {
+            Ok(found) => found,
+            // A running restore removes files.
+            Err(error) => {
+                self.partly |= error.kind() != ErrorKind::NotFound;
+                return;
+            }
+        };
+        if found.is_file() {
+            self.bytes = self.bytes.saturating_add(found.len());
+        }
+        if !found.is_dir() {
+            return;
+        }
+        let listed = if depth > ASIDE_DEPTH {
+            None
+        } else {
+            fs::read_dir(path).ok()
+        };
+        let Some(listed) = listed else {
+            self.partly = true;
+            return;
+        };
+        for entry in listed {
+            let (Ok(entry), Some(left)) = (entry, self.entries.checked_sub(1)) else {
+                self.partly = true;
+                return;
+            };
+            self.entries = left;
+            self.add(&entry.path(), depth + 1);
+        }
+    }
+}
+
+fn put_aside(aside: &[&DirEntry]) -> Verdict {
+    let mut walk = Walk {
+        entries: ASIDE_ENTRIES,
+        bytes: 0,
+        partly: false,
+    };
+    for entry in aside {
+        walk.add(&entry.path(), 0);
+    }
+    let more = if walk.partly { "more than " } else { "" };
+    fail(format!(
+        "{} folders that a restore put aside lie in backup, {more}{} MiB; they may hold the only copy of newer \
+         mail, so look before you remove them",
+        aside.len(),
+        walk.bytes.div_ceil(1 << 20)
+    ))
+}
 
 /// SCR-104: `auth` belongs to `vault-auth`, mode 0700.
 fn auth_rights(auth: &Path, owner: u32) -> Verdict {

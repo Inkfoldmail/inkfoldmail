@@ -132,6 +132,8 @@ fn drain(mut stream: &StdStream) -> (Vec<u8>, bool) {
     let mut seen = Vec::new();
     let closed = match stream.read_to_end(&mut seen) {
         Ok(_) => true,
+        // A close with bytes left unread can show as a reset.
+        Err(error) if error.kind() == ErrorKind::ConnectionReset => true,
         Err(error) => {
             assert_eq!(error.kind(), ErrorKind::WouldBlock);
             false
@@ -159,6 +161,7 @@ async fn served(answer: &[u8]) -> (Result<(Keyd, EdgeSig), NoSeal>, StdStream) {
         while seen.len() < REQUEST_LEN {
             let mut buffer = [0; 64];
             match stream.read(&mut buffer) {
+                Ok(0) => panic!("closed before the whole request"),
                 Ok(read) => seen.extend(&buffer[..read]),
                 Err(_) => yield_now().await,
             }
@@ -194,6 +197,7 @@ async fn until_asked<F: Future>(mut future: Pin<&mut F>, mut stream: &StdStream)
     while seen < REQUEST_LEN {
         assert!(once(future.as_mut()).await.is_pending());
         match stream.read(&mut [0; 64]) {
+            Ok(0) => panic!("closed before the whole request"),
             Ok(read) => seen += read,
             Err(_) => yield_now().await,
         }

@@ -5,6 +5,7 @@
 //! vault, byte for byte.
 
 mod bytes;
+mod directory;
 mod early;
 mod errors;
 mod listing;

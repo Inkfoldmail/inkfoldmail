@@ -12,7 +12,7 @@ use std::time::Duration;
 
 use inkfold_config::{Error, Program, TEST_MARKER, installed};
 use inkfold_evp::SIGN_LINK_WAIT;
-use inkfold_obs::{LogNotStarted, info, log_to_stderr, refuse};
+use inkfold_obs::{LogNotStarted, Registry, info, log_to_stderr, refuse};
 
 use crate::vault::Vault;
 
@@ -20,6 +20,7 @@ mod attempts;
 mod link;
 mod port;
 mod receive;
+mod routes;
 mod sandbox;
 // Here and not in `sandbox`, which `one_thread.rs` has too.
 #[cfg(test)]
@@ -91,8 +92,10 @@ fn main() -> ExitCode {
     }
     // Steps 6 and 7. The socket is bound once `run` holds the lock of the spool.
     let socket = || socket::bind(Path::new(SOCKET), socket::EDGE_SPOOL, socket::EDGE_SMTPD);
+    // Nothing reads it yet: the error line of a refusal is the alert (card T15k, deliverable 6).
+    let registry = Registry::default();
     // A panic of this thread ends like a stop, or its line could be lost (card T27e).
-    let run = AssertUnwindSafe(|| service::run(settings, socket, vault, pending()));
+    let run = AssertUnwindSafe(|| service::run(settings, &registry, socket, vault, pending()));
     match catch_unwind(run) {
         Ok(end) => service::finish(end),
         Err(_) => stop::end_process(),
@@ -102,7 +105,7 @@ fn main() -> ExitCode {
 /// Steps 1 to 3: the configuration, the check of the listener's deadline, and the connector, which opens nothing. Also
 /// gives the port of the vault. An error is the line to end with.
 fn start() -> Result<(service::Settings, Vault, u16), &'static str> {
-    let (limit_bytes, address, vault, own) = installed(Program::EdgeSpool, |config| {
+    let (limit_bytes, address, vault, own, directory) = installed(Program::EdgeSpool, |config| {
         let link = config.link()?;
         let own = link.edge_certificates.first().ok_or(Error::Value)?;
         Ok((
@@ -110,12 +113,17 @@ fn start() -> Result<(service::Settings, Vault, u16), &'static str> {
             link.vault,
             link.vault_certificate.clone(),
             own.clone(),
+            (config.vault()?.directory_key, *config.install_id()),
         ))
     })
     .map_err(Error::line)?;
     let listener = listener(ANSWER)?;
     let vault = connector(address, vault, own)?;
-    Ok((settings(limit_bytes, listener), vault, address.port()))
+    Ok((
+        settings(limit_bytes, listener, directory),
+        vault,
+        address.port(),
+    ))
 }
 
 /// The limits of the listener, if `answer` is at least twice the signer's limit (SCR-084, decision 2, rule 2).
@@ -147,12 +155,20 @@ fn connector(address: SocketAddr, vault: Vec<u8>, own: Vec<u8>) -> Result<Vault,
     .map_err(|_| "the certificates of the link cannot be used")
 }
 
-fn settings(limit_bytes: u64, listener: receive::Settings) -> service::Settings {
+fn settings(
+    limit_bytes: u64,
+    listener: receive::Settings,
+    (directory_key, install_id): ([u8; 32], [u8; 16]),
+) -> service::Settings {
     service::Settings {
         root: SPOOL.into(),
         limit_bytes,
         listener,
         slow_call: SLOW_CALL,
+        routes: ROUTES.into(),
+        routes_owner: (socket::EDGE_SPOOL, socket::EDGE_SMTPD),
+        directory_key,
+        install_id,
     }
 }
 
@@ -195,10 +211,17 @@ mod tests {
             limit_bytes,
             listener,
             slow_call,
-        } = settings(123, listener(ANSWER).unwrap());
+            routes,
+            routes_owner,
+            directory_key,
+            install_id,
+        } = settings(123, listener(ANSWER).unwrap(), ([7; 32], [9; 16]));
         assert_eq!(root, Path::new("/var/spool/inkfoldmail"));
         assert_eq!(limit_bytes, 123);
         assert_eq!(slow_call, Duration::from_secs(60));
+        assert_eq!(routes, Path::new("/var/lib/inkfoldmail/routes"));
+        assert_eq!(routes_owner, (47_105, 47_101));
+        assert_eq!((directory_key, install_id), ([7; 32], [9; 16]));
         let receive::Settings {
             uid,
             connections,

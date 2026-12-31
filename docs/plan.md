@@ -156,7 +156,7 @@ card's own branch and arrives here when that card merges.
 | [T18b1](../plan/tasks/T18.md) | the Session object | `139-t18b1-session` | 109 | merged (109) |
 | [T18b2a](../plan/tasks/T18.md) | the memory of one API request: SCR-092 in the ceiling and the order | `235-t18b2a` | 186 | merged (186) |
 | [T18b2b](../plan/tasks/T18.md) | the API call and the Session over HTTP, error names on the wire | `278-t18b2b` | 207 | merged (207) |
-| [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | none | none | released by the CTO when the pull request that carries this merges |
+| [T18b2c](../plan/tasks/T18.md) | the real store behind the door, and the table of handlers | `413-t18b2c` | 293 | built, waiting for review |
 | [T19a1](../plan/tasks/T19.md) | `Mailbox/get`, both `/changes`, `EncryptedEmail/query`, `Thread/get`: the first real handlers | none | none | not released; waits for T18b2c alone. It owes the figure for `into_type` with a real handler (SCR-092) |
 | [T19a2](../plan/tasks/T19.md) | `EncryptedEmail/get` | none | none | not released; waits for T19a1, and before its merge for a change to SCR-060 with a measurement (T18, O-5) |
 | [T19b1](../plan/tasks/T19.md) | `Mailbox/set` and `EncryptedEmail/set` | none | none | not released; waits for T19a1 |
@@ -187,7 +187,7 @@ card's own branch and arrives here when that card merges.
 | [T22d2](../plan/tasks/T22.md) | the frames between `vault-core` and `vault-auth` | `131-t22d2-auth-frames` | 102 | merged (102) |
 | [T22d3](../plan/tasks/T22.md) | the process `vault-auth`, part one | `143-t22d3-vault-auth` | 140 | merged (140) |
 | [T22d3b](../plan/tasks/T22.md) | `vault-auth` starts | `394-t22d3b` | 271 | released by the CTO on 2026-12-30, in review. A test install only: a release refuses until the CEO answers O-33. Its database is `/auth/auth.db` (SCR-104) |
-| [T22d4a](../plan/tasks/T22.md) | the client of `vault-auth` in `vault-core` | `412-t22d4a` | 300 | released by the CTO, in review ([status](../plan/status/T22d4a.md)). Never run against a real `vault-auth` |
+| [T22d4a](../plan/tasks/T22.md) | the client of `vault-auth` in `vault-core` | `412-t22d4a` | 300 | released by the CTO on 2026-12-30, open (300) ([status](../plan/status/T22d4a.md)). Never run against a real `vault-auth` |
 | [T22d4b](../plan/tasks/T22.md) | a device out of two stores, and the revocation after a reuse | none | none | written, not released; waits for T22d4a |
 | [T22d4c](../plan/tasks/T22.md) | the check of a caller over the gate; logout and the new password | none | none | written, not released; waits for T22d4b. D4-9 is open (where the key is compared, the `500`/`503` answers, `Caller::key` in `gate.rs`): not released until the CTO rules it |
 | [T22d4d](../plan/tasks/T22.md) | login and refresh over HTTP | none | none | written, not released; waits for T22d4c |
@@ -223,7 +223,7 @@ card's own branch and arrives here when that card merges.
 | [T27c1](../plan/tasks/T27c.md) | the check of the signed configuration | `267-t27c1` | 204 | merged (204) |
 | [T27c4](../plan/tasks/T27c.md) | the field `client.certificate` | none | none | written, not released; waits for SCR-112 |
 | [T27c2](../plan/tasks/T27c.md) | the fields of the configuration, the reader of its files, and the raising of the mark | `293-t27c2` | 214 | merged (214) |
-| [T27c3](../plan/tasks/T27c.md) | the pins in the configuration, and 2,048 items for 512 (SCR-004, part b) | none | none | card written; released by the CTO when the pull request of its card merges |
+| [T27c3](../plan/tasks/T27c.md) | the pins in the configuration, and 2,048 items for 512 (SCR-004, part b) | `418-t27c3` | 295 | built, in review (295) |
 | [T27e](../plan/tasks/T27e.md) | a log on standard error that holds up nobody | `136-t27e-log-sink` | 112 | merged (112) |
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | merged (183) |
 | [T28a2](../plan/tasks/T28.md) | the sandbox of `edge-spool`: no special bit at the making of a file, a panic without a backtrace, one entry | `264-t28a2` | 200 | merged (200) |
@@ -263,7 +263,7 @@ card's own branch and arrives here when that card merges.
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd`, at `RCPT` and before sealing (SCR-004, part b) | none | none | card written, not released: waits for T27c3, T33d, T12c3a, and the deadline on a lookup (T12c3, deliverable 16, which waits for OP-23) |
-| [T33d](../plan/tasks/T33.md) | what a held KeyBundle still says: its expiry, and its version when it has expired (SCR-004, part b) | none | none | card written; released by the CTO when the pull request of its card merges |
+| [T33d](../plan/tasks/T33.md) | what a held KeyBundle still says: its expiry, and its version when it has expired (SCR-004, part b) | `416-t33d` | 292 | released by the CTO on 2026-12-30, in review |
 | [T34a](../plan/tasks/T34.md) | the authorisation table of administration | `178-t34a-admin-table` | 145 | merged (145) |
 | [T34b](../plan/tasks/T34.md) | the handlers of administration | `402-t34b` | none | released by the CTO on 2026-12-30, being built; T34a (145), T02g (146) and T32c3 (192), which it waited for, are merged |
 | [T34c](../plan/tasks/T34.md) | the door for `"install"` | `179-t34c-install-door` | 144 | merged (144) |

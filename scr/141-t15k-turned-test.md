@@ -1,6 +1,6 @@
 # SCR-141: The test that card T15k turns round
 
-- Status: proposed
+- Status: accepted by the CTO under the CEO's delegation (2026-12-31)
 - Date: 2026-12-31
 - Author: the engineer of card T15k
 - Spec sections changed: none

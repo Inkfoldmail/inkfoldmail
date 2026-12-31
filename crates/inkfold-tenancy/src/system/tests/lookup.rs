@@ -216,3 +216,90 @@ fn the_cost_of_account_ids() {
     assert_eq!(ids(&db).len(), 250);
     println!("account_ids of 250: {:?}", start.elapsed());
 }
+
+#[test]
+fn each_of_the_five_states_is_read() {
+    let dir = Dir::new();
+    let db = SystemDb::create(&dir.file(), 5).unwrap();
+    for (n, text, state) in [
+        (1, "invited", AccountState::Invited),
+        (2, "active", AccountState::Active),
+        (3, "suspended", AccountState::Suspended),
+        (4, "offboarding", AccountState::Offboarding),
+        (5, "deleted", AccountState::Deleted),
+    ] {
+        add(&db, [n; 16], text, text);
+        assert_eq!(db.account_state(AccountId([n; 16])), Ok(Some(state)));
+    }
+}
+
+#[test]
+fn an_unknown_account_has_no_state() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    assert_eq!(db.account_state(AccountId([9; 16])), Ok(None));
+}
+
+#[test]
+fn a_damaged_state_is_a_damaged_row() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    for state in ["'gone'", "'Active'", "''", "x'616374697665'"] {
+        damage(
+            &db,
+            &format!("UPDATE account SET state={state} WHERE login='anna'"),
+        );
+        assert_eq!(
+            db.account_state(ANNA),
+            Err(SystemError::DamagedRow),
+            "{state}"
+        );
+    }
+}
+
+#[test]
+fn only_the_state_of_the_account_asked_for_is_read() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    damage(
+        &db,
+        "UPDATE account SET state='suspended' WHERE login='ben'",
+    );
+    assert_eq!(db.account_state(ANNA), Ok(Some(AccountState::Active)));
+    assert_eq!(db.account_state(BEN), Ok(Some(AccountState::Suspended)));
+    damage(&db, "UPDATE account SET state='gone' WHERE login='anna'");
+    assert_eq!(db.account_state(BEN), Ok(Some(AccountState::Suspended)));
+}
+
+#[test]
+fn a_null_state_and_a_failure_of_sqlite_are_errors() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    damage(
+        &db,
+        "DROP TABLE account; CREATE TABLE account(uuid, login, state); \
+         INSERT INTO account VALUES(x'a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1', 'anna', NULL);",
+    );
+    assert_eq!(db.account_state(ANNA), Err(SystemError::DamagedRow));
+    damage(&db, "DROP TABLE account; CREATE TABLE account(uuid, login)");
+    assert!(matches!(
+        db.account_state(ANNA),
+        Err(SystemError::Database(_))
+    ));
+}
+
+#[test]
+fn a_state_is_read_while_the_writer_is_taken() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let writer = lock(&db.writer);
+    let (send, receive) = mpsc::channel();
+    let found = std::thread::scope(|scope| {
+        scope.spawn(|| send.send(db.account_state(ANNA)));
+        let found = receive.recv_timeout(Duration::from_secs(10));
+        // Before the scope ends, so that a call that waits for the writer fails the test and does not hang it.
+        drop(writer);
+        found
+    });
+    assert_eq!(found, Ok(Ok(Some(AccountState::Active))));
+}

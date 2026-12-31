@@ -2,11 +2,13 @@
 //! the `ask` of SCR-126, change 6, written out here and not by the codec.
 
 use std::collections::VecDeque;
+use std::fmt::Debug;
+use std::marker::PhantomData;
 
 use inkfold_evp::{OutCode, OutStatus, OutStore};
 use inkfold_ingest::{OutSaid, OutSaidCode, OwnFrame};
 use inkfold_wire::{AccountId, SubmissionId};
-use tokio::time::timeout;
+use tokio::time::{Instant, timeout};
 
 use super::*;
 
@@ -127,9 +129,14 @@ impl OwnLink for Sender {
 /// A link whose object is a [`Sender`].
 #[cfg(test)]
 fn link() -> (Vault<Shelf>, Arc<Sender>, Edge, JoinHandle<End>) {
+    link_over(PIPE)
+}
+
+#[cfg(test)]
+fn link_over(pipe: usize) -> (Vault<Shelf>, Arc<Sender>, Edge, JoinHandle<End>) {
     let vault = Vault::new(Arc::new(Shelf::default()));
     let own = Arc::new(Sender::default());
-    let (edge, stream) = duplex(PIPE);
+    let (edge, stream) = duplex(pipe);
     let (work, take) = (Arc::clone(&vault.work), Arc::clone(&vault.take));
     let (port, notices) = (Arc::clone(&vault.port), Arc::clone(&vault.notices));
     let migration = vault.migration.subscribe();
@@ -361,5 +368,102 @@ fn inv_7_the_end_of_a_link_and_its_notices_show_no_id() {
         assert_eq!(format!("{ended:?}"), "TooManyStores");
         assert_eq!(vault.notices(), []);
         assert!(timeout(seconds(1), edge.hear_or_end()).await.is_ok());
+    });
+}
+
+/// The `Ack` is in hand and the edge takes none of it. A link that answered what came whole first would wait for the
+/// silent time.
+#[test]
+fn a_refused_store_ends_the_link_at_once_with_an_ack_that_is_not_taken() {
+    paused(async {
+        let (vault, own, mut edge, link) = link_over(8);
+        edge.say(&record(1, [3, 4, 5, 2]).concat()).await;
+        until(|| !vault.take.stored().is_empty()).await;
+        vault.idle().await;
+        sleep(seconds(1)).await;
+        *own.room.lock().unwrap() = Some(0);
+        let said = Instant::now();
+        edge.say(&store(1, 1)).await;
+        assert_eq!(link.await.unwrap(), End::TooManyStores);
+        assert_eq!(said.elapsed(), Duration::ZERO);
+    });
+}
+
+/// The frame and the length of its bytes, for each of the four that card T25c1 added.
+#[cfg(test)]
+fn added() -> [(Give, usize); 4] {
+    [
+        (Give::Submit(70_000, 1), 4 + 0x45),
+        (Give::Piece(vec![0xcc; 65_536]), 4 + 0x1_0004),
+        (Give::Stop, 4 + 1),
+        (Give::Done, 4 + 0x21),
+    ]
+}
+
+/// The one limit of 5 s holds for every frame (ruled by the CTO, 2026-12-31): the edge takes the last byte 4.9 s or
+/// 5.1 s after the question, or nothing at all.
+#[test]
+fn each_added_frame_has_5_s_from_its_question() {
+    for (give, len) in added() {
+        for (after, in_time) in [(4_900, true), (5_100, false)] {
+            paused(async {
+                let (_vault, own, mut edge, link) = link_over(len - 1);
+                own.says(give.clone());
+                sleep(Duration::from_millis(after)).await;
+                assert_eq!(link.is_finished(), !in_time, "{len} bytes, {after} ms");
+                if in_time {
+                    read(&mut edge, len).await;
+                    until(|| *own.written.lock().unwrap() == 1).await;
+                } else {
+                    assert_eq!(end(link).await, End::OwnLate);
+                    assert_eq!(*own.written.lock().unwrap(), 0);
+                }
+            });
+        }
+        paused(async {
+            let (_vault, own, _edge, link) = link_over(len - 1);
+            own.says(give.clone());
+            let asked = Instant::now();
+            assert_eq!(link.await.unwrap(), End::OwnLate);
+            assert_eq!(asked.elapsed().as_secs(), 5, "{len} bytes");
+            assert_eq!(*own.written.lock().unwrap(), 0);
+        });
+    }
+}
+
+/// `DEBUG` of a `Probe<T>` is the inherent constant if `T` has `Debug`, and else that of [`NoDebug`].
+struct Probe<T>(PhantomData<T>);
+
+trait NoDebug {
+    const DEBUG: bool = false;
+}
+
+impl<T> NoDebug for Probe<T> {}
+
+#[cfg(test)]
+impl<T: Debug> Probe<T> {
+    const DEBUG: bool = true;
+}
+
+/// They hold ids, a size and bytes of a member. `End` is the control: the probe sees a `Debug`.
+#[test]
+fn inv_7_no_type_of_outgoing_mail_has_debug() {
+    let debug = [
+        Probe::<OwnFrame>::DEBUG,
+        Probe::<OutSaid>::DEBUG,
+        Probe::<OutSaidCode>::DEBUG,
+        Probe::<End>::DEBUG,
+    ];
+    assert_eq!(debug, [false, false, false, true]);
+}
+
+#[test]
+fn during_a_migration_a_status_is_heard_too() {
+    paused(async {
+        let (vault, own, mut edge, _link) = link();
+        vault.migration.send_replace(true);
+        edge.say(&status(OutCode::Accepted(7))).await;
+        edge.only_pong().await;
+        assert_eq!(*own.heard(), [Heard::Status(ID, ACCOUNT, "Accepted", 7)]);
     });
 }

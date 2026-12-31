@@ -99,9 +99,10 @@ pub trait OwnLink: Send + Sync {
     fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send;
     /// The frame that [`Self::ask`] returned last has been written and flushed. If this is never called, it was not.
     fn written(&self);
-    /// A frame of outgoing mail from the edge, in the order of arrival. **Must not block.** The holder keeps at most
-    /// 128 statuses of a link and drops and counts the rest (R-7); the link stays. `false`, only for a `Store` that the
-    /// holder has no room for: the link ends.
+    /// A frame of outgoing mail from the edge, in the order of arrival. **Must not block.** It is called during a
+    /// migration too. The holder keeps at most 128 statuses of a link and drops and counts the rest (R-7); the link
+    /// stays. `false` ends the link, for a status too: the holder answers it only for a `Store` that it has no room
+    /// for.
     #[must_use]
     fn heard(&self, said: OutSaid) -> bool;
 }

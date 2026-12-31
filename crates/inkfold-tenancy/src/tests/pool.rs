@@ -6,6 +6,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use super::*;
+use crate::pool::ready_after;
 use crate::{AccountDbPool, Error};
 
 const NOW: Duration = Duration::ZERO;
@@ -471,6 +472,47 @@ fn a_temporary_table_in_a_transaction_left_open_is_rolled_back_and_the_connectio
     for reader in [false, true] {
         let sql = "BEGIN; CREATE TEMP TABLE kept(x)";
         assert!(!is_closed_after(&f, reader, sql), "{reader}");
+    }
+}
+
+#[test]
+fn a_returned_connection_has_the_busy_timeout_of_a_fresh_one() {
+    let f = Fixture::new(1);
+    for reader in [false, true] {
+        let take = || {
+            if reader {
+                f.pool.reader(&0, NOW)
+            } else {
+                f.pool.writer(&0, NOW)
+            }
+        };
+        let read = |sql| -> i64 {
+            let lease = take().unwrap();
+            lease.query_row(sql, [], |row| row.get(0)).unwrap()
+        };
+        let fresh = read("PRAGMA busy_timeout");
+        // The store refuses a connection at 0 or less.
+        assert!(fresh > 0, "{reader}");
+        for value in [0, fresh + 1] {
+            // The mark of `is_closed_after`: the connection is kept, not replaced.
+            let sql = format!("PRAGMA cache_size=-77; PRAGMA busy_timeout={value}");
+            take().unwrap().execute_batch(&sql).unwrap();
+            assert_eq!(read("PRAGMA busy_timeout"), fresh, "{reader} {value}");
+            assert_eq!(read("PRAGMA cache_size"), -77, "{reader} {value}");
+        }
+    }
+}
+
+#[test]
+fn a_connection_whose_roll_back_fails_is_closed() {
+    let f = Fixture::new(1);
+    // The first statement names a savepoint that there is none of.
+    for (roll_back, kept) in [("ROLLBACK TO none", false), ("ROLLBACK", true)] {
+        let conn = open_database(&f.dir.file("0")).unwrap();
+        let timeout = conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0));
+        conn.execute_batch("BEGIN").unwrap();
+        let next = ready_after(conn, timeout.unwrap(), roll_back);
+        assert_eq!(next.is_some(), kept, "{roll_back}");
     }
 }
 

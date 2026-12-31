@@ -77,6 +77,22 @@ fn the_ids_are_read_while_the_writer_is_taken() {
 }
 
 #[test]
+fn a_login_is_read_while_the_writer_is_taken() {
+    let dir = Dir::new();
+    let db = dir.with_devices();
+    let writer = lock(&db.writer);
+    let (send, receive) = mpsc::channel();
+    let found = std::thread::scope(|scope| {
+        scope.spawn(|| send.send(login(&db, ANNA)));
+        let found = receive.recv_timeout(Duration::from_secs(10));
+        // Before the scope ends, so that a call that waits for the writer fails the test and does not hang it.
+        drop(writer);
+        found
+    });
+    assert_eq!(found, Ok(Ok(Some("anna".into()))));
+}
+
+#[test]
 fn a_damaged_id_is_left_out_and_counted() {
     let dir = Dir::new();
     let db = dir.with_devices();

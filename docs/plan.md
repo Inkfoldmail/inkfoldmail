@@ -132,7 +132,7 @@ card's own branch and arrives here when that card merges.
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | merged (174) |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory | `410-t15j` | 286 | merged (286) |
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory | none | none | card written, not released: waits for the CTO's release; T15j (merged, 286) and T15g3b (merged, 284, in train 5) are done; merges before T17d2; T15g4 only for a real start |
-| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | not released: waits for a full card and T25e; T15g3a (merged, 231) and T15g3b (merged, 284) are done |
+| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | not released: waits for a full card; T15g3a (merged, 231), T15g3b (merged, 284) and T25e (merged, 324, in train 8) are done |
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | none | none | card written, not released: waits for T27c3 (merged, 295), T33d (merged, 292) and T15g4 |
@@ -215,7 +215,7 @@ card's own branch and arrives here when that card merges.
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | merged (189) |
-| [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15i and T25e |
+| [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15i; T25e is merged (324, in train 8) |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal, the text of RFC 3464 and 6522, T12c4d and T13c2 (T13c3 is merged (314, in train 6)); not on the first-delivery path |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (ruling sheet) | none | none | not ready: SCR-108, SCR-003 part b, the device list, four questions of the CEO, T13c2 |
 | [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
@@ -226,9 +226,9 @@ card's own branch and arrives here when that card merges.
 | [T25b3](../plan/tasks/T25.md) | the row follows SCR-096 | `450-t25b3` | 317 | merged (317, in train 6) ([status](../plan/status/T25b3.md)) |
 | [T25c0](../plan/tasks/T25.md) | the vault's record of the edge's store | none | none | written, not released; waits for the CTO's read |
 | [T25c0b](../plan/tasks/T25.md) | the state of one account by its id | none | none | written, not released; waits for the CTO's read; pull request 290, which it also waited for, is merged |
-| [T25c1](../plan/tasks/T25.md) | the frames of outgoing mail through a link | none | none | written, not released; waits for the CTO's read and T25e; T17e1 is merged (302, in train 6) |
-| [T25c2](../plan/tasks/T25.md) | the sender's conversation, pure | none | none | written, not released; waits for the CTO's read and T25e |
-| [T25c3](../plan/tasks/T25.md) | the sender's loop over the stores | none | none | not ready: T25b2, T25c0 to T25c2, T25c0b, T25e, T32e (merged, 290), T20d2, T25a's wake |
+| [T25c1](../plan/tasks/T25.md) | the frames of outgoing mail through a link | none | none | written, not released; waits for the CTO's read; T17e1 (302, in train 6) and T25e (324, in train 8) are merged |
+| [T25c2](../plan/tasks/T25.md) | the sender's conversation, pure | none | none | written, not released; waits for the CTO's read; T25e is merged (324, in train 8) |
+| [T25c3](../plan/tasks/T25.md) | the sender's loop over the stores | none | none | not ready: T25b2, T25c0 to T25c2, T25c0b, T25e (merged, 324, in train 8), T32e (merged, 290), T20d2, T25a's wake |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms (ruling sheet) | none | none | needed before real mail; needs a request; D4 |
 | [T25e](../plan/tasks/T25.md) | the number in `Submit` and `Send` (wire) | `457-t25e` | 324 | merged (324, in train 8) |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | `184-t26a-push-queue` | 154 | merged (154) |

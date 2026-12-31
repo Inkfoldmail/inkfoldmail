@@ -31,7 +31,9 @@ use tokio_rustls::client::TlsStream;
 use super::{Refused, Tls, config, mode_allows};
 use crate::http::answer::{Answer, Refusal};
 use crate::http::path::Route;
-use crate::http::serve::{Caller, Checks, Ended, FirstStep, Limits, Settings, Work, listen};
+use crate::http::serve::{
+    Caller, Checks, Ended, FirstStep, Limits, Listener, Settings, Work, listen,
+};
 use crate::ports::{self, AccountId, BlobId, Opened, Store, Stored};
 use crate::unlock::{Locked, client_certificate, unlock_both};
 
@@ -627,6 +629,42 @@ fn an_expired_certificate_still_starts() {
     on_loopback(async {
         let vault = Vault::start(PAST, Limits::START).await;
         drop(vault.answers().await);
+    });
+}
+
+/// More than the sockets hold, so the end of it leaves only when the stream is flushed.
+#[test]
+fn what_is_written_reaches_a_client_that_reads_late() {
+    const MUCH: usize = 8 << 20;
+    on_loopback(async {
+        let certificate = certificate(CLIENT_KEY, VALID);
+        let config = config(private(CLIENT_KEY), certificate.clone().into()).unwrap();
+        let bound = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).await.unwrap();
+        let address = bound.local_addr().unwrap();
+        let mut tls = Tls::new(bound, config);
+        let vault = Vault {
+            address,
+            failed: tls.failed(),
+            certificate,
+        };
+        let server = tokio::spawn(async move {
+            let mut stream = tls.accept().await.unwrap();
+            stream.write_all(&vec![7; MUCH]).await.unwrap();
+            stream.flush().await.unwrap();
+            // Kept open, so that nothing else pushes the rest out.
+            stream.read_u8().await.ok();
+        });
+        let client = vault.client(&[b"http/1.1"]);
+        let mut stream = vault.connect(&client).await.unwrap();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+        let mut got = vec![0; MUCH];
+        timeout(Duration::from_secs(5), stream.read_exact(&mut got))
+            .await
+            .expect("the end of it did not come")
+            .unwrap();
+        assert!(got.iter().all(|byte| *byte == 7));
+        drop(stream);
+        server.await.unwrap();
     });
 }
 

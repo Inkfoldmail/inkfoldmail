@@ -23,9 +23,11 @@ mod pool;
 pub mod system;
 #[cfg(test)]
 mod tests;
+mod upgrade;
 
 pub use copy::copy;
 pub use error::{Error, Setting};
 pub use migrate::{Migration, account_version, migrate, migrate_account};
 pub use open::{create_database, open_database};
 pub use pool::{AccountDbPool, IdleClosed, Lease};
+pub use upgrade::{UpgradeError, Upgraded, remove_old_sets, upgrade_all};

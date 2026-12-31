@@ -6,7 +6,7 @@ use crate::vault::{Vault, error, id};
 /// The answer after `accountId`. Every list and map that is not named is empty.
 fn done(states: (i64, i64), members: &[(&str, &str)]) -> String {
     let account = id(1);
-    let (old, new) = (state(states.0), state(states.1));
+    let (old, new) = (number('s', states.0), number('s', states.1));
     let mut answer = format!(r#"{{"accountId":"{account}","oldState":"{old}","newState":"{new}""#);
     for (name, empty) in [
         ("created", "{}"),
@@ -24,9 +24,17 @@ fn done(states: (i64, i64), members: &[(&str, &str)]) -> String {
     answer
 }
 
-/// A state on the wire, for the small ones.
-fn state(number: i64) -> String {
-    crate::vault::number('s', number)
+/// A number of an id or a state as it stands in a request.
+pub(crate) fn number(prefix: char, number: i64) -> String {
+    const DIGITS: &[u8] = b"0123456789ABCDEFGHIJKLMNOPQRSTUV";
+    let digit = |n: i64| char::from(DIGITS[usize::try_from(n % 32).unwrap()]);
+    let mut text = digit(number).to_string();
+    let mut rest = number / 32;
+    while rest > 0 {
+        text.insert(0, digit(rest));
+        rest /= 32;
+    }
+    format!("{prefix}{text}")
 }
 
 fn set(vault: &Vault, more: &str) -> String {
@@ -160,7 +168,7 @@ fn destroys_run_in_the_order_of_the_list() {
     );
     // The child first, then its parent, in one call: both go, and are told in that order.
     vault.mailbox(1, None, Some(3));
-    let child = crate::vault::number('m', 6);
+    let child = number('m', 6);
     assert_eq!(
         set(&vault, &format!(r#","destroy":["{child}","m3"]"#)),
         done((6, 8), &[("destroyed", &format!(r#"["{child}","m3"]"#))])
@@ -210,7 +218,7 @@ fn what_the_vault_defaulted_is_in_created() {
     .enumerate()
     {
         let n = i64::try_from(n).unwrap();
-        let mailbox = crate::vault::number('m', 3 + n);
+        let mailbox = number('m', 3 + n);
         let created = format!(r#"{{"k":{{"id":"{mailbox}"{told}}}}}"#);
         assert_eq!(
             set(
@@ -257,6 +265,8 @@ fn an_old_state_changes_nothing() {
     }
     let asked = vault.asked();
     for more in [
+        r#","unknown":1"#,
+        r##","#destroy":{"resultOf":"c0","name":"Mailbox/get","path":"/ids"}"##,
         r#","ifInState":"s1","create":{"k":{}}"#,
         r#","ifInState":"s1","update":{"m1":{"role":"sent"}}"#,
         r#","ifInState":"s1","create":{"k":{"encName":"AQ","sort":null}}"#,

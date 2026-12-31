@@ -1,5 +1,5 @@
 #![forbid(unsafe_code)]
-//! The member's calls on mail (cards T19a1 and T19b1), as whole requests on the real store and the real pool.
+//! The member's calls that read mail (card T19a1), as whole requests on the real store and the real pool.
 //! The expected bytes are typed from SCR-061.
 
 // `cfg(test)` is always on here. Clippy allows `unwrap` in a helper only where it sees that.

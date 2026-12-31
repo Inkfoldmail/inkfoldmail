@@ -1,4 +1,4 @@
-//! The member's calls on mail (cards T19a1 and T19b1; SCR-061, sections 1 to 4), and what they share.
+//! The member's calls that read mail (card T19a1; SCR-061, sections 1 to 4), and what they share.
 //!
 //! No handler here asks who calls or opens anything: each gets the handle of the caller's own account (INV-11).
 //! Nothing here is logged, and no error says more than its name (INV-7).

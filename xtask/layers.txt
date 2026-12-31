@@ -116,6 +116,11 @@ names inkfold-tenancy AccountDbPool vault-core
 # SCR-003, part a: the key of the Directory and its rows are for the writer in vault-core alone (card T32c8).
 # edge-spool has a type `Routes` of its own (card T15k); it may not depend on this crate, so it cannot mean this one.
 names inkfold-tenancy Routes vault-core edge-spool
+# Card T32c8: what `Routes::read` gives, with the key in it. No other crate names these yet. The word `Routing` in
+# inkfold-wire is a variant of its own; that crate may not depend on this one. A list cannot be empty, so the line for
+# `Routed` names the crate that defines it.
+names inkfold-tenancy Routing inkfold-wire
+names inkfold-tenancy Routed inkfold-tenancy
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
 # Card T32d: only the owner of a database file opens it. inkfold-authsvc owns auth.db (SCR-062).

@@ -418,6 +418,21 @@ fn start(change: impl FnOnce(&mut Settings)) -> Running {
     start_with(IpcFrames, P256.load(7), FakeAudit::default(), change)
 }
 
+#[test]
+fn a_refusal_holds_through_a_wait_shorter_than_the_window() {
+    let running = start(|settings| {
+        settings.window = Duration::from_secs(3600);
+        settings.sign_tls_requests = 1;
+    });
+    let mut client = running.connect();
+    assert!(client.signs());
+    assert_eq!(client.ask(SCHEME, &HASH), OVER_LIMIT);
+    // So that a daemon which makes the window 1,000 times shorter, 3.6 s, is seen. With the whole window the
+    // refusal holds for an hour, so a slow run cannot fail here.
+    thread::sleep(Duration::from_secs(5));
+    assert_eq!(client.ask(SCHEME, &HASH), OVER_LIMIT);
+}
+
 impl Running {
     /// The socket of the other role.
     fn other(&self) -> PathBuf {

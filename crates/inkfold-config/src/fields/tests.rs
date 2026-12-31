@@ -495,9 +495,12 @@ fn inv_5_the_largest_working_list_is_330_items() {
     assert_eq!(judged(&largest), Ok(()));
     // One header of two items, and pairs of a key and a value. Not in the schema, so the budget is all that differs.
     let mut full = largest + "[more]\n";
-    for number in 0..806 {
+    for number in 0..805 {
         writeln!(full, "k{number} = 0").unwrap();
     }
+    // A key of two parts in the place of the last pair is one item more: 2,049.
+    assert_eq!(judged(&(full.clone() + "a.b = 0\n")), Err(Error::Budget));
+    writeln!(full, "k805 = 0").unwrap();
     assert_eq!(judged(&full), Err(Error::Shape));
     assert_eq!(judged(&(full + "[x]\n")), Err(Error::Budget));
 }

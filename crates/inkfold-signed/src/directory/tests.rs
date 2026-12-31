@@ -923,6 +923,8 @@ fn the_form_of_a_new_domain_name() {
         &format!("{label}.org"),
         "1.example",
         "a--b.example",
+        "xn-a.example",
+        "a.b1",
     ] {
         assert!(is_new_domain(name), "{name}");
     }
@@ -939,6 +941,11 @@ fn the_form_of_a_new_domain_name() {
         "a-.example",
         "xn--a.example",
         "a.xn--b",
+        "a.xn--b.example",
+        &format!("a.a{label}.org"),
+        "example.org.",
+        "a.-b",
+        "a.b-",
         "a.1",
         "a_b.example",
         "a b.example",

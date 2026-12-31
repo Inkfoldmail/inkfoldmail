@@ -327,7 +327,7 @@ fn a_query_of_the_log() {
         ("quotaBytes", BeNull, "0"),
         ("domain", BeNull, r#""2""#),
     ]);
-    // The account is `null` for an entry about a domain.
+    // `domain` is the text of the number and not the number.
     let entry = format!(
         r#"{{"seq":1,"at":1,"actor":null,"action":"domainAdded","account":{ID},"role":null,"quotaBytes":null,"domain":"2"}}"#
     );
@@ -577,7 +577,7 @@ prop_compose! {
     fn entry()(
         (seq, at) in (number(), number()),
         actor in option::of(account()),
-        action in select(vec![AuditAction::RoleChanged, AuditAction::DomainAdded]),
+        action in select(vec![AuditAction::RoleChanged, AuditAction::ReuseRevoked, AuditAction::DomainAdded]),
         account in option::of(account()),
         role in option::of(role()),
         quota_bytes in option::of(number()),

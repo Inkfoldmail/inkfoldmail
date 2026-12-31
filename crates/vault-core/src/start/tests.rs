@@ -1011,7 +1011,7 @@ mod with_keys {
         assert_eq!(missing.end(), Some(1), "{}", missing.log());
         assert!(last_line(&missing).contains("the system database is missing"));
         assert_eq!(missing.log().lines().filter(|l| *l == "opening").count(), 1);
-        assert!(given_up(&missing).is_empty());
+        assert_eq!(given_up(&missing), Vec::<String>::new());
         assert_eq!(
             fs::metadata(disk.join("reserve")).unwrap().len(),
             reserve::LEN

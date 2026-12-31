@@ -307,3 +307,61 @@ fn a_refused_last_chunk_ends_the_transaction() {
         );
     }
 }
+
+/// SCR-107, R8.
+#[test]
+fn a_message_of_no_bytes_is_refused() {
+    const EMPTY: &str = "554 5.6.0 message is empty";
+    for (then, replies) in [
+        (
+            vec![flight(1, "DATA\r\n"), body(".\r\n")],
+            vec!["354 Start mail input", EMPTY],
+        ),
+        (vec![flight(1, "BDAT 0 LAST\r\n")], vec![EMPTY]),
+        (
+            vec![flight(1, "BDAT 0\r\n"), flight(1, "BDAT 0 LAST\r\n")],
+            vec!["250 2.0.0", EMPTY],
+        ),
+    ] {
+        let mut flights = opened(then);
+        // The transaction is over, and the next message is stored: a last chunk of 0 bytes behind bytes too.
+        flights.extend(lines(&["DATA", "MAIL FROM:<>", "RCPT TO:<b@example.com>"]));
+        flights.extend([flight(1, "BDAT 2\r\nHi"), flight(1, "BDAT 0 LAST\r\n")]);
+        let world = run(flights);
+        let got = world.replies();
+        assert_eq!(got[4..4 + replies.len()], replies[..]);
+        assert_eq!(
+            got[4 + replies.len()..],
+            [
+                "503 5.5.1",
+                "250 2.1.0",
+                "250 2.1.5",
+                "250 2.0.0",
+                "250 2.6.0"
+            ]
+        );
+        // `end` was not called for the empty one.
+        assert_eq!(
+            world.seen(),
+            [
+                Seen::Begin,
+                Seen::Abandoned(String::new()),
+                Seen::Begin,
+                Seen::Stored("Hi".into())
+            ]
+        );
+    }
+    // Each of them is one of the three.
+    let mut flights = lines(&["EHLO a"]);
+    for _ in 0..3 {
+        flights.extend(lines(&[
+            "MAIL FROM:<>",
+            "RCPT TO:<b@example.com>",
+            "BDAT 0 LAST",
+        ]));
+    }
+    flights.extend(lines(&["MAIL FROM:<>"]));
+    let replies = run(flights).replies();
+    assert_eq!(replies.iter().filter(|reply| *reply == EMPTY).count(), 3);
+    assert_eq!(replies.last().unwrap(), "421 4.3.2 edge.example");
+}

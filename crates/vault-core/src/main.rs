@@ -31,6 +31,7 @@ mod devices;
     expect(dead_code, reason = "card T20d starts what calls it")
 )]
 mod download;
+mod edge_link;
 #[cfg(test)]
 mod fakes;
 mod health;

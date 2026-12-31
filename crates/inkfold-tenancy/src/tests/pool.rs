@@ -504,6 +504,22 @@ fn a_returned_connection_has_the_busy_timeout_of_a_fresh_one() {
 }
 
 #[test]
+fn a_writer_opened_for_a_reader_has_the_busy_timeout_of_a_fresh_one() {
+    let f = Fixture::new(1);
+    let read = |conn: &Connection| -> i64 {
+        conn.query_row("PRAGMA busy_timeout", [], |row| row.get(0))
+            .unwrap()
+    };
+    // The first lease of the account is a reader, so the pool opens the writer too and keeps it.
+    let fresh = read(&f.pool.reader(&0, NOW).unwrap());
+    let writer = f.pool.writer(&0, NOW).unwrap();
+    assert_eq!(read(&writer), fresh);
+    writer.execute_batch("PRAGMA busy_timeout=0").unwrap();
+    drop(writer);
+    assert_eq!(read(&f.pool.writer(&0, NOW).unwrap()), fresh);
+}
+
+#[test]
 fn a_connection_whose_roll_back_fails_is_closed() {
     let f = Fixture::new(1);
     // The first statement names a savepoint that there is none of.

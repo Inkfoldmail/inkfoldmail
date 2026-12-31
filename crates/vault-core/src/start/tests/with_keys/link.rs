@@ -538,11 +538,24 @@ fn an_older_system_db_is_migrated_and_old_copies_go() {
     older(&home);
     let old = home.path("data/snapshots/20000101T000000Z");
     fs::create_dir_all(&old).unwrap();
-    let _vault = vault(&home, 0, &[]);
+    let started = vault(&home, 0, &[]);
     assert_eq!(version(&home), 4);
     until("the old copy goes", || !old.exists());
     let kept = fs::read_dir(home.path("data/snapshots")).unwrap().count();
     assert_eq!(kept, 1);
+    let checked = "message=\"the databases were checked\"";
+    let line = format!("{checked} migrated=\"1\" unreadable=\"0\"");
+    assert!(started.log().contains(&line), "{}", started.log());
+    drop(started);
+    // Nothing to migrate and nothing unreadable: no line. An account without its database: a line, and it serves.
+    let again = vault(&home, 0, &[]);
+    assert!(!again.log().contains(checked), "{}", again.log());
+    drop(again);
+    home.sql("INSERT INTO account VALUES (x'e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5e5', 'planted-marker-gone', 'member', 'active', 0, 0, NULL, 0)");
+    let third = vault(&home, 0, &[]);
+    let line = format!("{checked} migrated=\"0\" unreadable=\"1\"");
+    assert!(third.log().contains(&line), "{}", third.log());
+    drop(third);
 }
 
 #[test]

@@ -218,13 +218,13 @@ fn spoiled(mut edges: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
 /// Set to a step, to have `system.db` busy from there on for longer than one try waits.
 const BUSY: &str = "T20D_BUSY";
 
-/// Longer than the 5 s that `SQLite` waits, shorter than two such waits.
+/// Past four of the 5 s that `SQLite` waits, so that the fifth try of the start is the first that can get through.
 fn hold_system_db() {
     let data = PathBuf::from(env::var_os(CHILD).unwrap()).join("data");
     let holder = open_database(&fs::canonicalize(data.join("system.db")).unwrap()).unwrap();
     holder.execute_batch("BEGIN IMMEDIATE").unwrap();
     thread::spawn(move || {
-        thread::sleep(Duration::from_secs(6));
+        thread::sleep(Duration::from_secs(22));
         drop(holder);
     });
 }
@@ -430,9 +430,10 @@ impl Home {
     #[cfg(feature = "test-install")]
     fn health(&self, request: &str) -> Option<String> {
         let mut socket = UnixStream::connect(self.path("run").join(SOCKET)).ok()?;
+        // It can fail on a connection that the other side has closed: there is no answer then.
         socket
             .set_read_timeout(Some(Duration::from_secs(20)))
-            .unwrap();
+            .ok()?;
         write!(socket, "{request} HTTP/1.1\r\nHost: vault\r\n\r\n").ok()?;
         let mut answer = String::new();
         socket.read_to_string(&mut answer).ok()?;
@@ -521,14 +522,19 @@ mod with_keys {
     #[test]
     fn a_busy_system_db_is_tried_again_at_each_of_the_two_waits() {
         // In the upgrade, which has something to write; and in the `open` that follows it.
-        for (step, older) in [("upgrade", true), ("system", false)] {
-            let home = Home::new();
-            if older {
-                link::older(&home);
+        // Side by side: each takes more than 20 s.
+        thread::scope(|scope| {
+            for (step, older) in [("upgrade", true), ("system", false)] {
+                scope.spawn(move || {
+                    let home = Home::new();
+                    if older {
+                        link::older(&home);
+                    }
+                    let mut started = start(&home, &[(BUSY, step)]);
+                    serves(&home, &mut started);
+                });
             }
-            let mut started = start(&home, &[(BUSY, step)]);
-            serves(&home, &mut started);
-        }
+        });
     }
 
     /// Set to have the child say the line of one of the errors.
@@ -564,6 +570,14 @@ mod with_keys {
                 UpgradeError::System(SystemError::Database(Error::DatabaseNewer)),
                 plain("the database of an account is newer than this version"),
             ),
+            (
+                UpgradeError::System(SystemError::Database(Error::Sqlite { code: 5 })),
+                plain("the system database is busy"),
+            ),
+            (
+                UpgradeError::System(SystemError::Database(Error::Sqlite { code: 1 })),
+                "the databases cannot be brought to this version\" code=\"1\"".to_owned(),
+            ),
         ];
         let home = Home::new();
         if let Ok(say) = env::var(SAY) {
@@ -578,6 +592,9 @@ mod with_keys {
             thread::sleep(Duration::from_millis(500));
             return;
         }
+        // What a full disk can bring about gives up the reserve; a database that is too new does not.
+        assert!(Refusal::Upgrade(None).may_be_the_disk());
+        assert!(!Refusal::AccountNewer.may_be_the_disk());
         let (_, module) = module_path!().split_once("::").unwrap();
         let test = format!("{module}::each_error_of_step_7g_has_its_line");
         let system = home.path("data/system.db");

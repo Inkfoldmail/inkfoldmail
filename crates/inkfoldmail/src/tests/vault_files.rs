@@ -961,6 +961,14 @@ fn an_unfinished_restore_fails_and_a_finished_one_is_only_said() {
     // A mark that leads nowhere is there too.
     symlink(vault.path("nothing"), vault.path("data/restoring")).unwrap();
     vault.fails(SETS, "a restore did not finish");
+    // A mark that cannot be looked at may be there: here `data` is a file.
+    fs::remove_dir_all(vault.path("data")).unwrap();
+    fs::write(vault.path("data"), "").unwrap();
+    assert!(
+        vault.lines()[SETS]
+            .text
+            .starts_with("a restore did not finish")
+    );
 }
 
 #[test]

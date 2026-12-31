@@ -103,7 +103,7 @@ card's own branch and arrives here when that card merges.
 | [T13e](../plan/tasks/T13.md) | DKIM signatures for `edge-out` | `117-t13e-dkim` | 89 | merged (89) |
 | [T13f](../plan/tasks/T13.md) | the client's signature for the link, in `edge-keyd` (SCR-084, accepted) | `404-t13f-sign-link` | 281 | merged (281, squashed into train 5) |
 | [T13g](../plan/tasks/T13.md) | the submission key | none | none | what is certain is written, not released: waits for the request on opening a submission (O-23) |
-| [T13h](../plan/tasks/T13.md) | the test daemons of `edge-keyd`: a directory for each test; no limit window and no client wait of 10 s | none | none | card written; released by the CTO when this text is on `main`; T13f (merged, 281) is in |
+| [T13h](../plan/tasks/T13.md) | the test daemons of `edge-keyd`: a directory for each test; no limit window and no client wait of 10 s | `456-t13h` | 325 | merged (325, in train 9); released by the CTO on 2026-12-30 ([status](../plan/status/T13h.md)) |
 | [T14a](../plan/tasks/T14.md) | write order, recovery at a start and byte limit | `34-t14a-spool` | 25 | merged (25) |
 | [T14b](../plan/tasks/T14.md) | the format of a spool file | `70-t14b-spool-format` | 41 | merged (41) |
 | [T14c1](../plan/tasks/T14.md) | one commit for all recipients of a message | `86-t14c1-message-commit` | 67 | merged (67) |
@@ -132,7 +132,7 @@ card's own branch and arrives here when that card merges.
 | [T15h](../plan/tasks/T15.md) | the frames of outgoing mail | `211-t15h-out-frames` | 174 | merged (174) |
 | [T15j](../plan/tasks/T15.md) | the frame of the Directory | `410-t15j` | 286 | merged (286) |
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory | none | none | card written, not released: waits for the CTO's release; T15j (merged, 286) and T15g3b (merged, 284, in train 5) are done; merges before T17d2; T15g4 only for a real start |
-| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | not released: waits for a full card and T25e; T15g3a (merged, 231) and T15g3b (merged, 284) are done |
+| [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | not released: waits for a full card; T15g3a (merged, 231), T15g3b (merged, 284) and T25e (merged, 324, in train 8) are done |
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
 | [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | none | none | card written, not released: waits for T27c3 (merged, 295), T33d (merged, 292) and T15g4 |
@@ -215,22 +215,22 @@ card's own branch and arrives here when that card merges.
 | [T23d](../plan/tasks/T23.md) | the store of `edge-out` on disk | `232-t23d` | 188 | merged (188) |
 | [T24a](../plan/tasks/T24.md) | DKIM, the client half | `174-t24a-dkim-client` | 152 | merged (152) |
 | [T24b](../plan/tasks/T24.md) | one SMTP dialogue as a client | `238-t24b` | 189 | merged (189) |
-| [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15i and T25e |
+| [T24c](../plan/tasks/T24.md) | `edge-out` takes and answers submissions | none | none | waits for T15i; T25e is merged (324, in train 8) |
 | [T24d](../plan/tasks/T24.md) | bounces, notices and mail inside the install (ruling sheet) | none | none | not ready: a request for the seal, the text of RFC 3464 and 6522, T12c4d and T13c2 (T13c3 is merged (314, in train 6)); not on the first-delivery path |
 | [T24e](../plan/tasks/T24.md) | opening a submission and its checks (ruling sheet) | none | none | not ready: SCR-108, SCR-003 part b, the device list, four questions of the CEO, T13c2 |
-| [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | none | none | written; released by the CTO when this text is on `main` (SCR-127) |
-| [T24f2](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b3, T23b4, T24c to T24f1; T23b1 is merged (308, in train 5) |
+| [T24f1](../plan/tasks/T24.md) | from the client's results to the queue's outcomes, pure | `458-t24f1` | 323 | merged (323, in train 8) |
+| [T24f2](../plan/tasks/T24.md) | the attempts, end to end (outline) | none | none | waits for T23b3, T23b4, T24c to T24e; T23b1 (308, in train 5) and T24f1 (323, in train 8) are merged |
 | [T25a](../plan/tasks/T19.md) | `EmailSubmission/get` and `/set` | none | none | not released; waits for T19a1. T16c5, which it waited for, is merged (213). Its text is in T19's card |
 | [T25b1](../plan/tasks/T25.md) | the row of a submission, pure | `186-t25b1-submission-row` | 158 | merged (158) |
-| [T25b2](../plan/tasks/T25.md) | the four calls without a user | none | none | written on 2026-12-30; released by the CTO when this card's text, with the CTO's rulings on OP-9 to OP-11, is on `main`; the words of `CLAUDE.md` (311) and pull request 291 are merged |
+| [T25b2](../plan/tasks/T25.md) | the four calls without a user | `460-t25b2` | 327 | merged (327, in train 9); released by the CTO on 2026-12-30 ([status](../plan/status/T25b2.md)) |
 | [T25b3](../plan/tasks/T25.md) | the row follows SCR-096 | `450-t25b3` | 317 | merged (317, in train 6) ([status](../plan/status/T25b3.md)) |
 | [T25c0](../plan/tasks/T25.md) | the vault's record of the edge's store | none | none | written, not released; waits for the CTO's read |
-| [T25c0b](../plan/tasks/T25.md) | the state of one account by its id | none | none | written, not released; waits for the CTO's read; pull request 290, which it also waited for, is merged |
-| [T25c1](../plan/tasks/T25.md) | the frames of outgoing mail through a link | none | none | written, not released; waits for the CTO's read and T25e; T17e1 is merged (302, in train 6) |
-| [T25c2](../plan/tasks/T25.md) | the sender's conversation, pure | none | none | written, not released; waits for the CTO's read and T25e |
-| [T25c3](../plan/tasks/T25.md) | the sender's loop over the stores | none | none | not ready: T25b2, T25c0 to T25c2, T25c0b, T25e, T32e (merged, 290), T20d2, T25a's wake |
+| [T25c0b](../plan/tasks/T25.md) | the state of one account by its id | `465-t25c0b` | 331 | merged (331, in train 9); released by the CTO on 2026-12-31 ([status](../plan/status/T25c0b.md)) |
+| [T25c1](../plan/tasks/T25.md) | the frames of outgoing mail through a link | none | none | written, not released; waits for the CTO's read; T17e1 (302, in train 6) and T25e (324, in train 8) are merged |
+| [T25c2](../plan/tasks/T25.md) | the sender's conversation, pure | none | none | written, not released; waits for the CTO's read; T25e is merged (324, in train 8) |
+| [T25c3](../plan/tasks/T25.md) | the sender's loop over the stores | none | none | not ready: T25b2 (merged, 327, in train 9), T25c0 to T25c2, T25c0b (merged, 331, in train 9), T25e (merged, 324, in train 8), T32e (merged, 290), T20d2, T25a's wake |
 | [T25d](../plan/tasks/T25.md) | a restored vault does not send until the operator confirms (ruling sheet) | none | none | needed before real mail; needs a request; D4 |
-| [T25e](../plan/tasks/T25.md) | the number in `Submit` and `Send` (wire) | none | none | written; released by the CTO when this text is on `main` (SCR-126) |
+| [T25e](../plan/tasks/T25.md) | the number in `Submit` and `Send` (wire) | `457-t25e` | 324 | merged (324, in train 8) |
 | [T26a](../plan/tasks/T26.md) | push: the queue, as a machine without clock or network | `184-t26a-push-queue` | 154 | merged (154) |
 | [T26b](../plan/tasks/T26.md) | push: the relay client | none | none | waits for T40a and T07c |
 | [T26c1](../plan/tasks/T26.md) | push: the handles in the store | none | none | written, not released; waits for the CTO's contract commit on `spec/account.sql` (SCR-077, decision 4) |
@@ -262,10 +262,10 @@ card's own branch and arrives here when that card merges.
 | [T30f](../plan/tasks/T30.md) | the admin socket of `vault-core` (outline) | none | none | written, not released; waits for SCR-093 (reserved, not written) |
 | [T30g](../plan/tasks/T30.md) | the closing at the start of `vault-core` and `vault-auth` | none | none | written, not released; waits for T30c. On `main` before T30b reaches an operator, the drill and the first install, and before or with T20d2, T17d2 and T25c3 |
 | [T31a1](../plan/tasks/T31.md) | a test install that starts every daemon, stage 1: the harness, with stand-ins | `316-t31a1`, `360-t31a1-race` | 227, 246 | merged (227), and a program that ended alone is always noticed (246); no real daemon started: `edge-smtpd` (T12c5a, merged) is owed next |
-| [T31a1, follow-up](../plan/tasks/T31.md) (T31a1c) | the harness of a test install makes `/auth` and not `/data/auth` (SCR-104), and the folder `keys` (SCR-004, part b, K5) | none | none | card written and ruled; released by the CTO, 2026-12-30 |
+| [T31a1, follow-up](../plan/tasks/T31.md) (T31a1c) | the harness of a test install makes `/auth` and not `/data/auth` (SCR-104), and the folder `keys` (SCR-004, part b, K5) | `459-t31a1c` | 322 | merged (322, in train 8) |
 | [T31a1b](../plan/tasks/T31.md) | the harness of a test install starts `edge-keyd` and `edge-smtpd`; the way down when daemons depend on each other | `405-t31a1b` | 283 | merged (283) |
-| [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | none | none | written, not released; waits for T31a1c, T15g4, T20d2 and the constant of the operator's group; T31a1b (merged, 283), T32b2 (merged, 273), T13f (merged, 281, in train 5) and T15g3b (merged, 284, in train 5) are done |
-| [T31a3](../plan/tasks/T31.md) | stage 3: a message with TLS from SMTP to the stored mail, opened with the member's test key | none | none | outline, not yet a card; rulings S-1 to S-6 made on 2026-12-30; waits for T31a2, T31a1c, T13c2, T12c2b (SCR-111, proposed), T12c3a, T33c, T12c4b to T12c4e, T12c5b1, T15g4; T13c3 (merged (314, in train 6)) and T12c2a (merged (287, in train 5)) are done |
+| [T31a2](../plan/tasks/T31.md) | stage 2: a sealed record from the spool to a row in the vault | none | none | written, not released; waits for T15g4, T20d2 and the constant of the operator's group; T31a1b (merged, 283), T32b2 (merged, 273), T13f (merged, 281, in train 5), T15g3b (merged, 284, in train 5) and T31a1c (merged, 322, in train 8) are done |
+| [T31a3](../plan/tasks/T31.md) | stage 3: a message with TLS from SMTP to the stored mail, opened with the member's test key | none | none | outline, not yet a card; rulings S-1 to S-6 made on 2026-12-30; waits for T31a2, T13c2, T12c2b (SCR-111, proposed), T12c3a, T33c, T12c4b to T12c4e, T12c5b1, T15g4; T13c3 (merged (314, in train 6)) T12c2a (merged (287, in train 5)) and T31a1c (merged (322, in train 8)) are done |
 | [T32a](../plan/tasks/T32.md) | open, pool, migrate and copy account databases | `40-t32a-tenancy` | 29 | merged (29) |
 | [T32b1](../plan/tasks/T32.md) | migrate one account file by its own version | `175-t32b1-migrate-account` | 147 | merged (147) |
 | [T32b2](../plan/tasks/T32.md) | check, copy and migrate all databases at the start | `395-t32b2` | 273 | merged (273). Released by the CTO on 2026-12-30; ruled: `cargo mutants` over the files the card owns only, locally. T32b1 (147), T32c2 (178) and pull request 155, which it waited for, are merged |
@@ -280,7 +280,7 @@ card's own branch and arrives here when that card merges.
 | [T32d](../plan/tasks/T32.md) | no crate but the owner of a file can open one | `187-t32d` | 156 | merged (156) |
 | [T32e](../plan/tasks/T32.md) | the ids of all accounts, and one login, out of `system.db` | `411-t32e` | 290 | merged (290) |
 | [T32f](../plan/tasks/T32.md) | the pool closes a connection that the store would refuse | `425-t32f` | 297 | merged (297); released by the CTO on 2026-12-30 ([status](../plan/status/T32f.md)) |
-| [T32g](../plan/tasks/T32.md) | the busy timeout of a pooled connection, the failed roll-back, `login` on the reader | none | none | card written; released by the CTO when its text is on `main` (pull request 290, its other condition, is merged) |
+| [T32g](../plan/tasks/T32.md) | the busy timeout of a pooled connection, the failed roll-back, `login` on the reader | `455-t32g` | 328 | merged (328, in train 9); released by the CTO on 2026-12-30 ([status](../plan/status/T32g.md)) |
 | [T33a](../plan/tasks/T33.md) | the edge's check of a KeyBundle, over a fake reader | `65-t33a-keybundle-check` | 36 | merged (36) |
 | [T33b](../plan/tasks/T33.md) | the bytes of a KeyBundle, its signature and its reader | `84-t33b-keybundle` | 62 | merged (62) |
 | [T33c](../plan/tasks/T33.md) | the check at work in `edge-smtpd`, at `RCPT` and before sealing (SCR-004, part b) | none | none | card written, not released: waits for T12c3a (which brings the deadline on a lookup); T27c3 (merged, 295) and T33d (merged, 292) are done |

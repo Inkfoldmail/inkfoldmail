@@ -61,7 +61,7 @@ fn limits(kind: u8) -> Option<(usize, usize)> {
         AUDIT_HEAD => Some((34, 43)),
         OUT_STORE => Some((18, 27)),
         OUT_STATUS => Some((35, 44)),
-        SUBMIT => Some((66, 69)),
+        SUBMIT => Some((67, 79)),
         SUBMISSION_KEY | KEY_BUNDLE => Some((2, LARGEST_LEN)),
         _ => None,
     }
@@ -291,8 +291,8 @@ impl<'a> EdgeToVault<'a> {
     /// # Errors
     ///
     /// [`FrameError::Length`] if `signed` is too long, `routing` is above 65,418 bytes, or a piece is empty or
-    /// above 65,536 bytes. [`FrameError::Body`] for an [`crate::OutCode::Refused`] with a number outside 16 to 31.
-    /// Nothing is appended then.
+    /// above 65,536 bytes. [`FrameError::Body`] for an [`crate::OutCode::Refused`] with a number outside 16 to 31,
+    /// and for a `Send(0)`. Nothing is appended then.
     pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
             Self::Hello(frame) => encode(&TO_VAULT, HELLO, frame, out),
@@ -344,8 +344,8 @@ impl<'a> VaultToEdge<'a> {
     /// # Errors
     ///
     /// [`FrameError::Length`] if `signed` is too long, or a piece is empty or above 65,536 bytes.
-    /// [`FrameError::Body`] for a [`Submit`] whose `size` is 0 or above [`crate::LARGEST_SUBMISSION`]. Nothing is
-    /// appended then.
+    /// [`FrameError::Body`] for a [`Submit`] whose `size` is 0 or above [`crate::LARGEST_SUBMISSION`], or whose
+    /// `ask` is 0. Nothing is appended then.
     pub fn write(&self, out: &mut Vec<u8>) -> Result<(), FrameError> {
         match self {
             Self::Welcome(frame) => encode(&TO_EDGE, WELCOME, frame, out),

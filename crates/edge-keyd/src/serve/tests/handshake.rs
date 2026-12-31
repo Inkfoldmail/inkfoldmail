@@ -281,7 +281,8 @@ fn handshake_with_a_daemon_that_never_answers_fails_in_time() {
 
 #[test]
 fn a_message_that_is_not_a_tls_13_server_signature_never_leaves_the_caller() {
-    let path = new_path();
+    let dir = Dir::new();
+    let path = dir.socket();
     let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
     listener.set_nonblocking(true).unwrap();
     let signer = Remote::new(P256, &path);
@@ -297,7 +298,6 @@ fn a_message_that_is_not_a_tls_13_server_signature_never_leaves_the_caller() {
         assert!(signer.sign(&message).is_err());
         assert_eq!(listener.accept().unwrap_err().kind(), ErrorKind::WouldBlock);
     }
-    fs::remove_file(&path).unwrap();
 }
 
 /// Prints the time of one signature, for the limits (T13, OP-13).

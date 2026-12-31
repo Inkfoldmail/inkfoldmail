@@ -27,6 +27,9 @@ pub struct Submit {
     /// The bytes of the sealed message: from 1 to [`LARGEST_SUBMISSION`].
     #[serde(serialize_with = "size")]
     pub size: u32,
+    /// Which `Submit` this is: greater than every one the vault wrote since it started. 1 or more. The last field.
+    #[serde(serialize_with = "ask")]
+    pub ask: u64,
 }
 
 /// The next bytes of the last [`Submit`]: the smaller of 65,536 and what is left.
@@ -50,11 +53,11 @@ pub struct OutDone {
     pub account: Uuid,
 }
 
-/// The `code` of an [`OutStatus`] with its `value`, which only three of the codes have.
+/// The `code` of an [`OutStatus`] with its `value`, which only four of the codes have.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum OutCode {
-    /// The edge does not know the id and has room: send the pieces.
-    Send,
+    /// The edge does not know the id and has room: send the pieces. The `ask` of the [`Submit`] that this answers.
+    Send(u64),
     /// Not now, for a reason of the account or of the edge. The seconds to wait, as the edge says them: any number.
     Later(u64),
     /// Not now, for this message only. The seconds to wait, as in `Later`.
@@ -76,7 +79,8 @@ pub enum OutCode {
 impl Serialize for OutCode {
     fn serialize<S: Serializer>(&self, output: S) -> Result<S::Ok, S::Error> {
         let code_and_value: (u8, u64) = match *self {
-            Self::Send => (1, 0),
+            Self::Send(ask @ 1..) => (1, ask),
+            Self::Send(0) => return Err(ser::Error::custom("no ask of a Send")),
             Self::Later(seconds) => (2, seconds),
             Self::NotYet(seconds) => (3, seconds),
             Self::Accepted(number) => (4, number),
@@ -94,7 +98,7 @@ impl Serialize for OutCode {
 impl<'de> Deserialize<'de> for OutCode {
     fn deserialize<D: Deserializer<'de>>(input: D) -> Result<Self, D::Error> {
         match <(u8, u64)>::deserialize(input)? {
-            (1, 0) => Ok(Self::Send),
+            (1, ask @ 1..) => Ok(Self::Send(ask)),
             (2, seconds) => Ok(Self::Later(seconds)),
             (3, seconds) => Ok(Self::NotYet(seconds)),
             (4, number) => Ok(Self::Accepted(number)),
@@ -118,4 +122,16 @@ fn size<S: Serializer>(size: &u32, output: S) -> Result<S::Ok, S::Error> {
         return Err(ser::Error::custom("no size of a submission"));
     }
     size.serialize(output)
+}
+
+/// As `size`: 0 is refused both ways.
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the signature is of serde"
+)]
+fn ask<S: Serializer>(ask: &u64, output: S) -> Result<S::Ok, S::Error> {
+    if *ask == 0 {
+        return Err(ser::Error::custom("no ask of a Submit"));
+    }
+    ask.serialize(output)
 }

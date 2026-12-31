@@ -101,8 +101,9 @@ names inkfold-store InsertDelivery vault-core inkfold-ingest
 names inkfold-store CreateAccount vault-core
 names inkfold-store SweepAccount vault-core
 names inkfold-store SetQuotaLimit vault-core
+names inkfold-store OutboundQueue vault-core
 names inkfold-store AuthContext vault-core inkfold-jmap
-sealed inkfold-store InsertDelivery CreateAccount SweepAccount SetQuotaLimit
+sealed inkfold-store InsertDelivery CreateAccount SweepAccount SetQuotaLimit OutboundQueue
 allow inkfold-tenancy rusqlite
 # SCR-037, part 1: the hash chain of the table audit (card T32c2).
 allow inkfold-tenancy inkfold-audit
@@ -292,5 +293,7 @@ allow edge-out inkfold-evp sha2
 dev-allow edge-out inkfold-authcheck proptest
 # Card T24b (SCR-098, decision 1): the dialogue with another mail server.
 allow edge-out inkfold-smtp-codec tokio
+# Card T24f1 (SCR-098, decision 2): the outcomes are the queue's.
+allow edge-out inkfold-mta
 # Card T12c2a: STARTTLS on port 25.
 allow edge-smtpd rustls tokio-rustls

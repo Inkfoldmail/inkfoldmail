@@ -87,7 +87,7 @@ pub enum Step {
 pub enum Sent {
     /// The server took the message.
     Delivered(Code),
-    /// A 5yz. At `Rcpt` and `FinalDot` it is for good. At another stage the caller decides, and may try another server.
+    /// A 5yz. After the final dot it is for good. At `Rcpt` no further host is asked, and the caller's table decides between failed and deferred. At another stage the caller decides, and may try another server.
     Refused(Stage, Code),
     /// Not sent, try again. Without a code after a fault.
     Later(Stage, Option<Code>),

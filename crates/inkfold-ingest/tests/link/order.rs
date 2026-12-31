@@ -187,7 +187,7 @@ fn a_frame_of_outgoing_mail_ends_the_link_as_an_unknown_type() {
     let status = EdgeToVault::OutStatus(OutStatus {
         submission_id: [1; 16],
         account: Uuid([2; 16]),
-        code: OutCode::Send,
+        code: OutCode::Send(1),
     });
     for frame in [store, status] {
         paused(async {

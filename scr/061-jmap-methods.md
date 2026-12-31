@@ -246,11 +246,11 @@ A patch is written in the order of the example below: `keywords/…` first, then
 | For | Errors, in this order |
 |---|---|
 | update | `notFound` → `willDestroy` → `invalidProperties` `["mailboxIds"]` (a mailbox does not exist, or none is left) |
-| destroy | `notFound` → `forbidden` (every id, until shredding is ruled) |
+| destroy | `notFound`; else the message is destroyed for good (SCR-006, accepted 2026-12-31; card T19b1) |
 
-**Destroy waits.** SCR-038, "Later", puts shredding and any deletion of a message behind the cryptographer. Until that is ruled, an id of the account is answered `forbidden` and nothing changes; the UI offers "move to Trash" and no "delete for good". **Cost: nobody can free storage by deleting mail. A full quota stops incoming mail, and sending too, because an upload is charged. Only a higher limit from an administrator helps.** So the ruling is needed before real mail.
+**Destroy waited (history; replaced on 2026-12-31 by SCR-006, amendment 2: destroy works, as the next paragraph says).** SCR-038, "Later", puts shredding and any deletion of a message behind the cryptographer. Until that is ruled, an id of the account is answered `forbidden` and nothing changes; the UI offers "move to Trash" and no "delete for good". **Cost: nobody can free storage by deleting mail. A full quota stops incoming mail, and sending too, because an upload is charged. Only a higher limit from an administrator helps.** So the ruling is needed before real mail.
 
-**What it will be: crypto-shredding** (B5.5). It is for good, at once, and for every mailbox. "Move to Trash" is an update. After a success the id is in `destroyed`, the body cannot be downloaded, and `size_bytes` goes back to the quota. The UI says what B5.5 says about copies in backups. (*Changed on 2026-12-31 by SCR-006, amendment 2: the UI must not name 35 days until the vault runs the removal; "What it will be" is now what it is.*) Which bytes the vault erases, and in what order, stays with the cryptographer (SCR-038, "Later").
+**What it is: crypto-shredding** (B5.5). It is for good, at once, and for every mailbox. "Move to Trash" is an update. After a success the id is in `destroyed`, the body cannot be downloaded, and `size_bytes` goes back to the quota. The UI says what B5.5 says about copies in backups. (*Changed on 2026-12-31 by SCR-006, amendment 2: the UI must not name 35 days until the vault runs the removal; "What it will be" is now what it is.*) Which bytes the vault erases, and in what order, stays with the cryptographer (SCR-038, "Later").
 
 ```json
 ["EncryptedEmail/set",{"accountId":"00010203-0405-0607-0809-0a0b0c0d0e0f","update":{"e7Q":{"keywords/$flagged":true,"mailboxIds/m1":null,"mailboxIds/m3":true}},"destroy":["e8","e9"]},"c0"]

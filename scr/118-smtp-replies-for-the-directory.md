@@ -1,7 +1,6 @@
 # SCR-118: The replies of `RCPT` that the Directory needs
 
 - Status: **accepted by the CTO under the CEO's delegation, 2026-12-31**, as written, after the CTO's whole read and a Fable 5.2 check of the whole text. Card T12c3a (pull request 357) builds rows 42 to 45. Nothing in it is cryptographic
-  read it whole and a Fable 5.2 check of it is back. Not reviewed by a human cryptographer
 - Date: 2026-12-30
 - Author: agent for the CTO (Sonnet 5.6)
 - Spec sections changed: B5.1 (the SMTP replies at `RCPT`)

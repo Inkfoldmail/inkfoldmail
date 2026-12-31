@@ -12,7 +12,7 @@ mod tests {
     use std::io::{ErrorKind, Read, Write};
     use std::net::{SocketAddr, TcpStream};
     use std::os::fd::OwnedFd;
-    use std::os::unix::fs::{MetadataExt, PermissionsExt, chown};
+    use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
     use std::os::unix::net::UnixStream;
     use std::path::{Path, PathBuf};
     use std::process::{Child, Command, Stdio};
@@ -26,6 +26,9 @@ mod tests {
     const ETC: &str = "/etc/inkfoldmail";
     const VAR: &str = "/var/lib/inkfoldmail";
     const RUN: &str = "/run/inkfoldmail";
+    /// The chain of port 25 (SCR-111). Its folder is root's, 0755.
+    const CERTIFICATES: &str = "/var/lib/inkfoldmail/certificate";
+    const CERTIFICATE: &str = "/var/lib/inkfoldmail/certificate/smtp.pem";
     /// What the sandbox lets the program reach (card T28c), as the deployment makes it (SCR-059, S1; SCR-088).
     const VIEW: [&str; 3] = [
         "/var/lib/inkfoldmail/routes",
@@ -93,6 +96,55 @@ mod tests {
         [bytes(signature(test_install, port)), toml.into_bytes()].concat()
     }
 
+    /// Base64 (RFC 4648, 4).
+    fn base64(bytes: &[u8]) -> String {
+        const DIGITS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut text = String::new();
+        for part in bytes.chunks(3) {
+            let mut three = [0; 3];
+            three[..part.len()].copy_from_slice(part);
+            let bits = u32::from_be_bytes([0, three[0], three[1], three[2]]);
+            for place in 0..4 {
+                if place <= part.len() {
+                    text.push(char::from(DIGITS[(bits >> (18 - 6 * place) & 63) as usize]));
+                } else {
+                    text.push('=');
+                }
+            }
+        }
+        text
+    }
+
+    fn pem(label: &str, content: &[u8]) -> Vec<u8> {
+        let lines: String = base64(content)
+            .as_bytes()
+            .chunks(64)
+            .map(|line| format!("{}\n", str::from_utf8(line).unwrap()))
+            .collect();
+        format!("-----BEGIN {label}-----\n{lines}-----END {label}-----\n").into_bytes()
+    }
+
+    /// A certificate over the disposable Ed25519 key above (RFC 8410 has what stands before its 32 bytes).
+    fn chain() -> Vec<u8> {
+        let spki = [bytes("302a300506032b6570032100"), bytes(OWNER_KEY)].concat();
+        let validity = ["260101000000Z", "360101000000Z"];
+        pem(
+            "CERTIFICATE",
+            &inkfold_testkit::certificate(&spki, validity),
+        )
+    }
+
+    fn set_mode(path: &str, mode: u32) {
+        fs::set_permissions(path, fs::Permissions::from_mode(mode)).unwrap();
+    }
+
+    /// The certificate file as root writes it, over whatever was there.
+    fn put_certificate(content: &[u8]) {
+        fs::remove_file(CERTIFICATE).ok();
+        fs::write(CERTIFICATE, content).unwrap();
+        set_mode(CERTIFICATE, 0o644);
+    }
+
     /// The mark of a file that nobody has seen here.
     fn mark(version: u64) -> Vec<u8> {
         [&version.to_be_bytes()[..], &[0xee; 32]].concat()
@@ -139,6 +191,9 @@ mod tests {
             host.write("owner-key", &bytes(OWNER_KEY));
             host.write("install-id", &install_id(TEST_INSTALL));
             host.set_mark(6);
+            fs::create_dir(CERTIFICATES).unwrap();
+            set_mode(CERTIFICATES, 0o755);
+            put_certificate(&chain());
             // Where the UID may run it.
             let program = host.shared.join("program");
             fs::copy(env!("CARGO_BIN_EXE_edge-smtpd"), &program).unwrap();
@@ -346,7 +401,10 @@ mod tests {
 
     /// The whole start: the port was held and refused a connection, nothing is left of the capability, and the line came.
     fn comes_to_the_directory(port: u16, capability: bool) {
-        let host = Host::new(port);
+        reaches_the_directory(&Host::new(port), port, capability);
+    }
+
+    fn reaches_the_directory(host: &Host, port: u16, capability: bool) {
         let seen = start(port, NEEDED, capability);
         assert!(seen.held);
         for set in ["CapInh", "CapPrm", "CapEff", "CapAmb"] {
@@ -486,6 +544,80 @@ mod tests {
         host.write("install-id", &install_id(!TEST_INSTALL));
         host.write("config", &config(!TEST_INSTALL, 25));
         refuses("the configuration is for another install");
+    }
+
+    /// Card T12c2b, tests 10 and 11. There is no Directory either, and the certificate comes first. That a start with the
+    /// file also listens is card T12c5b1's to show.
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn a_certificate_put_in_place_after_a_refused_start_is_taken() {
+        let host = Host::new(25);
+        fs::remove_file(CERTIFICATE).unwrap();
+        refuses(25, NEEDED, true, "the certificate of port 25: no file");
+        put_certificate(&chain());
+        reaches_the_directory(&host, 25, true);
+    }
+
+    /// Card T12c2b, test 8: one line, the failure code, and the port is free while the line is written.
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_8_a_bad_certificate_file_is_one_line_and_no_port() {
+        let _host = Host::new(25);
+        let refuses = |reason| {
+            let line = format!("the certificate of port 25: {reason}");
+            refuses(25, NEEDED, true, &line);
+        };
+
+        fs::remove_file(CERTIFICATE).unwrap();
+        refuses("no file");
+        let good = format!("{CERTIFICATES}/good.pem");
+        fs::write(&good, chain()).unwrap();
+        set_mode(&good, 0o644);
+        symlink(&good, CERTIFICATE).unwrap();
+        refuses("not a regular file");
+        let mut long = chain();
+        long.resize(65_537, b'\n');
+        put_certificate(&long);
+        refuses("too long");
+        put_certificate(&[chain(), pem("PRIVATE KEY", b"planted-marker")].concat());
+        refuses("another block or text");
+        put_certificate(&pem("CERTIFICATE", b"planted-marker"));
+        refuses("the first block is not a certificate");
+    }
+
+    /// Card T12c2b, test 6a.
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_8_the_certificate_file_is_checked_with_real_uids() {
+        let _host = Host::new(25);
+        let refuses = |reason| {
+            let line = format!("the certificate of port 25: {reason}");
+            refuses(25, NEEDED, true, &line);
+        };
+
+        // The program's own user is another owner than root too.
+        chown(CERTIFICATE, Some(EDGE_SMTPD), None).unwrap();
+        refuses("not root's");
+        chown(CERTIFICATE, Some(0), None).unwrap();
+        for mode in [0o664, 0o646] {
+            set_mode(CERTIFICATE, mode);
+            refuses("writable by group or others");
+        }
+        set_mode(CERTIFICATE, 0o600);
+        refuses("cannot be read");
+    }
+
+    /// Card T12c2b, test 9.
+    #[test]
+    #[ignore = "needs root and Linux"]
+    fn inv_8_a_refused_configuration_comes_before_the_certificate() {
+        let host = Host::new(25);
+        fs::remove_file(CERTIFICATE).unwrap();
+        host.write(
+            "config",
+            &[&[0; 64], &config(TEST_INSTALL, 25)[64..]].concat(),
+        );
+        refuses(25, NEEDED, true, "the configuration has no good signature");
     }
 
     /// 64 KiB are too few for the lock itself. With 1 KiB below the figure it passes, and step 4 refuses: it reads the soft

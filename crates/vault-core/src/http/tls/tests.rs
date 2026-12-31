@@ -651,7 +651,7 @@ fn what_is_written_reaches_a_client_that_reads_late() {
             let mut stream = tls.accept().await.unwrap();
             // The handshake runs here.
             stream.read_u8().await.unwrap();
-            let chunk = [7; 32 * 1024];
+            let chunk = vec![7; 32 * 1024];
             let mut written = 0;
             while let Ok(taken) = timeout(Duration::from_millis(200), stream.write(&chunk)).await {
                 written += taken.unwrap();

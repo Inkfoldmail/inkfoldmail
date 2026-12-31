@@ -154,6 +154,12 @@ pub fn step(name: &str) {
     if is(BUSY) {
         hold_system_db();
     }
+    #[cfg(feature = "test-install")]
+    if is(SWAP) {
+        let mark = PathBuf::from(env::var_os(CHILD).unwrap()).join("data/closing");
+        fs::remove_file(&mark).unwrap();
+        fs::create_dir_all(mark.join("held")).unwrap();
+    }
     if is(AT) {
         #[cfg(target_os = "linux")]
         eprintln!("at-step-threads {}", threads());
@@ -219,6 +225,10 @@ fn spoiled(mut edges: Vec<Vec<u8>>) -> Vec<Vec<u8>> {
 #[cfg(feature = "test-install")]
 /// Set to a step, to have `system.db` busy from there on for longer than one try waits.
 const BUSY: &str = "T20D_BUSY";
+
+#[cfg(feature = "test-install")]
+/// Set to a step, to have the mark `closing` be a folder with a file in it from there on.
+const SWAP: &str = "T20D_SWAP";
 
 #[cfg(feature = "test-install")]
 /// Past four of the 5 s that `SQLite` waits, so that the fifth try of the start is the first that can get through.
@@ -547,6 +557,16 @@ fn the_marks_of_a_restore_are_read_and_left() {
 }
 
 /// What needs a key, and so the feature.
+/// What cannot be looked at is neither free nor a plain file: here a name below a plain file.
+#[test]
+fn a_mark_that_cannot_be_looked_at_is_not_free() {
+    let home = Home::new();
+    assert!(absent_or_plain(&home.path("plain")));
+    fs::write(home.path("plain"), "").unwrap();
+    assert!(absent_or_plain(&home.path("plain")));
+    assert!(!absent_or_plain(&home.path("plain/closing")));
+}
+
 #[cfg(feature = "test-install")]
 mod with_keys {
     use std::fmt::Write as _;
@@ -646,6 +666,13 @@ mod with_keys {
             let expected = format!("message=\"refusing to start: {line}");
             assert!(said.contains(&expected), "{expected}: {said}");
         }
+    }
+
+    /// The CTO's ruling of 2026-12-31: a failed closing is a refusal of the start under T20's rule A, to which rule B
+    /// applies, so on a full disk the reserve is given up and the opening runs once more.
+    #[test]
+    fn a_closing_that_fails_may_be_the_disk() {
+        assert!(Refusal::RestoreNotClosed.may_be_the_disk());
     }
 
     /// A test of the text, not of what happens: nothing runs between the bind and `serving` that could ask health, so a
@@ -1180,6 +1207,56 @@ mod with_keys {
     }
 
     #[test]
+    fn nobody_is_listened_to_before_the_closing() {
+        let home = Home::new();
+        plant_device(&home);
+        fs::write(home.path("data/closing"), "").unwrap();
+        let bound = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let port = bound.local_addr().unwrap().port();
+        drop(bound);
+        let number = port.to_string();
+        let started = start(&home, &[(PORT, &number), (AT, "closed")]);
+        until("closed", || started.log().contains("at closed\n"));
+        assert!(std::net::TcpStream::connect(("127.0.0.1", port)).is_err());
+    }
+
+    /// The step `damaged` is the one after the closing, so by then it is done and the mark is gone.
+    #[test]
+    fn the_closing_comes_right_after_system_db_is_opened() {
+        let home = Home::new();
+        plant_device(&home);
+        fs::write(home.path("data/closing"), "").unwrap();
+        let started = start(&home, &[(AT, "damaged")]);
+        until("damaged", || started.log().contains("at damaged\n"));
+        assert_eq!(revoked(&home), 1);
+        assert!(!home.path("data/closing").exists());
+    }
+
+    /// The mark stops being one after step 7c (at `system`), or after the closing (at `closed`): `found`, and then
+    /// `finish`, fails.
+    #[test]
+    fn a_mark_that_cannot_be_read_or_removed_ends_the_start() {
+        for (at, closed) in [("system", 0), ("closed", 1)] {
+            let home = Home::new();
+            plant_device(&home);
+            fs::write(home.path("data/closing"), "").unwrap();
+            let mut started = start(&home, &[(SWAP, at)]);
+            until("the end", || {
+                let log = started.log();
+                assert!(!log.contains("serving"), "{at}: {log}");
+                started.child.try_wait().unwrap().is_some()
+            });
+            assert_eq!(started.end(), Some(1), "{at}: {}", started.log());
+            assert!(
+                last_line(&started).ends_with(NOT_CLOSED),
+                "{at}: {}",
+                started.log()
+            );
+            assert_eq!(revoked(&home), closed, "{at}");
+        }
+    }
+
+    #[test]
     fn a_closing_that_fails_ends_the_start_and_keeps_the_mark() {
         let home = Home::new();
         plant_device(&home);
@@ -1223,6 +1300,28 @@ mod with_keys {
             refused_with(line, mark, &folder);
             refused_with(line, mark, &dangling);
         }
+    }
+
+    /// Step 7c comes before the health socket, so a refusal there leaves no socket.
+    #[test]
+    fn a_mark_is_refused_before_the_health_socket() {
+        for mark in ["closing", "restored", "routes-unconfirmed"] {
+            let home = Home::new();
+            fs::create_dir(home.path("data").join(mark)).unwrap();
+            let mut started = start(&home, &[]);
+            assert_eq!(started.end(), Some(1), "{mark}: {}", started.log());
+            assert!(!home.path("run").join(SOCKET).exists(), "{mark}");
+        }
+    }
+
+    /// The card orders only `restoring` against `closing`. This pins the built order for the other marks.
+    #[test]
+    fn a_restore_that_is_not_finished_wins_over_a_mark_that_is_no_plain_file() {
+        refused("a restore is not finished", 8192, &keys(), |home| {
+            fs::write(home.path("data/restoring"), "").unwrap();
+            fs::create_dir(home.path("data/restored")).unwrap();
+            Vec::new()
+        });
     }
 
     #[test]

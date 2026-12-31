@@ -302,3 +302,5 @@ allow edge-out inkfold-smtp-codec tokio
 allow edge-out inkfold-mta
 # Card T12c2a: STARTTLS on port 25.
 allow edge-smtpd rustls tokio-rustls
+# Card T12c3a: the Directory is read and looked up here; its bytes hold `dir_key` and are wiped.
+allow edge-smtpd inkfold-signed zeroize

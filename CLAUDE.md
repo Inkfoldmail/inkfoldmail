@@ -178,7 +178,9 @@ external auditor has reviewed it. Section numbers in this file (B4, B10 and so o
   to the question "may the server keep sending a member's queued outgoing mail while they're logged out? It
   would handle only encrypted mail and message IDs.") is that the server may keep sending that mail while the
   member is logged out. The CTO's reading, which goes beyond the words of the question (the question named
-  encrypted mail and message IDs; the size, key id, hold time and state that go with an id are the CTO's):
+  encrypted mail and message IDs; the size, key id, hold time and state that go with an id are the CTO's, and
+  the number of the edge's store, the time the submission was made and the lower count of used storage are the
+  CEO's, 2026-12-30):
   this means four more calls without a user (due, begin, read, settle), on the table of submissions only,
   which read its files and delete none, and which lower the account's count of used storage by the size of a
   file that a submission gives up; never on stored mail. Begin and settle change the state of a submission.

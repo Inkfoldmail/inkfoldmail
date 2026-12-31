@@ -1702,3 +1702,17 @@ fn inv_7_no_refusal_or_error_holds_a_login_or_the_key() {
         assert!(!told.contains(secret), "{told}");
     }
 }
+
+/// Card T37e, OP-6: the one read that *create* needs, of the account that the value was made for and no other.
+#[test]
+fn the_quota_is_that_of_the_account() {
+    let dir = Dir::new();
+    let db = dir.with_devices_in(&MIGRATIONS);
+    run(
+        &db,
+        "UPDATE account SET quota_bytes=12345 WHERE login='ben'",
+    );
+    assert_eq!(Joining::new(&db, BEN).quota().unwrap(), Some(12_345));
+    assert_ne!(Joining::new(&db, ANNA).quota().unwrap(), Some(12_345));
+    assert_eq!(Joining::new(&db, id(0x77)).quota().unwrap(), None);
+}

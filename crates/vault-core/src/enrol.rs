@@ -176,11 +176,11 @@ impl Enrolment {
             let _lock = lock;
             (this.step)(Step::Login);
             store::write(&this, account, &request, time)?;
-            let joined = Joining::new(&this.db, tenancy::AccountId(account.0))
+            let third = Joining::new(&this.db, tenancy::AccountId(account.0))
                 .first_device(tenancy::DeviceId(device.0), &aik_pub, &hash, now)
                 .map_err(|_| Refused::Failed)?;
             (this.step)(Step::Device);
-            joined.map_err(not_joined)
+            third.map_err(not_joined)
         })
         .await
     }

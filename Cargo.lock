@@ -1394,8 +1394,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ff2abc00be7fca6ebc474524697ae276ad847ad0a6b3faa4bcb027e9a4614ad0"
 dependencies = [
  "cfg-if",
+ "js-sys",
  "libc",
  "wasi",
+ "wasm-bindgen",
 ]
 
 [[package]]
@@ -1949,11 +1951,14 @@ name = "inkfold-client"
 version = "0.0.0"
 dependencies = [
  "ed25519-dalek",
+ "getrandom 0.2.17",
  "getrandom 0.4.4",
  "inkfold-authsvc",
  "inkfold-crypto",
  "inkfold-testkit",
  "inkfold-wire",
+ "opaque-ke",
+ "rand_core 0.6.4",
  "serde",
  "sha2 0.10.9",
  "zeroize",

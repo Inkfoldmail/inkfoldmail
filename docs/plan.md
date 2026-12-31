@@ -340,7 +340,7 @@ card's own branch and arrives here when that card merges.
 | [T48a2](../plan/tasks/T48.md) | the order at a certificate authority (outline) | none | none | waits for T48a1, T20c5 and T30f; T39b is merged (223); the account at an authority is the CEO's (G5) |
 | [T48b, T48c, T29a](../plan/tasks/T48.md) | ACME for `edge-public`, WKD, the MTA-STS policy file (outline) | none | none | after the first install; T48b waits for T48a2, T29a for T48b and a rule on its certificate key (INV-2), T48c for an address a member wants to publish |
 | [T51a](../plan/tasks/T51.md) | the crate `inkfold-client`, its traits and the signed request | `176-t51a-client-request` | 150 | merged (150) |
-| [T51b](../plan/tasks/T51.md) | the client half of OPAQUE, measured in WebAssembly | none | none | T51a, which it waited for, is merged (150) |
+| [T51b](../plan/tasks/T51.md) | the client half of OPAQUE, measured in WebAssembly | `502-t51b` | 360 | in review (pull request 360); the browser measurement is owed |
 | [T51c](../plan/tasks/T51.md) | the keeper of the tokens: refresh | none | none | T51a, which it waited for, is merged (150) |
 | [T51d](../plan/tasks/T51.md) | login, logout, a new password, a revoked device | none | none | waits for T51b and T51c |
 | [T51e](../plan/tasks/T51.md) | calls, the tolerant reader, lost answers | `391-t51e` | 272 | merged (272) |

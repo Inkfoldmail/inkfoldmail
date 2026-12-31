@@ -650,11 +650,12 @@ fn a_confined_edge_has_the_sessions_of_the_list() {
     serve_spool(&place);
     write_routes(place.root());
     let mut edge = Daemon::start_with(&place, &dns, &[WITH_ROUTES]);
-    assert!(edge.read("said").contains("routes read"));
     for (number, exchanges) in CASES {
         println!("case {number}");
         edge.talk(exchanges);
     }
+    // The program has answered, so it is past what it reads before it listens.
+    assert!(edge.read("said").contains("routes read"));
 
     println!("case 6");
     let line = |number| format!("RCPT TO:<r{number}@example.com>\r\n");

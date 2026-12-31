@@ -4,6 +4,9 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering::SeqCst};
 
+use inkfold_authcheck::{
+    Arc as ArcResult, Dmarc, DmarcResult, Name, Results, Spf, SpfResult, Used,
+};
 use tokio::time::{advance, sleep, timeout};
 
 use super::*;
@@ -412,6 +415,46 @@ fn each_refusal_of_the_guard_is_sorted() {
 }
 
 #[test]
+fn the_score_is_that_of_the_callers_authentication() {
+    fn failed_or_stopped(reason: Reason) -> u32 {
+        match reason {
+            Reason::SpfFail => 6,
+            Reason::SpfStopped => 9,
+            _ => 0,
+        }
+    }
+    let results = Results {
+        spf: Spf {
+            result: SpfResult::Fail,
+            domain: Name::default(),
+        },
+        dkim: Vec::new(),
+        arc: ArcResult::None,
+        dmarc: Dmarc {
+            result: DmarcResult::None,
+            domain: Name::default(),
+            spf_aligned: false,
+            dkim_aligned: false,
+            published: None,
+            in_effect: None,
+        },
+        header_counts: None,
+        used: Used::default(),
+    };
+    let authentication = Authentication::Checked(Box::new(results));
+    real(async {
+        let (spool, budgets) = (Spool0::honest(), Budgets::new(0));
+        let slot = CheckSlot::new();
+        let mut one = staged(&spool, &budgets, PLAIN.as_bytes()).await;
+        let now = Instant::now();
+        let got = check(&slot, &mut one, &authentication, failed_or_stopped, now).await;
+        let got = got.unwrap();
+        // 9 would be the score of a message that nothing was checked of.
+        assert_eq!((got.spam_score, got.mailbox), (6, Mailbox::Junk));
+    });
+}
+
+#[test]
 fn the_guard_then_the_attachment_then_the_score() {
     let outcome = |blocked_attachment, cut| Outcome {
         score: 0,
@@ -493,6 +536,11 @@ fn what_counts_as_an_attachment() {
         ]
     );
     assert_eq!(printable(b"a\x1bb\xffc"), "a b\u{fffd}c");
+
+    // Not opened, so it is listed though it has no type and no name: in a digest, an encoded part.
+    let digest = "Content-Type: multipart/digest; boundary=b\r\n\r\n--b\r\n\
+        Content-Transfer-Encoding: base64\r\n\r\nSGk=\r\n--b--\r\n";
+    assert_eq!(judged(digest).unwrap().attachments, [one(Some(""), "", 4)]);
 
     let many: Vec<String> = (0..40)
         .map(|at| format!("Content-Type: a/{at}\r\n\r\nx"))

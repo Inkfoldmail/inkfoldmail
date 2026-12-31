@@ -437,11 +437,20 @@ jobs:
           "$(program one_thread)" | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-smtpd-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 22 passed; 0 failed; 0 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 23 passed; 0 failed; 0 ignored;' sandbox.txt
           test=tests::inv_1_a_place_of_the_sandbox_that_is_missing_is_a_refusal
           sudo bash -c 'ulimit -l unlimited && exec "$0" "$@"' \
             "$(program start)" --ignored --exact --show-output "$test" | tee root.txt
           grep --quiet "^test $test \.\.\. ok\$" root.txt
+          # Card T12c4c, test 13: root raises the limit on locked memory, the test runs as the runner's user.
+          test=check::tests::linux::a_reservation_above_the_limit_on_locked_memory
+          sudo bash -c 'ulimit -l unlimited && exec setpriv --reuid="$1" --regid="$2" --clear-groups "${@:3}"' _ "$(id -u)" "$(id -g)" \
+            /tmp/edge-smtpd-tests --ignored --exact --show-output "$test" | tee root.txt
+          grep --quiet '^test result: ok\. 1 passed; 0 failed;' root.txt
+          # Card T12c4c, test 15: the measurement.
+          test=check::tests::linux::the_measurement
+          /tmp/edge-smtpd-tests --ignored --exact --nocapture "$test" | tee measure.txt
+          grep --quiet '^test result: ok\. 1 passed; 0 failed;' measure.txt
 
       # The deepest file that the budget lets through, on a thread of 1 MiB; then the least stack that is enough.
       - name: Read the deepest configuration (card T27c1)

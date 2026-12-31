@@ -288,7 +288,7 @@ fn without_the_right_to_bind_a_low_port_it_does_not_start() {
 /// other.
 #[cfg(target_os = "linux")]
 fn landlock_abi() -> i32 {
-    use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr, RulesetCreatedAttr};
+    use landlock::{ABI, Access, AccessFs, Ruleset, RulesetAttr};
     std::thread::spawn(|| {
         let all = Ruleset::default().handle_access(AccessFs::from_all(ABI::V1));
         let status = all.unwrap().create().unwrap().restrict_self().unwrap();

@@ -115,7 +115,7 @@ impl World {
 
     /// A client that asks for `name` talks with `to`, byte for byte in both directions.
     fn passes(&self, name: &str, to: &TcpListener) {
-        let up = [&hello_for(name)[..], &[0xa5; 100_000]].concat();
+        let up = [hello_for(name), vec![0xa5; 100_000]].concat();
         let down: Vec<u8> = up.iter().rev().copied().collect();
         let mut client = self.client();
         let mut sender = client.try_clone().unwrap();

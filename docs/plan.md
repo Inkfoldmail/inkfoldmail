@@ -2,7 +2,7 @@
 
 Kept by the CTO. One row per task card or card part, in the order of the card numbers, and one pull
 request per card or part. Each row links its card in `plan/tasks/` (spec B11.6) if the card is on
-`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-31 at 17:13 UTC, not
+`main`; the parts of one card share its file. The status follows GitHub and the branches as they stood on 2026-12-31 at 17:23 UTC, not
 the status line inside the card on `main`; a row that an open pull request changes follows when that one merges. It is one of:
 
 - `merged`, with the pull request's number;
@@ -81,7 +81,7 @@ card's own branch and arrives here when that card merges.
 | [T12c4](../plan/tasks/T12.md) | staging, the guard, sealing, one commit, then `250` | `150-t12c4a-handover` | 135 | its first part, the hand-over to the spool (T12c4a), is merged (135); the rest not started |
 | [T12c4b](../plan/tasks/T12.md) | encrypted staging, the session's half; the reply to a message of 0 bytes (SCR-107) | `473-t12c4b` | 340 | merged (340, in train 14); released by the CTO on 2026-12-31 ([status](../plan/status/T12c4b.md)) |
 | [T12c4c](../plan/tasks/T12.md) | the check on a staged message: one slot, the guard, the classifier (SCR-107) | none | none | released by the CTO on 2026-12-31; being built (branch `487-t12c4c`); T12c4b is merged (340, in train 14) |
-| [T12c4d](../plan/tasks/T12.md) | the record, the sealing stream, the edge's signature, to the hand-over | none | none | card written, not released: waits for the CTO's read, T05c (written, not built), T12c4b, T12c4c, T12c3a, T33c, T13c3 (merged, 314, in train 6); T13c2 for a real run |
+| [T12c4d](../plan/tasks/T12.md) | the record, the sealing stream, the edge's signature, to the hand-over | none | none | card written, not released: waits for the CTO's read, T05c (written, not built), T12c4c, T12c3a, T33c; T12c4b (340, in train 14) and T13c3 (314, in train 6) are merged; T13c2 for a real run |
 | [T12c4e](../plan/tasks/T12.md) | the times, the replies, the joining in `ports::Messages` | none | none | card written, not released: waits for the CTO's read, T05c (written, not built), T12c3a, T33c, T12c4b to T12c4d |
 | [T12c5a](../plan/tasks/T12.md) | the start of `edge-smtpd` up to the missing Directory | `309-t12c5a` | 222 | merged (222) |
 | [T12c5b1](../plan/tasks/T12.md) | `edge-smtpd` listens: from SMTP to a committed record | none | none | card written, not released: waits for the CTO's read, T12c2a (merged, 287, in train 5), T12c3a, T33c, T12c4b to T12c4e and T13c2; T13c3 (314, in train 6) and T15g4 (329, in train 11) are merged |

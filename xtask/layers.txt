@@ -303,3 +303,5 @@ allow edge-smtpd rustls tokio-rustls
 allow edge-smtpd inkfold-pgp
 # Card T12c4b: the reader of staging appends to a `Zeroizing` buffer.
 allow edge-smtpd zeroize
+# Card T12c4c: sha2, for the hash of the whole message (SCR-004, P7).
+allow edge-smtpd sha2

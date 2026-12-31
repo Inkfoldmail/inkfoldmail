@@ -1110,6 +1110,7 @@ dependencies = [
  "rustix",
  "rustls",
  "seccompiler",
+ "sha2 0.11.3",
  "tokio",
  "tokio-rustls",
  "zeroize",

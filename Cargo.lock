@@ -2031,6 +2031,7 @@ dependencies = [
  "inkfold-wire",
  "proptest",
  "tokio",
+ "zeroize",
 ]
 
 [[package]]

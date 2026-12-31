@@ -107,12 +107,11 @@ pub struct Sender<Q, S, K> {
     talk: Talk,
     /// The link that `talk` knows.
     link: Option<u64>,
-    /// An `OutStore` of that link is written.
-    store_heard: bool,
+    /// The link whose `OutStore` is written.
+    heard_on: Option<u64>,
     dones: VecDeque<(AccountId, SubmissionId)>,
+    /// There is one from a `Submit` until the step in which its submission is over.
     body: Option<Body>,
-    /// A submission was open at the end of the last step.
-    open: bool,
     /// Seconds since 1970, which never go back (OP-4).
     now: u64,
     /// When `talk` changes without news.
@@ -151,10 +150,9 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             handle: handle.clone(),
             talk: Talk::new(),
             link: None,
-            store_heard: false,
+            heard_on: None,
             dones: VecDeque::new(),
             body: None,
-            open: false,
             now: 0,
             alarm: None,
             waiting: BTreeMap::new(),
@@ -207,7 +205,7 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
                     name,
                     accepted,
                 } => self.out_store(link, name, accepted),
-                Item::Status { id, account, code } if self.store_heard => {
+                Item::Status { id, account, code } if self.heard() => {
                     self.status(account, id, code);
                 }
                 Item::Status { .. } => self.counts.dropped += 1,
@@ -224,16 +222,22 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         self.fill();
         self.look();
         self.alarm = self.talk.wake_at(self.now);
-        if !self.talk.is_open(self.now) {
+        if self.body.is_some() && !self.talk.is_open(self.now) {
             self.body = None;
+            self.pass_due = true;
         }
         self.summary();
         self.has_more()
     }
 
+    /// An `OutStore` of the link that is up is written.
+    fn heard(&self) -> bool {
+        self.link.is_some() && self.heard_on == self.link
+    }
+
     fn nothing_on_the_link(&mut self) {
         self.talk.link_lost();
-        self.store_heard = false;
+        self.heard_on = None;
         self.body = None;
     }
 
@@ -252,9 +256,6 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         if self.round_began.is_some_and(|began| since(began) >= PERIOD) {
             self.round_due = true;
         }
-        let open = self.talk.is_open(self.now);
-        self.pass_due |= self.open && !open;
-        self.open = open;
     }
 
     /// A `Submit` could go now, as far as the link's writing and the conversation go.
@@ -292,7 +293,7 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
                 }
                 if live {
                     self.talk.store_heard();
-                    self.store_heard = true;
+                    self.heard_on = self.link;
                     self.body = None;
                     self.round_due = true;
                     self.pass_due = true;
@@ -367,8 +368,7 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
                     return;
                 }
                 Status::Send {
-                    in_time: asked
-                        && (!listed || matches!(state, Ok(Some(AccountState::Active)))),
+                    in_time: asked && (!listed || matches!(state, Ok(Some(AccountState::Active)))),
                 }
             }
             OutSaidCode::Later(seconds) => Status::Later(seconds),
@@ -589,7 +589,7 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
         let (Some(link), Some(store), AccountState::Active) = (self.link, store, state) else {
             return Ok(());
         };
-        if !self.store_heard {
+        if !self.heard() {
             return Ok(());
         }
         if !self.can_try() {
@@ -666,7 +666,6 @@ impl<Q: Queue, S: System, K: KeyEnds> Sender<Q, S, K> {
             left: size,
             reader: None,
         });
-        self.open = true;
         self.pass.clear();
         Ok(())
     }

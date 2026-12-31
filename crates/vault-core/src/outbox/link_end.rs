@@ -8,7 +8,7 @@ use std::task::{Poll, Waker};
 use std::time::Duration;
 
 use inkfold_evp::AuditHead;
-use inkfold_ingest::{Own, OutSaid, OutSaidCode, OwnFrame, OwnLink, Port};
+use inkfold_ingest::{OutSaid, OutSaidCode, Own, OwnFrame, OwnLink, Port};
 use inkfold_wire::{AccountId, SubmissionId};
 
 #[cfg(test)]
@@ -35,7 +35,9 @@ pub(super) enum Item {
     },
     Key(Vec<u8>),
     /// The frame in the slot is written. `was_do`: it was a piece or a stop.
-    Written { was_do: bool },
+    Written {
+        was_do: bool,
+    },
 }
 
 /// The next frame. No `Debug`.
@@ -53,6 +55,30 @@ pub(super) enum Frame {
         id: SubmissionId,
         account: AccountId,
     },
+}
+
+impl Frame {
+    /// The frame as the link writes it.
+    fn own(&self) -> OwnFrame {
+        match *self {
+            Self::Submit {
+                id,
+                account,
+                key_id,
+                size,
+                ask,
+            } => OwnFrame::Submit {
+                id,
+                account,
+                key_id,
+                size,
+                ask,
+            },
+            Self::Piece(ref bytes) => OwnFrame::Piece(bytes.clone()),
+            Self::Stop => OwnFrame::Stop,
+            Self::Done { id, account } => OwnFrame::Done { id, account },
+        }
+    }
 }
 
 /// What was dropped here since the sender last asked. Numbers only.
@@ -267,27 +293,10 @@ impl OwnLink for LinkEnd {
 
     /// The slot stays full: only [`Self::written`] says that the frame went.
     fn ask(&self) -> impl Future<Output = Option<OwnFrame>> + Send {
-        async move {
+        poll_fn(|_| {
             let inner = self.shared.lock();
-            Some(match inner.frame(self.link)? {
-                &Frame::Submit {
-                    id,
-                    account,
-                    key_id,
-                    size,
-                    ask,
-                } => OwnFrame::Submit {
-                    id,
-                    account,
-                    key_id,
-                    size,
-                    ask,
-                },
-                Frame::Piece(bytes) => OwnFrame::Piece(bytes.clone()),
-                Frame::Stop => OwnFrame::Stop,
-                &Frame::Done { id, account } => OwnFrame::Done { id, account },
-            })
-        }
+            Poll::Ready(inner.frame(self.link).map(Frame::own))
+        })
     }
 
     fn written(&self) {
@@ -314,7 +323,11 @@ impl OwnLink for LinkEnd {
         match said {
             OutSaid::Store { store, accepted } => {
                 let stores = inner.items.iter();
-                if stores.filter(|item| matches!(item, Item::Store { .. })).count() >= STORES {
+                if stores
+                    .filter(|item| matches!(item, Item::Store { .. }))
+                    .count()
+                    >= STORES
+                {
                     inner.dropped.too_often += 1;
                     return false;
                 }
@@ -328,9 +341,7 @@ impl OwnLink for LinkEnd {
                 let statuses = inner.items.iter();
                 let statuses = statuses.filter(|item| matches!(item, Item::Status { .. }));
                 if inner.live == Some(link) && statuses.count() < STATUSES {
-                    inner
-                        .items
-                        .push_back(Item::Status { id, account, code });
+                    inner.items.push_back(Item::Status { id, account, code });
                 } else {
                     inner.dropped.frames += 1;
                 }

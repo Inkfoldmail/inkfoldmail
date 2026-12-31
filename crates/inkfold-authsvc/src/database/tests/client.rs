@@ -82,6 +82,28 @@ impl Vault {
         login
     }
 
+    /// A login up to the client's answer: whether the password opens it, and whether the record that is stored
+    /// now counts as damaged. The next start does not wait.
+    pub fn attempt(&mut self, db: &AuthDb, device: DeviceId, password: &[u8]) -> (bool, bool) {
+        let client = ClientLogin::<Client>::start(&mut OsRng, password).unwrap();
+        let ke1 = client.message.serialize()[..].try_into().unwrap();
+        let record = db.record(ACCOUNT).unwrap();
+        let record = record.as_ref().map(|record| record.as_slice());
+        let started = self
+            .logins
+            .login_start(&self.setup, ACCOUNT, device, record, &ke1, 0)
+            .unwrap();
+        self.logins = Logins::new(60);
+        let settings =
+            ClientLoginFinishParameters::new(Some(CONTEXT), Identifiers::default(), None);
+        let ke2 = CredentialResponse::deserialize(&started.ke2).unwrap();
+        let opens = client
+            .state
+            .finish(&mut OsRng, password, ke2, settings)
+            .is_ok();
+        (opens, started.damaged_record)
+    }
+
     pub fn log_in(&mut self, db: &mut AuthDb, device: DeviceId, password: &[u8]) -> Pair {
         let login = self.logged_in(db, device, password);
         let (pair, confirmed) = db.login(login, NOW).unwrap().unwrap();

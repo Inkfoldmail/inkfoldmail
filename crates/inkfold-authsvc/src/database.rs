@@ -264,6 +264,16 @@ impl AuthDb {
         record(&self.conn, account)
     }
 
+    /// Whether the account has a row for its record, **a closed one too.** For the choice between an enrolment
+    /// and a recovery: a closed account keeps its recovery key and is never enrolled again, although
+    /// [`Self::record`] gives none for it.
+    ///
+    /// # Errors
+    /// A failure of the database.
+    pub fn has_record(&self, account: AccountId) -> Result<bool, Error> {
+        Ok(stored_record(&self.conn, account)?.is_some())
+    }
+
     /// The access token with this hash, if it is alive. Changes nothing, so it is no use of the token.
     ///
     /// # Errors

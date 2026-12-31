@@ -1,6 +1,6 @@
 //! The vault's own frames over two links of one edge (card T17e1, tests 6 and 7).
 
-use inkfold_evp::{KeyBundle, VaultToEdge};
+use inkfold_evp::{EdgeToVault, KeyBundle, OutStore, VaultToEdge};
 
 use super::tools::*;
 
@@ -94,5 +94,30 @@ fn a_link_that_ends_otherwise_with_half_a_frame_is_not_shut_down_either() {
         assert_eq!(link.rest().await, frame()[..8]);
         assert!(!vault.did(0).contains(&Did::Shut));
         assert_eq!(vault.open(), 0);
+    });
+}
+
+#[test]
+fn a_newer_links_object_never_hears_the_older_links_frames() {
+    paused(async {
+        let store = EdgeToVault::OutStore(OutStore {
+            store: [1; 16],
+            accepted: 1,
+        });
+        let mut said = Vec::new();
+        store.write(&mut said).unwrap();
+        let mut vault = Vault::new(1, REAL);
+        let mut old = vault.link(0).await;
+        old.say(&said).await;
+        until(|| vault.mine.state.lock().unwrap().heard == [0]).await;
+        // Half a frame is on the old link when the newer one takes its place.
+        old.say(&said[..said.len() - 1]).await;
+        let mut new = vault.link(0).await;
+        // Its last byte, which a link that still lived would take for a second frame.
+        old.stream.write_all(&said[said.len() - 1..]).await.ok();
+        new.say(&said).await;
+        sleep(seconds(1)).await;
+        let heard = vault.mine.state.lock().unwrap().heard.clone();
+        assert_eq!(heard, [0, 1]);
     });
 }

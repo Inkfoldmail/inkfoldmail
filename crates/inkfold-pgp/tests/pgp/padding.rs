@@ -87,17 +87,24 @@ fn smallest_body_at_the_longest_messages() {
 /// and into the smallest body.
 #[test]
 fn every_length_around_a_chunk_has_exactly_the_length_named() {
-    let lengths = [0, 1]
+    let lengths: Vec<u64> = [0, 1]
         .into_iter()
         .chain(65_218..=65_818)
-        .chain(LONGEST.into_iter().flat_map(|edge| [edge, edge + 1]));
-    for length in lengths {
-        let bucket = SIZES
-            .into_iter()
-            .find(|&size| smallest_body(length).unwrap() <= size);
-        sealed_and_opened(length, bucket.unwrap());
-        sealed_and_opened(length, smallest_body(length).unwrap());
-    }
+        .chain(LONGEST.into_iter().flat_map(|edge| [edge, edge + 1]))
+        .collect();
+    // Over a thousand sealings, so on a few threads.
+    std::thread::scope(|scope| {
+        for part in lengths.chunks(lengths.len().div_ceil(4)) {
+            scope.spawn(move || {
+                for &length in part {
+                    let least = smallest_body(length).unwrap();
+                    let bucket = SIZES.into_iter().find(|&size| least <= size).unwrap();
+                    sealed_and_opened(length, bucket);
+                    sealed_and_opened(length, least);
+                }
+            });
+        }
+    });
 }
 
 /// Test 5: Padding packets of 194, 8,387, 8,388 and 8,389 bytes, which no shortest header gives.

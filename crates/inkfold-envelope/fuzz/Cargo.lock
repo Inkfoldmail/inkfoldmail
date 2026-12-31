@@ -531,6 +531,7 @@ name = "inkfold-envelope"
 version = "0.0.0"
 dependencies = [
  "inkfold-crypto",
+ "inkfold-wire",
  "postcard",
  "serde",
 ]
@@ -553,6 +554,15 @@ dependencies = [
  "hmac",
  "sha2",
  "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "inkfold-wire"
+version = "0.0.0"
+dependencies = [
+ "serde",
+ "serde_json",
  "zeroize",
 ]
 

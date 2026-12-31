@@ -68,6 +68,51 @@ fn committed_to_the_inbox_gives_the_handles() {
 }
 
 #[test]
+fn the_list_is_read_in_the_transaction_of_the_insert() {
+    on_both(|data, source| {
+        let mut store = data.on(source);
+        // A row that only the insert's own transaction can see.
+        hook(&mut store, |step, conn| {
+            if step == Step::Remember {
+                let sql = "INSERT INTO push_handle VALUES(?1, 0, ?2, 1)";
+                let values = rusqlite::params![[1u8; 16], SECRET];
+                conn.unwrap().execute(sql, values).unwrap();
+            }
+            Ok(())
+        });
+        assert_eq!(committed(send(&store, 1, b"body")), [(1, SECRET)]);
+    });
+}
+
+#[test]
+fn the_limit_counts_rows_of_another_form() {
+    on_both(|data, source| {
+        for device in 1..=17 {
+            put(data, device, u8::from(device == 2), &[device; 32]);
+        }
+        let store = data.on(source);
+        let expected = (1..=16).filter(|device| *device != 2);
+        let expected: Vec<_> = expected.map(|n| (n, [n; 32])).collect();
+        assert_eq!(committed(send(&store, 1, b"body")), expected);
+    });
+}
+
+#[test]
+fn the_table_refuses_a_device_id_of_another_length() {
+    let data = account(1_000);
+    for length in [15, 17] {
+        let sql = "INSERT INTO push_handle VALUES(?1, 0, zeroblob(32), 1)";
+        let error = data.connection().execute(sql, [vec![1u8; length]]);
+        let code = error.err().and_then(|error| error.sqlite_error_code());
+        assert_eq!(
+            code,
+            Some(rusqlite::ErrorCode::ConstraintViolation),
+            "{length}"
+        );
+    }
+}
+
+#[test]
 fn nothing_else_gives_a_handle() {
     on_both(|data, source| {
         put(data, 1, 0, &SECRET);
@@ -92,6 +137,8 @@ fn a_failed_read_of_the_handles_stores_the_message() {
         "INSERT INTO push_handle VALUES('xxxxxxxxxxxxxxxx', 0, zeroblob(32), 1)",
     ] {
         on_both(|data, source| {
+            // A good row, which the list must not hold alone.
+            put(data, 1, 0, &SECRET);
             data.sql(spoil);
             let store = data.on(source);
             assert_eq!(committed(send(&store, 1, b"body")), []);
@@ -136,12 +183,13 @@ fn another_form_or_length_is_no_handle() {
         put(data, 2, 0, &SECRET[..31]);
         put(data, 3, 0, &[7; 33]);
         put(data, 4, 0, &SECRET);
+        put(data, 6, 255, &SECRET);
         data.sql(
             "INSERT INTO push_handle VALUES(x'05050505050505050505050505050505', 0,
              'a text of thirty-two characters!', 1)",
         );
         let store = data.on(source);
-        for device in 1..=5 {
+        for device in 1..=6 {
             let found = store.push_handle(ALICE, [device; 16]).ok().unwrap();
             let found = found.map(|handle| *handle.bytes());
             assert_eq!(found, (device == 4).then_some(SECRET), "device {device}");
@@ -275,15 +323,25 @@ fn inv_7_a_handle_is_in_no_error_and_no_debug_text() {
 fn two_lists_are_the_same_when_devices_and_handles_are() {
     on_both(|data, source| {
         let store = data.on(source);
+        let mut last = [1; 32];
+        last[31] = 2;
+        let rows = [
+            (1, [1; 32]),
+            (1, [1; 32]),
+            (1, [2; 32]),
+            (2, [1; 32]),
+            (1, last),
+        ];
         let mut given = Vec::new();
-        for (id, (device, byte)) in (1..).zip([(1, 1), (1, 1), (1, 2), (2, 1)]) {
+        for (id, (device, handle)) in (1..).zip(rows) {
             data.sql("DELETE FROM push_handle");
-            put(data, device, 0, &[byte; 32]);
+            put(data, device, 0, &handle);
             given.push(send(&store, id, b"body"));
         }
         assert_eq!(given[0], given[1]);
         assert_ne!(given[0], given[2]);
         assert_ne!(given[0], given[3]);
+        assert_ne!(given[0], given[4]);
         assert_ne!(given[0], Inserted::Committed(PushHandles::default()));
     });
 }

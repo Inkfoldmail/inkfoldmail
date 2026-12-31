@@ -114,7 +114,8 @@ allow inkfold-tenancy inkfold-signed zeroize
 # SCR-062, "Effects elsewhere": the pool of the account databases is for vault-core alone.
 names inkfold-tenancy AccountDbPool vault-core
 # SCR-003, part a: the key of the Directory and its rows are for the writer in vault-core alone (card T32c8).
-names inkfold-tenancy Routes vault-core
+# edge-spool has a type `Routes` of its own (card T15k); it may not depend on this crate, so it cannot mean this one.
+names inkfold-tenancy Routes vault-core edge-spool
 # SCR-063, Change 2: only the code that has found a reused refresh token may have a device revoked.
 names inkfold-tenancy ReusedDevice vault-core
 # Card T32d: only the owner of a database file opens it. inkfold-authsvc owns auth.db (SCR-062).

@@ -88,8 +88,11 @@ fn inv_7_one_line_a_second_for_refused_connections() {
             advance(before(Duration::from_secs(1))).await;
             refuse(Some(0)).await;
             advance(MS).await;
+            // One silent connection for each place of the sum, which is twice the limit of one kind.
             let first = running.connect();
             first.waited_for().await;
+            let second = running.connect();
+            second.waited_for().await;
             refuse(Some(UID)).await;
             running.peers.send(Err(ErrorKind::Other.into())).ok();
             settle().await;
@@ -110,11 +113,15 @@ fn inv_7_one_line_a_second_for_refused_connections() {
 async fn inv_5_one_connection_more_than_the_limit() {
     let socket = on_a_socket(|settings| settings.connections = 2);
     let mut first = connect(&socket.path).await;
-    let second = connect(&socket.path).await;
+    let mut second = connect(&socket.path).await;
+    // A connection counts for its kind from its first frame on.
+    let message = two_records(1);
+    busy(first.write_all(&message[0])).await.unwrap();
+    busy(second.write_all(&two_records(5)[0])).await.unwrap();
+    settle().await;
     let mut third = connect(&socket.path).await;
-    let message = two_records(1).concat();
-    assert_eq!(hand_over(&mut third, &message).await, NOTHING);
-    assert_eq!(hand_over(&mut first, &message).await, STORED);
+    assert_eq!(hand_over(&mut third, &message.concat()).await, NOTHING);
+    assert_eq!(hand_over(&mut first, &message[1..].concat()).await, STORED);
     drop(second);
     // The place is free only after the stream is closed, and nobody tells a client when.
     let message = two_records(3).concat();
@@ -145,6 +152,7 @@ async fn inv_5_a_message_still_counts_when_its_session_is_gone() {
     drop(client);
     settle().await;
     let mut next = running.connect();
+    next.send(&two_records(3)[0]).await;
     assert_eq!(next.answer().await, NOTHING);
     drop(hand);
     busy(async {

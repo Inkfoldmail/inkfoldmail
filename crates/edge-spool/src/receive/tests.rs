@@ -19,12 +19,16 @@ use tokio::task::{JoinHandle, yield_now};
 use tokio::time::advance;
 
 use super::*;
+use crate::staging::{Disk, Real, Space};
 use crate::store::Files;
 
 mod accepting;
 mod bytes;
 mod deadlines;
 mod failures;
+// The tests of `crate::staging` are on the listener, with the helpers of this file.
+#[path = "../staging/tests.rs"]
+mod staging;
 mod stops;
 mod stress;
 
@@ -53,6 +57,7 @@ const MESSAGE: Duration = Duration::from_secs(100);
 const ANSWER: Duration = Duration::from_secs(10);
 const CLOSE: Duration = Duration::from_secs(20);
 const UID: u32 = 71;
+const BETWEEN: Duration = Duration::from_mins(19);
 
 /// The last millisecond before a deadline.
 fn before(deadline: Duration) -> Duration {
@@ -67,6 +72,7 @@ fn settings() -> Settings {
         message: MESSAGE,
         answer: ANSWER,
         close: CLOSE,
+        between: BETWEEN,
     }
 }
 
@@ -116,7 +122,7 @@ impl Dir {
             Err(error) if error.kind() == ErrorKind::AlreadyExists => return None,
             made => made.unwrap(),
         }
-        for dir in ["tmp", "ready"] {
+        for dir in ["tmp", "ready", "staging"] {
             fs::create_dir(root.join(dir)).unwrap();
         }
         Some(Self(root))
@@ -226,6 +232,10 @@ fn hold<T>(act: impl FnOnce(Held) -> T) -> (T, Hand) {
 
 /// The real store. The calls are counted from 0, and each can get an [`Act`].
 struct Faulty {
+    /// What staging gets: the root of the spool, the disk and `S`.
+    root: PathBuf,
+    disk: Mutex<Arc<dyn Disk>>,
+    space: Mutex<Arc<Space>>,
     files: Files,
     calls: AtomicUsize,
     plan: Mutex<Vec<(usize, Act)>>,
@@ -246,6 +256,9 @@ impl Faulty {
     fn new(dir: &Dir) -> Arc<Self> {
         let (spool, _) = Spool::open(&dir.0, u64::MAX).unwrap();
         Arc::new(Self {
+            root: dir.0.clone(),
+            disk: Mutex::new(Arc::new(Real)),
+            space: Mutex::new(Arc::new(Space::new(u64::MAX))),
             files: for_ever(spool),
             calls: AtomicUsize::new(0),
             plan: Mutex::default(),
@@ -289,6 +302,16 @@ impl Faulty {
                 result
             }
             Some(Act::Panic) => panic!("planned by the test"),
+        }
+    }
+}
+
+impl Stages for Faulty {
+    fn staging(&self) -> Staging {
+        Staging {
+            disk: Arc::clone(&self.disk.lock().unwrap()),
+            directory: self.root.join("staging"),
+            space: Arc::clone(&self.space.lock().unwrap()),
         }
     }
 }

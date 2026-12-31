@@ -99,7 +99,7 @@ jobs:
   # The static binaries of B1.3: builds `edge-keyd`'s tests for musl, each on its own processor, and runs
   # the TLS handshake in them (card T13a). Then the tests with real UIDs of `edge-keyd` (card T13b2a), of
   # `edge-spool` (card T15g2) and of `edge-smtpd` (card T12c4a), and `edge-spool` (card T28a), `edge-keyd` (card
-  # T28b) and `edge-smtpd` (card T28c) in their sandboxes. And the finished `edge-keyd`, as a release and as a test
+  # T28b), `edge-smtpd` (card T28c) and `edge-gate` (card T28f) in their sandboxes. And the finished `edge-keyd`, as a release and as a test
   # install (card T13b2b).
   musl:
     strategy:
@@ -286,10 +286,13 @@ jobs:
           /tmp/edge-spool-one-thread | tee one.txt
           grep --quiet '^test one_thread \.\.\. ok$' one.txt
           /tmp/edge-spool-tests sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
-          grep --quiet '^test result: ok\. 24 passed; 0 failed; 1 ignored;' sandbox.txt
+          grep --quiet '^test result: ok\. 25 passed; 0 failed; 2 ignored;' sandbox.txt
           mkdir /tmp/small-disk
           sudo mount -t tmpfs -o "size=2m,uid=$(id --user),gid=$(id --group)" tmpfs /tmp/small-disk
           test=sandbox_tests::work::a_full_disk_refuses_mail_and_the_service_goes_on
+          T28A_SMALL_DISK=/tmp/small-disk /tmp/edge-spool-tests --ignored --exact "$test" | tee disk.txt
+          grep --quiet "^test $test \.\.\. ok\$" disk.txt
+          test=sandbox_tests::work::a_full_disk_ends_one_staged_message
           T28A_SMALL_DISK=/tmp/small-disk /tmp/edge-spool-tests --ignored --exact "$test" | tee disk.txt
           grep --quiet "^test $test \.\.\. ok\$" disk.txt
 
@@ -326,6 +329,25 @@ jobs:
             sudo /tmp/edge-smtpd-tests --ignored --exact "$test" | tee root.txt
             grep --quiet "^test $test \.\.\. ok\$" root.txt
           done
+
+      # The sandbox of the gate (card T28f). Before the step that starts the program, so that a failure there does not
+      # hide this one. The full limits of the gate need more descriptors than a shell has by default.
+      - name: Run edge-gate in its sandbox (card T28f)
+        shell: bash
+        run: |
+          uname --kernel-release
+          cargo test --release --locked --package edge-gate --bin edge-gate --test one_thread --target "$MUSL_TARGET" --no-run --message-format=json > built.txt
+          program() {
+            jq --raw-output --arg name "$1" 'select(.reason == "compiler-artifact" and .profile.test and .executable != null and .target.name == $name) | .executable' built.txt
+          }
+          "$(program one_thread)" | tee one.txt
+          grep --quiet '^test one_thread \.\.\. ok$' one.txt
+          binary=$(program edge-gate)
+          "$binary" sandbox_tests:: --nocapture 2>&1 | tee sandbox.txt
+          grep --quiet '^test result: ok\. 15 passed; 0 failed; 1 ignored;' sandbox.txt
+          test=sandbox_tests::work::inv_5_the_limits_hold_at_their_full_numbers
+          bash -c 'ulimit -n 8192 && exec "$0" "$@"' "$binary" --ignored --exact --nocapture "$test" 2>&1 | tee full.txt
+          grep --quiet '^test result: ok\. 1 passed; 0 failed;' full.txt
 
       # The tests put an install on this machine, start the program under its own UID, and remove the install again.
       - name: Run edge-gate as it starts on a host (card T39b)

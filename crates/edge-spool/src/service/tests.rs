@@ -16,13 +16,14 @@ use std::thread;
 
 use inkfold_evp::{
     Ack, Budget, Deliver, DeliverPiece, EdgeSig, EdgeToVault, LARGEST_FRAME, LARGEST_PIECE, PROTO,
-    Piece, Record, SessionToSpool, Uuid, VaultToEdge, Welcome,
+    Piece, Record, SessionToSpool, Stage, StagingToSpool, Uuid, VaultToEdge, Welcome,
 };
 use inkfold_spool::Name;
 use tokio::net::TcpStream;
 use tokio::task::spawn_blocking;
 
 use super::*;
+use crate::staging::{Real, START, Start, Unnamed};
 
 const MS: Duration = Duration::from_millis(1);
 /// Longer than anything here takes. No test waits for it to pass.
@@ -88,6 +89,37 @@ fn the_program() {
             settings.root = root.join("nowhere");
             run(settings, socket, vault, quit)
         }
+        "unnamed" => {
+            let start = Start {
+                disk: || Arc::new(Unremoved),
+                ..START
+            };
+            let pace = Pace { start, ..PACE };
+            run_with(settings, Files, pace, socket, vault, quit)
+        }
+        "marked" => {
+            let start = Start {
+                disk: || Arc::new(Marked(AtomicUsize::new(0))),
+                ..START
+            };
+            let pace = Pace { start, ..PACE };
+            run_with(settings, Files, pace, socket, vault, quit)
+        }
+        "other disk" => {
+            let start = Start {
+                device: |path| Ok(u64::from(path.ends_with("staging"))),
+                ..START
+            };
+            swept_by(settings, start, &root, vault, quit)
+        }
+        "stuck file" => {
+            let start = Start {
+                remove: |_| Err(ErrorKind::PermissionDenied.into()),
+                ..START
+            };
+            swept_by(settings, start, &root, vault, quit)
+        }
+        "swept" => swept_by(settings, START, &root, vault, quit),
         "no socket" => {
             let socket = || Err(io::Error::from_raw_os_error(13));
             run(settings, socket, vault, quit)
@@ -125,6 +157,75 @@ fn the_program() {
     })
 }
 
+/// Starts with a socket that leaves the file `socket` when it is asked for.
+fn swept_by(
+    settings: Settings,
+    start: Start,
+    root: &Path,
+    vault: Vault,
+    quit: impl Future<Output = ()>,
+) -> End {
+    let socket = || {
+        File::create(root.join("socket"))?;
+        Socket::bind(root.join("s"))
+    };
+    let pace = Pace { start, ..PACE };
+    run_with(settings, Files, pace, socket, vault, quit)
+}
+
+/// The real disk, but no call to remove a name ever comes back.
+struct Unremoved;
+
+impl Disk for Unremoved {
+    fn name(&self) -> String {
+        Real.name()
+    }
+    fn create(&self, path: &Path) -> io::Result<Box<dyn Unnamed>> {
+        Real.create(path)
+    }
+    fn remove(&self, _: &Path) -> io::Result<()> {
+        loop {
+            thread::sleep(GUARD);
+        }
+    }
+    fn write(&self, file: &mut dyn Unnamed, bytes: &[u8]) -> io::Result<()> {
+        Real.write(file, bytes)
+    }
+    fn rewind(&self, file: &mut dyn Unnamed) -> io::Result<()> {
+        Real.rewind(file)
+    }
+    fn read(&self, file: &mut dyn Unnamed, into: &mut [u8]) -> io::Result<usize> {
+        Real.read(file, into)
+    }
+}
+
+/// The real disk, which leaves a file `written-N` beside the spool's directories after its Nth write.
+struct Marked(AtomicUsize);
+
+impl Disk for Marked {
+    fn name(&self) -> String {
+        Real.name()
+    }
+    fn create(&self, path: &Path) -> io::Result<Box<dyn Unnamed>> {
+        Real.create(path)
+    }
+    fn remove(&self, path: &Path) -> io::Result<()> {
+        Real.remove(path)
+    }
+    fn write(&self, file: &mut dyn Unnamed, bytes: &[u8]) -> io::Result<()> {
+        Real.write(file, bytes)?;
+        let number = self.0.fetch_add(1, SeqCst) + 1;
+        let root = PathBuf::from(std::env::var_os(ROOT).unwrap());
+        File::create(root.join(format!("written-{number}"))).map(drop)
+    }
+    fn rewind(&self, file: &mut dyn Unnamed) -> io::Result<()> {
+        Real.rewind(file)
+    }
+    fn read(&self, file: &mut dyn Unnamed, into: &mut [u8]) -> io::Result<usize> {
+        Real.read(file, into)
+    }
+}
+
 fn panics() -> impl Future<Output = ()> + Send {
     std::future::poll_fn(|_| panic!("planned by the test"))
 }
@@ -140,13 +241,20 @@ fn with_link(
     quit: impl Future<Output = ()>,
 ) -> End {
     let store = Timed {
-        store: Files(open(&settings).unwrap()),
+        store: Files(open(&settings, PACE.start).unwrap()),
         calls: Arc::default(),
         committed: || {},
     };
     let stop = Stop::new();
+    let staging = staging_in(&settings, (PACE.start.disk)(), Arc::default());
     end(serve(
-        settings, store, LOOKS.look, &stop, link, socket, quit,
+        settings,
+        (store, staging),
+        LOOKS.look,
+        &stop,
+        link,
+        socket,
+        quit,
     ))
 }
 
@@ -204,6 +312,7 @@ fn settings(root: &Path) -> Settings {
             message: GUARD,
             answer: 200 * MS,
             close: GUARD,
+            between: GUARD,
         },
         // So that a slow disk writes no line into the log of a test that is not about it.
         slow_call: GUARD,
@@ -286,7 +395,7 @@ impl Place {
                 }
             }
         };
-        for dir in ["tmp", "ready"] {
+        for dir in ["tmp", "ready", "staging"] {
             fs::create_dir(root.join(dir)).unwrap();
         }
         let started = AtomicUsize::new(0);
@@ -371,6 +480,7 @@ impl Program<'_> {
         });
         let stream = stream.unwrap();
         stream.set_read_timeout(Some(GUARD)).unwrap();
+        stream.set_write_timeout(Some(GUARD)).unwrap();
         stream
     }
 
@@ -639,8 +749,7 @@ impl Edge {
 }
 
 const OPENING: &str = r#""INFO" "opening the spool""#;
-const OPEN: &str =
-    r#""INFO" "the spool is open" removed="0" foreign="0" taken_back="0" broken_lists="0""#;
+const OPEN: &str = r#""INFO" "the spool is open" removed="0" foreign="0" taken_back="0" broken_lists="0" staging_removed="0" staging_left="0""#;
 const STOPPED: &str = r#""ERROR" "spool stopped""#;
 
 // The tests.
@@ -835,7 +944,7 @@ fn inv_7_what_the_start_found_is_in_the_log() {
         assert_eq!(program.hand_over(&message(1)), STORED);
         assert_eq!(program.quit(), Some(0));
         let found = format!(
-            r#""{level}" "the spool is open" removed="3" foreign="{foreign}" taken_back="0" broken_lists="{broken}""#
+            r#""{level}" "the spool is open" removed="3" foreign="{foreign}" taken_back="0" broken_lists="{broken}" staging_removed="0" staging_left="0""#
         );
         assert_eq!(program.log(), [OPENING, &found]);
     }
@@ -1339,4 +1448,195 @@ fn a_start_that_fails_opens_no_connection() {
     let _program = place.start("run");
     vault.link();
     assert!(place.is_there("asked"));
+}
+
+// Staging (card T15l2).
+
+/// A frame of a staging connection.
+fn staging_frame(frame: &StagingToSpool<'_>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    frame.write(&mut bytes).unwrap();
+    bytes
+}
+
+/// 13.
+#[test]
+fn a_killed_process_leaves_no_name() {
+    let full = vec![0x55; LARGEST_PIECE];
+    let stage = staging_frame(&StagingToSpool::Stage(Stage { bytes: &full }));
+    let short = staging_frame(&StagingToSpool::Stage(Stage { bytes: &[1] }));
+    let read_back = staging_frame(&StagingToSpool::ReadBack);
+    let after_the_first = [&*stage];
+    let inside_a_frame = [&*stage, &stage[..100]];
+    let after_the_last = [&*stage, &short];
+    let during_a_read_back = [&*stage, &stage, &stage, &stage, &read_back];
+    let between_two = [&*short, &read_back];
+    for (at, sent) in [
+        &after_the_first[..],
+        &inside_a_frame,
+        &after_the_last,
+        &during_a_read_back,
+        &between_two,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let place = Place::new();
+        let mut program = place.start("marked");
+        let mut stream = program.connect();
+        stream.write_all(&sent.concat()).unwrap();
+        // The first byte of an answer: the sending has begun.
+        if sent.last() == Some(&&*read_back) {
+            stream.read_exact(&mut [0]).unwrap();
+        } else {
+            // Each whole `Stage` has been written.
+            let writes = sent
+                .iter()
+                .filter(|frame| frame.len() == stage.len() || **frame == short);
+            let mark = format!("written-{}", writes.count());
+            until("the write", || place.is_there(&mark));
+        }
+        program.kill();
+        assert_eq!(place.files("staging").len(), 0, "{at}");
+        place.works();
+    }
+}
+
+/// 13: held between making the file and removing its name.
+#[test]
+fn a_process_killed_before_the_name_is_removed_leaves_one_empty_file() {
+    let place = Place::new();
+    let mut program = place.start("unnamed");
+    let mut stream = program.connect();
+    let frame = staging_frame(&StagingToSpool::Stage(Stage { bytes: &[1] }));
+    stream.write_all(&frame).unwrap();
+    until("the file", || place.files("staging").len() == 1);
+    program.kill();
+    let [left] = &*place.files("staging") else {
+        panic!("not one file");
+    };
+    let found = fs::metadata(left).unwrap();
+    assert_eq!((found.len(), found.mode() & 0o7777), (0, 0o600));
+    let mut next = place.start("run");
+    assert_eq!(next.hand_over(&message(1)), STORED);
+    assert_eq!(next.quit(), Some(0));
+    assert_eq!(place.files("staging").len(), 0);
+    let removed = r#"staging_removed="1" staging_left="0""#;
+    assert!(next.log()[1].ends_with(removed), "{:?}", next.log());
+}
+
+/// 15.
+#[test]
+fn inv_7_the_sweep_at_the_start() {
+    let place = Place::new();
+    place.put("outside", b"outside");
+    place.put("staging/0123456789abcdef", b"x");
+    place.put("staging/fedcba9876543210", b"x");
+    fs::create_dir(place.root.join("staging/d")).unwrap();
+    let link = place.root.join("staging/l");
+    std::os::unix::fs::symlink(place.root.join("outside"), &link).unwrap();
+    let mut program = place.start("swept");
+    assert_eq!(program.hand_over(&message(1)), STORED);
+    assert_eq!(program.quit(), Some(0));
+    let found = OPEN.replace(r#""INFO""#, r#""WARN""#).replace(
+        r#"staging_removed="0" staging_left="0""#,
+        r#"staging_removed="2" staging_left="2""#,
+    );
+    // `log` checks that no line has a path, and here no name either.
+    assert_eq!(program.log(), [OPENING, &found]);
+    assert_eq!(place.files("staging").len(), 2);
+    assert_eq!(fs::read(place.root.join("outside")).unwrap(), b"outside");
+}
+
+/// 15.
+#[test]
+fn inv_7_no_start_without_a_staging_directory_as_it_must_be() {
+    const BAD: &str = r#""ERROR" "the directories of the spool are not as they must be""#;
+    let cases = [
+        ("swept", "not there"),
+        ("swept", "a file"),
+        ("swept", "a link"),
+        ("other disk", "as it is"),
+        ("stuck file", "with a file"),
+    ];
+    for (how, what) in cases {
+        let place = Place::new();
+        let staging = place.root.join("staging");
+        match what {
+            "not there" => fs::remove_dir(&staging).unwrap(),
+            "a file" => {
+                fs::remove_dir(&staging).unwrap();
+                place.put("staging", b"x");
+            }
+            "a link" => {
+                fs::remove_dir(&staging).unwrap();
+                std::os::unix::fs::symlink(place.root.join("ready"), &staging).unwrap();
+            }
+            "with a file" => place.put("staging/0123456789abcdef", b"x"),
+            _ => {}
+        }
+        let mut program = place.start(how);
+        assert_eq!(program.end(), Some(1), "{what}");
+        assert_eq!(program.log(), [OPENING, BAD], "{what}");
+        assert!(!place.is_there("socket"), "{what}");
+        // Nobody makes it.
+        assert_eq!(staging.exists(), what != "not there", "{what}");
+    }
+}
+
+/// 10: each call of a staged file is among those into the spool, so one that hangs is reported.
+#[test]
+fn the_calls_of_staging_are_watched() {
+    struct Counted(Arc<Calls>);
+    impl Counted {
+        fn timed<T>(&self, result: T) -> T {
+            thread::sleep(MS);
+            assert_eq!(self.0.longer_than(Duration::ZERO).0, 1);
+            result
+        }
+    }
+    impl Disk for Counted {
+        fn name(&self) -> String {
+            String::new()
+        }
+        fn create(&self, _: &Path) -> io::Result<Box<dyn Unnamed>> {
+            self.timed(Err(ErrorKind::Other.into()))
+        }
+        fn remove(&self, _: &Path) -> io::Result<()> {
+            self.timed(Ok(()))
+        }
+        fn write(&self, _: &mut dyn Unnamed, _: &[u8]) -> io::Result<()> {
+            self.timed(Ok(()))
+        }
+        fn rewind(&self, _: &mut dyn Unnamed) -> io::Result<()> {
+            self.timed(Ok(()))
+        }
+        fn read(&self, _: &mut dyn Unnamed, _: &mut [u8]) -> io::Result<usize> {
+            self.timed(Ok(0))
+        }
+    }
+    let calls = Arc::<Calls>::default();
+    let counted = Arc::new(Counted(Arc::clone(&calls)));
+    let disk = staging_in(&settings(Path::new(".")), counted, calls).disk;
+    let mut file = io::Cursor::new(Vec::new());
+    assert!(disk.create(Path::new("x")).is_err());
+    disk.remove(Path::new("x")).unwrap();
+    disk.write(&mut file, b"x").unwrap();
+    disk.rewind(&mut file).unwrap();
+    assert_eq!(disk.read(&mut file, &mut [0]).unwrap(), 0);
+}
+
+/// 15: the sweep runs only behind the lock, so a second start deletes nothing of the one that serves.
+#[test]
+fn inv_7_a_second_start_sweeps_nothing() {
+    let place = Place::new();
+    let mut first = place.start("run");
+    assert_eq!(first.hand_over(&message(1)), STORED);
+    place.put("staging/0123456789abcdef", b"x");
+    let mut second = place.start("run");
+    assert_eq!(second.end(), Some(1));
+    let held = r#""ERROR" "the spool is held by another process""#;
+    assert_eq!(second.log(), [OPENING, held]);
+    assert_eq!(place.files("staging").len(), 1);
+    assert_eq!(first.quit(), Some(0));
 }

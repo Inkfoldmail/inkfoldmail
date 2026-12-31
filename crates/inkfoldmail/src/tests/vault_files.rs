@@ -8,6 +8,7 @@ use std::os::unix::fs::{MetadataExt, PermissionsExt, chown, symlink};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const ANNA: &str = "data/accounts/a1a1a1a1-a1a1-a1a1-a1a1-a1a1a1a1a1a1";
 const BEN: &str = "data/accounts/b2b2b2b2-b2b2-b2b2-b2b2-b2b2b2b2b2b2";
@@ -1050,4 +1051,101 @@ fn the_backup_lines_change_no_file() {
     vault.lines();
     assert_eq!(everything(&vault.0), after_removal);
     assert_ne!(before, after_removal);
+}
+
+#[test]
+fn doctor_measures_the_disk_of_the_given_folder() {
+    let vault = Vault::empty();
+    let mut out = Vec::new();
+    doctor(&vault.path("missing"), crate::web::not_checked(), &mut out).unwrap();
+    let text = String::from_utf8(out).unwrap();
+    assert!(
+        text.contains("FAIL  space: the free space cannot be read\n"),
+        "{text}"
+    );
+}
+
+/// The name of a set made at `time`, in seconds since 1970 UTC.
+fn set_name(time: u64) -> String {
+    let (mut days, rest) = (time / 86_400, time % 86_400);
+    let leap = |year: u64| {
+        u64::from(year.is_multiple_of(4) && (!year.is_multiple_of(100) || year.is_multiple_of(400)))
+    };
+    let mut year = 1970;
+    while days >= 365 + leap(year) {
+        days -= 365 + leap(year);
+        year += 1;
+    }
+    let mut month = 1;
+    for length in [31, 28 + leap(year), 31, 30, 31, 30, 31, 31, 30, 31, 30, 31] {
+        if days < length {
+            break;
+        }
+        days -= length;
+        month += 1;
+    }
+    let name = format!(
+        "backup-{year:04}{month:02}{:02}T{:02}{:02}{:02}Z",
+        days + 1,
+        rest / 3600,
+        rest / 60 % 60,
+        rest % 60
+    );
+    assert_eq!(set_time(&name), Some(time), "{name}");
+    name
+}
+
+/// A clock in `doctor` that is off by more than an hour, either way, changes one of these.
+#[test]
+fn doctor_judges_a_set_by_the_clock_of_the_machine() {
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let hour = 60 * 60;
+    for (made, line) in [
+        (
+            now - 47 * hour,
+            "PASS  backup: a backup set is younger than 48 hours\n".to_owned(),
+        ),
+        (now - 49 * hour, format!("FAIL  backup: {NONE_YOUNG}\n")),
+        (
+            now + hour,
+            "FAIL  backup: the set's date is after this host's clock\n".to_owned(),
+        ),
+    ] {
+        let vault = Vault::healthy();
+        fs::remove_dir(vault.path(YOUNG)).unwrap();
+        fs::create_dir(vault.path("backup").join(set_name(made))).unwrap();
+        let mut out = Vec::new();
+        doctor(&vault.0, crate::web::not_checked(), &mut out).unwrap();
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains(&line), "{line}: {text}");
+    }
+}
+
+#[test]
+fn the_clock_is_judged_before_the_folder_backup() {
+    let vault = Vault::healthy();
+    fs::remove_dir_all(vault.path("backup")).unwrap();
+    let line = inspect(&vault.0, &vault.ids(), None, SPARE).swap_remove(SETS);
+    assert_eq!(
+        (line.outcome, line.text.as_str()),
+        (Fail, "this machine's clock is before 1970")
+    );
+}
+
+#[test]
+fn a_file_or_a_link_named_replaced_fails_beside_a_young_set() {
+    let vault = Vault::healthy();
+    let aside = vault.path("backup/replaced-x");
+    let words = "1 folders that a restore put aside";
+    fs::write(&aside, "").unwrap();
+    vault.fails(SETS, words);
+    fs::remove_file(&aside).unwrap();
+    for target in [vault.path("auth"), vault.path("nothing")] {
+        symlink(target, &aside).unwrap();
+        vault.fails(SETS, words);
+        fs::remove_file(&aside).unwrap();
+    }
 }

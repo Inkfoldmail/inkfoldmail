@@ -12,14 +12,14 @@ use crate::migrate::{migrate_account_in_steps, migrate_in_steps};
 const CHILD: &str = "TENANCY_CRASH";
 const SIGABRT: i32 = 6;
 
-fn child() -> Option<(usize, PathBuf)> {
+pub(super) fn child() -> Option<(usize, PathBuf)> {
     let value = std::env::var(CHILD).ok()?;
     let (step, dir) = value.split_once(':').unwrap();
     Some((step.parse().unwrap(), dir.into()))
 }
 
 /// Aborts the process at the call with this number, counted from 0.
-fn abort_at(step: usize) -> impl FnMut() {
+pub(super) fn abort_at(step: usize) -> impl FnMut() {
     let mut passed = 0;
     move || {
         if passed == step {
@@ -30,7 +30,7 @@ fn abort_at(step: usize) -> impl FnMut() {
 }
 
 /// Runs `test` as a child that stops at `step`. False if it came to its end before that step.
-fn stopped(test: &str, step: usize, dir: &Dir) -> bool {
+pub(super) fn stopped(test: &str, step: usize, dir: &Dir) -> bool {
     let value = format!("{step}:{}", dir.0.to_str().unwrap());
     let child = run_again(test, CHILD, &value);
     if child.status.success() {

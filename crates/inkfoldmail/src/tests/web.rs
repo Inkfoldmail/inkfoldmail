@@ -12,7 +12,7 @@ const AT_PARENT: &str = "CAA example.org.";
 
 const ADDRESS_PASS: &str = "PASS web address: the name leads to the edge and nowhere else";
 const ADDRESS_FAIL: &str = "FAIL web address: the name does not lead to exactly the edge's addresses; point its A and AAAA records at the edge and remove the others";
-const CAA_PASS: &str = "PASS CAA: only this vault's account may get a certificate for this name; DNSSEC was not checked";
+const CAA_PASS: &str = "PASS CAA: the CAA set that counts for this name names this vault's account and method alone; DNSSEC was not checked";
 const NONE: &str = "FAIL CAA: no CAA record at this name or above it, so any authority may issue; DNSSEC was not checked";
 const NO_ANSWER: &str = "no usable answer; check the resolver and try again";
 const LIMIT: &str = "there is more to look up than this check allows";
@@ -39,14 +39,14 @@ fn web(ipv6: bool) -> Web {
     }
 }
 
-type Caa = (bool, &'static str, String);
+type Caa = (bool, &'static str, Vec<u8>);
 
 fn issue(value: &str) -> Caa {
-    (false, "issue", value.to_owned())
+    (false, "issue", value.into())
 }
 
 fn wild() -> Caa {
-    (false, "issuewild", ";".to_owned())
+    (false, "issuewild", ";".into())
 }
 
 fn right() -> Vec<Caa> {
@@ -148,7 +148,7 @@ fn a_set_at_a_parent_counts_when_there_is_none_below() {
 
 #[test]
 fn the_first_set_counts_also_when_it_restricts_nothing() {
-    let iodef = (false, "iodef", "mailto:security@example.org".to_owned());
+    let iodef = (false, "iodef", "mailto:security@example.org".into());
     let dns = zone()
         .with(AT_NAME, Reply::Caa(vec![iodef]))
         .with(AT_PARENT, Reply::Caa(right()));
@@ -192,6 +192,8 @@ fn every_issue_record_lets_in_this_account_and_nobody_else() {
         (";".to_owned(), FORM),
         ("%%%%%".to_owned(), FORM),
         (format!("; {method}; {account}"), FORM),
+        (format!("-ca.example.net; {method}; {account}"), FORM),
+        (format!("ca-.example.net; {method}; {account}"), FORM),
         (format!("ca.example.net.; {method}; {account}"), FORM),
         (format!("ca example.net; {method}; {account}"), FORM),
         (format!("ca.example.net; {method}; {account};"), FORM),
@@ -247,7 +249,7 @@ fn two_issue_records_name_one_authority() {
 
 #[test]
 fn tags_match_without_regard_to_case() {
-    let tag = |tag, value: &str| (false, tag, value.to_owned());
+    let tag = |tag, value: &str| (false, tag, value.into());
     assert_eq!(
         caa_of(vec![tag("ISSUE", RIGHT), tag("IssueWild", ";")]),
         CAA_PASS
@@ -260,7 +262,7 @@ fn tags_match_without_regard_to_case() {
 
 #[test]
 fn issuewild_is_there_and_names_nobody() {
-    let wildcard = |value: &str| (false, "issuewild", value.to_owned());
+    let wildcard = |value: &str| (false, "issuewild", value.into());
     assert_eq!(caa_of(vec![issue(RIGHT)]), wrong_here(NO_WILD));
     for value in ["", " ; "] {
         assert_eq!(caa_of(vec![issue(RIGHT), wildcard(value)]), CAA_PASS);
@@ -275,16 +277,64 @@ fn issuewild_is_there_and_names_nobody() {
 }
 
 #[test]
+fn white_space_is_space_and_tab_and_nothing_else() {
+    for space in ["\n", "\r", "\x0c"] {
+        for value in [format!("{space};"), format!(";{space}"), space.to_owned()] {
+            let extra = (false, "issuewild", value.clone().into_bytes());
+            assert_eq!(
+                caa_of(vec![issue(RIGHT), wild(), extra]),
+                wrong_here(WILD),
+                "{value:?}"
+            );
+        }
+        for value in [format!("{space}{RIGHT}"), format!("{RIGHT}{space}")] {
+            assert_ne!(caa_of(vec![issue(&value), wild()]), CAA_PASS, "{value:?}");
+        }
+    }
+}
+
+#[test]
+fn a_value_that_is_not_utf_8_is_not_the_form() {
+    let mut value = RIGHT.as_bytes().to_vec();
+    value.insert(0, 0xff);
+    let odd = (false, "issue", value);
+    assert_eq!(caa_of(vec![odd.clone(), wild()]), wrong_here(FORM));
+    assert_eq!(caa_of(vec![issue(RIGHT), odd, wild()]), wrong_here(FORM));
+    let odd = (false, "issuewild", vec![b';', 0xff]);
+    assert_eq!(caa_of(vec![issue(RIGHT), wild(), odd]), wrong_here(WILD));
+}
+
+/// What `main` calls: with a web name the lines are judged on answers, without one nothing is made.
+#[test]
+fn a_web_name_is_asked_about_and_without_one_no_resolver_is_made() {
+    let told = |lines: [crate::vault_files::Line; 2]| lines.map(|line| line.outcome);
+    let clock = FakeDns::default();
+    let web = web(true);
+    let fake = |server| {
+        assert_eq!(server, web.resolver);
+        let runtime = tokio::runtime::Builder::new_current_thread().build()?;
+        Ok((runtime, zone()))
+    };
+    let lines = crate::web_lines(Some(&web), fake, &clock).unwrap();
+    assert_eq!(told(lines), [Outcome::Pass; 2]);
+    let none = |_| -> Result<(tokio::runtime::Runtime, FakeDns), Box<dyn std::error::Error>> {
+        panic!("a resolver was made");
+    };
+    let lines = crate::web_lines(None, none, &clock).unwrap();
+    assert_eq!(told(lines), [Outcome::NotChecked; 2]);
+}
+
+#[test]
 fn an_unknown_tag_fails_only_when_it_is_critical() {
-    let other = |critical, tag| (critical, tag, "x".to_owned());
+    let other = |critical, tag| (critical, tag, b"x".to_vec());
     let with = |extra| caa_of(vec![issue(RIGHT), wild(), extra]);
     assert_eq!(with(other(true, "tbs")), wrong_here(CRITICAL));
     assert_eq!(with(other(false, "tbs")), CAA_PASS);
     assert_eq!(with(other(true, "IODEF")), CAA_PASS);
     assert_eq!(
         caa_of(vec![
-            (true, "issue", RIGHT.to_owned()),
-            (true, "issuewild", ";".to_owned())
+            (true, "issue", RIGHT.into()),
+            (true, "issuewild", ";".into())
         ]),
         CAA_PASS
     );
@@ -332,7 +382,7 @@ fn a_flood_of_records_ends_on_the_budget() {
     // 65,536 bytes of tags and values pass, one more does not.
     let filled = |bytes: usize| {
         let others = "issue".len() + RIGHT.len() + "issuewild".len() + ";".len() + "tbs".len();
-        let filler = (false, "tbs", "x".repeat(bytes - others));
+        let filler = (false, "tbs", vec![b'x'; bytes - others]);
         caa_of(vec![issue(RIGHT), wild(), filler])
     };
     assert_eq!(filled(65_536), CAA_PASS);
@@ -369,6 +419,6 @@ fn the_report_of_the_vault_ends_with_these_two_lines() {
     let facts = wait(gather_web(&web, &dns, &dns));
     assert!(report(judge(&web, &facts)).ends_with(
         "\nPASS  web address: the name leads to the edge and nowhere else\n\
-         PASS  CAA: only this vault's account may get a certificate for this name; DNSSEC was not checked\n"
+         PASS  CAA: the CAA set that counts for this name names this vault's account and method alone; DNSSEC was not checked\n"
     ));
 }

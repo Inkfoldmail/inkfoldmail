@@ -18,7 +18,7 @@ pub(super) enum Reply {
     Aaaa(Vec<&'static str>),
     Ptr(Vec<&'static str>),
     /// The issuer critical flag, the tag and the value of each record.
-    Caa(Vec<(bool, &'static str, String)>),
+    Caa(Vec<(bool, &'static str, Vec<u8>)>),
     NoData,
     Temporary,
     NoAnswer,
@@ -89,7 +89,7 @@ impl FakeDns {
             Some(Reply::Caa(records)) => Records::Caa(
                 records
                     .into_iter()
-                    .map(|(critical, tag, value)| (critical, tag.to_owned(), value.into_bytes()))
+                    .map(|(critical, tag, value)| (critical, tag.to_owned(), value))
                     .collect(),
             ),
         })

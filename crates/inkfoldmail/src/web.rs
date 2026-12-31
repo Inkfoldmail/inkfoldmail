@@ -64,7 +64,8 @@ pub(crate) fn judge(web: &Web, facts: &WebFacts) -> [Line; 2] {
     let (caa_outcome, caa_text) = match caa(&web.ca_account, &facts.caa) {
         Ok(None) => (
             Outcome::Pass,
-            "only this vault's account may get a certificate for this name".to_owned(),
+            "the CAA set that counts for this name names this vault's account and method alone"
+                .to_owned(),
         ),
         Ok(Some((None, reason))) => (Outcome::Fail, reason.to_owned()),
         Ok(Some((Some(owner), reason))) => (Outcome::Fail, format!("at {owner}: {reason}")),
@@ -155,7 +156,7 @@ fn judge_set(
             }
         } else if tag.eq_ignore_ascii_case("issuewild") {
             wild = true;
-            let names_nobody = matches!(value.trim_ascii(), b"" | b";");
+            let names_nobody = matches!(std::str::from_utf8(value).map(trim), Ok("" | ";"));
             (!names_nobody).then_some(WILD)
         } else {
             (*critical && !tag.eq_ignore_ascii_case("iodef")).then_some(CRITICAL)
@@ -167,11 +168,15 @@ fn judge_set(
         .or_else(|| (!wild).then_some(NO_WILD)))
 }
 
+/// Without the white space of the grammar, which is space and tab (RFC 8659, section 4.2).
+fn trim(part: &str) -> &str {
+    part.trim_matches([' ', '\t'])
+}
+
 /// The authority of an `issue` value that lets in this account by TLS-ALPN-01 and nobody else: the grammar
 /// of RFC 8659, section 4.2, with exactly the two parameters of RFC 8657. Their names and values are
 /// compared byte for byte.
 fn issue<'a>(account: &str, value: &'a [u8]) -> Result<&'a str, &'static str> {
-    let trim = |part: &'a str| part.trim_matches([' ', '\t']);
     let value = std::str::from_utf8(value).map_err(|_| FORM)?;
     let mut parts = value.split(';');
     let authority = trim(parts.next().unwrap_or_default());

@@ -42,10 +42,11 @@ fn main() -> ExitCode {
             settle(result, &mut errors)
         }
         Ok(Command::Vault(data, web)) => {
-            let result = web_lines(web.as_ref()).and_then(|lines| {
-                let mut out = std::io::stdout().lock();
-                Ok(vault_files::doctor(&data, lines, &mut out)?)
-            });
+            let result =
+                web_lines(web.as_ref(), product, &MonotonicClock::new()).and_then(|lines| {
+                    let mut out = std::io::stdout().lock();
+                    Ok(vault_files::doctor(&data, lines, &mut out)?)
+                });
             settle(result, &mut errors)
         }
         Ok(Command::Init) => settle(
@@ -69,12 +70,16 @@ fn product(server: IpAddr) -> Result<(Runtime, HickoryResolver), Box<dyn Error>>
 }
 
 /// Without a web name nothing is asked, and no resolver is made.
-fn web_lines(web: Option<&Web>) -> Result<[vault_files::Line; 2], Box<dyn Error>> {
+fn web_lines<R: Resolver>(
+    web: Option<&Web>,
+    make: impl FnOnce(IpAddr) -> Result<(Runtime, R), Box<dyn Error>>,
+    clock: &impl Clock,
+) -> Result<[vault_files::Line; 2], Box<dyn Error>> {
     let Some(web) = web else {
         return Ok(web::not_checked());
     };
-    let (runtime, resolver) = product(web.resolver)?;
-    let facts = runtime.block_on(gather_web(web, &resolver, &MonotonicClock::new()));
+    let (runtime, resolver) = make(web.resolver)?;
+    let facts = runtime.block_on(gather_web(web, &resolver, clock));
     Ok(web::judge(web, &facts))
 }
 

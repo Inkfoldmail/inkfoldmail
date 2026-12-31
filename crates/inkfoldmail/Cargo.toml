@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 inkfold-authcheck = { path = "../inkfold-authcheck" }
+inkfold-authsvc = { path = "../inkfold-authsvc" }
 inkfold-tenancy = { path = "../inkfold-tenancy" }
 tokio = { version = "1.55.1", default-features = false, features = ["net", "rt", "time"] }
 

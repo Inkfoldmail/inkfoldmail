@@ -183,6 +183,8 @@ allow inkfold-obs tracing
 allow inkfoldmail inkfold-authcheck tokio
 # Card T44d1: doctor looks at system.db through `system::look`, which only reads.
 allow inkfoldmail inkfold-tenancy
+# Card T44e3: `init vault` makes auth.db.
+allow inkfoldmail inkfold-authsvc
 
 dev-only inkfold-testkit
 # Card T07a1, for its tests.

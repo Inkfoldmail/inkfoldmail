@@ -8,9 +8,13 @@
 //!
 //! `inkfoldmail doctor --vault <dir>` looks at the vault's files instead (card T44d1, module `vault_files`),
 //! and with `--web-name` at the DNS records of the web page (card T44c1, module `web`).
+//!
+//! `inkfoldmail init vault` makes the folders and databases of an empty vault (card T44e3, module
+//! `init::vault`).
 
 mod facts;
 mod ids;
+mod init;
 mod options;
 mod report;
 mod sandbox;
@@ -50,6 +54,7 @@ fn main() -> ExitCode {
                 });
             settle(result, &mut errors)
         }
+        Ok(Command::InitVault(vault)) => settle(init::vault::run(&vault), &mut errors),
         Ok(Command::Init) => settle(
             Err("inkfoldmail: init is not built yet".into()),
             &mut errors,

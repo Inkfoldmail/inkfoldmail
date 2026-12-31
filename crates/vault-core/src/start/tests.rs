@@ -703,6 +703,9 @@ mod with_keys {
         let log = started.log();
         let first = log.lines().next().unwrap();
         assert!(first.contains("disposable keys, never real mail"), "{log}");
+        // The line that `log_in_force` writes: the child of the tests did run in the sandbox.
+        #[cfg(target_os = "linux")]
+        assert!(log.contains("message=\"landlock "), "{log}");
     }
 
     /// One fault at a time: the exit code, the line, and `data` as it was.

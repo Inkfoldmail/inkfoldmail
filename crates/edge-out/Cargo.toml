@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 inkfold-evp = { path = "../inkfold-evp" }
+inkfold-mta = { path = "../inkfold-mta" }
 inkfold-smtp-codec = { path = "../inkfold-smtp-codec" }
 sha2 = { version = "0.11.3", default-features = false }
 tokio = { version = "1.55.1", default-features = false, features = ["io-util", "rt", "time"] }

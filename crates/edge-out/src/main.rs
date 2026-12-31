@@ -7,6 +7,8 @@ use std::process::ExitCode;
 mod client;
 #[cfg_attr(not(test), expect(dead_code, reason = "card T24f signs with it"))]
 mod dkim;
+#[cfg_attr(not(test), expect(dead_code, reason = "card T24f2 sends with it"))]
+mod outcome;
 mod sandbox;
 
 fn main() -> ExitCode {

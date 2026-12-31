@@ -728,7 +728,7 @@ fn after_a_sweep_two_hours_on_every_acknowledged_record_has_its_body() {
 /// Test 8: with the disk full no record is acknowledged without its row, and mail flows when there is room again.
 /// **That the reserve's routine makes the room when mail is refused is not built** (`plan/status/T20d2.md`).
 #[test]
-#[ignore = "needs a small file system, and no step of the job musl runs it yet"]
+#[ignore = "needs a small file system: the job musl runs it in its step that fills a small disk"]
 fn a_full_disk_gives_no_ack_without_a_row() {
     let home = Home::new();
     let disk = small_disk().join(home.0.file_name().unwrap());

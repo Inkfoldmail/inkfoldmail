@@ -240,7 +240,7 @@ impl Enrolment {
 }
 
 /// The account's public identity key, out of a binding that the invite's key has signed for this account (OP-5).
-/// `install_id` and `recovery_pub` are not looked at.
+/// What `install_id` and `recovery_pub` say is not looked at.
 fn binding(object: &[u8; 244], invite: &[u8; 32], account: AccountId) -> Result<[u8; 32], Refused> {
     let not_request = |_| Refused::NotRequest;
     let (signed, signature) = object
@@ -252,8 +252,12 @@ fn binding(object: &[u8; 244], invite: &[u8; 32], account: AccountId) -> Result<
         bytes: object.len(),
         fields: 5,
     };
-    let [_, uuid, aik_pub, _, _] =
+    let [install, uuid, aik_pub, recovery, created] =
         fields::read::<5>(ENROLMENT_BINDING, signed, &mut budget).map_err(not_request)?;
+    // Not their content, but their form: what is stored is never changed again (SCR-081).
+    install.array::<16>().map_err(not_request)?;
+    recovery.array::<32>().map_err(not_request)?;
+    created.u64().map_err(not_request)?;
     if *uuid.array::<16>().map_err(not_request)? != account.0 {
         return Err(Refused::NotRequest);
     }

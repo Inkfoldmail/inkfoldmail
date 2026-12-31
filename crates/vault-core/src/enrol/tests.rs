@@ -747,6 +747,20 @@ fn state_refusals_write_nothing() {
             account: ANNA,
             signer: ANNAS_INVITE,
         };
+        // Signed by the invite's key and of the right length, with two widths that are not those of SCR-070.
+        let mut shifted = Vec::new();
+        let fields = [
+            Value::Bytes(&[9; 17]),
+            Value::Id(&ANNA),
+            Value::Bytes(&[0xaa; 32]),
+            Value::Bytes(&[0xbb; 31]),
+            Value::U64(NOW),
+        ];
+        write_fields(ENROLMENT_BINDING, &fields, &mut shifted);
+        let signature = key(ANNAS_INVITE).sign(&shifted).to_bytes();
+        shifted.extend_from_slice(&signature);
+        let mut widths = body_of(ANNA);
+        widths.enrolment_binding = FixedBytes(shifted.try_into().unwrap());
         let mut flipped = body_of(ANNA);
         flipped.enrolment_binding.0[60] ^= 1;
         let text = String::from_utf8(anna_body().to_vec()).unwrap();
@@ -765,6 +779,7 @@ fn state_refusals_write_nothing() {
                 }),
                 Refused::NotRequest,
             ),
+            (Zeroizing::new(write(&widths).unwrap()), Refused::NotRequest),
             (
                 Zeroizing::new(write(&flipped).unwrap()),
                 Refused::NotRequest,
@@ -1052,6 +1067,10 @@ fn inv_7_no_line_names_anything() {
     for name in [
         "example.org",
         "a1a1a1a1",
+        // The log takes no text of a value, so an id could only be logged as numbers.
+        &u32::from_be_bytes([0xa1; 4]).to_string(),
+        &u64::from_be_bytes([0xa1; 8]).to_string(),
+        &u128::from_be_bytes(ANNA).to_string(),
         "161, 161",
         &base64url(&ANNA),
         &base64url(&PHONE),

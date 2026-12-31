@@ -126,11 +126,13 @@ fn the_migration_is_the_contract() {
     let second = contract.find("-- system.db, version 2").unwrap();
     let third = contract.find("-- system.db, version 3").unwrap();
     let fourth = contract.find("-- system.db, version 4").unwrap();
+    // Version 5 is in the contract before its migration is (card T32c8 brings it).
+    let fifth = contract.find("-- system.db, version 5").unwrap();
     assert_eq!(MIGRATIONS.map(|file| file.version), [1, 2, 3, 4]);
     assert_eq!(MIGRATIONS[0].sql, &contract[..second]);
     assert_eq!(MIGRATIONS[1].sql, &contract[second..third]);
     assert_eq!(MIGRATIONS[2].sql, &contract[third..fourth]);
-    assert_eq!(MIGRATIONS[3].sql, &contract[fourth..]);
+    assert_eq!(MIGRATIONS[3].sql, &contract[fourth..fifth]);
 }
 
 /// As each of the versions 1 to 4, one row each.
@@ -1130,11 +1132,11 @@ fn a_version_3_file_with_rows_migrates_and_keeps_them() {
         let expected = [log_row(1, 5), log_row(2, 5), log_row(3, 5), log_row(4, 6)];
         assert_eq!(log, expected);
     }
-    // The tables are those of the contract, run as it stands.
+    // The tables are those of the contract, run up to version 5, which has no migration yet (card T32c8).
+    let text = include_str!("../../../../spec/system.sql");
+    let fifth = text.find("-- system.db, version 5").unwrap();
     let contract = Connection::open_in_memory().unwrap();
-    contract
-        .execute_batch(include_str!("../../../../spec/system.sql"))
-        .unwrap();
+    contract.execute_batch(&text[..fifth]).unwrap();
     let texts = |conn| -> Vec<_> {
         let found = tables(conn).into_iter();
         found.map(|(name, sql, _)| (name, sql)).collect()

@@ -353,7 +353,8 @@ jobs:
           for test in upkeep::tests::sweeping::a_full_disk_uses_the_reserve_once_and_gets_it_back \
             upkeep::tests::sweeping::with_a_little_over_1_mb_free_the_reserve_goes \
             start::tests::with_keys::a_start_on_a_full_disk_gives_up_the_reserve_or_refuses \
-            start::tests::with_keys::without_room_for_the_reserve_the_vault_is_degraded_and_lives; do
+            start::tests::with_keys::without_room_for_the_reserve_the_vault_is_degraded_and_lives \
+            start::tests::with_keys::link::a_full_disk_gives_no_ack_without_a_row; do
             T20D_SMALL_DISK=/tmp/t20d-disk "$binary" --ignored --exact "$test" | tee disk.txt
             grep --quiet "^test $test \.\.\. ok\$" disk.txt
           done

@@ -7,7 +7,8 @@ use std::sync::{Arc, Barrier, OnceLock};
 
 use inkfold_evp::{
     Ack, Budget, Deliver, EdgeSig, EdgeToVault, HANDSHAKE, LARGEST_FRAME, LARGEST_PIECE,
-    LARGEST_RECORD, PROTO, Piece, Record, SessionToSpool, Uuid, VaultToEdge, Welcome,
+    LARGEST_RECORD, PROTO, Piece, Record, SessionToSpool, SpoolToStaging, Stage, Staged,
+    StagingToSpool, Uuid, VaultToEdge, Welcome,
 };
 use inkfold_spool::Spool;
 use tokio::select;
@@ -44,6 +45,7 @@ pub fn service(place: &Place) {
             message: GUARD,
             answer: GUARD,
             close: GUARD,
+            between: GUARD,
         },
         slow_call: GUARD,
     };
@@ -156,7 +158,88 @@ fn stores(service: &mut Daemon, place: &Place, size: usize) {
     assert_eq!(answer, STORED, "{}", service.log());
 }
 
+// A staging connection.
+
+fn staging_frame(frame: &StagingToSpool<'_>) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    frame.write(&mut bytes).unwrap();
+    bytes
+}
+
+fn staging(place: &Place) -> UnixStream {
+    let stream = UnixStream::connect(place.socket().join("socket")).unwrap();
+    stream.set_read_timeout(Some(GUARD)).unwrap();
+    stream.set_write_timeout(Some(GUARD)).unwrap();
+    stream
+}
+
+/// Stages `file`, reads it back `times` times, and closes.
+fn stage_and_read(place: &Place, file: &[u8], times: usize) {
+    let mut stream = staging(place);
+    for bytes in file.chunks(LARGEST_PIECE) {
+        let frame = staging_frame(&StagingToSpool::Stage(Stage { bytes }));
+        stream.write_all(&frame).unwrap();
+    }
+    for _ in 0..times {
+        let ask = staging_frame(&StagingToSpool::ReadBack);
+        stream.write_all(&ask).unwrap();
+        for bytes in file.chunks(LARGEST_PIECE) {
+            let mut answer = Vec::new();
+            SpoolToStaging::Staged(Staged { bytes })
+                .write(&mut answer)
+                .unwrap();
+            let mut heard = vec![0; answer.len()];
+            stream.read_exact(&mut heard).unwrap();
+            assert!(heard == answer, "another frame");
+        }
+    }
+}
+
 // The tests.
+
+/// Card T15l2, test 17: on the thread and with the drawn name of the real path.
+#[test]
+fn staging_works_confined() {
+    let place = Place::new();
+    let mut service = start(&place);
+    stage_and_read(&place, &vec![0x33; 2 * LARGEST_PIECE + 7], 2);
+    service.still_runs();
+}
+
+/// The `musl` job makes a small file system for it.
+#[test]
+#[ignore = "needs a small file system of its own"]
+fn a_full_disk_ends_one_staged_message() {
+    let place = Place::within(Path::new(&env::var_os("T28A_SMALL_DISK").unwrap()));
+    let mut service = start(&place);
+    // Open until the disk has room again: a file that is freed behind the ballast would leave room.
+    let mut first = staging(&place);
+    let stage = staging_frame(&StagingToSpool::Stage(Stage { bytes: &[0x33; 12] }));
+    first.write_all(&stage).unwrap();
+    first
+        .write_all(&staging_frame(&StagingToSpool::ReadBack))
+        .unwrap();
+    let mut heard = [0; 18];
+    first.read_exact(&mut heard).unwrap();
+    let ballast = place.outside().join("ballast");
+    let mut file = File::create(&ballast).unwrap();
+    let full = loop {
+        if let Err(error) = file.write_all(&[0; 1024]) {
+            break error;
+        }
+    };
+    assert_eq!(full.kind(), ErrorKind::StorageFull);
+    let mut stream = staging(&place);
+    stream.write_all(&stage).unwrap();
+    let mut answer = [0; 6];
+    stream.read_exact(&mut answer).unwrap();
+    service.still_runs();
+    assert_eq!(answer, [0, 0, 0, 2, 0xaf, 1], "{}", service.log());
+    drop((stream, first));
+    drop(file);
+    fs::remove_file(ballast).unwrap();
+    stage_and_read(&place, &[0x33; 12], 1);
+}
 
 #[test]
 fn the_service_works_as_it_does_unconfined() {

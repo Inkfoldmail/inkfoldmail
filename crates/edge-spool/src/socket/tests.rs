@@ -72,6 +72,7 @@ fn the_program() {
             message: GUARD,
             answer: GUARD,
             close: GUARD,
+            between: GUARD,
         },
         slow_call: GUARD,
     };
@@ -186,7 +187,12 @@ impl Place {
         let ids = format!("{} {} {}", made.uid(), made.gid(), made.uid());
         let number = self.started.fetch_add(1, SeqCst);
         let spool = self.root.join(format!("spool-{number}"));
-        for directory in [&spool, &spool.join("tmp"), &spool.join("ready")] {
+        for directory in [
+            &spool,
+            &spool.join("tmp"),
+            &spool.join("ready"),
+            &spool.join("staging"),
+        ] {
             fs::create_dir(directory).unwrap();
         }
         command.env(SPOOL, spool).env(IDS, ids);
@@ -538,7 +544,12 @@ fn a_directory_that_really_has_another_owner_or_group_is_refused() {
 fn only_the_real_uid_of_edge_smtpd_is_served() {
     let place = Place::new();
     let spool = place.root.join("spool");
-    for directory in [&spool, &spool.join("tmp"), &spool.join("ready")] {
+    for directory in [
+        &spool,
+        &spool.join("tmp"),
+        &spool.join("ready"),
+        &spool.join("staging"),
+    ] {
         fs::create_dir(directory).unwrap();
         set_mode(directory, 0o700);
         give(directory, EDGE_SPOOL, EDGE_SPOOL);

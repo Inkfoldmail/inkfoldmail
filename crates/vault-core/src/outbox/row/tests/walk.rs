@@ -550,3 +550,31 @@ fn numbered_no_refusal_is_false_also_when_the_verdict_changes() {
     // Measured: 2,834. Fewer than unnumbered, because no second body goes.
     assert!(found.states >= 2_800, "{found:?}");
 }
+
+/// The same with stores that are lost, put back and damaged.
+#[test]
+fn numbered_no_refusal_is_false_when_the_store_is_lost_or_goes_back() {
+    let numbered = World {
+        numbered: true,
+        ..World::new()
+    };
+    let found = walk_from(numbered, Broken::VerdictChanges, true);
+    assert_eq!((found.false_no, found.too_many_copies), (0, 0), "{found:?}");
+    // Measured: 21,053.
+    assert!(found.states >= 21_000, "{found:?}");
+}
+
+/// Numbered, an older `Send` is not the answer that the vault waits for.
+#[test]
+fn numbered_an_older_send_leaves_the_vault_waiting() {
+    let mut world = World {
+        numbered: true,
+        ..World::new()
+    };
+    world.row = SENDING;
+    world.asked = true;
+    world.vault_hears(LATE, Broken::Nothing);
+    assert!(world.asked);
+    world.vault_hears(IN_TIME, Broken::Nothing);
+    assert!(!world.asked);
+}

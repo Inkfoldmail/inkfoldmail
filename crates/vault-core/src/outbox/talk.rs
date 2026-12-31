@@ -30,6 +30,9 @@ enum Phase {
     Body,
     /// A `SubmitStop` is owed.
     Stop,
+    /// The 120 s passed while the last piece was handed out. A `SubmitStop` is owed, unless that piece is written: then
+    /// the body is whole, and there is nothing to stop.
+    Stalled,
 }
 
 #[cfg_attr(test, derive(Clone, PartialEq, Eq, Hash))]
@@ -37,6 +40,8 @@ struct Open {
     account: AccountId,
     id: SubmissionId,
     ask: u64,
+    /// `in_time` answered true for this `ask`. Without it no `Send` starts anything.
+    marked: bool,
     /// The bytes not yet written.
     left: u32,
     /// When the wait for an answer ends.
@@ -147,6 +152,8 @@ impl Talk {
     pub fn submitted(&mut self, account: AccountId, id: SubmissionId, size: u32, now: u64) -> u64 {
         // Not reached by a caller that asks `may_go`: nothing opens for a number that went before.
         let Some(ask) = self.asked.checked_add(1) else {
+            self.open = None;
+            self.handed = None;
             return self.asked;
         };
         self.asked = ask;
@@ -156,6 +163,7 @@ impl Talk {
             account,
             id,
             ask,
+            marked: false,
             left: size,
             until: now.saturating_add(ANSWER),
             phase: Phase::Asked,
@@ -163,14 +171,18 @@ impl Talk {
         ask
     }
 
-    /// Asked before the row is judged: is a `Send` for this account and id, with this `ask`, in time?
+    /// Asked before the row is judged: is a `Send` for this account and id, with this `ask`, in time? A yes marks the
+    /// open submission, and only a marked one is moved by the `judged` that follows. A mark is of an `ask` and of a
+    /// link with its `OutStore`: it ends with the submission it is on.
     pub fn in_time(&mut self, account: AccountId, id: SubmissionId, ask: u64, now: u64) -> bool {
         self.settle(now);
-        self.store
-            && self.open.as_ref().is_some_and(|open| {
-                open.phase == Phase::Asked
-                    && (open.account, open.id, open.ask) == (account, id, ask)
-            })
+        if !self.store {
+            return false;
+        }
+        let named = self.open.as_mut().filter(|open| {
+            open.phase == Phase::Asked && (open.account, open.id, open.ask) == (account, id, ask)
+        });
+        named.map(|open| open.marked = true).is_some()
     }
 
     /// What `row::hear` answered for this status, after the commit of the row.
@@ -189,7 +201,9 @@ impl Talk {
             .as_mut()
             .filter(|open| (open.account, open.id) == (account, id));
         if let Status::Send { in_time } = status {
-            if let Some(open) = named.filter(|open| in_time && open.phase == Phase::Asked) {
+            if let Some(open) =
+                named.filter(|open| in_time && open.marked && open.phase == Phase::Asked)
+            {
                 match reply {
                     Some(Reply::Pieces) => {
                         // The wait for the `Send` is over: the body has its own 120 s.
@@ -205,6 +219,7 @@ impl Talk {
                 match open.phase {
                     Phase::Body if open.left > 0 => open.phase = Phase::Stop,
                     Phase::Stop => {}
+                    Phase::Stalled => open.phase = Phase::Stop,
                     _ => self.open = None,
                 }
             }
@@ -212,9 +227,11 @@ impl Talk {
             self.held.remove(&(account, id));
         }
         let until = match wait {
+            // The later end stands: a shorter `Later` cuts no wait, of the account or of the one that heard it.
             Some(Wait::Account(until)) => {
-                self.accounts.insert(account, until);
-                until
+                let end = self.accounts.entry(account).or_default();
+                *end = (*end).max(until);
+                *end
             }
             Some(Wait::Submission(until)) => until,
             None => return,
@@ -229,7 +246,7 @@ impl Talk {
             Phase::Body if open.left > 0 => Some(Do::Piece {
                 len: open.left.min(PIECE),
             }),
-            Phase::Stop => Some(Do::Stop),
+            Phase::Stop | Phase::Stalled => Some(Do::Stop),
             _ => None,
         });
         self.handed
@@ -244,8 +261,19 @@ impl Talk {
             (Some(Do::Piece { len }), Some(open)) => {
                 open.left = open.left.saturating_sub(len);
                 open.until = now.saturating_add(ANSWER);
+                // A late last piece: the body is whole all the same.
+                if open.phase == Phase::Stalled && open.left == 0 {
+                    open.phase = Phase::Body;
+                }
             }
-            (Some(Do::Stop), _) => self.open = None,
+            (Some(Do::Stop), Some(open)) => {
+                let stalled =
+                    (open.phase == Phase::Stalled).then_some(((open.account, open.id), open.until));
+                self.open = None;
+                if let Some((key, until)) = stalled {
+                    self.back_off(key, until);
+                }
+            }
             _ => {}
         }
     }
@@ -275,7 +303,10 @@ impl Talk {
     /// The next time at which something changes without news.
     pub fn wake_at(&mut self, now: u64) -> Option<u64> {
         self.settle(now);
-        let open = self.open.as_ref().filter(|open| open.phase != Phase::Stop);
+        let open = self
+            .open
+            .as_ref()
+            .filter(|open| matches!(open.phase, Phase::Asked | Phase::Body));
         self.held
             .values()
             .flat_map(|held| [held.named, held.after])
@@ -291,11 +322,16 @@ impl Talk {
         let Some(open) = self.open.as_mut() else {
             return;
         };
-        if open.phase == Phase::Stop || now < open.until {
+        if !matches!(open.phase, Phase::Asked | Phase::Body) || now < open.until {
             return;
         }
         let (key, until) = ((open.account, open.id), open.until);
         if open.phase == Phase::Body && open.left > 0 {
+            // With the last piece out, the backoff waits until it is known whether that piece is written.
+            if matches!(self.handed, Some(Do::Piece { len }) if len == open.left) {
+                open.phase = Phase::Stalled;
+                return;
+            }
             open.phase = Phase::Stop;
         } else {
             self.open = None;

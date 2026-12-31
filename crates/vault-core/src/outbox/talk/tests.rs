@@ -203,6 +203,20 @@ fn at_the_largest_ask_nothing_more_goes() {
     assert!(matches!(talk.last(), Some(A)));
 }
 
+/// What was open is closed: the edge would take its pieces for those of the `Submit` that the caller wrote.
+#[test]
+fn a_submit_past_the_largest_ask_closes_what_was_open() {
+    let mut talk = linked();
+    talk.asked = u64::MAX - 1;
+    let ask = talk.submitted(A, X, 10, NOW);
+    assert!(hear_send(&mut talk, A, X, ask, NOW));
+    assert!(piece(&mut talk, NOW).is_some());
+    assert_eq!(talk.submitted(B, X, 10, NOW), u64::MAX);
+    assert!(!talk.is_open(NOW));
+    assert!(talk.handed.is_none());
+    assert!(is_quiet(&mut talk, NOW));
+}
+
 #[test]
 fn pieces_of_65536_and_the_rest_and_the_same_do_until_it_is_written() {
     let mut talk = linked();
@@ -336,9 +350,132 @@ fn pieces_go_only_for_a_send_in_time_while_one_is_awaited() {
     talk.submitted(A, X, 10, NOW);
     talk.judged(A, X, LATE, Some(Reply::Pieces), None, NOW);
     assert!(is_quiet(&mut talk, NOW));
+    let ask = talk.asked;
+    assert!(talk.in_time(A, X, ask, NOW));
     talk.judged(A, X, IN_TIME, Some(Reply::SubmitStop), None, NOW);
     talk.judged(A, X, IN_TIME, Some(Reply::Pieces), None, NOW);
     assert!(matches!(talk.next_do(NOW), Some(Do::Stop)), "still owed");
+}
+
+/// Ruling 1: the `ask` is guarded here, not by the order of the caller's calls. The answer to `ask` n, judged after the
+/// vault asked again, starts nothing.
+#[test]
+fn a_send_judged_after_the_next_submit_starts_no_body() {
+    let mut talk = linked();
+    let first = talk.submitted(A, X, 10, 0);
+    assert!(talk.in_time(A, X, first, 119));
+    assert!(talk.may_go(A, X, 125));
+    talk.submitted(A, X, 10, 125);
+    talk.judged(A, X, IN_TIME, Some(Reply::Pieces), None, 125);
+    assert!(is_quiet(&mut talk, 125));
+    talk.judged(A, X, IN_TIME, Some(Reply::SubmitStop), None, 125);
+    assert!(is_quiet(&mut talk, 125), "and no `Stop`");
+}
+
+/// Ruling 1: no piece before `store_heard`, whatever `judged` is told.
+#[test]
+fn a_send_judged_before_any_store_starts_no_body() {
+    let mut talk = Talk::new();
+    let ask = talk.submitted(A, X, 10, NOW);
+    assert!(!talk.in_time(A, X, ask, NOW));
+    talk.judged(A, X, IN_TIME, Some(Reply::Pieces), None, NOW);
+    assert!(is_quiet(&mut talk, NOW));
+}
+
+/// Ruling 2: of two `Later` for one account the later end stands.
+#[test]
+fn a_shorter_later_cuts_no_longer_one() {
+    for (first, second) in [(40_000, 601), (601, 40_000)] {
+        let mut talk = linked();
+        hears_wait(&mut talk, X, Status::Later(1), Wait::Account(first), 0);
+        hears_wait(&mut talk, Y, Status::Later(1), Wait::Account(second), 1);
+        assert_eq!(talk.account_from(A), 40_000);
+        // The same submission hears both.
+        hears_wait(&mut talk, X, Status::Later(1), Wait::Account(first), 2);
+        hears_wait(&mut talk, X, Status::Later(1), Wait::Account(second), 3);
+        assert!(!talk.may_go(A, X, 39_999));
+        assert!(talk.may_go(A, X, 40_000));
+    }
+}
+
+/// A body of one piece, handed out at 0.
+fn last_piece_out() -> Talk {
+    let mut talk = linked();
+    let ask = talk.submitted(A, X, 10, 0);
+    assert!(hear_send(&mut talk, A, X, ask, 0));
+    assert_eq!(piece(&mut talk, 0), Some(10));
+    talk
+}
+
+/// Ruling 3: no `Stop` follows the last piece, also when something looked between.
+#[test]
+fn a_late_last_piece_is_a_whole_body() {
+    for (written, looked) in [(119, false), (120, false), (121, false), (121, true)] {
+        let mut talk = last_piece_out();
+        if looked {
+            assert!(talk.is_open(120));
+            assert!(talk.wake_at(120).is_none());
+        }
+        talk.wrote(written);
+        assert!(is_quiet(&mut talk, written), "written at {written}");
+        assert!(talk.is_open(written + 119));
+        // Then the answer's clock, and the first backoff: the late piece counted none.
+        assert!(!talk.is_open(written + 120));
+        assert_eq!(talk.wake_at(written + 120), Some(written + 125));
+    }
+}
+
+/// The last piece was handed out and never written: a read that hangs.
+#[test]
+fn a_last_piece_that_is_never_written_is_stopped() {
+    let mut talk = last_piece_out();
+    assert!(matches!(talk.next_do(120), Some(Do::Stop)));
+    talk.wrote(121);
+    assert!(!talk.is_open(121));
+    assert!(!talk.may_go(A, X, 124));
+    assert!(talk.may_go(A, X, 125));
+}
+
+/// An answer in the meantime ends the body as it does with pieces left: a `Stop` is owed, late piece or not.
+#[test]
+fn a_status_after_a_stalled_last_piece_keeps_the_stop_and_counts_no_backoff() {
+    let mut talk = last_piece_out();
+    assert!(talk.is_open(120));
+    heard(&mut talk, A, X, Status::Refused, 120);
+    talk.wrote(121);
+    assert!(matches!(talk.next_do(121), Some(Do::Stop)));
+    talk.wrote(121);
+    assert!(talk.may_go(A, X, 121));
+}
+
+#[test]
+fn a_piece_with_more_behind_it_written_at_its_120th_second_is_a_stall() {
+    let mut talk = linked();
+    let ask = talk.submitted(A, X, 65_537, 0);
+    assert!(hear_send(&mut talk, A, X, ask, 0));
+    assert_eq!(piece(&mut talk, 0), Some(65_536));
+    talk.wrote(120);
+    assert!(matches!(talk.next_do(120), Some(Do::Stop)));
+}
+
+/// What was handed out is of the `Submit` before: `wrote` counts it against no later one.
+#[test]
+fn a_new_submit_forgets_what_was_handed_out() {
+    let mut talk = last_piece_out();
+    let ask = talk.submitted(A, Y, 10, 0);
+    assert!(hear_send(&mut talk, A, Y, ask, 0));
+    talk.wrote(0);
+    assert_eq!(piece(&mut talk, 0), Some(10));
+}
+
+/// An owed `Stop` has no deadline, and `wake_at` names none for it.
+#[test]
+fn wake_at_names_no_time_for_an_owed_stop() {
+    let mut talk = linked();
+    let ask = talk.submitted(A, X, 10, NOW);
+    assert!(talk.in_time(A, X, ask, NOW));
+    talk.judged(A, X, IN_TIME, Some(Reply::SubmitStop), None, NOW);
+    assert!(talk.wake_at(NOW).is_none());
 }
 
 /// A status can be heard between `next_do` and `wrote`.
@@ -715,6 +852,7 @@ fn step(seen: &Seen, which: usize) -> Seen {
         14 => next.talk.read_failed(now),
         _ => {
             let account = next.last.map_or(A, |last| last.0);
+            next.talk.in_time(account, X, asked, now);
             next.talk
                 .judged(account, X, IN_TIME, Some(Reply::SubmitStop), None, now);
         }

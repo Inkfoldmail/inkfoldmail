@@ -1,6 +1,7 @@
 # SCR-059: The Unix sockets of `edge-keyd` and `edge-spool`
 
 - Status: **Accepted by the CTO under the CEO's delegation, 2026-12-29**, after an independent check (Opus 5.6) whose five fixes are in the text, and the CTO's own read of the whole request. `spec/SPEC.md` is not edited here. **Nothing ran on Linux:** see "Owed"
+- **Amended on 2026-12-30, accepted by the CTO under the CEO's delegation:** beside S1, the spool, `/var/spool/inkfoldmail`, belongs to `edge-spool` (47105), mode 0700. It is no socket directory, so S1's table gains no row; card T45b makes it and `doctor` checks it (card T44d4c).
 - Date: 2026-12-29
 - Author: drafted for the CTO by an agent (Opus 5.6)
 - Spec sections changed: B3.1, the rows of `edge-smtpd`, `edge-keyd`, `edge-spool` and `edge-out`, and the sentence under the table

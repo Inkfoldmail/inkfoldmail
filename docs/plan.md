@@ -79,7 +79,7 @@ card's own branch and arrives here when that card merges.
 | [T12c3](../plan/tasks/T12.md) | recipients from the Directory: what is left is the alert to the vault (deliverable 15, outline); the deadline on a lookup is T12c3a's. The KeyBundle check is T33c's | none | none | no card to build; 15 waits for part c of SCR-004 (not written) |
 | [T12c3a](../plan/tasks/T12.md) | recipients from the file of the Directory: `550`, `451`, reload, the account handed on; the deadline on a lookup | none | none | card written, not released: waits for the CTO's read, SCR-118 (proposed) and T03g; not built at the same time as T02i or T32c8 |
 | [T12c4](../plan/tasks/T12.md) | staging, the guard, sealing, one commit, then `250` | `150-t12c4a-handover` | 135 | its first part, the hand-over to the spool (T12c4a), is merged (135); the rest not started |
-| [T12c4b](../plan/tasks/T12.md) | encrypted staging, the session's half; the reply to a message of 0 bytes (SCR-107) | none | none | card written, not released: waits for the CTO's read, T15l2 (open, 303) |
+| [T12c4b](../plan/tasks/T12.md) | encrypted staging, the session's half; the reply to a message of 0 bytes (SCR-107) | none | none | card written, not released: waits for the CTO's read; T15l2, which it waited for, is merged (303) |
 | [T12c4c](../plan/tasks/T12.md) | the check on a staged message: one slot, the guard, the classifier (SCR-107) | none | none | card written, not released: waits for the CTO's read and for T12c4b |
 | [T12c4d](../plan/tasks/T12.md) | the record, the sealing stream, the edge's signature, to the hand-over | none | none | card written, not released: waits for the CTO's read, T05c (written, not built), T12c4b, T12c4c, T12c3a, T33c, T13c3 (merged, 314, in train 6); T13c2 for a real run |
 | [T12c4e](../plan/tasks/T12.md) | the times, the replies, the joining in `ports::Messages` | none | none | card written, not released: waits for the CTO's read, T05c (written, not built), T12c3a, T33c, T12c4b to T12c4d |
@@ -134,7 +134,7 @@ card's own branch and arrives here when that card merges.
 | [T15k](../plan/tasks/T15.md) | `edge-spool` checks and stores the Directory | none | none | card written, not released: waits for the CTO's release; T15j (merged, 286) and T15g3b (merged, 284, in train 5) are done; merges before T17d2; T15g4 only for a real start |
 | [T15i](../plan/tasks/T15.md) | their way through `edge-spool` | none | none | not released: waits for a full card and T25e; T15g3a (merged, 231) and T15g3b (merged, 284) are done |
 | [T15l1](../plan/tasks/T15.md) | the frames and their order for staging, in `inkfold-evp` (card T15l; SCR-107) | `409-t15l1` | 285 | merged (285) |
-| [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | in review (303, open); T15l1 and T15g3b, which it waited for, are merged |
+| [T15l2](../plan/tasks/T15.md) | the file, the budget and the listener for staging, in `edge-spool` (card T15l; SCR-107) | `417-t15l2` | 303 | merged (303); T15l1 and T15g3b, which it waited for, are merged; [status](../plan/status/T15l2.md) |
 | [T15m](../plan/tasks/T15.md) | `edge-spool` checks and stores an account's KeyBundle (SCR-004, part b) | none | none | card written, not released: waits for T27c3 (merged, 295), T33d (merged, 292) and T15g4 |
 | [T16a](../plan/tasks/T16.md) | blob files, their write order and the sweep | `35-t16a-blobs` | 21 | merged (21) |
 | [T16b1](../plan/tasks/T16.md) | the account's file: opening, tables, version, the trait to the pool | `99-t16b1-account-file` | 69 | merged (69) |
@@ -247,13 +247,13 @@ card's own branch and arrives here when that card merges.
 | [T28a](../plan/tasks/T28.md) | the sandbox of `edge-spool`, the pattern for the others | `227-t28a` | 183 | merged (183) |
 | [T28a2](../plan/tasks/T28.md) | the sandbox of `edge-spool`: no special bit at the making of a file, a panic without a backtrace, one entry | `264-t28a2` | 200 | merged (200) |
 | [T28b](../plan/tasks/T28.md) | the sandbox of `edge-keyd` | `298-t28b` | 216 | merged (216) |
-| [T28c2](../plan/tasks/T28.md) | tests that hold the whole sandbox of `edge-keyd` and `edge-smtpd`: the list of calls, a later thread, the flags of `sendto`, the view | none | none | card written; released by the CTO when its pull request merges. Waits for T28f (pull request 305, open) for the sandbox tests of `edge-gate` that it takes over, and for nothing else |
+| [T28c2](../plan/tasks/T28.md) | tests that hold the whole sandbox of `edge-keyd` and `edge-smtpd`: the list of calls, a later thread, the flags of `sendto`, the view | none | none | card written; released by the CTO when its pull request merges. T28f, whose sandbox tests of `edge-gate` it takes over, is merged (305); it waits for nothing else |
 | [T28c](../plan/tasks/T28.md) | the sandbox of `edge-smtpd` | `339-t28c` | 237 | merged (237) |
 | [T28d](../plan/tasks/T28.md) | the sandbox of `vault-auth` | none | none | not released; waits for the CTO's release. T22d3b (merged, 271). Before its merge: the `temp_store` card of T28's D-1, not written. Its view is `/auth` (SCR-104) |
 | [T28e1](../plan/tasks/T28.md) | the sandbox of `vault-core`: the data and the health socket | none | none | not released; waits for the CTO's release. T20d1a (merged, 278). Before its merge: the `temp_store` card of T28's D-1, not written. SCR-102 and SCR-104 are accepted and on `main` |
 | [T28e2](../plan/tasks/T28.md) | the same for the link and the migration (outline) | none | none | waits for T28e1 and T20d2 |
 | [T28e3](../plan/tasks/T28.md) | the sandbox of `vault-core`: the clients | none | none | written, not released; goes with T20d3; waits for the CTO's read, T28e1 and T28e2's files, which come with T20d2 |
-| [T28f](../plan/tasks/T28.md) | the sandbox of `edge-gate` | none | none | not released; T39b, which it waited for, is merged (223) |
+| [T28f](../plan/tasks/T28.md) | the sandbox of `edge-gate` | `431-t28f` | 305 | merged (305); [status](../plan/status/T28f.md) |
 | [T30a](../plan/tasks/T30.md) | make a backup set, and check one | none | none | card written, not released; waits for the CTO's release, T45f (SCR-104) and the amendment of SCR-033's list of commands without `load()`, owed by the CTO; also for the text change to SCR-078 and SCR-086 that SCR-104, change 7, promises (owed by the CTO) |
 | [T30b](../plan/tasks/T30.md) | restore and rollback | none | none | card written, not released; waits for the CTO's release, T30a, T45f and the same amendment; also for the text change to SCR-078 and SCR-086 that SCR-104, change 7, promises (owed by the CTO) |
 | [T30c](../plan/tasks/T30.md) | closing `system.db` and `auth.db` after a restore | none | none | card written, not released |
@@ -320,7 +320,7 @@ card's own branch and arrives here when that card merges.
 | [T44d3](../plan/tasks/T44.md) | the EVP round trip and port 25 out (outline) | none | none | waits for T20d2 (T15g3b is merged (284, in train 5)), and for the CEO (G5): a real host |
 | [T44d4a](../plan/tasks/T44.md) | `doctor`: the four command lines, the sets and `WARN` | none | none | written, not released; waits for the CTO's release, T44d1a, T44d1c and SCR-086's status edit (it comes with this text); T44c1 is merged (309, in train 6) |
 | [T44d4b](../plan/tasks/T44.md) | `doctor`: the signed configuration and the version marks | none | none | written, not released; waits for the CTO's release, T44d4a and SCR-086's status edit (it comes with this text) |
-| [T44d4c](../plan/tasks/T44.md) | `doctor`: the edge's directories and the spool | none | none | written, not released; waits for the CTO's release, T44d4a, T15l2 and the dated line of SCR-059 (it comes with this text) |
+| [T44d4c](../plan/tasks/T44.md) | `doctor`: the edge's directories and the spool | none | none | written, not released; waits for the CTO's release, T44d4a and the dated line of SCR-059 (it comes with this text); T15l2 is merged (303) |
 | [T44d4d](../plan/tasks/T44.md) | `doctor`: the Landlock floor and the port report (outline) | none | none | waits for SCR-130 (proposed) and T44d4a |
 | [T44d4e](../plan/tasks/T44.md) | `doctor`: the certificate of port 25 (outline) | none | none | waits for SCR-111 (proposed) and a reader of a certificate's end |
 | [T44e1](../plan/tasks/T44.md) | `init`: the install and its first owner | none | none | not released; second, after T44e3 (the CTO, 2026-12-30): it fills the databases. SCR-070 is accepted; T32c5 and T22f are merged (199, 208) |

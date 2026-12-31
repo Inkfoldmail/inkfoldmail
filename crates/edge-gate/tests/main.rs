@@ -21,6 +21,8 @@ fn the_program_says_why_and_fails() {
 #[test]
 fn inv_13_the_gate_links_no_tls_library() {
     // Most came with `inkfold-config`, which checks a signature and reads TOML; `tracing` with `inkfold-obs` (card T39b).
+    // The sandbox (card T28f): `landlock` brings `enumflags2`, `enumflags2_derive`, `thiserror` and `thiserror-impl`;
+    // `seccompiler` and the two crates use `libc`.
     let known = [
         "arrayvec",
         "bitflags",
@@ -39,12 +41,15 @@ fn inv_13_the_gate_links_no_tls_library() {
         "ed25519",
         "ed25519-dalek",
         "edge-gate",
+        "enumflags2",
+        "enumflags2_derive",
         "find-msvc-tools",
         "hmac",
         "hybrid-array",
         "inkfold-config",
         "inkfold-obs",
         "inkfold-signed",
+        "landlock",
         "libc",
         "linux-raw-sys",
         "mio",
@@ -54,6 +59,7 @@ fn inv_13_the_gate_links_no_tls_library() {
         "rustc_version",
         "rustix",
         "rustversion",
+        "seccompiler",
         "semver",
         "serde",
         "serde_core",
@@ -65,6 +71,8 @@ fn inv_13_the_gate_links_no_tls_library() {
         "socket2",
         "subtle",
         "syn",
+        "thiserror",
+        "thiserror-impl",
         "tokio",
         "toml",
         "toml_datetime",

@@ -48,7 +48,7 @@ fn each_member_alone_and_ids_once_and_in_order() {
     assert_eq!(answer(&asked), both);
     assert_eq!(answer(&format!(r#"{asked},"properties":null"#)), both);
     let ids_only = format!(r#"[{{"id":"{low}"}},{{"id":"{high}"}}],{not_found}"#);
-    for properties in [r#"[]"#, r#"["id","id"]"#] {
+    for properties in ["[]", r#"["id","id"]"#] {
         let more = format!(r#"{asked},"properties":{properties}"#);
         assert_eq!(answer(&more), ids_only, "{properties}");
     }

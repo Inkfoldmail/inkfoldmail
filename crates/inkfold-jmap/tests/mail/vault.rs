@@ -13,8 +13,9 @@ use inkfold_jmap::{
 };
 use inkfold_store::{
     AccountHandle, AccountStore, AccountUuid, AuthContext, Budget, CreateAccount, Created,
-    Databases, Delivery, Edit, EmailPatch, EmailSet, InsertDelivery, Inserted, Lease, LeaseError,
-    MailboxPatch, MailboxSet, MessageStore, NewMailbox, Role as Delivered, database_path,
+    Databases, Delivery, Edit, EmailPatch, EmailSet, Filter, InsertDelivery, Inserted, Lease,
+    LeaseError, MailboxPatch, MailboxSet, MessageStore, NewMailbox, Role as Delivered,
+    database_path,
 };
 use inkfold_tenancy::{AccountDbPool, Error};
 use inkfold_wire::{AccountId, Answer, Arguments, FixedBytes, MethodErrorType};
@@ -226,7 +227,7 @@ impl Vault {
         // The id of a new message is the state that its creation raised.
         let listed = self
             .handle(account)
-            .query(&Default::default(), false, 0, 0, false);
+            .query(&Filter::default(), false, 0, 0, false);
         listed.ok().unwrap().state
     }
 
@@ -301,11 +302,11 @@ impl Vault {
     }
 }
 
-pub fn patch<'a>(
-    keyword: Option<(&'a str, bool)>,
+pub fn patch(
+    keyword: Option<(&str, bool)>,
     mailbox: Option<(i64, bool)>,
     thread_hint: Edit<[u8; 32]>,
-) -> EmailPatch<'a> {
+) -> EmailPatch<'_> {
     EmailPatch {
         keywords: keyword.into_iter().collect(),
         mailboxes: mailbox.into_iter().collect(),

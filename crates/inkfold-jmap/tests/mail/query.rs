@@ -55,7 +55,11 @@ fn the_limit_of_a_query() {
     for (more, how_many, limit) in cases {
         let answer = query(&vault, more);
         assert_eq!(answer.ids.len(), how_many, "{more}");
-        assert_eq!(answer.limit.map(|l| l.get()), limit, "{more}");
+        assert_eq!(
+            answer.limit.map(inkfold_wire::UnsignedInt::get),
+            limit,
+            "{more}"
+        );
         assert!(answer.total.is_none(), "{more}");
     }
 }
@@ -74,6 +78,7 @@ fn the_filters_of_a_query() {
     vault.patch(1, &[(4, patch(None, Some((junk, true)), Edit::Keep))]);
     let filter = |filter: &str| ids(&vault, &format!(r#","filter":{filter}"#));
     assert_eq!(ids(&vault, ""), [4, 3, 2, 1]);
+    assert!(query(&vault, "").total.is_none());
     assert_eq!(filter("null"), [4, 3, 2, 1]);
     assert_eq!(filter("{}"), [4, 3, 2, 1]);
     assert_eq!(filter(r#"{"inMailbox":"m2"}"#), [4]);
@@ -99,7 +104,10 @@ fn the_filters_of_a_query() {
     assert_eq!(ids(&vault, r#","position":4"#), [0_i64; 0]);
     let answer = query(&vault, r#","position":9,"calculateTotal":true"#);
     assert_eq!(
-        (answer.position.get(), answer.total.map(|t| t.get())),
+        (
+            answer.position.get(),
+            answer.total.map(inkfold_wire::UnsignedInt::get)
+        ),
         (9, Some(4))
     );
     assert!(query(&vault, r#","calculateTotal":false"#).total.is_none());

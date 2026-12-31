@@ -1,10 +1,16 @@
 //! The member's calls that read mail (card T19a1), as whole requests on the real store and the real pool.
 //! The expected bytes are typed from SCR-061.
 
+// `cfg(test)` is always on here. Clippy allows `unwrap` in a helper only where it sees that.
+#[cfg(test)]
 mod changes;
+#[cfg(test)]
 mod mailbox;
+#[cfg(test)]
 mod query;
+#[cfg(test)]
 mod thread;
+#[cfg(test)]
 mod vault;
 
 use std::fs;

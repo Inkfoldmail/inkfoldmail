@@ -1,6 +1,6 @@
 //! The facts, and the questions that give them. Every answer is hostile (INV-5).
 
-use crate::options::{DomainName, Options};
+use crate::options::{DomainName, Options, Web};
 use inkfold_authcheck::{
     Answer, Checker, Clock, DmarcResult, Envelope, Limits, Policy, Question, Records, Resolver,
     SelfTestFailed, SpfResult, Stop,
@@ -67,6 +67,17 @@ pub(crate) struct Facts {
     pub(crate) listed: [Fact<bool>; 3],
 }
 
+/// What DNS says about the web name.
+pub(crate) struct WebFacts {
+    /// All of its IPv4 and IPv6 addresses.
+    pub(crate) addresses: Fact<Vec<IpAddr>>,
+    /// The relevant CAA set of RFC 8659, section 3, and the name it was found at.
+    pub(crate) caa: Fact<Option<(String, Vec<CaaRecord>)>>,
+}
+
+/// The issuer critical flag, the tag and the value, as they came.
+pub(crate) type CaaRecord = (bool, String, Vec<u8>);
+
 /// The resolver and the clock for one run. Once its time is over, nothing is asked.
 struct Run<'a, R, C> {
     resolver: &'a R,
@@ -129,6 +140,26 @@ pub(crate) async fn gather<R: Resolver, C: Clock>(
     })
 }
 
+/// Asks what the web checks need.
+pub(crate) async fn gather_web<R: Resolver, C: Clock>(
+    web: &Web,
+    resolver: &R,
+    clock: &C,
+) -> WebFacts {
+    let run = Run {
+        resolver,
+        clock,
+        end: clock.now() + RUN_TIME,
+    };
+    let name = absolute(web.name.as_str());
+    let (ipv4, ipv6) = (run.ipv4(&name).await, run.ipv6(&name).await);
+    let addresses = ipv4.and_then(|ipv4| Ok([ipv4, ipv6?].concat()));
+    WebFacts {
+        addresses,
+        caa: run.caa(&web.name).await,
+    }
+}
+
 impl<R: Resolver, C: Clock> Run<'_, R, C> {
     /// The records `pick` takes out of the answer. A name or type that does not exist has none.
     async fn ask<T>(
@@ -157,6 +188,27 @@ impl<R: Resolver, C: Clock> Run<'_, R, C> {
             _ => None,
         })
         .await
+    }
+
+    /// Climbs from the name up to, and not to, the root; the first set found counts. A lookup that fails
+    /// ends the climb: the set below it is not known to be empty.
+    async fn caa(&self, name: &DomainName) -> Fact<Option<(String, Vec<CaaRecord>)>> {
+        let mut name = name.as_str();
+        loop {
+            let found = self
+                .ask(Question::Caa(&absolute(name)), |records| match records {
+                    Records::Caa(found) => Some(found),
+                    _ => None,
+                })
+                .await?;
+            if !found.is_empty() {
+                return Ok(Some((name.to_owned(), found)));
+            }
+            match name.split_once('.') {
+                Some((_, parent)) => name = parent,
+                None => return Ok(None),
+            }
+        }
     }
 
     async fn mx(&self, domain: &DomainName) -> Fact<Vec<Vec<IpAddr>>> {

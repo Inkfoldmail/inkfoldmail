@@ -16,7 +16,8 @@ use tokio::io::{self, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, ReadBu
 use tokio::sync::watch;
 use tokio::time::{Instant, Sleep, sleep_until, timeout};
 
-use crate::{End, Notice, Port, Take, Times, Work, serve};
+use crate::link::run_link;
+use crate::{End, Notice, OwnLink, Port, Take, Times, Work};
 
 /// The most connections without a whole `Hello`, all edges together (SCR-055, section 4).
 const UNFINISHED: usize = 4;
@@ -36,6 +37,14 @@ pub trait Listen: Sync {
     /// TLS, and which pinned edge it is: its place in the caller's list. `None`, or a place outside the list, closes
     /// the connection. The time for the start runs meanwhile. Dropping it must give the connection up.
     fn secure(&self, raw: Self::Raw) -> impl Future<Output = Option<(Self::Stream, usize)>> + Send;
+}
+
+/// What the vault has to say of its own accord.
+pub trait Own: Sync {
+    type Link: OwnLink;
+    /// A link to this edge is up: its `Welcome` is written. Called once for each, before anything is asked of it.
+    /// **It may not block.**
+    fn start(&self, edge: usize) -> Self::Link;
 }
 
 /// What the operator may have to hear of. No id (INV-7), and so far not which edge. The caller limits the lines that it logs.
@@ -110,12 +119,14 @@ impl Links {
     }
 
     /// Serves all connections until the caller drops the future. That closes every one of them; a call into the store
-    /// whose record is whole goes on. `notice` must not block. `migration` is as in [`serve`].
+    /// whose record is whole goes on. `notice` must not block. `migration` is as in [`crate::serve`].
+    #[expect(clippy::too_many_arguments, reason = "those of `serve`")]
     pub async fn serve<L: Listen, T: Take>(
         &mut self,
         listen: &L,
         take: &Arc<T>,
         port: &impl Port,
+        own: &impl Own,
         notice: &(impl Fn(LinksNotice) + Sync),
         migration: &watch::Receiver<bool>,
         terms: Terms,
@@ -186,7 +197,15 @@ impl Links {
                     };
                     let link = async move {
                         link(
-                            stream, welcome, &work, take, port, notice, migration, terms.link,
+                            stream,
+                            welcome,
+                            &work,
+                            take,
+                            port,
+                            (own, edge),
+                            notice,
+                            migration,
+                            terms.link,
                         )
                         .await;
                         Event::Ended
@@ -314,12 +333,13 @@ async fn say(stream: &mut (impl AsyncWrite + Unpin), welcome: Welcome) -> Option
 
 /// A link from its `Welcome` on.
 #[expect(clippy::too_many_arguments, reason = "those of `serve`, and `Welcome`")]
-async fn link<T: Take>(
+async fn link<T: Take, O: Own>(
     mut stream: Hearing<impl AsyncRead + AsyncWrite + Unpin + Send>,
     welcome: Welcome,
     work: &Arc<Work>,
     take: &Arc<T>,
     port: &impl Port,
+    (own, edge): (&O, usize),
     notice: &(impl Fn(LinksNotice) + Sync),
     migration: watch::Receiver<bool>,
     times: Times,
@@ -337,9 +357,20 @@ async fn link<T: Take>(
     ) {
         return;
     }
-    let end = serve(&mut stream, work, take, port, &notice, migration, times).await;
+    let own = own.start(edge);
+    let (end, half_said) = run_link(
+        &mut stream,
+        work,
+        take,
+        port,
+        &own,
+        &notice,
+        migration,
+        times,
+    )
+    .await;
     *stream.heard.lock().unwrap_or_else(PoisonError::into_inner) = None;
-    if end != End::Stuck {
+    if end != End::Stuck && !half_said {
         // So that the last answers arrive. If they do not, the edge sends again.
         timeout(times.silent, stream.shutdown()).await.ok();
     }

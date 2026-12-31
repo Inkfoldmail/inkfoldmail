@@ -127,8 +127,8 @@ impl AccountStore {
         let sql = "SELECT blob_id FROM email WHERE id = ?1";
         let blob = lease.0.query_row(sql, [id], |row| row.get(0)).optional()?;
         drop(lease);
-        self.blobs
-            .get(a, BlobId(blob.ok_or(StoreError::NoSuchMessage)?))
+        let blob = BlobId(blob.ok_or(StoreError::NoSuchMessage)?);
+        Ok(self.blobs.get(a, blob)?.1)
     }
 
     pub(crate) fn usage(&self, a: AccountUuid) -> Result<Usage, StoreError> {

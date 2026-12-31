@@ -25,6 +25,8 @@ use crate::blobs::{BlobStore, FsBlobStore};
 use crate::names::AccountPaths;
 use crate::{BlobId, Budget};
 
+#[path = "insert/blob.rs"]
+mod blob;
 mod create;
 // The path because `check-layers` looks for a module of a file in `tests/` beside that file, and would take this
 // one for product code.
@@ -1423,7 +1425,7 @@ fn the_body_of_another_message_is_never_deleted() {
             disk.restart(Trouble::None);
             let mut body = Vec::new();
             let blob = store.blobs.get(ALICE, BlobId([0xcc; 16]));
-            blob.unwrap().read_to_end(&mut body).unwrap();
+            blob.unwrap().1.read_to_end(&mut body).unwrap();
             assert_eq!(body, b"first", "step {at}");
             assert!(matches!(second, Inserted::Failed | Inserted::NoSpace));
             if !reached {

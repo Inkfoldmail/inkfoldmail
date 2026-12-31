@@ -89,6 +89,7 @@ allow inkfold-ingest inkfold-store inkfold-evp
 allow inkfold-ingest inkfold-wire
 # Card T17, ruling Q1: the server side of EVP.
 allow inkfold-ingest tokio
+allow inkfold-ingest zeroize
 # Card T17b2, for its tests.
 dev-allow inkfold-ingest proptest
 # Card T17a, for its tests: they join the real pool to the store.

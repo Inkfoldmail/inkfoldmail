@@ -1,6 +1,6 @@
 //! The vault's own frames over two links of one edge (card T17e1, tests 6 and 7).
 
-use inkfold_evp::{EdgeToVault, KeyBundle, OutStore, VaultToEdge};
+use inkfold_evp::{Directory, EdgeToVault, KeyBundle, OutStore, VaultToEdge};
 
 use super::tools::*;
 
@@ -10,6 +10,15 @@ fn frame() -> Vec<u8> {
     let mut frame = Vec::new();
     let signed = &BUNDLE;
     VaultToEdge::KeyBundle(KeyBundle { signed })
+        .write(&mut frame)
+        .unwrap();
+    frame
+}
+
+fn directory() -> Vec<u8> {
+    let mut frame = Vec::new();
+    let signed = &BUNDLE;
+    VaultToEdge::Directory(Directory { signed })
         .write(&mut frame)
         .unwrap();
     frame
@@ -94,6 +103,33 @@ fn a_link_that_ends_otherwise_with_half_a_frame_is_not_shut_down_either() {
         assert_eq!(link.rest().await, frame()[..8]);
         assert!(!vault.did(0).contains(&Did::Shut));
         assert_eq!(vault.open(), 0);
+    });
+}
+
+/// Card T17d1, test 9: a `Directory` has no limit, and its frame is still one of the vault's own. The end here is a
+/// second `Hello`; the close goes on writing until the frame is stuck, so nothing is read before that.
+#[test]
+fn a_link_that_ends_with_half_a_directory_is_not_shut_down() {
+    paused(async {
+        let mut vault = Vault::new(1, REAL);
+        let mut link = narrow(&mut vault).await;
+        vault.mine.has_directory(&BUNDLE);
+        sleep(Duration::from_millis(1)).await;
+        link.say(&HELLO).await;
+        sleep(seconds(130)).await;
+        assert_eq!(link.rest().await, directory()[..8]);
+        assert!(!vault.did(0).contains(&Did::Shut));
+        assert_eq!(vault.open(), 0);
+    });
+    // A newer link takes its place.
+    paused(async {
+        let mut vault = Vault::new(1, REAL);
+        let mut old = narrow(&mut vault).await;
+        vault.mine.has_directory(&BUNDLE);
+        sleep(Duration::from_millis(1)).await;
+        let _new = vault.link(0).await;
+        assert_eq!(old.rest().await, directory()[..8]);
+        assert!(!vault.did(0).contains(&Did::Shut));
     });
 }
 

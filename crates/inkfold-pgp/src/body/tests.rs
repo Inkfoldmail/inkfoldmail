@@ -312,6 +312,21 @@ fn a_pad_that_cannot_be_drawn_is_an_error() {
     assert!(!body.windows(text.len()).any(|part| part == text));
 }
 
+/// Refusal 6 of SCR-138: a body that has not exactly the length named is never a success.
+#[test]
+fn a_body_of_another_length_than_named_is_an_error() {
+    let (message, body) = (5, 4096);
+    let right = pad_of(message, body).unwrap();
+    for pad in [right - 1, right + 1] {
+        let subkey = account().0.subkey(Subkey::MlKem768X25519).unwrap();
+        let lengths = Lengths { message, body, pad };
+        let prepared =
+            PreparedBody::new(&[subkey], lengths, &key(), salt(), counter_pad()).unwrap();
+        let result = pushed(prepared, b"hello", 5);
+        assert_eq!(result, Err(Error::Encrypt), "a pad of {pad}");
+    }
+}
+
 /// Test 12: every byte of example A from the algorithms on is covered by the seal.
 #[test]
 fn a_changed_byte_of_an_example_is_damaged() {

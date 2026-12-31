@@ -83,6 +83,26 @@ fn smallest_body_at_the_longest_messages() {
     assert_eq!(smallest_body(u64::MAX), None);
 }
 
+/// Test 3, sealed: a body of each of the eight sizes is sealed and opened, with its longest message.
+/// One byte more than the longest of buckets 4 and 5 goes into buckets 5 and 6.
+#[test]
+fn a_body_of_each_size_is_sealed_and_opened() {
+    for (length, body) in [
+        (4_004, 4_096),
+        (16_292, 16_384),
+        (65_444, 65_536),
+        (262_004, 262_144),
+        (1_048_244, 1_048_576),
+        (1_048_245, 4_194_304),
+        (4_193_204, 4_194_304),
+        (4_193_205, 16_777_216),
+        (16_773_044, 16_777_216),
+        (67_092_404, 67_108_864),
+    ] {
+        sealed_and_opened(length, body);
+    }
+}
+
 /// Test 4: each length near the end of one chunk and the edges of the small buckets, into the bucket
 /// and into the smallest body.
 #[test]

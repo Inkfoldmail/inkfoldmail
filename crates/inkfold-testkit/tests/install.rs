@@ -958,15 +958,17 @@ mod tests {
                     install.place(&keys.configuration(3, install.id))?;
                     start_spool(install, &folder)?;
                 }
+                // What is there by now is not counted: the system keeps a closed connection for a while, also one of an
+                // install before this one.
+                let before: BTreeSet<_> = link_ends().map(|(end, _)| end).collect();
                 send(install, record(A, 1, 100_000))?;
                 // Neither program says anything of a handshake that failed, so the attempts are seen as connections.
                 let mut seen = BTreeSet::new();
                 until("the edge tries twice", DELIVERY, || {
                     seen.extend(link_ends().map(|(end, _)| end));
-                    seen.len() >= 2
+                    seen.difference(&before).count() >= 2 || edge_is_empty()
                 })?;
                 assert_eq!(files("/var/spool/inkfoldmail/ready").len(), 1);
-                install.kill("vault-core")?;
                 look(install, &[])
             })
             .unwrap();
@@ -1133,8 +1135,10 @@ mod tests {
         run_as_core(install, "accounts", &[])
     }
 
-    /// A and B have the messages of `expected` and no other. **Only while `vault-core` does not run.**
+    /// Kills `vault-core`, and then A and B have the messages of `expected` and no other: the databases are looked at only
+    /// while it does not run.
     fn look(install: &mut Install, expected: &[Sent]) -> io::Result<()> {
+        install.kill("vault-core")?;
         let input: Vec<_> = expected.iter().flat_map(|sent| sent.items()).collect();
         run_as_core(install, "look", &input)
     }

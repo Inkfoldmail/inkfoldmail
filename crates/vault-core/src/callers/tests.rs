@@ -554,7 +554,7 @@ fn the_two_bodies_of_a_password_change_are_read_strictly() {
         for (route, body, said) in cases {
             let vault = Vault::new().await;
             let route = Route {
-                body: body.leak(),
+                body: &body,
                 ..route
             };
             let reply = vault.request(ANNAS, route).await;

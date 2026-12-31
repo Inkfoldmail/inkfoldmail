@@ -432,11 +432,11 @@ impl Client {
 
 /// A request before it is signed.
 #[derive(Clone, Copy)]
-pub struct Route {
+pub struct Route<'a> {
     pub method: &'static str,
     pub path: &'static str,
     pub kind: &'static str,
-    pub body: &'static str,
+    pub body: &'a str,
 }
 
 pub const API: Route = Route {
@@ -751,7 +751,7 @@ impl Vault {
     }
 
     /// The whole request with a proof signed by `seed`.
-    pub fn signed(&self, who: Who, seed: u8, route: Route, nonce: Option<&str>) -> Vec<u8> {
+    pub fn signed(&self, who: Who, seed: u8, route: Route<'_>, nonce: Option<&str>) -> Vec<u8> {
         static JTI: AtomicUsize = AtomicUsize::new(0);
         let jti = JTI.fetch_add(1, Ordering::Relaxed);
         let Route {
@@ -797,7 +797,7 @@ impl Vault {
     }
 
     /// A request with a good proof.
-    pub async fn request(&self, who: Who, route: Route) -> Reply {
+    pub async fn request(&self, who: Who, route: Route<'_>) -> Reply {
         let nonce = self.nonce(who).await;
         self.asked();
         self.send(&self.signed(who, who.seed, route, Some(&nonce)))

@@ -1,6 +1,6 @@
 # SCR-138: How a message is padded to its size bucket
 
-- Status: accepted by the CTO under the CEO's delegation, 2026-12-30; not reviewed by a cryptographer (B6.9). For test installs and disposable test keys only
+- Status: accepted by the CTO under the CEO's delegation, 2026-12-30, after the CTO's whole read and a check on Fable 5.2 of the same day (accept after fixes; the fixes are in this text); not reviewed by a cryptographer (B6.9). For test installs and disposable test keys only
 - Date: 2026-12-30
 - Author: drafter for the CTO
 - Spec sections changed: B5.2, step 5 "Padding" (added text); B4, the rows of `inkfold-envelope` and `inkfold-pgp` (a few words); B11.6, the row of T05
